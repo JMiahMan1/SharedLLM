@@ -115,13 +115,12 @@ opt-in insights + SOGo CalDAV/CardDAV/private calendar/contacts. Depends on:
 Identity roles/credential storage; existing `services/email` stub and
 `email_routes.py` must be replaced or retired coherently. Owner: new `mail`
 service + gateway + identity + ui + automation + control_plane; cross-service
-with storage/rag/telemetry and calendar. Live MailCow/Nextcloud inspection
-(2026-12-20) found MailCow/SOGo currently on local MailCow password auth with
-generic-oidc/keycloak/ldap available via MailCow `identity_provider`, and the
-deployed Identity DB has no MailCow config/linked users yet. Working defaults
-and remaining questions are in the plan (SSO direction, Nextcloud private
-calendar migration, Azure app registration, shared/family mailboxes, provider
-defaults).
+with storage/rag/telemetry and calendar. A planning check (2026-12-20) found
+MailCow/SOGo currently uses MailCow's built-in local mailbox authentication;
+MailCow supports generic OIDC/Keycloak/LDAP for SSO. Identity currently has no
+MailCow configuration or linked users yet. Working defaults and remaining
+questions are in the plan (SSO direction, Nextcloud private calendar migration,
+Azure app registration, shared/family mailboxes, provider defaults).
 
 ### Entity protection hardening (execution + identity)
 

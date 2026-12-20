@@ -494,7 +494,7 @@ Phase 9: Tests + verify - unit tests for visibility, phase advice, Beloved Suppo
 
 Run: `python3 scripts/check_text_chars.py`
 
-Commit: one commit "Health: period tracker research and Cycle sub-page plan" containing only `docs/design/CYCLE_TRACKER.md`, author `JMiahMan <jeremiah@sumemail.com>`, no Co-Authored-By. Do NOT push.
+Commit: one commit "Health: period tracker research and Cycle sub-page plan" containing only `docs/design/CYCLE_TRACKER.md`, author `JMiahMan <noreply@example.com>`, no Co-Authored-By. Do NOT push.
 
 ## Summary
 

@@ -30,15 +30,14 @@ a complete, private, first-class family platform:
    first, not force re-creation.
 2. **Jarvis Identity is the user/auth authority.** Identity maps Jarvis users
    to MailCow accounts and stores/references encrypted credentials and
-   provider settings. Live instance inspection (2026-12-20) found MailCow/SOGo
-   currently authenticates through MailCow's local mailbox-password path
-   (SQL-backed SOGo view + nginx/mailcowauth); MailCow itself supports
-   configuring `generic-oidc`, `keycloak`, or `ldap` auth sources. Working
-   target: configure MailCow `generic-oidc` to Jarvis Identity OAuth2/OIDC
-   where feasible, with sealed server-side credentials/session launch as the
-   fallback; IMAP/SMTP continue to use MailCow mailbox/app passwords. P0
-   verifies the live DB `identity_provider` setting with MailCow admin access
-   before enabling SSO.
+   provider settings. A planning check confirmed MailCow/SOGo currently uses
+   MailCow's built-in local mailbox authentication. MailCow supports
+   configuring external identity providers (including generic OIDC, Keycloak,
+   and LDAP). Working target: configure MailCow `generic-oidc` to Jarvis
+   Identity OAuth2/OIDC where feasible, with sealed server-side
+   credentials/session launch as the fallback; IMAP/SMTP continue to use
+   MailCow mailbox/app passwords. P0 verifies the deployed identity-provider
+   configuration with MailCow admin access before enabling SSO.
 3. **Manage MailCow from Jarvis.** Jarvis Admin must be able to configure
    MailCow (mailboxes, aliases/forwards, quotas, enable/disable, password
    reset/provisioning), read logs, and apply spam/quarantine policies with
@@ -74,9 +73,9 @@ a complete, private, first-class family platform:
 | Area | What exists today | Gap |
 |---|---|---|
 | Mail service | `services/email/main.py` is a stub with no FastAPI app, Dockerfile, or compose entry; `services/gateway/email_routes.py` proxies `/api/user/...` and send/test calls that currently 404 | No usable mail service, client, or MailCow management API |
-| Identity fields/seeding | `User` has `mailcow_url`, `mailcow_api_key_enc`, `mail_user`, `mail_pass_enc`, `mailcow_address`/`mail_address`; `seed.py` maps `MAIL_URL`, `MAIL_ADMIN_URL`, `MAIL_ADMIN`, encrypted `MAIL_PASS`, and per-user `MAIL_USER`/`MAIL_USER_PASS` | No provider/account model or MailCow management/link lifecycle; the deployed `.205` Identity DB currently has no MailCow settings and 0 populated MailCow fields across its 9 users, so bootstrap config/discovery is required |
+| Identity fields/seeding | `User` has `mailcow_url`, `mailcow_api_key_enc`, `mail_user`, `mail_pass_enc`, `mailcow_address`/`mail_address`; `seed.py` maps `MAIL_URL`, `MAIL_ADMIN_URL`, `MAIL_ADMIN`, encrypted `MAIL_PASS`, and per-user `MAIL_USER`/`MAIL_USER_PASS` | No provider/account model or MailCow management/link lifecycle; the current Identity data has no MailCow settings or linked users yet, so bootstrap config/discovery is required |
 | MailCow discovery | `services/identity/main.py` queries MailCow with `GET {mailcow_url}/api/v1/mailbox` and `Authorization: Token <key>`, maps local-part to existing users, and can set `mail_user`/`mailcow_address`; Admin discovery import exists | Verify actual MailCow API version/headers (standard API commonly uses `X-API-Key` and `/api/v1/get/mailbox/all`, `/api/v1/add/mailbox`); add link/adopt, create, and management flows |
-| Live MailCow/SOGo instance | Inspected 2026-12-20: MailCow and Nextcloud AIO are installed on the household cloud host; SOGo/Nginx/Dovecot currently use MailCow local mailbox-password auth (SQL view + nginx `auth_request` -> `mailcowauth.php` + Dovecot Lua passdb); no file-level OIDC/SAML/LDAP config is live | MailCow source supports `generic-oidc`, `keycloak`, and `ldap` via its `identity_provider` table; P0 must verify the live DB setting with MailCow admin access, test the live API headers/endpoints, and configure SSO or sealed-credential fallback |
+| MailCow/SOGo deployment | A planning check confirmed MailCow and Nextcloud are deployed for the household; MailCow/SOGo currently uses built-in local mailbox authentication with no external OIDC/SAML/LDAP provider observed | MailCow supports generic-oidc, keycloak, and ldap via its identity-provider settings; P0 must verify the deployed configuration with admin access, confirm API compatibility, and configure SSO or sealed-credential fallback |
 | Login/SSO | Identity issues OAuth2 authorization codes (PKCE, S256), 15-minute JWTs, and `/api/oauth/userinfo` for HomeHub, Music Assistant, Curator, and Alpaca (`docs/UNIFIED_LOGIN.md`) | No MailCow/SOGo client registration or configured SSO path yet; live MailCow/SOGo is currently local SQL/proxy auth |
 | Notification SMTP | `services/email/main.py` templates and `/api/email/settings`, test/send routes exist for notifications only | Separate from the full mail client/managed mailbox platform; unused stubs must be replaced or retired |
 | Frontend | No Mail app or mail components in Jarvis UI | Build full Jarvis Email Client + Admin MailCow console + automation/insights UI |
@@ -120,19 +119,17 @@ One provider interface supports:
   links to matching Jarvis users; admins can confirm/link, ignore, or create a
   missing mailbox on demand. Never silently delete a mailbox or reassign an
   existing address; deactivate/disable is the normal removal path.
-- **SSO/login:** live inspection found MailCow/SOGo currently uses MailCow's
-  local mailbox-password path (SQL-backed SOGo user view with
-  `SOGoTrustProxyAuthentication=YES`, nginx `auth_request /sogo-auth-verify`
-  -> `mailcowauth.php`, Dovecot Lua passdb). MailCow code supports
-  `generic-oidc`, `keycloak`, and `ldap` via its `identity_provider` table;
-  no file-level OIDC/SAML/LDAP config is live. Working target: configure
-  MailCow `generic-oidc` to Jarvis Identity OAuth2/OIDC where feasible;
-  otherwise use Identity-managed sealed credentials and a server-side
-  authenticated launch/session for SOGo webmail while Jarvis Email Client APIs
-  authenticate through Identity API keys/OAuth. IMAP/SMTP continue to use
-  MailCow mailbox/app passwords. P0 verifies the live DB
-  `identity_provider`/mailbox `authsource` setting with MailCow admin access
-  before switching any user.
+- **SSO/login:** a planning check found MailCow/SOGo currently uses MailCow's
+  built-in local mailbox-password authentication; no external OIDC/SAML/LDAP
+  provider was observed. MailCow supports configuring `generic-oidc`,
+  `keycloak`, and `ldap` as external identity providers. Working target:
+  configure MailCow `generic-oidc` to Jarvis Identity OAuth2/OIDC where
+  feasible; otherwise use Identity-managed sealed credentials and a
+  server-side authenticated launch/session for SOGo webmail while Jarvis Email
+  Client APIs authenticate through Identity API keys/OAuth. IMAP/SMTP continue
+  to use MailCow mailbox/app passwords. P0 verifies the deployed
+  identity-provider and mailbox auth settings with admin access before
+  switching any user.
 - **Credentials:** MailCow admin API key, per-user IMAP/SMTP/CalDAV credentials,
   and Outlook tokens are encrypted at rest, never returned to clients, never
   logged, and rotatable. Existing seed variables remain supported; provider
@@ -240,14 +237,12 @@ across web/Android/desktop where practical:
 
 ## Delivery phases
 
-- **P0 - audit and account linking:** verify live MailCow API version/headers
-  (`GET /api/v1/get/mailbox/all` + `X-API-Key` candidate vs current code's
-  `/api/v1/mailbox` + `Authorization: Token`) and admin access; verify live
-  MailCow `identity_provider`/mailbox `authsource` DB setting; configure/link
-  Identity OAuth2/OIDC as the MailCow `generic-oidc` SSO candidate (or document
-  and implement the sealed-credential fallback); bootstrap MailCow base
-  URL/API key into Identity (none configured in the deployed Identity DB yet);
-  define account provider model and encrypted secret storage; link/adopt
+- **P0 - audit and account linking:** verify MailCow API version/headers and
+  admin access; verify the deployed MailCow identity-provider/mailbox auth
+  settings; configure/link Identity OAuth2/OIDC as the MailCow `generic-oidc`
+  SSO candidate (or document and implement the sealed-credential fallback);
+  bootstrap MailCow base URL/API key into Identity (none configured in Identity
+  yet); define account provider model and encrypted secret storage; link/adopt
   existing MailCow mailboxes; add connection health checks and tests.
 - **P1 - read-only mail foundation:** new mail service skeleton + provider
   contract; MailCow IMAP/SMTP read-only inbox/folders/message/attachment;
@@ -271,18 +266,15 @@ across web/Android/desktop where practical:
 
 Working defaults accepted 2026-12-20 pending exceptions from the household:
 
-1. **MailCow auth/SSO — resolved direction (live inspected):** the live
-   MailCow/SOGo currently uses MailCow's local mailbox-password path
-   (SQL-backed SOGo view `_sogo_static_view` with `SOGoTrustProxyAuthentication=YES`,
-   nginx `auth_request /sogo-auth-verify` -> `mailcowauth.php`, Dovecot Lua
-   passdb); no file-level OIDC/SAML/LDAP config is live. MailCow source
-   supports `generic-oidc`, `keycloak`, and `ldap` via its `identity_provider`
-   table and mailbox `authsource`. Target: configure MailCow `generic-oidc` to
-   Jarvis Identity OAuth2/OIDC SSO where feasible; fallback is sealed
-   server-side credentials + Identity-authenticated Jarvis Email Client
-   (optional authenticated SOGo launch), with IMAP/SMTP using mailbox/app
-   passwords. P0 must verify the live DB `identity_provider` setting with
-   MailCow admin access before enabling SSO.
+1. **MailCow auth/SSO — resolved direction:** MailCow/SOGo currently uses
+   MailCow's built-in local mailbox authentication; no external
+   OIDC/SAML/LDAP provider was observed. MailCow supports `generic-oidc`,
+   `keycloak`, and `ldap` as external identity providers. Target: configure
+   MailCow `generic-oidc` to Jarvis Identity OAuth2/OIDC SSO where feasible;
+   fallback is sealed server-side credentials + Identity-authenticated Jarvis
+   Email Client (optional authenticated SOGo launch), with IMAP/SMTP using
+   mailbox/app passwords. P0 must verify the deployed identity-provider setting
+   with MailCow admin access before enabling SSO.
 2. **Admin mutation scope:** start with mailbox lifecycle (link/adopt, quota,
    display name, aliases/forwards, enable/disable, password reset,
    create-on-link); keep domain/DNS/TLS changes in MailCow admin UI and
