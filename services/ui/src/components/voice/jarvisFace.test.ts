@@ -4,6 +4,7 @@ import {
   FACE_STATES,
   faceFor,
   faceStateFor,
+  reactionForOutcome,
   levelToUnit,
   thinkingDot,
   voiceBar,
@@ -158,6 +159,40 @@ describe('jarvisFace', () => {
     expect(faceStateFor('thinking', 'happy')).toBe('thinking');
     expect(faceStateFor('speaking', 'happy')).toBe('speaking');
     expect(faceStateFor('listening', 'error')).toBe('error');
+  });
+
+  it('maps turn outcomes to calm/error reactions (local AI offline is not an error face)', () => {
+    // Genuine success (including fast-path success) gets a happy flourish.
+    expect(reactionForOutcome('success')).toBe('happy');
+    // Local AI offline / probing / unavailable is a calm limitation, not danger.
+    expect(reactionForOutcome('offline')).toBeNull();
+    // Genuine failures/danger keep the apologetic error face.
+    expect(reactionForOutcome('error')).toBe('error');
+  });
+
+  it('keeps wake/listening/thinking/idle calm when local AI is offline or probing', () => {
+    // AI offline/probing must not force the error (red/amber) face during normal states.
+    const calm = [null, reactionForOutcome('offline')] as const;
+    for (const reaction of calm) {
+      expect(faceStateFor('listening', reaction)).toBe('listening'); // wake/listening
+      expect(faceStateFor('thinking', reaction)).toBe('thinking');   // processing
+      expect(faceStateFor('idle', reaction)).toBe('idle');           // idle
+      expect(faceStateFor('speaking', reaction)).toBe('speaking');   // speaking
+    }
+  });
+
+  it('shows normal success flow and only uses error face for genuine danger', () => {
+    // Fast-path or normal success after processing: calm idle then happy flourish.
+    expect(faceStateFor('thinking', reactionForOutcome('success'))).toBe('thinking');
+    expect(faceStateFor('idle', reactionForOutcome('success'))).toBe('happy');
+
+    // Offline general-question fallback: calm limitation, no red/error face.
+    expect(faceStateFor('idle', reactionForOutcome('offline'))).toBe('idle');
+    expect(faceStateFor('thinking', reactionForOutcome('offline'))).toBe('thinking');
+
+    // Genuine error/danger.
+    expect(faceStateFor('idle', reactionForOutcome('error'))).toBe('error');
+    expect(faceStateFor('listening', reactionForOutcome('error'))).toBe('error');
   });
 
   it('reads a microphone level as 0..1 and shrugs off nonsense', () => {

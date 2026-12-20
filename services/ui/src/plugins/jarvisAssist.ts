@@ -1,5 +1,5 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
-import { api } from '../services/api';
+import { api, isLocalAiOfflineError, localAiOfflineMessage } from '../services/api';
 
 /**
  * The phone's own voice assistant, as the native side sees it.
@@ -25,6 +25,8 @@ export interface AssistEvent {
   type: 'state' | 'level' | 'partial' | 'transcript' | 'sentence' | 'reply' | 'error' | 'status';
   text?: string;
   level?: number;
+  /** Machine-readable reason (e.g. local_ai_offline) so the UI can style limitations calmly. */
+  code?: string;
 }
 
 export type AssistState = 'idle' | 'listening' | 'thinking' | 'speaking';
@@ -408,7 +410,12 @@ export async function askJarvis(text: string, userId?: string): Promise<void> {
       turnAbort === controller
       && !(error instanceof DOMException && error.name === 'AbortError')
     ) {
-      emit({ type: 'error', text: error instanceof Error ? error.message : 'That did not work.' });
+      if (isLocalAiOfflineError(error)) {
+        // Local AI is offline: a calm limitation, not a real error (no red face).
+        emit({ type: 'error', text: localAiOfflineMessage(error), code: 'local_ai_offline' });
+      } else {
+        emit({ type: 'error', text: error instanceof Error ? error.message : 'That did not work.' });
+      }
     }
   } finally {
     if (turnAbort === controller) {
@@ -479,7 +486,11 @@ async function finishTurn(blob: Blob, covered: number) {
     await askJarvis(text, askingUser);
   } catch (error) {
     if (seq === turnSeq) {
-      emit({ type: 'error', text: error instanceof Error ? error.message : 'That did not work.' });
+      if (isLocalAiOfflineError(error)) {
+        emit({ type: 'error', text: localAiOfflineMessage(error), code: 'local_ai_offline' });
+      } else {
+        emit({ type: 'error', text: error instanceof Error ? error.message : 'That did not work.' });
+      }
     }
   } finally {
     if (seq === turnSeq) {

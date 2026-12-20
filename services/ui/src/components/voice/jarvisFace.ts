@@ -320,6 +320,22 @@ export function faceStateFor(
   return state;
 }
 
+/** Outcome of a voice/chat turn, used to pick a face reaction. */
+export type AssistOutcome = 'success' | 'offline' | 'error';
+
+/**
+ * Map a finished turn outcome to a face reaction.
+ *
+ * Local-AI offline is a calm limitation (no red/error face) — the banner and
+ * the spoken message carry the explanation. Only genuine failures/danger use
+ * the error face.
+ */
+export function reactionForOutcome(outcome: AssistOutcome): 'happy' | 'error' | null {
+  if (outcome === 'success') return 'happy';
+  if (outcome === 'offline') return null;
+  return 'error';
+}
+
 /** Clamp a finished expression into its documented ranges. Pure, for ports. */
 export function bounded(expression: JarvisExpression): JarvisExpression {
   return {
