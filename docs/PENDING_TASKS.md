@@ -165,6 +165,31 @@ captured positives/negatives. Owner: gateway + training box.
 
 ## P1 — family, faith, marriage, kids
 
+### Android replacement suite: local-first apps with a Biblical worldview (Android + gateway + ui + new services)
+
+Umbrella initiative (`docs/ANDROID_REPLACEMENT_PLAN.md`, updated 2026-12-20):
+replace the data-harvesting apps the family depends on with first-party,
+local-first Jarvis replacements that are as good or better and designed from a
+Biblical worldview. Categories: notes, mail, audio assistant, chat, games,
+cloud storage/files, music/media storage and playback, books, podcasts,
+creation/playing, programming, graphic editing, 3D modeling/printing, R&D,
+writing, Biblical research/study, and adjacent household apps.
+
+What can be done: build shared local-first primitives once (encrypted on-device
+store, outbox/sync/conflict engine, open-format import/export, search/RAG,
+Android share/widget/document-provider/background primitives, identity/roles/
+Guardian hooks), then replace categories in phases: phase 0 decisions/rubric,
+phase 1 Notes/Chat/Assistant/Storage/Bible offline, phase 2 Books/Podcasts/
+Media/Writing/Study/Mail, phase 3 Graphic editing/Creation/Programming/3D/R&D,
+phase 4 Games/adjacent apps/hardening. Each replacement must pass the parity/
+import-export/offline/performance/Android-integration/security/Guardian/
+worldview/test-doc gate before being called a replacement. Decisions open:
+product shape/packaging, sync ownership/technology, retiring Nextcloud, mail
+scope, external content legality, quality baseline/priorities, worldview
+review governance, AI inference boundaries, Android native scope, games scope,
+creation/3D/programming depth, R&D scope, metrics/rollout. Owner: Android + ui
++ gateway + identity + new domain services + existing services.
+
 ### Faith & Biblical worldview (bible + execution + gateway)
 
 - Bible intent routing (phase 7 of `docs/BIBLE_STUDY.md`) so voice asks reach

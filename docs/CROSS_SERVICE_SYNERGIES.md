@@ -291,6 +291,33 @@ phase 4 global voice and calls, and phase 5 signing/updates/release.
 Keep one shared UI and server contract; no forked desktop pages, no hardcoded
 household values, and no duplicate updater between client and Guard.
 
+## 16. Android replacement suite → local-first store/sync → hub services → Guard/voice/family
+
+**Services:** Android (Capacitor + native modules), ui, gateway, identity,
+storage, execution, rag, telemetry, new domain services (notes/chat/mail/books/
+video etc.), existing media/Bible/workspace services.
+
+**Already wired:** the React/Capacitor Android app with native voice assistant/
+wake word, push, background media hand-off, widgets, Health Connect, screen-time/
+Guard/Device Owner, offline drafts/outbox/cache/relay primitives, existing
+self-hosted services (HomeHub, Bible, family hub/games, Workspace Studio, RAG,
+telemetry, media integrations), roles/Guardian/export/key rotation.
+
+**Missing:** a shared local-first encrypted store + outbox/sync/conflict engine
+and Android DocumentsProvider/backups; native replacements for Nextcloud Notes/
+Talk/files and the dead mail stub; full offline libraries for books/media/
+podcasts/Bible; creation/graphics/3D/programming/R&D/writing apps; and the
+parity/import-export/quality/worldview gate for each category. See
+[ANDROID_REPLACEMENT_PLAN.md](ANDROID_REPLACEMENT_PLAN.md) for the portfolio
+map and phases.
+
+**Next step:** decide product shape, sync ownership/technology, the first three
+replacements and the worldview rubric (phase 0), then phase 1 daily essentials
+(Notes, Family Chat, Assistant hardening, Storage/files, Bible offline). Keep
+data local-first and exportable, household-hosted by default, no third-party
+tracking, no hardcoded household values, and integrate with screen-time/Guard/
+quiet-hours/roles rather than building a separate silo.
+
 ---
 
 ## How to pick from this list
