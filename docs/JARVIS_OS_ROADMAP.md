@@ -448,8 +448,14 @@ data apps no longer depend on third-party clouds.
 - Encrypted local store, outbox/sync/conflict engine, attachment/cache rules,
   Android document provider/backup, open import/export framework.
 - Native notes + storage/files + family chat local cache; migrate Notes/Talk/
-  files off Nextcloud according to the migration decision; mail finish/remove
-  decision executed.
+  files off Nextcloud according to the migration decision; Jarvis Mail
+  platform built per [MAIL_PLATFORM_PLAN.md](MAIL_PLATFORM_PLAN.md) (MailCow
+  account linking/admin, first-class Email Client, IMAP/SMTP, Outlook Graph,
+  automations, opt-in insights) replacing the dead email stub.
+- Calendar access policy + provider-neutral private calendars implemented per
+  [CALENDAR.md](CALENDAR.md): Skylight family/profile permissions, Nextcloud/
+  MailCow SOGo/Outlook Graph private connectors, cross-source dedupe, Daily
+  Brief shared-scope filtering.
 - Books/podcasts/media offline downloads and Bible full offline library on
   mobile; subscription/progress sync.
 - Local search/index with permission filtering on device, syncing with the
@@ -595,6 +601,7 @@ roadmap view of how areas need to mature.
 | Media (music/books/podcasts/radio) | L2 (functional; phase 8/9 release + offline gaps) | Real-device checks, phase 9, cross-device handoff/offline | L3 M1, L4 M4 |
 | Bible study & devotion | L2 (rich service; gateway/offline gaps) | Proxy parity, offline library, devotion rhythm | L3 M1-M2 |
 | Family hub, chat, notes, calendar, collaboration | L1-L2 (Talk/Nextcloud dependencies; meeting/chat gaps) | Native chat/notes decision & walking slice, Beloved split | L3 M2-M3 |
+| Mail platform (MailCow / Email Client / IMAP/SMTP / Outlook Graph) | L0 (dead stub; Identity MailCow fields/discovery only) | MailCow/Identity audit + link existing accounts, read-only Mail app, full client/admin/automation/opt-in insights per [MAIL_PLATFORM_PLAN.md](MAIL_PLATFORM_PLAN.md) | L3 M2-M3, L4 M4 |
 | Shared family brain / RAG / memory | L1 (indexes exist; no scoped context product) | Source registry + permission-scoped retrieval + citations | L3 M2 |
 | Local-first store/sync/app suite | L0-L1 (partial caches/outbox; no shared core) | Shared encrypted store, outbox/sync, import/export | L3 M3 |
 | Workspace / Raven / programming / R&D | L2 (strong studio/agent; sharing/mobile/export gaps) | Sharing model, local-first projects, cost/citation UI | L3 M4 |
@@ -644,9 +651,13 @@ tests and doc updates before starting.
 8. **M3.1 Local-first core:** encrypted local store + outbox/sync/conflict +
    import/export framework, with Notes and Talk/files migration spikes proving
    the round trip.
-9. **Parallel M0/M5 track:** run the Windows client+Guard and Android Guard
-   slices continuously so the managed-device platform matures alongside the
-   software platform; no child PC depends on an unsigned or unverified build.
+9. **M2.3 Mail platform + calendar contract:** audit MailCow API/auth + Identity
+   SSO/linking of existing accounts, ship read-only Mail app shell/API, and
+   implement the Track A calendar permission/provider contract per
+   [MAIL_PLATFORM_PLAN.md](MAIL_PLATFORM_PLAN.md) and [CALENDAR.md](CALENDAR.md).
+10. **Parallel M0/M5 track:** run the Windows client+Guard and Android Guard
+    slices continuously so the managed-device platform matures alongside the
+    software platform; no child PC depends on an unsigned or unverified build.
 
 ## 7. Decisions that unblock the roadmap
 
@@ -658,7 +669,7 @@ the relevant plan or an ADR before the dependent milestone starts.
 | Shared family brain scope, source inclusion, retention, and AI provider policy | Determines what is indexed, cited, remembered, deleted, and sent to external models | Deny-by-default for private spaces (journals, Beloved, private health/child data); explicit opt-in per source; citations and local-model-first policy |
 | Local-first storage/sync technology and product shape | Shapes every new app, offline behavior, and migration path | Start with shared core + modular app surfaces on stock Android; encrypted local store + outbox/replication over adopting a heavy sync platform; write an ADR with a spike |
 | Native chat/notes build and Nextcloud retirement order | Blocks family collaboration migration and shared notes/data | Decide import scope + compatibility-provider window; migrate Notes/Chat/Files first; retire Talk routes only after parity checks |
-| Mail scope | Dead email stub and ambiguous effort | Decide finish-or-remove early; if building, start with local encrypted archive + IMAP/SMTP client over self-hosted mail server, or explicitly defer |
+| Mail platform scope (resolved 2026-12-20) | Was dead email stub and ambiguous effort; now blocks client/calendar/automation work | Build MailCow-first Jarvis Mail platform: Identity linking/auth, existing-account adoption, parent/admin management/logs/spam, first-class Jarvis Email Client frontend, generic IMAP/SMTP, cloud Outlook/Exchange Online Graph OAuth2 (no on-prem/EWS), automations, opt-in private insights; see [MAIL_PLATFORM_PLAN.md](MAIL_PLATFORM_PLAN.md) |
 | Windows suite shell and Guard v1 mandatory protections | Blocks Windows client+Guard architecture and phase ordering | Run a short Tauri vs .NET/WebView2 spike with the existing Guard/installer in mind; keep Guard mandatory in v1; sign and verify on a real PC before rollout |
 | Video/platform sources, caching quotas, and legal posture | Blocks Video app build and storage planning | Public-platform adapter allowlist, user-requested cache only, safe-search/age screening, quota/LRU/pin policy, no DRM/paid bypass |
 | Worldview review governance and per-household configurability | Needed to ship content/creation/study surfaces without hardcoding one household's values | Parent/admin review rubric per `JARVIS_OS.md`, configurable household settings, automated content checks + manual sign-off |

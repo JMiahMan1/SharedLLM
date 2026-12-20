@@ -51,7 +51,8 @@ edit it by hand.
 - `docs/PLANT_CARE.md`: Garden hub (deployed, Phases 0-8): species-specific houseplant care, personal plant names, kitchen herbs, family-sized outdoor garden planner, harvest-driven recipes, food preservation & Put-Up Pantry, weather automation, and opt-in Home Hub sensors/valves
 - `docs/APP_VETTING.md`: App vetting on children's devices: installed apps, public Play listing and review lookups, Common Sense Media, the local review, the security scan (stalkerware, sideloads, risky access), the MalwareBazaar check, age policy, notices
 - `docs/NOTES.md`: Keep-style notes over Nextcloud markdown (and the Recipes cookbook)
-- `docs/CALENDAR.md`: merged Nextcloud/Skylight/iCal agenda, windows, repeats, edit by UID
+- `docs/CALENDAR.md`: merged Nextcloud/Skylight/iCal agenda, windows, repeats, edit by UID, and planned Jarvis OS access policy/provider-neutral private calendars
+- `docs/MAIL_PLATFORM_PLAN.md`: MailCow-first Jarvis Mail platform - Identity auth/account linking, first-class Jarvis Email Client frontend (MailCow, IMAP/SMTP, cloud Outlook/Exchange Online Graph OAuth2; no on-prem EWS), admin logs/spam policies, automations, and opt-in private insights; open decisions
 - `docs/ARCADE_INTEGRATION.md`: Alpaca arcade games in the Family hub
 - `docs/ENTITY_PROTECTION.md`: locking Home Assistant entities to admins and chosen users
 - `docs/ROLES.md`: roles and permissions short of admin, and devices shared by several users

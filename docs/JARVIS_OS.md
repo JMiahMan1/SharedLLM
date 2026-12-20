@@ -189,7 +189,7 @@ it is a starting inventory, not a claim that every item is complete.
 | Category | What Jarvis has today | Where data lives now / dependency | Main replacement work |
 |---|---|---|---|
 | **Notes** | Keep-style notes UI, checklists, rich text, attachments, versions, sharing, offline drafts/outbox (`docs/NOTES.md`, `handlers/note.py`) | Markdown/files in **Nextcloud** over WebDAV | Native notes service + local-first Android store/sync, import from Nextcloud/Keep/etc., export, search/RAG, sharing/reminders without Nextcloud dependency |
-| **Mail** | Dead stub: `services/email/main.py` has no app/Dockerfile/compose; gateway `/api/user/...` proxies 404 (`PENDING_TASKS.md`) | None usable today | Decide scope (see decisions); build local archive + IMAP/SMTP client/agent (or self-hosted mail stack) with encrypted local search, import/export, attachments, spam/phishing protections, family accounts/aliases, no tracking; replace dead stub |
+| **Mail** | Dead email stub (`services/email/main.py` has no app/Dockerfile/compose; gateway `/api/user/...` proxies 404); Identity already has MailCow URL/API key/mailbox fields + discovery; household MailCow server already has most users' accounts (`docs/MAIL_PLATFORM_PLAN.md`) | Core mail server is **MailCow** (existing accounts); no Jarvis mail service/client/admin UI yet | Build MailCow-first Jarvis Mail platform: link/adopt and manage accounts via Jarvis Identity, first-class **Jarvis Email Client** frontend, generic IMAP/SMTP, cloud Outlook/Exchange Online via Microsoft Graph OAuth2 (no on-prem/EWS), parent/admin MailCow config/logs/spam policies, mail automations, opt-in owner-scoped insights; replace dead stub; see `MAIL_PLATFORM_PLAN.md` |
 | **Audio assistant** | Phone voice assistant (listen/speak/transcribe), on-device wake word, AssistService/VoiceInteractionService, voiceprint, local STT/TTS options, gateway fast paths, HomeHub satellites (`docs/VOICE_PHONE.md`, `docs/VOICE_RECOGNITION.md`) | Audio processed locally/hub; weather uses public Open-Meteo unless self-hosted; some inference may use Alpaca fallback | Harden fully local/offline assistant paths and app actions, self-hosted defaults for weather/search, explicit outbound-provider controls, continuous improvement of on-device wake/VAD/TTS, phone control center for Jarvis actions |
 | **Chat** | Family chat over Nextcloud Talk; Beloved E2EE couple chat; offline BLE mesh hand-off; calls/games/announcements; plan to replace Talk (`docs/FAMILY_CHAT_PLAN.md`) | **Nextcloud Talk** for family chat; private chat sealed separately | Build native internal chat service modeled on Beloved's architecture, local-first cache/sync, migrate Talk history/media or decide import scope, remove Beloved from family chat into its own parents-only app, preserve every feature/UI improvement |
 | **Games** | Arcade shelf/live rooms/party TV stage via external arcade service; family trivia/Bible trivia/memory/game nights; Workspace Studio single-file game creation; Android game shortcuts (`docs/ARCADE_INTEGRATION.md`, `FEATURE_MAP.md`) | Arcade catalogue lives in separate arcade repo; game state in gateway/Redis; family games in execution | Self-hosted offline/local family game library, first-party educational/worldview games, local save data/export, kid-safe content/age policy, no ads/loot boxes/gambling, screen-time/Guardian hooks, keep party/TV modes |
@@ -331,8 +331,11 @@ cross-service use cases, milestones M0-M5, and L0-L4 feature maturity.
 - **Biblical research & study:** full offline library, original languages,
   commentaries, sermon notes, local study help with citations and family
   sharing.
-- **Mail:** build the decided scope (local archive + IMAP/SMTP client/agent or
-  self-hosted mail stack) with import/export/search and family accounts.
+- **Mail:** build the MailCow-first Jarvis Mail platform and first-class
+  Email Client frontend per [MAIL_PLATFORM_PLAN.md](MAIL_PLATFORM_PLAN.md):
+  Identity account linking/manage, MailCow admin/logs/spam, generic IMAP/SMTP,
+  cloud Outlook/Exchange Online via Graph OAuth2, automations, opt-in private
+  insights, import/export/search, family accounts.
 
 ### Phase 3 - creation, programming, R&D, and 3D
 
@@ -357,7 +360,7 @@ cross-service use cases, milestones M0-M5, and L0-L4 feature maturity.
   battery audits, real-device matrix, retire legacy provider routes/config only
   after parity and migration checks.
 
-## Decisions still open
+## Decisions and resolved choices
 
 1. **Android product shape:** is this a suite of Jarvis apps/entry points on
    stock Android (with the existing Capacitor app + Device Owner/Guard, widgets,
@@ -381,11 +384,13 @@ cross-service use cases, milestones M0-M5, and L0-L4 feature maturity.
    Calibre/WebDAV, storage provider, calendar, contacts) do we replace first,
    and do we keep Nextcloud as an optional compatibility provider or remove it
    completely after migration? What data migration path is mandatory?
-6. **Mail scope:** local-first mail client + encrypted archive syncing to the
-   household's existing accounts over IMAP/SMTP, or also a self-hosted mail
-   server/domain/alias system? Is mail only for parents/adults or also kids?
-   How are spam/phishing, attachments, and family/child safety handled? The
-   current dead email stub must be finished or removed regardless.
+6. **Mail scope (resolved 2026-12-20):** MailCow is the core household email
+   server with existing accounts linked/adopted through Jarvis Identity; build
+   a first-class Jarvis Email Client frontend plus generic IMAP/SMTP and cloud
+   Outlook/Exchange Online via Microsoft Graph OAuth2 (no on-prem Exchange/EWS),
+   parent/admin MailCow config/logs/spam controls, automations, and opt-in
+   owner-scoped insights. The dead email stub is replaced as part of this
+   platform. Details and remaining questions: [MAIL_PLATFORM_PLAN.md](MAIL_PLATFORM_PLAN.md).
 7. **Content sources and legality:** which external sources are allowed
    (podcast RSS, video platforms via yt-dlp, Bible translations with licenses,
    book imports, streaming-service imports)? How do we respect copyrights/DRM,

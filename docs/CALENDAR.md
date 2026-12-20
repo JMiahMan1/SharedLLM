@@ -5,6 +5,57 @@ subscriptions. Route `/calendar` (`services/ui/src/pages/Calendar.tsx` →
 `components/calendar/CalendarApp.tsx`); the dashboard `UpcomingEventsWidget`
 reads the same endpoint.
 
+## Jarvis OS calendar model and access policy (Track A, planned)
+
+Jarvis OS treats calendars as a mix of shared family views and owner-only
+private calendars, enforced server-side and mapped to Identity users. This
+model is the target contract for Daily Brief and calendar work; the current
+code below implements reads/writes across Nextcloud, Skylight, and iCal but
+does not yet enforce all of these permissions or dedupe across feeds.
+
+### Sources and aggregation
+
+- **Skylight is the primary aggregate family view.** It can contain multiple
+  feeds: the household family calendar, member/profile calendars or categories,
+  and external feeds such as Google or subscribed iCal calendars. Preserve
+  source metadata (feed/calendar, profile/category, integration, read-only
+  capability) on every entry.
+- **Nextcloud calendars and iCal subscriptions** are additional sources. Some
+  calendars are private (see below); configured source priority drives default
+  selection and duplicate resolution (no hardcoded priority).
+- **Private calendars are provider-neutral.** A user's private calendar can be
+  backed by Nextcloud CalDAV, MailCow/SOGo CalDAV, or Outlook/Graph (for cloud
+  Exchange/Outlook accounts), with per-user provider settings and encrypted
+  credentials/tokens in Identity. Existing MailCow accounts should be reusable.
+- **Daily Brief** aggregates all enabled household-visible sources, collapses
+  duplicate/near-duplicate events using source labels and configured priority,
+  shows today + upcoming events, and warns on stale/unavailable sources. It is
+  read-only in the brief. Shared brief output must never include private
+  calendars; a personal addendum may read the owner's private calendar only in
+  the owner's private scope/device and must not be read aloud on shared
+  speakers.
+
+### Access matrix (target)
+
+| Entry/calendar type | View | Edit/delete |
+|---|---|---|
+| Household family calendar (e.g. "The Summers") | Everyone in the household | Parents/admins only |
+| Member/profile entries (e.g. a child's name mapped from Skylight profile/category) | Everyone in the household | The mapped Identity user and parents/admins |
+| External feeds inside Skylight (Google/iCal/etc.) | Household by default, or per-feed parent visibility setting | Read-only unless the upstream provider supports writes and a parent allows it |
+| Personal private calendar (Nextcloud, MailCow/SOGo, Outlook Graph) | Owner only; never exposed to parents/admins or shared brief | Owner only |
+
+- Map Skylight profile/category labels to Identity users dynamically through
+  existing Skylight member/name mapping (`services/gateway/skylight_scope.py`,
+  `skylight_name`) - never hardcode household names. The household/family
+  label resolves to the shared family calendar policy; unmapped profiles stay
+  view-all/edit-parent-admin until mapped.
+- Parents/admins use the existing role convention. Gateway/execution responses
+  attach `can_edit`/`can_delete`/`read_only_reason` capabilities and enforce
+  them server-side on writes; UI hiding alone is not enforcement.
+- Open confirmation: whether private calendars remain strictly owner-only with
+  no parent/admin content access (recommended and assumed yes), and whether
+  existing Nextcloud private calendars need migration/import into MailCow/SOGo.
+
 ## Path
 
 | Piece | Where |
