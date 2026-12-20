@@ -29,6 +29,20 @@ public class DropInPlugin extends Plugin {
     @Override
     public void load() {
         instance = this;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
+                && getActivity() != null
+                && DropInCall.enabled(getContext())) {
+            boolean missingMic = getPermissionState("microphone") != PermissionState.GRANTED;
+            boolean missingPhone = getPermissionState("phone") != PermissionState.GRANTED;
+            if (missingMic && missingPhone) {
+                getActivity().requestPermissions(
+                        new String[]{Manifest.permission.RECORD_AUDIO, Manifest.permission.READ_PHONE_NUMBERS}, 0x0D1D);
+            } else if (missingMic) {
+                getActivity().requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 0x0D1D);
+            } else if (missingPhone) {
+                getActivity().requestPermissions(new String[]{Manifest.permission.READ_PHONE_NUMBERS}, 0x0D1D);
+            }
+        }
     }
 
     @Override
