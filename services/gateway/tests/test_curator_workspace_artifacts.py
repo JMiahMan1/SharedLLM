@@ -124,7 +124,7 @@ class TestSanitization:
         assert out == "a b c"
         long_out = ca.sanitize_text("z" * 500, limit=100)
         assert len(long_out) == 100
-        assert long_out.endswith("…")
+        assert long_out.endswith("...")
 
     def test_non_string_values(self):
         assert ca.sanitize_text(None) == ""
