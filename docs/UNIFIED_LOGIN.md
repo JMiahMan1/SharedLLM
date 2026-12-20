@@ -100,6 +100,15 @@ Redirect matching is exact, with two documented exceptions:
   time).
 * An RFC 8252 loopback registration written without a port accepts any port.
 
+## MailCow/SOGo (planned)
+
+The same Identity OAuth2 code/PKCE/token/userinfo foundation is the intended
+user/auth authority for the Jarvis Mail platform: link existing MailCow
+accounts to Identity users, store provider credentials encrypted in Identity,
+and use Jarvis Identity for SSO/session launch where MailCow/SOGo supports
+LDAP/OIDC/SAML (verify against the live instance). See
+[MAIL_PLATFORM_PLAN.md](MAIL_PLATFORM_PLAN.md) for the open auth/SSO decision.
+
 ## What deliberately did not change
 
 `POST /api/auth/login`, API keys, sign-in rate limits and lockout,

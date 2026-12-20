@@ -1,0 +1,310 @@
+# Jarvis Mail platform: MailCow, Email Client, automation, and opt-in insights
+
+Status: **active design plan, implementation not started.** Updated
+2026-12-20. This is a category plan under [JARVIS_OS.md](JARVIS_OS.md) and is
+placed in the sequencing of [JARVIS_OS_ROADMAP.md](JARVIS_OS_ROADMAP.md).
+[PENDING_TASKS.md](PENDING_TASKS.md) remains the single backlog.
+
+## Goal
+
+Make MailCow the household's core email server and bring mail into Jarvis OS as
+a complete, private, first-class family platform:
+
+- connect and manage existing MailCow accounts from Jarvis Identity;
+- provide a real Jarvis Email Client frontend for MailCow, generic IMAP/SMTP,
+  and cloud Outlook/Exchange Online accounts;
+- give parents/admins safe MailCow configuration, read-only log visibility, and
+  spam/quarantine controls with audit;
+- turn incoming mail into opt-in automations (reminders, tasks, calendar
+  events, notifications, labels, approved actions); and
+- offer opt-in, owner-scoped insights, service learning, and reminders without
+  exposing private mail to the shared family brain, other family members, or
+  external AI providers by default.
+
+## Decisions already made
+
+1. **MailCow is the core email server.** Most household users already have
+   accounts on the MailCow server; Jarvis should link/adopt those accounts
+   first, not force re-creation.
+2. **Jarvis Identity is the user/auth authority.** Identity maps Jarvis users
+   to MailCow accounts and stores/references encrypted credentials and
+   provider settings. The exact MailCow/SOGo login integration (local accounts,
+   LDAP, OIDC, or SAML) must be verified against the live instance before
+   choosing SSO vs a sealed-session/credential launch path.
+3. **Manage MailCow from Jarvis.** Jarvis Admin must be able to configure
+   MailCow (mailboxes, aliases/forwards, quotas, enable/disable, password
+   reset/provisioning), read logs, and apply spam/quarantine policies with
+   parent/admin permissions, confirmation, and audit.
+4. **Support external accounts like a client.**
+   - Generic IMAP/SMTP accounts with configurable host, port, TLS, username,
+     and encrypted password/app password.
+   - Cloud Exchange/Outlook services (Outlook.com/Hotmail and Microsoft 365 /
+     Exchange Online) through Microsoft OAuth2 and Microsoft Graph, attached
+     like a client.
+   - **No on-prem Exchange/EWS** support is required.
+5. **A Jarvis Email Client is a first-class frontend.** It is a top-level
+   Jarvis UI app across web, Android, and desktop, not a redirect to SOGo
+   webmail (SOGo webmail stays an optional fallback).
+6. **Mail automations are event-driven.** Rules on incoming mail can notify,
+   label/move, create reminders/tasks/calendar events, announce on approved
+   devices, or call approved Jarvis tools/webhooks. Sending, forwarding,
+   deleting, auto-replying, and spam-policy changes require confirmation or
+   explicit pre-authorization and are audited.
+7. **Insights are opt-in and private by default.** Mail analysis, trends,
+   service learning, and reminders are enabled per user/account by the owner.
+   Private mail is never readable by parents/admins and never sent to the
+   shared family brain or external AI unless the owner explicitly allows it.
+   Learned facts carry provenance and can be reviewed, corrected, forgotten,
+   exported, or deleted.
+8. **Private calendar/contacts integration joins the provider-neutral model.**
+   MailCow/SOGo CalDAV/CardDAV, Nextcloud CalDAV, and Outlook/Graph private
+   calendars can back owner-only private calendars. Mail and private calendar
+   data stay out of shared Daily Brief output and shared family context.
+
+## Current state
+
+| Area | What exists today | Gap |
+|---|---|---|
+| Mail service | `services/email/main.py` is a stub with no FastAPI app, Dockerfile, or compose entry; `services/gateway/email_routes.py` proxies `/api/user/...` and send/test calls that currently 404 | No usable mail service, client, or MailCow management API |
+| Identity fields/seeding | `User` has `mailcow_url`, `mailcow_api_key_enc`, `mail_user`, `mail_pass_enc`, `mailcow_address`/`mail_address`; `seed.py` maps `MAIL_URL`, `MAIL_ADMIN_URL`, `MAIL_ADMIN`, encrypted `MAIL_PASS`, and per-user `MAIL_USER`/`MAIL_USER_PASS` | No provider/account model or MailCow management/link lifecycle |
+| MailCow discovery | `services/identity/main.py` queries MailCow with `GET {mailcow_url}/api/v1/mailbox` and `Authorization: Token <key>`, maps local-part to existing users, and can set `mail_user`/`mailcow_address`; Admin discovery import exists | Verify actual MailCow API version/headers (standard API commonly uses `X-API-Key` and `/api/v1/get/mailbox/all`, `/api/v1/add/mailbox`); add link/adopt, create, and management flows |
+| Login/SSO | Identity issues OAuth2 authorization codes (PKCE, S256), 15-minute JWTs, and `/api/oauth/userinfo` for HomeHub, Music Assistant, Curator, and Alpaca (`docs/UNIFIED_LOGIN.md`) | No MailCow/SOGo client registration or verified SSO/LDAP/OIDC/SAML path yet |
+| Notification SMTP | `services/email/main.py` templates and `/api/email/settings`, test/send routes exist for notifications only | Separate from the full mail client/managed mailbox platform; unused stubs must be replaced or retired |
+| Frontend | No Mail app or mail components in Jarvis UI | Build full Jarvis Email Client + Admin MailCow console + automation/insights UI |
+| Calendar/contacts | Existing calendar reads Nextcloud, Skylight, and iCal (`docs/CALENDAR.md`) | Add provider-neutral private CalDAV/Graph connectors and the access policy in `CALENDAR.md` |
+
+## Architecture
+
+| Piece | Responsibility |
+|---|---|
+| `identity` | User/role resolution, account linking, encrypted provider credentials/tokens, MailCow base URL/API settings, OAuth/Session flow, audit events |
+| new `mail` service | Provider adapter layer (MailCow/SOGo, generic IMAP/SMTP, Microsoft Graph), mailbox/folder/message/draft/attachment operations, sync/cache/event ingestion, sanitization, admin proxy/normalization, rules engine worker, opt-in insights worker |
+| `gateway` | `/api/mail/*` app APIs, `/api/mail/admin/*` parent/admin APIs, auth/role enforcement, SSE/websocket or poll status, no tokens or secrets in browser responses |
+| `ui` | Top-level Mail app (unified inbox, folders, reading pane, composer, account setup), Admin MailCow console, settings, automation rule builder and activity log, opt-in insights/memory review |
+| `automation` + `execution` | Mail-event triggers to reminders, tasks, calendar events, notifications/announcements, approvals; quiet-hours/ack/dedupe via the shared delivery path |
+| `telemetry` | Push notifications/unread badges, notification outbox, audit/trace correlation |
+| `rag` / family brain | Only owner-opt-in extracted facts/service registry/reminders with provenance, citations, permission filtering, and forget/export controls; raw mail stays out of shared context |
+| `storage` / attachments | Encrypted attachment/cache storage with signed, user-scoped downloads; retention and deletion |
+| `control_plane` | Retire/replace the dead `device_tracker` email endpoint references and keep notification send integration coherent |
+
+### Provider contract
+
+One provider interface supports:
+
+- **MailCow / SOGo:** managed household mailboxes and existing accounts;
+  IMAP/SMTP for mail operations; CalDAV/CardDAV for optional private calendars
+  and contacts; MailCow admin API + Rspamd/SOGo APIs for admin/spam features.
+- **Generic IMAP/SMTP:** user-configured external accounts; auth methods:
+  password/app password first, provider OAuth later where needed (for example
+  Gmail/Yahoo).
+- **Microsoft Graph (cloud Exchange/Outlook):** OAuth2 authorization-code flow
+  with PKCE using tenant `common` (personal Microsoft accounts and work/school
+  Microsoft 365 tenants); Graph APIs for mail read/send/folders/drafts/
+  attachments/flags; optional private calendar/contacts scopes. Tokens are
+  encrypted per user, refreshed, revocable/disconnectable, and tenant
+  admin-consent errors are surfaced clearly. No hardcoded client IDs or tenant
+  IDs; configured through household settings/env or an admin setup flow.
+
+## Identity, authentication, and account lifecycle
+
+- **Existing MailCow accounts first:** discovery lists mailboxes and proposes
+  links to matching Jarvis users; admins can confirm/link, ignore, or create a
+  missing mailbox on demand. Never silently delete a mailbox or reassign an
+  existing address; deactivate/disable is the normal removal path.
+- **SSO/login:** verify what the installed MailCow/SOGo supports (LDAP, OIDC,
+  SAML, or local accounts). Prefer Jarvis Identity as the SSO/identity source
+  where supported; otherwise use Identity-managed sealed credentials and a
+  server-side authenticated launch/session for SOGo webmail while Jarvis Email
+  Client APIs authenticate through Identity API keys/OAuth.
+- **Credentials:** MailCow admin API key, per-user IMAP/SMTP/CalDAV credentials,
+  and Outlook tokens are encrypted at rest, never returned to clients, never
+  logged, and rotatable. Existing seed variables remain supported; provider
+  settings can be per-user or household-level through Identity.
+- **Roles:** parents/admins manage MailCow configuration and other users'
+  mailbox lifecycle; users manage their own external accounts, signatures,
+  rules, and insights consent. Admin management does **not** grant reading
+  other users' mail.
+
+## MailCow admin control plane
+
+Parent/admin-only console under Admin navigation with audit on every mutation:
+
+- **Mailbox management:** list/search mailboxes, link to Jarvis users, create
+  mailbox/domain alias, edit display name/quota/aliases/forwards, enable or
+  disable, reset password or trigger setup; no silent delete; optional explicit
+  delete only for parents/admins with confirmation.
+- **Logs:** read-only filtered view of MailCow/Postfix/Dovecot/Rspamd message
+  and delivery logs with retention and redaction. Log access is role-gated; raw
+  message bodies are not shown unless separately authorized.
+- **Spam policies:** quarantine list/release, allow/deny lists, per-user/domain
+  spam settings, train spam/ham, and spam-filter controls through MailCow/
+  Rspamd/SOGo APIs where available. Every change is confirmed and audited.
+- **Integration settings:** connection health, API version detection, provider
+  presets, DNS/domain/TLS status display; deep links to MailCow admin UI for
+  operations intentionally kept outside Jarvis.
+
+## Jarvis Email Client frontend
+
+Top-level Mail app in the existing React UI, responsive/mobile-first, shared
+across web/Android/desktop where practical:
+
+- **Layout and navigation:** folder sidebar (Inbox, Sent, Drafts, Archive,
+  Spam, Trash, custom folders/labels), account switcher plus unified "All
+  accounts" inbox, unread badge, search and filters, mobile drawer.
+- **Message list:** sender, subject, snippet, date, unread/star/important,
+  attachment indicator, thread grouping, bulk selection/actions, loading/
+  empty/error/offline states.
+- **Reading pane:** threaded conversation view, sanitized HTML, remote images/
+  tracking pixels blocked by default with per-sender allow, link warnings,
+  attachment preview/download, reply/reply-all/forward, archive/delete/move/
+  label/spam/star/mark unread.
+- **Composer:** To/Cc/Bcc, selected from-account, rich text/basic formatting,
+  autosaved drafts, attachments, signatures, recipient autocomplete from
+  recent contacts (CardDAV contacts later), validation and send status.
+- **Account setup:** MailCow auto-link via Identity; add IMAP/SMTP account with
+  connection test; add Outlook/Exchange Online via Microsoft OAuth2 consent;
+  reconnect/disconnect/revoke; clear tenant-consent and auth-error guidance.
+- **Admin console:** separate Admin Mail app/panel for MailCow lifecycle, logs,
+  and spam policies.
+- **Automation and insight surfaces:** rule builder with conditions/actions,
+  dry-run/test, enable/disable, activity/error log; opt-in insight settings,
+  service/reminder cards, learned-fact review, edit/forget/export.
+- **Security/constraints:** UI only talks to gateway `/api/mail/*`; no tokens,
+  credentials, or raw mail bodies in `localStorage`; HTML sanitized
+  server-side and client-safe; CSP/no third-party trackers; attachments via
+  scoped signed downloads; accessible controls; reuse existing Jarvis themes/
+  design system.
+
+## Automations
+
+- **Triggers:** new message, sender/domain, subject/body/header match, folder/
+  label change, attachment presence/type, quarantine event, scheduled digest,
+  or manual test.
+- **Actions:** apply label/move/archive, notify phone/hub/announcement, create
+  reminder/task/calendar event, add to family brain only with explicit opt-in,
+  call approved workspace/webhook/automation actions.
+- **Guardrails:** per-user rules by default; parents/admins may define rules
+  for children with Guardian visibility; dry-run and simulated matches before
+  enabling; every run/result/retry audited; rate limits and loop prevention;
+  outbound mail/forward/delete/spam-policy mutations confirmation-gated.
+
+## Opt-in insights and service learning
+
+- Per-user/per-account consent toggle with clear scope; off by default.
+- Analysis runs locally or on the household hub first. External model use is
+  explicit opt-in per task/account and never automatic for child or sensitive
+  data; no provider sees raw mail by default.
+- Extract services/vendors, account/subscription names, renewal/bill due dates,
+  deliveries, appointments, receipts, school/activity dates, warranties, and
+  recurring trends. Store minimal facts plus links/identifiers to source
+  messages (metadata/redacted snippets where possible), not copies of private
+  bodies in the shared brain.
+- Deliver reminders/calendar suggestions/service-registry entries as reviewable
+  cards; never auto-pay, auto-send, or make financial changes.
+- Memory controls: "what Jarvis learned from this mailbox", edit/forget/delete,
+  export, retention window, disable/re-index; forgetting propagates to saved
+  memory/exports/backups per the existing data-ownership contract.
+
+## Security, privacy, and Guardian rules
+
+- Least privilege; server-side role enforcement on every mail/admin route.
+- Private mail/private calendar content is owner-only; parents/admins do not
+  gain mailbox content access from admin controls.
+- Children's accounts: stricter defaults; Guardian policies decide whether an
+  admin/parent may configure rules or view safety metadata, but private message
+  content stays private unless policy/account ownership explicitly permits.
+- No third-party trackers in mail UI; sanitize HTML and strip active content;
+  block remote content by default; phishing/link warnings; attachment safety
+  checks where practical.
+- Audit login, account linking, admin mutations, automation rule changes/runs,
+  insight consent changes and data exports/deletions; redact secrets in logs.
+- Data ownership: export mailbox/cache/learned facts, delete account data,
+  disconnect providers/revoke tokens, retention controls for cached content.
+
+## Delivery phases
+
+- **P0 - audit and account linking:** verify MailCow API version/headers and
+  auth mode; audit Identity OAuth/SSO options; define account provider model
+  and encrypted secret storage; link/adopt existing MailCow mailboxes; add
+  connection health checks and tests.
+- **P1 - read-only mail foundation:** new mail service skeleton + provider
+  contract; MailCow IMAP/SMTP read-only inbox/folders/message/attachment;
+  gateway `/api/mail/*`; Jarvis Mail app shell with unified inbox and reading
+  pane.
+- **P2 - full basic client and external providers:** compose/reply/forward/
+  drafts/search/actions; generic IMAP/SMTP account setup; Outlook/Exchange
+  Online Graph OAuth2 (personal + Microsoft 365); multi-account UI, push/unread
+  badge groundwork, connection errors/reconnect.
+- **P3 - MailCow admin control plane:** lifecycle (aliases/forwards/quotas/
+  enable-disable/reset-password/create-on-link), read-only logs, spam/quarantine
+  policies, Rspamd/SOGo integration, permissions/audit, admin UI.
+- **P4 - automations:** event ingestion + rules engine, rule builder/dry-run,
+  notification/reminder/task/calendar/announcement actions, activity log.
+- **P5 - opt-in insights and shared-brain bridge:** local/hub extraction,
+  service registry/trends/reminders, consent/review/forget/export UI, guardian
+  controls; then SOGo CalDAV/CardDAV private calendar/contacts and broader
+  provider OAuth/offline/export polish.
+
+## Open decisions
+
+1. **MailCow auth mode:** does the live MailCow/SOGo use local accounts, LDAP,
+   or OIDC/SAML? Should Jarvis Identity become the SSO provider if supported,
+   or manage sealed credentials and launch SOGo webmail while Jarvis Email
+   Client uses Identity API auth?
+2. **Admin mutation scope:** full domain/mailbox provisioning in Jarvis, or
+   start with linking/quotas/aliases/forwards/reset/disable and keep domain/DNS/
+   TLS edits in MailCow admin UI? (Recommended: practical lifecycle first;
+   deep link the rest.)
+3. **Logs access:** admins only? Read-only metadata/delivery logs with redaction,
+   what retention? Should user-level quarantine/allow/deny be self-service or
+   admin-only? (Recommended: parents/admins logs; user quarantine/allow rules
+   limited to own mail and audited.)
+4. **Account lifecycle:** link existing accounts first; what if a MailCow
+   mailbox matches no Jarvis user or two users? Create on demand? Deactivate
+   vs delete policy? (Recommended: link/adopt, explicit create, deactivate
+   first, delete only explicit confirmed.)
+5. **Automations:** which actions may run without confirmation? (Recommended:
+   notify/remind/label/move/archive safe; send/forward/delete/auto-reply/spam
+   policy changes require confirmation or explicit preauthorization.) Can rules
+   be defined for children by parents/admins?
+6. **Insights consent:** per user + per account opt-in? Is local/hub-only
+   analysis mandatory or may owners opt specific accounts/tasks into external
+   models? Who can see extracted facts: owner only by default; explicit share
+   of selected facts to family brain? Kids' mail rules?
+7. **Per-user provider defaults:** should new private calendars use MailCow/
+   SOGo CalDAV as default with Nextcloud kept for legacy/import, or per-user
+   provider choice? Is migration/import of existing Nextcloud private calendars
+   required?
+8. **Frontend v1 details:** push notifications/unread badges in first client
+   release or later? Outlook private calendar/contacts in v1 or later?
+   Recipient autocomplete from recent addresses first vs CardDAV contacts?
+9. **Microsoft OAuth setup:** is there an existing Azure/Entra app
+   registration/client ID or should Jarvis document a household-admin setup
+   flow? Support both personal Microsoft accounts and work/school M365 tenants
+   by default? (Recommended: configurable, `common` endpoint, no hardcoded IDs.)
+10. **Shared/family mailboxes and domains:** are there shared mailboxes
+    (e.g. family/info/school) or multiple MailCow domains/aliases that v1 must
+    handle? Are shared mailboxes role-scoped or admin-only?
+11. **Local archive/offline:** on-demand fetch first or local encrypted message
+    cache on hub/device? What retention/export/delete guarantees? (Recommended:
+    cache metadata/preview for fast UI, full message fetch with explicit
+    offline opt-in, encrypted at rest, export/delete covered.)
+12. **Calendar confirmation:** confirm parents/admins can edit all household/
+    member-profile entries, member-tagged entries editable by mapped user +
+    parents/admins, external feeds read-only by default, private calendars
+    strictly owner-only including no parent/admin content access.
+
+## Acceptance and quality gate
+
+- Real MailCow instance tested for discovery, linking, auth, read/send, admin
+  API/header compatibility, logs/spam path, and SOGo CalDAV.
+- Contract tests for provider adapters with synthetic fixtures; no hardcoded
+  household names, addresses, domains, entity IDs, roles, or secrets.
+- UI E2E/unit tests for inbox/read/compose/attachment sanitization/account
+  setup/admin permissions/insights consent.
+- Permission/red-team tests: users cannot read others' mail; parents/admins
+  cannot read private mail through admin controls; automation/insights never
+  leak private bodies to shared brain or external models; logs redact secrets.
+- Docs updated: this plan, `CALENDAR.md` for private connector details,
+  `FEATURE_MAP.md`, `PENDING_TASKS.md`, `CROSS_SERVICE_SYNERGIES.md`,
+  `INDEX.md`, and `toc.html`; CI green.

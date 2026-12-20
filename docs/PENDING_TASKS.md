@@ -91,17 +91,34 @@ registry as the derived notify-config store it effectively is, retire the
 Redis copy, and document the split in `docs/NETWORK.md`. Depends on: nothing.
 Owner: control_plane + homehub.
 
-### Email integration: finish or remove (gateway + identity + control_plane)
+### Mail platform: MailCow + Jarvis Email Client (gateway + identity + new mail service + ui + automation)
 
-`services/gateway/email_routes.py` is mounted but proxies to an identity route
-(`/api/users/{u}/email-settings`) and a control-plane route
-(`/api/email/send`) that do not exist — every call 404s. `services/email/main.py`
-has no FastAPI app, no Dockerfile and no compose entry. What can be done:
-decide finish (build the email service: app, Dockerfile, compose entry, the
-identity settings route and the control-plane send route, with tests) or remove
-(the gateway router and the stub), and record the decision in
-`docs/NETWORK_DEVICE_TRACKING.md`, whose design this descends from. Depends on:
-nothing. Owner: gateway + identity + control_plane.
+Decision made 2026-12-20: finish by building the platform, not removing the
+stub. Full design: [`docs/MAIL_PLATFORM_PLAN.md`](MAIL_PLATFORM_PLAN.md).
+MailCow is the household's core email server and most users already have
+accounts there; Jarvis Identity maps/auths users and holds encrypted
+credentials/tokens. Scope: link/adopt existing MailCow accounts; parent/admin
+MailCow management (aliases/forwards/quotas/enable-disable/reset-password/
+create-on-demand), read-only logs with redaction, and spam/quarantine policies
+with audit; first-class **Jarvis Email Client** frontend (top-level UI app,
+unified inbox, folders, reading pane, composer, attachments, search, account
+setup) across MailCow, generic IMAP/SMTP, and cloud Outlook/Exchange Online via
+Microsoft Graph OAuth2 (no on-prem Exchange/EWS); mail automations (new-mail
+rules -> notify/reminder/task/calendar/approved actions with dry-run/audit);
+and opt-in, owner-scoped insights/trends/service learning/reminders with
+provenance/review/forget and strict privacy (no parent/admin access to private
+mail; no shared family brain/external AI without owner opt-in). Phases: P0
+MailCow API/auth audit + Identity/SSO mapping + link existing; P1 read-only
+MailCow IMAP/SMTP + `/api/mail/*` + Mail app shell; P2 full client + generic
+IMAP/SMTP + Outlook Graph; P3 admin console/logs/spam; P4 automations; P5
+opt-in insights + SOGo CalDAV/CardDAV/private calendar/contacts. Depends on:
+Identity roles/credential storage; existing `services/email` stub and
+`email_routes.py` must be replaced or retired coherently. Owner: new `mail`
+service + gateway + identity + ui + automation + control_plane; cross-service
+with storage/rag/telemetry and calendar. Open questions are listed in the plan
+(auth/SSO, admin mutation scope, logs/spam permissions, lifecycle, automation
+confirmations, insights consent, provider defaults, frontend v1 details,
+Microsoft OAuth app registration, shared/family mailboxes, local archive).
 
 ### Entity protection hardening (execution + identity)
 
@@ -200,6 +217,24 @@ scope, external content legality, quality baseline/priorities, worldview
 review governance, AI inference boundaries, Android native scope, games scope,
 creation/3D/programming depth, R&D scope, metrics/rollout. Owner: Android + ui
 + gateway + identity + new domain services + existing services.
+
+### Calendar access policy and provider-neutral private calendars (execution + gateway + identity + ui)
+
+Implement the Jarvis OS calendar model in [`docs/CALENDAR.md`](CALENDAR.md)
+(Track A): Skylight aggregate family view with multiple feeds including external
+Google/iCal; family calendar visible to everyone/editable by parents/admins;
+member/profile entries mapped dynamically to Identity users (view everyone,
+edit matching user + parents/admins); external feeds read-only by default with
+per-feed visibility setting; owner-only private calendars behind a
+provider-neutral CalDAV/Graph connector (Nextcloud CalDAV, MailCow/SOGo
+CalDAV, cloud Outlook Graph); no hardcoded names/roles/URLs/credentials.
+Server-side capability flags (`can_edit`/`can_delete`/`read_only_reason`) and
+enforcement on writes; cross-source duplicate collapsing with configured
+priority; Daily Brief reads shared household sources only and never private
+calendars. Depends on: Identity account mapping/encrypted credentials; Track A
+Daily Brief. Owner: execution + gateway + identity + ui. Open confirmations:
+private calendars strictly owner-only incl. no parent/admin access; whether
+existing Nextcloud private calendars need migration.
 
 ### Faith & Biblical worldview (bible + execution + gateway)
 

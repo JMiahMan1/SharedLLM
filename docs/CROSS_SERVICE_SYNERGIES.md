@@ -305,9 +305,10 @@ telemetry, media integrations), roles/Guardian/export/key rotation.
 
 **Missing:** a shared local-first encrypted store + outbox/sync/conflict engine
 and Android DocumentsProvider/backups; native replacements for Nextcloud Notes/
-Talk/files and the dead mail stub; full offline libraries for books/media/
-podcasts/Bible; creation/graphics/3D/programming/R&D/writing apps; and the
-parity/import-export/quality/worldview gate for each category. See
+Talk/files and the MailCow-based Jarvis Mail platform (see
+[MAIL_PLATFORM_PLAN.md](MAIL_PLATFORM_PLAN.md)); full offline libraries for
+books/media/podcasts/Bible; creation/graphics/3D/programming/R&D/writing apps;
+and the parity/import-export/quality/worldview gate for each category. See
 [JARVIS_OS.md](JARVIS_OS.md) for the three Jarvis OS roles (replacement suite,
 shared family brain, collaboration suite), portfolio map, existing foundation,
 and phases.
@@ -318,6 +319,36 @@ replacements and the worldview rubric (phase 0), then phase 1 daily essentials
 data local-first and exportable, household-hosted by default, no third-party
 tracking, no hardcoded household values, and integrate with screen-time/Guard/
 quiet-hours/roles rather than building a separate silo.
+
+## 17. Jarvis Mail platform → Identity/SSO → MailCow admin → Email Client → calendar/contacts → automation/notifications → opt-in insights
+
+**Services:** identity, new mail service, gateway, ui, automation, execution,
+telemetry, control_plane, rag/family brain (opt-in facts only), storage;
+external MailCow/SOGo/Rspamd, generic IMAP/SMTP servers, Microsoft Graph for
+Outlook/Exchange Online.
+
+**Already wired:** Identity users/roles, encrypted per-user credentials and
+MailCow discovery fields (`mailcow_url`, `mailcow_api_key_enc`, `mail_user`,
+`mail_pass_enc`, `mailcow_address`); `seed.py` maps `MAIL_URL`,
+`MAIL_ADMIN_URL`, `MAIL_ADMIN`, `MAIL_PASS`, and per-user `MAIL_USER`/
+`MAIL_USER_PASS`; Identity OAuth2 authorization code/PKCE + token/userinfo
+flows (`docs/UNIFIED_LOGIN.md`); gateway proxy patterns; notification SMTP
+templates/routes; existing calendar reader (Nextcloud/Skylight/iCal).
+
+**Missing:** new `mail` service/provider adapters and frontend; MailCow
+management API audit (headers/endpoints) and account lifecycle/linking;
+verified MailCow/SOGo SSO or sealed-session path; first-class Jarvis Email
+Client UI; IMAP/SMTP + Graph OAuth2 connections; admin logs/spam/quarantine
+console; automation rules engine/UI; opt-in insight extraction with provenance/
+review/forget and privacy boundaries; provider-neutral private calendar
+connectors (MailCow/SOGo CalDAV, Nextcloud CalDAV, Outlook Graph) and calendar
+access permissions. See [MAIL_PLATFORM_PLAN.md](MAIL_PLATFORM_PLAN.md) and
+[CALENDAR.md](CALENDAR.md).
+
+**Next step:** run P0 audit against the live MailCow instance, link/adopt
+existing accounts through Identity, then build the Mail app shell and read-only
+MailCow inbox/API; keep every mutation audited and private mail out of shared
+family brain/external AI by default.
 
 ---
 
