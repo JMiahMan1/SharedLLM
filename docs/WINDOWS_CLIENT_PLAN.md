@@ -1,68 +1,124 @@
-# Windows Jarvis client: plan
+# Windows Jarvis for family PCs: desktop client + Jarvis Guard plan
 
-Status: **planning, not started.** Proposed on 2026-12-19.
+Status: **planning, not started.** Proposed 2026-12-19; revised 2026-12-20 to
+make Jarvis Guard part of the Windows product, not a separate optional add-on.
 
 ## Goal
 
-Add a first-class **Jarvis desktop client for Windows 10/11** that makes Jarvis a
-normal, always-available part of the family PC instead of a browser tab. It
-should reuse the existing Jarvis web UI and gateway APIs, wrap them in a secure
-native desktop shell, and add Windows-native capabilities that a browser cannot
-provide:
+Build a first-class **managed Windows PC suite for parent-owned PCs used by
+children**. It has two halves that install, enroll, and update together:
 
-- Persistent, secure sign-in and household device awareness.
-- System tray presence, quick Jarvis access, native notifications, and deep
-  links into the right Jarvis page.
-- Global push-to-talk voice assistant and dictation using the existing voice
-  APIs.
-- Screen sharing, audio/video device selection, media keys, and native
-  clipboard/file drag-and-drop for calls, chat, and media.
-- Signed, reliable updates and a clear relationship with the existing
-  `jarvis-guard` family-PC enforcement service.
+1. **Jarvis desktop client** - the signed-in user's Jarvis app (the existing
+   web UI in a secure native Windows shell, with tray presence, notifications,
+   global voice assistant, calls, media, files, and secure updates).
+2. **Jarvis Guard** - the machine-wide SYSTEM enforcement service that applies
+   the parents' Windows protections and limits: screen-time/bedtime/school
+   locks, app control, install approvals, web filtering, tamper reporting, and
+   parent approval workflows.
 
-This document records what already exists, the proposed product shape and
-architecture, phases, and the decisions that must be made before coding starts.
+These are one product for a child's PC. The desktop client is not a way around
+Guard, and Guard is not an optional extra on a managed child machine. Guard is
+the enforcement authority; the desktop client is the normal Jarvis experience
+under those rules. The parent's own Windows administrator account remains the
+owner of the machine.
+
+This document records what already exists, the required protections and limits,
+the proposed product shape and architecture, phases, and the decisions that must
+be made before coding starts.
 
 ## What exists today
 
 - **Jarvis web UI (`services/ui`).** React + Vite, mobile-first, with the full
   Jarvis feature set and responsive desktop layouts. It uses Capacitor for the
-  Android app. There is no separate desktop shell or Windows installer for the
-  full Jarvis app today; Windows users use a browser. The `services/ui/src`
-  code already uses a plugin/bridge pattern (Capacitor plugins plus web
-  fallbacks) that a desktop shell can extend without forking the UI.
-- **Jarvis Guard (`agent/jarvis-guard`).** A separate .NET 10 / Windows service
-  for managed family PCs: lock/pause enforcement, session sign-out, tray shield,
-  lock overlay, usage reporting, tamper reporting, and optional web-filter
-  integration (`docs/WINDOWS_LOCK_SCREEN.md`). It is a SYSTEM enforcement
-  agent, not the complete Jarvis desktop app.
+  Android app. There is no packaged full Jarvis Windows desktop app today;
+  Windows users use a browser. The `services/ui/src` plugin/bridge pattern
+  (Capacitor plugins plus web fallbacks) can be extended without forking pages.
+- **Jarvis Guard (`agent/jarvis-guard`).** A .NET 10 / Windows service for
+  managed family PCs: lock/pause enforcement, session sign-out, tray shield,
+  lock overlay, usage reporting, tamper reporting, and web-filter integration
+  (`docs/WINDOWS_LOCK_SCREEN.md`). It is a SYSTEM enforcement agent, not the
+  complete Jarvis desktop app.
   - CI: `.github/workflows/windows-build.yml` runs xunit tests, publishes a
     self-contained single-file `win-x64` exe behind a PE-header/size gate, wraps
     it in an Inno Setup installer, uploads artifacts, and publishes to the hub.
   - Server/gateway: `windows-pc` device kind, MDM/Devices row,
     `/api/app-updates/windows*` endpoints, `data/app_updates/windows/`
     installer publishing, and deploy-script wiring.
-  - Status: code signing, agent-side updater, web filter/app control phases, and
-    real-PC verification remain open (P0 in `docs/PENDING_TASKS.md`).
+  - Status: the lock-screen plan (`docs/WINDOWS_LOCK_SCREEN.md`) has shipped the
+    agent, server deltas, tests, and CI build, while code signing, the
+    agent-side updater, web filter/app-control phases, real-PC verification,
+    and several enforcement phases remain open (P0 in `docs/PENDING_TASKS.md`).
 - **Gateway APIs and services.** Authentication (`/api/auth/login`, API keys,
   OAuth2/PKCE flow), strict identity resolution, roles/RBAC, MFA/account
   settings, device registration/MDM, ntfy push stream (`/api/push/stream` and
   existing notification preferences), voice listen/speak/transcribe endpoints,
   WebRTC calls (`/api/communication/calls/ws`), media player/transport APIs,
   chat/family APIs, and signed media tokens already exist and are the contract
-  the desktop client should use.
+  the desktop client should use. Screen-time rules, requests, bonus/earn,
+  guard unlock requests, offline codes, and tamper events already have server
+  support from the Guard work.
 - **Existing native patterns.** The Android app has native hand-offs for
   playback, media session sync, push, wake word, and self-update. The desktop
   client should reuse server contracts and shared UI behaviors, not reimplement
   Jarvis features in C#/Rust.
 
+## Required protections and limits on Windows
+
+These are the point of the product for a child's PC. They use the existing
+Guard/screen-time/MDM contracts and must be verified on real Windows 10/11
+machines, including Windows Home as the baseline.
+
+| Area | Required behavior |
+| --- | --- |
+| Parent ownership and accounts | Parent installs the suite with a Windows administrator account; the child uses a **standard user** account. Install refuses or loudly warns when the child account is an administrator. The PC is visibly managed ("managed by the family hub" notice, lock/overlay signage, persistent tray shield). Parents remain the local administrators and can remove the suite; removal is tamper-evident, not hidden. |
+| Enrollment and identity | One parent-driven enrollment binds the Windows PC in identity/MDM (`windows-pc`) and links it to the child's Jarvis user and the household. Same pairing-code/device-key model as the phone; device has separate Guard and client capabilities/versions. No hardcoded household names, user IDs, roles, or settings. |
+| Time limits | Bedtime and school windows (including overnight), daily/weekend/per-day limits, pause/resume, Lock now, Lift, and bonus/earned minutes. Warnings at T-10/T-5/T-1 minutes. Ask-for-more-time and parent-unlock flows use the existing request/approval endpoints and per-device keys; offline codes remain the no-network fallback. |
+| Sleep-window enforcement | The Guard service enforces locally on the PC's clock and signs out the child's interactive session (`WTSLogoffSession`/logoff-style action), with a boot/rear-guard check before logon. Fail-closed for bedtime/school/limit reasons; fail-open for app-block failures so a wedged component cannot brick the machine. The overlay explains why and collects the parent/ask action; it is not the enforcement itself. |
+| App control | App allowlist/blocklist, per-executable minute budgets, always-allowed apps, and install approvals for new apps (Start Menu/Program Files scan; unmatched exe prompts "Ask a parent first"). Guard may terminate a disallowed process when a rule engages. Jarvis desktop client is normally an always-allowed household app; its embedded WebView2/browser process still obeys web and time rules. |
+| Web filtering and bypass resistance | On-machine AdGuard Home service with firewall/DNS pin (block non-AdGuard outbound DNS/DoH), browser policies disabling DoH and forcing safe search for Chrome/Edge and Firefox, report-only soak then enforce. No URL logging; domain filtering only. Bypass/VPN/DNS configuration is reported as tamper. The desktop client's embedded WebView2 traffic must traverse the same DNS/web-filter path and must not create an unfiltered content hole. |
+| Integrity and tamper reporting | Report service stopped, uninstall attempts, admin revocation, safe-mode boot, clock rollback, and bypass configuration to the hub and family-safety notices. Safe mode is detected/reported as a residual risk, not falsely claimed closed. Guard ACLs protect its files/service from standard users. |
+| Parent controls and audit | Parents manage the PC from Devices/MDM: lock/lift, ask log, tamper log, update, usage/time, guard capabilities. Parents approve time/unlock requests from their own session/app; device keys and child sessions cannot approve. Every parent action is audited. **No remote full-disk wipe** for this device class. |
+| Privacy boundaries | Guard reports only presence, foreground-app minutes, and rule decisions enforced. No keystrokes, screenshots, messages, browsing history, or content capture; no covert camera/mic capture or keylogging. Permission gating (camera/mic) is out of v1 unless a later supported Windows control exists. |
+| Updates | The client and Guard ship from one signed release/update pipeline with Authenticode signature and SHA-256 verification, atomic swap, service restart, and rollback to the previous working build on failure. Updates are signed, never silently installed unverified, and visible in MDM. One updater owns the suite; no conflicting updaters. |
+
 ## Product shape
 
-### The app
+### One managed-PC suite
 
-- A normal Windows desktop application installed under the user's profile or
-  machine-wide (decision D3), with a standard window, optional tray icon, and
-  an optional always-running background helper for notifications and voice.
+- **One installer/enrollment experience.** A parent runs the signed Jarvis for
+  Windows installer elevated. It installs Jarvis Guard (SYSTEM service + boot
+  task) and provisions the Jarvis desktop client for the child's Windows
+  profile (and optionally for parent profiles). Enrollment happens once with the
+  family pairing code and links both halves to the same managed `windows-pc`
+  device record.
+- **Managed child mode is the default target.** Guard is required on a PC
+  marked as a child's managed PC; disabling/removing it is a parent-admin action
+  that reports tamper. A parent-only client install may be offered later for an
+  adult's PC without enforcement, but that is not the primary product.
+- **Client under Guard rules.** The desktop client runs as the signed-in user
+  (standard user for a child, no elevation). It:
+  - runs through the same Guard time budget/app rules that apply to other
+    allowed apps;
+  - shows the child their remaining time, next lock, warnings, and an
+    "Ask for more time" / "Message a parent" action where the lock UX allows;
+  - respects Guard state and offline cached rules, and cannot disable, modify,
+    or bypass the service, web filter, or blocked app lists;
+  - ends when Windows signs the child's session out on a sleep/school/limit
+    lock. It is not a separate lock surface and does not claim to enforce OS
+    locks itself;
+  - uses embedded WebView2 content behind the same DNS/web-filter and browser
+    policy controls, with hardened origin/navigation rules so it cannot become
+    an unfiltered browser.
+- **Parent sessions.** A parent signing into their own Windows administrator
+  profile sees the normal Jarvis client and administrative/MDM surfaces; child
+  rules apply to the child's Windows account, not the parent's.
+
+### Desktop client app
+
+- A normal Windows desktop application with a standard window, tray icon, and
+  optional background helper for notifications and voice. It must start at
+  login by default on managed child PCs so notifications/voice work, while the
+  main window stays closed/minimized to tray unless opened.
 - **Main shell:** runs the existing Jarvis React UI in a hardened WebView2
   container, with native title bar/menu integration where useful and the same
   routes/pages as the web app. No forked Jarvis UI; desktop-only controls live
@@ -70,12 +126,12 @@ architecture, phases, and the decisions that must be made before coding starts.
 - **Single instance** by default; launching Jarvis again focuses the existing
   window. Optional "start at login" and "minimize to tray" settings.
 - **Deep links and protocol handler:** `jarvis://` (or the household HTTPS
-  origin) links open the right page/entity, e.g. chat thread, calendar event,
-  timer, approval request, or call.
+  origin) links open the right page/entity (chat thread, calendar event, timer,
+  approval request, or call).
 - **Tray menu:** Open Jarvis, quick Ask Jarvis, current Now Playing controls,
-  unread badge/count, notification status, lock/away state if Guard is present,
-  and Quit. Tray presence must be optional so the app can behave like a normal
-  windowed app.
+  unread badge/count, notification status, Guard status / time remaining / ask a
+  parent, and Quit. On a managed child PC, Quit leaves Guard and notifications
+  running; Guard's tray shield remains visible.
 
 ### Core feature set for v1
 
@@ -83,6 +139,9 @@ architecture, phases, and the decisions that must be made before coding starts.
    - Same sign-in, role-aware navigation, and pages as the web app:
      Dashboard, Family (chat/calls/announce/games), Calendar, Notes, Recipes,
      Bible, Health/Fitness, Media, Guardian/parent surfaces, Settings, etc.
+   - On a child's managed PC, parent-only surfaces remain hidden/denied by the
+     existing role checks; the client shows the child's own time/ask/message
+     actions.
    - Keyboard shortcuts, native context menus for copy/paste, file download
      dialogs, external-link handling, zoom/accessibility scaling, high-contrast
      support, and multi-monitor/DPI-correct window restoration.
@@ -94,8 +153,8 @@ architecture, phases, and the decisions that must be made before coding starts.
      `localStorage` where avoidable.
    - Clear sign-out/switch-account behavior, session expiry handling, and
      support for household roles/kids without hardcoded usernames.
-   - Optional per-Windows-profile account association; multiple Windows user
-     profiles remain separate (decision D4).
+   - Bind the Windows child standard-user profile to the child's Jarvis account
+     at enrollment (decision D4); multiple Windows profiles remain separate.
 3. **Native notifications**
    - Connect to the existing push stream as the signed-in user (or via the
      desktop app's registered device channel) and display Windows toast
@@ -104,29 +163,30 @@ architecture, phases, and the decisions that must be made before coding starts.
      settings: never show message text or other sensitive content in a toast
      unless the user allows it; lock-screen privacy behavior.
    - Actions where supported: timer Stop/Snooze/+1 minute, marking notifications
-     read, opening chat/room/entity, answering approval requests. Clicking a
-     toast opens the correct Jarvis route.
-   - Unread badge on the tray icon; quiet-hours/DND behavior and a "do not
-     disturb" override that follows the household/user settings.
+     read, opening chat/room/entity, answering parent approval requests. Clicking
+     a toast opens the correct Jarvis route.
+   - Unread badge on the tray icon; quiet-hours/DND behavior follows user
+     settings, but a parent's guard/approval notices are not silently hidden.
 4. **Global voice assistant and dictation**
-   - Global push-to-talk hotkey (configurable; a sensible default with a
-     conflict check) that opens a small Jarvis overlay or tray popup, captures
-     the microphone, calls the existing voice listen/STT/chat pipeline, and
-     plays the spoken answer through the selected output device.
+   - Global push-to-talk hotkey (configurable; sensible default with conflict
+     check) that opens a small Jarvis overlay or tray popup, captures the
+     microphone, calls the existing voice listen/STT/chat pipeline, and plays
+     the spoken answer through the selected output device.
    - Microphone/audio device selection, input-level check, mute state, and a
      visible recording indicator; no always-on background listening in v1.
-   - Push-to-talk for chat dictation and voice notes where the UI already
-     supports it.
-   - Always-listening "Hey Jarvis" wake word is a later option (requires a
-     desktop audio bridge and wake-model/serving decision; not required for
-     v1).
+   - Push-to-talk for chat dictation and voice notes where the UI supports it.
+   - Always-listening "Hey Jarvis" wake word is a later option and must obey
+     the same parent/Guard voice-availability controls as the phone/satellites.
 5. **Calls, media, and files**
    - WebRTC calls with native screen/window sharing (`getDisplayMedia` through
-     the shell), system-audio sharing where Windows/browser engine allows it,
-     camera/microphone selection, and call notifications.
+     the shell), system-audio sharing where Windows/the engine allows it,
+     camera/microphone selection, and call notifications. Under a child's Guard
+     rules, calling/voice features remain subject to existing call/drop-in
+     permissions and time locks.
    - Media keys and Windows System Media Transport Controls (SMTC) for the web
-     player; tray Now Playing controls; background/tray playback behavior where
-     the web engine supports it.
+     player; tray Now Playing controls; background/tray playback where the
+     engine supports it. Media playback counts against the child's PC time
+     budget like other foreground use.
    - High-quality file upload/download (drag a file onto chat, paste images,
      save media, open downloads folder); never expose local file paths to the
      server beyond what an explicit upload sends.
@@ -137,60 +197,50 @@ architecture, phases, and the decisions that must be made before coding starts.
      page/session and avoid blank white screens when the household server is
      unreachable.
    - Cache the app shell locally so the login/loading screen works offline;
-     full offline data sync is out of scope for v1 (decision D9).
-   - Safe handling of expired certificates/Hub-unavailable DNS with clear
-     errors and a way to open connection diagnostics.
+     full offline data sync is out of scope for v1 (decision D10).
+   - Guard keeps enforcing cached bedtime/school schedules locally and reports
+     offline usage/asks on reconnect; the client must not mislead the child when
+     the hub is unreachable.
 7. **Updates and installation**
-   - Signed installer (Inno Setup, MSI, or MSIX - decision D1/D8), clean
-     uninstaller, optional per-user install, Start Menu shortcut, and optional
-     auto-start.
-   - In-app update check/download/install with signature verification, staged
-     rollout/channel support, and rollback to the previous working build on
-     failure. Reuse the hub update hosting/publish pattern where practical;
-     never silently install an unverified binary.
+   - One signed installer suite: Inno Setup is the current Guard packaging path;
+     decide whether the combined suite stays Inno or moves to MSI/MSIX
+     (decision D3). Clean uninstaller, Start Menu shortcut, and required start
+     at login on managed PCs.
+   - In-app update check/download/install for both client and Guard with
+     signature verification, staged rollout/channel support, service restart,
+     and rollback to the previous working build on failure. Reuse the hub update
+     hosting/publish pattern; never silently install an unverified binary.
    - Version/capability reporting to the gateway so the admin can see which
-     desktop clients are outdated and can request/push an update (decision D3).
-8. **Relationship with Jarvis Guard**
-   - The desktop client and Jarvis Guard are **separate concerns**:
-     - Guard is the optional machine-wide SYSTEM service that enforces family
-       screen-time/lock rules and reports tamper/usage for a managed PC.
-     - The desktop client is the signed-in user's Jarvis app (tray, calls,
-       chat, voice, notifications).
-   - The client may show Guard's status and offer "Ask a parent to unlock" or
-     "Open Devices/MDM" links, but must not claim to enforce locks itself.
-   - Decide whether both ship in one installer/bundle (with Guard as an
-     optional admin-installed component) or as independent installers (D3);
-     either way they must not run two conflicting updaters.
+     suite versions are outdated and can request/push an update.
 
 ## Proposed architecture
 
 ### Shell technology options
 
-The key decision is how to wrap the existing React UI with Windows-native
-features.
-
-| Option | Strengths | Costs / risks | Fit |
+| Option | Strengths | Costs / risks | Fit with Guard |
 | --- | --- | --- | --- |
-| **Tauri v2 + WebView2 + Rust** (recommended to evaluate first) | Small installer and low idle memory; uses Windows' built-in WebView2; strong secure-update/signing tooling; native tray/global shortcut/notification/file APIs via plugins; reuses the same Vite build | Adds Rust toolchain to CI; Windows webview differences need test coverage; complex media/call permissions need careful plugin work | Best long-term footprint and clean separation from the .NET Guard agent |
-| **.NET 10 + WebView2 + WinUI/WPF** | Same toolchain/language as Jarvis Guard; direct Win32/WinRT access; easy CI reuse with `windows-latest`; strong enterprise/packaging story | More custom shell/bridge code; Tauri's plugin ecosystem/update flow not available; WPF/WinUI UI around the webview may feel less like the existing web app | Best if one .NET codebase for Guard + client is more important than footprint |
-| **Electron** | Most mature desktop web runtime; broad APIs and libraries; easiest screen/media/capture integration | Large installer/memory footprint; bundled Chromium needs its own security/update cadence; duplicates what WebView2 already gives on Windows | Fastest prototype, heavier product; only if a blocker hits Tauri/.NET |
+| **Tauri v2 + WebView2 + Rust** (evaluate first) | Small installer and low idle memory; uses Windows' built-in WebView2; strong secure-update/signing tooling; native tray/global shortcut/notification/file APIs via plugins; reuses the same Vite build | Adds Rust toolchain to CI; Windows webview differences need test coverage; complex media/call permissions need careful plugin work | Shell stays lightweight and separate; Guard remains .NET; one installer/update pipeline must ship both artifacts |
+| **.NET 10 + WebView2 + WinUI/WPF** | Same toolchain/language as Jarvis Guard; direct Win32/WinRT access; easy CI reuse with `windows-latest`; strongest integration/packaging story with Guard; can share common code/installer/updater | More custom shell/bridge code; Tauri plugins/updater not available; WPF/WinUI UI around the webview needs polish to feel like the web app | Best if one .NET codebase and shared Guard/client plumbing outweigh installer-size advantages |
+| **Electron** | Most mature desktop web runtime; broad APIs and libraries; easiest screen/media/capture integration | Large installer/memory footprint; bundled Chromium needs its own security/update cadence; duplicates what WebView2 already gives on Windows; more for Guard to govern/update | Only if a blocker hits Tauri/.NET; least attractive for a family-managed PC suite |
 
 **Recommendation:** run a short spike comparing Tauri v2 and .NET 10/WebView2
-against the real UI build, Windows 10/11 WebView2 runtime availability,
-WebRTC/screen sharing, voice capture, native notifications, and trusted signing.
-Pick one before phase 1; do not build two shells.
+against the actual UI build, Windows 10/11 WebView2 runtime availability,
+WebRTC/screen sharing, voice capture, notifications, trusted signing, and
+sharing an installer/enrollment/update pipeline with Guard. The .NET option now
+deserves extra weight because Guard is part of the product; pick one shell
+before phase 1 and do not build two.
 
 ### Component map
 
 | Component | Responsibility |
 | --- | --- |
-| Desktop shell (new `desktop/` or `agent/jarvis-desktop/` project) | Window lifecycle, WebView2 runtime, tray, global hotkey, native notifications, secure credential store, deep links, single-instance lock, native dialogs, media keys/SMTC, screen-share bridge, installer/updater |
-| `services/ui` (existing React app) | All Jarvis screens and business UI; add a `desktopBridge` platform adapter alongside existing Capacitor/web adapters; never fork pages for Windows; desktop-only affordances are capability-gated |
-| `gateway` | Existing API/auth/voice/calls/push/media/chat routes; add desktop-specific auth/pairing support only if needed, desktop update manifest/download endpoints, and capabilities in device registration |
-| `identity` / `gateway` MDM | Register the desktop install as a device/app with capabilities/version; admin can see sessions/devices and revoke/sign out or request update; no hardcoded household values |
-| `telemetry` / push | Existing ntfy/push stream and notification preferences; ensure desktop notifications use the same categories and privacy filtering |
-| `jarvis-guard` | Optional separate managed-PC service; shares device identity/status and release pipeline; no duplicated provider/enforcement logic in the desktop app |
-| CI / release | Windows build workflow (extend or add a desktop build job), tests, PE/signing, installer artifact, release/update manifest publication |
+| `jarvis-guard` (existing) | Required managed-PC enforcement service for child PCs: local rule evaluation, session sign-out/lock, app control/install approvals, web filter/bypass resistance, usage/tamper reporting, tray shield/lock overlay, offline cache. Shipped and updated with the client; owns enforcement authority |
+| Desktop shell (new `desktop/` or `agent/jarvis-desktop/` project) | Window lifecycle, WebView2 runtime, tray, global hotkey, native notifications, secure credential store, deep links, single-instance lock, native dialogs, media keys/SMTC, screen-share bridge; displays Guard status and ask/parent actions; never enforces OS locks itself |
+| `services/ui` (existing React app) | All Jarvis screens and business UI; add a `desktopBridge` platform adapter alongside existing Capacitor/web adapters; never fork pages for Windows; desktop-only/guard-only affordances are capability-gated; hide parent surfaces for children via existing role checks |
+| `gateway` | Existing API/auth/voice/calls/push/media/chat routes; screen-time/guard/unlock/ask/tamper routes; desktop update manifest/download endpoints; combine client+Guard capabilities in device registration |
+| `identity` / `gateway` MDM | Register the suite as one `windows-pc` device with Guard and client versions/capabilities; link the child's Jarvis user and Windows profile at enrollment; admin/inventory controls, sessions/revoke, lock/lift/ask/tamper/update views; no hardcoded household values |
+| `telemetry` / push | Existing ntfy/push stream, notification preferences, and family-safety/guard notices; ensure desktop notifications use the same privacy filtering |
+| CI / release | One Windows release pipeline building/test/publishing both the client installer and Guard exe with shared versioning, signing, artifact manifest, and hub publish |
 
 ### Native bridge contract (UI side)
 
@@ -199,6 +249,7 @@ Add a small typed bridge interface in the UI, for example:
 - `desktop.window` (minimize to tray, focus, open external URL, open file/folder)
 - `desktop.auth` (secure token store/read/clear, token refresh hooks)
 - `desktop.notifications` (permission state, show toast, route action/click)
+- `desktop.guard` (read-only Guard status: managed, locked/paused, remaining time, next lock, ask/unlock request state, tamper status; no policy mutation)
 - `desktop.voice` (global hotkey events, push-to-talk state, overlay show/hide, audio device selection)
 - `desktop.media` (SMTC metadata/play/pause state, media-key events)
 - `desktop.calls` (screen-share source picker/permission, device enumeration helpers)
@@ -206,41 +257,51 @@ Add a small typed bridge interface in the UI, for example:
 
 The web implementation falls back to browser APIs/no-ops; Android keeps its
 Capacitor implementations. All native calls are typed, validated, and gated by
-workspace/origin rules (only the configured Jarvis origin may use privileged
-bridges).
+origin rules (only the configured Jarvis origin may use privileged bridges).
+The child client can request ask/unlock through existing server APIs, never
+change Guard policy or disable the service.
 
-### Security model
+### Security and privacy model
 
+- **Least privilege:** the desktop client runs as the signed-in user (child
+  standard user, no admin required for normal use). Jarvis Guard is the only
+  SYSTEM service and is installed by a parent administrator. Parent role and
+  admin checks stay server-side; the UI only reflects them.
 - **UI code origin:** only the locally bundled app shell or configured household
   origin; external links open in the system browser, never inside the trusted
   shell. Disable remote debugging in release builds; strict CSP for local
-  assets.
+  assets. Embedded WebView2 must not bypass Guard's DNS/web filter.
 - **Credentials:** use Windows Credential Manager/DPAPI via the native shell;
-  minimize plaintext token exposure to the web layer; clear on sign-out and
-  key rotation; support the existing key-rotation/re-enrollment path.
+  minimize plaintext token exposure to the web layer; clear on sign-out and key
+  rotation; support the existing key-rotation/re-enrollment path.
 - **Device identity:** generate a per-install device key/ID (stored securely),
-  register with identity/MDM as a desktop device; allow admin revocation and
-  account-deletion cleanup.
-- **Updates:** Authenticode-signed installer and update manifest; verify
+  register with identity/MDM as the managed `windows-pc` record; allow admin
+  revocation and account-deletion cleanup.
+- **Updates:** Authenticode-signed suite installer and update manifest; verify
   signature and SHA-256 before install; fail closed and keep the previous build
   if verification/update fails. Publish provenance/SBOM like the Guard build.
-- **Privacy:** no third-party analytics; crash/error reports must be redacted
-  of secrets/household values and be local/opt-in; mic/camera/screen capture
-  always visibly indicated and only active after an explicit user action.
-- **Least privilege:** the desktop client runs as the signed-in user (no admin
-  required for normal use). Jarvis Guard remains a separate optional
-  machine-wide admin install.
+- **Privacy:** no third-party analytics; crash/error reports must be redacted of
+  secrets/household values and be local/opt-in; mic/camera/screen capture always
+  visibly indicated and only active after an explicit user action. Guard's
+  collection boundaries are listed in "Required protections and limits".
+- **Managed child restrictions:** the client cannot elevate, disable Guard, change
+  child rules, unblock apps, or alter web-filter/browser policies. Anything that
+  needs a parent goes through the existing approval/ask flows and is audited.
 
 ### Data/API additions
 
-- Gateway: `GET /api/desktop/updates/{channel}/manifest.json` (or reuse/extend
-  `/api/app-updates/windows/*` with separate artifact kinds so the Guard exe
-  and Jarvis desktop installer never overwrite each other), signed download
-  URLs, optional update history/rollback metadata.
-- Device registration/identity: accept `device_kind: "desktop"` (or a documented
-  `windows-desktop` value) with platform/version/capabilities and MDM display;
-  decide whether the existing `windows-pc` kind covers both or they are
-  separate rows.
+- Gateway: one signed suite update manifest (for example extend
+  `/api/app-updates/windows/*` with artifact kinds or add
+  `/api/desktop/updates/{channel}/manifest.json`) listing client and Guard
+  versions/installers with signed download URLs, rollback metadata, and channel;
+  the Guard exe and desktop installer must not overwrite each other.
+- Device registration/identity: keep/extend `windows-pc` as the single managed
+  suite record with `guard` + `desktop_client` capabilities/versions, Windows
+  profile binding fields, and MDM display; or explicitly document two linked
+  rows if the existing schema cannot represent both. Prefer one linkable record.
+- Screen-time/guard: reuse existing `/api/screen-time/*`, `/api/guard/*`
+  requests/unlock/tamper/usage endpoints; add only the fields needed for
+  suite/profile binding and desktop update status.
 - Push: if the desktop client consumes the existing user push stream directly,
   no new provider is needed; if it uses device-scoped delivery, reuse the
   existing per-device notice/ack path.
@@ -252,86 +313,135 @@ bridges).
 
 0. **Spike and decisions (this plan).** Compare Tauri v2 vs .NET/WebView2 vs
    Electron against the actual UI build, WebRTC/screen-share, audio capture,
-   notifications, signing, and Windows 10/11 compatibility. Confirm installer
-   type, signing provider, Guard relationship, and update host layout. No
-   production build until decisions are recorded.
-1. **Core desktop shell.** New native wrapper loading the existing Jarvis UI;
-   login/logout with secure credential storage; single instance, window state,
-   basic menu/keyboard shortcuts, external-link safety; device registration as a
-   desktop client; test build artifact in CI. No OS-specific bells yet beyond
-   what is needed to load/sign in safely.
-2. **Native usability.** Tray icon + menu, start-at-login option, Windows toast
-   notifications from push with click routing/actions, unread badge, deep-link
-   protocol handler, file upload/download dialogs, clipboard drag-and-drop, and
-   media keys/SMTC.
-3. **Voice and calls.** Global push-to-talk overlay/hotkey, microphone/audio
+   notifications, signing, Windows 10/11 compatibility, and sharing an
+   installer/enrollment/update pipeline with Guard. Record the decisions below;
+   confirm the Guard enforcement gaps that must ship before a real child PC
+   rollout. No production build until decisions are recorded.
+1. **Unified managed-PC foundation.** One parent-admin installer/enrollment
+   binding Guard + client to a managed `windows-pc` record and child Windows
+   profile; client shell loading the existing Jarvis UI with secure login/token
+   storage, single instance, window state, external-link safety, deep-link
+   protocol, and device registration; Guard service/boot task installed and
+   visible in MDM; basic start-at-login/tray behavior; CI test build artifact.
+2. **Protections and limits bring-up (mandatory for child PCs).** Bring the
+   Windows Guard phases to a launchable child-PC baseline: screen-time limits,
+   bedtime/school windows, pause/lift/lock-now, ask-for-time and parent
+   unlock/approval flows, offline codes and fail-closed sleep enforcement, lock
+   overlay/tray signage, app allowlist/per-exe budgets/install approvals,
+   tamper detection (service stop/uninstall/safe mode/clock), MDM Devices rows
+   and audit, web filter report-to-enforce with browser DoH policies, and
+   embedded WebView2 traffic covered by the same filter. Verify on Windows 10
+   and 11 Home/Pro with a real standard child account.
+3. **Native client usability.** Tray menu/badges, Windows toast notifications
+   from push with click routing/actions, file upload/download dialogs,
+   clipboard drag-and-drop, media keys/SMTC, and client Guard status/time/
+   ask-parent surfaces. Keep the main UI usable if optional permissions are
+   denied.
+4. **Voice and calls.** Global push-to-talk overlay/hotkey, microphone/audio
    device selection and level check, voice pipeline integration, chat
    dictation, screen/window sharing and call device selection, call
-   notifications. Keep the main UI usable if mic/screen permissions are denied.
-4. **Security, offline, and polish.** Hardened origin/CSP, offline app shell and
-   reconnect handling, accessibility (keyboard/screen reader/high contrast),
-   multi-monitor/DPI, performance profiling, local redacted diagnostics,
-   Guard-status integration and MDM device page.
-5. **Signing, updates, release.** Authenticode signing pipeline, installer,
-   in-app updater with signature check/channels/rollback, release notes,
-   admin/MDM update visibility, Windows 10/11 real-PC test matrix, docs updates,
-   staged rollout. Later items: wake word, multi-window, kiosk/Jarvis Head
+   notifications, with existing call/guard permission rules respected.
+5. **Hardening, signing, updates, release.** Hardened origin/CSP, offline app
+   shell/reconnect, accessibility (keyboard/screen reader/high contrast),
+   multi-monitor/DPI, performance profiling, redacted diagnostics, Guard status
+   in the client and MDM. Authenticode signing pipeline, one signed suite
+   installer/updater with channels/rollback, release notes, staged rollout, and
+   real-PC test matrix. Later items: wake word, multi-window, kiosk/Jarvis Head
    display mode, native offline chat/media/video cache.
+
+## Resolved decisions
+
+- **R1 - Jarvis Guard is part of the Windows product.** The primary target is
+  parent-owned PCs used by children. The desktop client and Guard ship as one
+  managed-PC suite: one parent-admin installer/enrollment, one managed
+  `windows-pc` device record (or explicitly linked rows), one signed release and
+  update pipeline. Guard is required on managed child PCs; parent-only installs
+  without enforcement are a later optional mode, not the baseline.
+- **R2 - Guard owns enforcement; the client is a user app.** Guard stays the
+  SYSTEM service that enforces time locks, app control, web filtering, and
+  tamper reporting. The user-session client shows status/asks and obeys role and
+  Guard rules; it cannot elevate, disable Guard, or provide an unfiltered
+  content path.
+- **R3 - No covert monitoring or remote wipe.** Guard collects only presence,
+  foreground-app minutes, and rule decisions; no keystrokes/screenshots/
+  messages/browsing history/content capture; no remote full-disk wipe for this
+  device class.
 
 ## Decisions to make
 
-1. **Shell stack:** Tauri v2 (recommended to evaluate first), .NET 10 +
-   WebView2/WinUI, or Electron? What CI toolchain/developer skills are
-   available, and is installer size or a single .NET codebase with Jarvis Guard
-   more important?
-2. **Product scope:** full Jarvis UI parity in the desktop shell, or a focused
-   v1 (Dashboard, Chat/Family, Voice, Calls/Media, Calendar/Notes, Bible,
-   Recipes) with the rest opening in the browser? Which Android-only features
-   should be hidden on Windows?
-3. **Relationship to Jarvis Guard:** separate installers/apps, or one installer
-   with an optional admin-installed Guard component? Should a normal desktop
-   install register as a managed device for MDM/update visibility, and can it
-   be subject to screen-time/lock rules only when Guard is installed? How do we
-   avoid two updaters?
-4. **Authentication:** OAuth2/PKCE in the system browser, API key entry, or
-   family pairing code? One active account per Windows profile (recommended) or
-   quick account switching? What session timeout/remember-me rules apply to a
-   shared family PC?
-5. **Installer/package format:** per-user NSIS/Inno installer, machine-wide
-   MSI, MSIX (Store/sideload), or direct exe? Do we need Windows 10 22H2 and 11
+1. **Shell stack:** Tauri v2 + WebView2 vs .NET 10 + WebView2/WinUI vs Electron?
+   Given Guard is now part of the product, is a shared .NET codebase/installer/
+   updater worth more than Tauri's smaller footprint, or can both be shipped
+   cleanly from one signed pipeline? What CI toolchain is acceptable?
+2. **v1 scope:** full Jarvis UI parity in the desktop shell, or a focused v1
+   (Dashboard, Chat/Family, Voice, Calls/Media, Calendar/Notes, Bible, Recipes)
+   with the rest opening in the browser? Which Android-only features should be
+   hidden on Windows?
+3. **Installer and packaging:** keep Inno Setup for the combined Guard + client
+   suite, or move to MSI/MSIX? One elevated machine-wide install for both (Guard
+   requires admin) vs per-user client install plus separate admin Guard step?
+   How is a parent-only client install handled? Support Windows 10 22H2 and 11
    x64 only at launch, with arm64 later? How is WebView2 bootstrapped if
-   missing (Windows 10/11 usually ship it)?
-6. **Updates and signing:** which Authenticode provider (Azure Artifact
-   Signing, SignPath Foundation, or certificate purchase; see
-   `docs/WINDOWS_LOCK_SCREEN.md`), which update mechanism (Tauri updater/custom
-   signed manifest/Guard-style push), automatic vs notify-first, stable/beta
-   channels, and rollback policy? Reuse `/api/app-updates/windows*` or add a
-   distinct desktop artifact kind?
-7. **Voice:** global push-to-talk hotkey only for v1 (recommended) or always-on
-   wake word? What default hotkey/overlay behavior, audio output device, barge-in
-   expectations, and microphone permission flow? Should wake word come later
-   through the shared wake-model pipeline?
-8. **Notifications:** use the existing user push stream with native toasts, or
-   a separate desktop channel registration? Which actions must be inline
-   (timer stop/snooze, chat reply, unlock approval)? What privacy default
-   (room/sender only, no message text) and DND/quiet-hours override?
-9. **Calls/media:** is native screen sharing with system audio required in v1?
-   Which media keys/SMTC behaviors and background playback/tray controls are
-   required? Should the future Videos app be desktop-native from day one?
+   missing?
+4. **Windows profile/account binding:** how does enrollment link a Windows child
+   standard-user profile (SID/account) to the child's Jarvis user? Does the
+   client auto-sign in the child at Windows logon, or require each logon to
+   sign in? How are password changes, account deletion, re-enrollment, and
+   parent profile pairing handled? One active account per Windows profile
+   (recommended) or account switching?
+5. **Mandatory v1 protections:** which Guard features are release gates for a
+   child PC (screen-time/sleep locks, app allowlist/budgets/install approvals,
+   web filter enforce, tamper reporting, parent unlock/ask flows)? Which existing
+   `WINDOWS_LOCK_SCREEN.md` phases (P4 web filter, P5 app control/kiosk,
+   signing/updater, safe-mode detection) must move into this suite's first
+   rollout vs a follow-up? Is Windows Home compatibility a hard gate?
+6. **Guard UX and client behavior under lock:** where does the child see time
+   remaining/next lock/warnings? Can they open Jarvis chat/ask from the lock
+   surface or only after unlock? Does the client tray/helper keep running while
+   locked or is the session signed out? What does "Message a parent" do now
+   that family chat is moving off Nextcloud Talk?
+7. **Client + Guard rules interaction:** is the Jarvis client always allowed
+   for the child (subject to time budget/web filter), or can parents put it on
+   the app list/budget it separately? Does the embedded WebView2 process share
+   the browser policy/web filter and how is that verified? Should screen
+   capture/calls be blocked during time locks or allowed for parent calls only?
+8. **Updates and signing:** which Authenticode provider (Azure Artifact Signing,
+   SignPath Foundation, or certificate purchase; see
+   `WINDOWS_LOCK_SCREEN.md`), and how do we share one updater/version/release
+   pipeline between client and Guard? Automatic vs notify-first updates, stable/
+   beta channels, rollback, and which MDM/parent action triggers an update?
+   Reuse `/api/app-updates/windows*` or add a distinct desktop artifact kind?
+9. **Web filter configuration and rollout:** which AdGuard Home lists/
+   categories and DoH-bypass rules are defaults, what is the report-only soak
+   period before enforcement, and how are false positives whitelisted by a
+   parent? How is embedded WebView2/Node/CLI DNS traffic verified covered on
+   Home and Pro?
 10. **Offline behavior:** online-first shell with offline reconnect screen, or
-    cached app shell plus limited read-only cached data? Is local caching of
-    chat/media/video planned for desktop later (and if so, what storage/encryption
+    cached app shell plus limited read-only cached data? Which cached Guard
+    state and offline ask/unlock codes are visible on the PC? Is local caching
+    of chat/media/video planned for desktop later (and encryption/storage
     limits)?
-11. **Device model and admin controls:** new `desktop` device kind vs extending
-    `windows-pc`; should parents see child desktop sessions/apps in MDM and be
-    able to sign out/revoke or push updates? Is a child allowed to install the
-    desktop client without a parent?
-12. **Diagnostics/privacy:** local-only logs, opt-in redacted crash reports
-    sent to the household logging service, or no remote diagnostics at all? No
+11. **Voice:** global push-to-talk hotkey only for v1 (recommended) or always-on
+    wake word? Default hotkey/overlay behavior, audio output device, barge-in
+    expectations, microphone permission flow, and parental voice-feature gates?
+12. **Notifications/privacy:** existing user push stream with native toasts vs
+    separate desktop channel registration? Which actions are inline (timer,
+    chat, parent approval)? Default toast privacy (room/sender only, no message
+    text), DND/quiet-hours, and whether parent guard notices override DND?
+13. **Calls/media:** is native screen sharing with system audio required in v1?
+    Which media-key/SMTC/background-playback behaviors are required? Should the
+    future Videos app be desktop-native from day one? How do calls/media obey
+    children's time and permission limits?
+14. **Device model and admin controls:** single `windows-pc` suite record with
+    `guard` + `desktop_client` capabilities vs two linked rows? What should
+    parents see (sessions, usage, app minutes, tamper, ask log) and be able to
+    do (lock/lift, sign out/revoke, push update)? Can a child install/run the
+    desktop client without a parent? How are multiple children on one PC
+    handled?
+15. **Diagnostics/privacy:** local-only logs, opt-in redacted crash reports sent
+    to the household logging service, or no remote diagnostics at all? No
     third-party analytics by default.
-13. **Naming/identity:** product name (Jarvis), publisher identity, app ID,
-    protocol scheme, icon/tray branding, and whether the client and Guard share
-    a brand/installer entry.
-14. **Windows-only extras:** should v1 include Jarvis Head/DisplayKiosk mode,
-    kiosk/Assigned Access integration, local offline media cache, or multi-window
-    dashboard? Which of these wait for a later phase?
+16. **Naming/extras:** product name (Jarvis for Windows / Jarvis Guard), app ID,
+    protocol scheme, brand/installer entry; should v1 include Jarvis Head/
+    DisplayKiosk mode, Assigned Access kiosk, local offline media cache, or
+    multi-window dashboard, or wait for later phases?

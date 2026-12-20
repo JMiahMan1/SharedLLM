@@ -322,16 +322,25 @@ captured positives/negatives. Owner: gateway + training box.
 - Structured tracing + central sanitization: ADR 004 is still proposed
   (`docs/adr_004_structured_tracing_sanitizer.md`); adopting it would replace
   per-call-site redaction. Owner: gateway + common.
-- **Windows Jarvis desktop client** (`docs/WINDOWS_CLIENT_PLAN.md`, updated
-  2026-12-19): build a first-class Windows 10/11 desktop app around the
-  existing Jarvis UI and gateway APIs with secure sign-in/token storage, tray
-  presence, native Windows notifications, global push-to-talk voice overlay,
-  calls/screen sharing/media keys, signed auto-updates, and a decided
-  relationship to the separate `jarvis-guard` managed-PC service. Decide the
-  shell stack (Tauri v2 vs .NET/WebView2 vs Electron), v1 scope, installer and
-  signing/update path, Guard bundling, device/MDM model, notification privacy,
-  and offline behavior. Owner: desktop shell + ui + gateway + identity +
-  jarvis-guard + CI.
+- **Windows Jarvis for family PCs: desktop client + Jarvis Guard suite**
+  (`docs/WINDOWS_CLIENT_PLAN.md`, updated 2026-12-20): build the managed
+  Windows PC product for parent-owned PCs used by children as one suite. The
+  desktop client wraps the existing Jarvis UI/gateway APIs with secure
+  sign-in/token storage, tray presence, native notifications, global
+  push-to-talk voice overlay, calls/screen sharing/media keys, and signed
+  updates. **Jarvis Guard is part of the same product**, not an optional
+  add-on: one parent-admin installer/enrollment, one managed `windows-pc`
+  record, and one signed update pipeline, with Guard enforcing screen-time/
+  bedtime/school locks, pause/lift, ask-for-time and parent unlock, app
+  allowlist/per-exe budgets/install approvals, web filtering/bypass
+  resistance, safe-mode/clock/tamper reporting, and MDM/audit controls. The
+  client runs as a standard user, obeys Guard and role rules, and cannot
+  disable or bypass enforcement. Decide the shell stack (Tauri v2 vs .NET
+  10/WebView2 vs Electron), packaging/Windows profile binding, mandatory v1
+  protections and Guard phases, lock/client interaction, web-filter rollout,
+  signing/update channel, notification privacy, device/MDM model, and offline
+  behavior. Owner: desktop shell + ui + gateway + identity + `jarvis-guard` +
+  CI.
 
 ### Raven capability gaps
 

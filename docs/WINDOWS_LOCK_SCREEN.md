@@ -9,6 +9,13 @@ The gateway stays the one source of truth for rules, the identity service stays 
 one source of truth for devices, and the agent is a dumb-but-honest enforcement
 endpoint that asks the server what to do and does exactly that.
 
+> **Product context:** the full Windows family-PC product is the **Jarvis desktop
+> client + Jarvis Guard managed-PC suite** for parent-owned child PCs. Guard is
+> the required enforcement half (limits, app control, web filter, tamper
+> reporting), shipped and updated with the client. See
+> [WINDOWS_CLIENT_PLAN.md](WINDOWS_CLIENT_PLAN.md) for the combined plan and
+> decisions.
+
 ## What this is, and what it deliberately is not
 
 This is a **managed family PC** agent: the parent owns the machine, installs the

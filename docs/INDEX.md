@@ -55,7 +55,7 @@ edit it by hand.
 - `docs/ENTITY_PROTECTION.md`: locking Home Assistant entities to admins and chosen users
 - `docs/ROLES.md`: roles and permissions short of admin, and devices shared by several users
 - `docs/WINDOWS_LOCK_SCREEN.md`: a Jarvis lock screen for Windows 10/11 family PCs - bedtime/school windows, time budgets, ask-to-time, managed-device signage, CI-built exe
-- `docs/WINDOWS_CLIENT_PLAN.md`: planning proposal for the Windows Jarvis desktop client (native shell around the existing UI with tray, notifications, global voice, calls, signed updates, and its relationship to Jarvis Guard); decisions open
+- `docs/WINDOWS_CLIENT_PLAN.md`: planning proposal for the Windows Jarvis for family PCs suite - desktop client + Jarvis Guard as one managed child-PC product (screen-time/bedtime locks, app control, web filter, tamper reporting, parent approvals), plus tray, notifications, global voice, calls, signed updates; decisions open
 - `docs/MDM.md`: device management (MDM): tablet/phone awareness, ESPHome companion control/OTA, OS update policies, always-on VPN lockdown, Wi-Fi & CA cert provisioning, and audit log
 - `docs/VOICE_RECOGNITION.md`: recognising who speaks at a Home Assistant voice satellite
 - `docs/VOICE_PHONE.md`: the phone as a voice assistant (listen, think, answer out loud), the turn rules, and the on-device wake word (shipped)

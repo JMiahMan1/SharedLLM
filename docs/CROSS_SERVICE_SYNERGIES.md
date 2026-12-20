@@ -261,29 +261,35 @@ plus phase 2 internal subscriptions and phase 3 on-request cache/casting. Keep
 screening before every play and cache; no Google login or tracking; no
 hardcoded household or platform values.
 
-## 15. Windows desktop client → tray/push/voice/calls → Guard and MDM
+## 15. Windows managed-PC suite: Jarvis client + Guard → tray/push/voice/calls/limits
 
 **Services:** Windows desktop shell (new), ui, gateway, identity, telemetry,
 homehub, `jarvis-guard`.
 
 **Already wired:** the responsive React UI and gateway APIs (auth, chat/family,
 calls WebRTC, voice listen/speak/STT, media player, calendar/notes/bible),
-ntfy push stream and notification preferences, MDM device registration and
-`/api/app-updates/windows*`, and the separate .NET 10 `jarvis-guard` service
-with its CI-built installer, lock screen, and Devices page row.
+ntfy push stream and notification preferences, screen-time/guard/request/
+unlock/tamper routes, MDM device registration and `/api/app-updates/windows*`,
+and the .NET 10 `jarvis-guard` service with its CI-built installer, lock
+screen, tray shield, and Devices page row.
 
-**Missing:** a packaged Windows desktop shell around the existing UI, secure
-token storage, tray/global hotkey/toast notification/media-key/screen-share
-bridges, a signed signed update channel for the client, desktop device
-kind/capabilities in MDM, and a defined Guard/client installer/update
-relationship.
+**Missing:** one combined managed-PC suite for parent-owned child PCs: a
+packaged desktop shell around the existing UI, secure token storage, tray/
+global hotkey/toast notification/media-key/screen-share bridges, Guard
+enforcement phases brought to a child-PC launch baseline (web filter,
+app allowlist/budgets/install approvals, safe-mode/clock tamper, real-PC
+verification), Windows child-profile-to-Jarvis-user binding, one signed
+client+Guard installer/update channel, and unified suite capabilities/MDM in
+one `windows-pc` record. Guard remains the SYSTEM enforcement authority; the
+client runs as a standard user and cannot bypass it.
 
 **Next step:** settle the decisions in
 [WINDOWS_CLIENT_PLAN.md](WINDOWS_CLIENT_PLAN.md) (P2 "Windows Jarvis desktop
-client"), then phase 1 shell/login/device registration, phase 2 tray/toasts/
-deep links, phase 3 global voice and calls, and phase 5 signing/updates.
+client"), then phase 1 unified installer/enrollment + shell/login, phase 2
+mandatory Guard protections/limits bring-up, phase 3 tray/toasts/deep links,
+phase 4 global voice and calls, and phase 5 signing/updates/release.
 Keep one shared UI and server contract; no forked desktop pages, no hardcoded
-household values, and no duplicate updater with Jarvis Guard.
+household values, and no duplicate updater between client and Guard.
 
 ---
 
