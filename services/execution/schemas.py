@@ -511,6 +511,10 @@ class CalendarRequest(BaseRequest):
     # which is what the dashboard widget and voice answers want.
     range_start: str | None = None
     range_end: str | None = None
+    # read: scope of the aggregation. "shared" (Daily Brief/widget) excludes
+    # all private calendars including the caller's own; "personal" (default)
+    # includes the caller's own private calendar events. Enforced server-side.
+    scope: Literal["shared", "personal"] | None = None
     # add: the rest of the event. All optional; a bare add (summary + start_time)
     # keeps its old one-hour default, so existing callers and the LLM tool path
     # are untouched.
