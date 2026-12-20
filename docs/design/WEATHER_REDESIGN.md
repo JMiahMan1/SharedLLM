@@ -377,6 +377,6 @@ Each phase is small enough for one agent job and ships working (no half-built sc
 ## 8. Verification
 
 - python3 scripts/check_text_chars.py (this doc uses plain ASCII; box-drawing characters only in wireframes).
-- One commit: "Weather: redesign research and plan", author JMiahMan <jeremiah@sumemail.com>, no Co-Authored-By, containing only docs/design/WEATHER_REDESIGN.md. Do NOT push.
+- One commit: "Weather: redesign research and plan", author JMiahMan <noreply@example.com>, no Co-Authored-By, containing only docs/design/WEATHER_REDESIGN.md. Do NOT push.
 - Screenshot count reported: 20+ useful screenshots across 6 apps under /Users/jeremiahsummers/Code/design-refs/weather/.
 - Phase list: Phase 0 (research/plan) through Phase 7 (polish/verification), as above.

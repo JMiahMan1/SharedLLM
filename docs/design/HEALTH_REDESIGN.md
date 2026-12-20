@@ -525,7 +525,7 @@ Phase 10: Dark mode + tablet/desktop grid layouts. Ships: dark theme and multi-c
 
 Run: python3 scripts/check_text_chars.py
 
-Commit: one commit "Health: redesign research and plan" containing only docs/design/HEALTH_REDESIGN.md, author JMiahMan <jeremiah@sumemail.com>, no Co-Authored-By. Do NOT push.
+Commit: one commit "Health: redesign research and plan" containing only docs/design/HEALTH_REDESIGN.md, author JMiahMan <noreply@example.com>, no Co-Authored-By. Do NOT push.
 
 ## Summary
 

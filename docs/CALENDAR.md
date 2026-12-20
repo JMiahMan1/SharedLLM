@@ -57,10 +57,10 @@ does not yet enforce all of these permissions or dedupe across feeds.
   member-profile entries; mapped members edit their own profile entries;
   external feeds are read-only by default unless the upstream provider and a
   parent allow writes. MailCow/SOGo CalDAV and Nextcloud CalDAV are both
-  supported provider-neutrally (both servers are installed on the household
-  cloud host); MailCow/SOGo is the recommended default for new private
-  calendars. Still to confirm: whether existing Nextcloud private calendars
-  need migration/import and whether users choose their provider per user.
+  supported provider-neutrally; MailCow/SOGo is the recommended default for new
+  private calendars. Still to confirm: whether existing Nextcloud private
+  calendars need migration/import and whether users choose their provider per
+  user.
 
 ## Path
 
