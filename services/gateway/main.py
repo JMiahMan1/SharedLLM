@@ -4981,6 +4981,148 @@ def _voice_context_note(ctx: dict) -> str:
     return ("\n\n[Voice context]\n" + "\n".join(lines)) if lines else ""
 
 
+#: Words that end a room name. "drop in on boys room" stays a room target even
+#: when a household name matches it fuzzily ("_match_household_user").
+_ROOM_WORDS = frozenset({
+    "room", "rooms", "area", "bedroom", "bathroom", "kitchen", "den", "office",
+    "garage", "basement", "attic", "hall", "hallway", "laundry", "nursery",
+    "porch", "patio", "yard", "lounge", "study", "dining", "living",
+})
+
+#: Accounts that are not one person in the household. A phone target never takes
+#: its Drop In permission from them: only an identified caller may auto-answer.
+_UNIDENTIFIED_ACCOUNTS = frozenset({"", "jarvis", "household", "system", "default"})
+
+
+def _is_room_phrase(target: str) -> bool:
+    """A target that names a room ("boys room", "the den"), never a person to ring."""
+    words = re.findall(r"[0-9a-z]+", str(target or "").lower())
+    return bool(words) and words[-1] in _ROOM_WORDS
+
+
+async def _drop_in_allowed(caller: str, username: str) -> bool:
+    """Whether this identified caller may drop in on ``username``, by the existing settings.
+
+    The household's own voice (the shared account, or no name at all) is not a
+    person the Drop In allow-lists can permit, so it never auto-answers a phone:
+    the call still rings. Any lookup failure means "not allowed".
+    """
+    if not username or str(caller or "").strip().lower() in _UNIDENTIFIED_ACCOUNTS:
+        return False
+    try:
+        allowed = await _calls.drop_in_recipients(caller, {username})
+    except Exception as exc:
+        log.warning("[FastPath] drop-in permissions for %s failed: %s", username, type(exc).__name__)
+        return False
+    return username in (allowed or set())
+
+
+async def _ring_person_device(caller: str, caller_display: str, users: list[dict],
+                              matched_username: str, matched_display: str,
+                              user_context: dict, source: str,
+                              *, reply: str | None = None) -> str:
+    """Ring one household person's Jarvis app (phone, tablet or desktop) with a real call room.
+
+    This is the SharedLLM CallHub path: no Echo and no voice satellite is
+    needed, on either side. The target's notice carries the room answer link,
+    plus ``&drop_in=1`` only when the existing Drop In settings let this caller
+    drop in on them (their app then auto-answers); the caller gets a Join link
+    to the same room. A short Talk DM backs it up. ``reply`` overrides the
+    spoken answer (the Echo fallback explains that it rang the app instead).
+    """
+    display = matched_display or matched_username
+    room = f"call_{uuid.uuid4().hex[:16]}"
+    drop_in = await _drop_in_allowed(caller, matched_username)
+    started = False
+    try:
+        started = await _calls.hub.start_ring(
+            room,
+            caller,
+            caller_display,
+            {matched_username},
+            drop_in={matched_username} if drop_in else set(),
+            video=False,
+        )
+    except Exception as exc:
+        log.warning("[FastPath] could not open call room for %s: %s", matched_username, type(exc).__name__)
+
+    answer_href = f"/family?tab=calls&answer={room}"
+    if drop_in:
+        answer_href += "&drop_in=1"
+    if started:
+        try:
+            notice = _notify.notice(
+                matched_username,
+                "call",
+                f"Incoming call from {caller_display}",
+                "Tap to answer or message back.",
+                link=_notify.link_from_href(answer_href),
+                tag=f"call:{room}",
+                priority=4,
+                data={
+                    "call": room,
+                    "caller": caller_display,
+                    "drop_in": drop_in,
+                    "video": False,
+                },
+                actions=[_notify.view_action(answer_href, "Answer")],
+            )
+            await _notify.send(notice)
+        except Exception as exc:
+            log.warning("[FastPath] call notice to %s failed: %s", matched_username, exc)
+        if caller and caller not in ("Jarvis", matched_username):
+            try:
+                join_href = f"/family?tab=calls&answer={room}"
+                await _notify.send(_notify.notice(
+                    caller,
+                    "call",
+                    f"Calling {display}",
+                    "Tap to join the call.",
+                    link=_notify.link_from_href(join_href),
+                    tag=f"call:{room}",
+                    priority=4,
+                    data={
+                        "call": room,
+                        "caller": caller_display,
+                        "drop_in": False,
+                        "video": False,
+                    },
+                    actions=[_notify.view_action(join_href, "Join")],
+                ))
+            except Exception as exc:
+                log.warning("[FastPath] caller notice to %s failed: %s", caller, exc)
+    else:
+        try:
+            await _notify.send(_notify.notice(
+                matched_username,
+                "call",
+                f"Incoming call from {caller_display}",
+                "Tap to answer or message back.",
+                link=_notify.link("family", tab="calls"),
+                tag=f"call:{matched_username}",
+                priority=4,
+                data={"call": True, "caller": caller_display},
+            ))
+        except Exception as exc:
+            log.warning("[FastPath] call notice to %s failed: %s", matched_username, exc)
+    try:
+        await _execution_post("/execute/talk", {
+            "action": "send",
+            "target_user": matched_username,
+            "message": f"Called you from {source} - call or message back when you can.",
+            "user_context": user_context,
+        })
+    except Exception as exc:
+        log.warning("[FastPath] call talk DM to %s failed: %s", matched_username, exc)
+    if not started:
+        return f"I couldn't open a call to {display} just now. Please try again."
+    if reply:
+        return reply
+    if drop_in:
+        return f"Calling {display}'s phone. Drop In is allowed, so it answers by itself."
+    return f"Calling {display}'s phone. They can answer or message back."
+
+
 async def _fast_drop_in_answer(query: str, creds: Any, voice_context: dict | None) -> str | None:
     """Tier-1 Drop-In / call command dispatch without waiting on an LLM turn.
 
@@ -4988,7 +5130,9 @@ async def _fast_drop_in_answer(query: str, creds: Any, voice_context: dict | Non
     A target that matches a known household user is routed to that person
     (``target_user_id``); otherwise it stays a room target. When a call to a
     person can't reach an Echo, the target's Jarvis app is rung and a chat
-    message is posted instead.
+    message is posted instead. ``"drop in on <person>'s phone"`` names a phone
+    (``is_phone``): that bypasses Echo selection entirely and rings the
+    person's Jarvis app through the SharedLLM CallHub.
     """
     from services.gateway import fast_drop_in
 
@@ -4996,6 +5140,7 @@ async def _fast_drop_in_answer(query: str, creds: Any, voice_context: dict | Non
     if not match:
         return None
     is_call = bool(match.get("is_call"))
+    is_phone = bool(match.get("is_phone"))
     payload = dict(match.get("payload") or {})
     target = payload.get("target_room")
 
@@ -5027,14 +5172,15 @@ async def _fast_drop_in_answer(query: str, creds: Any, voice_context: dict | Non
     satellite = (voice_context or {}).get("satellite") or getattr(creds, "voice_satellite", None)
     user_context["voice_satellite"] = satellite
 
-    # Resolve a person target ("Drop in on Jeremiah" / "Call Michele" /
-    # "Call mom") to a household user so it rings their devices/app instead of
-    # a room.
+    # Resolve a person target ("Drop in on a household member" / "Call a
+    # household member") to a household user so it rings their devices/app
+    # instead of a room. A room phrase is never matched to a person: it stays
+    # a room target and goes to the Echo Drop In handler.
     caller = str(getattr(creds, "user", "") or "Jarvis")
     matched_username = None
     matched_display = None
     users: list[dict] = []
-    if target:
+    if target and not _is_room_phrase(target):
         users = await _household_users(satellite or "")
         if users:
             matched_username = _match_household_user(target, users, caller=caller)
@@ -5047,6 +5193,34 @@ async def _fast_drop_in_answer(query: str, creds: Any, voice_context: dict | Non
                 payload["target_room"] = None
 
     source = satellite or target or "a voice device"
+
+    if is_phone and matched_username:
+        # An explicit phone target never goes through execution's Echo selection:
+        # there is no Echo to pick. Ring the person's Jarvis app directly.
+        caller_display = _display_name_for(users, caller) if users else caller
+        return await _ring_person_device(
+            caller, caller_display, users, matched_username,
+            matched_display or matched_username, user_context, source,
+        )
+    if is_phone and not matched_username:
+        return (
+            "I couldn't tell whose phone that is. "
+            "Try naming the person you want to call."
+        )
+
+    if matched_username and not satellite:
+        # A phone, tablet or desktop browser asking for a person has no Echo to
+        # ask from, so execution's Echo Drop In cannot start. The SharedLLM
+        # call path needs no Echo on either side: ring the person directly.
+        caller_display = _display_name_for(users, caller) if users else caller
+        return await _ring_person_device(
+            caller, caller_display, users, matched_username,
+            matched_display or matched_username, user_context, source,
+            reply=(
+                f"Calling {matched_display or matched_username}. "
+                "They can answer or message back."
+            ),
+        )
 
     data: dict = {}
     try:
@@ -5078,97 +5252,13 @@ async def _fast_drop_in_answer(query: str, creds: Any, voice_context: dict | Non
     if (is_call or matched_username) and matched_username:
         display = matched_display or matched_username
         caller_display = _display_name_for(users, caller) if users else caller
-        room = f"call_{uuid.uuid4().hex[:16]}"
-        drop_in: set[str] = set()
-        try:
-            drop_in = await _calls.drop_in_recipients(caller, {matched_username})
-        except Exception as exc:
-            log.warning("[FastPath] drop-in permissions for %s failed: %s", matched_username, type(exc).__name__)
-        started = False
-        try:
-            started = await _calls.hub.start_ring(
-                room,
-                caller,
-                caller_display,
-                {matched_username},
-                drop_in=drop_in,
-                video=False,
-            )
-        except Exception as exc:
-            log.warning("[FastPath] could not open call room for %s: %s", matched_username, type(exc).__name__)
-
-        answer_href = f"/family?tab=calls&answer={room}"
-        if matched_username in drop_in:
-            answer_href += "&drop_in=1"
-        if started:
-            try:
-                notice = _notify.notice(
-                    matched_username,
-                    "call",
-                    f"Incoming call from {caller_display}",
-                    "Tap to answer or message back.",
-                    link=_notify.link_from_href(answer_href),
-                    tag=f"call:{room}",
-                    priority=4,
-                    data={
-                        "call": room,
-                        "caller": caller_display,
-                        "drop_in": matched_username in drop_in,
-                        "video": False,
-                    },
-                    actions=[_notify.view_action(answer_href, "Answer")],
-                )
-                await _notify.send(notice)
-            except Exception as exc:
-                log.warning("[FastPath] call notice to %s failed: %s", matched_username, exc)
-            if caller and caller not in ("Jarvis", matched_username):
-                try:
-                    join_href = f"/family?tab=calls&answer={room}"
-                    caller_notice = _notify.notice(
-                        caller,
-                        "call",
-                        f"Calling {display}",
-                        "Tap to join the call.",
-                        link=_notify.link_from_href(join_href),
-                        tag=f"call:{room}",
-                        priority=4,
-                        data={
-                            "call": room,
-                            "caller": caller_display,
-                            "drop_in": False,
-                            "video": False,
-                        },
-                        actions=[_notify.view_action(join_href, "Join")],
-                    )
-                    await _notify.send(caller_notice)
-                except Exception as exc:
-                    log.warning("[FastPath] caller notice to %s failed: %s", caller, exc)
-        else:
-            try:
-                notice = _notify.notice(
-                    matched_username,
-                    "call",
-                    f"Incoming call from {caller_display}",
-                    "Tap to answer or message back.",
-                    link=_notify.link("family", tab="calls"),
-                    tag=f"call:{matched_username}",
-                    priority=4,
-                    data={"call": True, "caller": caller_display},
-                )
-                await _notify.send(notice)
-            except Exception as exc:
-                log.warning("[FastPath] call notice to %s failed: %s", matched_username, exc)
-        # Post a short Talk DM so they see it in chat too.
-        try:
-            await _execution_post("/execute/talk", {
-                "action": "send",
-                "target_user": matched_username,
-                "message": f"Called you from {source} - call or message back when you can.",
-                "user_context": user_context,
-            })
-        except Exception as exc:
-            log.warning("[FastPath] call talk DM to %s failed: %s", matched_username, exc)
-        return f"I couldn't reach {display} on an Echo, so I'm ringing their Jarvis app and sent them a message in chat."
+        return await _ring_person_device(
+            caller, caller_display, users, matched_username, display, user_context, source,
+            reply=(
+                f"I couldn't reach {display} on an Echo, so I'm ringing their Jarvis app "
+                "and sent them a message in chat."
+            ),
+        )
 
     return msg or "Could not reach Drop In right now."
 

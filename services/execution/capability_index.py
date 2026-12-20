@@ -77,8 +77,12 @@ def state_rank(state: str | None) -> int:
 
 
 def norm(text: str | None) -> str:
-    """Lowercase words separated by single spaces: ``Living_Room`` and ``living room`` compare equal."""
-    return " ".join(re.split(r"[^0-9a-z]+", str(text or "").lower())).strip()
+    """Lowercase words separated by single spaces: ``Living_Room`` and ``living room`` compare equal.
+
+    Apostrophes are removed rather than split on, so a possessive area name
+    matches how people say it: ``Taylor's Room`` (and ``Taylors' Room``) is ``taylors room``.
+    """
+    return " ".join(re.split(r"[^0-9a-z]+", str(text or "").lower().replace("'", "").replace("\u2019", ""))).strip()
 
 
 class CapabilityIndex:

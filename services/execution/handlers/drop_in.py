@@ -345,14 +345,8 @@ def _find_device(nodes: dict[str, DropInNode], device: str) -> DropInNode | None
     return sorted(partial, key=lambda node: node.node)[0] if partial else None
 
 
-def _nodes_in_room(nodes: dict[str, DropInNode], room: str, idx: Any) -> list[DropInNode]:
-    """The Echoes in one room. An explicitly named room never falls back to another."""
-    if idx is not None:
-        area_id = idx.require_area(room)
-        return sorted(
-            (node for node in nodes.values() if node.area_id == area_id),
-            key=lambda node: node.node,
-        )
+def _room_matches(nodes: dict[str, DropInNode], room: str) -> list[DropInNode]:
+    """Echoes whose own names or registry area say this room (a slug the index may not carry)."""
     wanted = _room_slug(room)
     if not wanted:
         return []
@@ -366,6 +360,27 @@ def _nodes_in_room(nodes: dict[str, DropInNode], room: str, idx: Any) -> list[Dr
         if any(wanted in haystack for haystack in haystacks if haystack):
             found.append(node)
     return sorted(found, key=lambda node: node.node)
+
+
+def _nodes_in_room(nodes: dict[str, DropInNode], room: str, idx: Any) -> list[DropInNode]:
+    """The Echoes in one room. An explicitly named room never falls back to another."""
+    if idx is not None:
+        area_id = idx.area_id_for(room)
+        if area_id is not None:
+            return sorted(
+                (node for node in nodes.values() if node.area_id == area_id),
+                key=lambda node: node.node,
+            )
+        # The index does not carry this room (a spelling only the devices know,
+        # or an area the registry names differently). Match the Echo's own
+        # names and registry area before refusing, so a room is never dropped
+        # just because the hub's area list spells it another way.
+        found = _room_matches(nodes, room)
+        if found:
+            return found
+        idx.require_area(room)  # raises UnknownAreaError naming the hub's areas
+        return []
+    return _room_matches(nodes, room)
 
 
 def _room_label(room: str, idx: Any) -> str:

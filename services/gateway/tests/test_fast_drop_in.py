@@ -445,3 +445,316 @@ async def test_drop_in_forwards_person_media_credentials(monkeypatch):
     assert ctx["mass_url"] == "http://ma.example.test:8095" and ctx["mass_token"] == "tok-a"
     assert ctx["audiobookshelf_url"] == "http://abs.example.test" and ctx["audiobookshelf_api_key"] == "abs-key-a"
     assert ctx["voice_satellite"] == "assist_satellite.den"
+
+
+# --- a person's phone/device, from any Jarvis device ------------------------
+#
+# "drop in on Michele's phone" names a device, not a room. It must target the
+# person's SharedLLM app (never another Echo), and the target's app may
+# auto-answer only when the existing Drop In settings let this caller in.
+
+
+@pytest.mark.parametrize(
+    ("query", "person", "is_call"),
+    [
+        ("drop in on Michele's phone", "michele", False),
+        ("drop in on Michele\u2019s phone", "michele", False),  # curly apostrophe
+        ("drop in on michele's mobile", "michele", False),
+        ("drop in on Michele's cell", "michele", False),
+        ("drop in on Michele's cell phone", "michele", False),
+        ("drop in on Michele's smartphone", "michele", False),
+        ("drop in on Michele\u2019s cell phone", "michele", False),
+        ("call Michele's phone", "michele", True),
+        ("ring Michele's phone", "michele", True),
+        ("call mom's cell phone", "mom", True),
+        ("Drop In On Michele's Phone.", "michele", False),
+    ],
+)
+def test_a_person_phone_target_is_flagged_as_a_device(query, person, is_call):
+    result = parse_drop_in_command(query)
+    assert result is not None and result.get("is_phone") is True
+    assert result["payload"] == {"action": "start", "target_room": person}
+    assert bool(result.get("is_call")) is is_call
+
+
+@pytest.mark.parametrize(
+    ("query", "room"),
+    [
+        ("drop in on boys room", "boys room"),
+        ("drop in on the boys room", "boys room"),
+        ("drop in on the den", "den"),
+        ("drop in on the kitchen", "kitchen"),
+    ],
+)
+def test_a_room_is_still_a_room_and_not_a_phone(query, room):
+    result = parse_drop_in_command(query)
+    assert result == {"tool": "DropInRequest", "payload": {"action": "start", "target_room": room}}
+    assert "is_phone" not in result
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "drop in on the phone",  # a device with no person: nothing to resolve
+        "call the phone",
+        "drop in on the mobile",
+        "drop in",  # no target at all
+        "call 555-1234",
+    ],
+)
+def test_a_device_with_no_person_is_left_to_the_model(query):
+    assert parse_drop_in_command(query) is None
+
+
+class _PhoneFixture:
+    """Gateway plumbing for a phone target: household, notices, call hub, no Echo."""
+
+    def __init__(self) -> None:
+        self.notices: list[dict] = []
+        self.talks: list[tuple[str, dict]] = []
+        self.execution_calls: list[dict] = []
+        self.hub = None
+
+    @staticmethod
+    async def users(satellite: str) -> list[dict]:
+        return [
+            {"username": "michele", "display_name": "Michele", "family_role": "mother", "mother_username": None},
+            {"username": "kid", "display_name": "Kid", "family_role": "child", "mother_username": "michele"},
+            {"username": "household", "display_name": "Household", "family_role": None, "mother_username": None},
+        ]
+
+    async def notify(self, payload: dict) -> bool:
+        self.notices.append(payload)
+        return True
+
+    async def execution_post(self, path: str, payload: dict, timeout: float = 120.0) -> dict:
+        self.talks.append((path, payload))
+        return {"status": "SUCCESS"}
+
+    def install(self, monkeypatch, *, allow: set[str] | None = None) -> None:
+        from contextlib import asynccontextmanager
+
+        from services.gateway import calls as gw_calls
+
+        fixture = self
+
+        class _Resp:
+            status = 200
+
+            async def json(self, content_type=None):
+                return {"success": True, "message": "should not be reached"}
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *exc):
+                return False
+
+        class _Client:
+            def post(self, url, *, headers=None, json=None, timeout=None):
+                fixture.execution_calls.append(json or {})
+                return _Resp()
+
+        @asynccontextmanager
+        async def _borrow():
+            yield _Client()
+
+        async def _drop_in_recipients(caller: str, recipients: set[str]) -> set[str]:
+            return set(recipients) & (allow or set())
+
+        self.hub = gw_calls.CallHub()
+        monkeypatch.setattr(gw_main, "borrow_http_client", _borrow)
+        monkeypatch.setattr(gw_main, "EXECUTION_SVC", "http://execution:8002")
+        monkeypatch.setattr(gw_main, "INTERNAL_SECRET", "s3cr3t")
+        monkeypatch.setattr(gw_main, "_household_users", self.users)
+        monkeypatch.setattr(gw_main._notify, "send", self.notify)
+        monkeypatch.setattr(gw_main, "_execution_post", self.execution_post)
+        monkeypatch.setattr(gw_main._calls, "hub", self.hub)
+        monkeypatch.setattr(gw_main._calls, "drop_in_recipients", _drop_in_recipients)
+
+
+@pytest.mark.asyncio
+async def test_a_phone_target_bypasses_echo_selection_and_rings_the_app(monkeypatch):
+    """No execution /execute/drop_in call: a phone has no Echo to select."""
+    fixture = _PhoneFixture()
+    fixture.install(monkeypatch, allow={"michele"})
+
+    creds = ResolvedCredentials(user="kid", identified_by="voice", via="assistant")
+    reply = await gw_main._fast_drop_in_answer(
+        "drop in on Michele's phone", creds, {"satellite": "assist_satellite.den"}
+    )
+
+    assert "michele" in reply.lower()
+    assert fixture.execution_calls == []
+    target = fixture.notices[0]
+    assert target["user"] == "michele" and target["category"] == "call"
+    room = target["data"]["call"]
+    assert isinstance(room, str) and room.startswith("call_")
+    assert target["data"] == {
+        "call": room, "caller": "Kid", "drop_in": True, "video": False,
+        "link": target["data"]["link"], "url": f"/family?tab=calls&answer={room}&drop_in=1",
+    }
+    assert target["data"]["url"] == f"/family?tab=calls&answer={room}&drop_in=1"
+    assert target["actions"] == [{"label": "Answer", "type": "view",
+                                  "url": f"/family?tab=calls&answer={room}&drop_in=1"}]
+    snap = await fixture.hub.snapshot("michele")
+    assert snap and snap[0]["token"] == room and snap[0]["ringing"] is True and snap[0]["drop_in"] is True
+
+
+@pytest.mark.asyncio
+async def test_a_phone_rings_without_drop_in_when_the_caller_may_not_drop_in(monkeypatch):
+    fixture = _PhoneFixture()
+    fixture.install(monkeypatch, allow=set())
+
+    creds = ResolvedCredentials(user="kid", identified_by="voice", via="assistant")
+    reply = await gw_main._fast_drop_in_answer("call Michele's phone", creds, None)
+
+    assert "michele" in reply.lower()
+    assert fixture.execution_calls == []
+    target = fixture.notices[0]
+    room = target["data"]["call"]
+    assert target["data"]["drop_in"] is False
+    assert target["data"]["url"] == f"/family?tab=calls&answer={room}"
+    assert "drop_in" not in target["data"]["url"]
+    snap = await fixture.hub.snapshot("michele")
+    assert snap and snap[0]["drop_in"] is False
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("caller", ["", "Jarvis", "household"])
+async def test_an_unidentified_caller_never_auto_answers_the_phone(monkeypatch, caller):
+    """The shared voice is not a person: the existing allow-lists cannot permit it."""
+    fixture = _PhoneFixture()
+    fixture.install(monkeypatch, allow={"michele"})
+
+    creds = ResolvedCredentials(user=caller)
+    reply = await gw_main._fast_drop_in_answer("drop in on Michele's phone", creds, None)
+
+    assert "michele" in reply.lower()
+    target = fixture.notices[0]
+    assert target["data"]["drop_in"] is False
+    assert "drop_in" not in target["data"]["url"]
+
+
+@pytest.mark.asyncio
+async def test_the_caller_gets_a_join_notice_to_the_same_room(monkeypatch):
+    fixture = _PhoneFixture()
+    fixture.install(monkeypatch, allow={"michele"})
+
+    creds = ResolvedCredentials(user="kid", identified_by="voice", via="assistant")
+    await gw_main._fast_drop_in_answer("drop in on Michele's phone", creds, None)
+
+    room = fixture.notices[0]["data"]["call"]
+    caller_notice = next(n for n in fixture.notices if n["user"] == "kid")
+    assert caller_notice["title"].startswith("Calling ")
+    assert caller_notice["data"]["call"] == room
+    assert caller_notice["data"]["drop_in"] is False
+    assert caller_notice["data"]["url"] == f"/family?tab=calls&answer={room}"
+    assert caller_notice["actions"][0]["label"] == "Join"
+    # A short Talk DM still backs the call up.
+    assert [path for path, _ in fixture.talks] == ["/execute/talk"]
+    assert fixture.talks[0][1]["target_user"] == "michele"
+
+
+@pytest.mark.asyncio
+async def test_a_phone_target_that_names_nobody_asks_who(monkeypatch):
+    fixture = _PhoneFixture()
+    fixture.install(monkeypatch)
+
+    creds = ResolvedCredentials(user="kid", identified_by="voice")
+    reply = await gw_main._fast_drop_in_answer("drop in on Nobody's phone", creds, None)
+
+    assert "whose phone" in reply.lower()
+    assert fixture.execution_calls == [] and fixture.notices == []
+
+
+@pytest.mark.asyncio
+async def test_a_room_phrase_is_never_matched_to_a_person(monkeypatch):
+    """A room with a household-like name ("boys room" vs a person "Boy") stays a room."""
+    fixture = _PhoneFixture()
+    fixture.install(monkeypatch, allow={"michele"})
+
+    async def _users(satellite: str) -> list[dict]:
+        return [{"username": "boy", "display_name": "Boys Room", "family_role": None, "mother_username": None}]
+
+    monkeypatch.setattr(gw_main, "_household_users", _users)
+    creds = ResolvedCredentials(user="kid", identified_by="voice")
+    sent = {}
+
+    class _Resp:
+        status = 200
+
+        async def json(self, content_type=None):
+            return {"success": True, "message": "Dropping in on the Boys Room."}
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+    class _Client:
+        def post(self, url, *, headers=None, json=None, timeout=None):
+            sent.update(json or {})
+            return _Resp()
+
+    from contextlib import asynccontextmanager
+
+    @asynccontextmanager
+    async def _borrow():
+        yield _Client()
+
+    monkeypatch.setattr(gw_main, "borrow_http_client", _borrow)
+
+    reply = await gw_main._fast_drop_in_answer("drop in on boys room", creds, None)
+
+    assert reply == "Dropping in on the Boys Room."
+    assert sent["target_room"] == "boys room"
+    assert "target_user_id" not in sent
+
+
+@pytest.mark.asyncio
+async def test_a_phone_target_works_with_no_source_echo_and_no_satellite(monkeypatch):
+    """Non-Echo sources (phone, tablet, desktop browser) can start a phone Drop In."""
+    fixture = _PhoneFixture()
+    fixture.install(monkeypatch, allow={"michele"})
+
+    creds = ResolvedCredentials(user="kid", identified_by="passkey", via="api")
+    reply = await gw_main._fast_drop_in_answer("drop in on Michele's phone", creds, None)
+
+    assert "michele" in reply.lower()
+    assert fixture.execution_calls == []
+    assert fixture.notices[0]["data"]["drop_in"] is True
+
+
+@pytest.mark.asyncio
+async def test_a_person_target_from_a_phone_skips_echo_drop_in_entirely(monkeypatch):
+    """No voice satellite (a phone/tablet/desktop source): ring the person, don't fail for want of an Echo."""
+    fixture = _PhoneFixture()
+    fixture.install(monkeypatch, allow={"michele"})
+
+    creds = ResolvedCredentials(user="kid", identified_by="passkey", via="api")
+    reply = await gw_main._fast_drop_in_answer("drop in on Michele", creds, None)
+
+    assert "michele" in reply.lower()
+    assert fixture.execution_calls == []  # /execute/drop_in would need an Echo to ask from
+    target = fixture.notices[0]
+    assert target["user"] == "michele" and target["data"]["drop_in"] is True
+    assert target["data"]["url"].endswith("&drop_in=1")
+
+
+@pytest.mark.asyncio
+async def test_an_echo_source_still_goes_through_the_echo_drop_in_handler(monkeypatch):
+    """An Echo asking for a person keeps the native Echo Drop In path."""
+    fixture = _PhoneFixture()
+    fixture.install(monkeypatch, allow={"michele"})
+
+    creds = ResolvedCredentials(user="kid", identified_by="voice", via="assistant")
+    reply = await gw_main._fast_drop_in_answer(
+        "drop in on Michele", creds, {"satellite": "assist_satellite.den"}
+    )
+
+    assert reply == "should not be reached"
+    assert len(fixture.execution_calls) == 1
+    assert fixture.execution_calls[0]["target_user_id"] == "michele"
+    assert fixture.notices == []

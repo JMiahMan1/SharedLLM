@@ -63,9 +63,39 @@ _MESSAGE_BODY = re.compile(
 )
 
 
+#: Markdown-ish apostrophes a client may send, in place of the ASCII one.
+_APOSTROPHES = str.maketrans({"\u2019": "'", "\u2018": "'", "\u02bc": "'", "`": "'"})
+
+#: Words that make a person target a phone/device rather than an Echo in a room:
+#: "drop in on <person>'s phone", "call <person>'s mobile", "ring <person>'s cell phone".
+_PHONE_SUFFIX = re.compile(
+    r"(?:'s|s'|s)?\s+(?:mobile|cell|smart)\s+phone$"
+    r"|(?:'s|s'|s)?\s+(?:phone|mobile|cell|cellphone|smartphone)$"
+    r"|^(?:phone|mobile|cell|cellphone|smartphone)$"
+)
+
+#: A device word is never a room name on its own ("drop in on the phone" has no
+#: person to resolve), so the parser leaves it to the model.
+_DEVICE_ONLY_TARGETS = frozenset({"phone", "mobile", "cell", "cellphone", "smartphone"})
+
+
 def _normalise(query: str) -> str:
-    text = re.sub(r"\s+", " ", str(query or "").strip().lower())
+    text = re.sub(r"\s+", " ", str(query or "").strip().lower().translate(_APOSTROPHES))
     return text.strip(" .,!?;:")
+
+
+def _split_phone_target(target: str) -> tuple[str, bool]:
+    """``(person, is_phone)`` for a target that names a person's phone.
+
+    "<person>'s phone" -> ("<person>", True); "<person>" -> ("<person>", False).
+    Possessive and the device word are stripped so the person can be matched
+    against the household by name.
+    """
+    stripped = _PHONE_SUFFIX.sub("", target).strip(" .,!?;:'")
+    if stripped != target:
+        return stripped, True
+    # A leftover possessive with nothing after it ("<person>'s") is a person.
+    return re.sub(r"'s$", "", target).strip(" .,!?;:"), False
 
 
 def _target(text: str) -> str | None:
@@ -104,6 +134,13 @@ def _start(match: re.Match[str], *, bare: bool = False, intercom: bool = False,
     target = _target(raw)
     if not target or target.lower() in _STOP_TARGETS:
         return None
+    person, is_phone = _split_phone_target(target)
+    # A bare device ("drop in on the phone") names no person: let the model ask.
+    if is_phone and (not person or person in _DEVICE_ONLY_TARGETS):
+        return None
+    if person and person != target:
+        # The device word and/or the possessive are not part of the person's name.
+        target = person
     if is_call and not _call_guard(target):
         return None
     if _MESSAGE_BODY.search(target) or " and " in target:
@@ -116,6 +153,8 @@ def _start(match: re.Match[str], *, bare: bool = False, intercom: bool = False,
     result = {"tool": "DropInRequest", "payload": {"action": "start", "target_room": target}}
     if is_call:
         result["is_call"] = True
+    if is_phone:
+        result["is_phone"] = True
     return result
 
 
