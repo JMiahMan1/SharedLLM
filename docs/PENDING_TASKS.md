@@ -165,15 +165,19 @@ captured positives/negatives. Owner: gateway + training box.
 
 ## P1 — family, faith, marriage, kids
 
-### Android replacement suite: local-first apps with a Biblical worldview (Android + gateway + ui + new services)
+### Jarvis OS: local-first apps with a Biblical worldview (Android + gateway + ui + new services)
 
-Umbrella initiative (`docs/ANDROID_REPLACEMENT_PLAN.md`, updated 2026-12-20):
-replace the data-harvesting apps the family depends on with first-party,
-local-first Jarvis replacements that are as good or better and designed from a
-Biblical worldview. Categories: notes, mail, audio assistant, chat, games,
-cloud storage/files, music/media storage and playback, books, podcasts,
-creation/playing, programming, graphic editing, 3D modeling/printing, R&D,
-writing, Biblical research/study, and adjacent household apps.
+Umbrella goal (`docs/JARVIS_OS.md`, updated 2026-12-20; already in progress):
+Jarvis OS is the household's local-first, Biblical-worldview platform, and on
+Android it replaces the data-harvesting apps the family depends on with
+first-party alternatives that are as good or better. Much of the platform is
+already live (Android app/voice/wake/Guard/offline primitives, HomeHub, Bible,
+media, workspace, RAG, family hub/games, identity/roles); the remaining work
+closes category gaps and retires third-party data dependencies. Categories:
+notes, mail, audio assistant, chat, games, cloud storage/files, music/media
+storage and playback, books, podcasts, creation/playing, programming, graphic
+editing, 3D modeling/printing, R&D, writing, Biblical research/study, and
+adjacent household apps.
 
 What can be done: build shared local-first primitives once (encrypted on-device
 store, outbox/sync/conflict engine, open-format import/export, search/RAG,
