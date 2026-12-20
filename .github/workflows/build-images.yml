@@ -26,14 +26,16 @@ on:
         required: false
         default: ""
 
-# One image build per branch at a time. A new push to a pull request cancels that PR's previous
-# build (it only checks that the images still build). On a branch, a push waits for the running
-# build and GitHub keeps only the newest waiting one: that run builds every service changed since
-# the last SUCCESSFUL build (see "Determine base commit"), so the pushes it replaces lose nothing,
-# five quick merges make one build instead of five, and images are published in commit order.
+# A newer run for the same ref supersedes an older one instead of queuing behind it: a stale
+# in-progress build on an old commit used to hold the concurrency group while the newest commit's
+# build sat pending. Nothing is lost by the cancellation: the superseding run builds every service
+# changed since the last SUCCESSFUL build (see "Determine base commit"), so the commits of the
+# runs it replaces are built by it. A new push to a pull request likewise cancels that PR's
+# previous build (it only checks that the images still build). The group is scoped to the ref, so
+# different branches or tags never cancel each other, and scheduled runs are never cancelled.
 concurrency:
   group: build-images-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.event_name != 'schedule' }}
 
 
 permissions:
