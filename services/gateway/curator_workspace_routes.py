@@ -7,7 +7,7 @@ Permission model, reusing the gateway's existing rules:
 * link / unlink / sync triggers are **admin** operations (matching
   ``delegate_to_curator`` submissions and the Curator Operator routes);
 * artifact reads are open to any authenticated user whose workspace listing
-  includes the workspace — workspace_runtime enforces owner/admin access on
+  includes the workspace - workspace_runtime enforces owner/admin access on
   every file call made with the caller's user context;
 * linked workspaces must be ``privacy="dev"`` and not nextcloud-synced, the
   same gate ``harness_bridge._workspace_curator_check`` applies to Curator

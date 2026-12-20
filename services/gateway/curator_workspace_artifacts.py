@@ -133,7 +133,11 @@ def sanitize_text(value: Any, *, limit: int = FIELD_LIMIT) -> str:
     text = _ABS_PATH_RE.sub("[path]", text)
     text = re.sub(r"\s+", " ", text).strip()
     if len(text) > limit:
-        text = text[: limit - 1].rstrip() + "…"
+        suffix = "..."
+        if limit > len(suffix):
+            text = text[: limit - len(suffix)].rstrip() + suffix
+        else:
+            text = text[:limit]
     return text
 
 
@@ -484,7 +488,7 @@ def render_todo_md(
     """
     local_states, local_notes = parse_todo_local(previous)
     lines: list[str] = [
-        f"# Run TODO — {job_id}",
+        f"# Run TODO - {job_id}",
         "",
         _contract_marker("todo", job_id),
         "",
@@ -595,7 +599,7 @@ def render_progress_md(*, job_id: str, events: list[dict[str, Any]]) -> str:
     cursor = int(visible[-1].get("sequence") or 0) if visible else 0
 
     lines: list[str] = [
-        f"# Run progress — {job_id}",
+        f"# Run progress - {job_id}",
         "",
         _contract_marker("progress", job_id),
         "",
@@ -616,7 +620,7 @@ def render_progress_md(*, job_id: str, events: list[dict[str, Any]]) -> str:
         event_type = str(event.get("type") or "?")
         summary = _event_summary(event)
         stamp = f"{created} " if created else ""
-        suffix = f" — {summary}" if summary else ""
+        suffix = f" - {summary}" if summary else ""
         lines.append(f"- {stamp}#{sequence} {event_type}{suffix}")
     lines.append("")
     return "\n".join(lines)

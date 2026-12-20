@@ -5,7 +5,7 @@ The worker is the only writer of ``curator/run-<job_id>/`` artifacts (see
 
 1. reads Curator job state and event history through the gateway's existing
    Curator client (``harness_bridge._curator_http``, which resolves
-   ``CURATOR_URL``/``CURATOR_TOKEN`` from the environment — never hardcoded
+   ``CURATOR_URL``/``CURATOR_TOKEN`` from the environment - never hardcoded
    here, and the token never leaves the gateway);
 2. renders the three artifacts as pure functions of that data;
 3. writes only the files whose content actually changed, through the existing
@@ -127,7 +127,7 @@ async def fetch_job(job_id: str) -> dict[str, Any] | None:
     """One Curator job row; ``None`` when the job does not exist.
 
     Raises ``CuratorUnavailable`` when Curator is unconfigured, offline, or
-    answers an error — callers translate that into a structured result.
+    answers an error - callers translate that into a structured result.
     """
     try:
         status, body = await _curator_http("GET", f"/api/jobs/{quote(job_id, safe='')}")
@@ -189,7 +189,7 @@ def is_missing_file(exc: workspace_api.WorkspaceError) -> bool:
         return True
     # workspace_runtime answers 400 "Path is not a file: ..." for a missing
     # path (404 is reserved for a missing workspace itself), and the gateway
-    # client maps that to a plain WorkspaceError — so match the message too.
+    # client maps that to a plain WorkspaceError - so match the message too.
     return "Path is not a file" in str(exc)
 
 
@@ -257,7 +257,7 @@ async def _write_artifacts(
 
 
 # ---------------------------------------------------------------------------
-# Link registry (curator/links.json — authoritative, in the workspace tree)
+# Link registry (curator/links.json - authoritative, in the workspace tree)
 # ---------------------------------------------------------------------------
 
 
@@ -401,7 +401,7 @@ async def sync_link(
     Writes as the linking user (``linked_by``), whose workspace access was
     verified at link time; a later loss of access surfaces as a structured
     error result instead of a silent permission change. Never raises for
-    Curator-side problems — those become ``status`` values.
+    Curator-side problems - those become ``status`` values.
     """
     workspace_id = validate_workspace_id(workspace_id)
     job_id = validate_job_id(link.get("job_id"))
