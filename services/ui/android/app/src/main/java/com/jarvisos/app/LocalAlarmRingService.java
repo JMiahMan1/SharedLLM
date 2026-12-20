@@ -59,9 +59,15 @@ public class LocalAlarmRingService extends Service {
     private String timerId;
     /** True only while this process has a ring service actually running. */
     private static volatile boolean running = false;
+    /** The timer id this service is ringing now, or "" when idle. */
+    private static volatile String runningTimerId = "";
 
     static boolean isRunning() {
         return running;
+    }
+
+    static String runningTimerId() {
+        return runningTimerId;
     }
 
     /**
@@ -81,6 +87,91 @@ public class LocalAlarmRingService extends Service {
         } catch (Exception e) {
             Log.w(TAG, "could not start: " + e.getMessage());
             return false;
+        }
+    }
+
+    /**
+     * Stop the ring for {@code timerId}. When {@code timerId} is empty/null this is a
+     * global stop (used by the UI/native bridge). A non-empty id only stops when it
+     * matches the currently ringing timer (or the persisted ringing marker for that
+     * timer), so stopping one alarm never silences a different one.
+     */
+    /**
+     * Silence a local ring when the server has already decided the timer's fate
+     * (sync/cancel/delete/pause/fired). Does not mutate the local timer record or
+     * queue callbacks.
+     */
+    static void silenceForServerUpdate(Context context, String timerId) {
+        Context app = context.getApplicationContext();
+        if (timerId == null || timerId.isEmpty()) return;
+        String current = runningTimerId;
+        String storeRinging = "";
+        try {
+            storeRinging = LocalTimerStore.ringing(app);
+        } catch (Exception ignored) {
+        }
+        boolean matchesRunning = running && timerId.equals(current);
+        boolean matchesStore = timerId.equals(storeRinging);
+        if (!matchesRunning && !matchesStore) return;
+        try {
+            LocalTimerStore.setRinging(app, "");
+        } catch (Exception ignored) {
+        }
+        try {
+            app.stopService(new Intent(app, LocalAlarmRingService.class));
+        } catch (Exception ignored) {
+        }
+    }
+
+    static void stop(Context context, String timerId) {
+        Context app = context.getApplicationContext();
+        boolean global = timerId == null || timerId.isEmpty();
+        String current = runningTimerId;
+        String storeRinging = "";
+        try {
+            storeRinging = LocalTimerStore.ringing(app);
+        } catch (Exception ignored) {
+            // Best effort: still stop the service when it is the running one.
+        }
+        boolean matchesRunning = running && current != null && !current.isEmpty()
+                && (global || current.equals(timerId));
+        boolean matchesStore = storeRinging != null && !storeRinging.isEmpty()
+                && (global || storeRinging.equals(timerId));
+        if (!global && !matchesRunning && !matchesStore) {
+            return;
+        }
+
+        String ringingNow = "";
+        try {
+            ringingNow = LocalTimerStore.ringing(app);
+        } catch (Exception ignored) {
+        }
+        // If stopping the timer that is actually ringing, update local store so the
+        // timer does not re-ring and callbacks remain consistent.
+        if (ringingNow != null && !ringingNow.isEmpty() && (global || ringingNow.equals(timerId))) {
+            try {
+                LocalTimerStore.localStop(app, ringingNow);
+            } catch (Exception ignored) {
+            }
+            try {
+                LocalTimerStore.setRinging(app, "");
+            } catch (Exception ignored) {
+            }
+            try {
+                LocalTimerAlarms.reschedule(app);
+            } catch (Exception ignored) {
+            }
+        } else if (matchesStore) {
+            try {
+                LocalTimerStore.setRinging(app, "");
+            } catch (Exception ignored) {
+            }
+        }
+
+        try {
+            app.stopService(new Intent(app, LocalAlarmRingService.class));
+        } catch (Exception e) {
+            Log.w(TAG, "could not stop: " + e.getMessage());
         }
     }
 
@@ -105,7 +196,11 @@ public class LocalAlarmRingService extends Service {
         timerId = intent != null ? intent.getStringExtra(EXTRA_TIMER_ID) : null;
         if (timerId == null || timerId.isEmpty()) {
             running = false;
-            LocalTimerStore.setRinging(this, "");
+            runningTimerId = "";
+            try {
+                LocalTimerStore.setRinging(this, "");
+            } catch (Exception ignored) {
+            }
             stopSelf();
             return START_NOT_STICKY;
         }
@@ -116,13 +211,18 @@ public class LocalAlarmRingService extends Service {
             // persisted ring, and use the in-app ringer as the fallback.
             Log.w(TAG, "foreground service refused for timer " + timerId + "; falling back");
             running = false;
-            LocalTimerStore.setRinging(this, "");
+            runningTimerId = "";
+            try {
+                LocalTimerStore.setRinging(this, "");
+            } catch (Exception ignored) {
+            }
             fallbackRing(timerId);
             stopSelf();
             return START_NOT_STICKY;
         }
         startRinging();
         running = true;
+        runningTimerId = timerId;
         // Redeliver the ring intent if the process dies mid-ring: an alarm
         // somebody set must not silence itself because the system reclaimed
         // the service. The answer actions above are START_NOT_STICKY, so a
@@ -147,18 +247,34 @@ public class LocalAlarmRingService extends Service {
      */
     private void answer(String id, boolean stop, long minutes, String callback) {
         Context app = getApplicationContext();
-        running = false;
-        if (stop) {
-            LocalTimerStore.localStop(app, id);
-        } else {
-            LocalTimerStore.snooze(app, id, minutes, callback);
+        // Only act on the timer this service is (or was) ringing. A stale action for
+        // a different timer must not stop or mutate this ring.
+        String current = timerId;
+        if (current == null || current.isEmpty() || !current.equals(id)) {
+            return;
         }
-        LocalTimerStore.setRinging(app, "");
-        // Re-arms the rest and flushes the queued callback off the main thread.
-        LocalTimerAlarms.reschedule(app);
-        stopRinging();
-        stopForeground(true);
-        stopSelf();
+        try {
+            if (stop) {
+                LocalTimerStore.localStop(app, id);
+            } else {
+                LocalTimerStore.snooze(app, id, minutes, callback);
+            }
+            // Re-arms the rest and flushes the queued callback off the main thread.
+            LocalTimerAlarms.reschedule(app);
+        } finally {
+            running = false;
+            runningTimerId = "";
+            try {
+                LocalTimerStore.setRinging(app, "");
+            } catch (Exception ignored) {
+            }
+            stopRinging();
+            try {
+                stopForeground(true);
+            } catch (Exception ignored) {
+            }
+            stopSelf();
+        }
     }
 
     private void startRinging() {
@@ -318,10 +434,22 @@ public class LocalAlarmRingService extends Service {
 
     @Override
     public void onDestroy() {
+        String current = timerId;
         running = false;
+        runningTimerId = "";
         stopRinging();
-        LocalTimerStore.setRinging(this, "");
-        stopForeground(true);
+        try {
+            String storeRinging = LocalTimerStore.ringing(this);
+            if (storeRinging == null || storeRinging.isEmpty()
+                    || (current != null && current.equals(storeRinging))) {
+                LocalTimerStore.setRinging(this, "");
+            }
+        } catch (Exception ignored) {
+        }
+        try {
+            stopForeground(true);
+        } catch (Exception ignored) {
+        }
         super.onDestroy();
     }
 

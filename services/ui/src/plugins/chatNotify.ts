@@ -26,8 +26,8 @@ export interface ChatNotifyPluginInterface {
   removeApp(options: { app: string; token?: string }): Promise<{ removed: number }>;
   /** Ring the phone on the alarm stream (STREAM_ALARM + vibration) until stopped. */
   ringAlarm(options?: { title?: string; body?: string }): Promise<{ ringing: boolean }>;
-  /** Stop an active phone alarm ring. */
-  stopAlarm(): Promise<{ ringing: boolean }>;
+  /** Stop an active phone alarm ring. Pass id to stop a specific local timer ring. */
+  stopAlarm(options?: { id?: string }): Promise<{ ringing: boolean }>;
   /** A notification was tapped; `path` is the page to open. */
   addListener(event: 'open', cb: (data: { path: string }) => void): Promise<PluginListenerHandle>;
   /**
