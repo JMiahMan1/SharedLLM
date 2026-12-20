@@ -47,7 +47,9 @@ def _post(monkeypatch, query):
 
 def test_an_ordinary_question_is_queued_without_any_search_in_the_handler(monkeypatch, queued):
     monkeypatch.setattr(gateway_main.engine, "classify", lambda q: ("ha_status", 0.42))
-    resp, searches = _post(monkeypatch, "What's the verse of the day?")
+    # An ordinary question: not a fast path of any kind (a Bible study ask such as
+    # "verse of the day" now has one of its own, fast_bible.py).
+    resp, searches = _post(monkeypatch, "What's the capital of France?")
     assert resp.status_code == 200
     assert searches == []
     assert queued and queued[0]["intent"] == "ha_status"

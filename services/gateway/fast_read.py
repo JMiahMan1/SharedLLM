@@ -50,7 +50,7 @@ _ELSEWHERE = re.compile(
     r"^(?:(?:my|our|the|this|that|these|those|his|her|their|your|any|new|unread|latest|last|today'?s|recent)\s+)*"
     r"(?:e-?mails?|messages?|texts?|notifications?|news|headlines|articles?|page|website|web\s*page|link|"
     r"it|this|that|them|notes?|list|calendar|schedule|agenda|reminders?|recipes?|weather|forecast|"
-    r"screen|label|sign|letter|mail|inbox|chat|conversation|story\s+you\s+wrote|what\s+(?:it|this|that)\s+says)\b",
+    r"devotionals?|screen|label|sign|letter|mail|inbox|chat|conversation|story\s+you\s+wrote|what\s+(?:it|this|that)\s+says)\b",
     re.IGNORECASE,
 )
 
