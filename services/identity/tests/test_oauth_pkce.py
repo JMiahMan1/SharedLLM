@@ -240,7 +240,7 @@ def test_a_malformed_request_is_refused(test_client: TestClient, mutation):
 def test_the_token_endpoint_refuses_other_grants_and_missing_fields(test_client: TestClient):
     verifier, challenge = _pkce_pair()
     code = _authorize(test_client, challenge=challenge).json()["code"]
-    wrong_grant = _exchange(test_client, code, verifier, grant="refresh_token")
+    wrong_grant = _exchange(test_client, code, verifier, grant="client_credentials")
     assert wrong_grant.json()["error"] == "unsupported_grant_type"
     missing = test_client.post("/api/oauth/token", data={
         "grant_type": "authorization_code", "code": code, "client_id": CLIENT_ID})

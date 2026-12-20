@@ -109,13 +109,14 @@ ABS_USERS = {
     ]
 }
 
-MAILBOXES = {
-    "items": [
-        {"local_part": "mom", "email": "mom@example.com", "name": "Mom", "active": True},
-        {"local_part": "kiddo", "email": "kiddo@example.com", "name": "Kiddo", "active": True},
-        {"local_part": "admin", "email": "admin@example.com", "name": "Admin", "active": True},
-    ]
-}
+# MailCow's GET /api/v1/get/mailbox/all returns a JSON list; mailbox objects
+# carry username/local_part/domain/name/active and no ``email`` key.
+MAILBOXES = [
+    {"username": "mom@example.com", "local_part": "mom", "domain": "example.com", "name": "Mom", "active": True},
+    {"username": "kiddo@example.com", "local_part": "kiddo", "domain": "example.com", "name": "Kiddo", "active": True},
+    {"username": "admin@example.com", "local_part": "admin", "domain": "example.com", "name": "Admin", "active": True},
+    {"username": "postmaster@example.com", "local_part": "postmaster", "domain": "example.com", "name": "Postmaster", "active": True},
+]
 
 
 def test_discovery_merges_all_four_sources(client, monkeypatch, session: Session):
@@ -127,7 +128,7 @@ def test_discovery_merges_all_four_sources(client, monkeypatch, session: Session
             "cloud/users?": (200, NC_USERS),
             "cloud/users/mom": (200, NC_MOM),
             "/api/users": (200, ABS_USERS),
-            "/api/v1/mailbox": (200, MAILBOXES),
+            "/api/v1/get/mailbox/all": (200, MAILBOXES),
         },
     )
 
@@ -145,6 +146,8 @@ def test_discovery_merges_all_four_sources(client, monkeypatch, session: Session
     assert mom["nc_username"] == "mom"
     assert mom["abs_username"] == "mom"
     assert mom["mail_address"] == "mom@example.com"
+    assert mom["mailcow_address"] == "mom@example.com"
+    assert mom["mail_active"] is True
     # A real display name beats the login handle, and the email comes from
     # Nextcloud when it is there.
     assert mom["display_name"] == "Mom"
@@ -156,7 +159,7 @@ def test_discovery_uses_mailcow_address_when_nextcloud_has_no_email(client, monk
     _install(
         monkeypatch,
         {
-            "/api/v1/mailbox": (200, MAILBOXES),
+            "/api/v1/get/mailbox/all": (200, MAILBOXES),
         },
     )
 
@@ -174,7 +177,7 @@ def test_discovery_reports_source_failures_without_failing(client, monkeypatch, 
         monkeypatch,
         {
             "/api/states": (200, HA_STATES),
-            "/api/v1/mailbox": (500, {}),
+            "/api/v1/get/mailbox/all": (500, {}),
         },
     )
 
@@ -186,7 +189,7 @@ def test_discovery_reports_source_failures_without_failing(client, monkeypatch, 
     assert {u["username"] for u in body["users"]} == {"mom", "kiddo"}
 
 
-def test_discovery_skips_existing_jarvis_users(client, monkeypatch, session: Session):
+def test_discovery_backfills_existing_jarvis_users_instead_of_only_skipping(client, monkeypatch, session: Session):
     _configure_mailcow(session)
     session.add(User(username="mom", is_admin=False))
     session.commit()
@@ -195,15 +198,107 @@ def test_discovery_skips_existing_jarvis_users(client, monkeypatch, session: Ses
         monkeypatch,
         {
             "/api/states": (200, HA_STATES),
-            "/api/v1/mailbox": (200, MAILBOXES),
+            "/api/v1/get/mailbox/all": (200, MAILBOXES),
         },
     )
 
     resp = client.get("/api/auth/discover")
     assert {u["username"] for u in resp.json()["users"]} == {"kiddo"}
+    mom = session.exec(select(User).where(User.username == "mom")).first()
+    assert mom is not None
+    assert mom.mailcow_address == "mom@example.com"
+    # Canonical email was empty, so discovery links it to the mailbox address.
+    assert mom.email == "mom@example.com"
+    assert mom.mail_user == "mom@example.com"
+    assert mom.mailcow_url == "https://mail.example.com"
+    assert not any("example.com" in w or "keeps email" in w for w in resp.json()["warnings"])
 
 
-def test_mailcow_fields_round_trip_through_creation(client):
+def test_discovery_keeps_a_different_existing_email_and_reports_a_conflict(client, monkeypatch, session: Session):
+    _configure_mailcow(session)
+    session.add(User(username="mom", is_admin=False, email="personal@example.test"))
+    session.commit()
+
+    _install(
+        monkeypatch,
+        {
+            "/api/states": (200, HA_STATES),
+            "/api/v1/get/mailbox/all": (200, MAILBOXES),
+        },
+    )
+
+    resp = client.get("/api/auth/discover")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert {u["username"] for u in body["users"]} == {"kiddo"}
+    # The member's own non-empty email is never silently overwritten.
+    assert any(
+        "mom" in w and "personal@example.test" in w and "mom@example.com" in w
+        for w in body["warnings"]
+    ), body["warnings"]
+    mom = session.exec(select(User).where(User.username == "mom")).first()
+    assert mom is not None
+    assert mom.email == "personal@example.test"
+    assert mom.mailcow_address == "mom@example.com"
+
+
+def test_mailcow_discovery_calls_get_mailbox_all_with_x_api_key_and_parses_list(client, monkeypatch, session: Session):
+    _configure_mailcow(session)
+    calls = []
+
+    class _RecordingResponse:
+        def __init__(self, status, payload):
+            self.status = status
+            self._payload = payload
+
+        async def json(self):
+            return self._payload
+
+    class _RecordingClient:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+        async def get(self, url, **kwargs):
+            calls.append((url, dict(kwargs.get("headers") or {})))
+            if url.endswith("/api/v1/get/mailbox/all"):
+                return _RecordingResponse(200, [
+                    # username present: full address comes from username.
+                    {"username": "Mom@Example.com", "local_part": "mom", "domain": "example.com",
+                     "name": "Mom", "active": True},
+                    # username absent: full address is built from local_part@domain,
+                    # and the active flag/name are preserved.
+                    {"local_part": "kiddo", "domain": "example.com", "name": "Kiddo Name", "active": False},
+                    {"username": "admin@example.com", "local_part": "admin", "domain": "example.com",
+                     "name": "Admin", "active": True},
+                    {"username": "postmaster@example.com", "local_part": "postmaster",
+                     "domain": "example.com", "name": "Postmaster", "active": True},
+                ])
+            return _RecordingResponse(404, {})
+
+    monkeypatch.setattr(main, "get_client", lambda: _RecordingClient())
+
+    resp = client.get("/api/auth/discover")
+    assert resp.status_code == 200, resp.text
+    users = {u["username"]: u for u in resp.json()["users"]}
+    assert set(users) == {"mom", "kiddo"}
+    assert users["mom"]["mailcow_address"] == "Mom@Example.com"
+    assert users["kiddo"]["mailcow_address"] == "kiddo@example.com"
+    assert users["kiddo"]["display_name"] == "Kiddo Name"
+    assert users["kiddo"]["mail_active"] is False
+    assert users["mom"]["mail_active"] is True
+
+    mailbox_calls = [(url, headers) for url, headers in calls if "/api/v1/get/mailbox/all" in url]
+    assert len(mailbox_calls) == 1
+    url, headers = mailbox_calls[0]
+    assert url == "https://mail.example.com/api/v1/get/mailbox/all"
+    assert headers.get("X-API-Key") == "mailcow-test-key"
+    assert "Authorization" not in headers
+
+
+def test_mailcow_fields_round_trip_through_creation_and_update(client, session: Session):
     resp = client.post(
         "/api/users",
         json={
@@ -211,14 +306,33 @@ def test_mailcow_fields_round_trip_through_creation(client):
             "password": "hunter2hunter2",
             "mailcow_url": "https://mail.example.com",
             "mailcow_api_key": "mc-key-123",
+            "mail_user": "sarah@example.com",
+            "mailcow_address": "sarah@example.com",
+            "email": "  sarah@example.com  ",
         },
     )
     assert resp.status_code in (200, 201), resp.text
     created = resp.json()
     assert created.get("username") == "sarah"
+    assert created["mail_user"] == "sarah@example.com"
+    assert created["mailcow_address"] == "sarah@example.com"
+    assert created["email"] == "sarah@example.com"
 
     # The API key is stored encrypted and never returned in plaintext.
     assert "mc-key-123" not in resp.text
+
+    patched = client.patch("/api/users/sarah", json={
+        "email": "  sarah.new@example.com  ",
+        "mailcow_address": "sarah.new@example.com",
+    })
+    assert patched.status_code == 200, patched.text
+    assert patched.json()["email"] == "sarah.new@example.com"
+    assert patched.json()["mailcow_address"] == "sarah.new@example.com"
+    session.expire_all()
+    sarah = session.exec(select(User).where(User.username == "sarah")).first()
+    assert sarah is not None
+    assert sarah.email == "sarah.new@example.com"
+    assert sarah.mailcow_address == "sarah.new@example.com"
 
 
 def test_discovery_warns_instead_of_guessing_when_mailcow_is_unset(client, monkeypatch):

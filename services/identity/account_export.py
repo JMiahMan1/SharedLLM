@@ -80,6 +80,7 @@ PROFILE_FIELDS = frozenset(
         "audiobookshelf_user",
         "mailcow_url",
         "mail_user",
+        "mailcow_address",
         "mass_url",
         "skylight_url",
         "skylight_email",

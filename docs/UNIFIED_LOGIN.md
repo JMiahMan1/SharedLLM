@@ -16,7 +16,7 @@ browser -> HomeHub /auth/authorize          (the app's HA login flow starts)
         -> 302 /login?next=...               (if not signed in; resumes after)
         -> POST /api/oauth/authorize         (browser's API key buys a code)
         -> 302 hub /auth/sso/callback?code   (code + state back to HomeHub)
-HomeHub -> POST Identity /api/oauth/token    (code + PKCE verifier + redirect_uri -> 15-min JWT)
+HomeHub -> POST Identity /api/oauth/token    (code + PKCE verifier + redirect_uri -> 15-min JWT + refresh/id tokens as applicable)
          -> GET  Identity /api/oauth/userinfo (who is this token?)
          -> 302 app redirect_uri?code=...    (the app's own HA code; done)
 ```
@@ -35,8 +35,10 @@ HomeHub -> POST Identity /api/oauth/token    (code + PKCE verifier + redirect_ur
   exists. The user's API key is never handed to a client.
 
   **OIDC support:** authorize accepts `response_type=code`, `scope`
-  (`openid`, `profile`, `email`), `state`, optional `nonce`, and optional
-  `code_challenge`/`code_challenge_method=S256`. Public clients must always
+  (`openid`, `profile`, `email`, `mailcow_template`), `state`, optional
+  `nonce`, and optional `code_challenge`/`code_challenge_method=S256`.
+  `mailcow_template` is accepted because MailCow's Generic-OIDC default scope
+  requests it; unknown scopes are still refused. Public clients must always
   send a valid PKCE S256 challenge. Confidential clients authenticate at the
   token endpoint with their `client_id` and `client_secret` using HTTP Basic
   (`client_secret_basic`) or form fields (`client_secret_post`), never both;
@@ -53,29 +55,49 @@ HomeHub -> POST Identity /api/oauth/token    (code + PKCE verifier + redirect_ur
   `email_verified: true`. An `email` claim is issued only when the account's
   stored `email` is non-empty and unique across Identity users
   (case-insensitively); a missing or shared email is refused with a clear
-  `invalid_request`/userinfo error instead of linking the wrong mailbox. The
-  user profile (`UserCreate`, `UserUpdate`, `UserRead`), `POST /api/users`,
-  `PATCH /api/users/me`, `PATCH /api/users/{username}`, and the `user.email`
-  schema migration support storing this address. For legacy requests with no OIDC scopes, the access-token claims
-  (`iss: "jarvis-identity"`, `sub` = username, `uid`, `name`, `is_admin`) and
-  userinfo response remain unchanged, so existing HomeHub/Music Assistant/
-  Curator/Alpaca/Jarvis UI flows keep working.
+  `invalid_request`/userinfo error instead of linking the wrong mailbox.
+  `mailcow_template` adds a `mailcow_template` claim to the access token,
+  `id_token`, and userinfo when that scope was requested. The template value
+  is configurable per OAuth client (`mailcow_template` in the client registry),
+  then `OAUTH_MAILCOW_TEMPLATE`, then the `oauth_mailcow_template` GlobalSetting,
+  then the documented safe default `default`. The user profile (`UserCreate`,
+  `UserUpdate`, `UserRead`), `POST /api/users`, `PATCH /api/users/me`,
+  `PATCH /api/users/{username}`, and the `user.email` schema migration support
+  storing this address. For legacy requests with no OIDC scopes, the
+  access-token claims (`iss: "jarvis-identity"`, `sub` = username, `uid`,
+  `name`, `is_admin`) and userinfo response remain unchanged, so existing
+  HomeHub/Music Assistant/Curator/Alpaca/Jarvis UI flows keep working.
+
+  **Refresh tokens:** OIDC and confidential-client token exchanges also return
+  a `refresh_token` (token response fields are League GenericProvider
+  compatible: `access_token`, `token_type`, `expires_in`, `refresh_token`,
+  `scope`, `id_token` when present). Refresh tokens are stored only as a
+  SHA-256 hash in Identity's SQLite schema with client, user, granted scopes,
+  expiry, family, and rotation state. `grant_type=refresh_token` requires the
+  same confidential-client authentication (Basic or form) as code exchange;
+  public clients refresh without a secret. A refresh token is single-use: a
+  successful refresh rotates it within the same family and returns fresh
+  access/id tokens with preserved claims and scopes. A replayed, revoked, or
+  expired token is refused; reuse revokes the whole family. A refresh may
+  narrow scope to a subset of the originally granted scope but cannot broaden
+  it.
 
   OIDC discovery is public at `GET /.well-known/openid-configuration` and
-  `GET /api/oauth/.well-known/openid-configuration`. It advertises the
-  configured issuer and derived endpoints:
+  `GET /api/oauth/.well-known/openid-configuration` (also proxied through the
+  public gateway). It advertises the configured issuer and derived endpoints:
   `{issuer}/oauth/authorize` (UI page), `{issuer}/api/oauth/token`, and
   `{issuer}/api/oauth/userinfo`, plus `response_types_supported: ["code"]`,
   `response_modes_supported: ["query"]`,
-  `grant_types_supported: ["authorization_code"]`,
-  `scopes_supported: ["openid", "profile", "email"]`,
+  `grant_types_supported: ["authorization_code", "refresh_token"]`,
+  `scopes_supported: ["openid", "profile", "email", "mailcow_template"]`,
   `id_token_signing_alg_values_supported: ["HS256"]`,
   `token_endpoint_auth_methods_supported: ["client_secret_basic",
   "client_secret_post", "none"]`, and `code_challenge_methods_supported:
-  ["S256"]`. There is no `jwks_uri`: tokens use the shared HS256 secret and
-  are verified directly by Identity. Discovery and `openid` token exchange
-  fail fast with a clear `500` when no issuer is configured; there is no
-  hardcoded fallback host or address.
+  ["S256"]`. Claims include `mailcow_template` when requested. There is no
+  `jwks_uri`: tokens use the shared HS256 secret and are verified directly by
+  Identity. Discovery and `openid` token exchange fail fast with a clear `500`
+  when no issuer is configured; there is no hardcoded fallback host or
+  address.
 
   Every refusal is audited (`oauth.*` events) and counted (per-IP on the token
   endpoint; the IP is the real caller's when the gateway forwards it with the
@@ -195,11 +217,14 @@ PKCE; redirect URI set to the MailCow OIDC callback):
 
 Point `OAUTH_ISSUER_URL` (or `oauth_issuer_url`) at the public Jarvis base URL
 and configure MailCow `generic-oidc` with the discovery URL/issuer,
-client id/secret, and scopes `openid profile email`; MailCow uses the standard
-`/api/oauth/authorize` flow via the UI `/oauth/authorize` page and exchanges at
-`/api/oauth/token` on the public gateway. Identity returns `id_token` +
-`access_token` with stable `sub` and unique `email`; the account must have a
+client id/secret, and scopes `openid profile email mailcow_template` (MailCow's
+default). MailCow uses the standard `/api/oauth/authorize` flow via the UI
+`/oauth/authorize` page and exchanges at `/api/oauth/token` on the public
+gateway. Identity returns `id_token` + `access_token` and a `refresh_token`
+(for OIDC/confidential flows) with stable `sub`, unique `email`, and the
+`mailcow_template` claim when that scope is requested; the account must have a
 non-empty, unique email in Identity before it can receive `email` claims.
+Refresh tokens are rotated on use and stored only as hashes.
 
 Rollout is staged to avoid lockout: configure MailCow `generic-oidc` with
 force-SSO off, verify the discovery/authorize/token/userinfo flow with a test

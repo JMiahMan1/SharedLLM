@@ -54,6 +54,8 @@ class User(SQLModel, table=True):  # type: ignore
     mailcow_url: str | None = None
     mailcow_api_key_enc: str | None = None
     mail_user: str | None = None
+    #: The mailbox's full address on the household MailCow (e.g. from discovery).
+    mailcow_address: str | None = None
     mail_pass_enc: str | None = None
     #: The address OIDC email claims resolve from (unique across accounts for OIDC).
     email: str | None = None
@@ -1301,3 +1303,25 @@ class PendingUserPurge(SQLModel, table=True):  # type: ignore
     created_at: str = Field(default_factory=lambda: datetime.now(UTC).isoformat())
     next_attempt_at: str = Field(index=True,
                                  default_factory=lambda: datetime.now(UTC).isoformat())
+
+
+class OAuthRefreshToken(SQLModel, table=True):  # type: ignore
+    """One issued OAuth refresh token, stored only as a SHA-256 hash.
+
+    MailCow's Generic-OIDC client stores the refresh token and renews its
+    ``iam_refresh_token`` with ``grant_type=refresh_token``. Tokens are
+    single-use: redeeming one marks it rotated and issues a successor in the
+    same ``family``. Presenting an already-rotated or revoked token revokes the
+    whole family, so a leaked token cannot outlive its first reuse.
+    """
+    __table_args__ = {"extend_existing": True}
+    id: int | None = Field(default=None, primary_key=True)
+    token_hash: str = Field(index=True, unique=True)
+    family: str = Field(index=True)
+    client_id: str = Field(index=True)
+    user_id: int = Field(index=True, foreign_key="user.id")
+    scopes: str = Field(default="")  # space-joined, as sent in the token response
+    created_at: int = 0  # epoch seconds
+    expires_at: int = Field(default=0, index=True)
+    rotated_at: int | None = None
+    revoked: bool = Field(default=False)
