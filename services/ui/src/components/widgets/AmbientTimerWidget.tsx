@@ -874,7 +874,7 @@ const AmbientTimerWidget = ({ settingsButton }: IWidgetProps) => {
                       />
                     </div>
                     <div className="flex items-center justify-between gap-2">
-                      <p className="text-xs font-mono text-purple-400 shrink-0">{formatTime(timer.remainingMs)}</p>
+                      <p className="text-xs font-mono text-purple-400 shrink-0" aria-label={`Time remaining ${formatTime(timer.remainingMs)}`} data-testid="timer-countdown">{formatTime(timer.remainingMs)}</p>
                       {timer.targetDevices && timer.targetDevices.length > 0 && (
                         <span className="text-[10px] text-slate-400 truncate">
                           {timer.targetDevices.length === 1

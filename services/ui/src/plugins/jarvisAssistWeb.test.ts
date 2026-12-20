@@ -12,38 +12,40 @@ vi.mock('@capacitor/core', () => ({
   registerPlugin: () => ({}),
 }));
 
-class MockNdjsonError extends Error {
-  status: number;
-  code: string;
-  offline: string;
-  constructor(message: string, status: number, code = '', offline = '') {
-    super(message);
-    this.name = 'NdjsonError';
-    this.status = status;
-    this.code = code;
-    this.offline = offline;
+vi.mock('../services/api', () => {
+  class MockNdjsonError extends Error {
+    status: number;
+    code: string;
+    offline: string;
+    constructor(message: string, status: number, code = '', offline = '') {
+      super(message);
+      this.name = 'NdjsonError';
+      this.status = status;
+      this.code = code;
+      this.offline = offline;
+    }
   }
-}
 
-vi.mock('../services/api', () => ({
-  api: {
-    voiceListen: mocks.voiceListen,
-    voiceSpeak: mocks.voiceSpeak,
-    voiceChatStream: mocks.voiceChatStream,
-  },
-  isLocalAiOfflineError: (error: unknown) => {
-    const e = error as { code?: string; offline?: string; response?: { data?: Record<string, unknown> } } | null;
-    if (!e) return false;
-    if (e.code === 'local_ai_offline' || e.offline === 'local_ai') return true;
-    const d = e.response?.data;
-    return Boolean(d && (d.error_code === 'local_ai_offline' || d.offline === 'local_ai'));
-  },
-  localAiOfflineMessage: (error: unknown) => {
-    const e = error as { message?: string } | null;
-    return (e && typeof e.message === 'string' && e.message) || 'My thinking brain is offline right now.';
-  },
-  NdjsonError: MockNdjsonError,
-}));
+  return {
+    api: {
+      voiceListen: mocks.voiceListen,
+      voiceSpeak: mocks.voiceSpeak,
+      voiceChatStream: mocks.voiceChatStream,
+    },
+    isLocalAiOfflineError: (error: unknown) => {
+      const e = error as { code?: string; offline?: string; response?: { data?: Record<string, unknown> } } | null;
+      if (!e) return false;
+      if (e.code === 'local_ai_offline' || e.offline === 'local_ai') return true;
+      const d = e.response?.data;
+      return Boolean(d && (d.error_code === 'local_ai_offline' || d.offline === 'local_ai'));
+    },
+    localAiOfflineMessage: (error: unknown) => {
+      const e = error as { message?: string } | null;
+      return (e && typeof e.message === 'string' && e.message) || 'My thinking brain is offline right now.';
+    },
+    NdjsonError: MockNdjsonError,
+  };
+});
 
 import { askJarvis, JarvisAssist } from './jarvisAssist';
 
