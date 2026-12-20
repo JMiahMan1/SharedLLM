@@ -40,6 +40,8 @@ export default function VoiceAssistantOverlay({ isOpen, onClose, userId }: Props
   /** A brief flourish after a turn: a smile for a good answer, a worried face for a failure. */
   const [reaction, setReaction] = useState<'happy' | 'error' | null>(null);
   const reactionTimer = useRef<number | null>(null);
+  /** True when the last reply was a calm offline limitation (no happy/error face). */
+  const offlineNoticeRef = useRef(false);
   const native = Capacitor.isNativePlatform();
   const scroller = useRef<HTMLDivElement | null>(null);
   const sheet = useRef<HTMLDivElement | null>(null);
@@ -110,8 +112,10 @@ export default function VoiceAssistantOverlay({ isOpen, onClose, userId }: Props
           setHeard('');
           setError('');
           setReaction(null);
+          offlineNoticeRef.current = false;
         }
-        if (next === 'idle' && saidRef.current) flash('happy', 1800);
+        if (next === 'idle' && saidRef.current && !offlineNoticeRef.current) flash('happy', 1800);
+        if (next === 'idle') offlineNoticeRef.current = false;
       }
       if (event.type === 'level') setLevel(typeof event.level === 'number' ? event.level : 0);
       if (event.type === 'partial' && event.text) {
@@ -133,9 +137,17 @@ export default function VoiceAssistantOverlay({ isOpen, onClose, userId }: Props
         setNote(event.text);
       }
       if (event.type === 'error') {
-        setError(event.text || 'That did not work.');
-        setState('idle');
-        flash('error', 2400);
+        if (event.code === 'local_ai_offline') {
+          // Local AI offline is a limitation, not a failure: calm message, no red face.
+          offlineNoticeRef.current = true;
+          setSaid(event.text || "My thinking brain is offline right now.");
+          setError('');
+          setReaction(null);
+        } else {
+          setError(event.text || 'That did not work.');
+          setState('idle');
+          flash('error', 2400);
+        }
       }
     };
     void (async () => {

@@ -601,12 +601,42 @@ async function postNdjson<T>(
 /** A failed NDJSON request: the server's own words, and its HTTP status. */
 export class NdjsonError extends Error {
   readonly status: number;
+  /** Machine-readable code from the gateway (e.g. local_ai_offline). */
+  readonly code: string;
+  /** Which backend is offline, when this is an availability limitation. */
+  readonly offline: string;
 
-  constructor(message: string, status: number) {
+  constructor(message: string, status: number, code = '', offline = '') {
     super(message);
     this.name = 'NdjsonError';
     this.status = status;
+    this.code = code;
+    this.offline = offline;
   }
+}
+
+/** True when a turn failed only because the local AI is offline (a calm limitation, not a bug). */
+export function isLocalAiOfflineError(error: unknown): boolean {
+  if (error instanceof NdjsonError && (error.code === 'local_ai_offline' || error.offline === 'local_ai')) return true;
+  const d = (error as { response?: { data?: Record<string, unknown> } } | null)?.response?.data;
+  return Boolean(d && (d.error_code === 'local_ai_offline' || d.offline === 'local_ai'));
+}
+
+/** The friendly message carried by a local-AI-offline error. */
+export function localAiOfflineMessage(error: unknown): string {
+  if (error instanceof NdjsonError && error.message) return error.message;
+  const d = (error as { response?: { data?: Record<string, unknown> } } | null)?.response?.data;
+  if (d) {
+    const nested = (d.message && typeof d.message === 'object' && d.message !== null)
+      ? (d.message as { content?: unknown }).content
+      : undefined;
+    const msg = (typeof nested === 'string' && nested.trim() && nested)
+      || (typeof d.error === 'string' && d.error)
+      || (typeof d.message === 'string' && d.message)
+      || (typeof d.detail === 'string' && d.detail);
+    if (msg) return msg;
+  }
+  return 'My thinking brain is offline right now.';
 }
 
 /**
@@ -633,8 +663,19 @@ async function fetchNdjson<T>(
   if (init.method === 'GET') delete headers['Content-Type'];
   const resp = await fetch(`${baseURL || ''}${path}`, { ...init, headers, signal });
   if (!resp.ok) {
-    const detail = await resp.json().catch(() => ({}));
-    throw new NdjsonError((detail as { detail?: string }).detail || `${failure} (${resp.status})`, resp.status);
+    const detail = await resp.json().catch(() => ({} as Record<string, unknown>)) as Record<string, unknown>;
+    const nested = (detail?.message && typeof detail.message === 'object' && detail.message !== null)
+      ? (detail.message as { content?: unknown }).content
+      : undefined;
+    const message =
+      (typeof detail?.detail === 'string' && detail.detail)
+      || (typeof nested === 'string' && nested.trim() && nested)
+      || (typeof detail?.error === 'string' && detail.error)
+      || (typeof detail?.message === 'string' && detail.message)
+      || `${failure} (${resp.status})`;
+    const code = typeof detail?.error_code === 'string' ? detail.error_code : '';
+    const offline = typeof detail?.offline === 'string' ? detail.offline : '';
+    throw new NdjsonError(message, resp.status, code, offline);
   }
   if (!resp.body) {
     // CapacitorHttp (Android) hands back a finished body and no readable
@@ -2245,6 +2286,8 @@ export const api = {
       },
     };
     let failure = '';
+    let failureCode = '';
+    let failureOffline = '';
     let tokens = '';
     let spoke = false;
     let full = '';
@@ -2258,6 +2301,8 @@ export const api = {
         if (event.done === true) {
           if (typeof event.error === 'string' && event.error.trim()) {
             failure = event.error.trim();
+            failureCode = typeof event.error_code === 'string' ? event.error_code : '';
+            failureOffline = typeof event.offline === 'string' ? event.offline : '';
             return;
           }
           // A fast path (the time, the weather, a calendar answer, a sentence
@@ -2286,7 +2331,7 @@ export const api = {
       options.signal,
       'Jarvis could not answer',
     );
-    if (failure) throw new NdjsonError(failure, 502);
+    if (failure) throw new NdjsonError(failure, 502, failureCode, failureOffline);
     return full;
   },
 

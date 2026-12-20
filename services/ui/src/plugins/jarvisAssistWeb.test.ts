@@ -12,12 +12,37 @@ vi.mock('@capacitor/core', () => ({
   registerPlugin: () => ({}),
 }));
 
+class MockNdjsonError extends Error {
+  status: number;
+  code: string;
+  offline: string;
+  constructor(message: string, status: number, code = '', offline = '') {
+    super(message);
+    this.name = 'NdjsonError';
+    this.status = status;
+    this.code = code;
+    this.offline = offline;
+  }
+}
+
 vi.mock('../services/api', () => ({
   api: {
     voiceListen: mocks.voiceListen,
     voiceSpeak: mocks.voiceSpeak,
     voiceChatStream: mocks.voiceChatStream,
   },
+  isLocalAiOfflineError: (error: unknown) => {
+    const e = error as { code?: string; offline?: string; response?: { data?: Record<string, unknown> } } | null;
+    if (!e) return false;
+    if (e.code === 'local_ai_offline' || e.offline === 'local_ai') return true;
+    const d = e.response?.data;
+    return Boolean(d && (d.error_code === 'local_ai_offline' || d.offline === 'local_ai'));
+  },
+  localAiOfflineMessage: (error: unknown) => {
+    const e = error as { message?: string } | null;
+    return (e && typeof e.message === 'string' && e.message) || 'My thinking brain is offline right now.';
+  },
+  NdjsonError: MockNdjsonError,
 }));
 
 import { askJarvis, JarvisAssist } from './jarvisAssist';
@@ -357,5 +382,40 @@ describe('quick question turns', () => {
     await Promise.all([oldAsk, newAsk]);
 
     expect(events.filter((event) => event.type === 'reply')).toEqual([]);
+  });
+});
+
+describe('local AI offline handling', () => {
+  it('reports local AI offline as a calm limitation (no generic error)', async () => {
+    const err = Object.assign(new Error("My thinking brain is offline right now."), {
+      name: 'NdjsonError',
+      status: 503,
+      code: 'local_ai_offline',
+      offline: 'local_ai',
+    });
+    mocks.voiceChatStream.mockReset().mockRejectedValue(err);
+
+    await askJarvis('what is the weather tomorrow', 'u1');
+
+    const errorEvents = events.filter((event) => event.type === 'error');
+    expect(errorEvents).toHaveLength(1);
+    expect(errorEvents[0]).toMatchObject({
+      type: 'error',
+      code: 'local_ai_offline',
+      text: "My thinking brain is offline right now.",
+    });
+    // No generic "did not work" error.
+    expect(events.some((event) => event.type === 'error' && event.code !== 'local_ai_offline')).toBe(false);
+  });
+
+  it('keeps real errors as real errors', async () => {
+    mocks.voiceChatStream.mockReset().mockRejectedValue(new Error('network broke'));
+
+    await askJarvis('hello', 'u1');
+
+    const errorEvents = events.filter((event) => event.type === 'error');
+    expect(errorEvents).toHaveLength(1);
+    expect(errorEvents[0]).toMatchObject({ type: 'error', text: 'network broke' });
+    expect(errorEvents[0].code).toBeUndefined();
   });
 });

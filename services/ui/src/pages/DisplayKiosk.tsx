@@ -326,6 +326,8 @@ export default function DisplayKiosk() {
   const timersRef = useRef<TimerRecord[]>([]);
   const assistReactionTimerRef = useRef<number | null>(null);
   const localReplyRef = useRef('');
+  /** True when the last reply was a calm offline limitation (no happy/error face). */
+  const offlineNoticeRef = useRef(false);
   const [ambientMode, setAmbientMode] = useState(false);
   const [ambientEnabled, setAmbientEnabled] = useState(true);
   const [ambientTimeoutMinutes, setAmbientTimeoutMinutes] = useState(DEFAULT_AMBIENT_TIMEOUT_MINUTES);
@@ -796,6 +798,18 @@ export default function DisplayKiosk() {
         return;
       }
       if (event.type === 'error') {
+        if (event.code === 'local_ai_offline') {
+          // Local AI offline is a limitation, not a failure: calm message, no red face.
+          offlineNoticeRef.current = true;
+          setLocalReply(event.text || "My thinking brain is offline right now.");
+          setLocalPartial('');
+          setAssistReaction(null);
+          assistStateRef.current = 'idle';
+          setAssistState('idle');
+          void KioskHardware.setDucking({ active: false }).catch(() => undefined);
+          sendSatelliteState();
+          return;
+        }
         flashAssistReaction('error', 2400);
         assistStateRef.current = 'idle';
         setAssistState('idle');
@@ -814,6 +828,7 @@ export default function DisplayKiosk() {
         setLocalPartial('');
         setLocalReply('');
         setAssistReaction(null);
+        offlineNoticeRef.current = false;
         wakeDisplay();
         void KioskHardware.setDucking({ active: true, gain: 0.25 }).catch(() => undefined);
       } else if (next === 'speaking') {
@@ -821,7 +836,8 @@ export default function DisplayKiosk() {
         void KioskHardware.setDucking({ active: true, gain: 0.25 }).catch(() => undefined);
       } else if (next === 'idle' && !ringingAlarmRef.current) {
         void KioskHardware.setDucking({ active: false }).catch(() => undefined);
-        if (localReplyRef.current) flashAssistReaction('happy', 1800);
+        if (localReplyRef.current && !offlineNoticeRef.current) flashAssistReaction('happy', 1800);
+        offlineNoticeRef.current = false;
       }
       sendSatelliteState();
     };

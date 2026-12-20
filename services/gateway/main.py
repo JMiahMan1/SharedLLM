@@ -22615,6 +22615,11 @@ async def post_voice_listen(request: Request):
         )
         if resp.status != 200:
             log.warning(f"[voice] transcribe: execution answered HTTP {resp.status}")
+            # When the local AI machine is offline, hearing fails for the same reason.
+            # Return a calm offline limitation (not a generic error) so the face stays calm.
+            if local_ai.llm_down(await get_all_settings()):
+                exc = local_ai.LLM.unavailable()
+                return JSONResponse(status_code=503, content=local_ai.offline_body(exc, voice=True))
             raise HTTPException(status_code=502, detail="Hearing you is unavailable right now.")
         payload = await resp.json(content_type=None)
     text = _transcript_from(payload)
