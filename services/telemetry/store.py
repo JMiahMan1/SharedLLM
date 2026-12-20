@@ -7,6 +7,7 @@ import binascii
 import hashlib
 import json
 import logging
+import re
 import time as _time
 import uuid
 from datetime import UTC, datetime
@@ -399,6 +400,43 @@ def is_excluded(fields: dict[str, Any], sender: str | None) -> bool:
     )
 
 
+def _journal_meta(data: Any) -> dict[str, Any]:
+    """Small, non-secret metadata snapshot safe to keep in the journal.
+
+    Keeps only structured fields useful for answering "what was sent / why did
+    it fail / what area was affected" questions. Raw secrets/tokens are never
+    present in notice data; we still allowlist keys defensively.
+    """
+    if not isinstance(data, dict):
+        return {}
+    keep = (
+        "alert", "alert_id", "rule", "event", "starts_at", "episode", "acknowledge",
+        "area", "areas", "severity", "event_type", "source", "service", "scope",
+        "delivery_status", "failure_reason", "reason", "channel", "channels",
+        "correlation_id", "idempotency_key", "location", "locations",
+    )
+    out: dict[str, Any] = {}
+    for key in keep:
+        if key not in data:
+            continue
+        value = data.get(key)
+        if value is None:
+            continue
+        if isinstance(value, (str, int, float, bool)):
+            out[key] = value if not isinstance(value, str) else value[:200]
+        elif isinstance(value, list):
+            out[key] = [str(v)[:120] for v in value[:10] if isinstance(v, (str, int, float, bool))]
+        elif isinstance(value, dict):
+            # shallow copy of simple scalars only (e.g. location name/lat/lon)
+            inner = {}
+            for k, v in value.items():
+                if isinstance(v, (str, int, float, bool)):
+                    inner[str(k)[:40]] = v if not isinstance(v, str) else v[:120]
+            if inner:
+                out[key] = inner
+    return out
+
+
 def journal_event(
     *,
     user: str,
@@ -411,13 +449,28 @@ def journal_event(
     at: str | None = None,
     ts: float | None = None,
     recipients: list[str] | None = None,
+    priority: int | None = None,
+    tag: str | None = None,
+    once: str | None = None,
+    data: dict[str, Any] | None = None,
+    delivery: dict[str, Any] | None = None,
+    audience: str | None = None,
 ) -> dict[str, Any]:
     """One journal row: time, recipients, category, title, bounded body, deep
-    link, sender module, journal kind and audience."""
+    link, sender module, journal kind and audience.
+
+    ``data`` is a sanitized metadata snapshot (no secrets) so questions like
+    "did we send a Freeze Watch for Northwest Pinal County?" can be answered
+    from the ledger. ``delivery`` records outbox/push transport outcomes.
+    """
     import time as _time
 
     when = ts if ts is not None else _time.time()
-    return {
+    meta = _journal_meta(data)
+    resolved_audience = str(audience).strip().lower() if audience else journal_audience(category, kind, sender)
+    if resolved_audience not in JOURNAL_AUDIENCES:
+        resolved_audience = journal_audience(category, kind, sender)
+    event: dict[str, Any] = {
         "id": new_id(),
         "at": at or utcnow_iso(),
         "ts": float(when),
@@ -425,12 +478,36 @@ def journal_event(
         "recipients": [str(r).strip().lower() for r in (recipients or []) if str(r).strip()] or [str(user).strip().lower()],
         "category": str(category or "general"),
         "kind": _journal_kind({"kind": kind, "category": category}),
+        "source_kind": str(kind or "notice"),
         "title": str(title or "")[:120],
-        "body": str(body or "")[:200],
+        "body": str(body or "")[:400],
         "link": (link or {}).get("href") if isinstance(link, dict) else (str(link) if link else ""),
         "sender": str(sender).strip() if sender else "",
-        "audience": journal_audience(category, kind, sender),
+        "audience": resolved_audience,
     }
+    if priority is not None:
+        try:
+            event["priority"] = max(1, min(5, int(priority)))
+        except (TypeError, ValueError):
+            pass
+    if tag:
+        event["tag"] = str(tag)[:200]
+    if once:
+        event["once"] = str(once)[:200]
+    if meta:
+        event["data"] = meta
+    if isinstance(delivery, dict):
+        clean: dict[str, Any] = {}
+        for k, v in delivery.items():
+            if isinstance(v, (str, int, float, bool)) or v is None:
+                clean[str(k)[:40]] = v if not isinstance(v, str) else v[:200]
+            elif isinstance(v, dict):
+                inner = {str(ik)[:40]: iv for ik, iv in v.items() if isinstance(iv, (str, int, float, bool, type(None)))}
+                if inner:
+                    clean[str(k)[:40]] = inner
+        if clean:
+            event["delivery"] = clean
+    return event
 
 
 def _journal_key(user: str, audience: str) -> str:
@@ -507,6 +584,62 @@ async def _journal_rows(rc, key: str) -> list[dict[str, Any]]:
     return rows
 
 
+def _event_haystack(row: dict[str, Any]) -> str:
+    parts = [
+        str(row.get("title") or ""),
+        str(row.get("body") or ""),
+        str(row.get("link") or ""),
+        str(row.get("sender") or ""),
+        str(row.get("category") or ""),
+        str(row.get("kind") or ""),
+        str(row.get("source_kind") or ""),
+        str(row.get("tag") or ""),
+    ]
+    data = row.get("data")
+    if isinstance(data, dict):
+        for v in data.values():
+            if isinstance(v, (str, int, float, bool)):
+                parts.append(str(v))
+            elif isinstance(v, list):
+                parts.extend(str(x) for x in v if isinstance(x, (str, int, float, bool)))
+            elif isinstance(v, dict):
+                parts.extend(str(x) for x in v.values() if isinstance(x, (str, int, float, bool)))
+    delivery = row.get("delivery")
+    if isinstance(delivery, dict):
+        for v in delivery.values():
+            if isinstance(v, (str, int, float, bool)):
+                parts.append(str(v))
+    return " ".join(parts).lower()
+
+
+def _text_matches(query: str, haystack: str) -> bool:
+    q = str(query or "").strip().lower()
+    if not q:
+        return True
+    if q in haystack:
+        return True
+    # Fall back to token-and match so natural questions still find the event.
+    tokens = [t for t in re.findall(r"[a-z0-9]+", q) if len(t) >= 3]
+    if not tokens:
+        return q in haystack
+    return all(t in haystack for t in tokens)
+
+
+def _delivery_failed(row: dict[str, Any]) -> bool:
+    delivery = row.get("delivery")
+    if not isinstance(delivery, dict):
+        return False
+    if delivery.get("outbox") is False:
+        return True
+    if delivery.get("dropped"):
+        return True
+    if str(delivery.get("error") or "").strip():
+        return True
+    # webpush/ntfy transport failures are visible but not "failed delivery" when
+    # the in-app outbox was recorded; outbox false is the real failure.
+    return False
+
+
 async def list_events(
     rc,
     viewer: str,
@@ -519,6 +652,9 @@ async def list_events(
     person: str | None = None,
     game: str | None = None,
     limit: int = 50,
+    q: str | None = None,
+    category: str | None = None,
+    failed_only: bool = False,
 ) -> list[dict[str, Any]]:
     """Journal rows visible to ``viewer``.
 
@@ -530,6 +666,11 @@ async def list_events(
     when the viewer may see them (themselves or an admin). ``kind`` filters the
     journal kind; ``since``/``until`` are ISO-8601 bounds on ``at``; ``game``
     matches a game name in title/body/link.
+
+    ``q`` is a plain-text search over title/body/link/sender/metadata (used by
+    "did we send a Freeze Watch for Northwest Pinal County?" style questions).
+    ``category`` filters the raw notice category. ``failed_only`` returns rows
+    whose delivery record indicates a real delivery/outbox failure.
     """
     viewer = str(viewer or "").strip().lower()
     target = person if person else viewer
@@ -547,6 +688,8 @@ async def list_events(
         keys.append(JOURNAL_ADMIN)
 
     game_q = str(game or "").strip().lower()
+    text_q = str(q or "").strip().lower()
+    category_q = str(category or "").strip().lower()
     since_ts = _parse_ts(since)
     until_ts = _parse_ts(until)
     kind_q = str(kind or "").strip().lower()
@@ -556,16 +699,19 @@ async def list_events(
         for row in await _journal_rows(rc, key):
             if kind_q and kind_q != JOURNAL_KIND_ANY and str(row.get("kind") or "") != kind_q:
                 continue
+            if category_q and str(row.get("category") or "").strip().lower() != category_q:
+                continue
             if since_ts is not None and float(row.get("ts") or 0.0) < since_ts:
                 continue
             if until_ts is not None and float(row.get("ts") or 0.0) >= until_ts:
                 continue
-            if game_q:
-                haystack = " ".join(
-                    str(row.get(k) or "") for k in ("title", "body", "link")
-                ).lower()
-                if game_q not in haystack:
-                    continue
+            haystack = _event_haystack(row) if (game_q or text_q) else ""
+            if game_q and game_q not in haystack:
+                continue
+            if text_q and not _text_matches(text_q, haystack):
+                continue
+            if failed_only and not _delivery_failed(row):
+                continue
             out.append(row)
     out.sort(key=lambda r: float(r.get("ts") or 0.0), reverse=True)
     return out[: max(0, int(limit or 50))]

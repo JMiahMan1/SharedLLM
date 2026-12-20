@@ -4813,6 +4813,198 @@ async def _voice_for_reply(speaker: str | None, satellite: str | None) -> str | 
         return None
 
 
+_NOTIFICATION_QUERY_RE = re.compile(
+    r"\b("
+    r"notification(?:s)?|weather warning(?:s)?|weather watch(?:es)?|weather alert(?:s)?|"
+    r"freeze watch|freeze warning|heat advisory|storm warning|flood watch|flood warning|"
+    r"tornado warning|tornado watch|what.*sent out|did (?:we|you|jarvis) send|"
+    r"why didn'?t (?:i|we) get|didn'?t get (?:that|the) alert|missed alert|"
+    r"failed notification(?:s)?|notification(?:s)? (?:went out|history|log)|"
+    r"alerts? (?:went out|sent|today|tonight|last night|yesterday)"
+    r")\b",
+    re.I,
+)
+
+
+def _is_notification_query(query: str) -> bool:
+    q = str(query or "").strip()
+    if not q:
+        return False
+    if not _NOTIFICATION_QUERY_RE.search(q):
+        return False
+    # Avoid hijacking unrelated "notify/remind me" commands.
+    if re.search(r"\b(remind me|notify me|send (?:a|me) (?:message|text|email)|set (?:a )?timer)\b", q, re.I):
+        return False
+    return True
+
+
+def _notification_query_window(query: str) -> tuple[str | None, str | None]:
+    q = str(query or "").lower()
+    now = datetime.now(UTC)
+    if "last night" in q:
+        return (now - timedelta(hours=18)).isoformat(), now.isoformat()
+    if "today" in q or "this morning" in q or "tonight" in q:
+        start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        return start.isoformat(), now.isoformat()
+    if "yesterday" in q:
+        start = (now - timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+        end = start + timedelta(days=1)
+        return start.isoformat(), end.isoformat()
+    if "last hour" in q:
+        return (now - timedelta(hours=1)).isoformat(), now.isoformat()
+    if re.search(r"\blast\s+(\d+)\s+hours?\b", q):
+        hours = int(re.search(r"\blast\s+(\d+)\s+hours?\b", q).group(1))
+        hours = max(1, min(hours, 168))
+        return (now - timedelta(hours=hours)).isoformat(), now.isoformat()
+    if re.search(r"\blast\s+(\d+)\s+days?\b", q):
+        days = int(re.search(r"\blast\s+(\d+)\s+days?\b", q).group(1))
+        days = max(1, min(days, 30))
+        return (now - timedelta(days=days)).isoformat(), now.isoformat()
+    return None, None
+
+
+def _notification_query_kind(query: str) -> str:
+    q = str(query or "").lower()
+    if any(w in q for w in ("weather warning", "weather watch", "weather alert", "freeze watch", "freeze warning",
+                             "heat advisory", "storm warning", "flood watch", "flood warning", "tornado warning",
+                             "tornado watch")):
+        return "weather"
+    return "any"
+
+
+def _notification_query_text(query: str) -> str | None:
+    q = str(query or "").strip()
+    # Pull out a quoted or named alert like "Freeze Watch..." or after "for/about"
+    m = re.search(r'"([^"]{3,120})"', q)
+    if m:
+        return m.group(1).strip()
+    m = re.search(r"\b(?:freeze watch|freeze warning|heat advisory|storm warning|flood watch|flood warning|tornado warning|tornado watch|special weather statement|winter storm watch|winter storm warning)\b(?:\s+for\s+([A-Za-z0-9 ,.'-]{3,80}))?", q, re.I)
+    if m:
+        return m.group(0).strip()
+    m = re.search(r"\b(?:for|about)\s+([A-Za-z0-9 ,.'-]{3,80}?)(?:\?|$)", q, re.I)
+    if m:
+        value = m.group(1).strip()
+        if not re.fullmatch(r"(today|tonight|yesterday|last night|me|us)", value, re.I):
+            return value
+    return None
+
+
+def _format_notification_event(ev: dict[str, Any]) -> str:
+    title = str(ev.get("title") or "Notification").strip()
+    at = str(ev.get("at") or "").strip()
+    when = ""
+    if at:
+        try:
+            dt = datetime.fromisoformat(at.replace("Z", "+00:00"))
+            when = dt.astimezone(UTC).strftime("%Y-%m-%d %H:%M UTC")
+        except Exception:
+            when = at
+    parts = [title]
+    if when:
+        parts.append(f"at {when}")
+    delivery = ev.get("delivery") if isinstance(ev.get("delivery"), dict) else {}
+    status_bits = []
+    if delivery.get("outbox") is True:
+        status_bits.append("recorded")
+    elif delivery.get("outbox") is False:
+        status_bits.append("outbox failed")
+    if delivery.get("dropped"):
+        status_bits.append(f"dropped: {delivery.get('dropped')}")
+    if delivery.get("error"):
+        status_bits.append(f"error: {delivery.get('error')}")
+    if delivery.get("push_error"):
+        status_bits.append(f"push error: {delivery.get('push_error')}")
+    if status_bits:
+        parts.append(f"({' ; '.join(status_bits)})")
+    recipients = ev.get("recipients") if isinstance(ev.get("recipients"), list) else []
+    if recipients:
+        parts.append(f"to {', '.join(str(r) for r in recipients[:5])}")
+    data = ev.get("data") if isinstance(ev.get("data"), dict) else {}
+    area = data.get("area") or data.get("areas")
+    if area:
+        if isinstance(area, list):
+            area = ", ".join(str(a) for a in area[:3])
+        parts.append(f"area: {area}")
+    return "- " + " ".join(parts)
+
+
+async def _notifications_answer(query: str, user_id: str) -> str:
+    """Telemetry journal answer for notification/weather-warning questions."""
+    since, until = _notification_query_window(query)
+    kind = _notification_query_kind(query)
+    text_q = _notification_query_text(query)
+    q = str(query or "").lower()
+    failed_only = bool(re.search(r"\b(failed|didn'?t get|why didn'?t|not get|missing)\b", q))
+    body: dict[str, Any] = {
+        "user": user_id or "default",
+        "kind": kind,
+        "limit": 20,
+    }
+    if since:
+        body["since"] = since
+    if until:
+        body["until"] = until
+    if text_q:
+        body["q"] = text_q
+    if failed_only:
+        body["failed_only"] = True
+    try:
+        resp = await get_http_client().post(
+            f"{TELEMETRY_SVC}/api/telemetry/events",
+            json=body,
+            headers={"X-Internal-Secret": INTERNAL_SECRET},
+            timeout=aiohttp.ClientTimeout(total=8.0),
+        )
+        if resp.status != 200:
+            log.warning(f"[FastPath] notifications answer: telemetry answered HTTP {resp.status}")
+            return ""
+        data = await resp.json()
+    except Exception as e:
+        log.warning(f"[FastPath] notifications answer unavailable: {type(e).__name__}: {e}")
+        return ""
+    events = (data or {}).get("events") or []
+    if not isinstance(events, list):
+        events = []
+
+    if not events and text_q:
+        # Retry without text filter but keep kind/window; useful for "why didn't I get that alert?"
+        retry = {k: v for k, v in body.items() if k != "q"}
+        try:
+            resp = await get_http_client().post(
+                f"{TELEMETRY_SVC}/api/telemetry/events",
+                json=retry,
+                headers={"X-Internal-Secret": INTERNAL_SECRET},
+                timeout=aiohttp.ClientTimeout(total=8.0),
+            )
+            if resp.status == 200:
+                data2 = await resp.json()
+                events = (data2 or {}).get("events") or []
+                if not isinstance(events, list):
+                    events = []
+        except Exception:
+            pass
+
+    if not events:
+        scope = "weather warnings/notifications" if kind == "weather" else "notifications"
+        if failed_only:
+            return f"I don't see any failed {scope} in that period."
+        if text_q:
+            return f"I don't see a notification matching \"{text_q}\" in that period."
+        return f"I don't see any {scope} in that period."
+
+    lines = [_format_notification_event(ev) for ev in events[:8] if isinstance(ev, dict)]
+    header = "Here are the recent weather warnings/notifications I found:" if kind == "weather" else "Here are the recent notifications I found:"
+    if failed_only:
+        header = "Here are the failed notifications I found:" if kind != "weather" else "Here are the failed weather/notification records I found:"
+    answer = header + "\n" + "\n".join(lines)
+    if re.search(r"\b(investigat|fix|look into|curator|raven|workspace)\b", str(query or ""), re.I):
+        answer += "\nIf you want, I can open a Raven mission to investigate the issue (admin action)."
+    # Keep voice answers concise.
+    if len(answer) > 1400:
+        answer = answer[:1397] + "..."
+    return answer
+
+
 async def _weather_answer(query: str, user_id: str) -> str:
     """Execution's spoken answer from the forecast, or "" (then the model answers)."""
     try:
@@ -6592,6 +6784,20 @@ async def _chat_handler_impl(request: Request, background_tasks=None):
             if is_openai:
                 return _make_openai_response(ans, selected_model, intent)
             return _make_ollama_response(ans, selected_model, intent)
+
+    # 4a. Notification/weather-warning awareness: answer from the telemetry
+    # journal (durable ledger) so Jarvis can report what was sent, what failed,
+    # and whether a specific alert (e.g. a Freeze Watch) went out. Permission-
+    # checked server-side by telemetry (family/parents/admin scoping).
+    if not grounded and _is_notification_query(query):
+        notif_text = await _notifications_answer(query, user_id)
+        if notif_text:
+            log.info("[FastPath] MATCHED: intent='notification_query' (answered from telemetry journal)")
+            await update_history(user_id, "user", query)
+            await update_history(user_id, "assistant", notif_text)
+            if is_openai:
+                return _make_openai_response(notif_text, selected_model, "notification_query")
+            return _make_ollama_response(notif_text, selected_model, "notification_query")
 
     # 4b. A plain question about the weather here is answered from the cached
     # forecast, without the model (which searched the web for it, docs/WEATHER.md).

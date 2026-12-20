@@ -1605,6 +1605,13 @@ def _alert_note(alert: dict, change: str, offset: int, now: float) -> dict:
         body = _alert_body(alert, offset=offset, now=now)
         priority = int(alert.get("priority") or 3)
         once = f"weather:alert:{alert['id']}:new"
+    data = {"link": notice_links.link("weather", alert=str(alert["id"])), "alert": alert["id"]}
+    if alert.get("event"):
+        data["event"] = str(alert.get("event"))[:120]
+    if alert.get("severity"):
+        data["severity"] = str(alert.get("severity"))[:40]
+    if alert.get("area"):
+        data["area"] = str(alert.get("area"))[:200]
     return {
         "category": "weather_warning",
         "kind": "weather_alert",
@@ -1613,7 +1620,7 @@ def _alert_note(alert: dict, change: str, offset: int, now: float) -> dict:
         "priority": priority,
         "tag": f"weather:alert:{alert['id']}",
         "once": once,
-        "data": {"link": notice_links.link("weather", alert=str(alert["id"])), "alert": alert["id"]},
+        "data": data,
     }
 
 
@@ -1772,7 +1779,7 @@ async def check_events(now: float | None = None, forecast: dict | None = None) -
     people = await _opted_in(await notify.family(), "storms")
     sent = 0
     for note in notes:
-        took = await notify.send_many(people, lambda user, note=note: {"user": user, **note})
+        took = await notify.send_many(people, lambda user, note=note: {"user": user, "sender": "execution.weather", **note})
         sent += took
         log.info(f"[weather] event {note['kind']} to {len(people)}: {note['body']}")
     for kind, value in new_state.items():
@@ -1826,7 +1833,7 @@ async def check_alerts(now: float | None = None, alerts: list[dict] | None = Non
     people = await _opted_in(await notify.family(), "warnings")
     sent = 0
     for note in notes:
-        took = await notify.send_many(people, lambda user, note=note: {"user": user, **note})
+        took = await notify.send_many(people, lambda user, note=note: {"user": user, "sender": "execution.weather", **note})
         sent += took
         log.info(f"[weather] alert {note['tag']} to {len(people)}: {note['title']}")
     for aid, value in new_state.items():
@@ -1998,6 +2005,7 @@ async def check_outlook(now: float | None = None, forecast: dict | None = None,
             "title": title, "body": body, "priority": 3,
             "tag": "weather:outlook", "once": f"weather:outlook:{today}",
             "data": {"link": notice_links.link("weather", day="today")},
+            "sender": "execution.weather",
         })
         if ok:
             await r.hset(_OUTLOOK_SENT, user, today)
@@ -2216,7 +2224,7 @@ async def check_reminders(now: float | None = None) -> int:
             people: list[str] = []
             if rule["notify"]:
                 people = await _opted_in(rule_recipients(rule, meta, family), "reminders")
-                took = await notify.send_many(people, lambda user, note=note: {"user": user, **note})
+                took = await notify.send_many(people, lambda user, note=note: {"user": user, "sender": "execution.weather", **note})
                 sent += took
                 log.info(f"[weather] {rule['id']} ({rule['kind']}) to {len(people)}: {note['body']}")
                 if people and not took:
@@ -2246,7 +2254,7 @@ async def check_reminders(now: float | None = None) -> int:
             state["followup_sent"] = True  # everyone acknowledged
             continue
         note = _followup_note(rule, episode)
-        took = await notify.send_many(people, lambda user, note=note: {"user": user, **note})
+        took = await notify.send_many(people, lambda user, note=note: {"user": user, "sender": "execution.weather", **note})
         sent += took
         state["followup_sent"] = True
         log.info(f"[weather] {rule['id']} follow-up to {len(people)}: {note['body']}")
@@ -2662,5 +2670,6 @@ async def test_reminder(body: TestReminder):
         "user": body.user.strip().lower(), "category": "weather", "kind": f"weather_{rule['kind']}",
         "title": f"Test: {rule['title']}"[:120], "body": body_text[:400], "priority": 3,
         "tag": f"weather:test:{rule['id']}", "data": {"link": notice_links.link("weather", day="today")},
+        "sender": "execution.weather",
     })
     return {"sent": ok, "would_trigger": bool(hits), "body": body_text}

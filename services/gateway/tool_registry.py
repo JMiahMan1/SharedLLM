@@ -506,10 +506,13 @@ _JARVIS_EVENTS_QUERY_TOOL = {
         "name": TOOL_JARVIS_EVENTS_QUERY,
         "description": (
             "Query Jarvis's own recent events: notices the app sent, family game "
-            "scores, Raven missions, weather notices, app updates and more. Use "
-            "it when the person asks what notifications they received, what "
-            "Jarvis told them about, who won a game, or what happened today. "
-            "Filters by kind, time range, person and game name. When kind is "
+            "scores, Raven missions, weather notices/warnings, app updates and more. "
+            "Use it when the person asks what notifications they received, what "
+            "Jarvis told them about, what weather warnings/watches/alerts went out "
+            "(for example a Freeze Watch), whether a specific alert was sent, what "
+            "notifications went out last night, why someone did not get an alert, "
+            "or to show failed notifications. Filters by kind, time range, person, "
+            "game name, text query, category, and failed-only. When kind is "
             "game_scores or a game is named, the answer also includes the "
             "current family game leaderboards, read now, as current standings."
         ),
@@ -520,7 +523,7 @@ _JARVIS_EVENTS_QUERY_TOOL = {
                     "type": "string",
                     "description": (
                         "One of notices, game_scores, missions, weather, updates "
-                        "or any (default)."
+                        "or any (default). Use weather for weather warnings/watches/alerts."
                     ),
                 },
                 "since": {
@@ -538,6 +541,18 @@ _JARVIS_EVENTS_QUERY_TOOL = {
                 "game": {
                     "type": "string",
                     "description": "Only game-score events for this game (optional).",
+                },
+                "q": {
+                    "type": "string",
+                    "description": "Text to match in title/body/area/metadata (e.g. 'Freeze Watch', 'Northwest Pinal County').",
+                },
+                "category": {
+                    "type": "string",
+                    "description": "Optional raw notice category filter (e.g. weather_warning, weather).",
+                },
+                "failed_only": {
+                    "type": "boolean",
+                    "description": "When true, return only notifications with a recorded delivery/outbox failure.",
                 },
                 "limit": {
                     "type": "integer",
@@ -1951,20 +1966,26 @@ def resolve_tool_call(
 
     # Jarvis's own recent events: the journal lives in telemetry.
     if name == TOOL_JARVIS_EVENTS_QUERY:
+        body: dict[str, Any] = {
+            "kind": str(arguments.get("kind") or "any").strip() or "any",
+            "since": arguments.get("since"),
+            "until": arguments.get("until"),
+            "person": arguments.get("person"),
+            "game": arguments.get("game"),
+            "q": arguments.get("q"),
+            "category": arguments.get("category"),
+            "failed_only": bool(arguments.get("failed_only")),
+            "limit": int(arguments.get("limit") or 50),
+            "user": str(uc.get("user") or "default").strip(),
+            "is_admin": bool(uc.get("is_admin")),
+        }
+        # Drop empty optional fields so telemetry's existing behavior stays clean.
+        body = {k: v for k, v in body.items() if v not in (None, "", False) or k in {"failed_only", "is_admin"}}
         return ResolvedToolCall(
             method="POST",
             service=SVC_TELEMETRY,
             path="/api/telemetry/events",
-            json={
-                "kind": str(arguments.get("kind") or "any").strip() or "any",
-                "since": arguments.get("since"),
-                "until": arguments.get("until"),
-                "person": arguments.get("person"),
-                "game": arguments.get("game"),
-                "limit": int(arguments.get("limit") or 50),
-                "user": str(uc.get("user") or "default").strip(),
-                "is_admin": bool(uc.get("is_admin")),
-            },
+            json=body,
             requires_workspace=False,
         )
 
