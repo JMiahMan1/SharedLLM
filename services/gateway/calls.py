@@ -323,6 +323,21 @@ class CallHub:
             )
             return True
 
+    async def end(self, room: str, by: str = "") -> list[Peer]:
+        """Stop a call ringing and forget its room; returns the people left in it.
+
+        A voice-started call has a room before anyone joins, so a hang-up has to
+        remove the ring and the room itself: leaving it would keep it listed to
+        its members (and answerable) after the caller hung up.
+        """
+        async with self._lock:
+            peers = list(self._rooms.pop(room, {}).values())
+            self._names.pop(room, None)
+            self._members.pop(room, None)
+            self._rings.pop(room, None)
+            self._private.discard(room)
+            return peers
+
     async def is_member(self, room: str, username: str) -> bool:
         """Whether ``username`` is a recorded member of the call in ``room`` (it rang them)."""
         async with self._lock:

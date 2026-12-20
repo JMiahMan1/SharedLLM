@@ -199,9 +199,15 @@ def test_call_negative_guards(query: str):
 
 
 @pytest.mark.asyncio
-async def test_call_person_falls_back_to_app_notice_and_chat(monkeypatch):
-    """Calling a household user with no reachable Echo rings their app and posts a Talk DM."""
+async def test_echo_origin_call_rings_app_and_invokes_echo_transport(monkeypatch):
+    """Calling a person at an Echo rings their app via a real CallHub room AND
+    starts the native Echo transport. Neither the room nor app_ringing is
+    fabricated: the room comes from CallHub, the transport from execution's
+    drop_in handler, and the call is recorded so hang-up ends both sides."""
     from contextlib import asynccontextmanager
+
+    import services.gateway.voice_calls as gw_vc
+    from services.gateway import calls as gw_calls
 
     client_calls: list = []
     sent_notices: list = []
@@ -253,19 +259,24 @@ async def test_call_person_falls_back_to_app_notice_and_chat(monkeypatch):
     monkeypatch.setattr(gw_main, "_household_users", _household_users)
     monkeypatch.setattr(gw_main._notify, "send", _notify_send)
     monkeypatch.setattr(gw_main, "_execution_post", _execution_post)
+    monkeypatch.setattr(gw_main._calls, "hub", gw_calls.CallHub())
+    # Isolate the voice-call registry from other tests.
+    monkeypatch.setattr(gw_vc, "REGISTRY", gw_vc.VoiceCallRegistry())
 
     creds = ResolvedCredentials(user="jeremiah", identified_by="voice", via="assistant")
     reply = await gw_main._fast_drop_in_answer("call michele", creds, {"satellite": "assist_satellite.den"})
     assert "michele" in reply.lower()
-    assert "Jarvis app" in reply and "message in chat" in reply
+    # The app is rung proactively; the reply reflects whether the Echo picked up.
+    assert "app is ringing" in reply.lower()
 
-    # drop_in targeted the person (target_user_id), not a room
-    assert client_calls, "expected the drop_in execution call"
-    payload = client_calls[0].last_json or {}
-    assert payload.get("target_user_id") == "michele"
-    assert payload.get("target_room") is None
+    # drop_in targeted the resolved person (target_user_id), not a room.
+    assert client_calls, "expected the echo transport execution call"
+    echo = client_calls[0].last_json or {}
+    assert echo.get("target_user_id") == "michele"
+    assert echo.get("target_room") is None
+    assert echo.get("source_satellite") == "assist_satellite.den"
 
-    # urgent call notice to the target's Jarvis app, with a real answer room
+    # Urgent call notice to the target's Jarvis app, with a real answer room.
     assert sent_notices, "expected an urgent call notice"
     notice = sent_notices[0]
     assert notice["user"] == "michele"
@@ -273,23 +284,250 @@ async def test_call_person_falls_back_to_app_notice_and_chat(monkeypatch):
     assert "Incoming call" in notice["title"]
     room = notice["data"]["call"]
     assert isinstance(room, str) and room.startswith("call_")
-    answer_url = notice["data"]["url"]
-    assert answer_url == f"/family?tab=calls&answer={room}"
+    assert notice["data"]["url"] == f"/family?tab=calls&answer={room}"
     assert notice["actions"][0]["label"] == "Answer"
 
-    # caller also gets a join notice without drop_in auto-answer
+    # Caller also gets a join notice to the same room.
     caller_notice = next(n for n in sent_notices if n["user"] == "jeremiah")
     assert caller_notice["title"].startswith("Calling ")
     assert caller_notice["data"]["call"] == room
     assert caller_notice["data"]["drop_in"] is False
-    assert caller_notice["data"]["url"] == f"/family?tab=calls&answer={room}"
 
-    # short Talk DM so they see it in chat too
+    # Short Talk DM backs it up.
     assert sent_talks, "expected a Talk DM"
     path, talk = sent_talks[0]
     assert path == "/execute/talk"
     assert talk["action"] == "send"
     assert talk["target_user"] == "michele"
+
+    # The CallHub room is open and ringing the target (real session, not fabricated).
+    snap = await gw_main._calls.hub.snapshot("michele")
+    assert snap and snap[0]["token"] == room and snap[0]["ringing"] is True
+
+    # The call is recorded so hang-up at this Echo can end both sides.
+    reg_snap = await gw_vc.REGISTRY.snapshot()
+    assert any(
+        s["room"] == room and s["target"] == "michele"
+        and s["satellite"] == "assist_satellite.den" and s["app_ringing"] is True
+        for s in reg_snap
+    )
+
+
+@pytest.mark.asyncio
+async def test_echo_origin_hangup_ends_both_sides(monkeypatch):
+    """"Hang up" at the Echo ends the CallHub room (app side) and forwards the
+    hang-up to the target's Echo (native Drop In), ending both sides. The
+    registry is cleared afterwards."""
+    from contextlib import asynccontextmanager
+
+    import services.gateway.voice_calls as gw_vc
+    from services.gateway import calls as gw_calls
+    from services.gateway.voice_calls import VoiceCallSession
+
+    hub_ended: list = []
+    exec_calls: list = []
+
+    class _Resp:
+        status = 200
+
+        async def json(self, content_type=None):
+            return {"message": "Drop In ended."}
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+    class _Client:
+        def post(self, url, *, headers=None, json=None, timeout=None):
+            exec_calls.append((url, json or {}))
+            return _Resp()
+
+    @asynccontextmanager
+    async def _borrow():
+        yield _Client()
+
+    async def _fake_end(room: str, by: str = ""):
+        hub_ended.append((room, by))
+        return []
+
+    async def _execution_post(path: str, payload: dict, timeout: float = 120.0) -> dict:
+        exec_calls.append((path, payload))
+        return {"status": "SUCCESS"}
+
+    monkeypatch.setattr(gw_main, "borrow_http_client", _borrow)
+    monkeypatch.setattr(gw_main, "EXECUTION_SVC", "http://execution:8002")
+    monkeypatch.setattr(gw_main, "INTERNAL_SECRET", "s3cr3t")
+    monkeypatch.setattr(gw_main._calls, "hub", gw_calls.CallHub())
+    monkeypatch.setattr(gw_main._calls.hub, "end", _fake_end)
+    monkeypatch.setattr(gw_main, "_execution_post", _execution_post)
+    monkeypatch.setattr(gw_vc, "REGISTRY", gw_vc.VoiceCallRegistry())
+
+    room = "call_abcdef0123456789"
+    await gw_vc.REGISTRY.open(VoiceCallSession(
+        call_id=room, room=room, caller="jeremiah", caller_display="Jeremiah",
+        target="michele", target_display="Michele", satellite="assist_satellite.den",
+        target_node="micheles-echo", echo_ringing=True, app_ringing=True, drop_in=False,
+    ))
+
+    creds = ResolvedCredentials(user="jeremiah", identified_by="voice", via="assistant")
+    reply = await gw_main._fast_drop_in_answer("hang up", creds, {"satellite": "assist_satellite.den"})
+    assert reply == "Call ended."
+    assert hub_ended == [(room, "jeremiah")]
+    assert exec_calls, "expected the hang-up forwarded to execution's drop_in"
+    path, body = exec_calls[0]
+    assert path == "/execute/drop_in"
+    assert body["action"] == "end"
+    assert body["source_satellite"] == "assist_satellite.den"
+    assert body["target_user_id"] == "michele"
+    assert body["user_context"]["user"] == "jeremiah"
+
+    # Registry cleared: nothing left ringing or listed.
+    assert (await gw_vc.REGISTRY.snapshot()) == []
+
+
+@pytest.mark.asyncio
+async def test_echo_origin_call_no_auto_answer_without_drop_in_permission(monkeypatch):
+    """A caller who may not drop in still rings the target's app, but without
+    auto-answer (&drop_in=1): permission boundaries are preserved."""
+    from contextlib import asynccontextmanager
+
+    import services.gateway.voice_calls as gw_vc
+    from services.gateway import calls as gw_calls
+
+    client_calls: list = []
+    sent_notices: list = []
+
+    class _Resp:
+        status = 200
+
+        async def json(self, content_type=None):
+            return {"success": False, "message": "No Echo reachable for michele"}
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+    class _Client:
+        def __init__(self) -> None:
+            self.last_json = None
+
+        def post(self, url, *, headers=None, json=None, timeout=None):
+            self.last_json = json
+            return _Resp()
+
+    @asynccontextmanager
+    async def _borrow():
+        c = _Client()
+        client_calls.append(c)
+        yield c
+
+    async def _household_users(satellite: str) -> list[dict]:
+        return [
+            {"username": "michele", "display_name": "Michele"},
+            {"username": "kid", "display_name": "Kid"},
+        ]
+
+    async def _notify_send(payload: dict) -> bool:
+        sent_notices.append(payload)
+        return True
+
+    async def _execution_post(path: str, payload: dict, timeout: float = 120.0) -> dict:
+        return {"status": "SUCCESS"}
+
+    async def _drop_in_recipients(caller: str, recipients: set[str]) -> set[str]:
+        assert caller == "kid"
+        return set()  # kid may not drop in on michele
+
+    monkeypatch.setattr(gw_main, "borrow_http_client", _borrow)
+    monkeypatch.setattr(gw_main, "EXECUTION_SVC", "http://execution:8002")
+    monkeypatch.setattr(gw_main, "INTERNAL_SECRET", "s3cr3t")
+    monkeypatch.setattr(gw_main, "_household_users", _household_users)
+    monkeypatch.setattr(gw_main._notify, "send", _notify_send)
+    monkeypatch.setattr(gw_main, "_execution_post", _execution_post)
+    monkeypatch.setattr(gw_main._calls, "hub", gw_calls.CallHub())
+    monkeypatch.setattr(gw_main._calls, "drop_in_recipients", _drop_in_recipients)
+    monkeypatch.setattr(gw_vc, "REGISTRY", gw_vc.VoiceCallRegistry())
+
+    creds = ResolvedCredentials(user="kid", identified_by="voice", via="assistant")
+    reply = await gw_main._fast_drop_in_answer("call michele", creds, {"satellite": "assist_satellite.den"})
+    assert "michele" in reply.lower()
+
+    target = sent_notices[0]
+    assert target["user"] == "michele"
+    assert target["data"]["drop_in"] is False
+    assert "&drop_in=1" not in target["data"]["url"]
+    assert target["data"]["url"] == f"/family?tab=calls&answer={target['data']['call']}"
+
+    # The echo transport was still invoked for the resolved person.
+    assert client_calls and client_calls[0].last_json.get("target_user_id") == "michele"
+
+
+@pytest.mark.asyncio
+async def test_echo_origin_call_resolves_person_dynamically(monkeypatch):
+    """A spoken name that needs fuzzy resolution ("Michelle" -> "michele")
+    resolves through the household roster; nothing is hardcoded."""
+    from contextlib import asynccontextmanager
+
+    import services.gateway.voice_calls as gw_vc
+    from services.gateway import calls as gw_calls
+
+    client_calls: list = []
+
+    class _Resp:
+        status = 200
+
+        async def json(self, content_type=None):
+            return {"success": True, "message": "Ringing Michele."}
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+    class _Client:
+        def __init__(self) -> None:
+            self.last_json = None
+
+        def post(self, url, *, headers=None, json=None, timeout=None):
+            self.last_json = json
+            return _Resp()
+
+    @asynccontextmanager
+    async def _borrow():
+        c = _Client()
+        client_calls.append(c)
+        yield c
+
+    async def _household_users(satellite: str) -> list[dict]:
+        return [{"username": "michele", "display_name": "Michele"}]
+
+    async def _notify_send(payload: dict) -> bool:
+        return True
+
+    async def _execution_post(path: str, payload: dict, timeout: float = 120.0) -> dict:
+        return {"status": "SUCCESS"}
+
+    monkeypatch.setattr(gw_main, "borrow_http_client", _borrow)
+    monkeypatch.setattr(gw_main, "EXECUTION_SVC", "http://execution:8002")
+    monkeypatch.setattr(gw_main, "INTERNAL_SECRET", "s3cr3t")
+    monkeypatch.setattr(gw_main, "_household_users", _household_users)
+    monkeypatch.setattr(gw_main._notify, "send", _notify_send)
+    monkeypatch.setattr(gw_main, "_execution_post", _execution_post)
+    monkeypatch.setattr(gw_main._calls, "hub", gw_calls.CallHub())
+    monkeypatch.setattr(gw_vc, "REGISTRY", gw_vc.VoiceCallRegistry())
+
+    creds = ResolvedCredentials(user="jeremiah", identified_by="voice", via="assistant")
+    reply = await gw_main._fast_drop_in_answer("call Michelle", creds, {"satellite": "assist_satellite.den"})
+    assert "michele" in reply.lower()
+
+    # Resolved dynamically through the roster, no hardcoded target.
+    assert client_calls and client_calls[0].last_json.get("target_user_id") == "michele"
+    assert client_calls[0].last_json.get("target_room") is None
 
 
 def test_household_relationships_resolve_mom_and_dad():

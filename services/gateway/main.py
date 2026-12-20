@@ -143,6 +143,7 @@ from services.gateway import (
     weather_routes,
 )
 from services.gateway import beloved as beloved_routes
+from services.gateway import calls as _calls
 from services.gateway import (
     wake_voice as wake_voice_routes,
 )
@@ -153,7 +154,6 @@ from services.gateway.agent_loop import (
     get_vram_safe_params,
     sd_proxy_base_url,
 )
-from services.gateway import calls as _calls
 from services.gateway.apk_manifest import clear_cache as clear_apk_version_cache
 from services.gateway.apk_manifest import read_apk_digest, read_apk_version
 from services.gateway.background_worker import worker as raven_worker
@@ -5020,21 +5020,21 @@ async def _drop_in_allowed(caller: str, username: str) -> bool:
     return username in (allowed or set())
 
 
-async def _ring_person_device(caller: str, caller_display: str, users: list[dict],
-                              matched_username: str, matched_display: str,
-                              user_context: dict, source: str,
-                              *, reply: str | None = None) -> str:
-    """Ring one household person's Jarvis app (phone, tablet or desktop) with a real call room.
+async def _ring_app(caller: str, caller_display: str, users: list[dict],
+                    matched_username: str, matched_display: str,
+                    user_context: dict, source: str,
+                    *, room: str | None = None) -> tuple[str | None, bool]:
+    """Open a real CallHub room and ring the target's Jarvis app.
 
-    This is the SharedLLM CallHub path: no Echo and no voice satellite is
-    needed, on either side. The target's notice carries the room answer link,
-    plus ``&drop_in=1`` only when the existing Drop In settings let this caller
-    drop in on them (their app then auto-answers); the caller gets a Join link
-    to the same room. A short Talk DM backs it up. ``reply`` overrides the
-    spoken answer (the Echo fallback explains that it rang the app instead).
+    Starts a ring in the shared CallHub room, sends the target an incoming-call
+    notice (with an answer link, auto-answering only when the existing Drop In
+    settings let this caller drop in), sends the caller a join link to the same
+    room, and posts a short Talk DM. Returns ``(room, drop_in)`` or
+    ``(None, drop_in)`` when the room could not be opened. The room is real:
+    it comes from CallHub, never fabricated.
     """
-    display = matched_display or matched_username
-    room = f"call_{uuid.uuid4().hex[:16]}"
+    if room is None:
+        room = f"call_{uuid.uuid4().hex[:16]}"
     drop_in = await _drop_in_allowed(caller, matched_username)
     started = False
     try:
@@ -5049,52 +5049,9 @@ async def _ring_person_device(caller: str, caller_display: str, users: list[dict
     except Exception as exc:
         log.warning("[FastPath] could not open call room for %s: %s", matched_username, type(exc).__name__)
 
-    answer_href = f"/family?tab=calls&answer={room}"
-    if drop_in:
-        answer_href += "&drop_in=1"
-    if started:
-        try:
-            notice = _notify.notice(
-                matched_username,
-                "call",
-                f"Incoming call from {caller_display}",
-                "Tap to answer or message back.",
-                link=_notify.link_from_href(answer_href),
-                tag=f"call:{room}",
-                priority=4,
-                data={
-                    "call": room,
-                    "caller": caller_display,
-                    "drop_in": drop_in,
-                    "video": False,
-                },
-                actions=[_notify.view_action(answer_href, "Answer")],
-            )
-            await _notify.send(notice)
-        except Exception as exc:
-            log.warning("[FastPath] call notice to %s failed: %s", matched_username, exc)
-        if caller and caller not in ("Jarvis", matched_username):
-            try:
-                join_href = f"/family?tab=calls&answer={room}"
-                await _notify.send(_notify.notice(
-                    caller,
-                    "call",
-                    f"Calling {display}",
-                    "Tap to join the call.",
-                    link=_notify.link_from_href(join_href),
-                    tag=f"call:{room}",
-                    priority=4,
-                    data={
-                        "call": room,
-                        "caller": caller_display,
-                        "drop_in": False,
-                        "video": False,
-                    },
-                    actions=[_notify.view_action(join_href, "Join")],
-                ))
-            except Exception as exc:
-                log.warning("[FastPath] caller notice to %s failed: %s", caller, exc)
-    else:
+    if not started:
+        # The room could not be opened (already ringing / exists): fall back to
+        # a plain ringing notice without a real answer room, as before.
         try:
             await _notify.send(_notify.notice(
                 matched_username,
@@ -5108,6 +5065,52 @@ async def _ring_person_device(caller: str, caller_display: str, users: list[dict
             ))
         except Exception as exc:
             log.warning("[FastPath] call notice to %s failed: %s", matched_username, exc)
+        return None, drop_in
+
+    answer_href = f"/family?tab=calls&answer={room}"
+    if drop_in:
+        answer_href += "&drop_in=1"
+    try:
+        notice = _notify.notice(
+            matched_username,
+            "call",
+            f"Incoming call from {caller_display}",
+            "Tap to answer or message back.",
+            link=_notify.link_from_href(answer_href),
+            tag=f"call:{room}",
+            priority=4,
+            data={
+                "call": room,
+                "caller": caller_display,
+                "drop_in": drop_in,
+                "video": False,
+            },
+            actions=[_notify.view_action(answer_href, "Answer")],
+        )
+        await _notify.send(notice)
+    except Exception as exc:
+        log.warning("[FastPath] call notice to %s failed: %s", matched_username, exc)
+    if caller and caller not in ("Jarvis", matched_username):
+        try:
+            join_href = f"/family?tab=calls&answer={room}"
+            await _notify.send(_notify.notice(
+                caller,
+                "call",
+                f"Calling {matched_display or matched_username}",
+                "Tap to join the call.",
+                link=_notify.link_from_href(join_href),
+                tag=f"call:{room}",
+                priority=4,
+                data={
+                    "call": room,
+                    "caller": caller_display,
+                    "drop_in": False,
+                    "video": False,
+                },
+                actions=[_notify.view_action(join_href, "Join")],
+            ))
+        except Exception as exc:
+            log.warning("[FastPath] caller notice to %s failed: %s", caller, exc)
     try:
         await _execution_post("/execute/talk", {
             "action": "send",
@@ -5117,7 +5120,28 @@ async def _ring_person_device(caller: str, caller_display: str, users: list[dict
         })
     except Exception as exc:
         log.warning("[FastPath] call talk DM to %s failed: %s", matched_username, exc)
-    if not started:
+    return room, drop_in
+
+
+async def _ring_person_device(caller: str, caller_display: str, users: list[dict],
+                              matched_username: str, matched_display: str,
+                              user_context: dict, source: str,
+                              *, reply: str | None = None) -> str:
+    """Ring one household person's Jarvis app (phone, tablet or desktop) with a real call room.
+
+    This is the SharedLLM CallHub path: no Echo and no voice satellite is
+    needed, on either side. The target's notice carries the room answer link,
+    plus ``&drop_in=1`` only when the existing Drop In settings let this caller
+    drop in on them (their app then auto-answers); the caller gets a Join link
+    to the same room. A short Talk DM backs it up. ``reply`` overrides the
+    spoken answer (the Echo fallback explains that it rang the app instead).
+    """
+    room, drop_in = await _ring_app(
+        caller, caller_display, users, matched_username, matched_display,
+        user_context, source,
+    )
+    display = matched_display or matched_username
+    if room is None:
         return f"I couldn't open a call to {display} just now. Please try again."
     if reply:
         return reply
@@ -5180,6 +5204,56 @@ async def _fast_drop_in_answer(query: str, creds: Any, voice_context: dict | Non
     # instead of a room. A room phrase is never matched to a person: it stays
     # a room target and goes to the Echo Drop In handler.
     caller = str(getattr(creds, "user", "") or "Jarvis")
+
+    if str(payload.get("action") or "") == "end":
+        # "Hang up" ends every voice call this person started from a voice
+        # device, on both sides: the CallHub room (app side) and the native
+        # Echo Drop In on the target's Echo (Echo side). Nothing is left
+        # ringing or listed afterwards.
+        from services.gateway.voice_calls import REGISTRY
+
+        ended = await REGISTRY.end_all(caller)
+        for session in ended:
+            if session.room:
+                try:
+                    await _calls.hub.end(session.room, by=caller)
+                except Exception as exc:
+                    log.warning("[FastPath] could not close call room %s: %s",
+                                session.room, type(exc).__name__)
+            if session.target_node:
+                try:
+                    await _execution_post("/execute/drop_in", {
+                        "action": "end",
+                        "source_satellite": satellite,
+                        "target_user_id": session.target or None,
+                        "user_context": {"user": session.caller, "via": "assistant"},
+                    }, timeout=15.0)
+                except Exception as exc:
+                    log.warning("[FastPath] ending the Echo side of %s failed: %s",
+                                session.call_id, type(exc).__name__)
+        if ended:
+            return "Call ended."
+        # No voice call of ours is open: the Echo may still be in a Drop In that
+        # was started some other way, so execution still gets the hang-up.
+        try:
+            async with (
+                borrow_http_client() as client,
+                client.post(
+                    f"{EXECUTION_SVC}/execute/drop_in",
+                    headers={"X-Internal-Secret": INTERNAL_SECRET},
+                    json={**payload, "source_satellite": satellite, "user_context": user_context},
+                    timeout=aiohttp.ClientTimeout(total=10.0),
+                ) as resp,
+            ):
+                if resp.status == 200:
+                    data = await resp.json(content_type=None) or {}
+                    msg = str(data.get("message") or "").strip()
+                    if msg:
+                        return msg
+        except Exception as exc:
+            log.warning("[FastPath] drop_in hang-up failed: %s", type(exc).__name__)
+        return "No call to hang up."
+
     matched_username = None
     matched_display = None
     users: list[dict] = []
@@ -5224,6 +5298,72 @@ async def _fast_drop_in_answer(query: str, creds: Any, voice_context: dict | Non
                 "They can answer or message back."
             ),
         )
+
+    if is_call and matched_username and satellite:
+        # Echo-origin person call ("Call Jeremiah" at an Echo): ring the
+        # target's app through a real CallHub room AND start the native Echo
+        # ring/audio transport so two-way audio can actually connect. Neither
+        # side is fabricated: the room comes from CallHub, the Echo transport
+        # from execution's drop_in handler, and the call is recorded so "hang
+        # up" at this Echo ends both sides.
+        caller_display = _display_name_for(users, caller) if users else caller
+        room, drop_in = await _ring_app(
+            caller, caller_display, users, matched_username,
+            matched_display or matched_username, user_context, source,
+        )
+        display = matched_display or matched_username
+        echo_ok = False
+        target_node = ""
+        if room:
+            echo_payload = {
+                "action": "start",
+                "target_user_id": matched_username,
+                "target_room": None,
+                "source_satellite": satellite,
+                "user_context": user_context,
+            }
+            try:
+                async with (
+                    borrow_http_client() as client,
+                    client.post(
+                        f"{EXECUTION_SVC}/execute/drop_in",
+                        headers={"X-Internal-Secret": INTERNAL_SECRET},
+                        json=echo_payload,
+                        timeout=aiohttp.ClientTimeout(total=10.0),
+                    ) as resp,
+                ):
+                    if resp.status == 200:
+                        echo_data = await resp.json(content_type=None) or {}
+                        echo_failed = echo_data.get("success") is False or str(
+                            echo_data.get("status", "")).upper() == "FAILURE"
+                        if not echo_failed:
+                            echo_ok = True
+                            detail = echo_data.get("detail")
+                            target_node = str((detail or {}).get("target") or "")
+            except Exception as exc:
+                log.warning("[FastPath] echo drop-in for %s failed: %s",
+                            matched_username, type(exc).__name__)
+            # Record the real session so "hang up" at this Echo ends both sides.
+            from services.gateway.voice_calls import REGISTRY, VoiceCallSession
+            try:
+                await REGISTRY.open(
+                    VoiceCallSession(
+                        call_id=room, room=room, caller=caller,
+                        caller_display=caller_display, target=matched_username,
+                        target_display=matched_display or matched_username,
+                        satellite=str(satellite or ""), target_node=target_node,
+                        echo_ringing=echo_ok, app_ringing=bool(room), drop_in=drop_in,
+                    )
+                )
+                await REGISTRY.bind_source_node(str(satellite or ""), room)
+            except Exception as exc:
+                log.warning("[FastPath] could not record the voice call to %s: %s",
+                            matched_username, type(exc).__name__)
+        if not room:
+            return f"I couldn't open a call to {display} just now. Please try again."
+        if echo_ok:
+            return f"Calling {display} on their Echo and app."
+        return f"Calling {display}. Their app is ringing; their Echo did not pick up."
 
     data: dict = {}
     try:
