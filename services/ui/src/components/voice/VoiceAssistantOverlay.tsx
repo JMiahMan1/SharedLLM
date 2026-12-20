@@ -108,6 +108,7 @@ export default function VoiceAssistantOverlay({ isOpen, onClose, userId }: Props
         // A new turn starts from a clean sheet: the previous answer, its error
         // and the words of the question before it must not sit under this turn.
         if (next === 'listening') {
+          saidRef.current = '';
           setSaid('');
           setHeard('');
           setError('');
@@ -126,11 +127,21 @@ export default function VoiceAssistantOverlay({ isOpen, onClose, userId }: Props
       }
       if (event.type === 'transcript' && event.text) {
         setHeard(event.text);
+        saidRef.current = '';
         setSaid('');
         setError('');
       }
-      if (event.type === 'sentence' && event.text) setSaid((prev) => (prev ? `${prev} ${event.text}` : String(event.text)));
-      if (event.type === 'reply' && event.text) setSaid(event.text);
+      if (event.type === 'sentence' && event.text) {
+        setSaid((prev) => {
+          const next = prev ? `${prev} ${event.text}` : String(event.text);
+          saidRef.current = next;
+          return next;
+        });
+      }
+      if (event.type === 'reply' && event.text) {
+        saidRef.current = event.text;
+        setSaid(event.text);
+      }
       if (event.type === 'status' && event.text) {
         // Recording is actually running now (not merely requested): say so in the hand.
         if (event.text === 'microphone ready') buzz();
@@ -140,7 +151,9 @@ export default function VoiceAssistantOverlay({ isOpen, onClose, userId }: Props
         if (event.code === 'local_ai_offline') {
           // Local AI offline is a limitation, not a failure: calm message, no red face.
           offlineNoticeRef.current = true;
-          setSaid(event.text || "My thinking brain is offline right now.");
+          const offlineText = event.text || "My thinking brain is offline right now.";
+          saidRef.current = offlineText;
+          setSaid(offlineText);
           setError('');
           setReaction(null);
         } else {
