@@ -61,10 +61,12 @@ surface with a place to respond, optionally read aloud at a set time.
 
 **Next step:** interim: a daily verse card posted to the family chat via the
 existing Talk card path (`post_card`) by the background worker, plus an
-optional spoken announce at family-worship time. Full version: the devotion
+optional spoken announce at family-worship time; switch the card path to the
+internal family chat as soon as it replaces Talk. Full version: the devotion
 thread in the native chat plan (P1 "Family devotion thread"; `docs/
 FAMILY_CHAT_PLAN.md` phase 4). Keep it voluntary and gentle — a rhythm, not
-a chore.
+a chore. Beloved content stays entirely inside its own parents-only app and
+never posts into family chat.
 
 ## 4. Meal plan → shopping list → calendar → health & nutrition
 
@@ -117,7 +119,9 @@ inside the sealed boundary.
 **Next step:** P1 "Date-night planning + reminders": pick from the date ideas,
 save to Just us, post a card in the private chat, remind both partners
 (device-side where possible). Hard boundary, unchanged: admins excluded,
-server sees metadata only, nothing leaves the sealed space.
+server sees metadata only, nothing leaves the sealed space. Beloved is
+removed from family chat and surfaces as its own parents-only app; its E2EE
+private chat stays inside that app.
 
 ## 7. Prayer request → family hub → notification → answered history
 
