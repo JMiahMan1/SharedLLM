@@ -222,6 +222,9 @@ class AnnouncementRequest(BaseModel):
     entity_id: str | None = None
     device_name: str | None = None
     person: str | None = None
+    entity_ids: list[str] | None = None
+    rooms: list[str] | None = None
+    group_id: str | None = None
     everywhere: bool = False
     message: str
     volume: float | None = 0.6

@@ -986,6 +986,11 @@ _SLOW_TOOL_TIMEOUTS = {
     "sttrequest": 600.0,
     "podcastrenderrequest": 600.0,
     "audiobookregeneraterequest": 600.0,
+    # A whole-house announcement plays and confirms one speaker at a time: the
+    # default minute cuts the dispatch off while the speakers are still talking,
+    # and a client-side timeout on a delivered announcement makes the model send
+    # it a second time.
+    "announcementrequest": 600.0,
     "imageeditrequest": 300.0,
     "ttsrequest": 300.0,
     "ocrrequest": 180.0,
@@ -2906,18 +2911,27 @@ async def _run_single_tool(action: str, tool_data: dict, query: str, creds: Reso
 
             if action == "announcementrequest" and not any(
                     payload.get(k) for k in ("entity_id", "device_name", "entity_ids", "rooms", "person", "everywhere")):
-                device_match = re.search(r"(?:on|to|via|at|using)\s+(?:the\s+)?([A-Z][A-Za-z\s]+?)(?:\s+(?:speaker|tv|device|display|chromecast|cast))", query)
-                device_name = device_match.group(1).strip() if device_match else _trailing_place(query)
-                if device_name and device_name.lower() in str(payload.get("message") or "").lower():
-                    # "announce that the pizza is in the oven": the place is part of the message, not a target.
-                    device_name = None
-                if device_name:
-                    if not any(t in device_name.lower() for t in ["tv", "speaker", "display", "cast"]):
-                        type_match = re.search(r"(speaker|tv|display|chromecast|cast)", query, re.IGNORECASE)
-                        if type_match:
-                            device_name += " " + type_match.group(1)
-                    payload["device_name"] = device_name
-                    log.info(f"[_execute_single_tool] Auto-resolved device_name='{device_name}' from query")
+                # "announce to all devices / everywhere / the whole house": the whole-house form,
+                # whatever case the model used and whether or not it wrote "the". Read from the
+                # words the person said, not from a device-name guess that would pick one room.
+                from services.execution.announce_targets import says_whole_house
+
+                if says_whole_house(query):
+                    payload["everywhere"] = True
+                    log.info("[_execute_single_tool] Announcement for the whole house (%r)", query)
+                else:
+                    device_match = re.search(r"(?:on|to|via|at|using)\s+(?:the\s+)?([A-Z][A-Za-z\s]+?)(?:\s+(?:speaker|tv|device|display|chromecast|cast))", query)
+                    device_name = device_match.group(1).strip() if device_match else _trailing_place(query)
+                    if device_name and device_name.lower() in str(payload.get("message") or "").lower():
+                        # "announce that the pizza is in the oven": the place is part of the message, not a target.
+                        device_name = None
+                    if device_name:
+                        if not any(t in device_name.lower() for t in ["tv", "speaker", "display", "cast"]):
+                            type_match = re.search(r"(speaker|tv|display|chromecast|cast)", query, re.IGNORECASE)
+                            if type_match:
+                                device_name += " " + type_match.group(1)
+                        payload["device_name"] = device_name
+                        log.info(f"[_execute_single_tool] Auto-resolved device_name='{device_name}' from query")
 
             if action == "mediaplayrequest":
                 if not payload.get("query"):

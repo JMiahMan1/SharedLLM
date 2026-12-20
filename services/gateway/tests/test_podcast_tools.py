@@ -214,6 +214,10 @@ LONG_RUNNING_ACTIONS = {
     "audiobookregeneraterequest": 5400.0,
     "podcastrenderrequest": 2400.0,
     "speakeridentifyrequest": 180.0,
+    # A whole-house announcement makes one clip and then plays and confirms it
+    # speaker by speaker; the 120 s ceiling cut it off mid-house, and the model,
+    # told the call failed, announced a second time.
+    "announcementrequest": 300.0,
 }
 STANDARD_DISPATCH_TIMEOUT_S = 120.0
 

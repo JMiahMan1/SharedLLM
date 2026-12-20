@@ -471,3 +471,49 @@ def test_timer_targets_drop_corrupt_and_duplicate_media_players(monkeypatch):
     assert names.count("Study TV") == 1
     assert names.count("Guest Room TV") == 1
     assert names.count("Playroom TV") == 1
+
+
+async def test_a_voice_satellite_is_announced_on_through_its_own_service(monkeypatch):
+    """An Echo-like satellite has no media_player: announce on it with assist_satellite.announce.
+
+    The whole-house fan-out used to hand every target to the TV/speaker handlers, which
+    call media_player.play_media. A satellite cannot take that call, so a house with a
+    satellite in it only ever spoke on the room whose media_player was picked.
+    """
+    from services.execution import announce_handlers
+
+    calls: list[tuple] = []
+
+    async def call_service(ha_url, ha_token, domain, service, entity_id="", service_data=None, **kw):
+        calls.append((domain, service, entity_id, service_data))
+        return {"ok": True}
+
+    async def no_index(*a, **k):
+        raise AssertionError("a satellite needs no routing index")
+
+    monkeypatch.setattr(announce_handlers, "routing_index", no_index)
+    monkeypatch.setattr(announce_handlers, "_get_ha_client", lambda: SimpleNamespace(call_service=call_service))
+
+    result = await announce_handlers.dispatch_announce(
+        "http://ha.local:8123", "t", "assist_satellite.loft_echo",
+        "http://hub:8888/media/tts-abcd", 0.5, "idle", {}, set(), message="Dinner is ready")
+
+    assert result.get("ok") is True
+    assert calls == [("assist_satellite", "announce", "assist_satellite.loft_echo",
+                      {"media_id": "http://hub:8888/media/tts-abcd", "message": "Dinner is ready"})]
+
+
+async def test_a_satellite_that_refuses_the_announcement_is_reported_as_failed(monkeypatch):
+    from services.execution import announce_handlers
+
+    async def call_service(*a, **k):
+        return {"ok": False, "error": "Home Assistant returned 400: unknown entity"}
+
+    monkeypatch.setattr(announce_handlers, "_get_ha_client", lambda: SimpleNamespace(call_service=call_service))
+
+    result = await announce_handlers.dispatch_announce(
+        "http://ha.local:8123", "t", "assist_satellite.loft_echo",
+        "http://hub:8888/media/tts-abcd", 0.5, "idle", {}, set(), message="Hi")
+
+    assert result.get("ok") is False
+    assert "400" in str(result.get("error"))

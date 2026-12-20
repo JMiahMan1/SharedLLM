@@ -12175,15 +12175,13 @@ async def proxy_push_skylight_grocery(request: Request):
 
 @app.post("/api/communication/announcements")
 async def proxy_send_announcement(request: Request):
+    """Pass the request through whole: the target may be a device, a person, rooms or the whole house."""
     body = await request.json()
-    payload = {
-        "entity_id": body.get("entity_id"),
-        "message": body.get("message"),
-        "volume": body.get("volume", 0.6),
-        "tts_engine": body.get("tts_engine", "kokoro"),
-        "storybook": body.get("storybook", False),
-        "save_path": body.get("save_path")
-    }
+    payload = {k: body.get(k) for k in
+               ("entity_id", "device_name", "person", "entity_ids", "rooms", "group_id", "everywhere",
+                "message", "volume", "tts_engine", "storybook", "save_path") if body.get(k) is not None}
+    payload.setdefault("volume", 0.6)
+    payload.setdefault("tts_engine", "kokoro")
 
     return await _proxy_execution_with_identity(request, "/execute/announce", payload)
 

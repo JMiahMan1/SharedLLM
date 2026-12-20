@@ -2679,6 +2679,7 @@ async def execute_announce(req: AnnouncementRequest):
     """
     from services.execution import announce_targets as at
 
+    # "everywhere" arrives as the flag, or as a device name ("all devices", "the whole house").
     single = (req.entity_id or req.device_name) and not (
         req.entity_ids or req.rooms or req.person or req.everywhere or at.is_everywhere(req.device_name))
     if single and req.device_name and not req.entity_id and not at.names_a_device_kind(req.device_name):
@@ -2726,6 +2727,13 @@ async def _announce_fan_out(req: AnnouncementRequest, person: dict | None = None
     from services.execution.capability_index import CapabilityIndexError, routing_index
 
     ctx = req.user_context
+    whole_house = bool(req.everywhere or at.is_everywhere(req.device_name))
+    if whole_house and not at.may_address_whole_house(ctx):
+        # The whole house is a parent's call: everyone else still has the rooms
+        # and devices they may use, and is told why the house was not used.
+        log.info(f"[announce] whole-house request from non-parent user={ctx.user} role={ctx.family_role}")
+        return _fail("Announcing everywhere in the house is for parents and admins. "
+                     "Say a room or a device and I will announce there.", "announce")
     if person is None and req.person:
         person = await _announce_person_lookup(req.person)
         if person is None:
@@ -2859,7 +2867,7 @@ async def _announce_one(req: AnnouncementRequest) -> ExecutionResult:
         if not by_object_id:
             return _fail(f"{target_player!r} is not a device on the hub that can play sound.", "announce")
         target_player = by_object_id[0]
-    elif announce_idx is None and not target_player.startswith("media_player."):
+    elif announce_idx is None and not target_player.startswith(("media_player.", "assist_satellite.")):
         target_player = f"media_player.{target_player}"
 
     if on_hub_login and ha_url and not await verify_entity_access(ctx, target_player):
@@ -2887,6 +2895,10 @@ async def _announce_one(req: AnnouncementRequest) -> ExecutionResult:
                          "so I could not announce there.", "announce")
         log.info(f"[announce] {target_player} is unavailable; announcing on {stand_in} instead")
         target_player, initial_state = stand_in, by_state.get(stand_in)
+
+    # The attributes every step below reads (the TTS branch rebinding them used to leave the
+    # restore path of a non-kokoro announcement with no ``attrs`` at all).
+    attrs: dict[str, Any] = dict((initial_state or {}).get("attributes") or {})
 
     # Detect if this is an MA-wrapped Roku and store both entities (works even when state=='off' and app_id is None)
     ma_player_entity = None
@@ -2946,8 +2958,8 @@ async def _announce_one(req: AnnouncementRequest) -> ExecutionResult:
     was_off = initial_state and initial_state.get("state") in ("off", "unavailable", "standby")
     log.info(f"[announce] Initial state: {initial_state.get('state') if initial_state else 'unknown'}, was_off={was_off}")
 
-    # 1. Power on if needed
-    if was_off:
+    # 1. Power on if needed (a voice satellite is always up; it has no media_player to switch on)
+    if was_off and not target_player.startswith("assist_satellite."):
         log.info(f"[announce] Device was {initial_state.get('state') if initial_state else 'unknown'}, turning on...")
         attrs = initial_state.get("attributes", {}) if initial_state else {}
         initial_state_str = initial_state.get("state", "unknown") if initial_state else "unknown"
@@ -2966,10 +2978,12 @@ async def _announce_one(req: AnnouncementRequest) -> ExecutionResult:
             await asyncio.sleep(2.0)
 
     # 2. Set volume. A Music Assistant player is not touched here: it is handed the level as the
-    # announcement's announce_volume and sets and restores it itself.
+    # announcement's announce_volume and sets and restores it itself. A voice satellite has no
+    # media_player volume of its own: its announce service plays at the node's own level.
     from services.execution.announce_handlers import _is_ma_player
     target_attrs = (initial_state or {}).get("attributes") or {}
-    if not _is_ma_player(target_attrs, target_player):
+    is_satellite = target_player.startswith("assist_satellite.")
+    if not is_satellite and not _is_ma_player(target_attrs, target_player):
         await ha_client.call_service(ha_url, ha_token, "media_player", "volume_set", target_player, {"volume_level": req.volume})
 
     # 3. TTS & Dispatch
@@ -3076,9 +3090,16 @@ async def _announce_one(req: AnnouncementRequest) -> ExecutionResult:
                 {"media_player_entity_id": target_player, "message": spoken_message},
             )
 
-    # 4. Verify playback actually happened (through HA; a direct play was
-    # confirmed by the route that made it, and HA cannot be asked anyway)
-    # A route that confirmed delivery itself (Roku's ECP launch, an LG toast) has nothing to poll for.
+    # 4. Confirm the playback (evidence, never a second send). A route that confirmed delivery
+    # itself (Roku's ECP launch, an LG toast) has nothing to poll for, and a direct play was
+    # confirmed by the route that made it (HA cannot be asked anyway).
+    #
+    # This check only says whether the speaker was *seen* playing. A satellite does not publish
+    # the clip's URL, and a short clip has often finished by the first poll, so "not confirmed"
+    # says nothing about whether the announcement was heard. Treating it as a failure made the
+    # model re-send an announcement that had already played (the family heard it twice), so the
+    # delivery, not the poll, decides the answer.
+    unconfirmed = ""
     if result.get("ok") and media_url and not direct and not result.get("method"):
         attrs = initial_state.get("attributes", {}) if initial_state else {}
         initial_state_str = initial_state.get("state", "unknown") if initial_state else "unknown"
@@ -3101,8 +3122,10 @@ async def _announce_one(req: AnnouncementRequest) -> ExecutionResult:
         if verification["verified"]:
             log.info(f"[announce] Playback VERIFIED: {verification['detail']}")
         else:
-            log.warning(f"[announce] Playback NOT verified: {verification['detail']}")
-            result = {"ok": False, "error": f"Playback not confirmed: {verification['detail']}", "verification": verification}
+            # Not a failure: the clip was taken by the speaker. Say what was seen so a
+            # genuinely silent device can still be told apart in the logs.
+            log.warning(f"[announce] Playback NOT observed on {verify_target}: {verification['detail']}")
+            unconfirmed = str(verification.get("detail") or "").strip()
 
     # 5. Quick confirmation via logbook (faster than polling state)
     if result.get("ok") and not direct:
@@ -3202,6 +3225,13 @@ async def _announce_one(req: AnnouncementRequest) -> ExecutionResult:
                         {"is_volume_muted": saved_muted})
 
     if result.get("ok"):
+        if unconfirmed:
+            # Delivered, but the speaker was not seen playing it. Never a failure (that made the
+            # model announce again); the answer says the clip was sent and the confirmation was not seen.
+            name = str(((initial_state or {}).get("attributes") or {}).get("friendly_name") or target_player)
+            return _ok(f"Announcement sent to {name}, but the hub did not confirm it played "
+                       f"({unconfirmed}).", "announce", dict(result.get("verification") or {},
+                                                            unconfirmed=unconfirmed))
         return _ok(f"Announcement sent successfully to {target_player}.", "announce")
     return _fail(f"Announcement failed: {result.get('error')}", "announce", result)
 
