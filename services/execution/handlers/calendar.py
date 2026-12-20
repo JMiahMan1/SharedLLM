@@ -461,6 +461,10 @@ async def _resolve_calendar_integrations(req: CalendarRequest, availability: dic
     ical_urls = settings.get("ical_urls") or []
     ical_enabled = bool(ical_urls) and "ical" not in disabled
 
+    caller = _caller_username(req.user_context)
+    private_connectors = _private_calendar_connectors(settings, caller)
+    private_enabled = bool(private_connectors) and "private_calendars" not in disabled
+
     def _mk(t: str, en: bool, writable: bool, **extra: object) -> dict:
         av = (availability or {}).get(t)
         info: dict = {"type": t, "enabled": en, "writable": writable, "provides_calendar": True, **extra}
@@ -478,6 +482,7 @@ async def _resolve_calendar_integrations(req: CalendarRequest, availability: dic
         _mk("nextcloud", nc_enabled, True),
         _mk("skylight", sk_enabled, True, **({"error": sk_error} if sk_error else {})),
         _mk("ical", ical_enabled, False, urls=ical_urls),
+        _mk("private_calendars", private_enabled, any(c.read_only is False for c in private_connectors)),
     ]
 
 
@@ -973,6 +978,59 @@ async def _read_ical(req, lo, hi) -> list[dict]:
     return out
 
 
+def _private_calendar_connectors(settings: dict | None, caller: str) -> list:
+    """Build per-user private CalDAV connectors from ``calendar_settings.private_calendars``.
+
+    Each entry is ``{kind, base_url, username, password, read_only?}``. Credentials
+    come from runtime settings (Identity encrypted fields / secret store) -- never
+    hardcoded here. Connectors are scoped to the caller (owner-only).
+    """
+    from ..calendar_connectors import CalendarConnector, connector_for
+
+    if not caller:
+        return []
+    entries = (settings or {}).get("private_calendars") or []
+    if not isinstance(entries, list):
+        return []
+    connectors: list[CalendarConnector] = []
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        kind = str(entry.get("kind") or "caldav").strip().lower()
+        base_url = str(entry.get("base_url") or "").strip()
+        username = str(entry.get("username") or "").strip()
+        password = str(entry.get("password") or "").strip()
+        read_only = bool(entry.get("read_only", False))
+        if not (base_url and username and password):
+            continue
+        try:
+            connectors.append(connector_for(kind, caller, base_url, username, password, read_only=read_only))
+        except ValueError:
+            continue
+    return connectors
+
+
+async def _read_private_calendars(
+    req: CalendarRequest, connectors: list, lo: datetime, hi: datetime
+) -> list[dict]:
+    """Read VEVENTs from all of the caller's private CalDAV connectors.
+
+    Events are tagged ``calendar_type: private`` with the owner set to the
+    caller, so they are kept owner-only in the shared read path.
+    """
+    out: list[dict] = []
+    for conn in connectors:
+        try:
+            events = await asyncio.wait_for(
+                asyncio.get_running_loop().run_in_executor(None, conn.read_events, lo, hi),
+                timeout=8,
+            )
+        except Exception:
+            continue
+        out.extend(events or [])
+    return out
+
+
 async def handle_calendar(req: CalendarRequest) -> ExecutionResult:
     action = req.action
     log.info(f"[calendar] Action: {action} for user: {req.user_context.user}")
@@ -1014,6 +1072,13 @@ async def handle_calendar(req: CalendarRequest) -> ExecutionResult:
                 entry["capabilities"] = {"read": True, "write": False, "delete": False}
                 entry.update(calendar_entry_access(req.user_context, entry))
                 calendars.append(entry)
+            # Private CalDAV connectors: list each caller-owned private calendar.
+            for conn in _private_calendar_connectors(settings, caller):
+                try:
+                    for cal in conn.list_calendars():
+                        calendars.append(cal)
+                except Exception:
+                    continue
             return ExecutionResult(
                 status="SUCCESS",
                 message=f"Loaded {len(calendars)} calendar(s).",
@@ -1037,6 +1102,7 @@ async def handle_calendar(req: CalendarRequest) -> ExecutionResult:
                     if i["enabled"] and i["provides_calendar"] and i["type"] not in disabled
                 ]
             now_lo, now_hi = _read_window(req)
+            caller = _caller_username(req.user_context)
 
             async def _gather_one(integration: dict):
                 kind = integration.get("type")
@@ -1046,6 +1112,9 @@ async def handle_calendar(req: CalendarRequest) -> ExecutionResult:
                     return await _read_skylight(req, now_lo, now_hi)
                 if kind == "ical":
                     return await _read_ical(req, now_lo, now_hi)
+                if kind == "private_calendars":
+                    connectors = _private_calendar_connectors(settings, caller)
+                    return await _read_private_calendars(req, connectors, now_lo, now_hi)
                 return []
 
             coros = [_gather_one(i) for i in targets]
@@ -1076,7 +1145,6 @@ async def handle_calendar(req: CalendarRequest) -> ExecutionResult:
                 for res in results:
                     if isinstance(res, list):
                         events.extend(res)
-            caller = _caller_username(req.user_context)
             # Private calendars are strictly owner-only: never expose another
             # user's private calendar (including to parents/admins) -- this is
             # what keeps the shared Daily Brief/widget scope free of privates.
