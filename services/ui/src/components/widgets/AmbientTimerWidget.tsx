@@ -17,6 +17,8 @@ import {
   SlidersHorizontal,
   Square,
   Zap,
+  CalendarClock,
+  Clock3,
 } from 'lucide-react';
 import type { IWidgetProps } from '../../types/widget';
 import * as chimeLib from '../../lib/chime';
@@ -26,6 +28,13 @@ import {
   stopAllRinging,
   stopRinging as stopSharedRinging,
 } from '../../lib/ringingAlarms';
+import {
+  describeRecurrence,
+  formatNextOccurrenceLabel,
+  formatRelative,
+  isRepeating,
+  resolveDisplayOccurrence,
+} from '../../lib/alarmRecurrence';
 import { api } from '../../services/api';
 import { useIntegrations } from '../../hooks/useIntegrations';
 import type { TimerTargetDevice } from '../../types/api';
@@ -79,6 +88,8 @@ interface ActiveTimer {
   type: 'timer' | 'alarm' | 'reminder';
   durationMs: number;
   remainingMs: number;
+  /** The next scheduled occurrence (ISO) when known; used for recurrence-aware display. */
+  expiresAt?: string;
   createdAt: number;
   isRemote?: boolean;
   paused?: boolean;
@@ -119,6 +130,43 @@ interface MediaPlayer {
   state: string;
 }
 
+function isAlarmLike(type: ActiveTimer['type']): boolean {
+  return type === 'alarm' || type === 'reminder';
+}
+
+function formatAmbientDate(now: Date): string {
+  return new Intl.DateTimeFormat(undefined, {
+    weekday: 'long',
+    month: 'long',
+    day: 'numeric',
+  }).format(now);
+}
+
+function formatAmbientTime(now: Date): string {
+  return new Intl.DateTimeFormat(undefined, {
+    hour: 'numeric',
+    minute: '2-digit',
+  }).format(now);
+}
+
+function sortBySoonest(a: ActiveTimer, b: ActiveTimer, nowMs: number): number {
+  const aNext = nextSortMs(a, nowMs);
+  const bNext = nextSortMs(b, nowMs);
+  return aNext - bNext;
+}
+
+function nextSortMs(timer: ActiveTimer, nowMs: number): number {
+  if (isRepeating(timer.recurrence) && timer.expiresAt) {
+    const next = resolveDisplayOccurrence(timer.expiresAt, timer.recurrence, new Date(nowMs)).next;
+    if (next) return next.getTime();
+  }
+  if (timer.expiresAt) {
+    const t = new Date(timer.expiresAt).getTime();
+    if (!Number.isNaN(t)) return t;
+  }
+  return nowMs + Math.max(0, timer.remainingMs);
+}
+
 const AmbientTimerWidget = ({ settingsButton }: IWidgetProps) => {
   const [timers, setTimers] = useState<ActiveTimer[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -140,6 +188,7 @@ const AmbientTimerWidget = ({ settingsButton }: IWidgetProps) => {
   const [esphomeScript, setEsphomeScript] = useState('');
   const [ringingTimers, setRingingTimers] = useState<ActiveTimer[]>([]);
   const [expiredIds, setExpiredIds] = useState<Set<string>>(new Set());
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const notifiedRef = useRef<Set<string>>(new Set());
 
   const emojiList = FALLBACK_EMOJIS;
@@ -259,13 +308,22 @@ const AmbientTimerWidget = ({ settingsButton }: IWidgetProps) => {
         // dropped here, so pausing a timer made it vanish with no way to resume.
         const paused = !bt.active && Boolean(bt.paused_at);
         if ((bt.active || paused) && bt.expires_at) {
-          const expiresAt = new Date(bt.expires_at).getTime();
+          const expiresAtMs = new Date(bt.expires_at).getTime();
           const asOf = paused ? new Date(bt.paused_at as string).getTime() : Date.now();
-          const remaining = expiresAt - asOf;
-          if (remaining > 0) {
-            const durationMs = bt.duration_sec ? bt.duration_sec * 1000 : remaining;
-            const createdAt = expiresAt - durationMs;
-            const tType = (bt.type === 'alarm' || bt.type === 'reminder') ? bt.type : 'timer';
+          const remaining = expiresAtMs - asOf;
+          const tType = (bt.type === 'alarm' || bt.type === 'reminder') ? bt.type : 'timer';
+          const recurrenceRule = bt.recurrence || undefined;
+          const repeating = isRepeating(recurrenceRule) && isAlarmLike(tType);
+          // Repeating alarms must never be dropped because this occurrence is
+          // in the past; compute the next real occurrence for display/state.
+          const display = repeating
+            ? resolveDisplayOccurrence(bt.expires_at, recurrenceRule, new Date())
+            : null;
+          const nextMs = display?.next?.getTime() ?? expiresAtMs;
+          const effectiveRemaining = repeating ? (nextMs - Date.now()) : remaining;
+          if (effectiveRemaining > 0 || repeating) {
+            const durationMs = bt.duration_sec ? bt.duration_sec * 1000 : Math.max(remaining, 0);
+            const createdAt = expiresAtMs - durationMs;
             const targets = bt.target_devices?.length
               ? bt.target_devices
               : (bt.target_device ? [bt.target_device] : []);
@@ -274,7 +332,8 @@ const AmbientTimerWidget = ({ settingsButton }: IWidgetProps) => {
               title: bt.title || 'Untitled',
               type: tType,
               durationMs,
-              remainingMs: remaining,
+              remainingMs: Math.max(0, effectiveRemaining),
+              expiresAt: display?.next ? display.next.toISOString() : bt.expires_at,
               createdAt,
               isRemote: true,
               paused,
@@ -285,7 +344,7 @@ const AmbientTimerWidget = ({ settingsButton }: IWidgetProps) => {
               targetDevices: targets,
               flashScreen: bt.flash_screen,
               esphomeScript: bt.esphome_script || undefined,
-              recurrence: bt.recurrence || undefined,
+              recurrence: recurrenceRule,
             });
           }
         }
@@ -308,6 +367,12 @@ const AmbientTimerWidget = ({ settingsButton }: IWidgetProps) => {
     const interval = setInterval(fetchTimers, 10000);
     return () => clearInterval(interval);
   }, [fetchTimers]);
+
+  // Ambient clock tick (lightweight) so the time/date stays fresh.
+  useEffect(() => {
+    const interval = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(interval);
+  }, []);
 
   // Local countdown + expiry detection
   useEffect(() => {
@@ -356,6 +421,31 @@ const AmbientTimerWidget = ({ settingsButton }: IWidgetProps) => {
                 new Notification(t.type === 'alarm' ? 'Alarm Ringing' : 'Timer Expired', {
                   body: `${prefix}"${t.title}" is done!`,
                 });
+              }
+              // Repeating alarms roll to the next occurrence instead of vanishing.
+              if (isRepeating(t.recurrence) && isAlarmLike(t.type) && t.expiresAt) {
+                const anchor = new Date(t.expiresAt);
+                // Advance past "now" so we land on the next real occurrence.
+                const now = new Date(Date.now() + 1000);
+                const rolled = resolveDisplayOccurrence(anchor.toISOString(), t.recurrence, now).next;
+                // Ensure we actually move forward (if anchor was already future-ish, step once).
+                let nextAt = rolled;
+                if (nextAt && nextAt.getTime() <= Date.now() + 500) {
+                  // Force a step by using the anchor as "just fired" moment.
+                  const stepped = resolveDisplayOccurrence(anchor.toISOString(), t.recurrence, new Date(anchor.getTime() + 1000));
+                  nextAt = stepped.next;
+                }
+                if (nextAt && nextAt.getTime() > Date.now()) {
+                  next.push({
+                    ...t,
+                    remainingMs: nextAt.getTime() - Date.now(),
+                    expiresAt: nextAt.toISOString(),
+                    expiredTicks: undefined,
+                  });
+                  // Allow future firing for the next occurrence.
+                  setTimeout(() => notifiedRef.current.delete(t.id), 1500);
+                  continue;
+                }
               }
               // First expiry: keep on screen for the ring-flash
               next.push({ ...t, remainingMs: 0, expiredTicks: 0 });
@@ -442,13 +532,18 @@ const AmbientTimerWidget = ({ settingsButton }: IWidgetProps) => {
 
   const formatTime = (ms: number) => formatClock(Math.max(0, ms) / 1000);
 
+  const countdownTimers = useMemo(
+    () => timers.filter((t) => t.type === 'timer' && !isRepeating(t.recurrence)),
+    [timers],
+  );
+
   const totalProgress = useMemo(() => {
-    if (timers.length === 0) return 0;
-    return timers.reduce(
+    if (countdownTimers.length === 0) return 0;
+    return countdownTimers.reduce(
       (sum, t) => sum + (t.durationMs > 0 ? 1 - t.remainingMs / t.durationMs : 0),
       0
-    ) / timers.length * 100;
-  }, [timers]);
+    ) / countdownTimers.length * 100;
+  }, [countdownTimers]);
 
   const addTimer = async () => {
     if (entryType === 'timer' && newDuration < 1 && !alarmTime.trim()) return;
@@ -514,8 +609,9 @@ const AmbientTimerWidget = ({ settingsButton }: IWidgetProps) => {
       if (remote.status === 'SUCCESS') {
         const detail = (remote as { detail?: { timer_id?: string; expires_at?: string } }).detail;
         const remoteId = detail?.timer_id;
-        const computedMs = detail?.expires_at
-          ? Math.max(1000, new Date(detail.expires_at).getTime() - Date.now())
+        const expiresAtIso = detail?.expires_at;
+        const computedMs = expiresAtIso
+          ? Math.max(1000, new Date(expiresAtIso).getTime() - Date.now())
           : durationSec * 1000;
         const timer: ActiveTimer = {
           id: remoteId || `local-${Date.now()}`,
@@ -523,6 +619,7 @@ const AmbientTimerWidget = ({ settingsButton }: IWidgetProps) => {
           type: entryType,
           durationMs: computedMs,
           remainingMs: computedMs,
+          expiresAt: expiresAtIso,
           createdAt: Date.now(),
           isRemote: Boolean(remoteId),
           scope,
@@ -558,6 +655,7 @@ const AmbientTimerWidget = ({ settingsButton }: IWidgetProps) => {
       sound: selectedSound || undefined,
       ttsEnabled,
       flashScreen,
+      recurrence: recurrence || undefined,
     };
     setTimers((prev) => [...prev, timer]);
     setNewTitle('');
@@ -596,6 +694,39 @@ const AmbientTimerWidget = ({ settingsButton }: IWidgetProps) => {
     });
   }, [selectedDevices, selectedDevice, allTargets]);
 
+  const sortedTimers = useMemo(
+    () => [...timers].sort((a, b) => sortBySoonest(a, b, nowMs)),
+    [timers, nowMs],
+  );
+
+  const hero = sortedTimers[0] ?? null;
+  const now = new Date(nowMs);
+
+  const renderTimerMeta = (timer: ActiveTimer) => {
+    const repeating = isRepeating(timer.recurrence) && isAlarmLike(timer.type);
+    const occurrence = (repeating || isAlarmLike(timer.type))
+      ? formatNextOccurrenceLabel(timer.expiresAt, timer.recurrence, now)
+      : null;
+    const relative = repeating || isAlarmLike(timer.type)
+      ? (occurrence?.relative ?? null)
+      : (timer.remainingMs > 0 ? formatRelative(new Date(nowMs + timer.remainingMs), now) : null);
+
+    return { repeating, occurrence, relative };
+  };
+
+  const renderPrimaryTime = (timer: ActiveTimer) => {
+    if (isRepeating(timer.recurrence) && isAlarmLike(timer.type)) {
+      const occ = formatNextOccurrenceLabel(timer.expiresAt, timer.recurrence, now);
+      return occ.primary;
+    }
+    if (isAlarmLike(timer.type) && timer.expiresAt) {
+      const occ = formatNextOccurrenceLabel(timer.expiresAt, null, now);
+      // One-shot alarm: show scheduled time label, not a countdown-to-zero.
+      return occ.primary === 'Time not set' ? formatTime(timer.remainingMs) : occ.primary;
+    }
+    return formatTime(timer.remainingMs);
+  };
+
   return (
     <div className="glass-card h-full p-5 relative flex flex-col overflow-hidden">
       <div className="absolute top-3 right-3 z-10 flex items-center gap-1.5">
@@ -615,20 +746,45 @@ const AmbientTimerWidget = ({ settingsButton }: IWidgetProps) => {
         {settingsButton}
       </div>
 
-      <h3 className="text-lg font-bold text-white mb-3 flex items-center gap-2 shrink-0">
-        <Timer size={18} className="text-purple-400" />
-        <span>Ambient Timer</span>
-        {ringingTimers.length > 0 && (
-          <button
-            type="button"
-            onClick={() => void stopRinging()}
-            className="ml-auto mr-8 flex items-center gap-1 rounded-lg bg-red-500/20 border border-red-400/40 px-2.5 py-1 text-xs font-bold text-red-200 animate-pulse hover:bg-red-500/30"
-          >
-            <Square size={11} />
-            Stop Alarm
-          </button>
-        )}
-      </h3>
+      <div className="shrink-0 mb-4 pr-16">
+        <div className="flex items-center gap-2 text-slate-400 mb-1">
+          <Clock3 size={14} className="text-purple-400" />
+          <span className="text-[10px] font-black uppercase tracking-[0.18em]">Ambient Time</span>
+          {ringingTimers.length > 0 && (
+            <button
+              type="button"
+              onClick={() => void stopRinging()}
+              className="ml-auto flex items-center gap-1 rounded-lg bg-red-500/20 border border-red-400/40 px-2.5 py-1 text-xs font-bold text-red-200 animate-pulse hover:bg-red-500/30"
+            >
+              <Square size={11} />
+              Stop Alarm
+            </button>
+          )}
+        </div>
+        <div className="flex items-end justify-between gap-3">
+          <div>
+            <p className="text-3xl sm:text-4xl font-light tracking-tight text-white leading-none" aria-label={`Current time ${formatAmbientTime(now)}`}>
+              {formatAmbientTime(now)}
+            </p>
+            <p className="mt-1.5 text-sm text-slate-400" aria-label={`Current date ${formatAmbientDate(now)}`}>
+              {formatAmbientDate(now)}
+            </p>
+          </div>
+          {hero && (
+            <div className="text-right min-w-0 max-w-[55%]">
+              <p className="text-[10px] font-black uppercase tracking-widest text-slate-500 mb-1">Next up</p>
+              <p className="text-sm font-semibold text-white truncate">
+                {hero.emoji ? `${hero.emoji} ` : ''}{hero.title}
+              </p>
+              <p className="text-xs text-purple-300 truncate">
+                {isRepeating(hero.recurrence) && isAlarmLike(hero.type)
+                  ? formatNextOccurrenceLabel(hero.expiresAt, hero.recurrence, now).primary
+                  : (isAlarmLike(hero.type) ? 'Upcoming alarm' : 'Timer running')}
+              </p>
+            </div>
+          )}
+        </div>
+      </div>
 
       <div className="flex-1 min-h-0 overflow-y-auto space-y-3 mb-3 pr-1">
         {isLoading ? (
@@ -636,79 +792,134 @@ const AmbientTimerWidget = ({ settingsButton }: IWidgetProps) => {
             <Loader2 size={20} className="animate-spin text-purple-400" />
             <span className="ml-2 text-sm text-slate-500">Loading timers...</span>
           </div>
-        ) : timers.length > 0 ? (
-          timers.map((timer) => (
-            <div
-              key={timer.id}
-              className={`glass-card p-3 shrink-0 transition-all duration-500 ${
-                expiredIds.has(timer.id) ? 'ring-2 ring-purple-400/60 bg-purple-500/10' : ''
-              }`}
-            >
-              <div className="flex items-center justify-between mb-1.5">
-                <div className="flex items-center gap-1.5 min-w-0 flex-1">
-                  {timer.emoji && <span className="text-sm shrink-0">{timer.emoji}</span>}
-                  {timer.type === 'alarm' && !timer.emoji && <AlarmClock size={13} className="text-amber-300 shrink-0" />}
-                  <span className="text-sm font-semibold text-white truncate">
-                    {timer.title}
-                  </span>
-                  {timer.scope === 'household' && (
-                    <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-[10px] font-medium text-emerald-300 shrink-0">
-                      Family
-                    </span>
-                  )}
-                  {timer.paused && <span className="ml-1 text-[10px] font-normal text-amber-300 shrink-0">Paused</span>}
-                </div>
-                <div className="flex items-center gap-1 shrink-0">
-                  <button
-                    onClick={() => togglePause(timer.id)}
-                    className="text-slate-500 hover:text-purple-400 transition-colors p-0.5 pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:flex pointer-coarse:items-center pointer-coarse:justify-center"
-                    aria-label={timer.paused ? 'Resume' : 'Pause'}
-                    title={timer.paused ? 'Resume' : 'Pause'}
-                  >
-                    {timer.paused ? <Play size={13} /> : <Pause size={13} />}
-                  </button>
-                  {timer.durationMs > 0 && (
+        ) : sortedTimers.length > 0 ? (
+          sortedTimers.map((timer, index) => {
+            const { repeating, occurrence, relative } = renderTimerMeta(timer);
+            const isHero = index === 0;
+            const showCountdown = timer.type === 'timer' && !repeating;
+            const primary = renderPrimaryTime(timer);
+            const secondary = repeating
+              ? `${occurrence?.secondary ?? `Repeats ${describeRecurrence(timer.recurrence)?.toLowerCase() ?? 'schedule'}`}`
+              : (isAlarmLike(timer.type) ? (timer.recurrence ? `Repeats ${describeRecurrence(timer.recurrence)?.toLowerCase()}` : 'One-time alarm') : 'Timer');
+            return (
+              <div
+                key={timer.id}
+                className={`glass-card p-3 shrink-0 transition-all duration-500 ${
+                  expiredIds.has(timer.id) ? 'ring-2 ring-purple-400/60 bg-purple-500/10' : ''
+                } ${isHero ? 'border border-purple-400/20 bg-purple-500/[0.06]' : ''}`}
+              >
+                <div className="flex items-start justify-between gap-3 mb-1.5">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      {timer.emoji ? (
+                        <span className="text-sm shrink-0">{timer.emoji}</span>
+                      ) : timer.type === 'alarm' ? (
+                        <AlarmClock size={13} className="text-amber-300 shrink-0" />
+                      ) : timer.type === 'reminder' ? (
+                        <CalendarClock size={13} className="text-cyan-300 shrink-0" />
+                      ) : (
+                        <Timer size={13} className="text-purple-300 shrink-0" />
+                      )}
+                      <span className="text-sm font-semibold text-white truncate">
+                        {timer.title}
+                      </span>
+                      {timer.scope === 'household' && (
+                        <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-[10px] font-medium text-emerald-300 shrink-0">
+                          Family
+                        </span>
+                      )}
+                      {timer.paused && <span className="ml-1 text-[10px] font-normal text-amber-300 shrink-0">Paused</span>}
+                    </div>
+                    <p className="mt-1 text-[11px] text-slate-400 truncate">
+                      {secondary}
+                      {relative ? <span className="text-slate-500"> · {relative}</span> : null}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
                     <button
-                      onClick={() => resetTimer(timer.id)}
-                      className="text-slate-500 hover:text-cyan-400 transition-colors p-0.5 pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:flex pointer-coarse:items-center pointer-coarse:justify-center"
-                      aria-label="Reset"
-                      title="Reset"
+                      onClick={() => togglePause(timer.id)}
+                      className="text-slate-500 hover:text-purple-400 transition-colors p-0.5 pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:flex pointer-coarse:items-center pointer-coarse:justify-center"
+                      aria-label={timer.paused ? 'Resume' : 'Pause'}
+                      title={timer.paused ? 'Resume' : 'Pause'}
                     >
-                      <RotateCcw size={13} />
+                      {timer.paused ? <Play size={13} /> : <Pause size={13} />}
                     </button>
-                  )}
-                  <button
-                    onClick={() => removeTimer(timer.id)}
-                    className="text-slate-500 hover:text-red-400 transition-colors p-0.5 pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:flex pointer-coarse:items-center pointer-coarse:justify-center"
-                    aria-label={`Delete ${timer.title}`}
-                    title="Delete"
-                  >
-                    <X size={14} data-lucide="x" />
-                  </button>
+                    {timer.durationMs > 0 && !repeating && (
+                      <button
+                        onClick={() => resetTimer(timer.id)}
+                        className="text-slate-500 hover:text-cyan-400 transition-colors p-0.5 pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:flex pointer-coarse:items-center pointer-coarse:justify-center"
+                        aria-label="Reset"
+                        title="Reset"
+                      >
+                        <RotateCcw size={13} />
+                      </button>
+                    )}
+                    <button
+                      onClick={() => removeTimer(timer.id)}
+                      className="text-slate-500 hover:text-red-400 transition-colors p-0.5 pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:flex pointer-coarse:items-center pointer-coarse:justify-center"
+                      aria-label={`Delete ${timer.title}`}
+                      title="Delete"
+                    >
+                      <X size={14} data-lucide="x" />
+                    </button>
+                  </div>
                 </div>
-              </div>
-              <div className="w-full h-2 bg-slate-800 rounded-full overflow-hidden mb-1">
-                <div
-                  className="h-full bg-gradient-to-r from-purple-500 to-purple-400 rounded-full transition-all duration-1000"
-                  style={{ width: `${timer.durationMs > 0 ? (timer.remainingMs / timer.durationMs) * 100 : 0}%` }}
-                />
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <p className="text-xs font-mono text-purple-400 shrink-0">{formatTime(timer.remainingMs)}</p>
-                {timer.targetDevices && timer.targetDevices.length > 0 && (
-                  <span className="text-[10px] text-slate-400 truncate">
-                    {timer.targetDevices.length === 1
-                      ? timer.targetDevices[0].replace(/^media_player\./, '')
-                      : `${timer.targetDevices.length} devices`}
-                    {timer.flashScreen ? ' | ⚡ Flash' : ''}
-                  </span>
+
+                {showCountdown ? (
+                  <>
+                    <div className="w-full h-2 bg-slate-800 rounded-full overflow-hidden mb-1">
+                      <div
+                        className="h-full bg-gradient-to-r from-purple-500 to-purple-400 rounded-full transition-all duration-1000"
+                        style={{ width: `${timer.durationMs > 0 ? (timer.remainingMs / timer.durationMs) * 100 : 0}%` }}
+                      />
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-xs font-mono text-purple-400 shrink-0">{formatTime(timer.remainingMs)}</p>
+                      {timer.targetDevices && timer.targetDevices.length > 0 && (
+                        <span className="text-[10px] text-slate-400 truncate">
+                          {timer.targetDevices.length === 1
+                            ? timer.targetDevices[0].replace(/^media_player\./, '')
+                            : `${timer.targetDevices.length} devices`}
+                          {timer.flashScreen ? ' | ⚡ Flash' : ''}
+                        </span>
+                      )}
+                    </div>
+                  </>
+                ) : (
+                  <div className="flex items-end justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className={`text-base font-semibold ${repeating ? 'text-amber-200' : 'text-purple-200'} truncate`}>
+                        {primary}
+                      </p>
+                      {relative && (
+                        <p className="text-xs text-slate-400 mt-0.5">{relative}</p>
+                      )}
+                    </div>
+                    <div className="text-right shrink-0">
+                      {timer.targetDevices && timer.targetDevices.length > 0 && (
+                        <span className="text-[10px] text-slate-400 block truncate max-w-[140px]">
+                          {timer.targetDevices.length === 1
+                            ? timer.targetDevices[0].replace(/^media_player\./, '')
+                            : `${timer.targetDevices.length} devices`}
+                          {timer.flashScreen ? ' | ⚡ Flash' : ''}
+                        </span>
+                      )}
+                      {repeating && (
+                        <span className="inline-flex items-center gap-1 mt-1 text-[10px] text-amber-300/90">
+                          <CalendarClock size={10} />
+                          Next occurrence
+                        </span>
+                      )}
+                    </div>
+                  </div>
                 )}
               </div>
-            </div>
-          ))
+            );
+          })
         ) : (
           <div className="text-center py-6">
             <p className="text-sm text-slate-500">No active timers</p>
+            <p className="text-xs text-slate-600 mt-1">Alarms and timers you create will show up here.</p>
           </div>
         )}
       </div>
@@ -1006,7 +1217,7 @@ const AmbientTimerWidget = ({ settingsButton }: IWidgetProps) => {
           </div>
         )}
 
-        {timers.length > 0 && (
+        {countdownTimers.length > 0 && (
           <div className="space-y-1">
             <p className="text-[10px] font-black uppercase tracking-widest text-slate-500">Total Progress</p>
             <div className="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
@@ -1024,4 +1235,3 @@ const AmbientTimerWidget = ({ settingsButton }: IWidgetProps) => {
 };
 
 export default AmbientTimerWidget;
-

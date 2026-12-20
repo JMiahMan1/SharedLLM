@@ -148,7 +148,7 @@ describe('AmbientTimerWidget', () => {
       expect(screen.queryByText('Loading timers...')).not.toBeInTheDocument();
     });
 
-    expect(screen.getByText('Test Timer')).toBeInTheDocument();
+    expect(screen.getAllByText('Test Timer').length).toBeGreaterThan(0);
   });
 
   it('calls removeTimer on X button click', async () => {
@@ -259,7 +259,7 @@ describe('AmbientTimerWidget', () => {
       <AmbientTimerWidget userSettings={mockWidgetSettings} onTogglePin={vi.fn()} settingsButton={null} />
     );
 
-    expect(await screen.findByText('Pasta')).toBeInTheDocument();
+    expect((await screen.findAllByText('Pasta')).length).toBeGreaterThan(0);
     expect(screen.getByText('Paused')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Resume' })).toBeInTheDocument();
     // Remaining is frozen at the pause: 5 minutes, not 4.
@@ -338,7 +338,7 @@ describe('AmbientTimerWidget', () => {
     });
 
     // The server refused, so the timer runs locally instead of being lost.
-    expect(await screen.findByText('Timer 1', undefined, { timeout: 5000 })).toBeInTheDocument();
+    expect((await screen.findAllByText('Timer 1', undefined, { timeout: 5000 })).length).toBeGreaterThan(0);
     expect(api.createTimer).toHaveBeenCalled();
   });
 
@@ -419,13 +419,13 @@ describe('AmbientTimerWidget', () => {
       expect(screen.queryByText('Loading timers...')).not.toBeInTheDocument();
     });
 
-    expect(screen.getByText('Short Timer')).toBeInTheDocument();
+    expect(screen.getAllByText('Short Timer').length).toBeGreaterThan(0);
 
     await act(async () => {
       vi.advanceTimersByTime(3000);
     });
 
-    expect(screen.queryByText('Short Timer')).not.toBeInTheDocument();
+    expect(screen.queryAllByText('Short Timer').length).toBe(0);
     expect(screen.getByText('No active timers')).toBeInTheDocument();
     // It chimed once when it finished, not on every tick after.
     expect(playChime).toHaveBeenCalledTimes(1);
@@ -636,6 +636,108 @@ describe('AmbientTimerWidget', () => {
         sound: 'egg_timer',
       });
     });
+  });
+
+  it('shows a repeating alarm as next occurrence with cadence, never as 0:00', async () => {
+    vi.useRealTimers();
+    const now = new Date();
+    const yesterday = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+    yesterday.setHours(6, 30, 0, 0);
+    (api.getTimers as ReturnType<typeof vi.fn>).mockResolvedValue([
+      {
+        id: 'a1',
+        type: 'alarm',
+        title: 'Wake up',
+        expires_at: yesterday.toISOString(),
+        active: true,
+        recurrence: 'weekdays',
+      },
+    ]);
+
+    renderWithProviders(
+      <AmbientTimerWidget userSettings={mockWidgetSettings} onTogglePin={vi.fn()} settingsButton={null} />
+    );
+
+    expect((await screen.findAllByText('Wake up')).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Repeats weekdays/i).length).toBeGreaterThan(0);
+    expect(screen.getByText(/Next occurrence/i)).toBeInTheDocument();
+    expect(screen.queryByText('0:00')).not.toBeInTheDocument();
+  });
+
+  it('shows current time and date in the ambient header', async () => {
+    vi.useRealTimers();
+    (api.getTimers as ReturnType<typeof vi.fn>).mockResolvedValue([]);
+    renderWithProviders(
+      <AmbientTimerWidget userSettings={mockWidgetSettings} onTogglePin={vi.fn()} settingsButton={null} />
+    );
+
+    await waitFor(() => {
+      expect(screen.queryByText('Loading timers...')).not.toBeInTheDocument();
+    });
+    expect(screen.getByText('Ambient Time')).toBeInTheDocument();
+    // Current date is rendered (weekday + month/day) — assert by looking for the year-less long date.
+    const dateEl = screen.getByLabelText(/Current date/i);
+    expect(dateEl.textContent?.length).toBeGreaterThan(6);
+  });
+
+  it('distinguishes alarm and timer entries with type-specific labels', async () => {
+    vi.useRealTimers();
+    const now = Date.now();
+    (api.getTimers as ReturnType<typeof vi.fn>).mockResolvedValue([
+      {
+        id: 't1',
+        type: 'timer',
+        title: 'Pasta',
+        expires_at: new Date(now + 300000).toISOString(),
+        active: true,
+        duration_sec: 300,
+      },
+      {
+        id: 'a2',
+        type: 'alarm',
+        title: 'School',
+        expires_at: new Date(now + 3600000).toISOString(),
+        active: true,
+        recurrence: 'weekdays',
+      },
+    ]);
+
+    renderWithProviders(
+      <AmbientTimerWidget userSettings={mockWidgetSettings} onTogglePin={vi.fn()} settingsButton={null} />
+    );
+
+    expect((await screen.findAllByText('Pasta')).length).toBeGreaterThan(0);
+    expect(screen.getAllByText('School').length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Timer/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Repeats weekdays/i).length).toBeGreaterThan(0);
+  });
+
+  it('rolls a past repeating alarm forward instead of showing an expired countdown', async () => {
+    vi.useRealTimers();
+    // An alarm that "expired" 3 days ago but repeats daily should show a future next occurrence.
+    const threeDaysAgo = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000);
+    threeDaysAgo.setHours(7, 0, 0, 0);
+    (api.getTimers as ReturnType<typeof vi.fn>).mockResolvedValue([
+      {
+        id: 'a-old',
+        type: 'alarm',
+        title: 'Morning meds',
+        expires_at: threeDaysAgo.toISOString(),
+        active: true,
+        recurrence: 'daily',
+      },
+    ]);
+
+    renderWithProviders(
+      <AmbientTimerWidget userSettings={mockWidgetSettings} onTogglePin={vi.fn()} settingsButton={null} />
+    );
+
+    expect((await screen.findAllByText('Morning meds')).length).toBeGreaterThan(0);
+    // Must show cadence and next-occurrence indicator, not "expired/0:00".
+    expect(screen.getAllByText(/Repeats daily/i).length).toBeGreaterThan(0);
+    expect(screen.queryByText('0:00')).not.toBeInTheDocument();
+    // There should be a relative or absolute next-occurrence label (Today/Tomorrow/weekday/time).
+    expect(screen.getByText(/Next occurrence/i)).toBeInTheDocument();
   });
 });
 
