@@ -68,7 +68,7 @@ The chat backend builds on those instead of creating another message store:
 
 ### 2. Curator UI chat
 
-**Per-job chat**
+#### Per-job chat
 
 - Opened from a job row/drawer: conversation, progress timeline (job started,
   attempts, commits, fallbacks, AI review, terminal state), review status,
@@ -78,7 +78,7 @@ The chat backend builds on those instead of creating another message store:
 - Shows the active worker model/provider and whether the job is waiting on a
   provider or worktree gate.
 
-**Curator Operator session**
+#### Curator Operator session
 
 - Persistent shared session for creating worktrees, submitting jobs,
   subscribing to events, and coordinating reviews across jobs.
