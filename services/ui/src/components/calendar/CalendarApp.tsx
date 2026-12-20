@@ -1110,7 +1110,14 @@ ${isDark ? PLANNER_DARK : PLANNER_LIGHT}
           event={editing}
           onClose={() => setEditing(null)}
           people={people}
-          readOnly={!integrations.some((i) => i.type === editing.integration && i.writable)}
+          // Honor server-side capability metadata (can_edit / read_only_reason);
+          // fall back to the integration-level writable flag. UI hiding is never
+          // the only enforcement -- the gateway/execution path refuses writes.
+          readOnly={
+            editing.can_edit === false ||
+            Boolean(editing.read_only_reason) ||
+            !integrations.some((i) => i.type === editing.integration && i.writable)
+          }
         />
       )}
     </section>

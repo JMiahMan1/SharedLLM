@@ -41,7 +41,7 @@ does not yet enforce all of these permissions or dedupe across feeds.
 |---|---|---|
 | Household family calendar (e.g. "The Summers") | Everyone in the household | Parents/admins only |
 | Member/profile entries (e.g. a child's name mapped from Skylight profile/category) | Everyone in the household | The mapped Identity user and parents/admins |
-| External feeds inside Skylight (Google/iCal/etc.) | Household by default, or per-feed parent visibility setting | Read-only unless the upstream provider supports writes and a parent allows it |
+| External feeds inside Skylight (Google/iCal/etc.) | Household by default, or per-feed visibility setting | Read-only unless the upstream provider supports writes and a parent allows it |
 | Personal private calendar (Nextcloud, MailCow/SOGo, Outlook Graph) | Owner only; never exposed to parents/admins or shared brief | Owner only |
 
 - Map Skylight profile/category labels to Identity users dynamically through
@@ -61,6 +61,46 @@ does not yet enforce all of these permissions or dedupe across feeds.
   private calendars. Still to confirm: whether existing Nextcloud private
   calendars need migration/import and whether users choose their provider per
   user.
+
+#### Server-side enforcement
+
+Every event and calendar listing carries capability metadata
+(`can_edit`, `can_delete`, `read_only_reason`) computed by
+`services/execution/handlers.calendar.calendar_entry_access`. The same function
+is the single enforcement point consulted by the add/update/delete paths, so a
+client cannot write to a calendar it may not edit:
+
+- private calendars: only the owner may view/edit; parents/admins are refused
+  and the calendar is never returned to another user (so the shared Daily
+  Brief/widget scope stays free of private calendars);
+- member/profile entries: editable by the dynamically mapped Identity user and
+  by parents/admins;
+- external feeds (iCal/Google inside Skylight): read-only by default;
+- family calendar: editable by parents/admins only.
+
+#### Provider-neutral private calendars
+
+Private calendars are backed by a CalDAV connector abstraction
+(`services/execution/calendar_connectors.py`) with runtime-derived presets for
+Nextcloud CalDAV and MailCow/SOGo CalDAV (Outlook/Graph optional). A connector
+is scoped to one Identity owner -- credentials and host come from per-user
+settings (Identity encrypted credential fields / secret store), never hardcoded
+here -- and every read/write is owner-only. Supported operations: calendar
+list/sync/read and writes where the provider supports them.
+
+#### Multi-source aggregation and dedupe
+
+Reads merge Skylight (primary), Nextcloud, iCal and private CalDAV sources,
+keeping source metadata/labels on every entry. Near-duplicate events across
+sources are collapsed using the configured `calendar_settings.priority`
+(integration -> rank) and `priority_wins`; when `priority_wins` is set the
+highest-priority source's copy is kept and the others are noted under
+`duplicate_sources`. Source health drives `available`/`soft` warnings so the UI
+can surface temporarily unreachable sources.
+
+Daily Brief shared scope aggregates household-visible sources only and never
+includes private calendars; a personal addendum may read the owner's private
+calendar only in the owner's private scope.
 
 ## Path
 

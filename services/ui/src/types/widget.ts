@@ -97,6 +97,11 @@ export interface CalendarEvent {
   all_day?: boolean;
   /** A repeating Nextcloud event: an edit or delete applies to every repeat. */
   recurring?: boolean;
+  /** Server-side capability metadata: whether the caller may edit/delete this
+   *  event, and why not if not. Enforced server-side; the UI reflects it. */
+  can_edit?: boolean;
+  can_delete?: boolean;
+  read_only_reason?: string;
 }
 
 /** A calendar owner (person). Events whose `calendar` is in `accounts` are
