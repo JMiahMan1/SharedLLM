@@ -785,15 +785,21 @@ export default function DisplayKiosk() {
       if (event.type === 'transcript' && typeof event.text === 'string') {
         setLocalTranscript(event.text);
         setLocalPartial('');
+        localReplyRef.current = '';
         setLocalReply('');
         setAssistReaction(null);
         return;
       }
       if (event.type === 'sentence' && typeof event.text === 'string') {
-        setLocalReply((prev) => (prev ? `${prev} ${event.text}` : String(event.text)));
+        setLocalReply((prev) => {
+          const next = prev ? `${prev} ${event.text}` : String(event.text);
+          localReplyRef.current = next;
+          return next;
+        });
         return;
       }
       if (event.type === 'reply' && typeof event.text === 'string') {
+        localReplyRef.current = event.text;
         setLocalReply(event.text);
         return;
       }
@@ -801,7 +807,9 @@ export default function DisplayKiosk() {
         if (event.code === 'local_ai_offline') {
           // Local AI offline is a limitation, not a failure: calm message, no red face.
           offlineNoticeRef.current = true;
-          setLocalReply(event.text || "My thinking brain is offline right now.");
+          const offlineText = event.text || "My thinking brain is offline right now.";
+          localReplyRef.current = offlineText;
+          setLocalReply(offlineText);
           setLocalPartial('');
           setAssistReaction(null);
           assistStateRef.current = 'idle';
@@ -826,6 +834,7 @@ export default function DisplayKiosk() {
       if (next === 'listening') {
         setLocalTranscript('');
         setLocalPartial('');
+        localReplyRef.current = '';
         setLocalReply('');
         setAssistReaction(null);
         offlineNoticeRef.current = false;
@@ -1834,6 +1843,7 @@ export default function DisplayKiosk() {
                   setAssistState('idle');
                   setLocalPartial('');
                   setLocalTranscript('');
+                  localReplyRef.current = '';
                   setLocalReply('');
                   if (!ringingAlarmRef.current && echoDropInStateRef.current !== 'connected' && call?.status !== 'connected') {
                     void KioskHardware.setDucking({ active: false }).catch(() => undefined);
