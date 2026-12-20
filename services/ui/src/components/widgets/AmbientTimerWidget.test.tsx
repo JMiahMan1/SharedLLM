@@ -375,15 +375,17 @@ describe('AmbientTimerWidget', () => {
       expect(screen.queryByText('Loading timers...')).not.toBeInTheDocument();
     });
 
-    const timeEl = screen.getByText(/0:[0-9]{2}/);
+    const timeEl = screen.getByLabelText(/Time remaining/);
     expect(timeEl).toBeInTheDocument();
+    expect(timeEl.textContent).toMatch(/0:[0-9]{2}/);
 
     await act(async () => {
       vi.advanceTimersByTime(2000);
     });
 
-    const updatedTimeEl = screen.getByText(/0:[0-9]{2}/);
+    const updatedTimeEl = screen.getByLabelText(/Time remaining/);
     expect(updatedTimeEl).toBeInTheDocument();
+    expect(updatedTimeEl.textContent).toMatch(/0:[0-9]{2}/);
   });
 
   it('removes timer when countdown reaches zero', async () => {
