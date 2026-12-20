@@ -38,7 +38,7 @@
             android:maxLines="1"
             android:singleLine="true"
             android:includeFontPadding="false"
-            android:text="TIMERS"
+            android:text="TIMERS &amp; ALARMS"
             android:textColor="#94A3B8"
             android:textSize="11sp"
             android:textStyle="bold"

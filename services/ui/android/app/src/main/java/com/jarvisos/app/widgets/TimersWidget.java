@@ -62,17 +62,36 @@ public class TimersWidget extends AppWidgetProvider {
             JSONObject r = WidgetApi.get(context, "/api/communication/timers");
             JSONArray items = r.optJSONArray("items");
             long now = System.currentTimeMillis();
+            TimeZone tz = TimeZone.getDefault();
             List<JSONObject> list = new ArrayList<>();
             for (int i = 0; items != null && i < items.length(); i++) {
                 JSONObject t = items.optJSONObject(i);
                 if (t == null || !t.optBoolean("active", true)) continue;
                 long at = WidgetTime.parse(EntityNames.text(t, "expires_at"));
-                if (at <= 0 || (at < now - 60_000L && t.isNull("paused_at"))) continue;
+                if (at <= 0) continue;
+                String type = EntityNames.text(t, "type");
+                boolean timer = "timer".equals(type) || type.isEmpty();
+                boolean paused = !t.isNull("paused_at") && !EntityNames.text(t, "paused_at").isEmpty();
+                String recurrence = EntityNames.text(t, "recurrence");
+                if (!timer && recurrence != null && !recurrence.trim().isEmpty()) {
+                    long next = WidgetTime.nextOccurrence(at, recurrence, now, tz);
+                    if (next > 0) {
+                        // Carry the resolved next occurrence for display; never show a stale past one.
+                        t.put("_next_at", next);
+                        at = next;
+                    }
+                }
+                // Drop stale non-repeating items (missed one-shot alarms/timers) but keep
+                // repeating alarms so they always show their next real occurrence.
+                boolean repeating = !timer && recurrence != null && !recurrence.trim().isEmpty();
+                if (!paused && !repeating && at < now - 60_000L) continue;
                 list.add(t);
             }
-            java.util.Collections.sort(list, (a, b) -> Long.compare(
-                    WidgetTime.parse(EntityNames.text(a, "expires_at")), WidgetTime.parse(EntityNames.text(b, "expires_at"))));
-            TimeZone tz = TimeZone.getDefault();
+            java.util.Collections.sort(list, (a, b) -> {
+                long aa = a.optLong("_next_at", WidgetTime.parse(EntityNames.text(a, "expires_at")));
+                long bb = b.optLong("_next_at", WidgetTime.parse(EntityNames.text(b, "expires_at")));
+                return Long.compare(aa, bb);
+            });
             for (int i = 0; i < ROW.length; i++) {
                 if (i >= list.size()) {
                     views.setViewVisibility(ROW[i], View.GONE);
@@ -80,11 +99,15 @@ public class TimersWidget extends AppWidgetProvider {
                 }
                 JSONObject t = list.get(i);
                 String type = EntityNames.text(t, "type");
-                long at = WidgetTime.parse(EntityNames.text(t, "expires_at"));
+                long parsedAt = WidgetTime.parse(EntityNames.text(t, "expires_at"));
+                long at = t.optLong("_next_at", parsedAt);
                 boolean timer = "timer".equals(type) || type.isEmpty();
                 boolean paused = !t.isNull("paused_at") && !EntityNames.text(t, "paused_at").isEmpty();
                 String emoji = EntityNames.text(t, "emoji");
                 String title = EntityNames.text(t, "title");
+                String recurrence = EntityNames.text(t, "recurrence");
+                String recurrenceLabel = WidgetTime.recurrenceLabel(recurrence);
+                boolean repeating = !timer && recurrenceLabel != null;
                 if (title.isEmpty()) title = timer ? "Timer" : "alarm".equals(type) ? "Alarm" : "Reminder";
                 views.setViewVisibility(ROW[i], View.VISIBLE);
                 st.tile(views, ROW[i], timer && !paused);
@@ -108,13 +131,24 @@ public class TimersWidget extends AppWidgetProvider {
                     if (paused) {
                         long left = Math.max(0, at - WidgetTime.parse(EntityNames.text(t, "paused_at")));
                         views.setTextViewText(AT[i], String.format(java.util.Locale.US, "%d:%02d", left / 60000, (left / 1000) % 60));
-                        views.setTextViewText(SUB[i], "Paused");
+                        views.setTextViewText(SUB[i], repeating ? "Paused · Repeats " + recurrenceLabel.toLowerCase(java.util.Locale.US) : "Paused");
                     } else {
                         views.setTextViewText(AT[i], WidgetTime.clock(at, tz));
-                        views.setTextViewText(SUB[i], WidgetTime.day(at, now, tz));
+                        String day = WidgetTime.day(at, now, tz);
+                        if (repeating) {
+                            views.setTextViewText(SUB[i], day + " · Repeats " + recurrenceLabel.toLowerCase(java.util.Locale.US));
+                        } else {
+                            views.setTextViewText(SUB[i], day);
+                        }
                     }
                     st.text(views, AT[i], paused ? st.muted : st.text);
                 }
+                // Accessibility: announce what this row is (type, title, next time, cadence).
+                String when = paused ? "paused" : WidgetTime.day(at, now, tz) + " " + WidgetTime.clock(at, tz);
+                String kind = timer ? "Timer" : "alarm".equals(type) ? "Alarm" : "Reminder";
+                String desc = kind + ": " + title + ", " + when;
+                if (repeating) desc = desc + ", repeats " + recurrenceLabel.toLowerCase(java.util.Locale.US);
+                views.setContentDescription(ROW[i], desc);
             }
             if (list.isEmpty()) empty(views, "No timers or alarms running");
             else views.setViewVisibility(R.id.tm_empty, View.GONE);

@@ -92,4 +92,122 @@ public final class WidgetTime {
         int m = min % 60;
         return m == 0 ? h + "h" : h + "h " + m + "m";
     }
+
+    /** Human label for a recurrence rule; null when not repeating. */
+    public static String recurrenceLabel(String recurrence) {
+        if (recurrence == null) return null;
+        String raw = recurrence.trim();
+        if (raw.isEmpty()) return null;
+        String lc = raw.toLowerCase(Locale.US);
+        java.util.regex.Matcher every = java.util.regex.Pattern
+                .compile("every\\s+(\\d+)\\s*(minute|min|hour|hr|day|week)s?")
+                .matcher(lc);
+        if (every.find()) {
+            int n = Math.max(1, Integer.parseInt(every.group(1)));
+            String unit = every.group(2);
+            String name;
+            if ("minute".equals(unit) || "min".equals(unit)) name = "minute";
+            else if ("hour".equals(unit) || "hr".equals(unit)) name = "hour";
+            else if ("week".equals(unit)) name = "week";
+            else name = "day";
+            return "Every " + n + " " + name + (n == 1 ? "" : "s");
+        }
+        if (lc.contains("weekday")) return "Weekdays";
+        if (lc.contains("weekend")) return "Weekends";
+        if (lc.contains("biweek") || lc.contains("bi-week")) return "Every 2 weeks";
+        if (lc.contains("yearly") || lc.contains("annual")) return "Yearly";
+        if (lc.contains("monthly") || lc.contains("month")) return "Monthly";
+        if (lc.contains("weekly") || lc.contains("week")) return "Weekly";
+        if (lc.contains("hourly") || lc.matches(".*\\bhour\\b.*")) return "Hourly";
+        if (lc.contains("daily") || lc.contains("day")) return "Daily";
+        // Unknown but present: show the raw rule rather than hiding cadence.
+        return raw.substring(0, 1).toUpperCase(Locale.US) + raw.substring(1);
+    }
+
+    /**
+     * Next future occurrence for a repeating alarm, in the local timezone.
+     * Calendar rules preserve wall-clock time (DST-safe). Interval rules use
+     * fixed durations. Returns 0 when not repeating/invalid.
+     */
+    public static long nextOccurrence(long anchorMs, String recurrence, long nowMs, TimeZone tz) {
+        if (anchorMs <= 0 || recurrence == null || recurrence.trim().isEmpty()) return 0;
+        if (anchorMs > nowMs) return anchorMs;
+        String lc = recurrence.trim().toLowerCase(Locale.US);
+        java.util.regex.Matcher every = java.util.regex.Pattern
+                .compile("every\\s+(\\d+)\\s*(minute|min|hour|hr|day|week)s?")
+                .matcher(lc);
+        if (every.find()) {
+            int n = Math.max(1, Integer.parseInt(every.group(1)));
+            String unit = every.group(2);
+            long stepMs;
+            if ("minute".equals(unit) || "min".equals(unit)) stepMs = n * 60_000L;
+            else if ("hour".equals(unit) || "hr".equals(unit)) stepMs = n * 3_600_000L;
+            else if ("week".equals(unit)) stepMs = n * 7L * 86_400_000L;
+            else stepMs = n * 86_400_000L;
+            long steps = ((nowMs - anchorMs) / stepMs) + 1;
+            long next = anchorMs + steps * stepMs;
+            while (next <= nowMs) next += stepMs;
+            return next;
+        }
+
+        Calendar c = Calendar.getInstance(tz, Locale.US);
+        c.setTimeInMillis(anchorMs);
+        // Preserve wall-clock fields.
+        for (int i = 0; i < 4000 && c.getTimeInMillis() <= nowMs; i++) {
+            if (lc.contains("weekday")) {
+                do { c.add(Calendar.DAY_OF_YEAR, 1); }
+                while (isWeekendDay(c));
+            } else if (lc.contains("weekend")) {
+                do { c.add(Calendar.DAY_OF_YEAR, 1); }
+                while (!isWeekendDay(c));
+            } else if (lc.contains("biweek") || lc.contains("bi-week")) {
+                c.add(Calendar.DAY_OF_YEAR, 14);
+            } else if (lc.contains("yearly") || lc.contains("annual")) {
+                addYearsKeepingDay(c, 1);
+            } else if (lc.contains("monthly") || lc.contains("month")) {
+                addMonthsKeepingDay(c, 1);
+            } else if (lc.contains("weekly") || lc.contains("week")) {
+                c.add(Calendar.DAY_OF_YEAR, 7);
+            } else if (lc.contains("hourly") || lc.matches(".*\\bhour\\b.*")) {
+                c.add(Calendar.HOUR_OF_DAY, 1);
+            } else {
+                // daily / unknown-but-repeating: calendar day to preserve wall clock.
+                c.add(Calendar.DAY_OF_YEAR, 1);
+            }
+        }
+        return c.getTimeInMillis() > nowMs ? c.getTimeInMillis() : 0;
+    }
+
+    private static boolean isWeekendDay(Calendar c) {
+        int d = c.get(Calendar.DAY_OF_WEEK);
+        return d == Calendar.SATURDAY || d == Calendar.SUNDAY;
+    }
+
+    private static void addMonthsKeepingDay(Calendar c, int months) {
+        int day = c.get(Calendar.DAY_OF_MONTH);
+        int hour = c.get(Calendar.HOUR_OF_DAY);
+        int minute = c.get(Calendar.MINUTE);
+        int second = c.get(Calendar.SECOND);
+        int ms = c.get(Calendar.MILLISECOND);
+        c.set(Calendar.DAY_OF_MONTH, 1);
+        c.add(Calendar.MONTH, months);
+        int last = c.getActualMaximum(Calendar.DAY_OF_MONTH);
+        c.set(Calendar.DAY_OF_MONTH, Math.min(day, last));
+        c.set(Calendar.HOUR_OF_DAY, hour);
+        c.set(Calendar.MINUTE, minute);
+        c.set(Calendar.SECOND, second);
+        c.set(Calendar.MILLISECOND, ms);
+    }
+
+    private static void addYearsKeepingDay(Calendar c, int years) {
+        int month = c.get(Calendar.MONTH);
+        int day = c.get(Calendar.DAY_OF_MONTH);
+        c.add(Calendar.YEAR, years);
+        if (c.get(Calendar.MONTH) != month) {
+            c.set(Calendar.DAY_OF_MONTH, 0); // clamp Feb 29 -> Feb 28
+        } else {
+            int last = c.getActualMaximum(Calendar.DAY_OF_MONTH);
+            c.set(Calendar.DAY_OF_MONTH, Math.min(day, last));
+        }
+    }
 }
