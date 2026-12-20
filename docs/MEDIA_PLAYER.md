@@ -2,7 +2,10 @@
 
 Architecture, API contract and UI notes for the media feature. The upstream
 provider contracts live in `docs/MEDIA_UPSTREAM_API_NOTES.md` (kept current with
-live probes); task-by-task history lives in `docs/MEDIA_OVERHAUL.md`.
+live probes); task-by-task history lives in `docs/MEDIA_OVERHAUL.md`. The
+dedicated multi-platform Videos app (YouTube first, internal subscriptions and
+on-request caching) is planned separately in `docs/VIDEO_APP_PLAN.md`; this
+Media Player surface remains for music, audiobooks and podcasts.
 
 ---
 

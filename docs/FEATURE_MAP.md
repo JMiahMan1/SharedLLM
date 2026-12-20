@@ -226,6 +226,7 @@ disagree with this map, this map wins.
 | Unified media endpoints + contract tests | Implemented | gateway, ui | `/api/media/*`; `media_models.py`; schema drift guard; `docs/MEDIA_PLAYER.md` | — |
 | Playback-target resolution (capability-aware, RBAC-safe) | Implemented | execution | `playback_target.py`, `capability_index.py`; `docs/MEDIA_PLAYBACK_TARGETS.md` | no-op without capability index |
 | Search everywhere (MA + ABS + YouTube + Calibre) | Implemented | execution, gateway | `media_finder.py`, `fast_media.py` | yt-dlp dependency; 0.85 threshold |
+| Video app: YouTube + multi-platform internal subscriptions + on-request cache | Proposed | video (new), gateway, execution, ui | `docs/VIDEO_APP_PLAN.md` | planning only; execution has yt-dlp search/play and `video_safety`, but no video library, subscriptions, or persistent cache |
 | Cast / TV / video brand handlers + remote keys | Implemented | execution, homehub | `handlers/{android_tv,roku,samsung,video,tv_stage}.py`, `tv_direct.py`; homehub drivers `androidtv_remote.py`, `roku.py`, `samsungtv.py`, `webostv.py`, `cast.py`, `dlna_dmr.py` (`STANDARD_REMOTE_KEYS`) | brand handlers fall back when entity lacks feature bit; real-device key names unverified (`docs/DEVICE_CAPABILITIES.md`) |
 | Multi-room audio (join/unjoin, group volume) | Implemented | execution, gateway | MA allowlist group commands | manual multi-room check unchecked (`docs/MEDIA_OVERHAUL.md` §9.4) |
 | Web player (Sendspin + MA control WS proxy) | Implemented | gateway, ui | `/api/sendspin`, `/api/ma-jsonrpc`; `lib/maWebPlayer.ts` | — |
@@ -270,6 +271,7 @@ disagree with this map, this map wins.
 | Control plane (containers, updates, reaper, OSRM, alerts) | Implemented | control_plane | `main.py`, `registry.py`, `recreate.py`; `docs/CONTROL_PLANE_SERVICE.md` | privileged + Docker socket (acknowledged in doc) |
 | Background / heavy jobs | Implemented | gateway, control_plane | `background_worker.py`; `scripts/run_heavy_job.sh`; `docs/BACKGROUND_JOBS.md`, `docs/HEAVY_JOBS.md` | heavy capped 2 CPU / 4 GB |
 | Mobile OTA (bundle + APK, self-update) | Implemented | gateway, ui, CI | `apk_manifest.py`, `lib/appUpdater.ts`; `docs/MOBILE_OTA_UPDATES.md` | self-signed APK; one-time "install unknown apps" |
+| Windows Jarvis desktop client (native shell) | Proposed | desktop shell (new), gateway, identity, ui, `jarvis-guard` | `docs/WINDOWS_CLIENT_PLAN.md` | planning only; today Windows has the separate `jarvis-guard` service/lock screen plus browser access, not a packaged full Jarvis desktop app |
 | Trainer / teacher traces / Raven harness / Workspace Studio | Implemented | gateway | `trainer/*.py`, `harness_bridge.py`, `studio/`; `docs/JARVIS_TRAINER.md` et al. | RAVEN_HARNESS "Next" items not built |
 | Themes (packs, per-user sync, widget tinting) | Implemented | ui, identity | `src/themes/`; `/api/users/me/theme`; `docs/THEMES.md` | assets key validated by readers, not schema |
 | RAG store (SQLite + sqlite-vec, BM25 hybrid, per-user collections) | Implemented | rag, storage | `db.py`, `store.py`; `docs/SQLITE_VEC_MIGRATION.md` | numpy fallback when the vec extension is missing |
