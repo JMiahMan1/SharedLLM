@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Activity, AlertTriangle, ChevronDown, Clock, History, Play, PowerOff, Search, ShieldAlert, Square, Terminal, Trash2, Volume2 } from 'lucide-react';
+import { Activity, AlertTriangle, CheckCircle2, ChevronDown, Clock, History, MessageSquare, Play, PowerOff, Search, ShieldAlert, Square, Terminal, Trash2, Volume2, XCircle } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { api, type RavenConfig, type RavenMission } from '../../services/api';
+import type { AdminFixPlan } from '../../types/api';
 import { errorText } from '../../lib/errorText';
 import HelpTooltip from '../ui/HelpTooltip';
 import RavenAuditLog from './RavenAuditLog';
@@ -34,6 +35,9 @@ export default function RavenOpsPanel() {
   const [isAuditLogOpen, setIsAuditLogOpen] = useState(false);
   const [liveMissionId, setLiveMissionId] = useState<number | null>(null);
   const [detailId, setDetailId] = useState<number | null>(null);
+  const [selectedPlanId, setSelectedPlanId] = useState<string | null>(null);
+  const [planDiscussion, setPlanDiscussion] = useState('');
+  const [planEditBrief, setPlanEditBrief] = useState<string | null>(null);
   // A notice about a mission (it needs approval, it finished) opens it here:
   // /admin/ops?mission=<id>. The parameter is then dropped, so closing the
   // detail and going back does not open it again.
@@ -64,11 +68,18 @@ export default function RavenOpsPanel() {
     refetchInterval: 5000,
   });
 
+  const { data: fixPlans = [], isLoading: plansLoading } = useQuery<AdminFixPlan[]>({
+    queryKey: ['admin-fix-plans'],
+    queryFn: () => api.listAdminFixPlans(),
+    refetchInterval: 5000,
+  });
+
   const { data: voicesRes } = useQuery({ queryKey: ['raven-voices'], queryFn: () => api.getRavenVoices() });
   const voices = voicesRes?.voices || [];
   const featured = voicesRes?.featured || [];
 
   const refreshMissions = () => queryClient.invalidateQueries({ queryKey: ['raven-missions-admin'] });
+  const refreshPlans = () => queryClient.invalidateQueries({ queryKey: ['admin-fix-plans'] });
 
   const updateConfigMutation = useMutation({
     mutationFn: (newConfig: Partial<RavenConfig>) => api.updateRavenConfig(newConfig),
@@ -88,25 +99,68 @@ export default function RavenOpsPanel() {
     onError: (err: unknown) => toast.error(errorText(err, 'Failed to save Raven settings')),
   });
 
-  // Start a mission by hand: the same POST /api/raven/missions the Lab uses.
+  // Plan-first: "Start a mission" creates a fix plan (analysis only). No work starts.
   const startMissionMutation = useMutation({
-    mutationFn: (vars: { query: string; workspaceId?: string | null }) => api.createUserMission(vars.query, 1, vars.workspaceId),
+    mutationFn: (vars: { query: string; workspaceId?: string | null }) => api.createAdminFixPlan(vars.query),
     onSuccess: (data) => {
-      refreshMissions();
-      toast.success(`Mission #${data.mission.id} queued`);
+      refreshPlans();
+      toast.success(`Fix plan created (${data.plan?.id || 'plan'}). Review and confirm before work starts.`);
       setMissionPrompt('');
-      setLiveMissionId(data.mission.id);
+      if (data.plan?.id) setSelectedPlanId(data.plan.id);
     },
-    onError: (err: unknown) => toast.error(errorText(err, 'Could not start the mission')),
+    onError: (err: unknown) => toast.error(errorText(err, 'Could not create the fix plan')),
   });
 
+  // Plan-first: "Run fix" creates a plan for the proposed mission. No dispatch.
   const executeMissionMutation = useMutation({
-    mutationFn: (id: number) => api.executeAdminRavenMission(id),
-    onSuccess: () => {
-      refreshMissions();
-      toast.success('Fix queued');
+    mutationFn: (id: number) => api.createAdminFixPlanFromMission(id),
+    onSuccess: (data) => {
+      refreshPlans();
+      toast.success(data?.deduped ? 'Fix plan already exists. Confirm it to start work.' : 'Fix plan created. Review and confirm before work starts.');
+      if (data?.plan?.id) setSelectedPlanId(data.plan.id);
     },
-    onError: (err: unknown) => toast.error(errorText(err, 'Failed to queue the fix')),
+    onError: (err: unknown) => toast.error(errorText(err, 'Failed to create fix plan')),
+  });
+
+  const confirmPlanMutation = useMutation({
+    mutationFn: (planId: string) => api.confirmAdminFixPlan(planId),
+    onSuccess: (data) => {
+      refreshPlans();
+      refreshMissions();
+      const missionId = data?.mission?.id ?? data?.result?.mission_id ?? data?.plan?.execution?.mission_id;
+      toast.success(missionId ? `Plan confirmed. Mission #${missionId} started.` : 'Plan confirmed and work started.');
+      if (missionId) setLiveMissionId(Number(missionId));
+    },
+    onError: (err: unknown) => toast.error(errorText(err, 'Failed to confirm/start the plan')),
+  });
+
+  const cancelPlanMutation = useMutation({
+    mutationFn: (planId: string) => api.cancelAdminFixPlan(planId),
+    onSuccess: () => {
+      refreshPlans();
+      toast.success('Plan cancelled');
+    },
+    onError: (err: unknown) => toast.error(errorText(err, 'Failed to cancel plan')),
+  });
+
+  const discussPlanMutation = useMutation({
+    mutationFn: (vars: { planId: string; content: string }) => api.discussAdminFixPlan(vars.planId, vars.content, 'comment'),
+    onSuccess: () => {
+      refreshPlans();
+      setPlanDiscussion('');
+      toast.success('Comment added');
+    },
+    onError: (err: unknown) => toast.error(errorText(err, 'Failed to add comment')),
+  });
+
+  const revisePlanMutation = useMutation({
+    mutationFn: (vars: { planId: string; brief: string }) => api.reviseAdminFixPlan(vars.planId, { brief: vars.brief }),
+    onSuccess: () => {
+      refreshPlans();
+      setPlanEditBrief(null);
+      toast.success('Plan revised (still waiting for confirmation)');
+    },
+    onError: (err: unknown) => toast.error(errorText(err, 'Failed to revise plan')),
   });
 
   const deleteMissionMutation = useMutation({
@@ -297,6 +351,154 @@ export default function RavenOpsPanel() {
         </p>
       </div>
 
+      <section className="pt-6 border-t border-white/10">
+        <h4 className="flex items-center gap-2 text-sm font-bold text-slate-300 mb-4 uppercase tracking-widest">
+          <MessageSquare size={16} className="text-amber-400" /> Fix plan queue
+        </h4>
+        <p className="text-xs text-slate-500 mb-3">
+          Plans are analysis only. Nothing runs until an admin confirms a plan.
+        </p>
+        {plansLoading ? (
+          <p className="text-slate-500 text-sm">Loading plans...</p>
+        ) : fixPlans.length === 0 ? (
+          <p className="rounded-2xl border border-white/5 bg-white/5 px-4 py-6 text-center text-sm text-slate-500">No fix plans yet.</p>
+        ) : (
+          <div className="space-y-3">
+            {fixPlans.map((plan) => {
+              const selected = selectedPlanId === plan.id;
+              const status = String(plan.status || '');
+              const canConfirm = ['draft', 'discussing', 'awaiting_confirmation'].includes(status);
+              const canCancel = !['cancelled', 'done', 'failed'].includes(status);
+              const canDiscuss = ['draft', 'discussing', 'awaiting_confirmation'].includes(status);
+              const sourceMissionId = (plan.source as any)?.mission_id;
+              return (
+                <div key={plan.id} className="glass-card p-4 border-l-4 border-l-amber-500/50 min-w-0">
+                  <button onClick={() => setSelectedPlanId(selected ? null : plan.id)} className="w-full text-left min-h-11">
+                    <div className="flex flex-wrap items-center gap-2 mb-1">
+                      <span className={`px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-widest ${planStatusTone(status)}`}>{status.replace(/_/g, ' ')}</span>
+                      <span className="text-xs text-slate-500 font-mono">{plan.id}</span>
+                      {sourceMissionId ? <span className="text-xs text-slate-500">mission #{sourceMissionId}</span> : null}
+                    </div>
+                    <p className="text-sm font-bold text-white truncate">{plan.title || 'Fix plan'}</p>
+                    <p className="text-xs text-slate-400 line-clamp-2">{plan.brief}</p>
+                    <p className="text-xs sm:text-[10px] text-slate-500 mt-1">
+                      Created {new Date((plan.created_at || 0) * 1000).toLocaleString()} by {plan.created_by || 'admin'}
+                      {plan.confirmed_by ? ` · Confirmed by ${plan.confirmed_by}` : ''}
+                    </p>
+                  </button>
+
+                  {selected && (
+                    <div className="mt-4 space-y-4 border-t border-white/10 pt-4">
+                      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                        <PlanField label="Problem / goals" value={plan.plan?.problem_goals} />
+                        <PlanField label="Proposed approach" value={plan.plan?.proposed_approach} />
+                        <PlanField label="Likely files / services" value={plan.plan?.likely_files_services} />
+                        <PlanField label="Risks" value={plan.plan?.risks} />
+                        <PlanField label="Test plan" value={plan.plan?.test_plan} />
+                        <PlanField label="Rollback plan" value={plan.plan?.rollback_plan} />
+                        <PlanField label="Open questions" value={plan.plan?.open_questions} />
+                      </div>
+
+                      <div>
+                        <p className="text-[10px] font-black uppercase tracking-widest text-slate-500 mb-2">Discussion</p>
+                        {(plan.discussion || []).length === 0 ? (
+                          <p className="text-xs text-slate-500">No discussion yet.</p>
+                        ) : (
+                          <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+                            {(plan.discussion || []).map((m) => (
+                              <div key={m.id} className="rounded-lg bg-black/20 border border-white/5 px-3 py-2">
+                                <p className="text-[10px] text-slate-500">{m.author} · {m.kind} · {new Date((m.created_at || 0) * 1000).toLocaleString()}</p>
+                                <p className="text-xs text-slate-200 whitespace-pre-wrap break-words">{m.content}</p>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                        {canDiscuss && (
+                          <div className="mt-2 flex flex-col gap-2">
+                            <textarea
+                              value={planDiscussion}
+                              onChange={(e) => setPlanDiscussion(e.target.value)}
+                              placeholder="Ask a question or add context..."
+                              aria-label="Plan discussion"
+                              rows={2}
+                              className="glass-input w-full text-sm resize-y"
+                            />
+                            <div className="flex flex-wrap gap-2">
+                              <button
+                                onClick={() => discussPlanMutation.mutate({ planId: plan.id, content: planDiscussion.trim() })}
+                                disabled={!planDiscussion.trim() || discussPlanMutation.isPending}
+                                className={`${btn} text-slate-200`}
+                              >
+                                <MessageSquare size={12} /> Add comment
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+
+                      <div>
+                        <p className="text-[10px] font-black uppercase tracking-widest text-slate-500 mb-2">Revise brief</p>
+                        <textarea
+                          value={planEditBrief ?? plan.brief}
+                          onChange={(e) => setPlanEditBrief(e.target.value)}
+                          aria-label="Revise plan brief"
+                          rows={3}
+                          disabled={!canDiscuss}
+                          className="glass-input w-full text-sm resize-y"
+                        />
+                        {canDiscuss && (
+                          <button
+                            onClick={() => revisePlanMutation.mutate({ planId: plan.id, brief: (planEditBrief ?? plan.brief).trim() })}
+                            disabled={!(planEditBrief ?? plan.brief).trim() || revisePlanMutation.isPending}
+                            className={`${btn} mt-2 text-blue-300`}
+                          >
+                            Save revision
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap gap-2">
+                        {canConfirm && (
+                          <button
+                            onClick={async () => {
+                              if (await confirmDialog({ title: 'Confirm this fix plan?', body: `Confirm plan ${plan.id}? Work will start only after this confirmation.`, confirmLabel: 'Confirm and start', danger: false })) {
+                                confirmPlanMutation.mutate(plan.id);
+                              }
+                            }}
+                            disabled={confirmPlanMutation.isPending && confirmPlanMutation.variables === plan.id}
+                            className={`${btn} text-emerald-300`}
+                          >
+                            <CheckCircle2 size={12} /> Confirm and start
+                          </button>
+                        )}
+                        {canCancel && (
+                          <button
+                            onClick={async () => {
+                              if (await confirmDialog({ title: 'Cancel this plan?', body: `Cancel plan ${plan.id}? No work will be started from it.`, confirmLabel: 'Cancel plan', danger: true })) {
+                                cancelPlanMutation.mutate(plan.id);
+                              }
+                            }}
+                            disabled={cancelPlanMutation.isPending && cancelPlanMutation.variables === plan.id}
+                            className={`${btn} text-red-300`}
+                          >
+                            <XCircle size={12} /> Cancel plan
+                          </button>
+                        )}
+                        {plan.execution?.mission_id ? (
+                          <button onClick={() => setLiveMissionId(Number(plan.execution?.mission_id))} className={`${btn} text-blue-300`}>
+                            <Terminal size={12} /> Watch mission
+                          </button>
+                        ) : null}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
       <MissionSection icon={<Activity size={16} className="text-orange-400" />} title="Proposed fixes" loading={missionsLoading}
         empty="No proposed fixes. Raven has not seen a container keep failing.">
         {triage.map((mission) => (
@@ -310,9 +512,9 @@ export default function RavenOpsPanel() {
               <button
                 onClick={() => executeMissionMutation.mutate(mission.id)}
                 disabled={executeMissionMutation.isPending && executeMissionMutation.variables === mission.id}
-                className={`${btn} text-red-300`}
+                className={`${btn} text-amber-300`}
               >
-                <Play size={12} /> Run fix
+                <Search size={12} /> Plan fix
               </button>
               <button onClick={() => setDetailId(mission.id)} className={`${btn} text-slate-300`}>
                 <Terminal size={12} /> Details
@@ -407,11 +609,11 @@ export default function RavenOpsPanel() {
       <section className="pt-6 border-t border-white/10">
         <h4 className="flex items-center gap-2 text-sm font-bold text-slate-300 mb-2 uppercase tracking-widest">
           <Search size={16} className="text-emerald-400" />
-          Start a mission
+          Start a fix (plan first)
         </h4>
         <p className="text-xs text-slate-500 mb-3">
-          Queues a Raven mission with this brief and opens its live trace. To steer a finished
-          mission, open it under Recent missions and send follow-up instructions.
+          Creates a plan for review. No changes run and no job is started until an admin confirms the plan.
+          To steer a finished mission, open it under Recent missions and send follow-up instructions.
         </p>
         <textarea
           value={missionPrompt}
@@ -427,8 +629,8 @@ export default function RavenOpsPanel() {
           disabled={!missionPrompt.trim() || startMissionMutation.isPending}
           className={`${btn} mt-2 w-full sm:w-auto text-emerald-300`}
         >
-          <Play size={12} />
-          {startMissionMutation.isPending ? 'Queuing...' : 'Start mission'}
+          <Search size={12} />
+          {startMissionMutation.isPending ? 'Creating plan...' : 'Create fix plan'}
         </button>
       </section>
 
@@ -485,6 +687,45 @@ function NumberSetting({ label, value, min, step, dirty, busy, onChange, onSave 
       <button onClick={onSave} disabled={busy || !dirty} className={`${btn} text-slate-200`}>
         Save
       </button>
+    </div>
+  );
+}
+
+function planStatusTone(status: string): string {
+  switch (status) {
+    case 'awaiting_confirmation':
+    case 'discussing':
+    case 'draft':
+      return 'bg-amber-500/10 text-amber-300';
+    case 'approved':
+    case 'queued':
+    case 'running':
+      return 'bg-blue-500/10 text-blue-300';
+    case 'done':
+      return 'bg-emerald-500/10 text-emerald-300';
+    case 'failed':
+    case 'cancelled':
+      return 'bg-red-500/10 text-red-300';
+    default:
+      return 'bg-slate-500/10 text-slate-300';
+  }
+}
+
+function PlanField({ label, value }: { label: string; value: unknown }) {
+  const items = Array.isArray(value) ? value.map((v) => String(v)).filter(Boolean) : null;
+  const text = !Array.isArray(value) && value != null ? String(value) : '';
+  return (
+    <div className="rounded-xl border border-white/5 bg-black/20 p-3 min-w-0">
+      <p className="text-[10px] font-black uppercase tracking-widest text-slate-500 mb-1">{label}</p>
+      {items ? (
+        items.length ? (
+          <ul className="list-disc pl-4 space-y-1 text-xs text-slate-200">
+            {items.map((item, i) => <li key={i} className="break-words">{item}</li>)}
+          </ul>
+        ) : <p className="text-xs text-slate-500">None</p>
+      ) : (
+        <p className="text-xs text-slate-200 whitespace-pre-wrap break-words">{text || 'None'}</p>
+      )}
     </div>
   );
 }

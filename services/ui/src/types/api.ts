@@ -2255,6 +2255,54 @@ export interface RavenMission {
   last_llm_reply?: string | null;
 }
 
+export type AdminFixPlanStatus =
+  | 'draft'
+  | 'discussing'
+  | 'awaiting_confirmation'
+  | 'approved'
+  | 'queued'
+  | 'running'
+  | 'done'
+  | 'cancelled'
+  | 'failed';
+
+export interface AdminFixPlanMessage {
+  id: string;
+  author: string;
+  kind: 'comment' | 'question' | 'answer' | 'note' | string;
+  content: string;
+  created_at: number;
+}
+
+export interface AdminFixPlan {
+  id: string;
+  status: AdminFixPlanStatus;
+  title: string;
+  brief: string;
+  plan: {
+    problem_goals?: string;
+    proposed_approach?: string[] | string;
+    likely_files_services?: string[] | string;
+    risks?: string[] | string;
+    test_plan?: string[] | string;
+    rollback_plan?: string[] | string;
+    open_questions?: string[] | string;
+    [key: string]: unknown;
+  };
+  discussion: AdminFixPlanMessage[];
+  versions?: Array<Record<string, unknown>>;
+  source?: { type?: string; mission_id?: number; target_container?: string | null; error_summary?: string | null; proposed_mission?: string | null; [key: string]: unknown };
+  created_by?: string;
+  created_at: number;
+  updated_at: number;
+  confirmed_by?: string | null;
+  confirmed_at?: number | null;
+  cancelled_by?: string | null;
+  cancelled_at?: number | null;
+  execution?: { state?: string; mission_id?: number; error?: string; [key: string]: unknown };
+  audit?: Array<Record<string, unknown>>;
+}
+
 export interface RavenConfig {
   raven_suspended: boolean;
   raven_scan_interval: number;

@@ -93,6 +93,7 @@ from services.gateway import (
     collector_health_routes,
     context_routes,
     cookbook,
+    admin_fix_plan_routes,
     curator_operator_routes,
     curator_workspace_routes,
     dashboard_routes,
@@ -1169,6 +1170,7 @@ app.include_router(garden_routes.router)
 app.include_router(trainer_routes.router)  # Jarvis Trainer: catalogue, curriculum, eval, self-repair, sermons
 app.include_router(context_routes.router)  # prompt budget and knowledge map (admin)
 app.include_router(admin_orphans_routes.router)  # orphan sweep: dry run and clean (admin)
+app.include_router(admin_fix_plan_routes.router)  # Admin Fix: plan-first workflow (admin, no execution before confirm)
 app.include_router(curator_operator_routes.router)  # Curator Operator: orchestrator chat + tools (admin)
 app.include_router(curator_workspace_routes.router)  # Curator Workspace Artifacts: synced run artifacts + links (admin writes)
 app.include_router(studio_routes.router)  # Workspace Studio: profile, run, preview, assets, deck, game
@@ -16349,10 +16351,44 @@ async def openai_embeddings(request: Request):
 
 @app.post("/api/admin/raven/queue/{id}/execute")
 async def execute_raven_mission(id: int, request: Request):
+    """Plan-first gate: create a durable fix plan instead of dispatching work.
+
+    Actual execution happens only after explicit admin confirmation via
+    POST /api/admin/fix-plans/{plan_id}/confirm.
+    """
     creds = await _resolve_identity_from_request(request)
     if not creds.get("is_admin"):
         raise HTTPException(status_code=403, detail="Admin only")
-    return await dispatch_admin_mission(id, creds)
+    from services.gateway import admin_fix_plans as _admin_fix_plans
+
+    # Load the mission to build a structured plan (no side effects).
+    async with borrow_http_client() as client:
+        resp = await client.get(f"{IDENTITY_SVC}/api/raven/missions", headers={"X-Internal-Secret": INTERNAL_SECRET})
+        missions = await resp.json()
+    target = next((m for m in missions if m["id"] == id), None)
+    if not target:
+        raise HTTPException(status_code=404, detail="Mission not found")
+    source = {
+        "type": "proposed_fix",
+        "mission_id": int(id),
+        "target_container": target.get("target_container"),
+        "error_summary": target.get("error_summary"),
+        "proposed_mission": target.get("proposed_mission"),
+    }
+    # Deduplicate: return existing active plan for this mission.
+    existing = await _admin_fix_plans.list_plans(limit=200)
+    for plan in existing:
+        src = plan.get("source") or {}
+        if str(src.get("type")) == "proposed_fix" and int(src.get("mission_id") or 0) == int(id):
+            if str(plan.get("status")) not in _admin_fix_plans.TERMINAL:
+                return {"status": "planned", "plan": plan, "deduped": True, "message": "Fix plan already exists. Confirm the plan to start work."}
+    plan = await _admin_fix_plans.create_plan(
+        brief=str(target.get("proposed_mission") or "").strip() or f"Fix {target.get('target_container') or 'service'}",
+        actor=str(creds.get("user") or "admin"),
+        title=f"Fix {target.get('target_container') or 'service'}",
+        source=source,
+    )
+    return {"status": "planned", "plan": plan, "message": "Fix plan created. Review and confirm the plan before work starts."}
 
 
 async def dispatch_admin_mission(id: int, creds: dict) -> dict:
