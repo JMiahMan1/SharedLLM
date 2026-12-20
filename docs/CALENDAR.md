@@ -72,11 +72,21 @@ client cannot write to a calendar it may not edit:
 
 - private calendars: only the owner may view/edit; parents/admins are refused
   and the calendar is never returned to another user (so the shared Daily
-  Brief/widget scope stays free of private calendars);
+  Brief/widget scope stays free of private calendars). A private calendar
+  whose connector is read-only stays read-only even for its owner;
 - member/profile entries: editable by the dynamically mapped Identity user and
   by parents/admins;
 - external feeds (iCal/Google inside Skylight): read-only by default;
 - family calendar: editable by parents/admins only.
+
+Private-connector writes are routed explicitly: `add`/`update`/`delete`
+targeting a private CalDAV integration (`private_calendars` or a
+private-only connector kind) go through the caller's own connector and are
+owner-only and write-capable-checked, failing fast with a clear error when
+nothing matches or the connector is read-only -- they never fall through to
+the Nextcloud personal-data provider path. Calendar listings from private
+connectors carry the same `can_edit`/`can_delete`/`read_only_reason`
+capability metadata as every other source.
 
 #### Provider-neutral private calendars
 

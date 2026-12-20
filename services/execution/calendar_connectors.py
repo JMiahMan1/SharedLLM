@@ -182,6 +182,7 @@ class CalendarConnector:
                     "calendar": cal_name,
                     "calendar_type": "private",
                     "owner": self.owner,
+                    "read_only": self.read_only,
                     "id": str(ve.uid.value) if hasattr(ve, "uid") else None,
                     "uid": str(ve.uid.value) if hasattr(ve, "uid") else None,
                     "summary": (ve.summary.value if hasattr(ve, "summary") else "Event"),
@@ -196,7 +197,7 @@ class CalendarConnector:
                     "recurring": hasattr(ve, "rrule"),
                     "can_edit": not self.read_only,
                     "can_delete": not self.read_only,
-                    "read_only_reason": "External feed is read-only." if self.read_only else None,
+                    "read_only_reason": "Private calendar is read-only." if self.read_only else None,
                 }
                 for start_dt, end_dt in occurrences:
                     out.append({
@@ -206,23 +207,34 @@ class CalendarConnector:
                     })
         return out
 
-    def add_event(self, **fields: Any) -> str | None:
-        """Add an event to the first writable calendar; returns the new UID."""
+    def add_event(self, calendar_name: str | None = None, **fields: Any) -> str | None:
+        """Add an event; returns the new UID.
+
+        Writes to the calendar named by ``calendar_name`` when given, else the
+        first non-noise calendar.
+        """
         if self.read_only:
             raise CalendarConnectorError("This calendar provider is read-only.")
         try:
             client = self.calendar_client()
         except Exception:
             return None
+        want = str(calendar_name or "").strip().lower()
         selected = None
+        fallback = None
         try:
             for c in client.principal().calendars():
                 if self._is_noise(c.name or ""):
                     continue
-                selected = c
-                break
+                if fallback is None:
+                    fallback = c
+                if want and str(c.name or "").strip().lower() == want:
+                    selected = c
+                    break
         except Exception:
             pass
+        if selected is None:
+            selected = fallback
         if selected is None:
             return None
         save: dict[str, Any] = {
@@ -267,7 +279,9 @@ class CalendarConnector:
             if fields.get("summary") and hasattr(ve, "summary"):
                 ve.summary.value = fields["summary"]
             if fields.get("start_time"):
-                dt = _localize(datetime.fromisoformat(str(fields["start_time"]).replace("Z", "+00:00")))
+                dt = datetime.fromisoformat(str(fields["start_time"]).replace("Z", "+00:00"))
+                if dt.tzinfo is None:
+                    dt = _localize(dt)
                 old_start = _normalize_event_time(ve.dtstart.value)
                 old_end = _normalize_event_time(ve.dtend.value) if hasattr(ve, "dtend") else None
                 if old_start and old_end:

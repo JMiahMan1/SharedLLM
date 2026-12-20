@@ -101,8 +101,16 @@ def calendar_entry_access(ctx: Any, entry: dict) -> dict:
     read_only = bool(entry.get("read_only"))
 
     if ctype == "private":
-        # Strictly owner-only: no parent/admin content access, ever.
+        # Strictly owner-only: no parent/admin content access, ever. A
+        # read-only connector (e.g. a subscribed/imported private CalDAV
+        # calendar) stays read-only even for its owner.
         if caller and owner == caller:
+            if read_only:
+                return {
+                    "can_edit": False,
+                    "can_delete": False,
+                    "read_only_reason": "Private calendar is read-only.",
+                }
             return {"can_edit": True, "can_delete": True, "read_only_reason": None}
         return {
             "can_edit": False,
@@ -176,6 +184,17 @@ def _event_access(ctx: Any, ev: dict, settings: dict | None, caller: str) -> dic
         owner = _member_owner(settings, caller, ev.get("person"))
         entry = {"calendar_type": "member" if owner else "family", "owner": owner or ""}
         return calendar_entry_access(ctx, entry)
+    ctype = str(ev.get("calendar_type") or "").strip().lower()
+    if ctype == "private":
+        # Events from a private CalDAV connector already carry their owner and
+        # read_only flag: preserve them instead of overwriting connector
+        # metadata with a fresh classification.
+        entry = {
+            "calendar_type": "private",
+            "owner": str(ev.get("owner") or caller),
+            "read_only": bool(ev.get("read_only")),
+        }
+        return calendar_entry_access(ctx, entry)
     # nextcloud: classify by the calendar it lives on
     cal_name = str(ev.get("calendar") or "")
     entry = _classify_calendar(
@@ -231,6 +250,25 @@ def _write_access_for(ctx: Any, settings: dict | None, caller: str, integration:
         # The caller's own nextcloud calendar is their private calendar: only
         # they may write to it (no parent/admin reach into a private calendar).
         return calendar_entry_access(ctx, {"calendar_type": "private", "owner": caller or ""})
+    if _names_private_target(integration):
+        # Explicit private-connector targets: owner-only by construction
+        # (connectors are built from the caller's own settings and scoped to
+        # the caller). Refuse when nothing is configured or everything is
+        # read-only, instead of falling through to family policy.
+        connectors = _private_connectors_for_kind(settings, caller, integration)
+        if not connectors:
+            return {
+                "can_edit": False,
+                "can_delete": False,
+                "read_only_reason": "No private calendar is configured for that target.",
+            }
+        if all(c.read_only for c in connectors):
+            return {
+                "can_edit": False,
+                "can_delete": False,
+                "read_only_reason": "Private calendar is read-only.",
+            }
+        return {"can_edit": True, "can_delete": True, "read_only_reason": None}
     return calendar_entry_access(ctx, {"calendar_type": "family"})
 
 
@@ -1050,6 +1088,86 @@ def _private_calendar_connectors(settings: dict | None, caller: str) -> list:
     return connectors
 
 
+#: The integration name that groups all of a caller's private CalDAV
+#: connectors (also used as the integrations-list entry type).
+PRIVATE_GROUP = "private_calendars"
+
+#: Connector kinds that exist ONLY as private CalDAV connectors -- they never
+#: belong to the personal-data provider path, so naming one is an explicit
+#: private write target.
+_PRIVATE_ONLY_KINDS = frozenset({"mailcow", "sogo", "caldav"})
+
+
+def _names_private_target(integration: str) -> bool:
+    """True when an integration name explicitly targets private CalDAV
+    connectors (the private group, or a private-only connector kind)."""
+    itype = str(integration or "").strip().lower()
+    return itype == PRIVATE_GROUP or itype in _PRIVATE_ONLY_KINDS
+
+
+def _private_connectors_for_kind(settings: dict | None, caller: str, integration: str) -> list:
+    """The caller's private connectors matching an explicit private target:
+    all of them for the private group, or just the ones of that kind."""
+    connectors = _private_calendar_connectors(settings, caller)
+    itype = str(integration or "").strip().lower()
+    if itype == PRIVATE_GROUP:
+        return connectors
+    return [c for c in connectors if c.kind == itype]
+
+
+def _private_connector_unavailable(connector) -> str | None:
+    """Why a private-connector write must be refused, or None when allowed.
+
+    Private connectors are built from the CALLER's own settings and are scoped
+    to the caller (owner-only by construction); a read-only connector is never
+    writable, for anyone.
+    """
+    if connector is None:
+        return "No private calendar matches that write target."
+    if connector.read_only:
+        return "Private calendar is read-only."
+    return None
+
+
+def _select_private_connector_for_write(
+    settings: dict | None, caller: str, integration: str, calendar_name: str | None = None
+):
+    """Pick the single private CalDAV connector that should serve a write.
+
+    Selection order:
+    1. An explicit ``calendar_name`` that one of the caller's private
+       calendars lists wins (exact, case-insensitive match).
+    2. Otherwise the connector whose kind matches ``integration``: the private
+       group (``private_calendars``) picks a writable connector, and a
+       private-only kind (``mailcow``/``sogo``/``caldav``) picks that kind.
+       ``nextcloud`` is NOT matched here -- it belongs to the personal-data
+       provider path unless a calendar name says otherwise.
+
+    Returns None when no private connector applies.
+    """
+    connectors = _private_calendar_connectors(settings, caller)
+    if not connectors:
+        return None
+    want = str(calendar_name or "").strip().lower()
+    if want:
+        for conn in connectors:
+            try:
+                names = {str(c.get("name") or "").strip().lower() for c in conn.list_calendars()}
+            except Exception:
+                continue
+            if want in names:
+                return conn
+        return None  # an explicit calendar name was given but nothing matches
+    itype = str(integration or "").strip().lower()
+    if itype == PRIVATE_GROUP:
+        writable = [c for c in connectors if not c.read_only]
+        return writable[0] if writable else connectors[0]
+    if itype in _PRIVATE_ONLY_KINDS:
+        matched = [c for c in connectors if c.kind == itype]
+        return matched[0] if matched else None
+    return None
+
+
 async def _read_private_calendars(
     req: CalendarRequest, connectors: list, lo: datetime, hi: datetime
 ) -> list[dict]:
@@ -1112,13 +1230,24 @@ async def handle_calendar(req: CalendarRequest) -> ExecutionResult:
                 entry["capabilities"] = {"read": True, "write": False, "delete": False}
                 entry.update(calendar_entry_access(req.user_context, entry))
                 calendars.append(entry)
-            # Private CalDAV connectors: list each caller-owned private calendar.
+            # Private CalDAV connectors: list each caller-owned private calendar,
+            # normalized through the same access/metadata path as every other
+            # source (can_edit/can_delete/read_only_reason, honoring read_only).
             for conn in _private_calendar_connectors(settings, caller):
                 try:
-                    for cal in conn.list_calendars():
-                        calendars.append(cal)
+                    listed = conn.list_calendars()
                 except Exception:
                     continue
+                for cal in listed:
+                    entry = _classify_calendar(dict(cal), settings, caller)
+                    access = calendar_entry_access(req.user_context, entry)
+                    entry.update(access)
+                    entry["capabilities"] = {
+                        "read": True,
+                        "write": bool(access["can_edit"]),
+                        "delete": bool(access["can_delete"]),
+                    }
+                    calendars.append(entry)
             return ExecutionResult(
                 status="SUCCESS",
                 message=f"Loaded {len(calendars)} calendar(s).",
@@ -1307,6 +1436,54 @@ async def handle_calendar(req: CalendarRequest) -> ExecutionResult:
             if target == "ical":
                 return ExecutionResult(status="FAILURE", message="iCal calendars are read-only.", service="calendar_add")
 
+            # Private CalDAV connectors: route explicitly instead of falling
+            # through to the nextcloud personal-data provider.
+            if _names_private_target(target):
+                connector = _select_private_connector_for_write(settings, caller, target, req.calendar_name)
+                refusal = _private_connector_unavailable(connector)
+                if refusal:
+                    return ExecutionResult(status="FAILURE", message=refusal, service="calendar_add")
+                dt = dateparser.parse(req.start_time, settings={"PREFER_DATES_FROM": "future"})
+                if dt is None:
+                    return ExecutionResult(status="FAILURE", message=f"Could not parse date: {req.start_time}", service="calendar_add")
+                if dt.tzinfo is None:
+                    dt = _localize(dt)
+                dt_end = dt + timedelta(hours=1)
+                if req.end_time:
+                    parsed_end = dateparser.parse(req.end_time, settings={"PREFER_DATES_FROM": "future"})
+                    if parsed_end is None:
+                        return ExecutionResult(status="FAILURE", message=f"Could not parse end_time: {req.end_time}", service="calendar_add")
+                    if parsed_end.tzinfo is None:
+                        parsed_end = _localize(parsed_end)
+                    dt_end = parsed_end
+                save: dict[str, Any] = {
+                    "dtstart": dt.astimezone(UTC),
+                    "dtend": dt_end.astimezone(UTC),
+                    "summary": req.summary,
+                }
+                if req.description:
+                    save["description"] = req.description
+                attendees = _attendees_value(req.attendees)
+                if attendees:
+                    save["attendee"] = attendees
+                rrule = _rrule_value(req.recurrence)
+                if rrule:
+                    save["rrule"] = rrule
+                cal_name = (req.calendar_name or "").strip() or None
+                try:
+                    loop = asyncio.get_running_loop()
+                    uid = await loop.run_in_executor(None, lambda: connector.add_event(calendar_name=cal_name, **save))
+                except Exception as e:
+                    return ExecutionResult(status="FAILURE", message=f"Calendar add error: {e!s}", service="calendar_add")
+                if uid is None:
+                    return ExecutionResult(status="FAILURE", message="Failed to add event to the private calendar.", service="calendar_add")
+                return ExecutionResult(
+                    status="SUCCESS",
+                    message=f"Added '{req.summary}' to the private calendar.",
+                    service="calendar_add",
+                    detail={"event_id": uid},
+                )
+
             # nextcloud
             provider = resolve_personal_data_provider(req.user_context)
             if not provider:
@@ -1414,6 +1591,28 @@ async def handle_calendar(req: CalendarRequest) -> ExecutionResult:
             if not req.query and not req.event_id:
                 return ExecutionResult(status="FAILURE", message="Query parameter is required for delete.", service="calendar_delete")
 
+            # Private CalDAV connectors: route explicitly. Deletion acts on one
+            # event by id; a query-based sweep is not supported there.
+            if _names_private_target(target):
+                connector = _select_private_connector_for_write(settings, caller, target, req.calendar_name)
+                refusal = _private_connector_unavailable(connector)
+                if refusal:
+                    return ExecutionResult(status="FAILURE", message=refusal, service="calendar_delete")
+                if not req.event_id:
+                    return ExecutionResult(
+                        status="FAILURE",
+                        message="event_id is required to delete from a private calendar.",
+                        service="calendar_delete",
+                    )
+                try:
+                    loop = asyncio.get_running_loop()
+                    deleted = await loop.run_in_executor(None, lambda: connector.delete_event(req.event_id))
+                except Exception as e:
+                    return ExecutionResult(status="FAILURE", message=f"Calendar delete error: {e!s}", service="calendar_delete")
+                if not deleted:
+                    return ExecutionResult(status="FAILURE", message="That event no longer exists.", service="calendar_delete")
+                return ExecutionResult(status="SUCCESS", message="Deleted the event from the private calendar.", service="calendar_delete")
+
             provider = resolve_personal_data_provider(req.user_context)
             if not provider:
                 return ExecutionResult(status="FAILURE", message="Nextcloud not configured.", service="calendar_delete")
@@ -1518,6 +1717,38 @@ async def handle_calendar(req: CalendarRequest) -> ExecutionResult:
                     return ExecutionResult(status="FAILURE", message="Nothing to update.", service="calendar_update")
             elif not req.query or not req.summary:
                 return ExecutionResult(status="FAILURE", message="Query and summary are required for update.", service="calendar_update")
+
+            # Private CalDAV connectors: route explicitly. Updates act on one
+            # event by id; a query-based sweep is not supported there.
+            if _names_private_target(target):
+                if not req.event_id:
+                    return ExecutionResult(
+                        status="FAILURE",
+                        message="event_id is required to update a private calendar event.",
+                        service="calendar_update",
+                    )
+                connector = _select_private_connector_for_write(settings, caller, target, req.calendar_name)
+                refusal = _private_connector_unavailable(connector)
+                if refusal:
+                    return ExecutionResult(status="FAILURE", message=refusal, service="calendar_update")
+                fields: dict[str, Any] = {}
+                if req.summary:
+                    fields["summary"] = req.summary
+                if req.start_time:
+                    dt = dateparser.parse(req.start_time, settings={"PREFER_DATES_FROM": "future"})
+                    if dt is None:
+                        return ExecutionResult(status="FAILURE", message=f"Could not parse date: {req.start_time}", service="calendar_update")
+                    if dt.tzinfo is None:
+                        dt = _localize(dt)
+                    fields["start_time"] = dt.isoformat()
+                try:
+                    loop = asyncio.get_running_loop()
+                    updated = await loop.run_in_executor(None, lambda: connector.update_event(req.event_id, **fields))
+                except Exception as e:
+                    return ExecutionResult(status="FAILURE", message=f"Calendar update error: {e!s}", service="calendar_update")
+                if not updated:
+                    return ExecutionResult(status="FAILURE", message="That event no longer exists.", service="calendar_update")
+                return ExecutionResult(status="SUCCESS", message="Updated the private calendar event.", service="calendar_update")
 
             provider = resolve_personal_data_provider(req.user_context)
             if not provider:
