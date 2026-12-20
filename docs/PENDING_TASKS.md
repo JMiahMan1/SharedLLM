@@ -117,10 +117,15 @@ Identity roles/credential storage; existing `services/email` stub and
 service + gateway + identity + ui + automation + control_plane; cross-service
 with storage/rag/telemetry and calendar. A planning check (2026-12-20) found
 MailCow/SOGo currently uses MailCow's built-in local mailbox authentication;
-MailCow supports generic OIDC/Keycloak/LDAP for SSO. Identity currently has no
-MailCow configuration or linked users yet. Working defaults and remaining
-questions are in the plan (SSO direction, Nextcloud private calendar migration,
-Azure app registration, shared/family mailboxes, provider defaults).
+MailCow supports generic OIDC/Keycloak/LDAP for SSO. Chosen path: full Jarvis
+Identity OIDC SSO via MailCow `generic-oidc` (confidential client, optional
+PKCE, id_token/nonce, stable unique sub, unique email claims, gateway/UI
+support), rolled out with force-SSO off, test mailbox first, local SQL
+passwords preserved, and rollback to local auth available; IMAP/SMTP keep
+mailbox/app passwords. Identity currently has no MailCow configuration or
+linked users yet. Remaining working questions are in the plan (Nextcloud
+private calendar migration, Azure app registration, shared/family mailboxes,
+provider defaults).
 
 ### Entity protection hardening (execution + identity)
 
