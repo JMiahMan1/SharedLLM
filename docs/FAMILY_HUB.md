@@ -158,11 +158,13 @@ events"), and the tab no longer links out to `/calendar` or `/notes` either.
 - No bespoke reactions/polls/call stack; Talk ships them.
 
 One open proposal would revisit the chat rule:
-[FAMILY_CHAT_PLAN.md](FAMILY_CHAT_PLAN.md) (2026-11-28, "planning, not
-started") designs a native, local Jarvis family chat — roles from Jarvis
-family roles instead of Talk's creator-is-owner, the same offline BLE mesh,
-cards, Guardian and faith features — to replace Talk. Until that plan is
-decided and built, the rule above stands and Talk remains the chat.
+[FAMILY_CHAT_PLAN.md](FAMILY_CHAT_PLAN.md) (updated 2026-12-19, "planning,
+not started") designs an internal, household-hosted Jarvis family chat modeled
+on Beloved's in-app chat — roles from Jarvis family roles instead of Talk's
+creator-is-owner, full Talk feature parity with improved UI, the same offline
+BLE mesh, cards, Guardian and faith features — to replace Talk. Beloved is
+excluded from family chat and planned as its own parents-only app. Until that
+plan is decided and built, the rule above stands and Talk remains the chat.
 
 ## Mobile-first checklist (phones and tablets are primary)
 

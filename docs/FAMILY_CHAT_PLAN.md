@@ -1,10 +1,12 @@
 # Family Chat: plan
 
-Status: **planning, not started.** Proposed on 2026-11-28 to replace Nextcloud Talk.
+Status: **planning, not started.** Proposed on 2026-11-28 to replace Nextcloud Talk; updated 2026-12-19 with the internal-chat parity, UI, and parents-only Beloved requirements.
 
 ## Goal
 
-A native Jarvis family chat that replaces Nextcloud Talk. It is built for the whole family rather than couples, rooted in a biblical worldview, and wired into the rest of Jarvis OS. **Beloved stays separate** as the sealed, parents-only space (see [BELOVED.md](BELOVED.md)).
+A native Jarvis family chat that replaces Nextcloud Talk with an internal, in-app chat system modeled on the architecture Beloved uses for its private chat. It is built for the whole family rather than couples, rooted in a biblical worldview, and wired into the rest of Jarvis OS. It must keep every family-chat feature described below while improving the day-to-day UI experience.
+
+**Beloved is not part of family chat.** Its secure couple chat and couple features stay in the existing sealed, parents-only space and move into their own standalone app just for parents (see [BELOVED.md](BELOVED.md)). Family chat must not list, open, or mix Beloved conversations, and children and guests must never see the Beloved app.
 
 What prompted it: Talk makes whoever creates a room its owner. That is why a child (Noah) shows as "Admin" in the family group: `participantType` 1 or 2 is shown as "Admin" in `ConversationInfo.tsx`, mapped in `services/execution/handlers/talk.py`. In a native chat, roles come from Jarvis family roles instead.
 
@@ -18,9 +20,18 @@ What prompted it: Talk makes whoever creates a room its owner. That is why a chi
 - **Jarvis tools:** the assistant's chat tool (`TalkRequest`) and Guardian's "parent talks to child" (`POST /api/guardian/talk`) both go through Talk.
 - **Not affected:** calls. Jarvis already runs its own WebRTC calls (`/api/communication/calls/ws`, `services/ui/src/context/CallContext.tsx`).
 
+## Internal-chat requirements (added 2026-12-19)
+
+- **Move off Nextcloud Talk completely.** Remove Talk as the family-chat backend, owner model, notification source, and UI dependency once parity is reached. Do not add a parallel Talk fallback to the long-term chat UI.
+- **Internal chat system like Beloved's.** Use the in-app/household chat pattern behind Beloved's private chat as the implementation model: a household-hosted chat service with its own storage, APIs, WebSocket live updates, push notifications, and UI, extended for family roles, group rooms, moderation, media, and kids/guest safety. No third-party chat-as-a-service.
+- **Keep every Talk-era feature.** Preserve one-to-one and group chats, edits, deletes, reactions, @-mentions, polls, read markers, unread counts, photos/files/voice notes, rich cards and games, ntfy/UnifiedPush phone notifications, offline BLE mesh hand-off, the Jarvis chat tool, and Guardian's "parent talks to child" flow. Calls remain on the existing WebRTC path.
+- **Improve the UI experience.** Replace the Talk-shaped composer and conversation view with a cleaner mobile-first UI: clear room/conversation list with unread counts, fast room switching, modern message composer with attachment and voice-note controls, better message grouping and date separators, visible reply/edit/reaction affordances, calm parent/child role cues, search, pinned messages, accessible labels/keyboard navigation, and consistent loading/empty/error states. Keep the existing Family Hub design system and touch-target rules.
+- **Data migration and cutover.** Provide a Talk import/export path for history and media if the history decision says to keep them, run a short dual-read verification period, switch every integration (notifications, Jarvis tool, Guardian, BLE mesh, cards/games) to the internal service, then retire Talk configuration and routes.
+- **Beloved split.** Remove Beloved from all family-chat navigation, room lists, and messaging surfaces. Keep Beloved's E2EE private couple chat and couple features inside a dedicated parents-only app experience with its own entry point and app styling; never expose it to children or guests.
+
 ## Design
 
-- **A new local `chat` service**, built like the other services: SQLite storage, internal-secret protected, behind the gateway. Live updates over a WebSocket; phone pushes through the existing ntfy/UnifiedPush setup. **No external services, and no online models.**
+- **A new local `chat` service**, built like the other services: SQLite storage, internal-secret protected, behind the gateway. Live updates over a WebSocket; phone pushes through the existing ntfy/UnifiedPush setup. **No external services, and no online models.** Reuse the internal chat/sealed-record patterns proven by Beloved where they fit, while keeping family-chat roles, search, and moderation explicit.
 - **Roles come from Jarvis family roles, not "whoever created it owns it":**
   - **Parents** are admins in every family room: they add or remove people, pin messages, delete, and moderate.
   - **Children** are members. They can start chats, but parents are added to any group a child is in, and children can't remove parents or delete family rooms.
@@ -109,11 +120,12 @@ People outside the household: grandparents, aunts and uncles, cousins, godparent
 
 ## Phases
 
-1. **The basics:** the service, one-to-one and group chats, roles, live updates, push, and read state.
-2. **Media and features:** photos and videos, voice notes, reactions, replies, edits, polls, pins.
+0. **Beloved split (can land independently):** remove Beloved from family-chat surfaces, promote it to its own parents-only app entry/layout, and verify its existing E2EE private chat and couple features stay isolated.
+1. **The basics:** the internal service (modeled on Beloved's in-app chat), one-to-one and group chats, roles, live updates, push, and read state.
+2. **Media and features:** photos and videos, voice notes, reactions, replies, edits, polls, pins, search, plus the UI improvements.
 3. **Jarvis integration:** voice, the assistant tool, cards, Guardian, offline chat.
 4. **Faith features:** devotions, prayer requests, verse links, encouragement, rhythms.
-5. **Moving off Talk:** import Talk history if wanted, run both side by side for a short period, switch every integration, then retire Talk.
+5. **Moving off Talk:** import Talk history and media per the history decision, verify parity side by side, switch every integration, then retire Nextcloud Talk routes/configuration.
 
 ## Decisions to make
 
@@ -122,4 +134,4 @@ People outside the household: grandparents, aunts and uncles, cousins, godparent
 3. **Who's in it:** just the household, or extended family (grandparents and others) as guests? (Guest design: see [Guests](#guests) and decisions G1–G5.)
 4. **Kind-speech nudge:** yes or no, and for kids only or everyone?
 5. **Devotion thread:** who posts it (Jarvis automatically, or a parent), and when?
-6. **Beloved:** stays completely separate? Should it ever show up in the same chat list?
+6. **Beloved (decided 2026-12-19):** removed from family chat entirely; its secure couple chat remains separate inside its own parents-only app. Decision 6 is no longer open.

@@ -31,7 +31,7 @@ edit it by hand.
 - `docs/DASHBOARD.md`: app shell (navigation, bell, readiness), dashboard widgets, settings, sign-in, docs page
 - `docs/INTEGRATIONS.md`: Accounts & Integrations page: each service's fields, API keys
 - `docs/UNIFIED_LOGIN.md`: one sign-in for the house: Jarvis issues OAuth2 codes (PKCE), HomeHub delegates "sign in with Home Assistant" to Jarvis, Music Assistant gets a login nobody types twice
-- `docs/FAMILY_HUB.md`: family chat (Nextcloud Talk), games, drawing, music, recipes, voice signatures, calls, phone notifications
+- `docs/FAMILY_HUB.md`: family chat (Nextcloud Talk today; internal chat planned), games, drawing, music, recipes, voice signatures, calls, phone notifications
 - `docs/PRIVATE_CHAT_BACKUP.md`: the private chat's nightly backups, encrypted so only the chat password opens them, and how to restore one
 - `docs/PRIVATE_CHAT_REMINDERS.md`: gentle reply reminders in the private chat: the rules, the one bit of metadata the reader's device sends, settings
 - `docs/ACCOUNT_EXPORT.md`: Export my data: what each service exports, the encrypted file format (made and opened on the device), reading it and restoring it
@@ -44,9 +44,9 @@ edit it by hand.
 - `docs/HEALTH_STEPS.md`: pedometer capture, device ledger, widgets
 - `docs/HEALTH_HUB.md`: Health hub service and UI: profiles, open metric ingestion, sleep, readiness, nutrition, sharing
 - `docs/RECIPES.md`: recipes, meal plan, shopping list, cookbook, imports (Phases 0-11 built, with a short open list)
-- `docs/BELOVED.md`: the sealed parents-only couple space: daily encouragements, private chat, date nights, daily study, cycle support, children's birthdays
+- `docs/BELOVED.md`: the sealed parents-only couple space: daily encouragements, private chat, date nights, daily study, cycle support, children's birthdays; planned standalone parents-only app (removed from family chat)
 - `docs/FAMILY_MEMBER_PAGE.md`: each member's page and the Guardian view: what family and parents see, and what stays private
-- `docs/FAMILY_CHAT_PLAN.md`: the open proposal (planning, not started) for a native family chat to replace Nextcloud Talk, with the guest design
+- `docs/FAMILY_CHAT_PLAN.md`: the open proposal (planning, not started) for an internal family chat to replace Nextcloud Talk with feature parity and UI improvements, guest design, and Beloved moved to its own parents-only app
 - `docs/PLANT_CARE.md`: Garden hub (deployed, Phases 0-8): species-specific houseplant care, personal plant names, kitchen herbs, family-sized outdoor garden planner, harvest-driven recipes, food preservation & Put-Up Pantry, weather automation, and opt-in Home Hub sensors/valves
 - `docs/APP_VETTING.md`: App vetting on children's devices: installed apps, public Play listing and review lookups, Common Sense Media, the local review, the security scan (stalkerware, sideloads, risky access), the MalwareBazaar check, age policy, notices
 - `docs/NOTES.md`: Keep-style notes over Nextcloud markdown (and the Recipes cookbook)

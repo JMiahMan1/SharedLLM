@@ -195,10 +195,24 @@ captured positives/negatives. Owner: gateway + training box.
 
 ### Family collaboration (gateway + execution + ui)
 
-- Native family chat to replace Talk: `docs/FAMILY_CHAT_PLAN.md` (planning,
-  not started). Decide open decisions 1–6 and guest decisions G1–G5, then
-  phase 1 (service, 1:1 + group, roles, live updates, push, read state).
-  Depends on: decisions. Owner: new `chat` service.
+- **Internal family chat to replace Nextcloud Talk** (`docs/FAMILY_CHAT_PLAN.md`,
+  updated 2026-12-19): build the household-internal chat service modeled on the
+  in-app chat architecture Beloved uses, then move the family chat off
+  Nextcloud Talk completely. Preserve every existing feature: 1:1/group chats,
+  edits, deletes, reactions, @-mentions, polls, read markers/unread counts,
+  photos/files/voice notes, cards/games, ntfy/UnifiedPush notifications,
+  offline BLE mesh hand-off, Jarvis chat tool, and Guardian parent-child talk.
+  Improve the UI (clean room list and unread state, modern composer, message
+  grouping, reply/edit/reaction affordances, search, accessible mobile-first
+  controls, consistent loading/empty/error states). Migrate Talk history/media
+  per the open decision, run parity checks, switch all integrations, and retire
+  Talk routes/config. Decide open decisions 1–5 and guest decisions G1–G5.
+  Owner: new `chat` service + gateway + execution + ui + Android.
+- **Beloved out of chat and into its own parents-only app**: remove Beloved
+  from family-chat navigation, room lists, and messaging surfaces; keep its
+  E2EE private couple chat and couple features in a dedicated parent-only app
+  experience with its own entry point/layout and existing privacy boundaries;
+  verify children and guests cannot see or open it. Owner: ui + gateway.
 - Guest flow: `guest` role exists in identity with no permissions; the invite
   flow (single-use links, chat-only web app, guest↔child controls) is design
   only. Depends on: native chat decision. Owner: identity + chat.
@@ -222,6 +236,9 @@ captured positives/negatives. Owner: gateway + training box.
 
 ### Marriage & Beloved (gateway + ui)
 
+- Standalone parents-only Beloved app surface: cross-reference the Family
+  collaboration item; Beloved keeps its E2EE private chat and must not appear
+  in family chat, children's views, or guest views. Owner: ui + gateway.
 - Voice-accessible private briefings (Beloved content via the voice path,
   couple-only). Depends on: voice signatures (shipped). Owner: gateway.
 - Couple prayer/devotion plans: the daily-study plumbing exists

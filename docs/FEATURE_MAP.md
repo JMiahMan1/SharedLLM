@@ -83,7 +83,7 @@ disagree with this map, this map wins.
 | Feature | Status | Owning service(s) | Code / docs | Limitations |
 |---|---|---|---|---|
 | Family Hub page (Chat/Calls/Announce/Games/Create) | Implemented | ui | `pages/Family.tsx`; `docs/FAMILY_HUB.md` | — |
-| Family chat (text/voice/polls/reactions) | Implemented | execution, gateway | `handlers/talk.py`; `/api/communication/talk/*` | runs on Nextcloud Talk by design; native replacement proposed (`docs/FAMILY_CHAT_PLAN.md`) |
+| Family chat (text/voice/polls/reactions) | Implemented | execution, gateway | `handlers/talk.py`; `/api/communication/talk/*` | runs on Nextcloud Talk today; internal-chat replacement planned (`docs/FAMILY_CHAT_PLAN.md`) |
 | @Jarvis answers in chat | Implemented | execution, gateway | `talk.py` (Redis-claimed, room context) | — |
 | Typed chat envelope + post_card | Implemented | execution, ui | `_encode_envelope`, `EnvelopeBody.tsx` | — |
 | Admin identity switching in chat | Implemented | gateway | `SendAsSelector.tsx` | admin-only |
@@ -107,14 +107,15 @@ disagree with this map, this map wins.
 | Arcade live rooms / party rooms / TV stage cast | Implemented | gateway | `/api/arcade/live`, `/party/rooms`, `/tvs`, `/cast` | — |
 | Game encouragement notices | Implemented | gateway | `games_encouragements.py` (one warm line/day, quiet-hours aware) | — |
 | Guests | Partial | identity | `roles.py` (builtin `guest`, no permissions); `docs/ROLES.md` | guest chat/invite flow is design-only (`docs/FAMILY_CHAT_PLAN.md`) |
-| Native family chat (replace Talk) | Proposed | — | `docs/FAMILY_CHAT_PLAN.md` (planning, not started, 2026-11-28) | 5 phases; decisions 1–6 and G1–G5 open |
+| Native family chat (replace Talk) | Proposed | — | `docs/FAMILY_CHAT_PLAN.md` (planning, not started; updated 2026-12-19) | Internal household chat modeled on Beloved's in-app chat; preserve all Talk features + UI improvements; Beloved excluded; 6 phases; decisions 1–5 and G1–G5 open |
+| Beloved as its own parents-only app | Proposed | gateway, ui, identity | `docs/BELOVED.md`, `docs/FAMILY_CHAT_PLAN.md` | Remove Beloved from family chat surfaces; standalone parent-only app entry; existing E2EE private couple chat stays separate and invisible to children/guests |
 
 ## 5. Marriage & relationship support
 
 | Feature | Status | Owning service(s) | Code / docs | Limitations |
 |---|---|---|---|---|
-| Beloved couples page (Us/Days/Today/Notes/Dates/Just us) | Implemented | gateway, ui | `beloved.py`; `BelovedPage.tsx`; `docs/BELOVED.md` | couple-only; 404 for everyone else by design |
-| Private couple chat (E2EE, sealed records) | Implemented | gateway | `private_chat*.py` | server sees metadata only |
+| Beloved couples page (Us/Days/Today/Notes/Dates/Just us) | Implemented | gateway, ui | `beloved.py`; `BelovedPage.tsx`; `docs/BELOVED.md` | couple-only; 404 for everyone else by design; to become its own parents-only app and be removed from family chat |
+| Private couple chat (E2EE, sealed records) | Implemented | gateway | `private_chat*.py` | server sees metadata only; remains separate inside the Beloved app, not part of family chat |
 | Daily encouragements | Implemented | gateway | `beloved_encouragements.py` | once/day, quiet hours 22–07 |
 | Daily study (Calibre excerpt + Bible + local model) | Implemented | gateway | `beloved_studies.py`, `beloved_study_queue.py`, `beloved_catalog.py` | needs local model + Calibre; falls back to ordinary devotion |
 | Cycle support | Implemented | gateway, health | `_wife_cycle_support` (health `/cycle`, safe summary fields only) | wife opt-in; phase/tips only, never raw logs |
