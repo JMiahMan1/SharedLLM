@@ -375,7 +375,7 @@ export default function RavenOpsPanel() {
               const canConfirm = ['draft', 'discussing', 'awaiting_confirmation'].includes(status);
               const canCancel = !['cancelled', 'done', 'failed'].includes(status);
               const canDiscuss = ['draft', 'discussing', 'awaiting_confirmation'].includes(status);
-              const sourceMissionId = (plan.source as any)?.mission_id;
+              const sourceMissionId = plan.source?.mission_id;
               return (
                 <div key={plan.id} className="glass-card p-4 border-l-4 border-l-amber-500/50 min-w-0">
                   <button onClick={() => setSelectedPlanId(selected ? null : plan.id)} className="w-full text-left min-h-11">

@@ -166,6 +166,7 @@ import type {
   ArtifactFit,
   StorageUsage,
   SystemStorageUsage,
+  AdminFixPlan,
   RavenMission,
   WorkspaceAskMode,
   WorkspaceChat,
@@ -5917,48 +5918,53 @@ export const api = {
     return resp.data;
   },
 
-  async executeAdminRavenMission(id: number): Promise<{ status: string; message: string; plan?: any; deduped?: boolean }> {
+  async executeAdminRavenMission(id: number): Promise<{ status: string; message: string; plan?: AdminFixPlan; deduped?: boolean }> {
     // Plan-first: this creates a fix plan and does NOT start work.
     const resp = await apiClient.post(`/api/admin/raven/queue/${id}/execute`);
     return resp.data;
   },
 
-  async listAdminFixPlans(status?: string): Promise<any[]> {
+  async listAdminFixPlans(status?: string): Promise<AdminFixPlan[]> {
     const resp = await apiClient.get('/api/admin/fix-plans', { params: status ? { status } : {} });
     return resp.data?.plans ?? [];
   },
 
-  async getAdminFixPlan(planId: string): Promise<any> {
+  async getAdminFixPlan(planId: string): Promise<AdminFixPlan> {
     const resp = await apiClient.get(`/api/admin/fix-plans/${encodeURIComponent(planId)}`);
     return resp.data?.plan;
   },
 
-  async createAdminFixPlan(brief: string, title?: string): Promise<{ status: string; plan: any }> {
+  async createAdminFixPlan(brief: string, title?: string): Promise<{ status: string; plan: AdminFixPlan }> {
     const resp = await apiClient.post('/api/admin/fix-plans', { brief, title: title || undefined, source: { type: 'manual' } });
     return resp.data;
   },
 
-  async createAdminFixPlanFromMission(missionId: number): Promise<{ status: string; plan: any; deduped?: boolean }> {
+  async createAdminFixPlanFromMission(missionId: number): Promise<{ status: string; plan: AdminFixPlan; deduped?: boolean }> {
     const resp = await apiClient.post(`/api/admin/fix-plans/from-mission/${missionId}`);
     return resp.data;
   },
 
-  async discussAdminFixPlan(planId: string, content: string, kind: 'comment' | 'question' | 'answer' | 'note' = 'comment'): Promise<any> {
+  async discussAdminFixPlan(planId: string, content: string, kind: 'comment' | 'question' | 'answer' | 'note' = 'comment'): Promise<AdminFixPlan> {
     const resp = await apiClient.post(`/api/admin/fix-plans/${encodeURIComponent(planId)}/discuss`, { content, kind });
     return resp.data?.plan;
   },
 
-  async reviseAdminFixPlan(planId: string, patch: { brief?: string; title?: string; plan?: any; status?: string }): Promise<any> {
+  async reviseAdminFixPlan(planId: string, patch: { brief?: string; title?: string; plan?: AdminFixPlan['plan']; status?: string }): Promise<AdminFixPlan> {
     const resp = await apiClient.patch(`/api/admin/fix-plans/${encodeURIComponent(planId)}`, patch);
     return resp.data?.plan;
   },
 
-  async confirmAdminFixPlan(planId: string): Promise<{ status: string; plan: any; result?: any; mission?: any }> {
+  async confirmAdminFixPlan(planId: string): Promise<{
+    status: string;
+    plan: AdminFixPlan;
+    result?: { status?: string; message?: string; mission_id?: number; [key: string]: unknown };
+    mission?: RavenMission;
+  }> {
     const resp = await apiClient.post(`/api/admin/fix-plans/${encodeURIComponent(planId)}/confirm`, {});
     return resp.data;
   },
 
-  async cancelAdminFixPlan(planId: string, reason?: string): Promise<any> {
+  async cancelAdminFixPlan(planId: string, reason?: string): Promise<AdminFixPlan> {
     const resp = await apiClient.post(`/api/admin/fix-plans/${encodeURIComponent(planId)}/cancel`, { reason: reason || '' });
     return resp.data?.plan;
   },
