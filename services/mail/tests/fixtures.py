@@ -55,20 +55,19 @@ class FakeAdapter:
                 },
             ],
         }
-        self.details: dict[int, dict[str, Any]] = {
-            4: {
-                "uid": 4,
-                "subject": "Dinner plans",
-                "sender": "Robin <robin@mail.invalid>",
-                "date": "Mon, 20 Dec 2026 18:04:00 +0000",
-                "seen": False,
-                "flagged": False,
-                "size": 1042,
-                "text_body": "Should we do pasta or curry tonight?",
-                "html_body": "<p>Should we do <b>pasta</b> or curry?</p>",
-                "attachments": [],
-            },
+        detail = {
+            "uid": 4,
+            "subject": "Dinner plans",
+            "sender": "Robin <robin@mail.invalid>",
+            "date": "Mon, 20 Dec 2026 18:04:00 +0000",
+            "seen": False,
+            "flagged": False,
+            "size": 1042,
+            "text_body": "Should we do pasta or curry tonight?",
+            "html_body": "<p>Should we do <b>pasta</b> or curry?</p>",
+            "attachments": [],
         }
+        self.details: dict[int, dict[str, Any]] = {detail["uid"]: detail}
 
     def list_folders(self) -> list[dict[str, Any]]:
         return [dict(folder) for folder in self.folders]
