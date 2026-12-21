@@ -20,6 +20,8 @@ export default function WakeWordSection({
   entities, onChanged, entryId,
 }: { entities: HardwareEntity[]; onChanged?: () => void; entryId?: string | null }) {
   const info = wakeWordInfo(entities);
+  // Only whether this is an Echo matters to the fetch below; `info` is a fresh object every render.
+  const hasInfo = Boolean(info);
   const [available, setAvailable] = useState<WakeModelOption[] | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -28,7 +30,7 @@ export default function WakeWordSection({
     : [];
 
   useEffect(() => {
-    if (!entryId || !info) return;
+    if (!entryId || !hasInfo) return;
     let cancelled = false;
     apiClient.get('/api/homehub/wake-models').then((resp) => {
       if (cancelled) return;
@@ -36,7 +38,7 @@ export default function WakeWordSection({
       setAvailable(models as WakeModelOption[]);
     }).catch(() => { if (!cancelled) setAvailable([]); });
     return () => { cancelled = true; };
-  }, [entryId, info]);
+  }, [entryId, hasInfo]);
 
   if (!info) return null;
   const level = info.sensitivity?.state ?? '';
