@@ -421,6 +421,16 @@ class DeviceEntry:
     #: When this one device was archived (a device of an entry shared by many, a Matter node or a Cast device;
     #: device_archive.py), ISO time. A device of an archived entry is archived with it without this being set.
     archived_at: str | None = None
+    #: Hierarchical sub-categories, e.g. ["lighting", "recessed"].
+    sub_categories: list[str] = field(default_factory=list)
+    #: Cross-room logical groups (e.g. breaker/circuit names shared across rooms).
+    breaker_groups: list[str] = field(default_factory=list)
+    #: Portable/RV hardware: preserves stable identity across network changes.
+    nomadic: bool = False
+    #: Current connectivity profile for nomadic hardware (home_wifi/mobile_hotspot/rv_park_wifi/offline_local).
+    connectivity_profile: str | None = None
+    #: Allowed connectivity profiles for this nomadic device.
+    connectivity_profiles: list[str] = field(default_factory=list)
 
     @property
     def display_name(self) -> str:
@@ -476,6 +486,10 @@ class EntityEntry:
     #: The ``ENTITY_INFO_FIELDS`` the device itself reported, plus ``STATE_CONFIRMED`` once a driver published
     #: its state. Anything else in those fields came from the Home Assistant import and is only a hint.
     confirmed: list[str] = field(default_factory=list)
+    #: Hierarchical sub-categories, e.g. ["power", "main_panel"].
+    sub_categories: list[str] = field(default_factory=list)
+    #: Cross-room logical groups (e.g. breaker/circuit names shared across rooms).
+    breaker_groups: list[str] = field(default_factory=list)
 
     @property
     def domain(self) -> str:
@@ -501,6 +515,14 @@ class EntityEntry:
         return d
 
 
+#: Known area categories. "whole_house" is the house-wide scope (spans all rooms).
+AREA_CATEGORIES = ("room", "whole_house", "outdoor", "utility", "other")
+WHOLE_HOUSE_AREA_ID = "whole_house"
+
+#: Nomadic connectivity profiles for portable/RV hardware.
+CONNECTIVITY_PROFILES = ("home_wifi", "mobile_hotspot", "rv_park_wifi", "offline_local")
+
+
 @dataclass
 class Area:
     area_id: str
@@ -509,6 +531,12 @@ class Area:
     aliases: list[str] = field(default_factory=list)
     icon: str | None = None
     labels: list[str] = field(default_factory=list)
+    #: "room" (default) or "whole_house" for house-wide infrastructure spanning all rooms.
+    category: str = "room"
+    #: Hierarchical sub-categories, e.g. ["bathroom", "upstairs"].
+    sub_categories: list[str] = field(default_factory=list)
+    #: Cross-room logical groups (e.g. breaker/circuit names shared across rooms).
+    breaker_groups: list[str] = field(default_factory=list)
 
 
 @dataclass

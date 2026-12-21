@@ -301,6 +301,18 @@ class DeviceArchive:
     def _seen(self, kind: str, item_id: str) -> datetime:
         return self.last_contact(kind, item_id) or self.clock()
 
+    @staticmethod
+    def _is_nomadic_device(dev: DeviceEntry) -> bool:
+        # Nomadic/RV hardware may roam across home Wi-Fi, hotspot, RV park Wi-Fi, or offline/local.
+        # Subnet/profile transitions are expected; do not treat them as spurious offline/archive alarms.
+        if bool(getattr(dev, "nomadic", False)):
+            return True
+        profile = str(getattr(dev, "connectivity_profile", "") or "").strip().lower()
+        return profile in {"mobile_hotspot", "rv_park_wifi", "offline_local"}
+
+    def _entry_has_nomadic_device(self, entry: ConfigEntry) -> bool:
+        return any(self._is_nomadic_device(d) for d in self._devices_of(entry))
+
     def candidates(self, now: datetime | None = None) -> list[dict[str, Any]]:
         """What would be archived now (never anything answering, disabled, or already archived)."""
         now = now or self.clock()
@@ -314,11 +326,13 @@ class DeviceArchive:
                 if up is None or (now - up).total_seconds() < STARTUP_GRACE_S:
                     continue  # the shared entry itself is not (long enough) up: its devices cannot be judged
                 for dev in self._devices_of(entry):
-                    if dev.archived_at or dev.disabled_by:
+                    if dev.archived_at or dev.disabled_by or self._is_nomadic_device(dev):
                         continue
                     seen = self._seen("device", dev.id)
                     if seen <= cutoff:
                         out.append(self._view("device", dev.id, entry=entry, device=dev))
+                continue
+            if self._entry_has_nomadic_device(entry):
                 continue
             seen = self._seen("entry", entry.entry_id)
             if seen <= cutoff:

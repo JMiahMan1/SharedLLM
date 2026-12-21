@@ -30,6 +30,7 @@ RESTART_FIELDS: frozenset[str] = frozenset({"log_level"})
 #: ``PATCH /hub/devices/{device_id}``: what a device may be renamed, moved, labelled or hidden with.
 DEVICE_FIELDS: frozenset[str] = frozenset({
     "name_by_user", "aliases", "area_id", "labels", "hidden",
+    "sub_categories", "breaker_groups", "nomadic", "connectivity_profile", "connectivity_profiles",
 })
 
 #: ``PATCH /hub/entries/{entry_id}``: the title and the setup fields the entry already has.

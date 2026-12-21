@@ -269,6 +269,11 @@ def summary(runtime: Any, entry: ConfigEntry) -> dict[str, Any]:
         return {"id": d.id, "name": d.display_name, "original_name": d.name, "name_by_user": d.name_by_user,
                 "area_id": d.area_id, "manufacturer": d.manufacturer, "model": d.model,
                 "via_device_id": d.via_device_id,
+                "sub_categories": list(getattr(d, "sub_categories", []) or []),
+                "breaker_groups": list(getattr(d, "breaker_groups", []) or []),
+                "nomadic": bool(getattr(d, "nomadic", False)),
+                "connectivity_profile": getattr(d, "connectivity_profile", None),
+                "connectivity_profiles": list(getattr(d, "connectivity_profiles", []) or []),
                 "entities": sorted(e.entity_id for e in ents if e.device_id == d.id)}
 
     return {
@@ -449,6 +454,33 @@ def _not_kept(entry: ConfigEntry, changes: dict[str, Any]) -> list[str]:
 
 # -- devices ------------------------------------------------------------------------------
 
+def _clean_connectivity_profile(value: Any) -> str | None:
+    from services.homehub.core import CONNECTIVITY_PROFILES
+    if value is None or value == "":
+        return None
+    if not isinstance(value, str):
+        raise EntryError("connectivity_profile must be a string")
+    profile = value.strip().lower().replace("-", "_").replace(" ", "_")
+    if profile not in CONNECTIVITY_PROFILES:
+        raise EntryError(f"connectivity_profile must be one of: {', '.join(CONNECTIVITY_PROFILES)}")
+    return profile
+
+
+def _clean_connectivity_profiles(value: Any) -> list[str]:
+    if value is None:
+        return []
+    if not isinstance(value, list):
+        raise EntryError("connectivity_profiles is a list of profile names")
+    out: list[str] = []
+    seen: set[str] = set()
+    for item in value:
+        p = _clean_connectivity_profile(item)
+        if p and p not in seen:
+            seen.add(p)
+            out.append(p)
+    return out
+
+
 def update_device(runtime: Any, device_id: str, body: dict[str, Any]) -> dict[str, Any]:
     """``{"name_by_user"?: str|null, "aliases"?: [str], "area_id"?: str|null, "labels"?: [label ids], "hidden"?: bool}``.
 
@@ -487,6 +519,20 @@ def update_device(runtime: Any, device_id: str, body: dict[str, Any]) -> dict[st
             dev.area_id = found
     if labels is not None:
         dev.labels = labels
+    if "sub_categories" in body:
+        dev.sub_categories = _clean_str_list(body.get("sub_categories"), "sub_categories")
+    if "breaker_groups" in body:
+        dev.breaker_groups = _clean_str_list(body.get("breaker_groups"), "breaker_groups", limit=80)
+    if "nomadic" in body:
+        if not isinstance(body["nomadic"], bool):
+            raise EntryError("nomadic must be true or false")
+        dev.nomadic = body["nomadic"]
+    if "connectivity_profiles" in body:
+        dev.connectivity_profiles = _clean_connectivity_profiles(body.get("connectivity_profiles"))
+    if "connectivity_profile" in body:
+        dev.connectivity_profile = _clean_connectivity_profile(body.get("connectivity_profile"))
+        if dev.connectivity_profile and dev.connectivity_profile not in dev.connectivity_profiles:
+            dev.connectivity_profiles = [*dev.connectivity_profiles, dev.connectivity_profile]
     runtime.store.save_device(dev)
     hub.bus.fire("device_registry_updated", {"action": "update", "device_id": dev.id})
     if dev.area_id:
@@ -509,7 +555,10 @@ def update_device(runtime: Any, device_id: str, body: dict[str, Any]) -> dict[st
             hub.states.set(eid, st.state, attrs)
     return {"id": dev.id, "name": dev.display_name, "name_by_user": dev.name_by_user, "aliases": list(dev.aliases),
             "area_id": dev.area_id, "labels": list(dev.labels), "hidden": bool(dev.hidden_by),
-            "hidden_by": dev.hidden_by}
+            "hidden_by": dev.hidden_by, "sub_categories": list(getattr(dev, "sub_categories", []) or []),
+            "breaker_groups": list(getattr(dev, "breaker_groups", []) or []), "nomadic": bool(getattr(dev, "nomadic", False)),
+            "connectivity_profile": getattr(dev, "connectivity_profile", None),
+            "connectivity_profiles": list(getattr(dev, "connectivity_profiles", []) or [])}
 
 
 def _delete_row(store: Any, table: str, column: str, key: str) -> None:
@@ -669,15 +718,41 @@ async def _remove_matter_node(runtime: Any, entry: ConfigEntry, dev: DeviceEntry
 # A hub that never imported anything starts with no areas; these make and keep them. The Home Assistant import
 # may also have brought some (names a person gave): they are edited the same way.
 
+def _clean_str_list(value: Any, field: str, *, limit: int = 60, max_items: int = 32) -> list[str]:
+    if value is None:
+        return []
+    if not isinstance(value, list) or not all(isinstance(x, str) for x in value):
+        raise EntryError(f"{field} is a list of strings")
+    out: list[str] = []
+    seen: set[str] = set()
+    for item in value:
+        name = item.strip()
+        if not name:
+            continue
+        if len(name) > limit:
+            raise EntryError(f"{field} entries must be <= {limit} characters")
+        key = name.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(name)
+        if len(out) > max_items:
+            raise EntryError(f"{field} has too many entries (max {max_items})")
+    return out
+
+
 def _area_view(area: Area) -> dict[str, Any]:
     return {"area_id": area.area_id, "name": area.name, "aliases": list(area.aliases), "icon": area.icon,
-            "floor_id": area.floor_id, "labels": list(area.labels)}
+            "floor_id": area.floor_id, "labels": list(area.labels), "category": getattr(area, "category", "room") or "room",
+            "sub_categories": list(getattr(area, "sub_categories", []) or []),
+            "breaker_groups": list(getattr(area, "breaker_groups", []) or [])}
 
 
 def _area_fields(body: dict[str, Any], runtime: Any) -> dict[str, Any]:
     from services.homehub import registries
+    from services.homehub.core import AREA_CATEGORIES
 
-    unknown = sorted(set(body) - {"name", "aliases", "icon", "floor_id", "labels"})
+    unknown = sorted(set(body) - {"name", "aliases", "icon", "floor_id", "labels", "category", "sub_categories", "breaker_groups"})
     if unknown:
         raise EntryError(f"An area cannot have {', '.join(unknown)}")
     out: dict[str, Any] = {}
@@ -698,6 +773,17 @@ def _area_fields(body: dict[str, Any], runtime: Any) -> dict[str, Any]:
         registries.check_floor(runtime, out["floor_id"])
     if "labels" in body:
         out["labels"] = registries.clean_label_ids(runtime, body["labels"])
+    if "category" in body:
+        cat = str(body.get("category") or "").strip().lower().replace(" ", "_").replace("-", "_") or "room"
+        if cat == "house":
+            cat = "whole_house"
+        if cat not in AREA_CATEGORIES:
+            raise EntryError(f"category must be one of: {', '.join(AREA_CATEGORIES)} (or 'house')")
+        out["category"] = cat
+    if "sub_categories" in body:
+        out["sub_categories"] = _clean_str_list(body.get("sub_categories"), "sub_categories")
+    if "breaker_groups" in body:
+        out["breaker_groups"] = _clean_str_list(body.get("breaker_groups"), "breaker_groups", limit=80)
     return out
 
 

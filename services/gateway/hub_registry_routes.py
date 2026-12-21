@@ -26,7 +26,7 @@ _ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
 #: Per registry: the hub path, the word for a missing one, and the fields a change may carry.
 _KINDS: dict[str, tuple[str, str, tuple[str, ...]]] = {
-    "areas": ("/hub/areas", "area", ("name", "aliases", "icon", "floor_id", "labels")),
+    "areas": ("/hub/areas", "area", ("name", "aliases", "icon", "floor_id", "labels", "category", "sub_categories", "breaker_groups")),
     "floors": ("/hub/floors", "floor", ("name", "level", "icon", "aliases")),
     "labels": ("/hub/labels", "label", ("name", "color", "icon", "description")),
     "zones": ("/hub/zones", "zone", ("name", "latitude", "longitude", "radius", "passive", "icon", "important",
@@ -34,7 +34,9 @@ _KINDS: dict[str, tuple[str, str, tuple[str, ...]]] = {
     "persons": ("/hub/persons", "person", ("name", "jarvis_user", "device_trackers")),
     "network_devices": ("/hub/network_devices", "device", ("mac", "name", "user_id", "device_type",
                                                           "notify_on_arrival", "notify_on_departure",
-                                                          "email_on_arrival", "email_on_departure")),
+                                                          "email_on_arrival", "email_on_departure",
+                                                          "area_id", "sub_categories", "breaker_groups")),
+    "breaker_groups": ("/hub/breaker_groups", "breaker group", ("name", "description", "icon", "sub_categories", "breaker_groups", "areas")),
 }
 
 
