@@ -680,7 +680,7 @@ def _read_prefix_len(local: str) -> int | None:
         return None
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
-        for ifname, _index in socket.if_nameindex():
+        for _index, ifname in socket.if_nameindex():
             ifreq = struct.pack("256s", ifname.encode("utf-8")[:15])
             try:
                 addr_reply = fcntl.ioctl(sock.fileno(), 0x8915, ifreq)   # SIOCGIFADDR
