@@ -323,6 +323,7 @@ _ARCHIVE_KINDS = ("entry", "device")
 
 
 def _archive_target(body: dict[str, Any]) -> dict[str, str]:
+    body = _only({"kind", "id"}, body, "an archive target")
     kind, item_id = body.get("kind"), body.get("id")
     if kind not in _ARCHIVE_KINDS or not isinstance(item_id, str) or not _REGISTRY_ID.match(item_id):
         raise HTTPException(status_code=400, detail='Say what to act on: {"kind": "entry" or "device", "id"}')
