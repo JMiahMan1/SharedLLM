@@ -103,9 +103,9 @@ async function details(page: Page, conversation: RegExp) {
   return sheet;
 }
 
-async function check(page: Page, info: TestInfo, run: Run, where: string): Promise<void> {
+async function check(page: Page, info: TestInfo, run: Run, where: string, root: Locator = page.getByRole('dialog').last()): Promise<void> {
   await settle(page);
-  run.found.push(...await screenFindings(page, page.getByRole('dialog').last(), where));
+  run.found.push(...await screenFindings(page, root, where));
   await shot(page, info, where.replace(/\W+/g, '-'));
 }
 
@@ -194,15 +194,38 @@ test.describe('chat home-screen shortcuts on every form factor', () => {
     await nativeStandIn(page);
     const PASSWORD = 'a long shared sentence';
     // A beloved chat this phone can unlock, so the standalone /beloved page
-    // loads past its lock screen. Answer this route before open() registers
-    // its own (dummy-crypto) status route.
+    // loads past its lock screen. Build real crypto secrets, then register the
+    // status override AFTER open() because Playwright matches routes LIFO (last
+    // registered wins) and open() registers its own dummy-crypto status route.
     const secrets = await newChatSecrets(PASSWORD);
-    await page.route('/api/private-chat/status', async (route: Route) => {
-      return route.fulfill({ json: { eligible: true, reason: null, min_iterations: 600000, partners: [{ username: 'robin', display_name: 'Robin' }],
-        chats: [{ token: PRIVATE, members: ['parent', 'robin'], partner: 'robin', partner_name: 'Robin', created_by: 'robin',
-          created_at: SEC - 86400, version: 2, kdf: secrets.kdf, wrapped_key: secrets.wrapped_key, verifier: secrets.verifier, beloved: true }] } });
-    });
     const run = await open(page, true, true);
+    const chat = { token: PRIVATE, members: ['parent', 'robin'], partner: 'robin', partner_name: 'Robin', created_by: 'robin',
+      created_at: SEC - 86400, version: 2, kdf: secrets.kdf, wrapped_key: secrets.wrapped_key, verifier: secrets.verifier, beloved: true };
+    await page.route('**/api/private-chat/status', async (route: Route) => {
+      return route.fulfill({ json: { eligible: true, reason: null, min_iterations: 600000, partners: [{ username: 'robin', display_name: 'Robin' }], chats: [chat] } });
+    });
+    // The standalone /beloved page reads Beloved and private-chat endpoints on
+    // load/unlock. Mock them so run.mocks.unmocked stays empty (LIFO: register
+    // after open() so these win over mockHome's catch-all).
+    await page.route(new RegExp(`/api/private-chat/chats/${PRIVATE}(?:/|$|\\?)`), async (route: Route) => {
+      const req = route.request();
+      const p = new URL(req.url()).pathname;
+      // The fresh chat record (LockScreen fetches it before unlocking).
+      if (p === `/api/private-chat/chats/${PRIVATE}` && req.method() === 'GET') return route.fulfill({ json: chat });
+      if (p.endsWith('/seen')) return route.fulfill({ json: { shared: false, notified: false } });
+      if (p.endsWith('/activity')) return route.fulfill({ json: { me: 'parent', activity: [] } });
+      if (p.endsWith('/prefs')) return route.fulfill({ json: { share_activity: true, encouragements: true, encourage_hour: 19, devotion_reminders: true, devotion_hour: 8, feature_reminders: true, cycle_support: false } });
+      if (p.endsWith('/cycle-support')) return route.fulfill({ json: { available: false } });
+      if (p.endsWith('/study-sources')) return route.fulfill({ json: { enabled: false, books: [], chapter_index: 0, updated_at: SEC } });
+      if (p.endsWith('/calibre-books')) return route.fulfill({ json: { available: false, books: [], reason: 'Calibre is not available right now.' } });
+      if (p.endsWith('/study/today')) return route.fulfill({ json: { study: null, enabled: false, books_count: 0 } });
+      // The records list (GET /beloved) and any other record route.
+      if (req.method() === 'GET') return route.fulfill({ json: { me: 'parent', records: [], children: [], couple: [
+        { username: 'parent', display_name: 'Parent', avatar: null, family_role: 'father', me: true },
+        { username: 'robin', display_name: 'Robin', avatar: null, family_role: 'mother', me: false },
+      ] } });
+      return route.fulfill({ json: {} });
+    });
     if (PRODUCTION_BUILD) {
       await page.goto('/beloved');
       await expect(page.getByTestId('private-lock')).toBeVisible();
@@ -217,15 +240,15 @@ test.describe('chat home-screen shortcuts on every form factor', () => {
     await page.getByTestId('private-password').fill(PASSWORD);
     await page.getByTestId('private-unlock').click();
     await expect(page.getByTestId('beloved')).toBeVisible();
-    const offered = (await page.evaluate(() => window.__offered ?? [])) as Array<Record<string, string>>;
-    expect(offered.map((o) => o.id)).toContain(`chat:${PRIVATE}:beloved`);
+    await expect.poll(() => page.evaluate(() => (window.__offered ?? []).map((o: Record<string, unknown>) => o.id))).toContain(`chat:${PRIVATE}:beloved`);
     // Pin the standalone Beloved shortcut: the spouse's picture, opens /beloved.
     await page.getByTestId('beloved-home-shortcut').click();
     await expect.poll(() => page.evaluate(() => window.__pinned?.length ?? 0)).toBe(1);
     const pinned = (await page.evaluate(() => window.__pinned![0])) as Record<string, string>;
     expect(pinned).toMatchObject({ id: `chat:${PRIVATE}:beloved`, label: 'Beloved', path: '/beloved' });
-    await check(page, info, run, 'beloved shortcut in the app');
+    expect(Buffer.from(pinned.icon, 'base64').subarray(1, 4).toString()).toBe('PNG');
     await expect(page.getByText('Added to home screen')).toBeVisible();
+    await check(page, info, run, 'beloved shortcut in the app', page.getByTestId('beloved'));
     // Opening that page is the lock screen.
     await page.goto(pinned.path);
     await expect(page.getByTestId('private-lock')).toBeVisible();
