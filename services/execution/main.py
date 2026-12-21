@@ -2784,6 +2784,29 @@ async def _announce_fan_out(req: AnnouncementRequest, person: dict | None = None
     targets = list(dict.fromkeys(targets))
     log.info(f"[announce] fan-out user={ctx.user} person={(person or {}).get('username')} "
              f"targets={targets} skipped={skipped}")
+
+    # Quiet hours: hold non-emergency spoken announcements until morning. The
+    # phone push still goes through (it is silent until the person looks), and
+    # emergency_bypass (safety alerts) always speaks.
+    from services.common import quiet_hours as qh
+    from services.common.http import get_client
+
+    try:
+        async with get_client() as client:
+            settings = await qh.fetch_settings(client)
+    except Exception as e:  # Identity down: degrade to the default window
+        log.info(f"[announce] quiet-hours settings unavailable: {e}")
+        settings = {}
+    person_name = (person or {}).get("username") or ctx.user
+    room = req.rooms[0] if req.rooms else None
+    if qh.is_quiet_hours(settings=settings, person=person_name, room=room,
+                         emergency_bypass=bool(req.emergency_bypass)):
+        skipped = list(dict.fromkeys(
+            [at.label(e, by_state) for e in targets] + skipped))
+        targets_for_speech: list[str] = []
+    else:
+        targets_for_speech = targets
+
     pushed = None
     if person is not None and await _announce_push(ctx, person, req.message):
         pushed = person["name"]
@@ -2800,13 +2823,71 @@ async def _announce_fan_out(req: AnnouncementRequest, person: dict | None = None
             log.error(f"[announce] {eid} failed: {e}")
             return _fail(str(e), "announce")
 
-    results = await asyncio.gather(*(one(eid, i == 0) for i, eid in enumerate(targets)))
-    done = [at.label(eid, by_state) for eid, r in zip(targets, results, strict=True) if r.status == "SUCCESS"]
+    results = await asyncio.gather(*(one(eid, i == 0) for i, eid in enumerate(targets_for_speech)))
+    done = [at.label(eid, by_state) for eid, r in zip(targets_for_speech, results, strict=True) if r.status == "SUCCESS"]
     failed = [(at.label(eid, by_state), (r.message or "failed").removeprefix("Announcement failed: "))
-              for eid, r in zip(targets, results, strict=True) if r.status != "SUCCESS"]
+              for eid, r in zip(targets_for_speech, results, strict=True) if r.status != "SUCCESS"]
     message = at.summary(done, failed, skipped, pushed)
     detail = {"announced": done, "failed": [n for n, _ in failed], "skipped": skipped, "pushed_to": pushed,
               "targets": targets}
+
+    # Durable, bounded retry outbox for missed targets (best effort: never fails
+    # the announcement). Failed/offline targets are recorded once and retried
+    # after a configurable backoff; targets still unreachable after the retry
+    # produce a "these rooms missed the announcement" digest to the parent.
+    from services.common import quiet_hours as qh
+    from services.execution import announce_outbox as outbox
+
+    r = None
+    try:
+        from redis.asyncio import Redis
+
+        from services.config import REDIS_URL as _OUTBOX_REDIS_URL
+        r = Redis.from_url(_OUTBOX_REDIS_URL, decode_responses=True)
+
+        announce_id = outbox.new_id()
+        try:
+            backoff_s = int(settings.get("announce_retry_backoff_s") or outbox.DEFAULT_BACKOFF_S)
+        except (TypeError, ValueError):
+            backoff_s = outbox.DEFAULT_BACKOFF_S
+
+        async def retry_one(_aid: str, target: dict[str, Any]) -> bool:
+            sub = req.model_copy(update={"entity_id": target["entity_id"], "device_name": None,
+                                         "entity_ids": None, "rooms": None, "group_id": None,
+                                         "person": None, "everywhere": False, "save_path": None})
+            res = await _announce_one(sub)
+            return res.status == "SUCCESS"
+
+        async def deliver_digest(_aid: str, missed_targets: list[dict[str, Any]],
+                                 emergency_bypass: bool) -> None:
+            if not emergency_bypass and qh.is_quiet_hours(settings=settings, person=ctx.user):
+                return  # respect quiet hours for the digest too
+            from services.common import notify
+            names = [t.get("label") for t in missed_targets if t.get("label")]
+            body = ("Announcement could not play on " + at._join(names) + "."
+                    if names else "Announcement could not play on any of the requested speakers.")
+            await notify.send(notify.notice(ctx.user, "home", "Announcement not delivered", body,
+                                            link=notify.link("family", tab="announce"),
+                                            audience="parents"))
+
+        await outbox.process_outbox(r, retry_one=retry_one, deliver_digest=deliver_digest)
+        missed = []
+        for eid in targets:
+            label = at.label(eid, by_state)
+            if label in done:
+                continue  # idempotent: already delivered, never recorded as missed
+            why = next((w for n, w in failed if n == label),
+                       "offline" if label in skipped else "not delivered")
+            missed.append({"entity_id": eid, "label": label, "why": why})
+        if missed:
+            await outbox.record_missed(r, announce_id, missed, backoff_s,
+                                       emergency_bypass=bool(req.emergency_bypass))
+    except Exception as e:
+        log.info(f"[announce] outbox unavailable: {e}")
+    finally:
+        if r is not None:
+            await r.aclose()
+
     if done or pushed:
         return ExecutionResult(status="SUCCESS", message=message, service="announce", detail=detail)
     return ExecutionResult(status="FAILURE", message=message, service="announce", detail=detail)

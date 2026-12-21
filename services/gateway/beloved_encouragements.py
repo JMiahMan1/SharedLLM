@@ -104,8 +104,11 @@ class CoupleFacts:
 
 
 def in_quiet_hours(now: float, tz: ZoneInfo) -> bool:
-    local = datetime.fromtimestamp(now, tz)
-    return local.hour >= QUIET_START or local.hour < QUIET_END
+    """Quiet hours per the shared household rule (services/common/quiet_hours.py):
+    the configured window, default 10 PM to 7 AM."""
+    from services.common import quiet_hours
+
+    return quiet_hours.is_quiet_hours(now=now, tz=tz)
 
 
 def _in_encourage_hour(now: float, tz: ZoneInfo, hour: int) -> bool:

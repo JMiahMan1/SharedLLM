@@ -303,3 +303,88 @@ async def test_model_search_lists_reachable_players_first_without_sensors_or_dea
     # The UI's route is unchanged: every match, in the old order.
     ui = await exec_main.execute_entity_search(EntitySearchRequest(user_context=CTX, query="room b tv"))
     assert {"media_player.room_b_tv", "media_player.room_b_tv_2"} <= {e["entity_id"] for e in ui.detail["entities"]}
+
+
+# -- quiet hours ------------------------------------------------------------------------------------------------------
+
+@pytest.mark.asyncio
+async def test_quiet_hours_hold_a_non_emergency_announcement_but_push_the_phone(monkeypatch):
+    """In quiet hours a non-emergency announcement is not spoken, but the phone push still goes."""
+    calls: list[str] = []
+    pushes: list[str] = []
+
+    async def one(req):
+        calls.append(req.entity_id)
+        return ExecutionResult(status="SUCCESS", message="ok", service="announce")
+
+    async def routing_index(ha_url, ha_token, purpose):
+        return _idx()
+
+    async def person_lookup(name):
+        return {"username": "alex", "name": "Alex", "devices": [
+            {"kind": "speaker", "label": "Room A Speaker",
+             "entity_ids": ["media_player.room_a_sat_speaker"]},
+        ]}
+
+    async def push(ctx, person, message):
+        pushes.append(person["name"])
+        return True
+
+    monkeypatch.setattr(exec_main, "_announce_one", one)
+    monkeypatch.setattr(exec_main.hardware_router, "hub_pair", lambda ctx: (HUB, "t"))
+    monkeypatch.setattr(exec_main.ha_health, "is_down", lambda url: False)
+    monkeypatch.setattr("services.execution.capability_index.routing_index", routing_index)
+    monkeypatch.setattr(exec_main.ha_client, "get_states", AsyncMock(return_value=STATES))
+    monkeypatch.setattr(exec_main, "_announce_person_lookup", person_lookup)
+    monkeypatch.setattr(exec_main, "_announce_push", push)
+    monkeypatch.setattr("services.common.quiet_hours.is_quiet_hours",
+                        lambda *a, **k: not k.get("emergency_bypass", False))
+
+    result = await exec_main.execute_announce(AnnouncementRequest(
+        user_context=CTX, message="Dinner", person="alex"))
+
+    assert calls == []  # nothing spoken in quiet hours
+    assert pushes == ["Alex"]  # the phone push still goes through
+    assert result.status == "SUCCESS"
+    assert result.detail["skipped"] == ["Room A Speaker"]
+
+
+@pytest.mark.asyncio
+async def test_emergency_bypass_announcement_speaks_in_quiet_hours(monkeypatch):
+    """emergency_bypass=True always speaks, even in quiet hours."""
+    calls: list[str] = []
+    pushes: list[str] = []
+
+    async def one(req):
+        calls.append(req.entity_id)
+        return ExecutionResult(status="SUCCESS", message="ok", service="announce")
+
+    async def routing_index(ha_url, ha_token, purpose):
+        return _idx()
+
+    async def person_lookup(name):
+        return {"username": "alex", "name": "Alex", "devices": [
+            {"kind": "speaker", "label": "Room A Speaker",
+             "entity_ids": ["media_player.room_a_sat_speaker"]},
+        ]}
+
+    async def push(ctx, person, message):
+        pushes.append(person["name"])
+        return True
+
+    monkeypatch.setattr(exec_main, "_announce_one", one)
+    monkeypatch.setattr(exec_main.hardware_router, "hub_pair", lambda ctx: (HUB, "t"))
+    monkeypatch.setattr(exec_main.ha_health, "is_down", lambda url: False)
+    monkeypatch.setattr("services.execution.capability_index.routing_index", routing_index)
+    monkeypatch.setattr(exec_main.ha_client, "get_states", AsyncMock(return_value=STATES))
+    monkeypatch.setattr(exec_main, "_announce_person_lookup", person_lookup)
+    monkeypatch.setattr(exec_main, "_announce_push", push)
+    monkeypatch.setattr("services.common.quiet_hours.is_quiet_hours",
+                        lambda *a, **k: not k.get("emergency_bypass", False))
+
+    result = await exec_main.execute_announce(AnnouncementRequest(
+        user_context=CTX, message="Dinner", person="alex", emergency_bypass=True))
+
+    assert calls == ["media_player.room_a_sat_speaker"]  # emergency bypass speaks
+    assert pushes == ["Alex"]
+    assert result.status == "SUCCESS"
