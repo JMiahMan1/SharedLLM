@@ -23755,6 +23755,117 @@ async def select_homehub_wake_models(entry_id: str, request: Request):
     return {"status": "SUCCESS", **answer}
 
 
+@app.get("/api/homehub/wake-calibration/{entry_id}")
+async def get_homehub_wake_calibration(entry_id: str, request: Request):
+    """Wake word calibration data for one Hassmic Echo: sensitivity, per-model tuning previews, detections (admin)."""
+    await _require_admin(request)
+    try:
+        from services.gateway import automation_routes
+
+        status, body = await automation_routes._hub("GET", f"/hub/echoes/{entry_id}/wake_calibration")
+    except Exception as e:
+        return JSONResponse(status_code=502, content={"status": "FAILURE", "message": f"HomeHub unreachable: {type(e).__name__}"})
+    if status != 200 or not isinstance(body, dict):
+        return JSONResponse(status_code=status if status in (400, 404) else 502,
+                            content={"status": "FAILURE", "message": _hub_reason(body) or f"HomeHub answered {status}"})
+    return {"status": "SUCCESS", **body}
+
+
+@app.post("/api/homehub/wake-calibration/{entry_id}/test")
+async def start_homehub_wake_calibration_test(entry_id: str, request: Request):
+    """Start a bounded wake word calibration test for one Echo (admin)."""
+    await _require_admin(request)
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    if not isinstance(body, dict):
+        return JSONResponse(status_code=400, content={"status": "FAILURE", "message": "the body must be a JSON object"})
+    payload = {"seconds": body["seconds"]} if body.get("seconds") is not None else {}
+    try:
+        from services.gateway import automation_routes
+
+        status, answer = await automation_routes._hub(
+            "POST", f"/hub/echoes/{entry_id}/wake_calibration/test", json=payload
+        )
+    except Exception as e:
+        return JSONResponse(status_code=502, content={"status": "FAILURE", "message": f"HomeHub unreachable: {type(e).__name__}"})
+    if status != 200 or not isinstance(answer, dict):
+        return JSONResponse(status_code=status if status in (400, 404, 409) else 502,
+                            content={"status": "FAILURE", "message": _hub_reason(answer) or f"HomeHub answered {status}"})
+    return {"status": "SUCCESS", **answer}
+
+
+@app.get("/api/homehub/wake-calibration/{entry_id}/test")
+async def get_homehub_wake_calibration_test(entry_id: str, request: Request):
+    """The running or last wake word calibration test for one Echo (admin)."""
+    await _require_admin(request)
+    try:
+        from services.gateway import automation_routes
+
+        status, body = await automation_routes._hub("GET", f"/hub/echoes/{entry_id}/wake_calibration/test")
+    except Exception as e:
+        return JSONResponse(status_code=502, content={"status": "FAILURE", "message": f"HomeHub unreachable: {type(e).__name__}"})
+    if status != 200 or not isinstance(body, dict):
+        return JSONResponse(status_code=status if status in (400, 404) else 502,
+                            content={"status": "FAILURE", "message": _hub_reason(body) or f"HomeHub answered {status}"})
+    return {"status": "SUCCESS", **body}
+
+
+@app.post("/api/homehub/wake-calibration/{entry_id}/test/stop")
+async def stop_homehub_wake_calibration_test(entry_id: str, request: Request):
+    """End a running wake word calibration test for one Echo at once (admin, idempotent)."""
+    await _require_admin(request)
+    try:
+        from services.gateway import automation_routes
+
+        status, body = await automation_routes._hub("POST", f"/hub/echoes/{entry_id}/wake_calibration/test/stop")
+    except Exception as e:
+        return JSONResponse(status_code=502, content={"status": "FAILURE", "message": f"HomeHub unreachable: {type(e).__name__}"})
+    if status != 200 or not isinstance(body, dict):
+        return JSONResponse(status_code=status if status in (400, 404) else 502,
+                            content={"status": "FAILURE", "message": _hub_reason(body) or f"HomeHub answered {status}"})
+    return {"status": "SUCCESS", **body}
+
+
+@app.post("/api/homehub/wake-calibration/{entry_id}/apply")
+async def apply_homehub_wake_calibration(entry_id: str, request: Request):
+    """Apply a chosen sensitivity and/or model set to one Echo, with a readback (admin)."""
+    await _require_admin(request)
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    if not isinstance(body, dict):
+        return JSONResponse(status_code=400, content={"status": "FAILURE", "message": "the body must be a JSON object"})
+    sensitivity = body.get("sensitivity")
+    models = body.get("models")
+    if sensitivity is not None and not isinstance(sensitivity, str):
+        return JSONResponse(status_code=400, content={"status": "FAILURE", "message": "sensitivity must be a string"})
+    if models is not None and not isinstance(models, list):
+        return JSONResponse(status_code=400, content={"status": "FAILURE", "message": "models must be a list"})
+    if sensitivity is None and models is None:
+        return JSONResponse(status_code=400, content={"status": "FAILURE",
+                                                       "message": "choose a sensitivity, a set of models, or both"})
+    payload: dict = {}
+    if sensitivity is not None:
+        payload["sensitivity"] = sensitivity
+    if models is not None:
+        payload["models"] = models
+    try:
+        from services.gateway import automation_routes
+
+        status, answer = await automation_routes._hub(
+            "POST", f"/hub/echoes/{entry_id}/wake_calibration/apply", json=payload
+        )
+    except Exception as e:
+        return JSONResponse(status_code=502, content={"status": "FAILURE", "message": f"HomeHub unreachable: {type(e).__name__}"})
+    if status != 200 or not isinstance(answer, dict):
+        return JSONResponse(status_code=status if status in (400, 404, 409) else 502,
+                            content={"status": "FAILURE", "message": _hub_reason(answer) or f"HomeHub answered {status}"})
+    return {"status": "SUCCESS", **answer}
+
+
 @app.post("/api/media/audiobookshelf/users/tokens")
 async def issue_abs_user_tokens(request: Request):
     """Give members their own Audiobookshelf token, from the household's admin one.

@@ -1055,6 +1055,10 @@ export const server = setupServer(
     breakdown: { home_assistant: { chunks: 500, documents: 200 }, notes: { chunks: 200, documents: 50 } }
   })),
   http.get('/api/storage/collection/:name', () => HttpResponse.json({ items: [] })),
+  // Wake word calibration (the Echo's device page): no calibration data by default, so the section stays
+  // quiet; a test that needs it answers the endpoint itself.
+  http.get('/api/homehub/wake-calibration/:entryId', () => HttpResponse.json({ status: 'SUCCESS', calibration: null })),
+
   // Media groups / light groups / light patterns
   http.get('/api/homehub/light_groups', () => HttpResponse.json({ groups: [], lights: [], areas: [] })),
   http.get('/api/groups/patterns', () => HttpResponse.json({ patterns: [] })),
