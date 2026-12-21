@@ -106,6 +106,9 @@ registerPlugin(CommsPlugin.class);
         applyOverLockScreen();
         SelfUpdate.maybeContinue(this, getIntent());
         maybeOpenPath(getIntent());
+        if (savedInstanceState == null) {
+            maybeOpenDefaultStartRoute(getIntent());
+        }
         // Signed in already: keep notifications flowing.
         PushService.start(this);
         // Put the local timer alarms back and flush any callbacks queued while
@@ -189,6 +192,28 @@ registerPlugin(CommsPlugin.class);
                 .show();
         } catch (Exception e) {
             Toast.makeText(this, "Could not ask for confirmation", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    /** Flavor-configured default route for standalone split APKs (e.g. beloved/family). */
+    private void maybeOpenDefaultStartRoute(Intent intent) {
+        if (intent == null || getBridge() == null) return;
+        if (intent.getBooleanExtra(EXTRA_SECTION_OPENED, false)) return;
+        if (intent.hasExtra(PushNotifier.EXTRA_OPEN_PATH)) return;
+        android.net.Uri data = intent.getData();
+        if (data != null && data.toString().startsWith(DeepLink.OPEN_URI_PREFIX + "/")) return;
+        String route;
+        try {
+            route = getString(R.string.jarvis_default_start_route);
+        } catch (Exception ignored) {
+            return;
+        }
+        if (route == null) return;
+        route = route.trim();
+        if (route.isEmpty() || !route.startsWith("/")) return;
+        com.getcapacitor.PluginHandle handle = getBridge().getPlugin("ChatNotify");
+        if (handle != null && handle.getInstance() instanceof PushPlugin) {
+            ((PushPlugin) handle.getInstance()).open(route);
         }
     }
 

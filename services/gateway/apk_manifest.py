@@ -10,6 +10,7 @@ Pure stdlib (`zipfile` + `struct`) so it runs anywhere the gateway does.
 """
 import hashlib
 import logging
+import re
 import struct
 import zipfile
 from pathlib import Path
@@ -25,6 +26,28 @@ TYPE_STRING = 0x03
 # client, so cache on (path, mtime, size) rather than re-opening a 12MB zip.
 # Values are version info dicts, digest strings, or None.
 _cache: dict[tuple, object] = {}
+
+# APK flavor naming. "full" keeps the legacy filename for backward compat.
+APK_FILENAME = "jarvis-os.apk"
+LEGACY_APK_NAME = "app-debug.apk"
+DEFAULT_APK_FLAVOR = "full"
+_APK_FLAVOR_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
+
+
+def normalize_apk_flavor(value: object) -> str:
+    """Return a safe APK flavor slug, falling back to the default flavor."""
+    flavor = str(value or DEFAULT_APK_FLAVOR).strip().lower()
+    if not _APK_FLAVOR_RE.fullmatch(flavor):
+        return DEFAULT_APK_FLAVOR
+    return flavor
+
+
+def apk_filename_for_flavor(flavor: object) -> str:
+    """On-disk/download filename for an APK flavor (full keeps legacy name)."""
+    name = normalize_apk_flavor(flavor)
+    if name == DEFAULT_APK_FLAVOR:
+        return APK_FILENAME
+    return f"jarvis-os-{name}.apk"
 
 
 def _read_string_pool(data: bytes, chunk_start: int) -> list[str]:

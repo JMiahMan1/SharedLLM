@@ -25,6 +25,17 @@ on:
       # (a push publishes, and a new APK makes every phone offer an update).
       - '.github/workflows/android-build.yml'
   workflow_dispatch:
+    inputs:
+      flavor:
+        description: 'App flavor to build (full, beloved, family, kiosk)'
+        required: false
+        default: 'full'
+        type: choice
+        options:
+          - full
+          - beloved
+          - family
+          - kiosk
 
 permissions:
   contents: write
@@ -130,40 +141,48 @@ jobs:
       env:
         KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
         KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        APK_FLAVOR: ${{ inputs.flavor || 'full' }}
       run: |
         cd android
         chmod +x ./gradlew
-        ./gradlew clean assembleDebug -Dorg.gradle.jvmargs="-Xmx4096m -XX:MaxMetaspaceSize=1024m" --no-daemon --stacktrace
+        FLAVOR_CAP="$(printf '%s' "$APK_FLAVOR" | awk '{print toupper(substr($0,1,1)) substr($0,2)}')"
+        ./gradlew clean "assemble${FLAVOR_CAP}Debug" -Dorg.gradle.jvmargs="-Xmx4096m -XX:MaxMetaspaceSize=1024m" --no-daemon --stacktrace
 
     # The desktop-JVM tests (app/src/test: widget sizing, times, formats). They
     # never ran anywhere before this step; a failure stops the APK going out.
     - name: Android unit tests
+      env:
+        APK_FLAVOR: ${{ inputs.flavor || 'full' }}
       run: |
         cd android
-        ./gradlew testDebugUnitTest -Dorg.gradle.jvmargs="-Xmx4096m -XX:MaxMetaspaceSize=1024m" --no-daemon --stacktrace
+        FLAVOR_CAP="$(printf '%s' "$APK_FLAVOR" | awk '{print toupper(substr($0,1,1)) substr($0,2)}')"
+        ./gradlew "test${FLAVOR_CAP}DebugUnitTest" -Dorg.gradle.jvmargs="-Xmx4096m -XX:MaxMetaspaceSize=1024m" --no-daemon --stacktrace
 
     # A call above minSdkVersion (28, Android 9) without a version check crashes
     # the oldest phones; app/build.gradle makes NewApi fatal, so this fails on
     # one. Every other lint finding is a warning in the report.
     - name: Android lint (NewApi gate)
+      env:
+        APK_FLAVOR: ${{ inputs.flavor || 'full' }}
       run: |
         cd android
-        ./gradlew lintDebug -Dorg.gradle.jvmargs="-Xmx4096m -XX:MaxMetaspaceSize=1024m" --no-daemon --stacktrace
+        FLAVOR_CAP="$(printf '%s' "$APK_FLAVOR" | awk '{print toupper(substr($0,1,1)) substr($0,2)}')"
+        ./gradlew "lint${FLAVOR_CAP}Debug" -Dorg.gradle.jvmargs="-Xmx4096m -XX:MaxMetaspaceSize=1024m" --no-daemon --stacktrace
 
     - name: Upload lint report
       if: always()
       uses: actions/upload-artifact@v4
       with:
-        name: android-lint-report
-        path: services/ui/android/app/build/reports/lint-results-debug.*
+        name: android-lint-report-${{ inputs.flavor || 'full' }}
+        path: services/ui/android/app/build/reports/lint-results-*debug*.*
         retention-days: 14
         if-no-files-found: ignore
 
     - name: Upload APK artifact
       uses: actions/upload-artifact@v4
       with:
-        name: jarvis-os-debug-apk
-        path: services/ui/android/app/build/outputs/apk/debug/app-debug.apk
+        name: jarvis-os-${{ inputs.flavor || 'full' }}-debug-apk
+        path: services/ui/android/app/build/outputs/apk/${{ inputs.flavor || 'full' }}/debug/*.apk
         retention-days: 30
 
     - name: Upload OTA Web Bundle
@@ -271,15 +290,17 @@ jobs:
       env:
         KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
         KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        APK_FLAVOR: ${{ inputs.flavor || 'full' }}
       run: |
         cd android
-        ./gradlew assembleRelease -Dorg.gradle.jvmargs="-Xmx4096m -XX:MaxMetaspaceSize=1024m" --no-daemon --stacktrace
+        FLAVOR_CAP="$(printf '%s' "$APK_FLAVOR" | awk '{print toupper(substr($0,1,1)) substr($0,2)}')"
+        ./gradlew "assemble${FLAVOR_CAP}Release" -Dorg.gradle.jvmargs="-Xmx4096m -XX:MaxMetaspaceSize=1024m" --no-daemon --stacktrace
 
     - name: Upload Release APK artifact
       uses: actions/upload-artifact@v4
       with:
-        name: jarvis-os-release-apk
-        path: services/ui/android/app/build/outputs/apk/release/app-release.apk
+        name: jarvis-os-${{ inputs.flavor || 'full' }}-release-apk
+        path: services/ui/android/app/build/outputs/apk/${{ inputs.flavor || 'full' }}/release/*.apk
         retention-days: 30
 
     # Keep legacy artifact name so deploy_remote.sh keeps working
@@ -287,7 +308,7 @@ jobs:
       uses: actions/upload-artifact@v4
       with:
         name: jarvis-os-release-unsigned-apk
-        path: services/ui/android/app/build/outputs/apk/release/app-release.apk
+        path: services/ui/android/app/build/outputs/apk/${{ inputs.flavor || 'full' }}/release/*.apk
         retention-days: 30
 
   publish-apk:
@@ -301,7 +322,7 @@ jobs:
     - name: Download the release APK
       uses: actions/download-artifact@v4
       with:
-        name: jarvis-os-release-apk
+        name: jarvis-os-${{ inputs.flavor || 'full' }}-release-apk
         path: services/ui/android/app/build/outputs/apk/release
 
     # Publish the freshly built APK so the in-app "new version available"
@@ -316,7 +337,8 @@ jobs:
         PUBLISH_URL: ${{ secrets.APK_PUBLISH_URL }}
         INTERNAL_SECRET: ${{ secrets.INTERNAL_SECRET }}
         GIT_SHA: ${{ github.sha }}
-        APK_PATH: services/ui/android/app/build/outputs/apk/release/app-release.apk
+        APK_PATH: services/ui/android/app/build/outputs/apk/release/app-${{ inputs.flavor || 'full' }}-release.apk
+        APK_FLAVOR: ${{ inputs.flavor || 'full' }}
       run: |
         if [ -z "$PUBLISH_URL" ] || [ -z "$INTERNAL_SECRET" ]; then
           echo "::notice::APK_PUBLISH_URL / INTERNAL_SECRET not configured; skipping publish."
@@ -343,7 +365,8 @@ jobs:
             -F "apk=@$APK_PATH" \
             -F "version=$VERSION" \
             -F "git_sha=$GIT_SHA" \
-            -F "release_notes=Android build ${GIT_SHA:0:8}" \
+            -F "flavor=$APK_FLAVOR" \
+            -F "release_notes=Android build ${GIT_SHA:0:8} ($APK_FLAVOR)" \
             "$PUBLISH_URL") || HTTP="000"
           if [ "$HTTP" = "200" ]; then
             break
@@ -381,7 +404,8 @@ jobs:
     - name: Publish to the GitHub release
       env:
         GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        APK_PATH: services/ui/android/app/build/outputs/apk/release/app-release.apk
+        APK_PATH: services/ui/android/app/build/outputs/apk/release/app-${{ inputs.flavor || 'full' }}-release.apk
+        APK_FLAVOR: ${{ inputs.flavor || 'full' }}
       run: |
         if [ ! -f "$APK_PATH" ]; then
           echo "::error::Built APK not found at $APK_PATH"

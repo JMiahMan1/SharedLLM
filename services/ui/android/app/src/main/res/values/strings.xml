@@ -4,6 +4,9 @@
     <string name="title_activity_main">Jarvis OS</string>
     <string name="package_name">com.jarvisos.app</string>
     <string name="custom_url_scheme">com.jarvisos.app</string>
+    <!-- App flavor / start route (overridden per product flavor). -->
+    <string name="jarvis_app_flavor">full</string>
+    <string name="jarvis_default_start_route"></string>
     <string name="action_button_widget_desc">Single action button with Material icon (e.g. open garage)</string>
     <!--
       Spoken by TalkBack in place of the ring, which is a purely visual shape.

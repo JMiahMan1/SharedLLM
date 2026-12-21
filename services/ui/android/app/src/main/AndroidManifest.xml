@@ -97,6 +97,10 @@
     <queries>
         <!-- Health Connect's provider, for availability and the permission sheet. -->
         <package android:name="com.google.android.apps.healthdata" />
+        <!-- Companion split APKs: allow the main app to detect and launch them when installed. -->
+        <package android:name="com.jarvisos.app.beloved" />
+        <package android:name="com.jarvisos.app.family" />
+        <package android:name="com.jarvisos.app.kiosk" />
         <intent>
             <action android:name="org.unifiedpush.android.connector.MESSAGE" />
         </intent>

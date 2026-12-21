@@ -114,8 +114,8 @@ from services.gateway import (
     fast_timer,
     fast_volume,
     firmware_routes,
-    hassmic_health_routes,
     garden_routes,
+    hassmic_health_routes,
     helper_routes,
     hub_registry_routes,
     kiosk_routes,
@@ -160,8 +160,16 @@ from services.gateway.agent_loop import (
     get_vram_safe_params,
     sd_proxy_base_url,
 )
+from services.gateway.apk_manifest import (
+    APK_FILENAME,
+    DEFAULT_APK_FLAVOR,
+    LEGACY_APK_NAME,
+    read_apk_digest,
+    read_apk_version,
+)
+from services.gateway.apk_manifest import apk_filename_for_flavor as _apk_filename_for_flavor
 from services.gateway.apk_manifest import clear_cache as clear_apk_version_cache
-from services.gateway.apk_manifest import read_apk_digest, read_apk_version
+from services.gateway.apk_manifest import normalize_apk_flavor as _normalize_apk_flavor
 from services.gateway.background_worker import worker as raven_worker
 from services.gateway.config import (
     ABS_PROBE_TIMEOUT,
@@ -22250,8 +22258,13 @@ def _read_bundle_version(bundle_path: Path) -> dict:
 _APK_RECORD = "apk_published.json"
 
 
+def _apk_sidecar(apk: Path) -> Path:
+    # Per-APK sidecar so multiple flavors can coexist without sharing state.
+    return apk.parent / f"{apk.name}.published.json"
+
+
 def _record_apk(apk: Path, digest: str, at: float, git_sha: str | None) -> None:
-    sidecar = apk.parent / _APK_RECORD
+    sidecar = _apk_sidecar(apk)
     try:
         tmp = sidecar.with_suffix(".tmp")
         tmp.write_text(json.dumps({"sha256": digest, "at": at, "git_sha": git_sha or None}))
@@ -22261,10 +22274,18 @@ def _record_apk(apk: Path, digest: str, at: float, git_sha: str | None) -> None:
 
 
 def _apk_record(apk: Path) -> dict:
+    sidecar = _apk_sidecar(apk)
     try:
-        known = json.loads((apk.parent / _APK_RECORD).read_text())
+        known = json.loads(sidecar.read_text())
     except (OSError, ValueError):
-        return {}
+        # Backward compat: old single-file sidecar for the default APK name.
+        if apk.name == APK_FILENAME:
+            try:
+                known = json.loads((apk.parent / _APK_RECORD).read_text())
+            except (OSError, ValueError):
+                return {}
+        else:
+            return {}
     return known if isinstance(known, dict) else {}
 
 
@@ -22308,8 +22329,14 @@ def _bundle_predates_apk(bundle: Path, apk: Path, digest: str, bundle_sha: str) 
 
 
 @app.get("/api/app-updates/version")
-async def get_app_update_version(request: Request):
-    """Return version and bundle info for OTA live updates and native APK updates."""
+async def get_app_update_version(request: Request, flavor: str = DEFAULT_APK_FLAVOR):
+    """Return version and bundle info for OTA live updates and native APK updates.
+
+    `flavor` selects which packaged app variant (e.g. full/beloved/family/kiosk)
+    the client is asking about. Unknown values fall back to the default flavor.
+    """
+    apk_flavor = _normalize_apk_flavor(flavor)
+    apk_filename = _apk_filename_for_flavor(apk_flavor)
     # 1. Published metadata on local disk (release notes, apk_version_code, ...)
     local_version_file = APP_UPDATES_DIR / "version.json"
     version_data = {}
@@ -22391,7 +22418,7 @@ async def get_app_update_version(request: Request):
     base_url = f"{scheme}://{host}"
 
     bundle_url = f"{base_url}/api/app-updates/bundle.zip"
-    apk_file = APP_UPDATES_DIR / APK_FILENAME
+    apk_file = APP_UPDATES_DIR / apk_filename
     apk_available = apk_file.exists()
     apk_size = apk_file.stat().st_size if apk_available else 0
     apk_version_name = None
@@ -22439,6 +22466,12 @@ async def get_app_update_version(request: Request):
         log.info("[AppUpdates] bundle.zip predates the published APK; not offering it until the next bundle.")
         bundle_available = False
 
+    flavor_meta = {}
+    if isinstance(version_data.get("flavors"), dict):
+        flavor_meta = version_data["flavors"].get(apk_flavor) or {}
+        if not isinstance(flavor_meta, dict):
+            flavor_meta = {}
+
     return {
         "version": bundle_meta.get("version") or version_data.get("version", "1.2.0"),
         "git_sha": effective_sha,
@@ -22448,7 +22481,7 @@ async def get_app_update_version(request: Request):
         "bundle_url": bundle_url,
         "bundle_available": bundle_available,
         "apk_available": apk_available,
-        "apk_url": f"{base_url}/api/app-updates/{APK_FILENAME}" if apk_available else None,
+        "apk_url": f"{base_url}/api/app-updates/{apk_filename}" if apk_available else None,
         "apk_size_bytes": apk_size,
         # None when no APK is published -- never a placeholder. The client
         # treats a missing code as "cannot tell", not "up to date".
@@ -22457,6 +22490,8 @@ async def get_app_update_version(request: Request):
         # The digest of the file at apk_url, so the client can verify what it
         # downloaded before installing it. Null whenever no APK is offered.
         "apk_sha256": apk_sha256,
+        "apk_flavor": apk_flavor,
+        "apk_flavors": sorted((version_data.get("flavors") or {}).keys()) if isinstance(version_data.get("flavors"), dict) else [],
     }
 
 
@@ -22496,14 +22531,30 @@ async def get_app_update_bundle():
 # served as "app-debug.apk", which was simply wrong and misled anyone auditing
 # what the server was shipping. LEGACY_APK_NAME is kept only so a stale client
 # still resolves to the current file.
-APK_FILENAME = "jarvis-os.apk"
-LEGACY_APK_NAME = "app-debug.apk"
+
+
+def _resolve_apk_download(filename: str) -> tuple[Path, str]:
+    """Resolve a requested APK filename to a safe on-disk path.
+
+    Only the canonical full APK name and flavor-named APKs are allowed.
+    """
+    name = (filename or "").strip()
+    if name == LEGACY_APK_NAME:
+        name = APK_FILENAME
+    if name == APK_FILENAME:
+        return APP_UPDATES_DIR / name, name
+    m = re.fullmatch(r"jarvis-os-([a-z0-9][a-z0-9_-]{0,31})\.apk", name)
+    if not m:
+        raise HTTPException(status_code=404, detail="Unknown APK artifact")
+    flavor = _normalize_apk_flavor(m.group(1))
+    resolved = _apk_filename_for_flavor(flavor)
+    return APP_UPDATES_DIR / resolved, resolved
 
 
 @app.api_route(f"/api/app-updates/{APK_FILENAME}", methods=["GET", "HEAD"])
 async def get_app_apk():
     """Serve the published release APK for in-app native installation."""
-    apk_file = APP_UPDATES_DIR / APK_FILENAME
+    apk_file, filename = _resolve_apk_download(APK_FILENAME)
     if not apk_file.exists():
         raise HTTPException(status_code=404, detail="No APK build currently available on server")
     return FileResponse(
@@ -22511,26 +22562,38 @@ async def get_app_apk():
         media_type="application/vnd.android.package-archive",
         headers={
             "Cache-Control": "no-cache, no-store, must-revalidate",
-            "Content-Disposition": f"attachment; filename={APK_FILENAME}",
+            "Content-Disposition": f"attachment; filename={filename}",
         },
-        filename=APK_FILENAME,
+        filename=filename,
     )
 
 
-@app.api_route(f"/api/app-updates/{LEGACY_APK_NAME}", methods=["GET", "HEAD"])
-async def get_app_apk_legacy():
-    """Redirect the old app-debug.apk path to the real filename.
+@app.api_route("/api/app-updates/{apk_name}", methods=["GET", "HEAD"])
+async def get_app_apk_by_name(apk_name: str):
+    """Serve a flavor-specific APK (or redirect the legacy debug name)."""
+    # Only handle APK artifact names; let other /api/app-updates/* routes match.
+    if not apk_name.endswith(".apk"):
+        raise HTTPException(status_code=404, detail="Not found")
+    if apk_name == LEGACY_APK_NAME:
+        return RedirectResponse(url=f"/api/app-updates/{APK_FILENAME}", status_code=307)
+    apk_file, filename = _resolve_apk_download(apk_name)
+    if not apk_file.exists():
+        raise HTTPException(status_code=404, detail="No APK build currently available on server")
+    return FileResponse(
+        str(apk_file),
+        media_type="application/vnd.android.package-archive",
+        headers={
+            "Cache-Control": "no-cache, no-store, must-revalidate",
+            "Content-Disposition": f"attachment; filename={filename}",
+        },
+        filename=filename,
+    )
 
-    An installed app reads the URL from the version endpoint, so this only
-    matters for a stale client or an old bookmark -- but a 404 there would look
-    like a broken update, which is the exact confusion this rename removes.
-    """
-    return RedirectResponse(url=f"/api/app-updates/{APK_FILENAME}", status_code=307)
 
-
-def _write_temp_apk(content: bytes):
+def _write_temp_apk(content: bytes, apk_filename: str = APK_FILENAME):
     """Stage an upload beside the live APK so it can be validated first."""
-    tmp = APP_UPDATES_DIR / f"{APK_FILENAME}.incoming"
+    safe = Path(apk_filename).name
+    tmp = APP_UPDATES_DIR / f"{safe}.incoming"
     tmp.write_bytes(content)
     return tmp
 
@@ -22586,6 +22649,8 @@ async def publish_app_update(request: Request):
     version = form.get("version", "1.2.0")
     git_sha = form.get("git_sha", "unknown")
     notes = form.get("release_notes", "Jarvis OS update")
+    apk_flavor = _normalize_apk_flavor(form.get("flavor", DEFAULT_APK_FLAVOR))
+    apk_filename = _apk_filename_for_flavor(apk_flavor)
 
     bundle_file = form.get("bundle")
     if isinstance(bundle_file, UploadFile) and bundle_file.filename:
@@ -22597,13 +22662,13 @@ async def publish_app_update(request: Request):
     apk_file = form.get("apk")
     apk_published = False
     if isinstance(apk_file, UploadFile) and apk_file.filename:
-        out_a = APP_UPDATES_DIR / APK_FILENAME
+        out_a = APP_UPDATES_DIR / apk_filename
         content = await apk_file.read()
         # Validate before replacing the live APK. Writing first would mean a
         # truncated or corrupt upload destroys the build currently being
         # served, turning a bad CI publish into an outage for every user.
         try:
-            probe = read_apk_version(_write_temp_apk(content))
+            probe = read_apk_version(_write_temp_apk(content, apk_filename=apk_filename))
         except Exception:
             probe = None
         if not probe or probe.get("version_code") is None:
@@ -22615,8 +22680,8 @@ async def publish_app_update(request: Request):
         # Which commit this APK is, so its own bundle is never held back (see _bundle_predates_apk).
         _record_apk(out_a, hashlib.sha256(content).hexdigest(), time.time(), None if git_sha == "unknown" else git_sha)
         log.info(
-            f"[AppUpdates] Published new {APK_FILENAME} ({len(content)} bytes, "
-            f"versionCode {probe['version_code']})"
+            f"[AppUpdates] Published new {apk_filename} ({len(content)} bytes, "
+            f"versionCode {probe['version_code']}, flavor={apk_flavor})"
         )
         apk_published = True
 
@@ -22624,11 +22689,13 @@ async def publish_app_update(request: Request):
     # number always describes the artifact clients can actually download. A
     # caller-supplied code is only ever a cross-check.
     apk_code = None
+    apk_name = None
     if apk_published:
         clear_apk_version_cache()
-        info = read_apk_version(APP_UPDATES_DIR / APK_FILENAME)
+        info = read_apk_version(APP_UPDATES_DIR / apk_filename)
         if info and info.get("version_code") is not None:
             apk_code = info["version_code"]
+            apk_name = info.get("version_name")
             claimed = form.get("apk_version_code")
             if claimed is not None and str(claimed).isdigit() and int(claimed) != apk_code:
                 log.warning(
@@ -22644,9 +22711,10 @@ async def publish_app_update(request: Request):
             )
     else:
         # Bundle-only publish: keep whatever the currently published APK says.
-        existing = read_apk_version(APP_UPDATES_DIR / APK_FILENAME)
+        existing = read_apk_version(APP_UPDATES_DIR / apk_filename)
         if existing and existing.get("version_code") is not None:
             apk_code = existing["version_code"]
+            apk_name = existing.get("version_name")
 
     # version, git_sha and release_notes describe the web bundle. An APK-only
     # publish (CI's Android build) must not overwrite them, or Settings shows
@@ -22665,13 +22733,34 @@ async def publish_app_update(request: Request):
             "build_timestamp": datetime.now(UTC).isoformat(),
             "release_notes": str(notes),
         })
-    if apk_code is not None:
-        meta["apk_version_code"] = apk_code
+
+    if apk_published:
+        flavors = meta.get("flavors")
+        if not isinstance(flavors, dict):
+            flavors = {}
+        flavors[apk_flavor] = {
+            "apk_version_code": apk_code,
+            "apk_version_name": apk_name,
+            "git_sha": None if git_sha == "unknown" else str(git_sha),
+            "release_notes": str(notes),
+            "build_timestamp": datetime.now(UTC).isoformat(),
+            "filename": apk_filename,
+        }
+        meta["flavors"] = flavors
+        # Backward compat: top-level apk_version_code always reflects the default/full APK.
+        if apk_flavor == DEFAULT_APK_FLAVOR and apk_code is not None:
+            meta["apk_version_code"] = apk_code
+    else:
+        # Bundle-only publish: keep the default flavor's existing code in top-level metadata.
+        existing = read_apk_version(APP_UPDATES_DIR / _apk_filename_for_flavor(DEFAULT_APK_FLAVOR))
+        if existing and existing.get("version_code") is not None:
+            meta.setdefault("apk_version_code", existing["version_code"])
+
     (APP_UPDATES_DIR / "version.json").write_text(json.dumps(meta, indent=2))
-    if apk_published and apk_code is not None:
+    if apk_published and apk_code is not None and apk_flavor == DEFAULT_APK_FLAVOR:
         # Once per build, however many times CI publishes it.
-        await notices.app_update_published(apk_code, (info or {}).get("version_name"), str(notes))
-    return {"status": "ok", "metadata": meta}
+        await notices.app_update_published(apk_code, apk_name, str(notes))
+    return {"status": "ok", "metadata": meta, "apk_flavor": apk_flavor}
 
 
 #: The managed family PC agent (docs/WINDOWS_LOCK_SCREEN.md) is an exe, not a
