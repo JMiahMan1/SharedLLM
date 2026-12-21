@@ -268,8 +268,8 @@ async def _process_announce_outbox_once() -> dict[str, Any]:
     """Retry due announcement outbox entries using the stored original payload."""
     from redis.asyncio import Redis
 
-    from services.common import quiet_hours as qh
     from services.common import notify
+    from services.common import quiet_hours as qh
     from services.common.http import get_client
     from services.config import REDIS_URL as _OUTBOX_REDIS_URL
     from services.execution import announce_outbox as outbox
@@ -289,12 +289,13 @@ async def _process_announce_outbox_once() -> dict[str, Any]:
             payload = (entry or {}).get("payload") or {}
             ctx_data = payload.get("user_context") or {}
             person = str(payload.get("user") or ctx_data.get("user") or "").strip() or None
-            room = None
+            room = str(target.get("room") or payload.get("room") or "").strip() or None
             # Honor quiet hours on retry: never speak aloud during quiet hours.
             if qh.is_quiet_hours(settings=settings, person=person, room=room,
                                  emergency_bypass=emergency_bypass):
                 raise outbox.RetryDeferred("quiet hours")
-            if not payload.get("message"):
+            if not str(payload.get("message") or "").strip():
+                # Legacy/invalid entry: nothing to replay.
                 return False
             try:
                 ctx = UserContext(**ctx_data) if isinstance(ctx_data, dict) and ctx_data else UserContext(user=person or "")
@@ -2949,13 +2950,14 @@ async def _announce_fan_out(req: AnnouncementRequest, person: dict | None = None
             backoff_s = outbox.DEFAULT_BACKOFF_S
 
         missed = []
+        room_hint = str(req.rooms[0]).strip() if (req.rooms and len(req.rooms) == 1 and req.rooms[0]) else None
         for eid in targets_for_speech:
             label = at.label(eid, by_state)
             if label in done:
                 continue  # idempotent: already delivered, never recorded as missed
             why = next((w for n, w in failed if n == label),
                        "offline" if label in skipped else "not delivered")
-            missed.append({"entity_id": eid, "label": label, "why": why})
+            missed.append({"entity_id": eid, "label": label, "why": why, "room": room_hint})
         if missed:
             payload = {
                 "message": req.message,
@@ -2964,6 +2966,7 @@ async def _announce_fan_out(req: AnnouncementRequest, person: dict | None = None
                 "volume": req.volume,
                 "emergency_bypass": bool(req.emergency_bypass),
                 "user": ctx.user,
+                "room": room_hint,
                 "user_context": ctx.model_dump(mode="json") if hasattr(ctx, "model_dump") else {},
             }
             await outbox.record_missed(r, announce_id, missed, backoff_s,

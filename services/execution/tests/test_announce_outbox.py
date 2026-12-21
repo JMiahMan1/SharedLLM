@@ -80,7 +80,7 @@ def _entry(redis, announce_id):
 async def test_record_missed_stores_entry_for_one_retry(redis):
     aid = new_id()
     targets = [{"entity_id": "media_player.kitchen", "label": "Kitchen Speaker", "why": "unavailable"}]
-    await record_missed(redis, aid, targets, backoff_s=60, emergency_bypass=True)
+    await record_missed(redis, aid, targets, backoff_s=60, emergency_bypass=True, payload={"message": "Test"})
 
     entry = _entry(redis, aid)
     assert entry["id"] == aid
@@ -93,7 +93,7 @@ async def test_record_missed_stores_entry_for_one_retry(redis):
 @pytest.mark.asyncio
 async def test_due_entries_only_returns_past_retry_and_not_yet_retried(redis):
     aid = new_id()
-    await record_missed(redis, aid, [{"entity_id": "a", "label": "A", "why": "x"}], backoff_s=60)
+    await record_missed(redis, aid, [{"entity_id": "a", "label": "A", "why": "x"}], backoff_s=60, payload={"message": "Test"})
 
     # Not due yet.
     assert await due_entries(redis) == []
@@ -107,10 +107,18 @@ async def test_due_entries_only_returns_past_retry_and_not_yet_retried(redis):
     assert len(due) == 1
     assert due[0][0] == aid
 
-    # Already retried (attempts >= 1): not due again.
+    # Already retried (attempts >= 1) with digest pending: due for digest retry.
     redis.strings[OUTBOX_PREFIX + aid] = json.dumps({
         "id": aid, "targets": [{"entity_id": "a", "label": "A", "why": "x"}],
         "retry_at": time.time() - 1, "attempts": 1, "emergency_bypass": False, "digest_sent": False,
+    })
+    due = await due_entries(redis)
+    assert len(due) == 1
+
+    # Digest already sent: not due again.
+    redis.strings[OUTBOX_PREFIX + aid] = json.dumps({
+        "id": aid, "targets": [{"entity_id": "a", "label": "A", "why": "x"}],
+        "retry_at": time.time() - 1, "attempts": 1, "emergency_bypass": False, "digest_sent": True,
     })
     assert await due_entries(redis) == []
 
@@ -122,7 +130,7 @@ async def test_process_outbox_retries_each_missed_target_once(redis):
         {"entity_id": "media_player.kitchen", "label": "Kitchen Speaker", "why": "unavailable"},
         {"entity_id": "media_player.den", "label": "Den TV", "why": "failed"},
     ]
-    await record_missed(redis, aid, targets, backoff_s=0)
+    await record_missed(redis, aid, targets, backoff_s=0, payload={"message": "Test"})
 
     calls = []
 
@@ -154,7 +162,7 @@ async def test_process_outbox_skips_already_delivered_targets(redis):
     aid = new_id()
     await record_missed(redis, aid, [
         {"entity_id": "media_player.kitchen", "label": "Kitchen Speaker", "why": "unavailable"},
-    ], backoff_s=0)
+    ], backoff_s=0, payload={"message": "Test"})
     # Already delivered: idempotent, never announce twice.
     await mark_delivered(redis, aid, "media_player.kitchen")
 
@@ -226,7 +234,7 @@ async def test_attempts_updated_after_retry_pass_finishes(redis):
     await record_missed(redis, aid, [
         {"entity_id": "media_player.a", "label": "A", "why": "x"},
         {"entity_id": "media_player.b", "label": "B", "why": "x"},
-    ], backoff_s=0)
+    ], backoff_s=0, payload={"message": "Test"})
 
     seen_attempts = []
 
@@ -236,7 +244,7 @@ async def test_attempts_updated_after_retry_pass_finishes(redis):
         return False
 
     async def deliver_digest(_announce_id, missed, emergency_bypass):
-        return None
+        raise RuntimeError("digest failed")
 
     await process_outbox(redis, retry_one=retry_one, deliver_digest=deliver_digest)
     # Both retries saw attempts==0 during the pass.
@@ -250,7 +258,7 @@ async def test_digest_not_marked_sent_when_delivery_fails(redis):
     aid = new_id()
     await record_missed(redis, aid, [
         {"entity_id": "media_player.den", "label": "Den TV", "why": "failed"},
-    ], backoff_s=0)
+    ], backoff_s=0, payload={"message": "Test"})
 
     async def retry_one(_announce_id, target, entry=None):
         return False
@@ -272,7 +280,7 @@ async def test_completed_entry_deleted_after_full_delivery(redis):
     aid = new_id()
     await record_missed(redis, aid, [
         {"entity_id": "media_player.kitchen", "label": "Kitchen Speaker", "why": "unavailable"},
-    ], backoff_s=0)
+    ], backoff_s=0, payload={"message": "Test"})
 
     async def retry_one(_announce_id, target, entry=None):
         return True
@@ -293,7 +301,7 @@ async def test_retry_deferred_does_not_consume_attempt(redis):
     aid = new_id()
     await record_missed(redis, aid, [
         {"entity_id": "media_player.kitchen", "label": "Kitchen Speaker", "why": "unavailable"},
-    ], backoff_s=0)
+    ], backoff_s=0, payload={"message": "Test"})
 
     async def retry_one(_announce_id, target, entry=None):
         raise RetryDeferred("quiet hours")
@@ -314,7 +322,7 @@ async def test_delivered_keys_get_ttl(redis):
     aid = new_id()
     await record_missed(redis, aid, [
         {"entity_id": "media_player.kitchen", "label": "Kitchen Speaker", "why": "unavailable"},
-    ], backoff_s=0)
+    ], backoff_s=0, payload={"message": "Test"})
 
     async def retry_one(_announce_id, target, entry=None):
         return True
@@ -327,37 +335,138 @@ async def test_delivered_keys_get_ttl(redis):
     assert redis.expires.get(DELIVERED_PREFIX + aid) == 86400
 
 
-def test_main_announce_outbox_wiring():
-    # Regression: main.py uses background outbox loop and stored payload, not inline process_outbox.
-    with open("services/execution/main.py") as f:
-        src = f.read()
-    # Issue 1: dedicated background loop started in lifespan.
-    assert "async def announce_outbox_loop(" in src
-    assert "asyncio.create_task(announce_outbox_loop())" in src
-    # Issue 1: do not call process_outbox inside _announce_fan_out.
-    # The only process_outbox call should be in the outbox helper/loop.
-    fanout_start = src.find("async def _announce_fan_out(")
-    fanout_end = src.find("async def _announce_one(")
-    fanout = src[fanout_start:fanout_end]
-    assert "process_outbox(" not in fanout
-    # Issue 2: original payload persisted.
-    assert '"message": req.message' in fanout
-    assert '"voice": req.voice' in fanout
-    assert '"tts_engine": req.tts_engine' in fanout
-    assert '"user": ctx.user' in fanout
-    assert "payload=payload" in fanout
-    # Issue 3: only targets_for_speech are recorded as missed.
-    assert "for eid in targets_for_speech:" in fanout
-    assert "Quiet-hours-suppressed targets" in fanout
-    # Issue 7: digest addressed to @admins (parents/admins), not ctx.user.
-    assert '"@admins"' in src
-    assert "Announcement not delivered" in src
+
+@pytest.mark.asyncio
+async def test_retry_one_defers_during_quiet_hours_and_uses_target_room(monkeypatch):
+    """Behavioral: retry_one (from main) defers on quiet hours and passes target room."""
+    from services.execution import announce_outbox as outbox
+    from services.execution import main as exec_main
+
+    captured = {}
+
+    async def fake_process_outbox(redis, *, retry_one, deliver_digest):
+        captured["retry_one"] = retry_one
+        captured["deliver_digest"] = deliver_digest
+        return {"retried": 0, "delivered_now": 0, "still_missed": []}
+
+    monkeypatch.setattr(outbox, "process_outbox", fake_process_outbox)
+
+    async def fake_fetch_settings(client):
+        return {"quiet_hours_window": '{"start": 0, "end": 23}'}
+
+    monkeypatch.setattr("services.common.quiet_hours.fetch_settings", fake_fetch_settings)
+    monkeypatch.setattr("services.common.quiet_hours.cached_settings", lambda: {})
+
+    # Make Redis.from_url return our fake redis.
+    class _FakeRedis(FakeRedis):
+        @classmethod
+        def from_url(cls, *a, **k):
+            return cls()
+
+    monkeypatch.setattr("redis.asyncio.Redis", _FakeRedis)
+
+    # get_client async context manager
+    class _Client:
+        async def __aenter__(self):
+            return self
+        async def __aexit__(self, *a):
+            return False
+
+    class _GetClient:
+        def __call__(self):
+            return _Client()
+        async def __aenter__(self):
+            return _Client()
+        async def __aexit__(self, *a):
+            return False
+
+    monkeypatch.setattr("services.common.http.get_client", lambda: _Client())
+
+    await exec_main._process_announce_outbox_once()
+    retry_one = captured["retry_one"]
+
+    # Quiet hours active: retry_one must defer (not attempt delivery).
+    called = {"announce": 0}
+
+    async def fake_announce_one(req):
+        called["announce"] += 1
+        return type("R", (), {"status": "SUCCESS"})()
+
+    monkeypatch.setattr(exec_main, "_announce_one", fake_announce_one)
+    # Force is_quiet_hours to return True when room is passed.
+    seen = {}
+
+    def spy_is_quiet_hours(*args, **kwargs):
+        seen["kwargs"] = kwargs
+        return True
+
+    monkeypatch.setattr("services.common.quiet_hours.is_quiet_hours", spy_is_quiet_hours)
+
+    entry = {
+        "emergency_bypass": False,
+        "payload": {"message": "Dinner", "user": "alex", "room": "kitchen",
+                    "user_context": {"user": "alex"}},
+    }
+    target = {"entity_id": "media_player.kitchen", "label": "Kitchen", "room": "nursery"}
+    with pytest.raises(outbox.RetryDeferred):
+        await retry_one("aid1", target, entry)
+    assert called["announce"] == 0
+    assert seen["kwargs"]["room"] == "nursery"  # target room wins
+    assert seen["kwargs"]["emergency_bypass"] is False
 
 
-def test_retry_one_honors_quiet_hours_in_main():
-    # Regression: retry_one re-checks quiet hours with emergency_bypass from entry.
-    with open("services/execution/main.py") as f:
-        src = f.read()
-    assert "RetryDeferred" in src
-    assert "emergency_bypass=emergency_bypass" in src
-    assert "Honor quiet hours on retry" in src
+@pytest.mark.asyncio
+async def test_deliver_digest_sends_to_admins_and_defers_on_quiet_hours(monkeypatch):
+    """Behavioral: deliver_digest (from main) targets @admins and defers during quiet hours."""
+    from services.execution import announce_outbox as outbox
+    from services.execution import main as exec_main
+
+    captured = {}
+
+    async def fake_process_outbox(redis, *, retry_one, deliver_digest):
+        captured["deliver_digest"] = deliver_digest
+        return {"retried": 0, "delivered_now": 0, "still_missed": []}
+
+    monkeypatch.setattr(outbox, "process_outbox", fake_process_outbox)
+    monkeypatch.setattr("services.common.quiet_hours.fetch_settings", lambda client: _async_return({}))
+    monkeypatch.setattr("services.common.quiet_hours.cached_settings", lambda: {})
+
+    class _FakeRedis(FakeRedis):
+        @classmethod
+        def from_url(cls, *a, **k):
+            return cls()
+    monkeypatch.setattr("redis.asyncio.Redis", _FakeRedis)
+
+    class _Client:
+        async def __aenter__(self):
+            return self
+        async def __aexit__(self, *a):
+            return False
+    monkeypatch.setattr("services.common.http.get_client", lambda: _Client())
+
+    await exec_main._process_announce_outbox_once()
+    deliver_digest = captured["deliver_digest"]
+
+    sent = []
+    async def fake_send(payload, **kw):
+        sent.append(payload)
+        return True
+    monkeypatch.setattr("services.common.notify.send", fake_send)
+
+    # Quiet hours -> defers (raises).
+    monkeypatch.setattr("services.common.quiet_hours.is_quiet_hours", lambda **kw: True)
+    with pytest.raises(RuntimeError):
+        await deliver_digest("aid1", [{"label": "Den TV"}], False)
+    assert sent == []
+
+    # Not quiet -> sends to @admins (parents digest).
+    monkeypatch.setattr("services.common.quiet_hours.is_quiet_hours", lambda **kw: False)
+    await deliver_digest("aid1", [{"label": "Den TV"}], False)
+    assert len(sent) == 1
+    assert sent[0]["user"] == "@admins"
+    assert "Announcement not delivered" in sent[0]["title"]
+    assert "Den TV" in sent[0]["body"]
+
+
+async def _async_return(value):
+    return value

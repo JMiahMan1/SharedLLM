@@ -31,6 +31,38 @@ def _ha_creds(user_context: UserContext) -> tuple[str, str]:
     return hardware_router.hub_pair(user_context)
 
 
+def _normalize_rooms(value: Any) -> list[str]:
+    if value is None:
+        return []
+    if isinstance(value, str):
+        value = [value]
+    if not isinstance(value, (list, tuple)):
+        return []
+    rooms: list[str] = []
+    for item in value:
+        if isinstance(item, str):
+            item = item.strip()
+            if item:
+                rooms.append(item)
+    return rooms
+
+
+def _normalize_entity_ids(value: Any) -> list[str]:
+    if value is None:
+        return []
+    if isinstance(value, str):
+        value = [value]
+    if not isinstance(value, (list, tuple)):
+        return []
+    ids: list[str] = []
+    for item in value:
+        if isinstance(item, str):
+            item = item.strip()
+            if item:
+                ids.append(item)
+    return ids
+
+
 async def _resolve_for_request(
     *,
     entity_ids: list[str] | None,
@@ -50,6 +82,26 @@ async def _resolve_for_request(
     )
 
 
+async def _room_for_entity_id(ha_url: str, ha_token: str, entity_id: str) -> str | None:
+    """Best-effort room/area name for an entity (for quiet-hours room overrides)."""
+    if not entity_id:
+        return None
+    try:
+        from services.execution.capability_index import routing_index
+
+        idx = await routing_index(ha_url, ha_token, "announcement quiet hours")
+    except Exception:
+        return None
+    try:
+        cap = idx.by_entity_id.get(entity_id)
+        area_id = getattr(cap, "area_id", None) if cap is not None else None
+        if area_id:
+            return idx.area_name(area_id) or str(area_id)
+    except Exception:
+        return None
+    return None
+
+
 async def run_announcement(
     req: IntercomAnnouncementRequest | Any,
     user_context: UserContext,
@@ -67,30 +119,10 @@ async def run_announcement(
             "detail": {"resolved": []},
         }
 
-    entity_ids = getattr(req, "target_devices", None) or getattr(req, "target_entity_ids", None) or []
-    rooms = getattr(req, "target_rooms", None) or []
+    entity_ids = _normalize_entity_ids(getattr(req, "target_devices", None) or getattr(req, "target_entity_ids", None))
+    rooms = _normalize_rooms(getattr(req, "target_rooms", None))
     group_id = getattr(req, "group_id", None)
-
-    # Quiet hours: hold non-emergency intercom announcements (emergency_bypass preserved).
     emergency_bypass = bool(getattr(req, "emergency_bypass", False))
-    if not emergency_bypass:
-        try:
-            from services.common import quiet_hours as qh
-            from services.common.http import get_client
-            async with get_client() as client:
-                settings = await qh.fetch_settings(client)
-        except Exception:
-            from services.common import quiet_hours as qh
-            settings = qh.cached_settings() or {}
-        room = rooms[0] if isinstance(rooms, list) and rooms else None
-        person = str(getattr(user_context, "user", "") or "") or None
-        if qh.is_quiet_hours(settings=settings, person=person, room=room,
-                             emergency_bypass=emergency_bypass):
-            return {
-                "status": "SUCCESS",
-                "message": "Announcement held during quiet hours.",
-                "detail": {"resolved": [], "held_quiet_hours": True},
-            }
 
     from services.execution.capability_index import CapabilityIndexError, UnknownAreaError
     from services.execution.room_presence import RoomTargetError
@@ -115,6 +147,32 @@ async def run_announcement(
             "message": "No announcement targets resolved. Set target_devices/target_entity_ids, target_rooms (room_speakers config), or group_id.",
             "detail": {"resolved": []},
         }
+
+    # Quiet hours: hold non-emergency intercom announcements (emergency_bypass preserved).
+    # Resolve room from explicit rooms first, then from resolved targets (entity_ids case).
+    if not emergency_bypass:
+        try:
+            from services.common import quiet_hours as qh
+            from services.common.http import get_client
+            async with get_client() as client:
+                settings = await qh.fetch_settings(client)
+        except Exception:
+            from services.common import quiet_hours as qh
+            settings = qh.cached_settings() or {}
+        room = rooms[0] if rooms else None
+        if not room:
+            for eid in targets:
+                room = await _room_for_entity_id(ha_url, ha_token, eid)
+                if room:
+                    break
+        person = str(getattr(user_context, "user", "") or "") or None
+        if qh.is_quiet_hours(settings=settings, person=person, room=room,
+                             emergency_bypass=emergency_bypass):
+            return {
+                "status": "SUCCESS",
+                "message": "Announcement held during quiet hours.",
+                "detail": {"resolved": [], "held_quiet_hours": True},
+            }
 
     volume = getattr(req, "volume", None)
     results = []

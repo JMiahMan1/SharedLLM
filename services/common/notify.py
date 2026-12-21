@@ -57,6 +57,8 @@ def notice(
     replace: bool = False,
     signal: bool = False,
     sender: str | None = None,
+    emergency_bypass: bool = False,
+    respect_quiet_hours: bool | None = None,
 ) -> dict[str, Any]:
     """The JSON body telemetry's notify takes.
 
@@ -111,6 +113,10 @@ def notice(
         payload["signal"] = True
     if sender:
         payload["sender"] = str(sender).strip()
+    if emergency_bypass:
+        payload["emergency_bypass"] = True
+    if respect_quiet_hours is not None:
+        payload["respect_quiet_hours"] = bool(respect_quiet_hours)
     return payload
 
 
@@ -123,13 +129,24 @@ async def send(payload: dict[str, Any], *, client=None, telemetry: str | None = 
     own (the gateway's chat poller) passes them. Never raises: a failed
     notice is logged and the sender carries on.
     """
-    # Quiet hours: non-emergency pushes may opt in to suppression via
-    # respect_quiet_hours. Emergency bypass always passes through.
-    if not payload.get("emergency_bypass") and payload.get("respect_quiet_hours"):
+    # Quiet hours: non-emergency push notifications consult quiet_hours by default.
+    # Emergency bypass and high-priority safety alerts (priority >= 4) always pass through.
+    # Callers may opt out explicitly with respect_quiet_hours=False.
+    _respect_qh = payload.get("respect_quiet_hours")
+    _priority = payload.get("priority")
+    _is_high_priority = False
+    try:
+        _is_high_priority = _priority is not None and int(_priority) >= 4
+    except (TypeError, ValueError):
+        _is_high_priority = False
+    if (not payload.get("emergency_bypass")
+            and not _is_high_priority
+            and _respect_qh is not False):
         try:
             from services.common.quiet_hours import cached_settings, is_quiet_hours
             user = str(payload.get("user") or "") or None
             if is_quiet_hours(settings=cached_settings(), person=user):
+                payload["_delivery"] = "held_quiet_hours"
                 log.info("Notice %s to %s held during quiet hours", payload.get("category"), payload.get("user"))
                 return False
         except Exception:
