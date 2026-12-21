@@ -42,6 +42,7 @@ _START_TIME = time.time()
 app = FastAPI(title="Jarvis Mail Service")
 app.include_router(info_router)
 app.state.adapter = None  # overridable in tests; None resolves per request
+app.state.account = None  # the account that belongs to an injected adapter
 
 
 def _internal_secret() -> str:
@@ -76,7 +77,7 @@ def _user(request: Request) -> str:
 async def _adapter_or_none(username: str) -> tuple[MailProviderAdapter | None, object]:
     """Resolve the caller's mailbox through Identity, or None when unlinked."""
     if app.state.adapter is not None:
-        return app.state.adapter
+        return app.state.adapter, app.state.account
     try:
         config = await _mailbox.load_account(username)
     except _mailbox.MailboxNotLinked:

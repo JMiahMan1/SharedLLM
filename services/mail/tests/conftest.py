@@ -47,6 +47,8 @@ def fake_adapter():
     from services.mail.tests.fixtures import FakeAdapter, FakeConfig
 
     adapter = FakeAdapter()
-    mail_main.app.state.adapter = (adapter, FakeConfig())
+    mail_main.app.state.adapter = adapter
+    mail_main.app.state.account = FakeConfig()
     yield adapter
     mail_main.app.state.adapter = None
+    mail_main.app.state.account = None
