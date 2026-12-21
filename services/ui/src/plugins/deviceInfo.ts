@@ -9,12 +9,18 @@ export interface DeviceInfoPluginInterface {
    * a tablet), or null when the platform reported no width. Never guessed.
    */
   getFormFactor(): Promise<{ formFactor: MobileFormFactor | null }>;
+  /** Build-time app flavor / default start route (native Android only). */
+  getAppInfo(): Promise<{ appFlavor: string; defaultStartRoute: string }>;
+  /** Launch an installed companion split APK (beloved/family/kiosk) from the main app. */
+  launchCompanionApp(options: { flavor: string; route?: string }): Promise<{ launched: boolean; packageName?: string }>;
 }
 
 /* On the web there is no Android configuration to read, so the form factor is
    unknown rather than assumed. */
 const webFallback: DeviceInfoPluginInterface = {
   getFormFactor: async () => ({ formFactor: null }),
+  getAppInfo: async () => ({ appFlavor: 'full', defaultStartRoute: '' }),
+  launchCompanionApp: async () => ({ launched: false }),
 };
 
 const DeviceInfo = registerPlugin<DeviceInfoPluginInterface>('JarvisDeviceInfo', {

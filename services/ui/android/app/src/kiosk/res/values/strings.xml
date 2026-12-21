@@ -1,0 +1,9 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Jarvis Kiosk</string>
+    <string name="title_activity_main">Jarvis Kiosk</string>
+    <string name="package_name">com.jarvisos.app.kiosk</string>
+    <string name="custom_url_scheme">com.jarvisos.app.kiosk</string>
+    <string name="jarvis_app_flavor">kiosk</string>
+    <string name="jarvis_default_start_route"></string>
+</resources>

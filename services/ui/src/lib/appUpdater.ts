@@ -21,6 +21,26 @@ export interface AppVersionInfo {
   apk_version_name?: string | null;
   /** SHA-256 of the served APK, so the client can verify what it downloads. */
   apk_sha256?: string | null;
+  /** Which packaged app flavor this metadata describes (full/beloved/family/kiosk). */
+  apk_flavor?: string;
+}
+
+let cachedAppFlavor: string | null = null;
+export async function getAppFlavor(): Promise<string> {
+  if (cachedAppFlavor) return cachedAppFlavor;
+  if (!Capacitor.isNativePlatform()) {
+    cachedAppFlavor = 'full';
+    return cachedAppFlavor;
+  }
+  try {
+    const mod = await import('../plugins/deviceInfo');
+    const info = await mod.default.getAppInfo();
+    const f = (info?.appFlavor || '').trim().toLowerCase();
+    cachedAppFlavor = f || 'full';
+  } catch {
+    cachedAppFlavor = 'full';
+  }
+  return cachedAppFlavor;
 }
 
 export interface CheckUpdateResult {
@@ -380,7 +400,8 @@ export async function checkForAppUpdates(options: { silent?: boolean } = {}): Pr
   try {
     // Inside the try: with no server configured this throws a descriptive error.
     const origin = getServerOrigin();
-    const updateUrl = `${origin}/api/app-updates/version`;
+    const flavor = await getAppFlavor();
+    const updateUrl = `${origin}/api/app-updates/version?flavor=${encodeURIComponent(flavor)}`;
     const resp = await axios.get<AppVersionInfo>(updateUrl, { timeout: 7000 });
     const remote = resp.data;
 

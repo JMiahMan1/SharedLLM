@@ -1723,8 +1723,19 @@ export const api = {
 
   /** A child's devices with their technical side: the father's and admins' only (403 for anyone else). */
   /** The APK the server offers now (its build number tells how far behind a device is). */
-  async getAppUpdateOffer(): Promise<{ apk_available?: boolean; apk_version_code?: number }> {
-    const resp = await apiClient.get('/api/app-updates/version');
+  async getAppUpdateOffer(): Promise<{ apk_available?: boolean; apk_version_code?: number; apk_flavor?: string }> {
+    let flavor = 'full';
+    try {
+      const { Capacitor } = await import('@capacitor/core');
+      if (Capacitor.isNativePlatform()) {
+        const mod = await import('../plugins/deviceInfo');
+        const info = await mod.default.getAppInfo();
+        flavor = (info?.appFlavor || 'full').trim().toLowerCase() || 'full';
+      }
+    } catch {
+      // Web or older native build: default flavor.
+    }
+    const resp = await apiClient.get('/api/app-updates/version', { params: { flavor } });
     return resp.data;
   },
 

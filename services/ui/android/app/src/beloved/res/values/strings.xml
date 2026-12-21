@@ -1,0 +1,9 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Jarvis Beloved</string>
+    <string name="title_activity_main">Jarvis Beloved</string>
+    <string name="package_name">com.jarvisos.app.beloved</string>
+    <string name="custom_url_scheme">com.jarvisos.app.beloved</string>
+    <string name="jarvis_app_flavor">beloved</string>
+    <string name="jarvis_default_start_route">/beloved</string>
+</resources>

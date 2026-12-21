@@ -45,6 +45,25 @@ android {
             noCompress "tflite"
         }
     }
+    flavorDimensions += "app"
+    productFlavors {
+        full {
+            dimension "app"
+            // Default Jarvis app: keeps existing applicationId/name/behavior.
+        }
+        beloved {
+            dimension "app"
+            applicationIdSuffix ".beloved"
+        }
+        family {
+            dimension "app"
+            applicationIdSuffix ".family"
+        }
+        kiosk {
+            dimension "app"
+            applicationIdSuffix ".kiosk"
+        }
+    }
     // The web app's theme packs, bundled so native surfaces (widgets, the lock
     // screen) paint the user's Jarvis theme before the web app first mirrors it.
     // One source of truth: src/themes/packs, copied at build time.

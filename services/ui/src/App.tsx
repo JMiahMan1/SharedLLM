@@ -81,6 +81,7 @@ const NotFound = lazy(() => import('./pages/NotFound'));
 const Bible = lazy(() => import('./pages/Bible'));
 
 import { initAppUpdater } from './lib/appUpdater';
+import { CompanionAppRedirect } from './lib/companionApp';
 import { startKeyboardMedia } from './plugins/keyboardMedia';
 import { useSiteTheme } from './themes/siteTheme';
 
@@ -207,6 +208,7 @@ function App() {
           <AppInventorySync />
           <GuardWatch />
           <DeepLinkFocus />
+          <CompanionAppRedirect />
 <MediaSessionSync />
 <CommsSync />
           <DropInReturn />

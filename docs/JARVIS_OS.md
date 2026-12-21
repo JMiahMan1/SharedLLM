@@ -371,6 +371,9 @@ cross-service use cases, milestones M0-M5, and L0-L4 feature maturity.
    multiple APKs (Notes, Chat, Media, Studio, etc.) sharing libraries and
    storage? How do users install/update them (current self-updated APK,
    Play/F-Droid later)? How do Device Owner/Guard and per-app permissions map?
+   *Current direction:* Gradle product flavors now build standalone split APKs
+   per app entry point with shared libraries, distinct `applicationId`s, and
+   flavor-aware update metadata (see [ANDROID_APK_FLAVORS.md](ANDROID_APK_FLAVORS.md)).
 3. **Sync model and ownership:** which data is device-primary + hub backup vs
    hub-primary + device cache? How are multi-device conflicts resolved? What is
    local-only vs optionally synced? How do household sharing, guest access, and
