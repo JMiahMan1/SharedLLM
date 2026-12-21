@@ -1123,7 +1123,8 @@ def detect_events(forecast: dict, now: float | None = None, *, hours: int = EVEN
         low = min(later, key=lambda x: x["temp"])
         drop = temp - low["temp"]
         if drop >= _EVENT_DROP[system]:
-            end = [x for x in hours_list if x["ts"] <= low["ts"]]
+            # Anchor to the onset hour (i), not the sliding "now" window start.
+            end = [x for x in hours_list[i:] if x["ts"] <= low["ts"]]
             body = f"Down {round(drop)}{temp_u} by {_clock(low['ts'], offset, now)}."
             out.append(_make_event("temperature_drop", end, offset, now, body,
                                    title="Turning much colder", peak=round(drop)))
@@ -1185,7 +1186,17 @@ def evaluate_events(events: list[dict], now: float, state: dict | None = None) -
                            "notified_end": event["end"], "cleared": False}
         elif event and prev:
             base = float(prev.get("notified_start") or prev.get("start") or event["start"])
-            if prev.get("cleared") or abs(event["start"] - base) > EVENT_SHIFT_S:
+            start_shift = abs(event["start"] - base)
+            end_shift = abs(float(event.get("end") or 0) - float(prev.get("notified_end") or prev.get("end") or event.get("end") or 0))
+            # A temperature drop that is already underway should not flap as the
+            # forecast window slides forward hour-by-hour.
+            underway_drop = (
+                kind == "temperature_drop"
+                and not prev.get("cleared")
+                and now >= base
+                and end_shift <= EVENT_SHIFT_S
+            )
+            if prev.get("cleared") or (start_shift > EVENT_SHIFT_S and not underway_drop):
                 notes.append(_event_note(event, previous=prev))
                 prev.update(_event_state(event), notified_start=event["start"], notified_end=event["end"],
                             cleared=False)
@@ -1195,10 +1206,16 @@ def evaluate_events(events: list[dict], now: float, state: dict | None = None) -
         elif prev:
             end = float(prev.get("end") or 0)
             if now < end and not prev.get("cleared"):
-                notes.append(_event_note({**prev, "kind": kind, "tag": f"weather:event:{kind}"},
-                                         previous=prev, cancel=True))
-                prev["cleared"] = True
-                state[kind] = prev
+                # Temperature-drop forecasts wobble hour-to-hour; do not flap
+                # cancel/re-notify loops before the drop has actually ended.
+                if kind == "temperature_drop":
+                    prev.update(_event_state(prev))
+                    state[kind] = prev
+                else:
+                    notes.append(_event_note({**prev, "kind": kind, "tag": f"weather:event:{kind}"},
+                                             previous=prev, cancel=True))
+                    prev["cleared"] = True
+                    state[kind] = prev
             elif now >= end:
                 state.pop(kind, None)
     return notes, state
@@ -1542,6 +1559,61 @@ def _alert_body(alert: dict, *, offset: int, now: float, include_until: bool = T
     return body
 
 
+_CAP_SEGMENT_RE = re.compile(r"^(urn:oid:.*\.\d+)\.\d+$", re.I)
+
+
+def _alert_stem(alert_id: str) -> str:
+    """CAP bulletin stem shared by multi-segment alerts, else the raw id."""
+    aid = str(alert_id or "").strip()
+    m = _CAP_SEGMENT_RE.match(aid)
+    return m.group(1) if m else aid
+
+
+def _norm_text(value: Any) -> str:
+    return " ".join(str(value or "").lower().split())
+
+
+def _alert_logical_key(alert: dict) -> str:
+    """Stable logical identity for an alert: CAP stem when segmented, else event+area."""
+    aid = str(alert.get("id") or "").strip()
+    stem = _alert_stem(aid)
+    if stem and stem != aid:
+        return f"stem:{stem}"
+    return f"ea:{_norm_text(alert.get('event'))}|{_norm_text(alert.get('area'))}"
+
+
+def _parse_nws_references(raw: Any) -> list[str]:
+    """Referenced alert IDs from NWS CAP ``references`` (list of dicts or strings)."""
+    refs: list[str] = []
+    if isinstance(raw, str):
+        # Legacy CAP string form: "sender,sent,identifier ..." (space-separated triples)
+        for part in raw.replace(",", " ").split():
+            part = part.strip()
+            if part.startswith("urn:") or part.startswith("http"):
+                refs.append(part.rsplit("/", 1)[-1] if part.startswith("http") else part)
+        return refs
+    for item in raw or []:
+        if isinstance(item, str):
+            val = item.strip()
+        elif isinstance(item, dict):
+            val = str(item.get("identifier") or item.get("@id") or item.get("id") or "").strip()
+        else:
+            continue
+        if not val:
+            continue
+        if val.startswith("http"):
+            val = val.rsplit("/", 1)[-1]
+        refs.append(val)
+    # preserve order, drop empties/dupes
+    seen: set[str] = set()
+    out: list[str] = []
+    for ref in refs:
+        if ref and ref not in seen:
+            seen.add(ref)
+            out.append(ref)
+    return out
+
+
 def parse_nws_alerts(raw: Any) -> list[dict]:
     """The NWS GeoJSON answer as plain alerts, one per feature.
 
@@ -1560,12 +1632,14 @@ def parse_nws_alerts(raw: Any) -> list[dict]:
             severity = "Unknown"
         message_type = str(p.get("messageType") or "").strip().lower()
         status = str(p.get("status") or "").strip().lower()
-        cancelled = message_type == "cancel" or status == "cancel"
+        cancelled = message_type == "cancel" or status in ("cancel", "cancelled")
         aid = str(p.get("id") or feature.get("id") or "").strip()
         if not aid:
             aid = hashlib.sha1(f"{event}:{p.get('onset')}:{p.get('areaDesc')}".encode()).hexdigest()[:20]
+        refs = _parse_nws_references(p.get("references"))
         out.append({
             "id": aid,
+            "ids": [aid],
             "event": event[:120],
             "severity": severity,
             "rank": _SEVERITY_RANK[severity],
@@ -1579,8 +1653,66 @@ def parse_nws_alerts(raw: Any) -> list[dict]:
             "onset": _iso_ts(p.get("onset") or p.get("effective")),
             "ends": _iso_ts(p.get("ends") or p.get("expires")),
             "cancelled": cancelled,
+            "message_type": message_type,
+            "references": refs,
         })
-    return out
+    return coalesce_nws_alerts(out)
+
+
+def coalesce_nws_alerts(alerts: list[dict]) -> list[dict]:
+    """Merge multi-segment NWS alerts (same CAP bulletin stem) into one logical alert.
+
+    Spans min(onset)..max(ends), keeps highest rank/priority, and preserves all
+    raw IDs. Non-segmented alerts pass through unchanged.
+    """
+    groups: dict[str, dict] = {}
+    order: list[str] = []
+    for alert in alerts or []:
+        if not isinstance(alert, dict):
+            continue
+        aid = str(alert.get("id") or "").strip()
+        stem = _alert_stem(aid)
+        key = f"stem:{stem}" if stem and stem != aid else None
+        if key is None:
+            # Non-segmented: do not coalesce by event+area here (different alerts may share it).
+            key = f"id:{aid or hashlib.sha1(json.dumps(alert, sort_keys=True, default=str).encode()).hexdigest()[:20]}"
+        if key not in groups:
+            merged = dict(alert)
+            merged["id"] = stem if stem and stem != aid else aid
+            merged["ids"] = list(dict.fromkeys(alert.get("ids") or [aid]))
+            merged["references"] = list(dict.fromkeys(alert.get("references") or []))
+            groups[key] = merged
+            order.append(key)
+            continue
+        g = groups[key]
+        for raw_id in (alert.get("ids") or [aid]):
+            if raw_id and raw_id not in g["ids"]:
+                g["ids"].append(raw_id)
+        for ref in (alert.get("references") or []):
+            if ref and ref not in g["references"]:
+                g["references"].append(ref)
+        onsets = [v for v in (g.get("onset"), alert.get("onset")) if isinstance(v, (int, float))]
+        ends = [v for v in (g.get("ends"), alert.get("ends")) if isinstance(v, (int, float))]
+        if onsets:
+            g["onset"] = min(onsets)
+        if ends:
+            g["ends"] = max(ends)
+        if int(alert.get("rank") or 0) > int(g.get("rank") or 0):
+            for field in ("severity", "rank", "priority", "urgency", "headline", "description",
+                          "instruction", "event", "sender"):
+                if alert.get(field) not in (None, ""):
+                    g[field] = alert[field]
+        # A logical alert is cancelled only if every segment is cancelled.
+        if not alert.get("cancelled"):
+            g["cancelled"] = False
+        else:
+            g["cancelled"] = bool(g.get("cancelled")) and True
+        if not g.get("message_type") and alert.get("message_type"):
+            g["message_type"] = alert["message_type"]
+        # Preserve the most informative area text.
+        if len(str(alert.get("area") or "")) > len(str(g.get("area") or "")):
+            g["area"] = alert["area"]
+    return [groups[k] for k in order]
 
 
 def _alert_note(alert: dict, change: str, offset: int, now: float) -> dict:
@@ -1624,6 +1756,85 @@ def _alert_note(alert: dict, change: str, offset: int, now: float) -> dict:
     }
 
 
+def _alert_all_ids(alert: dict) -> list[str]:
+    ids: list[str] = []
+    for value in [alert.get("id"), *(alert.get("ids") or []), *(alert.get("references") or [])]:
+        val = str(value or "").strip()
+        if val and val not in ids:
+            ids.append(val)
+    return ids
+
+
+def _same_alert_event_area(left: dict, right: dict) -> bool:
+    le, re_ = _norm_text(left.get("event")), _norm_text(right.get("event"))
+    la, ra = _norm_text(left.get("area")), _norm_text(right.get("area"))
+    return bool(le and re_ and la and ra and le == re_ and la == ra)
+
+
+def _coalesce_for_updates(alerts: list[dict]) -> list[dict]:
+    """Coalesce segments and same-logical NWS updates within one poll.
+
+    Multi-segment bulletins (same CAP stem) become one alert. If multiple alerts
+    share the same logical event+area in the same poll, keep one logical alert so
+    a refresh/update cannot produce duplicate notifications.
+    """
+    alerts = coalesce_nws_alerts(alerts)
+    groups: dict[str, dict] = {}
+    order: list[str] = []
+    for alert in alerts:
+        key = f"ea:{_norm_text(alert.get('event'))}|{_norm_text(alert.get('area'))}"
+        if not _norm_text(alert.get("event")) or not _norm_text(alert.get("area")):
+            key = f"id:{alert.get('id')}"
+        if key not in groups:
+            groups[key] = dict(alert)
+            groups[key]["ids"] = list(dict.fromkeys(alert.get("ids") or [alert.get("id")]))
+            groups[key]["references"] = list(dict.fromkeys(alert.get("references") or []))
+            order.append(key)
+            continue
+        g = groups[key]
+        g["ids"] = list(dict.fromkeys([*g.get("ids", []), *(alert.get("ids") or [alert.get("id")])]))
+        g["references"] = list(dict.fromkeys([*g.get("references", []), *(alert.get("references") or [])]))
+        onsets = [v for v in (g.get("onset"), alert.get("onset")) if isinstance(v, (int, float))]
+        ends = [v for v in (g.get("ends"), alert.get("ends")) if isinstance(v, (int, float))]
+        if onsets:
+            g["onset"] = min(onsets)
+        if ends:
+            g["ends"] = max(ends)
+        # Prefer the alert that is not cancelled; among active ones prefer newest/highest info.
+        take = False
+        if g.get("cancelled") and not alert.get("cancelled"):
+            take = True
+        elif not g.get("cancelled") and alert.get("cancelled"):
+            take = False
+        else:
+            a_new = alert.get("onset") or 0
+            g_new = g.get("onset") or 0
+            if int(alert.get("rank") or 0) > int(g.get("rank") or 0) or a_new >= g_new:
+                take = True
+        if take:
+            keep_ids = list(g.get("ids") or [])
+            keep_refs = list(g.get("references") or [])
+            newer = dict(alert)
+            newer["ids"] = list(dict.fromkeys([*keep_ids, *(newer.get("ids") or [newer.get("id")])]))
+            newer["references"] = list(dict.fromkeys([*keep_refs, *(newer.get("references") or [])]))
+            # Keep canonical id stable when we already have one.
+            if g.get("id"):
+                newer.setdefault("_canonical", g["id"])
+            groups[key] = newer
+        if g.get("cancelled") and not alert.get("cancelled"):
+            groups[key]["cancelled"] = False
+    # Normalize canonical IDs: prefer existing key id if we set one.
+    out = []
+    for key in order:
+        g = groups[key]
+        if g.get("_canonical"):
+            g["id"] = g.pop("_canonical")
+        else:
+            g.pop("_canonical", None)
+        out.append(g)
+    return out
+
+
 def alert_updates(alerts: list[dict], now: float, state: dict | None = None, *,
                   offset: int = 0, cancel_missing: bool = True) -> tuple[list[dict], dict]:
     """(notices, new state) for the active alerts against the ones already seen.
@@ -1634,18 +1845,53 @@ def alert_updates(alerts: list[dict], now: float, state: dict | None = None, *,
     list gets one quiet ended note.
     """
     state = dict(state or {})
+    alerts = _coalesce_for_updates(list(alerts or []))
     seen: set[str] = set()
     notes: list[dict] = []
-    for alert in alerts:
-        aid = alert["id"]
-        seen.add(aid)
-        prev = state.get(aid)
-        if alert.get("cancelled"):
-            if prev and prev.get("announced") and not prev.get("cancel_sent"):
-                notes.append(_alert_note({**prev, **alert, "id": aid}, "cancel", offset, now))
-            state.pop(aid, None)
-            continue
-        fields = {
+
+    def _find_prev(alert: dict) -> tuple[str | None, dict | None, list[str]]:
+        # Collect all matching state keys (segments/old ids/refs/logical matches).
+        matches: list[str] = []
+        alert_ids = set(_alert_all_ids(alert))
+        refs = set(str(r).strip() for r in (alert.get("references") or []) if str(r).strip())
+        for key, prev in state.items():
+            prev_ids = {str(key).strip(), *[str(x).strip() for x in (prev.get("ids") or []) if str(x).strip()]}
+            if prev_ids & alert_ids:
+                matches.append(key)
+                continue
+            if refs and (prev_ids & refs):
+                matches.append(key)
+                continue
+            if _same_alert_event_area(alert, prev):
+                matches.append(key)
+        if not matches:
+            return None, None, []
+        # Prefer canonical/direct key; merge state from all matches.
+        primary_key = matches[0]
+        for key in matches:
+            if key == str(alert.get("id") or ""):
+                primary_key = key
+                break
+        merged_prev: dict = {}
+        for key in matches:
+            prev = state.get(key) or {}
+            if not merged_prev:
+                merged_prev = dict(prev)
+            else:
+                # carry forward "sticky" flags and highest rank
+                merged_prev["announced"] = bool(merged_prev.get("announced")) or bool(prev.get("announced"))
+                merged_prev["cancel_sent"] = bool(merged_prev.get("cancel_sent")) and bool(prev.get("cancel_sent"))
+                if int(prev.get("rank") or 0) > int(merged_prev.get("rank") or 0):
+                    merged_prev["rank"] = prev.get("rank")
+                    merged_prev["severity"] = prev.get("severity")
+                    merged_prev["priority"] = prev.get("priority")
+                merged_prev["ids"] = list(dict.fromkeys([*(merged_prev.get("ids") or []), *(prev.get("ids") or []), key]))
+                merged_prev["references"] = list(dict.fromkeys([*(merged_prev.get("references") or []), *(prev.get("references") or [])]))
+        merged_prev["ids"] = list(dict.fromkeys([*(merged_prev.get("ids") or []), *matches]))
+        return primary_key, merged_prev, matches
+
+    def _state_fields(alert: dict) -> dict:
+        return {
             "severity": alert["severity"], "rank": alert["rank"], "priority": alert["priority"],
             "event": alert["event"], "headline": alert.get("headline") or "",
             "description": alert.get("description") or "",
@@ -1654,7 +1900,40 @@ def alert_updates(alerts: list[dict], now: float, state: dict | None = None, *,
             "sender": alert.get("sender") or "",
             "onset": alert.get("onset"),
             "ends": alert.get("ends"),
+            "ids": list(dict.fromkeys(alert.get("ids") or [alert.get("id")])),
+            "references": list(dict.fromkeys(alert.get("references") or [])),
+            "message_type": alert.get("message_type") or "",
         }
+
+    for alert in alerts:
+        aid = str(alert["id"])
+        seen.add(aid)
+        _prev_key, prev, matched_keys = _find_prev(alert)
+        # Claim any referenced/old ids as seen so we don't emit false "ended" for them.
+        for ref in (alert.get("references") or []):
+            ref = str(ref).strip()
+            if ref:
+                seen.add(ref)
+        for key in matched_keys:
+            seen.add(str(key).strip())
+            if key != aid:
+                state.pop(key, None)
+        for old_id in (prev or {}).get("ids") or []:
+            old_id = str(old_id).strip()
+            if old_id:
+                seen.add(old_id)
+        for old_id in alert.get("ids") or []:
+            old_id = str(old_id).strip()
+            if old_id:
+                seen.add(old_id)
+
+        if alert.get("cancelled"):
+            if prev and prev.get("announced") and not prev.get("cancel_sent"):
+                notes.append(_alert_note({**prev, **alert, "id": aid}, "cancel", offset, now))
+            state.pop(aid, None)
+            continue
+
+        fields = _state_fields(alert)
         if prev is None:
             prev = {**fields, "announced": False, "cancel_sent": False}
             if alert["rank"] >= 2:
@@ -1662,6 +1941,7 @@ def alert_updates(alerts: list[dict], now: float, state: dict | None = None, *,
                 prev["announced"] = True
             state[aid] = prev
             continue
+
         old_rank = int(prev.get("rank") or 0)
         merged = {**prev, **fields, "id": aid}
         if alert["rank"] > old_rank and alert["rank"] >= 2:
@@ -1670,8 +1950,12 @@ def alert_updates(alerts: list[dict], now: float, state: dict | None = None, *,
         elif alert["rank"] >= 2 and not prev.get("announced"):
             notes.append(_alert_note(merged, "new", offset, now))
             prev["announced"] = True
+        # Severity unchanged or lower: carry forward announced, no duplicate notice.
         prev.update(fields)
+        prev.setdefault("announced", False)
+        prev.setdefault("cancel_sent", False)
         state[aid] = prev
+
     if cancel_missing:
         for aid in list(state):
             if aid in seen:
@@ -1825,7 +2109,24 @@ async def check_alerts(now: float | None = None, alerts: list[dict] | None = Non
     if quiet:
         # Only Extreme alerts moved; keep the rest exactly as they were, and
         # forget an Extreme that has dropped out without waking anyone.
-        new_state = {**state, **new_state}
+        merged = dict(state)
+        # Drop original keys that were migrated/superseded by alert_updates.
+        covered: set[str] = set()
+        for aid, val in new_state.items():
+            covered.add(str(aid))
+            for ref in (val.get("references") or []):
+                covered.add(str(ref).strip())
+            for old_id in (val.get("ids") or []):
+                covered.add(str(old_id).strip())
+        for aid, prev in list(merged.items()):
+            prev_ids = {str(aid), *[str(x).strip() for x in (prev.get("ids") or [])]}
+            if prev_ids & covered and aid not in new_state:
+                # Superseded/migrated by a new_state entry.
+                merged.pop(aid, None)
+            elif any(_same_alert_event_area(prev, val) for val in new_state.values()) and aid not in new_state:
+                merged.pop(aid, None)
+        merged.update(new_state)
+        new_state = merged
         visible_ids = {a["id"] for a in visible}
         for aid, prev in state.items():
             if int(prev.get("rank") or 0) >= 4 and aid not in visible_ids:
