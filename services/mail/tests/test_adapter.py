@@ -26,13 +26,26 @@ class FakeIMAP:
     def __init__(self, script: dict[str, Any]) -> None:
         self.script = script
         self.commands: list[tuple] = []
+        self.selects: list[str] = []
+        self.events: list[str] = []
+        # What a real imaplib.IMAP4 would report after its CAPABILITY fetch.
+        self.capabilities: tuple[str, ...] = ()
+        self.starttls_called = False
 
     def login(self, user: str, password: str) -> tuple[str, list]:
+        self.events.append("login")
         if self.script.get("login_fail"):
             raise adapter.imaplib.IMAP4.error("bad credentials")
         return "OK", [b"Logged in"]
 
+    def starttls(self, ssl_context: Any = None) -> tuple[str, list]:
+        self.events.append("starttls")
+        self.starttls_called = True
+        self.ssl_context = ssl_context
+        return "OK", [b"Begin TLS"]
+
     def select(self, folder: str, readonly: bool = False) -> tuple[str, list]:
+        self.selects.append(folder)
         result = self.script.get("select", ("OK", [b"1"]))
         if result[0] != "OK":
             raise adapter.imaplib.IMAP4.error("no such mailbox")
@@ -184,6 +197,61 @@ def test_select_failure_is_a_mail_error(scripted):
         _adapter(scripted).list_messages("INBOX", 1, 25)
 
 
+def test_folder_with_spaces_is_quoted_for_select(scripted):
+    scripted["conn"].script["uid"] = {"SEARCH ALL": ("OK", [b""])}
+    _adapter(scripted).list_messages("Sent Items", 1, 25)
+    # An unquoted "Sent Items" reaches the server as two tokens; quoting is
+    # what makes it one mailbox name.
+    assert scripted["conn"].selects == ['"Sent Items"']
+
+
+def test_control_characters_in_folder_names_are_refused(scripted):
+    for folder in ["INBOX\r\nSELECT Trash", "INBOX\nLOGIN", "bad\x00name", "bad\x7fname"]:
+        scripted["conn"].selects.clear()
+        with pytest.raises(MailError):
+            _adapter(scripted).list_messages(folder, 1, 25)
+        assert scripted["conn"].selects == [], "no SELECT may reach the server"
+
+
+def test_search_strips_control_characters(scripted):
+    scripted["conn"].script["uid"] = {
+        "SEARCH CHARSET": ("OK", [b"7"]),
+        "FETCH": ("OK", [_fetch_row(7, "", 512, _HEADERS)]),
+    }
+    rows = _adapter(scripted).search_messages("INBOX", "din\r\nner\x00")
+    assert len(rows) == 1
+    search_args = [arg for cmd in scripted["conn"].commands if cmd[0] == "SEARCH" for arg in cmd]
+    # The needle arrives as one quoted token with the CR, LF and NUL gone.
+    assert '"dinner"' in search_args
+    assert not any("\r" in arg or "\n" in arg for arg in search_args if isinstance(arg, str))
+
+
+def _plain_connection(monkeypatch: pytest.MonkeyPatch, capabilities: tuple[str, ...]) -> FakeIMAP:
+    """A plain (non-TLS) connection whose CAPABILITY answer is scripted."""
+    conn = FakeIMAP({"list": ("OK", [b'(\\HasNoChildren) "/" "INBOX"'])})
+    conn.capabilities = capabilities
+
+    def _factory(host: str, port: int, **_kwargs: Any) -> FakeIMAP:
+        return conn
+
+    monkeypatch.setattr(adapter.imaplib, "IMAP4", _factory)
+    plain = ImapConfig(host="imap.mail.invalid", port=143, tls=False, user="casey@mail.invalid", password="pw")
+    MailCowImapAdapter(plain).list_folders()
+    return conn
+
+
+def test_plain_connection_upgrades_with_starttls_before_login(monkeypatch: pytest.MonkeyPatch):
+    conn = _plain_connection(monkeypatch, ("IMAP4rev1", "STARTTLS"))
+    assert conn.events == ["starttls", "login"], "TLS must wrap the socket before the password is sent"
+    assert conn.starttls_called is True
+
+
+def test_plain_connection_without_starttls_capability_logs_in_directly(monkeypatch: pytest.MonkeyPatch):
+    conn = _plain_connection(monkeypatch, ("IMAP4rev1",))
+    assert conn.events == ["login"]
+    assert conn.starttls_called is False
+
+
 def test_test_connection_reports_failure_without_the_secret(scripted):
     scripted["conn"].script["login_fail"] = True
     answer = _adapter(scripted).test_connection()
@@ -216,40 +284,133 @@ def test_snippet_of_html_yields_clean_text():
 def test_smtp_test_reports_refusal_safely(monkeypatch: pytest.MonkeyPatch):
     from services.mail.adapter import SmtpConfig, test_smtp_connection
 
-    cfg = SmtpConfig(host="smtp.mail.invalid", port=587, tls=True, user="casey@mail.invalid", password="not-a-real-password")
+    cfg = SmtpConfig(host="smtp.mail.invalid", port=465, tls=True, user="casey@mail.invalid", password="not-a-real-password")
 
     class BoomSMTP:
-        def __init__(self, host: str, port: int, timeout: int) -> None:
+        def __init__(self, host: str, port: int, **_kwargs: Any) -> None:
             raise OSError("refused")
 
     monkeypatch.setattr(adapter.smtplib, "SMTP", BoomSMTP)
+    monkeypatch.setattr(adapter.smtplib, "SMTP_SSL", BoomSMTP)
     answer = test_smtp_connection(cfg)
     assert answer["ok"] is False
     assert "not-a-real-password" not in (answer["error"] or "")
 
 
-def test_smtp_test_success(monkeypatch: pytest.MonkeyPatch):
+def test_smtp_implicit_tls_uses_an_ssl_socket(monkeypatch: pytest.MonkeyPatch):
+    """tls=True means the socket is TLS from the first byte (port 465 style)."""
     from services.mail.adapter import SmtpConfig, test_smtp_connection
 
-    cfg = SmtpConfig(host="smtp.mail.invalid", port=587, tls=True, user="casey@mail.invalid", password="pw")
+    cfg = SmtpConfig(host="smtp.mail.invalid", port=465, tls=True, user="casey@mail.invalid", password="pw")
 
-    class OkSMTP:
-        def __init__(self, host: str, port: int, timeout: int) -> None:
-            self.started = False
+    class OkSSL:
+        def __init__(self, host: str, port: int, context: Any = None, timeout: Any = None) -> None:
+            self.context = context
+            self.events: list[str] = []
 
-        def __enter__(self) -> OkSMTP:
+        def __enter__(self) -> OkSSL:
             return self
 
         def __exit__(self, *exc: Any) -> None:
             return None
 
-        def starttls(self, context: Any) -> tuple:
-            self.started = True
+        def login(self, user: str, password: str) -> tuple:
+            self.events.append("login")
+            return (235, [b"accepted"])
+
+    made: dict[str, Any] = {}
+
+    def _factory(host: str, port: int, **kwargs: Any) -> OkSSL:
+        made["smtp"] = OkSSL(host, port, **kwargs)
+        return made["smtp"]
+
+    def _no_plain_socket(*args: Any, **kwargs: Any) -> None:
+        raise AssertionError("implicit TLS must not fall back to a plain SMTP socket")
+
+    monkeypatch.setattr(adapter.smtplib, "SMTP_SSL", _factory)
+    monkeypatch.setattr(adapter.smtplib, "SMTP", _no_plain_socket)
+    answer = test_smtp_connection(cfg)
+    assert answer == {"ok": True, "error": None}
+    assert made["smtp"].events == ["login"]
+    context = made["smtp"].context
+    assert context is not None and context.check_hostname is True, "a verifying default context, not an unverified one"
+
+
+def test_smtp_starttls_when_the_server_offers_it(monkeypatch: pytest.MonkeyPatch):
+    """tls=False on port 587 style: plain socket, upgraded before login."""
+    from services.mail.adapter import SmtpConfig, test_smtp_connection
+
+    cfg = SmtpConfig(host="smtp.mail.invalid", port=587, tls=False, user="casey@mail.invalid", password="pw")
+
+    class OkStartTLS:
+        def __init__(self, host: str, port: int, timeout: Any = None) -> None:
+            self.events: list[str] = []
+            self.context: Any = None
+
+        def __enter__(self) -> OkStartTLS:
+            return self
+
+        def __exit__(self, *exc: Any) -> None:
+            return None
+
+        def has_extn(self, name: str) -> bool:
+            return name == "starttls"
+
+        def starttls(self, context: Any = None) -> tuple:
+            self.events.append("starttls")
+            self.context = context
             return (220, [b"ready"])
 
         def login(self, user: str, password: str) -> tuple:
+            self.events.append("login")
             return (235, [b"accepted"])
 
-    monkeypatch.setattr(adapter.smtplib, "SMTP", OkSMTP)
+    made: dict[str, Any] = {}
+
+    def _factory(host: str, port: int, **kwargs: Any) -> OkStartTLS:
+        made["smtp"] = OkStartTLS(host, port, **kwargs)
+        return made["smtp"]
+
+    def _no_ssl_socket(*args: Any, **kwargs: Any) -> None:
+        raise AssertionError("STARTTLS mode must use the plain SMTP socket")
+
+    monkeypatch.setattr(adapter.smtplib, "SMTP", _factory)
+    monkeypatch.setattr(adapter.smtplib, "SMTP_SSL", _no_ssl_socket)
     answer = test_smtp_connection(cfg)
     assert answer == {"ok": True, "error": None}
+    assert made["smtp"].events == ["starttls", "login"]
+    assert made["smtp"].context is not None and made["smtp"].context.check_hostname is True
+
+
+def test_smtp_login_without_starttls_when_not_offered(monkeypatch: pytest.MonkeyPatch):
+    from services.mail.adapter import SmtpConfig, test_smtp_connection
+
+    cfg = SmtpConfig(host="smtp.mail.invalid", port=25, tls=False, user="casey@mail.invalid", password="pw")
+
+    class OkPlain:
+        def __init__(self, host: str, port: int, timeout: Any = None) -> None:
+            self.events: list[str] = []
+
+        def __enter__(self) -> OkPlain:
+            return self
+
+        def __exit__(self, *exc: Any) -> None:
+            return None
+
+        def has_extn(self, name: str) -> bool:
+            return False
+
+        def login(self, user: str, password: str) -> tuple:
+            self.events.append("login")
+            return (235, [b"accepted"])
+
+    made: dict[str, Any] = {}
+
+    def _factory(host: str, port: int, **kwargs: Any) -> OkPlain:
+        made["smtp"] = OkPlain(host, port, **kwargs)
+        return made["smtp"]
+
+    monkeypatch.setattr(adapter.smtplib, "SMTP", _factory)
+    answer = test_smtp_connection(cfg)
+    assert answer == {"ok": True, "error": None}
+    assert made["smtp"].events == ["login"]

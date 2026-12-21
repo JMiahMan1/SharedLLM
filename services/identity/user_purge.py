@@ -27,6 +27,7 @@ SERVICE_CONFIG = {
     "geo": "GEO_SVC_URL",
     "health": "HEALTH_SVC_URL",
     "garden": "GARDEN_SVC_URL",
+    "mail": "MAIL_SVC_URL",
     "bible": "BIBLE_SVC_URL",
     "telemetry": "TELEMETRY_SVC_URL",
     "workspace_runtime": "WORKSPACE_RUNTIME_SVC_URL",

@@ -116,6 +116,58 @@ async def test_smtp_built_only_when_host_and_port_are_set(identity):
     assert config.smtp.tls is True
 
 
+async def test_missing_smtp_tls_names_the_setting(identity):
+    """Host and port set but no TLS mode: refuse rather than guess "plain"."""
+    identity["resolve"] = (200, {"mail_user": "casey@mail.invalid", "mail_pass": "pw", "mailcow_url": "https://mail.example.invalid/"})
+    identity["settings"] = (
+        200,
+        {
+            "mail_imap_port": "993",
+            "mail_imap_tls": "true",
+            "mail_smtp_host": "smtp.example.invalid",
+            "mail_smtp_port": "465",
+        },
+    )
+    with pytest.raises(mailbox.SettingsIncomplete) as raised:
+        await mailbox.load_account("casey")
+    assert raised.value.setting == "mail_smtp_tls"
+    assert "mail_smtp_tls" in str(raised.value)
+
+
+async def test_smtp_tls_false_is_honoured(identity):
+    identity["resolve"] = (200, {"mail_user": "casey@mail.invalid", "mail_pass": "pw", "mailcow_url": "https://mail.example.invalid/"})
+    identity["settings"] = (
+        200,
+        {
+            "mail_imap_port": "993",
+            "mail_imap_tls": "true",
+            "mail_smtp_host": "smtp.example.invalid",
+            "mail_smtp_port": "587",
+            "mail_smtp_tls": "false",
+        },
+    )
+    config = await mailbox.load_account("casey")
+    assert config.smtp is not None
+    assert config.smtp.port == 587 and config.smtp.tls is False
+
+
+async def test_invalid_smtp_tls_names_the_setting(identity):
+    identity["resolve"] = (200, {"mail_user": "casey@mail.invalid", "mail_pass": "pw", "mailcow_url": "https://mail.example.invalid/"})
+    identity["settings"] = (
+        200,
+        {
+            "mail_imap_port": "993",
+            "mail_imap_tls": "true",
+            "mail_smtp_host": "smtp.example.invalid",
+            "mail_smtp_port": "465",
+            "mail_smtp_tls": "maybe",
+        },
+    )
+    with pytest.raises(mailbox.SettingsIncomplete) as raised:
+        await mailbox.load_account("casey")
+    assert raised.value.setting == "mail_smtp_tls"
+
+
 async def test_settings_arrive_as_rows(identity):
     identity["resolve"] = (200, {"mail_user": "casey@mail.invalid", "mail_pass": "pw", "mailcow_url": "https://mail.example.invalid/"})
     identity["settings"] = (200, [{"key": "mail_imap_port", "value": "993"}, {"key": "mail_imap_tls", "value": "false"}])

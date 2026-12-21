@@ -38,6 +38,9 @@ _SNIPPET_MAX = 200
 _PAGE_SIZE_MAX = 50
 _SPECIAL_USE = ("sent", "drafts", "trash", "junk", "spam", "archive", "flagged", "all")
 _LIST_RE = re.compile(r"^\((?P<flags>[^)]*)\)\s+(?P<delim>\"[^\"]*\"|NIL)\s+(?P<name>.*)$")
+# CR, LF and every other control character: none may travel inside an IMAP
+# command, where a newline would start a second command.
+_CONTROL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f]")
 
 
 class MailError(Exception):
@@ -319,6 +322,15 @@ def _encode_folder_name(name: str) -> str:
     return "".join(out)
 
 
+def _sanitize_needle(query: str) -> str:
+    """A search term safe to embed in a quoted IMAP SEARCH string.
+
+    Quotes and backslashes would escape the quoting; CR and LF (and every
+    other control character) would end the command and start an injected one.
+    """
+    return _CONTROL_CHARS_RE.sub("", query.replace('"', "").replace("\\", "")).strip()
+
+
 def _parse_fetch_int(text: str, key: str) -> int:
     match = re.search(rf"{key} (\d+)", text)
     return int(match.group(1)) if match else 0
@@ -366,6 +378,10 @@ class MailCowImapAdapter:
             raise MailError("The mail server did not answer") from err
         try:
             try:
+                # A plain connection to a server that offers STARTTLS must be
+                # upgraded before the password crosses the wire in the clear.
+                if not cfg.tls and "STARTTLS" in getattr(conn, "capabilities", ()):
+                    conn.starttls(ssl_context=ssl.create_default_context())
                 conn.login(cfg.user, cfg.password)
             except imaplib.IMAP4.error as err:
                 log.warning("mail IMAP login refused host=%s: %s", cfg.host, err)
@@ -381,8 +397,15 @@ class MailCowImapAdapter:
                 conn.logout()
 
     def _select(self, conn: imaplib.IMAP4, folder: str) -> None:
+        # A folder name reaches SELECT verbatim; a CR or LF inside it would
+        # end the command and start an injected one, so refuse those outright.
+        if _CONTROL_CHARS_RE.search(folder):
+            raise MailError("The mail folder name is not valid")
+        # Names with spaces ("Sent Items") only parse as one mailbox when the
+        # IMAP string is quoted, with backslashes and quotes escaped inside.
+        encoded = _encode_folder_name(folder).replace("\\", "\\\\").replace('"', '\\"')
         try:
-            status, _data = conn.select(_encode_folder_name(folder), readonly=True)
+            status, _data = conn.select(f'"{encoded}"', readonly=True)
         except imaplib.IMAP4.error as err:
             log.warning("mail IMAP select failed folder=%s: %s", folder, err)
             raise MailError("The mail folder could not be opened") from err
@@ -479,7 +502,7 @@ class MailCowImapAdapter:
         )
 
     def search_messages(self, folder: str, query: str) -> list[MessageSummary]:
-        needle = query.replace('"', "").replace("\\", "").strip()
+        needle = _sanitize_needle(query)
         if not needle:
             return []
         needle = needle[:200]
@@ -535,6 +558,12 @@ class MailCowImapAdapter:
     # -- helpers -------------------------------------------------------------
 
     def _search_uids(self, conn: imaplib.IMAP4, needle: str) -> list[int]:
+        # The needle is wrapped in quotes for the server; quotes, backslashes
+        # and CR/LF inside it would break out of that string, so they never
+        # reach the command (defensively, even though search_messages strips).
+        needle = _sanitize_needle(needle)
+        if not needle:
+            return []
         try:
             status, data = conn.uid("SEARCH", "CHARSET", "UTF-8", "TEXT", f'"{needle}"')
             if status != "OK":
@@ -582,12 +611,21 @@ class MailCowImapAdapter:
 
 
 def test_smtp_connection(config: SmtpConfig) -> dict[str, Any]:
-    """Sign in to the outgoing server; Phase 1 never sends anything."""
+    """Sign in to the outgoing server; Phase 1 never sends anything.
+
+    ``tls`` follows the mail world's two modes: True is implicit TLS (the
+    socket is TLS from the first byte, usually port 465), False is a plain
+    socket upgraded with STARTTLS when the server offers it (usually 587).
+    """
     try:
-        with smtplib.SMTP(config.host, config.port, timeout=_SMTP_TIMEOUT_S) as smtp:
-            if config.tls:
-                smtp.starttls(context=ssl.create_default_context())
-            smtp.login(config.user, config.password)
+        if config.tls:
+            with smtplib.SMTP_SSL(config.host, config.port, context=ssl.create_default_context(), timeout=_SMTP_TIMEOUT_S) as smtp:
+                smtp.login(config.user, config.password)
+        else:
+            with smtplib.SMTP(config.host, config.port, timeout=_SMTP_TIMEOUT_S) as smtp:
+                if smtp.has_extn("starttls"):
+                    smtp.starttls(context=ssl.create_default_context())
+                smtp.login(config.user, config.password)
     except Exception as err:
         log.warning("mail SMTP test failed host=%s: %s", config.host, err)
         return {"ok": False, "error": "The outgoing mail server refused the connection"}
