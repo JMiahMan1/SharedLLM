@@ -1,6 +1,15 @@
 """Corroborated sound detection (Alexa Guard+) for Echo satellites.
 
 Stateful processor for ``event.*_sound`` states reported by Echo satellites.
+Each recognized sound is classified (:data:`CLASSIFICATION`) by urgency and by
+what should happen with it: safety emergencies (smoke/CO, glass break) are
+corroborated across satellites before alerting and flash the Echo rings;
+routine sounds (baby cry, dog bark, doorbell or knock) and appliance chimes
+alert on the first frame. Confidence reported with a frame gates whether it
+counts at all (:attr:`SoundGuardConfig.min_confidence`), and a per-event
+cooldown keeps repeated frames from spamming alerts. Alerts are routed to room
+speakers and family phones by ``services.homehub.sound_router``, which holds
+routine sounds during quiet hours and lets emergencies bypass.
 """
 from __future__ import annotations
 
@@ -18,6 +27,8 @@ ALL_SOUND_EVENTS = frozenset({
     "glass_break",
     "dog_bark",
     "baby_cry",
+    "doorbell_or_knock",
+    "appliance_chime",
     "snoring",
     "cough",
     "water",
@@ -25,13 +36,61 @@ ALL_SOUND_EVENTS = frozenset({
 })
 
 
+@dataclass(frozen=True)
+class SoundClass:
+    """How one recognized sound is treated: how urgent it is, and whether it is
+    announced on speakers, pushed to phones, or flashed on the Echo rings."""
+
+    #: 1-5, the same scale as a push priority: 5 a safety emergency, 3 a routine
+    #: household sound, 2 a gentle chime.
+    urgency: int
+    #: ``"emergency"`` (corroborated before alerting) or ``"routine"``/``"chime"``
+    #: (alert on the first frame heard).
+    kind: str
+    announce: bool
+    push: bool
+    push_category: str | None = None
+    push_priority: int | None = None
+    push_audience: str = "all"
+    flash_rings: bool = False
+
+
+#: Every sound the guard classifies, and what each one means. Sounds not listed
+#: here (``snoring``, ``cough``, ``water``) are recognized but never alerted on.
+CLASSIFICATION: dict[str, SoundClass] = {
+    "smoke_or_co_alarm": SoundClass(urgency=5, kind="emergency", announce=True, push=True,
+                                    push_category="family_safety", push_priority=5,
+                                    push_audience="all", flash_rings=True),
+    "glass_break": SoundClass(urgency=5, kind="emergency", announce=True, push=True,
+                              push_category="family_safety", push_priority=5,
+                              push_audience="all", flash_rings=True),
+    "baby_cry": SoundClass(urgency=3, kind="routine", announce=True, push=True,
+                           push_category="home", push_priority=3, push_audience="parents"),
+    "dog_bark": SoundClass(urgency=3, kind="routine", announce=True, push=True,
+                           push_category="home", push_priority=3, push_audience="parents"),
+    "doorbell_or_knock": SoundClass(urgency=3, kind="routine", announce=True, push=True,
+                                    push_category="home", push_priority=3, push_audience="parents"),
+    "appliance_chime": SoundClass(urgency=2, kind="chime", announce=True, push=False),
+    "beeping_appliance": SoundClass(urgency=2, kind="chime", announce=True, push=False),
+}
+
+EMERGENCY_EVENTS = frozenset(name for name, cls in CLASSIFICATION.items() if cls.kind == "emergency")
+MONITOR_EVENTS = frozenset(name for name, cls in CLASSIFICATION.items() if cls.kind == "routine")
+CHIME_EVENTS = frozenset(name for name, cls in CLASSIFICATION.items() if cls.kind == "chime")
+
+
 @dataclass
 class SoundGuardConfig:
     corroboration_window_s: float = 15.0
-    emergency_events: frozenset[str] = frozenset({"smoke_or_co_alarm", "glass_break"})
-    monitor_events: frozenset[str] = frozenset({"baby_cry", "dog_bark"})
+    emergency_events: frozenset[str] = EMERGENCY_EVENTS
+    monitor_events: frozenset[str] = MONITOR_EVENTS
+    chime_events: frozenset[str] = CHIME_EVENTS
     require_corroboration_when_home: bool = True
     cooldown_s: float = 60.0
+    #: Frames below this confidence are dropped outright: never recorded, never
+    #: alerted. 0.0 accepts every frame; a satellite that reports no confidence
+    #: at all is treated as fully confident.
+    min_confidence: float = 0.0
 
 
 @dataclass
@@ -45,6 +104,9 @@ class SoundAlert:
     body: str
     flash_rings: bool
     drop_in_room: str | None
+    #: Confidence of the frame(s) behind the alert, 0.0-1.0; 1.0 when the
+    #: satellite reports none.
+    confidence: float = 1.0
 
 
 def _state_value(state: Any) -> Any:
@@ -88,6 +150,33 @@ def extract_sound_event(entity_id: str, state: Any) -> str | None:
     return value
 
 
+def extract_sound_confidence(state: Any) -> float | None:
+    """The detection confidence a satellite reported with a sound event.
+
+    Echo satellites may attach ``confidence`` (0.0-1.0) to the event's
+    attributes; a state without one yields None, meaning "no confidence
+    reported" and treated as fully confident by :meth:`SoundGuard.evaluate`.
+    Values outside 0.0-1.0 are clamped; unreadable values yield None.
+    """
+    attrs = None
+    if hasattr(state, "attributes"):
+        attrs = getattr(state, "attributes", None)
+    elif isinstance(state, dict):
+        attrs = state.get("attributes")
+    raw = None
+    if isinstance(attrs, dict) and "confidence" in attrs:
+        raw = attrs["confidence"]
+    elif isinstance(state, dict) and "confidence" in state:
+        raw = state["confidence"]
+    if raw is None or isinstance(raw, bool):
+        return None
+    try:
+        confidence = float(raw)
+    except (TypeError, ValueError):
+        return None
+    return max(0.0, min(1.0, confidence))
+
+
 class SoundGuard:
     def __init__(self, config: SoundGuardConfig | None = None) -> None:
         self.config = config or SoundGuardConfig()
@@ -103,14 +192,23 @@ class SoundGuard:
                               if not (o["event_type"] == event_type and o["now"] < cutoff)]
 
     def evaluate(self, *, device_id: str, entity_id: str, room: str | None,
-                event_type: str, now: float, nobody_home: bool = False) -> SoundAlert | None:
-        if (event_type not in ALL_SOUND_EVENTS and event_type not in self.config.emergency_events
-                and event_type not in self.config.monitor_events):
+                event_type: str, now: float, nobody_home: bool = False,
+                confidence: float | None = None) -> SoundAlert | None:
+        cls = CLASSIFICATION.get(event_type)
+        if cls is None:
+            # Not classified (snoring, cough, water, or unknown): never alerted.
             return None
         cfg = self.config
+        # A satellite that reports no confidence is treated as fully confident;
+        # a reported one below the threshold is dropped before anything is
+        # recorded, so low-confidence noise cannot corroborate an emergency.
+        frame_confidence = 1.0 if confidence is None else max(0.0, min(1.0, float(confidence)))
+        if frame_confidence < cfg.min_confidence:
+            return None
         scope = self._scope(room, device_id)
         is_emergency = event_type in cfg.emergency_events
         is_monitor = event_type in cfg.monitor_events
+        is_chime = event_type in cfg.chime_events
         cooldown_key = (event_type, "__emergency__") if is_emergency else (event_type, scope)
 
         # cooldown check
@@ -118,25 +216,33 @@ class SoundGuard:
         if last is not None and (now - last) < cfg.cooldown_s:
             return None
 
-        if is_monitor and not is_emergency:
-            # monitor event: emit priority 3
+        if is_emergency:
+            return self._evaluate_emergency(event_type, cls, device_id, room, now, nobody_home,
+                                            frame_confidence, cooldown_key)
+
+        if is_monitor or is_chime:
+            # Routine sounds and chimes alert on the first frame heard.
             self._last_alert[cooldown_key] = now
             rooms = [room] if room else []
             return SoundAlert(
                 event_type=event_type,
-                priority=3,
+                priority=cls.urgency,
                 corroborated=False,
                 devices=[device_id],
                 rooms=rooms,
                 title=f"{event_type.replace('_', ' ').title()} detected",
                 body=f"{event_type.replace('_', ' ')} detected in {room or 'unknown room'}",
-                flash_rings=False,
+                flash_rings=cls.flash_rings,
                 drop_in_room=room,
+                confidence=frame_confidence,
             )
 
-        if not is_emergency:
-            return None
+        return None
 
+    def _evaluate_emergency(self, event_type: str, cls: SoundClass, device_id: str,
+                            room: str | None, now: float, nobody_home: bool,
+                            frame_confidence: float, cooldown_key: tuple[str, str]) -> SoundAlert | None:
+        cfg = self.config
         # record observation
         self._prune(event_type, now)
         self._observations.append({
@@ -144,6 +250,7 @@ class SoundGuard:
             "room": room,
             "now": now,
             "event_type": event_type,
+            "confidence": frame_confidence,
         })
         self._prune(event_type, now)
 
@@ -152,11 +259,13 @@ class SoundGuard:
                if o["event_type"] == event_type and now - o["now"] <= cfg.corroboration_window_s]
         devices = []
         rooms = []
+        alert_confidence = 0.0
         for o in obs:
             if o["device_id"] not in devices:
                 devices.append(o["device_id"])
             if o["room"] is not None and o["room"] not in rooms:
                 rooms.append(o["room"])
+            alert_confidence = max(alert_confidence, float(o.get("confidence", 1.0)))
 
         # determine escalation
         escalate = False
@@ -174,15 +283,19 @@ class SoundGuard:
         body = f"{event_type.replace('_', ' ')} detected in {', '.join(rooms) if rooms else 'unknown room'}"
         return SoundAlert(
             event_type=event_type,
-            priority=5,
+            priority=cls.urgency,
             corroborated=corroborated,
             devices=devices,
             rooms=rooms,
             title=title,
             body=body,
-            flash_rings=True,
+            flash_rings=cls.flash_rings,
             drop_in_room=None,
+            confidence=alert_confidence,
         )
+
+
+_UNSET = object()
 
 
 def attach_to_hub(
@@ -190,14 +303,36 @@ def attach_to_hub(
     guard: SoundGuard | None = None,
     *,
     clock: Callable[[], float] = time.monotonic,
+    router: Any = _UNSET,
 ) -> Callable[[], None]:
     """Subscribe a ``SoundGuard`` to ``hub.bus`` ``state_changed`` events.
+
+    Every alert is flashed on the Echo rings, kept as a persistent
+    notification, and routed to room speakers and family phones by
+    ``services.homehub.sound_router.SoundRouter``: safety emergencies bypass
+    quiet hours, routine sounds and chimes respect them. Omit ``router`` to
+    route with the default HTTP router; pass a router-like object (anything
+    with ``async dispatch(alert)``) to control routing yourself; pass None to
+    route nowhere.
 
     Returns a cleanup callable that unsubscribes from the bus and cancels any
     in-flight alert action tasks.
     """
     from services.homehub import echo_ring
 
+    if router is _UNSET:
+        from services.homehub import sound_router
+
+        tz = None
+        zone = str(getattr(hub, "time_zone", "") or "").strip()
+        if zone:
+            try:
+                from zoneinfo import ZoneInfo
+
+                tz = ZoneInfo(zone)
+            except Exception as exc:
+                log.warning("sound guard could not use the hub time zone %r: %s", zone, exc)
+        router = sound_router.SoundRouter(tz=tz)
     sg = guard or SoundGuard()
     tasks: set[asyncio.Task[Any]] = set()
 
@@ -216,6 +351,11 @@ def attach_to_hub(
                 })
             except Exception as exc:
                 log.warning("sound guard could not create notification: %s", exc)
+        if router is not None:
+            try:
+                await router.dispatch(alert)
+            except Exception as exc:
+                log.warning("sound guard could not route alert: %s", exc)
 
     def _spawn(coro: Any) -> None:
         task = asyncio.create_task(coro, name="sound-guard-alert")
@@ -263,6 +403,7 @@ def attach_to_hub(
             "body": alert.body,
             "flash_rings": alert.flash_rings,
             "drop_in_room": alert.drop_in_room,
+            "confidence": alert.confidence,
         })
         _spawn(_handle_alert(alert))
 

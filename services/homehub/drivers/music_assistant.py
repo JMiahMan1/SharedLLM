@@ -979,8 +979,9 @@ async def _ma_service(hub, call: ServiceCall) -> Any:
             # its last-played room (services/homehub/web_player_rooms.py); never a pinned one.
             from services.homehub import web_player_rooms
 
+            source_pid = str((drv.queues.get(source_qid) or {}).get("player_id") or source_qid)
             source_eid = str(d.get("source_player") or "") or next(
-                (e.entity_id for e in hub.entities.values() if e.unique_id == source_qid), "")
+                (e.entity_id for e in hub.entities.values() if e.unique_id == source_pid), "")
             web_player_rooms.record_transfer(hub, source_eid, ent.entity_id)
         else:
             raise ServiceNotFound(f"music_assistant.{s} is not supported")

@@ -1,0 +1,427 @@
+"""Sound-event classification, confidence thresholds, cooldown dedup,
+quiet-hours gating, and announcement routing tests for the household sound guard."""
+from __future__ import annotations
+
+import asyncio
+from typing import Any
+from unittest.mock import AsyncMock
+
+import pytest
+
+from services.homehub import echo_ring, sound_guard, sound_router
+from services.homehub.core import Hub
+from services.homehub.sound_guard import (
+    CLASSIFICATION,
+    SoundAlert,
+    SoundGuard,
+    SoundGuardConfig,
+    extract_sound_confidence,
+)
+from services.homehub.sound_router import RoutingPlan, SoundRouter, build_message
+
+
+def _alert(event_type: str, priority: int, rooms: tuple[str, ...] = (),
+           drop_in_room: str | None = None, confidence: float = 1.0) -> SoundAlert:
+    return SoundAlert(
+        event_type=event_type,
+        priority=priority,
+        corroborated=False,
+        devices=["e1"],
+        rooms=list(rooms),
+        title=f"{event_type.replace('_', ' ').title()} detected",
+        body=f"{event_type.replace('_', ' ')} detected",
+        flash_rings=priority >= 5,
+        drop_in_room=drop_in_room,
+        confidence=confidence,
+    )
+
+
+class _QuietGate:
+    """Records how the quiet-hours gate was consulted; answers ``quiet``."""
+
+    def __init__(self, quiet: bool, raises: bool = False) -> None:
+        self.quiet = quiet
+        self.raises = raises
+        self.calls: list[dict[str, Any]] = []
+
+    def __call__(self, *, emergency_bypass: bool, room: str | None, tz: Any = None) -> bool:
+        self.calls.append({"emergency_bypass": emergency_bypass, "room": room, "tz": tz})
+        if self.raises:
+            raise RuntimeError("identity unreachable")
+        return self.quiet
+
+
+class _RecordingDelivery:
+    """Records the plans a delivery action was asked to carry out."""
+
+    def __init__(self, fail: bool = False) -> None:
+        self.plans: list[RoutingPlan] = []
+        self.fail = fail
+
+    async def __call__(self, plan: RoutingPlan) -> None:
+        self.plans.append(plan)
+        if self.fail:
+            raise RuntimeError("delivery down")
+
+
+class _RecordingRouter:
+    """Stands in for SoundRouter so hub wiring tests never reach the network."""
+
+    def __init__(self) -> None:
+        self.dispatched: list[dict[str, Any]] = []
+
+    async def dispatch(self, alert: Any) -> None:
+        self.dispatched.append({"event_type": alert.event_type, "priority": alert.priority})
+
+
+# ---------------------------------------------------------------------------
+# Classification thresholds
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("event_type,kind,urgency,announce,push", [
+    ("smoke_or_co_alarm", "emergency", 5, True, True),
+    ("glass_break", "emergency", 5, True, True),
+    ("baby_cry", "routine", 3, True, True),
+    ("dog_bark", "routine", 3, True, True),
+    ("doorbell_or_knock", "routine", 3, True, True),
+    ("appliance_chime", "chime", 2, True, False),
+    ("beeping_appliance", "chime", 2, True, False),
+])
+def test_classification_table(event_type: str, kind: str, urgency: int,
+                              announce: bool, push: bool) -> None:
+    cls = CLASSIFICATION[event_type]
+    assert cls.kind == kind
+    assert cls.urgency == urgency
+    assert cls.announce is announce
+    assert cls.push is push
+
+
+def test_push_settings_per_class() -> None:
+    smoke = CLASSIFICATION["smoke_or_co_alarm"]
+    assert (smoke.push_category, smoke.push_priority, smoke.push_audience) == ("family_safety", 5, "all")
+    assert smoke.flash_rings is True
+    doorbell = CLASSIFICATION["doorbell_or_knock"]
+    assert (doorbell.push_category, doorbell.push_priority, doorbell.push_audience) == ("home", 3, "parents")
+    assert doorbell.flash_rings is False
+    chime = CLASSIFICATION["appliance_chime"]
+    assert chime.push_category is None and chime.push_priority is None
+
+
+@pytest.mark.parametrize("event_type", ["snoring", "cough", "water", "something_else"])
+def test_unclassified_sounds_never_alert(event_type: str) -> None:
+    guard = SoundGuard()
+    assert guard.evaluate(device_id="e1", entity_id="event.e1_sound", room="Kitchen",
+                          event_type=event_type, now=0.0, nobody_home=True) is None
+
+
+def test_extract_sound_confidence_parses_and_clamps() -> None:
+    assert extract_sound_confidence({"state": "t", "attributes": {"confidence": 0.8}}) == 0.8
+    assert extract_sound_confidence({"state": "t", "attributes": {"confidence": "0.4"}}) == 0.4
+    assert extract_sound_confidence({"state": "t", "confidence": 1}) == 1.0
+    assert extract_sound_confidence({"state": "t", "attributes": {"confidence": 1.7}}) == 1.0
+    assert extract_sound_confidence({"state": "t", "attributes": {"confidence": -0.3}}) == 0.0
+    assert extract_sound_confidence({"state": "t", "attributes": {"confidence": "abc"}}) is None
+    assert extract_sound_confidence({"state": "t"}) is None
+    assert extract_sound_confidence("2026-12-21T04:00:00Z") is None
+    # A bool is never a confidence.
+    assert extract_sound_confidence({"attributes": {"confidence": True}}) is None
+
+
+def test_extract_sound_confidence_from_state_object() -> None:
+    from services.homehub.core import State
+    st = State(entity_id="event.kitchen_sound", state="2026-12-21T04:00:00+00:00",
+               attributes={"event_type": "glass_break", "confidence": 0.65})
+    assert extract_sound_confidence(st) == 0.65
+
+
+def test_min_confidence_drops_low_frames_before_they_count() -> None:
+    guard = SoundGuard(SoundGuardConfig(min_confidence=0.5))
+    # A low-confidence frame is dropped outright.
+    assert guard.evaluate(device_id="e1", entity_id="event.e1_sound", room="Kitchen",
+                          event_type="smoke_or_co_alarm", now=0.0, confidence=0.2) is None
+    # The dropped frame was never recorded: one good device while someone is
+    # home still does not corroborate an emergency.
+    assert guard.evaluate(device_id="e2", entity_id="event.e2_sound", room="Hall",
+                          event_type="smoke_or_co_alarm", now=1.0, confidence=0.9) is None
+    # A second good sighting corroborates, and the alert carries the best
+    # confidence seen.
+    alert = guard.evaluate(device_id="e1", entity_id="event.e1_sound", room="Kitchen",
+                           event_type="smoke_or_co_alarm", now=2.0, confidence=0.7)
+    assert alert is not None
+    assert alert.corroborated is True
+    assert alert.confidence == 0.9
+
+
+def test_missing_confidence_is_fully_confident() -> None:
+    guard = SoundGuard(SoundGuardConfig(min_confidence=0.9))
+    alert = guard.evaluate(device_id="e1", entity_id="event.e1_sound", room="Kitchen",
+                           event_type="baby_cry", now=0.0)
+    assert alert is not None
+    assert alert.confidence == 1.0
+
+
+def test_routine_alert_carries_frame_confidence() -> None:
+    guard = SoundGuard(SoundGuardConfig(min_confidence=0.3))
+    alert = guard.evaluate(device_id="e1", entity_id="event.e1_sound", room="Front Door",
+                           event_type="doorbell_or_knock", now=0.0, confidence=0.55)
+    assert alert is not None
+    assert alert.priority == 3
+    assert alert.drop_in_room == "Front Door"
+    assert alert.confidence == 0.55
+
+
+def test_appliance_chime_alerts_on_first_frame() -> None:
+    guard = SoundGuard()
+    alert = guard.evaluate(device_id="e1", entity_id="event.e1_sound", room="Kitchen",
+                           event_type="appliance_chime", now=0.0)
+    assert alert is not None
+    assert alert.priority == 2
+    assert alert.drop_in_room == "Kitchen"
+    assert alert.flash_rings is False
+
+
+# ---------------------------------------------------------------------------
+# Cooldown deduplication
+# ---------------------------------------------------------------------------
+
+
+def test_repeated_frames_are_deduped_by_cooldown() -> None:
+    guard = SoundGuard()  # default cooldown 60 s
+    first = guard.evaluate(device_id="e1", entity_id="event.e1_sound", room="Kitchen",
+                           event_type="doorbell_or_knock", now=0.0)
+    assert first is not None
+    # Repeated frames from the same room inside the cooldown are silent.
+    for t in (5.0, 30.0, 59.9):
+        assert guard.evaluate(device_id="e1", entity_id="event.e1_sound", room="Kitchen",
+                              event_type="doorbell_or_knock", now=t) is None
+    # Once the cooldown passes, the same doorbell alerts again.
+    assert guard.evaluate(device_id="e1", entity_id="event.e1_sound", room="Kitchen",
+                          event_type="doorbell_or_knock", now=60.0) is not None
+
+
+def test_monitor_cooldown_is_per_scope() -> None:
+    guard = SoundGuard()
+    assert guard.evaluate(device_id="e1", entity_id="event.e1_sound", room="Nursery",
+                          event_type="baby_cry", now=0.0) is not None
+    assert guard.evaluate(device_id="e1", entity_id="event.e1_sound", room="Nursery",
+                          event_type="baby_cry", now=10.0) is None
+    # A different room is a different scope: it alerts inside the cooldown.
+    assert guard.evaluate(device_id="e2", entity_id="event.e2_sound", room="Living",
+                          event_type="baby_cry", now=11.0) is not None
+
+
+def test_emergency_cooldown_is_household_wide() -> None:
+    guard = SoundGuard()
+    assert guard.evaluate(device_id="e1", entity_id="event.e1_sound", room="Kitchen",
+                          event_type="glass_break", now=0.0, nobody_home=True) is not None
+    # Another satellite inside the cooldown cannot re-alert for one emergency.
+    assert guard.evaluate(device_id="e2", entity_id="event.e2_sound", room="Hall",
+                          event_type="glass_break", now=5.0, nobody_home=True) is None
+
+
+# ---------------------------------------------------------------------------
+# Quiet-hours gating (routing plans)
+# ---------------------------------------------------------------------------
+
+
+def test_emergency_bypasses_quiet_hours() -> None:
+    gate = _QuietGate(quiet=True)
+    plan = SoundRouter(quiet_hours=gate).plan(_alert("smoke_or_co_alarm", 5, rooms=("Kitchen",)))
+    assert plan.speak is True and plan.push is True
+    assert plan.emergency is True and plan.emergency_bypass is True
+    assert plan.hold_reason is None
+    # An emergency does not even consult the gate.
+    assert gate.calls == []
+
+
+def test_routine_sound_held_during_quiet_hours() -> None:
+    gate = _QuietGate(quiet=True)
+    plan = SoundRouter(quiet_hours=gate).plan(
+        _alert("doorbell_or_knock", 3, rooms=("Front Door",), drop_in_room="Front Door"))
+    assert plan.speak is False and plan.push is False
+    assert plan.hold_reason == "quiet_hours"
+    assert plan.emergency_bypass is False
+    assert gate.calls and gate.calls[0]["room"] == "Front Door"
+
+
+def test_chime_held_during_quiet_hours() -> None:
+    gate = _QuietGate(quiet=True)
+    plan = SoundRouter(quiet_hours=gate).plan(
+        _alert("appliance_chime", 2, rooms=("Kitchen",), drop_in_room="Kitchen"))
+    assert plan.speak is False and plan.push is False
+    assert plan.hold_reason == "quiet_hours"
+
+
+def test_routine_sound_delivered_outside_quiet_hours() -> None:
+    gate = _QuietGate(quiet=False)
+    plan = SoundRouter(quiet_hours=gate).plan(
+        _alert("baby_cry", 3, rooms=("Nursery",), drop_in_room="Nursery"))
+    assert plan.speak is True and plan.push is True
+    assert plan.hold_reason is None
+    assert (plan.push_category, plan.push_priority, plan.push_audience) == ("home", 3, "parents")
+
+
+def test_quiet_gate_failure_fails_open() -> None:
+    gate = _QuietGate(quiet=True, raises=True)
+    plan = SoundRouter(quiet_hours=gate).plan(
+        _alert("doorbell_or_knock", 3, rooms=("Kitchen",), drop_in_room="Kitchen"))
+    assert plan.speak is True and plan.push is True
+    assert plan.hold_reason is None
+
+
+def test_unclassified_event_has_no_delivery() -> None:
+    plan = SoundRouter(quiet_hours=_QuietGate(False)).plan(_alert("snoring", 1, rooms=("Bedroom",)))
+    assert plan.speak is False and plan.push is False
+
+
+def test_spoken_messages_are_deterministic() -> None:
+    assert build_message(_alert("smoke_or_co_alarm", 5, rooms=("Kitchen", "Hallway"))) == (
+        "Emergency: smoke or carbon monoxide alarm detected in Kitchen, Hallway. Check now.")
+    assert build_message(_alert("glass_break", 5)) == (
+        "Emergency: glass breaking detected in the house. Check now.")
+    assert build_message(_alert("baby_cry", 3, rooms=("Nursery",), drop_in_room="Nursery")) == (
+        "Baby crying detected in Nursery.")
+    assert build_message(_alert("appliance_chime", 2)) == (
+        "An appliance chime detected in the house.")
+
+
+# ---------------------------------------------------------------------------
+# Announcement dispatch
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_dispatch_emergency_speaks_and_pushes() -> None:
+    announce = _RecordingDelivery()
+    push = _RecordingDelivery()
+    router = SoundRouter(announce=announce, push=push, quiet_hours=_QuietGate(True))
+    result = await router.dispatch(_alert("smoke_or_co_alarm", 5, rooms=("Kitchen",)))
+    assert result.spoke is True and result.pushed is True
+    assert result.held_reason is None and result.errors == ()
+    assert len(announce.plans) == 1
+    assert announce.plans[0].emergency_bypass is True
+    assert announce.plans[0].message.startswith("Emergency:")
+    assert len(push.plans) == 1
+    assert push.plans[0].push_category == "family_safety"
+    assert push.plans[0].push_priority == 5
+
+
+@pytest.mark.asyncio
+async def test_dispatch_chime_speaks_but_never_pushes() -> None:
+    announce = _RecordingDelivery()
+    push = _RecordingDelivery()
+    router = SoundRouter(announce=announce, push=push, quiet_hours=_QuietGate(False))
+    result = await router.dispatch(
+        _alert("appliance_chime", 2, rooms=("Kitchen",), drop_in_room="Kitchen"))
+    assert result.spoke is True and result.pushed is False
+    assert len(announce.plans) == 1
+    assert push.plans == []
+
+
+@pytest.mark.asyncio
+async def test_dispatch_held_in_quiet_hours_delivers_nothing() -> None:
+    announce = _RecordingDelivery()
+    push = _RecordingDelivery()
+    router = SoundRouter(announce=announce, push=push, quiet_hours=_QuietGate(True))
+    result = await router.dispatch(
+        _alert("doorbell_or_knock", 3, rooms=("Kitchen",), drop_in_room="Kitchen"))
+    assert result.spoke is False and result.pushed is False
+    assert result.held_reason == "quiet_hours"
+    assert announce.plans == [] and push.plans == []
+
+
+@pytest.mark.asyncio
+async def test_dispatch_records_failures_without_raising() -> None:
+    announce = _RecordingDelivery(fail=True)
+    push = _RecordingDelivery(fail=True)
+    router = SoundRouter(announce=announce, push=push, quiet_hours=_QuietGate(False))
+    result = await router.dispatch(_alert("dog_bark", 3, rooms=("Yard",), drop_in_room="Yard"))
+    assert result.spoke is False and result.pushed is False
+    assert len(result.errors) == 2
+    assert result.errors[0].startswith("announce:")
+    assert result.errors[1].startswith("push:")
+
+
+@pytest.mark.asyncio
+async def test_dispatch_one_failure_does_not_stop_the_other() -> None:
+    announce = _RecordingDelivery(fail=True)
+    push = _RecordingDelivery()
+    router = SoundRouter(announce=announce, push=push, quiet_hours=_QuietGate(False))
+    result = await router.dispatch(_alert("dog_bark", 3, rooms=("Yard",), drop_in_room="Yard"))
+    assert result.spoke is False and result.pushed is True
+    assert len(result.errors) == 1
+
+
+# ---------------------------------------------------------------------------
+# Hub wiring: the router is attached, injectable, and optionally absent
+# ---------------------------------------------------------------------------
+
+
+def _hub_with_nursery() -> Hub:
+    from services.homehub.core import Area, DeviceEntry, EntityEntry
+    hub = Hub(time_zone="UTC")
+    hub.areas["nursery"] = Area(area_id="nursery", name="Nursery")
+    hub.devices["dev_nursery"] = DeviceEntry(id="dev_nursery", name="Nursery Echo", area_id="nursery")
+    hub.entities["event.nursery_echo_sound"] = EntityEntry(
+        entity_id="event.nursery_echo_sound", platform="esphome", device_id="dev_nursery",
+        unique_id="nursery_sound", original_name="Nursery Sound")
+    return hub
+
+
+@pytest.mark.asyncio
+async def test_attach_to_hub_router_none_routes_nowhere(monkeypatch) -> None:
+    monkeypatch.setattr(echo_ring, "flash_all", AsyncMock(return_value={"targeted": [], "failed": []}))
+
+    def _boom(**_kwargs: Any) -> Any:
+        raise AssertionError("no router should be built when router=None")
+
+    monkeypatch.setattr(sound_router, "SoundRouter", _boom)
+
+    hub = _hub_with_nursery()
+    alerts: list[dict] = []
+    hub.bus.subscribe(lambda _et, data: alerts.append(dict(data)), "echo_sound_alert")
+    detach = sound_guard.attach_to_hub(hub, router=None)
+    try:
+        hub.states.set("event.nursery_echo_sound", "2026-12-21T04:00:00Z", {"event_type": "baby_cry"})
+        if detach.tasks:
+            await asyncio.gather(*list(detach.tasks))
+        # The alert still fires on the bus; only the routing is skipped.
+        assert len(alerts) == 1
+        assert alerts[0]["event_type"] == "baby_cry"
+        assert alerts[0]["confidence"] == 1.0
+    finally:
+        detach()
+
+
+def test_attach_to_hub_default_router_uses_hub_time_zone(monkeypatch) -> None:
+    constructed: dict[str, Any] = {}
+
+    def _make_router(**kwargs: Any) -> Any:
+        constructed.update(kwargs)
+        return _RecordingRouter()
+
+    monkeypatch.setattr(sound_router, "SoundRouter", _make_router)
+    hub = Hub(time_zone="America/New_York")
+    detach = sound_guard.attach_to_hub(hub)
+    try:
+        assert constructed["tz"] is not None
+        assert str(constructed["tz"]) == "America/New_York"
+    finally:
+        detach()
+
+
+def test_attach_to_hub_unusable_time_zone_falls_back_to_none(monkeypatch) -> None:
+    constructed: dict[str, Any] = {}
+
+    def _make_router(**kwargs: Any) -> Any:
+        constructed.update(kwargs)
+        return _RecordingRouter()
+
+    monkeypatch.setattr(sound_router, "SoundRouter", _make_router)
+    hub = Hub(time_zone="Not/AZone")
+    detach = sound_guard.attach_to_hub(hub)
+    try:
+        assert constructed["tz"] is None
+    finally:
+        detach()
