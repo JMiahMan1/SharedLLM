@@ -31,6 +31,7 @@ using only state the hub already holds; the admin API is not needed for an alert
 """
 from __future__ import annotations
 
+import asyncio
 import re
 import time
 from typing import Any
@@ -353,6 +354,15 @@ def _store(hub: Any) -> Any:
     return store
 
 
+def _notify_lock(hub: Any) -> asyncio.Lock:
+    """Per-hub lock so concurrent maybe_notify calls never duplicate or clobber notices."""
+    lock = getattr(hub, "_hassmic_health_notify_lock", None)
+    if not isinstance(lock, asyncio.Lock):
+        lock = asyncio.Lock()
+        hub._hassmic_health_notify_lock = lock
+    return lock
+
+
 async def maybe_notify(hub: Any, snap: dict[str, Any], *, notifier: Any = None,
                        now: float | None = None) -> bool:
     """One admin notice for a degraded or offline Echo; True when one was sent.
@@ -365,40 +375,47 @@ async def maybe_notify(hub: Any, snap: dict[str, Any], *, notifier: Any = None,
     store = _store(hub)
     if not entry_id or store is None:
         return False
-    if snap.get("severity") not in ("degraded", "offline"):
-        doc = store.get_kv(NOTICE_KV_KEY, {}) or {}
-        if isinstance(doc, dict) and entry_id in doc:
-            store.set_kv(NOTICE_KV_KEY, {k: v for k, v in doc.items() if k != entry_id})
-        return False
-    at = time.time() if now is None else float(now)
-    doc = store.get_kv(NOTICE_KV_KEY, {}) or {}
-    doc = dict(doc) if isinstance(doc, dict) else {}
-    seen = doc.get(entry_id)
-    episode = _episode(snap)
-    if isinstance(seen, dict):
-        if seen.get("episode") == episode:
+    async with _notify_lock(hub):
+        if snap.get("severity") not in ("degraded", "offline"):
+            doc = store.get_kv(NOTICE_KV_KEY, {}) or {}
+            if isinstance(doc, dict) and entry_id in doc:
+                latest = store.get_kv(NOTICE_KV_KEY, {}) or {}
+                latest = dict(latest) if isinstance(latest, dict) else {}
+                latest.pop(entry_id, None)
+                store.set_kv(NOTICE_KV_KEY, latest)
             return False
-        try:
-            if at - float(seen.get("at") or 0) < NOTICE_COOLDOWN_S:
+        at = time.time() if now is None else float(now)
+        doc = store.get_kv(NOTICE_KV_KEY, {}) or {}
+        doc = dict(doc) if isinstance(doc, dict) else {}
+        seen = doc.get(entry_id)
+        episode = _episode(snap)
+        if isinstance(seen, dict):
+            if seen.get("episode") == episode:
                 return False
-        except (TypeError, ValueError):
-            pass
-    from services.common import notify
+            try:
+                if at - float(seen.get("at") or 0) < NOTICE_COOLDOWN_S:
+                    return False
+            except (TypeError, ValueError):
+                pass
+        from services.common import notify
 
-    title = f"{snap.get('name') or 'An Echo'} needs attention"
-    body = " ".join(snap.get("reasons") or []) or "Its health is degraded."
-    payload = notify.notice(
-        "@admins", "admin", title, body,
-        link=notify.link("devices", hash="setup", focus=f"entry-{entry_id}"), priority=3,
-        tag=f"admin:hassmic-health:{entry_id}", once=f"homehub:hassmic-health:{entry_id}:{episode}",
-        kind="admin", audience="parents")
-    try:
-        if notifier is not None:
-            await notifier(payload)
-        else:
-            await notify.send(payload)
-    except Exception:
-        return False
-    doc[entry_id] = {"at": at, "episode": episode, "severity": snap.get("severity")}
-    store.set_kv(NOTICE_KV_KEY, doc)
-    return True
+        title = f"{snap.get('name') or 'An Echo'} needs attention"
+        body = " ".join(snap.get("reasons") or []) or "Its health is degraded."
+        payload = notify.notice(
+            "@admins", "admin", title, body,
+            link=notify.link("devices", hash="setup", focus=f"entry-{entry_id}"), priority=3,
+            tag=f"admin:hassmic-health:{entry_id}", once=f"homehub:hassmic-health:{entry_id}:{episode}",
+            kind="admin", audience="parents")
+        try:
+            if notifier is not None:
+                await notifier(payload)
+            else:
+                await notify.send(payload)
+        except Exception:
+            return False
+        # Re-read before saving so a concurrent update for another entry is not clobbered.
+        latest = store.get_kv(NOTICE_KV_KEY, {}) or {}
+        latest = dict(latest) if isinstance(latest, dict) else {}
+        latest[entry_id] = {"at": at, "episode": episode, "severity": snap.get("severity")}
+        store.set_kv(NOTICE_KV_KEY, latest)
+        return True
