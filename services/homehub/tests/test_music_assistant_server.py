@@ -449,3 +449,134 @@ def test_music_assistant_refusing_the_password_is_reported_with_its_reason():
     with pytest.raises(mas.AccountError) as err:
         asyncio.run(mas.set_password(hub, "sam", "long-enough"))
     assert "Music Assistant refused: password is too weak" in str(err.value)
+
+async def test_token_listing_refusal_fails_loudly_instead_of_leaving_stale_tokens():
+    class NoTokenList(Conn):
+        async def command(self, command, **args):
+            if command == "auth/tokens":
+                raise HubError("forbidden")
+            return await super().command(command, **args)
+
+    hub, _ = hub_with(conn=NoTokenList())
+    with pytest.raises(mas.AccountError) as err:
+        await mas.provision_account(hub, "sam")
+    msg = str(err.value)
+    assert "refused to list existing tokens" in msg
+    assert "stale credentials" in msg.lower()
+    # No new token should be issued when we cannot safely rotate.
+    assert not [c for c, _ in hub.drivers["ma1"].conn.sent if c == "auth/token/create"]
+
+
+async def test_provider_listing_refusal_during_new_account_fails_loudly():
+    class NoProviders(Conn):
+        async def command(self, command, **args):
+            if command == "config/providers":
+                raise HubError("boom")
+            return await super().command(command, **args)
+
+    hub, _ = hub_with(conn=NoProviders(users=[]))
+    with pytest.raises(mas.AccountError) as err:
+        await mas.provision_account(hub, "newuser", "New User")
+    msg = str(err.value)
+    assert "refused to list providers" in msg
+    assert "scoped provider filter" in msg.lower()
+    # The account must not be created with an unrestricted (missing) filter.
+    assert not [c for c, _ in hub.drivers["ma1"].conn.sent if c == "auth/user/create"]
+
+
+async def test_malformed_user_list_during_provision_fails_actionably():
+    class BadUsers(Conn):
+        async def command(self, command, **args):
+            if command == "auth/users":
+                return {"not": "a list"}
+            return await super().command(command, **args)
+
+    hub, _ = hub_with(conn=BadUsers(users=[]))
+    with pytest.raises(mas.AccountError) as err:
+        await mas.provision_account(hub, "sam")
+    assert "unexpected user list" in str(err.value)
+
+
+async def test_malformed_created_user_response_fails_actionably():
+    class BadCreate(Conn):
+        async def command(self, command, **args):
+            if command == "auth/user/create":
+                return {"username": args["username"]}  # missing user_id
+            return await super().command(command, **args)
+
+    hub, _ = hub_with(conn=BadCreate(users=[]))
+    with pytest.raises(mas.AccountError) as err:
+        await mas.provision_account(hub, "newuser")
+    assert "invalid account record" in str(err.value).lower() or "missing user_id" in str(err.value).lower()
+
+
+async def test_sync_user_list_failure_is_actionable():
+    class NoUsers(AbsProviderConn):
+        async def command(self, command, **args):
+            if command == "auth/users":
+                raise HubError("timeout")
+            return await super().command(command, **args)
+
+    hub, _ = hub_with(conn=NoUsers(users=[]))
+    with pytest.raises(mas.AccountError) as err:
+        await mas.sync_user_audiobookshelf_provider(hub, username="michele")
+    assert "Music Assistant refused while syncing michele" in str(err.value)
+
+
+async def test_sync_provider_list_failure_is_actionable():
+    class NoProviders(AbsProviderConn):
+        async def command(self, command, **args):
+            if command == "config/providers":
+                raise HubError("timeout")
+            return await super().command(command, **args)
+
+    hub, _ = hub_with(conn=NoProviders(users=[{"user_id": "u-m", "username": "michele", "role": "user", "provider_filter": []}]))
+    with pytest.raises(mas.AccountError) as err:
+        await mas.sync_user_audiobookshelf_provider(hub, username="michele")
+    assert "Music Assistant refused while syncing michele" in str(err.value)
+
+
+async def test_sync_creates_new_user_with_safe_filter_before_abs_flow():
+    """If ABS credential exchange fails, the newly created user must not be left unrestricted."""
+
+    class FailingAbs(AbsProviderConn):
+        async def command(self, command, **args):
+            if command == "config/providers/setup":
+                self.sent.append((command, args))
+                return {"flow_id": "flow-1", "type": "form"}
+            if command == "config/flows/submit":
+                self.sent.append((command, args))
+                return {"flow_id": args["flow_id"], "type": "form", "errors": {"base": "login_failed"}}
+            return await super().command(command, **args)
+
+    conn = FailingAbs(users=[])
+    hub, _ = hub_with(conn=conn)
+    with pytest.raises(mas.AccountError) as err:
+        await mas.sync_user_audiobookshelf_provider(
+            hub,
+            username="zachary",
+            display_name="Zachary",
+            abs_url="https://abs.example.test/",
+            abs_username="zachary",
+            abs_password="bad-pw",
+        )
+    assert err.value.status == 422
+    # The user was created, but with a safe shared-only filter (no ABS providers).
+    create = next(a for c, a in conn.sent if c == "auth/user/create")
+    assert create["provider_filter"] == ["opensubsonic--m1", "radiobrowser--r1"]
+    assert all(not str(x).startswith("audiobookshelf--") for x in create["provider_filter"])
+    # No follow-up filter update happened because the flow failed loudly.
+    assert not [c for c, _ in conn.sent if c == "auth/user/update"]
+
+
+async def test_sync_malformed_user_record_fails_actionably():
+    class Bad(AbsProviderConn):
+        async def command(self, command, **args):
+            if command == "auth/users":
+                return [{"username": "michele", "role": "user"}]  # missing user_id
+            return await super().command(command, **args)
+
+    hub, _ = hub_with(conn=Bad(users=[]))
+    with pytest.raises(mas.AccountError) as err:
+        await mas.sync_user_audiobookshelf_provider(hub, username="michele")
+    assert "missing user_id" in str(err.value)

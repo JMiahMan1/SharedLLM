@@ -85,12 +85,54 @@ async def reconcile(hub: Any, members: list[str], *, password: str | None = None
     names = [str(name).strip() for name in members if str(name).strip()]
     driver = _driver(hub)
     if driver is None:
-        return {"created": [], "updated": [], "skipped": [{"username": name, "reason": "Music Assistant is not set up"} for name in names]}
+        return {
+            "created": [],
+            "updated": [],
+            "skipped": [
+                {
+                    "username": name,
+                    "reason": "Music Assistant is not set up in HomeHub; add/configure the Music Assistant integration first",
+                }
+                for name in names
+            ],
+        }
 
-    providers = await driver.cmd("config/providers") or []
+    try:
+        providers = await driver.cmd("config/providers") or []
+    except Exception as exc:
+        return {
+            "created": [],
+            "updated": [],
+            "skipped": [
+                {
+                    "username": name,
+                    "reason": f"could not list Music Assistant providers ({exc}); verify Music Assistant is connected and the hub token is valid",
+                }
+                for name in names
+            ],
+        }
+    try:
+        users = await driver.cmd("auth/users") or []
+    except Exception as exc:
+        return {
+            "created": [],
+            "updated": [],
+            "skipped": [
+                {
+                    "username": name,
+                    "reason": f"could not list Music Assistant users ({exc}); verify Music Assistant is connected and the hub token is valid",
+                }
+                for name in names
+            ],
+        }
+
+    if not isinstance(providers, list):
+        return {"created": [], "updated": [], "skipped": [{"username": name, "reason": "Music Assistant returned an unexpected providers response; cannot reconcile safely"} for name in names]}
+    if not isinstance(users, list):
+        return {"created": [], "updated": [], "skipped": [{"username": name, "reason": "Music Assistant returned an unexpected users response; cannot reconcile safely"} for name in names]}
+
     own, fallback = choose_instances(providers, names)
-    users = await driver.cmd("auth/users") or []
-    by_name = {str(user.get("username") or "").strip().lower(): user for user in users}
+    by_name = {str(user.get("username") or "").strip().lower(): user for user in users if isinstance(user, dict)}
 
     created: list[str] = []
     updated: list[str] = []
@@ -106,10 +148,10 @@ async def reconcile(hub: Any, members: list[str], *, password: str | None = None
         instance = mine or (None if has_one else fallback)
         if user is None:
             if not password or len(password) < MIN_PASSWORD:
-                skipped.append({"username": name, "reason": "a Music Assistant password of at least 8 characters is needed"})
+                skipped.append({"username": name, "reason": "a Music Assistant password of at least 8 characters is needed to create a new account"})
                 continue
             try:
-                await driver.cmd(
+                created_user = await driver.cmd(
                     "auth/user/create",
                     username=name,
                     password=password,
@@ -117,15 +159,21 @@ async def reconcile(hub: Any, members: list[str], *, password: str | None = None
                     display_name=(display_names or {}).get(name) or name.title(),
                     provider_filter=[instance] if instance else [],
                 )
+                if not isinstance(created_user, dict) or not created_user.get("user_id"):
+                    skipped.append({"username": name, "reason": "Music Assistant returned an invalid response when creating the account; verify account state before retrying"})
+                    continue
             except Exception as exc:  # reported, never fatal to the others
-                skipped.append({"username": name, "reason": f"could not create: {exc}"})
+                skipped.append({"username": name, "reason": f"could not create Music Assistant account: {exc}"})
                 continue
             created.append(name)
+            continue
+        if not user.get("user_id"):
+            skipped.append({"username": name, "reason": "Music Assistant account record is missing user_id; cannot update safely"})
             continue
         if not instance:
             if has_one:
                 continue  # their own view already stands
-            skipped.append({"username": name, "reason": "Music Assistant has no Audiobookshelf instance to give them"})
+            skipped.append({"username": name, "reason": "Music Assistant has no Audiobookshelf instance to give them; configure an Audiobookshelf provider in Music Assistant first"})
             continue
         # Keep every other provider the person already has; only Audiobookshelf is ours to set.
         current = list(user.get("provider_filter") or [])
@@ -136,7 +184,7 @@ async def reconcile(hub: Any, members: list[str], *, password: str | None = None
         try:
             await driver.cmd("auth/user/update", user_id=user.get("user_id"), provider_filter=wanted)
         except Exception as exc:  # reported, not fatal to the others
-            skipped.append({"username": name, "reason": f"could not update: {exc}"})
+            skipped.append({"username": name, "reason": f"could not update Music Assistant account provider_filter: {exc}"})
             continue
         updated.append(name)
     return {"created": created, "updated": updated, "skipped": skipped}

@@ -31,6 +31,10 @@ class FakeDriver:
             return self.providers
         if command == "auth/users":
             return self.users
+        if command == "auth/user/create":
+            return {"user_id": f"u-{args.get('username', 'new')}", **args}
+        if command == "auth/user/update":
+            return {"ok": True}
         return None
 
 
@@ -110,7 +114,9 @@ async def test_music_assistant_being_off_says_so_and_names_nobody():
     result = await ma_users.reconcile(FakeHub(None), ["alex"])
 
     assert result["created"] == []
-    assert result["skipped"] == [{"username": "alex", "reason": "Music Assistant is not set up"}]
+    assert result["skipped"][0]["username"] == "alex"
+    assert "Music Assistant is not set up" in result["skipped"][0]["reason"]
+    assert "configure" in result["skipped"][0]["reason"].lower()
 
 
 @pytest.mark.asyncio
@@ -147,3 +153,60 @@ async def test_a_member_who_already_has_a_view_is_not_given_a_second_one():
 
     assert result["updated"] == []
     assert [call for call in driver.calls if call[0] == "auth/user/update"] == []
+
+
+@pytest.mark.asyncio
+async def test_provider_list_failure_is_reported_loudly_and_actionably():
+    driver = FakeDriver(fail={"config/providers"})
+    result = await ma_users.reconcile(FakeHub(driver), ["alex", "sam"], password="temp-pass")
+
+    assert result["created"] == []
+    assert result["updated"] == []
+    assert [entry["username"] for entry in result["skipped"]] == ["alex", "sam"]
+    assert "could not list Music Assistant providers" in result["skipped"][0]["reason"]
+    assert "connected" in result["skipped"][0]["reason"].lower()
+
+
+@pytest.mark.asyncio
+async def test_user_list_failure_is_reported_loudly_and_actionably():
+    driver = FakeDriver(fail={"auth/users"})
+    result = await ma_users.reconcile(FakeHub(driver), ["alex"], password="temp-pass")
+
+    assert result["created"] == []
+    assert result["skipped"][0]["username"] == "alex"
+    assert "could not list Music Assistant users" in result["skipped"][0]["reason"]
+    assert "token" in result["skipped"][0]["reason"].lower()
+
+
+@pytest.mark.asyncio
+async def test_malformed_provider_response_is_reported_not_silently_accepted():
+    class BadDriver(FakeDriver):
+        async def cmd(self, command, **args):
+            self.calls.append((command, args))
+            if command == "config/providers":
+                return {"oops": True}
+            if command == "auth/users":
+                return []
+            return None
+
+    result = await ma_users.reconcile(FakeHub(BadDriver()), ["alex"], password="temp-pass")
+
+    assert result["created"] == []
+    assert "unexpected providers response" in result["skipped"][0]["reason"]
+
+
+@pytest.mark.asyncio
+async def test_malformed_user_response_is_reported_not_silently_accepted():
+    class BadDriver(FakeDriver):
+        async def cmd(self, command, **args):
+            self.calls.append((command, args))
+            if command == "config/providers":
+                return self.providers
+            if command == "auth/users":
+                return {"oops": True}
+            return None
+
+    result = await ma_users.reconcile(FakeHub(BadDriver()), ["alex"], password="temp-pass")
+
+    assert result["created"] == []
+    assert "unexpected users response" in result["skipped"][0]["reason"]

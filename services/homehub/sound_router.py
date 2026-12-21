@@ -4,17 +4,17 @@ One alert in, two deliveries out. :meth:`SoundRouter.dispatch` turns a
 :class:`~services.homehub.sound_guard.SoundAlert` into a
 :class:`RoutingPlan` and carries it out:
 
-* **Room speakers** — ``POST {EXECUTION_SVC_URL}/execute/announce`` speaks the
+* **Room speakers** -- ``POST {EXECUTION_SVC_URL}/execute/announce`` speaks the
   alert on the speakers of the rooms the sound was heard in (everywhere when
   no room is known). Execution applies its own quiet-hours rule; the router
   passes ``emergency_bypass`` so safety alarms always speak.
-* **Family phones** — a telemetry notice (``services.common.notify``,
+* **Family phones** -- a telemetry notice (``services.common.notify``,
   docs/PUSH.md) to every family member: ``family_safety`` at priority 5 for
   emergencies, ``home`` at priority 3 for routine sounds, nothing for chimes.
 
 Quiet hours are one rule for the whole household
 (:mod:`services.common.quiet_hours`): high-urgency safety alarms bypass them,
-routine sounds and chimes are held — neither spoken nor pushed — with the hold
+routine sounds and chimes are held -- neither spoken nor pushed -- with the hold
 recorded on the plan. Delivery failures are logged, never raised: a speaker
 that cannot be reached must not silence the rest of the house.
 """
