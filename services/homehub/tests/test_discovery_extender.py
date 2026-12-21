@@ -102,3 +102,56 @@ async def test_cross_domain_finding_does_not_mutate_or_notify_other_domain(env):
     assert hub.config_entries["wiz1"].data["host"] == "192.0.2.21"
     assert not any("nothing needs doing" in str(p.get("body", "")) for p in sent)
     assert not any("Update it on the Devices page" in str(p.get("body", "")) for p in sent)
+
+
+# -- subnet sweep ---------------------------------------------------------------------
+
+def test_homehub_scan_subnet_23_sweeps_the_whole_subnet(env, monkeypatch):  # noqa: F811
+    """A /23 env var sweeps all 510 hosts, not just one /24 (RFC 5737 subnet)."""
+    _hub, _store, rt, _sent = env
+    mgr = rt.discovery
+    monkeypatch.setenv("HOMEHUB_SCAN_SUBNET", "198.51.100.5/23")
+    hosts = mgr.subnet_hosts()
+    assert len(hosts) == 510
+    assert hosts[0] == "198.51.100.1" and hosts[-1] == "198.51.101.254"
+
+
+def test_homehub_scan_subnet_24_sweeps_one_24(env, monkeypatch):  # noqa: F811
+    """A /24 env var sweeps all 254 hosts (RFC 5737 subnet)."""
+    _hub, _store, rt, _sent = env
+    mgr = rt.discovery
+    monkeypatch.setenv("HOMEHUB_SCAN_SUBNET", "192.0.2.5/24")
+    hosts = mgr.subnet_hosts()
+    assert len(hosts) == 254
+    assert hosts[-1] == "192.0.2.254"
+
+
+def test_homehub_scan_subnet_16_is_capped(env, monkeypatch):  # noqa: F811
+    """A /16 env var never sweeps more than MAX_SWEEP_HOSTS addresses."""
+    _hub, _store, rt, _sent = env
+    mgr = rt.discovery
+    monkeypatch.setenv("HOMEHUB_SCAN_SUBNET", "192.0.2.5/16")
+    hosts = mgr.subnet_hosts()
+    assert len(hosts) == discovery.MAX_SWEEP_HOSTS
+
+
+def test_auto_detect_uses_interface_prefix_length(env, monkeypatch):  # noqa: F811
+    """Without an env var, the sweep uses the interface's real prefix, not /24."""
+    _hub, _store, rt, _sent = env
+    mgr = rt.discovery
+    monkeypatch.delenv("HOMEHUB_SCAN_SUBNET", raising=False)
+    monkeypatch.delenv("SCAN_SUBNET", raising=False)
+    monkeypatch.setattr(discovery, "_read_prefix_len", lambda local: 23)
+    hosts = mgr.subnet_hosts()
+    assert len(hosts) == 510  # a /23, not the old hardcoded /24 (254)
+
+
+def test_auto_detect_unreadable_prefix_falls_back_to_24(env, monkeypatch):  # noqa: F811
+    """When the interface prefix cannot be read, the sweep falls back to /24."""
+    _hub, _store, rt, _sent = env
+    mgr = rt.discovery
+    monkeypatch.delenv("HOMEHUB_SCAN_SUBNET", raising=False)
+    monkeypatch.delenv("SCAN_SUBNET", raising=False)
+    monkeypatch.setattr(discovery, "_read_prefix_len", lambda local: None)
+    hosts = mgr.subnet_hosts()
+    assert len(hosts) == 254
