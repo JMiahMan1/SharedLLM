@@ -71,6 +71,27 @@ async def run_announcement(
     rooms = getattr(req, "target_rooms", None) or []
     group_id = getattr(req, "group_id", None)
 
+    # Quiet hours: hold non-emergency intercom announcements (emergency_bypass preserved).
+    emergency_bypass = bool(getattr(req, "emergency_bypass", False))
+    if not emergency_bypass:
+        try:
+            from services.common import quiet_hours as qh
+            from services.common.http import get_client
+            async with get_client() as client:
+                settings = await qh.fetch_settings(client)
+        except Exception:
+            from services.common import quiet_hours as qh
+            settings = qh.cached_settings() or {}
+        room = rooms[0] if isinstance(rooms, list) and rooms else None
+        person = str(getattr(user_context, "user", "") or "") or None
+        if qh.is_quiet_hours(settings=settings, person=person, room=room,
+                             emergency_bypass=emergency_bypass):
+            return {
+                "status": "SUCCESS",
+                "message": "Announcement held during quiet hours.",
+                "detail": {"resolved": [], "held_quiet_hours": True},
+            }
+
     from services.execution.capability_index import CapabilityIndexError, UnknownAreaError
     from services.execution.room_presence import RoomTargetError
 
