@@ -1620,6 +1620,8 @@ export interface EntityProtection {
   granted_by: string;
   granted_at: string;
   note?: string | null;
+  /** Home Assistant area id the entity lives in; null on locks recorded before this field existed. */
+  area_id?: string | null;
 }
 
 export interface GlobalSetting {

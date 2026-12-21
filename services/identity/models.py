@@ -181,6 +181,13 @@ class EntityProtection(SQLModel, table=True):  # type: ignore
     granted_by: str | None = None
     granted_at: str | None = None
     note: str | None = None
+    #: Home Assistant area id the entity lives in. The friendly name and even
+    #: the entity id can change when a device is renamed in HA; the lock is
+    #: bound to entity_id, and area_id is the stable cross-reference that lets
+    #: an admin re-bind the lock to the renamed entity (same area/device,
+    #: new entity id) instead of the orphaned lock being dropped. Nullable so
+    #: locks created before this field keep working exactly as before.
+    area_id: str | None = Field(default=None, description="Home Assistant area id the locked entity lives in")
 
 class APIKey(SQLModel, table=True):  # type: ignore
     """Secure access tokens for users and external clients."""

@@ -1,7 +1,7 @@
 import { test, expect as baseExpect, type Page, type Route } from '@playwright/test';
 import { INTEGRATIONS_STATUS_PATH, integrationsStatus, isServerCall } from './fixtures/serverCalls';
 import { REQUEST_VETTING, appVettingAnswer } from './fixtures/appVettingMocks';
-import { guardianCollectorHealth, guardianInsights, guardianLocks } from './fixtures/guardianMocks';
+import { guardianCollectorHealth, guardianInsights, guardianLocks, entityProtections } from './fixtures/guardianMocks';
 import { audit, isPhone } from './fixtures/screenAudit';
 
 const expect = baseExpect.configure({ timeout: 15_000 });
@@ -162,6 +162,8 @@ async function mockApi(page: Page, viewer: Viewer) {
     if (p === '/api/integrations/skylight/chores') {
       return json({ status: 'SUCCESS', chores: [{ id: '50', title: 'Feed the chickens', completed: false, assignees: ['Sam'], recurrence: 'RRULE:FREQ=DAILY' }] });
     }
+    // The Safety area's Entity locks card (GET /api/entity-protection): nothing locked.
+    if (p === '/api/entity-protection') return json(entityProtections());
     // Ticked-off chores waiting on a parent's OK (docs/HEALTH_HUB.md, "Earning time and chores first").
     if (p === '/api/screen-time/chore-checks') {
       return json({ checks: [{ id: 4, username: 'sam', day: day(), chore_id: '51', title: 'Take out the trash', status: 'pending', created_at: new Date().toISOString() }] });

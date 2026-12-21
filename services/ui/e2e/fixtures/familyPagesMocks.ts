@@ -480,6 +480,8 @@ function memberAnswer(p: string, url: URL): unknown {
       { kind: 'permission', what: 'read_sms' }, { kind: 'permission', what: 'notification_listener' },
     ] }], staleness: { comms: { stale: true, last_at: ago(30 * 60) }, usage: { stale: false } } };
   }
+  // The Guardian page's Safety area Entity locks card (GET /api/entity-protection): nothing locked.
+  if (p === '/api/entity-protection') return [];
   if (/^\/api\/family\/member\/[^/]+\/devices$/.test(p)) return MEMBER_DEVICES;
   return undefined;
 }

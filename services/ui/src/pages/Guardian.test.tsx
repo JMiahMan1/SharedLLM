@@ -6,7 +6,7 @@ import type { ReactElement } from 'react';
 import Guardian from './Guardian';
 import { api } from '../services/api';
 import { localDay } from '../lib/healthHub';
-import type { GuardianConcern, GuardianRecap, ScreenTimeStatus } from '../types/api';
+import type { EntityProtection, GuardianConcern, GuardianRecap, ScreenTimeStatus } from '../types/api';
 
 const auth = vi.hoisted(() => ({
   user: { username: 'dad', is_minor: false } as {
@@ -46,6 +46,7 @@ vi.mock('../services/api', async (importOriginal) => {
       getMemberDevices: vi.fn(),
       getMyParents: vi.fn(),
       askToTalk: vi.fn(),
+      getEntityProtections: vi.fn(async () => []),
     },
   };
 });
@@ -285,6 +286,76 @@ describe('The family guardian page (a parent)', () => {
     vi.mocked(api.getFamily).mockResolvedValue([{ username: 'dad', display_name: 'Dad', is_minor: false } as never]);
     wrap(<Guardian />);
     expect(await screen.findByTestId('guardian-no-children')).toBeInTheDocument();
+  });
+
+  it('shows active entity locks with entity, holder, area and status', async () => {
+    vi.mocked(api.getEntityProtections).mockResolvedValue([
+      {
+        entity_id: 'climate.hallway',
+        permitted_usernames: ['emma'],
+        granted_by: 'dad',
+        granted_at: '2026-01-01T00:00:00+00:00',
+        note: 'guest tablet',
+        area_id: 'area.kitchen',
+      },
+      {
+        entity_id: 'lock.front_door',
+        permitted_usernames: [],
+        granted_by: 'dad',
+        granted_at: '2026-01-01T00:00:00+00:00',
+        note: null,
+      },
+    ]);
+    wrap(<Guardian />);
+    await screen.findByTestId('guardian-domain-nav');
+    fireEvent.click(screen.getByRole('tab', { name: 'Safety & Devices' }));
+    expect(await screen.findByText('climate.hallway')).toBeInTheDocument();
+    expect(await screen.findByText(/@emma/)).toBeInTheDocument();
+    expect(await screen.findByText('area.kitchen')).toBeInTheDocument();
+    // Both rows carry the Locked badge.
+    expect(screen.getAllByText('Locked')).toHaveLength(2);
+    // No permit: admins and the default user only.
+    expect(screen.getByText(/Admins and the default user only/)).toBeInTheDocument();
+  });
+
+  it('says nothing is locked when there are no entity locks', async () => {
+    // Its own answer, not the previous test's: clearAllMocks keeps implementations.
+    vi.mocked(api.getEntityProtections).mockResolvedValue([]);
+    wrap(<Guardian />);
+    await screen.findByTestId('guardian-domain-nav');
+    fireEvent.click(screen.getByRole('tab', { name: 'Safety & Devices' }));
+    expect(await screen.findByText('No active entity locks.')).toBeInTheDocument();
+  });
+
+  it('shows an error state with a retry when the locks cannot be loaded', async () => {
+    // A 503 whose JSON body carries identity's own words, as axios delivers it.
+    vi.mocked(api.getEntityProtections).mockRejectedValue(
+      Object.assign(new Error('bad'), { isAxiosError: true, response: { status: 503, data: { detail: 'identity is down right now' } } }),
+    );
+    wrap(<Guardian />);
+    await screen.findByTestId('guardian-domain-nav');
+    fireEvent.click(screen.getByRole('tab', { name: 'Safety & Devices' }));
+    expect(await screen.findByText(/identity is down right now/)).toBeInTheDocument();
+    const retry = await screen.findByRole('button', { name: /try again/i });
+    expect(retry.className).toMatch(/pointer-coarse:min-h-11/);
+    fireEvent.click(retry);
+    expect(api.getEntityProtections).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows skeletons while the entity locks load', async () => {
+    let resolveLocks!: (value: EntityProtection[]) => void;
+    const pending = new Promise<EntityProtection[]>((res) => {
+      resolveLocks = res;
+    });
+    vi.mocked(api.getEntityProtections).mockReturnValue(pending);
+    wrap(<Guardian />);
+    await screen.findByTestId('guardian-domain-nav');
+    fireEvent.click(screen.getByRole('tab', { name: 'Safety & Devices' }));
+    expect(await screen.findByTestId('guardian-entity-locks')).toBeInTheDocument();
+    resolveLocks([
+      { entity_id: 'climate.hallway', permitted_usernames: ['emma'], granted_by: 'dad', granted_at: '2026-01-01T00:00:00+00:00' },
+    ]);
+    await waitFor(() => expect(screen.getByText('climate.hallway')).toBeInTheDocument());
   });
 });
 

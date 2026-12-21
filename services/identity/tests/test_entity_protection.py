@@ -81,10 +81,10 @@ def _as(session: Session, client: TestClient, username: str) -> None:
     _act_as(session, client, username)
 
 
-def _lock(client: TestClient, entity_id, permitted=(), note=None):
+def _lock(client: TestClient, entity_id, permitted=(), note=None, area_id=None):
     return client.put(
         f"/api/entity-protection/{entity_id}",
-        json={"protected": True, "permitted_usernames": list(permitted), "note": note},
+        json={"protected": True, "permitted_usernames": list(permitted), "note": note, "area_id": area_id},
     )
 
 
@@ -121,6 +121,48 @@ def test_re_locking_replaces_rather_than_appends(client: TestClient):
     body = client.get("/api/entity-protection").json()
     assert len(body) == 1
     assert body[0]["permitted_usernames"] == ["bob"]
+
+
+def test_a_lock_carries_its_area_id_for_rename_rebind(client: TestClient):
+    """The area the entity lives in travels with the lock, so when HA renames
+    the entity (new entity id, same area/device) the admin can re-protect the
+    new id with the same area instead of the old lock being orphaned."""
+    resp = _lock(client, "climate.hallway", permitted=["alice"], note="Guest frost line", area_id="area.kitchen")
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["area_id"] == "area.kitchen"
+    row = client.get("/api/entity-protection").json()[0]
+    assert row["area_id"] == "area.kitchen"
+
+
+def test_a_lock_without_an_area_still_works(client: TestClient):
+    """Backward compatibility: a lock recorded before area_id existed has no
+    area and is enforced exactly as before."""
+    resp = _lock(client, "climate.hallway", permitted=["alice"])
+    assert resp.status_code == 200
+    assert resp.json()["area_id"] is None
+    assert client.get("/api/entity-protection").json()[0]["area_id"] is None
+
+
+def test_re_locking_without_an_area_keeps_the_stored_area(client: TestClient):
+    """Omitting area_id means "leave the binding alone", so a client that only
+    edits the permit list (the admin panel never sends an area) cannot wipe
+    the rename-rebind cross-reference by accident."""
+    assert _lock(client, "climate.hallway", permitted=["alice"], area_id="area.kitchen").status_code == 200
+    resp = client.put(
+        "/api/entity-protection/climate.hallway",
+        json={"protected": True, "permitted_usernames": ["bob"], "note": None},
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["area_id"] == "area.kitchen"
+
+
+def test_clearing_the_area_takes_an_explicit_null(client: TestClient):
+    """Sending ``area_id: null`` is a deliberate decision to unbind, not a
+    client forgetting the field."""
+    assert _lock(client, "climate.hallway", permitted=["alice"], area_id="area.kitchen").status_code == 200
+    resp = _lock(client, "climate.hallway", permitted=["bob"], area_id=None)
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["area_id"] is None
 
 
 def test_releasing_removes_the_row_entirely(client: TestClient, session: Session):
@@ -314,6 +356,26 @@ def test_releasing_a_lock_is_audited(client: TestClient):
     assert changes["permitted_usernames"]["from"] == ["alice"]
     assert changes["permitted_usernames"]["to"] == []
     assert changes["note"]["from"] == "guest"
+
+
+def test_the_area_binding_is_in_the_audit_trail(client: TestClient):
+    """Lock, re-bind to another area, release: the audit line names the area
+    at every step, so an admin can see where a lock's entity lived."""
+    assert _lock(client, "climate.hallway", permitted=["alice"], area_id="area.kitchen").status_code == 200
+    assert _lock(client, "climate.hallway", permitted=["bob"], area_id="area.living_room").status_code == 200
+    assert _release(client, "climate.hallway").status_code == 200
+    events = _protection_events(client, "climate.hallway")
+    assert [e["action"] for e in events] == [
+        "entity_protection.release",
+        "entity_protection.update",
+        "entity_protection.lock",
+    ]
+    lock_changes = {c["field"]: c for c in events[2]["changes"]}
+    assert lock_changes["area_id"] == {"field": "area_id", "change": "set", "from": None, "to": "area.kitchen"}
+    update_changes = {c["field"]: c for c in events[1]["changes"]}
+    assert update_changes["area_id"] == {"field": "area_id", "change": "changed", "from": "area.kitchen", "to": "area.living_room"}
+    release_changes = {c["field"]: c for c in events[0]["changes"]}
+    assert release_changes["area_id"] == {"field": "area_id", "change": "cleared", "from": "area.living_room", "to": None}
 
 
 def test_releasing_something_that_was_never_locked_is_not_audited(client: TestClient):

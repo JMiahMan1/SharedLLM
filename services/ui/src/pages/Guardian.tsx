@@ -34,6 +34,7 @@ import AppsCard from '../components/guardian/AppsCard';
 import ChoresCard from '../components/guardian/ChoresCard';
 import LockedSectionsCard from '../components/guardian/LockedSectionsCard';
 import LocksCard from '../components/guardian/LocksCard';
+import LockAssignmentsCard from '../components/guardian/LockAssignmentsCard';
 import TimeLimitsCard from '../components/guardian/TimeLimitsCard';
 import TalkRequestCard from '../components/guardian/TalkRequestCard';
 import GeofenceAlertsCard from '../components/guardian/GeofenceAlertsCard';
@@ -580,6 +581,8 @@ function GuardianChildren() {
                 server refuses anyone else, the mother included). */}
             {status?.technical && <DevicePolicyCard username={child.username} name={name} />}
             {status?.technical && <DevicesSection username={child.username} name={name} />}
+            {/* Every active entity lock (entity, who holds it, area, status) - parents and admins only. */}
+            {status?.can_manage && <LockAssignmentsCard username={child.username} name={name} />}
           </div>
         </section>
       )}
