@@ -277,6 +277,10 @@ existing Nextcloud private calendars need migration.
   controls, consistent loading/empty/error states). Migrate Talk history/media
   per the open decision, run parity checks, switch all integrations, and retire
   Talk routes/config. Decide open decisions 1–5 and guest decisions G1–G5.
+  Architectural invariant (2026-12-21): Family Chat and Beloved Couple Chat
+  may share client/E2EE code libraries and UI components, but their backend
+  stores and data paths must remain strictly separate (zero shared storage or
+  list endpoints) so there can never be accidental data crossover.
   Owner: new `chat` service + gateway + execution + ui + Android.
 - Guest flow: `guest` role exists in identity with no permissions; the invite
   flow (single-use links, chat-only web app, guest↔child controls) is design
@@ -311,6 +315,10 @@ existing Nextcloud private calendars need migration.
 
 ### Marriage & Beloved (gateway + ui)
 
+- Standalone encrypted Beloved Chat inside `/beloved` (moving the couple's
+  E2EE chat completely out of Family Chat while keeping backend stores
+  strictly separate; in progress in `SharedLLM-beloved-chat-in-app`). Owner:
+  ui + gateway.
 - Voice-accessible private briefings (Beloved content via the voice path,
   couple-only). Depends on: voice signatures (shipped). Owner: gateway.
 - Couple prayer/devotion plans: the daily-study plumbing exists
@@ -403,6 +411,16 @@ existing Nextcloud private calendars need migration.
   signing/update channel, notification privacy, device/MDM model, and offline
   behavior. Owner: desktop shell + ui + gateway + identity + `jarvis-guard` +
   CI.
+
+### Platform & build (Android + ui + CI)
+
+- **Easy Split-APK packaging across apps (`Android + ui + CI`):** Add a
+  standardized Gradle product-flavor / manifest-template mechanism so any
+  Jarvis app (e.g. Beloved, Family Chat, Mail, Media/Books, Kids) can be
+  built, signed, updated (per-app OTA / update endpoint), and installed either
+  as its own standalone Android APK or bundled inside the unified Jarvis APK,
+  sharing core UI/auth/E2EE libraries with isolated `applicationId`, launcher
+  icons, deep links, and notification channels.
 
 ### Raven capability gaps
 
