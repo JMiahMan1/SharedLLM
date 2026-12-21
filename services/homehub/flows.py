@@ -245,6 +245,8 @@ class Plan:
 
 async def commit(runtime: Any, plan: Plan, *, restart: bool = True) -> dict[str, Any]:
     """Save everything, add it to the hub and (re)start the entry."""
+    from services.homehub.core import inherited_area_id, propagate_inherited_area
+
     hub, store = runtime.hub, runtime.store
     try:
         store.save_config_entry(plan.entry)
@@ -254,6 +256,15 @@ async def commit(runtime: Any, plan: Plan, *, restart: bool = True) -> dict[str,
     for dev in plan.devices:
         store.save_device(dev)
         hub.devices[dev.id] = dev
+    # A device registered without an explicit room inherits its parent's/primary twin's room.
+    for dev in plan.devices:
+        if not dev.area_id:
+            area = inherited_area_id(hub, dev)
+            if area:
+                dev.area_id = area
+                store.save_device(dev)
+        if dev.area_id:
+            propagate_inherited_area(hub, dev.id)
     for ent in plan.entities:
         store.save_entity(ent)
         hub.entities[ent.entity_id] = ent

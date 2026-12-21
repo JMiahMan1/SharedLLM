@@ -647,6 +647,12 @@ class Driver:
             fields["connections"] = connections
         if fields:
             self.hub.confirm_device(dev.id, **fields)
+        if not dev.area_id:
+            area = inherited_area_id(self.hub, dev)
+            if area:
+                dev.area_id = area
+                self.hub._save("device", dev)
+                self.hub.bus.fire("device_registry_updated", {"action": "update", "device_id": dev.id})
         return dev
 
     def ensure_entity(self, domain: str, unique_id: str, name: str | None = None, *,
@@ -700,6 +706,102 @@ class Driver:
             cur = self.hub.states.get(e.entity_id)
             attrs = dict(cur.attributes) if cur else {}
             self.hub.publish(e, UNAVAILABLE, attrs)
+
+
+def _norm_device_pair(pair: Any) -> tuple[str, str] | None:
+    if isinstance(pair, (list, tuple)) and len(pair) == 2:
+        return (str(pair[0]).lower(), str(pair[1]).lower())
+    return None
+
+
+def _device_pair_set(values: list[list[str]] | None) -> set[tuple[str, str]]:
+    out: set[tuple[str, str]] = set()
+    for p in values or []:
+        pair = _norm_device_pair(p)
+        if pair is not None:
+            out.add(pair)
+    return out
+
+
+def inherited_area_id(hub: "Hub", dev: DeviceEntry, *, _seen: set[str] | None = None) -> str | None:
+    """Room for a device that has none: parent (via_device_id) or a linked primary twin.
+
+    "Linked primary twin" is another device representing the same hardware (shares an identifier or
+    connection) that already has a room. Top-level devices are preferred over via-device children.
+    A device that already has an explicit area is never changed.
+    """
+    if dev.area_id:
+        return dev.area_id
+    seen = _seen or set()
+    if dev.id in seen:
+        return None
+    seen.add(dev.id)
+
+    if dev.via_device_id:
+        parent = hub.devices.get(dev.via_device_id)
+        if parent is not None:
+            area = parent.area_id or inherited_area_id(hub, parent, _seen=seen)
+            if area:
+                return area
+
+    idents = _device_pair_set(dev.identifiers)
+    conns = _device_pair_set(dev.connections)
+    if not idents and not conns:
+        return None
+    fallback: str | None = None
+    for other in hub.devices.values():
+        if other.id == dev.id or not other.area_id:
+            continue
+        if not (idents & _device_pair_set(other.identifiers) or conns & _device_pair_set(other.connections)):
+            continue
+        if other.via_device_id is None:
+            return other.area_id
+        if fallback is None:
+            fallback = other.area_id
+    return fallback
+
+
+def propagate_inherited_area(hub: "Hub", parent_id: str) -> list[str]:
+    """Give a parent/primary device's room to unroomed child/twin devices.
+
+    Only devices with no explicit manual area_id (None/empty) are changed. Propagates through
+    via_device_id children and through "twin" devices sharing an identifier/connection.
+    """
+    parent = hub.devices.get(parent_id)
+    if parent is None or not parent.area_id:
+        return []
+    updated: list[str] = []
+    pidents = _device_pair_set(parent.identifiers)
+    pconns = _device_pair_set(parent.connections)
+
+    def _apply(dev: DeviceEntry) -> None:
+        if dev.id == parent_id or dev.area_id or dev.id in updated:
+            return
+        dev.area_id = parent.area_id
+        hub._save("device", dev)
+        hub.bus.fire("device_registry_updated", {"action": "update", "device_id": dev.id})
+        updated.append(dev.id)
+
+    # Children linked via via_device_id (direct and nested).
+    changed = True
+    while changed:
+        changed = False
+        for dev in hub.devices.values():
+            if dev.id == parent_id or dev.area_id or dev.id in updated:
+                continue
+            if dev.via_device_id and (dev.via_device_id == parent_id or dev.via_device_id in updated):
+                _apply(dev)
+                changed = True
+
+    # Linked twins (same physical device) that are unroomed.
+    if pidents or pconns:
+        for dev in hub.devices.values():
+            if dev.id == parent_id or dev.area_id or dev.id in updated:
+                continue
+            if pidents & _device_pair_set(dev.identifiers) or pconns & _device_pair_set(dev.connections):
+                _apply(dev)
+
+    return updated
 
 
 class Hub:
@@ -1181,6 +1283,12 @@ class Hub:
             dev.confirmed = confirmed
             self._save("device", dev)
             self.bus.fire("device_registry_updated", {"action": "update", "device_id": dev.id})
+        if not dev.area_id:
+            area = inherited_area_id(self, dev)
+            if area:
+                dev.area_id = area
+                self._save("device", dev)
+                self.bus.fire("device_registry_updated", {"action": "update", "device_id": dev.id})
         return dev
 
     # -- services -----------------------------------------------------------
