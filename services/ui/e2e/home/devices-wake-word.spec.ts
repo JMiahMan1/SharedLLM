@@ -63,6 +63,48 @@ function detail(level: string) {
 
 type Run = { mocks: HomeMocks; errors: string[]; selects: unknown[] };
 
+/** HomeHub's health snapshot for this Echo (services/homehub/hassmic_health.py); synthetic, no household data. */
+function hassmicHealth() {
+  return {
+    supported: true,
+    device_id: 'hw-echo',
+    entry_id: 'e-echo',
+    name: 'Playroom Echo',
+    severity: 'ok',
+    reasons: [],
+    checked_at: '2026-11-20T18:00:00Z',
+    reachable: true,
+    firmware: { version: '2026.10.0', model: 'hassmic.echo-dot' },
+    online_updates: { available: false, installed_version: '2026.10.0', latest_version: '2026.10.0' },
+    wake: {
+      engine: 'microwakeword',
+      engine_label: 'microWakeWord',
+      online_updates: null,
+      installed_models: ['hey_jarvis', 'alexa'],
+      wanted_models: ['hey_jarvis', 'alexa'],
+      missing_models: [],
+      sensitivity: 'normal',
+      sensitivity_label: 'Standard',
+      sensitivity_reason: null,
+      models_reason: null,
+      last_detection: { at: '2026-11-20 18:02:11.417Z', wake_word: 'Hey Jarvis', probability: 0.944 },
+    },
+    arbitration: { in_network: true, logged_in: true },
+    microphone: { state: 'off', reason: null, dead_since: null, last_automatic_reboot: null },
+    network: { host: '192.0.2.60', port: 6053, has_web_login: true },
+    restarts: {
+      supported: true,
+      connected: true,
+      last: null,
+      counts_24h: {},
+      reset_reason: null,
+      uptime: 3600,
+      missing_sensors: [],
+    },
+    errors: [],
+  };
+}
+
 async function open(page: Page): Promise<Run> {
   const mocks = await mockHome(page, 'admin');
   await mockDeviceStates(page);
@@ -73,6 +115,7 @@ async function open(page: Page): Promise<Run> {
   await page.route(/\/api\/homehub\/hardware(\?.*)?$/, (route: Route) =>
     route.fulfill({ json: { ...HARDWARE, devices: [...HARDWARE.devices, ECHO] } }));
   await page.route(/\/api\/homehub\/hardware\/hw-echo(\?.*)?$/, (route: Route) => route.fulfill({ json: detail(level) }));
+  await page.route(/\/api\/homehub\/devices\/hw-echo\/hassmic$/, (route: Route) => route.fulfill({ json: hassmicHealth() }));
   await page.route('**/execute/ha_service', (route: Route) => {
     const body = route.request().postDataJSON() as { entity_id: string; service_data?: { option?: string } };
     if (body.entity_id !== 'select.playroom_echo_wake_word_sensitivity') return route.fallback();
