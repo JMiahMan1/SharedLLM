@@ -1786,8 +1786,9 @@ async def execute_trigger(payload: dict[str, Any]):
             _qh_settings = await _qh.fetch_settings(_qh_client)
     except Exception:
         _qh_settings = _qh.cached_settings() or {}
+    is_alarm = str(timer_data.get("type") or "").strip().lower() == "alarm"
     if _qh.is_quiet_hours(settings=_qh_settings, person=effective_user,
-                          emergency_bypass=bool(timer_data.get("emergency_bypass"))):
+                          emergency_bypass=bool(timer_data.get("emergency_bypass")) or is_alarm):
         log.info("[timer] Quiet hours: suppressing audible delivery for %s", timer_data.get("title"))
         return _ok(f"Triggered {timer_data.get('title')} (held during quiet hours)", "automation_trigger")
     # A timer set by voice rings on the satellite that heard it (satellite_timers.py).

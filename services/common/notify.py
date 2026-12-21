@@ -180,6 +180,7 @@ async def send_result(payload: dict[str, Any], *, client=None, telemetry: str | 
     except (TypeError, ValueError):
         _is_high_priority = False
     if (not payload.get("emergency_bypass")
+            and not payload.get("signal")
             and not _is_high_priority
             and _respect_qh is not False):
         try:

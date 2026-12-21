@@ -153,6 +153,7 @@ def hub(monkeypatch):
     monkeypatch.setattr("services.execution.capability_index.routing_index", routing_index)
     monkeypatch.setattr(exec_main.ha_client, "get_states", AsyncMock(return_value=STATES))
     monkeypatch.setattr(exec_main, "_announce_person_lookup", AsyncMock(return_value=None))
+    monkeypatch.setattr("services.common.quiet_hours.is_quiet_hours", lambda *a, **k: False)
     pushes = AsyncMock(return_value=True)
     monkeypatch.setattr(exec_main, "_announce_push", pushes)
     return calls, pushes
