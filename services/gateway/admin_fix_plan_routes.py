@@ -155,24 +155,63 @@ async def _mission_status_map(mission_ids: set[int]) -> dict[int, str]:
 async def _stop_mission_for_cancel(mission_id: int) -> int:
     """Stop a dispatched mission through the existing mission cancel path.
 
-    Uses ``main._purge_mission_attempt`` (drops the mission's queued job and
-    publishes the kill flag the agent loop checks between steps) and then
-    marks the mission failed in Identity, exactly like the mission cancel
-    route. Returns the number of jobs dropped. Raises on failure so the
+    Reads the mission status FIRST: a plan can still record queued/running
+    while the mission itself already reached a terminal state (the completion
+    hook may not have reconciled yet). A terminal mission is never
+    overwritten - stopping it is a safe no-op and the plan cancel proceeds.
+
+    For an active mission it uses ``main._purge_mission_attempt`` (drops the
+    mission's queued job and publishes the kill flag the agent loop checks
+    between steps) and then finalizes the mission through the conditional
+    transition endpoint (the same atomic guard the confirm/approve paths
+    use), so a completion landing mid-cancel cannot be overwritten with
+    "failed". Returns the number of jobs dropped. Raises on failure so the
     caller can fail the plan cancel closed instead of leaving a cancelled
     plan with a still-running mission.
     """
     from services.gateway.main import IDENTITY_SVC, INTERNAL_SECRET, _purge_mission_attempt, borrow_http_client
 
+    status = await _fetch_mission_status(mission_id)
+    if status is None:
+        raise RuntimeError(f"mission #{mission_id} status unreadable; refusing to cancel blindly")
+    if status in plans.MISSION_TERMINAL_STATUSES:
+        # Already terminal (completed/failed/killed/cancelled/dismissed):
+        # nothing is running, so there is nothing to stop and nothing to
+        # overwrite. The plan cancel proceeds as a mission no-op.
+        return 0
+
     dropped = await _purge_mission_attempt(mission_id)
     async with borrow_http_client() as client:
-        resp = await client.patch(
-            f"{IDENTITY_SVC}/api/raven/missions/{mission_id}",
-            json={"status": "failed", "result": "Cancelled by user (fix plan cancelled)"},
+        # Conditional finalize: the transition only applies while the mission
+        # is still in the status we read, so a late completion cannot be
+        # clobbered. A 409 means the mission moved under us: re-read it -
+        # terminal now is a no-op success; still active means the admin
+        # should retry the cancel (fail closed rather than guess).
+        resp = await client.post(
+            f"{IDENTITY_SVC}/api/raven/missions/{mission_id}/transition",
+            json={"from_status": status, "to_status": "failed"},
             headers={"X-Internal-Secret": INTERNAL_SECRET},
         )
+        if resp.status == 409:
+            current = await _fetch_mission_status(mission_id)
+            if current in plans.MISSION_TERMINAL_STATUSES:
+                return dropped
+            raise RuntimeError(f"mission #{mission_id} changed to {current or 'unreadable'} during the cancel; retry")
         if resp.status != 200:
             raise RuntimeError(f"mission #{mission_id} could not be marked cancelled (HTTP {resp.status})")
+        # Best effort: attach the operator-facing reason. The mission is
+        # already terminal at this point, so this partial write (status is
+        # left unset) cannot resurrect or overwrite it.
+        try:
+            patch = await client.patch(
+                f"{IDENTITY_SVC}/api/raven/missions/{mission_id}",
+                json={"result": "Cancelled by user (fix plan cancelled)"},
+                headers={"X-Internal-Secret": INTERNAL_SECRET},
+            )
+            if patch.status != 200:
+                log.warning("Mission #%s stopped but result text not saved: HTTP %s", mission_id, patch.status)
+        except Exception as patch_e:
+            log.warning("Mission #%s stopped but result text not saved: %s", mission_id, patch_e)
     return dropped
 
 
