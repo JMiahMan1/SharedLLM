@@ -211,6 +211,22 @@ async def _report_lesson_outcome(mission_id, payload: dict, status: str) -> None
         log.debug(f"[Worker] Lesson outcome scoring skipped for mission {mission_id}: {e}")
 
 
+async def _sync_fix_plan_after_mission(mission_id, status: str) -> None:
+    """Completion hook for the Admin Fix plan-first workflow.
+
+    Moves the plan queue's plan for this mission to done/failed (or the state
+    the mission reached) so running/done are reachable and a queued plan never
+    stays queued forever after the mission finished. Best-effort: a plan-sync
+    problem must never affect mission completion.
+    """
+    try:
+        from services.gateway import admin_fix_plans
+
+        await admin_fix_plans.on_mission_finished(mission_id, status)
+    except Exception as e:
+        log.debug(f"[Worker] Fix plan sync skipped for mission {mission_id}: {e}")
+
+
 async def _clear_kill_flag(mission_id) -> None:
     """Drop a kill flag left from an earlier mission with the same id: SQLite
     reuses ids, and a leftover "KILL" would end a fresh mission at once."""
@@ -1726,6 +1742,9 @@ class RavenWorker:
                             headers={"X-Internal-Secret": INTERNAL_SECRET}
                         )
                         await notices.mission_finished(_mission_owner(payload), mission_id, status, result_str, workspace_id)
+                        # Completion hook: move the Admin Fix plan queue's plan
+                        # for this mission to its final state (done/failed).
+                        _spawn(_sync_fix_plan_after_mission(mission_id, status))
                         # Outcome scoring for the evidence gate: the lessons
                         # injected into this mission now know whether it ended
                         # completed or failed, so a lesson repeatedly present in
@@ -1830,6 +1849,8 @@ class RavenWorker:
                             headers={"X-Internal-Secret": INTERNAL_SECRET}
                         )
                         await notices.mission_finished(_mission_owner(payload), mission_id, "failed", str(e), fail_workspace_id)
+                        # Completion hook: see the success path above.
+                        _spawn(_sync_fix_plan_after_mission(mission_id, "failed"))
                 except Exception as patch_e:
                     log.error(f"Failed to update mission {mission_id} to failed: {patch_e}")
         finally:
