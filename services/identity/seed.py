@@ -471,6 +471,30 @@ def seed_from_env(session: Session, force: bool = False) -> int:
                 session.add(owner)
                 log.info("[seed] Applied MAIL_USER credentials to Jarvis user '%s'", owner.username)
 
+    # Mail client server settings: the read-only mail service resolves the
+    # IMAP/SMTP host, port and TLS choice from Identity at request time. Seeded
+    # only from .env; with nothing set the service refuses to guess, naming the
+    # missing setting.
+    env_mail = {
+        "MAIL_IMAP_HOST": "mail_imap_host",
+        "MAIL_IMAP_PORT": "mail_imap_port",
+        "MAIL_IMAP_TLS": "mail_imap_tls",
+        "MAIL_SMTP_HOST": "mail_smtp_host",
+        "MAIL_SMTP_PORT": "mail_smtp_port",
+        "MAIL_SMTP_TLS": "mail_smtp_tls",
+    }
+    for env_key, global_key in env_mail.items():
+        env_val = os.getenv(env_key)
+        if env_val:
+            existing = session.exec(select(GlobalSetting).where(GlobalSetting.key == global_key)).first()
+            if not existing:
+                session.add(GlobalSetting(key=global_key, value=env_val, description=f"Mail client setting {global_key}. Seeded from .env {env_key} on first startup."))
+                log.info(f"[seed] Seeded {env_key} -> {global_key}")
+            elif not existing.value:
+                existing.value = env_val
+                session.add(existing)
+                log.info(f"[seed] Backfilled empty {global_key} from {env_key}")
+
     # Seed network-aware service URLs (BRIDGE_*/HOST_*)
     # Two explicit sets so the same variable is never reused for different
     # network URLs. Each service detects its network at runtime and reads the
@@ -498,6 +522,8 @@ def seed_from_env(session: Session, force: bool = False) -> int:
         "HOST_TELEMETRY_SVC_URL": "host_telemetry_svc_url",
         "BRIDGE_GARDEN_SVC_URL": "bridge_garden_svc_url",
         "HOST_GARDEN_SVC_URL": "host_garden_svc_url",
+        "BRIDGE_MAIL_SVC_URL": "bridge_mail_svc_url",
+        "HOST_MAIL_SVC_URL": "host_mail_svc_url",
         "BRIDGE_REDIS_URL": "bridge_redis_url",
         "HOST_REDIS_URL": "host_redis_url",
         "BRIDGE_SEARXNG_URL": "bridge_searxng_url",

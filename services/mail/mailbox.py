@@ -1,0 +1,179 @@
+"""Resolve one person's mailbox from Identity at request time.
+
+Nothing about the household's mail setup is written here: the IMAP host,
+ports and TLS choices come from Identity's global settings (seeded from the
+environment), and the mailbox credentials come from Identity's per-user
+resolve. When a needed setting is absent the failure names exactly which
+setting to set, rather than guessing a default host or port.
+"""
+
+from __future__ import annotations
+
+import logging
+import urllib.parse
+
+import aiohttp
+
+from services.config import IDENTITY_SVC_URL
+from services.mail.adapter import (
+    ImapConfig,
+    MailAccountConfig,
+    SmtpConfig,
+)
+
+log = logging.getLogger("mail.mailbox")
+
+_IDENTITY_TIMEOUT_S = 10
+_TLS_VALUES = {"true": True, "false": False, "1": True, "0": False, "yes": True, "no": False}
+
+
+class MailboxNotLinked(Exception):
+    """The user has no mailbox linked (identity answered, nothing to read)."""
+
+
+class SettingsIncomplete(Exception):
+    """A mail setting the service refuses to guess is missing or invalid."""
+
+    def __init__(self, setting: str, problem: str) -> None:
+        super().__init__(problem)
+        self.setting = setting
+        self.problem = problem
+
+
+class IdentityUnavailable(Exception):
+    """Identity could not be asked; the mail state is simply unknown."""
+
+
+async def _identity_request(method: str, path: str, body: dict | None) -> tuple[int, dict]:
+    import os
+
+    headers = {"X-Internal-Secret": os.getenv("INTERNAL_SECRET", "")}
+    url = f"{IDENTITY_SVC_URL.rstrip('/')}{path}"
+    try:
+        async with (
+            aiohttp.ClientSession(headers=headers) as session,
+            session.request(
+                method,
+                url,
+                json=body,
+                timeout=aiohttp.ClientTimeout(total=_IDENTITY_TIMEOUT_S),
+            ) as resp,
+        ):
+            if resp.status != 200:
+                return resp.status, {}
+            answer = await resp.json(content_type=None)
+    except Exception as err:
+        log.warning("mail could not reach identity: %s", err)
+        raise IdentityUnavailable("The identity service did not answer") from err
+    return 200, answer if isinstance(answer, dict) else {}
+
+
+async def _identity_resolve(username: str) -> dict:
+    status, answer = await _identity_request("POST", "/api/resolve", {"rag_user": username})
+    if status in (401, 404):
+        raise MailboxNotLinked()
+    if status != 200:
+        log.warning("identity resolve answered HTTP %s for a mailbox lookup", status)
+        raise IdentityUnavailable("The identity service did not answer as expected")
+    return answer
+
+
+async def _identity_settings() -> dict[str, str]:
+    status, answer = await _identity_request("GET", "/api/settings", None)
+    if status != 200:
+        log.warning("identity settings answered HTTP %s for a mailbox lookup", status)
+        raise IdentityUnavailable("The identity service did not answer as expected")
+    if isinstance(answer, list):
+        answer = {row.get("key", ""): row.get("value", "") for row in answer if isinstance(row, dict)}
+    return {key: (value if isinstance(value, str) else "") for key, value in answer.items()}
+
+
+def _hostname(url: str | None) -> str:
+    if not url:
+        return ""
+    try:
+        host = urllib.parse.urlsplit(url.strip()).hostname
+    except ValueError:
+        return ""
+    return host or ""
+
+
+def _required_int(settings: dict[str, str], key: str) -> int:
+    value = (settings.get(key) or "").strip()
+    if not value:
+        raise SettingsIncomplete(key, f"The mail setting {key} is not set. Set it in Identity settings (or {key.upper()} in .env).")
+    try:
+        return int(value)
+    except ValueError as err:
+        raise SettingsIncomplete(
+            key,
+            f"The mail setting {key} is not a port number. Set {key.upper()} to the server's port.",
+        ) from err
+
+
+def _required_tls(settings: dict[str, str], key: str) -> bool:
+    value = (settings.get(key) or "").strip().lower()
+    if value not in _TLS_VALUES:
+        raise SettingsIncomplete(
+            key,
+            f"The mail setting {key} is not set. Set it to true or false in Identity settings (or {key.upper()} in .env).",
+        )
+    return _TLS_VALUES[value]
+
+
+async def load_account(username: str) -> MailAccountConfig:
+    """The mailbox configuration for exactly this user, or a precise failure.
+
+    The IMAP host is the explicit ``mail_imap_host`` setting when present,
+    else the host of the user's linked MailCow, else the host of the
+    household's ``mail_url``. It is never a hardcoded address.
+    """
+    resolved = await _identity_resolve(username)
+    mail_user = (resolved.get("mail_user") or "").strip()
+    mail_pass = resolved.get("mail_pass") or ""
+    if not mail_user or not mail_pass:
+        raise MailboxNotLinked()
+
+    settings = await _identity_settings()
+    host = (settings.get("mail_imap_host") or "").strip()
+    if not host:
+        host = _hostname(resolved.get("mailcow_url")) or _hostname(settings.get("mail_url"))
+    if not host:
+        raise SettingsIncomplete(
+            "mail_imap_host",
+            "The mail server's address is not configured. Set mail_imap_host in Identity settings (or MAIL_IMAP_HOST in .env).",
+        )
+    imap = ImapConfig(
+        host=host,
+        port=_required_int(settings, "mail_imap_port"),
+        tls=_required_tls(settings, "mail_imap_tls"),
+        user=mail_user,
+        password=mail_pass,
+    )
+
+    smtp: SmtpConfig | None = None
+    smtp_host = (settings.get("mail_smtp_host") or "").strip()
+    smtp_port = (settings.get("mail_smtp_port") or "").strip()
+    if smtp_host and smtp_port:
+        try:
+            smtp_port_value = int(smtp_port)
+        except ValueError as err:
+            raise SettingsIncomplete(
+                "mail_smtp_port",
+                "The mail setting mail_smtp_port is not a port number. Set MAIL_SMTP_PORT to the server's port.",
+            ) from err
+        smtp_tls_raw = (settings.get("mail_smtp_tls") or "").strip().lower()
+        smtp = SmtpConfig(
+            host=smtp_host,
+            port=smtp_port_value,
+            tls=_TLS_VALUES.get(smtp_tls_raw, False),
+            user=mail_user,
+            password=mail_pass,
+        )
+    return MailAccountConfig(
+        username=username,
+        address=mail_user,
+        provider="mailcow",
+        imap=imap,
+        smtp=smtp,
+    )
