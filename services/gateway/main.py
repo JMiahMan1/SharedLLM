@@ -82,6 +82,7 @@ from services.common.weather import weather_question
 from services.gateway import (
     abs_auth,
     account_export,
+    admin_fix_plan_routes,
     admin_orphans_routes,
     app_vetting_routes,
     automation_routes,
@@ -93,7 +94,6 @@ from services.gateway import (
     collector_health_routes,
     context_routes,
     cookbook,
-    admin_fix_plan_routes,
     curator_operator_routes,
     curator_workspace_routes,
     dashboard_routes,
@@ -16379,9 +16379,8 @@ async def execute_raven_mission(id: int, request: Request):
     existing = await _admin_fix_plans.list_plans(limit=200)
     for plan in existing:
         src = plan.get("source") or {}
-        if str(src.get("type")) == "proposed_fix" and int(src.get("mission_id") or 0) == int(id):
-            if str(plan.get("status")) not in _admin_fix_plans.TERMINAL:
-                return {"status": "planned", "plan": plan, "deduped": True, "message": "Fix plan already exists. Confirm the plan to start work."}
+        if str(src.get("type")) == "proposed_fix" and int(src.get("mission_id") or 0) == int(id) and str(plan.get("status")) not in _admin_fix_plans.TERMINAL:
+            return {"status": "planned", "plan": plan, "deduped": True, "message": "Fix plan already exists. Confirm the plan to start work."}
     plan = await _admin_fix_plans.create_plan(
         brief=str(target.get("proposed_mission") or "").strip() or f"Fix {target.get('target_container') or 'service'}",
         actor=str(creds.get("user") or "admin"),
