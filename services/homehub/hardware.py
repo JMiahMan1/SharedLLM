@@ -423,7 +423,9 @@ async def update_entity(runtime: Any, entity_id: str, body: dict[str, Any]) -> d
     ent = hub.entities.get(entity_id)
     if ent is None:
         raise entries.EntryError("No such entity", 404)
-    unknown = sorted(set(body) - {"name", "aliases", "area_id", "hidden", "disabled", "rotation", "labels", "voice"})
+    from services.common.hub_settings import ENTITY_FIELDS
+
+    unknown = sorted(set(body) - set(ENTITY_FIELDS))
     if unknown:
         raise entries.EntryError(f"An entity cannot change {', '.join(unknown)}")
     from services.homehub import registries

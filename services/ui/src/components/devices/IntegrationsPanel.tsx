@@ -26,6 +26,7 @@ import {
   syncEntry,
   updateHubDevice,
 } from '../../lib/discoveredDevices';
+import { reportNotKept } from '../../lib/settingsReadback';
 import type { HubArea, HubDevice, HubEntry } from '../../lib/discoveredDevices';
 
 const ENTRIES_KEY = ['homehub-entries'];
@@ -67,7 +68,7 @@ export default function IntegrationsPanel() {
 
   const move = useMutation({
     mutationFn: ({ device, area }: { device: HubDevice; area: string }) => updateHubDevice(device.id, { area_id: area || null }),
-    onSuccess: () => refresh(),
+    onSuccess: (answer) => { reportNotKept(answer); refresh(); },
     onError: (err) => toast.error(failureText(err)),
   });
   // HA's entry menu: reload, enable/disable, and (for integrations that find their own devices) sync.
@@ -356,7 +357,11 @@ function ReconfigureDialog({ entry, onClose, onSaved }: { entry: HubEntry; onClo
       );
       return reconfigureEntry(entry.entry_id, { ...(title.trim() !== entry.title ? { title: title.trim() } : {}), data });
     },
-    onSuccess: () => { toast.success(`${entry.title} was updated and is reconnecting.`); onSaved(); },
+    onSuccess: (answer) => {
+      if (!reportNotKept(answer).length) toast.success(`${entry.title} was updated and is reconnecting.`);
+      onSaved();
+    },
+    onError: (err) => toast.error(failureText(err)),
   });
   return (
     <Modal isOpen onClose={onClose} title={`Reconfigure ${entry.title}`} size="md">
@@ -431,7 +436,8 @@ function RenameDialog({ device, onClose, onSaved }: { device: HubDevice; onClose
   const [name, setName] = useState(device.name_by_user || '');
   const save = useMutation({
     mutationFn: () => updateHubDevice(device.id, { name_by_user: name.trim() || null }),
-    onSuccess: onSaved,
+    onSuccess: (answer) => { reportNotKept(answer); onSaved(); },
+    onError: (err) => toast.error(failureText(err)),
   });
   return (
     <Modal isOpen onClose={onClose} title={`Rename ${device.name}`} size="sm">

@@ -1390,10 +1390,12 @@ def build_app(runtime: Runtime, auth: Auth, *, admin_hooks: dict[str, Any] | Non
         patch = await request.json()
         if not isinstance(patch, dict):
             raise HTTPException(400, detail="options must be an object")
+        from services.common import hub_settings
         from services.homehub import entries as entries_mod
 
         try:
             entries_mod.check_option_keys(entry, patch)
+            entries_mod.check_option_values(entry, patch, runtime.hub)
         except entries_mod.EntryError as exc:
             raise HTTPException(exc.status, detail=str(exc)) from None
         for k, v in patch.items():
@@ -1402,12 +1404,19 @@ def build_app(runtime: Runtime, auth: Auth, *, admin_hooks: dict[str, Any] | Non
             else:
                 entry.options[k] = v
         runtime.store.save_config_entry(entry)
+        answer = {"entry_id": entry_id, "options": entry.options}
         if entry.disabled_by:
             # Saved for when it is turned back on; a disabled entry is never started.
-            return {"entry_id": entry_id, "options": entry.options, "state": entry.state}
-        await runtime.stop_entry(entry_id)
-        runtime.start_entry(entry)
-        return {"entry_id": entry_id, "options": entry.options, "state": "reloading"}
+            answer["state"] = entry.state
+        else:
+            await runtime.stop_entry(entry_id)
+            runtime.start_entry(entry)
+            answer["state"] = "reloading"
+        not_kept = hub_settings.kept_options(patch, answer)
+        if not_kept:
+            # The driver read the option back as another value (or dropped it): say so, do not answer "saved".
+            answer["not_kept"] = not_kept
+        return answer
 
     # -- household wake word models (admin) -------------------------------------------------
     @app.get("/hub/wake_models")

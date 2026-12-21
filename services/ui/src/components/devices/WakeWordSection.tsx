@@ -25,9 +25,23 @@ export default function WakeWordSection({
   const [available, setAvailable] = useState<WakeModelOption[] | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  // What the hub read back after the last change: shown until the device page refreshes with the same value,
+  // so a toggle keeps the state the Echo really has instead of flipping back to the old one.
+  const [confirmed, setConfirmed] = useState<string[] | null>(null);
   const wanted = Array.isArray(info?.models?.attributes?.wanted)
     ? (info!.models!.attributes!.wanted as unknown[]).filter((v): v is string => typeof v === 'string')
     : [];
+  const chosen = confirmed ?? wanted;
+
+  useEffect(() => { setConfirmed(null); setSaveError(null); }, [entryId]);
+  // Once the device page reports the value the hub read back, that is the live source again. Keyed on the
+  // ids themselves because `wanted` is a fresh array every render.
+  const wantedKey = wanted.join(',');
+  useEffect(() => {
+    if (!confirmed) return;
+    setConfirmed((now) => (now && now.length === wanted.length && now.every((m) => wanted.includes(m)) ? null : now));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- wantedKey is the identity that matters
+  }, [wantedKey]);
 
   useEffect(() => {
     if (!entryId || !hasInfo) return;
@@ -47,14 +61,22 @@ export default function WakeWordSection({
 
   const toggleModel = async (modelId: string) => {
     if (!entryId) return;
-    const next = wanted.includes(modelId) ? wanted.filter((m) => m !== modelId) : [...wanted, modelId];
+    const next = chosen.includes(modelId) ? chosen.filter((m) => m !== modelId) : [...chosen, modelId];
     setSaving(true);
     setSaveError(null);
     try {
-      await apiClient.post(`/api/homehub/wake-models/${encodeURIComponent(entryId)}/select`, { echo_wake_models: next });
+      const resp = await apiClient.post(`/api/homehub/wake-models/${encodeURIComponent(entryId)}/select`, { echo_wake_models: next });
+      // The hub reads the entry back after restarting it: show what it really holds, not what was asked for.
+      const kept = resp.data?.options?.echo_wake_models;
+      setConfirmed(Array.isArray(kept) ? kept.filter((m: unknown): m is string => typeof m === 'string') : next);
+      if (Array.isArray(resp.data?.not_kept) && resp.data.not_kept.length) {
+        setSaveError('The Echo did not keep the new wake word models.');
+      }
       onChanged?.();
     } catch (e: unknown) {
+      setConfirmed(null);  // nothing was kept: back to what the device reports
       setSaveError(errorText(e, 'Could not change the wake word models'));
+      onChanged?.();
     } finally {
       setSaving(false);
     }
@@ -84,7 +106,7 @@ export default function WakeWordSection({
             <p className="text-xs font-medium text-slate-400">Wake word models</p>
             <ul className="mt-1 space-y-1">
               {available.map((m) => {
-                const checked = wanted.includes(m.id);
+                const checked = chosen.includes(m.id);
                 return (
                   <li key={m.id}>
                     <label className="flex min-h-11 items-center gap-2 text-xs text-slate-200">

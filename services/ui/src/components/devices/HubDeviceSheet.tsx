@@ -28,6 +28,7 @@ import {
   entitySection, isOffline, plainName, primaryEntity, readingText, stateLine, tileKind, type EntitySection,
 } from '../../lib/deviceTiles';
 import { LABELS_KEY, getLabels, type Label } from '../../lib/homeSetup';
+import { reportNotKept } from '../../lib/settingsReadback';
 import { wakeWordEntityIds } from '../../lib/wakeWord';
 
 const BTN = 'inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] px-3 text-sm text-slate-200 hover:bg-white/10 disabled:opacity-50';
@@ -81,7 +82,7 @@ function EntityAdminRow({ entity, labels, deviceName, onChanged }: {
   const [name, setName] = useState(entity.name_by_user || '');
   const save = useMutation({
     mutationFn: (body: Parameters<typeof updateEntity>[1]) => updateEntity(entity.entity_id, body),
-    onSuccess: () => { setRenaming(false); onChanged(); },
+    onSuccess: (answer) => { setRenaming(false); reportNotKept(answer); onChanged(); },
     onError: (err) => toast.error(failureText(err)),
   });
   const disabled = Boolean(entity.disabled_by);
@@ -239,7 +240,12 @@ function ConnectionSettings({ entry, onChanged }: { entry: HubEntry; onChanged: 
       ...(host && address.trim() !== (host.value ?? '') ? { host: address.trim() } : {}),
       ...(secret && password ? { password } : {}),
     } }),
-    onSuccess: () => { setPassword(''); toast.success('Saved. The hub is reconnecting to it.'); onChanged(); },
+    onSuccess: (answer) => {
+      setPassword('');
+      if (!reportNotKept(answer).length) toast.success('Saved. The hub is reconnecting to it.');
+      onChanged();
+    },
+    onError: (err) => toast.error(failureText(err)),
   });
   if (!fields.length) return null;
   const changed = Boolean(password) || (host !== undefined && address.trim() !== (host.value ?? ''));
@@ -355,17 +361,20 @@ function Body({ device, kind, areas, onChanged, onRemoved }: {
   const labelList = labels.data ?? [];
   const rename = useMutation({
     mutationFn: () => updateHubDevice(device.id, { name_by_user: name.trim() || null }),
-    onSuccess: () => { toast.success('Name saved.'); onChanged(); },
+    onSuccess: (answer) => {
+      if (!reportNotKept(answer).length) toast.success('Name saved.');
+      onChanged();
+    },
     onError: (err) => toast.error(failureText(err)),
   });
   const move = useMutation({
     mutationFn: (area: string) => updateHubDevice(device.id, { area_id: area || null }),
-    onSuccess: onChanged,
+    onSuccess: (answer) => { reportNotKept(answer); onChanged(); },
     onError: (err) => toast.error(failureText(err)),
   });
   const label = useMutation({
     mutationFn: (next: string[]) => updateHubDevice(device.id, { labels: next }),
-    onSuccess: onChanged,
+    onSuccess: (answer) => { reportNotKept(answer); onChanged(); },
     onError: (err) => toast.error(failureText(err)),
   });
   const disable = useMutation({

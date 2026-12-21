@@ -19,6 +19,7 @@ import aiohttp
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
+from services.common import hub_settings
 from services.gateway.config import INTERNAL_SECRET
 
 log = logging.getLogger("gateway.discovery")
@@ -117,7 +118,7 @@ async def adopt(finding_id: str, request: Request):
 async def ignore(finding_id: str, request: Request):
     """Ignore a discovered device (``{"ignored": false}`` takes it back)."""
     await _admin(request)
-    body = await _json(request)
+    body = _only({"ignored"}, await _json(request), "a discovered device", allow_empty=True)
     return _answer(*await _hub("POST", f"/hub/discovered/{_finding(finding_id)}/ignore",
                                json={"ignored": bool(body.get("ignored", True))}, request=request))
 
@@ -129,9 +130,10 @@ async def commission(request: Request):
     for a network other than the household one)."""
     await _admin(request)
     body = await _json(request)
+    keys = ("code", "name", "area_id", "method", "session", "wifi_ssid", "wifi_password")
+    body = _only(set(keys), body, "Matter commissioning")
     if not str(body.get("code") or "").strip():
         raise HTTPException(status_code=400, detail="Enter the device's Matter setup code")
-    keys = ("code", "name", "area_id", "method", "session", "wifi_ssid", "wifi_password")
     payload = {k: body[k] for k in keys if body.get(k)}
     return _answer(*await _hub("POST", "/hub/matter/commission", json=payload, timeout=_ADOPT_TIMEOUT, request=request))
 
@@ -147,7 +149,7 @@ async def matter_settings(request: Request):
 async def set_matter_wifi(request: Request):
     """Set the household Wi-Fi new Matter devices are given: ``{"ssid", "password"}``."""
     await _admin(request)
-    body = await _json(request)
+    body = _only({"ssid", "password"}, await _json(request), "Matter Wi-Fi settings")
     return _answer(*await _hub("PUT", "/hub/matter/wifi", json={k: body.get(k) for k in ("ssid", "password")}, request=request))
 
 
@@ -167,6 +169,63 @@ async def _json(request: Request) -> dict[str, Any]:
     if not isinstance(body, dict):
         raise HTTPException(status_code=400, detail="The body must be a JSON object")
     return body
+
+
+def _change(fields: frozenset[str] | set[str], body: dict[str, Any], what: str) -> dict[str, Any]:
+    """A change body, refused when it names a key this route cannot carry (``services/common/hub_settings.py``).
+
+    The hub refuses unknown keys too; refusing them here means a typo or a field the gateway forgot to
+    pass on is answered with the names of the keys it cannot change, instead of being dropped on the floor.
+    """
+    from services.common import hub_settings
+
+    unknown = hub_settings.unknown(fields, body)
+    if unknown:
+        raise HTTPException(status_code=400,
+                            detail=f"{what} cannot change {', '.join(unknown)} (it takes {', '.join(sorted(fields))})")
+    if not body:
+        raise HTTPException(status_code=400, detail=f"Give {what} at least one setting to change")
+    return body
+
+
+def _only(fields: frozenset[str] | set[str], body: dict[str, Any], what: str, *, allow_empty: bool = False) -> dict[str, Any]:
+    """A request body limited to known keys, refused when it names one this route cannot carry.
+
+    Same contract as ``_change`` but for routes that are not settings-readback resources (so no empty-body
+    requirement by default is configurable and no readback comparison is implied).
+    """
+    unknown = sorted(set(body) - set(fields))
+    if unknown:
+        raise HTTPException(status_code=400,
+                            detail=f"{what} cannot change {', '.join(unknown)} (it takes {', '.join(sorted(fields))})")
+    if not body and not allow_empty:
+        raise HTTPException(status_code=400, detail=f"Give {what} at least one field")
+    return {k: body[k] for k in fields if k in body}
+
+
+def _kept(resource: str, sent: dict[str, Any], answer: Any, what: str) -> Any:
+    """The hub's answer to a change, with what it did not keep said plainly rather than folded into a 200.
+
+    The answer *is* the resource read back from the hub, so a caller can take the value from it. When the
+    hub kept none of what was asked (the entry restarted without the new address, say) the change did not
+    happen: that is a 409 with the readback attached, never a success. When it kept some, the rest are
+    listed under ``not_kept`` so the UI can say which setting did not stick.
+    """
+    from services.common import hub_settings
+
+    missing = (hub_settings.kept_options(sent, answer) if resource == "options"
+               else hub_settings.kept(resource, sent, answer if isinstance(answer, dict) else {}))
+    if not missing:
+        return answer
+    judged = (list(sent) if resource == "options" else
+              [k for k in sent if k in hub_settings.READBACK.get(resource, {})])
+    if judged and len(missing) == len(judged):
+        return JSONResponse({"status": "error", "not_kept": missing, "readback": answer,
+                             "message": f"The device hub did not keep the new {what}: "
+                                        f"{', '.join(missing)}"}, status_code=409)
+    if isinstance(answer, dict):
+        return {**answer, "not_kept": missing}
+    return {"result": answer, "not_kept": missing}
 
 
 # -- Integrations: what is set up -------------------------------------------------------------
@@ -190,12 +249,41 @@ async def list_entries(request: Request):
 
 @router.patch("/entries/{entry_id}")
 async def reconfigure_entry(entry_id: str, request: Request):
-    """Change an entry's name, address or login: ``{"title"?, "data"?: {...}}``."""
+    """Change an entry's name, address or login: ``{"title"?, "data"?: {...}}``.
+
+    The answer is the entry read back from the hub, with ``not_kept`` naming any setting it did not keep.
+    """
     await _admin(request)
     body = await _json(request)
-    payload = {k: body[k] for k in ("title", "data") if k in body}
-    return _answer(*await _hub("PATCH", f"/hub/entries/{_rid(entry_id, 'integration')}", json=payload,
-                               timeout=_SCAN_TIMEOUT, request=request))
+    payload = _change(hub_settings.ENTRY_FIELDS, body, "an integration entry")
+    status, answer = await _hub("PATCH", f"/hub/entries/{_rid(entry_id, 'integration')}", json=payload,
+                                timeout=_SCAN_TIMEOUT, request=request)
+    if status == 200:
+        answer = _kept("entry", payload.get("data") or {}, answer, "entry settings")
+        if isinstance(answer, JSONResponse):
+            return answer
+    return _answer(status, answer)
+
+
+@router.patch("/entries/{entry_id}/options")
+async def set_entry_options(entry_id: str, request: Request):
+    """Change an entry's options (an Echo's wake word models or sensitivity, an ESPHome node's restart log
+    level, ...): a body of option keys and their new values.
+
+    The answer holds the options the hub read back after restarting the entry, and ``not_kept`` for any
+    option the entry does not hold afterwards. A key the integration does not read is refused by the hub.
+    """
+    await _admin(request)
+    body = await _json(request)
+    if not body:
+        raise HTTPException(status_code=400, detail="Give the options to change")
+    status, answer = await _hub("PATCH", f"/hub/entries/{_rid(entry_id, 'integration')}/options", json=body,
+                                timeout=_SCAN_TIMEOUT, request=request)
+    if status == 200:
+        answer = _kept("options", body, answer, "options")
+        if isinstance(answer, JSONResponse):
+            return answer
+    return _answer(status, answer)
 
 
 @router.delete("/entries/{entry_id}")
@@ -217,8 +305,7 @@ async def duplicate_devices(request: Request):
 async def hide_duplicates(request: Request):
     """Hide one integration's copies of duplicate devices: ``{"hide_domain"?, "keep_domain"?}``."""
     await _admin(request)
-    body = await _json(request)
-    payload = {k: body[k] for k in ("hide_domain", "keep_domain") if k in body}
+    payload = _only({"hide_domain", "keep_domain"}, await _json(request), "duplicate hiding")
     return _answer(*await _hub("POST", "/hub/devices/duplicates/hide", json=payload, request=request))
 
 
@@ -226,8 +313,7 @@ async def hide_duplicates(request: Request):
 async def unhide_duplicates(request: Request):
     """Show one integration's hidden copies again: ``{"domain"}``."""
     await _admin(request)
-    body = await _json(request)
-    payload = {k: body[k] for k in ("domain",) if k in body}
+    payload = _only({"domain"}, await _json(request), "duplicate unhiding")
     return _answer(*await _hub("POST", "/hub/devices/duplicates/unhide", json=payload, request=request))
 
 
@@ -261,8 +347,7 @@ async def archive_preview(request: Request):
 async def archive_settings(request: Request):
     """``{"enabled"?, "archive_after_days"?, "delete_after_days"?}``."""
     await _admin(request)
-    body = await _json(request)
-    payload = {k: body[k] for k in ("enabled", "archive_after_days", "delete_after_days") if k in body}
+    payload = _only({"enabled", "archive_after_days", "delete_after_days"}, await _json(request), "archive settings")
     return _answer(*await _hub("PUT", "/hub/archive/settings", json=payload, request=request))
 
 
@@ -298,21 +383,25 @@ async def combine_duplicates(action: str, request: Request):
     if fields is None:
         raise HTTPException(status_code=404, detail="Not found")
     await _admin(request)
-    body = await _json(request)
-    payload = {k: body[k] for k in fields if k in body}
+    payload = _only(set(fields), await _json(request), f"duplicate {action}")
     return _answer(*await _hub("POST", f"/hub/devices/duplicates/{action}", json=payload, request=request))
 
 
 @router.patch("/devices/{device_id}")
 async def update_device(device_id: str, request: Request):
-    """Rename, move, label or hide a device: ``{"name_by_user"?, "area_id"?, "labels"?, "hidden"?}``.
+    """Rename, move, label or hide a device: ``{"name_by_user"?, "aliases"?, "area_id"?, "labels"?, "hidden"?}``.
 
     Hidden keeps it working; only what people and Jarvis browse leaves it out (homehub duplicates.py).
+    The answer is the device read back from the hub, with ``not_kept`` naming any setting it did not keep.
     """
     await _admin(request)
-    body = await _json(request)
-    payload = {k: body[k] for k in ("name_by_user", "area_id", "labels", "hidden") if k in body}
-    return _answer(*await _hub("PATCH", f"/hub/devices/{_rid(device_id, 'device')}", json=payload, request=request))
+    body = _change(hub_settings.DEVICE_FIELDS, await _json(request), "a device")
+    status, answer = await _hub("PATCH", f"/hub/devices/{_rid(device_id, 'device')}", json=body, request=request)
+    if status == 200:
+        answer = _kept("device", body, answer, "device settings")
+        if isinstance(answer, JSONResponse):
+            return answer
+    return _answer(status, answer)
 
 
 @router.get("/devices/{device_id}/restarts")
@@ -326,8 +415,7 @@ async def device_restarts(device_id: str, request: Request):
 async def set_device_restart_logs(device_id: str, request: Request):
     """The level of the node's log lines the hub keeps for its restarts: ``{"log_level"}``."""
     await _admin(request)
-    body = await _json(request)
-    payload = {k: body[k] for k in ("log_level",) if k in body}
+    payload = _change(hub_settings.RESTART_FIELDS, await _json(request), "a device's restart logs")
     return _answer(*await _hub("PATCH", f"/hub/devices/{_rid(device_id, 'device')}/restarts", json=payload, request=request))
 
 
@@ -433,8 +521,7 @@ async def manual_add(domain: str, request: Request):
     await _admin(request)
     if not _DOMAIN.match(domain or ""):
         raise HTTPException(status_code=404, detail="No such integration")
-    body = await _json(request)
-    payload = {k: body[k] for k in ("host", "url", "name", "area_id", "input") if k in body}
+    payload = _only({"host", "url", "name", "area_id", "input"}, await _json(request), "a manual add", allow_empty=True)
     return _answer(*await _hub("POST", f"/hub/flows/{domain}", json=payload, timeout=_ADOPT_TIMEOUT, request=request))
 
 
@@ -492,7 +579,7 @@ async def hardware_device_usage(device_id: str, request: Request, start: str | N
 @router.post("/hardware/{device_id}/disable")
 async def disable_device(device_id: str, request: Request):
     await _admin(request)
-    body = _flag(await _json(request))
+    body = _flag(_only({"disabled"}, await _json(request), "a device disable"))
     return _answer(*await _hub("POST", f"/hub/hardware/{_rid(device_id, 'device')}/disable", json=body,
                                timeout=_SCAN_TIMEOUT, request=request))
 
@@ -502,20 +589,26 @@ async def update_entity(entity_id: str, request: Request):
     """Rename, move, hide or disable an entity, turn a camera's picture, or say whether the Voice
     Assistant may control it: ``{"name"?, "area_id"?, "hidden"?, "disabled"?, "rotation"?, "labels"?,
     "voice"?}``. ``voice`` is ``true``/``false``, or ``null`` to go back to the household default;
-    the hub validates it."""
+    the hub validates it. The answer is the entity read back from the hub (with the Assist exposure under
+    ``voice``), and ``not_kept`` names any setting the hub did not hold afterwards.
+    """
     await _admin(request)
     if not _ENTITY_ID.match(entity_id or ""):
         raise HTTPException(status_code=404, detail="No such entity")
-    body = await _json(request)
-    payload = {k: body[k] for k in ("name", "area_id", "hidden", "disabled", "rotation", "labels", "voice")
-               if k in body}
-    return _answer(*await _hub("PATCH", f"/hub/entities/{entity_id}", json=payload, timeout=_SCAN_TIMEOUT, request=request))
+    body = _change(hub_settings.ENTITY_FIELDS, await _json(request), "an entity")
+    status, answer = await _hub("PATCH", f"/hub/entities/{entity_id}", json=body, timeout=_SCAN_TIMEOUT,
+                                request=request)
+    if status == 200:
+        answer = _kept("entity", body, answer, "entity settings")
+        if isinstance(answer, JSONResponse):
+            return answer
+    return _answer(status, answer)
 
 
 @router.post("/entries/{entry_id}/disable")
 async def disable_entry(entry_id: str, request: Request):
     await _admin(request)
-    body = _flag(await _json(request))
+    body = _flag(_only({"disabled"}, await _json(request), "an entry disable"))
     return _answer(*await _hub("POST", f"/hub/entries/{_rid(entry_id, 'integration')}/disable", json=body,
                                timeout=_SCAN_TIMEOUT, request=request))
 
@@ -583,8 +676,7 @@ async def tasmota_template(entry_id: str, request: Request):
 async def tasmota_apply_template(entry_id: str, request: Request):
     """Load a template: ``{"template"? or "catalog_id"?, "confirm": true}``; the device restarts."""
     await _admin(request)
-    body = await _json(request)
-    payload = {k: body[k] for k in ("template", "catalog_id", "measured_id", "confirm") if k in body}
+    payload = _only({"template", "catalog_id", "measured_id", "confirm"}, await _json(request), "a Tasmota template")
     return _answer(*await _hub("POST", f"/hub/tasmota/{_rid(entry_id, 'integration')}/template", json=payload,
                                timeout=_TEMPLATE_TIMEOUT, request=request))
 
@@ -593,8 +685,7 @@ async def tasmota_apply_template(entry_id: str, request: Request):
 async def tasmota_restore_template(entry_id: str, request: Request):
     """Send back the template the last load replaced: ``{"confirm": true}``."""
     await _admin(request)
-    body = await _json(request)
-    payload = {k: body[k] for k in ("confirm",) if k in body}
+    payload = _only({"confirm"}, await _json(request), "a Tasmota template restore")
     return _answer(*await _hub("POST", f"/hub/tasmota/{_rid(entry_id, 'integration')}/template/restore",
                                json=payload, timeout=_TEMPLATE_TIMEOUT, request=request))
 
@@ -622,8 +713,7 @@ async def tasmota_pin_finder_action(entry_id: str, action: str, request: Request
     await _admin(request)
     if action not in _FINDER_KEYS:
         raise HTTPException(status_code=404, detail="Not found")
-    body = await _json(request)
-    payload = {k: body[k] for k in _FINDER_KEYS[action] if k in body}
+    payload = _only(set(_FINDER_KEYS[action]), await _json(request), f"Tasmota pin finder {action}")
     return _answer(*await _hub("POST", f"/hub/tasmota/{_rid(entry_id, 'integration')}/pinfinder/{action}",
                                json=payload, timeout=_TEMPLATE_TIMEOUT, request=request))
 
@@ -632,8 +722,7 @@ async def tasmota_pin_finder_action(entry_id: str, action: str, request: Request
 async def tasmota_save_measured(entry_id: str, request: Request):
     """Save the template a working device runs as measured on it: ``{"manufacturer", "model", "kind"?, "notes"?}``."""
     await _admin(request)
-    body = await _json(request)
-    payload = {k: body[k] for k in ("manufacturer", "model", "kind", "notes") if k in body}
+    payload = _only({"manufacturer", "model", "kind", "notes"}, await _json(request), "a measured template")
     return _answer(*await _hub("POST", f"/hub/tasmota/{_rid(entry_id, 'integration')}/measured", json=payload,
                                timeout=_SCAN_TIMEOUT, request=request))
 
@@ -642,8 +731,8 @@ async def tasmota_save_measured(entry_id: str, request: Request):
 async def tasmota_record_measured(request: Request):
     """Record a template worked out by hand (nothing is sent to the device)."""
     await _admin(request)
-    body = await _json(request)
-    return _answer(*await _hub("POST", "/hub/tasmota/measured", json={k: body[k] for k in _MEASURED_KEYS if k in body}, request=request))
+    payload = _only(set(_MEASURED_KEYS), await _json(request), "a measured template record")
+    return _answer(*await _hub("POST", "/hub/tasmota/measured", json=payload, request=request))
 
 
 @router.delete("/tasmota/measured/{rec_id}")

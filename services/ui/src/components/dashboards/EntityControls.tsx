@@ -5,6 +5,7 @@ import {
   ArrowDown, ArrowLeft, ArrowRight, ArrowUp, CameraOff, Cctv, ChevronDown, ChevronUp, Circle, DoorOpen, ExternalLink,
   House, ImageOff, Lightbulb, Lock, LockOpen, Minus, Pause, Play, Plus, Power, SkipForward, Undo2, Volume2,
 } from 'lucide-react';
+import toast from 'react-hot-toast';
 import { useMediaToken } from '../../lib/mediaToken';
 import { useQuery } from '@tanstack/react-query';
 import { cameraMediaUrl, cameraRotation, rotatedMediaStyle } from '../../lib/cameras';
@@ -25,21 +26,72 @@ const TOUCH = 'min-h-11 min-w-11';
 
 /**
  * An optimistic copy of an entity: a control shows its new state at once and
- * falls back to what the hub reports on the next poll.
+ * falls back to what the hub reports on the next poll. A change the hub refuses
+ * goes back at once, and the reason stays on the row until the next attempt, so
+ * a toggle never looks like it worked when it did not.
  */
 function useOptimistic(entity: HubEntity, onChanged?: () => void) {
   // A patch only applies to the snapshot it was made on: the next poll's entity replaces it.
   const [patch, setPatch] = useState<{ base: HubEntity; change: Partial<HubEntity> } | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  // The optimistic change we asked the hub to make but have not seen confirmed by a refetch yet.
+  const pending = useRef<{ entityId: string; expected: Partial<HubEntity> } | null>(null);
   const change = patch && patch.base === entity ? patch.change : null;
   const shown: HubEntity = change
     ? { ...entity, ...change, attributes: { ...entity.attributes, ...(change.attributes ?? {}) } } : entity;
+
+  // When a refetch brings a fresh entity, confirm the pending optimistic change against it.
+  // A mismatch means the hub did not keep the change; surface it instead of silently reverting.
+  useEffect(() => {
+    const p = pending.current;
+    if (!p || p.entityId !== entity.entity_id) return;
+    // Only evaluate once a new snapshot arrives (the patch's base is stale).
+    if (patch && patch.base === entity) return;
+    const expected = p.expected;
+    const mismatch = Object.entries(expected).some(([key, value]) => {
+      if (key === 'attributes') {
+        const attrs = (value ?? {}) as Record<string, unknown>;
+        return Object.entries(attrs).some(([ak, av]) => (entity.attributes as Record<string, unknown> | undefined)?.[ak] !== av);
+      }
+      return (entity as unknown as Record<string, unknown>)[key] !== value;
+    });
+    pending.current = null;
+    if (mismatch) {
+      const message = `${entity.name} did not keep the change`;
+      setFailure(message);
+      setPatch(null);
+      toast.error(message);
+    }
+  }, [entity, patch]);
+
   const act = async (domain: string, service: string, data?: Record<string, unknown>, optimistic?: Partial<HubEntity>) => {
-    if (optimistic) setPatch({ base: entity, change: optimistic });
-    const ok = await runService(domain, service, entity.entity_id, data);
-    if (!ok) setPatch(null);
+    if (optimistic) {
+      setPatch({ base: entity, change: optimistic });
+      pending.current = { entityId: entity.entity_id, expected: optimistic };
+    } else {
+      pending.current = null;
+    }
+    setFailure(null);
+    try {
+      await api.callHaService(domain, service, entity.entity_id, data ?? null);
+    } catch (err) {
+      const message = err instanceof Error && err.message ? err.message : `${domain}.${service} failed`;
+      pending.current = null;
+      setFailure(message);  // the row says what went wrong...
+      setPatch(null);       // ...and the control shows what the hub really has
+      toast.error(message);
+      onChanged?.();
+      return;
+    }
     onChanged?.();
   };
-  return { shown, act };
+  return { shown, act, failure };
+}
+
+/** What went wrong with the last change on this row, in the hub's own words. */
+function Failure({ entity, text }: { entity: HubEntity; text: string | null }) {
+  if (!text) return null;
+  return <p role="alert" className="pb-1 text-xs text-rose-300">{entity.name}: {text}</p>;
 }
 
 function Toggle({ on, label, disabled, onClick }: { on: boolean; label: string; disabled?: boolean; onClick: () => void }) {
@@ -75,7 +127,7 @@ function Row({ entity, children, detail }: { entity: HubEntity; children?: React
 }
 
 export function LightControl({ entity, onChanged }: { entity: HubEntity; onChanged?: () => void }) {
-  const { shown, act } = useOptimistic(entity, onChanged);
+  const { shown, act, failure } = useOptimistic(entity, onChanged);
   const on = shown.state === 'on';
   const pct = brightnessPct(shown);
   const [draft, setDraft] = useState<number | null>(null);
@@ -105,18 +157,22 @@ export function LightControl({ entity, onChanged }: { entity: HubEntity; onChang
             void act('light', 'turn_on', { brightness_pct: value });
           }} />
       )}
+      <Failure entity={entity} text={failure} />
     </div>
   );
 }
 
 export function ToggleControl({ entity, onChanged }: { entity: HubEntity; onChanged?: () => void }) {
-  const { shown, act } = useOptimistic(entity, onChanged);
+  const { shown, act, failure } = useOptimistic(entity, onChanged);
   const on = shown.state === 'on';
   return (
-    <Row entity={shown} detail={formatState(shown)}>
-      <Toggle on={on} label={`Toggle ${entity.name}`} disabled={isUnavailable(shown.state)}
-        onClick={() => act(entity.domain, 'toggle', undefined, { state: on ? 'off' : 'on' })} />
-    </Row>
+    <div>
+      <Row entity={shown} detail={formatState(shown)}>
+        <Toggle on={on} label={`Toggle ${entity.name}`} disabled={isUnavailable(shown.state)}
+          onClick={() => act(entity.domain, 'toggle', undefined, { state: on ? 'off' : 'on' })} />
+      </Row>
+      <Failure entity={entity} text={failure} />
+    </div>
   );
 }
 
@@ -270,7 +326,7 @@ export function ButtonControl({ entity, onChanged }: { entity: HubEntity; onChan
 
 /** A number entity: a stepper always, and a slider when the device says it is one (or the range is small). */
 export function NumberControl({ entity, onChanged }: { entity: HubEntity; onChanged?: () => void }) {
-  const { shown, act } = useOptimistic(entity, onChanged);
+  const { shown, act, failure } = useOptimistic(entity, onChanged);
   const r = numberRange(entity);
   const current = numberAttr(shown.state) ?? null;
   const [draft, setDraft] = useState<number | null>(null);
@@ -311,25 +367,29 @@ export function NumberControl({ entity, onChanged }: { entity: HubEntity; onChan
           onPointerUp={() => { if (draft != null) send(draft); }}
           onKeyUp={() => { if (draft != null) send(draft); }} />
       )}
+      <Failure entity={entity} text={failure} />
     </div>
   );
 }
 
 /** A select entity: its options in a dropdown. */
 export function SelectControl({ entity, onChanged }: { entity: HubEntity; onChanged?: () => void }) {
-  const { shown, act } = useOptimistic(entity, onChanged);
+  const { shown, act, failure } = useOptimistic(entity, onChanged);
   const options = selectOptions(entity);
   const off = shown.state === 'unavailable' || !options.length;
   const known = options.includes(shown.state);
   return (
-    <Row entity={shown} detail={shown.state === 'unavailable' ? unavailableLabel(shown) : undefined}>
-      <select aria-label={entity.name} disabled={off} value={known ? shown.state : ''}
-        className="min-h-11 max-w-[11rem] truncate rounded-lg border border-white/10 bg-black/30 px-2 text-xs text-slate-100 disabled:opacity-40"
-        onChange={(e) => void act('select', 'select_option', { option: e.target.value }, { state: e.target.value })}>
-        {!known && <option value="" disabled>{isUnavailable(shown.state) ? 'Unknown' : shown.state}</option>}
-        {options.map((o) => <option key={o} value={o}>{titleize(o)}</option>)}
-      </select>
-    </Row>
+    <div>
+      <Row entity={shown} detail={shown.state === 'unavailable' ? unavailableLabel(shown) : undefined}>
+        <select aria-label={entity.name} disabled={off} value={known ? shown.state : ''}
+          className="min-h-11 max-w-[11rem] truncate rounded-lg border border-white/10 bg-black/30 px-2 text-xs text-slate-100 disabled:opacity-40"
+          onChange={(e) => void act('select', 'select_option', { option: e.target.value }, { state: e.target.value })}>
+          {!known && <option value="" disabled>{isUnavailable(shown.state) ? 'Unknown' : shown.state}</option>}
+          {options.map((o) => <option key={o} value={o}>{titleize(o)}</option>)}
+        </select>
+      </Row>
+      <Failure entity={entity} text={failure} />
+    </div>
   );
 }
 

@@ -101,6 +101,8 @@ export interface HardwareEntity {
   labels?: string[];
   /** May voice and chat control it (the hub's Assist exposure): the answer, the default, and whether it was chosen. */
   voice?: VoiceExposure;
+  /** Settings a change asked for that the hub did not hold afterwards (the gateway's readback note). */
+  not_kept?: string[];
 }
 
 export interface VoiceExposure {

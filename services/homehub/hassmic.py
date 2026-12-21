@@ -863,7 +863,12 @@ def wake_models_option(options: dict[str, Any]) -> list[str]:
     raw = options.get("echo_wake_models")
     if raw is None:
         return list(DEFAULT_WAKE_MODELS)
-    items = [s.strip() for s in raw.split(",")] if isinstance(raw, str) else list(raw) if isinstance(raw, list | tuple) else None
+    if isinstance(raw, str):
+        items: list[Any] | None = [s.strip() for s in raw.split(",")]
+    elif isinstance(raw, list | tuple):
+        items = list(raw)
+    else:
+        items = None
     if items is None:
         raise HassmicError("the echo_wake_models option must be a list of model ids")
     out: list[str] = []

@@ -110,6 +110,36 @@ def check_option_keys(entry: ConfigEntry, patch: dict[str, Any]) -> None:
         raise EntryError(f"{label(entry.domain)} has no option {', '.join(unknown)} (its options: {known})")
 
 
+#: Option keys whose value an integration's own reader checks before it is stored, so a bad value is a 400
+#: here rather than a stored option the driver ignores (or a device that stops answering).
+def check_option_values(entry: ConfigEntry, patch: dict[str, Any], hub: Any = None) -> None:
+    """Check an option patch's values the way the driver will read them back (``EntryError`` 400)."""
+    if entry.domain != "esphome":
+        return
+    from services.homehub import hassmic
+
+    checked: dict[str, Any] = {"echo_wake_models": hassmic.wake_models_option,
+                               "echo_wake_sensitivity": hassmic.sensitivity_option}
+    for key, read in checked.items():
+        if key not in patch:
+            continue
+        if patch[key] is None:
+            continue  # cleared: the driver goes back to its default
+        try:
+            read({key: patch[key]})
+        except hassmic.HassmicError as exc:
+            raise EntryError(str(exc)) from None
+    if "restart_log_level" in patch and patch["restart_log_level"] is not None:
+        from services.homehub import esphome_restarts
+
+        if patch["restart_log_level"] not in esphome_restarts.LOG_LEVELS:
+            raise EntryError("restart_log_level must be one of " + ", ".join(esphome_restarts.LOG_LEVELS))
+    if "allow_service_calls" in patch and patch["allow_service_calls"] is not None and not isinstance(patch["allow_service_calls"], bool):
+        raise EntryError("allow_service_calls must be true or false")
+    if "echo_mesh_vouch" in patch and patch["echo_mesh_vouch"] is not None and not isinstance(patch["echo_mesh_vouch"], bool):
+        raise EntryError("echo_mesh_vouch must be true or false")
+
+
 def _home_of(entry: ConfigEntry, key: str) -> str | None:
     """Where the entry keeps ``key``: "data", "options" (only for OPTION_KEYS), or None."""
     if key in (entry.data or {}):
@@ -143,7 +173,8 @@ def _spec_fields(entry: ConfigEntry, hub: Any = None) -> dict[str, dict[str, Any
         meta = {"label": f.get("label") or key, "type": f.get("type") or "text",
                 "secret": f.get("type") == "password"}
         if f.get("options"):
-            meta["options"] = f["options"]
+            # Each choice as a view the readback can compare: {"value": ..., "label": ...}
+            meta["options"] = [o if isinstance(o, dict) else {"value": o, "label": str(o)} for o in f["options"]]
         if f.get("help"):
             meta["help"] = f["help"]
         out[key] = meta
@@ -308,6 +339,11 @@ async def reconfigure_entry(runtime: Any, entry_id: str, body: dict[str, Any]) -
     changes = body.get("data") or {}
     if not isinstance(changes, dict):
         raise EntryError("data must be an object")
+    from services.common.hub_settings import ENTRY_FIELDS
+
+    unknown = sorted(set(body) - set(ENTRY_FIELDS))
+    if unknown:
+        raise EntryError(f"An entry cannot change {', '.join(unknown)} (only title and data)")
     allowed = {f["key"] for f in reconfigure_fields(entry, runtime.hub)}
     unknown = sorted(set(changes) - allowed)
     if unknown:
@@ -366,7 +402,49 @@ async def reconfigure_entry(runtime: Any, entry_id: str, body: dict[str, Any]) -
     if not entry.disabled_by:
         runtime.start_entry(entry)
     log.info("reconfigured %s %s (%s)", entry.domain, entry.title, ", ".join(sorted(changes)) or "title")
-    return summary(runtime, entry)
+    answer = summary(runtime, entry)
+    not_kept = _not_kept(entry, changes)
+    if not_kept:
+        # The entry started without keeping these: say so instead of answering as if they were saved.
+        answer["not_kept"] = not_kept
+    return answer
+
+
+def _not_kept(entry: ConfigEntry, changes: dict[str, Any]) -> list[str]:
+    """The keys an entry change asked for that the entry does not hold afterwards.
+
+    Each key is read back where the entry keeps it (its options or its data), after the same
+    normalisation the change went through (an entry's own ``reconfigure_fields`` says the value it shows,
+    so a number, a yes/no and a trimmed address compare alike). A secret is never echoed back, so it is
+    only reported when it was expected to become set and is not.
+    """
+    shown = {f["key"]: f for f in reconfigure_fields(entry, None)}
+    not_kept: list[str] = []
+    for key, value in changes.items():
+        meta = shown.get(key) or {}
+        if meta.get("secret"):
+            if value is None or not str(value).strip():
+                continue  # an empty secret keeps the stored one: never a change that failed
+            if not meta.get("set"):
+                not_kept.append(key)
+            continue
+        if meta:
+            wanted = "" if value is None else str(value).strip()
+            if key == "port" and wanted.isdigit():
+                wanted = str(int(wanted))
+            got = str(meta.get("value") or "").strip()
+            if key == "port" and got.isdigit():
+                got = str(int(got))
+            if got != wanted:
+                not_kept.append(key)
+            continue
+        home = _home_of(entry, key) or "data"
+        stored = dict(entry.options if home == "options" else entry.data).get(key)
+        got = "" if stored is None else str(stored).strip()
+        wanted = "" if value is None else str(value).strip()
+        if got != wanted:
+            not_kept.append(key)
+    return sorted(not_kept)
 
 
 # -- devices ------------------------------------------------------------------------------
@@ -377,12 +455,16 @@ def update_device(runtime: Any, device_id: str, body: dict[str, Any]) -> dict[st
     An area by id or name. ``hidden`` hides the device from what people and Jarvis browse (duplicates.py).
     Giving a device a ``name_by_user`` or an alias makes it its canonical display name everywhere.
     """
+    from services.common.hub_settings import DEVICE_FIELDS
     from services.homehub import duplicates, registries
 
     hub = runtime.hub
     dev = hub.devices.get(device_id)
     if dev is None:
         raise EntryError("No such device", 404)
+    unknown = sorted(set(body) - set(DEVICE_FIELDS))
+    if unknown:
+        raise EntryError(f"A device cannot change {', '.join(unknown)}")
     if "hidden" in body and not isinstance(body["hidden"], bool):
         raise EntryError("hidden must be true or false")
     if "hidden" in body and bool(dev.hidden_by) != body["hidden"] and duplicates.record_of(runtime, dev.id):
