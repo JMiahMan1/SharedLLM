@@ -131,4 +131,33 @@ describe('RavenOpsPanel', () => {
     expect(dialog.body).not.toContain('No work has been started');
     expect(dialog.danger).toBe(true);
   });
+
+  it('cancel copy treats a dispatching claim without mission_id as dispatched', async () => {
+    server.use(
+      http.get('/api/admin/fix-plans', () => HttpResponse.json({ plans: [
+        {
+          id: 'afp_d1', status: 'approved', title: 'Fix map', brief: 'Check the map crash', plan: {}, discussion: [], created_at: 1, updated_at: 1,
+          execution: { state: 'dispatching' },
+        },
+      ] })),
+      http.post('/api/admin/fix-plans/afp_d1/cancel', () => HttpResponse.json({
+        status: 'cancelled',
+        plan: { id: 'afp_d1', status: 'cancelled', title: 'Fix map', brief: 'Check the map crash', plan: {}, discussion: [], created_at: 1, updated_at: 1, execution: { state: 'dispatching' } },
+        stopped_mission_id: null,
+      })),
+    );
+    const user = userEvent.setup();
+    renderWithProviders(<RavenOpsPanel />);
+
+    await user.click(await screen.findByText('afp_d1'));
+    await user.click(await screen.findByRole('button', { name: /cancel plan/i }));
+
+    await waitFor(() => expect(confirmMock).toHaveBeenCalled());
+    const dialog = confirmMock.mock.calls.at(-1)?.[0] as { title: string; body: string; danger: boolean };
+    // The backend treats a dispatching claim as dispatched even before a
+    // mission_id exists, so the copy must warn that work may be starting.
+    expect(dialog.body).toContain('Work may already be starting');
+    expect(dialog.body).not.toContain('No work has been started');
+    expect(dialog.danger).toBe(true);
+  });
 });
