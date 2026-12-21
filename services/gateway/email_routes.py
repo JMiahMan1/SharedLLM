@@ -1,4 +1,11 @@
-"""Email settings and notifications API."""
+"""Email settings and notifications API.
+
+This is the household's *notification* email path (per-user SMTP settings and
+template sends), not the Jarvis Email Client. The client - a person reading
+their own mailbox - lives at /api/mail (services/gateway/mail_routes.py over
+services/mail). Keeping the two apart means mail-platform work never changes
+how a device-arrival alert is sent.
+"""
 from __future__ import annotations
 
 import aiohttp

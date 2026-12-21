@@ -1,7 +1,7 @@
 # Jarvis Mail platform: MailCow, Email Client, automation, and opt-in insights
 
-Status: **active design plan, implementation not started.** Updated
-2026-12-20; live MailCow/SOGo/Nextcloud inspection completed 2026-12-20
+Status: **active design plan; Phase 1 (read-only Mail app) implemented.** Updated
+2026-12-21; live MailCow/SOGo/Nextcloud inspection completed 2026-12-20
 (findings below) and working defaults recorded. This is a category plan under
 [JARVIS_OS.md](JARVIS_OS.md) and is
 placed in the sequencing of [JARVIS_OS_ROADMAP.md](JARVIS_OS_ROADMAP.md).
@@ -75,13 +75,13 @@ a complete, private, first-class family platform:
 
 | Area | What exists today | Gap |
 |---|---|---|
-| Mail service | `services/email/main.py` is a stub with no FastAPI app, Dockerfile, or compose entry; `services/gateway/email_routes.py` proxies `/api/user/...` and send/test calls that currently 404 | No usable mail service, client, or MailCow management API |
+| Mail service | `services/mail` (FastAPI, port 8013) is the Phase 1 read-only foundation: a provider-neutral `MailProviderAdapter` with a MailCow/SOGo IMAP/SMTP implementation (folders, paged messages, message detail, search, attachment metadata, connection test), owner-only mailbox resolution through Identity at request time (no stored credentials or server addresses), HTML sanitization before any body leaves the service, and the family purge/orphans contract. `services/gateway/mail_routes.py` proxies `/api/mail/*` forwarding only the caller's own username. | No compose/reply/send, drafts, MailCow admin API, cached sync or external providers yet; the remaining phases below |
 | Identity fields/seeding | `User` has `mailcow_url`, `mailcow_api_key_enc`, `mail_user`, `mail_pass_enc`, `mailcow_address`/`mail_address`; `seed.py` maps `MAIL_URL`, `MAIL_ADMIN_URL`, `MAIL_ADMIN`, encrypted `MAIL_PASS`, and per-user `MAIL_USER`/`MAIL_USER_PASS` | No provider/account model or MailCow management/link lifecycle; the current Identity data has no MailCow settings or linked users yet, so bootstrap config/discovery is required |
 | MailCow discovery | `services/identity/main.py` queries MailCow with `GET {mailcow_url}/api/v1/get/mailbox/all` and `X-API-Key`, parses the JSON list response, builds a full address from `username` or `local_part@domain`, filters `admin`/`postmaster`, and preserves `name`/`active`. Existing Jarvis users are backfilled (MailCow fields and canonical `email` when empty); a non-empty different personal email is not overwritten and is reported as a conflict for admin resolution. Admin discovery import creates users through `POST /api/users` with the discovered email/mail fields. | Add mailbox link/adopt UX beyond discovery, create, and full management flows; verify against the deployed MailCow API version during rollout |
 | MailCow/SOGo deployment | A planning check confirmed MailCow and Nextcloud are deployed for the household; MailCow/SOGo currently uses built-in local mailbox authentication with no external OIDC/SAML/LDAP provider observed | MailCow supports generic-oidc, keycloak, and ldap via its identity-provider settings; P0 must verify the deployed configuration with admin access, confirm API compatibility, and configure SSO or sealed-credential fallback |
 | Login/SSO | Identity provides OAuth2/OIDC for public PKCE clients and confidential clients (client secret via Basic/form, optional PKCE), issues 15-minute access tokens, `id_token` (OIDC), and rotated refresh tokens (hashed, single-use), and exposes `/api/oauth/token`, `/api/oauth/userinfo`, and OIDC discovery through the public gateway (`docs/UNIFIED_LOGIN.md`). MailCow default scopes (`openid profile email mailcow_template`) are accepted; `mailcow_template` claim is configurable. | Configure a MailCow `generic-oidc` client in the Identity client registry and verify the staged MailCow rollout (force-SSO off first, then cutover); no MailCow/SOGo client registration is configured by default |
-| Notification SMTP | `services/email/main.py` templates and `/api/email/settings`, test/send routes exist for notifications only | Separate from the full mail client/managed mailbox platform; unused stubs must be replaced or retired |
-| Frontend | No Mail app or mail components in Jarvis UI | Build full Jarvis Email Client + Admin MailCow console + automation/insights UI |
+| Notification SMTP | `services/email/main.py` templates and `/api/email/settings`, test/send routes exist for notifications only | Kept as the notification sender: the mail client is `services/mail` and neither path uses the other's credentials or templates |
+| Frontend | `services/ui/src/pages/Mail.tsx` plus `components/mail/` is the Phase 1 Mail app shell: account/link banner, folder sidebar and phone drawer, paged inbox, search, sanitized reading pane in a sandboxed iframe, and loading/empty/error states including "no mailbox linked yet" | Composer, attachment download, multi-account setup, Admin MailCow console, automation and insight screens |
 | Calendar/contacts | Existing calendar reads Nextcloud, Skylight, and iCal (`docs/CALENDAR.md`) | Add provider-neutral private CalDAV/Graph connectors and the access policy in `CALENDAR.md` |
 
 ## Architecture
@@ -258,7 +258,8 @@ across web/Android/desktop where practical:
 - **P1 - read-only mail foundation:** new mail service skeleton + provider
   contract; MailCow IMAP/SMTP read-only inbox/folders/message/attachment;
   gateway `/api/mail/*`; Jarvis Mail app shell with unified inbox and reading
-  pane.
+  pane. (Implemented 2026-12-21: `services/mail`, `services/gateway/mail_routes.py`,
+  `services/ui/src/pages/Mail.tsx`; compose/drafts/sending stay in P2.)
 - **P2 - full basic client and external providers:** compose/reply/forward/
   drafts/search/actions; generic IMAP/SMTP account setup; Outlook/Exchange
   Online Graph OAuth2 (personal + Microsoft 365); multi-account UI, push/unread
