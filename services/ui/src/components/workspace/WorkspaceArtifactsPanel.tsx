@@ -21,6 +21,7 @@ import { api, type Workspace } from '../../services/api';
 import type { WorkspaceStorageSummaryResponse } from '../../types/api';
 import { formatDateTime } from '../../lib/utils';
 import { confirmDialog } from '../ui/confirmDialog';
+import WorkspaceCuratorPanel from './WorkspaceCuratorPanel';
 
 type Category = 'all' | 'documents' | 'images' | 'audio_video' | 'data_code' | 'archives';
 type SortKey = 'newest' | 'largest' | 'name' | 'type';
@@ -380,6 +381,8 @@ export default function WorkspaceArtifactsPanel({
           <div className="text-[11px] text-slate-500">User quota ({ownerQuota.username}): {ownerQuota.quota_mb} MB, used {formatBytes(ownerQuota.used_bytes)} across {ownerQuota.workspace_count} workspace(s).</div>
         ) : null}
       </div>
+
+      <WorkspaceCuratorPanel workspace={workspace} isAdmin={isAdmin} />
 
       <div className="flex flex-col gap-3">
         <div className="flex flex-col sm:flex-row gap-2">

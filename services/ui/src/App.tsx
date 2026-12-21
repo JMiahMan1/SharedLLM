@@ -34,6 +34,7 @@ import { useLockedMode } from './lib/lockedMode';
 // before it could show the first screen.
 const Dashboard = lazy(() => import('./pages/Dashboard'));
 const Admin = lazy(() => import('./pages/Admin'));
+const Curator = lazy(() => import('./pages/Curator'));
 const Identity = lazy(() => import('./pages/Identity'));
 const Notes = lazy(() => import('./pages/Notes'));
 const Recipes = lazy(() => import('./pages/Recipes'));
@@ -220,6 +221,8 @@ function App() {
             
             {/* Admin-only routes */}
             <Route path="/admin/*" element={<ProtectedRoute requireAdmin={true} isMobile={isMobile}><AdminElevation><Admin /></AdminElevation></ProtectedRoute>} />
+
+            <Route path="/curator" element={<ProtectedRoute requireAdmin={true} isMobile={isMobile}><AdminElevation><Curator /></AdminElevation></ProtectedRoute>} />
 
             {/* Service routes */}
             <Route path="/identity" element={<ProtectedRoute isMobile={isMobile}><Identity /></ProtectedRoute>} />

@@ -6034,6 +6034,114 @@ export const api = {
     return resp.data;
   },
 
+  // Curator Operator (admin-gated, gateway-proxied)
+  async getCuratorOperatorSession(): Promise<{ session: import('../types/curator').CuratorOperatorSession }> {
+    const resp = await apiClient.get('/api/curator-operator/session');
+    return resp.data;
+  },
+
+  async listCuratorOperatorChats(limit = 50): Promise<{ chats: import('../types/curator').CuratorOperatorSession[] }> {
+    const resp = await apiClient.get('/api/curator-operator/chats', { params: { limit } });
+    return resp.data;
+  },
+
+  async listCuratorOperatorMessages(
+    sessionId: string,
+    params: { limit?: number; before?: number } = {},
+  ): Promise<{ messages: import('../types/curator').CuratorOperatorMessage[] }> {
+    const resp = await apiClient.get(`/api/curator-operator/chats/${encodeURIComponent(sessionId)}/messages`, { params });
+    return resp.data;
+  },
+
+  async sendCuratorOperatorMessage(
+    sessionId: string,
+    body: { content: string; delivery?: import('../types/curator').CuratorDelivery },
+  ): Promise<{ message: import('../types/curator').CuratorOperatorMessage }> {
+    const resp = await apiClient.post(`/api/curator-operator/chats/${encodeURIComponent(sessionId)}/messages`, body);
+    return resp.data;
+  },
+
+  async getCuratorOperatorModels(sessionId = ''): Promise<import('../types/curator').CuratorModelsResponse> {
+    const resp = await apiClient.get('/api/curator-operator/models', { params: sessionId ? { session_id: sessionId } : {} });
+    return resp.data;
+  },
+
+  async setCuratorOperatorModelOverride(body: {
+    session_id: string;
+    model: string;
+    provider?: string;
+  }): Promise<{ session: import('../types/curator').CuratorOperatorSession }> {
+    const resp = await apiClient.post('/api/curator-operator/models/override', body);
+    return resp.data;
+  },
+
+  async listCuratorOperatorTools(): Promise<{ tools: import('../types/curator').CuratorToolSpec[] }> {
+    const resp = await apiClient.get('/api/curator-operator/tools');
+    return resp.data;
+  },
+
+  async callCuratorOperatorTool(
+    toolName: string,
+    body: { args?: Record<string, unknown>; session_id?: string; model?: string; provider?: string },
+  ): Promise<{ ok: boolean; status: string; tool: string; policy: string; data: unknown; confirmation_id?: string }> {
+    const resp = await apiClient.post(`/api/curator-operator/tools/${encodeURIComponent(toolName)}`, body);
+    return resp.data;
+  },
+
+  async listCuratorOperatorConfirmations(status = ''): Promise<{ confirmations: import('../types/curator').CuratorConfirmation[] }> {
+    const resp = await apiClient.get('/api/curator-operator/confirmations', { params: status ? { status } : {} });
+    return resp.data;
+  },
+
+  async decideCuratorOperatorConfirmation(
+    confirmationId: string,
+    body: { decision: 'approved' | 'rejected'; note?: string },
+  ): Promise<{ confirmation: import('../types/curator').CuratorConfirmation }> {
+    const resp = await apiClient.post(`/api/curator-operator/confirmations/${encodeURIComponent(confirmationId)}/decision`, body);
+    return resp.data;
+  },
+
+  async runCuratorOperatorTurn(body: { session_id: string; prompt: string }): Promise<import('../types/curator').CuratorTurnResponse> {
+    const resp = await apiClient.post('/api/curator-operator/turn', body);
+    return resp.data;
+  },
+
+  // Curator Workspace artifacts (workspace access; admin for mutations)
+  async listCuratorWorkspaceLinks(workspaceId: string): Promise<{ workspace_id: string; links: import('../types/curator').CuratorWorkspaceLink[] }> {
+    const resp = await apiClient.get('/api/curator-workspace/links', { params: { workspace_id: workspaceId } });
+    return resp.data;
+  },
+
+  async createCuratorWorkspaceLink(body: { workspace_id: string; job_id: string }): Promise<{ link: import('../types/curator').CuratorWorkspaceLink; created: boolean; sync: Record<string, unknown> }> {
+    const resp = await apiClient.post('/api/curator-workspace/links', body);
+    return resp.data;
+  },
+
+  async deleteCuratorWorkspaceLink(body: { workspace_id: string; job_id: string }): Promise<{ removed: boolean }> {
+    const resp = await apiClient.delete('/api/curator-workspace/links', { data: body });
+    return resp.data;
+  },
+
+  async getCuratorWorkspaceArtifacts(workspaceId: string, jobId: string): Promise<{ workspace_id: string; job_id: string; artifacts: import('../types/curator').CuratorWorkspaceArtifacts }> {
+    const resp = await apiClient.get('/api/curator-workspace/artifacts', { params: { workspace_id: workspaceId, job_id: jobId } });
+    return resp.data;
+  },
+
+  async getCuratorWorkspaceTodo(workspaceId: string, jobId: string): Promise<{ workspace_id: string; job_id: string; content: string }> {
+    const resp = await apiClient.get('/api/curator-workspace/todo', { params: { workspace_id: workspaceId, job_id: jobId } });
+    return resp.data;
+  },
+
+  async getCuratorWorkspaceProgress(workspaceId: string, jobId: string): Promise<{ workspace_id: string; job_id: string; content: string }> {
+    const resp = await apiClient.get('/api/curator-workspace/progress', { params: { workspace_id: workspaceId, job_id: jobId } });
+    return resp.data;
+  },
+
+  async syncCuratorWorkspace(body: { workspace_id: string; job_id?: string }): Promise<Record<string, unknown>> {
+    const resp = await apiClient.post('/api/curator-workspace/sync', body);
+    return resp.data;
+  },
+
   /** A study answer as it is written: start, text pieces, then done or error. */
   async streamBibleStudy(
     ref: string,

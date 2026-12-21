@@ -18,6 +18,8 @@ import {
   type StudioVerdict,
 } from '../../lib/studio';
 import { api } from '../../services/api';
+import type { Workspace } from '../../services/api';
+import WorkspaceCuratorPanel from './WorkspaceCuratorPanel';
 
 /** The server refused because the file already exists (it never overwrites unasked). */
 function isConflict(error: unknown): boolean {
@@ -32,7 +34,7 @@ function isConflict(error: unknown): boolean {
  * package, a Go module or a folder of HTML. It only shows what the workspace can
  * do and what happened when it did it.
  */
-export default function WorkspaceStudio({ workspaceId }: { workspaceId: string }) {
+export default function WorkspaceStudio({ workspaceId, workspace, isAdmin = false }: { workspaceId: string; workspace?: Workspace; isAdmin?: boolean }) {
   const queryClient = useQueryClient();
   const [output, setOutput] = useState('');
   const [preview, setPreview] = useState<Awaited<ReturnType<typeof api.studioPreview>> | null>(null);
@@ -419,6 +421,8 @@ export default function WorkspaceStudio({ workspaceId }: { workspaceId: string }
           </button>
         </div>
       </div>
+
+      {workspace ? <WorkspaceCuratorPanel workspace={workspace} isAdmin={isAdmin} /> : null}
     </div>
   );
 }

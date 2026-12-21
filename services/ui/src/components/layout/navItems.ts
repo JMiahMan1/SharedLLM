@@ -24,6 +24,7 @@ import {
   Smartphone,
   StickyNote,
   Users,
+  Bot,
   type LucideIcon,
 } from 'lucide-react';
 import { History as HistoryIcon, House, Thermometer, Zap } from 'lucide-react';
@@ -143,6 +144,7 @@ export const NAV_PAGES: NavPage[] = [
   { icon: FolderKanban, label: 'Workspaces', path: '/workspaces', keywords: 'files folders registry', group: 'library' },
   { icon: HardDrive, label: 'Artifacts', path: '/artifacts', keywords: 'storage files generated audio images video documents quota', group: 'library' },
   { icon: Database, label: 'Knowledge', path: '/knowledge', keywords: 'rag semantic memory storage indexed files ha entities', group: 'library' },
+  { icon: Bot, label: 'Curator', path: '/curator', keywords: 'curator operator jobs workspaces ai review agent chat', adminOnly: true, group: 'system' },
   { icon: Brain, label: 'Lab', path: '/lab', keywords: 'raven missions autonomous agent', adminOnly: true, group: 'system' },
   { icon: FileText, label: 'Docs', path: '/docs', keywords: 'documentation help api reference', group: 'library' },
   { icon: SlidersHorizontal, label: 'Settings', path: '/settings', keywords: 'preferences configuration profile', group: 'system' },
