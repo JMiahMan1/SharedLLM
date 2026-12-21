@@ -139,13 +139,10 @@ export default function ChatPanel({ className = '', onOpenTab }: ChatPanelProps)
   // With no internet and nothing fetched yet, the inbox is the rooms this phone can use offline.
   // Private (Beloved) chats live in their own app now; never show them in Family Chat.
   const conversations = useMemo<TalkConversation[]>(
-    () => {
-      const base =
-        talkConversations.length > 0 || !offline || !offlineChat.enabled
-          ? talkConversations
-          : offlineChat.rooms.map((r) => ({ token: r.room, display_name: r.name, type: r.type }));
-      return base.filter((c) => !c.private);
-    },
+    () =>
+      talkConversations.length > 0 || !offline || !offlineChat.enabled
+        ? talkConversations.filter((c) => !c.private)
+        : offlineChat.rooms.map((r) => ({ token: r.room, display_name: r.name, type: r.type })),
     [talkConversations, offline, offlineChat.enabled, offlineChat.rooms],
   );
   // Online, the phone fetches its rooms' offline keys again whenever the chat list changes
