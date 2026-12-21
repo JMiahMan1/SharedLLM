@@ -58,12 +58,17 @@ export default function WorkspaceCuratorPanel({
   const [busyAction, setBusyAction] = useState('');
 
   const devWorkspace = workspace.privacy === 'dev';
-  const canManage = isAdmin && devWorkspace;
+  // The gateway rejects Curator links for Nextcloud-synced workspaces
+  // (_require_dev_workspace in curator_workspace_routes.py); mirror that gate here.
+  const nextcloudSynced =
+    workspace.nextcloud_synced === true || String(workspace.sync_mode || '').toLowerCase() === 'nextcloud';
+  const canLink = devWorkspace && !nextcloudSynced;
+  const canManage = isAdmin && canLink;
 
   const linksQuery = useQuery({
     queryKey: ['curator-workspace-links', workspace.id],
     queryFn: () => api.listCuratorWorkspaceLinks(workspace.id),
-    enabled: devWorkspace,
+    enabled: canLink,
   });
 
   const links = linksQuery.data?.links || [];
@@ -72,10 +77,32 @@ export default function WorkspaceCuratorPanel({
   // Keep selection in sync with available links.
   const effectiveJobId = selectedJobId || selectedLink?.job_id || '';
 
+  // React 19 render-time prop tracking (not setState-in-useEffect, which the
+  // react-hooks/set-state-in-effect rule rejects): when the selected workspace
+  // changes, drop the selection and every pending draft so one workspace's
+  // TODO/comment can never be saved into another workspace's artifacts.
+  const [prevWorkspaceId, setPrevWorkspaceId] = useState(workspace.id);
+  if (prevWorkspaceId !== workspace.id) {
+    setPrevWorkspaceId(workspace.id);
+    setSelectedJobId('');
+    setJobIdInput('');
+    setTodoDraft(null);
+    setNoteDraft('');
+  }
+
+  // Same pattern for the selected job: switching linked runs must not carry a
+  // TODO or comment draft over to the newly selected job.
+  const [prevJobId, setPrevJobId] = useState(effectiveJobId);
+  if (prevJobId !== effectiveJobId) {
+    setPrevJobId(effectiveJobId);
+    setTodoDraft(null);
+    setNoteDraft('');
+  }
+
   const artifactsQuery = useQuery({
     queryKey: ['curator-workspace-artifacts', workspace.id, effectiveJobId],
     queryFn: () => api.getCuratorWorkspaceArtifacts(workspace.id, effectiveJobId),
-    enabled: devWorkspace && Boolean(effectiveJobId),
+    enabled: canLink && Boolean(effectiveJobId),
   });
 
   const artifacts: CuratorWorkspaceArtifacts | null = artifactsQuery.data?.artifacts ?? null;
@@ -177,6 +204,19 @@ export default function WorkspaceCuratorPanel({
         </div>
         <p className="text-sm text-slate-500 mt-2">
           Curator workspace linking is available only for dev-privacy workspaces.
+        </p>
+      </div>
+    );
+  }
+
+  if (nextcloudSynced) {
+    return (
+      <div className="rounded-2xl border border-white/10 bg-black/20 p-4">
+        <div className="flex items-center gap-2 text-slate-200 font-bold">
+          <Bot size={16} className="text-indigo-300" /> Curator runs
+        </div>
+        <p className="text-sm text-slate-500 mt-2">
+          Nextcloud-synced workspaces cannot link Curator runs.
         </p>
       </div>
     );
@@ -335,6 +375,8 @@ export default function WorkspaceCuratorPanel({
                       value={displayedTodo}
                       onChange={(e) => setTodoDraft(e.target.value)}
                       rows={10}
+                      placeholder="TODO.md content"
+                      aria-label="TODO.md content"
                       className="w-full bg-black/20 border border-white/10 rounded-xl px-3 py-2 text-xs text-slate-200 font-mono"
                     />
                   </div>

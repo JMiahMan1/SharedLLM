@@ -48,6 +48,8 @@ export interface Workspace {
   owner_user?: string | null;
   is_default?: boolean;
   privacy?: 'private' | 'dev';
+  /** True when the workspace is backed by a Nextcloud sync; Curator linking is refused. */
+  nextcloud_synced?: boolean | null;
   curator_worktree?: string | null;
   auto_pull_enabled: boolean;
   auto_backup_enabled?: boolean;
