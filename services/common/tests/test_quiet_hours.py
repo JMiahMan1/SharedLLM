@@ -102,3 +102,72 @@ def test_resolve_window_precedence():
 def test_missing_settings_use_default():
     assert qh.resolve_window(None) == qh.QuietWindow(22, 7)
     assert qh.resolve_window({}, person="alex", room="den") == qh.QuietWindow(22, 7)
+
+
+def test_start_equals_end_is_disabled():
+    # start == end means quiet hours are disabled (never quiet).
+    window = qh.QuietWindow(22, 22)
+    assert qh.is_quiet_hours(_ts(22), ZoneInfo("UTC"), window=window) is False
+    assert qh.is_quiet_hours(_ts(3), ZoneInfo("UTC"), window=window) is False
+    assert qh.is_quiet_hours(_ts(12), ZoneInfo("UTC"), window=window) is False
+
+
+def test_fetch_settings_uses_passed_client():
+    # fetch_settings(client=...) must use the provided client, not create a new one.
+    qh.clear_cache()
+
+    class FakeResp:
+        status = 200
+        async def json(self, content_type=None):
+            return [{"key": qh.SETTING_WINDOW, "value": '{"start": 21, "end": 6}'}]
+
+    class FakeClient:
+        def __init__(self):
+            self.calls = []
+        async def get(self, url, headers=None, timeout=None):
+            self.calls.append((url, headers))
+            return FakeResp()
+
+    client = FakeClient()
+
+    import asyncio
+    settings = asyncio.run(qh.fetch_settings(client))
+    assert settings[qh.SETTING_WINDOW] == '{"start": 21, "end": 6}'
+    assert len(client.calls) == 1
+    # Cached: second call should not hit the client again.
+    settings2 = asyncio.run(qh.fetch_settings(client))
+    assert settings2 == settings
+    assert len(client.calls) == 1
+    qh.clear_cache()
+
+
+def test_cached_settings_used_by_synchronous_callers():
+    # When settings are not passed, resolve/is_quiet_hours use the fresh TTL cache.
+    qh.clear_cache()
+    # Simulate a prior fetch caching a custom window.
+    qh._store_cache({qh.SETTING_WINDOW: '{"start": 20, "end": 6}'})
+    try:
+        # No settings arg: should honor cached household window.
+        assert qh.is_quiet_hours(_ts(21), ZoneInfo("UTC")) is True
+        assert qh.is_quiet_hours(_ts(8), ZoneInfo("UTC")) is False
+        # Explicit settings still win over cache.
+        assert qh.is_quiet_hours(_ts(21), ZoneInfo("UTC"), settings={}) is False
+    finally:
+        qh.clear_cache()
+
+
+def test_fetch_settings_without_client_uses_cache_on_failure():
+    qh.clear_cache()
+    qh._store_cache({qh.SETTING_WINDOW: '{"start": 23, "end": 5}'})
+    # Make cache stale.
+    qh._cache["ts"] = 0.0
+
+    class BadClient:
+        async def get(self, *a, **k):
+            raise RuntimeError("boom")
+
+    # With provided client that fails, should fall back to stale cache.
+    import asyncio
+    settings = asyncio.run(qh.fetch_settings(BadClient()))
+    assert settings.get(qh.SETTING_WINDOW) == '{"start": 23, "end": 5}'
+    qh.clear_cache()

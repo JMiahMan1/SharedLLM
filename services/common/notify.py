@@ -123,6 +123,17 @@ async def send(payload: dict[str, Any], *, client=None, telemetry: str | None = 
     own (the gateway's chat poller) passes them. Never raises: a failed
     notice is logged and the sender carries on.
     """
+    # Quiet hours: non-emergency pushes may opt in to suppression via
+    # respect_quiet_hours. Emergency bypass always passes through.
+    if not payload.get("emergency_bypass") and payload.get("respect_quiet_hours"):
+        try:
+            from services.common.quiet_hours import cached_settings, is_quiet_hours
+            user = str(payload.get("user") or "") or None
+            if is_quiet_hours(settings=cached_settings(), person=user):
+                log.info("Notice %s to %s held during quiet hours", payload.get("category"), payload.get("user"))
+                return False
+        except Exception:
+            pass
     if telemetry is None or secret is None:
         from services import config
 

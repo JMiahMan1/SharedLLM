@@ -263,6 +263,89 @@ async def _check_internal_secret(x_internal_secret: str | None):
 
 
 # App
+
+async def _process_announce_outbox_once() -> dict[str, Any]:
+    """Retry due announcement outbox entries using the stored original payload."""
+    from redis.asyncio import Redis
+
+    from services.common import quiet_hours as qh
+    from services.common import notify
+    from services.common.http import get_client
+    from services.config import REDIS_URL as _OUTBOX_REDIS_URL
+    from services.execution import announce_outbox as outbox
+    from services.execution import announce_targets as at
+
+    r = Redis.from_url(_OUTBOX_REDIS_URL, decode_responses=True)
+    try:
+        try:
+            async with get_client() as client:
+                settings = await qh.fetch_settings(client)
+        except Exception as e:
+            log.info(f"[announce_outbox] quiet-hours settings unavailable: {e}")
+            settings = qh.cached_settings() or {}
+
+        async def retry_one(_aid: str, target: dict[str, Any], entry: dict[str, Any]) -> bool:
+            emergency_bypass = bool((entry or {}).get("emergency_bypass"))
+            payload = (entry or {}).get("payload") or {}
+            ctx_data = payload.get("user_context") or {}
+            person = str(payload.get("user") or ctx_data.get("user") or "").strip() or None
+            room = None
+            # Honor quiet hours on retry: never speak aloud during quiet hours.
+            if qh.is_quiet_hours(settings=settings, person=person, room=room,
+                                 emergency_bypass=emergency_bypass):
+                raise outbox.RetryDeferred("quiet hours")
+            if not payload.get("message"):
+                return False
+            try:
+                ctx = UserContext(**ctx_data) if isinstance(ctx_data, dict) and ctx_data else UserContext(user=person or "")
+            except Exception:
+                ctx = UserContext(user=person or "")
+            req = AnnouncementRequest(
+                user_context=ctx,
+                entity_id=str(target.get("entity_id") or ""),
+                message=str(payload.get("message") or ""),
+                voice=payload.get("voice"),
+                tts_engine=payload.get("tts_engine"),
+                volume=payload.get("volume"),
+                emergency_bypass=emergency_bypass,
+            )
+            try:
+                res = await _announce_one(req)
+            except Exception as e:
+                log.info(f"[announce_outbox] retry announce failed: {e}")
+                return False
+            return getattr(res, "status", None) == "SUCCESS"
+
+        async def deliver_digest(_aid: str, missed_targets: list[dict[str, Any]], emergency_bypass: bool) -> None:
+            # Respect quiet hours for the digest too (unless emergency).
+            if not emergency_bypass and qh.is_quiet_hours(settings=settings):
+                raise RuntimeError("quiet hours: digest deferred")
+            names = [t.get("label") for t in missed_targets if t.get("label")]
+            body = ("Announcement could not play on " + at._join(names) + "."
+                    if names else "Announcement could not play on any of the requested speakers.")
+            await notify.send(notify.notice(
+                "@admins", "home", "Announcement not delivered", body,
+                link=notify.link("family", tab="announce"),
+                audience="parents",
+            ))
+
+        return await outbox.process_outbox(r, retry_one=retry_one, deliver_digest=deliver_digest)
+    finally:
+        await r.aclose()
+
+
+async def announce_outbox_loop(interval_seconds: int = 60) -> None:
+    """Periodically retry missed announcement targets (bounded, best effort)."""
+    log.info("[announce_outbox] loop starting (interval=%ss)", interval_seconds)
+    while True:
+        try:
+            await asyncio.sleep(interval_seconds)
+            await _process_announce_outbox_once()
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:
+            log.warning("[announce_outbox] loop error: %s", e)
+
 async def telemetry_ingestion_loop(interval_seconds: int = 60):
     """Background task: periodically read each enrolled power/energy entity's
     current HA state and ingest it as a telemetry snapshot, so the Energy
@@ -576,6 +659,7 @@ async def lifespan(app: FastAPI):
     # Open-Meteo forecast: weather reminders and the weather-vs-energy rollup
     from services.execution.weather import weather_loop
     reminder_tasks.append(asyncio.create_task(weather_loop()))
+    reminder_tasks.append(asyncio.create_task(announce_outbox_loop()))
     # Home Assistant's speech-to-text, passed through, recognising who speaks
     from services.execution.wyoming_stt import serve as serve_voice_stt
     voice_stt_task = asyncio.create_task(serve_voice_stt())
@@ -1693,6 +1777,18 @@ async def execute_trigger(payload: dict[str, Any]):
 
     # Always notify on the person's phone (or all family members for household scope).
     await timer.notify_timer_done(effective_user, timer_data)
+    # Quiet hours: suppress audible timer/alarm delivery (emergency_bypass preserved).
+    from services.common import quiet_hours as _qh
+    try:
+        from services.common.http import get_client as _qh_client_mod
+        async with _qh_client_mod() as _qh_client:
+            _qh_settings = await _qh.fetch_settings(_qh_client)
+    except Exception:
+        _qh_settings = _qh.cached_settings() or {}
+    if _qh.is_quiet_hours(settings=_qh_settings, person=effective_user,
+                          emergency_bypass=bool(timer_data.get("emergency_bypass"))):
+        log.info("[timer] Quiet hours: suppressing audible delivery for %s", timer_data.get("title"))
+        return _ok(f"Triggered {timer_data.get('title')} (held during quiet hours)", "automation_trigger")
     # A timer set by voice rings on the satellite that heard it (satellite_timers.py).
     from services.execution import satellite_timers
     # The person's own hub login, else the hub's: the ringing devices are the household's.
@@ -2832,10 +2928,11 @@ async def _announce_fan_out(req: AnnouncementRequest, person: dict | None = None
               "targets": targets}
 
     # Durable, bounded retry outbox for missed targets (best effort: never fails
-    # the announcement). Failed/offline targets are recorded once and retried
-    # after a configurable backoff; targets still unreachable after the retry
-    # produce a "these rooms missed the announcement" digest to the parent.
-    from services.common import quiet_hours as qh
+    # the announcement). Only targets that were actually attempted for speech but
+    # failed/unavailable are recorded. Quiet-hours-suppressed targets are NOT
+    # recorded as missed (they were held, not failed). The background outbox loop
+    # retries due entries and delivers the digest; we never process the outbox here
+    # with this request's payload.
     from services.execution import announce_outbox as outbox
 
     r = None
@@ -2851,28 +2948,8 @@ async def _announce_fan_out(req: AnnouncementRequest, person: dict | None = None
         except (TypeError, ValueError):
             backoff_s = outbox.DEFAULT_BACKOFF_S
 
-        async def retry_one(_aid: str, target: dict[str, Any]) -> bool:
-            sub = req.model_copy(update={"entity_id": target["entity_id"], "device_name": None,
-                                         "entity_ids": None, "rooms": None, "group_id": None,
-                                         "person": None, "everywhere": False, "save_path": None})
-            res = await _announce_one(sub)
-            return res.status == "SUCCESS"
-
-        async def deliver_digest(_aid: str, missed_targets: list[dict[str, Any]],
-                                 emergency_bypass: bool) -> None:
-            if not emergency_bypass and qh.is_quiet_hours(settings=settings, person=ctx.user):
-                return  # respect quiet hours for the digest too
-            from services.common import notify
-            names = [t.get("label") for t in missed_targets if t.get("label")]
-            body = ("Announcement could not play on " + at._join(names) + "."
-                    if names else "Announcement could not play on any of the requested speakers.")
-            await notify.send(notify.notice(ctx.user, "home", "Announcement not delivered", body,
-                                            link=notify.link("family", tab="announce"),
-                                            audience="parents"))
-
-        await outbox.process_outbox(r, retry_one=retry_one, deliver_digest=deliver_digest)
         missed = []
-        for eid in targets:
+        for eid in targets_for_speech:
             label = at.label(eid, by_state)
             if label in done:
                 continue  # idempotent: already delivered, never recorded as missed
@@ -2880,8 +2957,18 @@ async def _announce_fan_out(req: AnnouncementRequest, person: dict | None = None
                        "offline" if label in skipped else "not delivered")
             missed.append({"entity_id": eid, "label": label, "why": why})
         if missed:
+            payload = {
+                "message": req.message,
+                "voice": req.voice,
+                "tts_engine": req.tts_engine,
+                "volume": req.volume,
+                "emergency_bypass": bool(req.emergency_bypass),
+                "user": ctx.user,
+                "user_context": ctx.model_dump(mode="json") if hasattr(ctx, "model_dump") else {},
+            }
             await outbox.record_missed(r, announce_id, missed, backoff_s,
-                                       emergency_bypass=bool(req.emergency_bypass))
+                                       emergency_bypass=bool(req.emergency_bypass),
+                                       payload=payload)
     except Exception as e:
         log.info(f"[announce] outbox unavailable: {e}")
     finally:

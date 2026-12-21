@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import logging
+import time as _time
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -32,6 +33,11 @@ SETTING_ROOM_PREFIX = "quiet_hours:room:"    # + lowercase room key
 #: when no household override is configured in Identity.
 DEFAULT_START = 22
 DEFAULT_END = 7
+
+#: How long a cached Identity settings read is considered fresh.
+SETTINGS_TTL_S = 30.0
+
+_cache: dict[str, Any] = {"settings": None, "ts": 0.0}
 
 
 @dataclass(frozen=True)
@@ -73,15 +79,40 @@ def default_window() -> QuietWindow:
     return QuietWindow(DEFAULT_START, DEFAULT_END)
 
 
+def cached_settings() -> dict[str, str] | None:
+    """The last Identity settings read, when still fresh, else None."""
+    settings = _cache.get("settings")
+    ts = float(_cache.get("ts") or 0.0)
+    if isinstance(settings, dict) and (_time.monotonic() - ts) <= SETTINGS_TTL_S:
+        return settings
+    return None
+
+
+def _store_cache(settings: dict[str, str]) -> dict[str, str]:
+    _cache["settings"] = settings
+    _cache["ts"] = _time.monotonic()
+    return settings
+
+
+def clear_cache() -> None:
+    """Clear the cached settings (used by tests)."""
+    _cache["settings"] = None
+    _cache["ts"] = 0.0
+
+
 def resolve_window(settings: dict[str, Any] | None, *,
                    person: str | None = None, room: str | None = None) -> QuietWindow:
     """Resolve the quiet window in force: per-person override, then per-room
     override, then the household default setting, then the built-in default.
 
-    ``settings`` is Identity's global settings (``{key: value}``). Missing or
-    unreadable overrides fall through to the next level, never to a hardcoded
-    household, person or room.
+    ``settings`` is Identity's global settings (``{key: value}``). When no
+    settings are passed, the fresh TTL cache is consulted so synchronous
+    callers honor the household window and overrides. Missing or unreadable
+    overrides fall through to the next level, never to a hardcoded household,
+    person or room.
     """
+    if settings is None:
+        settings = cached_settings()
     settings = settings or {}
     if person:
         key = SETTING_PERSON_PREFIX + str(person).strip().lower()
@@ -102,8 +133,7 @@ def resolve_window(settings: dict[str, Any] | None, *,
 def _local_hour(now: float | None, tz: ZoneInfo | None) -> int:
     """The local hour for ``now`` (now, defaulting to now) in ``tz``."""
     if now is None:
-        import time
-        now = time.time()
+        now = _time.time()
     if tz is None:
         from services.common import household_tz
         try:
@@ -123,15 +153,19 @@ def is_quiet_hours(now: float | None = None, tz: ZoneInfo | None = None, *,
     """Whether ``now`` falls inside the quiet window.
 
     Returns False (alerts pass through) when ``emergency_bypass`` is set, when
-    no usable time zone is known, or when ``now`` is outside the window.
+    no usable time zone is known, when ``start == end`` (disabled), or when
+    ``now`` is outside the window.
 
     ``window`` may be passed directly (useful for tests); otherwise it is
     resolved from ``settings`` with the optional ``person``/``room`` overrides.
+    When ``settings`` is not provided, the fresh TTL cache is used.
     """
     if emergency_bypass:
         return False
     if window is None:
         window = resolve_window(settings, person=person, room=room)
+    if window.start == window.end:
+        return False  # start == end means quiet hours are disabled
     hour = _local_hour(now, tz)
     if hour < 0:
         return False  # no zone known: fail open
@@ -149,28 +183,42 @@ def aiohttp_timeout() -> Any:
     return aiohttp.ClientTimeout(total=5.0)
 
 
-async def fetch_settings(session: Any) -> dict[str, str]:
+async def fetch_settings(client: Any = None) -> dict[str, str]:
     """Identity's global settings, as ``{key: value}``.
 
     Callers pass the whole dict to :func:`resolve_window`, which picks out the
-    household window and any per-person/per-room overrides. Returns {} when
-    Identity cannot be read, so quiet hours degrade to the built-in default.
+    household window and any per-person/per-room overrides. Results are cached
+    for a short TTL so synchronous callers (weather, Beloved, games) can honor
+    the configured window. When a ``client`` (an aiohttp client/session) is
+    provided it is used for the request; otherwise a pooled client is used.
+    Returns the last cached settings (or ``{}``) when Identity cannot be read,
+    so quiet hours degrade to the built-in default rather than flapping.
     """
-    from services.common.http import get_client
+    cached = cached_settings()
+    if cached is not None:
+        return cached
+
     from services.config import IDENTITY_SVC_URL, INTERNAL_SECRET
 
+    headers = {"X-Internal-Secret": INTERNAL_SECRET or ""}
+    url = f"{IDENTITY_SVC_URL.rstrip('/')}/api/settings"
     try:
-        async with get_client() as client:
-            resp = await client.get(
-                f"{IDENTITY_SVC_URL.rstrip('/')}/api/settings",
-                headers={"X-Internal-Secret": INTERNAL_SECRET or ""},
-                timeout=aiohttp_timeout(),
-            )
+        if client is not None:
+            resp = await client.get(url, headers=headers, timeout=aiohttp_timeout())
             if resp.status != 200:
-                return {}
+                return _cache.get("settings") or {}
             rows = await resp.json(content_type=None)
+        else:
+            from services.common.http import get_client
+
+            async with get_client() as owned:
+                resp = await owned.get(url, headers=headers, timeout=aiohttp_timeout())
+                if resp.status != 200:
+                    return _cache.get("settings") or {}
+                rows = await resp.json(content_type=None)
     except Exception as e:
         log.info(f"[quiet_hours] could not read household settings: {e}")
-        return {}
-    return {str(r.get("key")): str(r.get("value") or "")
-            for r in (rows or []) if isinstance(r, dict)}
+        return _cache.get("settings") or {}
+    settings = {str(r.get("key")): str(r.get("value") or "")
+                for r in (rows or []) if isinstance(r, dict)}
+    return _store_cache(settings)
