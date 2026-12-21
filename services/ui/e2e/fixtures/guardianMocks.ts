@@ -69,3 +69,13 @@ export function guardianLocks(username: string, days = 7) {
 export function guardianCollectorHealth() {
   return { devices: [], staleness: {} };
 }
+
+/**
+ * Every Home Assistant entity locked against normal users, with its permit
+ * list (GET /api/entity-protection, the Guardian page's Entity locks card).
+ * Nothing is locked here, so the card shows its empty state. The shape is
+ * EntityProtection in src/types/api.ts.
+ */
+export function entityProtections() {
+  return [];
+}

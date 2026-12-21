@@ -317,6 +317,10 @@ SCHEMA_COLUMNS: tuple[tuple[str, str, str], ...] = (
     # New voice enrolment takes taught at a shared satellite record whether the
     # owner must approve them before they reach a voice profile.
     ("voicependingenrolment", "require_approval", "ALTER TABLE voicependingenrolment ADD COLUMN require_approval BOOLEAN NOT NULL DEFAULT 0"),
+    # A lock is bound to its entity id; area_id is the stable cross-reference
+    # used to re-bind the lock when HA renames the entity (new entity id, same
+    # area/device). Additive: locks without an area keep working as before.
+    ("entityprotection", "area_id", "ALTER TABLE entityprotection ADD COLUMN area_id VARCHAR"),
 )
 
 
@@ -3335,6 +3339,19 @@ def update_credential_shares(
     existing = session.exec(
         select(UserCredentialShare).where(UserCredentialShare.username == target.username)
     ).first()
+    before_services = _granted_services(session, target.username)
+    before_note = existing.note if existing else None
+    note = body.note.strip() if isinstance(body.note, str) and body.note.strip() else None
+
+    # A no-op save must not manufacture a grant trail, but a real change must
+    # never miss one either: ``existing`` (not the parsed list) decides whether
+    # a grant row appeared or disappeared, so even a row whose stored JSON is
+    # unreadable still gets its revocation recorded.
+    changed = (
+        set(services) != set(before_services)
+        or note != before_note
+        or bool(services) != bool(existing)
+    )
 
     if not services:
         if existing:
@@ -3344,7 +3361,6 @@ def update_credential_shares(
                 f"[credentials] {caller.username} revoked {target.username}'s shared-credential grants"
             )
     else:
-        note = body.note.strip() if isinstance(body.note, str) and body.note.strip() else None
         if existing:
             existing.services = json.dumps(services)
             existing.granted_by = caller.username
@@ -3366,8 +3382,19 @@ def update_credential_shares(
             f"the shared {', '.join(services)} credentials"
         )
 
-    _audit(request, session, "credential.share", target.username, actor=caller,
-           changes=[{"field": "shared_services", "change": "set" if services else "cleared", "to": services}])
+    # Record creation, update and revocation as distinct, structured audit
+    # events: the actor, the target user and which shared services changed.
+    # Service names are admin-visible facts (GET /api/users/{username}/credential-shares
+    # returns them); no secret value ever reaches the audit trail.
+    if changed:
+        if not existing:
+            action_changes = [{"field": "shared_services", "change": "created", "to": services}]
+        elif not services:
+            action_changes = [{"field": "shared_services", "change": "revoked", "from": before_services, "to": []}]
+        else:
+            action_changes = [{"field": "shared_services", "change": "updated", "from": before_services, "to": services}]
+        _audit(request, session, "credential.share", target.username, actor=caller,
+               changes=action_changes)
     shared_owner = _system_default_user(session)
     return CredentialSharesRead(
         username=target.username,
@@ -4144,6 +4171,7 @@ def _protection_read(row: EntityProtection) -> EntityProtectionRead:
         granted_by=row.granted_by,
         granted_at=row.granted_at,
         note=row.note,
+        area_id=row.area_id,
     )
 
 
@@ -4202,7 +4230,7 @@ def _protection_changes(before: dict, after: dict) -> list[dict]:
     changes = audit.diff(before, after)
     for entry in changes:
         field = entry["field"]
-        if field in ("protected", "permitted_usernames", "note"):
+        if field in ("protected", "permitted_usernames", "note", "area_id"):
             entry["from"] = before.get(field)
             entry["to"] = after.get(field)
     return changes
@@ -4246,10 +4274,11 @@ def set_entity_protection(
             "protected": True,
             "permitted_usernames": _permitted_usernames(row),
             "note": row.note,
+            "area_id": row.area_id,
         }
         session.delete(row)
         session.commit()
-        after = {"protected": False, "permitted_usernames": [], "note": None}
+        after = {"protected": False, "permitted_usernames": [], "note": None, "area_id": None}
         _audit(
             request,
             session,
@@ -4284,13 +4313,14 @@ def set_entity_protection(
 
     now = dt.now(UTC).isoformat()
     if row is None:
-        before = {"protected": False, "permitted_usernames": [], "note": None}
+        before = {"protected": False, "permitted_usernames": [], "note": None, "area_id": None}
         row = EntityProtection(
             entity_id=entity_id,
             permitted_usernames=json.dumps(wanted),
             granted_by=admin.username,
             granted_at=now,
             note=body.note,
+            area_id=body.area_id,
         )
         session.add(row)
         action = "entity_protection.lock"
@@ -4299,12 +4329,18 @@ def set_entity_protection(
             "protected": True,
             "permitted_usernames": _permitted_usernames(row),
             "note": row.note,
+            "area_id": row.area_id,
         }
         row.permitted_usernames = json.dumps(wanted)
         row.granted_by = admin.username
         row.granted_at = now
         if body.note is not None:
             row.note = body.note
+        # An omitted area_id leaves the stored binding alone (the admin panel
+        # does not send it): only an explicit value -- or an explicit null, to
+        # clear -- rewires the rename rebind.
+        if "area_id" in body.model_fields_set:
+            row.area_id = body.area_id
         session.add(row)
         action = "entity_protection.update"
     session.commit()
@@ -4322,6 +4358,7 @@ def set_entity_protection(
                 "protected": True,
                 "permitted_usernames": result.permitted_usernames,
                 "note": result.note,
+                "area_id": result.area_id,
             },
         ),
     )

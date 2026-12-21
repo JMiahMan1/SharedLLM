@@ -471,6 +471,11 @@ class EntityProtectionUpdate(BaseModel):
     protected: bool = True
     permitted_usernames: list[str] = Field(default_factory=list)
     note: str | None = None
+    #: Home Assistant area id the entity lives in. Locks are bound to
+    #: entity_id; area_id is the stable cross-reference used to re-bind a lock
+    #: when HA renames an entity (new entity id, same area/device). Omit it to
+    #: leave the binding as-is; existing locks have no area and keep working.
+    area_id: str | None = None
 
 
 class EntityProtectionRead(BaseModel):
@@ -479,6 +484,7 @@ class EntityProtectionRead(BaseModel):
     granted_by: str | None = None
     granted_at: str | None = None
     note: str | None = None
+    area_id: str | None = None
 
 
 class LoginRequest(BaseModel):

@@ -19,7 +19,7 @@ from sqlmodel import Session, SQLModel, StaticPool, create_engine, select
 import services.identity.main as identity_main
 from services.identity.crypto import encrypt
 from services.identity.main import app, get_session, require_api_key, require_internal
-from services.identity.models import User
+from services.identity.models import User, UserCredentialShare
 
 SHARED = "default"
 
@@ -343,6 +343,86 @@ def test_user_can_read_own_shares_but_not_another_users(client: TestClient, sess
     assert own.status_code == 200
     assert own.json()["services"] == ["nextcloud"]
     assert client.get("/api/users/default/credential-shares").status_code == 403
+
+
+# The grant audit trail: creation, update and revocation, each one an event
+
+
+def _share_events(client: TestClient, username: str) -> list[dict]:
+    resp = client.get("/api/admin/audit", params={"target": username, "action": "credential.share"})
+    assert resp.status_code == 200, resp.text
+    return resp.json()["events"]
+
+
+def test_grant_creation_is_audited(client: TestClient, session: Session):
+    _act_as(session, SHARED)
+    assert client.put("/api/users/casey/credential-shares", json={"services": ["nextcloud"]}).status_code == 200
+    events = _share_events(client, "casey")
+    assert len(events) == 1
+    event = events[0]
+    assert event["actor"] == SHARED
+    assert event["target"] == "casey"
+    changes = {c["field"]: c for c in event["changes"]}
+    assert changes["shared_services"] == {"field": "shared_services", "change": "created", "to": ["nextcloud"]}
+
+
+def test_grant_update_is_audited_with_before_and_after(client: TestClient, session: Session):
+    _act_as(session, SHARED)
+    assert client.put("/api/users/casey/credential-shares", json={"services": ["nextcloud"]}).status_code == 200
+    assert client.put("/api/users/casey/credential-shares", json={"services": ["home_assistant", "nextcloud"]}).status_code == 200
+    events = _share_events(client, "casey")
+    assert len(events) == 2
+    # Newest first: the update is the first event.
+    changes = {c["field"]: c for c in events[0]["changes"]}
+    assert changes["shared_services"] == {
+        "field": "shared_services",
+        "change": "updated",
+        "from": ["nextcloud"],
+        "to": ["home_assistant", "nextcloud"],
+    }
+
+
+def test_grant_revocation_is_audited(client: TestClient, session: Session):
+    _act_as(session, SHARED)
+    assert client.put("/api/users/casey/credential-shares", json={"services": ["nextcloud"]}).status_code == 200
+    assert client.put("/api/users/casey/credential-shares", json={"services": []}).status_code == 200
+    events = _share_events(client, "casey")
+    # Newest first: the revocation is the first event.
+    changes = {c["field"]: c for c in events[0]["changes"]}
+    assert changes["shared_services"] == {
+        "field": "shared_services",
+        "change": "revoked",
+        "from": ["nextcloud"],
+        "to": [],
+    }
+
+
+def test_regranting_the_same_services_is_not_audited_again(client: TestClient, session: Session):
+    """No change, no event: a no-op save must not manufacture a grant trail."""
+    _act_as(session, SHARED)
+    assert client.put("/api/users/casey/credential-shares", json={"services": ["nextcloud"]}).status_code == 200
+    assert client.put("/api/users/casey/credential-shares", json={"services": ["nextcloud"]}).status_code == 200
+    assert len(_share_events(client, "casey")) == 1
+
+
+def test_a_revoked_grant_is_audited_even_when_the_row_is_unreadable(client: TestClient, session: Session):
+    """A grant row whose stored JSON is corrupt still counts: revoking it is a
+    change, and the audit trail must say so rather than stay silent."""
+    session.add(UserCredentialShare(username="casey", services="not-json", granted_by=SHARED))
+    session.commit()
+    _act_as(session, SHARED)
+    assert client.put("/api/users/casey/credential-shares", json={"services": []}).status_code == 200
+    changes = {c["field"]: c for c in _share_events(client, "casey")[0]["changes"]}
+    assert changes["shared_services"]["change"] == "revoked"
+
+
+def test_grant_audit_names_services_and_never_secret_values(client: TestClient, session: Session):
+    _act_as(session, SHARED)
+    client.put("/api/users/casey/credential-shares", json={"services": ["nextcloud", "home_assistant"]})
+    events = _share_events(client, "casey")
+    raw = client.get("/api/admin/audit", params={"target": "casey"}).text
+    assert events[0]["changes"] == [{"field": "shared_services", "change": "created", "to": ["home_assistant", "nextcloud"]}]
+    assert "secret" not in raw and "nextcloud_pass" not in raw and "ha_token" not in raw
 
 
 def test_deleting_a_user_drops_their_grant(client: TestClient, session: Session):
