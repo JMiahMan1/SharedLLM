@@ -6,6 +6,10 @@ moved". Every id, address and MAC here is made up (RFC 5737, 02:00:00 MACs).
 """
 from __future__ import annotations
 
+import sys
+
+import pytest
+
 from services.homehub import discovery
 from services.homehub.core import ConfigEntry, DeviceEntry, EntityEntry
 from services.homehub.tests.test_hardware import env  # noqa: F401  (the shared fixture)
@@ -155,3 +159,27 @@ def test_auto_detect_unreadable_prefix_falls_back_to_24(env, monkeypatch):  # no
     monkeypatch.setattr(discovery, "_read_prefix_len", lambda local: None)
     hosts = mgr.subnet_hosts()
     assert len(hosts) == 254
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="SIOCGIFADDR/SIOCGIFNETMASK are Linux-only")
+def test_read_prefix_len_reads_the_real_interface():
+    """The loopback always carries a /8: read it straight from the kernel, no mocks.
+
+    socket.if_nameindex() yields (index, ifname); unpacking it the other way round made
+    ifname an int and blew up in .encode(). This calls the real thing end to end.
+    """
+    assert discovery._read_prefix_len("127.0.0.1") == 8
+
+
+def test_auto_detect_wide_prefix_floors_at_min_auto_prefix(env, monkeypatch):  # noqa: F811
+    """An auto-detected /8 floors at MIN_AUTO_PREFIX (21) and the sweep is capped at MAX_SWEEP_HOSTS."""
+    _hub, _store, rt, _sent = env
+    mgr = rt.discovery
+    monkeypatch.delenv("HOMEHUB_SCAN_SUBNET", raising=False)
+    monkeypatch.delenv("SCAN_SUBNET", raising=False)
+    assert discovery.MIN_AUTO_PREFIX == 21
+    monkeypatch.setattr(discovery, "_read_prefix_len", lambda local: 8)
+    net = mgr._local_network()
+    assert net.prefixlen == discovery.MIN_AUTO_PREFIX  # the /8 never reaches the network
+    hosts = mgr.subnet_hosts()
+    assert len(hosts) == discovery.MAX_SWEEP_HOSTS  # a /21 has 2046 hosts; the cap binds
