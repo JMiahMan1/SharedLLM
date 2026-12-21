@@ -181,7 +181,7 @@ describe('Beloved page', () => {
 
   it('non-eligible users still see AccessRefused', async () => {
     vaultState.unlocked = true;
-    authUser.current = person({ username: 'guest', role: 'guest' as UserProfile['role'], family_role: null });
+    authUser.current = person({ username: 'guest', role: 'guest' as UserProfile['role'], family_role: undefined });
     const statusCalls = mockPage([CHAT]);
     renderWithProviders(<Beloved />);
 
