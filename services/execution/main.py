@@ -320,7 +320,7 @@ async def _process_announce_outbox_once() -> dict[str, Any]:
         async def deliver_digest(_aid: str, missed_targets: list[dict[str, Any]], emergency_bypass: bool) -> None:
             # Respect quiet hours for the digest too (unless emergency).
             if not emergency_bypass and qh.is_quiet_hours(settings=settings):
-                raise RuntimeError("quiet hours: digest deferred")
+                raise outbox.RetryDeferred("quiet hours: digest deferred")
             names = [t.get("label") for t in missed_targets if t.get("label")]
             body = ("Announcement could not play on " + at._join(names) + "."
                     if names else "Announcement could not play on any of the requested speakers.")
@@ -2950,18 +2950,19 @@ async def _announce_fan_out(req: AnnouncementRequest, person: dict | None = None
             backoff_s = outbox.DEFAULT_BACKOFF_S
 
         missed = []
-        room_hint = str(req.rooms[0]).strip() if (req.rooms and len(req.rooms) == 1 and req.rooms[0]) else None
         for eid in targets_for_speech:
             label = at.label(eid, by_state)
             if label in done:
                 continue  # idempotent: already delivered, never recorded as missed
             why = next((w for n, w in failed if n == label),
                        "offline" if label in skipped else "not delivered")
-            missed.append({"entity_id": eid, "label": label, "why": why, "room": room_hint})
+            target_room = at.room_for(idx, eid, by_state, rooms=req.rooms)
+            missed.append({"entity_id": eid, "label": label, "why": why, "room": target_room})
         if missed:
+            room_hint = str(req.rooms[0]).strip() if (req.rooms and len(req.rooms) == 1 and req.rooms[0]) else None
             payload = {
                 "message": req.message,
-                "voice": req.voice,
+                "voice": getattr(req, "voice", None),
                 "tts_engine": req.tts_engine,
                 "volume": req.volume,
                 "emergency_bypass": bool(req.emergency_bypass),

@@ -91,6 +91,40 @@ def label(entity_id: str, by_state: dict[str, dict[str, Any]]) -> str:
     return str(attrs.get("friendly_name") or entity_id)
 
 
+def room_for(idx: Any, entity_id: str, by_state: dict[str, dict[str, Any]],
+             rooms: list[str] | None = None) -> str | None:
+    """Resolve a target's own room/area name for per-target quiet-hours checks.
+
+    Resolution order: capability index area metadata, then entity state attributes,
+    then the request room only when there is exactly one requested room. Returns a
+    human room/area name (or the single-room hint) or None when unknown.
+    """
+    if idx is not None and entity_id:
+        try:
+            area_id = idx.area_of(entity_id)
+        except Exception:
+            area_id = None
+        if area_id:
+            try:
+                name = idx.area_name(area_id)
+            except Exception:
+                name = None
+            if name:
+                return str(name).strip() or None
+            return str(area_id).strip() or None
+
+    attrs = (by_state.get(entity_id) or {}).get("attributes") or {}
+    for key in ("area_name", "room", "area", "area_id"):
+        val = attrs.get(key)
+        if isinstance(val, str) and val.strip():
+            return val.strip()
+
+    room_list = [str(r).strip() for r in (rooms or []) if str(r).strip()]
+    if len(room_list) == 1:
+        return room_list[0]
+    return None
+
+
 def _rank(idx: Any, eid: str, by_state: dict[str, dict[str, Any]]) -> tuple:
     state = by_state.get(eid)
     announces = idx is not None and eid in idx and idx.has(eid, "announce")
