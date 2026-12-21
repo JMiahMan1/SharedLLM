@@ -4,9 +4,16 @@ Status: approved design, implementation in slices (2026-12-20).
 
 > Slice 3 backend (Workspaces artifacts and sync) is implemented in the gateway:
 > artifact contract, link registry, event-driven sync worker, and the
-> `/api/curator-workspace/*` routes (see "Slice 3 backend — implementation"
-> below). The Workspaces UI panel and TODO/comment flow-back into the operator
-> session remain.
+> `/api/curator-workspace/*` routes (see "Slice 3 backend - implementation"
+> below).
+>
+> Slice 2/3 UI is implemented (2026-12-21): an admin-gated Curator Operator page
+> (`/curator`, also reachable from navigation) provides operator chat over the
+> gateway operator endpoints, a live model selector backed by
+> `/api/curator-operator/models`, human confirmation approve/reject controls,
+> and a per-job view. Workspaces includes a Curator runs panel (Studio and
+> Artifacts views) for linked runs, artifact/TODO/progress viewing, sync/link
+> controls, and admin TODO/comment flow-back into the operator session.
 
 ## Goal
 
@@ -121,7 +128,7 @@ Rules:
   files, attached chat composer, and review actions using the same backend
   session/auth contract.
 
-#### Slice 3 backend — implementation
+#### Slice 3 backend - implementation
 
 Implemented in the SharedLLM gateway (the only service configured with
 `CURATOR_URL`/`CURATOR_TOKEN`; browsers never see either):

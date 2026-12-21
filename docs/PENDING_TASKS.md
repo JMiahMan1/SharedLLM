@@ -91,9 +91,12 @@ Progress: the slice 3 backend is implemented in the gateway —
 the `curator/links.json` link registry, the event-driven/idempotent sync
 worker, and the `/api/curator-workspace/*` routes (link/unlink, artifact +
 TODO/progress reads, on-demand sync; admin writes, workspace-scoped reads,
-sanitized output, no browser exposure of Curator credentials). Remaining in
-this task: the Workspaces UI panel and TODO/comment flow-back into the
-operator session (slice 3 UI), plus slices 1/2/4.
+sanitized output, no browser exposure of Curator credentials). Slices 2/3 UI
+are implemented (admin-gated `/curator` operator chat with live model selector
+and confirmation flow, plus Workspaces Curator runs panel with artifact/TODO/
+progress view, sync/link controls, and admin TODO/comment flow-back). Remaining
+in this task: end-to-end validation against a live Curator gateway deployment
+and the orchestrator pilot evaluation/expansion (slice 4 follow-up).
 
 ### Music Assistant password exchange in the token flow (identity)
 
