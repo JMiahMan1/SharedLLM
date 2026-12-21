@@ -277,3 +277,79 @@ async def test_speech_streaming_needs_an_internal_voice_context(client, monkeypa
             "voice_context": {"satellite": "assist_satellite.kitchen"}}
     client.post("/api/chat", json=body)  # no internal secret: the voice context is dropped
     assert queue.enqueue_job.await_args.args[1]["speech_stream"] is False
+
+
+# -- one run, one answer: the rest and the retry never say the same words twice --------------------------
+def test_a_later_turn_restating_an_earlier_sentence_only_says_what_is_new():
+    """The final answer restates what an earlier turn already said ("Jarvis seems to repeat himself"):
+    the overlap is not part of the rest, so the satellite does not hear it a second time."""
+    assert speech_rest("The meeting is at three. I will put it on your calendar.",
+                       ["Let me check that for you.", "The meeting is at three."]) == "I will put it on your calendar."
+
+
+def test_an_answer_cleaned_after_its_sentences_went_out_is_not_said_again():
+    """The answer was cleaned once sentences of it were already streaming: what is left of it to say
+    is nothing, not the whole cleaned answer again."""
+    assert speech_rest("The meeting is at three.", ["Um, the meeting is at three, I think."]) == ""
+
+
+def test_a_few_shared_words_do_not_chop_the_answer():
+    """A coincidental word or two is not an overlap: an answer that was replaced is still said whole."""
+    assert speech_rest("I will see you at the depot.", ["The depot is closed on Sunday."]) == "I will see you at the depot."
+
+
+async def test_a_retried_model_call_does_not_say_a_sentence_twice():
+    """An inference attempt that fails mid-stream is retried and re-streams what it had written:
+    the gate remembers what this job said, so the satellite hears each sentence once."""
+    sink = Sink()
+    gate = SpeechGate(sink, "what's the weather tomorrow")
+    await gate.begin_turn()
+    await _feed(gate, "It will be sunny tomorrow with highs near seventy. ")
+    assert sink.said() == ["It will be sunny tomorrow with highs near seventy."]
+    await gate.begin_turn()  # the attempt failed; the orchestrator retries the model call
+    await _feed(gate, "It will be sunny tomorrow with highs near seventy. ")
+    await gate.end_call()
+    assert sink.said() == ["It will be sunny tomorrow with highs near seventy."]
+
+
+async def test_the_relay_says_a_re_sent_sentence_once_and_rests_against_every_turn(monkeypatch):
+    """The relay keeps every sentence said in every turn (a ``speech_turn`` marker does not forget
+    them) and never sends the satellite the same cleaned sentence twice."""
+    from services.gateway import main
+    from services.gateway.messaging import JobStatus
+
+    first = json.dumps({"type": "speech", "text": "Let me check that for you."})
+    chunks = [first, json.dumps({"type": "speech_turn"}), first,
+              json.dumps({"type": "speech", "text": "The meeting is at three."}),
+              json.dumps({"type": "speech_turn"}),
+              json.dumps({"type": "speech", "text": "I will put it on your calendar."})]
+    monkeypatch.setattr(main, "job_queue", FakeQueue(chunks, JobStatus.COMPLETED,
+                                                     result="Let me check that for you. The meeting is at three. "
+                                                            "I will put it on your calendar."))
+    lines = await _lines(main._speech_stream_gen("job", "m", "af_heart"))
+    assert [ln["message"]["content"] for ln in lines if ln.get("speech")] == [
+        "Let me check that for you.", "The meeting is at three.", "I will put it on your calendar."]
+    assert lines[-1]["speech_rest"] == ""  # every turn's words count: the whole answer was already said
+
+
+async def test_a_repeated_request_for_one_run_joins_its_job(client, monkeypatch):
+    """One voice run, one job: the hub names its run (``voice_context.run_id``), and a request that
+    repeats a run already under way (a retried POST) joins that job instead of starting a second
+    model run that would say the same answer twice."""
+    from services.gateway import main
+
+    monkeypatch.setattr(main, "_run_jobs", {})
+    queue = _chat_mocks(main, monkeypatch,
+                        [json.dumps({"type": "speech", "text": "Tomorrow will be sunny and warm."})],
+                        "Tomorrow will be sunny and warm. Highs near seventy.")
+    body = {"query": "what's the weather tomorrow", "stream": True, "speech_stream": True,
+            "voice_context": {"satellite": "assist_satellite.kitchen", "run_id": "ab12cd34"}}
+    headers = {"X-Internal-Secret": "test-secret"}
+    first = client.post("/api/chat", json=body, headers=headers)
+    second = client.post("/api/chat", json=body, headers=headers)
+    assert first.status_code == 200 and second.status_code == 200
+    assert queue.enqueue_job.await_count == 1  # the second request joined the first run's job
+    assert queue.enqueue_job.await_args.args[1]["voice_context"]["run_id"] == "ab12cd34"
+    for resp in (first, second):
+        lines = [json.loads(ln) for ln in resp.text.splitlines() if ln.strip()]
+        assert lines[-1]["done"] is True and lines[-1]["reply"] == "Tomorrow will be sunny and warm. Highs near seventy."

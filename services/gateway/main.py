@@ -5051,7 +5051,7 @@ def _voice_context_from(request: Request, body: dict) -> dict | None:
         value = raw.get(key)
         return str(value).strip()[:limit] or None if isinstance(value, (str, int, float)) else None
 
-    out = {k: text(k) for k in ("area", "area_id", "satellite_name", "device_name", "conversation_id")}
+    out = {k: text(k) for k in ("area", "area_id", "satellite_name", "device_name", "conversation_id", "run_id")}
     out["asked"] = text("asked", 500)
     out["extra_system_prompt"] = text("extra_system_prompt", 1000)
     # The satellite's entity: a timer set by voice shows and rings there (execution satellite_timers.py).
@@ -5704,8 +5704,11 @@ async def _speech_stream_gen(job_id: str, model: str, reply_voice: str | None,
 
     assert job_queue is not None, "Job queue not initialized"
     spoken_names = dict(spoken_names or {})
-    spoken: list[str] = []
-    said = 0  # sentences relayed in all turns (``spoken`` keeps only the current turn's)
+    # Every sentence said in every turn: the end is compared against all of it, so a later turn
+    # restating an earlier sentence does not send that sentence back as part of the rest.
+    all_spoken: list[str] = []
+    relayed: set[str] = set()  # sentences already sent to the satellite: a re-stream must not say them twice
+    said = 0  # sentences relayed in all turns
     while True:
         job = await job_queue.get_job_status(job_id)
         if not job:
@@ -5719,14 +5722,18 @@ async def _speech_stream_gen(job_id: str, model: str, reply_voice: str | None,
             if not isinstance(parsed, dict):
                 continue  # only the gate's chunks are safe to say
             if parsed.get("type") == "speech_turn":
-                spoken.clear()
+                pass  # a new model call: what was said before still counts for the rest at the end
             elif parsed.get("type") == "speech" and str(parsed.get("text") or "").strip():
                 # The voice hears plain sentences: Markdown and decoration cleaned out line by line
                 # (line-local, so the whole reply cleans into the same words speech_rest matches).
                 text = speakable(plain_speech(str(parsed["text"]).strip()), spoken_names)
                 if not text:
                     continue  # nothing was left to say
-                spoken.append(text)
+                key = text.lower()
+                if key in relayed:
+                    continue  # this sentence already went to the satellite; a retry re-sent it
+                relayed.add(key)
+                all_spoken.append(text)
                 said += 1
                 yield json.dumps(_make_ollama_chunk(text, model, speech=True, voice=reply_voice)) + "\n"
         if job["status"] == JobStatus.COMPLETED:
@@ -5735,7 +5742,7 @@ async def _speech_stream_gen(job_id: str, model: str, reply_voice: str | None,
             if isinstance(ans, str):
                 _thinking, reply = extract_thinking_and_content(ans)
             reply = speakable(plain_speech(reply.strip()), spoken_names)
-            rest = speech_rest(reply, spoken)
+            rest = speech_rest(reply, all_spoken)
             # What reached the satellite early, so a reply spoken whole can be told from one streamed.
             log.info(f"[speech_stream] job {job_id}: {said} sentences streamed before the end, "
                      f"{len(rest)} of {len(reply)} characters left to say")
@@ -5820,6 +5827,35 @@ def _serves_speech_stream(
     202 QUEUED response, so the satellite waited for a job it could not stream.
     """
     return bool(should_stream and speech_stream and (client == "voice" or is_standard_client))
+
+
+#: run_id -> (job_id, when it was remembered). One voice run gets one job: a request that repeats a
+#: run already under way (a retried POST, a duplicate trigger that got through the hub) joins the
+#: same job instead of starting a second model run that would say the same answer twice.
+_run_jobs: dict[str, tuple[str, float]] = {}
+_RUN_JOB_TTL_S = 300.0
+_RUN_JOBS_MAX = 512
+
+
+def _run_job_id(run_id: str) -> str | None:
+    """The job already answering this voice run, while that job is young enough to be the same turn."""
+    entry = _run_jobs.get(run_id)
+    if entry is None:
+        return None
+    job_id, when = entry
+    if time.monotonic() - when > _RUN_JOB_TTL_S:
+        _run_jobs.pop(run_id, None)
+        return None
+    return job_id
+
+
+def _remember_run_job(run_id: str, job_id: str) -> None:
+    now = time.monotonic()
+    for old in [k for k, (_, when) in _run_jobs.items() if now - when > _RUN_JOB_TTL_S]:
+        _run_jobs.pop(old, None)
+    while len(_run_jobs) >= _RUN_JOBS_MAX:
+        _run_jobs.pop(min(_run_jobs, key=lambda k: _run_jobs[k][1]))
+    _run_jobs[run_id] = (job_id, now)
 
 
 def _device_surface_from(hint: str, user_agent: str) -> str:
@@ -7106,7 +7142,18 @@ async def _chat_handler_impl(request: Request, background_tasks=None):
         job_payload["_outcome"] = carried
 
     assert job_queue is not None, "Job queue not initialized"
-    job_id = await job_queue.enqueue_job(user_id, job_payload)
+    # One voice run, one job: the hub names every run (``voice_context.run_id``), and a request that
+    # repeats a run already under way joins that job instead of answering the same turn twice.
+    run_id = str((voice_context or {}).get("run_id") or "").strip() if isinstance(voice_context, dict) else ""
+    if not run_id:
+        run_id = str(body.get("run_id") or "").strip()
+    job_id = _run_job_id(run_id) if run_id else None
+    if job_id is None:
+        job_id = await job_queue.enqueue_job(user_id, job_payload)
+        if run_id:
+            _remember_run_job(run_id, job_id)
+    else:
+        log.info(f"[ChatHandler] a second request for voice run {run_id} joins its job {job_id}")
 
     # 5. Modality-Specific Response Logic (Phase 2 Integration)
     # Standard clients (OpenAI/Ollama/OpenWebUI) require synchronous or standard streaming.
