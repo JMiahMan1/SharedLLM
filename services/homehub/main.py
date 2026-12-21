@@ -170,6 +170,11 @@ class Service:
 
         self.runtime.sendspin_clients = SendspinClients(self.hub, self.runtime)
         await self.runtime.sendspin_clients.start()
+        # Web players inherit the room they last played in, unless a room is pinned (web_player_rooms.py).
+        from services.homehub import web_player_rooms
+
+        web_player_rooms.attach(self.hub)
+        web_player_rooms.inherit_all(self.hub)
         await self._start_discovery()
 
     def _start_login_providers(self) -> None:
