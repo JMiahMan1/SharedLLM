@@ -50,6 +50,46 @@ per-model cutoff/window), and lists the recent wake-ups the Echo logged (`wake: 
 N/255)`) with the probability and the cutoff at the time. A wake-up that passed with little to spare means the
 setting is close; many nobody asked for mean it is too sensitive. Near misses are not logged by the Echo.
 
+## Calibration: preview each level, run a bounded test, apply and read back
+
+Devices > the Echo > Wake word > Calibration (`services/ui/src/components/devices/WakeCalibration.tsx`, backed by
+`services/homehub/wake_calibration.py` and `wake_calibration_api.py`) shows what the Echo runs at now, what each
+sensitivity level would set every wanted or installed model to, the recent wake-ups and any false-trigger advice.
+Reading, previewing and testing never write to the Echo or its entry; only Apply does.
+
+### Routes (admins only)
+
+HomeHub serves them under `/hub/echoes/{entry_id}/wake_calibration`; the gateway proxies them at
+`/api/homehub/wake-calibration/{entry_id}` behind `_require_admin`. Bad input is a 400 with HomeHub's own words,
+an Echo that is not logged in or refuses is a 503, and a second test on one Echo is a 409.
+
+| Route | What it does |
+|---|---|
+| `GET .../wake_calibration` | `calibration`: the Echo's name/title/engine, its sensitivity (`level`, `label`, `managed`, `options`), one row per wanted or installed model (`current` cutoff/window as the Echo reports it, the `published` pair from its manifest, per-level `previews`, `installed`/`wanted`), `missing` wanted models, the recent `detections` newest first, a passive `recommendation`, and the running or last `test` |
+| `POST .../test` | `{"seconds"?: number}`: start a bounded test (5 to 120 seconds, 30 by default, clamped); `session` |
+| `GET .../test` | `session`: the running or last test's view (status, `remaining_s` while running, `count`, `detections` newest first with probability and cutoff, `recommendation` once `done`); null when none ran |
+| `POST .../test/stop` | end the running test at once (idempotent); `session` |
+| `POST .../apply` | `{"sensitivity"?: "Standard"\|"More sensitive"\|"Most sensitive", "models"?: [id, ...]}` (at least one): apply through the device page's own paths (`set_sensitivity`, the `echo_wake_models` option plus `ensure_models`) and answer `applied` plus a fresh `readback` snapshot |
+
+### Bounds and cleanup
+
+- Previews are pure arithmetic over `hassmic.tuned` from the manifests already in HomeHub's cache. Nothing is
+  written, uploaded or edited on the Echo; a model without a cached manifest shows no preview rather than a guess.
+- A test reads the Echo's log once at start as the baseline and then every 2 seconds (`CALIBRATION_POLL_S`), never
+  faster, until its deadline: it ends as `done` at the deadline, `stopped` when stopped, or `failed` with the
+  Echo's error. One test runs per Echo at a time; a second start answers 409 until the first is stopped or ends.
+- Only lines after the baseline are read, and if the log rotated mid-test only its newest 50 lines
+  (`LOG_TAIL_LINES`) are looked at, so a test never scans the whole log. Detections from before the test are never
+  counted; what it hears also joins the Echo's shared detection history (best effort).
+- A test recommends a change only once it ran to its deadline: it heard the wake word (its sensitivity works),
+  heard nothing (one level more sensitive, unless already at Most), or with no test, a long run of recent wake-ups
+  as "possibly too sensitive" (Standard). Applying is always a separate step: the UI shows the recommendation with
+  an Apply button, sends the choice only when clicked, and then confirms what stuck from the readback (or shows
+  the error).
+- The Echo must be reachable when Apply runs: nothing is saved for an Echo HomeHub is not logged in to. A bad
+  sensitivity, model list or empty choice is refused before anything is written. A model missing from the Echo is
+  installed by Apply (the calibration panel offers "Install missing models" for the wanted list).
+
 ## Plan: a custom "Hey Jarvis" model that hears children (capture shipped, training not started)
 
 The setting above trades false accepts for children's recall. A model trained with children's voices moves the

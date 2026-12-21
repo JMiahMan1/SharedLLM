@@ -30,7 +30,7 @@ from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey, X
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from nacl.bindings import crypto_aead_xchacha20poly1305_ietf_decrypt
 
-from services.homehub import echo_ota, hassmic, hassmic_health
+from services.homehub import echo_ota, hassmic, hassmic_health, wake_calibration
 from services.homehub.core import HubError
 from services.homehub.drivers.esphome import ESPHomeDriver
 from services.homehub.tests.conftest import make_hub
@@ -1216,3 +1216,273 @@ async def test_recent_wake_detections_are_shown_with_their_probability(env):
     assert oldest["cutoff"] == 0.94 and newest["wake_word"] == "Okay Nabu" and st.attributes["last"] == newest
     # kept with the Echo's state, so a HomeHub restart keeps them
     assert len(hub.store.kv[mgr._kv_key]["wake_detections"]) == 2
+
+
+# -- wake word calibration ------------------------------------------------------------------------------------------
+
+def test_the_level_previews_are_the_published_pair_moved_by_each_step():
+    assert wake_calibration.level_previews(0.97, 5) == {
+        "standard": {"cutoff": 0.97, "window": 5},
+        "more": {"cutoff": 0.94, "window": 5},
+        "most": {"cutoff": 0.91, "window": 4},
+    }
+    # A model published below a floor does not move further down; the preview still names the level.
+    assert wake_calibration.level_previews(0.82, 3)["most"] == {"cutoff": 0.80, "window": 3}
+
+
+def test_the_recommendation_follows_what_was_heard():
+    rec = wake_calibration.recommend_sensitivity
+    # A test that heard nothing: one step more sensitive, unless already at the top.
+    assert rec([], "standard", tested=0)["level"] == "more" and rec([], "standard", tested=0)["changed"] is True
+    assert rec([], "more", tested=0)["level"] == "most"
+    assert rec([], "most", tested=0)["level"] == "most" and rec([], "most", tested=0)["changed"] is False
+    # A test that heard the wake word: the level works, nothing changes.
+    assert rec([{"wake_word": "Hey Jarvis"}], "more", tested=1)["changed"] is False
+    assert rec([{"wake_word": "Hey Jarvis"}], "more", tested=3)["level"] == "more"
+    # No test: only a long run of wake-ups in the recent history reads as "possibly too sensitive".
+    assert rec([{}] * wake_calibration.FALSE_TRIGGER_COUNT, "more")["level"] == "standard"
+    assert rec([{}] * wake_calibration.FALSE_TRIGGER_COUNT, "standard")["changed"] is False
+    assert rec([{}] * (wake_calibration.FALSE_TRIGGER_COUNT - 1), "more")["level"] == "more"
+    assert rec([], "standard")["changed"] is False
+
+
+async def test_the_calibration_snapshot_previews_every_level_without_touching_the_echo(env):
+    _hub, drv, mgr = await _mww_echo(env)
+    edits, uploads = len(env.echo.edits), len(env.echo.manifests_added)
+    snap = await wake_calibration.snapshot(mgr)
+    assert snap["name"] == NODE and snap["title"] == "Kitchen Echo" and snap["engine"] == "microwakeword"
+    assert snap["sensitivity"]["level"] is None and snap["sensitivity"]["managed"] is False
+    assert [o["level"] for o in snap["sensitivity"]["options"]] == ["standard", "more", "most"]
+    rows = {m["id"]: m for m in snap["models"]}
+    assert sorted(rows) == ["hey_jarvis", "okay_nabu"]
+    jarvis = rows["hey_jarvis"]
+    assert jarvis["installed"] is True and jarvis["wanted"] is True and jarvis["name"] == "Hey Jarvis"
+    assert jarvis["current"] == {"cutoff": 0.97, "window": 5}
+    assert jarvis["published"] == {"cutoff": 0.97, "window": 5}
+    assert jarvis["previews"] == {"standard": {"cutoff": 0.97, "window": 5},
+                                  "more": {"cutoff": 0.94, "window": 5},
+                                  "most": {"cutoff": 0.91, "window": 4}}
+    assert snap["wanted"] == ["hey_jarvis", "okay_nabu"] and snap["installed"] == ["hey_jarvis", "okay_nabu"]
+    assert snap["missing"] == [] and snap["detections"] == [] and snap["test"] is None
+    assert snap["recommendation"]["level"] == "standard" and snap["recommendation"]["changed"] is False
+    # Nothing moved on the Echo or in its entry: the preview only reads.
+    assert len(env.echo.edits) == edits and len(env.echo.manifests_added) == uploads
+    assert "echo_wake_sensitivity" not in drv.entry.options
+    assert {m: (v["cutoff"], v["window"]) for m, v in env.echo.models.items()} == {
+        "hey_jarvis": (0.97, 5), "okay_nabu": (0.97, 5)}
+
+
+async def test_the_snapshot_shows_a_wanted_model_the_echo_lacks(env):
+    _hub, _drv, mgr = await _mww_echo(env)
+    del env.echo.models["okay_nabu"]  # gone from the Echo after HomeHub listed it
+    await mgr.refresh()
+    snap = await wake_calibration.snapshot(mgr)
+    rows = {m["id"]: m for m in snap["models"]}
+    assert sorted(rows) == ["hey_jarvis", "okay_nabu"]
+    assert rows["okay_nabu"]["installed"] is False and rows["okay_nabu"]["wanted"] is True
+    assert rows["okay_nabu"]["current"] is None and rows["okay_nabu"]["previews"] is not None
+    assert snap["missing"] == ["okay_nabu"] and snap["installed"] == ["hey_jarvis"]
+
+
+async def test_a_calibration_test_hears_the_wake_word_and_ends_at_its_deadline(env, monkeypatch):
+    hub, _drv, mgr = await _mww_echo(env)
+    monkeypatch.setattr(wake_calibration, "CALIBRATION_POLL_S", 0.05)
+    monkeypatch.setattr(wake_calibration, "CALIBRATION_MIN_S", 0.1)
+    session = await wake_calibration.start(mgr, 1.0)
+    assert session.status == "running" and session.seconds == 1.0 and session.level is None
+    env.echo.log_lines += stamped("(private) wake: Hey Jarvis (microwakeword, mean 243/255)")
+    for _ in range(400):
+        if mgr.calibration.status != "running":
+            break
+        await asyncio.sleep(0.02)
+    session = mgr.calibration
+    assert session.status == "done"  # ended at its deadline, on its own
+    assert session.polls >= 1 and session.finished_at is not None
+    [heard] = session.detections
+    assert heard["wake_word"] == "Hey Jarvis" and heard["probability"] == 0.953
+    assert heard["model"] == "hey_jarvis" and heard["cutoff"] == 0.97  # annotated as the detections sensor does
+    pub = session.public()
+    assert pub["status"] == "done" and pub["count"] == 1 and "remaining_s" not in pub
+    assert pub["recommendation"]["level"] == "standard" and pub["recommendation"]["changed"] is False
+    # What the test heard also joined the Echo's shared detection history and its sensor.
+    assert len(mgr.detections) == 1
+    assert _state(hub, "hassmic_wake_detections")[1].state == "1"
+    # And the test changed no model values.
+    assert env.echo.edits == []
+
+
+async def test_a_calibration_test_that_hears_nothing_recommends_a_more_sensitive_level(env, monkeypatch):
+    _hub, _drv, mgr = await _mww_echo(env, {"echo_wake_sensitivity": "standard"})
+    monkeypatch.setattr(wake_calibration, "CALIBRATION_POLL_S", 0.05)
+    monkeypatch.setattr(wake_calibration, "CALIBRATION_MIN_S", 0.1)
+    session = await wake_calibration.start(mgr, 0.5)
+    for _ in range(400):
+        if session.status != "running":
+            break
+        await asyncio.sleep(0.02)
+    assert session.status == "done" and len(session.detections) == 0
+    rec = session.public()["recommendation"]
+    assert rec["level"] == "more" and rec["changed"] is True and "heard nothing" in rec["reason"]
+
+
+async def test_a_calibration_test_is_stopped_once_and_cannot_run_twice(env, monkeypatch):
+    _hub, _drv, mgr = await _mww_echo(env)
+    monkeypatch.setattr(wake_calibration, "CALIBRATION_POLL_S", 0.05)
+    monkeypatch.setattr(wake_calibration, "CALIBRATION_MIN_S", 0.1)
+    session = await wake_calibration.start(mgr, 1.0)
+    with pytest.raises(wake_calibration.CalibrationBusy, match="already running"):
+        await wake_calibration.start(mgr)
+    stopped = wake_calibration.stop(mgr)
+    assert stopped is session and stopped.status == "stopped" and stopped.finished_at is not None
+    await asyncio.sleep(0.1)  # let the cancelled runner finish
+    assert session.task is not None and session.task.cancelled()
+    assert wake_calibration.stop(mgr) is session  # stopping again changes nothing
+    again = await wake_calibration.start(mgr, 0.5)  # a new test may start after the stop
+    assert again is not session and again.status == "running"
+    wake_calibration.stop(mgr)
+    await asyncio.sleep(0.1)
+    assert again.status == "stopped"
+
+
+async def test_a_second_start_while_the_baseline_is_read_is_refused(env, monkeypatch):
+    _hub, _drv, mgr = await _mww_echo(env)
+    real = wake_calibration._log_lines
+    racing = True
+
+    async def slow(web):
+        nonlocal racing
+        lines = await real(web)
+        if racing:  # another start claims the Echo while this one awaited its baseline read
+            racing = False
+            winner = await wake_calibration.start(mgr, 30)
+            assert mgr.calibration is winner and winner.status == "running"
+        return lines
+
+    monkeypatch.setattr(wake_calibration, "_log_lines", slow)
+    with pytest.raises(wake_calibration.CalibrationBusy, match="already running"):
+        await wake_calibration.start(mgr, 30)
+    assert mgr.calibration is not None and mgr.calibration.status == "running"  # the first winner kept its Echo
+    wake_calibration.stop(mgr)
+    await asyncio.sleep(0)
+
+
+async def test_a_calibration_test_fails_when_the_echo_stops_answering(env, monkeypatch):
+    _hub, _drv, mgr = await _mww_echo(env)
+    monkeypatch.setattr(wake_calibration, "CALIBRATION_POLL_S", 0.05)
+    monkeypatch.setattr(wake_calibration, "CALIBRATION_MIN_S", 0.1)
+    session = await wake_calibration.start(mgr, 1.0)
+
+    async def refused(method, path, **kwargs):
+        return 500, b""
+
+    monkeypatch.setattr(mgr.web, "call", refused)
+    for _ in range(400):
+        if session.status != "running":
+            break
+        await asyncio.sleep(0.02)
+    assert session.status == "failed"
+    assert session.error is not None and "answered 500" in session.error
+    assert session.finished_at is not None and session.polls >= 1
+
+
+async def test_calibration_refuses_when_the_echo_is_not_reachable(env):
+    _hub, drv = env.build()
+    mgr = await env.up(drv)  # connected, but never brought up: no settings API login
+    with pytest.raises(hassmic.HassmicError, match="not logged in"):
+        await wake_calibration.start(mgr)
+    with pytest.raises(hassmic.HassmicError):
+        await wake_calibration.apply(mgr, sensitivity="more")
+    assert mgr.calibration is None  # nothing was started or saved for an unreachable Echo
+
+
+async def test_applying_goes_through_the_device_pages_own_paths_and_reads_back(env):
+    hub, drv, mgr = await _mww_echo(env, {"echo_wake_models": ["hey_jarvis"]})
+    result = await wake_calibration.apply(mgr, sensitivity="More sensitive",
+                                          models=["hey_jarvis", "okay_nabu"])
+    assert result["applied"] == {"sensitivity": "more", "models": ["hey_jarvis", "okay_nabu"],
+                                 "added": ["okay_nabu"]}
+    # The models went on through the entry option and /api/mww/add, the level through the select's own path.
+    assert drv.entry.options["echo_wake_models"] == ["hey_jarvis", "okay_nabu"]
+    assert drv.entry.options["echo_wake_sensitivity"] == "more"
+    assert {m: (v["cutoff"], v["window"]) for m, v in env.echo.models.items()} == {
+        "hey_jarvis": (0.94, 5), "okay_nabu": (0.94, 5)}
+    assert _state(hub, "hassmic_wake_sensitivity")[1].state == "More sensitive"
+    readback = result["readback"]
+    assert readback["sensitivity"]["level"] == "more" and readback["sensitivity"]["managed"] is True
+    assert readback["missing"] == [] and len(readback["models"]) == 2
+    assert all(m["current"] == {"cutoff": 0.94, "window": 5} for m in readback["models"])
+    # The level is also accepted as its key, and a second apply of the same values changes nothing on the Echo.
+    edits = len(env.echo.edits)
+    result = await wake_calibration.apply(mgr, sensitivity="most")
+    assert result["applied"]["sensitivity"] == "most" and result["applied"]["added"] == []
+    assert env.echo.models["hey_jarvis"]["cutoff"] == 0.91 and env.echo.models["hey_jarvis"]["window"] == 4
+    assert len(env.echo.edits) > edits
+
+
+async def test_applying_a_bad_choice_is_refused_and_nothing_is_saved(env):
+    _hub, drv, mgr = await _mww_echo(env)
+    before = dict(drv.entry.options)
+    with pytest.raises(HubError, match="not a wake word sensitivity"):
+        await wake_calibration.apply(mgr, sensitivity="Loudest")
+    with pytest.raises(HubError, match="not a model id"):
+        await wake_calibration.apply(mgr, models=["Bad Model!"])
+    with pytest.raises(HubError, match="must be a list"):
+        await wake_calibration.apply(mgr, models="hey_jarvis")
+    with pytest.raises(HubError, match="nothing to apply"):
+        await wake_calibration.apply(mgr)
+    assert drv.entry.options == before and env.echo.edits == []
+
+
+async def test_a_bad_calibration_window_is_refused(env):
+    _hub, _drv, mgr = await _mww_echo(env)
+    for bad in ("long", True, [30], float("nan")):
+        with pytest.raises(HubError, match="number of seconds"):
+            await wake_calibration.start(mgr, bad)
+    assert mgr.calibration is None
+
+
+async def test_the_calibration_api_is_admin_only_and_answers_what_the_echo_reports(env, tmp_path):
+    from cryptography.fernet import Fernet
+    from httpx import ASGITransport, AsyncClient
+
+    from services.homehub.api import build_app
+    from services.homehub.auth import Auth
+    from services.homehub.runtime import Runtime
+    from services.homehub.store import Store
+
+    hub, drv, mgr = await _mww_echo(env)
+    store = Store(str(tmp_path / "hub.db"), Fernet.generate_key().decode())
+    app = build_app(Runtime(hub, store), Auth(store, "calibration-secret"))
+    admin = {"Authorization": "Bearer calibration-secret"}
+    base = f"/hub/echoes/{drv.entry.entry_id}/wake_calibration"
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://hub.test") as c:
+        assert (await c.get(base)).status_code == 401  # no credentials
+        assert (await c.get(base, headers={"Authorization": "Bearer wrong"})).status_code == 401
+        r = await c.get(base, headers=admin)
+        assert r.status_code == 200
+        cal = r.json()["calibration"]
+        assert cal["name"] == NODE and cal["sensitivity"]["managed"] is False
+        assert (await c.get("/hub/echoes/entry-nope/wake_calibration", headers=admin)).status_code == 404
+        r = await c.post(f"{base}/test", headers=admin, json={"seconds": 6})
+        assert r.status_code == 200 and r.json()["session"]["status"] == "running"
+        # One test at a time; the status and the stop answer for it.
+        assert (await c.post(f"{base}/test", headers=admin, json={"seconds": 6})).status_code == 409
+        r = await c.get(f"{base}/test", headers=admin)
+        assert r.status_code == 200 and r.json()["session"]["status"] == "running"
+        r = await c.post(f"{base}/test/stop", headers=admin)
+        assert r.status_code == 200 and r.json()["session"]["status"] == "stopped"
+        r = await c.post(f"{base}/apply", headers=admin, json={"sensitivity": "Most sensitive"})
+        assert r.status_code == 200
+        assert r.json()["applied"]["sensitivity"] == "most"
+        assert r.json()["readback"]["sensitivity"]["level"] == "most"
+        assert env.echo.models["hey_jarvis"]["cutoff"] == 0.91
+        # Bad choices are refused with HomeHub's own words, and nothing is saved.
+        r = await c.post(f"{base}/apply", headers=admin, json={"sensitivity": "Loudest"})
+        body = r.json()  # the app answers refusals as {"message": ...}
+        assert r.status_code == 400 and "not a wake word sensitivity" in str(body.get("message", "")), body
+        assert (await c.post(f"{base}/apply", headers=admin, json={})).status_code == 400
+        assert (await c.post(f"{base}/apply", headers=admin, json={"models": "hey_jarvis"})).status_code == 400
+        assert (await c.post(f"{base}/test", headers=admin, json={"seconds": "long"})).status_code == 400
+        assert (await c.post(f"{base}/apply", headers=admin, json=[1, 2])).status_code == 400
+    wake_calibration.stop(mgr)
+    await asyncio.sleep(0)

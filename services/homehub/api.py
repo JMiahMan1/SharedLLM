@@ -62,6 +62,7 @@ from services.homehub import (  # HA companion apps: login, webhooks, pushes
     tasmota_templates_api,  # /hub/tasmota: device templates (GPIO maps), suggested and loaded
     users_api,  # the hub's users and its login providers (local, Jarvis)
     voice_api,  # /hub/voice: the voice satellites and their runs
+    wake_calibration_api,  # /hub/echoes/{id}/wake_calibration: sensitivity previews and bounded calibration tests
 )
 from services.homehub.auth import Auth, Principal, bearer
 from services.homehub.core import DeviceUnavailable, HubError, Origin, State, camera_rotation
@@ -1533,6 +1534,7 @@ def build_app(runtime: Runtime, auth: Auth, *, admin_hooks: dict[str, Any] | Non
     app.include_router(archive_api.build_router(runtime, auth))  # archived devices (device_archive.py)
     app.include_router(service_logins_api.build_router(runtime, auth))  # service logins, Music Assistant link
     app.include_router(voice_api.build_router(runtime, auth))  # voice satellites (voice_pipeline.py)
+    app.include_router(wake_calibration_api.build_router(runtime, auth))  # Echo wake word calibration (wake_calibration.py)
     app.include_router(restarts_api.build_router(runtime, auth))  # ESPHome restarts (esphome_restarts.py)
     app.include_router(hassmic_health_api.build_router(runtime, auth))  # Echo health (hassmic_health.py)
     app.include_router(esphome_logs_api.build_router(runtime, auth))  # ESPHome live logs (esphome_logs.py)

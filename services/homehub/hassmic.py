@@ -43,9 +43,12 @@ import socket
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from services.homehub.core import UNAVAILABLE, UNKNOWN, DeviceUnavailable, EntityEntry, HubError, ServiceNotFound
+
+if TYPE_CHECKING:  # calibration imports this module; the cycle stays out of runtime
+    from services.homehub.wake_calibration import CalibrationSession
 
 log = logging.getLogger("homehub.hassmic")
 
@@ -1023,6 +1026,8 @@ class HassmicManager:
         self._runner: asyncio.Task | None = None
         self._busy = asyncio.Lock()
         self._channel_nudged = False
+        # The bounded wake word calibration test in flight, or the last one (wake_calibration.start/stop).
+        self.calibration: CalibrationSession | None = None
         self.log = logging.getLogger(f"homehub.hassmic.{driver.device_name or driver.host}")
         self._restore()
 
@@ -1147,10 +1152,12 @@ class HassmicManager:
         if runner is not None and not runner.done():
             runner.cancel()
 
-    def _spawn(self, coro: Any, what: str) -> None:
+    def _spawn(self, coro: Any, what: str) -> asyncio.Task:
+        """A tracked background task (cancelled with the manager by ``close``); the task itself, to stop later."""
         task = asyncio.get_running_loop().create_task(coro, name=f"hassmic:{self.name}:{what}")
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
+        return task
 
     async def _run(self, client: Any) -> None:
         """Bring the Echo up, then check its microphone every minute and reconcile every few minutes."""

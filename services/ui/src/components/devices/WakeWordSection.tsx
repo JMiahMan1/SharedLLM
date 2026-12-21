@@ -6,6 +6,7 @@ import type { HardwareEntity } from '../../lib/hardware';
 import { errorText } from '../../lib/errorText';
 import type { WakeModelOption } from '../../lib/wakeWord';
 import { detectionTime, probabilityText, wakeWordInfo } from '../../lib/wakeWord';
+import WakeCalibration from './WakeCalibration';
 
 const CARD = 'rounded-2xl border border-white/10 bg-white/[0.03]';
 /** The newest wake-ups shown; HomeHub keeps 20. */
@@ -151,6 +152,8 @@ export default function WakeWordSection({
             </p>
           </div>
         )}
+
+        <WakeCalibration entryId={entryId} />
       </div>
     </section>
   );

@@ -54,7 +54,8 @@ function find(entities: HardwareEntity[], domain: string, suffix: string): Hardw
   return entities.find((e) => e.domain === domain && e.entity_id.endsWith(suffix) && !e.disabled_by);
 }
 
-function detection(raw: unknown): WakeDetection | null {
+/** One raw wake-up record as HomeHub sends it (the detections sensor and the calibration API use the same shape). */
+export function parseDetection(raw: unknown): WakeDetection | null {
   if (!raw || typeof raw !== 'object') return null;
   const d = raw as Record<string, unknown>;
   const at = text(d.at);
@@ -84,8 +85,79 @@ export function wakeWordInfo(entities: HardwareEntity[]): WakeWordInfo | null {
     warning: text(attrs.warning) ?? DEFAULT_WARNING,
     reason: text(attrs.reason),
     note: text(attrs.note),
-    detections: Array.isArray(raw) ? raw.map(detection).filter((d): d is WakeDetection => d !== null) : [],
+    detections: Array.isArray(raw) ? raw.map(parseDetection).filter((d): d is WakeDetection => d !== null) : [],
   };
+}
+
+// -- wake word calibration (services/homehub/wake_calibration.py, GET /api/homehub/wake-calibration/{entryId}) --
+
+/** One sensitivity level HomeHub can set on an Echo, as the calibration data lists it. */
+export interface CalibrationLevelOption {
+  level: string;
+  label: string;
+}
+
+/** What one of an Echo's wake word models runs at now, and what each sensitivity level would set it to. */
+export interface CalibrationModel {
+  id: string;
+  name: string;
+  installed: boolean;
+  wanted: boolean;
+  /** The pair the Echo reports for it now, when installed. */
+  current: { cutoff: number | null; window: number | null } | null;
+  /** The pair its own manifest publishes, when HomeHub has the manifest. */
+  published: { cutoff: number; window: number } | null;
+  /** level -> the pair that level would set, when the manifest is known. */
+  previews: Record<string, { cutoff: number; window: number }> | null;
+}
+
+/** What a bounded calibration test heard, and what HomeHub advises about it once the test is over. */
+export interface CalibrationRecommendation {
+  level: string;
+  changed: boolean;
+  reason: string;
+}
+
+/** One bounded calibration test: running, or finished (done, stopped, failed). */
+export interface CalibrationSession {
+  status: 'running' | 'done' | 'stopped' | 'failed';
+  seconds: number;
+  interval: number;
+  started_at: string;
+  /** The sensitivity the Echo was at when the test began. */
+  level: string | null;
+  level_label: string | null;
+  /** What the test heard, newest first. */
+  detections: WakeDetection[];
+  count: number;
+  error: string | null;
+  polls: number;
+  /** Seconds left, while running. */
+  remaining_s?: number;
+  finished_at?: string | null;
+  /** Present once the test ran to its deadline (done). */
+  recommendation?: CalibrationRecommendation | null;
+}
+
+/** The calibration data for one Echo, as GET /api/homehub/wake-calibration/{entryId} answers it. */
+export interface WakeCalibrationData {
+  name: string;
+  title: string;
+  engine: string | null;
+  sensitivity: {
+    level: string | null;
+    label: string | null;
+    managed: boolean;
+    options: CalibrationLevelOption[];
+  };
+  models: CalibrationModel[];
+  wanted: string[];
+  installed: string[];
+  missing: string[];
+  /** The Echo's recent wake-ups, newest first (raw records; use {@link parseDetection}). */
+  detections: unknown[];
+  recommendation: CalibrationRecommendation;
+  test: CalibrationSession | null;
 }
 
 /** The entity ids the wake word section shows, so the sheet does not list them twice. */

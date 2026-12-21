@@ -798,6 +798,11 @@ export async function mockHome(page: Page, role: Role, options: HomeOptions = {}
         ],
       });
     }
+    // Wake word calibration (the Echo's device page): nothing calibrated by default, so the section stays
+    // quiet; a spec that drives the guided test mocks the endpoints itself.
+    if (/^\/api\/homehub\/wake-calibration\/[^/]+$/.test(p)) {
+      return json({ status: 'SUCCESS', calibration: null });
+    }
     // The satellite-ready manifest URL for a local household model (admin): HomeHub's LAN address, never loopback.
     if (/^\/api\/homehub\/wake-models\/[^/]+\/satellite-url$/.test(p)) {
       const modelId = decodeURIComponent(p.split('/')[4]);
