@@ -115,4 +115,39 @@ describe('WakeWordSection', () => {
     const { container } = render(<WakeWordSection entities={[entity('light.lamp', null, 'config')]} />);
     expect(container).toBeEmptyDOMElement();
   });
+
+  it('reads the wake word models once for an Echo and not again as the device updates', async () => {
+    let reads = 0;
+    server.use(http.get('/api/homehub/wake-models', () => {
+      reads += 1;
+      return HttpResponse.json({ models: [{ id: 'hey_jarvis', wake_word: 'Hey Jarvis', source: 'official',
+        label: 'Official' }] });
+    }));
+    const view = render(<WakeWordSection entities={echo()} entryId="entry-test" />);
+    await waitFor(() => expect(screen.getByTestId('wake-models')).toBeInTheDocument());
+    expect(reads).toBe(1);
+    view.rerender(<WakeWordSection entities={echo()} entryId="entry-test" />);
+    view.rerender(<WakeWordSection entities={echo('Most sensitive')} entryId="entry-test" />);
+    expect(screen.getByRole('combobox', { name: 'Sensitivity' })).toHaveValue('Most sensitive');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(reads).toBe(1);
+  });
+
+  it('keeps the model list across its own state changes and reads it again for another entry', async () => {
+    let reads = 0;
+    server.use(http.get('/api/homehub/wake-models', () => {
+      reads += 1;
+      return HttpResponse.json({ models: [{ id: 'hey_jarvis', wake_word: 'Hey Jarvis', source: 'official',
+        label: 'Official' }] });
+    }));
+    server.use(http.post('/api/homehub/wake-models/:entryId/select', () => HttpResponse.json({ status: 'ok' })));
+    const view = render(<WakeWordSection entities={echo()} entryId="entry-one" />);
+    await waitFor(() => expect(screen.getByTestId('wake-models')).toBeInTheDocument());
+    expect(reads).toBe(1);
+    await userEvent.click(screen.getByRole('checkbox'));
+    await waitFor(() => expect(screen.getByRole('checkbox')).not.toBeDisabled());
+    expect(reads).toBe(1);
+    view.rerender(<WakeWordSection entities={echo()} entryId="entry-two" />);
+    await waitFor(() => expect(reads).toBe(2));
+  });
 });

@@ -234,6 +234,27 @@ def test_hardware_calls_reach_the_hub(client, hub):
     assert resp.status_code == 409 and resp.json()["detail"] == "It is not connected"
 
 
+def test_voice_exposure_reaches_the_hub(client, hub):
+    seen, _ = hub
+    entity_id = "select.echo_test_wake_word_sensitivity"
+    client.patch(f"/api/homehub/entities/{entity_id}", headers=ADMIN, json={"voice": True})
+    assert seen[-1] == ("PATCH", f"/hub/entities/{entity_id}", None, {"voice": True})
+    client.patch(f"/api/homehub/entities/{entity_id}", headers=ADMIN, json={"voice": False})
+    assert seen[-1][3] == {"voice": False}
+    client.patch(f"/api/homehub/entities/{entity_id}", headers=ADMIN, json={"voice": None})
+    assert seen[-1][3] == {"voice": None}
+
+
+def test_entity_updates_keep_metadata_and_drop_unknown_keys(client, hub):
+    seen, _ = hub
+    entity_id = "select.echo_test_wake_word_sensitivity"
+    body = {"voice": True, "name": "Wake word", "area_id": "kitchen", "hidden": False, "labels": ["test"],
+            "secret": "x"}
+    client.patch(f"/api/homehub/entities/{entity_id}", headers=ADMIN, json=body)
+    assert seen[-1][3] == {"voice": True, "name": "Wake word", "area_id": "kitchen", "hidden": False,
+                           "labels": ["test"]}
+
+
 def test_capability_queries_pass_only_known_filters(client, hub):
     seen, _ = hub
     client.get("/api/homehub/capabilities?ability=announce&ability=volume&area=Den&token=x", headers=ADMIN)
