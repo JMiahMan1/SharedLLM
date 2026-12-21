@@ -34,25 +34,6 @@ disagree with the code, the code wins.
   `docs/MEDIA_OVERHAUL_QA.md` is 53/53 PASS today). Depends on: the device
   checks above. Owner: ui + gateway.
 
-### Quiet hours beyond weather notices (execution)
-
-`in_quiet_hours` (10 PM–7 AM) gates weather notices only. Timers,
-announcements, intercom, and push notices ignore it. What can be done: a
-shared quiet-hours helper (per-person, per-room, emergency-bypass flag) that
-the announce/timer/push paths consult, with an emergency bypass for safety
-alerts. Depends on: identity room/person settings. Owner: execution +
-identity. Cross-service: satellite alarms, Beloved encouragements (already
-quiet 22–07), game encouragements (already quiet-aware) should all read the
-same rule.
-
-### Announcement failure handling (execution)
-
-Announce fan-out summarizes what was skipped but has no retry queue and no
-follow-up notice when a target was offline. What can be done: a small
-outbox (reuse the telemetry notification outbox) that retries failed targets
-once and posts a "these rooms missed the announcement" digest to the parent's
-phone. Depends on: telemetry outbox. Owner: execution + telemetry.
-
 ### Mail platform: MailCow + Jarvis Email Client (gateway + identity + new mail service + ui + automation)
 
 Decision made 2026-12-20: finish by building the platform, not removing the
@@ -113,22 +94,6 @@ TODO/progress reads, on-demand sync; admin writes, workspace-scoped reads,
 sanitized output, no browser exposure of Curator credentials). Remaining in
 this task: the Workspaces UI panel and TODO/comment flow-back into the
 operator session (slice 3 UI), plus slices 1/2/4.
-
-### Entity protection hardening (execution + identity)
-
-From the 2026-12-02 audit: rename rebind (a locked entity renamed by HA loses
-its lock binding), assignment visibility (parents cannot see who holds which
-lock), and a structured audit log for lock/unlock changes. What can be done:
-re-bind by entity id + area instead of name, surface assignments in the
-Guardian page, and write lock changes to the identity audit stream. Depends on:
-nothing. Owner: execution + identity.
-
-### Per-user credential grant audit (identity)
-
-Credential-share grants are application-logged only (see
-`services/identity/README.md` "Current Gaps"). What can be done: record grant
-changes as `AuditEvent`s like account changes already are. Depends on: nothing.
-Owner: identity.
 
 ### Music Assistant password exchange in the token flow (identity)
 
@@ -464,6 +429,30 @@ Where each 2026-12-18 cleanup brief deep-dive landed:
 
 ## Recently closed (kept for traceability)
 
+- HomeHub auto-follow for discovery-verified IP moves and dual-MAC devices
+  shipped and deployed (2026-12-21, `82dbdce31`): discovery-verified moves
+  (`how == "id"`, matching domain) now auto-update and reload entries instead
+  of asking admins to update them manually, dual-MAC devices (such as Android
+  TV Remote) learn their active LAN ARP MAC while answering, and cross-domain
+  duplicate `moved` notices are suppressed.
+- Shared quiet-hours helper and announcement retry outbox shipped and deployed
+  (2026-12-21, `61e424deb`..`a4976ff34`, deployed in `82dbdce31`):
+  `services/common/quiet_hours.py` centralizes household/per-person/per-room
+  quiet windows with emergency bypass across weather, announcements, intercom,
+  push (`notify.send_result`), Beloved, and games; `services/execution/announce_outbox.py`
+  retries missed targets once with bounded TTL and sends a missed-rooms digest
+  to parents.
+- Entity protection hardening and per-user credential-share audit shipped and
+  deployed (2026-12-21, `4c010e57c`, deployed in `82dbdce31`): additive
+  `EntityProtection.area_id` column and audit tracking for rename rebind,
+  `LockAssignmentsCard` on the Guardian Safety & Devices view, and structured
+  `created`/`updated`/`revoked` `credential.share` audit events with no-op
+  suppression.
+- Admin Fix Plan Mode and weather alert deduplication shipped and deployed
+  (2026-12-21, `4e1c2e31b`, `5b1f40d8f`, `d00acc0d4`, `3249ad11d`, deployed in
+  `82dbdce31`): `/api/admin/fix-plans*` routes + Caddy routing + `RavenOpsPanel`
+  review/confirm workflow, and NWS multi-segment/update alert coalescing +
+  onset-anchored `temperature_drop` deduplication.
 - Device registries picked one owner and device telemetry wired up
   (2026-12-19, `028fd70b7`, `326684077`): control_plane `router.db` declared
   canonical, homehub `/hub/network_devices` kept as the derived
