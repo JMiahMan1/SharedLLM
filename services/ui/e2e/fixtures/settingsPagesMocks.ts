@@ -365,6 +365,7 @@ const GET: Record<string, unknown> = {
   '/api/admin/raven/config': { raven_suspended: false, raven_scan_interval: 300, raven_error_threshold: 5, active_coding_model: 'qwen3:8b',
     system_default_tts_voice: 'af_heart', system_default_tts_engine: 'kokoro', raven_max_total_seconds: 1800 },
   '/api/admin/raven/queue': RAVEN_QUEUE,
+  '/api/admin/fix-plans': { plans: [] },
   '/api/admin/raven/tts/voices': { status: 'success', voices: ['af_heart', 'am_adam', 'bf_emma'] },
   // Settings > Voice: what anyone may choose, and Jarvis's own.
   '/api/tts/voices': { status: 'SUCCESS', voices: ['af_heart', 'am_adam', 'bf_emma', 'bm_george', 'piper:en_US-hfc_male-medium'],

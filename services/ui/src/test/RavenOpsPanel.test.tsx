@@ -1,7 +1,7 @@
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { server } from './setup';
 import RavenOpsPanel from '../components/settings/RavenOpsPanel';
 import { renderWithProviders } from './render';
@@ -14,6 +14,11 @@ vi.mock('../components/ui/confirmDialog', () => ({ confirmDialog: vi.fn(async ()
 const confirmMock = vi.mocked(confirmDialog);
 
 describe('RavenOpsPanel', () => {
+  beforeEach(() => {
+    server.use(
+      http.get('/api/admin/fix-plans', () => HttpResponse.json({ plans: [] })),
+    );
+  });
   it('creates a fix plan (plan-first, no execution) from the mission brief', async () => {
     let posted: unknown = null;
     server.use(
