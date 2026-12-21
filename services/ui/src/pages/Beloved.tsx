@@ -124,6 +124,32 @@ export default function Beloved() {
     });
   }, [belovedChat, people]);
 
+  // The Beloved shortcut is kept on the phone for the launcher's widget list
+  // and the long-press list on the Jarvis icon, exactly as a chat opened in
+  // ChatPanel is offered there. Offered once per opening; the pin itself
+  // (Add Beloved to home screen) is still the person's choice.
+  const offered = useRef(new Set<string>());
+  useEffect(() => {
+    const plugin = chatShortcutPlugin();
+    if (!plugin?.offer || !shortcutTarget) return;
+    const key = `${shortcutTarget.token}:${shortcutTarget.label}:${shortcutTarget.avatar ?? ''}`;
+    if (offered.current.has(key)) return;
+    offered.current.add(key);
+    const target = shortcutTarget;
+    void (async () => {
+      const icon = await avatarIconPng(target.avatar, () =>
+        queryClient.fetchQuery({
+          queryKey: ['avatar-image', target.username, target.avatar],
+          queryFn: () => api.getAvatarImage(target.username ?? '', target.avatar),
+          staleTime: Infinity,
+        }),
+      ).catch(() => null);
+      await plugin.offer?.(belovedShortcutRequest(target, icon));
+    })().catch(() => {
+      // An older APK, or no room: nothing to offer.
+    });
+  }, [shortcutTarget, queryClient]);
+
   const addToHome = useCallback(async () => {
     if (!shortcutTarget) return;
     const plugin = chatShortcutPlugin();
