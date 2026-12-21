@@ -2,6 +2,10 @@
 
 Each user can configure their own SMTP settings (stored encrypted in Identity).
 Supports templates for common notifications (device arrival/departure, alerts).
+
+This is the notification sender only. The Jarvis Email Client - a person
+reading their own mailbox - is ``services/mail`` (docs/MAIL_PLATFORM_PLAN.md);
+the two share no credentials, templates or routes.
 """
 from __future__ import annotations
 
