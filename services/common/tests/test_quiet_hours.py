@@ -48,8 +48,14 @@ def test_emergency_bypass_always_passes_through():
     assert qh.is_quiet_hours(_ts(3), ZoneInfo("UTC"), emergency_bypass=False) is True
 
 
-def test_no_time_zone_fails_open():
+def test_no_time_zone_fails_open(monkeypatch):
     # No usable zone means alerts are not silently lost.
+    from services.common import household_tz
+
+    def _no_zone():
+        raise household_tz.HouseholdTimeZoneError("no zone")
+
+    monkeypatch.setattr(household_tz, "zoneinfo", _no_zone)
     assert qh.is_quiet_hours(_ts(3), None) is False
 
 
