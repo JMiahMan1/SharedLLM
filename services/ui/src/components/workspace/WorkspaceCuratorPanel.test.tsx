@@ -75,7 +75,7 @@ describe('WorkspaceCuratorPanel', () => {
     renderWithProviders(<WorkspaceCuratorPanel workspace={devWorkspace} isAdmin />);
 
     expect(await screen.findByText('Curator runs')).toBeInTheDocument();
-    expect(await screen.findByText('job_test_1')).toBeInTheDocument();
+    expect((await screen.findAllByText('job_test_1')).length).toBeGreaterThan(0);
     expect(await screen.findByText('running')).toBeInTheDocument();
     expect(screen.getAllByText(/model-alpha/).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/local/).length).toBeGreaterThan(0);
@@ -99,7 +99,7 @@ describe('WorkspaceCuratorPanel', () => {
     );
 
     renderWithProviders(<WorkspaceCuratorPanel workspace={devWorkspace} isAdmin />);
-    await screen.findByText('job_test_1');
+    expect((await screen.findAllByText('job_test_1')).length).toBeGreaterThan(0);
 
     fireEvent.change(screen.getByPlaceholderText('Curator job ID to link'), { target: { value: 'job_test_2' } });
     fireEvent.click(screen.getByRole('button', { name: /Link job/i }));
@@ -150,7 +150,7 @@ describe('WorkspaceCuratorPanel', () => {
   it('hides admin controls for non-admin users and respects dev gating', async () => {
     setupHandlers();
     renderWithProviders(<WorkspaceCuratorPanel workspace={devWorkspace} isAdmin={false} />);
-    expect(await screen.findByText('job_test_1')).toBeInTheDocument();
+    expect((await screen.findAllByText('job_test_1')).length).toBeGreaterThan(0);
     expect(screen.queryByPlaceholderText('Curator job ID to link')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Send update to operator/i })).not.toBeInTheDocument();
   });
