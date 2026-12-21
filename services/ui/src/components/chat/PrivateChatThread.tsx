@@ -27,6 +27,10 @@ import { PrivateVideoBubble, PrivateVideoPlayer } from './PrivateVideo';
 import PrivateGallery from './PrivateGallery';
 import { commandOf, galleryCommand } from './privateGalleryModel';
 import { recordMembership, useGalleryEntries, useMembership } from './useGalleryMembership';
+import BelovedPage, { type Tab as BelovedTab } from './beloved/BelovedPage';
+import { belovedTab } from '../../lib/beloved/sections';
+import { Lily } from './beloved/BelovedArt';
+import { useLoveIndicator } from './beloved/useLoveIndicator';
 import { useSeenVisit } from './beloved/seen';
 import { canSeeBeloved } from '../../lib/beloved/access';
 import { noSave, usePrivatePicture } from './usePrivatePicture';
@@ -81,6 +85,8 @@ interface PrivateChatThreadProps {
   adoptKey?: CryptoKey;
   /** The adopted key is held now: the panel forgets it, so coming back asks for the password. */
   onKeyAdopted?: () => void;
+  /** Puts Beloved on the home screen (the Android app, a launcher that pins); absent elsewhere. */
+  onAddBelovedToHome?: () => void;
   /** Whether this chat (by token) is unlocked: the panel keeps it per chat, so a switch never inherits another's. */
   onUnlockedChange: (token: string, unlocked: boolean) => void;
   /** Refetch the thread after a send or a delete. */
@@ -88,8 +94,8 @@ interface PrivateChatThreadProps {
   /**
    * A number that goes up each time a link asks for this chat itself, so a tap
    * on an old `/family?chat=<token>` shortcut still clears whatever is on top
-   * (the gallery, the camera) even when this chat is already the one selected
-   * and nothing about the address changes.
+   * (Beloved, the gallery, the camera) even when this chat is already the one
+   * selected and nothing about the address changes.
    */
   focusSeq?: number;
 }
@@ -113,6 +119,7 @@ export default function PrivateChatThread({
   onKeyAdopted,
   onUnlockedChange,
   onChanged,
+  onAddBelovedToHome,
   focusSeq,
 }: PrivateChatThreadProps) {
   // One vault per chat in this app's memory: it outlives this screen by this
@@ -123,9 +130,7 @@ export default function PrivateChatThread({
   const [opened, setOpened] = useState<Record<string, Opened>>({});
   const [secure, setSecure] = useState<SecureState | 'pending'>('pending');
   const token = conversation.token;
-  // Beloved's gallery signals live in the couple's chat: only for the father
-  // and mother of this chat (the server checks again). Beloved itself is its
-  // own app at /beloved.
+  // Beloved, the couple's page: only for the father and mother of this chat (the server checks again).
   const { data: me } = useQuery({ queryKey: ['me'], queryFn: () => api.getMe(), staleTime: 300_000, enabled: info?.beloved === true });
   const belovedAllowed = canSeeBeloved(me, info);
   // The phone's lock is offered by itself once per opening of the chat, never again after a lock.
@@ -217,16 +222,12 @@ export default function PrivateChatThread({
       belovedAllowed={belovedAllowed}
       storage={info?.storage}
       onChanged={onChanged}
+      onAddBelovedToHome={onAddBelovedToHome}
       focusSeq={focusSeq}
     />
   );
 }
 
-/**
- * The password (or phone lock) screen a private chat opens with. Exported so
- * the standalone Beloved app, which reads the same couple's vault, can ask
- * for the same unlock instead of copying this flow.
- */
 export function LockScreen({
   token,
   info,
@@ -397,11 +398,12 @@ interface UnlockedChatProps {
   myActorIds: ReadonlySet<string>;
   vault: PrivateVault;
   secure: SecureState | 'pending';
-  /** Whether the signed-in parent may open Beloved's gallery signals here (one father and one mother). */
+  /** Whether the signed-in parent may open Beloved here (one father and one mother). */
   belovedAllowed: boolean;
   /** Where the chat's messages live; a chat still on Talk has Talk's message size, too small for a preview. */
   storage?: 'talk' | 'store';
   onChanged: () => void;
+  onAddBelovedToHome?: () => void;
   /** See {@link PrivateChatThreadProps.focusSeq}. */
   focusSeq?: number;
 }
@@ -422,7 +424,7 @@ function tooLarge(error: unknown): boolean {
   return (error as { response?: { status?: number } } | null)?.response?.status === 413;
 }
 
-function UnlockedChat({ partnerName, partner, token, conversation, messages, opened, myActorIds, vault, secure, belovedAllowed, storage, onChanged, focusSeq }: UnlockedChatProps) {
+function UnlockedChat({ partnerName, partner, token, conversation, messages, opened, myActorIds, vault, secure, belovedAllowed, storage, onChanged, onAddBelovedToHome, focusSeq }: UnlockedChatProps) {
   const queryClient = useQueryClient();
   const [securityOpen, setSecurityOpen] = useState(false);
   // The in-app camera: a photo, or a video clip (the two share one button and switch modes).
@@ -437,26 +439,46 @@ function UnlockedChat({ partnerName, partner, token, conversation, messages, ope
   const [gallery, setGallery] = useState<{ blob?: string } | null>(null);
   // A couple's gallery is a reading signal (metadata only), never a page of content.
   useSeenVisit(token, 'gallery', gallery !== null && belovedAllowed);
-  // A link (an old shortcut, a notice) can ask for the chat itself with
-  // ?private=1. Read the address through the router's own context, not
-  // useLocation(): this component is mounted on its own in the tests, where
-  // useLocation() throws.
+  // A heart, note or plan notice opens the chat with ?beloved=<section>: straight
+  // there once unlocked. The section is kept while locked, then honoured after
+  // the PIN, and a second tap (a new location.key) walks an open Beloved to it.
+  // Read the address through the router's own context, not useLocation(): this
+  // component is mounted on its own in the tests, where useLocation() throws.
   const routerLocation = useContext(UNSAFE_LocationContext)?.location;
   const search = routerLocation?.search ?? (typeof window === 'undefined' ? '' : window.location.search);
   const addressKey = routerLocation?.key ?? search;
-  const asksPrivate = useMemo(() => new URLSearchParams(search).get('private') === '1', [search]);
+  const belovedAsk = useMemo(() => {
+    const params = new URLSearchParams(search);
+    const tab = belovedTab(params.get('section')) ?? belovedTab(params.get('beloved'));
+    return { tab, private: params.get('private') === '1' };
+  }, [search]);
+  // `?private=1` wins over `?beloved=...`: a shortcut that asks for the chat
+  // itself must not be handed a page on top of it, even if the address still
+  // carries the section the old one named.
+  const [beloved, setBeloved] = useState(() => !belovedAsk.private && belovedAsk.tab !== null);
+  const [belovedTabWanted, setBelovedTabWanted] = useState<BelovedTab | null>(
+    belovedAsk.private ? null : belovedAsk.tab,
+  );
+  // A count, not just the section: two notes notifications name the same
+  // section, and the second has to move a page the person already tabbed away
+  // from. BelovedPage watches this alongside the section itself.
+  const [belovedTabSeq, setBelovedTabSeq] = useState(0);
+  // The heart on the bar: hearts and love notes from your spouse you have not seen in Beloved yet.
+  const love = useLoveIndicator(token, belovedAllowed);
+  const { markSeen } = love;
   // A tap on the Private Chat icon asks for the chat itself: whatever is on top
-  // of it (the gallery, the camera, a voice note) gets out of the way,
+  // of it (Beloved, the gallery, the camera, a voice note) gets out of the way,
   // even when this chat is already the selected one.
   useEffect(() => {
-    if (!asksPrivate) return;
+    if (!belovedAsk.private) return;
     // The address is an external signal saying what to show, so this mirrors it.
     // eslint-disable-next-line react-hooks/set-state-in-effect
+    setBeloved(false);
     setGallery(null);
     setCamera(null);
     setAudioOpen(false);
     setViewing(null);
-  }, [asksPrivate, addressKey]);
+  }, [belovedAsk.private, addressKey]);
   // An old shortcut (`/family?chat=<token>`, made before shortcuts said
   // `&private=1`) asks for the chat itself too. Nothing about the address
   // changes when the chat is already selected, so the panel counts these taps
@@ -466,11 +488,26 @@ function UnlockedChat({ partnerName, partner, token, conversation, messages, ope
     const seq = focusSeq ?? 0;
     if (seq === focusSeen.current) return;
     focusSeen.current = seq;
+    setBeloved(false);
     setGallery(null);
     setCamera(null);
     setAudioOpen(false);
     setViewing(null);
   }, [focusSeq]);
+  // A notice names a section: open Beloved there, or move an open one to it.
+  // A shortcut that asks for the chat itself (`?private=1`) is not a request
+  // for Beloved, so it wins even when it also carries a section.
+  useEffect(() => {
+    if (belovedAsk.private || !belovedAsk.tab || !belovedAllowed) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setBelovedTabWanted(belovedAsk.tab);
+    setBelovedTabSeq((n) => n + 1);
+    setBeloved(true);
+  }, [belovedAsk.tab, belovedAsk.private, belovedAllowed, addressKey]);
+  useEffect(() => {
+    // Whatever arrives while Beloved is open is seen there.
+    if (beloved && belovedAllowed) markSeen();
+  }, [beloved, belovedAllowed, markSeen]);
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   // Link previews made while writing (null: none could be made), the one being made, and the ones dropped with the X.
@@ -1191,6 +1228,30 @@ function UnlockedChat({ partnerName, partner, token, conversation, messages, ope
             <span className="hidden sm:inline">{nudgeSent ? 'Nudged' : 'Nudge'}</span>
           </button>
         )}
+        {belovedAllowed && (
+          <button
+            type="button"
+            onClick={() => setBeloved(true)}
+            aria-label={love.unseen ? `Beloved, ${love.unseen} new from ${partnerName}` : 'Beloved'}
+            title={love.unseen ? `${love.unseen} new from ${partnerName}` : 'Beloved'}
+            data-testid="private-beloved-open"
+            className="relative flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-xl px-2 text-xs font-semibold text-rose-100 hover:bg-rose-400/10"
+          >
+            <Lily size={15} /> <span className="hidden sm:inline">Beloved</span>
+            {love.unseen > 0 && (
+              <span
+                className="pointer-events-none absolute right-0.5 top-0.5 flex items-center"
+                data-testid="private-love-indicator"
+                aria-hidden
+              >
+                <Heart size={16} className="fill-rose-500 text-rose-400 drop-shadow motion-safe:animate-[nudge-beat_1.6s_ease-in-out_infinite]" />
+                <span className="absolute inset-0 flex items-center justify-center pb-px text-[9px] font-bold leading-none text-white">
+                  {love.unseen > 9 ? '9+' : love.unseen}
+                </span>
+              </span>
+            )}
+          </button>
+        )}
         <button
           type="button"
           onClick={() => setGallery({})}
@@ -1603,6 +1664,16 @@ function UnlockedChat({ partnerName, partner, token, conversation, messages, ope
           onClose={() => setGallery(null)}
           onChanged={onChanged}
           onDelete={removeById}
+        />
+      )}
+      {beloved && belovedAllowed && (
+        <BelovedPage
+          token={token}
+          vault={vault}
+          initialTab={belovedTabWanted}
+          initialTabSeq={belovedTabSeq}
+          onClose={() => { setBeloved(false); setBelovedTabWanted(null); }}
+          onAddToHome={onAddBelovedToHome}
         />
       )}
       {pickGate.element}

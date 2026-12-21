@@ -84,7 +84,7 @@ describe('finding your way around Beloved', () => {
   it('opens on the couple, with a bar of named sections at the bottom', () => {
     open();
     expect(screen.getByTestId('beloved-home')).toBeTruthy();
-    for (const tab of ['home', 'days', 'today', 'notes', 'dates', 'justus']) {
+    for (const tab of ['home', 'chat', 'days', 'today', 'notes', 'dates', 'justus']) {
       expect(screen.getByTestId(`beloved-tab-${tab}`)).toBeTruthy();
     }
     expect(screen.getByTestId('beloved-tab-notes').textContent).toContain('Notes');
@@ -152,10 +152,10 @@ describe('finding your way around Beloved', () => {
     expect(screen.getByTestId('beloved-tab-notes').getAttribute('aria-current')).toBe('page');
   });
 
-  it('has a way back that says what it does', () => {
+  it('has a way back to the chat that says what it does', () => {
     const { onClose } = open();
     const back = screen.getByTestId('beloved-back');
-    expect(back.getAttribute('aria-label')).toBe('Back');
+    expect(back.getAttribute('aria-label')).toBe('Back to Private Chat');
     fireEvent.click(back);
     expect(onClose).toHaveBeenCalled();
   });
