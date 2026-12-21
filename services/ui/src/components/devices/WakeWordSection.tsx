@@ -29,20 +29,20 @@ export default function WakeWordSection({
   // What the hub read back after the last change: shown until the device page refreshes with the same value,
   // so a toggle keeps the state the Echo really has instead of flipping back to the old one.
   const [confirmed, setConfirmed] = useState<string[] | null>(null);
+  const [prevEntryId, setPrevEntryId] = useState(entryId);
+  if (entryId !== prevEntryId) {
+    setPrevEntryId(entryId);
+    setConfirmed(null);
+    setSaveError(null);
+  }
   const wanted = Array.isArray(info?.models?.attributes?.wanted)
     ? (info!.models!.attributes!.wanted as unknown[]).filter((v): v is string => typeof v === 'string')
     : [];
-  const chosen = confirmed ?? wanted;
-
-  useEffect(() => { setConfirmed(null); setSaveError(null); }, [entryId]);
-  // Once the device page reports the value the hub read back, that is the live source again. Keyed on the
-  // ids themselves because `wanted` is a fresh array every render.
-  const wantedKey = wanted.join(',');
-  useEffect(() => {
-    if (!confirmed) return;
-    setConfirmed((now) => (now && now.length === wanted.length && now.every((m) => wanted.includes(m)) ? null : now));
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- wantedKey is the identity that matters
-  }, [wantedKey]);
+  // Once the device page reports the value the hub read back, that is the live source again.
+  const effectiveConfirmed = (confirmed && confirmed.length === wanted.length && confirmed.every((m) => wanted.includes(m)))
+    ? null
+    : confirmed;
+  const chosen = effectiveConfirmed ?? wanted;
 
   useEffect(() => {
     if (!entryId || !hasInfo) return;
