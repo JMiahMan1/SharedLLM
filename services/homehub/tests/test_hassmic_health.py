@@ -6,6 +6,7 @@ reads is present, so a test never speaks to an Echo. Values are made up (an addr
 """
 from __future__ import annotations
 
+import asyncio
 import pathlib
 import tempfile
 from typing import Any
@@ -548,3 +549,88 @@ def json_of(value: Any) -> str:
     import json
 
     return json.dumps(value, default=str)
+
+
+
+class _FakeStore:
+    def __init__(self) -> None:
+        self.data: dict[str, Any] = {}
+
+    def get_kv(self, key: str, default: Any = None) -> Any:
+        return self.data.get(key, default)
+
+    def set_kv(self, key: str, value: Any) -> None:
+        self.data[key] = value
+
+
+def test_maybe_notify_dedupes_concurrent_same_entry_episode():
+    hub, _dev, _driver, _manager = _hub_with_echo()
+    hub.store = _FakeStore()
+
+    calls: list[dict[str, Any]] = []
+
+    async def notifier(payload: dict[str, Any]) -> None:
+        calls.append(payload)
+        await asyncio.sleep(0)  # yield so the other task can try to run
+
+    snap = {
+        "entry_id": ENTRY_ID,
+        "name": "Echo Kitchen",
+        "severity": "degraded",
+        "reasons": ["The microphone is not hearing."],
+        "restarts": {"last": {"at": "2026-01-01T00:00:00Z"}},
+    }
+
+    async def go() -> tuple[bool, bool]:
+        r1, r2 = await asyncio.gather(
+            hassmic_health.maybe_notify(hub, snap, notifier=notifier, now=1000.0),
+            hassmic_health.maybe_notify(hub, snap, notifier=notifier, now=1000.0),
+        )
+        return r1, r2
+
+    r1, r2 = asyncio.run(go())
+    assert sorted([r1, r2]) == [False, True]
+    assert len(calls) == 1
+    doc = hub.store.get_kv(hassmic_health.NOTICE_KV_KEY, {})
+    assert ENTRY_ID in doc
+
+
+def test_maybe_notify_concurrent_different_entries_do_not_clobber():
+    hub, _dev, _driver, _manager = _hub_with_echo()
+    hub.store = _FakeStore()
+
+    calls: list[dict[str, Any]] = []
+
+    async def notifier(payload: dict[str, Any]) -> None:
+        calls.append(payload)
+        await asyncio.sleep(0)
+
+    snap_a = {
+        "entry_id": "echo-a",
+        "name": "Echo A",
+        "severity": "degraded",
+        "reasons": ["The microphone is not hearing."],
+        "restarts": {"last": {"at": "2026-01-01T00:00:00Z"}},
+    }
+    snap_b = {
+        "entry_id": "echo-b",
+        "name": "Echo B",
+        "severity": "offline",
+        "reasons": ["It is not connected."],
+        "restarts": {"last": {"at": "2026-01-02T00:00:00Z"}},
+    }
+
+    async def go() -> tuple[bool, bool]:
+        r1, r2 = await asyncio.gather(
+            hassmic_health.maybe_notify(hub, snap_a, notifier=notifier, now=1000.0),
+            hassmic_health.maybe_notify(hub, snap_b, notifier=notifier, now=1000.0),
+        )
+        return r1, r2
+
+    r1, r2 = asyncio.run(go())
+    assert (r1, r2) == (True, True)
+    assert len(calls) == 2
+    doc = hub.store.get_kv(hassmic_health.NOTICE_KV_KEY, {})
+    assert set(doc.keys()) == {"echo-a", "echo-b"}
+    assert doc["echo-a"]["severity"] == "degraded"
+    assert doc["echo-b"]["severity"] == "offline"
