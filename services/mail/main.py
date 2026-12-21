@@ -73,17 +73,6 @@ def _user(request: Request) -> str:
     return user
 
 
-def _adapter_for(username: str) -> tuple[MailProviderAdapter, object]:
-    """The provider adapter for one request (or the test double), plus its config.
-
-    Identity is only asked when no adapter was injected for testing.
-    """
-    injected = app.state.adapter
-    if injected is not None:
-        return injected
-    return None, None
-
-
 async def _adapter_or_none(username: str) -> tuple[MailProviderAdapter | None, object]:
     """Resolve the caller's mailbox through Identity, or None when unlinked."""
     if app.state.adapter is not None:
