@@ -241,7 +241,7 @@ describe('WorkspaceCuratorPanel', () => {
     });
     fireEvent.click(screen.getByText('job_b'));
 
-    // Switching jobs remounts the artifacts panel (loading → loaded), so the
+    // Switching jobs remounts the artifacts panel (loading -> loaded), so the
     // comment textarea re-appears after the reload; wait for it.
     const commentBox = await screen.findByPlaceholderText('What changed, what needs review, or what the operator should know') as HTMLTextAreaElement;
     await waitFor(() => expect(commentBox.value).toBe(''));
