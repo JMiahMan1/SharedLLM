@@ -133,6 +133,8 @@ ANNOUNCE_TIMEOUT_S = 120.0
 JARVIS_GUARD_S = 5.0
 #: How long a start_conversation's question is remembered for the run it starts.
 PENDING_CONTEXT_S = 60.0
+#: How long a repeated start's audio port stays open to drop what the node sends to it.
+DUPLICATE_AUDIO_S = 30.0
 #: After a whole reply is handed over, the node still has to fetch it before it plays.
 PLAYBACK_FETCH_S = 1.0
 #: The whispered volume is put back this long after the reply should have finished playing.
@@ -812,6 +814,22 @@ async def ask_jarvis(settings: VoiceSettings, text: str, context: dict[str, Any]
 OnSentence = Callable[[str, str | None], Awaitable[None]]
 
 
+def _spoken_words(text: str) -> list[str]:
+    """The words of ``text`` for comparing what was said: lower-cased, punctuation stripped."""
+    return [w for token in (text or "").split() if (w := "".join(c for c in token.lower() if c.isalnum()))]
+
+
+def _already_said(text: str, spoken: list[str]) -> bool:
+    """True when every word of ``text`` was already spoken, in order, as one run of them."""
+    words = _spoken_words(text)
+    if not words:
+        return False
+    said = [w for s in spoken for w in _spoken_words(s)]
+    if len(words) > len(said):
+        return False
+    return any(said[i:i + len(words)] == words for i in range(len(said) - len(words) + 1))
+
+
 async def read_speech_stream(lines: Any, on_sentence: OnSentence) -> Reply:
     """A ``speech_stream`` answer (NDJSON lines, as bytes or text): each sentence to ``on_sentence``.
 
@@ -822,6 +840,7 @@ async def read_speech_stream(lines: Any, on_sentence: OnSentence) -> Reply:
     content: list[str] = []
     voice: str | None = None
     streamed = 0
+    said: set[str] = set()  # sentences this stream already gave: the same sentence twice is said once
     async for raw in lines:
         line = raw.decode(errors="replace") if isinstance(raw, bytes) else str(raw)
         line = line.strip()
@@ -840,6 +859,10 @@ async def read_speech_stream(lines: Any, on_sentence: OnSentence) -> Reply:
             raise PipelineError("intent-failed", f"Jarvis could not answer: {obj['error']}")
         text = chat_reply_text(obj) or ""
         if obj.get("speech") and text:
+            key = "".join(c for c in text.lower() if c.isalnum())
+            if key in said:
+                continue  # a sentence already given (an old gateway, a re-sent chunk): say it once
+            said.add(key)
             streamed += 1
             await on_sentence(text, voice)
             continue
@@ -1297,6 +1320,9 @@ class _StreamSpeaker:
         self.node_url = ""
         self.default_voice: str | None = None
         self.sentences = 0  # given by the gateway (the rest at the end is not counted)
+        #: The gateway's sentences as given, in order (the rest at the end is not added): what the
+        #: stream has already been told to say, so the rest cannot say it again.
+        self.spoken_texts: list[str] = []
         self._queue: asyncio.Queue[tuple[str, str | None] | None] = asyncio.Queue()
         self._started = False  # the node was told to play the stream (holding phrase or reply)
         self._play_t0 = 0.0  # when it was told (to keep the music only a little ahead of playback)
@@ -1461,6 +1487,7 @@ class _StreamSpeaker:
             self._task.result()  # synthesis already failed: say so now, not after the whole answer
         if self.run.reply_mode is None:
             self.sentences += 1
+            self.spoken_texts.append(text)
         await self._queue.put((text, voice or self.default_voice))
 
     async def _work(self) -> None:
@@ -1495,6 +1522,11 @@ class _StreamSpeaker:
             self._task.cancel()
             with contextlib.suppress(asyncio.CancelledError, Exception):
                 await self._task
+        while not self._queue.empty():  # an abort ends the answer: nothing queued is synthesized or played
+            try:
+                self._queue.get_nowait()
+            except asyncio.QueueEmpty:
+                break
         self.stream.close()
 
 
@@ -1962,6 +1994,15 @@ class SatelliteVoice:
     # -- the node's requests ------------------------------------------------------------
     async def _handle_start(self, conversation_id: str, flags: int, audio_settings: Any,
                             wake_word_phrase: str | None, *_: Any) -> int | None:
+        running, task = self._run, self._task
+        if (running is not None and conversation_id and running.conversation_id == conversation_id
+                and not running.aborted and task is not None and not task.done()):
+            # The wake event arrived twice for one conversation (the node retried it, two detectors
+            # fired together): the run already under way keeps answering it, and this start gets a
+            # port whose audio is dropped, so the same question is not answered twice.
+            self.log.info("voice satellite %s: a repeated start of run %s (%s) was ignored",
+                          self.name, running.id, conversation_id)
+            return await self._drain_port()
         self._cancel_run("a new run started")
         run = Run(id=secrets.token_hex(4), conversation_id=conversation_id or secrets.token_hex(8),
                   wake_word=wake_word_phrase, follow_up=self._is_follow_up(conversation_id))
@@ -1990,6 +2031,11 @@ class SatelliteVoice:
                 and now - continued[1] <= FOLLOW_UP_WINDOW_S)
 
     async def _open_udp(self, queue: asyncio.Queue) -> int:
+        transport, proto = await self._udp_endpoint(queue)
+        self._udp, self._udp_proto = transport, proto
+        return int(transport.get_extra_info("sockname")[1])
+
+    async def _udp_endpoint(self, queue: asyncio.Queue) -> tuple[Any, Any]:
         allowed = None
         with contextlib.suppress(OSError):
             import socket
@@ -1998,10 +2044,37 @@ class SatelliteVoice:
         if allowed is None:
             self.log.warning("voice satellite %s: %s did not resolve; accepting the run's audio from the first "
                              "sender", self.name, self.driver.host)
-        transport, proto = await asyncio.get_running_loop().create_datagram_endpoint(
+        return await asyncio.get_running_loop().create_datagram_endpoint(
             lambda: _UDPAudio(queue, allowed), local_addr=("0.0.0.0", 0))
-        self._udp, self._udp_proto = transport, proto
+
+    async def _drain_port(self) -> int | None:
+        """A UDP port whose audio is read and dropped: for a repeated start that must not feed the run
+        already answering. An API-audio satellite gets 0: its audio arrives as events, which belong to
+        the run under way (the node's protocol carries no run id to tell the two apart)."""
+        if self.flags & int(VoiceAssistantFeature.API_AUDIO):
+            return 0
+        queue: asyncio.Queue = asyncio.Queue()
+        try:
+            transport, _ = await self._udp_endpoint(queue)
+        except OSError as exc:
+            self.log.error("voice satellite %s: could not open a UDP port for the repeated start: %s",
+                           self.name, exc)
+            return None
+        task = asyncio.create_task(self._drop_audio(queue, transport), name=f"voice:{self.name}:drain")
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
         return int(transport.get_extra_info("sockname")[1])
+
+    async def _drop_audio(self, queue: asyncio.Queue, transport: Any) -> None:
+        """Read a repeated start's audio and drop it for a little while, then close its port."""
+        try:
+            async with asyncio.timeout(DUPLICATE_AUDIO_S):
+                while True:
+                    await queue.get()
+        except TimeoutError:
+            pass
+        finally:
+            transport.close()
 
     async def _handle_stop(self, abort: bool) -> None:
         run = self._run
@@ -2244,6 +2317,13 @@ class SatelliteVoice:
         rest = getattr(reply, "rest", None)
         if not speaker.sentences and not rest:
             rest = str(reply)  # only the holding phrase is in the stream: the whole answer follows it
+        if rest and speaker.spoken_texts and _already_said(str(rest), speaker.spoken_texts):
+            # A gateway that streamed the sentences and then sent the answer back as the rest (an
+            # older one does when the answer was cleaned after streaming): every word was spoken
+            # already, and saying it again is the repetition this guards against.
+            self.log.info("voice satellite %s: run %s: the rest was already spoken; not saying it twice",
+                          self.name, run.id)
+            rest = ""
         if rest:
             voice = getattr(reply, "voice", None)
             wtv = None
@@ -2619,6 +2699,9 @@ class SatelliteVoice:
             "area_id": area_id, "area": area,
             "conversation_id": run.conversation_id,
             "wake_word": run.wake_word,
+            # One run, one answer: the gateway joins a repeated request for this run to the job
+            # already answering it, instead of running the model twice for the same turn.
+            "run_id": run.id,
         }
         # "Play music" with no device named plays here, on the satellite's own speaker (gateway fast path).
         player = self.own_media_player()

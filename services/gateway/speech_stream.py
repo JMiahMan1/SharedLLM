@@ -17,9 +17,10 @@ between the model and the stream and lets through only what can be said safely:
 * nothing at all for a turn on/off command, because ``honest_reply`` may still change that answer.
 
 Each new model call (after a tool ran, a retry, the closing turn) starts with a ``speech_turn`` marker.
-When the job ends, the chat handler compares the final answer with what was said since the last
-marker (``speech_rest``) and sends the rest, so the end of the answer, and any answer that differs from
-what was streamed, is still spoken whole, once.
+When the job ends, the chat handler compares the final answer with everything said in the job
+(``speech_rest``) and sends only what was not said, so the end of the answer is still spoken whole,
+once, and neither a retry that re-streams a sentence nor an answer cleaned after it went out says the
+same words twice.
 """
 from __future__ import annotations
 
@@ -75,6 +76,9 @@ class SpeechGate:
         #: music.") is not said: the orchestrator sends such an answer back to the model (NO_TOOL_NUDGE),
         #: and the hub would otherwise have spoken the false claim already.
         self.tool_called = False
+        #: The words of every sentence already sent in this job: a retried model call re-streams what it
+        #: had written before it failed, and the satellite must not hear the same sentence twice.
+        self._emitted: set[str] = set()
 
     async def begin_turn(self) -> None:
         """A new model call: what it says replaces nothing already said, and starts unblocked."""
@@ -99,7 +103,7 @@ class SpeechGate:
         if tail and not self._blocked and (self.tool_called or not claims_action(tail)):
             sentences.append(tail)
         for sentence in sentences:
-            await self.emit({"type": "speech", "text": sentence})
+            await self._emit_sentence(sentence)
 
     async def feed(self, chunk: Any) -> None:
         """One streamed piece of the model's answer (the provider's ``chunk_callback``)."""
@@ -108,7 +112,15 @@ class SpeechGate:
             return
         self._buf += text
         for sentence in self._take():
-            await self.emit({"type": "speech", "text": sentence})
+            await self._emit_sentence(sentence)
+
+    async def _emit_sentence(self, sentence: str) -> None:
+        """One sentence to the hub, unless this job already said these exact words."""
+        key = "".join(w for w, _ in _words(sentence))
+        if not key or key in self._emitted:
+            return
+        self._emitted.add(key)
+        await self.emit({"type": "speech", "text": sentence})
 
     def _take(self) -> list[str]:
         buf = self._buf
@@ -170,21 +182,47 @@ def _words(text: str) -> list[tuple[str, int]]:
     return out
 
 
+def _overlap(words: list[tuple[str, int]], said: list[str]) -> tuple[int, int]:
+    """The longest run of ``words`` that also appears, word for word, in ``said``.
+
+    ``(start, end)`` indexes into ``words``, ``end`` exclusive; ``(0, 0)`` when no word is shared.
+    """
+    best_start, best_end = 0, 0
+    for i, (word, _) in enumerate(words):
+        if word not in said:
+            continue
+        j = said.index(word)
+        length = 1
+        while (i + length < len(words) and j + length < len(said)
+               and words[i + length][0] == said[j + length]):
+            length += 1
+        if length > best_end - best_start:
+            best_start, best_end = i, i + length
+    return best_start, best_end
+
+
 def speech_rest(reply: str, spoken: list[str]) -> str:
-    """What of ``reply`` is still to be said, after the sentences ``spoken`` in its turn.
+    """What of ``reply`` is still to be said, after the sentences ``spoken`` for it.
 
     The spoken sentences are matched word for word against the start of the reply (punctuation and
-    case ignored). When they are not its start (the answer was cleaned or replaced after streaming),
-    the whole reply is the rest: saying something twice beats leaving the answer out.
+    case ignored). When the reply only overlaps what was said further in -- a later turn restates an
+    earlier sentence, or the answer was cleaned or reworded after streaming -- the part after the
+    overlap is the rest, so nothing is said twice. When none of it was said before (the answer was
+    replaced), the whole reply is the rest: saying something twice beats leaving the answer out.
     """
     reply = (reply or "").strip()
     said = [w for s in spoken for w, _ in _words(s)]
     if not said:
         return reply
     words = _words(reply)
-    if len(words) < len(said) or [w for w, _ in words[:len(said)]] != said:
-        return reply
-    return reply[words[len(said) - 1][1]:].strip()
+    if not words:
+        return ""
+    if len(words) >= len(said) and [w for w, _ in words[:len(said)]] == said:
+        return reply[words[len(said) - 1][1]:].strip()
+    start, end = _overlap(words, said)
+    if end - start >= 4:
+        return reply[words[end - 1][1]:].strip().lstrip(",;: ")
+    return reply
 
 
 __all__ = ["MIN_CHARS", "SpeechGate", "speech_rest"]

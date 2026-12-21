@@ -28,6 +28,7 @@ from services.homehub.tests.test_voice_pipeline import (  # fixtures and stand-i
     make_driver,
     run_turn,
     settings_from_the_test,
+    speak_to,
 )
 from services.homehub.voice_pipeline import EnergyVAD, PipelineError, Reply, read_speech_stream
 
@@ -416,3 +417,150 @@ def test_the_stream_url_serves_the_reply_without_a_bearer(tmp_path, monkeypatch)
     _url2, empty = tts.open_stream()
     empty.close()
     assert client.get(_url2.split("8123", 1)[1]).status_code == 404
+
+
+# -- one run, one answer: no trigger, sentence or rest is answered twice ---------------------------------
+class OldGatewayBackends(StreamBackends):
+    """A gateway that streamed the sentences and then sent the whole answer back as the rest --
+    what ``speech_rest`` did before it learned what the job had already said."""
+
+    async def ask_stream(self, settings, text, context, on_sentence):
+        self.asked.append((text, context))
+        for s in self.sentences:
+            await on_sentence(s, "af_heart")
+            await asyncio.sleep(0.01)
+        out = Reply(self.whole or " ".join(self.sentences))
+        out.voice, out.streamed = "af_heart", len(self.sentences)
+        out.rest = str(out)  # the sentences are not its start: the old fallback says the answer twice
+        return out
+
+
+async def test_a_duplicate_sentence_in_the_stream_is_said_once():
+    """The same sentence twice in one stream (an old gateway, a re-sent chunk) is said once."""
+    said: list[str] = []
+
+    async def on_sentence(text, voice):
+        said.append(text)
+
+    reply = await read_speech_stream(_lines(
+        {"message": {"content": "It will be sunny tomorrow."}, "speech": True, "done": False},
+        {"message": {"content": "It will be sunny tomorrow."}, "speech": True, "done": False},
+        {"message": {"content": "Highs near seventy."}, "speech": True, "done": False},
+        {"done": True, "reply": "It will be sunny tomorrow. Highs near seventy.",
+         "speech_rest": "Highs near seventy."}), on_sentence)
+    assert said == ["It will be sunny tomorrow.", "Highs near seventy."]
+    assert reply.streamed == 2 and reply.rest == "Highs near seventy."
+
+
+async def test_an_old_gateway_rest_that_was_already_spoken_is_not_spoken_again(env, monkeypatch):
+    """The gateway streamed the sentences and then sent the answer back as the rest: every word was
+    spoken already, so the rest is dropped instead of repeated (an old gateway's fallback)."""
+    be = OldGatewayBackends(sentences=("Um, the meeting is at three, I think.",),
+                            whole="The meeting is at three.").install(monkeypatch)
+    _hub, drv = make_driver()
+    await drv.async_setup()
+    await run_turn(drv, drv._client, [_tone(0.6), _silence(1.0)])
+    assert be.synthesized == ["Um, the meeting is at three, I think."]  # the rest was said already: once
+    run = drv.voice.last_run
+    assert run.reply_mode == "stream" and run.outcome == "ok" and be.spoken == []
+    await drv.async_unload()
+
+
+async def test_an_old_gateway_rest_with_new_words_is_still_spoken(env, monkeypatch):
+    """The guard drops only what was said: a rest carrying words never spoken is still said, so an
+    answer is never left out."""
+    be = OldGatewayBackends(sentences=("Um, the meeting is at three, I think.",),
+                            whole="The meeting is at three. I will put it on your calendar.").install(monkeypatch)
+    _hub, drv = make_driver()
+    await drv.async_setup()
+    await run_turn(drv, drv._client, [_tone(0.6), _silence(1.0)])
+    assert be.synthesized == ["Um, the meeting is at three, I think.",
+                              "The meeting is at three. I will put it on your calendar."]
+    assert drv.voice.last_run.outcome == "ok"
+    await drv.async_unload()
+
+
+async def test_the_run_id_names_the_run_to_the_gateway(env, monkeypatch):
+    """Every ask names its run, so the gateway can join a repeated request for it to the job already
+    answering instead of running the model twice for the same turn."""
+    be = Backends(reply="It is sunny.").install(monkeypatch)
+    _hub, drv = make_driver()
+    await drv.async_setup()
+    await run_turn(drv, drv._client, [_tone(0.6), _silence(1.0)])
+    context = be.asked[0][1]
+    assert context["run_id"] == drv.voice.last_run.id and context["conversation_id"] == "conv-1"
+    await drv.async_unload()
+
+
+async def test_a_repeated_start_of_the_running_run_is_ignored(env, monkeypatch):
+    """The wake event twice for one conversation (the node retried it, two detectors fired together):
+    the run under way keeps answering and the repeat is dropped, not answered a second time."""
+    be = Backends(reply="It is sunny.").install(monkeypatch)
+    _hub, drv = make_driver()
+    await drv.async_setup()
+    client = drv._client
+    port = await client.handlers["start"]("conv-1", 0, SimpleNamespace(volume_multiplier=1.0), "Hey Jarvis")
+    assert port == 0
+    first = drv.voice._run
+    again = await client.handlers["start"]("conv-1", 0, SimpleNamespace(volume_multiplier=1.0), "Hey Jarvis")
+    assert again == 0  # API audio: the repeat gets no port of its own, and starts no second run
+    assert drv.voice._run is first and not first.aborted
+    task = drv.voice._task
+    await speak_to(client, [_tone(0.6), _silence(1.0)])
+    await client.handlers["stop"](False)
+    await asyncio.wait_for(task, 5)
+    assert drv.voice.runs == 1 and len(be.asked) == 1
+    assert client.kinds().count(E.VOICE_ASSISTANT_RUN_START) == 1
+    await drv.async_unload()
+
+
+async def test_a_start_of_another_conversation_still_replaces_the_run(env, monkeypatch):
+    """A new conversation is a new turn, even while a run is under way: the old run is cancelled and
+    finished (its audio dropped), and the new one answers."""
+    be = Backends(reply="It is sunny.").install(monkeypatch)
+    _hub, drv = make_driver()
+    await drv.async_setup()
+    client = drv._client
+    await client.handlers["start"]("conv-1", 0, SimpleNamespace(volume_multiplier=1.0), "Hey Jarvis")
+    first, first_task = drv.voice._run, drv.voice._task
+    await asyncio.sleep(0)  # the first run is listening
+    await client.handlers["start"]("conv-2", 0, SimpleNamespace(volume_multiplier=1.0), "Hey Jarvis")
+    second = drv.voice._run
+    assert second is not first and second.conversation_id == "conv-2" and first.conversation_id == "conv-1"
+    await speak_to(client, [_tone(0.6), _silence(1.0)])
+    await client.handlers["stop"](False)
+    await asyncio.gather(first_task, drv.voice._task, return_exceptions=True)
+    assert first.outcome == "cancelled" and "ended" in first.marks  # the replaced run was finished, not left running
+    assert len(be.asked) == 1 and drv.voice.runs == 2  # only the new conversation answered
+    await drv.async_unload()
+
+
+async def test_an_abort_clears_queued_sentences_and_closes_the_stream(env, monkeypatch):
+    """An abort (a new trigger, a reconnect, a timeout) ends the answer now: what was queued to be
+    synthesized is dropped, not spoken after the fact."""
+    be = StreamBackends()
+    entered, release = asyncio.Event(), asyncio.Event()
+    real_synth = be.synth
+
+    async def blocked(text, voice):
+        if not entered.is_set():
+            entered.set()
+            await release.wait()
+        return await real_synth(text, voice)
+
+    be.synth = blocked
+    be.install(monkeypatch)
+    _hub, drv = make_driver()
+    await drv.async_setup()
+    run = voice_pipeline.Run(id="aabbccdd", conversation_id="conv-9", wake_word="Hey Jarvis")
+    _url, stream = tts.open_stream()
+    speaker = voice_pipeline._StreamSpeaker(drv.voice, run, stream)
+    await speaker.say("The first sentence of the answer.", "af_heart")
+    await asyncio.wait_for(entered.wait(), 5)  # it is being synthesized
+    await speaker.say("The second sentence, queued behind it.", "af_heart")
+    await speaker.say("The third sentence, also queued.", "af_heart")
+    await speaker.abort()
+    assert speaker._queue.empty() and stream.closed  # nothing queued is spoken after an abort
+    assert be.synthesized == []
+    release.set()
+    await drv.async_unload()

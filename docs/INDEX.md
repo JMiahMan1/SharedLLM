@@ -69,6 +69,7 @@ edit it by hand.
 - `docs/ECHO_SATELLITES.md`: the ESPHome voice satellites: voice pipeline, drop-in and intercom, light ring, BLE, off-LAN tunnel, Sendspin pairing
 - `docs/ECHO_FLASHING.md`: flashing Echo devices (`scripts/echo_flash.sh`; model limits and bricking risks)
 - `docs/WAKE_WORD.md`: wake-word sensitivity, household wake models on the satellites, and the custom "Hey Jarvis" model plan (capture shipped, training not started)
+- `docs/VOICE_RUN_DEDUP.md`: run IDs and the answer-once guarantee — how a voice run is named, why a repeated trigger, retry, or cleaned answer never says the same words twice, and what each layer deduplicates
 - `docs/HA_OUTAGE.md`: what keeps working while the home hub is unreachable, how the fallbacks work, and what does not
 - `docs/JARVIS_HEAD.md`: the Jarvis Head face, drawn the same way on every surface (phone, wall tablet, watch, ESPHome OLED, tray)
 - `docs/PRIORITY_PREEMPTION.md`: announcement priority preemption of Raven missions (registry, pause/resume, scoring)

@@ -19,7 +19,7 @@ def _driver(entities):
 
 
 def _run():
-    return SimpleNamespace(conversation_id="conv-1", wake_word="Hey Jarvis", whispered=False)
+    return SimpleNamespace(id="aabbccdd", conversation_id="conv-1", wake_word="Hey Jarvis", whispered=False)
 
 
 async def test_the_satellites_own_speaker_is_in_the_context(env):  # noqa: F811
