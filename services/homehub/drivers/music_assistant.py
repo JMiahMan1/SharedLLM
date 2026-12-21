@@ -975,6 +975,13 @@ async def _ma_service(hub, call: ServiceCall) -> Any:
                     raise HubError("Source queue not specified and no active queue found.")
             await drv.cmd("player_queues/transfer", source_queue_id=source_qid, target_queue_id=pid,
                           auto_play=d.get("auto_play"))
+            # Whichever end of the transfer is a web player learns the other end's room as
+            # its last-played room (services/homehub/web_player_rooms.py); never a pinned one.
+            from services.homehub import web_player_rooms
+
+            source_eid = str(d.get("source_player") or "") or next(
+                (e.entity_id for e in hub.entities.values() if e.unique_id == source_qid), "")
+            web_player_rooms.record_transfer(hub, source_eid, ent.entity_id)
         else:
             raise ServiceNotFound(f"music_assistant.{s} is not supported")
     return None

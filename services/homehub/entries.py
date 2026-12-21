@@ -491,6 +491,12 @@ def update_device(runtime: Any, device_id: str, body: dict[str, Any]) -> dict[st
     hub.bus.fire("device_registry_updated", {"action": "update", "device_id": dev.id})
     if dev.area_id:
         propagate_inherited_area(hub, dev.id)
+    if "area_id" in body:
+        # A room given (or taken) by hand pins (or un-pins) this device's web players:
+        # playback inheritance never overwrites it again (services/homehub/web_player_rooms.py).
+        from services.homehub import web_player_rooms
+
+        web_player_rooms.note_manual_area(hub, dev)
     if "hidden" in body:
         duplicates.set_device_hidden(runtime, dev.id, body["hidden"])
     # Friendly names come from the device name: publish every entity again.
