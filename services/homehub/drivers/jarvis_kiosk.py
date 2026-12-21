@@ -127,6 +127,10 @@ class KioskConnection:
         # The area is a device-entry field, not a confirm_device info field.
         dev.area_id = self.area or None
         hub._save("device", dev)
+        if dev.area_id:
+            from services.homehub.core import propagate_inherited_area
+
+            propagate_inherited_area(hub, dev.id)
         # Re-confirm the device info as the kiosk's own on every (re)connect.
         driver.confirm_device(
             dev.id,

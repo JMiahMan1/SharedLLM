@@ -21,7 +21,7 @@ import logging
 import re
 from typing import Any
 
-from services.homehub.core import UNAVAILABLE, Area, ConfigEntry, DeviceEntry, HubError
+from services.homehub.core import UNAVAILABLE, Area, ConfigEntry, DeviceEntry, HubError, propagate_inherited_area
 from services.homehub.discovery import LABELS
 
 log = logging.getLogger("homehub.entries")
@@ -489,6 +489,8 @@ def update_device(runtime: Any, device_id: str, body: dict[str, Any]) -> dict[st
         dev.labels = labels
     runtime.store.save_device(dev)
     hub.bus.fire("device_registry_updated", {"action": "update", "device_id": dev.id})
+    if dev.area_id:
+        propagate_inherited_area(hub, dev.id)
     if "hidden" in body:
         duplicates.set_device_hidden(runtime, dev.id, body["hidden"])
     # Friendly names come from the device name: publish every entity again.

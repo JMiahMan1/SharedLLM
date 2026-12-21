@@ -262,3 +262,105 @@ async def test_an_integrations_own_setup_fields_can_be_changed_after_setup(env):
     # what identifies a paired device or account is not offered
     matter = ConfigEntry("m1", "matter", "Matter", {"url": "ws://192.0.2.5:5580/ws"})
     assert not {"code", "method"} & {f["key"] for f in entries.reconfigure_fields(matter, hub)}
+
+
+def test_child_device_inherits_area_when_parent_room_is_updated(env):
+    """A via_device_id child with no room follows its parent when the parent is assigned a room."""
+    hub, store, rt = env
+    # d-br (bridge, no area) has child d-l1 (lamp, no area, via d-br) in the fixture.
+    assert hub.devices["d-br"].area_id is None
+    assert hub.devices["d-l1"].area_id is None
+
+    entries.update_device(rt, "d-br", {"area_id": "Den"})
+    assert hub.devices["d-br"].area_id == "den"
+    assert hub.devices["d-l1"].area_id == "den"  # inherited from parent
+    saved = {d.id: d for d in store.load_devices()}
+    assert saved["d-l1"].area_id == "den"
+
+
+def test_manual_child_area_not_overwritten_by_parent_update(env):
+    """An explicit manual room on a child device is preserved when the parent room changes."""
+    hub, store, rt = env
+    entries.update_device(rt, "d-l1", {"area_id": "Porch"})
+    assert hub.devices["d-l1"].area_id == "porch"
+
+    entries.update_device(rt, "d-br", {"area_id": "Den"})
+    assert hub.devices["d-br"].area_id == "den"
+    assert hub.devices["d-l1"].area_id == "porch"  # explicit manual override preserved
+    saved = {d.id: d for d in store.load_devices()}
+    assert saved["d-l1"].area_id == "porch"
+
+
+async def test_child_device_inherits_parent_area_on_initial_registration(env):
+    """A device registered with via_device_id and no explicit area inherits its parent's room."""
+    hub, store, rt = env
+    from services.homehub.flows import Plan, commit
+
+    entries.update_device(rt, "d-br", {"area_id": "Den"})
+    assert hub.devices["d-br"].area_id == "den"
+
+    entry = hub.config_entries["hk1"]
+    plan = Plan(hub, entry, new_entry=False)
+    plan.add_device("New Lamp", identifiers=[["homekit_controller:accessory-id", "1A:2B:aid:99"]],
+                    via_device_id="d-br")
+    await commit(rt, plan, restart=False)
+
+    child = next(d for d in hub.devices.values() if d.name == "New Lamp")
+    assert child.area_id == "den"
+    saved = {d.id: d for d in store.load_devices()}
+    assert saved[child.id].area_id == "den"
+
+
+def test_twin_device_inherits_area_when_connections_match_primary(env):
+    """A device sharing a connection with a roomed primary twin inherits that room (registration)."""
+    hub, store, _rt = env
+    primary = DeviceEntry("d-primary", name="Echo Dot", area_id="den", config_entries=["tv1"],
+                          connections=[["mac", "aa:bb:cc:dd:ee:01"]])
+    hub.devices["d-primary"] = primary
+    store.save_device(primary)
+
+    twin = DeviceEntry("d-twin", name="Echo Dot Satellite", config_entries=["rl1"])
+    hub.devices["d-twin"] = twin
+    store.save_device(twin)
+
+    # Confirming the same MAC (same hardware) links the twin; it should inherit the room.
+    hub.confirm_device("d-twin", connections=[["mac", "aa:bb:cc:dd:ee:01"]])
+    assert hub.devices["d-twin"].area_id == "den"
+    saved = {d.id: d for d in store.load_devices()}
+    assert saved["d-twin"].area_id == "den"
+
+
+def test_primary_twin_area_update_propagates_to_unroomed_twin(env):
+    """When a primary device gets a room, unroomed twin devices sharing its connection inherit it."""
+    hub, store, rt = env
+    primary = DeviceEntry("d-primary", name="Echo Dot", area_id=None, config_entries=["tv1"],
+                          connections=[["mac", "aa:bb:cc:dd:ee:01"]])
+    twin = DeviceEntry("d-twin", name="Echo Dot Satellite", area_id=None, config_entries=["rl1"],
+                       connections=[["mac", "aa:bb:cc:dd:ee:01"]])
+    hub.devices["d-primary"] = primary
+    hub.devices["d-twin"] = twin
+    store.save_device(primary)
+    store.save_device(twin)
+
+    entries.update_device(rt, "d-primary", {"area_id": "Den"})
+    assert hub.devices["d-primary"].area_id == "den"
+    assert hub.devices["d-twin"].area_id == "den"
+    saved = {d.id: d for d in store.load_devices()}
+    assert saved["d-twin"].area_id == "den"
+
+
+def test_twin_manual_area_not_overwritten_by_primary_update(env):
+    """An explicit manual room on a twin device is preserved when the primary room changes."""
+    hub, store, rt = env
+    primary = DeviceEntry("d-primary", name="Echo Dot", area_id=None, config_entries=["tv1"],
+                          connections=[["mac", "aa:bb:cc:dd:ee:01"]])
+    twin = DeviceEntry("d-twin", name="Echo Dot Satellite", area_id="porch", config_entries=["rl1"],
+                       connections=[["mac", "aa:bb:cc:dd:ee:01"]])
+    hub.devices["d-primary"] = primary
+    hub.devices["d-twin"] = twin
+    store.save_device(primary)
+    store.save_device(twin)
+
+    entries.update_device(rt, "d-primary", {"area_id": "Den"})
+    assert hub.devices["d-primary"].area_id == "den"
+    assert hub.devices["d-twin"].area_id == "porch"  # explicit manual override preserved
