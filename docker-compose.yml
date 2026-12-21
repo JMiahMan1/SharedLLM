@@ -892,6 +892,46 @@ services:
       retries: 5
       start_period: 10s
 
+  # Mail: one person's mailbox, read-only (Phase 1). Every request resolves the
+  # caller's own linked MailCow account through Identity; no credentials or
+  # server addresses are stored in this service. Port 8013 is internal to the
+  # compose network - the gateway is the only caller.
+  mail:
+    image: ghcr.io/jmiahman1/sharedllm-mail:latest
+    build:
+      context: .
+      dockerfile: services/mail/Dockerfile
+      args:
+        - GIT_SHA=${GIT_SHA:-unknown}
+        - BUILD_DATE=${BUILD_DATE:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}
+        - SERVICE_NAME=${SERVICE_NAME:-unknown}
+    container_name: sharedllm_mail
+    labels:
+      sharedllm.health: "8013/health"
+    restart: unless-stopped
+    mem_limit: 256m
+    user: "${PUID}:${PGID}"
+    env_file:
+      - .env
+    environment:
+      - HOME=/tmp
+      - INTERNAL_SECRET=${INTERNAL_SECRET}
+      - NETWORK_MODE=bridge
+      - IDENTITY_SVC_URL=${BRIDGE_IDENTITY_SVC_URL}
+      - TZ=${TZ:?TZ must name the household time zone in .env, e.g. America/Denver}
+    dns:
+      - 1.1.1.1
+      - 8.8.8.8
+      - 172.27.0.254
+    networks:
+      - sharedllm
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8013/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+
   # Road network for snapping trip routes to roads (services/geo/map_match.py).
   # Built with its map data by .github/workflows/osrm-map.yml (regions in
   # osrm/regions.txt) and pulled here. Self-hosted so the family's locations
