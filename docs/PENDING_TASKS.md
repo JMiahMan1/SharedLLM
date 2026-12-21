@@ -146,6 +146,49 @@ microWakeWord training on the quiet-window GPU, honest evaluation (held-out
 real clips), and serving the `.tflite` to satellites + phone. Depends on:
 captured positives/negatives. Owner: gateway + training box.
 
+### Video chat UI overhaul, camera switching, and call reliability (ui + gateway + coturn + Android)
+
+Hold until after the Alpaca Curator deploy; then queue as a high-priority
+backlog project. Learn from best-in-class video calling apps (FaceTime, Signal,
+Google Meet, WhatsApp) and fix the live production issues captured from
+2026-12-21 cellular-to-home video call logs:
+
+- **Camera switching & device controls:** Add one-tap front/rear camera flip
+  (`facingMode` + `enumerateDevices` + `sender.replaceTrack` with clean track
+  stop/restart and mirrored front-cam / unmirrored rear-cam preview), multi-
+  camera / microphone / speaker-output selector, and smooth audio-only/video
+  toggle without dropping peers.
+- **Modern full-screen video call interface:** Full-bleed responsive remote
+  video stage, draggable/snap-to-corner Picture-in-Picture self-view (collapsible
+  or swappable with remote stage on tap), auto-hiding frosted floating bottom
+  control bar (tap video to show/hide), live call timer, connection quality
+  indicator (RTT / packet loss / relay vs direct ICE badge via `getStats()`),
+  pin/spotlight speaker for multi-person family calls, and graceful
+  reconnecting banner.
+- **Live issues found in 2026-12-21 call logs (`sharedllm_gateway` + `sharedllm_coturn`):**
+  1. **Android 17 / `targetSDK=36` background microphone FGS crash:** On
+     incoming call/drop-in, Android threw `SecurityException: Starting FGS with
+     type microphone ... requires FOREGROUND_SERVICE_MICROPHONE and
+     RECORD_AUDIO` (`microphone_refused`), causing a 15-second auto-connect
+     timeout (`did not connect by itself within 15 s`) until the user manually
+     opened the app. Fix by using `FOREGROUND_SERVICE_TYPE_PHONE_CALL` /
+     full-screen incoming-call intent to bring the Activity to foreground before
+     starting mic/camera capture, and verifying runtime permissions cleanly.
+  2. **Coturn denying home LAN peer IPs on cellular-to-home calls:** Every
+     cellular-to-Wi-Fi call logged repeated `coturn` errors (`peer IP ... denied
+     in the range 192.168.0.0-192.168.255.255`), forcing slow ICE convergence /
+     double-relay. Audit `coturn` peer-IP policy and WebRTC ICE candidate
+     handling so cellular-to-LAN calls negotiate cleanly without exposing
+     sensitive internal services.
+  3. **Call teardown & WebView reload friction:** When one caller hung up, the
+     other device lingered alone for 15s; joining an answered call triggered a
+     WebView reload with heavy unrelated background API fetches (`/api/entities`,
+     `/api/communication/talk/conversations`, `/api/app-updates/version`) during
+     WebRTC negotiation; and caller/callee room labels mismatched (`Family call`
+     vs `Private chat`).
+
+Owner: ui + gateway + Android + coturn.
+
 ## P1 — family, faith, marriage, kids
 
 ### Jarvis OS: local-first apps, shared family brain, and collaboration suite (Android + gateway + ui + new services)
