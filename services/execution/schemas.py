@@ -444,6 +444,7 @@ class AnnouncementRequest(BaseRequest):
     tts_engine: Literal["kokoro", "piper"] | None = "kokoro"
     storybook: bool = False
     save_path: str | None = Field(None, description="Optional path in Nextcloud to save the announcement audio")
+    emergency_bypass: bool = Field(False, description="When true, the announcement plays even in quiet hours (safety alerts)")
 
 
 

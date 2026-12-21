@@ -2007,17 +2007,16 @@ async def fetch_alerts(loc: dict, *, provider: str = "nws", client=None) -> list
 
 
 def in_quiet_hours(now: float | None = None, tz=None) -> bool:
-    """Household quiet hours: 10 PM to 7 AM local (docs/WEATHER.md)."""
-    from services.common import household_tz
+    """Household quiet hours: the shared quiet-hours rule (docs/WEATHER.md).
 
-    now = now if now is not None else time.time()
-    try:
-        zone = tz or household_tz.zoneinfo()
-        hour = datetime.fromtimestamp(now, zone).hour
-    except Exception as e:
-        log.info(f"[weather] quiet hours unknown: {type(e).__name__}: {e}")
-        return False
-    return hour >= 22 or hour < 7
+    Reads the household window (and any per-person/per-room override) from
+    Identity settings via :mod:`services.common.quiet_hours`, defaulting to
+    10 PM to 7 AM. Extreme warnings still pass through in quiet hours via
+    :func:`visible_alerts` (the emergency bypass for safety alerts).
+    """
+    from services.common import quiet_hours
+
+    return quiet_hours.is_quiet_hours(now=now, tz=tz)
 
 
 def visible_alerts(alerts: list[dict], now: float, tz=None) -> list[dict]:
