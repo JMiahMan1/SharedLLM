@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { apiClient } from '../../services/api';
 import { errorText } from '../../lib/errorText';
-import type { CalibrationSession, WakeCalibrationData } from '../../lib/wakeWord';
+import type { CalibrationModel, CalibrationSession, WakeCalibrationData } from '../../lib/wakeWord';
 import { detectionTime, parseDetection, probabilityText } from '../../lib/wakeWord';
 
 const BTN = 'inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] px-3 text-sm text-slate-200 hover:bg-white/10 disabled:opacity-50';
@@ -16,6 +16,18 @@ function detectionRows(raw: unknown[]) {
 
 function pairText(p: { cutoff: number; window: number } | null): string | null {
   return p ? `cutoff ${p.cutoff.toFixed(2)}, window ${p.window}` : null;
+}
+
+/**
+ * The pair the Echo reports for a model right now, or null when either half is missing. A half the Echo does
+ * not report is unknown, never 0 -- rendering "cutoff 0.00, window 0" would invent tuning the model never had.
+ */
+function currentPairText(p: CalibrationModel['current']): string | null {
+  const cutoff = p?.cutoff;
+  const window = p?.window;
+  if (typeof cutoff !== 'number' || typeof window !== 'number') return null;
+  if (!Number.isFinite(cutoff) || !Number.isFinite(window)) return null;
+  return pairText({ cutoff, window });
 }
 
 /**
@@ -197,7 +209,7 @@ export default function WakeCalibration({ entryId }: { entryId?: string | null }
       {cal.models.length > 0 && (
         <ul className="space-y-1" data-testid="wake-calibration-models">
           {cal.models.map((m) => {
-            const current = m.current ? pairText({ cutoff: m.current.cutoff ?? 0, window: m.current.window ?? 0 }) : null;
+            const current = currentPairText(m.current);
             const previews = m.previews
               ? Object.entries(m.previews)
                 .filter(([level]) => sensitivity?.level == null || level !== sensitivity.level)
