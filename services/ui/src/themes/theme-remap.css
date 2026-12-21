@@ -196,7 +196,9 @@
 [data-site-theme-active] .border-emerald-300\/20 { border-color: color-mix(in srgb, var(--site-accent) 30%, transparent) !important; }
 [data-site-theme-active] .border-emerald-300\/30 { border-color: color-mix(in srgb, var(--site-accent) 30%, transparent) !important; }
 [data-site-theme-active] .border-emerald-300\/60 { border-color: color-mix(in srgb, var(--site-accent) 60%, transparent) !important; }
+[data-site-theme-active] .border-emerald-400\/15 { border-color: color-mix(in srgb, var(--site-accent) 30%, transparent) !important; }
 [data-site-theme-active] .border-emerald-400\/20 { border-color: color-mix(in srgb, var(--site-accent) 30%, transparent) !important; }
+[data-site-theme-active] .border-emerald-400\/25 { border-color: color-mix(in srgb, var(--site-accent) 30%, transparent) !important; }
 [data-site-theme-active] .border-emerald-400\/30 { border-color: color-mix(in srgb, var(--site-accent) 30%, transparent) !important; }
 [data-site-theme-active] .border-emerald-400\/40 { border-color: color-mix(in srgb, var(--site-accent) 40%, transparent) !important; }
 [data-site-theme-active] .border-emerald-400\/50 { border-color: color-mix(in srgb, var(--site-accent) 50%, transparent) !important; }
