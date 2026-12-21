@@ -160,4 +160,116 @@ describe('WorkspaceCuratorPanel', () => {
     renderWithProviders(<WorkspaceCuratorPanel workspace={{ ...devWorkspace, privacy: 'private' }} isAdmin />);
     expect(await screen.findByText(/available only for dev-privacy workspaces/i)).toBeInTheDocument();
   });
+
+  it('resets selection and TODO/comment drafts when the workspace changes', async () => {
+    const linksByWorkspace: Record<string, Array<Record<string, unknown>>> = {
+      ws_dev_1: [{ job_id: 'job_a', workspace_id: 'ws_dev_1', last_sync_status: 'synced' }],
+      ws_dev_2: [{ job_id: 'job_b', workspace_id: 'ws_dev_2', last_sync_status: 'synced' }],
+    };
+    const todoByJob: Record<string, string> = {
+      job_a: '# TODO A\n\n- [ ] Task A\n',
+      job_b: '# TODO B\n\n- [ ] Task B\n',
+    };
+
+    server.use(
+      http.get('/api/curator-workspace/links', ({ request }) => {
+        const wsId = new URL(request.url).searchParams.get('workspace_id') || '';
+        return HttpResponse.json({ workspace_id: wsId, links: linksByWorkspace[wsId] || [] });
+      }),
+      http.get('/api/curator-workspace/artifacts', ({ request }) => {
+        const url = new URL(request.url);
+        const jobId = url.searchParams.get('job_id') || '';
+        return HttpResponse.json({
+          workspace_id: url.searchParams.get('workspace_id') || '',
+          job_id: jobId,
+          artifacts: { run: { job_id: jobId, state: 'running' }, todo: todoByJob[jobId] || '', progress: '', paths: {} },
+        });
+      }),
+    );
+
+    const utils = renderWithProviders(<WorkspaceCuratorPanel workspace={devWorkspace} isAdmin />);
+    await screen.findByText('Task A');
+
+    // Dirty every draft surface in workspace A.
+    fireEvent.change(screen.getByLabelText('TODO.md content'), { target: { value: 'dirty draft for workspace A' } });
+    fireEvent.change(screen.getByPlaceholderText('What changed, what needs review, or what the operator should know'), {
+      target: { value: 'comment for A' },
+    });
+    fireEvent.change(screen.getByPlaceholderText('Curator job ID to link'), { target: { value: 'typed-job-id' } });
+
+    // Switch to another workspace: no draft may travel with the user.
+    // Re-render fresh (renderWithProviders re-wraps QueryClientProvider/AuthProvider);
+    // RTL's rerender(ui) would drop those providers and throw "No QueryClient set".
+    utils.unmount();
+    renderWithProviders(<WorkspaceCuratorPanel workspace={{ ...devWorkspace, id: 'ws_dev_2' }} isAdmin />);
+
+    const todoEditor = await screen.findByLabelText('TODO.md content');
+    await waitFor(() => expect((todoEditor as HTMLTextAreaElement).value).toBe('# TODO B\n\n- [ ] Task B\n'));
+    expect((screen.getByPlaceholderText('What changed, what needs review, or what the operator should know') as HTMLTextAreaElement).value).toBe('');
+    expect((screen.getByPlaceholderText('Curator job ID to link') as HTMLInputElement).value).toBe('');
+    expect(screen.queryByText('dirty draft for workspace A')).not.toBeInTheDocument();
+    expect(screen.queryByText('Task A')).not.toBeInTheDocument();
+  });
+
+  it('resets drafts when the selected linked job changes', async () => {
+    server.use(
+      http.get('/api/curator-workspace/links', () =>
+        HttpResponse.json({
+          workspace_id: 'ws_dev_1',
+          links: [
+            { job_id: 'job_a', workspace_id: 'ws_dev_1' },
+            { job_id: 'job_b', workspace_id: 'ws_dev_1' },
+          ],
+        }),
+      ),
+      http.get('/api/curator-workspace/artifacts', ({ request }) => {
+        const jobId = new URL(request.url).searchParams.get('job_id') || '';
+        return HttpResponse.json({
+          workspace_id: 'ws_dev_1',
+          job_id: jobId,
+          artifacts: { run: { job_id: jobId, state: 'running' }, todo: `# TODO ${jobId}\n`, progress: '', paths: {} },
+        });
+      }),
+    );
+
+    renderWithProviders(<WorkspaceCuratorPanel workspace={devWorkspace} isAdmin />);
+    await waitFor(() => expect((screen.getByLabelText('TODO.md content') as HTMLTextAreaElement).value).toBe('# TODO job_a\n'));
+
+    // Type a comment draft while job_a is selected, then select job_b.
+    fireEvent.change(screen.getByPlaceholderText('What changed, what needs review, or what the operator should know'), {
+      target: { value: 'comment for job_a' },
+    });
+    fireEvent.click(screen.getByText('job_b'));
+
+    // Switching jobs remounts the artifacts panel (loading → loaded), so the
+    // comment textarea re-appears after the reload; wait for it.
+    const commentBox = await screen.findByPlaceholderText('What changed, what needs review, or what the operator should know') as HTMLTextAreaElement;
+    await waitFor(() => expect(commentBox.value).toBe(''));
+    await waitFor(() => expect((screen.getByLabelText('TODO.md content') as HTMLTextAreaElement).value).toBe('# TODO job_b\n'));
+  });
+
+  it('gates Curator linking for Nextcloud-synced workspaces', async () => {
+    let linksCalls = 0;
+    server.use(
+      http.get('/api/curator-workspace/links', () => {
+        linksCalls += 1;
+        return HttpResponse.json({ workspace_id: 'ws_dev_1', links: [] });
+      }),
+    );
+
+    renderWithProviders(<WorkspaceCuratorPanel workspace={{ ...devWorkspace, sync_mode: 'nextcloud' }} isAdmin />);
+
+    expect(await screen.findByText(/Nextcloud-synced workspaces cannot link Curator runs/i)).toBeInTheDocument();
+    expect(screen.queryByPlaceholderText('Curator job ID to link')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Link job/i })).not.toBeInTheDocument();
+    // The gate must also prevent the links query from firing at all.
+    expect(linksCalls).toBe(0);
+  });
+
+  it('gates Curator linking when the workspace reports nextcloud_synced', async () => {
+    setupHandlers();
+    renderWithProviders(<WorkspaceCuratorPanel workspace={{ ...devWorkspace, nextcloud_synced: true }} isAdmin />);
+    expect(await screen.findByText(/Nextcloud-synced workspaces cannot link Curator runs/i)).toBeInTheDocument();
+    expect(screen.queryByPlaceholderText('Curator job ID to link')).not.toBeInTheDocument();
+  });
 });

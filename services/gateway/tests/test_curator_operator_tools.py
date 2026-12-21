@@ -146,7 +146,29 @@ class TestExecutors:
         async def fake_curator_http(method: str, path: str, *, payload=None, timeout=15.0):
             assert (method, path) == ("GET", "/api/jobs?limit=2")
             return 200, {
-                "jobs": [{"id": "job-1", "state": "done", "kind": "review", "model": None, "worktree": "wt", "priority": 3, "secret_field": "x"}]
+                "jobs": [
+                    {
+                        "id": "job-1",
+                        "state": "done",
+                        "kind": "review",
+                        "model": None,
+                        "worktree": "wt",
+                        "priority": 3,
+                        "secret_field": "x",
+                        # Information-centric card fields pass through when present.
+                        "harness": "opencode",
+                        "model_provider_id": "vendor-x",
+                        "lane": 2,
+                        "attempts": 2,
+                        "commits": 4,
+                        "wait_reason": "waiting for review",
+                        "session_id": "ses-1",
+                        "review_status": "pending",
+                        "created_at": 1765000000,
+                        "started_at": 1765000010,
+                        "finished_at": 1765000130,
+                    }
+                ]
             }
 
         monkeypatch.setattr(op._bridge, "_curator_http", fake_curator_http)
@@ -154,6 +176,15 @@ class TestExecutors:
         assert result["ok"] and result["status"] == "ok"
         job = result["data"]["jobs"][0]
         assert job["id"] == "job-1" and "secret_field" not in job
+        assert job["harness"] == "opencode"
+        assert job["model_provider_id"] == "vendor-x"
+        assert job["lane"] == 2
+        assert job["attempts"] == 2
+        assert job["commits"] == 4
+        assert job["wait_reason"] == "waiting for review"
+        assert job["session_id"] == "ses-1"
+        assert job["review_status"] == "pending"
+        assert job["created_at"] == 1765000000
 
     async def test_submit_job_privacy_refusal(self, redis_store, fake_settings, monkeypatch: pytest.MonkeyPatch):
         async def fake_curator_http(method: str, path: str, *, payload=None, timeout=15.0):

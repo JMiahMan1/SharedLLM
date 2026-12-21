@@ -1154,7 +1154,42 @@ async def _curator_call(method: str, path: str, *, payload: dict[str, Any] | Non
 
 
 def _compact_job(entry: dict[str, Any]) -> dict[str, Any]:
-    keys = ("id", "state", "kind", "model", "worktree", "priority", "privacy", "created_at")
+    """Whitelist pass-through of job metadata for the Curator UI jobs list.
+
+    Additive keys feed the information-centric job cards (provider badge,
+    harness, lane/priority, attempts, commits, wait reason, review status,
+    elapsed timing). Anything not listed here (credentials, briefs, raw
+    payloads) is still stripped.
+    """
+    keys = (
+        "id",
+        "job_id",
+        "state",
+        "kind",
+        "harness",
+        "model",
+        "model_provider_id",
+        "provider",
+        "resolved_model",
+        "resolved_provider",
+        "worktree",
+        "branch",
+        "lane",
+        "priority",
+        "privacy",
+        "created_at",
+        "started_at",
+        "updated_at",
+        "finished_at",
+        "attempts",
+        "attempt_count",
+        "commits",
+        "commit_count",
+        "wait_reason",
+        "session_id",
+        "review_status",
+        "review_verdict",
+    )
     return {key: entry.get(key) for key in keys if key in entry}
 
 

@@ -62,6 +62,113 @@ function statusTone(status: string): string {
   return 'text-slate-300 bg-white/5 border-white/10';
 }
 
+/** Delivery modes the Curator harness accepts for a job session message. */
+const JOB_DELIVERY_OPTIONS: { value: CuratorDelivery; label: string }[] = [
+  { value: 'queue', label: 'Queue' },
+  { value: 'steer', label: 'Steer' },
+];
+
+const TERMINAL_JOB_STATE_MARKERS = [
+  'done', 'complete', 'success', 'fail', 'error', 'cancel', 'abort', 'stop', 'reject', 'skip',
+];
+
+/** A job counts as "active" (for the provider summary) unless its state is terminal. */
+function isTerminalJobState(state: string): boolean {
+  const s = state.trim().toLowerCase();
+  if (!s) return false;
+  return TERMINAL_JOB_STATE_MARKERS.some((marker) => s.includes(marker));
+}
+
+function jobModel(job: Record<string, unknown>): string {
+  for (const key of ['resolved_model', 'model']) {
+    const value = job[key];
+    if (value !== undefined && value !== null && String(value).trim()) return String(value).trim();
+  }
+  return '';
+}
+
+/**
+ * Provider for a job record. An explicit provider field wins; otherwise the
+ * model-id prefix before the first "/" is used (e.g. "vendor/model" ->
+ * "vendor"). Provider names are never hardcoded or guessed here.
+ */
+function jobProvider(job: Record<string, unknown>): string {
+  for (const key of ['model_provider_id', 'provider', 'resolved_provider']) {
+    const value = job[key];
+    if (value !== undefined && value !== null && String(value).trim()) return String(value).trim();
+  }
+  const model = jobModel(job);
+  const slash = model.indexOf('/');
+  if (slash > 0) return model.slice(0, slash);
+  return '';
+}
+
+/** Last path segment of a worktree path (jobs store full worktree paths). */
+function worktreeBasename(value: unknown): string {
+  const s = String(value ?? '').trim();
+  if (!s) return '';
+  const segments = s.split('/').filter(Boolean);
+  return segments.length ? segments[segments.length - 1] : s;
+}
+
+function firstPresent(job: Record<string, unknown>, keys: string[]): string {
+  for (const key of keys) {
+    const value = job[key];
+    if (value !== undefined && value !== null && String(value).trim() !== '') return String(value).trim();
+  }
+  return '';
+}
+
+function jobCommitCount(job: Record<string, unknown>): string {
+  const commits = job.commits;
+  if (Array.isArray(commits)) return String(commits.length);
+  return firstPresent(job, ['commit_count', 'commits']);
+}
+
+/** Epoch seconds from a timestamp field that may be seconds or milliseconds. */
+function epochSeconds(value: unknown): number {
+  const n = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  return n > 1e12 ? n / 1000 : n;
+}
+
+function fmtDuration(totalSeconds: number): string {
+  const s = Math.max(0, Math.floor(totalSeconds));
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m}m ${s % 60}s`;
+  const h = Math.floor(m / 60);
+  return `${h}h ${m % 60}m`;
+}
+
+/** Elapsed/run time: explicit duration field, else start -> finish (or start -> now). */
+function jobElapsed(job: Record<string, unknown>, nowSec: number): string {
+  for (const key of ['elapsed_seconds', 'run_time_seconds', 'duration_seconds']) {
+    const value = job[key];
+    if (value !== undefined && value !== null && Number.isFinite(Number(value))) return fmtDuration(Number(value));
+  }
+  const start = epochSeconds(job.started_at ?? job.created_at);
+  if (!start) return '';
+  const end = epochSeconds(job.finished_at ?? job.ended_at ?? job.completed_at) || nowSec;
+  return fmtDuration(end - start);
+}
+
+/**
+ * The gateway answers confirm-policy tool calls with 409
+ * {"error": "confirmation_required", "confirmation": {...}}. Recognize that
+ * shape so the UI can point at the Confirmations panel instead of a raw
+ * status-code message. Returns the pending confirmation id when present.
+ */
+function confirmationRequiredGate(err: unknown): { id: string } | null {
+  const response = (err as { response?: { status?: number; data?: { detail?: unknown } } })?.response;
+  if (response?.status !== 409) return null;
+  const detail = response.data?.detail;
+  if (!detail || typeof detail !== 'object') return null;
+  const record = detail as { error?: string; confirmation?: { id?: string } };
+  if (record.error !== 'confirmation_required') return null;
+  return { id: String(record.confirmation?.id ?? '') };
+}
+
 function MessageBubble({ message }: { message: CuratorOperatorMessage }) {
   const isUser = message.role === 'user';
   const meta = message.meta || {};
@@ -169,7 +276,18 @@ export default function Curator() {
   const [jobEvents, setJobEvents] = useState<Array<Record<string, unknown>>>([]);
   const [jobProgress, setJobProgress] = useState<Record<string, unknown> | null>(null);
   const [jobBusy, setJobBusy] = useState(false);
+  const [jobMessageText, setJobMessageText] = useState('');
+  const [jobDelivery, setJobDelivery] = useState<CuratorDelivery>('queue');
+  const [jobActionBusy, setJobActionBusy] = useState(false);
+  const [cancelConfirmationId, setCancelConfirmationId] = useState('');
+  const [nowTick, setNowTick] = useState(() => Date.now());
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
+
+  // Keep elapsed/run-time labels on job cards honest while jobs run.
+  useEffect(() => {
+    const id = window.setInterval(() => setNowTick(Date.now()), 30000);
+    return () => window.clearInterval(id);
+  }, []);
 
   const sessionQuery = useQuery({
     queryKey: ['curator-operator-session'],
@@ -233,7 +351,15 @@ export default function Curator() {
     onError: (err) => {
       // The message may have been posted even if turn failed; refresh.
       void queryClient.invalidateQueries({ queryKey: ['curator-operator-messages', activeSessionId] });
-      toast.error(errorText(err, 'Could not send message'));
+      // A 409 confirmation_required from the turn must surface in the
+      // Confirmations panel immediately instead of waiting for the poll.
+      void queryClient.invalidateQueries({ queryKey: ['curator-operator-confirmations'] });
+      const gate = confirmationRequiredGate(err);
+      toast.error(
+        gate
+          ? 'Confirmation required before the operator can continue - review it under Confirmations.'
+          : errorText(err, 'Could not send message'),
+      );
     },
   });
 
@@ -268,6 +394,9 @@ export default function Curator() {
     if (!clean) return;
     setJobBusy(true);
     setSelectedJobId(clean);
+    // Per-job composer and cancel-confirmation state belong to the previous job.
+    setJobMessageText('');
+    setCancelConfirmationId('');
     try {
       const [inspectRes, eventsRes, progressRes] = await Promise.all([
         api.callCuratorOperatorTool('curator.inspect_job', { args: { job_id: clean }, session_id: activeSessionId }),
@@ -311,6 +440,68 @@ export default function Curator() {
     }
   }
 
+  /** Inject a message into the selected job's agent session (curator.send_session_message). */
+  async function sendJobMessage() {
+    const text = jobMessageText.trim();
+    if (!selectedJobId || !text || jobActionBusy) return;
+    const sessionId = firstPresent(inspectedJob, ['session_id', 'sessionId', 'agent_session_id']);
+    const worktree = firstPresent(inspectedJob, ['worktree']);
+    if (!sessionId || !worktree) {
+      toast.error('This job record has no session_id/worktree; reload the job before sending.');
+      return;
+    }
+    setJobActionBusy(true);
+    try {
+      const res = await api.callCuratorOperatorTool('curator.send_session_message', {
+        args: { session_id: sessionId, worktree, text, delivery: jobDelivery },
+        session_id: activeSessionId,
+      });
+      if (res && res.ok === false) {
+        throw new Error(firstPresent(asRecord(res.data), ['error']) || 'Curator returned an error');
+      }
+      setJobMessageText('');
+      toast.success('Message delivered to the job session');
+    } catch (err) {
+      toast.error(errorText(err, 'Could not send message to the job session'));
+    } finally {
+      setJobActionBusy(false);
+    }
+  }
+
+  /**
+   * Cancel the selected job (curator.cancel_job). The tool is confirm-policy:
+   * the first call creates a pending confirmation and answers 409, so catch
+   * that, refresh the Confirmations panel, and allow a retry with the
+   * confirmation id once a human has approved it.
+   */
+  async function cancelJob() {
+    if (!selectedJobId || jobActionBusy) return;
+    setJobActionBusy(true);
+    try {
+      const args: Record<string, unknown> = { job_id: selectedJobId };
+      if (cancelConfirmationId) args.confirmation_id = cancelConfirmationId;
+      const res = await api.callCuratorOperatorTool('curator.cancel_job', { args, session_id: activeSessionId });
+      if (res && res.ok === false) {
+        throw new Error(firstPresent(asRecord(res.data), ['error']) || 'Curator returned an error');
+      }
+      toast.success('Cancel requested');
+      setCancelConfirmationId('');
+      void queryClient.invalidateQueries({ queryKey: ['curator-operator-confirmations'] });
+      void loadJob(selectedJobId);
+    } catch (err) {
+      const gate = confirmationRequiredGate(err);
+      if (gate) {
+        if (gate.id) setCancelConfirmationId(gate.id);
+        toast('Cancel job needs confirmation - approve it under Confirmations, then retry.', { icon: '!' });
+        void queryClient.invalidateQueries({ queryKey: ['curator-operator-confirmations'] });
+      } else {
+        toast.error(errorText(err, 'Could not cancel job'));
+      }
+    } finally {
+      setJobActionBusy(false);
+    }
+  }
+
   const messages = messagesQuery.data?.messages || [];
   const models = modelsQuery.data?.eligible || [];
   const confirmations = confirmationsQuery.data?.confirmations || [];
@@ -320,6 +511,23 @@ export default function Curator() {
   const jobsFromInspect = asArray<Record<string, unknown>>(asRecord(jobInspect).jobs);
   const inspectedJob = asRecord(asRecord(jobInspect).job || (jobsFromInspect.length ? null : jobInspect));
   const progressJob = asRecord(asRecord(jobProgress).job || jobProgress);
+
+  const nowSec = Math.floor(nowTick / 1000);
+
+  // Active-by-provider summary for the jobs list. Providers are read from the
+  // job records themselves (explicit field or model-id prefix); nothing here
+  // hardcodes a provider or model name.
+  const providerSummary = (() => {
+    const counts = new Map<string, number>();
+    for (const job of jobsFromInspect) {
+      if (isTerminalJobState(String(job.state || job.status || ''))) continue;
+      const provider = jobProvider(job) || 'unknown';
+      counts.set(provider, (counts.get(provider) || 0) + 1);
+    }
+    return [...counts.entries()]
+      .map(([provider, count]) => ({ provider, count }))
+      .sort((a, b) => b.count - a.count || a.provider.localeCompare(b.provider));
+  })();
 
   return (
     <div className="space-y-6 animate-in fade-in duration-500">
@@ -532,11 +740,38 @@ export default function Curator() {
 
         {jobsFromInspect.length > 0 ? (
           <div className="rounded-2xl border border-white/10 bg-black/20 p-4">
-            <p className="text-[10px] font-black uppercase tracking-widest text-slate-500 mb-3">Jobs</p>
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <p className="text-[10px] font-black uppercase tracking-widest text-slate-500">Jobs</p>
+              {providerSummary.length > 0 ? (
+                <div className="flex flex-wrap items-center gap-2 text-[10px] text-slate-400">
+                  <span className="font-black uppercase tracking-widest text-slate-500">Active by provider:</span>
+                  {providerSummary.map((entry) => (
+                    <span key={entry.provider} className="px-2 py-1 rounded-full bg-black/20 border border-white/10">
+                      {entry.provider}: {entry.count}
+                    </span>
+                  ))}
+                </div>
+              ) : null}
+            </div>
             <div className="grid gap-2 md:grid-cols-2">
               {jobsFromInspect.map((job, idx) => {
                 const id = String(job.job_id || job.id || idx);
                 const state = String(job.state || job.status || '');
+                // The selected job's card is enriched with the full inspected record.
+                const card = id === selectedJobId && Object.keys(inspectedJob).length > 0 ? { ...job, ...inspectedJob } : job;
+                const provider = jobProvider(card);
+                const model = jobModel(card);
+                const harness = firstPresent(card, ['harness']);
+                const worktree = worktreeBasename(card.worktree);
+                const elapsed = jobElapsed(card, nowSec);
+                const attempts = firstPresent(card, ['attempts', 'attempt_count', 'retries', 'retry_count']);
+                const commits = jobCommitCount(card);
+                const lane = firstPresent(card, ['lane']);
+                const priority = firstPresent(card, ['priority']);
+                const lanePriority =
+                  [lane ? `lane ${lane}` : '', priority ? `priority ${priority}` : ''].filter(Boolean).join(' / ') || 'unknown';
+                const waitReason = firstPresent(card, ['wait_reason', 'waiting_reason', 'blocked_reason']);
+                const reviewStatus = firstPresent(card, ['review_status', 'review_verdict']);
                 return (
                   <button
                     key={id}
@@ -548,7 +783,28 @@ export default function Curator() {
                       <p className="text-sm font-bold text-white break-all">{id}</p>
                       {state ? <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-widest border ${statusTone(state)}`}>{state}</span> : null}
                     </div>
-                    {job.worktree ? <p className="text-xs text-slate-400 mt-1">worktree: {String(job.worktree)}</p> : null}
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-indigo-600/15 border border-indigo-500/30 text-indigo-200">
+                        {provider || 'provider unknown'}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-full text-[10px] bg-black/20 border border-white/10 text-slate-300 break-all">
+                        model: {model || 'unknown'}
+                      </span>
+                      {harness ? (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] bg-black/20 border border-white/10 text-slate-300 break-all">
+                          harness: {harness}
+                        </span>
+                      ) : null}
+                    </div>
+                    <div className="mt-2 grid grid-cols-2 sm:grid-cols-3 gap-1 text-[10px] text-slate-400">
+                      <span className="break-all">worktree: {worktree || 'unknown'}</span>
+                      <span>elapsed: {elapsed || 'unknown'}</span>
+                      <span>attempts: {attempts || 'unknown'}</span>
+                      <span>commits: {commits || 'unknown'}</span>
+                      <span className="break-all">{lanePriority}</span>
+                      <span className="break-all">review: {reviewStatus || 'unknown'}</span>
+                      <span className="col-span-2 sm:col-span-3 break-all">wait: {waitReason || 'unknown'}</span>
+                    </div>
                   </button>
                 );
               })}
@@ -637,6 +893,64 @@ export default function Curator() {
             )}
           </div>
         </div>
+
+        {selectedJobId ? (
+          <div className="rounded-2xl border border-white/10 bg-black/20 p-4 space-y-3">
+            <div>
+              <p className="text-[10px] font-black uppercase tracking-widest text-slate-500">Job actions</p>
+              <p className="text-xs text-slate-500 mt-1 break-all">Session messages and cancel for {selectedJobId}.</p>
+            </div>
+            <div className="flex flex-col md:flex-row gap-3 md:items-end">
+              <div className="flex-1 w-full">
+                <label className="block text-[10px] font-black uppercase tracking-widest text-slate-500 mb-2">Message to job session</label>
+                <textarea
+                  value={jobMessageText}
+                  onChange={(e) => setJobMessageText(e.target.value)}
+                  rows={3}
+                  placeholder="Message to the job session..."
+                  className="w-full bg-black/20 border border-white/10 rounded-xl px-3 py-2 text-sm text-white placeholder:text-slate-600 focus:outline-none focus:border-indigo-500/40"
+                />
+              </div>
+              <div className="w-full md:w-40">
+                <label className="block text-[10px] font-black uppercase tracking-widest text-slate-500 mb-2">Delivery</label>
+                <select
+                  value={jobDelivery}
+                  onChange={(e) => setJobDelivery(e.target.value as CuratorDelivery)}
+                  aria-label="Job delivery mode"
+                  className="w-full bg-black/20 border border-white/10 rounded-xl px-3 py-2.5 text-sm text-white"
+                >
+                  {JOB_DELIVERY_OPTIONS.map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
+                </select>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                disabled={jobActionBusy || !jobMessageText.trim()}
+                onClick={() => void sendJobMessage()}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600/20 border border-indigo-500/30 text-indigo-200 font-bold text-sm disabled:opacity-50"
+              >
+                {jobActionBusy ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />} Send to job
+              </button>
+              <button
+                type="button"
+                disabled={jobActionBusy}
+                onClick={() => void cancelJob()}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-red-600/15 border border-red-500/30 text-red-200 font-bold text-sm disabled:opacity-50"
+              >
+                {jobActionBusy ? <Loader2 size={14} className="animate-spin" /> : <XCircle size={14} />}
+                {cancelConfirmationId ? 'Retry cancel (awaiting confirmation)' : 'Cancel job'}
+              </button>
+              {cancelConfirmationId ? (
+                <p className="text-xs text-amber-300/90 break-all">
+                  Cancel is confirmation-gated: approve confirmation {cancelConfirmationId} under Confirmations, then retry.
+                </p>
+              ) : (
+                <p className="text-xs text-slate-500">Cancel requires human confirmation; the gateway creates a pending confirmation first.</p>
+              )}
+            </div>
+          </div>
+        ) : null}
 
         <div className="rounded-2xl border border-amber-500/20 bg-amber-500/5 p-4 text-xs text-amber-100/80">
           <p className="font-bold text-amber-200 mb-1">Safety notes</p>
