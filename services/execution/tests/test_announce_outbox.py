@@ -146,8 +146,10 @@ async def test_process_outbox_retries_each_missed_target_once(redis):
     assert calls == ["media_player.kitchen", "media_player.den"]
     # Kitchen was delivered: recorded, never retried again.
     assert await is_delivered(redis, aid, "media_player.kitchen") is True
-    # Den still missed: reported for the digest.
-    assert summary["still_missed"] == ["Den TV"]
+    # Digest was delivered for the genuinely missed target, so the entry is handled.
+    assert digest == [([{"entity_id": "media_player.den", "label": "Den TV", "why": "failed"}], False)]
+    # Issue 4: digest just delivered and entry deleted => not "still missed".
+    assert summary["still_missed"] == []
     assert summary["retried"] == 2
     assert summary["delivered_now"] == 1
     assert digest == [([{"entity_id": "media_player.den", "label": "Den TV", "why": "failed"}], False)]
@@ -314,7 +316,8 @@ async def test_retry_deferred_does_not_consume_attempt(redis):
     entry = _entry(redis, aid)
     assert entry["attempts"] == 0
     assert summary["delivered_now"] == 0
-    assert "Kitchen Speaker" in summary["still_missed"]
+    # Quiet-hours deferral is not a genuine failure (issue 4).
+    assert "Kitchen Speaker" not in summary["still_missed"]
 
 
 @pytest.mark.asyncio
@@ -455,7 +458,7 @@ async def test_deliver_digest_sends_to_admins_and_defers_on_quiet_hours(monkeypa
 
     # Quiet hours -> defers (raises).
     monkeypatch.setattr("services.common.quiet_hours.is_quiet_hours", lambda **kw: True)
-    with pytest.raises(RuntimeError):
+    with pytest.raises(outbox.RetryDeferred):
         await deliver_digest("aid1", [{"label": "Den TV"}], False)
     assert sent == []
 
@@ -470,3 +473,129 @@ async def test_deliver_digest_sends_to_admins_and_defers_on_quiet_hours(monkeypa
 
 async def _async_return(value):
     return value
+
+
+@pytest.mark.asyncio
+async def test_record_missed_stores_expires_at(redis):
+    aid = new_id()
+    await record_missed(redis, aid, [
+        {"entity_id": "media_player.kitchen", "label": "Kitchen Speaker", "why": "unavailable"},
+    ], backoff_s=60, payload={"message": "Test"})
+    entry = _entry(redis, aid)
+    now = time.time()
+    assert now + 86300 <= entry["expires_at"] <= now + 86500
+    assert redis.expires.get(OUTBOX_PREFIX + aid) == 86400
+
+
+@pytest.mark.asyncio
+async def test_deferred_resave_uses_remaining_ttl_not_full(redis):
+    # Issue 3: deferral must not extend TTL indefinitely.
+    from services.execution.announce_outbox import RetryDeferred
+
+    aid = new_id()
+    await record_missed(redis, aid, [
+        {"entity_id": "media_player.kitchen", "label": "Kitchen Speaker", "why": "unavailable"},
+    ], backoff_s=0, payload={"message": "Test"})
+
+    # Simulate an entry that is already close to expiry.
+    entry = _entry(redis, aid)
+    entry["expires_at"] = time.time() + 120
+    entry["retry_at"] = time.time() - 1
+    entry["next_attempt"] = time.time() - 1
+    redis.strings[OUTBOX_PREFIX + aid] = json.dumps(entry)
+
+    async def retry_one(_announce_id, target, entry=None):
+        raise RetryDeferred("quiet hours")
+
+    async def deliver_digest(_announce_id, missed, emergency_bypass):
+        raise AssertionError("no digest")
+
+    await process_outbox(redis, retry_one=retry_one, deliver_digest=deliver_digest)
+    saved = _entry(redis, aid)
+    assert saved is not None
+    # Remaining TTL should be bounded near 120s, not reset to 86400.
+    ttl = redis.expires.get(OUTBOX_PREFIX + aid)
+    assert ttl is not None
+    assert ttl <= 121
+    assert ttl >= 1
+    # expires_at preserved (not extended).
+    assert saved["expires_at"] <= time.time() + 121
+
+
+@pytest.mark.asyncio
+async def test_expired_entry_is_deleted_not_resaved(redis):
+    # Issue 3: expired entries are deleted instead of being retried forever.
+    aid = new_id()
+    await record_missed(redis, aid, [
+        {"entity_id": "media_player.kitchen", "label": "Kitchen Speaker", "why": "unavailable"},
+    ], backoff_s=0, payload={"message": "Test"})
+    entry = _entry(redis, aid)
+    entry["expires_at"] = time.time() - 10
+    entry["retry_at"] = time.time() - 5
+    entry["next_attempt"] = time.time() - 5
+    redis.strings[OUTBOX_PREFIX + aid] = json.dumps(entry)
+
+    called = {"n": 0}
+
+    async def retry_one(_announce_id, target, entry=None):
+        called["n"] += 1
+        return True
+
+    async def deliver_digest(_announce_id, missed, emergency_bypass):
+        return None
+
+    summary = await process_outbox(redis, retry_one=retry_one, deliver_digest=deliver_digest)
+    assert called["n"] == 0
+    assert _entry(redis, aid) is None
+    assert (OUTBOX_PREFIX + aid) in redis.deleted
+    assert summary["still_missed"] == []
+
+
+@pytest.mark.asyncio
+async def test_still_missed_excludes_quiet_hours_deferral_but_keeps_failures(redis):
+    # Issue 4: deferred for quiet hours is not "still missed"; genuine failures are.
+    from services.execution.announce_outbox import RetryDeferred
+
+    aid = new_id()
+    await record_missed(redis, aid, [
+        {"entity_id": "media_player.kitchen", "label": "Kitchen Speaker", "why": "unavailable"},
+        {"entity_id": "media_player.den", "label": "Den TV", "why": "failed"},
+    ], backoff_s=0, payload={"message": "Test"})
+
+    async def retry_one(_announce_id, target, entry=None):
+        if target["entity_id"] == "media_player.kitchen":
+            raise RetryDeferred("quiet hours")
+        return False  # genuine failure
+
+    async def deliver_digest(_announce_id, missed, emergency_bypass):
+        raise AssertionError("no digest on deferral")
+
+    summary = await process_outbox(redis, retry_one=retry_one, deliver_digest=deliver_digest)
+    assert "Kitchen Speaker" not in summary["still_missed"]
+    assert "Den TV" in summary["still_missed"]
+    entry = _entry(redis, aid)
+    assert entry["attempts"] == 0  # deferral kept attempt
+
+
+@pytest.mark.asyncio
+async def test_still_missed_excludes_digest_quiet_hours_deferral(redis):
+    # Issue 4: digest deferred for quiet hours => not "still missed".
+    from services.execution.announce_outbox import RetryDeferred
+
+    aid = new_id()
+    await record_missed(redis, aid, [
+        {"entity_id": "media_player.den", "label": "Den TV", "why": "failed"},
+    ], backoff_s=0, payload={"message": "Test"})
+
+    async def retry_one(_announce_id, target, entry=None):
+        return False  # genuine failure
+
+    async def deliver_digest(_announce_id, missed, emergency_bypass):
+        raise RetryDeferred("quiet hours")
+
+    summary = await process_outbox(redis, retry_one=retry_one, deliver_digest=deliver_digest)
+    assert summary["still_missed"] == []
+    entry = _entry(redis, aid)
+    assert entry is not None
+    assert entry["attempts"] == 1
+    assert entry["digest_sent"] is False

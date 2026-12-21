@@ -13,8 +13,8 @@ import aiohttp
 
 from services.common.notice_links import LinkError, check, link, link_from_href
 
-__all__ = ["LinkError", "callback_action", "family", "family_or_none", "link", "link_from_href", "notice", "send", "send_many",
-           "view_action"]
+__all__ = ["LinkError", "NotifySendResult", "callback_action", "family", "family_or_none", "link", "link_from_href",
+           "notice", "send", "send_many", "send_result", "view_action"]
 
 log = logging.getLogger("notify")
 
@@ -120,14 +120,54 @@ def notice(
     return payload
 
 
-async def send(payload: dict[str, Any], *, client=None, telemetry: str | None = None,
-               secret: str | None = None) -> bool:
-    """Deliver one notice; True when telemetry took it.
+class NotifySendResult:
+    """Outcome of a notify.send_result() call.
 
-    ``client``, ``telemetry`` and ``secret`` default to the shared pooled
-    client and the configured service address and secret; a caller with its
-    own (the gateway's chat poller) passes them. Never raises: a failed
-    notice is logged and the sender carries on.
+    Truthy only when the notice was actually sent. Provides explicit status so
+    callers can distinguish quiet-hours holds from real failures without mutating
+    the input payload.
+    """
+
+    __slots__ = ("status",)
+
+    def __init__(self, status: str):
+        self.status = status
+
+    @property
+    def sent(self) -> bool:
+        return self.status == "sent"
+
+    @property
+    def held(self) -> bool:
+        return self.status == "held_quiet_hours"
+
+    @property
+    def failed(self) -> bool:
+        return self.status == "failed"
+
+    def __bool__(self) -> bool:
+        return self.sent
+
+    def __eq__(self, other: object) -> bool:
+        if isinstance(other, NotifySendResult):
+            return self.status == other.status
+        if isinstance(other, str):
+            return self.status == other
+        if isinstance(other, bool):
+            return bool(self) is other
+        return NotImplemented
+
+    def __repr__(self) -> str:
+        return f"NotifySendResult({self.status!r})"
+
+
+async def send_result(payload: dict[str, Any], *, client=None, telemetry: str | None = None,
+                      secret: str | None = None) -> NotifySendResult:
+    """Deliver one notice and return an explicit outcome.
+
+    Unlike the previous held-quiet-hours path, this does not mutate the caller's
+    payload. Returns ``NotifySendResult('sent')``, ``NotifySendResult('held_quiet_hours')``,
+    or ``NotifySendResult('failed')``.
     """
     # Quiet hours: non-emergency push notifications consult quiet_hours by default.
     # Emergency bypass and high-priority safety alerts (priority >= 4) always pass through.
@@ -146,9 +186,8 @@ async def send(payload: dict[str, Any], *, client=None, telemetry: str | None = 
             from services.common.quiet_hours import cached_settings, is_quiet_hours
             user = str(payload.get("user") or "") or None
             if is_quiet_hours(settings=cached_settings(), person=user):
-                payload["_delivery"] = "held_quiet_hours"
                 log.info("Notice %s to %s held during quiet hours", payload.get("category"), payload.get("user"))
-                return False
+                return NotifySendResult("held_quiet_hours")
         except Exception:
             pass
     if telemetry is None or secret is None:
@@ -164,11 +203,23 @@ async def send(payload: dict[str, Any], *, client=None, telemetry: str | None = 
         async with client.post(f"{telemetry.rstrip('/')}/api/telemetry/notify", json=payload,
                                headers={"X-Internal-Secret": secret}, timeout=_TIMEOUT) as resp:
             if resp.status == 200:
-                return True
+                return NotifySendResult("sent")
             log.warning("Notice %s to %s failed: HTTP %s", payload.get("category"), payload.get("user"), resp.status)
     except Exception as e:
         log.warning("Notice %s to %s failed: %s", payload.get("category"), payload.get("user"), e)
-    return False
+    return NotifySendResult("failed")
+
+
+async def send(payload: dict[str, Any], *, client=None, telemetry: str | None = None,
+               secret: str | None = None) -> bool:
+    """Deliver one notice; True when telemetry took it.
+
+    Backward-compatible boolean wrapper around :func:`send_result`. Use
+    ``send_result()`` when callers need to distinguish held-quiet-hours from
+    real delivery failures.
+    """
+    result = await send_result(payload, client=client, telemetry=telemetry, secret=secret)
+    return bool(result)
 
 
 async def send_many(users, make, **kw) -> int:

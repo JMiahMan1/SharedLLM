@@ -388,3 +388,95 @@ async def test_emergency_bypass_announcement_speaks_in_quiet_hours(monkeypatch):
     assert calls == ["media_player.room_a_sat_speaker"]  # emergency bypass speaks
     assert pushes == ["Alex"]
     assert result.status == "SUCCESS"
+
+
+@pytest.mark.asyncio
+async def test_multi_room_announce_records_per_target_room_on_missed(monkeypatch):
+    """Issue 1: each missed target gets its own resolved room, not req.rooms[0]."""
+    calls: list[str] = []
+
+    async def one(req):
+        calls.append(req.entity_id)
+        if req.entity_id == "media_player.room_b_tv":
+            return ExecutionResult(status="FAILURE", message="unreachable", service="announce")
+        return ExecutionResult(status="SUCCESS", message="ok", service="announce")
+
+    async def routing_index(ha_url, ha_token, purpose):
+        return _idx()
+
+    recorded = {}
+
+    async def fake_record_missed(redis, announce_id, targets, backoff_s, emergency_bypass=False, payload=None):
+        recorded["targets"] = targets
+        recorded["payload"] = payload
+
+    class _FakeRedis:
+        @classmethod
+        def from_url(cls, *a, **k):
+            return cls()
+        async def aclose(self):
+            return None
+
+    monkeypatch.setattr(exec_main, "_announce_one", one)
+    monkeypatch.setattr(exec_main.hardware_router, "hub_pair", lambda ctx: (HUB, "t"))
+    monkeypatch.setattr(exec_main.ha_health, "is_down", lambda url: False)
+    monkeypatch.setattr("services.execution.capability_index.routing_index", routing_index)
+    monkeypatch.setattr(exec_main.ha_client, "get_states", AsyncMock(return_value=STATES))
+    monkeypatch.setattr("services.common.quiet_hours.is_quiet_hours", lambda *a, **k: False)
+    monkeypatch.setattr("services.execution.announce_outbox.record_missed", fake_record_missed)
+    monkeypatch.setattr("redis.asyncio.Redis", _FakeRedis)
+
+    result = await exec_main.execute_announce(AnnouncementRequest(
+        user_context=CTX, message="Dinner", rooms=["Room A", "Room B"]))
+
+    assert result.status == "SUCCESS"
+    assert "media_player.room_a_sat_speaker" in calls
+    assert "media_player.room_b_tv" in calls
+    missed = recorded["targets"]
+    assert len(missed) == 1
+    assert missed[0]["entity_id"] == "media_player.room_b_tv"
+    # Must be resolved to Room B (the target's own room), not Room A (req.rooms[0]).
+    assert missed[0]["room"] == "Room B"
+
+
+@pytest.mark.asyncio
+async def test_target_entity_ids_announce_records_per_target_room(monkeypatch):
+    """Issue 1: entity_id-targeted announces resolve room per target from index."""
+    calls: list[str] = []
+
+    async def one(req):
+        calls.append(req.entity_id)
+        return ExecutionResult(status="FAILURE", message="failed", service="announce")
+
+    async def routing_index(ha_url, ha_token, purpose):
+        return _idx()
+
+    recorded = {}
+
+    async def fake_record_missed(redis, announce_id, targets, backoff_s, emergency_bypass=False, payload=None):
+        recorded["targets"] = targets
+
+    class _FakeRedis:
+        @classmethod
+        def from_url(cls, *a, **k):
+            return cls()
+        async def aclose(self):
+            return None
+
+    monkeypatch.setattr(exec_main, "_announce_one", one)
+    monkeypatch.setattr(exec_main.hardware_router, "hub_pair", lambda ctx: (HUB, "t"))
+    monkeypatch.setattr(exec_main.ha_health, "is_down", lambda url: False)
+    monkeypatch.setattr("services.execution.capability_index.routing_index", routing_index)
+    monkeypatch.setattr(exec_main.ha_client, "get_states", AsyncMock(return_value=STATES))
+    monkeypatch.setattr("services.common.quiet_hours.is_quiet_hours", lambda *a, **k: False)
+    monkeypatch.setattr("services.execution.announce_outbox.record_missed", fake_record_missed)
+    monkeypatch.setattr("redis.asyncio.Redis", _FakeRedis)
+
+    result = await exec_main.execute_announce(AnnouncementRequest(
+        user_context=CTX, message="Dinner",
+        entity_ids=["media_player.room_a_sat_speaker", "media_player.room_b_tv"]))
+
+    assert result.status == "FAILURE"
+    missed = {t["entity_id"]: t for t in recorded["targets"]}
+    assert missed["media_player.room_a_sat_speaker"]["room"] == "Room A"
+    assert missed["media_player.room_b_tv"]["room"] == "Room B"
