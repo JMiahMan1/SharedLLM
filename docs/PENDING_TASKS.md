@@ -88,17 +88,11 @@ artifacts/sync/panel, orchestrator pilot. Owner: alpaca-curator + gateway +
 workspace + ui; depends on existing Curator reminders/job subscriptions and
 Workspaces service APIs.
 
-Progress: the slice 3 backend is implemented in the gateway —
-`curator/run-<job_id>/` artifact contract (run.json/TODO.md/progress.md),
-the `curator/links.json` link registry, the event-driven/idempotent sync
-worker, and the `/api/curator-workspace/*` routes (link/unlink, artifact +
-TODO/progress reads, on-demand sync; admin writes, workspace-scoped reads,
-sanitized output, no browser exposure of Curator credentials). Slices 2/3 UI
-are implemented (admin-gated `/curator` operator chat with live model selector
-and confirmation flow, plus Workspaces Curator runs panel with artifact/TODO/
-progress view, sync/link controls, and admin TODO/comment flow-back). Remaining
-in this task: end-to-end validation against a live Curator gateway deployment
-and the orchestrator pilot evaluation/expansion (slice 4 follow-up).
+Progress: Slices 1–3 (gateway `/api/curator-workspace/*` routes,
+`curator/run-<job_id>/` artifacts, admin-gated `/curator` operator chat, and
+Workspaces Curator runs panel) shipped and deployed (2026-12-21, `ef4524e78`).
+Remaining in this task: end-to-end validation against the live `alpaca-curator`
+deployment and orchestrator pilot evaluation/expansion (slice 4 follow-up).
 
 ### Music Assistant password exchange in the token flow (identity)
 
@@ -284,11 +278,6 @@ existing Nextcloud private calendars need migration.
   per the open decision, run parity checks, switch all integrations, and retire
   Talk routes/config. Decide open decisions 1–5 and guest decisions G1–G5.
   Owner: new `chat` service + gateway + execution + ui + Android.
-- **Beloved out of chat and into its own parents-only app**: remove Beloved
-  from family-chat navigation, room lists, and messaging surfaces; keep its
-  E2EE private couple chat and couple features in a dedicated parent-only app
-  experience with its own entry point/layout and existing privacy boundaries;
-  verify children and guests cannot see or open it. Owner: ui + gateway.
 - Guest flow: `guest` role exists in identity with no permissions; the invite
   flow (single-use links, chat-only web app, guest↔child controls) is design
   only. Depends on: native chat decision. Owner: identity + chat.
@@ -322,9 +311,6 @@ existing Nextcloud private calendars need migration.
 
 ### Marriage & Beloved (gateway + ui)
 
-- Standalone parents-only Beloved app surface: cross-reference the Family
-  collaboration item; Beloved keeps its E2EE private chat and must not appear
-  in family chat, children's views, or guest views. Owner: ui + gateway.
 - Voice-accessible private briefings (Beloved content via the voice path,
   couple-only). Depends on: voice signatures (shipped). Owner: gateway.
 - Couple prayer/devotion plans: the daily-study plumbing exists
@@ -477,6 +463,21 @@ Where each 2026-12-18 cleanup brief deep-dive landed:
 
 ## Recently closed (kept for traceability)
 
+- Standalone parents-only Beloved app (`/beloved`) shipped and deployed
+  (2026-12-21, `d93922058`..`770ed3153`, deployed in `ef4524e78`): moved Beloved
+  out of `PrivateChatPanel` into its own `/beloved` parents-only route with
+  role/couple gating, standalone home-screen shortcut offering, and full UI E2E
+  coverage.
+- Curator Operator UI & Workspaces runs panel (`/curator` +
+  `WorkspaceCuratorPanel`) shipped and deployed (2026-12-21, `29d0c2c18`..
+  `06db9c8a0`, deployed in `ef4524e78`): admin-gated operator chat, confirmation
+  cards, linked Workspace runs/artifacts/TODO sync, and full accessibility
+  label/theme compliance.
+- Dynamic subnet prefix support in HomeHub discovery and Caddy `@lan`
+  shipped and deployed (2026-12-21, `cd3bfa946`..`795ec684b`, deployed in
+  `ef4524e78`): `services/homehub/discovery.py` reads the active interface's
+  real CIDR prefix (clamped at `MIN_AUTO_PREFIX = 21` and `MAX_SWEEP_HOSTS`)
+  with real Linux `127.0.0.1/8` ioctl test coverage.
 - Mail platform Phase 1 (MailCow IMAP/SMTP + `mail` service + `/api/mail/*` +
   Mail UI shell) shipped and deployed (2026-12-21, `598b6cae0`..`bb6aa80c0`,
   deployed in `2a19f9aa7`): new `sharedllm_mail` container healthy on port 8013,
