@@ -528,3 +528,131 @@ def test_every_weather_notice_opens_the_weather_page():
     assert event_note["data"]["link"]["route"] == "weather"
     assert alert_note["data"]["link"]["route"] == "weather"
     assert "rain after" in title or body
+
+# --- regression: duplicate / flapping weather notifications ------------------
+
+
+def test_nws_multi_segment_freeze_watch_coalesces_to_one_notice():
+    def seg(n, *, ends):
+        return {"properties": {
+            "id": f"urn:oid:2.49.0.1.840.0.TESTHASH.008.{n}",
+            "event": "Freeze Watch",
+            "severity": "Severe",
+            "headline": "Freeze Watch",
+            "description": "Sub-freezing temperatures possible.",
+            "areaDesc": "Example County",
+            "onset": "2026-01-01T00:00:00Z",
+            "ends": ends,
+            "messageType": "Alert",
+            "status": "Actual",
+        }}
+
+    raw = {"features": [seg(1, ends="2026-01-01T12:00:00Z"),
+                        seg(2, ends="2026-01-02T12:00:00Z"),
+                        seg(3, ends="2026-01-03T12:00:00Z")]}
+    alerts = w.parse_nws_alerts(raw)
+    # Coalesced into one logical alert spanning min(onset)..max(ends).
+    assert len(alerts) == 1
+    assert alerts[0]["event"] == "Freeze Watch"
+    assert alerts[0]["ends"] == w._iso_ts("2026-01-03T12:00:00Z")
+    assert set(alerts[0]["ids"]) == {
+        "urn:oid:2.49.0.1.840.0.TESTHASH.008.1",
+        "urn:oid:2.49.0.1.840.0.TESTHASH.008.2",
+        "urn:oid:2.49.0.1.840.0.TESTHASH.008.3",
+    }
+
+    notes, state = w.alert_updates(alerts, NOW, offset=OFFSET)
+    assert len(notes) == 1
+    assert notes[0]["kind"] == "weather_alert"
+    assert "Freeze Watch" in notes[0]["title"]
+
+    # Same segments again: no duplicate.
+    again, state = w.alert_updates(alerts, NOW + 600, state, offset=OFFSET)
+    assert again == []
+
+    # All segments clear -> exactly one ended notification.
+    ended, state = w.alert_updates([], NOW + 1200, state, offset=OFFSET)
+    assert len(ended) == 1
+    assert ended[0]["title"] == "Freeze Watch ended"
+    assert state == {}
+
+
+def test_nws_update_reference_no_duplicate_or_false_end():
+    old = {"features": [{"properties": {
+        "id": "urn:oid:2.49.0.1.840.0.OLDHASH.001.1",
+        "event": "Winter Storm Warning",
+        "severity": "Severe",
+        "headline": "Winter Storm Warning",
+        "description": "Heavy snow expected.",
+        "instruction": "Avoid travel.",
+        "areaDesc": "Example County",
+        "onset": "2026-01-01T00:00:00Z",
+        "ends": "2026-01-01T12:00:00Z",
+        "messageType": "Alert",
+        "status": "Actual",
+    }}]}
+    new_same = {"features": [{"properties": {
+        "id": "urn:oid:2.49.0.1.840.0.NEWHASH.001.1",
+        "event": "Winter Storm Warning",
+        "severity": "Severe",
+        "headline": "Winter Storm Warning",
+        "description": "Heavy snow expected.",
+        "instruction": "Avoid travel.",
+        "areaDesc": "Example County",
+        "onset": "2026-01-01T00:00:00Z",
+        "ends": "2026-01-01T14:00:00Z",
+        "messageType": "Update",
+        "status": "Actual",
+        "references": [{"identifier": "urn:oid:2.49.0.1.840.0.OLDHASH.001.1",
+                        "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.OLDHASH.001.1",
+                        "sender": "w-nws.webmaster@noaa.gov",
+                        "sent": "2026-01-01T00:00:00Z"}],
+    }}]}
+    alerts_old = w.parse_nws_alerts(old)
+    notes, state = w.alert_updates(alerts_old, NOW, offset=OFFSET)
+    assert len(notes) == 1
+    assert notes[0]["title"].startswith("Winter Storm Warning")
+
+    # Same severity refresh with new URN referencing old: no new, no false ended.
+    alerts_new = w.parse_nws_alerts(new_same)
+    notes2, state2 = w.alert_updates(alerts_new, NOW + 600, state, offset=OFFSET)
+    assert notes2 == []
+    # Old key migrated/covered; no stale duplicate state entries.
+    assert len(state2) == 1
+
+    # Severity upgrade on another update -> exactly one update notice.
+    upgraded = {"features": [{"properties": {
+        **new_same["features"][0]["properties"],
+        "id": "urn:oid:2.49.0.1.840.0.NEWERHASH.001.1",
+        "severity": "Extreme",
+        "messageType": "Update",
+        "references": [{"identifier": "urn:oid:2.49.0.1.840.0.NEWHASH.001.1"}],
+    }}]}
+    notes3, state3 = w.alert_updates(w.parse_nws_alerts(upgraded), NOW + 1200, state2, offset=OFFSET)
+    assert len(notes3) == 1
+    assert notes3[0]["title"].startswith("Update:")
+    assert "extreme" in notes3[0]["body"].lower()
+    assert len(state3) == 1
+
+
+def test_temperature_drop_does_not_spam_updates_across_advancing_hours():
+    # Same cold-front episode: warm now, drops to 55F around hour 6 and stays
+    # cold through hour 9. As "now" advances, the detection window slides but
+    # this is the same episode (no 3-hourly update spam / no flapping).
+    hours = [hour(i, temp=80) for i in range(6)] + [hour(i, temp=55) for i in range(6, 10)] + [hour(i, temp=60) for i in range(10, 14)]
+    fc = forecast(hours)
+
+    notes, state = w.evaluate_events(w.detect_events(fc, NOW), NOW)
+    drops = [n for n in notes if n["data"]["event"] == "temperature_drop"]
+    assert len(drops) == 1
+    assert drops[0]["title"] == "Turning much colder"
+
+    all_notes = []
+    for step in range(1, 6):
+        t = NOW + step * H
+        notes_step, state = w.evaluate_events(w.detect_events(fc, t), t, state)
+        all_notes.extend(notes_step)
+
+    assert not any(n["data"]["event"] == "temperature_drop" for n in all_notes)
+    assert not any("Update:" in n.get("title", "") for n in all_notes)
+    assert not any("All clear" in n.get("title", "") for n in all_notes)
