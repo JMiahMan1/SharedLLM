@@ -812,6 +812,34 @@ export async function mockHome(page: Page, role: Role, options: HomeOptions = {}
     // A device's Restarts section (ESPHome only): hidden unless a spec mocks it (e2e/home/devices-restarts.spec.ts).
     const restarts = /^\/api\/homehub\/devices\/([^/]+)\/restarts$/.exec(p);
     if (restarts) return json({ supported: false, device_id: decodeURIComponent(restarts[1]) });
+    // A hassmic Echo's health snapshot (services/homehub/hassmic_health.py); synthetic, no household data.
+    const hassmic = /^\/api\/homehub\/devices\/([^/]+)\/hassmic$/.exec(p);
+    if (hassmic) {
+      const deviceId = decodeURIComponent(hassmic[1]);
+      return json({
+        supported: true,
+        device_id: deviceId,
+        entry_id: null,
+        name: null,
+        severity: 'ok',
+        reasons: [],
+        checked_at: '2026-01-01T00:00:00Z',
+        reachable: true,
+        firmware: { version: '2026.10.0', model: 'hassmic.echo-dot' },
+        online_updates: { available: false, installed_version: '2026.10.0', latest_version: '2026.10.0' },
+        wake: {
+          engine: 'microwakeword', engine_label: 'microWakeWord', online_updates: null,
+          installed_models: ['hey_jarvis'], wanted_models: ['hey_jarvis'], missing_models: [],
+          sensitivity: 'normal', sensitivity_label: 'Standard',
+          sensitivity_reason: null, models_reason: null, last_detection: null,
+        },
+        arbitration: { in_network: true, logged_in: true },
+        microphone: { state: 'off', reason: null, dead_since: null, last_automatic_reboot: null },
+        network: { host: '192.0.2.60', port: 6053, has_web_login: true },
+        restarts: { supported: true, connected: true, last: null, counts_24h: {}, reset_reason: null, uptime: 3600, missing_sensors: [] },
+        errors: [],
+      });
+    }
     // No light groups yet (e2e/home/light-groups.spec.ts mocks some); the Devices page asks.
     if (p === '/api/homehub/light_groups' && method === 'GET') return json({ groups: [], lights: [] });
     const usageOf = /^\/api\/homehub\/hardware\/([^/]+)\/usage$/.exec(p);
