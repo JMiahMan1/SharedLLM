@@ -7,7 +7,7 @@ moved". Every id, address and MAC here is made up (RFC 5737, 02:00:00 MACs).
 from __future__ import annotations
 
 from services.homehub import discovery
-from services.homehub.core import ConfigEntry
+from services.homehub.core import ConfigEntry, DeviceEntry, EntityEntry
 from services.homehub.tests.test_hardware import env  # noqa: F401  (the shared fixture)
 
 EXTENDER = "02:00:00:aa:bb:cc"
@@ -56,3 +56,49 @@ def test_a_service_on_the_hub_reached_by_loopback_has_not_moved(env):  # noqa: F
     rt.discovery.record(f)
     pub = rt.discovery.public(f)
     assert pub["known"] is True and pub["moved"] is None
+
+
+async def test_discovery_auto_follow_works_behind_a_range_extender(env, monkeypatch):  # noqa: F811
+    hub, store, rt, sent = env
+    entry = ConfigEntry("w2", "wiz", "Hall light", {"host": "192.0.2.30"}, unique_id="020000000030")
+    entry.state = "loaded"
+    hub.config_entries["w2"] = entry
+    store.save_config_entry(entry)
+    hub.devices["d-w2"] = DeviceEntry("d-w2", name="Hall light", config_entries=["w2"],
+                                      connections=[["mac", "02:00:00:00:00:30"]])
+    store.save_device(hub.devices["d-w2"])
+    hub.entities["light.hall"] = EntityEntry("light.hall", "wiz", "020000000030", "w2", "d-w2")
+    store.save_entity(hub.entities["light.hall"])
+    hub.publish("light.hall", "on", {})
+    mgr = rt.discovery
+    # The extender owns the ARP table entry for the bulb's IP (shared MAC) - ARP follow cannot help.
+    monkeypatch.setattr(mgr, "read_arp", lambda: ARP)
+    mgr.record({"id": "wiz:020000000030", "integration": "wiz", "host": "192.0.2.31", "mac": "020000000030",
+                "ids": ["020000000030"], "source": "wiz", "props": {}})
+    await mgr.flush_notices()
+    assert hub.config_entries["w2"].data["host"] == "192.0.2.31"
+    assert "w2" in rt.stopped and "w2" in rt.started
+    assert any("nothing needs doing" in str(p.get("body", "")) for p in sent)
+    assert not any("Update it on the Devices page" in str(p.get("body", "")) for p in sent)
+
+
+def test_cross_domain_finding_does_not_mark_other_domain_entry_moved(env):  # noqa: F811
+    hub, _store, rt, _sent = env
+    # wiz1 is at 192.0.2.21 (from fixture). A matter finding with the same MAC must not move it.
+    f = rt.discovery.record({"id": "matter:020000000021", "integration": "matter", "host": "192.0.2.99",
+                             "mac": "020000000021", "ids": ["020000000021"], "source": "mdns",
+                             "props": {"commissioning_open": True}})
+    pub = rt.discovery.public(f)
+    assert pub["moved"] is None
+    assert hub.config_entries["wiz1"].data["host"] == "192.0.2.21"
+
+
+async def test_cross_domain_finding_does_not_mutate_or_notify_other_domain(env):  # noqa: F811
+    hub, _store, rt, sent = env
+    rt.discovery.record({"id": "matter:020000000021", "integration": "matter", "host": "192.0.2.99",
+                         "mac": "020000000021", "ids": ["020000000021"], "source": "mdns",
+                         "props": {"commissioning_open": True}})
+    await rt.discovery.flush_notices()
+    assert hub.config_entries["wiz1"].data["host"] == "192.0.2.21"
+    assert not any("nothing needs doing" in str(p.get("body", "")) for p in sent)
+    assert not any("Update it on the Devices page" in str(p.get("body", "")) for p in sent)
