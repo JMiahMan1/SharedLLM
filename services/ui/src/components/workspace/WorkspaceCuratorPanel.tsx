@@ -251,6 +251,7 @@ export default function WorkspaceCuratorPanel({
             value={jobIdInput}
             onChange={(e) => setJobIdInput(e.target.value)}
             placeholder="Curator job ID to link"
+            aria-label="Curator job ID to link"
             className="flex-1 bg-black/20 border border-white/10 rounded-xl px-3 py-2 text-sm text-white placeholder:text-slate-600"
           />
           <button
@@ -370,8 +371,9 @@ export default function WorkspaceCuratorPanel({
 
                   {isAdmin ? (
                   <div>
-                    <label className="block text-[10px] font-black uppercase tracking-widest text-slate-500 mb-2">TODO notes / edits</label>
+                    <label htmlFor="workspace-curator-todo-notes" className="block text-[10px] font-black uppercase tracking-widest text-slate-500 mb-2">TODO notes / edits</label>
                     <textarea
+                      id="workspace-curator-todo-notes"
                       value={displayedTodo}
                       onChange={(e) => setTodoDraft(e.target.value)}
                       rows={10}
@@ -384,12 +386,14 @@ export default function WorkspaceCuratorPanel({
 
                   {isAdmin ? (
                   <div>
-                    <label className="block text-[10px] font-black uppercase tracking-widest text-slate-500 mb-2">Comment to send to operator</label>
+                    <label htmlFor="workspace-curator-operator-note" className="block text-[10px] font-black uppercase tracking-widest text-slate-500 mb-2">Comment to send to operator</label>
                     <textarea
+                      id="workspace-curator-operator-note"
                       value={noteDraft}
                       onChange={(e) => setNoteDraft(e.target.value)}
                       rows={3}
                       placeholder="What changed, what needs review, or what the operator should know"
+                      aria-label="Comment to send to operator"
                       className="w-full bg-black/20 border border-white/10 rounded-xl px-3 py-2 text-sm text-slate-200 placeholder:text-slate-600"
                     />
                   </div>
