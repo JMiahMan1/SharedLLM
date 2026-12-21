@@ -10,7 +10,7 @@ import ChatNotify from '../../plugins/chatNotify';
 import { useKeyboardSafeHeight } from '../../lib/useKeyboardSafeHeight';
 import { blobToBase64 } from '../../lib/base64';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { BookOpen, Brush, ChevronLeft, Gamepad2, ImageIcon, Info, Lock, Phone, Plus, Puzzle, Sparkles, Square, Video, X } from 'lucide-react';
+import { BookOpen, Brush, ChevronLeft, Gamepad2, ImageIcon, Info, Phone, Plus, Puzzle, Sparkles, Square, Video, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { api } from '../../services/api';
 import type { ExecutionResponse } from '../../types/api';
@@ -18,15 +18,8 @@ import { useConversationSendAs } from './sendAsPref';
 import ConversationList from './ConversationList';
 import ConversationInfo from './ConversationInfo';
 import NewChatSheet from './NewChatSheet';
-import NewPrivateChatSheet from './NewPrivateChatSheet';
-import { OpenPrivateBackup } from './PrivateChatBackup';
-import PrivateChatThread from './PrivateChatThread';
-import { deviceUnlockPlugin } from '../../plugins/deviceUnlock';
-import { privatePreviewPlugin } from '../../plugins/privatePreview';
-import { forgetLockAfter, lockNow } from '../../lib/privateChatSession';
-import { errorText, mayUsePrivateChat } from './privateChatModel';
 import { chatShortcutPlugin, chatShortcutSupported } from '../../plugins/chatShortcut';
-import { CHAT_SHORTCUT_GONE, belovedShortcutId, chatShortcutId, chatShortcutRequest, chatShortcutTarget, type ChatShortcutTarget } from './chatShortcut';
+import { CHAT_SHORTCUT_GONE, chatShortcutId, chatShortcutRequest, chatShortcutTarget, type ChatShortcutTarget } from './chatShortcut';
 import { avatarIconPng } from '../../lib/avatarIcon';
 import ConversationAvatar from './ConversationAvatar';
 import VerseBanner from './VerseBanner';
@@ -34,7 +27,7 @@ import { verseShareText } from '../../lib/verseShare';
 import { useFamilyDirectory } from './familyDirectory';
 import { useCall } from '../../context/CallContext';
 import MessageThread from './MessageThread';
-import { useTalkLongPoll, type LongPollWait } from './useTalkLongPoll';
+import { useTalkLongPoll } from './useTalkLongPoll';
 import Composer from './Composer';
 import PollStrip, { type TalkPoll } from './PollStrip';
 import {
@@ -76,15 +69,11 @@ interface ChatPanelProps {
  * iMessage): an inbox and a thread, which on a phone are two screens with a
  * back button and on a wide screen sit side by side. Text, photos, files,
  * voice notes, replies, reactions, edits and polls go through Talk, so these
- * are the same conversations the family uses in Nextcloud. The parents' private
- * chat is the exception: its sealed messages are kept by the gateway, not Talk
- * (services/gateway/private_chat_messages.py). Calls are different:
+ * are the same conversations the family uses in Nextcloud. Calls are different:
  * the phone button starts a peer-to-peer call inside Jarvis, signalled by the
  * gateway. Starting a message with @Jarvis asks the assistant, which answers in
  * the thread.
  */
-/** The private chat waits on the gateway's store, not on Talk. */
-const waitPrivate: LongPollWait = (token, lastId, wait, signal) => api.waitPrivateMessages(token, lastId, wait, signal);
 
 export default function ChatPanel({ className = '', onOpenTab }: ChatPanelProps) {
   const queryClient = useQueryClient();
@@ -106,20 +95,6 @@ export default function ChatPanel({ className = '', onOpenTab }: ChatPanelProps)
   const [pollQuestion, setPollQuestion] = useState('');
   const [pollOptions, setPollOptions] = useState(['', '']);
   const [historyLimit, setHistoryLimit] = useState<Record<string, number>>({});
-  const [newPrivateOpen, setNewPrivateOpen] = useState(false);
-  /** "Open a backup file" from the create sheet: a parent whose chat is not on this server (a new phone or server). */
-  const [backupOpen, setBackupOpen] = useState(false);
-  // The key of a private chat just created, handed to its thread once so the creator is not asked again at once.
-  const [createdKey, setCreatedKey] = useState<{ token: string; key: CryptoKey } | null>(null);
-  // Which private chats are unlocked, per chat: a chat just switched to is locked until its
-  // own thread says otherwise, so it never starts fetching on the previous chat's unlock.
-  const [unlockedChats, setUnlockedChats] = useState<Readonly<Record<string, boolean>>>({});
-  const setPrivateUnlocked = useCallback(
-    (token: string, unlocked: boolean) =>
-      setUnlockedChats((current) => (Boolean(current[token]) === unlocked ? current : { ...current, [token]: unlocked })),
-    [],
-  );
-  const forgetCreatedKey = useCallback(() => setCreatedKey(null), []);
   const { startCall } = useCall();
 
   const threadRef = useRef<HTMLElement | null>(null);
@@ -162,11 +137,15 @@ export default function ChatPanel({ className = '', onOpenTab }: ChatPanelProps)
   });
 
   // With no internet and nothing fetched yet, the inbox is the rooms this phone can use offline.
+  // Private (Beloved) chats live in their own app now; never show them in Family Chat.
   const conversations = useMemo<TalkConversation[]>(
-    () =>
-      talkConversations.length > 0 || !offline || !offlineChat.enabled
-        ? talkConversations
-        : offlineChat.rooms.map((r) => ({ token: r.room, display_name: r.name, type: r.type })),
+    () => {
+      const base =
+        talkConversations.length > 0 || !offline || !offlineChat.enabled
+          ? talkConversations
+          : offlineChat.rooms.map((r) => ({ token: r.room, display_name: r.name, type: r.type }));
+      return base.filter((c) => !c.private);
+    },
     [talkConversations, offline, offlineChat.enabled, offlineChat.rooms],
   );
   // Online, the phone fetches its rooms' offline keys again whenever the chat list changes
@@ -189,7 +168,6 @@ export default function ChatPanel({ className = '', onOpenTab }: ChatPanelProps)
   const showThread = mobileView === 'thread' || (mobileView === 'auto' && Boolean(defaultToken));
   const activeConversation = conversations.find((c) => c.token === activeToken);
   const isGroup = activeConversation?.type !== 1;
-  const isPrivate = Boolean(activeConversation?.private);
 
   // A reply, an edit, staged files and a half-written poll belong to the
   // conversation they were started in. select() drops them, but a tapped
@@ -208,48 +186,6 @@ export default function ChatPanel({ className = '', onOpenTab }: ChatPanelProps)
     }
   }
 
-  // The parents' private chats: who may start one, and each chat's key parameters.
-  const privateStatus = useQuery({
-    queryKey: ['private-chat-status'],
-    queryFn: async () => {
-      const status = await api.getPrivateChatStatus();
-      // An answer without the lists is a server fault: shown as one, never a broken chat page.
-      if (!status || !Array.isArray(status.chats) || !Array.isArray(status.partners)) {
-        throw new Error('The private chat service gave an answer this app cannot read.');
-      }
-      return status;
-    },
-    staleTime: 60_000,
-    retry: false,
-    // Only an adult father or mother ever asks; nobody else hears of the feature.
-    enabled: mayUsePrivateChat(me),
-  });
-  const privateInfo = privateStatus.data?.chats.find((c) => c.token === activeToken);
-  // Whose messages are the gateway's own: a private chat, known from the inbox, the status, or the
-  // creation just made (before the inbox is fetched again). Its messages never go through Talk.
-  const [startedPrivate, setStartedPrivate] = useState<ReadonlySet<string>>(() => new Set());
-  const privateMessages = isPrivate || Boolean(privateInfo) || startedPrivate.has(activeToken);
-  // A locked private chat is the unlock sheet: nothing readable is on screen, so
-  // its sealed messages are not asked for and nothing long-polls them. Fetching
-  // here could not render anything, and a request per open would tell the server
-  // when the parents look at the chat without opening it.
-  const privateUnlocked = Boolean(activeToken && unlockedChats[activeToken]);
-  const privateLocked = privateMessages && !privateUnlocked;
-
-  const privateInfoError = !isPrivate
-    ? undefined
-    : privateStatus.isError
-      ? errorText(privateStatus.error, 'Could not load this chat.')
-      : privateStatus.data && !privateInfo
-        ? privateStatus.data.eligible
-          ? 'This private chat is not set up on the server.'
-          : privateStatus.data.reason || 'Private chats are only for the parents.'
-        : undefined;
-  const canStartPrivate = Boolean(
-    mayUsePrivateChat(me) &&
-    privateStatus.data?.eligible && privateStatus.data.partners.length > 0 && privateStatus.data.chats.length === 0,
-  );
-
   // "Add to home screen": the Android app only, and only where the launcher pins shortcuts.
   const shortcutSupport = useQuery({
     queryKey: ['chat-shortcut-supported'],
@@ -259,7 +195,7 @@ export default function ChatPanel({ className = '', onOpenTab }: ChatPanelProps)
     retry: false,
   });
   const shortcutTarget = shortcutSupport.data
-    ? chatShortcutTarget({ conversation: activeConversation, people, privateInfo, mayUsePrivate: mayUsePrivateChat(me) })
+    ? chatShortcutTarget({ conversation: activeConversation, people, mayUsePrivate: false })
     : null;
   const addToHome = useMutation({
     mutationFn: async ({ target }: { target: ChatShortcutTarget }) => {
@@ -284,10 +220,9 @@ export default function ChatPanel({ className = '', onOpenTab }: ChatPanelProps)
   });
 
   // Every chat opened is kept on the phone for the launcher's widget list ("Jarvis chat")
-  // and the long-press list on the Jarvis icon. Beloved is its own app now
-  // (/beloved) and offers its own home-screen shortcut from inside the page.
+  // and the long-press list on the Jarvis icon.
   const offerTarget = chatShortcutPlugin()
-    ? chatShortcutTarget({ conversation: activeConversation, people, privateInfo, mayUsePrivate: mayUsePrivateChat(me) })
+    ? chatShortcutTarget({ conversation: activeConversation, people, mayUsePrivate: false })
     : null;
   const offered = useRef(new Set<string>());
   useEffect(() => {
@@ -323,8 +258,7 @@ export default function ChatPanel({ className = '', onOpenTab }: ChatPanelProps)
   const { data: polls = EMPTY_ARRAY, refetch: refetchPolls } = useQuery<ExecutionResponse, Error, TalkPoll[]>({
     queryKey: ['talk-polls', activeToken],
     queryFn: () => api.getTalkPolls(activeToken),
-    // A private chat has no polls (and, once its messages moved off Talk, maybe no Talk room).
-    enabled: Boolean(activeToken) && !privateMessages,
+    enabled: Boolean(activeToken),
     refetchInterval: 30000,
     select: (response) => detailList<TalkPoll>(response, 'polls'),
   });
@@ -334,13 +268,10 @@ export default function ChatPanel({ className = '', onOpenTab }: ChatPanelProps)
   // Hidden updates (reactions) count: the long poll starts past them, not on them.
   const newestId = newestMessageId(newestQuery);
   const liveFeed = useTalkLongPoll(
-    // No long poll on a locked private chat: the thread is the unlock sheet.
-    privateLocked ? '' : activeToken,
+    activeToken,
     newestId,
     () => void queryClient.invalidateQueries({ queryKey: ['talk-messages', activeToken] }),
     asUser,
-    // The private chat's messages are the gateway's own, never Talk's.
-    privateMessages ? waitPrivate : undefined,
   );
   const {
     data: page,
@@ -354,14 +285,13 @@ export default function ChatPanel({ className = '', onOpenTab }: ChatPanelProps)
     // A FAILURE body used to render as an empty thread ("No messages yet"),
     // which reads as "nobody has said anything" rather than "the fetch failed".
     queryFn: async () => {
-      const response = privateMessages ? await api.getPrivateMessages(activeToken, limit) : await api.getTalkMessages(activeToken, limit);
+      const response = await api.getTalkMessages(activeToken, limit);
       if (response.status === 'FAILURE') {
         throw new Error(response.message || 'Could not load messages');
       }
       return response;
     },
-    // A locked private chat is not read before it is opened (see privateLocked).
-    enabled: Boolean(activeToken) && !privateLocked,
+    enabled: Boolean(activeToken),
     // While "Show earlier" loads, keep this conversation's messages on screen
     // (never another conversation's).
     placeholderData: (previous, previousQuery) => (previousQuery?.queryKey[1] === activeToken ? previous : undefined),
@@ -416,8 +346,7 @@ export default function ChatPanel({ className = '', onOpenTab }: ChatPanelProps)
   }, [jarvisThinking]);
 
   const markRead = useMutation({
-    mutationFn: (token: string) =>
-      conversations.find((c) => c.token === token)?.private ? api.markPrivateChatRead(token) : api.markTalkRead(token, asUser),
+    mutationFn: (token: string) => api.markTalkRead(token, asUser),
     // Remember where you were before this visit, for the "New messages" line.
     onMutate: (token: string) => {
       const conversation = conversations.find((c) => c.token === token);
@@ -434,12 +363,11 @@ export default function ChatPanel({ className = '', onOpenTab }: ChatPanelProps)
   const unread = activeConversation?.unread_messages ?? 0;
   const readKey = `${activeToken}:${activeConversation?.last_message_timestamp ?? activeConversation?.last_activity ?? ''}`;
   const { mutate: markReadNow } = markRead;
-  const readable = !isPrivate || privateUnlocked;
   useEffect(() => {
-    if (!activeToken || unread <= 0 || !readable || markedRef.current === readKey) return;
+    if (!activeToken || unread <= 0 || markedRef.current === readKey) return;
     markedRef.current = readKey;
     markReadNow(activeToken);
-  }, [activeToken, unread, readable, readKey, markReadNow]);
+  }, [activeToken, unread, readKey, markReadNow]);
 
   const setDefault = useMutation({
     mutationFn: (token: string | null) =>
@@ -476,27 +404,19 @@ export default function ChatPanel({ className = '', onOpenTab }: ChatPanelProps)
   // drop the parameter so going back to the list is not undone.
   const [searchParams, setSearchParams] = useSearchParams();
   const linkedToken = searchParams.get('chat');
-  // A tap on the chat's own icon: the same address as last time when this chat
-  // is already selected, so the thread is told by a number instead. Older
-  // shortcuts (made before they said `&private=1`) count too.
-  const [chatFocus, setChatFocus] = useState(0);
   // The conversation a link asked for, until a list fetched after it says whether it still exists.
   const [linked, setLinked] = useState<{ token: string; at: number } | null>(null);
   const navigate = useNavigate();
   useEffect(() => {
-    if (!linkedToken) return;
-    // An old Beloved notice or shortcut (`/family?chat=<token>&beloved=<section>`,
-    // made before Beloved was its own app) asks for Beloved, not for the chat:
-    // the standalone page finds the couple's chat itself. `private=1` is the
-    // chat asking for itself, and it wins over everything else on the address.
-    const askedSection = searchParams.get('beloved');
-    if (askedSection && searchParams.get('private') !== '1') {
-      navigate(`/beloved?section=${encodeURIComponent(askedSection)}`, { replace: true });
+    // Legacy redirect guard: Beloved is its own app now.
+    const belovedSection = searchParams.get('beloved');
+    if (belovedSection) {
+      navigate(`/beloved?section=${encodeURIComponent(belovedSection)}`, { replace: true });
       return;
     }
+    if (!linkedToken) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- following the link
     setSelectedToken(linkedToken);
-    setChatFocus((n) => n + 1);
     setLinked({ token: linkedToken, at: Date.now() });
     setMobileView('thread');
     setSearchParams((params) => {
@@ -516,9 +436,7 @@ export default function ChatPanel({ className = '', onOpenTab }: ChatPanelProps)
     toast.error(CHAT_SHORTCUT_GONE);
     setSelectedToken((current) => (current === linked.token ? '' : current));
     setMobileView('list');
-    for (const id of [chatShortcutId(linked.token), belovedShortcutId(linked.token)]) {
-      void chatShortcutPlugin()?.disable({ id, message: CHAT_SHORTCUT_GONE }).catch(() => {});
-    }
+    void chatShortcutPlugin()?.disable({ id: chatShortcutId(linked.token), message: CHAT_SHORTCUT_GONE }).catch(() => {});
   }, [linked, conversations, conversationsLoaded, conversationsStale, loadingConversations, conversationsAt]);
 
   // Tell the phone which conversation is on screen, so it does not notify
@@ -724,7 +642,7 @@ export default function ChatPanel({ className = '', onOpenTab }: ChatPanelProps)
 
   const openCall = (video = false) => {
     if (!activeToken) return;
-    void startCall(activeToken, activeConversation?.display_name || 'Family call', { video, private: isPrivate });
+    void startCall(activeToken, activeConversation?.display_name || 'Family call', { video });
   };
 
   /**
@@ -815,8 +733,8 @@ export default function ChatPanel({ className = '', onOpenTab }: ChatPanelProps)
   const name = activeConversation?.display_name || 'Select a conversation';
 
   // The offline chat in this room: its messages (online, only those not posted yet), and with
-  // no internet its composer. Not the parents' private chats: the server cannot post into them.
-  const roomOffline = offlineChat.enabled && Boolean(activeToken) && !privateMessages;
+  // no internet its composer.
+  const roomOffline = offlineChat.enabled && Boolean(activeToken);
   const offlineHere = roomOffline ? roomOfflineMessages(offlineChat.messages, activeToken, offline) : EMPTY_ARRAY;
   const writeOffline = offline && roomOffline;
 
@@ -890,21 +808,14 @@ export default function ChatPanel({ className = '', onOpenTab }: ChatPanelProps)
         data-testid="chat-thread"
         onDragOver={(event) => {
           if (!activeToken || !event.dataTransfer.types.includes('Files')) return;
-          // Taken in every chat, so a drop never opens the file in the browser. A private
-          // chat's photos are encrypted by its own thread, never sent as a Talk file share.
+          // Taken in every chat, so a drop never opens the file in the browser.
           event.preventDefault();
-          if (!isPrivate) setDragging(true);
+          setDragging(true);
         }}
         onDragLeave={(event) => {
           if (event.currentTarget === event.target) setDragging(false);
         }}
         onDrop={(event) => {
-          if (isPrivate) {
-            // The private thread encrypts what is dropped on it; anywhere else in a
-            // private chat a drop must not open the file in the browser.
-            if (event.dataTransfer.files.length) event.preventDefault();
-            return;
-          }
           if (!event.dataTransfer.files.length) return;
           event.preventDefault();
           setDragging(false);
@@ -941,12 +852,8 @@ export default function ChatPanel({ className = '', onOpenTab }: ChatPanelProps)
             {activeConversation && <ConversationAvatar conversation={activeConversation} people={people} size={42} />}
             <div className="min-w-0 flex-1">
               <p className="truncate text-[16px] font-bold text-white">{name}</p>
-              <p className={`truncate text-[12px] ${jarvisThinking ? 'text-fuchsia-300' : isPrivate ? 'text-rose-200' : 'text-slate-400'}`}>
-                {isPrivate ? (
-                  <span className="inline-flex items-center gap-1">
-                    <Lock size={11} aria-hidden /> End to end encrypted
-                  </span>
-                ) : jarvisThinking
+              <p className={`truncate text-[12px] ${jarvisThinking ? 'text-fuchsia-300' : 'text-slate-400'}`}>
+                {jarvisThinking
                   ? 'Jarvis is thinking...'
                   : activeConversation?.description || (isGroup ? 'Family group | @Jarvis to ask' : 'Direct message')}
               </p>
@@ -988,25 +895,6 @@ export default function ChatPanel({ className = '', onOpenTab }: ChatPanelProps)
           )}
         </header>
 
-        {isPrivate ? (
-          // Mounted only while it is on screen: leaving it (the list on a phone,
-          // another chat) unmounts it, which drops the key.
-          onScreenToken ? (
-            <PrivateChatThread
-              key={activeToken}
-              conversation={activeConversation as TalkConversation}
-              info={privateInfo}
-              infoError={privateInfoError}
-              messages={fetched}
-              myActorIds={myActorIds}
-              adoptKey={createdKey?.token === activeToken ? createdKey.key : undefined}
-              onKeyAdopted={forgetCreatedKey}
-              onUnlockedChange={setPrivateUnlocked}
-              onChanged={() => refreshThread(activeToken)}
-              focusSeq={chatFocus}
-            />
-          ) : null
-        ) : (
         <>
         <VerseBanner />
 
@@ -1042,7 +930,7 @@ export default function ChatPanel({ className = '', onOpenTab }: ChatPanelProps)
           jarvisThinking={jarvisThinking}
           reactionCounts={(message) => reactionCounts(message.reactions)}
           onReact={(message, emoji) => void react(message, emoji)}
-          loadReactors={isPrivate ? undefined : loadReactors}
+          loadReactors={loadReactors}
           onReply={(message) => {
             setEditing(null);
             setReplyTo(message);
@@ -1237,7 +1125,6 @@ export default function ChatPanel({ className = '', onOpenTab }: ChatPanelProps)
         />
         )}
         </>
-        )}
       </section>
 
       {infoOpen && activeConversation && (
@@ -1256,16 +1143,7 @@ export default function ChatPanel({ className = '', onOpenTab }: ChatPanelProps)
           }
           onGone={() => {
             // Its home-screen shortcut stays, greyed out, and says why.
-            for (const id of [chatShortcutId(activeConversation.token), belovedShortcutId(activeConversation.token)]) {
-              void chatShortcutPlugin()?.disable({ id, message: CHAT_SHORTCUT_GONE }).catch(() => {});
-            }
-            // A deleted private chat takes this phone's unlock key with it.
-            if (activeConversation.private) {
-              lockNow(activeConversation.token);
-              forgetLockAfter(activeConversation.token);
-              void deviceUnlockPlugin()?.disable({ token: activeConversation.token }).catch(() => {});
-              void privatePreviewPlugin()?.disable({ token: activeConversation.token }).catch(() => {});
-            }
+            void chatShortcutPlugin()?.disable({ id: chatShortcutId(activeConversation.token), message: CHAT_SHORTCUT_GONE }).catch(() => {});
             setInfoOpen(false);
             setSelectedToken('');
             setMobileView('list');
@@ -1283,49 +1161,6 @@ export default function ChatPanel({ className = '', onOpenTab }: ChatPanelProps)
           }}
           onGroup={(name, people) => createGroup.mutate({ name, people: people.map((p) => p.id) })}
           onClose={() => setNewChatOpen(false)}
-          onPrivate={
-            canStartPrivate
-              ? () => {
-                  setNewChatOpen(false);
-                  setNewPrivateOpen(true);
-                }
-              : undefined
-          }
-        />
-      )}
-      {backupOpen && (
-        <OpenPrivateBackup
-          names={Object.fromEntries((privateStatus.data?.partners ?? []).map((p) => [p.username, p.display_name]))}
-          onBack={() => {
-            setBackupOpen(false);
-            setNewPrivateOpen(true);
-          }}
-          onClose={() => setBackupOpen(false)}
-          onRestored={(token) => {
-            setBackupOpen(false);
-            void queryClient.invalidateQueries({ queryKey: ['private-chat-status'] });
-            void queryClient.invalidateQueries({ queryKey: ['talk-conversations'] });
-            select(token);
-          }}
-        />
-      )}
-      {newPrivateOpen && privateStatus.data && (
-        <NewPrivateChatSheet
-          partners={privateStatus.data.partners}
-          onOpenBackup={() => {
-            setNewPrivateOpen(false);
-            setBackupOpen(true);
-          }}
-          onClose={() => setNewPrivateOpen(false)}
-          onCreated={(chat, key) => {
-            setNewPrivateOpen(false);
-            setCreatedKey({ token: chat.token, key });
-            setStartedPrivate((current) => new Set([...current, chat.token]));
-            toast.success('Private chat started');
-            void queryClient.invalidateQueries({ queryKey: ['private-chat-status'] });
-            void queryClient.invalidateQueries({ queryKey: ['talk-conversations'] });
-            select(chat.token);
-          }}
         />
       )}
     </div>

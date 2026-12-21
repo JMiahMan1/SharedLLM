@@ -97,7 +97,6 @@ describe('chat home-screen shortcuts', () => {
     await user.click(within(info).getByTestId('chat-delete-confirm'));
     await waitFor(() => expect(disabled).toEqual([
       { id: 'chat:room-alpha', message: 'This chat is no longer available' },
-      { id: 'chat:room-alpha:beloved', message: 'This chat is no longer available' },
     ]));
   });
 
@@ -108,7 +107,6 @@ describe('chat home-screen shortcuts', () => {
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('This chat is no longer available'));
     await waitFor(() => expect(disabled).toEqual([
       { id: 'chat:room-gone', message: 'This chat is no longer available' },
-      { id: 'chat:room-gone:beloved', message: 'This chat is no longer available' },
     ]));
     // The list, not an empty thread for a conversation that is not there.
     expect(screen.queryByText('Select a conversation')).not.toBeInTheDocument();
