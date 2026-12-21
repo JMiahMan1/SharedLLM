@@ -13,9 +13,11 @@ import type { DeviceUnlockPluginInterface } from '../../plugins/deviceUnlock';
  *
  * A notification, a launcher icon and an old home-screen shortcut all arrive as
  * `/family?chat=<token>...`, and when that chat is already the selected one
- * nothing about the address has to change. These tests drive the two ways the
- * thread is told to clear what is on top: `?private=1`, and the panel's tap
- * count, which is what shortcuts made before that parameter existed send.
+ * nothing about the address has to change. The thread is told to clear what is
+ * on top by `?private=1`, and by the panel's tap count, which is what shortcuts
+ * made before that parameter existed send.
+ *
+ * Beloved is its own app at /beloved now; the thread no longer opens it.
  */
 
 vi.mock('../../services/api', () => ({
@@ -29,15 +31,15 @@ vi.mock('../../services/api', () => ({
   },
 }));
 
-// Every section ask has to reach the page, so Beloved is stubbed down to what
-// this file is about: which section it was asked for, and whether it is up.
-vi.mock('../../lib/beloved/access', () => ({ canSeeBeloved: () => true }));
-vi.mock('./beloved/useLoveIndicator', () => ({ useLoveIndicator: () => ({ unseen: 0, markSeen: () => undefined }) }));
+vi.mock('../../lib/beloved/access', () => ({ canSeeBeloved: () => false }));
 vi.mock('./beloved/seen', () => ({ useSeenVisit: () => undefined }));
-vi.mock('./beloved/BelovedPage', () => ({
-  default: ({ initialTab, initialTabSeq, onClose }: { initialTab?: string | null; initialTabSeq?: number; onClose: () => void }) => (
-    <div data-testid="beloved" data-tab={initialTab ?? ''} data-seq={String(initialTabSeq ?? 0)}>
-      <button type="button" data-testid="beloved-close" onClick={onClose}>close</button>
+
+// The gallery is a real overlay that focusSeq / private=1 must clear. Stub it
+// down to a marker so the test can tell whether it is on screen.
+vi.mock('./PrivateGallery', () => ({
+  default: ({ onClose }: { onClose: () => void }) => (
+    <div data-testid="private-gallery">
+      <button type="button" data-testid="private-gallery-close" onClick={onClose}>close</button>
     </div>
   ),
 }));
@@ -105,40 +107,38 @@ describe('the chat icon wins over whatever is on top of it', () => {
     expect(screen.queryByTestId('beloved')).toBeNull();
   });
 
-  it('opens the section a notice names when the chat itself is not asked for', async () => {
+  it('keeps the chat in front when a beloved section link lands on the thread (Beloved is its own app now)', async () => {
+    // Beloved moved to /beloved; a stale or legacy link that still carries a
+    // beloved section must not render Beloved inside the chat thread.
     render(wrap(<MemoryRouter initialEntries={['/family?chat=roomQ&beloved=notes']}>{unlocked()}</MemoryRouter>));
-    const page = await screen.findByTestId('beloved');
-    expect(page.getAttribute('data-tab')).toBe('notes');
+    await waitFor(() => expect(screen.getByPlaceholderText('Private message')).toBeTruthy());
+    expect(screen.queryByTestId('beloved')).toBeNull();
   });
 
-  it('closes a Beloved page already open when an old shortcut is tapped again', async () => {
-    // The old shortcut has no `&private=1`, and the address is the one the page
+  it('closes an open gallery when an old shortcut is tapped again', async () => {
+    // The old shortcut has no `&private=1`, and the address is the one the chat
     // was opened with, so the panel counts the tap and hands the count down.
-    const view = render(wrap(<MemoryRouter initialEntries={['/family?chat=roomQ&beloved=notes']}>{unlocked()}</MemoryRouter>));
-    await screen.findByTestId('beloved');
-    view.rerender(wrap(<MemoryRouter initialEntries={['/family?chat=roomQ&beloved=notes']}>{unlocked({ focusSeq: 1 })}</MemoryRouter>));
-    await waitFor(() => expect(screen.queryByTestId('beloved')).toBeNull());
+    const view = render(wrap(<MemoryRouter initialEntries={['/family?chat=roomQ']}>{unlocked()}</MemoryRouter>));
+    await waitFor(() => expect(screen.getByPlaceholderText('Private message')).toBeTruthy());
+    fireEvent.click(screen.getByTestId('private-gallery-open'));
+    expect(await screen.findByTestId('private-gallery')).toBeTruthy();
+    view.rerender(wrap(<MemoryRouter initialEntries={['/family?chat=roomQ']}>{unlocked({ focusSeq: 1 })}</MemoryRouter>));
+    await waitFor(() => expect(screen.queryByTestId('private-gallery')).toBeNull());
   });
 
-  it('walks back to the same section when a second note names it after the person moved on', async () => {
+  it('closes an open gallery when a shortcut asks for the chat itself (private=1)', async () => {
     render(
       wrap(
-        <MemoryRouter initialEntries={['/family?chat=roomQ&beloved=notes']}>
+        <MemoryRouter initialEntries={['/family?chat=roomQ']}>
           {unlocked()}
-          <Again to="/family?chat=roomQ&beloved=notes" />
+          <Again to="/family?chat=roomQ&private=1" />
         </MemoryRouter>,
       ),
     );
-    const first = await screen.findByTestId('beloved');
-    expect(first.getAttribute('data-seq')).toBe('1');
-    // The person reads the notes and goes back to Us on their own.
-    fireEvent.click(screen.getByTestId('beloved-close'));
-    await waitFor(() => expect(screen.queryByTestId('beloved')).toBeNull());
-    // A second note notification names the same section: the count is what
-    // makes it a new ask, so the page opens on Notes again.
+    await waitFor(() => expect(screen.getByPlaceholderText('Private message')).toBeTruthy());
+    fireEvent.click(screen.getByTestId('private-gallery-open'));
+    expect(await screen.findByTestId('private-gallery')).toBeTruthy();
     fireEvent.click(screen.getByTestId('again'));
-    const again = await screen.findByTestId('beloved');
-    expect(again.getAttribute('data-tab')).toBe('notes');
-    expect(again.getAttribute('data-seq')).toBe('2');
+    await waitFor(() => expect(screen.queryByTestId('private-gallery')).toBeNull());
   });
 });
