@@ -84,18 +84,24 @@ _DROP_TAGS_ONLY = frozenset({"base", "embed", "input", "link", "meta"})
 # Elements written without a closing tag.
 _VOID_ELEMENTS = frozenset({"br", "hr", "img"})
 _URL_SCHEMES = ("http://", "https://", "mailto:")
+# An image src can only ever be fetched, never "followed": mailto: in an img
+# is a broken image at best, so images accept http(s) and nothing else.
+_IMAGE_URL_SCHEMES = ("http://", "https://")
 
 
-def _safe_url(value: str) -> str | None:
+def _safe_url(value: str, schemes: tuple[str, ...] = _URL_SCHEMES) -> str | None:
     """The URL if the scheme is one a mail reader may follow, else None.
 
     Whitespace is removed before checking because ``java script:`` and
     ``java\\nscript:`` were both live schemes in some browsers. Relative URLs
     are dropped too: a mail body has no base, so they never resolved to
-    anything the reader promised to show.
+    anything the reader promised to show. An empty value is dropped as well:
+    ``href=""`` points at the reader's own page.
     """
     compact = "".join(value.split()).lower()
-    if not compact or any(compact.startswith(s) for s in _URL_SCHEMES):
+    if not compact:
+        return None
+    if any(compact.startswith(s) for s in schemes):
         return value.strip()
     return None
 
@@ -145,8 +151,9 @@ class _Sanitizer(HTMLParser):
         if tag not in _ALLOWED:
             return  # unknown tag: drop the tag, keep any text inside it
         if tag == "img":
-            if not any(key == "src" for key, _ in attrs):
-                return
+            src = next((value for key, value in attrs if key == "src"), None)
+            if src is None or not _safe_url(src, _IMAGE_URL_SCHEMES):
+                return  # no src, or not an http(s) image: the tag goes too
             if _tracking_pixel(attrs):
                 return
         self.out.append(f"<{tag}{self._attrs(tag, attrs)}>")
@@ -193,8 +200,8 @@ class _Sanitizer(HTMLParser):
                 value = _safe_url(value)
                 if value is None:
                     continue
-            if key == "src" and not _safe_url(value):
-                continue  # a data: or relative src renders as nothing anyway
+            if key == "src" and not _safe_url(value, _IMAGE_URL_SCHEMES):
+                continue  # a mailto:, data: or relative src is never an image
             kept.append(f'{key}="{html.escape(value, quote=True)}"')
             kept_keys.add(key)
         if tag == "a" and "href" in kept_keys:
@@ -274,6 +281,12 @@ def sanitize_html(raw: str) -> str:
     with contextlib.suppress(Exception):
         parser.feed(raw)
         parser.close()
+        # Tags the mail left open are closed here, innermost first, so the
+        # fragment is well formed: "<p><b>hello" renders as
+        # "<p><b>hello</b></p>" instead of swallowing what follows it.
+        for tag in reversed(parser.open):
+            if tag not in _VOID_ELEMENTS:
+                parser.out.append(f"</{tag}>")
     return "".join(parser.out).strip()
 
 

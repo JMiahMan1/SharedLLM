@@ -92,6 +92,37 @@ def test_entities_are_preserved_as_text():
     assert "Cost: 5 &amp; up &lt;today&gt;" in cleaned
 
 
+def test_unclosed_tags_are_closed_innermost_first():
+    cleaned = sanitize_html("<p><b>hello")
+    assert cleaned == "<p><b>hello</b></p>"
+
+
+def test_unclosed_tags_do_not_leak_into_later_markup():
+    cleaned = sanitize_html("<div><span>text")
+    assert cleaned == "<div><span>text</span></div>"
+
+
+def test_empty_href_is_never_emitted():
+    cleaned = sanitize_html('<a href="">click</a> <a href="   ">x</a>')
+    assert "href" not in cleaned
+    assert "click" in cleaned
+
+
+def test_img_src_accepts_only_http_and_https():
+    cleaned = sanitize_html(
+        '<img src="mailto:casey@example.invalid" alt="m">'
+        '<img src="https://images.example.invalid/cat.jpg" alt="cat" width="300" height="200">'
+    )
+    assert "mailto:" not in cleaned
+    assert cleaned.count("<img") == 1, "only the http(s) image survives"
+    assert 'src="https://images.example.invalid/cat.jpg"' in cleaned
+
+
+def test_mailto_links_are_still_allowed():
+    cleaned = sanitize_html('<a href="mailto:casey@example.invalid">write</a>')
+    assert 'href="mailto:casey@example.invalid"' in cleaned
+
+
 def test_text_only_tags_become_text():
     cleaned = sanitize_html("plain words <center>here</center>")
     assert "plain words" in cleaned

@@ -162,11 +162,12 @@ async def load_account(username: str) -> MailAccountConfig:
                 "mail_smtp_port",
                 "The mail setting mail_smtp_port is not a port number. Set MAIL_SMTP_PORT to the server's port.",
             ) from err
-        smtp_tls_raw = (settings.get("mail_smtp_tls") or "").strip().lower()
+        # Implicit TLS and STARTTLS are different wires; guessing "plain"
+        # would send the password unencrypted, so the setting is required.
         smtp = SmtpConfig(
             host=smtp_host,
             port=smtp_port_value,
-            tls=_TLS_VALUES.get(smtp_tls_raw, False),
+            tls=_required_tls(settings, "mail_smtp_tls"),
             user=mail_user,
             password=mail_pass,
         )

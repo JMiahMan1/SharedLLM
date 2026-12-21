@@ -171,6 +171,10 @@ jobs:
               - 'services/config.py'
               - 'data/plants_seed/**'
               - 'scripts/build_plants_seed.py'
+            mail:
+              - 'services/mail/**'
+              - 'services/common/**'
+              - 'services/config.py'
 
       - name: Set Outputs
         id: set-outputs
@@ -180,7 +184,7 @@ jobs:
           
           # If base changed, build all services
           if echo "$CHANGES" | grep -q '"base"'; then
-            SERVICES_JSON='["identity","gateway","rag","execution","storage","logging","automation","workspace_runtime","control_plane","dns","geo","bible","telemetry","health","homehub","garden"]'
+            SERVICES_JSON='["identity","gateway","rag","execution","storage","logging","automation","workspace_runtime","control_plane","dns","geo","bible","telemetry","health","homehub","garden","mail"]'
             BUILD_BASE='true'
           else
             # Filter out base, caddy, and ui from changes to build only changed services
