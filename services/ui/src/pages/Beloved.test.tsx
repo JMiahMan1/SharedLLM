@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react';
+import { fireEvent, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { http, HttpResponse } from 'msw';
 import { server } from '../test/setup';
@@ -22,10 +22,37 @@ const authUser = vi.hoisted(() => ({
   current: {} as UserProfile,
 }));
 
+const vaultState = vi.hoisted(() => ({ unlocked: false }));
+
 vi.mock('../context/AuthContext', async (importActual) => {
   const actual = await importActual<typeof import('../context/AuthContext')>();
   return { ...actual, useAuth: () => ({ user: authUser.current, token: 'test' }) };
 });
+
+vi.mock('../lib/privateChatSession', () => {
+  const listeners = new Set<() => void>();
+  const vault = {
+    get unlocked() { return vaultState.unlocked; },
+    subscribe: (fn: () => void) => { listeners.add(fn); return () => listeners.delete(fn); },
+  };
+  return {
+    vaultFor: () => vault,
+    chatShown: vi.fn(),
+    chatLeft: vi.fn(),
+  };
+});
+
+vi.mock('../components/chat/PrivateChatThread', async (importActual) => {
+  const actual = await importActual<typeof import('../components/chat/PrivateChatThread')>();
+  return {
+    ...actual,
+    default: (props: { conversation: { token: string } }) => <div data-testid="private-chat-thread" data-token={props.conversation.token} />,
+  };
+});
+
+vi.mock('../components/chat/useTalkLongPoll', () => ({
+  useTalkLongPoll: () => true,
+}));
 
 const SEC = Math.floor(Date.now() / 1000);
 
@@ -65,12 +92,14 @@ function mockPage(chats: unknown[], statusCalls: number[] = []): number[] {
       statusCalls.push(1);
       return HttpResponse.json(statusOf(chats));
     }),
+    http.get('/api/private-chat/chats/:token/messages', () => HttpResponse.json({ status: 'SUCCESS', detail: { messages: [] } })),
   );
   return statusCalls;
 }
 
 describe('Beloved page', () => {
   it('never shows a child Beloved, and never even asks for the couple chat', async () => {
+    vaultState.unlocked = false;
     authUser.current = person({ username: 'kid', family_role: 'child', is_minor: true });
     const statusCalls = mockPage([CHAT]);
     renderWithProviders(<Beloved />);
@@ -82,6 +111,7 @@ describe('Beloved page', () => {
   });
 
   it('refuses the system default account even with a father role', async () => {
+    vaultState.unlocked = false;
     authUser.current = person({ username: 'default', is_system_default: true });
     const statusCalls = mockPage([CHAT]);
     renderWithProviders(<Beloved />);
@@ -90,18 +120,21 @@ describe('Beloved page', () => {
     expect(statusCalls).toHaveLength(0);
   });
 
-  it('refuses an administrator father who is not one of the couple', async () => {
+  it('shows setup flow for an eligible parent when no beloved couple chat exists', async () => {
+    vaultState.unlocked = false;
     authUser.current = person({ username: 'otherdad', role: 'admin', is_admin: true });
     const statusCalls = mockPage([{ ...CHAT, token: 'roomother1', beloved: false }]);
     renderWithProviders(<Beloved />);
 
-    // He is a parent, so the status is fetched; but no chat is the couple's.
-    expect(await screen.findByTestId('access-refused')).toBeInTheDocument();
+    // He is a parent, so the status is fetched; no beloved chat means setup/restore is offered.
+    expect(await screen.findByTestId('new-private-chat')).toBeInTheDocument();
     expect(statusCalls).toHaveLength(1);
     expect(screen.queryByTestId('private-lock')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('access-refused')).not.toBeInTheDocument();
   });
 
   it('opens a parent of the couple on the lock screen, never on the page itself', async () => {
+    vaultState.unlocked = false;
     authUser.current = person();
     mockPage([CHAT]);
     renderWithProviders(<Beloved />);
@@ -115,6 +148,7 @@ describe('Beloved page', () => {
   });
 
   it('says Opening Beloved... while the status is on its way', async () => {
+    vaultState.unlocked = false;
     authUser.current = person();
     let release: (() => void) | undefined;
     const gate = new Promise<void>((resolve) => { release = resolve; });
@@ -124,11 +158,34 @@ describe('Beloved page', () => {
         await gate;
         return HttpResponse.json(statusOf([CHAT]));
       }),
+      http.get('/api/private-chat/chats/:token/messages', () => HttpResponse.json({ status: 'SUCCESS', detail: { messages: [] } })),
     );
     renderWithProviders(<Beloved />);
 
     expect(screen.getByRole('status')).toHaveTextContent('Opening Beloved...');
     release?.();
     expect(await screen.findByTestId('private-lock')).toBeInTheDocument();
+  });
+
+  it('renders the Chat tab with PrivateChatThread when unlocked', async () => {
+    vaultState.unlocked = true;
+    authUser.current = person();
+    mockPage([CHAT]);
+    renderWithProviders(<Beloved />);
+
+    expect(await screen.findByTestId('beloved')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('beloved-tab-chat'));
+    expect(await screen.findByTestId('private-chat-thread')).toBeInTheDocument();
+    expect(screen.getByTestId('private-chat-thread').getAttribute('data-token')).toBe('roomcouple1');
+  });
+
+  it('non-eligible users still see AccessRefused', async () => {
+    vaultState.unlocked = true;
+    authUser.current = person({ username: 'guest', role: 'guest' as UserProfile['role'], family_role: null });
+    const statusCalls = mockPage([CHAT]);
+    renderWithProviders(<Beloved />);
+
+    expect(await screen.findByTestId('access-refused')).toBeInTheDocument();
+    expect(statusCalls).toHaveLength(0);
   });
 });

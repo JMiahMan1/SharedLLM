@@ -11,13 +11,22 @@ import BelovedPage, { type Tab } from '../components/chat/beloved/BelovedPage';
 import { LockScreen } from '../components/chat/PrivateChatThread';
 import { mayUsePrivateChat } from '../components/chat/privateChatModel';
 import type { PrivateChatInfo } from '../components/chat/privateChatModel';
+import NewPrivateChatSheet from '../components/chat/NewPrivateChatSheet';
+import { OpenPrivateBackup } from '../components/chat/PrivateChatBackup';
+import PrivateChatThread from '../components/chat/PrivateChatThread';
+import { useTalkLongPoll, type LongPollWait } from '../components/chat/useTalkLongPoll';
+import { detailList, isHiddenUpdate, sortMessages, type TalkConversation, type TalkMessage } from '../components/chat/chatModel';
 import { belovedTab } from '../lib/beloved/sections';
 import { chatLeft, chatShown, vaultFor } from '../lib/privateChatSession';
 import { api } from '../services/api';
+import type { ExecutionResponse } from '../types/api';
 import { chatShortcutPlugin, chatShortcutSupported } from '../plugins/chatShortcut';
 import { belovedShortcutRequest, chatShortcutTarget } from '../components/chat/chatShortcut';
 import { avatarIconPng } from '../lib/avatarIcon';
 import { useFamilyDirectory } from '../components/chat/familyDirectory';
+
+const EMPTY_MESSAGES: TalkMessage[] = [];
+const waitPrivate: LongPollWait = (token, lastId, wait, signal) => api.waitPrivateMessages(token, lastId, wait, signal);
 
 /**
  * Beloved, the couple's own page, as its own top-level app. It is shown only to
@@ -108,6 +117,16 @@ export default function Beloved() {
     };
   }, [token]);
 
+  const myActorIds = useMemo(
+    () => new Set([user?.nextcloud_user, user?.username].filter((v): v is string => Boolean(v)).map((v) => v.toLowerCase())),
+    [user?.nextcloud_user, user?.username],
+  );
+
+  // Setup/restore when no beloved chat exists yet.
+  const [showBackup, setShowBackup] = useState(false);
+  const [createdKey, setCreatedKey] = useState<{ token: string; key: CryptoKey } | null>(null);
+  const forgetCreatedKey = useCallback(() => setCreatedKey(null), []);
+
   // A Beloved home-screen shortcut (Android app): the spouse's picture, opens /beloved.
   const shortcutSupport = useQuery({
     queryKey: ['beloved-shortcut-supported'],
@@ -175,11 +194,50 @@ export default function Beloved() {
   }, [shortcutTarget, queryClient]);
 
   const back = useCallback(() => {
-    // Back to Family (where the couple's chat lives) when there is history to
-    // return to, otherwise the family hub.
+    // Back to Family when there is history to return to, otherwise the family hub.
     if (window.history.length > 1) navigate(-1);
     else navigate('/family');
   }, [navigate]);
+
+  // Fetch/poll the sealed messages once the couple's chat is unlocked.
+  const limit = 200;
+  const messagesQuery = useQuery<ExecutionResponse, Error, TalkMessage[]>({
+    queryKey: ['talk-messages', token, limit],
+    queryFn: async () => {
+      const response = await api.getPrivateMessages(token, limit);
+      if (response.status === 'FAILURE') {
+        throw new Error(response.message || 'Could not load messages');
+      }
+      return response;
+    },
+    enabled: Boolean(token) && unlocked,
+    refetchInterval: 15000,
+    select: (response) => sortMessages(detailList<TalkMessage>(response, 'messages').filter((m) => !isHiddenUpdate(m))),
+  });
+  const messages = messagesQuery.data ?? EMPTY_MESSAGES;
+  const newestId = messages.reduce((max, m) => Math.max(max, Number(m.id) || 0), 0);
+  useTalkLongPoll(
+    unlocked ? token : '',
+    newestId,
+    () => void queryClient.invalidateQueries({ queryKey: ['talk-messages', token] }),
+    undefined,
+    waitPrivate,
+  );
+  const conversation: TalkConversation | null = useMemo(
+    () => belovedChat ? {
+      token: belovedChat.token,
+      display_name: belovedChat.partner_name,
+      name: belovedChat.partner,
+      type: 1,
+      private: true,
+      storage: 'store',
+    } : null,
+    [belovedChat],
+  );
+  const refreshThread = useCallback(() => {
+    if (!token) return;
+    void queryClient.invalidateQueries({ queryKey: ['talk-messages', token] });
+  }, [queryClient, token]);
 
   if (!eligible) return <AccessRefused />;
 
@@ -191,9 +249,36 @@ export default function Beloved() {
     );
   }
 
-  // No beloved couple chat for this user (or the server says not eligible).
+  // No beloved couple chat yet: let an eligible parent set it up or restore a backup.
   if (!belovedChat || !vault) {
-    return <AccessRefused />;
+    const partners = status.data?.partners ?? [];
+    const canSetUp = Boolean(status.data?.eligible && partners.length > 0);
+    if (!canSetUp) return <AccessRefused />;
+    if (showBackup) {
+      return (
+        <OpenPrivateBackup
+          names={Object.fromEntries(partners.map((p) => [p.username, p.display_name]))}
+          me={user?.username}
+          onBack={() => setShowBackup(false)}
+          onClose={back}
+          onRestored={() => {
+            setShowBackup(false);
+            void queryClient.invalidateQueries({ queryKey: ['private-chat', 'status'] });
+          }}
+        />
+      );
+    }
+    return (
+      <NewPrivateChatSheet
+        partners={partners}
+        onOpenBackup={() => setShowBackup(true)}
+        onClose={back}
+        onCreated={(chat, key) => {
+          setCreatedKey({ token: chat.token, key });
+          void queryClient.invalidateQueries({ queryKey: ['private-chat', 'status'] });
+        }}
+      />
+    );
   }
 
   if (!unlocked) {
@@ -218,6 +303,20 @@ export default function Beloved() {
       initialTabSeq={tabSeq}
       onClose={back}
       onAddToHome={shortcutSupport.data ? () => { void addToHome(); } : undefined}
+      renderChat={conversation ? () => (
+        <PrivateChatThread
+          key={belovedChat.token}
+          conversation={conversation}
+          info={belovedChat}
+          messages={messages}
+          myActorIds={myActorIds}
+          adoptKey={createdKey?.token === belovedChat.token ? createdKey.key : undefined}
+          onKeyAdopted={forgetCreatedKey}
+          onUnlockedChange={() => undefined}
+          onChanged={refreshThread}
+          focusSeq={tabSeq}
+        />
+      ) : undefined}
     />
   );
 }

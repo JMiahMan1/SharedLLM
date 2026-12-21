@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, BookHeart, Cake, CalendarHeart, Heart, HeartHandshake, ImagePlus, Loader2, Moon, NotebookPen, Plus, Settings2, Smartphone, Sparkles, Trash2, X } from 'lucide-react';
+import { ArrowLeft, BookHeart, Cake, CalendarHeart, Heart, HeartHandshake, ImagePlus, Loader2, MessageCircle, Moon, NotebookPen, Plus, Settings2, Smartphone, Sparkles, Trash2, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { api } from '../../../services/api';
 import { IMAGE_TYPES, type PrivateVault } from '../../../lib/privateChatCrypto';
@@ -28,10 +28,11 @@ import { dailyTip, type BelovedTipTarget } from '../../../lib/beloved/tips';
 import type { BelovedPrefs } from '../../../lib/beloved/activity';
 import { HeartBackButton, TipCard, TodayStrip } from './BelovedHighlights';
 
-export type Tab = 'home' | 'days' | 'today' | 'notes' | 'dates' | 'justus' | 'support';
+export type Tab = 'home' | 'chat' | 'days' | 'today' | 'notes' | 'dates' | 'justus' | 'support';
 
 const BASE_TABS: ReadonlyArray<{ id: Tab; label: string; icon: typeof Heart }> = [
   { id: 'home', label: 'Us', icon: Heart },
+  { id: 'chat', label: 'Chat', icon: MessageCircle },
   { id: 'days', label: 'Days', icon: CalendarHeart },
   { id: 'today', label: 'Today', icon: BookHeart },
   { id: 'notes', label: 'Notes', icon: NotebookPen },
@@ -53,6 +54,7 @@ export default function BelovedPage({
   onAddToHome,
   initialTab,
   initialTabSeq,
+  renderChat,
 }: {
   token: string;
   vault: PrivateVault;
@@ -68,6 +70,8 @@ export default function BelovedPage({
    * walked to Notes again, and only this tells us it is a new ask.
    */
   initialTabSeq?: number;
+  /** When provided, the Chat tab renders this (the couple's encrypted chat). */
+  renderChat?: () => ReactNode;
 }) {
   const data = useBeloved(token, vault);
   const [tab, setTab] = useState<Tab>(initialTab ?? 'home');
@@ -107,9 +111,9 @@ export default function BelovedPage({
     let live = true;
     // One list for the phone (each sync replaces the last): "Just us" first, always generic, then the special days.
     const now = Date.now();
-    const special = planReminders(days, now, reminderDetails(), '/beloved?section=days');
+    const special = planReminders(days, now, reminderDetails(), `/family?chat=${encodeURIComponent(token)}&beloved=days`);
     const list = [
-      ...planPrivateReminders(data.view, now, localToday(), nudge, '/beloved?section=justus'),
+      ...planPrivateReminders(data.view, now, localToday(), nudge, `/family?chat=${encodeURIComponent(token)}&beloved=justus`),
       ...special,
     ];
     void syncReminders(list).then((state) => {
@@ -143,12 +147,12 @@ export default function BelovedPage({
       {...noSave}
     >
       <div className="flex shrink-0 items-center gap-2 border-b border-rose-300/10 px-2 pb-1 pt-[max(0.5rem,var(--safe-top))]">
-        {/* Back out of Beloved, in words as well as an arrow: the X it replaced
-            read as "dismiss this panel", and people looked for a way back. */}
-        <button type="button" onClick={onClose} aria-label="Back" data-testid="beloved-back"
+        {/* Back to the chat, in words as well as an arrow: the X it replaced
+            read as "dismiss this panel", and people looked for Chat instead. */}
+        <button type="button" onClick={onClose} aria-label="Back to Private Chat" data-testid="beloved-back"
           className="flex h-11 shrink-0 items-center gap-1 rounded-xl px-2 text-slate-200 hover:bg-white/10">
           <ArrowLeft size={20} />
-          <span className="text-sm font-semibold">Back</span>
+          <span className="text-sm font-semibold">Chat</span>
         </button>
         <h2 className="flex min-w-0 flex-1 items-center gap-1.5 truncate font-serif text-lg font-semibold text-rose-100">
           <Lily size={18} className="shrink-0 text-rose-200" /> Beloved
@@ -179,7 +183,9 @@ export default function BelovedPage({
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-[max(1.25rem,var(--safe-bottom))] pt-3 sm:px-4">
         <div className="mx-auto w-full max-w-2xl">
-          {notFound ? (
+          {tab === 'chat' && renderChat ? (
+            <div data-testid="beloved-chat">{renderChat()}</div>
+          ) : notFound ? (
             <p className="rounded-2xl border border-white/10 bg-white/5 p-4 text-center text-sm text-slate-300" role="alert">
               Not available.
             </p>
@@ -192,7 +198,7 @@ export default function BelovedPage({
               <Loader2 size={16} className="animate-spin" /> Opening...
             </p>
           ) : tab === 'home' ? (
-            <HomeSection data={data} token={token} vault={vault} onEdit={() => setEditing(true)} onTab={setTab} upcoming={days} />
+            <HomeSection data={data} token={token} vault={vault} onEdit={() => setEditing(true)} onTab={setTab} upcoming={days} onOpenChat={renderChat ? () => setTab('chat') : undefined} />
           ) : tab === 'days' ? (
             <DaysSection data={data} days={days} reminders={reminders} />
           ) : tab === 'today' ? (
@@ -222,7 +228,7 @@ export default function BelovedPage({
       {/* The sections live at the bottom, where a thumb reaches them: six 11px
           columns across the top were a strip to squint at, not a way around. */}
       <nav
-        className={`grid shrink-0 ${tabs.length === 7 ? "grid-cols-7" : "grid-cols-6"} gap-1.5 border-t border-rose-300/10 bg-slate-950/70 px-1.5 pt-1.5 pb-[max(0.375rem,var(--safe-bottom))] backdrop-blur`}
+        className={`grid shrink-0 ${tabs.length === 8 ? "grid-cols-8" : "grid-cols-7"} gap-1.5 border-t border-rose-300/10 bg-slate-950/70 px-1.5 pt-1.5 pb-[max(0.375rem,var(--safe-bottom))] backdrop-blur`}
         aria-label="Beloved sections"
       >
         {tabs.map(({ id, label, icon: Icon }) => {
@@ -285,6 +291,7 @@ function HomeSection({
   onEdit,
   onTab,
   upcoming,
+  onOpenChat,
 }: {
   data: BelovedData;
   token: string;
@@ -292,6 +299,7 @@ function HomeSection({
   onEdit: () => void;
   onTab: (tab: Tab) => void;
   upcoming: ReturnType<typeof specialDays>;
+  onOpenChat?: () => void;
 }) {
   const profile = data.view.profile?.record;
   const today = localToday();
@@ -391,6 +399,17 @@ function HomeSection({
         <Heart size={20} className={`fill-white ${sent ? 'motion-safe:animate-[nudge-beat_1.1s_ease-in-out_infinite]' : ''}`} aria-hidden />
         {sent ? 'Sent with love' : 'Thinking of you'}
       </button>
+      {onOpenChat && (
+        <button
+          type="button"
+          onClick={onOpenChat}
+          data-testid="beloved-open-chat"
+          className="flex min-h-11 w-full items-center justify-center gap-2 rounded-2xl border border-rose-300/20 bg-white/[0.04] px-4 text-sm font-semibold text-rose-100 hover:bg-white/[0.08]"
+        >
+          <MessageCircle size={16} aria-hidden />
+          Open our chat
+        </button>
+      )}
       {fromSpouse.length > 0 && (
         <p className="text-center text-xs text-rose-200/80" data-testid="beloved-hearts-received">
           {spouseName} has sent you {fromSpouse.length} {fromSpouse.length === 1 ? 'heart' : 'hearts'}

@@ -2,12 +2,13 @@
 // the mapping is testable on its own. The server builds `?beloved=<section>`
 // (services/common/notice_links.py BELOVED_SECTIONS); "1" is what every notice
 // before sections existed carried, and still means "open Beloved".
-export type BelovedTab = 'home' | 'days' | 'today' | 'notes' | 'dates' | 'justus';
+export type BelovedTab = 'home' | 'chat' | 'days' | 'today' | 'notes' | 'dates' | 'justus';
 
 const BY_NAME: Record<string, BelovedTab> = {
   '1': 'home',
   home: 'home',
   us: 'home',
+  chat: 'chat',
   day: 'days',
   days: 'days',
   today: 'today',
@@ -40,6 +41,7 @@ export function belovedTab(value: string | null | undefined): BelovedTab | null 
 /** Where the section sits in the bar, so a test can check the order. */
 export const BELOVED_TABS: ReadonlyArray<{ id: BelovedTab; label: string }> = [
   { id: 'home', label: 'Us' },
+  { id: 'chat', label: 'Chat' },
   { id: 'days', label: 'Days' },
   { id: 'today', label: 'Today' },
   { id: 'notes', label: 'Notes' },
