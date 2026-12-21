@@ -51,10 +51,12 @@ rules -> notify/reminder/task/calendar/approved actions with dry-run/audit);
 and opt-in, owner-scoped insights/trends/service learning/reminders with
 provenance/review/forget and strict privacy (no parent/admin access to private
 mail; no shared family brain/external AI without owner opt-in). Phases: P0
-MailCow API/auth audit + Identity/SSO mapping + link existing; P1 read-only
-MailCow IMAP/SMTP + `/api/mail/*` + Mail app shell; P2 full client + generic
-IMAP/SMTP + Outlook Graph; P3 admin console/logs/spam; P4 automations; P5
-opt-in insights + SOGo CalDAV/CardDAV/private calendar/contacts. Depends on:
+MailCow API/auth audit + Identity/SSO mapping + link existing (OIDC SSO
+shipped); P1 read-only MailCow IMAP/SMTP + `/api/mail/*` + Mail app shell
+(shipped and deployed 2026-12-21 in `2a19f9aa7`, `sharedllm_mail` live and
+healthy); P2 full client + generic IMAP/SMTP + Outlook Graph; P3 admin
+console/logs/spam; P4 automations; P5 opt-in insights + SOGo CalDAV/CardDAV/
+private calendar/contacts. Depends on:
 Identity roles/credential storage; existing `services/email` stub and
 `email_routes.py` must be replaced or retired coherently. Owner: new `mail`
 service + gateway + identity + ui + automation + control_plane; cross-service
@@ -432,6 +434,14 @@ Where each 2026-12-18 cleanup brief deep-dive landed:
 
 ## Recently closed (kept for traceability)
 
+- Mail platform Phase 1 (MailCow IMAP/SMTP + `mail` service + `/api/mail/*` +
+  Mail UI shell) shipped and deployed (2026-12-21, `598b6cae0`..`bb6aa80c0`,
+  deployed in `2a19f9aa7`): new `sharedllm_mail` container healthy on port 8013,
+  encrypted per-user MailCow account linkage in Identity with purge cleanup,
+  IMAP/SMTP client with STARTTLS/SSL + folder quoting/CR-LF guards, HTML body
+  sanitizer, gateway `/api/mail/*` proxy, and `/mail` UI shell. Remaining: P2+
+  (full client, generic IMAP/SMTP, Outlook Graph, admin console, automations,
+  insights).
 - HomeHub auto-follow for discovery-verified IP moves and dual-MAC devices
   shipped and deployed (2026-12-21, `82dbdce31`): discovery-verified moves
   (`how == "id"`, matching domain) now auto-update and reload entries instead
