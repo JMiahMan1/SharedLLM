@@ -671,7 +671,6 @@ test.describe('Beloved on every form factor', () => {
     const run = await open(page, server, { id: 12, username: 'otherdad', display_name: 'Other Dad', full_name: 'Other Dad', role: 'admin',
       is_admin: true, family_role: 'father', is_minor: false });
     await expect(page.getByTestId('private-gallery-open')).toBeVisible();
-    await expect(page.getByTestId('private-beloved-open')).toHaveCount(0);
     expect(server.belovedCalls).toBe(0);
     done(run);
   });

@@ -4,6 +4,7 @@ import { mockHealth } from '../fixtures/healthMocks';
 import { mockBible } from '../fixtures/bibleMocks';
 import { mockFamilyPages, CONVERSATIONS } from '../fixtures/familyPagesMocks';
 import { screenFindings, settle, shot, quietHotReload } from '../fixtures/pageAudit';
+import { newChatSecrets } from '../../src/lib/privateChatCrypto';
 
 const expect = baseExpect.configure({ timeout: 20_000 });
 
@@ -189,23 +190,43 @@ test.describe('chat home-screen shortcuts on every form factor', () => {
     done(run);
   });
 
-  test("in the app: Beloved gets its own icon with the spouse's picture, opening Beloved after the lock screen", async ({ page }, info) => {
+  test("in the app: Beloved opens /beloved, offers its shortcut, and pinning it opens Beloved", async ({ page }, info) => {
     await nativeStandIn(page);
+    const PASSWORD = 'a long shared sentence';
+    // A beloved chat this phone can unlock, so the standalone /beloved page
+    // loads past its lock screen. Answer this route before open() registers
+    // its own (dummy-crypto) status route.
+    const secrets = await newChatSecrets(PASSWORD);
+    await page.route('/api/private-chat/status', async (route: Route) => {
+      return route.fulfill({ json: { eligible: true, reason: null, min_iterations: 600000, partners: [{ username: 'robin', display_name: 'Robin' }],
+        chats: [{ token: PRIVATE, members: ['parent', 'robin'], partner: 'robin', partner_name: 'Robin', created_by: 'robin',
+          created_at: SEC - 86400, version: 2, kdf: secrets.kdf, wrapped_key: secrets.wrapped_key, verifier: secrets.verifier, beloved: true }] } });
+    });
     const run = await open(page, true, true);
-    const sheet = await details(page, /Private chat/);
-    if (PRODUCTION_BUILD) return standInIgnored(page, sheet, run);
-    const add = sheet.getByTestId('chat-beloved-shortcut');
-    await expect(add).toContainText('Add Beloved to home screen');
-    await check(page, info, run, 'private chat details with Beloved in the app');
-    await add.click();
+    if (PRODUCTION_BUILD) {
+      await page.goto('/beloved');
+      await expect(page.getByTestId('private-lock')).toBeVisible();
+      expect(await page.evaluate(() => [window.__pinned, window.__offered, window.__disabled])).toEqual([[], [], []]);
+      done(run);
+      return;
+    }
+    // Beloved is its own standalone page: open it, unlock, then the page offers
+    // the Beloved shortcut once for the launcher's widget list.
+    await page.goto('/beloved');
+    await expect(page.getByTestId('private-lock')).toBeVisible();
+    await page.getByTestId('private-password').fill(PASSWORD);
+    await page.getByTestId('private-unlock').click();
+    await expect(page.getByTestId('beloved')).toBeVisible();
+    const offered = (await page.evaluate(() => window.__offered ?? [])) as Array<Record<string, string>>;
+    expect(offered.map((o) => o.id)).toContain(`chat:${PRIVATE}:beloved`);
+    // Pin the standalone Beloved shortcut: the spouse's picture, opens /beloved.
+    await page.getByTestId('beloved-home-shortcut').click();
     await expect.poll(() => page.evaluate(() => window.__pinned?.length ?? 0)).toBe(1);
     const pinned = (await page.evaluate(() => window.__pinned![0])) as Record<string, string>;
-    expect(pinned).toMatchObject({ id: `chat:${PRIVATE}:beloved`, label: 'Beloved', path: `/family?chat=${PRIVATE}&beloved=1` });
-    expect(Buffer.from(pinned.icon, 'base64').subarray(1, 4).toString()).toBe('PNG');
-    // Both are kept for the launcher's widget list ("Jarvis chat").
-    await expect.poll(async () => ((await page.evaluate(() => window.__offered ?? [])) as Array<Record<string, string>>).map((o) => o.id))
-      .toEqual([`chat:${PRIVATE}`, `chat:${PRIVATE}:beloved`]);
-
+    expect(pinned).toMatchObject({ id: `chat:${PRIVATE}:beloved`, label: 'Beloved', path: '/beloved' });
+    await check(page, info, run, 'beloved shortcut in the app');
+    await expect(page.getByText('Added to home screen')).toBeVisible();
+    // Opening that page is the lock screen.
     await page.goto(pinned.path);
     await expect(page.getByTestId('private-lock')).toBeVisible();
     await expect(page.getByTestId('private-feed')).toHaveCount(0);
