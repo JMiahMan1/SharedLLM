@@ -76,18 +76,12 @@ export function reportDropInJoined(room: string): void {
  * (Android's "Display over other apps"), and whether this APK is new enough to
  * ding by itself. Null off Android, or from an APK too old to say.
  */
-export async function nativeDropInStatus(): Promise<{ overOtherApps: boolean; microphone?: boolean } | null> {
+export async function nativeDropInStatus(): Promise<{ overOtherApps: boolean } | null> {
   const native = dropIn();
   if (!native) return null;
   try {
     const s = await native.status();
-    if (typeof s?.overOtherApps === 'boolean') {
-      return { overOtherApps: s.overOtherApps, microphone: s?.microphone === true };
-    }
-    if (typeof s?.microphone === 'boolean') {
-      return { overOtherApps: false, microphone: s.microphone === true };
-    }
-    return null;
+    return typeof s?.overOtherApps === 'boolean' ? { overOtherApps: s.overOtherApps } : null;
   } catch {
     return null;
   }
