@@ -335,21 +335,42 @@ async def provision_account(hub: Any, username: str, display_name: str | None = 
     async with _account_lock(name):
         try:
             return await _provision(conn, name, display_name, token_name)
+        except AccountError:
+            raise
         except HubError as exc:
             raise AccountError(f"Music Assistant refused: {exc}") from exc
+        except Exception as exc:
+            raise AccountError(
+                f"Music Assistant account provisioning failed for {name}: {type(exc).__name__}: {exc}"
+            ) from exc
 
 
 async def _earlier_tokens(conn: Any, user_id: str, token_name: str) -> list[str]:
-    """Ids of the account's long-lived tokens named ``token_name`` ([] if MA cannot list them)."""
+    """Ids of the account's long-lived tokens named ``token_name``.
+
+    Fails loudly when Music Assistant refuses the listing, because silently skipping
+    revocation leaves stale tokens behind. A ``None`` result (older MA that does not
+    expose token listing) is treated as "no tokens listed" so provisioning can proceed.
+    """
     from services.homehub.core import HubError
 
     try:
         tokens = await conn.command("auth/tokens", user_id=user_id)
     except HubError as exc:
-        log.warning("Music Assistant could not list tokens (%s); earlier %r tokens are kept", exc, token_name)
+        raise AccountError(
+            f"Music Assistant refused to list existing tokens for {user_id} ({exc}); "
+            f"cannot safely rotate the {token_name!r} token without risking stale credentials. "
+            "Check Music Assistant is reachable and the hub token has admin access."
+        ) from exc
+    if tokens is None:
         return []
     tokens = tokens.get("result", tokens) if isinstance(tokens, dict) else tokens
-    return [str(t["token_id"]) for t in tokens or []
+    if not isinstance(tokens, list):
+        raise AccountError(
+            f"Music Assistant returned an unexpected token list for {user_id} (expected a list); "
+            "cannot safely rotate tokens."
+        )
+    return [str(t["token_id"]) for t in tokens
             if isinstance(t, dict) and t.get("token_id") and t.get("name") == token_name
             and t.get("user_id") in (None, user_id) and t.get("is_long_lived", True)]
 
@@ -372,7 +393,14 @@ async def _provision(conn: Any, name: str, display_name: str | None, token_name:
 
     users = await conn.command("auth/users")
     users = users.get("result", users) if isinstance(users, dict) else users
-    found = next((u for u in users or [] if str(u.get("username") or "").lower() == name), None)
+    if users is None:
+        users = []
+    if not isinstance(users, list):
+        raise AccountError(
+            f"Music Assistant returned an unexpected user list while provisioning {name}; "
+            "cannot safely locate or create the account."
+        )
+    found = next((u for u in users if isinstance(u, dict) and str(u.get("username") or "").lower() == name), None)
     created = False
     if found is None:
         # Scope a newly created account to shared (non-Audiobookshelf) music providers so it
@@ -388,7 +416,17 @@ async def _provision(conn: Any, name: str, display_name: str | None, token_name:
             create_args["provider_filter"] = initial_filter
         # A password nobody knows: the person signs in through Jarvis; an admin can set one in MA.
         found = await conn.command("auth/user/create", **create_args)
+        if not isinstance(found, dict):
+            raise AccountError(
+                f"Music Assistant returned an unexpected response while creating account {name}; "
+                "account state is unknown, verify in Music Assistant before retrying."
+            )
         created = True
+    if not isinstance(found, dict) or not found.get("user_id"):
+        raise AccountError(
+            f"Music Assistant returned an invalid account record for {name} (missing user_id); "
+            "cannot issue a token safely."
+        )
     if str(found.get("role") or "") == "guest":
         raise AccountError(f"{name} is a guest account in Music Assistant and cannot have a token", 409)
     if found.get("enabled") is False:
@@ -396,7 +434,10 @@ async def _provision(conn: Any, name: str, display_name: str | None, token_name:
     earlier = [] if created else await _earlier_tokens(conn, found["user_id"], token_name)
     token = await conn.command("auth/token/create", name=token_name, user_id=found["user_id"])
     if not isinstance(token, str) or not token:
-        raise AccountError("Music Assistant did not issue a token")
+        raise AccountError(
+            f"Music Assistant did not issue a token for {name}; no token was stored. "
+            "Check Music Assistant logs and retry."
+        )
     revoked = await _revoke(conn, earlier)
     log.info("Music Assistant account for %s: %s, new %r token issued%s", name,
              "made" if created else "existing", token_name,
@@ -440,15 +481,26 @@ def _shared_music_provider_ids(providers: list[dict[str, Any]]) -> list[str]:
 
 
 async def _default_shared_provider_filter(conn: Any) -> list[str]:
-    """Shared music providers to initialize a new MA user's provider_filter, or [] if unavailable."""
+    """Shared music providers to initialize a new MA user's provider_filter.
+
+    Fails loudly on MA errors rather than silently creating an unrestricted account.
+    """
     from services.homehub.core import HubError
 
     try:
         providers = _unwrap_result(await conn.command("config/providers"))
-    except HubError:
+    except HubError as exc:
+        raise AccountError(
+            f"Music Assistant refused to list providers while preparing a new account ({exc}); "
+            "cannot safely determine a scoped provider filter. Check the Music Assistant connection and hub token."
+        ) from exc
+    if providers is None:
         return []
     if not isinstance(providers, list):
-        return []
+        raise AccountError(
+            "Music Assistant returned an unexpected provider list while preparing a new account; "
+            "cannot safely determine a scoped provider filter."
+        )
     return _shared_music_provider_ids(providers)
 
 
@@ -641,25 +693,51 @@ async def sync_user_audiobookshelf_provider(
     async with _account_lock(name):
         try:
             users = _unwrap_result(await conn.command("auth/users")) or []
+            if not isinstance(users, list):
+                raise AccountError(
+                    f"Music Assistant returned an unexpected user list while syncing {name}; "
+                    "cannot safely locate or create the account."
+                )
             found = next((u for u in users if isinstance(u, dict) and str(u.get("username") or "").lower() == name), None)
             user_created = False
-            if found is None:
-                found = await conn.command(
-                    "auth/user/create",
-                    username=name,
-                    password=secrets.token_urlsafe(24),
-                    role="user",
-                    display_name=display_name or name,
+            providers = _unwrap_result(await conn.command("config/providers")) or []
+            if not isinstance(providers, list):
+                raise AccountError(
+                    f"Music Assistant returned an unexpected provider list while syncing {name}; "
+                    "cannot safely compute a provider filter."
                 )
+
+            if found is None:
+                # Create with a safe shared-only filter immediately so a partial failure never
+                # leaves a new account unrestricted (which would expose other users' ABS providers).
+                initial_filter = _shared_music_provider_ids(providers)
+                create_args: dict[str, Any] = {
+                    "username": name,
+                    "password": secrets.token_urlsafe(24),
+                    "role": "user",
+                    "display_name": display_name or name,
+                }
+                if initial_filter:
+                    create_args["provider_filter"] = initial_filter
+                found = await conn.command("auth/user/create", **create_args)
+                if not isinstance(found, dict) or not found.get("user_id"):
+                    raise AccountError(
+                        f"Music Assistant returned an invalid account record while creating {name}; "
+                        "account state is unknown, verify in Music Assistant before retrying."
+                    )
                 user_created = True
                 users = [*users, found]
 
+            if not isinstance(found, dict) or not found.get("user_id"):
+                raise AccountError(
+                    f"Music Assistant returned an invalid account record for {name} (missing user_id); "
+                    "cannot sync safely."
+                )
             if str(found.get("role") or "") == "guest":
                 raise AccountError(f"{name} is a guest account in Music Assistant", 409)
             if found.get("enabled") is False:
-                raise AccountError(f"{name}'s Music Assistant account is disabled", 409)
+                raise AccountError(f"{name}'s Music Assistant account is disabled; an admin can enable it in MA", 409)
 
-            providers = _unwrap_result(await conn.command("config/providers")) or []
             owned_id = _find_user_abs_instance(
                 username=name,
                 user=found,
@@ -697,12 +775,19 @@ async def sync_user_audiobookshelf_provider(
                     log.warning("Could not label Music Assistant ABS provider %s as %r: %s", abs_instance_id, label, exc)
                 # Refresh provider list so _compute_user_provider_filter knows about any newly created ABS instance.
                 providers = _unwrap_result(await conn.command("config/providers")) or providers
+                if not isinstance(providers, list):
+                    raise AccountError(
+                        f"Music Assistant returned an unexpected provider list after creating/updating the "
+                        f"Audiobookshelf provider for {name}; cannot safely compute the provider filter."
+                    )
             else:
                 if owned_id and remove_if_unconfigured:
                     await conn.command("config/providers/remove", instance_id=owned_id)
                     providers = [p for p in providers if not (isinstance(p, dict) and p.get("instance_id") == owned_id)]
                     action = "removed"
-                abs_instance_id = None
+                    abs_instance_id = None
+                else:
+                    abs_instance_id = None
 
             desired_filter = _compute_user_provider_filter(
                 found.get("provider_filter"),
@@ -732,8 +817,14 @@ async def sync_user_audiobookshelf_provider(
                 "filter_updated": filter_updated,
                 "action": action,
             }
+        except AccountError:
+            raise
         except HubError as exc:
-            raise AccountError(f"Music Assistant refused: {exc}") from exc
+            raise AccountError(f"Music Assistant refused while syncing {name}: {exc}") from exc
+        except Exception as exc:
+            raise AccountError(
+                f"Music Assistant Audiobookshelf sync failed for {name}: {type(exc).__name__}: {exc}"
+            ) from exc
 
 
 async def check_music_assistant(data: dict[str, Any]) -> None:
