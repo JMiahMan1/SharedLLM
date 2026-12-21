@@ -1131,6 +1131,11 @@ class HassmicManager:
             ent = self._entity(key)
             if ent is not None:
                 self.hub.publish(ent, UNAVAILABLE, {"reason": "the Echo is not connected to HomeHub"})
+        # The runner is stopped with the connection, so evaluate the offline episode here (in the background).
+        # An intentional unload is not an Echo going offline, so it does not alert the admins.
+        if not getattr(self.driver, "_closing", False):
+            with contextlib.suppress(RuntimeError):  # no running loop (a synchronous caller): best effort
+                self._spawn(self.health_tick(), "health")
 
     def close(self) -> None:
         self._stop_runner()
@@ -1160,6 +1165,7 @@ class HassmicManager:
             except Exception as exc:
                 self.log.exception("hassmic %s: bring-up failed", self.name)
                 self._fail(f"HomeHub hit an unexpected error: {exc}")
+            await self.health_tick()
             until = loop.time() + self.reconcile_s
             while self.client is client and loop.time() < until:
                 if self.logged_in:
@@ -1169,7 +1175,29 @@ class HassmicManager:
                         raise
                     except Exception as exc:
                         self._publish_mic(UNKNOWN, f"its log could not be read: {exc}")
+                    await self.health_tick()
                 await asyncio.sleep(self.mic_check_s)
+
+    async def health_tick(self) -> dict[str, Any] | None:
+        """Evaluate this Echo's health snapshot and the one admin notice a degraded/offline episode earns.
+
+        Called by the manager's own background loop after each reconcile and microphone check, and when the
+        connection drops. It only reads state the hub already holds (``hassmic_health.build``): nothing here
+        opens a connection or asks the Echo anything.
+        """
+        from services.homehub import hassmic_health
+
+        try:
+            entry_id = getattr(getattr(self.driver, "entry", None), "entry_id", None)
+            device = hassmic_health.device_for_entry(self.hub, entry_id)
+            snap = hassmic_health.build(self.hub, device, self.driver, self)
+            await hassmic_health.maybe_notify(self.hub, snap, notifier=self.notifier, now=self.clock())
+            return snap
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # health must never cost the reconcile loop or a disconnect
+            self.log.warning("hassmic %s: its health could not be evaluated: %s", self.name, exc)
+            return None
 
     async def ensure_encryption(self) -> bool:
         """Give an Echo adopted unencrypted its own Noise key; True when it now reconnects with one.

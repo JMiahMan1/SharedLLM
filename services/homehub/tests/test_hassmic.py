@@ -30,7 +30,7 @@ from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey, X
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from nacl.bindings import crypto_aead_xchacha20poly1305_ietf_decrypt
 
-from services.homehub import echo_ota, hassmic
+from services.homehub import echo_ota, hassmic, hassmic_health
 from services.homehub.core import HubError
 from services.homehub.drivers.esphome import ESPHomeDriver
 from services.homehub.tests.conftest import make_hub
@@ -528,6 +528,116 @@ async def test_without_a_sealing_store_nothing_is_made(env):
     with pytest.raises(hassmic.HassmicError, match="cannot keep the Echo network key sealed"):
         await mgr.bring_up()
     assert env.echo.keys_taken == 0
+
+
+# -- background health notices --------------------------------------------------------------------------------
+
+def _healthy_echo(env):
+    """A built Echo with no wanted wake models, so its baseline health is ok once its microphone reads off."""
+    return env.build(options={"echo_wake_models": []})
+
+
+async def _up_healthy(env):
+    hub, drv = _healthy_echo(env)
+    mgr = await env.up(drv)
+    await mgr.bring_up()
+    mgr._publish_mic("off")
+    now = [1_800_000_000.0]
+    mgr.clock = lambda: now[0]
+    return hub, drv, mgr, now
+
+
+async def test_the_background_runner_evaluates_health_on_its_own_tick(env, monkeypatch):
+    called: list[Any] = []
+
+    async def fake_tick(self):
+        called.append(self)
+        self.client = None  # one tick is enough to prove the runner calls it
+        return None
+
+    async def fake_bring_up(self):
+        return None
+
+    monkeypatch.setattr(hassmic.HassmicManager, "health_tick", fake_tick)
+    monkeypatch.setattr(hassmic.HassmicManager, "bring_up", fake_bring_up)
+    _hub, drv = env.build()
+    await drv.async_setup()
+    for _ in range(100):
+        if called:
+            break
+        await asyncio.sleep(0.01)
+    assert called == [drv.hassmic]
+    await drv.async_unload()
+
+
+async def test_a_background_manager_tick_notifies_a_degraded_echo_once_without_an_http_get(env):
+    hub, drv, mgr, _now = await _up_healthy(env)
+    calls_before = list(env.echo.calls)
+    mgr.in_network = False
+
+    await mgr.health_tick()
+    assert len(mgr.notices) == 1
+    notice = mgr.notices[0]
+    assert notice["user"] == "@admins" and notice["kind"] == "admin"
+    assert notice["audience"] == "parents" and notice["priority"] == 3
+    assert notice["tag"] == f"admin:hassmic-health:{drv.entry.entry_id}"
+    assert "attention" in notice["title"]
+    assert env.echo.calls == calls_before  # the snapshot and notice made no HTTP GET
+    record = hub.store.kv[hassmic_health.NOTICE_KV_KEY][drv.entry.entry_id]
+    assert record["severity"] == "degraded"
+
+    await mgr.health_tick()
+    assert len(mgr.notices) == 1
+
+
+async def test_a_background_manager_tick_notifies_an_offline_echo_once_without_an_http_get(env):
+    _hub, drv, mgr, _now = await _up_healthy(env)
+    calls_before = list(env.echo.calls)
+    drv._client = None  # disconnected; the manager's own connection is already gone
+
+    await mgr.health_tick()
+    assert len(mgr.notices) == 1
+    assert "not connected" in mgr.notices[0]["body"].lower()
+    assert env.echo.calls == calls_before
+    await mgr.health_tick()
+    assert len(mgr.notices) == 1
+
+
+async def test_a_background_manager_tick_cooldown_suppresses_a_new_episode(env):
+    _hub, drv, mgr, now = await _up_healthy(env)
+    mgr.in_network = False
+    await mgr.health_tick()
+    assert len(mgr.notices) == 1
+
+    # A different episode (offline after a drop) within the six-hour cooldown stays silent.
+    drv._client = None
+    now[0] += 60
+    await mgr.health_tick()
+    assert len(mgr.notices) == 1
+
+    now[0] += hassmic_health.NOTICE_COOLDOWN_S + 1
+    await mgr.health_tick()
+    assert len(mgr.notices) == 2
+    await mgr.health_tick()
+    assert len(mgr.notices) == 2
+
+
+async def test_a_background_manager_tick_recovery_clears_the_notice_record(env):
+    hub, drv, mgr, _now = await _up_healthy(env)
+    mgr.in_network = False
+    await mgr.health_tick()
+    assert len(mgr.notices) == 1
+    assert drv.entry.entry_id in hub.store.kv[hassmic_health.NOTICE_KV_KEY]
+
+    mgr.in_network = True
+    await mgr.health_tick()
+    assert hub.store.kv.get(hassmic_health.NOTICE_KV_KEY) == {}
+    assert len(mgr.notices) == 1
+
+    # The same episode again after recovery notifies once more immediately.
+    mgr.in_network = False
+    await mgr.health_tick()
+    assert len(mgr.notices) == 2
 
 
 # -- the settings API -----------------------------------------------------------------------------------------
