@@ -75,6 +75,8 @@
 [data-site-theme-active] .bg-indigo-500\/5 { background-color: color-mix(in srgb, var(--site-accent) 5%, transparent) !important; }
 [data-site-theme-active] .bg-indigo-500\/80 { background-color: color-mix(in srgb, var(--site-accent) 80%, transparent) !important; }
 [data-site-theme-active] .bg-indigo-600 { background-color: var(--site-accent) !important; }
+[data-site-theme-active] .bg-indigo-600\/10 { background-color: color-mix(in srgb, var(--site-accent) 10%, transparent) !important; }
+[data-site-theme-active] .bg-indigo-600\/15 { background-color: color-mix(in srgb, var(--site-accent) 15%, transparent) !important; }
 [data-site-theme-active] .bg-indigo-600\/20 { background-color: color-mix(in srgb, var(--site-accent) 20%, transparent) !important; }
 [data-site-theme-active] .bg-indigo-600\/30 { background-color: color-mix(in srgb, var(--site-accent) 30%, transparent) !important; }
 [data-site-theme-active] .bg-indigo-600\/40 { background-color: color-mix(in srgb, var(--site-accent) 40%, transparent) !important; }
@@ -310,6 +312,7 @@
 [data-site-theme-active] .focus\:border-fuchsia-400\/80:focus { border-color: color-mix(in srgb, var(--site-accent) 80%, transparent) !important; }
 [data-site-theme-active] .focus\:border-indigo-400:focus { border-color: var(--site-accent) !important; }
 [data-site-theme-active] .focus\:border-indigo-500:focus { border-color: var(--site-accent) !important; }
+[data-site-theme-active] .focus\:border-indigo-500\/40:focus { border-color: color-mix(in srgb, var(--site-accent) 40%, transparent) !important; }
 [data-site-theme-active] .focus\:border-indigo-500\/50:focus { border-color: color-mix(in srgb, var(--site-accent) 50%, transparent) !important; }
 [data-site-theme-active] .focus\:border-purple-400\/50:focus { border-color: color-mix(in srgb, var(--site-accent) 50%, transparent) !important; }
 [data-site-theme-active] .focus\:border-purple-500:focus { border-color: var(--site-accent) !important; }
@@ -499,6 +502,7 @@
 [data-site-theme-active] .text-indigo-200\/80 { color: color-mix(in srgb, var(--site-accent-text) 80%, transparent) !important; }
 [data-site-theme-active] .text-indigo-300 { color: var(--site-accent-text) !important; }
 [data-site-theme-active] .text-indigo-300\/70 { color: color-mix(in srgb, var(--site-accent-text) 70%, transparent) !important; }
+[data-site-theme-active] .text-indigo-300\/80 { color: color-mix(in srgb, var(--site-accent-text) 80%, transparent) !important; }
 [data-site-theme-active] .text-indigo-400 { color: var(--site-accent-text) !important; }
 [data-site-theme-active] .text-indigo-400\/50 { color: color-mix(in srgb, var(--site-accent-text) 50%, transparent) !important; }
 [data-site-theme-active] .text-indigo-400\/70 { color: color-mix(in srgb, var(--site-accent-text) 70%, transparent) !important; }

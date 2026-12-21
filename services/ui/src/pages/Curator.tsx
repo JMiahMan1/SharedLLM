@@ -228,12 +228,14 @@ function ConfirmationCard({
       {confirmation.reason ? <p className="text-xs text-slate-400">Reason: {confirmation.reason}</p> : null}
       {pending ? (
         <div className="space-y-2">
-          <label className="block text-[10px] font-black uppercase tracking-widest text-slate-500">Decision note (optional)</label>
+          <label htmlFor={`curator-confirmation-note-${confirmation.id}`} className="block text-[10px] font-black uppercase tracking-widest text-slate-500">Decision note (optional)</label>
           <input
+            id={`curator-confirmation-note-${confirmation.id}`}
             value={note}
             onChange={(e) => setNote(e.target.value)}
             className="w-full bg-black/20 border border-white/10 rounded-xl px-3 py-2 text-sm text-white placeholder:text-slate-600 focus:outline-none focus:border-indigo-500/40"
             placeholder="Why you approved or rejected this action"
+            aria-label="Decision note"
           />
           <div className="flex flex-wrap gap-2">
             <button
@@ -565,8 +567,9 @@ export default function Curator() {
               <p className="text-xs text-slate-500 mt-1">Session: {activeSessionId || 'loading...'} {activeSession?.title ? `(${activeSession.title})` : ''}</p>
             </div>
             <div className="flex items-center gap-2">
-              <label className="text-[10px] font-black uppercase tracking-widest text-slate-500">Session</label>
+              <label htmlFor="curator-operator-session" className="text-[10px] font-black uppercase tracking-widest text-slate-500">Session</label>
               <select
+                id="curator-operator-session"
                 value={activeSessionId}
                 onChange={(e) => setSelectedSessionId(e.target.value)}
                 className="bg-black/20 border border-white/10 rounded-xl px-3 py-2 text-sm text-white max-w-[260px]"
@@ -595,8 +598,9 @@ export default function Curator() {
           <div className="space-y-3">
             <div className="flex flex-wrap gap-3 items-end">
               <div className="flex-1 min-w-[220px]">
-                <label className="block text-[10px] font-black uppercase tracking-widest text-slate-500 mb-2">Message</label>
+                <label htmlFor="curator-operator-message" className="block text-[10px] font-black uppercase tracking-widest text-slate-500 mb-2">Message</label>
                 <textarea
+                  id="curator-operator-message"
                   value={messageText}
                   onChange={(e) => setMessageText(e.target.value)}
                   rows={4}
@@ -605,8 +609,9 @@ export default function Curator() {
                 />
               </div>
               <div className="w-full sm:w-44">
-                <label className="block text-[10px] font-black uppercase tracking-widest text-slate-500 mb-2">Delivery mode</label>
+                <label htmlFor="curator-operator-delivery" className="block text-[10px] font-black uppercase tracking-widest text-slate-500 mb-2">Delivery mode</label>
                 <select
+                  id="curator-operator-delivery"
                   value={delivery}
                   onChange={(e) => setDelivery(e.target.value as CuratorDelivery)}
                   className="w-full bg-black/20 border border-white/10 rounded-xl px-3 py-3 text-sm text-white"
@@ -718,6 +723,7 @@ export default function Curator() {
             value={jobIdInput}
             onChange={(e) => setJobIdInput(e.target.value)}
             placeholder="Job ID"
+            aria-label="Job ID"
             className="flex-1 bg-black/20 border border-white/10 rounded-xl px-3 py-2.5 text-sm text-white placeholder:text-slate-600"
           />
           <button
@@ -902,18 +908,21 @@ export default function Curator() {
             </div>
             <div className="flex flex-col md:flex-row gap-3 md:items-end">
               <div className="flex-1 w-full">
-                <label className="block text-[10px] font-black uppercase tracking-widest text-slate-500 mb-2">Message to job session</label>
+                <label htmlFor="curator-job-message" className="block text-[10px] font-black uppercase tracking-widest text-slate-500 mb-2">Message to job session</label>
                 <textarea
+                  id="curator-job-message"
                   value={jobMessageText}
                   onChange={(e) => setJobMessageText(e.target.value)}
                   rows={3}
                   placeholder="Message to the job session..."
+                  aria-label="Message to job session"
                   className="w-full bg-black/20 border border-white/10 rounded-xl px-3 py-2 text-sm text-white placeholder:text-slate-600 focus:outline-none focus:border-indigo-500/40"
                 />
               </div>
               <div className="w-full md:w-40">
-                <label className="block text-[10px] font-black uppercase tracking-widest text-slate-500 mb-2">Delivery</label>
+                <label htmlFor="curator-job-delivery" className="block text-[10px] font-black uppercase tracking-widest text-slate-500 mb-2">Delivery</label>
                 <select
+                  id="curator-job-delivery"
                   value={jobDelivery}
                   onChange={(e) => setJobDelivery(e.target.value as CuratorDelivery)}
                   aria-label="Job delivery mode"
