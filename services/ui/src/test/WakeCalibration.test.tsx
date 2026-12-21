@@ -77,6 +77,37 @@ describe('WakeCalibration', () => {
     expect(screen.getByTestId('wake-calibration-start')).toBeInTheDocument();
   });
 
+  it('reports no current tuning instead of zeros when the Echo omits cutoff or window', async () => {
+    const partial: WakeCalibrationData = {
+      ...CAL,
+      models: [
+        // An installed model whose current pair is missing both halves (HomeHub sends nulls).
+        { ...CAL.models[0], current: { cutoff: null, window: null } },
+        // An installed model whose current pair has only a cutoff (the window line was never read).
+        { ...CAL.models[0], id: 'okay_nabu', name: 'Okay Nabu', current: { cutoff: 0.94, window: null } },
+      ],
+      wanted: ['hey_jarvis', 'okay_nabu'],
+      installed: ['hey_jarvis', 'okay_nabu'],
+      missing: [],
+    };
+    server.use(http.get(BASE, () => HttpResponse.json({ status: 'SUCCESS', calibration: partial })));
+    render(<WakeCalibration entryId={ENTRY} />);
+    const models = await screen.findByTestId('wake-calibration-models');
+    const jarvis = within(models).getByTestId('wake-calibration-model-hey_jarvis');
+    expect(jarvis).toHaveTextContent('installed');
+    expect(jarvis).toHaveTextContent('no values reported');
+    // The bogus zero pair must not appear; the published pair still does.
+    expect(jarvis).not.toHaveTextContent('runs at');
+    expect(jarvis).not.toHaveTextContent('cutoff 0.00');
+    expect(jarvis).not.toHaveTextContent('window 0');
+    expect(jarvis).toHaveTextContent('(published cutoff 0.97, window 5)');
+    const nabu = within(models).getByTestId('wake-calibration-model-okay_nabu');
+    expect(nabu).toHaveTextContent('no values reported');
+    expect(nabu).not.toHaveTextContent('runs at');
+    expect(nabu).not.toHaveTextContent('cutoff 0.94, window 0');
+    expect(nabu).not.toHaveTextContent('cutoff 0.94, window');
+  });
+
   it('says so when the hub cannot be read, and tries again', async () => {
     let attempts = 0;
     server.use(http.get(BASE, () => {
