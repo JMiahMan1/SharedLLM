@@ -623,8 +623,10 @@ def test_smtp_connection(config: SmtpConfig) -> dict[str, Any]:
                 smtp.login(config.user, config.password)
         else:
             with smtplib.SMTP(config.host, config.port, timeout=_SMTP_TIMEOUT_S) as smtp:
+                smtp.ehlo()
                 if smtp.has_extn("starttls"):
                     smtp.starttls(context=ssl.create_default_context())
+                    smtp.ehlo()
                 smtp.login(config.user, config.password)
     except Exception as err:
         log.warning("mail SMTP test failed host=%s: %s", config.host, err)
