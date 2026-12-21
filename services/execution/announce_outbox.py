@@ -45,6 +45,14 @@ def _now() -> float:
     return time.time()
 
 
+def _backoff_s(entry: dict[str, Any]) -> int:
+    try:
+        val = int(entry.get("backoff_s") or DEFAULT_BACKOFF_S)
+    except (TypeError, ValueError):
+        val = DEFAULT_BACKOFF_S
+    return max(1, val)
+
+
 async def _set_with_ttl(redis: Any, key: str, value: str, ttl_s: int = OUTBOX_TTL_S) -> None:
     try:
         await redis.set(key, value, ex=ttl_s)
@@ -58,6 +66,19 @@ async def _set_with_ttl(redis: Any, key: str, value: str, ttl_s: int = OUTBOX_TT
 async def _expire(redis: Any, key: str, ttl_s: int = OUTBOX_TTL_S) -> None:
     with suppress(Exception):
         await redis.expire(key, ttl_s)
+
+
+def _next_attempt(entry: dict[str, Any]) -> float:
+    # Prefer explicit next_attempt (set on deferral/digest failure), then retry_at.
+    for key in ("next_attempt", "retry_at"):
+        val = entry.get(key)
+        if val is None:
+            continue
+        try:
+            return float(val)
+        except (TypeError, ValueError):
+            continue
+    return 0.0
 
 
 async def record_missed(redis: Any, announce_id: str, targets: list[dict[str, Any]],
@@ -74,6 +95,8 @@ async def record_missed(redis: Any, announce_id: str, targets: list[dict[str, An
         "id": announce_id,
         "targets": targets,
         "retry_at": _now() + backoff_s,
+        "next_attempt": _now() + backoff_s,
+        "backoff_s": int(backoff_s),
         "attempts": 0,
         "emergency_bypass": bool(emergency_bypass),
         "digest_sent": False,
@@ -105,7 +128,12 @@ async def mark_delivered(redis: Any, announce_id: str, entity_id: str) -> None:
 
 
 async def due_entries(redis: Any) -> list[tuple[str, dict[str, Any]]]:
-    """Outbox entries whose retry time has passed and that are not yet retried."""
+    """Outbox entries whose retry time has passed and need work.
+
+    Returns entries that either (a) have not been retried yet, or (b) were
+    retried but the missed-rooms digest still needs to be delivered. Digest-only
+    entries are returned so a transient digest failure does not lose the digest.
+    """
     now = _now()
     due: list[tuple[str, dict[str, Any]]] = []
     try:
@@ -124,11 +152,27 @@ async def due_entries(redis: Any) -> list[tuple[str, dict[str, Any]]]:
             continue
         if not isinstance(entry, dict):
             continue
-        if entry.get("attempts", 0) >= 1:
-            continue  # bounded: retry once only
-        if entry.get("retry_at", 0) <= now:
+        attempts = int(entry.get("attempts", 0))
+        # Bounded: targets already retried once. Only eligible for a
+        # digest-only retry when missed targets remain and digest not sent.
+        if attempts >= 1 and (entry.get("digest_sent") or not _pending_digest_targets(entry)):
+            continue
+        # digest pending (attempts>=1) or first retry (attempts==0): allow through only when due
+        if _next_attempt(entry) <= now:
             due.append((announce_id, entry))
     return due
+
+
+def _pending_digest_targets(entry: dict[str, Any]) -> list[dict[str, Any]]:
+    """Targets that need a missed-rooms digest (already retried, still missed)."""
+    missed = entry.get("missed")
+    if isinstance(missed, list) and missed:
+        return [t for t in missed if isinstance(t, dict)]
+    # Backward compat: older entries stored failed targets in "targets" after retry.
+    targets = entry.get("targets")
+    if int(entry.get("attempts", 0)) >= 1 and isinstance(targets, list) and targets:
+        return [t for t in targets if isinstance(t, dict)]
+    return []
 
 
 async def _call_retry_one(retry_one: Any, announce_id: str, target: dict[str, Any], entry: dict[str, Any]) -> bool:
@@ -163,8 +207,46 @@ async def process_outbox(
     all_still_missed: list[dict[str, Any]] = []
     for announce_id, entry in await due_entries(redis):
         emergency_bypass = bool(entry.get("emergency_bypass"))
-        targets = entry.get("targets") or []
-        entry_missed: list[dict[str, Any]] = []
+        targets = [t for t in (entry.get("targets") or []) if isinstance(t, dict)]
+        attempts = int(entry.get("attempts", 0))
+        prior_missed = [t for t in (entry.get("missed") or []) if isinstance(t, dict)]
+        payload = entry.get("payload") if isinstance(entry.get("payload"), dict) else {}
+        # Legacy/invalid entries with no replayable payload: expire silently (no digest).
+        if not str(payload.get("message") or "").strip():
+            with suppress(Exception):
+                await redis.delete(OUTBOX_PREFIX + announce_id)
+            continue
+
+        # Digest-only retry: targets were already retried once; do not retry them again.
+        if attempts >= 1:
+            digest_targets = _pending_digest_targets(entry)
+            digest_ok = False
+            if digest_targets and not entry.get("digest_sent") and not await _digest_sent(redis, announce_id):
+                try:
+                    await deliver_digest(announce_id, digest_targets, emergency_bypass)
+                    digest_ok = True
+                except Exception as e:
+                    log.info(f"[announce_outbox] missed-rooms digest failed: {e}")
+            if digest_ok or entry.get("digest_sent") or await _digest_sent(redis, announce_id):
+                if digest_ok:
+                    await _mark_digest_sent(redis, announce_id)
+                with suppress(Exception):
+                    await redis.delete(OUTBOX_PREFIX + announce_id)
+            else:
+                # Bump next_attempt so a transient digest failure / quiet-hours deferral
+                # does not hot-loop every tick.
+                entry["next_attempt"] = _now() + _backoff_s(entry)
+                entry["retry_at"] = entry["next_attempt"]
+                entry["digest_sent"] = False
+                entry["missed"] = digest_targets
+                entry["targets"] = []
+                with suppress(Exception):
+                    await _set_with_ttl(redis, OUTBOX_PREFIX + announce_id, json.dumps(entry))
+            all_still_missed.extend(digest_targets)
+            continue
+
+        # Normal retry pass (attempts == 0): retry each pending target once.
+        entry_missed: list[dict[str, Any]] = list(prior_missed)
         deferred: list[dict[str, Any]] = []
         for target in targets:
             eid = str(target.get("entity_id") or "")
@@ -176,6 +258,7 @@ async def process_outbox(
             try:
                 ok = await _call_retry_one(retry_one, announce_id, target, entry)
             except RetryDeferred:
+                # Deferred (e.g. quiet hours): keep for later, do not consume attempt.
                 deferred.append(target)
                 continue
             except Exception as e:
@@ -186,20 +269,26 @@ async def process_outbox(
                 delivered_now += 1
             else:
                 entry_missed.append(target)
-        # If any targets were deferred (quiet hours), do not consume the retry
-        # attempt and do not emit a digest yet; keep the entry for a later pass.
+
         if deferred:
-            remaining = deferred + entry_missed
-            entry["targets"] = remaining
+            # Some targets deferred (quiet hours). Do not consume the retry attempt
+            # for deferred targets and do not emit a digest yet. Bump next_attempt
+            # to avoid a busy-loop; keep only deferred targets as pending.
+            entry["targets"] = deferred
+            entry["missed"] = entry_missed
+            entry["next_attempt"] = _now() + _backoff_s(entry)
+            entry["retry_at"] = entry["next_attempt"]
             with suppress(Exception):
                 await _set_with_ttl(redis, OUTBOX_PREFIX + announce_id, json.dumps(entry))
-            all_still_missed.extend(remaining)
+            all_still_missed.extend(deferred + entry_missed)
             continue
-        # Update attempts AFTER the retry pass finishes so a mid-pass crash does
-        # not lose the retry. The entry is then done (bounded: one retry only).
+
+        # No deferred targets: the retry pass is complete (bounded: one retry only).
         entry["attempts"] = int(entry.get("attempts", 0)) + 1
+        entry["targets"] = []
+        entry["missed"] = entry_missed
         digest_ok = False
-        if entry_missed and not await _digest_sent(redis, announce_id):
+        if entry_missed and not entry.get("digest_sent") and not await _digest_sent(redis, announce_id):
             try:
                 await deliver_digest(announce_id, entry_missed, emergency_bypass)
                 digest_ok = True
@@ -207,17 +296,32 @@ async def process_outbox(
                 log.info(f"[announce_outbox] missed-rooms digest failed: {e}")
             if digest_ok:
                 await _mark_digest_sent(redis, announce_id)
-        # Persist final state with TTL; delete completed entries once processed.
+        elif not entry_missed:
+            digest_ok = True  # nothing to digest
+        elif entry.get("digest_sent") or await _digest_sent(redis, announce_id):
+            digest_ok = True
+
         try:
             if not entry_missed:
                 # Fully delivered (or nothing to do): no need to keep the entry.
                 with suppress(Exception):
                     await redis.delete(OUTBOX_PREFIX + announce_id)
+            elif digest_ok:
+                # Digest delivered; entry no longer needed.
+                with suppress(Exception):
+                    await redis.delete(OUTBOX_PREFIX + announce_id)
             else:
-                entry["digest_sent"] = bool(entry.get("digest_sent")) or digest_ok
+                # Digest pending (failed/deferred): keep entry for digest-only retry.
+                entry["digest_sent"] = False
+                entry["next_attempt"] = _now() + _backoff_s(entry)
+                entry["retry_at"] = entry["next_attempt"]
                 await _set_with_ttl(redis, OUTBOX_PREFIX + announce_id, json.dumps(entry))
         except Exception:
             with suppress(Exception):
+                entry["digest_sent"] = bool(entry.get("digest_sent")) or digest_ok
+                if not digest_ok and entry_missed:
+                    entry["next_attempt"] = _now() + _backoff_s(entry)
+                    entry["retry_at"] = entry["next_attempt"]
                 await _set_with_ttl(redis, OUTBOX_PREFIX + announce_id, json.dumps(entry))
         all_still_missed.extend(entry_missed)
     return {"retried": retried, "delivered_now": delivered_now,
