@@ -113,6 +113,7 @@ from services.gateway import (
     fast_timer,
     fast_volume,
     firmware_routes,
+    hassmic_health_routes,
     garden_routes,
     helper_routes,
     hub_registry_routes,
@@ -1187,6 +1188,7 @@ app.include_router(discovery_routes.router)  # New devices
 app.include_router(echo_dropin_routes.router)  # Echo Drop-In status, hangup, and WebSocket audio proxy
 app.include_router(kiosk_routes.router)  # Kiosk satellite WebSocket and device proxy
 app.include_router(echo_ota_routes.router)  # Echo OTA status and update-all
+app.include_router(hassmic_health_routes.router)  # Echo health and diagnostics (devices page)
 app.include_router(firmware_routes.router)  # Firmware page: versions, updates, install
 app.include_router(voice_hold_music_routes.router)  # Voice satellites' hold music (HomeHub setting)
 app.include_router(echo_tunnel_routes.router)  # Echo Reverse WSS Tunnel

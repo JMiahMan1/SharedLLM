@@ -8,6 +8,7 @@ import RestartsSection from './RestartsSection';
 import DeviceLogsSection from './DeviceLogsSection';
 import TasmotaTemplateSection from './TasmotaTemplateSection';
 import WakeWordSection from './WakeWordSection';
+import HassmicHealthSection from './HassmicHealthSection';
 import DeviceControl from './controls/registry';
 import DeviceGlyph from './DeviceGlyph';
 import { accentFor, isActiveState } from '../../lib/deviceIcons';
@@ -30,6 +31,7 @@ import {
 import { LABELS_KEY, getLabels, type Label } from '../../lib/homeSetup';
 import { reportNotKept } from '../../lib/settingsReadback';
 import { wakeWordEntityIds } from '../../lib/wakeWord';
+import { isHassmicEcho } from '../../lib/hassmicHealth';
 
 const BTN = 'inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] px-3 text-sm text-slate-200 hover:bg-white/10 disabled:opacity-50';
 const INPUT = 'min-h-11 w-full min-w-0 rounded-xl border border-white/10 bg-black/30 px-3 text-sm text-white placeholder:text-slate-500';
@@ -468,6 +470,7 @@ function Body({ device, kind, areas, onChanged, onRemoved }: {
       {wakeIds.size > 0 && (
         <div className={dim}><WakeWordSection entities={device.entity_list} onChanged={onChanged} entryId={device.entry_id || device.entry?.entry_id} /></div>
       )}
+      {isHassmicEcho(device) && <HassmicHealthSection deviceId={device.id} />}
 
       <UsageSection deviceId={device.id} />
 

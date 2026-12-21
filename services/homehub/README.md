@@ -482,6 +482,38 @@ Through the gateway these are `/api/homehub/devices/{id}/restarts` (admins). `/h
 `esphome_restarts`: nodes watched, logs subscribed, nodes without the debug component, the last day's counts
 and the latest event. The hub's log has one line per event (`homehub.esphome.restarts`).
 
+## Echo health and diagnostics (`hassmic_health.py`, `hassmic_health_api.py`)
+
+Devices > a hassmic Echo > Health is one snapshot of how the Echo is doing, built from state the hub already
+holds: the driver's `device_info` (firmware version and model), its `update` entity (an offered firmware), the
+restart monitor (restarts, drops, reset reason, its recent error/warning log lines), and the hassmic manager
+(wake engine and online-updates setting, installed and wanted wake models, sensitivity with its reason, the
+arbitration network key, the settings-API login, the microphone episode). **Reading a snapshot never opens a
+connection or asks the Echo anything**, so a page may poll it freely; the Echo is asked again only by the
+manager's own reconcile loop, or when somebody presses *Check again* (`POST .../refresh`, which starts that
+same bring-up in the background and answers with the snapshot taken before it).
+
+**Severity:** `offline` — not connected to the hub, so nothing about it is known. `degraded` — connected, but
+something stops it hearing its wake word or keeps the hub from managing it (microphone stream delivering
+nothing, no arbitration key, no settings-API login, wanted models missing, a setting's failure reason).
+`unknown` — connected but not read yet (the settings API was never reached). `ok` otherwise.
+
+| Route | What |
+|---|---|
+| `GET /hub/devices/{id}/hassmic` | The snapshot: severity, reasons, check time, reachability, firmware, offered update, wake engine/models/sensitivity (with their reasons), arbitration and settings login, microphone, host and port, restarts, and a bounded (8) newest-first list of errors and warnings. `{"supported": false}` for a device that is not an Echo |
+| `GET /hub/hassmic/health` | Every Echo's snapshot at once |
+| `POST /hub/devices/{id}/hassmic/refresh` | Ask the hub to reconcile with the Echo in the background; answers at once with `refreshing` and the snapshot. Changes no setting |
+
+Through the gateway these are `/api/homehub/devices/{id}/hassmic` and `/api/homehub/hassmic/health` (admins).
+**Nothing secret is ever in a snapshot**: no keys, PSKs, tokens or the network key, and a reason or log line
+that looks like one is replaced by `[hidden]` (`_scrub`). The address is the Echo's own LAN address, which its
+device page already shows. An Echo that is `degraded` or `offline` sends one admin notice per episode (tag
+`admin:hassmic-health:{entry_id}`, deduplicated by the episode and rate limited to one per 6 hours); a check
+that is `ok` again clears the record, so the next episode notifies once more. The hub evaluates the snapshot and
+sends that notice in the Echo manager's own background loop (after each reconcile and microphone check, and when
+the Echo disconnects), using only state the hub already holds, so an alert never waits for anyone to open the
+health route.
+
 ## ESPHome live logs (`esphome_logs.py`, `esphome_logs_api.py`)
 
 Devices > an ESPHome device > Logs is the hub's own version of the ESPHome dashboard's "Logs" button. It reads
