@@ -38,6 +38,7 @@ def env(tmp_path):
         return True
 
     rt.discovery = DiscoveryManager(hub, store, notifier=notifier)
+    rt.discovery.runtime = rt
 
     def add(entry, devices=(), ents=(), state="loaded"):
         entry.state = state
@@ -355,7 +356,7 @@ def test_a_roborock_vacuum_is_known_once_its_account_is_set_up(env):
     assert pub["known"] is True and pub["moved"] is None
 
 
-async def test_a_device_at_a_new_address_is_offered_as_an_update_and_updated(env):
+async def test_a_device_at_a_new_address_is_auto_followed_and_updated(env):
     hub, _store, rt, sent = env
     mgr = rt.discovery
     f = mgr.record({"id": "roku:x00000000001", "integration": "roku", "host": "192.0.2.96", "mac": None,
@@ -366,15 +367,69 @@ async def test_a_device_at_a_new_address_is_offered_as_an_update_and_updated(env
                             "new_host": "192.0.2.96"}
     await mgr.flush_notices()
     await mgr.flush_notices()
-    moved_notices = [p for p in sent if "new address" in str(p)]
-    assert len(moved_notices) == 1  # told once per new address
+    assert hub.config_entries["rk1"].data["host"] == "192.0.2.96"
+    assert rt.stopped == ["rk1"] and rt.started == ["rk1"]
+    moved_notices = [p for p in sent if "Update it on the Devices page" in str(p.get("body", ""))]
+    followed = [p for p in sent if "nothing needs doing" in str(p.get("body", ""))]
+    assert moved_notices == []
+    assert len(followed) == 1
+    assert "192.0.2.96" in followed[0]["body"]
+    assert mgr.public(f)["moved"] is None
+
+
+async def test_a_moved_device_can_still_be_updated_manually_via_api(env):
+    hub, _store, rt, _sent = env
+    mgr = rt.discovery
+    mgr.record({"id": "roku:x00000000001", "integration": "roku", "host": "192.0.2.96", "mac": None,
+                "ids": ["X00000000001"], "props": {}})
+    # Direct manual update (e.g. before auto-follow runs, or via API).
     out = await hardware.update_address(rt, "roku:x00000000001")
     assert out["new_host"] == "192.0.2.96" and hub.config_entries["rk1"].data["host"] == "192.0.2.96"
     assert rt.stopped == ["rk1"] and rt.started == ["rk1"]
-    assert mgr.public(f)["moved"] is None
+    assert mgr.public(mgr.get("roku:x00000000001"))["moved"] is None
     with pytest.raises(EntryError) as err:
         await hardware.update_address(rt, "roku:x00000000001")
     assert err.value.status == 409
+
+
+async def test_discovery_auto_follow_updates_android_tv_dual_mac_device(env):
+    hub, _store, rt, sent = env
+    # Android TV Remote: mDNS identity MAC differs from the active NIC MAC seen by ARP.
+    hub.config_entries["tv1"] = ConfigEntry("tv1", "androidtv_remote", "Bedroom TV",
+                                            {"host": "192.0.2.50"}, unique_id="02:00:00:00:00:aa")
+    hub.devices["d-tv"] = DeviceEntry("d-tv", name="Bedroom TV", config_entries=["tv1"],
+                                      connections=[["mac", "02:00:00:00:00:aa"]])
+    hub.entities["remote.bedroom_tv"] = EntityEntry("remote.bedroom_tv", "androidtv_remote", "02:00:00:00:00:aa",
+                                                    "tv1", "d-tv")
+    hub.states.set("remote.bedroom_tv", "on", {})
+    mgr = rt.discovery
+    mgr.record({"id": "androidtv_remote:0200000000aa", "integration": "androidtv_remote", "host": "192.0.2.51",
+                "mac": "0200000000aa", "ids": ["0200000000aa"], "props": {}})
+    await mgr.flush_notices()
+    assert hub.config_entries["tv1"].data["host"] == "192.0.2.51"
+    assert "tv1" in rt.stopped and "tv1" in rt.started
+    followed = [p for p in sent if "nothing needs doing" in str(p.get("body", ""))]
+    assert len(followed) == 1
+    assert not any("Update it on the Devices page" in str(p.get("body", "")) for p in sent)
+
+
+async def test_discovery_auto_follow_updates_extender_proxied_device(env):
+    hub, _store, rt, sent = env
+    # WiZ bulb behind a range extender: ARP shows the extender MAC for everyone, but
+    # discovery identifies the device by its own stable MAC/id.
+    hub.config_entries["w2"] = ConfigEntry("w2", "wiz", "Hall light", {"host": "192.0.2.30"}, unique_id="020000000030")
+    hub.devices["d-w2"] = DeviceEntry("d-w2", name="Hall light", config_entries=["w2"],
+                                      connections=[["mac", "02:00:00:00:00:30"]])
+    hub.entities["light.hall"] = EntityEntry("light.hall", "wiz", "020000000030", "w2", "d-w2")
+    hub.states.set("light.hall", "on", {})
+    mgr = rt.discovery
+    mgr.record({"id": "wiz:020000000030", "integration": "wiz", "host": "192.0.2.31", "mac": "020000000030",
+                "ids": ["020000000030"], "source": "wiz", "props": {}})
+    await mgr.flush_notices()
+    assert hub.config_entries["w2"].data["host"] == "192.0.2.31"
+    assert "w2" in rt.stopped and "w2" in rt.started
+    assert any("nothing needs doing" in str(p.get("body", "")) for p in sent)
+    assert not any("Update it on the Devices page" in str(p.get("body", "")) for p in sent)
 
 
 def test_a_host_name_or_a_match_by_address_is_never_moved(env):

@@ -170,6 +170,9 @@ def plan(hub: Any, neighbours: dict[str, str], proxied: set[str]) -> tuple[list[
             if mac and mac not in proxied and working(hub, entry):
                 learn.append((device, mac))
             continue
+        cur_mac = neighbours.get(ip)
+        if cur_mac and cur_mac not in proxied and cur_mac not in macs and working(hub, entry):
+            learn.append((device, cur_mac))
         seen = set().union(*(by_mac.get(m, set()) for m in macs))
         if ip in seen or len(seen) != 1:
             continue  # still where the entry says, not seen, or ambiguous
@@ -222,3 +225,43 @@ def apply_move(hub: Any, move: Move) -> Any:
                 hub.store.save_device(device)
     log.info("%s moved %s -> %s (MAC %s); its address is updated", entry.title, move.old_ip, move.new_ip, move.mac)
     return entry
+
+
+def discovery_moves(hub: Any, findings: list[dict[str, Any]], index: Any) -> list[Move]:
+    """Moves proven by a discovery finding that matched a device by its stable id (not by address alone).
+
+    Only follows when the finding's integration matches the entry's domain, the entry is known/enabled,
+    the current and new addresses are valid non-loopback IPs, and the entry has exactly one IP to follow.
+    Conflicting new IPs for the same entry are treated as ambiguous and skipped.
+    """
+    candidates: dict[str, list[Move]] = {}
+    for f in findings:
+        entry_id, how = index.match_how(f)
+        if not entry_id or how != "id":
+            continue
+        entry = hub.config_entries.get(entry_id)
+        if entry is None or entry.disabled_by or entry.source == "ignore":
+            continue
+        if entry.domain != str(f.get("integration") or ""):
+            continue
+        ips = entry_ips(hub, entry)
+        if len(ips) != 1:
+            continue
+        cur = next(iter(ips))
+        if not _ip(cur):
+            continue
+        new_host = str(f.get("host") or "").strip()
+        new_ip = _ip(new_host)
+        if not new_ip or new_ip == cur:
+            continue
+        mac = _norm(f.get("mac")) or ""
+        move = Move(entry_id, entry.title, cur, new_ip, _colons(mac) if mac else "")
+        candidates.setdefault(entry_id, []).append(move)
+    out: list[Move] = []
+    for entry_id, moves in candidates.items():
+        targets = {m.new_ip for m in moves}
+        if len(targets) != 1:
+            log.warning("discovery saw %s at conflicting new addresses %s; not following", entry_id, sorted(targets))
+            continue
+        out.append(moves[0])
+    return out

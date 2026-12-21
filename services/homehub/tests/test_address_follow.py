@@ -138,3 +138,88 @@ async def test_an_admin_can_change_a_cameras_stream_and_snapshot_urls():
         await entries.reconfigure_entry(rt, "cam1", {"data": {"mjpeg_url": ""}})
     with pytest.raises(entries.EntryError):
         await entries.reconfigure_entry(rt, "cam1", {"data": {"still_image_url": "file:///etc/passwd"}})
+
+
+def test_a_dual_mac_device_learns_the_active_nic_mac_while_working():
+    # mDNS gave the TV this MAC, but the active Wi-Fi NIC answers ARP with a different one.
+    mdns_mac = "02:00:00:00:00:aa"
+    wifi_mac = "02:00:00:00:00:bb"
+    hub = Hub(time_zone="UTC")
+    entry = ConfigEntry("tv1", "androidtv_remote", "Bedroom TV", {"host": "192.0.2.50"})
+    entry.state = "loaded"
+    hub.config_entries["tv1"] = entry
+    hub.devices["d1"] = DeviceEntry(id="d1", name="Bedroom TV", config_entries=["tv1"],
+                                    connections=[["mac", mdns_mac]])
+    hub.entities["remote.bedroom_tv"] = EntityEntry("remote.bedroom_tv", "androidtv_remote", "p", "tv1", "d1")
+    hub.publish("remote.bedroom_tv", "on", {})
+    learn, moves = af.plan(hub, {"192.0.2.50": wifi_mac}, set())
+    assert [(d.id, m) for d, m in learn] == [("d1", "0200000000bb")]
+    assert moves == []
+    # Once learned, ARP-based following can use either MAC.
+    af.learn_mac(hub, hub.devices["d1"], "0200000000bb")
+    learn2, moves2 = af.plan(hub, {"192.0.2.51": wifi_mac}, set())
+    assert learn2 == []
+    assert [(m.old_ip, m.new_ip) for m in moves2] == [("192.0.2.50", "192.0.2.51")]
+
+
+def test_a_dual_mac_device_does_not_learn_a_second_mac_when_not_working():
+    mdns_mac = "02:00:00:00:00:aa"
+    wifi_mac = "02:00:00:00:00:bb"
+    hub = Hub(time_zone="UTC")
+    entry = ConfigEntry("tv1", "androidtv_remote", "Bedroom TV", {"host": "192.0.2.50"})
+    entry.state = "loaded"
+    hub.config_entries["tv1"] = entry
+    hub.devices["d1"] = DeviceEntry(id="d1", name="Bedroom TV", config_entries=["tv1"],
+                                    connections=[["mac", mdns_mac]])
+    hub.entities["remote.bedroom_tv"] = EntityEntry("remote.bedroom_tv", "androidtv_remote", "p", "tv1", "d1")
+    hub.publish("remote.bedroom_tv", "unavailable", {})
+    learn, moves = af.plan(hub, {"192.0.2.50": wifi_mac}, set())
+    assert learn == [] and moves == []
+
+
+def test_discovery_moves_follow_a_verified_id_match():
+    from services.homehub.discovery import KnownIndex
+
+    hub = Hub(time_zone="UTC")
+    entry = ConfigEntry("tv1", "androidtv_remote", "Bedroom TV", {"host": "192.0.2.50"}, unique_id="02:00:00:00:00:aa")
+    hub.config_entries["tv1"] = entry
+    hub.devices["d1"] = DeviceEntry(id="d1", name="Bedroom TV", config_entries=["tv1"],
+                                    connections=[["mac", "02:00:00:00:00:aa"]])
+    hub.entities["remote.bedroom_tv"] = EntityEntry("remote.bedroom_tv", "androidtv_remote", "02:00:00:00:00:aa", "tv1", "d1")
+    finding = {"id": "androidtv_remote:0200000000aa", "integration": "androidtv_remote", "host": "192.0.2.51",
+               "mac": "0200000000aa", "ids": ["0200000000aa"]}
+    moves = af.discovery_moves(hub, [finding], KnownIndex(hub))
+    assert [(m.entry_id, m.old_ip, m.new_ip) for m in moves] == [("tv1", "192.0.2.50", "192.0.2.51")]
+
+
+def test_discovery_moves_skip_conflicting_new_ips_for_the_same_entry():
+    from services.homehub.discovery import KnownIndex
+
+    hub = Hub(time_zone="UTC")
+    entry = ConfigEntry("tv1", "androidtv_remote", "Bedroom TV", {"host": "192.0.2.50"}, unique_id="02:00:00:00:00:aa")
+    hub.config_entries["tv1"] = entry
+    hub.devices["d1"] = DeviceEntry(id="d1", name="Bedroom TV", config_entries=["tv1"],
+                                    connections=[["mac", "02:00:00:00:00:aa"]])
+    hub.entities["remote.bedroom_tv"] = EntityEntry("remote.bedroom_tv", "androidtv_remote", "02:00:00:00:00:aa", "tv1", "d1")
+    findings = [
+        {"id": "androidtv_remote:0200000000aa", "integration": "androidtv_remote", "host": "192.0.2.51",
+         "mac": "0200000000aa", "ids": ["0200000000aa"]},
+        {"id": "androidtv_remote:0200000000aa-2", "integration": "androidtv_remote", "host": "192.0.2.52",
+         "mac": "0200000000aa", "ids": ["0200000000aa"]},
+    ]
+    assert af.discovery_moves(hub, findings, KnownIndex(hub)) == []
+
+
+def test_discovery_moves_ignore_cross_domain_id_match():
+    from services.homehub.discovery import KnownIndex
+
+    hub = Hub(time_zone="UTC")
+    # A wiz entry owns this MAC; a matter finding must not move it.
+    entry = ConfigEntry("wiz1", "wiz", "Hall light", {"host": "192.0.2.30"}, unique_id="020000000030")
+    hub.config_entries["wiz1"] = entry
+    hub.devices["d1"] = DeviceEntry(id="d1", name="Hall light", config_entries=["wiz1"],
+                                    connections=[["mac", "02:00:00:00:00:30"]])
+    hub.entities["light.hall"] = EntityEntry("light.hall", "wiz", "020000000030", "wiz1", "d1")
+    finding = {"id": "matter:020000000030", "integration": "matter", "host": "192.0.2.31",
+               "mac": "020000000030", "ids": ["020000000030"]}
+    assert af.discovery_moves(hub, [finding], KnownIndex(hub)) == []

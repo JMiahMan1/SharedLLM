@@ -821,7 +821,7 @@ class DiscoveryManager:
         entry = self.hub.config_entries.get(entry_id or "")
         moved = None
         new_host = str(f.get("host") or "").lower()
-        if known and entry is not None and how == "id" and new_host:
+        if known and entry is not None and how == "id" and new_host and entry.domain == integration:
             cur = current_host(entry)
             # Only an IP address goes stale; a host name follows the device by itself.
             if cur and _is_ip(cur) and _is_ip(new_host) and cur.lower() != new_host and not _is_loopback(cur):
@@ -878,6 +878,8 @@ class DiscoveryManager:
     async def flush_notices(self) -> int:
         """Tell the admins about every new finding not told yet; returns how many."""
         index = KnownIndex(self.hub)
+        await self._auto_follow_discovery(index)
+        index = KnownIndex(self.hub)
         fresh = []
         moved = []
         for f in list(self.findings.values()):
@@ -926,9 +928,27 @@ class DiscoveryManager:
             self.save()
         return len(fresh) if sent else 0
 
+    async def _auto_follow_discovery(self, index: KnownIndex | None = None) -> list[Any]:
+        """Auto-update entries for discovery-verified moves (stable identity, not address-only)."""
+        from services.homehub import address_follow
+
+        index = index or KnownIndex(self.hub)
+        moves = address_follow.discovery_moves(self.hub, list(self.findings.values()), index)
+        for move in moves:
+            entry = address_follow.apply_move(self.hub, move)
+            if self.runtime is not None:
+                await self.runtime.stop_entry(entry.entry_id)
+                if not entry.disabled_by:
+                    self.runtime.start_entry(entry)
+            await self._notify_followed(move)
+        return moves
+
     async def follow_addresses(self) -> None:
         """Learn the MAC of devices set up by IP, and follow them when DHCP moves them (address_follow.py)."""
         from services.homehub import address_follow
+
+        # Discovery-verified moves (stable id, including dual-MAC / extender-proxied devices).
+        await self._auto_follow_discovery()
 
         try:
             neighbours = parse_arp(self.read_arp())

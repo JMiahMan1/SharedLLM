@@ -324,6 +324,7 @@ async def fresh(tmp_path, monkeypatch):
     runtime.load_registry()
     runtime.start_recording()
     mgr = DiscoveryManager(hub, store, notifier=lambda payload: asyncio.sleep(0, True))
+    mgr.runtime = runtime
     await mgr.start(mdns=False, periodic=False)
     runtime.discovery = mgr
     ssdp_hosts = {"host": ROKU_HOST}
@@ -525,14 +526,11 @@ async def test_a_fresh_hub_finds_adds_and_drives_new_devices_with_no_home_assist
     rows = store.history([lamp, tv, power], datetime.now(UTC) - timedelta(minutes=5))
     assert {r["entity_id"] for r in rows} == {lamp, tv, power}
 
-    # -- a device that moves is offered as moved --------------------------------------------
+    # -- a device that moves is followed automatically --------------------------------------
     env.ssdp_hosts["host"] = ROKU_NEW_HOST
     await env.mgr.scan(reason="on demand")
     moved = next(f for f in env.mgr.list() if f["integration"] == "roku")
-    assert moved["known"] and moved["moved"] == {"entry_id": roku["entry_id"], "entry_title": "Den TV",
-                                                 "old_host": ROKU_HOST, "new_host": ROKU_NEW_HOST}
-    r = await client.post(f"/hub/discovered/{moved['id']}/update-address", headers=H)
-    assert r.status_code == 200 and r.json()["status"] == "updated", r.text
+    assert moved["known"] and moved["moved"] is None
     assert hub.config_entries[roku["entry_id"]].data["host"] == ROKU_NEW_HOST
     await until(lambda: any(ROKU_NEW_HOST in c["url"] for c in env.roku_http.calls))
 
