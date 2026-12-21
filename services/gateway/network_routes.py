@@ -14,6 +14,13 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
 from services.gateway.config import CONTROL_PLANE_URL, IDENTITY_SVC, INTERNAL_SECRET
+from services.gateway.openwrt_config import preview_proposed_changes
+from services.homehub.network_ip_plan import (
+    DEFAULT_ROLE_HOST_COUNTS,
+    DEFAULT_ROLE_ORDER,
+    build_ip_plan,
+    format_plan,
+)
 
 router = APIRouter(prefix="/api/network")
 
@@ -128,3 +135,43 @@ async def update_network_device(request: Request, mac: str):
 async def delete_network_device(request: Request, mac: str):
     await _admin(request)
     return await _call("DELETE", f"{(CONTROL_PLANE_URL or '').rstrip('/')}/api/network/devices/{mac}")
+
+
+@router.get("/ip-plan")
+async def network_ip_plan(request: Request, base_cidr: str):
+    """Deterministic IP assignment plan for a base subnet (admin only).
+
+    Returns role bands and headroom; no household-specific values are embedded.
+    """
+    await _admin(request)
+    try:
+        plan = build_ip_plan(base_cidr)
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    return {
+        "plan": plan.to_dict(),
+        "summary": format_plan(plan),
+        "roles": list(DEFAULT_ROLE_ORDER),
+        "default_host_counts": dict(DEFAULT_ROLE_HOST_COUNTS),
+    }
+
+
+class OpenWrtPreviewRequest(BaseModel):
+    router: str = "router"
+    current: dict[str, str] = {}
+    proposed: dict[str, str]
+
+
+@router.post("/openwrt/preview")
+async def openwrt_preview(request: Request, body: OpenWrtPreviewRequest):
+    """Dry-run diff preview and safety-guard check for proposed OpenWrt config.
+
+    Admins only. Does not apply changes. Refuses destructive/lockout-prone changes.
+    """
+    await _admin(request)
+    if not body.proposed:
+        raise HTTPException(status_code=400, detail="proposed config files are required")
+    result = preview_proposed_changes(body.current, body.proposed, router_name=body.router)
+    if not result["ok"]:
+        raise HTTPException(status_code=400, detail={"message": "unsafe OpenWrt config change refused", **result})
+    return result
