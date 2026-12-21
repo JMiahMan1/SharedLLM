@@ -3,12 +3,28 @@ from __future__ import annotations
 
 import asyncio
 from pathlib import Path
+from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
 
 from services.homehub import echo_ring, sound_guard
 from services.homehub.core import Area, DeviceEntry, EntityEntry, Hub
+
+
+class _RecordingRouter:
+    """Stands in for SoundRouter so wiring tests never reach the network."""
+
+    def __init__(self) -> None:
+        self.dispatched: list[dict[str, Any]] = []
+
+    async def dispatch(self, alert: Any) -> None:
+        self.dispatched.append({
+            "event_type": alert.event_type,
+            "priority": alert.priority,
+            "rooms": list(alert.rooms),
+            "confidence": alert.confidence,
+        })
 
 
 @pytest.mark.asyncio
@@ -52,7 +68,8 @@ async def test_echo_ring_services_and_sound_guard_corroborated_alarm(monkeypatch
     alerts: list[dict] = []
     hub.bus.subscribe(lambda _et, data: alerts.append(dict(data)), "echo_sound_alert")
 
-    detach = sound_guard.attach_to_hub(hub)
+    router = _RecordingRouter()
+    detach = sound_guard.attach_to_hub(hub, router=router)
     try:
         # First Echo hears smoke/CO while someone is home -> not yet corroborated.
         hub.states.set("event.kitchen_echo_sound", "2026-11-23T04:00:00Z", {"event_type": "smoke_or_co_alarm"})
@@ -69,10 +86,16 @@ async def test_echo_ring_services_and_sound_guard_corroborated_alarm(monkeypatch
         assert alerts[0]["event_type"] == "smoke_or_co_alarm"
         assert alerts[0]["corroborated"] is True
         assert alerts[0]["flash_rings"] is True
+        assert alerts[0]["confidence"] == 1.0
         assert set(alerts[0]["rooms"]) == {"Kitchen", "Hallway"}
         flash_mock.assert_awaited_once_with(hub, color="red", repeat=8)
         assert len(notifs) == 1
         assert notifs[0]["notification_id"] == "sound_guard_smoke_or_co_alarm"
+        # The corroborated emergency is routed to speakers and phones.
+        assert len(router.dispatched) == 1
+        assert router.dispatched[0]["event_type"] == "smoke_or_co_alarm"
+        assert router.dispatched[0]["priority"] == 5
+        assert set(router.dispatched[0]["rooms"]) == {"Kitchen", "Hallway"}
     finally:
         detach()
 
@@ -97,7 +120,8 @@ async def test_sound_guard_nobody_home_escalates_single_device_and_detaches(monk
 
     alerts: list[dict] = []
     hub.bus.subscribe(lambda _et, data: alerts.append(dict(data)), "echo_sound_alert")
-    detach = sound_guard.attach_to_hub(hub)
+    router = _RecordingRouter()
+    detach = sound_guard.attach_to_hub(hub, router=router)
 
     hub.states.set("event.nursery_echo_sound", "2026-11-23T04:01:00Z", {"event_type": "glass_break"})
     if detach.tasks:
@@ -107,12 +131,15 @@ async def test_sound_guard_nobody_home_escalates_single_device_and_detaches(monk
     assert alerts[0]["event_type"] == "glass_break"
     assert alerts[0]["flash_rings"] is True
     flash_mock.assert_awaited_once()
+    assert len(router.dispatched) == 1
+    assert router.dispatched[0]["event_type"] == "glass_break"
 
     # Detaching stops future SoundGuard alerts.
     detach()
     hub.states.set("event.nursery_echo_sound", "2026-11-23T04:05:00Z", {"event_type": "baby_cry"})
     await asyncio.sleep(0)
     assert len(alerts) == 1
+    assert len(router.dispatched) == 1
 
 
 def test_homehub_main_wires_echo_ring_and_sound_guard_on_start_and_stop() -> None:

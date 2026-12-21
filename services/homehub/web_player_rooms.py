@@ -130,10 +130,12 @@ def note_manual_area(hub: Any, dev: Any) -> None:
     """A person set (or cleared) ``dev``'s room by hand: pin (or un-pin) its web players.
 
     A room given by hand is kept whatever playback does; clearing it lets the last-played
-    room inheritance start again.
+    room inheritance start again. Clears any stale inherited entity area so the device's
+    explicit room wins cleanly in ``hub.entity_area_id()``.
     """
     records = _records(hub)
     changed = False
+    to_inherit: list[Any] = []
     for ent in hub.entities.values():
         if ent.device_id != dev.id or not is_web_player(hub, ent):
             continue
@@ -141,15 +143,28 @@ def note_manual_area(hub: Any, dev: Any) -> None:
         old = records.get(key) or {}
         if dev.area_id:
             record = {"area_id": dev.area_id, "pinned": True, "source": "manual", "updated_at": time.time()}
+            if ent.area_id:
+                ent.area_id = None
+                if hub.store is not None:
+                    hub.store.save_entity(ent)
+                hub.bus.fire("entity_registry_updated", {"action": "update", "entity_id": ent.entity_id})
         else:
             # Un-pinned: keep the last known room as the starting point, but let playback move it.
             record = {"area_id": old.get("area_id"), "pinned": False, "source": old.get("source") or "manual",
                       "updated_at": time.time()}
+            if ent.area_id:
+                ent.area_id = None
+                if hub.store is not None:
+                    hub.store.save_entity(ent)
+                hub.bus.fire("entity_registry_updated", {"action": "update", "entity_id": ent.entity_id})
+            to_inherit.append(ent)
         if record != old:
             records[key] = record
             changed = True
     if changed:
         _save(hub, records)
+    for ent in to_inherit:
+        inherit_room(hub, ent)
 
 
 def _apply_inherited(hub: Any, ent: Any, area_id: str, *, previous: str | None) -> None:

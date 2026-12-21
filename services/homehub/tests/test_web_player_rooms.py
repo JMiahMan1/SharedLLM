@@ -135,10 +135,14 @@ def test_an_unknown_room_is_never_recorded(env):
 
 def test_a_manual_room_is_pinned_and_playback_never_moves_it(env):
     hub, store, rt = env
-    entries.update_device(rt, "d-web", {"area_id": "den"})  # a person pins the room by hand
+    wpr.record_transfer(hub, KITCHEN_EID, WEB_PLAYER_EID)  # inherits kitchen onto ent.area_id first
+    assert hub.entity_area_id(WEB_PLAYER_EID) == "kitchen"
+    entries.update_device(rt, "d-web", {"area_id": "den"})  # a person pins den by hand
     key = wpr.record_key(hub.entities[WEB_PLAYER_EID])
     record = store.get_kv(wpr.KV_KEY, {})[key]
     assert record["pinned"] is True and record["area_id"] == "den"
+    assert hub.entities[WEB_PLAYER_EID].area_id is None
+    assert hub.entity_area_id(WEB_PLAYER_EID) == "den"  # manual pin wins over stale inherited room
     wpr.record_transfer(hub, KITCHEN_EID, WEB_PLAYER_EID)  # playback moves on...
     assert store.get_kv(wpr.KV_KEY, {})[key] == record  # the record is untouched
     assert hub.entity_area_id(WEB_PLAYER_EID) == "den"  # and the player still wears the pinned room
