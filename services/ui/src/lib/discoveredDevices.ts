@@ -206,6 +206,8 @@ export interface HubDevice {
   model: string | null;
   via_device_id: string | null;
   entities: string[];
+  /** Settings a change asked for that the hub did not hold afterwards (the gateway's readback note). */
+  not_kept?: string[];
 }
 
 export interface HubEntry {
@@ -234,6 +236,10 @@ export interface HubEntry {
    * the hub, `bindkey` for a Bluetooth sensor's key.
    */
   needs?: 'password' | 'login' | 'pairing' | 'bindkey' | null;
+  /** Options a change asked for that the entry did not hold afterwards (the gateway's readback note). */
+  not_kept?: string[];
+  /** The entry's options as the hub holds them, when the answer is an options change. */
+  options?: Record<string, unknown>;
 }
 
 const NEEDS_TEXT: Record<string, string> = {
@@ -321,7 +327,7 @@ export async function removeEntry(entryId: string, force = false): Promise<Remov
 }
 
 export async function updateHubDevice(deviceId: string,
-  body: { name_by_user?: string | null; area_id?: string | null; labels?: string[] }): Promise<HubDevice> {
+  body: { name_by_user?: string | null; area_id?: string | null; labels?: string[]; hidden?: boolean }): Promise<HubDevice> {
   const resp = await apiClient.patch(`/api/homehub/devices/${encodeURIComponent(deviceId)}`, body);
   return resp.data;
 }

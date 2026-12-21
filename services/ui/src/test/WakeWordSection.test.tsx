@@ -133,6 +133,57 @@ describe('WakeWordSection', () => {
     expect(reads).toBe(1);
   });
 
+  it('keeps the state the hub read back after a model toggle, and never flips it back by itself', async () => {
+    server.use(http.get('/api/homehub/wake-models', () => HttpResponse.json({ models: [
+      { id: 'hey_jarvis', wake_word: 'Hey Jarvis', source: 'official', label: 'Official' },
+    ] })));
+    server.use(http.post('/api/homehub/wake-models/:entryId/select', () => HttpResponse.json({
+      status: 'SUCCESS', entry_id: 'entry-test', state: 'reloading',
+      options: { echo_wake_models: ['hey_jarvis'] },
+    })));
+    const onChanged = vi.fn();
+    const view = render(<WakeWordSection entities={echo()} entryId="entry-test" onChanged={onChanged} />);
+    await waitFor(() => expect(screen.getByTestId('wake-models')).toBeInTheDocument());
+    const box = screen.getByRole('checkbox');
+    expect(box).not.toBeChecked();
+    await userEvent.click(box);
+    // The device page has not refreshed yet: the box shows the hub's readback, not the old value.
+    await waitFor(() => expect(screen.getByRole('checkbox')).toBeChecked());
+    expect(onChanged).toHaveBeenCalled();
+    view.rerender(<WakeWordSection entities={echo()} entryId="entry-test" onChanged={onChanged} />);
+    expect(screen.getByRole('checkbox')).toBeChecked();
+  });
+
+  it('says the toggle did not stick when the hub kept another set of models', async () => {
+    server.use(http.get('/api/homehub/wake-models', () => HttpResponse.json({ models: [
+      { id: 'hey_jarvis', wake_word: 'Hey Jarvis', source: 'official', label: 'Official' },
+    ] })));
+    server.use(http.post('/api/homehub/wake-models/:entryId/select', () => HttpResponse.json({
+      status: 'SUCCESS', entry_id: 'entry-test', state: 'reloading',
+      options: { echo_wake_models: [] }, not_kept: ['echo_wake_models'],
+    })));
+    render(<WakeWordSection entities={echo()} entryId="entry-test" />);
+    await waitFor(() => expect(screen.getByTestId('wake-models')).toBeInTheDocument());
+    await userEvent.click(screen.getByRole('checkbox'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('did not keep the new wake word models');
+    // The box shows what the Echo really has (nothing), not what was asked for.
+    expect(screen.getByRole('checkbox')).not.toBeChecked();
+  });
+
+  it('rolls the toggle back and shows the server\'s reason when the change fails', async () => {
+    server.use(http.get('/api/homehub/wake-models', () => HttpResponse.json({ models: [
+      { id: 'hey_jarvis', wake_word: 'Hey Jarvis', source: 'official', label: 'Official' },
+    ] })));
+    server.use(http.post('/api/homehub/wake-models/:entryId/select', () => HttpResponse.json(
+      { status: 'FAILURE', message: 'The Echo did not keep the new wake word models' }, { status: 409 })));
+    render(<WakeWordSection entities={echo()} entryId="entry-test" />);
+    await waitFor(() => expect(screen.getByTestId('wake-models')).toBeInTheDocument());
+    await userEvent.click(screen.getByRole('checkbox'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('did not keep the new wake word models');
+    expect(screen.getByRole('checkbox')).not.toBeChecked();
+    await waitFor(() => expect(screen.getByRole('checkbox')).not.toBeDisabled());
+  });
+
   it('keeps the model list across its own state changes and reads it again for another entry', async () => {
     let reads = 0;
     server.use(http.get('/api/homehub/wake-models', () => {

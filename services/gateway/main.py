@@ -23664,13 +23664,23 @@ async def delete_homehub_wake_model(model_id: str, request: Request):
 
 @app.post("/api/homehub/wake-models/{entry_id}/select")
 async def select_homehub_wake_models(entry_id: str, request: Request):
-    """Choose which wake word models an Echo installs (admin)."""
+    """Choose which wake word models an Echo installs (admin).
+
+    The answer holds the options the hub read back after restarting the entry; ``not_kept`` names any model
+    the Echo did not end up with, so the UI can say the toggle did not stick instead of flipping it back
+    silently.
+    """
     await _require_admin(request)
     try:
         body = await request.json()
     except Exception:
-        body = {}
-    models = body.get("echo_wake_models") if isinstance(body, dict) else None
+        body = None
+    if not isinstance(body, dict):
+        return JSONResponse(status_code=400, content={"status": "FAILURE", "message": "The body must be a JSON object"})
+    unknown = sorted(set(body) - {"echo_wake_models"})
+    if unknown:
+        return JSONResponse(status_code=400, content={"status": "FAILURE", "message": f"echo_wake_models selection cannot change {', '.join(unknown)}"})
+    models = body.get("echo_wake_models")
     if not isinstance(models, list):
         return JSONResponse(status_code=400, content={"status": "FAILURE", "message": "echo_wake_models must be a list"})
     try:
@@ -23684,6 +23694,15 @@ async def select_homehub_wake_models(entry_id: str, request: Request):
     if status != 200 or not isinstance(answer, dict):
         return JSONResponse(status_code=status if status in (400, 404) else 502,
                             content={"status": "FAILURE", "message": _hub_reason(answer) or f"HomeHub answered {status}"})
+    from services.common import hub_settings
+
+    missing = hub_settings.kept_options({"echo_wake_models": models}, answer)
+    if missing:
+        stored = (answer.get("options") or {}).get("echo_wake_models")
+        has = ", ".join(str(m) for m in stored) if isinstance(stored, list) and stored else "none"
+        return JSONResponse(status_code=409, content={
+            "status": "FAILURE", "not_kept": missing, "readback": answer,
+            "message": f"The Echo did not keep the new wake word models (it is set to {has})"})
     return {"status": "SUCCESS", **answer}
 
 
