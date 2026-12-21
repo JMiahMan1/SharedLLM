@@ -346,6 +346,7 @@ def test_smtp_starttls_when_the_server_offers_it(monkeypatch: pytest.MonkeyPatch
         def __init__(self, host: str, port: int, timeout: Any = None) -> None:
             self.events: list[str] = []
             self.context: Any = None
+            self._ehlo_done = False
 
         def __enter__(self) -> OkStartTLS:
             return self
@@ -353,12 +354,20 @@ def test_smtp_starttls_when_the_server_offers_it(monkeypatch: pytest.MonkeyPatch
         def __exit__(self, *exc: Any) -> None:
             return None
 
+        def ehlo(self) -> tuple:
+            self.events.append("ehlo")
+            self._ehlo_done = True
+            return (250, [b"ok"])
+
         def has_extn(self, name: str) -> bool:
-            return name == "starttls"
+            # On a real smtplib.SMTP connection, extensions are only known after EHLO.
+            return self._ehlo_done and name == "starttls"
 
         def starttls(self, context: Any = None) -> tuple:
             self.events.append("starttls")
             self.context = context
+            # After STARTTLS the server capabilities must be re-discovered via EHLO.
+            self._ehlo_done = False
             return (220, [b"ready"])
 
         def login(self, user: str, password: str) -> tuple:
@@ -378,7 +387,9 @@ def test_smtp_starttls_when_the_server_offers_it(monkeypatch: pytest.MonkeyPatch
     monkeypatch.setattr(adapter.smtplib, "SMTP_SSL", _no_ssl_socket)
     answer = test_smtp_connection(cfg)
     assert answer == {"ok": True, "error": None}
-    assert made["smtp"].events == ["starttls", "login"]
+    # EHLO must happen before the STARTTLS capability check, and again after STARTTLS
+    # (real smtplib clears/esmtp_features until EHLO is re-issued).
+    assert made["smtp"].events == ["ehlo", "starttls", "ehlo", "login"]
     assert made["smtp"].context is not None and made["smtp"].context.check_hostname is True
 
 
@@ -397,6 +408,10 @@ def test_smtp_login_without_starttls_when_not_offered(monkeypatch: pytest.Monkey
         def __exit__(self, *exc: Any) -> None:
             return None
 
+        def ehlo(self) -> tuple:
+            self.events.append("ehlo")
+            return (250, [b"ok"])
+
         def has_extn(self, name: str) -> bool:
             return False
 
@@ -413,4 +428,4 @@ def test_smtp_login_without_starttls_when_not_offered(monkeypatch: pytest.Monkey
     monkeypatch.setattr(adapter.smtplib, "SMTP", _factory)
     answer = test_smtp_connection(cfg)
     assert answer == {"ok": True, "error": None}
-    assert made["smtp"].events == ["login"]
+    assert made["smtp"].events == ["ehlo", "login"]
