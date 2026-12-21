@@ -121,6 +121,7 @@ from services.gateway import (
     kiosk_routes,
     light_group_routes,
     local_ai,
+    mail_routes,
     mdm,
     mission_live_state,
     network_routes,
@@ -1213,6 +1214,7 @@ app.include_router(private_chat.router)  # Private chat: the parents' end-to-end
 app.include_router(automation_routes.router)  # Automations and schedules
 app.include_router(helper_routes.router)  # Helpers (toggles, numbers, timers...) kept by the hub
 app.include_router(email_routes.router)  # Email settings and notifications
+app.include_router(mail_routes.router)  # Mail client: the caller's own mailbox only
 
 #: What a device holding a key revoked by identity's sign-in reset is told. Same body as
 #: identity's own answer (services/identity/sign_in_reset.py), so the web UI and the Android
