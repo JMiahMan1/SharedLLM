@@ -89,6 +89,9 @@ NOTIFY_DELAY_S = 15.0
 NOTIFY_SUMMARY_OVER = 3
 #: At most this many addresses are swept.
 MAX_SWEEP_HOSTS = 1024
+#: The smallest prefix the auto-detected LAN interface may use. A misconfigured
+#: /8 (or wider) must never sweep millions of addresses.
+MIN_AUTO_PREFIX = 21
 #: An unidentified neighbour is fingerprinted over HTTP once, again at each active scan, and when its address
 #: changes; a request that does not answer within this long is nothing we add.
 HTTP_PROBE_TIMEOUT_S = 2.5
@@ -659,6 +662,45 @@ async def _send_notice(payload: dict[str, Any]) -> bool:
     return await notify.send(payload)
 
 
+def _read_prefix_len(local: str) -> int | None:
+    """The prefix length of the LAN interface that owns ``local``.
+
+    Reads each interface's address and netmask via Linux ``SIOCGIFADDR`` /
+    ``SIOCGIFNETMASK`` (stdlib ``fcntl``/``struct``). Returns ``None`` when the
+    prefix cannot be read, so the caller can fall back to /24.
+    """
+    try:
+        import fcntl
+        import struct
+    except ImportError:  # pragma: no cover - non-Unix platforms
+        return None
+    try:
+        local_int = struct.unpack("=I", socket.inet_aton(local))[0]
+    except (OSError, struct.error):
+        return None
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        for ifname, _index in socket.if_nameindex():
+            ifreq = struct.pack("256s", ifname.encode("utf-8")[:15])
+            try:
+                addr_reply = fcntl.ioctl(sock.fileno(), 0x8915, ifreq)   # SIOCGIFADDR
+                mask_reply = fcntl.ioctl(sock.fileno(), 0x891b, ifreq)   # SIOCGIFNETMASK
+            except OSError:
+                continue
+            addr = struct.unpack("=I", addr_reply[20:24])[0]
+            if addr != local_int:
+                continue
+            mask = struct.unpack("=I", mask_reply[20:24])[0]
+            if not mask:
+                continue
+            return bin(mask & 0xFFFFFFFF).count("1")
+    except OSError:
+        return None
+    finally:
+        sock.close()
+    return None
+
+
 class DiscoveryManager:
     """Owns the findings, the mDNS browser and the periodic scans."""
 
@@ -1191,19 +1233,31 @@ class DiscoveryManager:
         return self.last_scan
 
     def subnet_hosts(self) -> list[str]:
-        """Addresses to sweep: ``HOMEHUB_SCAN_SUBNET`` or this host's /24."""
+        """Addresses to sweep: ``HOMEHUB_SCAN_SUBNET`` or this host's LAN subnet.
+
+        When neither env var is set, the sweep uses the host interface's actual
+        IPv4 prefix length (not a hardcoded /24) so a /23 LAN is swept in full.
+        The auto-detected prefix is floored at :data:`MIN_AUTO_PREFIX` so a
+        misconfigured /8 never sweeps millions of addresses; the result is always
+        capped at :data:`MAX_SWEEP_HOSTS`.
+        """
         raw = os.getenv("HOMEHUB_SCAN_SUBNET") or os.getenv("SCAN_SUBNET")
-        if raw:
-            net = ipaddress.IPv4Network(raw, strict=False)
-        else:
-            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-            try:
-                s.connect(("10.255.255.255", 1))  # no packet is sent; this only picks the LAN interface
-                local = s.getsockname()[0]
-            finally:
-                s.close()
-            net = ipaddress.IPv4Network(f"{local}/24", strict=False)
+        net = ipaddress.IPv4Network(raw, strict=False) if raw else self._local_network()
         return [str(h) for h in list(net.hosts())[:MAX_SWEEP_HOSTS]]
+
+    def _local_network(self) -> ipaddress.IPv4Network:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            s.connect(("10.255.255.255", 1))  # no packet is sent; this only picks the LAN interface
+            local = s.getsockname()[0]
+        finally:
+            s.close()
+        prefix = _read_prefix_len(local)
+        if prefix is None:
+            prefix = 24
+        if prefix < MIN_AUTO_PREFIX:
+            prefix = MIN_AUTO_PREFIX
+        return ipaddress.IPv4Network(f"{local}/{prefix}", strict=False)
 
     # SSDP --------------------------------------------------------------------------
     async def _scan_ssdp(self) -> int:
