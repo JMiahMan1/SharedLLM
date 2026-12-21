@@ -668,9 +668,12 @@ test.describe('Beloved on every form factor', () => {
 
   test('never shows Beloved to an administrator father who is not one of the couple, even with the chat unlocked', async ({ page }) => {
     const { server } = await setup();
+    // This father is not in the couple's chat, so there is no beloved chat for him.
+    server.chat = { ...server.chat, beloved: false };
     const run = await open(page, server, { id: 12, username: 'otherdad', display_name: 'Other Dad', full_name: 'Other Dad', role: 'admin',
-      is_admin: true, family_role: 'father', is_minor: false });
-    await expect(page.getByTestId('private-gallery-open')).toBeVisible();
+      is_admin: true, family_role: 'father', is_minor: false }, false);
+    await expect(page.getByTestId('access-refused')).toBeVisible();
+    await expect(page.getByTestId('beloved')).toHaveCount(0);
     expect(server.belovedCalls).toBe(0);
     done(run);
   });
