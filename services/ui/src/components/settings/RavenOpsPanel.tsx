@@ -481,11 +481,19 @@ export default function RavenOpsPanel() {
                             onClick={async () => {
                               // Accurate copy: for plans whose mission was already
                               // dispatched, cancelling stops that mission too; for
-                              // unstarted plans nothing has run yet.
+                              // unstarted plans nothing has run yet. Match the
+                              // backend cancel semantics: a claim in flight
+                              // (execution.state 'dispatching') counts as
+                              // dispatched even before a mission_id exists.
                               const missionId = plan.execution?.mission_id;
-                              const dispatched = !!missionId && ['approved', 'queued', 'running'].includes(status);
+                              const execState = String(plan.execution?.state || '');
+                              const dispatched =
+                                ['approved', 'queued', 'running'].includes(status) ||
+                                ['dispatching', 'queued', 'running'].includes(execState);
                               const body = dispatched
-                                ? `Cancel plan ${plan.id}? This will also stop mission #${missionId} if it is still running.`
+                                ? missionId
+                                  ? `Cancel plan ${plan.id}? This will also stop mission #${missionId} if it is still running.`
+                                  : `Cancel plan ${plan.id}? Work may already be starting; cancelling will stop it.`
                                 : `Cancel plan ${plan.id}? No work has been started from it.`;
                               if (await confirmDialog({ title: 'Cancel this plan?', body, confirmLabel: 'Cancel plan', danger: true })) {
                                 cancelPlanMutation.mutate(plan.id);
