@@ -10,7 +10,7 @@ import {
 import type { ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Capacitor } from '@capacitor/core';
-import { Loader2, Lock, Mic, MicOff, Phone, PhoneOff, ShieldAlert, ShieldCheck, Video, VideoOff, X } from 'lucide-react';
+import { Loader2, Lock, Mic, MicOff, Phone, PhoneOff, ShieldAlert, ShieldCheck, SwitchCamera, Video, VideoOff, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { api } from '../services/api';
 import type { ActiveCall, CallParticipant } from '../types/api';
@@ -120,6 +120,8 @@ interface CallContextValue {
   endCall: () => void;
   toggleMute: () => void;
   toggleCamera: () => Promise<void>;
+  /** Cycle to the next camera (front/rear/USB) without dropping the call. */
+  switchCamera: () => Promise<void>;
 }
 
 /**
@@ -139,6 +141,7 @@ export const callFallback: CallContextValue = {
   endCall: () => {},
   toggleMute: () => {},
   toggleCamera: async () => {},
+  switchCamera: async () => {},
 };
 
 const CallContext = createContext<CallContextValue | null>(null);
@@ -259,6 +262,10 @@ export class CallSession {
   private camera = false;
   private closed = false;
   private pingTimer: number | null = null;
+  /** The active camera device when video is on (for in-call switching). */
+  private currentVideoDeviceId: string | null = null;
+  /** Best-effort facing hint used when deviceIds are unavailable. */
+  private videoFacing: 'user' | 'environment' = 'user';
   /** The private chat's call key (derived on this device from the chat's key), or null. */
   private readonly callKey: CryptoKey | null;
   /** Verify every peer with ``callKey`` (the parents' private chat). */
@@ -281,7 +288,7 @@ export class CallSession {
    * microphone only once the drop-in's foreground service is up, a moment after the app is told to join.
    * Asking again shortly instead of giving up is what keeps a drop-in from ever needing a tap.
    */
-  async start(micAttempts = 1): Promise<void> {
+  async start(micAttempts = 1, connectTimeoutMs = 15_000): Promise<void> {
     if (!navigator.mediaDevices?.getUserMedia) {
       throw new Error('This device cannot make an audio call.');
     }
@@ -294,8 +301,11 @@ export class CallSession {
         break;
       } catch (error) {
         if (this.closed) throw new Error('The call ended.', { cause: error });
-        if (attempt >= micAttempts) {
-          console.warn('[calls] microphone refused', errorName(error));
+        const name = error instanceof Error ? error.name : '';
+        // Permission denied is definitive: retrying only creates a long auto-connect hang.
+        const refused = name === 'NotAllowedError' || name === 'PermissionDeniedError' || name === 'SecurityError';
+        if (refused || attempt >= micAttempts) {
+          console.warn('[calls] microphone_refused', errorName(error));
           throw new Error('Microphone permission is needed to join a family call.', { cause: error });
         }
         await new Promise((resolve) => window.setTimeout(resolve, DROP_IN_MIC_RETRY_MS));
@@ -308,7 +318,7 @@ export class CallSession {
     }
 
     const url = callSocketUrl(nativeServerUrl(), this.token, this.room, this.roomName);
-    await this.connect(url);
+    await this.connect(url, connectTimeoutMs);
   }
 
   close(): void {
@@ -361,6 +371,44 @@ export class CallSession {
     this.sendState();
   }
 
+  private videoConstraints(deviceId?: string | null, facing?: 'user' | 'environment'): MediaTrackConstraints {
+    const base: MediaTrackConstraints = { width: { ideal: 1280 }, height: { ideal: 720 } };
+    if (deviceId) return { ...base, deviceId: { exact: deviceId } };
+    if (facing) return { ...base, facingMode: { ideal: facing } };
+    return base;
+  }
+
+  private rememberVideoTrack(track: MediaStreamTrack): void {
+    const settings = typeof track.getSettings === 'function' ? track.getSettings() : {};
+    if (settings.deviceId) this.currentVideoDeviceId = settings.deviceId;
+    const facing = settings.facingMode;
+    if (facing === 'user' || facing === 'environment') this.videoFacing = facing;
+  }
+
+  /** Replace the outgoing video track on every peer (and held senders) without renegotiation. */
+  private async replaceOutgoingVideoTrack(newTrack: MediaStreamTrack, oldTrack: MediaStreamTrack | null): Promise<void> {
+    for (const peer of this.peers.values()) {
+      let replaced = false;
+      for (const sender of peer.pc.getSenders()) {
+        if (sender.track === oldTrack || (sender.track?.kind === 'video' && oldTrack === null)) {
+          await sender.replaceTrack(newTrack);
+          replaced = true;
+        }
+      }
+      for (const [heldSender, heldTrack] of peer.held) {
+        if (heldTrack === oldTrack || (heldTrack.kind === 'video' && oldTrack === null)) {
+          await heldSender.replaceTrack(newTrack);
+          peer.held.set(heldSender, newTrack);
+          replaced = true;
+        }
+      }
+      if (!replaced) {
+        // No existing video sender (camera was off before) -- attach normally.
+        this.attachTrack(peer, newTrack);
+      }
+    }
+  }
+
   async setCamera(enabled: boolean): Promise<void> {
     if (this.closed || this.camera === enabled) return;
 
@@ -369,7 +417,7 @@ export class CallSession {
         throw new Error('This device cannot use a camera.');
       }
       const video = await navigator.mediaDevices.getUserMedia({
-        video: { width: { ideal: 1280 }, height: { ideal: 720 } },
+        video: this.videoConstraints(this.currentVideoDeviceId, this.videoFacing),
         audio: false,
       });
       const track = video.getVideoTracks()[0];
@@ -387,6 +435,7 @@ export class CallSession {
       for (const peer of this.peers.values()) {
         this.attachTrack(peer, track);
       }
+      this.rememberVideoTrack(track);
       this.camera = true;
       this.events.onLocalStream(new MediaStream(this.localStream.getTracks()));
       this.sendState();
@@ -408,13 +457,92 @@ export class CallSession {
       track.stop();
     }
     this.camera = false;
+    this.currentVideoDeviceId = null;
     this.events.onLocalStream(
       this.localStream ? new MediaStream(this.localStream.getTracks()) : null,
     );
     this.sendState();
   }
 
-  private connect(url: string): Promise<void> {
+  /**
+   * Cycle to the next available camera (front/rear/USB) without dropping the call.
+   * Replaces the outgoing video track on existing senders so peers keep receiving.
+   */
+  async switchCamera(): Promise<void> {
+    if (this.closed || !this.camera) return;
+    if (!navigator.mediaDevices?.getUserMedia) {
+      throw new Error('This device cannot switch cameras.');
+    }
+
+    const oldTrack = this.localStream?.getVideoTracks()[0] ?? null;
+    let nextDeviceId: string | null = null;
+    let nextFacing: 'user' | 'environment' | undefined;
+
+    try {
+      const devices = (await navigator.mediaDevices.enumerateDevices?.()) ?? [];
+      const inputs = devices.filter((d) => d.kind === 'videoinput');
+      if (inputs.length > 1) {
+        const currentId = oldTrack?.getSettings?.()?.deviceId || this.currentVideoDeviceId;
+        const idx = currentId ? inputs.findIndex((d) => d.deviceId === currentId) : -1;
+        const next = inputs[(idx + 1) % inputs.length];
+        nextDeviceId = next.deviceId;
+      } else {
+        // Single or unknown device: toggle facingMode as a best-effort fallback.
+        nextFacing = this.videoFacing === 'user' ? 'environment' : 'user';
+      }
+    } catch {
+      nextFacing = this.videoFacing === 'user' ? 'environment' : 'user';
+    }
+
+    let video: MediaStream;
+    try {
+      video = await navigator.mediaDevices.getUserMedia({
+        video: this.videoConstraints(nextDeviceId, nextFacing),
+        audio: false,
+      });
+    } catch (error) {
+      // If exact deviceId failed (stale id), fall back to facingMode toggle.
+      if (nextDeviceId) {
+        const facing = this.videoFacing === 'user' ? 'environment' : 'user';
+        video = await navigator.mediaDevices.getUserMedia({
+          video: this.videoConstraints(null, facing),
+          audio: false,
+        });
+      } else {
+        throw error;
+      }
+    }
+
+    const newTrack = video.getVideoTracks()[0];
+    if (!newTrack) {
+      video.getTracks().forEach((t) => t.stop());
+      throw new Error('No camera was available.');
+    }
+    if (this.closed) {
+      newTrack.stop();
+      return;
+    }
+
+    try {
+      await this.replaceOutgoingVideoTrack(newTrack, oldTrack);
+    } catch (error) {
+      newTrack.stop();
+      throw error;
+    }
+
+    if (oldTrack) {
+      this.localStream?.removeTrack(oldTrack);
+      oldTrack.stop();
+    }
+    if (!this.localStream) this.localStream = new MediaStream();
+    this.localStream.addTrack(newTrack);
+    this.rememberVideoTrack(newTrack);
+    this.camera = true;
+    this.events.onLocalStream(new MediaStream(this.localStream.getTracks()));
+    // No sendState() needed: camera on/off state didn't change, only the device did.
+  }
+
+  private connect(url: string, timeoutMs = 15_000): Promise<void> {
     return new Promise((resolve, reject) => {
       let settled = false;
       const ws = new WebSocket(url);
@@ -425,7 +553,7 @@ export class CallSession {
         settled = true;
         reject(new Error('The call did not answer. Check that Jarvis is online.'));
         this.close();
-      }, 15_000);
+      }, timeoutMs);
 
       const succeed = () => {
         if (settled) return;
@@ -854,14 +982,14 @@ function CallVideo({ stream, muted = false, className }: { stream: MediaStream; 
   return <video ref={ref} autoPlay playsInline muted={muted} className={className} />;
 }
 
-function PeerTile({ peer }: { peer: CallPeer }) {
+function PeerTile({ peer, large = false }: { peer: CallPeer; large?: boolean }) {
   // The person's picture and name from the family directory (the one chat uses); the call's own name when
   // the directory has none.
   const person = useFamilyDirectory()(peer.username || peer.name);
   const name = person?.display_name || peer.name;
   return (
     <div
-      className="relative aspect-square overflow-hidden rounded-2xl border border-white/10 bg-slate-900"
+      className={`relative overflow-hidden rounded-2xl border border-white/10 bg-slate-900 ${large ? 'aspect-[4/5] min-h-[16rem] sm:aspect-video' : 'aspect-square'}`}
       data-testid={`call-peer-${peer.id}`}
     >
       {peer.stream && (
@@ -872,7 +1000,7 @@ function PeerTile({ peer }: { peer: CallPeer }) {
       )}
       {!peer.hasVideo && (
         <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-gradient-to-br from-slate-800 to-slate-950">
-          <UserAvatar username={person?.username || peer.username || name} avatar={person?.avatar} name={name} size={56} />
+          <UserAvatar username={person?.username || peer.username || name} avatar={person?.avatar} name={name} size={large ? 72 : 56} />
           <span className="max-w-full break-words px-3 text-center text-sm font-semibold text-slate-100">{name}</span>
           <span className="text-[11px] text-slate-400">
             {peer.connection === 'connected' ? 'Audio call' : peer.connection === 'failed' ? 'Reconnecting...' : 'Connecting...'}
@@ -902,6 +1030,7 @@ function CallOverlay({
   now,
   onMute,
   onCamera,
+  onSwitchCamera,
   onHangup,
   onOpenChat,
 }: {
@@ -913,6 +1042,7 @@ function CallOverlay({
   now: number;
   onMute: () => void;
   onCamera: () => void;
+  onSwitchCamera: () => void;
   onHangup: () => void;
   /** Open the private chat to unlock it (shown when a private call needs the chat unlocked). */
   onOpenChat?: () => void;
@@ -926,57 +1056,68 @@ function CallOverlay({
   // Calling and nobody has picked up yet.
   const calling = call.status === 'connected' && call.outgoing && peers.length === 0;
   const unanswered = calling && now - call.startedAt >= RING_MAX_MS;
+  const label = call.name || (call.private ? 'Beloved call' : 'Family call');
+  const statusText = call.status === 'connecting'
+    ? 'Connecting...'
+    : calling
+      ? (unanswered ? 'No answer yet' : 'Calling...')
+      : call.status === 'connected'
+        ? `${peers.length + 1} in the call | ${elapsed(call.startedAt, now)}`
+        : call.status === 'ended' && !call.problem
+          ? 'Call ended'
+          : call.status === 'error' && !call.problem
+            ? 'Call could not start'
+            : unverified
+              ? 'Call could not be verified'
+              : locked
+                ? 'Unlock to call'
+                : '';
 
   return (
-    <div className="fixed inset-0 z-[120] flex h-[100dvh] w-full items-stretch justify-center bg-slate-950/70 sm:pointer-events-none sm:h-auto sm:items-end sm:justify-end sm:bg-transparent sm:p-5">
+    <div className="fixed inset-0 z-[120] flex h-[100dvh] w-full items-stretch justify-center bg-slate-950/80 sm:pointer-events-none sm:h-auto sm:items-end sm:justify-end sm:bg-transparent sm:p-5">
       <section
-        className="flex h-full max-h-[100dvh] w-full flex-col overflow-hidden border-white/10 bg-slate-950 shadow-2xl sm:pointer-events-auto sm:h-auto sm:max-h-[calc(100dvh-2.5rem)] sm:w-[430px] sm:rounded-3xl sm:border"
+        className="relative flex h-full max-h-[100dvh] w-full flex-col overflow-hidden border-white/10 bg-slate-950 shadow-2xl sm:pointer-events-auto sm:h-auto sm:max-h-[calc(100dvh-2.5rem)] sm:w-[min(430px,calc(100vw-2.5rem))] sm:rounded-3xl sm:border"
         data-testid="call-overlay"
         role="dialog"
         aria-modal="true"
-        aria-label={`${call.name || 'Family call'} call`}
+        aria-label={`${label} call`}
       >
+        {/* Top status pill / header */}
         <header
-          className="flex items-center gap-3 border-b border-white/10 px-4 pb-3"
-          style={{ paddingTop: 'max(0.75rem, var(--safe-top))' }}
+          className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-start justify-between gap-3 px-4 pb-6"
+          style={{ paddingTop: 'max(0.75rem, var(--safe-top))', background: 'linear-gradient(to bottom, rgba(2,6,23,0.88), rgba(2,6,23,0.0))' }}
         >
-          <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
-            locked ? 'bg-amber-500/15 text-amber-300' : finished ? 'bg-rose-500/15 text-rose-300' : 'bg-emerald-500/15 text-emerald-300'}`}>
-            {locked ? <Lock size={18} /> : unverified ? <ShieldAlert size={18} /> : <Phone size={18} />}
-          </span>
-          <div className="min-w-0 flex-1">
-            <p className="truncate font-semibold text-white">{call.name || 'Family call'}</p>
-            <p className="truncate text-xs text-slate-400">
-              {call.status === 'connecting' && 'Connecting...'}
-              {calling && (unanswered ? 'No answer yet' : 'Calling...')}
-              {call.status === 'connected' && !calling && (
-                `${peers.length + 1} in the call | ${elapsed(call.startedAt, now)}`
-              )}
-              {call.status === 'ended' && !call.problem && 'Call ended'}
-              {call.status === 'error' && !call.problem && 'Call could not start'}
-              {unverified && 'Call could not be verified'}
-              {locked && 'Unlock to call'}
-            </p>
+          <div className="pointer-events-auto flex min-w-0 items-center gap-2 rounded-full border border-white/10 bg-slate-950/60 px-3 py-1.5 backdrop-blur-md">
+            <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${
+              locked ? 'bg-amber-500/20 text-amber-300' : finished ? 'bg-rose-500/20 text-rose-300' : 'bg-emerald-500/20 text-emerald-300'}`}>
+              {locked ? <Lock size={14} /> : unverified ? <ShieldAlert size={14} /> : <Phone size={14} />}
+            </span>
+            <div className="min-w-0">
+              <p className="truncate text-sm font-semibold leading-tight text-white">{label}</p>
+              <p className="truncate text-[11px] leading-tight text-slate-300" data-testid="call-status-pill">
+                {statusText}
+              </p>
+            </div>
           </div>
           <button
             type="button"
             onClick={onHangup}
             aria-label={finished ? 'Close the call panel' : 'Hang up'}
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white/[0.07] text-slate-200 hover:bg-white/[0.12]"
+            className="pointer-events-auto flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-white/10 bg-slate-950/60 text-slate-200 backdrop-blur-md hover:bg-white/10"
           >
             <X size={18} />
           </button>
         </header>
 
-        <div className="min-h-0 flex-1 overflow-y-auto p-4">
+        <div className="relative min-h-0 flex-1 overflow-y-auto px-4 pb-28 pt-20 sm:pb-24">
           {finished ? (
             <div
-              className="flex h-full min-h-48 flex-col items-center justify-center gap-3 text-center"
+              className="flex h-full min-h-56 flex-col items-center justify-center gap-3 text-center"
               data-testid={locked ? 'call-locked' : unverified ? 'call-unverified' : 'call-finished'}
             >
-              <span className={`flex h-14 w-14 items-center justify-center rounded-full ${
+              <span className={`flex h-16 w-16 items-center justify-center rounded-full ${
                 locked ? 'bg-amber-500/15 text-amber-300' : 'bg-rose-500/15 text-rose-300'}`}>
-                {locked ? <Lock size={24} /> : unverified ? <ShieldAlert size={24} /> : <PhoneOff size={24} />}
+                {locked ? <Lock size={28} /> : unverified ? <ShieldAlert size={28} /> : <PhoneOff size={28} />}
               </span>
               {(locked || unverified) && (
                 <p className="text-base font-semibold text-white">
@@ -1005,15 +1146,15 @@ function CallOverlay({
               </div>
             </div>
           ) : connecting ? (
-            <div className="flex h-full min-h-48 flex-col items-center justify-center gap-3 text-center" data-testid="call-connecting">
-              <Loader2 size={26} className="animate-spin text-emerald-300" />
-              <p className="text-sm text-slate-300">Connecting...</p>
-              <p className="text-xs text-slate-500">Allow the microphone if your browser asks.</p>
+            <div className="flex h-full min-h-56 flex-col items-center justify-center gap-3 text-center" data-testid="call-connecting">
+              <Loader2 size={30} className="animate-spin text-emerald-300" />
+              <p className="text-sm text-slate-200">Connecting...</p>
+              <p className="text-xs text-slate-400">Allow the microphone if your browser asks.</p>
             </div>
           ) : (
             <>
               {calling ? (
-                <div className="mb-3 flex flex-col items-center gap-1 rounded-xl bg-emerald-500/[0.07] px-3 py-3 text-center" data-testid="call-ringing">
+                <div className="mb-3 flex flex-col items-center gap-1 rounded-2xl border border-emerald-400/15 bg-emerald-500/[0.07] px-3 py-3 text-center" data-testid="call-ringing">
                   <span className="flex items-center gap-2 text-sm font-semibold text-emerald-200">
                     {!unanswered && <span className="h-2 w-2 animate-ping rounded-full bg-emerald-400" />}
                     {unanswered ? 'No one has answered yet' : `Calling ${call.name || 'the family'}...`}
@@ -1025,7 +1166,7 @@ function CallOverlay({
                   </span>
                 </div>
               ) : peers.length === 0 && (
-                <p className="mb-3 rounded-xl bg-white/[0.05] px-3 py-2 text-center text-xs leading-relaxed text-slate-400" data-testid="call-waiting">
+                <p className="mb-3 rounded-2xl bg-white/[0.05] px-3 py-2 text-center text-xs leading-relaxed text-slate-400" data-testid="call-waiting">
                   Waiting for others to join.
                 </p>
               )}
@@ -1034,24 +1175,45 @@ function CallOverlay({
                   {call.declined!.join(', ')} declined.
                 </p>
               )}
-              <div className="grid grid-cols-2 gap-2">
-                {peers.map((peer) => <PeerTile key={peer.id} peer={peer} />)}
-                <div className="relative aspect-square overflow-hidden rounded-2xl border border-emerald-400/30 bg-slate-900">
-                  {cameraOn && localStream ? (
-                    <CallVideo stream={localStream} muted className="h-full w-full object-cover" />
-                  ) : (
+
+              {/* Remote peers: one peer gets a large stage, multiple use a grid. */}
+              <div className={peers.length === 1 ? 'grid grid-cols-1 gap-2' : 'grid grid-cols-2 gap-2'}>
+                {peers.map((peer) => (
+                  <PeerTile key={peer.id} peer={peer} large={peers.length === 1} />
+                ))}
+                {!cameraOn && (
+                  <div className={`relative overflow-hidden rounded-2xl border border-emerald-400/25 bg-slate-900 ${peers.length === 1 ? 'aspect-[4/5] sm:aspect-square' : 'aspect-square'}`}>
                     <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-gradient-to-br from-slate-800 to-slate-950">
                       <span className="flex h-14 w-14 items-center justify-center rounded-full bg-white/10 text-lg font-bold text-white">
                         You
                       </span>
                       <span className="text-xs text-slate-400">{muted ? 'Microphone off' : 'Microphone on'}</span>
                     </div>
-                  )}
-                  <span className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-slate-950/90 to-transparent px-3 py-2 text-xs font-semibold text-white">
+                    <span className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-slate-950/90 to-transparent px-3 py-2 text-xs font-semibold text-white">
+                      You
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              {/* Crisp local PiP preview when camera is on. */}
+              {cameraOn && localStream && (
+                <div
+                  className="absolute bottom-24 right-4 z-20 aspect-[3/4] w-28 overflow-hidden rounded-2xl border border-white/20 bg-slate-900 shadow-2xl ring-1 ring-black/40 sm:bottom-24 sm:w-32"
+                  data-testid="call-local-pip"
+                >
+                  <CallVideo stream={localStream} muted className="h-full w-full object-cover" />
+                  <span className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-slate-950/80 to-transparent px-2 py-1.5 text-[10px] font-semibold text-white">
                     You
                   </span>
+                  {muted && (
+                    <span className="absolute right-1.5 top-1.5 rounded-full bg-slate-950/80 p-1 text-rose-200" title="You are muted">
+                      <MicOff size={11} />
+                    </span>
+                  )}
                 </div>
-              </div>
+              )}
+
               {call.private ? (
                 <p
                   className={`mt-3 flex items-center justify-center gap-1.5 text-center text-[11px] ${allVerified ? 'text-emerald-300' : 'text-slate-400'}`}
@@ -1073,41 +1235,56 @@ function CallOverlay({
 
         {!finished && (
           <footer
-            className="flex items-center justify-center gap-3 border-t border-white/10 px-4 pt-4"
-            style={{ paddingBottom: 'max(1rem, var(--safe-bottom))' }}
+            className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex items-end justify-center px-4 pt-8"
+            style={{ paddingBottom: 'max(1rem, var(--safe-bottom))', background: 'linear-gradient(to top, rgba(2,6,23,0.92), rgba(2,6,23,0.0))' }}
           >
-            <button
-              type="button"
-              onClick={onMute}
-              disabled={connecting}
-              aria-label={muted ? 'Unmute microphone' : 'Mute microphone'}
-              aria-pressed={muted}
-              className={`flex h-12 w-12 items-center justify-center rounded-full transition disabled:opacity-40 ${
-                muted ? 'bg-rose-500 text-white' : 'bg-white/[0.08] text-slate-100 hover:bg-white/[0.14]'
-              }`}
-            >
-              {muted ? <MicOff size={20} /> : <Mic size={20} />}
-            </button>
-            <button
-              type="button"
-              onClick={onCamera}
-              disabled={connecting}
-              aria-label={cameraOn ? 'Turn camera off' : 'Turn camera on'}
-              aria-pressed={cameraOn}
-              className={`flex h-12 w-12 items-center justify-center rounded-full transition disabled:opacity-40 ${
-                cameraOn ? 'bg-indigo-500 text-white' : 'bg-white/[0.08] text-slate-100 hover:bg-white/[0.14]'
-              }`}
-            >
-              {cameraOn ? <Video size={20} /> : <VideoOff size={20} />}
-            </button>
-            <button
-              type="button"
-              onClick={onHangup}
-              aria-label="Hang up"
-              className="flex h-12 w-14 items-center justify-center rounded-full bg-rose-500 text-white hover:bg-rose-400"
-            >
-              <PhoneOff size={20} />
-            </button>
+            <div className="pointer-events-auto flex items-center gap-3 rounded-full border border-white/10 bg-slate-950/70 px-4 py-2.5 shadow-2xl backdrop-blur-md">
+              <button
+                type="button"
+                onClick={onMute}
+                disabled={connecting}
+                aria-label={muted ? 'Unmute microphone' : 'Mute microphone'}
+                aria-pressed={muted}
+                className={`flex h-12 w-12 items-center justify-center rounded-full transition disabled:opacity-40 ${
+                  muted ? 'bg-rose-500 text-white' : 'bg-white/[0.08] text-slate-100 hover:bg-white/[0.14]'
+                }`}
+              >
+                {muted ? <MicOff size={20} /> : <Mic size={20} />}
+              </button>
+              <button
+                type="button"
+                onClick={onCamera}
+                disabled={connecting}
+                aria-label={cameraOn ? 'Turn camera off' : 'Turn camera on'}
+                aria-pressed={cameraOn}
+                className={`flex h-12 w-12 items-center justify-center rounded-full transition disabled:opacity-40 ${
+                  cameraOn ? 'bg-indigo-500 text-white' : 'bg-white/[0.08] text-slate-100 hover:bg-white/[0.14]'
+                }`}
+              >
+                {cameraOn ? <Video size={20} /> : <VideoOff size={20} />}
+              </button>
+              {cameraOn && (
+                <button
+                  type="button"
+                  onClick={onSwitchCamera}
+                  disabled={connecting}
+                  aria-label="Switch camera"
+                  className="flex h-12 w-12 items-center justify-center rounded-full bg-white/[0.08] text-slate-100 transition hover:bg-white/[0.14] disabled:opacity-40"
+                  data-testid="call-switch-camera"
+                  title="Switch camera"
+                >
+                  <SwitchCamera size={20} />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onHangup}
+                aria-label="Hang up"
+                className="flex h-12 w-14 items-center justify-center rounded-full bg-rose-500 text-white hover:bg-rose-400"
+              >
+                <PhoneOff size={20} />
+              </button>
+            </div>
           </footer>
         )}
       </section>
@@ -1122,6 +1299,9 @@ function IncomingCall({ call, onAnswer, onDecline }: { call: ActiveCall; onAnswe
   const group = call.name && call.name !== caller ? call.name : '';
   const video = Boolean(call.video);
   const verb = video ? 'is video calling' : 'is calling';
+  const callLabel = call.private
+    ? (video ? 'Beloved video call' : 'Beloved call')
+    : (video ? 'Family video call' : 'Family call');
   const round = 'flex h-16 w-16 items-center justify-center rounded-full text-white shadow-lg transition active:scale-95';
   return (
     <div
@@ -1136,7 +1316,7 @@ function IncomingCall({ call, onAnswer, onDecline }: { call: ActiveCall; onAnswe
       <div className="flex flex-col items-center gap-3 sm:gap-2">
         <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.2em] text-emerald-300">
           {video ? <Video size={14} aria-hidden /> : null}
-          {video ? 'Family video call' : 'Family call'}
+          {callLabel}
         </p>
         <span className="relative mt-4 flex h-28 w-28 items-center justify-center sm:mt-2 sm:h-20 sm:w-20">
           <span className="absolute inset-0 animate-ping rounded-full bg-emerald-400/20" />
@@ -1419,7 +1599,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
       if (options?.auto) reportDropInEnded();
       setCall({
         room,
-        name: name || 'Private chat',
+        name: name || 'Beloved call',
         status: 'error',
         error: LOCKED_MESSAGE,
         problem: 'locked',
@@ -1431,7 +1611,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
 
     setCall({
       room,
-      name: name || 'Family call',
+      name: name || (privateRoom ? 'Beloved call' : 'Family call'),
       status: 'connecting',
       error: null,
       startedAt: Date.now(),
@@ -1465,7 +1645,9 @@ export function CallProvider({ children }: { children: ReactNode }) {
     sessionRef.current = session;
 
     try {
-      await session.start(options?.auto ? DROP_IN_MIC_ATTEMPTS : 1);
+      // Auto drop-ins fail fast on refused mic and use a shorter connect timeout to avoid a long hang.
+      const auto = Boolean(options?.auto);
+      await session.start(auto ? DROP_IN_MIC_ATTEMPTS : 1, auto ? 8_000 : 15_000);
       if (sessionRef.current !== session) return;
       reportDropInJoined(room);  // the phone's safety net need not ring it
       if (options?.auto && session.peersAtJoin === 0) {
@@ -1528,7 +1710,8 @@ export function CallProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     autoJoinRef.current = (active) => {
       // A video drop-in shows this device's camera only where video drop-in is switched on.
-      void startCall(active.token, active.name || 'Family call', { auto: true, video: Boolean(active.video && autoDropInVideoRef.current) });
+      const fallback = active.private ? 'Beloved call' : 'Family call';
+      void startCall(active.token, active.name || fallback, { auto: true, video: Boolean(active.video && autoDropInVideoRef.current), private: active.private });
     };
   }, [startCall]);
 
@@ -1652,6 +1835,16 @@ export function CallProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const switchCamera = useCallback(async () => {
+    const session = sessionRef.current;
+    if (!session || !cameraRef.current) return;
+    try {
+      await session.switchCamera();
+    } catch (error) {
+      toast.error(messageError(error));
+    }
+  }, []);
+
   // The provider sits above the router, so it moves the router the way a link would.
   const openPrivateChat = useCallback((room: string) => {
     setCall(null);
@@ -1707,7 +1900,8 @@ export function CallProvider({ children }: { children: ReactNode }) {
     endCall,
     toggleMute,
     toggleCamera,
-  }), [call, peers, localStream, activeCalls, muted, cameraOn, startCall, endCall, toggleMute, toggleCamera]);
+    switchCamera,
+  }), [call, peers, localStream, activeCalls, muted, cameraOn, startCall, endCall, toggleMute, toggleCamera, switchCamera]);
 
   return (
     <CallContext.Provider value={value}>
@@ -1715,7 +1909,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
       {incomingCall && typeof document !== 'undefined' && createPortal(
         <IncomingCall
           call={incomingCall}
-          onAnswer={(video) => void startCall(incomingCall.token, incomingCall.name || 'Family call', { video, private: incomingCall.private })}
+          onAnswer={(video) => void startCall(incomingCall.token, incomingCall.name || (incomingCall.private ? 'Beloved call' : 'Family call'), { video, private: incomingCall.private })}
           onDecline={() => decline(incomingCall.token)}
         />,
         document.body,
@@ -1733,14 +1927,14 @@ export function CallProvider({ children }: { children: ReactNode }) {
             </span>
           </span>
           <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-semibold text-white">{bannerCall.name || 'Family call'}</p>
+            <p className="truncate text-sm font-semibold text-white">{bannerCall.name || (bannerCall.private ? 'Beloved call' : 'Family call')}</p>
             <p className="truncate text-[11px] text-emerald-300">
               {bannerCall.participants.map((person) => person.name).join(', ') || 'Someone'} on a call
             </p>
           </div>
           <button
             type="button"
-            onClick={() => void startCall(bannerCall.token, bannerCall.name || 'Family call', { private: bannerCall.private })}
+            onClick={() => void startCall(bannerCall.token, bannerCall.name || (bannerCall.private ? 'Beloved call' : 'Family call'), { private: bannerCall.private })}
             className="min-h-9 shrink-0 rounded-xl bg-emerald-500 px-3 text-xs font-bold text-emerald-950 hover:bg-emerald-400"
           >
             Join
@@ -1766,6 +1960,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
           now={now}
           onMute={toggleMute}
           onCamera={() => void toggleCamera()}
+          onSwitchCamera={() => void switchCamera()}
           onHangup={endCall}
           onOpenChat={call.problem === 'locked' ? () => openPrivateChat(call.room) : undefined}
         />,
