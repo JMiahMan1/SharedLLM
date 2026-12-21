@@ -26,7 +26,7 @@ request for a run enqueues a job and the gateway remembers the pairing
 (`_run_jobs`, in-process, entries live `_RUN_JOB_TTL_S` = 300 seconds, at most
 `_RUN_JOBS_MAX` = 512). A second request carrying the same run ID is not
 enqueued again: it joins the job already answering that run and streams the
-same job's chunks. A request without a run ID behaves exactly as before —
+same job's chunks. A request without a run ID behaves exactly as before -
 one request, one job. This is what makes a retried or duplicated request for
 one run produce one answer, not two.
 
@@ -36,8 +36,8 @@ A node that fires a second start for the conversation that is already running
 (`conversation_id` matches the active run, which is neither aborted nor
 finished) is ignored: the pipeline logs the ignored repeat and answers the
 start without disturbing the run under way. When the node expects a UDP audio
-port (non-API audio), the hub still opens one — but for a queue it drains and
-discards for up to `DUPLICATE_AUDIO_S` = 30 seconds — so the stray audio never
+port (non-API audio), the hub still opens one - but for a queue it drains and
+discards for up to `DUPLICATE_AUDIO_S` = 30 seconds - so the stray audio never
 reaches the running run as a second question. A start for a *different*
 conversation still replaces the running run as before (cancel, new run).
 
@@ -88,7 +88,7 @@ compares the final reply against **everything said in the job**, in order:
   couple of common words) is not enough to chop an answer.
 - Nothing of the reply matches what was said: the whole reply is the rest.
   This preserves the long-standing rule that a replaced answer is still
-  delivered in full ("saying something twice beats leaving the answer out") —
+  delivered in full ("saying something twice beats leaving the answer out") -
   but only when there is no evidence any of it was already said.
 
 The relay no longer forgets earlier sentences at a `speech_turn` marker:
@@ -98,8 +98,8 @@ multi-turn answer that restates an earlier turn rests against all of it.
 The hub adds its own guard for older gateways: before speaking a rest,
 `_finish_streamed_reply` checks it against the sentences this speaker was
 already given (`_StreamSpeaker.spoken_texts`). A rest that is entirely among
-them — the old gateway's "whole reply as rest" fallback after streamed
-sentences — is not spoken again. A rest carrying new words is still spoken.
+them - the old gateway's "whole reply as rest" fallback after streamed
+sentences - is not spoken again. A rest carrying new words is still spoken.
 
 ## Retries, aborts, timeouts, reconnects
 
@@ -146,10 +146,10 @@ sentences — is not spoken again. A rest carrying new words is still spoken.
 
 ## Tests
 
-- `services/gateway/tests/test_speech_stream.py` — gate dedup across a retry,
+- `services/gateway/tests/test_speech_stream.py` - gate dedup across a retry,
   relay dedup and all-turn rest, `speech_rest` overlap/trim/prefix/fallback
   cases, and one-run-one-job idempotency for repeated requests.
-- `services/homehub/tests/test_voice_streaming.py` — duplicate sentences in a
+- `services/homehub/tests/test_voice_streaming.py` - duplicate sentences in a
   stream, the old-gateway whole-rest guard (said and not-said-again cases),
   run ID in the voice context, ignored duplicate trigger, replaced run for a
   different conversation, and abort draining queued sentences.
