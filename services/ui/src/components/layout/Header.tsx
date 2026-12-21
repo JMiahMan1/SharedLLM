@@ -13,6 +13,7 @@ import { useClearedAt, useDismissed, newerThan } from '../../lib/clearedAt';
 import SwipeToDismiss from '../ui/SwipeToDismiss';
 import NotificationActions from './NotificationActions';
 import UserAvatar from '../UserAvatar';
+import { mayUsePrivateChat } from '../chat/privateChatModel';
 import { navPagesFor } from './navItems';
 import { useIntegrations } from '../../hooks/useIntegrations';
 import { useDialogFocus } from '../../lib/focusTrap';
@@ -65,10 +66,11 @@ const Header = () => {
   const bellRef = useRef<HTMLDivElement>(null);
 
   const { hubs } = useIntegrations();
+  const isCouple = mayUsePrivateChat(user);
   const navItems = useMemo<NavItem[]>(() => [
-    ...navPagesFor(!!user?.is_admin, hubs).map(({ label, path, keywords }) => ({ label, path, keywords, section: 'Pages' })),
+    ...navPagesFor(!!user?.is_admin, hubs, isCouple).map(({ label, path, keywords }) => ({ label, path, keywords, section: 'Pages' })),
     ...EXTRA_ITEMS,
-  ], [user?.is_admin, hubs]);
+  ], [user?.is_admin, hubs, isCouple]);
 
   const matches = useMemo(() => {
     const q = navQuery.trim().toLowerCase();

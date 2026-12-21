@@ -40,6 +40,7 @@ const Notes = lazy(() => import('./pages/Notes'));
 const Recipes = lazy(() => import('./pages/Recipes'));
 const Profile = lazy(() => import('./pages/Profile'));
 const Family = lazy(() => import('./pages/Family'));
+const Beloved = lazy(() => import('./pages/Beloved'));
 const Alarms = lazy(() => import('./pages/Alarms'));
 const Calendar = lazy(() => import('./pages/Calendar'));
 const Mail = lazy(() => import('./pages/Mail'));
@@ -236,6 +237,7 @@ function App() {
             <Route path="/notes" element={<ProtectedRoute isMobile={isMobile}><Notes /></ProtectedRoute>} />
             <Route path="/recipes" element={<ProtectedRoute isMobile={isMobile}><Recipes /></ProtectedRoute>} />
             <Route path="/family" element={<ProtectedRoute isMobile={isMobile}><Family /></ProtectedRoute>} />
+            <Route path="/beloved" element={<ProtectedRoute isMobile={isMobile}><Beloved /></ProtectedRoute>} />
             <Route path="/alarms" element={<ProtectedRoute isMobile={isMobile}><Alarms /></ProtectedRoute>} />
             <Route path="/calendar" element={<ProtectedRoute isMobile={isMobile}><Calendar /></ProtectedRoute>} />
             <Route path="/mail" element={<ProtectedRoute isMobile={isMobile}><Mail /></ProtectedRoute>} />

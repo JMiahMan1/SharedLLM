@@ -152,10 +152,10 @@ describe('finding your way around Beloved', () => {
     expect(screen.getByTestId('beloved-tab-notes').getAttribute('aria-current')).toBe('page');
   });
 
-  it('has a way back to the chat that says what it does', () => {
+  it('has a way back that says what it does', () => {
     const { onClose } = open();
     const back = screen.getByTestId('beloved-back');
-    expect(back.getAttribute('aria-label')).toBe('Back to Private Chat');
+    expect(back.getAttribute('aria-label')).toBe('Back');
     fireEvent.click(back);
     expect(onClose).toHaveBeenCalled();
   });

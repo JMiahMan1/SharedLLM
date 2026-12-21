@@ -78,6 +78,39 @@
       },
       "description": "One family conversation; focus is the message"
     },
+    "beloved": {
+      "path": "/beloved",
+      "query": [
+        "beloved",
+        "section"
+      ],
+      "hashes": [],
+      "hash_pattern": "",
+      "focus": [],
+      "guard": "beloved",
+      "query_guards": {},
+      "choices": {
+        "beloved": [
+          "1",
+          "dates",
+          "days",
+          "home",
+          "justus",
+          "notes",
+          "today"
+        ],
+        "section": [
+          "1",
+          "dates",
+          "days",
+          "home",
+          "justus",
+          "notes",
+          "today"
+        ]
+      },
+      "description": "Beloved, the couple's own app; a notice opens the section it is about"
+    },
     "member": {
       "path": "/family/member/{username}",
       "query": [

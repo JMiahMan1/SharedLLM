@@ -4,6 +4,7 @@ import { Activity, ChevronDown, PanelLeftClose, PanelLeftOpen } from 'lucide-rea
 import { useAuth } from '../../context/AuthContext';
 import { useServiceInfo, useSystemHealth } from '../../hooks/useSystemHealth';
 import { cn } from '../../lib/utils';
+import { mayUsePrivateChat } from '../chat/privateChatModel';
 import { navPagesFor, navSectionsFor, sectionOfPath, type NavGroupKey, type NavPage } from './navItems';
 import { useIntegrations } from '../../hooks/useIntegrations';
 
@@ -52,8 +53,11 @@ const SidebarLink = ({ item, compact }: { item: NavPage; compact: boolean }) => 
 const Sidebar = () => {
   const { user } = useAuth();
   const isAdmin = user?.is_admin ?? false;
+  // Couple-only pages (Beloved) are shown only to an adult father/mother role,
+  // never to minors or the system account. No names are hardcoded.
+  const isCouple = mayUsePrivateChat(user);
   const { hubs } = useIntegrations();
-  const sections = navSectionsFor(isAdmin, navPagesFor(isAdmin, hubs));
+  const sections = navSectionsFor(isAdmin, navPagesFor(isAdmin, hubs, isCouple));
   const { pathname } = useLocation();
   const activeSection = sectionOfPath(sections, pathname);
   // Sections a person folded away stay folded on this device; the one holding

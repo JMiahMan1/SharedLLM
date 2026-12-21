@@ -563,7 +563,7 @@ async def _tell_spouse(token: str, chat: dict[str, Any], user: str, people: dict
     # Beloved opens only for the couple: the app checks it again on arrival, and
     # opens the section the notice is about (a love note lands on Notes, not on
     # the couple's home).
-    target = notify.link("chat", chat=token, beloved=_beloved_section(kind))
+    target = notify.link("beloved", section=_beloved_section(kind))
     sent = await notify.send_many(
         spouse,
         lambda person: notify.notice(
@@ -595,7 +595,7 @@ async def _tell_spouse_seen(token: str, chat: dict[str, Any], user: str,
     spouse = [m for m in chat["members"] if m != user]
     body = template.format(name=private_chat._display(people.get(user) or {"username": user}))
     # "They read your note" opens the note it is about.
-    target = notify.link("chat", chat=token, beloved=_beloved_section(what))
+    target = notify.link("beloved", section=_beloved_section(what))
     sent = await notify.send_many(
         spouse,
         lambda person: notify.notice(
@@ -839,7 +839,7 @@ async def test_notice(token: str, request: Request):
     """Send a real Beloved push notification to the calling spouse's phone."""
     user, _chat, _people = await _couple(request, token)
     body = beloved_catalog.encouragement_template("test_notice")
-    target = notify.link("chat", chat=token, beloved="home")
+    target = notify.link("beloved", section="home")
     sent = await notify.send_many(
         [user],
         lambda person: notify.notice(

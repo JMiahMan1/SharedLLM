@@ -189,13 +189,13 @@ async function open(page: Page, server: Server, me?: Record<string, unknown>, un
   page.on('console', (m) => {
     if (m.type() === 'error' && /React UI error|Uncaught|is not a function|Cannot read prop/.test(m.text())) errors.push(m.text().slice(0, 400));
   });
-  await page.goto('/family');
-  await expect(page.getByText('Camping trip planning').first()).toBeVisible();
-  await page.getByRole('button', { name: /Private chat/ }).first().click();
+  // Beloved is its own standalone page now (not inside the private chat).
+  await page.goto('/beloved');
   if (!unlock) return { mocks, errors, found: [] };
+  await expect(page.getByTestId('private-lock')).toBeVisible();
   await page.getByTestId('private-password').fill(PASSWORD);
   await page.getByTestId('private-unlock').click();
-  await expect(page.getByTestId('private-chat')).toBeVisible();
+  await expect(page.getByTestId('beloved')).toBeVisible();
   return { mocks, errors, found: [] };
 }
 
@@ -218,17 +218,9 @@ test.describe('Beloved on every form factor', () => {
     const { server, key } = await setup();
     const run = await open(page, server);
 
-    // The heart on the bar: Robin's note has not been seen yet.
-    const indicator = page.getByTestId('private-love-indicator');
-    await expect(indicator).toHaveText('1');
-    await expect(page.getByTestId('private-beloved-open')).toHaveAttribute('aria-label', 'Beloved, 1 new from Robin');
-    await check(page, info, run, 'private chat bar with a heart', page.getByTestId('private-chat'));
-
-    await page.getByTestId('private-beloved-open').click();
+    // Beloved opens as its own standalone page (no longer inside the private chat).
     const beloved = page.getByTestId('beloved');
     await expect(beloved).toBeVisible();
-    // Seen once Beloved opens; your own heart below never lights it.
-    await expect(indicator).toHaveCount(0);
     const home = beloved.getByTestId('beloved-home');
     await expect(home).toBeVisible();
     // Both of them, side by side, and how long they have been married.
@@ -251,16 +243,6 @@ test.describe('Beloved on every form factor', () => {
     await home.getByTestId('beloved-heart').click();
     await expect.poll(() => server.records.filter((r) => r.kind === 'heart').length).toBe(1);
     expect(JSON.parse(server.sent.find((s) => s.path.endsWith('/heart'))!.body).notify).toBe(true);
-    await beloved.getByTestId('beloved-back').click();
-    await expect(beloved).toHaveCount(0);
-    await expect(page.getByTestId('private-beloved-open')).toHaveAttribute('aria-label', 'Beloved');
-    await expect(indicator).toHaveCount(0);
-    // A new heart from Robin lights it again on the next check (every 30 seconds).
-    server.records.push({ ...server.records[1], id: 'd'.repeat(32), kind: 'heart', at: Math.floor(Date.now() / 1000) + 5 });
-    await expect(indicator).toHaveText('1', { timeout: 40_000 });
-    await page.getByTestId('private-beloved-open').click();
-    await expect(beloved).toBeVisible();
-    await expect(indicator).toHaveCount(0);
 
     // Special days: the anniversary, Robin's birthday, milestones, and one of their own.
     await beloved.getByTestId('beloved-tab-days').click();
@@ -368,7 +350,6 @@ test.describe('Beloved on every form factor', () => {
       by_name: 'Parent', sealed: await sealRecord(key, { b: 'note', text: 'A note I wrote earlier' }) });
     const run = await open(page, server);
 
-    await page.getByTestId('private-beloved-open').click();
     const beloved = page.getByTestId('beloved');
     const home = beloved.getByTestId('beloved-home');
     const strip = home.getByTestId('beloved-today-strip');
@@ -427,9 +408,6 @@ test.describe('Beloved on every form factor', () => {
     });
     const run = await open(page, server);
 
-    // The bar's heart counts Robin's note only: the calendar's records never light it.
-    await expect(page.getByTestId('private-love-indicator')).toHaveText('1');
-    await page.getByTestId('private-beloved-open').click();
     const beloved = page.getByTestId('beloved');
     const home = beloved.getByTestId('beloved-home');
     await expect(home).toBeVisible();
@@ -566,7 +544,8 @@ test.describe('Beloved on every form factor', () => {
     done(run);
   });
 
-  // The app never even asks a non-parent about private chats, so these never reach an unlocked chat.
+  // Beloved is a standalone parents-only page: outsiders see it refused and the
+  // app never asks the server for Beloved data.
   const outsiders: Array<[string, Record<string, unknown>]> = [
     ['an administrator who is not a parent', { id: 9, username: 'admin', display_name: 'Admin', full_name: 'Admin', role: 'admin',
       is_admin: true, family_role: 'other', is_minor: false }],
@@ -577,9 +556,8 @@ test.describe('Beloved on every form factor', () => {
     test(`never shows Beloved to ${who}`, async ({ page }) => {
       const { server } = await setup();
       const run = await open(page, server, me, false);
-      await expect(page.getByTestId('private-lock')).toBeVisible();
-      await expect(page.getByTestId('private-beloved-open')).toHaveCount(0);
-      await expect(page.getByText('Beloved', { exact: true })).toHaveCount(0);
+      await expect(page.getByTestId('access-refused')).toBeVisible();
+      await expect(page.getByTestId('beloved')).toHaveCount(0);
       // Not even asked for: nothing about it reaches the server either.
       expect(server.belovedCalls).toBe(0);
       done(run);
@@ -605,7 +583,6 @@ test.describe('Beloved on every form factor', () => {
     const run = await open(page, server);
     // Capacitor sets them on the page once it has loaded.
     await page.evaluate((px) => document.documentElement.style.setProperty('--safe-area-inset-bottom', `${px}px`), NAV_BAR);
-    await page.getByTestId('private-beloved-open').click();
     const beloved = page.getByTestId('beloved');
     await expect(beloved.getByTestId('beloved-home')).toBeVisible();
 

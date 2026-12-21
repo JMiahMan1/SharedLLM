@@ -13,6 +13,7 @@ import {
   Flower,
   FolderKanban,
   HardDrive,
+  Heart,
   HeartPulse,
   LayoutDashboard,
   Mail,
@@ -44,6 +45,12 @@ export interface NavPage {
   /** Extra words the header finder matches on. */
   keywords: string;
   adminOnly?: boolean;
+  /**
+   * Shown only to an adult couple-role user (father/mother), never a minor,
+   * never the system account. The server remains the real authority for the
+   * feature's data; this only keeps the nav entry out of sight.
+   */
+  coupleOnly?: boolean;
   /** Label in the phone bottom bar, when it differs ("Home"). */
   mobileLabel?: string;
   /**
@@ -114,6 +121,9 @@ export const NAV_PAGES: NavPage[] = [
   { icon: HeartPulse, label: 'Health', path: '/fitness', keywords: 'steps workouts pedometer fitness goals achievements', pinnedOnMobile: 5, group: 'everyday' },
   { icon: Flower, label: 'Garden', path: '/garden', keywords: 'plants houseplants herbs watering care cadence soil light', group: 'everyday' },
   { icon: Users, label: 'Family', path: '/family', keywords: 'games talk chores rewards together recipes timers alarms announcements speakers devices notifications', pinnedOnMobile: 3, group: 'everyday' },
+  // Beloved is the couple's own private space (E2EE), separate from Family Chat.
+  // Only the couple-role parents see it; the server enforces the real access.
+  { icon: Heart, label: 'Beloved', path: '/beloved', keywords: 'beloved couple marriage spouse love us together private', coupleOnly: true, group: 'everyday' },
   // The Mobile App's first-class alarms experience (docs/FAMILY_HUB.md): personal
   // alarms, shared household alarms, and alarms a parent set for a child's phone.
   { icon: AlarmClock, label: 'Alarms', path: '/alarms', keywords: 'alarms timers reminders snooze wake morning household family for child device ring', group: 'everyday' },
@@ -155,9 +165,11 @@ export const NAV_PAGES: NavPage[] = [
  * The pages this user may open, in display order, with the labels that fit
  * them: a member who is not an admin sees "Shared files" where an admin sees
  * "Devices". A page whose home integration is off (`requires`) is left out.
+ * `isCouple` is true only for an adult couple-role user (father/mother), never
+ * a minor or the system account, and gates couple-only pages such as Beloved.
  */
-export function navPagesFor(isAdmin: boolean, hubs: HubIntegrations = EVERY_HUB): NavPage[] {
-  return NAV_PAGES.filter((page) => (!page.adminOnly || isAdmin) && hubRequirementMet(page.requires, hubs)).map((page) => {
+export function navPagesFor(isAdmin: boolean, hubs: HubIntegrations = EVERY_HUB, isCouple = false): NavPage[] {
+  return NAV_PAGES.filter((page) => (!page.adminOnly || isAdmin) && (!page.coupleOnly || isCouple) && hubRequirementMet(page.requires, hubs)).map((page) => {
     if (isAdmin) return page;
     return {
       ...page,

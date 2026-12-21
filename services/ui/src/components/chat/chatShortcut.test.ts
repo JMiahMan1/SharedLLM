@@ -52,7 +52,8 @@ describe('chat shortcut payload', () => {
     const privateInfo = { token: 'roomprivate1', partner: 'robin', partner_name: 'Robin Sample' };
     const target = chatShortcutTarget({ conversation, people, privateInfo, mayUsePrivate: true })!;
     const request = belovedShortcutRequest(target, 'cG5n');
-    expect(request).toMatchObject({ id: 'chat:roomprivate1:beloved', label: 'Beloved', path: '/family?chat=roomprivate1&beloved=1', icon: 'cG5n' });
+    // Beloved is its own standalone app now, so the shortcut opens /beloved.
+    expect(request).toMatchObject({ id: 'chat:roomprivate1:beloved', label: 'Beloved', path: '/beloved', icon: 'cG5n' });
     expect(request.color).toBe(chatShortcutRequest(target).color);
     expect(belovedShortcutId('roomprivate1')).toBe('chat:roomprivate1:beloved');
   });
