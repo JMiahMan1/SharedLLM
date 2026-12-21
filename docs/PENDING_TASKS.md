@@ -183,6 +183,55 @@ Google Meet, WhatsApp) and fix the live production issues captured from
 
 Owner: ui + gateway + Android + coturn.
 
+### Web player last-played room inheritance (homehub + execution + ui)
+
+Hold until after the Alpaca Curator deploy; then queue in the next SharedLLM
+batch. Web/browser players (such as `<Person>'s Web Player` in HomeHub /
+Music Assistant / Cast) currently lack a room (`area_id`) when created or
+reconnected across sessions. Track the last device/room each web player was
+played or transferred from (or the active browser/kiosk device's area) and
+automatically inherit that `area_id` on the web player device/entity when no
+explicit manual room is pinned (updating cleanly when playback moves to
+another room).
+
+Owner: homehub + execution + ui.
+
+### Child/linked & Echo Dot device room inheritance (`via_device_id` / twins) (homehub)
+
+Hold until after the Alpaca Curator deploy; then queue alongside Web player
+room inheritance. Some Echo Dot satellite/twin devices (such as `Echo Dot 3
+6f8156` and sibling entries) appear in HomeHub without a room (`area_id =
+None`) even when their parent device (or linked hardware twin) is already
+assigned to a room. Audit `via_device_id` / `device_twins` / driver area
+propagation in HomeHub so unroomed child or twin devices inherit and follow
+their parent/primary device's `area_id` when no explicit manual room is set.
+
+Owner: homehub.
+
+### Device sub-categories, breaker/circuit groups, and RV nomadic profiles (homehub + gateway + energy + OpenWrt)
+
+Hold until after the Alpaca Curator deploy; include in the Network IP Plan /
+OpenWrt router config revision-control rollout:
+
+- **Whole-house category & sub-categories / logical groups (e.g. shared breakers / circuits):**
+  - Provide a dedicated **`Whole House` / `House`** category/scope for
+    house-wide sensors and infrastructure that span all rooms (for example,
+    whole-home power usage / main panel energy monitoring) so they don't get
+    forced into a single room or left awkwardly "unassigned".
+  - Allow areas, devices, and IP/device-class assignments to carry hierarchical
+    sub-categories and cross-room logical groups — for example grouping outlets/
+    fixtures across multiple bathrooms that share the same electrical breaker so
+    power management, load-shedding, and energy reporting target the whole
+    circuit cleanly alongside per-room views.
+- **RV & nomadic connectivity profiles (home / park Wi-Fi / hotspot / offline):**
+  Support portable/RV hardware (RV TV, future RV Echo Dot, RV travel router) so
+  devices work identically whether parked on home Wi-Fi, tethered to a mobile
+  hotspot, bridged to an RV park's Wi-Fi, or running offline/local-only while
+  camping — preserving stable identity, local fallback control, and seamless IP
+  subnet transitions without stale offline alarms.
+
+Owner: homehub + gateway + control_plane.
+
 ## P1 — family, faith, marriage, kids
 
 ### Jarvis OS: local-first apps, shared family brain, and collaboration suite (Android + gateway + ui + new services)

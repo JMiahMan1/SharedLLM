@@ -162,31 +162,14 @@ test.describe('chat home-screen shortcuts on every form factor', () => {
     done(run);
   });
 
-  test("in the app: the private chat's shortcut goes to its lock screen, never its messages", async ({ page }, info) => {
+  test('a legacy beloved link on /family redirects to the standalone Beloved app', async ({ page }) => {
     await nativeStandIn(page);
-    const run = await open(page, true);
-    const sheet = await details(page, /Private chat/);
-    if (PRODUCTION_BUILD) return standInIgnored(page, sheet, run);
-    const add = sheet.getByTestId('chat-home-shortcut');
-    await expect(add).toContainText('lock screen');
-    await check(page, info, run, 'private chat details in the app');
-    await add.click();
-    await expect.poll(() => page.evaluate(() => window.__pinned?.length ?? 0)).toBe(1);
-    const pinned = (await page.evaluate(() => window.__pinned![0])) as Record<string, string>;
-    expect(pinned).toMatchObject({ id: `chat:${PRIVATE}`, label: 'Robin', path: `/family?chat=${PRIVATE}&private=1` });
-    // Robin's built-in picture, drawn to a PNG.
-    expect(Buffer.from(pinned.icon, 'base64').subarray(1, 4).toString()).toBe('PNG');
-    expect(JSON.stringify(pinned)).not.toContain('Encrypted message');
-
-    // Opening it also kept it for the launcher's widget list; no Beloved for a chat that is not the couple's.
-    const offered = (await page.evaluate(() => window.__offered ?? [])) as Array<Record<string, string>>;
-    expect(offered.map((o) => o.id)).toEqual([`chat:${PRIVATE}`]);
-    await expect(sheet.getByTestId('chat-beloved-shortcut')).toHaveCount(0);
-
-    // Opening that page is the lock screen.
-    await page.goto(pinned.path);
+    const run = await open(page, true, true);
+    // An old Beloved shortcut/notice opened /family?beloved=notes (and sometimes
+    // also carried chat/private params). Family Chat must redirect to /beloved.
+    await page.goto(`/family?chat=${PRIVATE}&beloved=notes&private=1`);
+    await expect(page).toHaveURL(/\/beloved\?section=notes/);
     await expect(page.getByTestId('private-lock')).toBeVisible();
-    await expect(page.getByTestId('private-feed')).toHaveCount(0);
     done(run);
   });
 
@@ -262,10 +245,9 @@ test.describe('chat home-screen shortcuts on every form factor', () => {
     await page.goto('/family?chat=room-gone');
     await expect(page.getByText('This chat is no longer available')).toBeVisible();
     await expect(page.getByRole('list', { name: 'Conversations' })).toBeVisible();
-    // The app takes the gone chat's shortcuts off the home screen; a production build never calls the stand-in.
+    // The app takes the gone chat's shortcut off the home screen; a production build never calls the stand-in.
     await expect.poll(() => page.evaluate(() => window.__disabled)).toEqual(PRODUCTION_BUILD ? [] : [
       { id: 'chat:room-gone', message: 'This chat is no longer available' },
-      { id: 'chat:room-gone:beloved', message: 'This chat is no longer available' },
     ]);
     done(run);
   });

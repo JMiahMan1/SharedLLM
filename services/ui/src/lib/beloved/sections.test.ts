@@ -44,7 +44,7 @@ describe('the section a Beloved notice asks for', () => {
   });
 
   it('names every tab the bar shows', () => {
-    expect(BELOVED_TABS.map((t) => t.id)).toEqual(['home', 'days', 'today', 'notes', 'dates', 'justus']);
+    expect(BELOVED_TABS.map((t) => t.id)).toEqual(['home', 'chat', 'days', 'today', 'notes', 'dates', 'justus']);
     expect(BELOVED_TABS.every((t) => t.label.length > 0 && t.label.length < 14)).toBe(true);
   });
 });
