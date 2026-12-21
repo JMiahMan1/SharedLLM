@@ -14,6 +14,8 @@ import time
 import uuid
 from typing import Any
 
+from redis.exceptions import WatchError
+
 from services.common import audit as audit_mod
 
 PLAN_KEY_PREFIX = "admin_fix_plan:"
@@ -31,6 +33,35 @@ STATUSES = {
     "failed",
 }
 TERMINAL = {"done", "cancelled", "failed"}
+
+#: A ``dispatching`` claim older than this means the process that claimed it
+#: died mid-dispatch; the plan becomes retryable again instead of wedged.
+DISPATCH_STALE_SECONDS = 120.0
+
+#: Progression rank used to keep lifecycle sync from moving a plan backwards
+#: (e.g. a late mission ``queued`` read must not undo a ``running`` plan).
+_STATUS_RANK = {"approved": 0, "queued": 1, "running": 2, "done": 3, "failed": 3, "cancelled": 3}
+
+#: Raven mission status -> the plan status it implies. ``pending`` is absent on
+#: purpose: a pending mission is not dispatched yet, and the plan's own claim
+#: flow owns that transition. ``dismissed`` (mission deleted from Raven Ops)
+#: ends the plan as failed so it cannot wait on a mission that no longer exists.
+MISSION_STATUS_TO_PLAN_STATUS = {
+    "scheduled": "queued",
+    "queued": "queued",
+    "executing": "running",
+    "running": "running",
+    "paused": "running",
+    "completed": "done",
+    "failed": "failed",
+    "killed": "failed",
+    "cancelled": "cancelled",
+    "dismissed": "failed",
+}
+
+
+class PlanBusy(Exception):
+    """The plan is mid-dispatch (or the CAS kept losing); retry later."""
 
 
 class PlanError(Exception):
@@ -184,22 +215,55 @@ async def get_plan(plan_id: str) -> dict[str, Any] | None:
     return plan if isinstance(plan, dict) else None
 
 
-async def list_plans(*, limit: int = 50, status: str = "") -> list[dict[str, Any]]:
+async def list_plans(*, limit: int = 50, status: str = "", offset: int = 0) -> list[dict[str, Any]]:
+    """List plans newest-first, filtering over the WHOLE index.
+
+    The status filter must not be applied to only a newest-N window of the
+    sorted set: with enough newer plans of other statuses, an older matching
+    plan would never surface. So the index is scanned in pages until ``limit``
+    matches are collected (or the index is exhausted), and ``offset`` skips
+    matches in the filtered order.
+    """
     r = _redis()
     limit = max(1, min(int(limit or 50), 200))
-    ids = await _to_thread(r.zrevrange, PLAN_INDEX_KEY, 0, max(limit * 3, limit) - 1)
-    out: list[dict[str, Any]] = []
+    offset = max(0, int(offset or 0))
     wanted = _normalize_status(status) if str(status or "").strip() else ""
-    for plan_id in ids:
-        plan = await get_plan(str(plan_id))
-        if not plan:
-            continue
-        if wanted and str(plan.get("status") or "") != wanted:
-            continue
-        out.append(plan)
-        if len(out) >= limit:
+    out: list[dict[str, Any]] = []
+    skipped = 0
+    batch = 200
+    start = 0
+    while True:
+        ids = await _to_thread(r.zrevrange, PLAN_INDEX_KEY, start, start + batch - 1)
+        if not ids:
+            break
+        start += len(ids)
+        raws = await _to_thread(r.mget, [_plan_key(str(plan_id)) for plan_id in ids])
+        for raw in raws:
+            if not raw:
+                continue
+            try:
+                plan = json.loads(raw)
+            except Exception:
+                continue
+            if not isinstance(plan, dict):
+                continue
+            if wanted and str(plan.get("status") or "") != wanted:
+                continue
+            if skipped < offset:
+                skipped += 1
+                continue
+            out.append(plan)
+            if len(out) >= limit:
+                return out
+        if len(ids) < batch:
             break
     return out
+
+
+async def all_plan_ids() -> list[str]:
+    """Every plan id in the index, newest-first (full scan, no limit window)."""
+    r = _redis()
+    return [str(plan_id) for plan_id in await _to_thread(r.zrevrange, PLAN_INDEX_KEY, 0, -1)]
 
 
 def _require_plan(plan: dict[str, Any] | None, plan_id: str) -> dict[str, Any]:
@@ -339,23 +403,29 @@ async def revise_plan(
     return plan
 
 
-async def mark_cancelled(*, plan_id: str, actor: str, reason: str = "") -> dict[str, Any]:
+async def mark_cancelled(*, plan_id: str, actor: str, reason: str = "", stopped_mission_id: int | None = None) -> dict[str, Any]:
+    """Mark a plan cancelled.
+
+    Callers are responsible for stopping any dispatched mission BEFORE calling
+    this (see the cancel route): a cancelled plan must never coexist with a
+    still-running mission. ``stopped_mission_id`` records which mission the
+    caller stopped so the audit trail shows the work was actually halted.
+    """
     plan = _require_plan(await get_plan(plan_id), plan_id)
     if str(plan.get("status") or "") in TERMINAL:
         raise PlanError(f"Plan {plan_id} is already {plan['status']}")
-    if str(plan.get("status") or "") in {"queued", "running"}:
-        # Cancellation of an already-started mission is handled elsewhere; the
-        # plan can still be marked cancelled as an operator record.
-        pass
     now = _now()
     plan["status"] = "cancelled"
     plan["cancelled_by"] = actor
     plan["cancelled_at"] = now
+    execution = plan.setdefault("execution", {})
     if reason:
-        plan.setdefault("execution", {})["cancel_reason"] = _coerce_text(reason, field="reason", max_len=1000)
-    plan.setdefault("audit", []).append({"event": "cancelled", "actor": actor, "at": now})
+        execution["cancel_reason"] = _coerce_text(reason, field="reason", max_len=1000)
+    if stopped_mission_id is not None:
+        execution["stopped_mission_id"] = int(stopped_mission_id)
+    plan.setdefault("audit", []).append({"event": "cancelled", "actor": actor, "at": now, "stopped_mission_id": stopped_mission_id})
     await _save(plan)
-    _audit("admin_fix_plan.cancelled", user=actor, plan_id=plan_id)
+    _audit("admin_fix_plan.cancelled", user=actor, plan_id=plan_id, stopped_mission_id=stopped_mission_id)
     return plan
 
 
@@ -377,6 +447,10 @@ async def mark_confirmed(*, plan_id: str, actor: str) -> dict[str, Any]:
 
 async def mark_execution(*, plan_id: str, actor: str, state: str, **fields: Any) -> dict[str, Any]:
     plan = _require_plan(await get_plan(plan_id), plan_id)
+    if str(plan.get("status") or "") in TERMINAL:
+        # A cancelled/done/failed plan is final: a late dispatch callback (or a
+        # lifecycle sync for an already-cancelled plan) must not resurrect it.
+        raise PlanError(f"Plan {plan_id} is already {plan['status']}; execution state cannot change")
     now = _now()
     plan.setdefault("execution", {}).update({"state": state, **fields})
     # Map execution state to plan status where appropriate.
@@ -392,3 +466,178 @@ async def mark_execution(*, plan_id: str, actor: str, state: str, **fields: Any)
     await _save(plan)
     _audit(f"admin_fix_plan.execution_{state}", user=actor, plan_id=plan_id, **{k: v for k, v in fields.items() if isinstance(v, (str, int, float, bool))})
     return plan
+
+
+# ------------------------------------------------------------ dispatch claim
+
+
+def _exec_state(plan: dict[str, Any]) -> str:
+    return str((plan.get("execution") or {}).get("state") or "not_started")
+
+
+def _claim_mutate(plan: dict[str, Any], *, actor: str, mission_id: int | None, now: float) -> tuple[dict[str, Any] | None, bool]:
+    """Pure state machine for the atomic dispatch claim.
+
+    Returns ``(plan_to_store, newly_claimed)``. ``None`` as the first element
+    means "no write": either the plan is missing (caller handles) or the claim
+    is a no-op because dispatch already happened (idempotent re-confirm).
+    Raises :class:`PlanError` for states that can never be dispatched and
+    :class:`PlanBusy` while a fresh dispatch is in flight.
+    """
+    status = str(plan.get("status") or "")
+    execution = plan.setdefault("execution", {})
+    exec_state = str(execution.get("state") or "not_started")
+
+    if status in TERMINAL:
+        raise PlanError(f"Plan {plan.get('id')} is {status} and cannot be started")
+
+    # Already dispatched (or finished): idempotent, never a second dispatch.
+    if exec_state in {"queued", "running", "done"} or status in {"queued", "running", "done"}:
+        return None, False
+
+    if status == "approved" and exec_state == "dispatching":
+        claimed_at = float(execution.get("claimed_at") or 0)
+        if now - claimed_at < DISPATCH_STALE_SECONDS:
+            raise PlanBusy(f"Plan {plan.get('id')} is already being dispatched")
+        # Stale claim: the claiming process died mid-dispatch. Recovery -
+        # allow a retry rather than leaving the plan wedged in approved.
+
+    if status in {"draft", "discussing", "awaiting_confirmation"}:
+        # Confirm and claim in one atomic write: confirmation can no longer
+        # succeed while dispatch fails to start (the two used to be separate
+        # writes, which is how plans got stuck in approved/not_started).
+        plan["status"] = "approved"
+        plan["confirmed_by"] = actor
+        plan["confirmed_at"] = now
+        confirm_event = "confirmed"
+    elif status != "approved":
+        raise PlanError(f"Plan {plan.get('id')} is {status} and cannot be started")
+    else:
+        # approved + not_started (stuck confirmation or a failed mark_execution)
+        # or a stale dispatching claim: retrying is the recovery path. The
+        # retrying admin is the one authorizing the start, so they own the
+        # confirmation record (the earlier confirm stays in the audit trail).
+        confirm_event = "reconfirmed"
+        plan["confirmed_by"] = actor
+        plan["confirmed_at"] = now
+
+    execution["state"] = "dispatching"
+    execution["claimed_at"] = now
+    execution["claimed_by"] = actor
+    if mission_id is not None:
+        # Persist the mission id atomically WITH the claim where it is already
+        # known (proposed_fix plans), so a crash mid-dispatch is recoverable.
+        execution["mission_id"] = mission_id
+    plan["updated_at"] = now
+    plan.setdefault("audit", []).append({"event": confirm_event, "actor": actor, "at": now})
+    plan.setdefault("audit", []).append({"event": "claimed_for_dispatch", "actor": actor, "at": now})
+    return plan, True
+
+
+def _claim_sync(plan_id: str, actor: str, mission_id: int | None) -> tuple[dict[str, Any] | None, bool]:
+    """WATCH/MULTI compare-and-swap around :func:`_claim_mutate` (sync side).
+
+    Only one caller can win the not_started -> dispatching transition; every
+    other concurrent confirm reloads and sees either the fresh claim
+    (``PlanBusy``) or the already-dispatched plan (idempotent no-write).
+    """
+    r = _redis()
+    key = _plan_key(plan_id)
+    now = _now()
+    for _attempt in range(5):
+        try:
+            with r.pipeline() as pipe:
+                pipe.watch(key)
+                raw = pipe.get(key)
+                if not raw:
+                    return None, False
+                try:
+                    plan = json.loads(raw)
+                except Exception:
+                    return None, False
+                if not isinstance(plan, dict):
+                    return None, False
+                new_plan, claimed = _claim_mutate(plan, actor=actor, mission_id=mission_id, now=now)
+                if not claimed or new_plan is None:
+                    return new_plan if new_plan is not None else plan, claimed
+                pipe.multi()
+                pipe.set(key, _json_dumps(new_plan))
+                pipe.zadd(PLAN_INDEX_KEY, {plan_id: float(new_plan["updated_at"])})
+                pipe.execute()
+                return new_plan, True
+        except WatchError:
+            continue  # someone else wrote the plan; reload and retry
+    raise PlanBusy(f"Plan {plan_id} is busy with concurrent modifications; retry")
+
+
+async def claim_for_dispatch(*, plan_id: str, actor: str, mission_id: int | None = None) -> tuple[dict[str, Any], bool]:
+    """Atomically claim a plan for execution dispatch.
+
+    Returns ``(plan, newly_claimed)``. ``newly_claimed`` is False when the
+    plan was already dispatched/finished (the caller must NOT dispatch again)
+    or when the plan simply does not exist yet. Raises :class:`PlanError` for
+    terminal/unstartable plans and :class:`PlanBusy` while a dispatch is in
+    flight, so concurrent confirm requests (or a confirm plus a phone
+    approve) can never dispatch the same plan twice.
+    """
+    plan, claimed = await _to_thread(_claim_sync, plan_id, actor, mission_id)
+    if plan is None:
+        raise PlanError(f"Plan {plan_id} not found")
+    return plan, claimed
+
+
+# ---------------------------------------------------------- lifecycle sync
+
+
+def plan_status_for_mission(mission_status: str) -> str | None:
+    """The plan status a Raven mission status implies, or None for no change."""
+    return MISSION_STATUS_TO_PLAN_STATUS.get(str(mission_status or "").strip().lower())
+
+
+async def sync_plan_from_mission(plan: dict[str, Any], mission_status: str, *, actor: str = "mission-sync") -> dict[str, Any]:
+    """Move a plan to the status its mission's status implies (done/failed/...).
+
+    Never moves a plan backwards (a late ``queued`` read cannot undo a
+    ``running`` plan) and never touches terminal plans.
+    """
+    target = plan_status_for_mission(mission_status)
+    if target is None:
+        return plan
+    current = str(plan.get("status") or "")
+    if current in TERMINAL:
+        return plan
+    if _STATUS_RANK.get(target, 0) < _STATUS_RANK.get(current, 0) and target not in {"failed", "cancelled"}:
+        return plan
+    now = _now()
+    plan["status"] = target
+    execution = plan.setdefault("execution", {})
+    execution["state"] = target
+    execution["mission_status"] = str(mission_status or "")
+    execution["synced_at"] = now
+    plan.setdefault("audit", []).append({"event": "synced_from_mission", "actor": actor, "at": now, "mission_status": str(mission_status or ""), "status": target})
+    await _save(plan)
+    _audit("admin_fix_plan.synced_from_mission", user=actor, plan_id=str(plan.get("id") or ""), mission_status=str(mission_status or ""), status=target)
+    return plan
+
+
+async def on_mission_finished(mission_id: int, mission_status: str) -> None:
+    """Completion hook: sync every plan dispatched for this mission.
+
+    Called by the background worker when a mission reaches a final status so
+    ``running``/``done``/``failed`` are reachable without waiting for a poll.
+    Best-effort by contract: it never raises into the caller (mission
+    completion must not depend on the plan queue).
+    """
+    try:
+        target = plan_status_for_mission(mission_status)
+        if target is None:
+            return
+        for plan_id in await all_plan_ids():
+            plan = await get_plan(plan_id)
+            if not plan or str(plan.get("status") or "") in TERMINAL:
+                continue
+            if int((plan.get("execution") or {}).get("mission_id") or 0) != int(mission_id):
+                continue
+            await sync_plan_from_mission(plan, mission_status, actor="mission-finish")
+    except Exception:
+        return

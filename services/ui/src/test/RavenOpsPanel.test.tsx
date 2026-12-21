@@ -77,4 +77,58 @@ describe('RavenOpsPanel', () => {
     expect(screen.queryByRole('option', { name: 'piper:en_US-test-medium' })).not.toBeInTheDocument();
     expect(screen.getByRole('option', { name: 'bm_george' })).toBeInTheDocument();
   });
+
+  it('cancel copy is accurate for a plan that has not started any work', async () => {
+    server.use(
+      http.get('/api/admin/fix-plans', () => HttpResponse.json({ plans: [
+        { id: 'afp_u1', status: 'awaiting_confirmation', title: 'Fix map', brief: 'Check the map crash', plan: {}, discussion: [], created_at: 1, updated_at: 1 },
+      ] })),
+      http.post('/api/admin/fix-plans/afp_u1/cancel', () => HttpResponse.json({
+        status: 'cancelled',
+        plan: { id: 'afp_u1', status: 'cancelled', title: 'Fix map', brief: 'Check the map crash', plan: {}, discussion: [], created_at: 1, updated_at: 1 },
+        stopped_mission_id: null,
+      })),
+    );
+    const user = userEvent.setup();
+    renderWithProviders(<RavenOpsPanel />);
+
+    await user.click(await screen.findByText('afp_u1'));
+    await user.click(await screen.findByRole('button', { name: /cancel plan/i }));
+
+    await waitFor(() => expect(confirmMock).toHaveBeenCalled());
+    const dialog = confirmMock.mock.calls.at(-1)?.[0] as { title: string; body: string; danger: boolean };
+    expect(dialog.title).toBe('Cancel this plan?');
+    // Nothing was dispatched, so the copy must not promise to stop a mission.
+    expect(dialog.body).toContain('No work has been started from it');
+    expect(dialog.body).not.toContain('stop mission');
+    expect(dialog.danger).toBe(true);
+  });
+
+  it('cancel copy is accurate for a dispatched plan and warns the mission stops too', async () => {
+    server.use(
+      http.get('/api/admin/fix-plans', () => HttpResponse.json({ plans: [
+        {
+          id: 'afp_q1', status: 'queued', title: 'Fix geo', brief: 'Check the geo restarts', plan: {}, discussion: [], created_at: 1, updated_at: 1,
+          execution: { state: 'queued', mission_id: 42 },
+        },
+      ] })),
+      http.post('/api/admin/fix-plans/afp_q1/cancel', () => HttpResponse.json({
+        status: 'cancelled',
+        plan: { id: 'afp_q1', status: 'cancelled', title: 'Fix geo', brief: 'Check the geo restarts', plan: {}, discussion: [], created_at: 1, updated_at: 1, execution: { state: 'queued', mission_id: 42 } },
+        stopped_mission_id: 42,
+      })),
+    );
+    const user = userEvent.setup();
+    renderWithProviders(<RavenOpsPanel />);
+
+    await user.click(await screen.findByText('afp_q1'));
+    await user.click(await screen.findByRole('button', { name: /cancel plan/i }));
+
+    await waitFor(() => expect(confirmMock).toHaveBeenCalled());
+    const dialog = confirmMock.mock.calls.at(-1)?.[0] as { title: string; body: string; danger: boolean };
+    // A queued/running plan's cancel really stops its mission; the copy says so.
+    expect(dialog.body).toContain('also stop mission #42');
+    expect(dialog.body).not.toContain('No work has been started');
+    expect(dialog.danger).toBe(true);
+  });
 });

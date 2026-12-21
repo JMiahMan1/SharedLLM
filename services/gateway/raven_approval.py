@@ -71,8 +71,8 @@ async def _transition(mission_id: int, from_status: str, to_status: str) -> None
 
 async def approve(creds: dict, params: dict) -> dict:
     """Run the mission after explicit admin confirmation (phone approve = confirmation)."""
-    from services.gateway.main import dispatch_admin_mission
     from services.gateway import admin_fix_plans as plans
+    from services.gateway.main import dispatch_admin_mission
 
     mission = await _waiting_mission(creds, params)
     mission_id = int(mission["id"])
@@ -90,10 +90,13 @@ async def approve(creds: dict, params: dict) -> dict:
     try:
         for plan in await plans.list_plans(limit=200):
             src = plan.get("source") or {}
-            if str(src.get("type")) == "proposed_fix" and int(src.get("mission_id") or 0) == mission_id:
-                if str(plan.get("status")) not in plans.TERMINAL:
-                    existing = plan
-                    break
+            if (
+                str(src.get("type")) == "proposed_fix"
+                and int(src.get("mission_id") or 0) == mission_id
+                and str(plan.get("status")) not in plans.TERMINAL
+            ):
+                existing = plan
+                break
         if existing is None:
             source = {
                 "type": "proposed_fix",

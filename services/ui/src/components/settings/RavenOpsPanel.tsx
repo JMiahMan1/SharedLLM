@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Activity, AlertTriangle, CheckCircle2, ChevronDown, Clock, History, MessageSquare, Play, PowerOff, Search, ShieldAlert, Square, Terminal, Trash2, Volume2, XCircle } from 'lucide-react';
+import { Activity, AlertTriangle, CheckCircle2, ChevronDown, Clock, History, MessageSquare, PowerOff, Search, ShieldAlert, Square, Terminal, Trash2, Volume2, XCircle } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { api, type RavenConfig, type RavenMission } from '../../services/api';
 import type { AdminFixPlan } from '../../types/api';
@@ -128,7 +128,12 @@ export default function RavenOpsPanel() {
       refreshPlans();
       refreshMissions();
       const missionId = data?.mission?.id ?? data?.result?.mission_id ?? data?.plan?.execution?.mission_id;
-      toast.success(missionId ? `Plan confirmed. Mission #${missionId} started.` : 'Plan confirmed and work started.');
+      if (data?.status === 'already_started') {
+        // Another confirm (or the phone approve button) already dispatched it.
+        toast.success(missionId ? `This plan was already started. Mission #${missionId}.` : 'This plan was already started.');
+      } else {
+        toast.success(missionId ? `Plan confirmed. Mission #${missionId} started.` : 'Plan confirmed and work started.');
+      }
       if (missionId) setLiveMissionId(Number(missionId));
     },
     onError: (err: unknown) => toast.error(errorText(err, 'Failed to confirm/start the plan')),
@@ -474,7 +479,15 @@ export default function RavenOpsPanel() {
                         {canCancel && (
                           <button
                             onClick={async () => {
-                              if (await confirmDialog({ title: 'Cancel this plan?', body: `Cancel plan ${plan.id}? No work will be started from it.`, confirmLabel: 'Cancel plan', danger: true })) {
+                              // Accurate copy: for plans whose mission was already
+                              // dispatched, cancelling stops that mission too; for
+                              // unstarted plans nothing has run yet.
+                              const missionId = plan.execution?.mission_id;
+                              const dispatched = !!missionId && ['approved', 'queued', 'running'].includes(status);
+                              const body = dispatched
+                                ? `Cancel plan ${plan.id}? This will also stop mission #${missionId} if it is still running.`
+                                : `Cancel plan ${plan.id}? No work has been started from it.`;
+                              if (await confirmDialog({ title: 'Cancel this plan?', body, confirmLabel: 'Cancel plan', danger: true })) {
                                 cancelPlanMutation.mutate(plan.id);
                               }
                             }}
