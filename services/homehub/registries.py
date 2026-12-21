@@ -291,9 +291,20 @@ def clean_label_ids(runtime: Any, value: Any) -> list[str]:
 
 def list_categories(runtime: Any) -> dict[str, Any]:
     raw = runtime.store.get_kv("categories", {}) or {}
-    return {"categories": {scope: [{"category_id": c.get("category_id"), "name": c.get("name"),
-                                    "icon": c.get("icon")} for c in items or [] if isinstance(c, dict)]
-                           for scope, items in raw.items()} if isinstance(raw, dict) else {}}
+    categories = {scope: [{"category_id": c.get("category_id"), "name": c.get("name"),
+                           "icon": c.get("icon")} for c in items or [] if isinstance(c, dict)]
+                  for scope, items in raw.items()} if isinstance(raw, dict) else {}
+    # Built-in area/device scopes (homehub extension): Whole House is a dedicated house-wide scope.
+    categories.setdefault("area", [
+        {"category_id": "room", "name": "Room", "icon": "mdi:home-outline"},
+        {"category_id": "whole_house", "name": "Whole House", "icon": "mdi:home-city-outline"},
+        {"category_id": "outdoor", "name": "Outdoor", "icon": "mdi:pine-tree"},
+        {"category_id": "utility", "name": "Utility", "icon": "mdi:tools"},
+    ])
+    categories.setdefault("device", [
+        {"category_id": "whole_house", "name": "Whole House", "icon": "mdi:home-city-outline"},
+    ])
+    return {"categories": categories}
 
 
 def list_tags(runtime: Any) -> dict[str, Any]:
@@ -829,6 +840,81 @@ def _stored_persons(runtime: Any) -> list[dict[str, Any]]:
     return [p for p in persons if isinstance(p, dict)] if isinstance(persons, list) else []
 
 
+
+# -- breaker groups / cross-room logical groups -------------------------------------------------
+# A breaker group (e.g. "Upstairs bathrooms breaker") groups devices/outlets/fixtures across rooms so
+# energy reporting and power management can target the whole circuit alongside per-room views.
+
+def _breaker_groups(runtime: Any) -> dict[str, dict[str, Any]]:
+    raw = runtime.store.get_kv("breaker_groups", {}) or {}
+    return raw if isinstance(raw, dict) else {}
+
+
+def _breaker_view(gid: str, g: dict[str, Any]) -> dict[str, Any]:
+    return {"group_id": gid, "name": g.get("name") or gid, "description": g.get("description"),
+            "icon": g.get("icon"), "sub_categories": list(g.get("sub_categories") or []),
+            "breaker_groups": list(g.get("breaker_groups") or []), "areas": list(g.get("areas") or [])}
+
+
+def list_breaker_groups(runtime: Any) -> dict[str, Any]:
+    views = [_breaker_view(k, v or {}) for k, v in _breaker_groups(runtime).items()]
+    return {"breaker_groups": sorted(views, key=lambda x: str(x["name"]).lower())}
+
+
+def _breaker_fields(body: dict[str, Any], *, creating: bool) -> dict[str, Any]:
+    _unknown(body, {"name", "description", "icon", "sub_categories", "breaker_groups", "areas"}, "A breaker group")
+    out: dict[str, Any] = {}
+    if creating or "name" in body:
+        out["name"] = _text(body, "name", "A breaker group", required=True, limit=80)
+    for key, limit in (("description", 300), ("icon", 100)):
+        if key in body:
+            out[key] = _text(body, key, "A breaker group", limit=limit)
+    for key in ("sub_categories", "breaker_groups", "areas"):
+        if key in body:
+            val = body[key]
+            if val is None:
+                out[key] = []
+            elif isinstance(val, list) and all(isinstance(x, str) for x in val):
+                out[key] = list(dict.fromkeys([str(x).strip() for x in val if str(x).strip()]))
+            else:
+                raise RegistryError(f"{key} is a list of strings")
+    return out
+
+
+def create_breaker_group(runtime: Any, body: dict[str, Any]) -> dict[str, Any]:
+    groups = _breaker_groups(runtime)
+    fields = _breaker_fields(body, creating=True)
+    if any(str(v.get("name") or "").lower() == fields["name"].lower() for v in groups.values()):
+        raise RegistryError(f"There is already a breaker group named {fields['name']!r}", 409)
+    gid = _new_id(slugify(fields["name"]), groups)
+    groups[gid] = {"group_id": gid, "description": None, "icon": None, "sub_categories": [], "breaker_groups": [], "areas": [], **fields}
+    runtime.store.set_kv("breaker_groups", groups)
+    runtime.hub.bus.fire("breaker_group_registry_updated", {"action": "create", "group_id": gid})
+    return _breaker_view(gid, groups[gid])
+
+
+def update_breaker_group(runtime: Any, group_id: str, body: dict[str, Any]) -> dict[str, Any]:
+    groups = _breaker_groups(runtime)
+    if group_id not in groups:
+        raise RegistryError("No such breaker group", 404)
+    fields = _breaker_fields(body, creating=False)
+    if "name" in fields and any(str(v.get("name") or "").lower() == fields["name"].lower() and k != group_id for k, v in groups.items()):
+        raise RegistryError(f"There is already a breaker group named {fields['name']!r}", 409)
+    groups[group_id] = {**(groups[group_id] or {}), "group_id": group_id, **fields}
+    runtime.store.set_kv("breaker_groups", groups)
+    runtime.hub.bus.fire("breaker_group_registry_updated", {"action": "update", "group_id": group_id})
+    return _breaker_view(group_id, groups[group_id])
+
+
+def delete_breaker_group(runtime: Any, group_id: str) -> dict[str, Any]:
+    groups = _breaker_groups(runtime)
+    if group_id not in groups:
+        raise RegistryError("No such breaker group", 404)
+    groups.pop(group_id)
+    runtime.store.set_kv("breaker_groups", groups)
+    runtime.hub.bus.fire("breaker_group_registry_updated", {"action": "remove", "group_id": group_id})
+    return {"status": "removed", "group_id": group_id}
+
 # -- network devices (derived notification/preference store) -----------------------------------
 #
 # Canonical device identity lives in the control plane's router.db
@@ -865,6 +951,29 @@ def _validate_device_type(device_type: str | None) -> str | None:
     return dt
 
 
+def _clean_str_list(value: Any, field: str, *, limit: int = 80, max_items: int = 32) -> list[str]:
+    if value is None:
+        return []
+    if not isinstance(value, list) or not all(isinstance(x, str) for x in value):
+        raise RegistryError(f"{field} is a list of strings")
+    out: list[str] = []
+    seen: set[str] = set()
+    for item in value:
+        name = item.strip()
+        if not name:
+            continue
+        if len(name) > limit:
+            raise RegistryError(f"{field} entries must be <= {limit} characters")
+        key = name.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(name)
+        if len(out) > max_items:
+            raise RegistryError(f"{field} has too many entries (max {max_items})")
+    return out
+
+
 def _device_view(runtime: Any, d: dict[str, Any]) -> dict[str, Any]:
     """Create a view of a device with computed fields."""
     return {
@@ -882,15 +991,18 @@ def _device_view(runtime: Any, d: dict[str, Any]) -> dict[str, Any]:
         "hostname": d.get("hostname"),
         "vendor": d.get("vendor"),
         "is_known": d.get("is_known", False),
+        "area_id": d.get("area_id"),
+        "sub_categories": list(d.get("sub_categories") or []),
+        "breaker_groups": list(d.get("breaker_groups") or []),
     }
 
 
 def _device_fields(body: dict[str, Any], *, creating: bool, mac: str | None) -> dict[str, Any]:
     """Validate and extract device fields from request body."""
     allowed = {"name", "user_id", "device_type", "notify_on_arrival", "notify_on_departure",
-               "email_on_arrival", "email_on_departure"}
-    if not creating:
-        allowed.remove("mac")  # MAC is immutable
+               "email_on_arrival", "email_on_departure", "area_id", "sub_categories", "breaker_groups"}
+    if creating:
+        allowed.add("mac")
     _unknown(body, allowed, "A network device")
     
     out: dict[str, Any] = {}
@@ -918,6 +1030,13 @@ def _device_fields(body: dict[str, Any], *, creating: bool, mac: str | None) -> 
         out["email_on_arrival"] = bool(body["email_on_arrival"])
     if "email_on_departure" in body:
         out["email_on_departure"] = bool(body["email_on_departure"])
+    if "area_id" in body:
+        aid = body.get("area_id")
+        out["area_id"] = str(aid).strip() or None if aid is not None else None
+    if "sub_categories" in body:
+        out["sub_categories"] = _clean_str_list(body.get("sub_categories"), "sub_categories")
+    if "breaker_groups" in body:
+        out["breaker_groups"] = _clean_str_list(body.get("breaker_groups"), "breaker_groups")
     return out
 
 
@@ -949,6 +1068,9 @@ async def create_network_device(runtime: Any, body: dict[str, Any]) -> dict[str,
         "notify_on_departure": fields.get("notify_on_departure", True),
         "email_on_arrival": fields.get("email_on_arrival", False),
         "email_on_departure": fields.get("email_on_departure", True),
+        "area_id": fields.get("area_id"),
+        "sub_categories": list(fields.get("sub_categories") or []),
+        "breaker_groups": list(fields.get("breaker_groups") or []),
         "first_seen": datetime.now(UTC).isoformat(),
         "last_seen": None,
         "ip": None,

@@ -182,6 +182,26 @@ def build_router(runtime: Any, auth: Auth) -> APIRouter:
     async def delete_person(person_id: str, request: Request) -> Any:
         return await run(request, lambda: registries.delete_person(runtime, person_id))
 
+    # --- breaker groups / cross-room logical groups --------------------------------------------
+
+    @router.get("/hub/breaker_groups")
+    async def list_breaker_groups(request: Request) -> Any:
+        return await run(request, lambda: registries.list_breaker_groups(runtime))
+
+    @router.post("/hub/breaker_groups")
+    async def create_breaker_group(request: Request) -> Any:
+        body = await body_of(request)
+        return await run(request, lambda: registries.create_breaker_group(runtime, body))
+
+    @router.patch("/hub/breaker_groups/{group_id}")
+    async def update_breaker_group(group_id: str, request: Request) -> Any:
+        body = await body_of(request)
+        return await run(request, lambda: registries.update_breaker_group(runtime, group_id, body))
+
+    @router.delete("/hub/breaker_groups/{group_id}")
+    async def delete_breaker_group(group_id: str, request: Request) -> Any:
+        return await run(request, lambda: registries.delete_breaker_group(runtime, group_id))
+
     # --- network devices -----------------------------------------------------------------------
 
     _MAC_RE = re.compile(r"^([0-9a-f]{2}:){5}[0-9a-f]{2}$", re.IGNORECASE)
