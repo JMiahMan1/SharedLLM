@@ -228,7 +228,7 @@ def test_a_notice_opens_the_section_it_is_about(couple, kind, section):
     and a tap that opens "Us" leaves the parent hunting for the thing they were told about."""
     assert _add(couple, kind, notify=True).json()["notified"] is True
     [notice] = couple["notices"]
-    assert notice["data"]["link"]["query"]["beloved"] == section
+    assert notice["data"]["link"]["query"]["section"] == section
 
 
 @pytest.mark.parametrize("kind,section", [
@@ -259,7 +259,7 @@ def test_devotion_completion_notifies_the_other_spouse(couple):
     notice = couple["notices"][0]
     assert notice["user"] == "sam"
     assert notice["body"] == "Alex completed today's Beloved Bible study"
-    assert notice["data"]["link"]["query"]["beloved"] == "today"
+    assert notice["data"]["link"]["query"]["section"] == "today"
 
 
 def test_devotion_update_notifies_the_other_spouse(couple):
@@ -272,7 +272,7 @@ def test_devotion_update_notifies_the_other_spouse(couple):
     assert resp.status_code == 200 and resp.json()["notified"] is True
     notice = couple["notices"][0]
     assert notice["body"] == "Alex answered today's Beloved Bible study"
-    assert notice["data"]["link"]["query"]["beloved"] == "today"
+    assert notice["data"]["link"]["query"]["section"] == "today"
 
 
 def test_hearts_are_kept_but_announced_at_most_once_a_minute(couple):
@@ -583,7 +583,7 @@ def test_test_notice_sends_to_the_calling_spouse(couple):
     notice = couple["notices"][0]
     assert notice["user"] == "alex"
     assert notice["body"] == "Beloved phone reminders are working on your phone."
-    assert notice["data"]["link"]["query"]["beloved"] == "home"
+    assert notice["data"]["link"]["query"]["section"] == "home"
 
 
 @pytest.mark.parametrize("caller", NOT_THE_COUPLE)

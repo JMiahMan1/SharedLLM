@@ -4,6 +4,7 @@ import { X } from 'lucide-react';
 import { useHaptics } from '../../hooks/useHaptics';
 import { useAuth } from '../../context/AuthContext';
 import { cn } from '../../lib/utils';
+import { mayUsePrivateChat } from '../chat/privateChatModel';
 import { navPagesFor, navSectionsFor, type NavPage } from './navItems';
 import { useIntegrations } from '../../hooks/useIntegrations';
 import { usePublishBottomBarHeight } from '../../lib/bottomBar';
@@ -27,6 +28,7 @@ const BottomNav = () => {
   usePublishBottomBarHeight(navRef);
 
   const isAdmin = user?.is_admin ?? false;
+  const isCouple = mayUsePrivateChat(user);
 
   // The user's saved order for this device, filtered against the pages this
   // role may open. Every other page goes in "More", so nothing reachable on
@@ -43,7 +45,7 @@ const BottomNav = () => {
   // A pinned page whose home integration is off is not shown, but stays saved:
   // it comes back when the hub does.
   const { hubs } = useIntegrations();
-  const pages = navPagesFor(isAdmin, hubs);
+  const pages = navPagesFor(isAdmin, hubs, isCouple);
   const pageByPath = new Map(pages.map((page) => [page.path, page]));
   const pinnedItems = pinnedPaths.flatMap((path): NavPage[] => {
     const page = pageByPath.get(path);

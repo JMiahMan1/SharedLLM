@@ -183,24 +183,34 @@ def test_a_link_no_page_could_open_is_refused(route, kwargs, why):
 
 @pytest.mark.parametrize("section", ["1", "home", "days", "today", "notes", "dates", "justus"])
 def test_a_beloved_notice_opens_the_section_it_is_about(section):
-    got = link("chat", chat="abc", beloved=section)
-    assert got["href"] == f"/family?chat=abc&beloved={section}"
+    got = link("beloved", section=section)
+    assert got["href"] == f"/beloved?section={section}"
     assert got["guard"] == "beloved"
-    assert link_from_href(got["href"])["query"]["beloved"] == section
+    assert link_from_href(got["href"])["query"]["section"] == section
 
 
 def test_a_beloved_notice_still_reads_as_the_plain_page():
-    # ``beloved=1`` was the only value before sections existed, and it must keep meaning "the page".
-    assert link("chat", chat="abc", beloved=1)["href"] == "/family?chat=abc&beloved=1"
+    # ``section=1`` was the only value before sections existed, and it must keep meaning "the page".
+    assert link("beloved", section=1)["href"] == "/beloved?section=1"
+
+
+def test_an_old_beloved_notice_on_the_chat_link_still_reads():
+    # Beloved lived inside the private chat once: those addresses must keep
+    # parsing (the app redirects them to the standalone page), never fail.
+    got = link("chat", chat="abc", beloved="notes")
+    assert got["href"] == "/family?chat=abc&beloved=notes"
+    assert got["guard"] == "beloved"
+    assert link_from_href(got["href"])["route"] == "chat"
 
 
 def test_a_beloved_section_no_page_shows_is_refused():
-    with pytest.raises(LinkError, match="'beloved' must be one of"):
-        link("chat", chat="abc", beloved="recipes")
+    with pytest.raises(LinkError, match="'section' must be one of"):
+        link("beloved", section="recipes")
 
 
 def test_stricter_pages_carry_their_guard():
     assert link("admin", section="ops", mission=7)["guard"] == "admin"
+    assert link("beloved")["guard"] == "beloved"
     assert link("chat", chat="t", beloved=1)["guard"] == "beloved"
     assert link("chat", chat="t", private=1)["guard"] == "private_chat"
     assert link("chat", chat="t")["guard"] == "member"
@@ -216,6 +226,7 @@ def test_a_bible_reminder_opens_the_chapter_at_its_verse():
 def test_old_addresses_are_read_into_links():
     assert link_from_href("/family")["route"] == "family"
     assert link_from_href("/family?chat=abc")["route"] == "chat"
+    assert link_from_href("/beloved?section=notes")["route"] == "beloved"
     assert link_from_href("/family?tab=create")["route"] == "family"
     assert link_from_href("/admin/ops")["guard"] == "admin"
     for bad in ("https://example.com", "//evil", "/health", "/family?tab=secret", "/admin/root"):

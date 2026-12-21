@@ -97,14 +97,17 @@ export function belovedShortcutId(token: string): string {
 }
 
 /**
- * The private chat's Beloved shortcut: the spouse's picture, named "Beloved"
- * (nothing more on the home screen), and the page a heart's notice opens.
+ * The Beloved shortcut: the spouse's picture, named "Beloved" (nothing more on
+ * the home screen), and the page a heart's notice opens. Beloved is its own
+ * app now, so the shortcut opens that page directly and the page finds the
+ * couple's chat itself; the id stays keyed to the chat so a removed chat
+ * still greys its shortcut out.
  */
 export function belovedShortcutRequest(target: ChatShortcutTarget, icon?: string | null): ChatShortcutRequest {
   return {
     ...chatShortcutRequest(target, icon),
     id: belovedShortcutId(target.token),
     label: 'Beloved',
-    path: `${chatShortcutPath(target.token)}&beloved=1`,
+    path: '/beloved',
   };
 }

@@ -433,7 +433,7 @@ async def check_once(client, *, identity: str, secret: str, now: float | None = 
 async def _send(token: str, user: str, body: str, *, client, secret: str,
                 tag: str | None = None, beloved: str | int = 1) -> bool:
     """One content-free Beloved notification to one spouse."""
-    target = notify.link("chat", chat=token, beloved=beloved)
+    target = notify.link("beloved", section=beloved)
     payload = notify.notice(
         user, "nudge", "Beloved", body,
         sender="gateway.beloved_encouragements",

@@ -4,7 +4,7 @@ import { roomOfflineMessages } from '../../lib/offlineChat';
 import { OfflineChatNotice, OfflineRoomComposer, OfflineRoomMessages } from './OfflineRoom';
 import { useOfflineChat } from './useOfflineChat';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Capacitor } from '@capacitor/core';
 import ChatNotify from '../../plugins/chatNotify';
 import { useKeyboardSafeHeight } from '../../lib/useKeyboardSafeHeight';
@@ -17,7 +17,6 @@ import type { ExecutionResponse } from '../../types/api';
 import { useConversationSendAs } from './sendAsPref';
 import ConversationList from './ConversationList';
 import ConversationInfo from './ConversationInfo';
-import { canSeeBeloved } from '../../lib/beloved/access';
 import NewChatSheet from './NewChatSheet';
 import NewPrivateChatSheet from './NewPrivateChatSheet';
 import { OpenPrivateBackup } from './PrivateChatBackup';
@@ -27,7 +26,7 @@ import { privatePreviewPlugin } from '../../plugins/privatePreview';
 import { forgetLockAfter, lockNow } from '../../lib/privateChatSession';
 import { errorText, mayUsePrivateChat } from './privateChatModel';
 import { chatShortcutPlugin, chatShortcutSupported } from '../../plugins/chatShortcut';
-import { CHAT_SHORTCUT_GONE, belovedShortcutId, belovedShortcutRequest, chatShortcutId, chatShortcutRequest, chatShortcutTarget, type ChatShortcutTarget } from './chatShortcut';
+import { CHAT_SHORTCUT_GONE, belovedShortcutId, chatShortcutId, chatShortcutRequest, chatShortcutTarget, type ChatShortcutTarget } from './chatShortcut';
 import { avatarIconPng } from '../../lib/avatarIcon';
 import ConversationAvatar from './ConversationAvatar';
 import VerseBanner from './VerseBanner';
@@ -263,7 +262,7 @@ export default function ChatPanel({ className = '', onOpenTab }: ChatPanelProps)
     ? chatShortcutTarget({ conversation: activeConversation, people, privateInfo, mayUsePrivate: mayUsePrivateChat(me) })
     : null;
   const addToHome = useMutation({
-    mutationFn: async ({ target, beloved = false }: { target: ChatShortcutTarget; beloved?: boolean }) => {
+    mutationFn: async ({ target }: { target: ChatShortcutTarget }) => {
       const plugin = chatShortcutPlugin();
       if (!plugin) throw new Error('Home screen shortcuts need the Jarvis app');
       // The same cached picture the chat draws (fetched now if it never was).
@@ -274,7 +273,7 @@ export default function ChatPanel({ className = '', onOpenTab }: ChatPanelProps)
           staleTime: Infinity,
         }),
       );
-      return plugin.pin(beloved ? belovedShortcutRequest(target, icon) : chatShortcutRequest(target, icon));
+      return plugin.pin(chatShortcutRequest(target, icon));
     },
     onSuccess: (result) => {
       if (result.updated) toast.success('Home screen shortcut updated');
@@ -285,16 +284,16 @@ export default function ChatPanel({ className = '', onOpenTab }: ChatPanelProps)
   });
 
   // Every chat opened is kept on the phone for the launcher's widget list ("Jarvis chat")
-  // and the long-press list on the Jarvis icon; the private chat also offers Beloved.
+  // and the long-press list on the Jarvis icon. Beloved is its own app now
+  // (/beloved) and offers its own home-screen shortcut from inside the page.
   const offerTarget = chatShortcutPlugin()
     ? chatShortcutTarget({ conversation: activeConversation, people, privateInfo, mayUsePrivate: mayUsePrivateChat(me) })
     : null;
-  const offerBeloved = Boolean(activeConversation?.private && canSeeBeloved(me, privateInfo));
   const offered = useRef(new Set<string>());
   useEffect(() => {
     const plugin = chatShortcutPlugin();
     if (!plugin?.offer || !offerTarget) return;
-    const key = `${offerTarget.token}:${offerTarget.label}:${offerTarget.avatar ?? ''}:${offerBeloved}`;
+    const key = `${offerTarget.token}:${offerTarget.label}:${offerTarget.avatar ?? ''}`;
     if (offered.current.has(key)) return;
     offered.current.add(key);
     const target = offerTarget;
@@ -307,11 +306,10 @@ export default function ChatPanel({ className = '', onOpenTab }: ChatPanelProps)
         }),
       ).catch(() => null);
       await plugin.offer?.(chatShortcutRequest(target, icon));
-      if (offerBeloved) await plugin.offer?.(belovedShortcutRequest(target, icon));
     })().catch(() => {
       // An older APK, or no room: nothing to offer.
     });
-  }, [offerTarget, offerBeloved, queryClient]);
+  }, [offerTarget, queryClient]);
 
   const [sendAs, setSendAs] = useConversationSendAs(isAdmin, activeToken);
   const asUser = sendAs === 'admin' ? ('admin' as const) : undefined;
@@ -484,21 +482,28 @@ export default function ChatPanel({ className = '', onOpenTab }: ChatPanelProps)
   const [chatFocus, setChatFocus] = useState(0);
   // The conversation a link asked for, until a list fetched after it says whether it still exists.
   const [linked, setLinked] = useState<{ token: string; at: number } | null>(null);
+  const navigate = useNavigate();
   useEffect(() => {
     if (!linkedToken) return;
-    // Read before the parameter is dropped: a link that also names a Beloved
-    // section is a notice for that page, not a request for the chat itself.
-    const asksBeloved = Boolean(searchParams.get('beloved'));
+    // An old Beloved notice or shortcut (`/family?chat=<token>&beloved=<section>`,
+    // made before Beloved was its own app) asks for Beloved, not for the chat:
+    // the standalone page finds the couple's chat itself. `private=1` is the
+    // chat asking for itself, and it wins over everything else on the address.
+    const askedSection = searchParams.get('beloved');
+    if (askedSection && searchParams.get('private') !== '1') {
+      navigate(`/beloved?section=${encodeURIComponent(askedSection)}`, { replace: true });
+      return;
+    }
     // eslint-disable-next-line react-hooks/set-state-in-effect -- following the link
     setSelectedToken(linkedToken);
-    if (!asksBeloved) setChatFocus((n) => n + 1);
+    setChatFocus((n) => n + 1);
     setLinked({ token: linkedToken, at: Date.now() });
     setMobileView('thread');
     setSearchParams((params) => {
       params.delete('chat');
       return params;
     }, { replace: true });
-  }, [linkedToken, searchParams, setSearchParams]);
+  }, [linkedToken, searchParams, setSearchParams, navigate]);
 
   // A link (a home-screen shortcut, an old notification) to a conversation that is
   // gone, or that this account cannot see any more: back to the list with a word,
@@ -999,11 +1004,6 @@ export default function ChatPanel({ className = '', onOpenTab }: ChatPanelProps)
               onUnlockedChange={setPrivateUnlocked}
               onChanged={() => refreshThread(activeToken)}
               focusSeq={chatFocus}
-              onAddBelovedToHome={
-                shortcutTarget && shortcutTarget.token === activeToken
-                  ? () => addToHome.mutate({ target: shortcutTarget, beloved: true })
-                  : undefined
-              }
             />
           ) : null
         ) : (
@@ -1251,9 +1251,6 @@ export default function ChatPanel({ className = '', onOpenTab }: ChatPanelProps)
               ? {
                   onAdd: () => addToHome.mutate({ target: shortcutTarget }),
                   busy: addToHome.isPending,
-                  onAddBeloved: activeConversation.private && canSeeBeloved(me, privateInfo)
-                    ? () => addToHome.mutate({ target: shortcutTarget, beloved: true })
-                    : undefined,
                 }
               : undefined
           }

@@ -107,9 +107,9 @@ export default function BelovedPage({
     let live = true;
     // One list for the phone (each sync replaces the last): "Just us" first, always generic, then the special days.
     const now = Date.now();
-    const special = planReminders(days, now, reminderDetails(), `/family?chat=${encodeURIComponent(token)}&beloved=days`);
+    const special = planReminders(days, now, reminderDetails(), '/beloved?section=days');
     const list = [
-      ...planPrivateReminders(data.view, now, localToday(), nudge, `/family?chat=${encodeURIComponent(token)}&beloved=justus`),
+      ...planPrivateReminders(data.view, now, localToday(), nudge, '/beloved?section=justus'),
       ...special,
     ];
     void syncReminders(list).then((state) => {
@@ -143,12 +143,12 @@ export default function BelovedPage({
       {...noSave}
     >
       <div className="flex shrink-0 items-center gap-2 border-b border-rose-300/10 px-2 pb-1 pt-[max(0.5rem,var(--safe-top))]">
-        {/* Back to the chat, in words as well as an arrow: the X it replaced
-            read as "dismiss this panel", and people looked for Chat instead. */}
-        <button type="button" onClick={onClose} aria-label="Back to Private Chat" data-testid="beloved-back"
+        {/* Back out of Beloved, in words as well as an arrow: the X it replaced
+            read as "dismiss this panel", and people looked for a way back. */}
+        <button type="button" onClick={onClose} aria-label="Back" data-testid="beloved-back"
           className="flex h-11 shrink-0 items-center gap-1 rounded-xl px-2 text-slate-200 hover:bg-white/10">
           <ArrowLeft size={20} />
-          <span className="text-sm font-semibold">Chat</span>
+          <span className="text-sm font-semibold">Back</span>
         </button>
         <h2 className="flex min-w-0 flex-1 items-center gap-1.5 truncate font-serif text-lg font-semibold text-rose-100">
           <Lily size={18} className="shrink-0 text-rose-200" /> Beloved
