@@ -388,7 +388,7 @@ export default function RavenOpsPanel() {
                     <p className="text-xs text-slate-400 line-clamp-2">{plan.brief}</p>
                     <p className="text-xs sm:text-[10px] text-slate-500 mt-1">
                       Created {new Date((plan.created_at || 0) * 1000).toLocaleString()} by {plan.created_by || 'admin'}
-                      {plan.confirmed_by ? ` · Confirmed by ${plan.confirmed_by}` : ''}
+                      {plan.confirmed_by ? ` - Confirmed by ${plan.confirmed_by}` : ''}
                     </p>
                   </button>
 
@@ -412,7 +412,7 @@ export default function RavenOpsPanel() {
                           <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
                             {(plan.discussion || []).map((m) => (
                               <div key={m.id} className="rounded-lg bg-black/20 border border-white/5 px-3 py-2">
-                                <p className="text-[10px] text-slate-500">{m.author} · {m.kind} · {new Date((m.created_at || 0) * 1000).toLocaleString()}</p>
+                                <p className="text-[10px] text-slate-500">{m.author} - {m.kind} - {new Date((m.created_at || 0) * 1000).toLocaleString()}</p>
                                 <p className="text-xs text-slate-200 whitespace-pre-wrap break-words">{m.content}</p>
                               </div>
                             ))}
