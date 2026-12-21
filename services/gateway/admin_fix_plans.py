@@ -59,6 +59,11 @@ MISSION_STATUS_TO_PLAN_STATUS = {
     "dismissed": "failed",
 }
 
+#: Raven mission statuses that are final. A plan cancel must never overwrite a
+#: mission in one of these with "failed" - that would destroy the mission's
+#: result. These are exactly the mission statuses that map to a terminal plan.
+MISSION_TERMINAL_STATUSES = {"completed", "failed", "killed", "cancelled", "dismissed"}
+
 
 class PlanBusy(Exception):
     """The plan is mid-dispatch (or the CAS kept losing); retry later."""

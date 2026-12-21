@@ -576,6 +576,196 @@ async def test_route_cancel_unstarted_plan_touches_no_mission(fake_redis, monkey
     assert (await plans.get_plan(plan["id"]))["status"] == "cancelled"
 
 
+# ------------------------------------- terminal-mission guard on cancel stop
+
+
+@pytest.mark.asyncio
+async def test_stop_mission_for_cancel_noops_when_mission_already_terminal(fake_redis, monkeypatch):
+    """A plan can still record queued/running while its mission already
+    completed (the completion hook has not reconciled yet). Cancelling the
+    plan must NOT purge or overwrite the terminal mission - safe no-op."""
+    import services.gateway.main as gateway_main
+    from services.gateway import admin_fix_plan_routes as routes
+
+    async def completed(_mission_id):
+        return "completed"
+
+    monkeypatch.setattr(routes, "_fetch_mission_status", completed)
+
+    purge_calls = []
+
+    async def fake_purge(mission_id):
+        purge_calls.append(mission_id)
+        return 0
+
+    monkeypatch.setattr(gateway_main, "_purge_mission_attempt", fake_purge)
+
+    assert await routes._stop_mission_for_cancel(55) == 0
+    # Nothing purged, nothing written: the completed mission is untouched.
+    assert purge_calls == []
+
+
+@pytest.mark.asyncio
+async def test_stop_mission_for_cancel_fails_closed_when_status_unreadable(fake_redis, monkeypatch):
+    """Without a readable status we cannot prove the mission is terminal, so
+    the cancel fails closed instead of overwriting blindly."""
+    import services.gateway.main as gateway_main
+    from services.gateway import admin_fix_plan_routes as routes
+
+    async def unreadable(_mission_id):
+        return None
+
+    monkeypatch.setattr(routes, "_fetch_mission_status", unreadable)
+
+    purge_calls = []
+
+    async def fake_purge(mission_id):
+        purge_calls.append(mission_id)
+        return 0
+
+    monkeypatch.setattr(gateway_main, "_purge_mission_attempt", fake_purge)
+
+    with pytest.raises(RuntimeError):
+        await routes._stop_mission_for_cancel(55)
+    assert purge_calls == []
+
+
+@pytest.mark.asyncio
+async def test_stop_mission_for_cancel_stops_active_mission_conditionally(fake_redis, monkeypatch):
+    """An active mission is purged, then finalized through the conditional
+    transition endpoint (from the status we read), never an unconditional
+    status overwrite."""
+    import services.gateway.main as gateway_main
+    from services.gateway import admin_fix_plan_routes as routes
+
+    async def running(_mission_id):
+        return "running"
+
+    monkeypatch.setattr(routes, "_fetch_mission_status", running)
+
+    writes = []
+
+    class FakeResp:
+        def __init__(self, status=200):
+            self.status = status
+
+    class FakeClient:
+        async def post(self, url, json=None, headers=None):
+            writes.append(("POST", url, json))
+            return FakeResp(200)
+
+        async def patch(self, url, json=None, headers=None):
+            writes.append(("PATCH", url, json))
+            return FakeResp(200)
+
+    def fake_get_http_client():
+        return FakeClient()
+
+    monkeypatch.setattr(gateway_main, "get_http_client", fake_get_http_client)
+
+    purge_calls = []
+
+    async def fake_purge(mission_id):
+        purge_calls.append(mission_id)
+        return 2
+
+    monkeypatch.setattr(gateway_main, "_purge_mission_attempt", fake_purge)
+
+    dropped = await routes._stop_mission_for_cancel(55)
+    assert dropped == 2
+    assert purge_calls == [55]
+    # The status write is conditional on the status we read: no clobber race.
+    transitions = [w for w in writes if w[0] == "POST" and w[1].endswith("/transition")]
+    assert transitions == [("POST", transitions[0][1], {"from_status": "running", "to_status": "failed"})]
+    # The operator-facing reason is attached as a partial write (no status).
+    patches = [w for w in writes if w[0] == "PATCH"]
+    assert len(patches) == 1
+    assert "status" not in (patches[0][2] or {})
+
+
+@pytest.mark.asyncio
+async def test_stop_mission_for_cancel_treats_mid_cancel_completion_as_noop(fake_redis, monkeypatch):
+    """Race: the mission completes between the status read and the finalize.
+    The conditional transition 409s, the re-read shows a terminal mission, and
+    the stop is a no-op success instead of an overwrite."""
+    import services.gateway.main as gateway_main
+    from services.gateway import admin_fix_plan_routes as routes
+
+    statuses = ["running", "completed"]
+
+    async def flaky_status(_mission_id):
+        return statuses.pop(0)
+
+    monkeypatch.setattr(routes, "_fetch_mission_status", flaky_status)
+
+    class FakeResp:
+        def __init__(self, status):
+            self.status = status
+
+    class FakeClient:
+        async def post(self, url, json=None, headers=None):
+            return FakeResp(409)  # mission moved under us
+
+        async def patch(self, url, json=None, headers=None):
+            raise AssertionError("must not PATCH a mission that completed mid-cancel")
+
+    def fake_get_http_client():
+        return FakeClient()
+
+    monkeypatch.setattr(gateway_main, "get_http_client", fake_get_http_client)
+
+    async def fake_purge(mission_id):
+        return 0
+
+    monkeypatch.setattr(gateway_main, "_purge_mission_attempt", fake_purge)
+
+    # No-op success: the mission reached a terminal state on its own.
+    assert await routes._stop_mission_for_cancel(55) == 0
+
+
+@pytest.mark.asyncio
+async def test_route_cancel_does_not_overwrite_completed_mission(fake_redis, monkeypatch):
+    """Reviewer scenario end to end: the plan still records queued while the
+    mission already completed. Cancelling the plan succeeds and leaves the
+    completed mission exactly as it is."""
+    import services.gateway.main as gateway_main
+    from services.gateway import admin_fix_plan_routes as routes
+
+    async def _admin(request):
+        return "admin1", {"user": "admin1", "is_admin": True}
+
+    monkeypatch.setattr(routes, "_admin", _admin)
+
+    async def completed(_mission_id):
+        return "completed"
+
+    monkeypatch.setattr(routes, "_fetch_mission_status", completed)
+
+    purge_calls = []
+
+    async def fake_purge(mission_id):
+        purge_calls.append(mission_id)
+        return 0
+
+    monkeypatch.setattr(gateway_main, "_purge_mission_attempt", fake_purge)
+
+    plan = await plans.create_plan(
+        brief="Fix geo", actor="admin1", source={"type": "proposed_fix", "mission_id": 55}
+    )
+    await plans.claim_for_dispatch(plan_id=plan["id"], actor="admin1", mission_id=55)
+    await plans.mark_execution(plan_id=plan["id"], actor="admin1", state="queued", mission_id=55)
+
+    class Req:
+        async def json(self):
+            return {}
+
+    result = await routes.cancel_fix_plan(plan["id"], Req())
+    assert result["status"] == "cancelled"
+    # The completed mission was neither purged nor overwritten.
+    assert purge_calls == []
+    assert (await plans.get_plan(plan["id"]))["status"] == "cancelled"
+
+
 # ------------------------------------------- double-dispatch guards on confirm
 
 
