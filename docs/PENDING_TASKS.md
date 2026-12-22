@@ -330,8 +330,10 @@ existing Nextcloud private calendars need migration.
   shared subscriptions, cache policy/quality/storage/quota, legal/terms
   posture, kids/Guardian policy, notifications, and phone offline downloads.
   Owner: new `video` service + gateway + execution + ui.
-- `@Jarvis steps` chat command (health steps in chat; `docs/ACHIEVEMENTS.md`
-  open item). Depends on: nothing. Owner: execution + health.
+- `@Jarvis steps` chat command: **Shipped (2026-12-22):** fast-path
+  `@Jarvis steps` / `@Jarvis steps @user` command in `services/execution/handlers/talk.py`
+  and `services/gateway/background_worker.py` answering from geo activity
+  summaries and goals (consent-gated for other users).
 - veg-servings challenge kind (`services/health/challenges.py` KINDS). Owner:
   health.
 - Household meeting mode: agenda card in family hub (game-night scheduler
