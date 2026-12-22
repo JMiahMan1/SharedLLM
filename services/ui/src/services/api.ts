@@ -42,6 +42,10 @@ import type {
   BelovedStudySourcesUpdate,
   BelovedTodayStudy,
   CalibreBooksResponse,
+  BelovedMilestone,
+  BelovedMilestonesResponse,
+  BelovedMilestoneCreate,
+  BelovedMilestoneUpdate,
 } from '../lib/beloved/studies';
 import type {
   BelovedActivityEntry,
@@ -5678,6 +5682,29 @@ export const api = {
   async setBelovedCycleSupportStatus(optedIn: boolean): Promise<{ available: boolean; role?: string; token?: string; opted_in?: boolean }> {
     const resp = await apiClient.put('/api/beloved/cycle-support-status', { opted_in: optedIn });
     return resp.data;
+  },
+
+  /** Get the couple's anniversary/special-day milestones (server-side timeline). */
+  async getBelovedMilestones(token: string): Promise<BelovedMilestonesResponse> {
+    const resp = await apiClient.get(`/api/private-chat/chats/${encodeURIComponent(token)}/beloved/milestones`);
+    return resp.data;
+  },
+
+  /** Add a new anniversary/special-day milestone. */
+  async addBelovedMilestone(token: string, body: BelovedMilestoneCreate): Promise<BelovedMilestone> {
+    const resp = await apiClient.post(`/api/private-chat/chats/${encodeURIComponent(token)}/beloved/milestones`, body);
+    return resp.data;
+  },
+
+  /** Update a milestone. */
+  async updateBelovedMilestone(token: string, id: string, body: BelovedMilestoneUpdate): Promise<BelovedMilestone> {
+    const resp = await apiClient.put(`/api/private-chat/chats/${encodeURIComponent(token)}/beloved/milestones/${encodeURIComponent(id)}`, body);
+    return resp.data;
+  },
+
+  /** Delete a milestone. */
+  async deleteBelovedMilestone(token: string, id: string): Promise<void> {
+    await apiClient.delete(`/api/private-chat/chats/${encodeURIComponent(token)}/beloved/milestones/${encodeURIComponent(id)}`);
   },
 
   /** A chat attachment's bytes (or its thumbnail), fetched as the caller. */
