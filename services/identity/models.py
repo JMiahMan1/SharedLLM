@@ -81,6 +81,9 @@ class User(SQLModel, table=True):  # type: ignore
     # "preset:<id>" for a built-in picture, "upload:<version>" for a photo kept
     # in UserAvatarImage, or empty for initials.
     avatar: str | None = None
+    # Selected assistant persona/character mode (e.g. "jarvis", "balaams-donkey", "jonahs-whale").
+    # None or empty means the default household persona (assistant_persona setting).
+    persona: str | None = None
     # The family chat conversation (Talk token) opened on launch.
     chat_default_token: str | None = None
     # The ntfy topic this person's Jarvis notices go to (docs/PUSH.md):
