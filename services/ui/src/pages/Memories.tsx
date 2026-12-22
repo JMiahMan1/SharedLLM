@@ -115,12 +115,12 @@ export default function Memories() {
   );
 
   const limit = 200;
-  const messagesQuery = useQuery<unknown, Error, TalkMessage[]>({
+  const messagesQuery = useQuery<{ detail?: unknown }, Error, TalkMessage[]>({
     queryKey: ['talk-messages', token, limit],
     queryFn: async () => {
-      const response = await api.getPrivateMessages(token, limit);
-      if ((response as { status?: string }).status === 'FAILURE') {
-        throw new Error((response as { message?: string }).message || 'Could not load messages');
+      const response = (await api.getPrivateMessages(token, limit)) as { status?: string; message?: string; detail?: unknown };
+      if (response.status === 'FAILURE') {
+        throw new Error(response.message || 'Could not load messages');
       }
       return response;
     },
