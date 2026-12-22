@@ -260,9 +260,9 @@ export default function Beloved() {
           names={Object.fromEntries(partners.map((p) => [p.username, p.display_name]))}
           me={user?.username}
           onBack={() => setShowBackup(false)}
-          onClose={back}
+          // The sheet also closes itself after a restore: stay here, where the restored chat appears.
+          onClose={() => setShowBackup(false)}
           onRestored={() => {
-            setShowBackup(false);
             void queryClient.invalidateQueries({ queryKey: ['private-chat', 'status'] });
           }}
         />
