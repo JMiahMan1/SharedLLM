@@ -774,7 +774,7 @@ class TalkRequest(BaseRequest):
     card_stars: int | None = None
     card_stats: list[dict] | None = Field(None, description="[{label, value}] tiles on the card")
     game_command: str | None = Field(None, description="start | answer | flip | stop | peek")
-    game_kind: str | None = Field(None, description="trivia | memory | bible | draw")
+    game_kind: str | None = Field(None, description="trivia | memory | bible | draw | story")
     game_words: str | None = None
     participants: list[str] | None = Field(None, description="create_group: Nextcloud user ids to invite")
     attendee_id: int | None = Field(None, description="remove_participant: the attendee to remove")
