@@ -98,6 +98,8 @@ interface PrivateChatThreadProps {
    * selected and nothing about the address changes.
    */
   focusSeq?: number;
+  /** True when rendered inside BelovedPage's own Chat tab so the toolbar does not nest another Beloved modal. */
+  embeddedInBeloved?: boolean;
 }
 
 type Opened = PrivatePayload | 'unreadable';
@@ -121,6 +123,7 @@ export default function PrivateChatThread({
   onChanged,
   onAddBelovedToHome,
   focusSeq,
+  embeddedInBeloved,
 }: PrivateChatThreadProps) {
   // One vault per chat in this app's memory: it outlives this screen by this
   // device's lock setting (privateChatSession), never the app.
@@ -224,6 +227,7 @@ export default function PrivateChatThread({
       onChanged={onChanged}
       onAddBelovedToHome={onAddBelovedToHome}
       focusSeq={focusSeq}
+      embeddedInBeloved={embeddedInBeloved}
     />
   );
 }
@@ -406,6 +410,8 @@ interface UnlockedChatProps {
   onAddBelovedToHome?: () => void;
   /** See {@link PrivateChatThreadProps.focusSeq}. */
   focusSeq?: number;
+  /** True when rendered inside BelovedPage's own Chat tab so the toolbar does not nest another Beloved modal. */
+  embeddedInBeloved?: boolean;
 }
 
 /** How long a picture is held to start picking pictures for the gallery. */
@@ -424,7 +430,7 @@ function tooLarge(error: unknown): boolean {
   return (error as { response?: { status?: number } } | null)?.response?.status === 413;
 }
 
-function UnlockedChat({ partnerName, partner, token, conversation, messages, opened, myActorIds, vault, secure, belovedAllowed, storage, onChanged, onAddBelovedToHome, focusSeq }: UnlockedChatProps) {
+function UnlockedChat({ partnerName, partner, token, conversation, messages, opened, myActorIds, vault, secure, belovedAllowed, storage, onChanged, onAddBelovedToHome, focusSeq, embeddedInBeloved }: UnlockedChatProps) {
   const queryClient = useQueryClient();
   const [securityOpen, setSecurityOpen] = useState(false);
   // The in-app camera: a photo, or a video clip (the two share one button and switch modes).
@@ -1228,7 +1234,7 @@ function UnlockedChat({ partnerName, partner, token, conversation, messages, ope
             <span className="hidden sm:inline">{nudgeSent ? 'Nudged' : 'Nudge'}</span>
           </button>
         )}
-        {belovedAllowed && (
+        {belovedAllowed && !embeddedInBeloved && (
           <button
             type="button"
             onClick={() => setBeloved(true)}

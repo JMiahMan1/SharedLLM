@@ -1096,6 +1096,40 @@ def test_every_category_is_a_folder_the_notes_page_lists(category, folder):
     assert note_handler._category_dir(category) == folder
 
 
+# --- Medication / visit notes: the notes-service template serves health notes ---
+
+async def test_a_medication_note_can_be_created(provider, monkeypatch):
+    import services.execution.http_client as http_client
+
+    async def fake_request(method, url, data=None, **kwargs):
+        return {"status_code": 201, "text": ""}
+
+    monkeypatch.setattr(http_client, "request", fake_request)
+
+    result = await note_handler.handle_note(
+        request("create", title="Morning lisinopril", category="Medication",
+                content="Take lisinopril 10 mg each morning.")
+    )
+    assert result.status == "SUCCESS"
+    assert result.detail["path"] == "Notes/Medication/Morning-lisinopril.md"
+
+
+async def test_a_visit_note_can_be_created(provider, monkeypatch):
+    import services.execution.http_client as http_client
+
+    async def fake_request(method, url, data=None, **kwargs):
+        return {"status_code": 201, "text": ""}
+
+    monkeypatch.setattr(http_client, "request", fake_request)
+
+    result = await note_handler.handle_note(
+        request("create", title="Dentist checkup", category="Visit",
+                content="Dentist at 2 pm on Tuesday.")
+    )
+    assert result.status == "SUCCESS"
+    assert result.detail["path"] == "Notes/Visit/Dentist-checkup.md"
+
+
 async def test_a_rename_in_place_moves_the_file_so_its_attachments_stay(provider, monkeypatch):
     import services.execution.http_client as http_client
 

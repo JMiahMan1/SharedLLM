@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from services.gateway import beloved, private_chat
+from services.gateway import beloved, beloved_catalog, private_chat
 from services.gateway.tests.test_private_chat import PEOPLE, SEALED, _as, _create, env  # noqa: F401  (env is a fixture)
 
 TOKEN = "room123abc"
@@ -784,3 +784,147 @@ def test_test_notice_endpoint(couple, monkeypatch):
     assert len(sent) == 1
     assert sent[0]["user"] == "alex"
     assert "Beloved phone reminders are working on your phone." in sent[0]["body"]
+
+
+# --- Shared goals (sealed, couple-only) --------------------------------------
+
+
+def test_shared_goal_is_sealed_couple_only_and_shared(couple):
+    c = couple["client"]
+    resp = _add(couple, "goal")
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["kind"] == "goal"
+    assert body["own"] is True
+
+    # Sealed on disk (envelope only, never readable content).
+    saved = json.loads((couple["root"] / "beloved" / TOKEN / "goal" / f"{body['id']}.json").read_text())
+    assert set(saved) == {"id", "kind", "by", "at", "updated_at", "updated_by", "sealed"}
+    assert saved["kind"] == "goal"
+    assert saved["by"] == "alex"
+    # The sealed envelope is the only content stored (no plaintext fields).
+    assert "sealed" in saved and isinstance(saved["sealed"], str)
+
+    # Both spouses can see it.
+    for user in ("alex", "sam"):
+        got = c.get(BASE, headers=_as(user))
+        assert got.status_code == 200
+        assert any(r["id"] == body["id"] and r["kind"] == "goal" for r in got.json()["records"])
+
+    # Shared: either spouse may update (not author-only).
+    updated = c.put(f"{BASE}/goal/{body['id']}", json={"sealed": _envelope(ct=bytes(50))}, headers=_as("sam"))
+    assert updated.status_code == 200 and updated.json()["own"] is False
+
+    # Either spouse may remove a shared goal.
+    assert c.delete(f"{BASE}/goal/{body['id']}", headers=_as("sam")).status_code == 200
+
+
+@pytest.mark.parametrize("caller", NOT_THE_COUPLE)
+def test_shared_goal_routes_are_404_for_everyone_else(couple, caller):
+    c = couple["client"]
+    goal = _add(couple, "goal").json()["id"]
+    answers = [
+        c.post(f"{BASE}/goal", json={"sealed": _envelope(), "notify": True}, headers=_as(caller)),
+        c.put(f"{BASE}/goal/{goal}", json={"sealed": _envelope()}, headers=_as(caller)),
+        c.delete(f"{BASE}/goal/{goal}", headers=_as(caller)),
+    ]
+    for resp in answers:
+        assert resp.status_code == 404, (caller, resp.status_code, resp.text)
+        assert resp.json()["detail"] == "Not available."
+        assert "beloved" not in resp.text.lower()
+    assert couple["notices"] == []
+
+
+def test_goal_notices_are_content_free_and_only_to_spouse(couple):
+    resp = _add(couple, "goal", user="sam", notify=True)
+    assert resp.status_code == 200 and resp.json()["notified"] is True
+    [notice] = couple["notices"]
+    assert notice["user"] == "alex"
+    assert notice["category"] == "nudge"
+    assert notice["body"] == "Sam shared a goal with you"
+    assert "token" not in notice["data"]
+    assert "Encrypted" not in json.dumps(notice)
+    assert notice["data"].get("beloved") is True
+    assert notice["data"].get("private") is True
+
+
+def test_goal_updated_notice_is_content_free(couple):
+    goal = _add(couple, "goal", user="alex").json()["id"]
+    couple["notices"].clear()
+    resp = couple["client"].put(
+        f"{BASE}/goal/{goal}",
+        json={"sealed": _envelope(ct=bytes(50)), "notify": True},
+        headers=_as("sam"),
+    )
+    assert resp.status_code == 200 and resp.json()["notified"] is True
+    [notice] = couple["notices"]
+    assert notice["user"] == "alex"
+    assert notice["body"] == "Sam updated a shared goal"
+    assert "Encrypted" not in json.dumps(notice)
+
+
+def test_goal_seen_notice(couple):
+    c = couple["client"]
+    resp = c.post(f"{BASE}/seen", json={"what": "goal"}, headers=_as("sam"))
+    assert resp.status_code == 200 and resp.json()["notified"] is True
+    [notice] = couple["notices"]
+    assert notice["user"] == "alex"
+    assert notice["body"] == "Sam looked at your shared goals"
+    assert notice["data"].get("beloved") is True
+
+
+def test_goal_notice_templates_loaded_from_catalog(couple):
+    assert beloved.NOTICES["goal"] == "{name} shared a goal with you"
+    assert beloved.UPDATED_NOTICES["goal"] == "{name} updated a shared goal"
+    assert beloved.NOTICE_INTERVAL_S["goal"] == 30
+    assert beloved.BELOVED_SECTIONS["goal"] == "goals"
+    assert "goal" in beloved.SEEN_WHAT
+
+
+# --- Conflict-repair prompts (curated, couple-only) --------------------------
+
+
+def test_conflict_repair_prompts_are_couple_only_and_generic(couple):
+    c = couple["client"]
+    resp = c.get(f"{BASE}/conflict-repair", headers=_as("alex"))
+    assert resp.status_code == 200, resp.text
+    data = resp.json()
+    assert isinstance(data["prompts"], list)
+    assert len(data["prompts"]) >= 10
+    today = data["today"]
+    assert isinstance(today, dict)
+    assert today["id"]
+    assert today["title"]
+    assert today["prompt"]
+    # Curated/generic only: no sealed envelopes, no personal record fields.
+    for item in data["prompts"]:
+        assert set(item.keys()) == {"id", "title", "prompt"}
+        assert item["prompt"]
+        assert "sealed" not in item
+        assert "by" not in item
+    # Same for both spouses (couple-only access works for both).
+    resp2 = c.get(f"{BASE}/conflict-repair", headers=_as("sam"))
+    assert resp2.status_code == 200
+    assert resp2.json() == data
+
+
+@pytest.mark.parametrize("caller", NOT_THE_COUPLE)
+def test_conflict_repair_prompts_are_404_for_everyone_else(couple, caller):
+    resp = couple["client"].get(f"{BASE}/conflict-repair", headers=_as(caller))
+    assert resp.status_code == 404, (caller, resp.status_code, resp.text)
+    assert resp.json()["detail"] == "Not available."
+    assert "beloved" not in resp.text.lower()
+
+
+def test_conflict_repair_prompt_for_day_is_deterministic(couple):
+    from datetime import date
+
+    one = beloved_catalog.conflict_repair_prompt_for_day(date(2026, 12, 21))
+    two = beloved_catalog.conflict_repair_prompt_for_day(date(2026, 12, 21))
+    other = beloved_catalog.conflict_repair_prompt_for_day(date(2026, 12, 22))
+    assert one == two
+    assert one is not None
+    assert set(one.keys()) == {"id", "title", "prompt"}
+    # Different day can rotate (not required to differ, but must be valid).
+    assert other is not None
+    assert other["prompt"]

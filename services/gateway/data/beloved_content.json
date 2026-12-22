@@ -362,7 +362,8 @@
     "together": "Something from {name} is waiting",
     "profile": "{name} updated your Beloved page",
     "plan": "Something from {name} is waiting",
-    "devotion": "{name} completed today's Beloved Bible study"
+    "devotion": "{name} completed today's Beloved Bible study",
+    "goal": "{name} shared a goal with you"
   },
   "updated_notices": {
     "day": "{name} updated a special day",
@@ -370,6 +371,89 @@
     "together": "Something from {name} is waiting",
     "prayer": "{name} answered a prayer request",
     "idea": "{name} updated a date night idea",
-    "devotion": "{name} answered today's Beloved Bible study"
-  }
+    "devotion": "{name} answered today's Beloved Bible study",
+    "goal": "{name} updated a shared goal"
+  },
+  "conflict_repair_prompts": [
+    {
+      "id": "cr01",
+      "title": "Pause and pray",
+      "prompt": "Before saying more, pause together and ask God for calm hearts and kind words."
+    },
+    {
+      "id": "cr02",
+      "title": "Speak for yourself",
+      "prompt": "Try saying, 'I felt...' and 'I need...' instead of 'You always...' or 'You never...'."
+    },
+    {
+      "id": "cr03",
+      "title": "Listen to understand",
+      "prompt": "Let the other finish. Then repeat back what you heard before you answer."
+    },
+    {
+      "id": "cr04",
+      "title": "Name the real hurt",
+      "prompt": "Gently name what hurt underneath the anger. Often the hurt is fear, sadness, or feeling unseen."
+    },
+    {
+      "id": "cr05",
+      "title": "Take a gentle pause",
+      "prompt": "If voices are rising, agree to a short pause and a time to come back. A pause is not walking away."
+    },
+    {
+      "id": "cr06",
+      "title": "Ask one good question",
+      "prompt": "Ask, 'What do you need from me right now?' Then listen without defending."
+    },
+    {
+      "id": "cr07",
+      "title": "Own your part",
+      "prompt": "Name one thing you could have done better, even if you feel only partly at fault."
+    },
+    {
+      "id": "cr08",
+      "title": "Seek forgiveness clearly",
+      "prompt": "Say, 'I was wrong to... Will you forgive me?' A clear apology opens the door to peace."
+    },
+    {
+      "id": "cr09",
+      "title": "Offer forgiveness freely",
+      "prompt": "When an apology is sincere, answer with grace. Forgiveness is a choice you make together."
+    },
+    {
+      "id": "cr10",
+      "title": "Return to the team",
+      "prompt": "Remind each other: we are on the same side. The problem is the problem, not your spouse."
+    },
+    {
+      "id": "cr11",
+      "title": "Keep it about today",
+      "prompt": "Stay with this one issue. Bringing up old hurts makes it harder to find peace now."
+    },
+    {
+      "id": "cr12",
+      "title": "Use a gentle touch",
+      "prompt": "If it feels right, hold hands while you talk. A gentle touch can soften a hard moment."
+    },
+    {
+      "id": "cr13",
+      "title": "Look for the good",
+      "prompt": "Say one thing you appreciate about your spouse, even in the middle of a hard talk."
+    },
+    {
+      "id": "cr14",
+      "title": "Choose a small next step",
+      "prompt": "Agree on one small thing you will each do differently. Small steps rebuild trust."
+    },
+    {
+      "id": "cr15",
+      "title": "Close with peace",
+      "prompt": "When you are ready, pray together and thank God for each other. End the day in peace."
+    },
+    {
+      "id": "cr16",
+      "title": "Check back later",
+      "prompt": "After things calm down, ask, 'Are we okay now? Is there anything still on your heart?'"
+    }
+  ]
 }

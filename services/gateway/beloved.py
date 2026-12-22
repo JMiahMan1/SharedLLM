@@ -64,7 +64,7 @@ log = logging.getLogger("gateway.beloved")
 router = APIRouter(prefix="/api/private-chat/chats/{token}/beloved")
 
 #: The kinds of record a couple keeps. The kind is not secret (the notices name it); what is in it is.
-KINDS = frozenset({"profile", "day", "note", "heart", "prayer", "devotion", "idea", "together", "plan"})
+KINDS = frozenset({"profile", "day", "note", "heart", "prayer", "devotion", "idea", "together", "plan", "goal"})
 #: Kinds only their author may change or remove (what someone wrote or felt is theirs).
 AUTHOR_ONLY = frozenset({"note", "heart", "devotion", "together"})
 #: One sealed record: room for a long note or prayer, never a picture (those are blobs).
@@ -78,7 +78,7 @@ NOTICES = beloved_catalog.notice_templates()
 UPDATED_NOTICES = beloved_catalog.updated_notice_templates()
 #: One notice per kind per sender in this many seconds; a record sent sooner is kept, just not announced.
 NOTICE_INTERVAL_S = {"heart": 60, "note": 30, "prayer": 30, "idea": 30, "plan": 30,
-                     "day": 30, "together": 30, "profile": 60, "devotion": 60}
+                     "day": 30, "together": 30, "profile": 60, "devotion": 60, "goal": 30}
 
 #: What a spouse may share about their own reading, by ``what``. Never any content.
 SEEN_NOTICES = {
@@ -86,11 +86,12 @@ SEEN_NOTICES = {
     "note": "{name} read your love note",
     "prayer": "{name} read your prayer request",
     "idea": "{name} saw your date night idea",
+    "goal": "{name} looked at your shared goals",
 }
 #: One reading notice per ``what`` per viewer in this many seconds (a page visit makes no notice).
-SEEN_INTERVAL_S = {"gallery": 1800, "note": 600, "prayer": 600, "idea": 600}
+SEEN_INTERVAL_S = {"gallery": 1800, "note": 600, "prayer": 600, "idea": 600, "goal": 600}
 #: A page visit is recorded for encouragements but never announced.
-SEEN_WHAT = frozenset({"gallery", "note", "prayer", "idea", "page"})
+SEEN_WHAT = frozenset({"gallery", "note", "prayer", "idea", "goal", "page"})
 
 #: Activity log: metadata only (what, who, when), the newest this many kept per couple.
 ACTIVITY_KEEP = 200
@@ -528,6 +529,7 @@ BELOVED_SECTIONS = {
     "plan": "justus",
     "profile": "home",
     "devotion": "today",
+    "goal": "goals",
 }
 
 
@@ -1024,6 +1026,22 @@ async def _wife_cycle_support(token: str, wife: str) -> dict[str, Any] | None:
         "confidence": confidence,
         "support": support,
         "gentle_reminder": gentle_reminder,
+    }
+
+
+@router.get("/conflict-repair")
+async def conflict_repair(token: str, request: Request):
+    """Curated conflict-repair prompts for the couple.
+
+    Couple-only (same sealed boundary as every Beloved route): admins and
+    outsiders get the same 404 as a missing chat. The prompts are generic
+    curated content, never personal data and never sealed user content.
+    """
+    await _couple(request, token)
+    today = datetime.now(household_tz.zoneinfo()).date()
+    return {
+        "today": beloved_catalog.conflict_repair_prompt_for_day(today),
+        "prompts": beloved_catalog.conflict_repair_prompts(),
     }
 
 

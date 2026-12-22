@@ -90,7 +90,7 @@ DEVICE_ANCHORS = ("devices-hardware", "devices-light-groups", "devices-duplicate
 HEALTH_TABS = ("today", "fitness", "sleep", "nutrition", "health")
 #: Beloved's sections, as ``/beloved?section=<section>`` opens them. "1" is what
 #: every notice before sections existed carried, and still means "open Beloved".
-BELOVED_SECTIONS = ("1", "home", "days", "today", "notes", "dates", "justus")
+BELOVED_SECTIONS = ("1", "home", "days", "today", "notes", "dates", "goals", "justus")
 # Actual tabs in the UI (services/ui/src/pages/Bible.tsx TAB_IDS):
 # read, today, play, memorize, studies, progress
 # Old values kept so existing links still validate.
