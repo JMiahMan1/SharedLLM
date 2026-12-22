@@ -190,6 +190,17 @@ export default function NativeBridge() {
     };
   }, [native, token]);
 
+  // Stop on the lock screen, in the notification or on another device clears the banner here too.
+  useEffect(() => {
+    if (!native) return;
+    const handle = ChatNotify.addListener('ringEnded', ({ timerId, occurrence }) => {
+      if (timerId) handleRingEnded(timerId, occurrence);
+    });
+    return () => {
+      void handle.then((h) => h.remove()).catch(() => {});
+    };
+  }, [native]);
+
   useEffect(() => {
     if (!native) return;
     const handle = ChatNotify.addListener('open', ({ path }) => {

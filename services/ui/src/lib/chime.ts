@@ -198,13 +198,16 @@ let loopInterval: ReturnType<typeof setInterval> | null = null;
 export interface LoopingAlarmOptions {
   /** The alarm's ordered content labels, spoken/shown between chimes. */
   labels?: string[];
+  /** Which ring this is, so the phone's own ring of it is not doubled. */
+  id?: string;
+  occurrence?: string | null;
   /** How long the alarm rings before it says its labels again. */
   intervalMs?: number;
 }
 
 /** Start a repeating alarm sound in the browser/WebView (and native Android alarm stream when available). */
 export function startLoopingAlarm(sound?: string, emoji?: string, title?: string, options?: LoopingAlarmOptions): void {
-  stopLoopingAlarm();
+  stopWebLoop();
   playTimerSound(sound, emoji);
   const intervalMs = options?.intervalMs && options.intervalMs >= 1000 ? options.intervalMs : 2200;
   let round = 0;
@@ -224,12 +227,17 @@ export function startLoopingAlarm(sound?: string, emoji?: string, title?: string
     .then(({ default: ChatNotify }) => {
       if (typeof ChatNotify?.ringAlarm === 'function') {
         const first = options?.labels?.[0];
+        const known = Boolean(options?.id);
         void ChatNotify.ringAlarm({
+          ...(known ? { id: options?.id, occurrence: options?.occurrence ?? undefined, name: title } : {}),
           title: title ? `⏰ ${title}` : '⏰ Jarvis Alarm',
           body: first
             ? `${first}${options && options.labels && options.labels.length > 1 ? ` (+${options.labels.length - 1} more)` : ''}`
             : title ? `${title} is ringing - tap Stop to silence.` : 'Tap Stop to silence.',
-        }).catch(() => {});
+        })
+          // The phone rings by itself, and goes on when the page is closed.
+          .then((res) => { if (known && res && 'own' in res) stopWebLoop(); })
+          .catch(() => {});
       }
     })
     .catch(() => {});
@@ -249,12 +257,17 @@ async function speakLabels(labels: string[]): Promise<void> {
   }
 }
 
-/** Stop any currently looping browser or native APK alarm. */
-export function stopLoopingAlarm(id?: string, occurrence?: string | null): void {
+/** The page's own sound only; the phone's ring goes on. */
+function stopWebLoop(): void {
   if (loopInterval) {
     clearInterval(loopInterval);
     loopInterval = null;
   }
+}
+
+/** Stop any currently looping browser or native APK alarm. */
+export function stopLoopingAlarm(id?: string, occurrence?: string | null): void {
+  stopWebLoop();
   void import('../plugins/chatNotify')
     .then(({ default: ChatNotify }) => {
       if (typeof ChatNotify?.stopAlarm === 'function') {

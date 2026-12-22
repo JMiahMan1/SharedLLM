@@ -904,6 +904,7 @@ async def notify_timer_done(user: str, timer_data: dict) -> bool:
         extra_data["alarm_labels"] = content_labels(alarm_content)
 
     # Contract fields: occurrence and snooze_minutes (resolved)
+    extra_data["timer_id"] = timer_id
     extra_data["occurrence"] = occurrence
     snooze_min = await snooze_minutes_for(user, timer_data)
     extra_data["snooze_minutes"] = snooze_min
@@ -1450,7 +1451,7 @@ async def handle_timer(req: TimerRequest) -> ExecutionResult:
                 if req.occurrence:
                     # A queued retry of the same press must not make a second timer. Claimed
                     # atomically: two presses at once give one timer.
-                    snooze_key = f"timer_snoozed:{req.again_of}:{req.occurrence}"
+                    snooze_key = f"timer_snoozed:{req.again_of}:{_moment(req.occurrence)}"
                     if not await r.set(snooze_key, timer_id, nx=True, ex=RING_RECORD_TTL_SECONDS):
                         return ExecutionResult(
                             status="SUCCESS", message="Already snoozed.", service="timer_add",
@@ -1667,6 +1668,14 @@ async def handle_timer(req: TimerRequest) -> ExecutionResult:
             ended = target_timer or stopped_timer_data
             if ended is not None:
                 await _end_ring_everywhere(r, ended, occurrence)
+            elif not (req.id or req.title or req.target_device):
+                # "Stop" with no name ends everything that rings for this person.
+                for key in await r.keys("timer_ring:*:latest"):
+                    ring = json.loads(await r.get(key) or "{}")
+                    if ring and _can_stop_or_snooze(ring, user_id, False):
+                        await alarm_loops.mark_stopped(r, str(ring.get("id")), ring.get("occurrence"))
+                        await _end_ring_everywhere(r, ring, ring.get("occurrence"))
+                        await r.delete(key)
 
             if satellite and not ringing and not stop_requested:
                 return ExecutionResult(
@@ -1681,6 +1690,7 @@ async def handle_timer(req: TimerRequest) -> ExecutionResult:
                 service="timer_stop",
                 detail={"stopped_devices": stopped_devs, "ringing": ringing or bool(stopped_devs)},
             )
+
         elif action == "pause":
             user_id = req.user_context.user
             for k, t in await _load_timers(r, user_id, req.user_context.is_admin):
@@ -1844,7 +1854,15 @@ def _fired_key(timer_id: str) -> str:
 
 def _ring_key(timer_id: str, occurrence: str | None) -> str:
     """Key for one ring of a timer; without an occurrence, the timer's latest ring."""
-    return f"timer_ring:{timer_id}:{occurrence or 'latest'}"
+    return f"timer_ring:{timer_id}:{_moment(occurrence) or 'latest'}"
+
+
+def _moment(occurrence: str | None) -> str:
+    """An occurrence as epoch seconds: devices write the same moment as ``Z`` or ``+00:00``."""
+    try:
+        return str(int(datetime.fromisoformat(str(occurrence)).timestamp())) if occurrence else ""
+    except ValueError:
+        return str(occurrence)
 
 
 async def remember_fired_satellite(timer_data: dict) -> None:

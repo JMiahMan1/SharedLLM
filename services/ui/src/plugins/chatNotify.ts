@@ -25,7 +25,7 @@ export interface ChatNotifyPluginInterface {
    */
   removeApp(options: { app: string; token?: string }): Promise<{ removed: number }>;
   /** Ring the phone on the alarm stream (STREAM_ALARM + vibration) until stopped. */
-  ringAlarm(options?: { title?: string; body?: string }): Promise<{ ringing: boolean }>;
+  ringAlarm(options?: { title?: string; body?: string; id?: string; occurrence?: string; name?: string }): Promise<{ ringing: boolean; own?: boolean }>;
   /** Stop an active phone alarm ring. Pass id to stop a specific local timer ring. */
   stopAlarm(options?: { id?: string; occurrence?: string | null }): Promise<{ ringing: boolean }>;
   /** A notification was tapped; `path` is the page to open. */
@@ -37,6 +37,8 @@ export interface ChatNotifyPluginInterface {
    * Absent from older APKs.
    */
   takePendingOpen?(): Promise<{ path?: string }>;
+  /** A timer's ring ended on the lock screen, in its notification or on another device. */
+  addListener(event: 'ringEnded', cb: (data: { timerId: string; occurrence: string }) => void): Promise<PluginListenerHandle>;
   /** A nudge arrived while Jarvis is on screen (APKs from 686). */
   addListener(event: 'nudge', cb: (data: { title: string; body: string; path: string; kind?: string }) => void): Promise<PluginListenerHandle>;
 }
