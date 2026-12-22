@@ -189,7 +189,7 @@ disagree with this map, this map wins.
 | Age-appropriate study depths | Implemented | bible | `study_ask.py` child/teen/adult depths | no dedicated assistant persona/content-boundary layer |
 | Safe-search for video | Implemented | execution | `video_safety.py` (strict for minors/unknown speakers) | — |
 | Homework helper / stories / education | Proposed | — | none found | — |
-| Parent alerts + AI-transparency for kids | Partial | gateway, bible | guardian notices; study-depth framing | family-chat surface for kids' requests is proposed only |
+| Parent alerts for kids' requests | Partial | gateway | guardian notices | family-chat surface for kids' requests is proposed only |
 
 ## 8. Health & wellness
 
