@@ -25,6 +25,7 @@ log = logging.getLogger("homehub.sound_guard")
 ALL_SOUND_EVENTS = frozenset({
     "smoke_or_co_alarm",
     "glass_break",
+    "water_leak",
     "dog_bark",
     "baby_cry",
     "doorbell_or_knock",
@@ -34,6 +35,23 @@ ALL_SOUND_EVENTS = frozenset({
     "water",
     "beeping_appliance",
 })
+
+#: Satellite event names that mean the same thing as one classified sound.
+#: Echo satellites and other sound-event providers do not agree on names: some
+#: report ``smoke_alarm``/``co_alarm`` separately, some report the combined
+#: ``smoke_or_co_alarm``, and water is reported as ``water_leak`` or
+#: ``water_leak_detected``. ``extract_sound_event`` normalizes every alias to
+#: the canonical name in :data:`CLASSIFICATION` so one table decides the
+#: urgency, the announcement and the push.
+EVENT_ALIASES: dict[str, str] = {
+    "smoke_alarm": "smoke_or_co_alarm",
+    "smoke": "smoke_or_co_alarm",
+    "co_alarm": "smoke_or_co_alarm",
+    "carbon_monoxide_alarm": "smoke_or_co_alarm",
+    "glassbreak": "glass_break",
+    "water_leak_detected": "water_leak",
+    "leak": "water_leak",
+}
 
 
 @dataclass(frozen=True)
@@ -53,6 +71,11 @@ class SoundClass:
     push_priority: int | None = None
     push_audience: str = "all"
     flash_rings: bool = False
+    #: Whether an emergency needs a second satellite to corroborate it before
+    #: it alerts. A fire or a break-in is heard by several Echos; a leak is
+    #: often heard by only the one in the room it is flooding, so it alerts on
+    #: the first frame even while someone is home.
+    corroborate: bool = True
 
 
 #: Every sound the guard classifies, and what each one means. Sounds not listed
@@ -64,6 +87,13 @@ CLASSIFICATION: dict[str, SoundClass] = {
     "glass_break": SoundClass(urgency=5, kind="emergency", announce=True, push=True,
                               push_category="family_safety", push_priority=5,
                               push_audience="all", flash_rings=True),
+    # A leaking pipe or a running toilet is a household emergency: it floods
+    # the house overnight, so it bypasses quiet hours like a fire alarm does,
+    # but it is heard by one satellite only and therefore never waits for a
+    # second device to agree.
+    "water_leak": SoundClass(urgency=5, kind="emergency", announce=True, push=True,
+                             push_category="family_safety", push_priority=5,
+                             push_audience="all", flash_rings=True, corroborate=False),
     "baby_cry": SoundClass(urgency=3, kind="routine", announce=True, push=True,
                            push_category="home", push_priority=3, push_audience="parents"),
     "dog_bark": SoundClass(urgency=3, kind="routine", announce=True, push=True,
@@ -145,8 +175,15 @@ def extract_sound_event(entity_id: str, state: Any) -> str | None:
     if low in ("unavailable", "unknown", "none", "off", "on", "idle"):
         return None
     if value not in ALL_SOUND_EVENTS:
-        # allow any recognized by config? keep strict known set
-        return None
+        # Satellites name the same sound differently: normalize the aliases to
+        # the canonical name the classification table knows.
+        normalized = low.replace(" ", "_")
+        canonical = EVENT_ALIASES.get(low) or EVENT_ALIASES.get(normalized)
+        if canonical is None and normalized in ALL_SOUND_EVENTS:
+            canonical = normalized
+        if canonical is None:
+            return None
+        return canonical
     return value
 
 
@@ -270,9 +307,10 @@ class SoundGuard:
         # determine escalation
         escalate = False
         corroborated = len(devices) >= 2
-        if nobody_home or not cfg.require_corroboration_when_home or len(devices) >= 2:
+        needs_corroboration = cfg.require_corroboration_when_home and cls.corroborate
+        if nobody_home or not needs_corroboration or len(devices) >= 2:
             escalate = True
-        # if require_corroboration_when_home and not nobody_home and len<2: not escalate
+        # if require_corroboration_when_home and not nobody_home and len<2 and not cls.corroborate: not escalate
 
         if not escalate:
             return None

@@ -39,6 +39,7 @@ ANNOUNCE_TIMEOUT_S = 15.0
 SOUND_NAMES: dict[str, str] = {
     "smoke_or_co_alarm": "smoke or carbon monoxide alarm",
     "glass_break": "glass breaking",
+    "water_leak": "a water leak",
     "dog_bark": "dog barking",
     "baby_cry": "baby crying",
     "doorbell_or_knock": "a doorbell or knock",
