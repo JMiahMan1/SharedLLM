@@ -8460,28 +8460,40 @@ def _clean_screen_rules(body: dict) -> dict:
     # Allows parents to disable voice features entirely, or allow/block specific features.
     # Features: "commands" (voice commands), "drop_in" (drop-in calls), "announcements",
     # "music" (music playback), "home_control" (home assistant device control).
-    if body.get("voice_features") is not None:
+    if "voice_features" in body:
         vf = body["voice_features"]
-        if not isinstance(vf, dict):
-            raise HTTPException(status_code=422, detail="voice_features must be an object")
-        clean_vf: dict = {}
-        allowed_features = {"commands", "drop_in", "announcements", "music", "home_control"}
-        if vf.get("enabled") is not None:
-            if not isinstance(vf["enabled"], bool):
-                raise HTTPException(status_code=422, detail="voice_features.enabled must be true or false")
-            clean_vf["enabled"] = vf["enabled"]
-        for key in ("allowed", "blocked"):
-            if vf.get(key) is not None:
-                features = vf[key]
-                if not isinstance(features, list) or any(
-                    not isinstance(f, str) or f not in allowed_features for f in features
-                ):
+        # Explicit null clears the voice_features gate (reset to household default)
+        if vf is None:
+            out["voice_features"] = None
+        else:
+            if not isinstance(vf, dict):
+                raise HTTPException(status_code=422, detail="voice_features must be an object")
+            clean_vf: dict = {}
+            allowed_features = {"commands", "drop_in", "announcements", "music", "home_control"}
+            if vf.get("enabled") is not None:
+                if not isinstance(vf["enabled"], bool):
+                    raise HTTPException(status_code=422, detail="voice_features.enabled must be true or false")
+                clean_vf["enabled"] = vf["enabled"]
+            for key in ("allowed", "blocked"):
+                if vf.get(key) is not None:
+                    features = vf[key]
+                    if not isinstance(features, list) or any(
+                        not isinstance(f, str) or f not in allowed_features for f in features
+                    ):
+                        raise HTTPException(
+                            status_code=422,
+                            detail=f"voice_features.{key} must be among {', '.join(sorted(allowed_features))}",
+                        )
+                    clean_vf[key] = list(dict.fromkeys(features))
+            # Reject overlap between allowed and blocked
+            if "allowed" in clean_vf and "blocked" in clean_vf:
+                overlap = set(clean_vf["allowed"]) & set(clean_vf["blocked"])
+                if overlap:
                     raise HTTPException(
                         status_code=422,
-                        detail=f"voice_features.{key} must be among {', '.join(sorted(allowed_features))}",
+                        detail=f"voice_features.allowed and .blocked must not overlap: {', '.join(sorted(overlap))}",
                     )
-                clean_vf[key] = list(dict.fromkeys(features))
-        out["voice_features"] = clean_vf
+            out["voice_features"] = clean_vf
     return out
 
 
