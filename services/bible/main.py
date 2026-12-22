@@ -76,11 +76,16 @@ from services.bible.corpus import CorpusError
 from services.bible.devotionals import registry as devotional_registry
 from services.bible.models import (
     AchievementEarned,
+    BibleEdition,
     BibleVerse,
+    ChildStorySession,
     Devotional,
     GameScore,
+    ImportedBook,
+    ImportedBookChapter,
     ImportRun,
     MemoryVerse,
+    ParentApprovedStorySource,
     PlanEnrollment,
     PlanGroup,
     PlanGroupMember,
@@ -98,11 +103,11 @@ from services.bible.models import (
 )
 from services.bible.providers import ProviderError, ProviderUnavailable
 from services.bible.refs import ReferenceError, format_reference, parse_reference
+from services.common.notice_links import link as _link
 from services.common.notify import family_or_none as _family_or_none
 from services.common.notify import notice as _notice
 from services.common.notify import send as _notify_send
 from services.common.notify import view_action as _view_action
-from services.common.notice_links import link as _link
 from services.common.secrets import secret_matches
 from services.common.sqlite import apply_sqlite_pragmas
 from services.config import (
@@ -118,6 +123,7 @@ from services.config import (
     RAG_SVC_URL,
     TELEMETRY_SVC_URL,
 )
+from services.identity.roles import MINOR_FAMILY_ROLES
 from services.shared.info_endpoint import info_router
 
 log = logging.getLogger(__name__)
@@ -4990,6 +4996,670 @@ from services.common.account_data import account_router as _account_router  # no
 app.include_router(_account_router("bible", _account_export.specs, get_session))
 
 
+# --- Parent-approved stories & homework helper --------------------------------
+# Parent-chosen stories (source set, read-aloud via TTS chain) and homework
+# help (study-ask pattern with parent-selected reading depth + parent visibility;
+# no unsolicited AI disclaimers or gatekeeping).
+
+
+class StorySourceCreate(BaseModel):
+    """Create a parent-approved story source for a child."""
+    child_username: str = Field(..., description="The child this story is for")
+    title: str = Field(..., min_length=1, max_length=100, description="Child-friendly title")
+    source_type: str = Field(..., pattern="^(bible|imported_book)$")
+    # Bible source fields
+    bible_reference: str = Field(default="")
+    bible_version: str = Field(default="")
+    bible_edition: str = Field(default="")
+    # Imported book source fields
+    book_id: int | None = Field(default=None)
+    book_ordinal: int | None = Field(default=None)
+    # Optional reading depth override
+    reading_depth: str | None = Field(default=None, pattern="^(child|teen|adult)$")
+    display_order: int = Field(default=0)
+
+
+class StorySourceUpdate(BaseModel):
+    """Update a parent-approved story source."""
+    title: str | None = Field(default=None, min_length=1, max_length=100)
+    bible_reference: str | None = None
+    bible_version: str | None = None
+    bible_edition: str | None = None
+    book_id: int | None = None
+    book_ordinal: int | None = None
+    reading_depth: str | None = Field(default=None, pattern="^(child|teen|adult)$")
+    is_active: bool | None = None
+    display_order: int | None = None
+
+
+class StorySourceResponse(BaseModel):
+    """A parent-approved story source as returned to parents and children."""
+    id: int
+    parent_username: str
+    child_username: str
+    title: str
+    source_type: str
+    bible_reference: str
+    bible_version: str
+    bible_edition: str
+    book_id: int | None
+    book_ordinal: int | None
+    reading_depth: str | None
+    is_active: bool
+    display_order: int
+    created_at: datetime
+    updated_at: datetime
+
+
+async def _fetch_identity_roster() -> dict[str, dict]:
+    """Fetch the household roster from Identity, keyed by lowercase username."""
+    from services.common.notify import _family_user_rows
+
+    rows = await _family_user_rows(identity=IDENTITY_SVC_URL, secret=INTERNAL_SECRET)
+    if rows is None:
+        raise HTTPException(status_code=503, detail="Identity service unavailable")
+    return {
+        str(row.get("username") or "").strip().lower(): row
+        for row in rows
+        if row.get("username")
+    }
+
+
+def _is_parent_of_child(roster: dict[str, dict], actor_username: str, child: dict) -> bool:
+    """Canonical parent-of-minor check matching Identity's may_view_raw_data rule."""
+    actor_key = actor_username.strip().lower()
+    child_key = str(child.get("username") or "").strip().lower()
+    if not actor_key or actor_key == child_key:
+        return False
+    if (child.get("family_role") or "other") not in MINOR_FAMILY_ROLES:
+        return False
+    actor = roster.get(actor_key)
+    if not actor:
+        return False
+    if actor.get("is_admin") or actor.get("family_role") == "father":
+        return True
+    if actor.get("family_role") == "mother":
+        mother = str(child.get("mother_username") or "").strip().lower()
+        return not mother or mother == actor_key
+    return False
+
+
+async def _require_parent_of_child(parent_username: str, child_username: str) -> dict:
+    """Verify via Identity that parent_username is a parent of minor child_username."""
+    roster = await _fetch_identity_roster()
+    child = roster.get(child_username.strip().lower())
+    if not child:
+        raise HTTPException(status_code=404, detail="Child not found")
+    if (child.get("family_role") or "other") not in MINOR_FAMILY_ROLES:
+        raise HTTPException(status_code=400, detail="Story sources are only for minor children")
+    if not _is_parent_of_child(roster, parent_username, child):
+        raise HTTPException(status_code=403, detail="Only this child's parents can manage their story sources")
+    return child
+
+
+def _default_depth_for_user(user_row: dict | None) -> str:
+    role = (user_row or {}).get("family_role") or "other"
+    if role == "child":
+        return "child"
+    if role == "teen":
+        return "teen"
+    return "adult"
+
+
+@app.post("/story-sources", response_model=StorySourceResponse)
+async def create_story_source(
+    body: StorySourceCreate,
+    session: Session = Depends(get_session),
+    username: str = Query(...),
+):
+    """Create a parent-approved story source for a child. Parent only."""
+    await _require_parent_of_child(username, body.child_username)
+    # Validate Bible source
+    if body.source_type == "bible":
+        if not body.bible_reference or not body.bible_version:
+            raise HTTPException(status_code=422, detail="Bible source requires reference and version")
+        # Verify the reference is valid
+        try:
+            spans = parse_reference(body.bible_reference)
+            _ = corpus.fetch_passage(session, body.bible_version, spans)
+        except (ReferenceError, CorpusError) as exc:
+            raise HTTPException(status_code=422, detail=f"Invalid Bible reference or version: {exc}") from exc
+        if body.bible_edition:
+            edition = session.exec(select(BibleEdition).where(BibleEdition.code == body.bible_edition)).first()
+            if not edition or edition.version_code != body.bible_version:
+                raise HTTPException(status_code=422, detail="Edition does not match version")
+    elif body.source_type == "imported_book":
+        if not body.book_id or not body.book_ordinal:
+            raise HTTPException(status_code=422, detail="Imported book source requires book_id and book_ordinal")
+        book = session.get(ImportedBook, body.book_id)
+        if not book:
+            raise HTTPException(status_code=404, detail="Book not found")
+        chapter = session.exec(
+            select(ImportedBookChapter).where(
+                ImportedBookChapter.book_id == body.book_id,
+                ImportedBookChapter.ordinal == body.book_ordinal,
+            )
+        ).first()
+        if not chapter:
+            raise HTTPException(status_code=404, detail="Book chapter not found")
+    else:
+        raise HTTPException(status_code=422, detail="Unknown source_type")
+
+    source = ParentApprovedStorySource(
+        parent_username=username.strip().lower(),
+        child_username=body.child_username.strip().lower(),
+        title=body.title,
+        source_type=body.source_type,
+        bible_reference=body.bible_reference,
+        bible_version=body.bible_version,
+        bible_edition=body.bible_edition,
+        book_id=body.book_id,
+        book_ordinal=body.book_ordinal,
+        reading_depth=body.reading_depth,
+        is_active=True,
+        display_order=body.display_order,
+    )
+    session.add(source)
+    session.commit()
+    session.refresh(source)
+    return StorySourceResponse(
+        id=source.id,
+        parent_username=source.parent_username,
+        child_username=source.child_username,
+        title=source.title,
+        source_type=source.source_type,
+        bible_reference=source.bible_reference,
+        bible_version=source.bible_version,
+        bible_edition=source.bible_edition,
+        book_id=source.book_id,
+        book_ordinal=source.book_ordinal,
+        reading_depth=source.reading_depth,
+        is_active=source.is_active,
+        display_order=source.display_order,
+        created_at=source.created_at,
+        updated_at=source.updated_at,
+    )
+
+
+@app.get("/story-sources", response_model=list[StorySourceResponse])
+async def list_story_sources(
+    child_username: str = Query(...),
+    active_only: bool = True,
+    session: Session = Depends(get_session),
+    username: str = Query(...),
+):
+    """List story sources for a child. Parents see all (when active_only=false); child sees only active."""
+    roster = await _fetch_identity_roster()
+    child_key = child_username.strip().lower()
+    child = roster.get(child_key)
+    if not child:
+        raise HTTPException(status_code=404, detail="Child not found")
+    is_parent = _is_parent_of_child(roster, username, child)
+    if not is_parent and username.strip().lower() != child_key:
+        raise HTTPException(status_code=403, detail="Only this child or their parents can see story sources")
+
+    query = select(ParentApprovedStorySource).where(
+        ParentApprovedStorySource.child_username == child_key
+    )
+    if not is_parent or active_only:
+        query = query.where(ParentApprovedStorySource.is_active == True)  # noqa: E712
+    query = query.order_by(ParentApprovedStorySource.display_order, ParentApprovedStorySource.id)
+    sources = session.exec(query).all()
+    return [
+        StorySourceResponse(
+            id=s.id,
+            parent_username=s.parent_username,
+            child_username=s.child_username,
+            title=s.title,
+            source_type=s.source_type,
+            bible_reference=s.bible_reference,
+            bible_version=s.bible_version,
+            bible_edition=s.bible_edition,
+            book_id=s.book_id,
+            book_ordinal=s.book_ordinal,
+            reading_depth=s.reading_depth,
+            is_active=s.is_active,
+            display_order=s.display_order,
+            created_at=s.created_at,
+            updated_at=s.updated_at,
+        )
+        for s in sources
+    ]
+
+
+@app.get("/story-sources/{source_id}", response_model=StorySourceResponse)
+async def get_story_source(
+    source_id: int,
+    session: Session = Depends(get_session),
+    username: str = Query(...),
+):
+    """Get a story source. Parents or the child can view."""
+    source = session.get(ParentApprovedStorySource, source_id)
+    if not source:
+        raise HTTPException(status_code=404, detail="Story source not found")
+    roster = await _fetch_identity_roster()
+    child = roster.get(source.child_username)
+    is_parent = bool(child and _is_parent_of_child(roster, username, child))
+    if not is_parent and username.strip().lower() != source.child_username:
+        raise HTTPException(status_code=403, detail="Only this child or their parents can view this story source")
+    if not is_parent and not source.is_active:
+        raise HTTPException(status_code=404, detail="Story source not found")
+    return StorySourceResponse(
+        id=source.id,
+        parent_username=source.parent_username,
+        child_username=source.child_username,
+        title=source.title,
+        source_type=source.source_type,
+        bible_reference=source.bible_reference,
+        bible_version=source.bible_version,
+        bible_edition=source.bible_edition,
+        book_id=source.book_id,
+        book_ordinal=source.book_ordinal,
+        reading_depth=source.reading_depth,
+        is_active=source.is_active,
+        display_order=source.display_order,
+        created_at=source.created_at,
+        updated_at=source.updated_at,
+    )
+
+
+@app.put("/story-sources/{source_id}", response_model=StorySourceResponse)
+async def update_story_source(
+    source_id: int,
+    body: StorySourceUpdate,
+    session: Session = Depends(get_session),
+    username: str = Query(...),
+):
+    """Update a story source. Parent only."""
+    source = session.get(ParentApprovedStorySource, source_id)
+    if not source:
+        raise HTTPException(status_code=404, detail="Story source not found")
+    await _require_parent_of_child(username, source.child_username)
+    # Validate updates (source_type cannot be changed)
+    if source.source_type == "bible":
+        version = body.bible_version or source.bible_version
+        reference = body.bible_reference or source.bible_reference
+        edition = body.bible_edition if body.bible_edition is not None else source.bible_edition
+        if reference and version:
+            try:
+                spans = parse_reference(reference)
+                _ = corpus.fetch_passage(session, version, spans)
+            except (ReferenceError, CorpusError) as exc:
+                raise HTTPException(status_code=422, detail=f"Invalid Bible reference or version: {exc}") from exc
+            if edition:
+                ed = session.exec(select(BibleEdition).where(BibleEdition.code == edition)).first()
+                if not ed or ed.version_code != version:
+                    raise HTTPException(status_code=422, detail="Edition does not match version")
+    if source.source_type == "imported_book" and (body.book_id is not None or body.book_ordinal is not None):
+        book_id = body.book_id or source.book_id
+        book_ordinal = body.book_ordinal or source.book_ordinal
+        if book_id and book_ordinal:
+            book = session.get(ImportedBook, book_id)
+            if not book:
+                raise HTTPException(status_code=404, detail="Book not found")
+            chapter = session.exec(
+                select(ImportedBookChapter).where(
+                    ImportedBookChapter.book_id == book_id,
+                    ImportedBookChapter.ordinal == book_ordinal,
+                )
+            ).first()
+            if not chapter:
+                raise HTTPException(status_code=404, detail="Book chapter not found")
+    # Apply updates
+    update_data = body.model_dump(exclude_unset=True)
+    for key, value in update_data.items():
+        setattr(source, key, value)
+    source.updated_at = utcnow()
+    session.add(source)
+    session.commit()
+    session.refresh(source)
+    return StorySourceResponse(
+        id=source.id,
+        parent_username=source.parent_username,
+        child_username=source.child_username,
+        title=source.title,
+        source_type=source.source_type,
+        bible_reference=source.bible_reference,
+        bible_version=source.bible_version,
+        bible_edition=source.bible_edition,
+        book_id=source.book_id,
+        book_ordinal=source.book_ordinal,
+        reading_depth=source.reading_depth,
+        is_active=source.is_active,
+        display_order=source.display_order,
+        created_at=source.created_at,
+        updated_at=source.updated_at,
+    )
+
+
+@app.delete("/story-sources/{source_id}")
+async def delete_story_source(
+    source_id: int,
+    session: Session = Depends(get_session),
+    username: str = Query(...),
+):
+    """Delete a story source. Parent only."""
+    source = session.get(ParentApprovedStorySource, source_id)
+    if not source:
+        raise HTTPException(status_code=404, detail="Story source not found")
+    await _require_parent_of_child(username, source.child_username)
+    session.delete(source)
+    session.commit()
+    return {"deleted": True, "id": source_id}
+
+
+# --- Child story access (read/listen) ---
+
+
+class StoryContentResponse(BaseModel):
+    """The content of a story for reading."""
+    source_id: int
+    title: str
+    source_type: str
+    text: str
+    reference: str
+    version: str | None = None
+    edition: str | None = None
+    reading_depth: str
+    chunks: list[dict] | None = None  # For narration plan
+
+
+@app.get("/stories/{source_id}/content", response_model=StoryContentResponse)
+async def get_story_content(
+    source_id: int,
+    session: Session = Depends(get_session),
+    username: str = Query(...),
+):
+    """Get the text content of an approved story for reading. Child or parent."""
+    source = session.get(ParentApprovedStorySource, source_id)
+    if not source:
+        raise HTTPException(status_code=404, detail="Story not found")
+    roster = await _fetch_identity_roster()
+    child = roster.get(source.child_username)
+    is_parent = bool(child and _is_parent_of_child(roster, username, child))
+    if not is_parent and username.strip().lower() != source.child_username:
+        raise HTTPException(status_code=403, detail="Only this child or their parents can read this story")
+    # Child can only access active stories; parents can access any
+    if not is_parent and not source.is_active:
+        raise HTTPException(status_code=404, detail="Story not found or not active")
+
+    # Get the content based on source type
+    chunk_list: list[dict] | None = None
+    if source.source_type == "bible":
+        spans = parse_reference(source.bible_reference)
+        verses = corpus.fetch_passage(session, source.bible_version, spans)
+        lines = [str(v.get("text") or "").strip() for v in verses if str(v.get("text") or "").strip()]
+        text = "\n\n".join(lines)
+        reference = format_reference(spans)
+        version = source.bible_version
+        edition = source.bible_edition or None
+        try:
+            script = narration_mod.build_script(reference, verses)
+            chunk_list = [
+                {
+                    "index": c.index,
+                    "characters": c.characters,
+                    "verse_start": c.verse_start,
+                    "verse_end": c.verse_end,
+                }
+                for c in narration_mod.split_script(script)
+            ]
+        except narration_mod.NarrationError:
+            chunk_list = None
+    else:  # imported_book
+        chapter = session.exec(
+            select(ImportedBookChapter).where(
+                ImportedBookChapter.book_id == source.book_id,
+                ImportedBookChapter.ordinal == source.book_ordinal,
+            )
+        ).first()
+        if not chapter:
+            raise HTTPException(status_code=404, detail="Book chapter not found")
+        text = chapter.text
+        reference = chapter.label or f"Chapter {source.book_ordinal}"
+        version = None
+        edition = None
+        try:
+            script = narration_mod.build_script(reference, [{"text": text, "reference": reference}])
+            chunk_list = [
+                {
+                    "index": c.index,
+                    "characters": c.characters,
+                    "verse_start": c.verse_start,
+                    "verse_end": c.verse_end,
+                }
+                for c in narration_mod.split_script(script)
+            ]
+        except narration_mod.NarrationError:
+            chunk_list = None
+
+    depth = source.reading_depth or _default_depth_for_user(child)
+
+    return StoryContentResponse(
+        source_id=source.id,
+        title=source.title,
+        source_type=source.source_type,
+        text=text,
+        reference=reference,
+        version=version,
+        edition=edition,
+        reading_depth=depth,
+        chunks=chunk_list,
+    )
+
+
+# --- Homework helper (study-ask with parent-selected depth + parent visibility) ---
+
+
+class HomeworkAskPayload(BaseModel):
+    """A homework question from a child about an approved story."""
+    source_id: int = Field(..., description="The approved story source")
+    question: str = Field(..., min_length=1, max_length=2000, description="The child's question")
+
+
+class HomeworkAskResponse(BaseModel):
+    """The homework answer with parent visibility info."""
+    source_id: int
+    source_title: str
+    question: str
+    answer: str
+    depth_used: str
+    references: list[str]
+    verses_used: int
+    notes_used: int
+    online_note: str | None = None
+
+
+@app.post("/homework/ask", response_model=HomeworkAskResponse)
+async def homework_ask(
+    payload: HomeworkAskPayload,
+    session: Session = Depends(get_session),
+    username: str = Query(...),
+):
+    """Homework help for a child on an approved story.
+
+    Uses the study-ask pattern with the parent-selected reading depth.
+    Parents can see the question and answer for visibility.
+    No unsolicited AI disclaimers or gatekeeping - the parent's pre-approval
+    of the story source is the gate.
+    """
+    source = session.get(ParentApprovedStorySource, payload.source_id)
+    if not source or not source.is_active:
+        raise HTTPException(status_code=404, detail="Story source not found or not active")
+    if source.child_username != username.strip().lower():
+        raise HTTPException(status_code=403, detail="This homework helper is for your approved stories only")
+
+    # Get the passage/content for the story
+    if source.source_type == "bible":
+        spans = parse_reference(source.bible_reference)
+        verses = corpus.fetch_passage(session, source.bible_version, spans)
+        chosen = _require_edition(session, source.bible_version, source.bible_edition)
+        reference = format_reference(spans)
+        version = source.bible_version
+        notes: list[dict] = []
+        seen: set[tuple] = set()
+        for span in spans:
+            for record in study.notes_for_span(
+                session,
+                source.bible_version,
+                span,
+                kinds=study.DEFAULT_KINDS,
+                edition=chosen,
+                cross_version=False,
+            ):
+                if record.identity in seen:
+                    continue
+                seen.add(record.identity)
+                notes.append(record.as_dict())
+        context = _chapter_context(session, source.bible_version, spans, verses)
+        prompt = study_ask.build_prompt(
+            reference=reference,
+            verses=verses,
+            notes=notes,
+            question=payload.question,
+            context=context,
+        )
+    else:  # imported_book
+        chapter = session.exec(
+            select(ImportedBookChapter).where(
+                ImportedBookChapter.book_id == source.book_id,
+                ImportedBookChapter.ordinal == source.book_ordinal,
+            )
+        ).first()
+        if not chapter:
+            raise HTTPException(status_code=404, detail="Book chapter not found")
+        verses = [{"reference": chapter.label or f"Chapter {source.book_ordinal}", "text": chapter.text}]
+        reference = chapter.label or f"Chapter {source.book_ordinal}"
+        version = ""
+        notes = []
+        prompt = study_ask.build_search_prompt(
+            question=payload.question,
+            verses=verses,
+            retrieval="meaning",
+        )
+
+    depth = source.reading_depth
+    if not depth:
+        roster = await _fetch_identity_roster()
+        depth = _default_depth_for_user(roster.get(source.child_username))
+
+    online_note: str | None = None
+    try:
+        answer = await study_ask.ask(
+            prompt=prompt,
+            user=username,
+            gateway_url=GATEWAY_INTERNAL_URL,
+            internal_secret=INTERNAL_SECRET,
+            depth=depth,
+        )
+    except study_ask.StudyAskOffline as exc:
+        if source.source_type == "bible":
+            online = await study_ask.ask_online(
+                study_ask.online_payload(
+                    reference=reference,
+                    verses=verses,
+                    translation=version,
+                    question=payload.question,
+                    depth=depth,
+                ),
+                gateway_url=GATEWAY_INTERNAL_URL,
+                internal_secret=INTERNAL_SECRET,
+            )
+            if online is None:
+                raise HTTPException(status_code=503, detail=str(exc)) from exc
+            answer, online_note = online
+        else:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except study_ask.StudyAskUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    child_session = ChildStorySession(
+        child_username=source.child_username,
+        story_source_id=source.id,
+        kind="homework",
+        question=payload.question,
+        answer=answer,
+        depth_used=depth,
+        completed=True,
+        completed_at=utcnow(),
+    )
+    session.add(child_session)
+    session.commit()
+
+    references = study_ask.find_references(answer)
+    return HomeworkAskResponse(
+        source_id=source.id,
+        source_title=source.title,
+        question=payload.question,
+        answer=answer,
+        depth_used=depth,
+        references=references,
+        verses_used=len(verses),
+        notes_used=len(notes),
+        online_note=online_note,
+    )
+
+
+# --- Parent visibility: child's story sessions ---
+
+
+class ChildSessionResponse(BaseModel):
+    """A child's story session for parent visibility."""
+    id: int
+    child_username: str
+    story_source_id: int
+    story_title: str
+    kind: str
+    question: str
+    answer: str
+    depth_used: str
+    completed: bool
+    started_at: datetime
+    completed_at: datetime | None
+
+
+@app.get("/story-sessions", response_model=list[ChildSessionResponse])
+async def list_child_story_sessions(
+    child_username: str = Query(...),
+    session: Session = Depends(get_session),
+    username: str = Query(...),
+):
+    """List a child's story sessions (reading, listening, homework). Parents only."""
+    await _require_parent_of_child(username, child_username)
+    child_key = child_username.strip().lower()
+
+    sessions = session.exec(
+        select(ChildStorySession)
+        .where(ChildStorySession.child_username == child_key)
+        .order_by(ChildStorySession.started_at.desc())
+    ).all()
+
+    source_ids = [s.story_source_id for s in sessions]
+    sources = {}
+    if source_ids:
+        for src in session.exec(
+            select(ParentApprovedStorySource).where(ParentApprovedStorySource.id.in_(source_ids))
+        ).all():
+            sources[src.id] = src.title
+
+    return [
+        ChildSessionResponse(
+            id=s.id,
+            child_username=s.child_username,
+            story_source_id=s.story_source_id,
+            story_title=sources.get(s.story_source_id, "Unknown"),
+            kind=s.kind,
+            question=s.question,
+            answer=s.answer,
+            depth_used=s.depth_used,
+            completed=s.completed,
+            started_at=s.started_at,
+            completed_at=s.completed_at,
+        )
+        for s in sessions
+    ]
+
+
 # --- Deleting a person, and finding rows they left behind --------------------
 # Protected by the internal-secret middleware at the top of this file.
 
@@ -5033,6 +5703,8 @@ def purge_bible_user(session: Session, username: str) -> dict[str, int]:
 
     remove(PlanGroupMember, PlanGroupMember.username == name)
     remove(PlanGroupMember, PlanGroupMember.invited_by == name)
+    remove(ChildStorySession, ChildStorySession.child_username == name)
+    remove(ParentApprovedStorySource, ParentApprovedStorySource.child_username == name)
     for model in _BIBLE_OWNED:
         remove(model, model.username == name)
     session.commit()
@@ -5045,7 +5717,13 @@ def _bible_orphans(session: Session, known: set[str]) -> dict[str, list[str]]:
         values = [v for v in session.exec(select(model.username).distinct()).all() if v and v not in known]
         if values:
             found[f"{model.__tablename__}.username"] = sorted(set(values))
-    for model, column in ((PlanGroup, PlanGroup.created_by), (PlanGroupMember, PlanGroupMember.invited_by)):
+    for model, column in (
+        (PlanGroup, PlanGroup.created_by),
+        (PlanGroupMember, PlanGroupMember.invited_by),
+        (ParentApprovedStorySource, ParentApprovedStorySource.child_username),
+        (ParentApprovedStorySource, ParentApprovedStorySource.parent_username),
+        (ChildStorySession, ChildStorySession.child_username),
+    ):
         values = [v[0] if hasattr(v, '_mapping') else v for v in session.exec(select(column).distinct()).all() if (v[0] if hasattr(v, '_mapping') else v) and (v[0] if hasattr(v, '_mapping') else v) not in known]
         if values:
             found[f"{model.__tablename__}.{column.name}"] = sorted(set(values))

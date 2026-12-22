@@ -21712,6 +21712,109 @@ async def proxy_bible_narration_chunk(
     )
 
 
+# --- Parent-approved stories & homework helper -------------------------------
+
+
+@app.post("/api/bible/story-sources")
+async def proxy_bible_create_story_source(request: Request):
+    """Create a parent-approved story source for a child. Parent only."""
+    username = await _bible_caller(request)
+    return await _bible_json(
+        "POST",
+        "/story-sources",
+        label="Failed to create story source",
+        params={"username": username},
+        json=await request.json(),
+    )
+
+
+@app.get("/api/bible/story-sources")
+async def proxy_bible_list_story_sources(request: Request, child_username: str, active_only: bool = True):
+    """List story sources for a child. Parents see all; child sees only active."""
+    username = await _bible_caller(request)
+    return await _bible_json(
+        "GET",
+        "/story-sources",
+        label="Failed to list story sources",
+        params={"username": username, "child_username": child_username, "active_only": str(active_only).lower()},
+    )
+
+
+@app.get("/api/bible/story-sources/{source_id}")
+async def proxy_bible_get_story_source(request: Request, source_id: int):
+    """Get a story source. Parents or the child can view."""
+    username = await _bible_caller(request)
+    return await _bible_json(
+        "GET",
+        f"/story-sources/{source_id}",
+        label="Failed to get story source",
+        params={"username": username},
+    )
+
+
+@app.put("/api/bible/story-sources/{source_id}")
+async def proxy_bible_update_story_source(request: Request, source_id: int):
+    """Update a story source. Parent only."""
+    username = await _bible_caller(request)
+    return await _bible_json(
+        "PUT",
+        f"/story-sources/{source_id}",
+        label="Failed to update story source",
+        params={"username": username},
+        json=await request.json(),
+    )
+
+
+@app.delete("/api/bible/story-sources/{source_id}")
+async def proxy_bible_delete_story_source(request: Request, source_id: int):
+    """Delete a story source. Parent only."""
+    username = await _bible_caller(request)
+    return await _bible_json(
+        "DELETE",
+        f"/story-sources/{source_id}",
+        label="Failed to delete story source",
+        params={"username": username},
+    )
+
+
+@app.get("/api/bible/stories/{source_id}/content")
+async def proxy_bible_story_content(request: Request, source_id: int):
+    """Get the text content of an approved story for reading. Child or parent."""
+    username = await _bible_caller(request)
+    return await _bible_json(
+        "GET",
+        f"/stories/{source_id}/content",
+        label="Failed to get story content",
+        params={"username": username},
+    )
+
+
+@app.post("/api/bible/homework/ask")
+async def proxy_bible_homework_ask(request: Request):
+    """Homework help for a child on an approved story."""
+    username = await _bible_caller(request)
+    return await _bible_json(
+        "POST",
+        "/homework/ask",
+        label="Homework help unavailable",
+        params={"username": username},
+        json=await request.json(),
+        timeout=_BIBLE_STUDY_TIMEOUT,
+    )
+
+
+@app.get("/api/bible/story-sessions")
+async def proxy_bible_story_sessions(request: Request, child_username: str):
+    """List a child's story sessions (reading, listening, homework). Parents only."""
+    username = await _bible_caller(request)
+    return await _bible_json(
+        "GET",
+        "/story-sessions",
+        label="Failed to list story sessions",
+        params={"username": username, "child_username": child_username},
+    )
+
+
 # --- Bible imports (admin) ---------------------------------------------------
 # Installing a translation or a study Bible is a filesystem change to the
 # family's own copy of the text, so it is admin-only and every call is checked
