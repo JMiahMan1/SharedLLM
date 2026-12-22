@@ -56,6 +56,8 @@ class Message(SQLModel, table=True):
     # text | system | image | file | voice | card
     kind: str = Field(default="text")
     body: str = Field(default="")
+    # Language of the message (ISO 639-1 code, e.g. "en", "es", "fr")
+    language: str | None = Field(default=None)
     reply_to_id: str | None = Field(default=None, index=True)
     created_at: datetime = Field(default_factory=utcnow, index=True)
     edited_at: datetime | None = Field(default=None)

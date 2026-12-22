@@ -5349,6 +5349,10 @@ def _voice_context_note(ctx: dict) -> str:
         lines.append(f"You had just asked them: {ctx['asked']!r}. Their words answer that.")
     if ctx.get("whispered"):
         lines.append("The person whispered. Keep your reply short, calm, and quiet (whisper mode).")
+    # Language: person's preference (from Identity) or household default (from homehub).
+    lang = ctx.get("language")
+    if lang:
+        lines.append(f"Reply in {lang} (the person's preferred language).")
     if ctx.get("extra_system_prompt"):
         lines.append(ctx["extra_system_prompt"])
     return ("\n\n[Voice context]\n" + "\n".join(lines)) if lines else ""
@@ -6199,6 +6203,8 @@ async def _chat_handler_impl(request: Request, background_tasks=None):
                 voice_speaker_name if creds.identified_by == "voice" else None,
                 voice_context.get("satellite"),
             ))
+            # Attach language preference: per-person from Identity, else household from homehub, else default.
+            voice_context["language"] = (creds.language or voice_context.get("language") or "en")
     except HTTPException as he:
         if he.status_code == 401:
             msg = "Authentication failed. Please log in or provide a valid API key."
@@ -7302,6 +7308,7 @@ async def _chat_handler_impl(request: Request, background_tasks=None):
         "turn_note": (
             ("" if body.get("system") else storage_directive.strip())
             + (_voice_context_note(voice_context) if voice_context else "")
+            + (f"\n\n[Language] Reply in {creds.language}." if not voice_context and creds.language else "")
         ).strip(),
         "voice_context": voice_context,
         # The FastPath classifier's verdict routes the orchestrator's pre-fetch (context_router).
