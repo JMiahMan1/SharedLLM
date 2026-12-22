@@ -269,4 +269,18 @@ def build_router(
             "is_minor": _is_minor(subject),
         }
 
+    @router.get("/api/internal/persona/{username}")
+    def internal_persona(
+        username: str,
+        session: Session = Depends(get_session),
+        _: None = Depends(require_internal),
+    ):
+        """For the gateway: the person's selected persona (or None)."""
+        subject = _subject(session, username)
+        return {
+            "username": subject.username,
+            "persona": subject.persona,
+            "is_minor": _is_minor(subject),
+        }
+
     return router
