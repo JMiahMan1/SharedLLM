@@ -51,6 +51,7 @@ import { useIntegrations } from '../hooks/useIntegrations';
 import UserAvatar from '../components/UserAvatar';
 import AvatarPicker from '../components/AvatarPicker';
 import PersonaPicker from '../components/PersonaPicker';
+import ReadingLevelPicker from '../components/ReadingLevelPicker';
 import Modal from '../components/ui/Modal';
 import { TestAccountBadge, UserSignInResetButton } from '../components/admin/SignInResetPanel';
 
@@ -755,6 +756,7 @@ const AlarmSettingsPanel = () => {
 const Identity = () => {
   const [pickingAvatar, setPickingAvatar] = useState(false);
   const [pickingPersona, setPickingPersona] = useState(false);
+  const [pickingReadingLevel, setPickingReadingLevel] = useState(false);
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const integrations = useIntegrations();
@@ -1069,8 +1071,37 @@ const Identity = () => {
                       </p>
                    </div>
 
-                   <div>
-                      <label htmlFor="identity-display-name" className="text-[9px] text-slate-500 uppercase font-black block mb-2 tracking-widest">Display Name</label>
+                    <div>
+                       <button
+                          type="button"
+                          onClick={() => setPickingReadingLevel(true)}
+                          disabled={!fullUser}
+                          aria-label="Change reading level"
+                          data-testid="reading-level-open"
+                          className="w-24 h-24 rounded-full flex items-center justify-center relative group overflow-hidden mb-4"
+                       >
+                          {fullUser ? (
+                            <div className="w-full h-full rounded-full bg-gradient-to-br from-purple-500 to-purple-700 flex items-center justify-center text-4xl">
+                              {fullUser.reading_level === 'child' ? '📖' : fullUser.reading_level === 'teen' ? '📚' : fullUser.reading_level === 'adult' ? '📕' : '📗'}
+                            </div>
+                          ) : (
+                            <Plus size={32} className="text-slate-600" />
+                          )}
+                          <span className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 pointer-coarse:opacity-75 flex items-center justify-center transition-opacity rounded-full">
+                             <Edit3 size={20} className="text-white" />
+                          </span>
+                       </button>
+                       {pickingReadingLevel && fullUser && <ReadingLevelPicker user={fullUser} onClose={() => setPickingReadingLevel(false)} />}
+                       <p className="text-[10px] text-slate-500 uppercase font-black tracking-widest mb-1">Tap to set reading level</p>
+                       <p className="text-white font-bold">
+                         {fullUser?.reading_level
+                           ? `Reading level: ${fullUser.reading_level.charAt(0).toUpperCase() + fullUser.reading_level.slice(1)}`
+                           : 'No instruction (uses default)'}
+                       </p>
+                    </div>
+
+                    <div>
+                       <label htmlFor="identity-display-name" className="text-[9px] text-slate-500 uppercase font-black block mb-2 tracking-widest">Display Name</label>
                       {/* Keyed on the loaded name: defaultValue is read once, so
                           before the profile arrived the box stayed empty and
                           blurring it saved an empty name over the real one. */}

@@ -279,7 +279,7 @@ SCHEMA_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("user", "skylight_url", "ALTER TABLE user ADD COLUMN skylight_url VARCHAR"),
     ("user", "avatar", "ALTER TABLE user ADD COLUMN avatar VARCHAR"),
     ("user", "persona", "ALTER TABLE user ADD COLUMN persona VARCHAR"),
-    ("user", "reading_level", "ALTER TABLE user ADD COLUMN reading_level VARCHAR NOT NULL DEFAULT 'adult'"),
+    ("user", "reading_level", "ALTER TABLE user ADD COLUMN reading_level VARCHAR"),
     ("user", "chat_default_token", "ALTER TABLE user ADD COLUMN chat_default_token VARCHAR"),
     ("user", "push_topic", "ALTER TABLE user ADD COLUMN push_topic VARCHAR"),
     ("user", "skylight_email", "ALTER TABLE user ADD COLUMN skylight_email VARCHAR"),
@@ -1639,6 +1639,7 @@ def resolve_identity(req: ResolveRequest, session: Session = Depends(get_session
         # None is Jarvis's own voice; the household has none of its own.
         preferred_tts_voice=None if household else (user.preferred_tts_voice or None),
         persona=None if household else (user.persona or None),
+        reading_level=None if household else (user.reading_level or None),
         calendar_settings={} if household else _load_calendar_settings(session, user.username),
         credential_sources=credential_sources,
         shared_credential_owner=user.username if household else shared_owner,
