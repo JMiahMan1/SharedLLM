@@ -16,7 +16,6 @@ def _load_chat_app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     # Ensure a clean import so module-level engine is created for this temp DB.
     for mod_name in list(sys.modules):
         if mod_name == "services.chat.main" or mod_name.startswith("services.chat."):
-            # keep models module? easier to remove chat modules only
             pass
     # Remove chat.main specifically to rebuild engine.
     sys.modules.pop("services.chat.main", None)
@@ -87,8 +86,8 @@ def test_parent_can_create_group_and_roles_enforced(chat_client):
     assert r.status_code == 400
     assert "parent admin" in r.json()["detail"].lower()
 
-    # Guest cannot create room.
-    r = client.post("/rooms", json=bad, headers=_auth("grandma", "guest"))
+    # Guest cannot create a room (any kind).
+    r = client.post("/rooms", json={"kind": "dm", "members": [{"username": "mom", "family_role": "mother"}]}, headers=_auth("grandma", "guest"))
     assert r.status_code == 403
 
 
@@ -107,6 +106,64 @@ def test_dm_is_deduped(chat_client):
     r2 = client.post("/rooms", json=payload, headers=_auth("dad", "father"))
     assert r2.status_code == 200
     assert r1.json()["id"] == r2.json()["id"]
+
+
+def test_guest_can_join_group_and_send_messages(chat_client):
+    """Guest flow: a parent can add a guest to a group, they can send/read messages."""
+    _mod, client = chat_client
+
+    # Parent creates a group with a guest.
+    room = client.post(
+        "/rooms",
+        json={
+            "kind": "group",
+            "name": "Family & Guest",
+            "members": [
+                {"username": "mom", "family_role": "mother"},
+                {"username": "grandma", "family_role": "guest"},
+            ],
+        },
+        headers=_auth("mom", "mother"),
+    ).json()
+    room_id = room["id"]
+    assert room_id is not None
+
+    # Verify guest is a member with "guest" role.
+    members = {m["username"]: m for m in room["members"]}
+    assert members["mom"]["role"] == "admin"
+    assert members["grandma"]["role"] == "guest"
+    assert members["grandma"]["family_role"] == "guest"
+
+    # Guest can send a message.
+    r = client.post(f"/rooms/{room_id}/messages", json={"body": "Hello from grandma!"}, headers=_auth("grandma", "guest"))
+    assert r.status_code == 200, r.text
+    msg = r.json()
+    assert msg["sender"] == "grandma"
+    assert msg["body"] == "Hello from grandma!"
+
+    # Guest can see messages in the room.
+    r = client.get(f"/rooms/{room_id}/messages", headers=_auth("grandma", "guest"))
+    assert r.status_code == 200
+    msgs = r.json()["messages"]
+    assert len(msgs) == 1
+    assert msgs[0]["sender"] == "grandma"
+
+    # Guest cannot add more members.
+    r = client.post(f"/rooms/{room_id}/members", json={"username": "dad", "family_role": "father"}, headers=_auth("grandma", "guest"))
+    assert r.status_code == 403
+
+
+def test_guest_cannot_create_room(chat_client):
+    """Guests cannot create any kind of room (DM or group)."""
+    _mod, client = chat_client
+
+    # Guest cannot create a DM (would be anonymous otherwise).
+    r = client.post("/rooms", json={"kind": "dm", "members": [{"username": "mom", "family_role": "mother"}]}, headers=_auth("grandma", "guest"))
+    assert r.status_code == 403
+
+    # Guest cannot create a group.
+    r = client.post("/rooms", json={"kind": "group", "name": "Guest's Group", "members": [{"username": "mom", "family_role": "mother"}]}, headers=_auth("grandma", "guest"))
+    assert r.status_code == 403
 
 
 def test_messages_reactions_read_and_unread(chat_client):
