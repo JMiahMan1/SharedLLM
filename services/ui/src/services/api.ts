@@ -530,6 +530,33 @@ import type {
   HarvestLogOut,
   HarvestReadyItem,
   RecipeMatch,
+  CanningAltitudeAdjustedIn,
+  CanningAltitudeAdjustedResult,
+  CanningRuleOfThumbIn,
+  CanningRuleOfThumbResult,
+  CanningAcidificationIn,
+  CanningAcidificationResult,
+  CanningChecklistIn,
+  CanningChecklistResult,
+  TinctureRatioIn,
+  TinctureRatioResult,
+  OxymelRatioIn,
+  OxymelRatioResult,
+  GlyceriteRatioIn,
+  GlyceriteRatioResult,
+  InfusedOilRatioIn,
+  InfusedOilRatioResult,
+  SalveRatioIn,
+  SalveRatioResult,
+  MacerationCountdownIn,
+  MacerationCountdownResult,
+  BrineCalculatorIn,
+  BrineCalculatorResult,
+  DehydrationGuideIn,
+  DehydrationGuideResult,
+  RootCellarGuideIn,
+  RootCellarGuideResult,
+  PreservationSupply,
 } from '../types/api';
 
 declare module 'axios' {
@@ -3911,6 +3938,11 @@ export const api = {
   // --- Preservation Tools (Phase 9) ----
   async gardenCanningAltitudeAdjusted(body: CanningAltitudeAdjustedIn): Promise<CanningAltitudeAdjustedResult> {
     const resp = await apiClient.post('/api/garden/preservation/canning/altitude-adjusted', body);
+    return resp.data;
+  },
+
+  async gardenCanningRuleOfThumb(body: CanningRuleOfThumbIn): Promise<CanningRuleOfThumbResult> {
+    const resp = await apiClient.post('/api/garden/preservation/canning/rule-of-thumb', body);
     return resp.data;
   },
 

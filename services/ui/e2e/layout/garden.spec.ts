@@ -471,44 +471,77 @@ async function openGarden(page: Page, path = '/garden'): Promise<Run> {
     if (p === '/api/garden/preservation/canning/altitude-adjusted' && method === 'POST') {
       return json({
         method: 'water_bath_canning',
-        food: 'tomato',
+        food: 'tomato_crushed',
+        jar_size: 'pint',
         altitude_ft: 2000,
-        base_processing_min: 30,
-        adjusted_processing_min: 31.0,
+        altitude_band: '1001-3000',
+        base_processing_min: 40,
+        adjusted_processing_min: 40,
         acidification_needed: true,
-        acid_type: 'bottled lemon juice',
-        acid_amount: '1 tbsp per pint, 2 tbsp per quart',
+        acid_type: 'bottled lemon or lime juice',
+        acid_amount: '1 tbsp lemon juice or 1/4 tsp citric acid',
+        headspace_inches: 0.5,
+        pressure_psi: null,
+        gauge_type: null,
+        source: 'USDA Complete Guide to Home Canning (2015) / NCHFP (https://nchfp.uga.edu/how/can)',
+        rule_of_thumb: false,
+        rule_of_thumb_note: '',
+      });
+    }
+    if (p === '/api/garden/preservation/canning/rule-of-thumb' && method === 'POST') {
+      return json({
+        method: 'water_bath_canning',
+        food: 'jam',
+        jar_size: 'pint',
+        altitude_ft: 2500,
+        altitude_band: '1001-3000',
+        base_processing_min: 10,
+        adjusted_processing_min: 12,
+        headspace_inches: 0.5,
+        source: "Rule of thumb (not a published USDA/NCHFP time)",
+        rule_of_thumb: true,
+        rule_of_thumb_note: 'Rule of thumb, not a published time',
+        note: 'Rule of thumb, not a published time',
       });
     }
     if (p === '/api/garden/preservation/canning/acidification' && method === 'POST') {
       return json({
         method: 'water_bath_canning',
-        food: 'zucchini',
+        food: 'tomato_crushed',
+        jar_size: 'pint',
         altitude_ft: 0,
         base_processing_min: 0,
         adjusted_processing_min: 0,
         acidification_needed: true,
-        acid_type: 'bottled lemon juice or citric acid',
-        acid_amount: '4.0 tbsp total for 4.0 qt',
+        acid_type: 'bottled lemon or lime juice',
+        acid_amount: '12 x 1 tbsp lemon juice for 12 pint jar(s)',
+        source: 'USDA Complete Guide to Home Canning (2015) / NCHFP (https://nchfp.uga.edu/how/can)',
       });
     }
     if (p === '/api/garden/preservation/canning/checklist' && method === 'POST') {
       return json({
         method: 'water_bath_canning',
-        food: 'tomato',
+        food: 'tomato_crushed',
+        jar_size: 'pint',
         altitude_ft: 0,
+        altitude_band: '0-1000',
+        processing_min: 35,
+        headspace_inches: 0.5,
+        pressure_psi: null,
+        gauge_type: null,
+        note: 'Uses USDA/NCHFP tabulated values (USDA Complete Guide to Home Canning (2015) / NCHFP (https://nchfp.uga.edu/how/can)).',
         steps: [
-          { step_number: 1, instruction: 'Wash and prepare jars: sterilize in boiling water for 10 minutes.', timer_minutes: 10, reminder_24h: false },
+          { step_number: 1, instruction: 'No jar sterilization needed (processing is 10 minutes or more).', timer_minutes: null, reminder_24h: false },
           { step_number: 2, instruction: 'Prepare food: wash, peel, chop as recipe requires.', timer_minutes: null, reminder_24h: false },
           { step_number: 3, instruction: 'Prepare filling: heat food to recommended temperature.', timer_minutes: 15, reminder_24h: false },
           { step_number: 4, instruction: 'Fill jars, leaving 0.5 inch headspace.', timer_minutes: null, reminder_24h: false },
           { step_number: 5, instruction: 'Add acid if required (see acidification calculator).', timer_minutes: null, reminder_24h: false },
           { step_number: 6, instruction: 'Wipe rims, apply lids and bands (finger-tight).', timer_minutes: null, reminder_24h: false },
-          { step_number: 7, instruction: 'Process in water_bath_canning at 0 ft altitude for 30 min (adjusted: 30 min).', timer_minutes: 30, reminder_24h: false },
-          { step_number: 8, instruction: 'Remove jars, cool undisturbed for 12-24 hours.', timer_minutes: 1440, reminder_24h: true },
-          { step_number: 9, instruction: 'Check seals: press center of lid - should not flex. Store properly.', timer_minutes: null, reminder_24h: false },
+          { step_number: 7, instruction: 'Process in water_bath_canning at 0 ft altitude (0-1000) for 35 minutes.', timer_minutes: 35, reminder_24h: false },
+          { step_number: 8, instruction: 'Remove jars, cool undisturbed for 12-24 hours. Set the 24 h seal-check reminder when the processing step is finished.', timer_minutes: null, reminder_24h: true },
+          { step_number: 9, instruction: 'Check seals: press center of lid - should not flex. Unsealed jar reprocessed within 24 h; refrigerate or freeze.', timer_minutes: null, reminder_24h: false },
         ],
-        seal_check_date: '2026-11-22T00:00:00.000Z',
+        seal_check_date: null,
       });
     }
     if (p === '/api/garden/preservation/tincture' && method === 'POST') {
@@ -562,11 +595,15 @@ async function openGarden(page: Page, path = '/garden'): Promise<Run> {
     if (p === '/api/garden/preservation/brine' && method === 'POST') {
       return json({
         vegetable: 'cucumber',
-        vegetable_weight_lbs: 5.0,
+        vegetable_weight_lbs: 0,
+        vegetable_weight_g: 0,
+        water_weight_g: 1000,
         brine_strength: 'medium',
-        salt_oz: 20.0,
-        water_cups: 80.0,
-        salt_water_ratio: '2.5% (medium)',
+        salt_oz: 0.88,
+        salt_g: 25.0,
+        water_cups: 4.23,
+        salt_water_ratio: '2.5% (water_only)',
+        method: 'water_only',
       });
     }
     if (p === '/api/garden/preservation/dehydration' && method === 'POST') {

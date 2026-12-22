@@ -22,31 +22,23 @@ All preservation calculations use **only USDA/NCHFP tabulated values** from the 
 #### Altitude-Adjusted Processing Times
 - **Water-bath canning**: Only for high-acid foods. Processing time varies by altitude band.
 - **Pressure canning**: Required for ALL low-acid foods (vegetables, meats, poultry, seafood, soups, mixed vegetables). Time does not change with altitude; pressure does.
-- **Altitude bands (water-bath)**: 0-1000 / 1001-3000 / 3001-6000 / 6001-10000 ft
-- **Altitude bands (pressure, dial gauge)**: 0-2000 / 2001-4000 / 4001-6000 / 6001-8000 / 8001-10000 ft
-- **Altitude bands (pressure, weighted gauge)**: 0-1000 / 1001-10000 ft
+- **Altitude bands (water-bath)**: 0-1000 / 1001-3000 / 3001-6000 / 6001+ ft
+- **Altitude bands (pressure, dial gauge)**: 0-2000 / 2001-4000 / 4001-6000 / 6001-8000 ft
+- **Altitude bands (pressure, weighted gauge)**: 0-1000 / 1001+ ft
 
 #### Supported Foods (Water-Bath)
 | Food | Pint (0-1000ft) | Quart (0-1000ft) | Headspace | Acid Required |
 |------|-----------------|------------------|-----------|---------------|
 | Tomato, crushed (hot) | 35 min | 45 min | 1/2 in | Yes |
 | Tomato, whole/halved in water | 40 min | 45 min | 1/2 in | Yes |
-| Tomato juice | 35 min | 40 min | 1/2 in | Yes |
 | Tomato sauce | 35 min | 40 min | 1/4 in | Yes |
 | Applesauce | 15 min | 20 min | 1/2 in | No |
-| Apple juice | 5 min | 10 min | 1/4 in | No |
-| Berry jam | 5-10 min | 10-15 min | 1/4 in | No |
-| Dill pickles | 10 min | 15 min | 1/2 in | No |
-| Bread & butter pickles | 10 min | 15 min | 1/2 in | No |
-| Pickled peppers | 10 min | N/A | 1/2 in | No |
-| Salsa | 15 min | 20 min | 1/2 in | Yes |
 | Peaches, halved/sliced (hot) | 20 min | 25 min | 1/2 in | No |
 | Peaches, halved/sliced (raw) | 25 min | 30 min | 1/2 in | No |
 | Pears, halved | 20 min | 25 min | 1/2 in | No |
 | Apples, sliced (hot) | 20 min | 20 min | 1/2 in | No |
 | Whole berries (hot) | 15 min | 15 min | 1/2 in | No |
 | Whole berries (raw) | 15 min | 20 min | 1/2 in | No |
-| Fruit puree | 15 min | 20 min | 1/2 in | No |
 
 #### Supported Foods (Pressure Canning)
 | Food | Pint | Quart | Headspace | Dial Gauge PSI (0-2000ft) |
@@ -74,7 +66,7 @@ Sterilize jars **only when processing is under 10 minutes**:
 - Cool 12 to 24 hours at room temperature
 - Test seals: press center of lid — should not flex
 - Unsealed jar: reprocess within 24 hours, refrigerate, or freeze
-- **24-hour seal-check reminder** is automatically set when the processing step is finished
+- **24-hour seal-check reminder** is set 24 h after the processing step is finished (via the `processing_finished_at` input), never from today's date
 
 #### Rule of Thumb (for foods NOT in USDA tables)
 - Only for boiling-water recipes of high-acid kind (jam, jelly, fruit preserve, vinegar pickles)
@@ -82,6 +74,7 @@ Sterilize jars **only when processing is under 10 minutes**:
 - Add 1 minute per 1000 ft above 1000 ft, rounded UP to next whole 1000 ft
 - Labeled: "Rule of thumb, not a published time"
 - **Refused for**: longer times, anything in USDA tables, tomatoes, all low-acid foods
+- Implemented at `POST /api/garden/preservation/canning/rule-of-thumb`
 
 ### Herbal Preparations
 
@@ -107,10 +100,10 @@ Sterilize jars **only when processing is under 10 minutes**:
 - Plus 5% essential oils by volume of oil
 
 #### Maceration Countdown
-- Default: 14 days from start date
-- Daily shake reminders at days 3, 7, 10
+- Default: 14 days from start date (max 90)
+- Daily shake: every day from day 1 through the strain date
 - Strain date = end date
-- Reminders sent via existing notice system with link
+- Reminders sent via the existing notice path (`services.common.notify`) with `link=`
 
 ### Fermentation
 
@@ -187,16 +180,26 @@ All endpoints require authentication via the Gateway (Bearer token). The Gateway
 ### Canning
 ```
 POST /api/garden/preservation/canning/altitude-adjusted
-  { food, method, altitude_ft, base_processing_min }
-  → { method, food, altitude_ft, base_processing_min, adjusted_processing_min, acidification_needed, acid_type, acid_amount }
+  { food, method, jar_size, altitude_ft, gauge_type? }
+  → { method, food, jar_size, altitude_ft, altitude_band, base_processing_min,
+      adjusted_processing_min, acidification_needed, acid_type, acid_amount,
+      headspace_inches, pressure_psi, gauge_type, source,
+      rule_of_thumb, rule_of_thumb_note }
+
+POST /api/garden/preservation/canning/rule-of-thumb
+  { kind, sea_level_time_min, altitude_ft }
+  → { method, food, jar_size, altitude_ft, altitude_band, base_processing_min,
+      adjusted_processing_min, headspace_inches, source,
+      rule_of_thumb, rule_of_thumb_note, note }
 
 POST /api/garden/preservation/canning/acidification
-  { food, batch_volume_quarts, acidity_class }
-  → { acidification_needed, acid_type, acid_amount, ... }
+  { food, jar_size, batch_jars }
+  → { method, food, jar_size, acidification_needed, acid_type, acid_amount, source }
 
 POST /api/garden/preservation/canning/checklist
-  { method, food, altitude_ft, base_processing_min }
-  → { method, food, altitude_ft, steps[], seal_check_date }
+  { method, food, jar_size, altitude_ft, processing_finished_at?, gauge_type? }
+  → { method, food, jar_size, altitude_ft, altitude_band, processing_min,
+      headspace_inches, pressure_psi, gauge_type, note, steps[], seal_check_date }
 ```
 
 ### Herbal Preparations
@@ -211,9 +214,10 @@ POST /api/garden/preservation/maceration    { start_date?, days? }
 
 ### Fermentation & Storage
 ```
-POST /api/garden/preservation/brine         { vegetable, vegetable_weight_lbs, brine_strength? }
-POST /api/garden/preservation/dehydration   { food_type }
-POST /api/garden/preservation/root-cellar   { crop }
+POST /api/garden/preservation/brine         { vegetable, water_weight_g, brine_strength?,
+                                               include_vegetable_weight?, vegetable_weight_g? }
+POST /api/garden/preservation/dehydration   { food_type }   (refused for unknown food types)
+POST /api/garden/preservation/root-cellar   { crop }      (refused for unknown crops)
 ```
 
 ### Supplies
@@ -255,11 +259,13 @@ cd /app/data/curator/worktrees/SharedLLM-tf-17a5e14a
 python -m pytest tests/unit/test_preservation_tools.py -v
 ```
 Covers:
-- Every cell of every USDA table above
-- Each band boundary (1000/1001, 3000/3001, 6000/6001, 2000/2001, 8000/8001)
-- Every refusal (unknown food, low-acid for water-bath, altitude out of range, invalid jar)
-- Brine and ratio numbers
-- Checklist uses adjusted time, correct method, headspace, timers, 24h seal check
+- Every cell of every published table above (water-bath: 10 foods × 2 jars × 4 bands; pressure: 7 foods × 2 jars)
+- Each band boundary (1000/1001, 3000/3001, 6000/6001, 2000/2001, 8000/8001, 1000/1001 weighted)
+- Every refusal (unknown food, low-acid for water-bath, altitude out of range, invalid jar,
+  half-pint jar sizes, unknown brine strength, zero/negative/NaN/huge inputs, unknown dehydration/root-cellar types)
+- Brine and ratio numbers (1000 g water at 2.5% = 25 g salt)
+- Rule-of-thumb for high-acid-kind BW recipes NOT in the table (refusals, rounding, label)
+- Checklist uses looked-up time, correct method, headspace, timers, 24h seal check set from processing-finished-at
 
 ### E2E Tests (Playwright)
 ```bash
@@ -282,7 +288,7 @@ Covers:
 - `services/garden/preservation_tools.py` — All calculator logic
 - `services/garden/preservation_combos.json` — USDA/NCHFP data tables (source URL beside each entry)
 - `services/garden/main.py` — FastAPI endpoints at `/preservation/*`
-- `tests/unit/test_preservation_tools.py` — 76 unit tests
+- `tests/unit/test_preservation_tools.py` — 183 unit tests
 
 ### Frontend (TypeScript/React)
 - `services/ui/src/components/garden/PreservationToolsPanel.tsx` — Main UI component
@@ -305,7 +311,6 @@ Covers:
 ## Future Enhancements
 
 - [ ] Pressure canning of tomatoes and fruit (not in USDA data — currently refused)
-- [ ] Rule of thumb calculator for high-acid recipes not in tables
 - [ ] Batch size calculator from harvest forecast
 - [ ] Integration with pantry goals (auto-suggest preservation methods)
 - [ ] Printable checklist PDF export

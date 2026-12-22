@@ -63,6 +63,9 @@ DEHYDRATION_TEMPS = {
     "meats": (145, 155),
 }
 
+# Dehydration times by food type (hours).
+DEHYDRATION_TIMES = {"herbs": 4.0, "fruits": 8.0, "vegetables": 6.0, "meats": 12.0}
+
 # Root cellar conditions by crop type.
 ROOT_CELLAR_CONDITIONS = {
     "potatoes": {"temp_f": (31, 40), "humidity_pct": (85, 95), "days": 180},
@@ -72,6 +75,17 @@ ROOT_CELLAR_CONDITIONS = {
     "garlic": {"temp_f": (32, 40), "humidity_pct": (60, 70), "days": 180},
     "apples": {"temp_f": (30, 36), "humidity_pct": (90, 95), "days": 210},
 }
+
+# Rule of thumb (brief rule 2): high-acid-kind BW recipe NOT in the table.
+RULE_OF_THUMB_LABEL = "Rule of thumb, not a published time"
+RULE_OF_THUMB_MAX_SEA_LEVEL_MIN = 20
+RULE_OF_THUMB_MAX_ALT_FT = 8000  # 1 min per 1000 ft above 1000, capped by table band ceiling
+
+# Input guards: huge inputs are refused with a clear error.
+MAX_WEIGHT_OZ = 100.0
+MAX_LIQUID_FL_OZ = 1000.0
+MAX_WATER_WEIGHT_G = 50000.0
+MAX_VEGETABLE_WEIGHT_G = 50000.0
 
 # --------------------------------------------------------------------------- data classes
 
@@ -145,6 +159,8 @@ class BrineResult:
     salt_water_ratio: str
     salt_g: float = 0.0
     method: str = "water_only"
+    water_weight_g: float = 0.0
+    vegetable_weight_g: float = 0.0
 
 @dataclass
 class DehydrationResult:
@@ -184,6 +200,10 @@ class CanningChecklist:
     processing_min: int
     steps: list[ChecklistStep]
     seal_check_date: str | None
+    headspace_inches: float = 0.5
+    pressure_psi: int | None = None
+    gauge_type: str | None = None
+    note: str = ""
 
 # --------------------------------------------------------------------------- USDA table helpers
 
@@ -192,32 +212,38 @@ def _load_usda_tables() -> dict:
     data = _preservation_catalog()
     return data.get("usda_canning_tables", {})
 
+
+def _band_matches(band: dict, altitude_ft: float) -> bool:
+    max_ft = band.get("max_ft")
+    return band["min_ft"] <= altitude_ft and (max_ft is None or altitude_ft <= max_ft)
+
+
 def _get_bw_altitude_band(altitude_ft: float) -> str | None:
     """Get the USDA boiling-water altitude band for a given altitude in feet."""
     tables = _load_usda_tables()
-    bands = tables.get("altitude_bands_ft_bw", [])
-    for band in bands:
-        if band["min_ft"] <= altitude_ft <= band["max_ft"]:
+    for band in tables.get("altitude_bands_ft_bw", []):
+        if _band_matches(band, altitude_ft):
             return band["band"]
     return None
+
 
 def _get_pressure_dial_band(altitude_ft: float) -> str | None:
     """Get the USDA pressure canning dial-gauge altitude band."""
     tables = _load_usda_tables()
-    bands = tables.get("altitude_bands_ft_pressure_dial", [])
-    for band in bands:
-        if band["min_ft"] <= altitude_ft <= band["max_ft"]:
+    for band in tables.get("altitude_bands_ft_pressure_dial", []):
+        if _band_matches(band, altitude_ft):
             return band["band"]
     return None
+
 
 def _get_pressure_weighted_band(altitude_ft: float) -> str | None:
     """Get the USDA pressure canning weighted-gauge altitude band."""
     tables = _load_usda_tables()
-    bands = tables.get("altitude_bands_ft_pressure_weighted", [])
-    for band in bands:
-        if band["min_ft"] <= altitude_ft <= band["max_ft"]:
+    for band in tables.get("altitude_bands_ft_pressure_weighted", []):
+        if _band_matches(band, altitude_ft):
             return band["band"]
     return None
+
 
 def _get_bw_processing_time(food: str, jar_size: str, altitude_ft: float) -> tuple[int, str, str] | None:
     """Look up boiling-water processing time from USDA tables."""
@@ -225,21 +251,22 @@ def _get_bw_processing_time(food: str, jar_size: str, altitude_ft: float) -> tup
     pt = tables.get("water_bath_canning", {}).get("processing_times_min", {}).get(food)
     if not pt:
         return None
-    
+
     jar_data = pt.get(jar_size)
     if not jar_data:
         return None
-    
+
     altitude_band = _get_bw_altitude_band(altitude_ft)
     if not altitude_band:
         return None
-    
+
     processing_min = jar_data.get(altitude_band)
     if processing_min is None:
         return None
-    
+
     source = tables.get("water_bath_canning", {}).get("source", "USDA Complete Guide to Home Canning (2015) / NCHFP")
     return (processing_min, altitude_band, source)
+
 
 def _get_pressure_processing_time(food: str, jar_size: str) -> tuple[int, str, str] | None:
     """Look up pressure canning processing time from USDA tables (time doesn't vary with altitude)."""
@@ -247,51 +274,43 @@ def _get_pressure_processing_time(food: str, jar_size: str) -> tuple[int, str, s
     pt = tables.get("pressure_canning", {}).get("processing_times_min", {}).get(food)
     if not pt:
         return None
-    
+
     jar_data = pt.get(jar_size)
-    if not jar_data:
+    if not isinstance(jar_data, int):
         return None
-    
-    # Pressure canning times are flat (not per altitude band)
-    processing_min = jar_data
-    if not isinstance(processing_min, int):
-        return None
-    
-    # For pressure canning, we still need an altitude band for the pressure setting
-    # but time doesn't change with altitude
+
     source = tables.get("pressure_canning", {}).get("source", "USDA Complete Guide to Home Canning (2015) / NCHFP")
-    return (processing_min, "pressure_canning", source)
+    return (jar_data, "pressure_canning", source)
+
 
 def _get_pressure_psi(altitude_ft: float, gauge_type: str = "dial") -> int | None:
     """Get the required PSI for pressure canning at given altitude."""
     tables = _load_usda_tables()
     if gauge_type == "dial":
+        bands = tables.get("altitude_bands_ft_pressure_dial", [])
         psi_map = tables.get("pressure_canning", {}).get("dial_gauge_psi", {})
-        for band, psi in psi_map.items():
-            parts = band.split("-")
-            if len(parts) == 2:
-                min_ft, max_ft = int(parts[0]), int(parts[1])
-                if min_ft <= altitude_ft <= max_ft:
-                    return psi
     else:
+        bands = tables.get("altitude_bands_ft_pressure_weighted", [])
         psi_map = tables.get("pressure_canning", {}).get("weighted_gauge_psi", {})
-        for band, psi in psi_map.items():
-            parts = band.split("-")
-            if len(parts) == 2:
-                min_ft, max_ft = int(parts[0]), int(parts[1])
-                if min_ft <= altitude_ft <= max_ft:
-                    return psi
+    for band in bands:
+        if _band_matches(band, altitude_ft):
+            return psi_map.get(band["band"])
     return None
 
+
 def _get_headspace(food: str, method: str) -> float:
-    """Get headspace in inches for a food/method combination."""
+    """Get headspace in inches for a food/method combination (exact lookup, no default)."""
     tables = _load_usda_tables()
     if method == "water_bath_canning":
         headspace_map = tables.get("water_bath_canning", {}).get("headspace_inches", {})
-        return headspace_map.get(food, 0.5)
+        if food not in headspace_map:
+            raise ValueError(f"No tabulated headspace for food '{food}'. Refusing to guess.")
+        return headspace_map[food]
     else:
-        # Pressure canning uses 1 inch headspace for all foods
-        return tables.get("pressure_canning", {}).get("headspace_inches", 1.0)
+        headspace = tables.get("pressure_canning", {}).get("headspace_inches")
+        if not isinstance(headspace, (int, float)):
+            raise ValueError("No tabulated headspace for pressure canning. Refusing to guess.")
+        return float(headspace)
 
 
 def _get_processing_time(food: str, method: str, jar_size: str, altitude_ft: float) -> tuple[int, str, str] | None:
@@ -306,19 +325,17 @@ def _get_processing_time(food: str, method: str, jar_size: str, altitude_ft: flo
 def _get_altitude_band(altitude_ft: float) -> str | None:
     """Get the altitude band string for a given altitude (for display)."""
     tables = _load_usda_tables()
-    # Check water bath bands first
     for band in tables.get("altitude_bands_ft_bw", []):
-        if band["min_ft"] <= altitude_ft <= band["max_ft"]:
+        if _band_matches(band, altitude_ft):
             return band["band"]
-    # Check pressure dial bands
     for band in tables.get("altitude_bands_ft_pressure_dial", []):
-        if band["min_ft"] <= altitude_ft <= band["max_ft"]:
+        if _band_matches(band, altitude_ft):
             return band["band"]
-    # Check pressure weighted bands
     for band in tables.get("altitude_bands_ft_pressure_weighted", []):
-        if band["min_ft"] <= altitude_ft <= band["max_ft"]:
+        if _band_matches(band, altitude_ft):
             return band["band"]
     return None
+
 
 def _get_acidification(food: str, jar_size: str) -> tuple[bool, str, str] | None:
     """Look up acidification requirements from USDA tables."""
@@ -326,16 +343,16 @@ def _get_acidification(food: str, jar_size: str) -> tuple[bool, str, str] | None
     acid_data = tables.get("acidification", {}).get("per_jar", {}).get(food)
     if not acid_data:
         return None
-    
+
     acid_amount = acid_data.get(jar_size)
     if not acid_amount:
         return None
-    
+
     citric_data = tables.get("acidification", {}).get("citric_acid_per_jar", {})
     citric_amount = citric_data.get(jar_size, "")
     vinegar_data = tables.get("acidification", {}).get("vinegar_per_jar", {})
     vinegar_amount = vinegar_data.get(jar_size, "")
-    
+
     acid_type = "bottled lemon or lime juice"
     options = []
     if acid_amount:
@@ -344,11 +361,11 @@ def _get_acidification(food: str, jar_size: str) -> tuple[bool, str, str] | None
         options.append(f"{citric_amount} citric acid")
     if vinegar_amount:
         options.append(vinegar_amount)
-    
+
     acid_amount = " or ".join(options) if options else ""
-    
-    source = tables.get("acidification", {}).get("source", "USDA Complete Guide to Home Canning (2015) / NCHFP")
+
     return (True, acid_type, acid_amount)
+
 
 def _is_low_acid_food(food: str) -> bool:
     """Check if a food is in the USDA low-acid list."""
@@ -356,47 +373,60 @@ def _is_low_acid_food(food: str) -> bool:
     low_acid = tables.get("low_acid_foods", [])
     return food.lower() in [f.lower() for f in low_acid]
 
+
 def _is_high_acid_food(food: str) -> bool:
     """Check if a food is in the USDA high-acid list."""
     tables = _load_usda_tables()
     high_acid = tables.get("high_acid_foods", [])
     return food.lower() in [f.lower() for f in high_acid]
 
-def _validate_canning_inputs(food: str, method: str, jar_size: str, altitude_ft: float) -> None:
+
+def _in_any_table(food: str) -> bool:
+    """True if the food has a tabulated entry in any canning table."""
+    tables = _load_usda_tables()
+    bw = tables.get("water_bath_canning", {}).get("processing_times_min", {})
+    pressure = tables.get("pressure_canning", {}).get("processing_times_min", {})
+    return food.lower() in [f.lower() for f in bw] or food.lower() in [f.lower() for f in pressure]
+
+
+def _validate_canning_inputs(food: str, method: str, jar_size: str, altitude_ft: float, gauge_type: str = "dial") -> None:
     """Validate canning inputs and raise clear errors for missing data."""
     tables = _load_usda_tables()
-    valid_jar_sizes = tables.get("jar_sizes", ["half_pint", "pint", "quart"])
+    valid_jar_sizes = tables.get("jar_sizes", ["pint", "quart"])
     if jar_size not in valid_jar_sizes:
         raise ValueError(f"Invalid jar size '{jar_size}'. Must be one of: {', '.join(valid_jar_sizes)}")
-    
-    # Check altitude range
+
+    if not math.isfinite(altitude_ft) or altitude_ft < 0:
+        raise ValueError(f"Altitude {altitude_ft!s} ft is not a valid non-negative altitude.")
+
     if method == "water_bath_canning":
         altitude_band = _get_bw_altitude_band(altitude_ft)
         if altitude_band is None:
-            raise ValueError(f"No USDA boiling-water altitude band for altitude {altitude_ft:.0f} ft. Supported range: 0-10,000 ft.")
+            raise ValueError(f"No USDA boiling-water altitude band for altitude {altitude_ft:.0f} ft. Supported range: 0+ ft.")
     elif method == "pressure_canning":
-        dial_band = _get_pressure_dial_band(altitude_ft)
-        weighted_band = _get_pressure_weighted_band(altitude_ft)
-        if dial_band is None and weighted_band is None:
-            raise ValueError(f"No USDA pressure canning altitude band for altitude {altitude_ft:.0f} ft. Supported range: 0-10,000 ft.")
+        if gauge_type == "dial":
+            altitude_band = _get_pressure_dial_band(altitude_ft)
+        elif gauge_type == "weighted":
+            altitude_band = _get_pressure_weighted_band(altitude_ft)
+        else:
+            raise ValueError(f"Unknown pressure gauge type '{gauge_type}'. Must be 'dial' or 'weighted'.")
+        if altitude_band is None:
+            raise ValueError(f"No USDA pressure canning {gauge_type}-gauge altitude band for altitude {altitude_ft:.0f} ft. Supported range: 0-8000 ft (dial) or 0+ ft (weighted).")
     else:
         raise ValueError(f"Unknown method '{method}'. Must be 'water_bath_canning' or 'pressure_canning'.")
-    
+
     # Check low-acid food safety FIRST (before table lookup) - botulism risk
     if method == "water_bath_canning" and _is_low_acid_food(food):
         raise ValueError(f"Food '{food}' is low-acid (per USDA). Water-bath canning is NOT safe for low-acid foods: botulism risk. Use pressure_canning instead.")
-    
+
     # Check food/method combination exists in tables
     if method == "water_bath_canning":
         pt = _get_bw_processing_time(food, jar_size, altitude_ft)
     else:
         pt = _get_pressure_processing_time(food, jar_size)
-    
+
     if pt is None:
         raise ValueError(f"No USDA/NCHFP tabulated processing time for food='{food}', method='{method}', jar_size='{jar_size}', altitude={altitude_ft:.0f} ft. Refusing to estimate.")
-    
-    # For pressure canning, low-acid is OK but high-acid foods should use water-bath (warn but allow)
-    # Actually pressure canning works for both, but water-bath is preferred for high-acid
 
 # --------------------------------------------------------------------------- altitude-adjusted canning
 
@@ -405,43 +435,126 @@ def altitude_adjusted_processing(
     method: str,
     jar_size: str,
     altitude_ft: float,
+    gauge_type: str = "dial",
 ) -> CanningResult:
     """Calculate altitude-adjusted canning processing time using USDA tabulated values.
 
-    Uses discrete altitude bands (0-1000, 1001-3000, 3001-6000, 6001-8000, 8001-10000 ft).
+    Uses discrete altitude bands (0-1000, 1001-3000, 3001-6000, 6001+ ft water-bath;
+    0-2000, 2001-4000, 4001-6000, 6001-8000 ft dial-gauge; 0-1000, 1001+ ft weighted-gauge).
     Never interpolates. Refuses (clear error) when no tabulated entry exists.
     Low-acid foods are rejected for water_bath_canning (botulism risk).
     """
-    _validate_canning_inputs(food, method, jar_size, altitude_ft)
-    
+    _validate_canning_inputs(food, method, jar_size, altitude_ft, gauge_type=gauge_type)
+
     pt = _get_processing_time(food, method, jar_size, altitude_ft)
     if pt is None:
         raise ValueError(f"No USDA/NCHFP tabulated processing time for food='{food}', method='{method}', jar_size='{jar_size}', altitude={altitude_ft:.0f} ft.")
-    
+
     processing_min, altitude_band, source = pt
-    
-    # Get acidification info
+
+    gauge_type_out: str | None = None
+    pressure_psi: int | None = None
+    inch_headspace = 0.5
+
+    if method == "pressure_canning":
+        if gauge_type not in ("dial", "weighted"):
+            raise ValueError(f"Unknown pressure gauge type '{gauge_type}'. Must be 'dial' or 'weighted'.")
+        altitude_band = _get_pressure_dial_band(altitude_ft) if gauge_type == "dial" else _get_pressure_weighted_band(altitude_ft)
+        pressure_psi = _get_pressure_psi(altitude_ft, gauge_type)
+        if pressure_psi is None:
+            raise ValueError(f"No USDA tabulated {gauge_type}-gauge PSI for altitude {altitude_ft:.0f} ft. Refusing to guess.")
+        gauge_type_out = gauge_type
+        inch_headspace = _get_headspace(food, method)
+    else:
+        inch_headspace = _get_headspace(food, method)
+
     acid_info = _get_acidification(food, jar_size)
     if acid_info:
         acidification_needed, acid_type, acid_amount = acid_info
     else:
-        # Check if food typically needs acidification (tomatoes, figs)
-        acidification_needed = food.startswith("tomato") or food == "figs"
-        acid_type = "bottled lemon juice" if acidification_needed else "none"
-        acid_amount = "" if not acidification_needed else "1 tbsp per pint, 2 tbsp per quart"
-    
+        acidification_needed = False
+        acid_type = "none"
+        acid_amount = ""
+
     return CanningResult(
         method=method,
         food=food,
         jar_size=jar_size,
         altitude_ft=altitude_ft,
-        altitude_band=altitude_band,
+        altitude_band=altitude_band or "",
         base_processing_min=processing_min,
         adjusted_processing_min=processing_min,  # Already altitude-adjusted from table
         acidification_needed=acidification_needed,
         acid_type=acid_type,
         acid_amount=acid_amount,
         source=source,
+        headspace_inches=inch_headspace,
+        pressure_psi=pressure_psi,
+        gauge_type=gauge_type_out,
+    )
+
+
+def rule_of_thumb_processing(
+    kind: str,
+    sea_level_time_min: float,
+    altitude_ft: float,
+) -> CanningResult:
+    """Rule-of-thumb altitude adjustment for a high-acid-kind BW recipe NOT in the table.
+
+    Brief rule 2: high-acid-kind BW recipe (jam, jelly, fruit preserve, vinegar pickles)
+    NOT in the published tables. Person enters the recipe's own sea-level time (<=20 min);
+    the tool adds 1 min per 1000 ft above 1000, rounded UP to the next whole 1000 ft.
+    Refuses, with a clear error, for: >20 min, in-table food, tomatoes, any low-acid food.
+    The result is labeled 'Rule of thumb, not a published time'.
+    """
+    tables = _load_usda_tables()
+    kind_norm = re.sub(r"[^a-z0-9_]+", "_", (kind or "").strip().lower()).strip("_")
+    if not kind_norm:
+        raise ValueError("Recipe kind is required (e.g. 'jam', 'jelly', 'fruit preserve', 'vinegar pickles').")
+
+    if kind_norm.startswith("tomato"):
+        raise ValueError(f"'{kind}' is a tomato: tomatoes are in the published tables. Use altitude_adjusted_processing instead.")
+
+    if _in_any_table(kind_norm):
+        raise ValueError(f"'{kind}' is in the published tables. Use altitude_adjusted_processing instead.")
+
+    if _is_low_acid_food(kind_norm):
+        raise ValueError(f"'{kind}' is a low-acid food (per USDA). The rule of thumb is for high-acid foods only.")
+
+    if not math.isfinite(sea_level_time_min) or sea_level_time_min <= 0:
+        raise ValueError(f"Sea-level time {sea_level_time_min!s} min is not a finite positive number.")
+    if sea_level_time_min > RULE_OF_THUMB_MAX_SEA_LEVEL_MIN:
+        raise ValueError(f"Rule of thumb only applies to sea-level times <= {RULE_OF_THUMB_MAX_SEA_LEVEL_MIN} min; got {sea_level_time_min} min. Use a tested recipe instead.")
+
+    if not math.isfinite(altitude_ft) or altitude_ft < 0:
+        raise ValueError(f"Altitude {altitude_ft!s} ft is not a valid non-negative altitude.")
+
+    # 1 min per 1000 ft above 1000, rounded UP to the next whole 1000 ft.
+    blocks_above_1000 = 0
+    if altitude_ft > 1000:
+        blocks_above_1000 = math.ceil((altitude_ft - 1000) / 1000.0)
+    adjusted = sea_level_time_min + blocks_above_1000
+
+    source = "Rule of thumb (not a published USDA/NCHFP time). Label: 'Rule of thumb, not a published time'."
+    band = _get_bw_altitude_band(altitude_ft) or "unknown"
+
+    return CanningResult(
+        method="water_bath_canning",
+        food=kind_norm,
+        jar_size="pint",
+        altitude_ft=altitude_ft,
+        altitude_band=band,
+        base_processing_min=int(sea_level_time_min),
+        adjusted_processing_min=adjusted,
+        acidification_needed=False,
+        acid_type="none",
+        acid_amount="",
+        source=source,
+        headspace_inches=0.5,
+        gauge_type=None,
+        pressure_psi=None,
+        rule_of_thumb=True,
+        rule_of_thumb_note=RULE_OF_THUMB_LABEL,
     )
 
 # --------------------------------------------------------------------------- batch/acidification calculators
@@ -457,19 +570,22 @@ def batch_acidification(
     Refuses unknown foods.
     """
     tables = _load_usda_tables()
-    valid_jar_sizes = tables.get("jar_sizes", ["half_pint", "pint", "quart"])
+    valid_jar_sizes = tables.get("jar_sizes", ["pint", "quart"])
     if jar_size not in valid_jar_sizes:
         raise ValueError(f"Invalid jar size '{jar_size}'. Must be one of: {', '.join(valid_jar_sizes)}")
-    
+
+    if not isinstance(batch_jars, int) or isinstance(batch_jars, bool) or batch_jars < 1 or batch_jars > 10000:
+        raise ValueError(f"Batch jars must be an integer between 1 and 10,000; got {batch_jars!s}.")
+
     acid_info = _get_acidification(food, jar_size)
     if not acid_info:
         raise ValueError(f"No USDA tabulated acidification amount for food='{food}', jar_size='{jar_size}'. Refusing to estimate.")
-    
+
     acidification_needed, acid_type, acid_per_jar = acid_info
     total_acid = f"{batch_jars} x {acid_per_jar}"
-    
+
     source = tables.get("acidification", {}).get("source", "USDA Complete Guide to Home Canning (2015) / NCHFP")
-    
+
     return CanningResult(
         method="water_bath_canning",
         food=food,
@@ -482,9 +598,30 @@ def batch_acidification(
         acid_type=acid_type,
         acid_amount=f"{total_acid} for {batch_jars} {jar_size} jar(s)",
         source=source,
+        headspace_inches=0.5,
     )
 
 # --------------------------------------------------------------------------- tincture/oxymel/glycerite/infused-oil/salve calculators
+
+def _guard_weight_oz(herb: str, weight: float, label: str) -> float:
+    if not math.isfinite(weight):
+        raise ValueError(f"{label} must be a finite number, not {weight!s}.")
+    if weight <= 0:
+        raise ValueError(f"{label} must be greater than zero; got {weight!s}.")
+    if weight > MAX_WEIGHT_OZ:
+        raise ValueError(f"{label} is too large ({weight!s} oz). Maximum is {MAX_WEIGHT_OZ} oz.")
+    return weight
+
+
+def _guard_volume_fl_oz(volume: float, label: str) -> float:
+    if not math.isfinite(volume):
+        raise ValueError(f"{label} must be a finite number, not {volume!s}.")
+    if volume <= 0:
+        raise ValueError(f"{label} must be greater than zero; got {volume!s}.")
+    if volume > MAX_LIQUID_FL_OZ:
+        raise ValueError(f"{label} is too large ({volume!s} fl oz). Maximum is {MAX_LIQUID_FL_OZ} fl oz.")
+    return volume
+
 
 def tincture_ratio(
     herb: str,
@@ -495,26 +632,38 @@ def tincture_ratio(
     """Calculate tincture ratios.
 
     Dried herbs use TINCTURE_DRIED_RATIO (1:5), fresh herbs use TINCTURE_FRESH_RATIO (1:2).
+    Weight : volume ratio, stated plainly.
     """
+    if not (herb or "").strip():
+        raise ValueError("Herb name is required.")
+    if herb_form not in ("dried", "fresh"):
+        raise ValueError(f"Herb form must be 'dried' or 'fresh'; got '{herb_form}'.")
+    weight = _guard_weight_oz(herb, herb_weight_oz, "Herb weight")
+
     ratio = TINCTURE_DRIED_RATIO if herb_form == "dried" else TINCTURE_FRESH_RATIO
-    alcohol_fl_oz = herb_weight_oz * ratio
+    alcohol_fl_oz = weight * ratio
     return TinctureResult(
-        herb=herb,
+        herb=herb.strip(),
         herb_form=herb_form,
-        herb_weight_oz=herb_weight_oz,
-        alcohol_type=alcohol_type,
+        herb_weight_oz=weight,
+        alcohol_type=(alcohol_type or "vodka").strip(),
         alcohol_volume_fl_oz=round(alcohol_fl_oz, 1),
-        ratio_label=f"1:{ratio} (dried)" if herb_form == "dried" else f"1:{ratio} (fresh)",
+        ratio_label=f"1:{ratio} ({herb_form})",
     )
 
+
 def oxymel_ratio(herb: str, honey_fl_oz: float) -> OxymelResult:
-    """Calculate oxymel ratios (honey : vinegar = 1:1)."""
-    vinegar_fl_oz = honey_fl_oz * OXYMEL_HONEY_VINEGAR_RATIO
+    """Calculate oxymel ratios (honey : vinegar = 1:1 by volume)."""
+    if not (herb or "").strip():
+        raise ValueError("Herb name is required.")
+    honey = _guard_volume_fl_oz(honey_fl_oz, "Honey volume")
+    vinegar_fl_oz = honey * OXYMEL_HONEY_VINEGAR_RATIO
     return OxymelResult(
-        herb=herb,
-        honey_fl_oz=round(honey_fl_oz, 1),
+        herb=herb.strip(),
+        honey_fl_oz=round(honey, 1),
         vinegar_fl_oz=round(vinegar_fl_oz, 1),
     )
+
 
 def glycerite_ratio(
     herb: str,
@@ -522,38 +671,47 @@ def glycerite_ratio(
 ) -> GlyceriteResult:
     """Calculate glycerite ratios.
 
-    Herb : glycerin : water = GLYCERITE_HERB_RATIO : GLYCERITE_HERB_RATIO : GLYCERITE_WATER_RATIO
+    Herb : glycerin : water = 1 : 1 : 4 (weight : volume).
     """
-    glycerin_fl_oz = herb_weight_oz * GLYCERITE_HERB_RATIO
-    water_fl_oz = herb_weight_oz * GLYCERITE_WATER_RATIO
+    if not (herb or "").strip():
+        raise ValueError("Herb name is required.")
+    weight = _guard_weight_oz(herb, herb_weight_oz, "Herb weight")
+    glycerin_fl_oz = weight * GLYCERITE_HERB_RATIO
+    water_fl_oz = weight * GLYCERITE_WATER_RATIO
     return GlyceriteResult(
-        herb=herb,
-        herb_weight_oz=herb_weight_oz,
+        herb=herb.strip(),
+        herb_weight_oz=weight,
         glycerin_fl_oz=round(glycerin_fl_oz, 1),
         water_fl_oz=round(water_fl_oz, 1),
     )
 
+
 def infused_oil_ratio(herb: str, herb_weight_oz: float) -> InfusedOilResult:
     """Calculate infused oil ratios.
 
-    Herb : oil = INFUSED_OIL_RATIO (1:1 by weight:volume).
+    Herb : oil = 1:1 (weight : volume).
     """
-    oil_fl_oz = herb_weight_oz * INFUSED_OIL_RATIO
+    if not (herb or "").strip():
+        raise ValueError("Herb name is required.")
+    weight = _guard_weight_oz(herb, herb_weight_oz, "Herb weight")
+    oil_fl_oz = weight * INFUSED_OIL_RATIO
     return InfusedOilResult(
-        herb=herb,
-        herb_weight_oz=herb_weight_oz,
+        herb=herb.strip(),
+        herb_weight_oz=weight,
         oil_fl_oz=round(oil_fl_oz, 1),
     )
+
 
 def salve_ratio(oil_fl_oz: float) -> SalveResult:
     """Calculate salve ratios.
 
-    Oil : beeswax = SALVE_OIL_BEESWAX_RATIO (4:1 by volume:weight).
+    Oil : beeswax = 4:1 by volume : weight (infused oil : beeswax, plus 5% essential oils).
     """
-    beeswax_oz = oil_fl_oz / SALVE_OIL_BEESWAX_RATIO
-    essential_oils_fl_oz = oil_fl_oz * 0.05  # 5% essential oils
+    oil = _guard_volume_fl_oz(oil_fl_oz, "Infused oil volume")
+    beeswax_oz = oil / SALVE_OIL_BEESWAX_RATIO
+    essential_oils_fl_oz = oil * 0.05  # 5% essential oils
     return SalveResult(
-        oil_fl_oz=round(oil_fl_oz, 1),
+        oil_fl_oz=round(oil, 1),
         beeswax_oz=round(beeswax_oz, 1),
         essential_oils_fl_oz=round(essential_oils_fl_oz, 2),
     )
@@ -566,17 +724,17 @@ def maceration_countdown(
 ) -> dict:
     """Calculate maceration shake/strain countdown.
 
-    Default: 14 days from today. Returns start/end dates and shake reminders.
+    Daily shake: the jar gets shaken every day from the day after it starts,
+    through the strain date. Returns start/end dates, daily shake dates and the
+    strain date (the end of the maceration).
     """
     if start_date is None:
         start_date = date.today()
+    if not isinstance(days, int) or isinstance(days, bool) or days < 1 or days > 90:
+        raise ValueError(f"Days must be an integer between 1 and 90; got {days!s}.")
     end_date = start_date + timedelta(days=days)
-    # Shake reminders at day 3, 7, 10
-    shake_dates = [
-        start_date + timedelta(days=3),
-        start_date + timedelta(days=7),
-        start_date + timedelta(days=10),
-    ]
+    # Daily shake reminders: every day from day 1 through the strain day.
+    shake_dates = [start_date + timedelta(days=i) for i in range(1, days + 1)]
     return {
         "start_date": start_date.isoformat(),
         "end_date": end_date.isoformat(),
@@ -601,21 +759,42 @@ def brine_calculator(
     Test: 1000 g water at 2.5% = 25 g salt.
     """
     strength_map = {"low": BRINE_LOW, "medium": BRINE_MEDIUM, "high": BRINE_HIGH}
-    pct = strength_map.get(brine_strength, BRINE_MEDIUM)
-    
+    if brine_strength not in strength_map:
+        raise ValueError(f"Unknown brine strength '{brine_strength}'. Must be one of: {', '.join(strength_map)}.")
+    pct = strength_map[brine_strength]
+
+    if not (vegetable or "").strip():
+        raise ValueError("Vegetable name is required.")
+
+    if not math.isfinite(water_weight_g) or water_weight_g <= 0:
+        raise ValueError(f"Water weight must be a finite positive number of grams; got {water_weight_g!s}.")
+    if water_weight_g > MAX_WATER_WEIGHT_G:
+        raise ValueError(f"Water weight is too large ({water_weight_g!s} g). Maximum is {MAX_WATER_WEIGHT_G} g.")
+
+    if not math.isfinite(vegetable_weight_g):
+        raise ValueError(f"Vegetable weight must be a finite number, not {vegetable_weight_g!s}.")
+    if vegetable_weight_g < 0:
+        raise ValueError(f"Vegetable weight must be >= 0; got {vegetable_weight_g!s}.")
+    if vegetable_weight_g > MAX_VEGETABLE_WEIGHT_G:
+        raise ValueError(f"Vegetable weight is too large ({vegetable_weight_g!s} g). Maximum is {MAX_VEGETABLE_WEIGHT_G} g.")
+
+    include_vegetable_weight = bool(include_vegetable_weight)
+    if include_vegetable_weight and vegetable_weight_g <= 0:
+        raise ValueError("Vegetable weight is required when the vegetable+water method is chosen.")
+
     if include_vegetable_weight:
         base_weight_g = water_weight_g + vegetable_weight_g
         method_name = "vegetable_plus_water"
     else:
         base_weight_g = water_weight_g
         method_name = "water_only"
-    
+
     salt_g = base_weight_g * pct / 100.0
     salt_oz = salt_g / 28.3495
     water_cups = water_weight_g / 236.588  # 1 cup = 236.588 ml ≈ 236.588 g water
-    
+
     return BrineResult(
-        vegetable=vegetable,
+        vegetable=vegetable.strip(),
         vegetable_weight_lbs=vegetable_weight_g / 453.592 if vegetable_weight_g else 0.0,
         brine_strength=brine_strength,
         salt_oz=round(salt_oz, 2),
@@ -623,25 +802,21 @@ def brine_calculator(
         salt_water_ratio=f"{pct}% ({method_name})",
         salt_g=round(salt_g, 1),
         method=method_name,
+        water_weight_g=round(water_weight_g, 1),
+        vegetable_weight_g=round(vegetable_weight_g, 1),
     )
 
 # --------------------------------------------------------------------------- dehydration guide
 
 def dehydration_guide(food_type: str) -> DehydrationResult:
-    """Get dehydration temperature and conditioning guide for a food type."""
-    temps = DEHYDRATION_TEMPS.get(food_type)
-    if temps is None:
-        return DehydrationResult(
-            food_type=food_type,
-            temp_min_f=125,
-            temp_max_f=135,
-            time_hours=8.0,
-            condition="Standard dehydration",
-        )
-    temp_min, temp_max = temps
-    # Default time based on food type
-    time_map = {"herbs": 4.0, "fruits": 8.0, "vegetables": 6.0, "meats": 12.0}
-    time_hours = time_map.get(food_type, 8.0)
+    """Get dehydration temperature and conditioning guide for a food type.
+
+    Refuses unknown food types (no guessing).
+    """
+    if food_type not in DEHYDRATION_TEMPS:
+        raise ValueError(f"Unknown food type '{food_type}'. Must be one of: {', '.join(sorted(DEHYDRATION_TEMPS))}.")
+    temp_min, temp_max = DEHYDRATION_TEMPS[food_type]
+    time_hours = DEHYDRATION_TIMES[food_type]
     return DehydrationResult(
         food_type=food_type,
         temp_min_f=temp_min,
@@ -653,17 +828,13 @@ def dehydration_guide(food_type: str) -> DehydrationResult:
 # --------------------------------------------------------------------------- root-cellar curing guide
 
 def root_cellar_guide(crop: str) -> RootCellarResult:
-    """Get root-cellar curing conditions for a crop."""
-    conditions = ROOT_CELLAR_CONDITIONS.get(crop)
-    if conditions is None:
-        return RootCellarResult(
-            crop=crop,
-            temp_min_f=32,
-            temp_max_f=40,
-            humidity_min_pct=85,
-            humidity_max_pct=95,
-            storage_days=90,
-        )
+    """Get root-cellar curing conditions for a crop.
+
+    Refuses unknown crops (no guessing).
+    """
+    if crop not in ROOT_CELLAR_CONDITIONS:
+        raise ValueError(f"Unknown crop '{crop}'. Must be one of: {', '.join(sorted(ROOT_CELLAR_CONDITIONS))}.")
+    conditions = ROOT_CELLAR_CONDITIONS[crop]
     return RootCellarResult(
         crop=crop,
         temp_min_f=conditions["temp_f"][0],
@@ -675,26 +846,79 @@ def root_cellar_guide(crop: str) -> RootCellarResult:
 
 # --------------------------------------------------------------------------- canning checklist
 
+def _parse_finished_at(value: str | datetime | None) -> datetime | None:
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        return value
+    text = str(value).strip()
+    if not text:
+        return None
+    try:
+        return datetime.fromisoformat(text)
+    except ValueError:
+        # Fall back to a plain date (top of day).
+        try:
+            return datetime.combine(date.fromisoformat(text), datetime.min.time())
+        except ValueError:
+            raise ValueError(f"Processing-finished-at is not a valid date/time: '{text}'.")
+
+
 def build_canning_checklist(
     method: str,
     food: str,
     jar_size: str,
     altitude_ft: float,
-    processing_min: int,
+    processing_finished_at: str | datetime | None = None,
+    gauge_type: str = "dial",
 ) -> CanningChecklist:
     """Build a guided step-by-step canning checklist.
 
-    Syncs to Jarvis timers and includes 24h seal-check reminders.
-    Uses the altitude-adjusted processing time from USDA tables.
+    Uses the altitude-adjusted processing time from USDA tables (looked up here, never
+    trusted from the caller). Sterilizes jars only when processing < 10 min (boil 10 min
+    plus 1 min per additional 1000 ft above 1000). The 24 h seal-check reminder is set
+    24 h after the processing step is finished: pass ``processing_finished_at`` with the
+    moment the processing step was finished; otherwise the reminder date is left null
+    and the UI must set it when the person finishes the step (not from today's date).
     """
-    altitude_band = _get_altitude_band(altitude_ft) or "unknown"
+    _validate_canning_inputs(food, method, jar_size, altitude_ft, gauge_type=gauge_type)
+
+    pt = _get_processing_time(food, method, jar_size, altitude_ft)
+    if pt is None:
+        raise ValueError(f"No USDA/NCHFP tabulated processing time for food='{food}', method='{method}', jar_size='{jar_size}', altitude={altitude_ft:.0f} ft.")
+
+    processing_min, altitude_band, source = pt
     headspace = _get_headspace(food, method)
-    
+
+    pressure_psi: int | None = None
+    if method == "pressure_canning":
+        pressure_psi = _get_pressure_psi(altitude_ft, gauge_type)
+
+    acid_info = _get_acidification(food, jar_size)
+    acid_amount = acid_info[2] if acid_info else ""
+    acid_needed = acid_info is not None
+
+    # Jar sterilization only when processing < 10 minutes (brief: boil 10 min,
+    # plus 1 min per additional 1000 ft above 1000).
+    if processing_min < 10:
+        sterilization_timer = 10 + (math.ceil((altitude_ft - 1000) / 1000.0) if altitude_ft > 1000 else 0)
+        sterilization_note = (
+            f"Sterilize jars: boil 10 min, plus 1 min per additional 1000 ft above 1000 "
+            f"(altitude {altitude_ft:.0f} ft → {sterilization_timer} min)."
+        )
+    else:
+        sterilization_timer = None
+        sterilization_note = "No jar sterilization needed (processing is 10 minutes or more)."
+
+    note = f"Uses USDA/NCHFP tabulated values ({source})."
+    if method == "pressure_canning":
+        note += f" Pressure at {altitude_ft:.0f} ft: {pressure_psi} psi ({gauge_type} gauge)."
+
     steps = [
         ChecklistStep(
             step_number=1,
-            instruction="Wash and prepare jars: sterilize in boiling water for 10 minutes.",
-            timer_minutes=10,
+            instruction=sterilization_note,
+            timer_minutes=sterilization_timer,
             reminder_24h=False,
         ),
         ChecklistStep(
@@ -717,7 +941,7 @@ def build_canning_checklist(
         ),
         ChecklistStep(
             step_number=5,
-            instruction="Add acid if required (see acidification calculator).",
+            instruction=(f"Add acid if required: {acid_amount}." if acid_needed else "No acid needed per USDA table for this food."),
             timer_minutes=None,
             reminder_24h=False,
         ),
@@ -735,21 +959,24 @@ def build_canning_checklist(
         ),
         ChecklistStep(
             step_number=8,
-            instruction="Remove jars, cool undisturbed for 12-24 hours.",
-            timer_minutes=1440,  # 24 hours
+            instruction="Remove jars, cool undisturbed for 12-24 hours. Set the 24 h seal-check reminder when the processing step is finished (not from today's date).",
+            timer_minutes=None,
             reminder_24h=True,
         ),
         ChecklistStep(
             step_number=9,
-            instruction="Check seals: press center of lid - should not flex. Store properly.",
+            instruction="Check seals: press center of lid - should not flex. Unsealed jar reprocessed within 24 h; refrigerate or freeze.",
             timer_minutes=None,
             reminder_24h=False,
         ),
     ]
 
-    # Calculate seal check date: 24 hours after processing ends (which is today + processing_min)
-    processing_end = datetime.now() + timedelta(minutes=processing_min)
-    seal_check_dt = processing_end + timedelta(hours=24)
+    # Seal check: 24 hours after processing step is finished (never from today).
+    seal_check_dt: datetime | None = None
+    if processing_finished_at is not None:
+        finished_dt = _parse_finished_at(processing_finished_at)
+        if finished_dt is not None:
+            seal_check_dt = finished_dt + timedelta(hours=24)
 
     return CanningChecklist(
         method=method,
@@ -759,7 +986,11 @@ def build_canning_checklist(
         altitude_band=altitude_band,
         processing_min=processing_min,
         steps=steps,
-        seal_check_date=seal_check_dt.isoformat(),
+        seal_check_date=seal_check_dt.isoformat() if seal_check_dt else None,
+        headspace_inches=headspace,
+        pressure_psi=pressure_psi,
+        gauge_type=gauge_type if method == "pressure_canning" else None,
+        note=note,
     )
 
 # --------------------------------------------------------------------------- supplies/tools export
@@ -800,6 +1031,7 @@ def supplies_export() -> list[dict]:
 
 __all__ = [
     "altitude_adjusted_processing",
+    "rule_of_thumb_processing",
     "batch_acidification",
     "tincture_ratio",
     "oxymel_ratio",

@@ -3678,21 +3678,30 @@ from services.garden import preservation_tools
 class CanningAltitudeAdjustedIn(SQLModel):
     food: str
     method: str
+    jar_size: str
     altitude_ft: float
-    base_processing_min: float
+    gauge_type: str = "dial"  # "dial" or "weighted" for pressure canning
+
+
+class CanningRuleOfThumbIn(SQLModel):
+    kind: str
+    sea_level_time_min: float
+    altitude_ft: float
 
 
 class CanningAcidificationIn(SQLModel):
     food: str
-    batch_volume_quarts: float
-    acidity_class: str
+    jar_size: str
+    batch_jars: int
 
 
 class CanningChecklistIn(SQLModel):
     method: str
     food: str
+    jar_size: str
     altitude_ft: float
-    base_processing_min: float
+    processing_finished_at: str | None = None
+    gauge_type: str = "dial"
 
 
 class TinctureRatioIn(SQLModel):
@@ -3728,8 +3737,10 @@ class MacerationCountdownIn(SQLModel):
 
 class BrineCalculatorIn(SQLModel):
     vegetable: str
-    vegetable_weight_lbs: float
+    water_weight_g: float
     brine_strength: str = "medium"  # "low", "medium", "high"
+    include_vegetable_weight: bool = False
+    vegetable_weight_g: float = 0.0
 
 
 class DehydrationGuideIn(SQLModel):
@@ -3750,18 +3761,55 @@ def preservation_canning_altitude_adjusted(
     result = preservation_tools.altitude_adjusted_processing(
         food=body.food,
         method=body.method,
+        jar_size=body.jar_size,
         altitude_ft=body.altitude_ft,
-        base_processing_min=body.base_processing_min,
+        gauge_type=body.gauge_type,
     )
     return {
         "method": result.method,
         "food": result.food,
+        "jar_size": result.jar_size,
         "altitude_ft": result.altitude_ft,
+        "altitude_band": result.altitude_band,
         "base_processing_min": result.base_processing_min,
         "adjusted_processing_min": result.adjusted_processing_min,
         "acidification_needed": result.acidification_needed,
         "acid_type": result.acid_type,
         "acid_amount": result.acid_amount,
+        "headspace_inches": result.headspace_inches,
+        "pressure_psi": result.pressure_psi,
+        "gauge_type": result.gauge_type,
+        "source": result.source,
+        "rule_of_thumb": result.rule_of_thumb,
+        "rule_of_thumb_note": result.rule_of_thumb_note,
+    }
+
+
+@app.post("/preservation/canning/rule-of-thumb")
+def preservation_canning_rule_of_thumb(
+    body: CanningRuleOfThumbIn,
+    request: Request,
+):
+    """Rule-of-thumb altitude adjustment for a high-acid-kind BW recipe NOT in the table."""
+    _user(request)
+    result = preservation_tools.rule_of_thumb_processing(
+        kind=body.kind,
+        sea_level_time_min=body.sea_level_time_min,
+        altitude_ft=body.altitude_ft,
+    )
+    return {
+        "method": result.method,
+        "food": result.food,
+        "jar_size": result.jar_size,
+        "altitude_ft": result.altitude_ft,
+        "altitude_band": result.altitude_band,
+        "base_processing_min": result.base_processing_min,
+        "adjusted_processing_min": result.adjusted_processing_min,
+        "headspace_inches": result.headspace_inches,
+        "source": result.source,
+        "rule_of_thumb": result.rule_of_thumb,
+        "rule_of_thumb_note": result.rule_of_thumb_note,
+        "note": result.rule_of_thumb_note,
     }
 
 
@@ -3774,18 +3822,20 @@ def preservation_canning_acidification(
     _user(request)
     result = preservation_tools.batch_acidification(
         food=body.food,
-        batch_volume_quarts=body.batch_volume_quarts,
-        acidity_class=body.acidity_class,
+        jar_size=body.jar_size,
+        batch_jars=body.batch_jars,
     )
     return {
         "method": result.method,
         "food": result.food,
+        "jar_size": result.jar_size,
         "altitude_ft": result.altitude_ft,
         "base_processing_min": result.base_processing_min,
         "adjusted_processing_min": result.adjusted_processing_min,
         "acidification_needed": result.acidification_needed,
         "acid_type": result.acid_type,
         "acid_amount": result.acid_amount,
+        "source": result.source,
     }
 
 
@@ -3799,13 +3849,22 @@ def preservation_canning_checklist(
     result = preservation_tools.build_canning_checklist(
         method=body.method,
         food=body.food,
+        jar_size=body.jar_size,
         altitude_ft=body.altitude_ft,
-        base_processing_min=body.base_processing_min,
+        processing_finished_at=body.processing_finished_at,
+        gauge_type=body.gauge_type,
     )
     return {
         "method": result.method,
         "food": result.food,
+        "jar_size": result.jar_size,
         "altitude_ft": result.altitude_ft,
+        "altitude_band": result.altitude_band,
+        "processing_min": result.processing_min,
+        "headspace_inches": result.headspace_inches,
+        "pressure_psi": result.pressure_psi,
+        "gauge_type": result.gauge_type,
+        "note": result.note,
         "steps": [
             {
                 "step_number": step.step_number,
@@ -3865,7 +3924,7 @@ def preservation_glycerite_ratio(
     body: GlyceriteRatioIn,
     request: Request,
 ):
-    """Calculate glycerite ratios (herb : glycerin : water)."""
+    """Calculate glycerite ratios (herb : glycerin : water = 1:1:4)."""
     _user(request)
     result = preservation_tools.glycerite_ratio(
         herb=body.herb,
@@ -3902,7 +3961,7 @@ def preservation_salve_ratio(
     body: SalveRatioIn,
     request: Request,
 ):
-    """Calculate salve ratios (oil : beeswax = 4:1)."""
+    """Calculate salve ratios (oil : beeswax = 4:1, plus 5% essential oils)."""
     _user(request)
     result = preservation_tools.salve_ratio(
         oil_fl_oz=body.oil_fl_oz,
@@ -3915,12 +3974,12 @@ def preservation_salve_ratio(
 
 
 @app.post("/preservation/maceration")
-def preservation_maceration_countdown(
+async def preservation_maceration_countdown(
     body: MacerationCountdownIn,
     request: Request,
 ):
-    """Calculate maceration shake/strain countdown."""
-    _user(request)
+    """Calculate maceration shake/strain countdown and send reminders via the existing notice path."""
+    user = _user(request)
     start_date = None
     if body.start_date:
         from datetime import date
@@ -3929,6 +3988,23 @@ def preservation_maceration_countdown(
         start_date=start_date,
         days=body.days,
     )
+
+    # Reminders go through the existing notice path (with link=).
+    from services.common import notify as _notify
+    notice = _notify.notice(
+        user=user,
+        category="garden",
+        title=f"Maceration: shake daily, strain on {result['strain_date']}",
+        body=f"{user}: maceration from {result['start_date']} to {result['end_date']}. Shake daily (days: {result['days']}) and strain on {result['strain_date']}.",
+        link=_notify.link("garden"),
+        kind="garden_maceration",
+    )
+    try:
+        await _notify.send(notice)
+    except Exception:
+        # Reminder dispatch is best-effort; the countdown itself is authoritative.
+        pass
+
     return result
 
 
@@ -3941,16 +4017,22 @@ def preservation_brine_calculator(
     _user(request)
     result = preservation_tools.brine_calculator(
         vegetable=body.vegetable,
-        vegetable_weight_lbs=body.vegetable_weight_lbs,
+        water_weight_g=body.water_weight_g,
         brine_strength=body.brine_strength,
+        include_vegetable_weight=body.include_vegetable_weight,
+        vegetable_weight_g=body.vegetable_weight_g,
     )
     return {
         "vegetable": result.vegetable,
         "vegetable_weight_lbs": result.vegetable_weight_lbs,
+        "vegetable_weight_g": result.vegetable_weight_g,
+        "water_weight_g": result.water_weight_g,
         "brine_strength": result.brine_strength,
         "salt_oz": result.salt_oz,
+        "salt_g": result.salt_g,
         "water_cups": result.water_cups,
         "salt_water_ratio": result.salt_water_ratio,
+        "method": result.method,
     }
 
 

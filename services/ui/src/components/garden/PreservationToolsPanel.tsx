@@ -2,13 +2,14 @@ import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { toast } from 'react-hot-toast';
 import {
-  ChefHat, Droplets, FlaskConical, Leaf, Weight, Flame, Wind,
-  Snowflake, Sun, Waves, HelpCircle, AlertTriangle, ShieldCheck,
-  Copy, CheckCircle, X, RotateCw, Timer, Bell,
+  ChefHat, Droplets, FlaskConical, Leaf, Flame,
+  Snowflake, Sun, Waves, HelpCircle,
+  Copy, RotateCw, Timer, Bell, ShoppingCart,
 } from 'lucide-react';
 import { api } from '../../services/api';
 import type {
   CanningAltitudeAdjustedIn, CanningAltitudeAdjustedResult,
+  CanningRuleOfThumbIn, CanningRuleOfThumbResult,
   CanningAcidificationIn, CanningAcidificationResult,
   CanningChecklistIn, CanningChecklistResult, ChecklistStepResult,
   TinctureRatioIn, TinctureRatioResult,
@@ -35,41 +36,6 @@ function methodName(method: string) {
   return method.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
-function safetyColor(level: string) {
-  switch (level) {
-    case 'pressure_canner_required': return 'border-amber-500/40 bg-amber-500/10 text-amber-200';
-    case 'water_bath_safe': return 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200';
-    default: return 'border-white/15 bg-white/5 text-slate-300';
-  }
-}
-
-function safetyIcon(level: string) {
-  switch (level) {
-    case 'pressure_canner_required': return <AlertTriangle size={13} />;
-    case 'water_bath_safe': return <ShieldCheck size={13} />;
-    default: return <AlertTriangle size={13} />;
-  }
-}
-
-function safetyTitle(level: string) {
-  switch (level) {
-    case 'pressure_canner_required': return 'Pressure Canner Required';
-    case 'water_bath_safe': return 'Water-Bath Safe';
-    default: return 'Verify Before Canning';
-  }
-}
-
-function safetyMessage(level: string) {
-  switch (level) {
-    case 'pressure_canner_required':
-      return 'Pressure canning is required for plain low-acid vegetables, meats and mixed soups. Never water-bath can unacidified low-acid food: botulism risk. Follow a tested USDA / NCHFP / Ball recipe for load, venting and processing time.';
-    case 'water_bath_safe':
-      return 'Water-bath canning is safe for high-acid foods. Tomatoes and figs need added acid: bottled lemon juice or citric acid per USDA, or the tested recipe\'s ratio.';
-    default:
-      return 'This food has no recorded USDA acidity class. Follow a tested USDA / NCHFP / Ball recipe rather than an untested one.';
-  }
-}
-
 function copyToClipboard(text: string) {
   navigator.clipboard.writeText(text);
   toast.success('Copied to clipboard');
@@ -80,8 +46,9 @@ function copyToClipboard(text: string) {
 function CanningAltitudeAdjusted() {
   const [food, setFood] = useState('tomato_crushed');
   const [method, setMethod] = useState<'water_bath_canning' | 'pressure_canning'>('water_bath_canning');
-  const [jarSize, setJarSize] = useState<'half_pint' | 'pint' | 'quart'>('pint');
+  const [jarSize, setJarSize] = useState<'pint' | 'quart'>('pint');
   const [altitude, setAltitude] = useState(0);
+  const [gaugeType, setGaugeType] = useState<'dial' | 'weighted'>('dial');
   const [result, setResult] = useState<CanningAltitudeAdjustedResult | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -89,22 +56,14 @@ function CanningAltitudeAdjusted() {
     // Water bath
     { key: 'tomato_crushed', label: 'Tomato, crushed (hot)', method: 'water_bath_canning' as const, headspace: 0.5, needsAcid: true },
     { key: 'tomato_whole_halved_packed_in_water', label: 'Tomato, whole/halved in water', method: 'water_bath_canning' as const, headspace: 0.5, needsAcid: true },
-    { key: 'tomato_juice', label: 'Tomato juice', method: 'water_bath_canning' as const, headspace: 0.5, needsAcid: true },
     { key: 'tomato_sauce', label: 'Tomato sauce', method: 'water_bath_canning' as const, headspace: 0.25, needsAcid: true },
     { key: 'apple_sauce', label: 'Applesauce', method: 'water_bath_canning' as const, headspace: 0.5, needsAcid: false },
-    { key: 'apple_juice', label: 'Apple juice', method: 'water_bath_canning' as const, headspace: 0.25, needsAcid: false },
-    { key: 'berry_jam', label: 'Berry jam', method: 'water_bath_canning' as const, headspace: 0.25, needsAcid: false },
-    { key: 'pickles_cucumber_dill', label: 'Dill pickles', method: 'water_bath_canning' as const, headspace: 0.5, needsAcid: false },
-    { key: 'pickles_cucumber_bread_butter', label: 'Bread & butter pickles', method: 'water_bath_canning' as const, headspace: 0.5, needsAcid: false },
-    { key: 'pickled_peppers', label: 'Pickled peppers', method: 'water_bath_canning' as const, headspace: 0.5, needsAcid: false },
-    { key: 'salsa', label: 'Salsa', method: 'water_bath_canning' as const, headspace: 0.5, needsAcid: true },
     { key: 'peaches_halved_sliced', label: 'Peaches, halved/sliced (hot)', method: 'water_bath_canning' as const, headspace: 0.5, needsAcid: false },
     { key: 'peaches_raw_halved_sliced', label: 'Peaches, halved/sliced (raw)', method: 'water_bath_canning' as const, headspace: 0.5, needsAcid: false },
     { key: 'pears_halved', label: 'Pears, halved', method: 'water_bath_canning' as const, headspace: 0.5, needsAcid: false },
     { key: 'sliced_apples_hot', label: 'Apples, sliced (hot)', method: 'water_bath_canning' as const, headspace: 0.5, needsAcid: false },
     { key: 'whole_berries_hot', label: 'Whole berries (hot)', method: 'water_bath_canning' as const, headspace: 0.5, needsAcid: false },
     { key: 'whole_berries_raw', label: 'Whole berries (raw)', method: 'water_bath_canning' as const, headspace: 0.5, needsAcid: false },
-    { key: 'fruit_puree', label: 'Fruit puree', method: 'water_bath_canning' as const, headspace: 0.5, needsAcid: false },
     // Pressure
     { key: 'green_beans', label: 'Green beans', method: 'pressure_canning' as const, headspace: 1.0, needsAcid: false },
     { key: 'carrots', label: 'Carrots', method: 'pressure_canning' as const, headspace: 1.0, needsAcid: false },
@@ -133,14 +92,16 @@ function CanningAltitudeAdjusted() {
     e.preventDefault();
     const selectedFood = filteredFoods.find(f => f.key === food);
     if (!selectedFood) return;
-    
-    // Need to get base processing time from the backend
-    // The backend validates and returns the adjusted time
+    if (method === 'pressure_canning' && !['green_beans','carrots','corn_whole_kernel','potatoes','meat_poultry_strips_cubes','broth_stock','chicken_turkey_stock'].includes(food)) {
+      setError('No USDA pressure-canning tabulated time for this food. Pressure canning is for low-acid foods only.');
+      return;
+    }
     mutate.mutate({
       food,
       method,
+      jar_size: jarSize,
       altitude_ft: altitude,
-      base_processing_min: 0, // Not used by backend, it looks up from tables
+      gauge_type: method === 'pressure_canning' ? gaugeType : undefined,
     });
   };
 
@@ -169,10 +130,18 @@ function CanningAltitudeAdjusted() {
               <option value="pressure_canning">Pressure canning</option>
             </select>
           </label>
+          {method === 'pressure_canning' && (
+            <label className={labelClass} htmlFor="canning-gauge">
+              Pressure gauge
+              <select id="canning-gauge" className={selectClass} value={gaugeType} onChange={(e) => setGaugeType(e.target.value as 'dial' | 'weighted')}>
+                <option value="dial">Dial gauge</option>
+                <option value="weighted">Weighted gauge</option>
+              </select>
+            </label>
+          )}
           <label className={labelClass} htmlFor="canning-jar">
             Jar size
-            <select id="canning-jar" className={selectClass} value={jarSize} onChange={(e) => setJarSize(e.target.value as 'half_pint' | 'pint' | 'quart')}>
-              <option value="half_pint">Half-pint</option>
+            <select id="canning-jar" className={selectClass} value={jarSize} onChange={(e) => setJarSize(e.target.value as 'pint' | 'quart')}>
               <option value="pint">Pint</option>
               <option value="quart">Quart</option>
             </select>
@@ -196,7 +165,7 @@ function CanningAltitudeAdjusted() {
           <div className="rounded-lg border border-purple-500/30 bg-purple-500/10 p-3">
             <div className="flex flex-wrap items-center gap-2 mb-2">
               <span className="font-semibold text-white">{methodName(result.method)} — {filteredFoods.find(f => f.key === result.food)?.label || result.food}</span>
-              <span className="text-[10px] px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-300">{jarSize}</span>
+              <span className="text-[10px] px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-300">{result.jar_size}</span>
               <span className="text-[10px] px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300">{result.altitude_ft} ft</span>
               <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300">{result.altitude_band || 'N/A'}</span>
             </div>
@@ -204,8 +173,17 @@ function CanningAltitudeAdjusted() {
               Processing time: <span className="text-purple-300">{result.adjusted_processing_min} minutes</span>
             </div>
             <div className="text-xs text-slate-400 mt-1">
+              Headspace: {result.headspace_inches} in
+              {result.pressure_psi != null && <span> | Pressure: {result.pressure_psi} psi ({result.gauge_type} gauge)</span>}
+            </div>
+            <div className="text-xs text-slate-400 mt-1">
               Base time from table: {result.base_processing_min} min | {result.source}
             </div>
+            {result.rule_of_thumb && (
+              <div className="mt-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-2 text-xs text-amber-200">
+                <strong>{result.rule_of_thumb_note}</strong>
+              </div>
+            )}
             {result.acidification_needed && (
               <div className="mt-2 text-sm text-amber-200">
                 <strong>Acidification required:</strong> {result.acid_type} — {result.acid_amount}
@@ -226,11 +204,94 @@ function CanningAltitudeAdjusted() {
   );
 }
 
+/* ------------------------------ Rule of Thumb ------------------------------ */
+
+function RuleOfThumb() {
+  const [kind, setKind] = useState('jam');
+  const [seaLevelTime, setSeaLevelTime] = useState(10);
+  const [altitude, setAltitude] = useState(0);
+  const [result, setResult] = useState<CanningRuleOfThumbResult | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const mutate = useMutation({
+    mutationFn: (body: CanningRuleOfThumbIn) => api.gardenCanningRuleOfThumb(body),
+    onSuccess: (data) => {
+      setResult(data);
+      setError(null);
+    },
+    onError: (err: any) => {
+      setError(err?.response?.data?.detail || 'Failed to calculate');
+      setResult(null);
+    },
+  });
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    mutate.mutate({ kind, sea_level_time_min: seaLevelTime, altitude_ft: altitude });
+  };
+
+  return (
+    <section className={cardClass} aria-labelledby="rule-of-thumb-heading">
+      <h3 id="rule-of-thumb-heading" className="text-sm font-semibold text-slate-200 inline-flex items-center gap-2 mb-4">
+        <HelpCircle size={16} /> Rule of Thumb (high-acid-kind BW recipe NOT in the table)
+      </h3>
+      <p className="text-xs text-slate-400 mb-4">
+        Use only for high-acid-kind BW recipes NOT in the published tables (jam, jelly, fruit preserve, vinegar pickles).
+        Sea-level time must be ≤ 20 min: add 1 min per 1000 ft above 1000, rounded up to the next whole 1000 ft.
+        Result is labelled &quot;Rule of thumb, not a published time&quot;. Tomatoes and low-acid foods are refused.
+      </p>
+      <form onSubmit={handleSubmit} className="space-y-3">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <label className={labelClass} htmlFor="rot-kind">
+            Recipe kind
+            <input id="rot-kind" className={inputClass} value={kind} onChange={(e) => setKind(e.target.value)} placeholder="jam, jelly, fruit preserve, vinegar pickles" />
+          </label>
+          <label className={labelClass} htmlFor="rot-time">
+            Sea-level time (min)
+            <input id="rot-time" type="number" min="0" max="20" step="1" className={inputClass} value={seaLevelTime} onChange={(e) => setSeaLevelTime(Number(e.target.value))} />
+          </label>
+          <label className={labelClass} htmlFor="rot-altitude">
+            Altitude (ft)
+            <input id="rot-altitude" type="number" min="0" step="100" className={inputClass} value={altitude} onChange={(e) => setAltitude(Number(e.target.value))} />
+          </label>
+        </div>
+        <button type="submit" disabled={mutate.isPending} className={`${buttonClass} !bg-purple-600 !text-white`}>
+          {mutate.isPending ? 'Calculating...' : 'Calculate'}
+        </button>
+      </form>
+      {error && (
+        <div className="mt-3 rounded-lg border border-rose-500/40 bg-rose-500/10 text-rose-200 p-2 text-xs">
+          <strong>Error:</strong> {error}
+        </div>
+      )}
+      {result && (
+        <div className="mt-4">
+          <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3">
+            <div className="flex flex-wrap items-center gap-2 mb-2">
+              <span className="font-semibold text-white">{result.food}</span>
+              <span className="text-[10px] px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300">{result.altitude_ft} ft</span>
+            </div>
+            <div className="text-lg font-bold text-white">
+              Adjusted time: <span className="text-amber-300">{result.adjusted_processing_min} minutes</span>
+            </div>
+            <div className="text-xs text-slate-400 mt-1">
+              Sea-level time: {result.base_processing_min} min | Source: {result.source}
+            </div>
+            <div className="mt-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-2 text-xs text-amber-200">
+              <strong>{result.rule_of_thumb_note}</strong>
+            </div>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
 /* ------------------------------ Batch Acidification ------------------------------ */
 
 function BatchAcidification() {
   const [food, setFood] = useState('tomato_crushed');
-  const [jarSize, setJarSize] = useState<'half_pint' | 'pint' | 'quart'>('pint');
+  const [jarSize, setJarSize] = useState<'pint' | 'quart'>('pint');
   const [batchJars, setBatchJars] = useState(12);
   const [result, setResult] = useState<CanningAcidificationResult | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -238,7 +299,6 @@ function BatchAcidification() {
   const acidFoods = [
     { key: 'tomato_crushed', label: 'Tomato, crushed' },
     { key: 'tomato_whole_halved_packed_in_water', label: 'Tomato, whole/halved in water' },
-    { key: 'tomato_juice', label: 'Tomato juice' },
     { key: 'tomato_sauce', label: 'Tomato sauce' },
     { key: 'figs', label: 'Figs' },
   ];
@@ -259,8 +319,8 @@ function BatchAcidification() {
     e.preventDefault();
     mutate.mutate({
       food,
-      batch_volume_quarts: batchJars * (jarSize === 'quart' ? 1 : jarSize === 'pint' ? 0.5 : 0.25),
-      acidity_class: 'high_acid',
+      jar_size: jarSize,
+      batch_jars: batchJars,
     });
   };
 
@@ -282,8 +342,7 @@ function BatchAcidification() {
           </label>
           <label className={labelClass} htmlFor="acid-jar">
             Jar size
-            <select id="acid-jar" className={selectClass} value={jarSize} onChange={(e) => setJarSize(e.target.value as 'half_pint' | 'pint' | 'quart')}>
-              <option value="half_pint">Half-pint</option>
+            <select id="acid-jar" className={selectClass} value={jarSize} onChange={(e) => setJarSize(e.target.value as 'pint' | 'quart')}>
               <option value="pint">Pint</option>
               <option value="quart">Quart</option>
             </select>
@@ -307,7 +366,7 @@ function BatchAcidification() {
           <div className="rounded-lg border border-purple-500/30 bg-purple-500/10 p-3">
             <div className="flex flex-wrap items-center gap-2 mb-2">
               <span className="font-semibold text-white">{acidFoods.find(f => f.key === result.food)?.label || result.food}</span>
-              <span className="text-[10px] px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-300">{jarSize}</span>
+              <span className="text-[10px] px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-300">{result.jar_size}</span>
               <span className="text-[10px] px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300">{batchJars} jars</span>
             </div>
             <div className="text-lg font-bold text-white">
@@ -333,30 +392,24 @@ function BatchAcidification() {
 function CanningChecklist() {
   const [method, setMethod] = useState<'water_bath_canning' | 'pressure_canning'>('water_bath_canning');
   const [food, setFood] = useState('tomato_crushed');
-  const [jarSize, setJarSize] = useState<'half_pint' | 'pint' | 'quart'>('pint');
+  const [jarSize, setJarSize] = useState<'pint' | 'quart'>('pint');
   const [altitude, setAltitude] = useState(0);
+  const [gaugeType, setGaugeType] = useState<'dial' | 'weighted'>('dial');
+  const [finishedAt, setFinishedAt] = useState('');
   const [result, setResult] = useState<CanningChecklistResult | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const foods = [
     { key: 'tomato_crushed', label: 'Tomato, crushed (hot)', method: 'water_bath_canning' as const },
     { key: 'tomato_whole_halved_packed_in_water', label: 'Tomato, whole/halved in water', method: 'water_bath_canning' as const },
-    { key: 'tomato_juice', label: 'Tomato juice', method: 'water_bath_canning' as const },
     { key: 'tomato_sauce', label: 'Tomato sauce', method: 'water_bath_canning' as const },
     { key: 'apple_sauce', label: 'Applesauce', method: 'water_bath_canning' as const },
-    { key: 'apple_juice', label: 'Apple juice', method: 'water_bath_canning' as const },
-    { key: 'berry_jam', label: 'Berry jam', method: 'water_bath_canning' as const },
-    { key: 'pickles_cucumber_dill', label: 'Dill pickles', method: 'water_bath_canning' as const },
-    { key: 'pickles_cucumber_bread_butter', label: 'Bread & butter pickles', method: 'water_bath_canning' as const },
-    { key: 'pickled_peppers', label: 'Pickled peppers', method: 'water_bath_canning' as const },
-    { key: 'salsa', label: 'Salsa', method: 'water_bath_canning' as const },
     { key: 'peaches_halved_sliced', label: 'Peaches, halved/sliced (hot)', method: 'water_bath_canning' as const },
     { key: 'peaches_raw_halved_sliced', label: 'Peaches, halved/sliced (raw)', method: 'water_bath_canning' as const },
     { key: 'pears_halved', label: 'Pears, halved', method: 'water_bath_canning' as const },
     { key: 'sliced_apples_hot', label: 'Apples, sliced (hot)', method: 'water_bath_canning' as const },
     { key: 'whole_berries_hot', label: 'Whole berries (hot)', method: 'water_bath_canning' as const },
     { key: 'whole_berries_raw', label: 'Whole berries (raw)', method: 'water_bath_canning' as const },
-    { key: 'fruit_puree', label: 'Fruit puree', method: 'water_bath_canning' as const },
     { key: 'green_beans', label: 'Green beans', method: 'pressure_canning' as const },
     { key: 'carrots', label: 'Carrots', method: 'pressure_canning' as const },
     { key: 'corn_whole_kernel', label: 'Corn, whole kernel', method: 'pressure_canning' as const },
@@ -382,13 +435,13 @@ function CanningChecklist() {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    // First get the altitude-adjusted time, then build checklist
-    // The backend endpoint takes base_processing_min but ignores it and looks up the time
     mutate.mutate({
       method,
       food,
+      jar_size: jarSize,
       altitude_ft: altitude,
-      base_processing_min: 0,
+      processing_finished_at: finishedAt || null,
+      gauge_type: method === 'pressure_canning' ? gaugeType : undefined,
     });
   };
 
@@ -415,10 +468,18 @@ function CanningChecklist() {
               {filteredFoods.map((f) => <option key={f.key} value={f.key}>{f.label}</option>)}
             </select>
           </label>
+          {method === 'pressure_canning' && (
+            <label className={labelClass} htmlFor="checklist-gauge">
+              Pressure gauge
+              <select id="checklist-gauge" className={selectClass} value={gaugeType} onChange={(e) => setGaugeType(e.target.value as 'dial' | 'weighted')}>
+                <option value="dial">Dial gauge</option>
+                <option value="weighted">Weighted gauge</option>
+              </select>
+            </label>
+          )}
           <label className={labelClass} htmlFor="checklist-jar">
             Jar size
-            <select id="checklist-jar" className={selectClass} value={jarSize} onChange={(e) => setJarSize(e.target.value as 'half_pint' | 'pint' | 'quart')}>
-              <option value="half_pint">Half-pint</option>
+            <select id="checklist-jar" className={selectClass} value={jarSize} onChange={(e) => setJarSize(e.target.value as 'pint' | 'quart')}>
               <option value="pint">Pint</option>
               <option value="quart">Quart</option>
             </select>
@@ -426,6 +487,10 @@ function CanningChecklist() {
           <label className={labelClass} htmlFor="checklist-altitude">
             Altitude (ft)
             <input id="checklist-altitude" type="number" min="0" max="10000" step="100" className={inputClass} value={altitude} onChange={(e) => setAltitude(Number(e.target.value))} />
+          </label>
+          <label className={labelClass} htmlFor="checklist-finished">
+            Processing finished at (optional)
+            <input id="checklist-finished" type="datetime-local" className={inputClass} value={finishedAt} onChange={(e) => setFinishedAt(e.target.value)} />
           </label>
         </div>
         <button type="submit" disabled={mutate.isPending} className={`${buttonClass} !bg-purple-600 !text-white`}>
@@ -442,8 +507,9 @@ function CanningChecklist() {
           <div className="rounded-lg border border-purple-500/30 bg-purple-500/10 p-3">
             <div className="flex flex-wrap items-center gap-2 mb-3">
               <span className="font-semibold text-white">{methodName(result.method)} — {filteredFoods.find(f => f.key === result.food)?.label || result.food}</span>
-              <span className="text-[10px] px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-300">{jarSize}</span>
+              <span className="text-[10px] px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-300">{result.jar_size}</span>
               <span className="text-[10px] px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300">{result.altitude_ft} ft</span>
+              {result.pressure_psi != null && <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300">{result.pressure_psi} psi</span>}
             </div>
             <div className="space-y-2">
               {result.steps.map((step: ChecklistStepResult) => (
@@ -469,9 +535,13 @@ function CanningChecklist() {
                 </div>
               ))}
             </div>
-            {result.seal_check_date && (
+            {result.seal_check_date ? (
               <div className="mt-3 text-xs text-slate-400">
                 Seal check due: <span className="text-white">{new Date(result.seal_check_date).toLocaleString()}</span>
+              </div>
+            ) : (
+              <div className="mt-3 text-xs text-amber-300">
+                Seal-check reminder: set it 24 h after the processing step is finished (pass the processing finished-at time).
               </div>
             )}
           </div>
@@ -830,8 +900,10 @@ function BrineCalculator() {
     e.preventDefault();
     mutate.mutate({
       vegetable,
-      vegetable_weight_lbs: (waterWeight + (includeVeg ? vegWeight : 0)) / 453.592,
+      water_weight_g: waterWeight,
       brine_strength: strength,
+      include_vegetable_weight: includeVeg,
+      vegetable_weight_g: includeVeg ? vegWeight : 0,
     });
   };
 
@@ -882,10 +954,12 @@ function BrineCalculator() {
             <span className="font-semibold text-white">{result.vegetable}</span>
             <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300">{result.brine_strength}</span>
             <span className="text-[10px] px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300">{result.salt_water_ratio}</span>
+            <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300">{result.method === 'vegetable_plus_water' ? 'Vegetables + water' : 'Water only'}</span>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-sm">
             <div><span className="text-slate-400">Salt:</span> <span className="text-white ml-1">{result.salt_g.toFixed(1)} g ({result.salt_oz.toFixed(2)} oz)</span></div>
-            <div><span className="text-slate-400">Water:</span> <span className="text-white ml-1">{result.water_cups.toFixed(2)} cups</span></div>
+            <div><span className="text-slate-400">Water:</span> <span className="text-white ml-1">{result.water_weight_g.toFixed(0)} g ({result.water_cups.toFixed(2)} cups)</span></div>
+            {result.vegetable_weight_g > 0 && <div><span className="text-slate-400">Vegetables:</span> <span className="text-white ml-1">{result.vegetable_weight_g.toFixed(0)} g</span></div>}
           </div>
           <div className="mt-2 flex flex-wrap gap-2">
             <button type="button" onClick={() => copyToClipboard(`${result.vegetable} brine: ${result.salt_g.toFixed(1)} g salt (${result.salt_oz.toFixed(2)} oz) in ${result.water_cups.toFixed(2)} cups water [${result.salt_water_ratio}]`)} className="text-xs px-2 py-1 bg-white/5 border border-white/10 rounded hover:bg-white/10">
@@ -1083,6 +1157,7 @@ export function PreservationToolsPanel({ onAddSupplies }: { onAddSupplies: (item
           <ChefHat size={18} /> Canning
         </h2>
         <CanningAltitudeAdjusted />
+        <RuleOfThumb />
         <BatchAcidification />
         <CanningChecklist />
       </div>
