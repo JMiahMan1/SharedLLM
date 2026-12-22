@@ -32,6 +32,15 @@ A role is a set of these, each checked in code
 | `devices.assign` | choose who can use each device | `POST /api/users/devices`, `DELETE /api/devices/{id}`, revoke; they also see every assignment |
 | `devices.lock` | lock and unlock devices and set who may use a locked one | `/api/entity-protection` |
 | `family.manage` | set family roles, mother/child links and household sharing | `/api/users/family`, `/api/users/{username}/family` |
+| `entities.weather` | view and use weather, sunrise, sunset and solar entities | entity scope granted by roles (auto-member Weather role) |
+| `services.chat` | use chat and the AI assistant | gateway service-access guard (resolved by Identity) |
+| `services.guardian` | use Guardian safety and guidance features | gateway service-access guard (resolved by Identity) |
+| `services.beloved` | use Beloved relationship features | gateway service-access guard (resolved by Identity) |
+| `services.mail` | use mail | gateway service-access guard (resolved by Identity) |
+| `services.studio` | use Studio and workspaces | gateway service-access guard (resolved by Identity) |
+| `services.media` | use music, video and media | gateway service-access guard (resolved by Identity) |
+| `services.arcade` | use arcade and games | gateway service-access guard (resolved by Identity) |
+| `services.home` | use HomeHub and home controls | gateway service-access guard (resolved by Identity) |
 
 Admins hold every permission without a role. A user can hold several roles
 and gets everything they add up to.
@@ -80,13 +89,16 @@ changed, but not deleted.
 | Role | Permissions |
 |---|---|
 | Father (admin) | none by itself; the account is normally an admin |
-| Mother | every device permission plus `family.manage` |
-| Adult child | `devices.use_all` |
-| Teen | `devices.use_all` |
-| Child | none |
-| Home manager | every device permission plus `family.manage`: who uses which device, locks, and family roles/links. No accounts or server settings. |
-| Family member | `devices.use_all` |
-| Guest | none: only the devices assigned to them |
+| Mother | every device permission plus `family.manage` and full household service access |
+| Adult child | `devices.use_all` and full household service access |
+| Teen | `devices.use_all` and full household service access |
+| Child | `services.guardian` only (Guardian-limited), plus only the devices assigned to them |
+| Home manager | every device permission plus `family.manage` and full household service access |
+| Family member | `devices.use_all` and full household service access |
+| Guest | `services.chat` only (chat-only), plus only the devices assigned to them |
+| Chat only | `services.chat` only |
+| Guardian only | `services.guardian` only |
+| Weather | `entities.weather` (auto-member for everyone) |
 
 ## Managing roles
 
@@ -104,11 +116,29 @@ Only admins manage roles; changes are in the account audit log (`role.create`,
 | `PUT /api/users/{username}/roles` | admin | `{role_ids: [...]}` replaces the user's roles |
 | `GET /api/users/me` | anyone | now includes `role_ids` and `permissions` |
 
+## Delegated per-service permissions (SSO bundle)
+
+Service access is delegated through the same role/permission system. Identity
+resolves the effective permission bundle once per `/api/resolve` call and
+returns `permissions`, `role_ids`, and `service_access` (the `services.*`
+allowlist, or `null` for legacy unrestricted accounts with no service
+permissions configured). The gateway enforces the bundle centrally by route
+area so a chat-only guest or a Guardian-limited kid gets the same rule on
+every request with one sign-in.
+
+- `service_access: ["services.chat"]` means chat-only.
+- `service_access: ["services.guardian"]` means Guardian-limited.
+- `service_access: null` means no explicit service allowlist is configured
+  (backward-compatible unrestricted). Adding any `services.*` permission
+  makes the bundle an explicit allowlist.
+- Admins always receive the full service bundle.
+
 ## Limits
 
-- Only device and family-management permissions exist so far. Other admin
-  pages (users, network, services) stay admin-only. A Home manager manages
-  family links from Settings, not from the Admin page, which only admins open.
+- Device, family-management, and delegated per-service permissions exist.
+  Other admin pages (users, network, services) stay admin-only. A Home
+  manager manages family links from Settings, not from the Admin page, which
+  only admins open.
 - Entity Protection has a management screen (`EntityProtectionPanel`, wired
   into the Admin page), but the Admin page is admin-only, so someone with
   `devices.lock` can lock through the API but has no screen for it unless

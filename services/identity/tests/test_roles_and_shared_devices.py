@@ -83,9 +83,11 @@ def test_default_roles_are_seeded_once(session: Session):
     names = sorted(r.name for r in session.exec(select(Role)).all())
     assert names == [
         "Adult child",
+        "Chat only",
         "Child",
         "Family member",
         "Father (admin)",
+        "Guardian only",
         "Guest",
         "Home manager",
         "Mother",

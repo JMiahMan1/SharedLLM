@@ -1538,9 +1538,19 @@ def resolve_identity(req: ResolveRequest, session: Session = Depends(get_session
         household_default = {svc: {k: None for k in vals} for svc, vals in household_default.items()}
         credential_sources = {k: "absent" for k in credential_sources}
 
+    if household:
+        resolved_permissions: list[str] = []
+        resolved_role_ids: list[int] = []
+        resolved_service_access: list[str] | None = None
+    else:
+        resolved_permissions = sorted(roles.user_permissions(session, user))
+        resolved_role_ids = roles.user_role_ids(session, user)
+        resolved_service_access = roles.service_access(session, user)
+
     log.info(
         f"[resolve] Returning credentials for user={user.username}, "
-        f"credential_sources={credential_sources}, account_scope={account_scope}"
+        f"credential_sources={credential_sources}, account_scope={account_scope}, "
+        f"service_access={resolved_service_access}"
     )
 
     return ResolvedCredentials(
@@ -1553,6 +1563,9 @@ def resolve_identity(req: ResolveRequest, session: Session = Depends(get_session
         family_role=None if household else user.family_role,
         account_scope=account_scope,
         allowed_apps=allowed_apps,
+        permissions=resolved_permissions,
+        service_access=resolved_service_access,
+        role_ids=resolved_role_ids,
         identified_by="device" if by_device else None,
         api_key=None if household else (decrypt(user.api_key_enc) if user.api_key_enc else req.api_key),
         nextcloud_url=nextcloud["nextcloud_url"],

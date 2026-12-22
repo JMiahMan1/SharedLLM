@@ -65,6 +65,24 @@ MODES: dict[str, dict] = {
         "kinds": ["next_verse"],
         "count": 6,
     },
+    "guess_the_verse": {
+        "name": "Guess the Verse",
+        "blurb": "Read a verse and name the chapter and verse it comes from.",
+        "kinds": ["guess_the_verse"],
+        "count": 8,
+    },
+    "word_find": {
+        "name": "Word Find",
+        "blurb": "Read a verse and spot which word is really in it.",
+        "kinds": ["word_find"],
+        "count": 8,
+    },
+    "true_false": {
+        "name": "True or False",
+        "blurb": "A fact about a verse or a book: is it true, or not?",
+        "kinds": ["true_false"],
+        "count": 8,
+    },
     "books": {
         "name": "Books of the Bible",
         "blurb": "What comes next, and how many chapters? Learn the library.",
@@ -334,12 +352,160 @@ def _next_verse(ctx: _Context, index: int) -> Question | None:
     return None
 
 
+def _guess_the_verse(ctx: _Context, index: int) -> Question | None:
+    """Show the verse text; the player names the chapter-and-verse reference."""
+    verse = _take_verse(ctx)
+    if verse is None:
+        return None
+    others = sorted({v["reference"] for v in ctx.verses if v["reference"] != verse["reference"]})
+    if len(others) < 3:
+        return None
+    options = [verse["reference"], *ctx.rng.sample(others, 3)]
+    ctx.rng.shuffle(options)
+    return Question(
+        id=index,
+        kind="guess_the_verse",
+        prompt="Which verse is this?",
+        text=verse["text"],
+        options=options,
+        answer=verse["reference"],
+        reference=verse["reference"],
+    )
+
+
+def _word_find(ctx: _Context, index: int) -> Question | None:
+    """Show a verse and pick a word that genuinely appears in it."""
+    for _ in range(len(ctx.verses)):
+        verse = _take_verse(ctx)
+        if verse is None:
+            return None
+        words = _content_words(verse["text"])
+        if not words:
+            continue
+        answer = ctx.rng.choice(words)
+        verse_words = {w.lower() for w in _WORD_RE.findall(verse["text"])}
+        pool = sorted(
+            {
+                w
+                for other in ctx.verses
+                if other is not verse
+                for w in _content_words(other["text"])
+                if w.lower() not in verse_words
+            }
+        )
+        if len(pool) < 3:
+            continue
+        distractors = ctx.rng.sample(pool, 3)
+        options = [_match_case(w, answer) for w in [answer, *distractors]]
+        if len({o.lower() for o in options}) < 4:
+            continue
+        ctx.rng.shuffle(options)
+        return Question(
+            id=index,
+            kind="word_find",
+            prompt="Which word is found in this verse?",
+            text=verse["text"],
+            options=options,
+            answer=answer,
+            reference=verse["reference"],
+            show_reference=True,
+        )
+    return None
+
+
+def _true_false(ctx: _Context, index: int) -> Question | None:
+    """A fact about a verse or a book that is either true or false."""
+    forms = ["verse_book", "book_after", "chapter_count"]
+    ctx.rng.shuffle(forms)
+    for form in forms:
+        question = _true_false_form(ctx, index, form)
+        if question is not None:
+            return question
+    return None
+
+
+def _true_false_form(ctx: _Context, index: int, form: str) -> Question | None:
+    if form == "verse_book":
+        verse = _take_verse(ctx)
+        if verse is None:
+            return None
+        truth = ctx.rng.choice([True, False])
+        if truth:
+            claimed = verse["book_name"]
+        else:
+            others = _other_books(ctx, verse["osis"], 1, same_testament=True)
+            if not others:
+                return None
+            claimed = others[0]["name"]
+        return Question(
+            id=index,
+            kind="true_false",
+            prompt=f"True or false: this verse is from {claimed}.",
+            text=verse["text"],
+            options=["True", "False"],
+            answer="True" if truth else "False",
+            reference=verse["reference"],
+        )
+    if form == "book_after":
+        books = ctx.books
+        candidates = [i for i in range(len(books) - 1) if books[i]["osis"] not in ctx.used_books]
+        if not candidates:
+            candidates = list(range(len(books) - 1))
+        if len(candidates) < 1:
+            return None
+        i = ctx.rng.choice(candidates)
+        ctx.used_books.add(books[i]["osis"])
+        current = books[i]
+        truth = ctx.rng.choice([True, False])
+        if truth:
+            claimed = books[i + 1]["name"]
+        else:
+            nearby = [b["name"] for j, b in enumerate(books) if j != i + 1 and abs(j - i) <= 6]
+            if not nearby:
+                return None
+            claimed = ctx.rng.choice(nearby)
+        return Question(
+            id=index,
+            kind="true_false",
+            prompt=f"True or false: the book after {current['name']} is {claimed}.",
+            options=["True", "False"],
+            answer="True" if truth else "False",
+            reference=f"{current['name']}, then {books[i + 1]['name']}",
+        )
+    # chapter_count
+    books = [b for b in ctx.books if b["osis"] not in ctx.used_books] or ctx.books
+    if not books:
+        return None
+    book = ctx.rng.choice(books)
+    ctx.used_books.add(book["osis"])
+    right = int(book["chapters"])
+    truth = ctx.rng.choice([True, False])
+    if truth:
+        claimed = right
+    else:
+        spread = [n for n in (right - 10, right - 5, right - 3, right - 2, right - 1, right + 1, right + 2, right + 3, right + 5, right + 10) if n >= 1 and n != right]
+        if not spread:
+            return None
+        claimed = ctx.rng.choice(spread)
+    return Question(
+        id=index,
+        kind="true_false",
+        prompt=f"True or false: {book['name']} has {claimed} chapter{'s' if claimed != 1 else ''}.",
+        options=["True", "False"],
+        answer="True" if truth else "False",
+        reference=f"{book['name']} has {right} chapter{'s' if right != 1 else ''}",
+    )
+
+
 _GENERATORS = {
     "next_verse": _next_verse,
     "which_book": _which_book,
     "fill_blank": _fill_blank,
     "book_after": _book_after,
     "chapter_count": _chapter_count,
+    "guess_the_verse": _guess_the_verse,
+    "word_find": _word_find,
+    "true_false": _true_false,
 }
 
 

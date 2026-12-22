@@ -50,6 +50,15 @@ class ResolvedCredentials(BaseModel):
     account_scope: str = "family"
     #: App identifiers an external account may access (e.g. ["games"]). Empty for family.
     allowed_apps: list[str] = Field(default_factory=list)
+    #: Effective permission keys for this identity (admins get every permission).
+    #: Resolved once by Identity so gateway/services can enforce without re-deriving.
+    permissions: list[str] = Field(default_factory=list)
+    #: Delegated per-service allowlist (services.* keys). None means unrestricted
+    #: (legacy roles with no service permissions configured). A non-None list is an
+    #: explicit allowlist: only those services are permitted.
+    service_access: list[str] | None = None
+    #: Role ids held by this account (empty for anonymous/household identities).
+    role_ids: list[int] = Field(default_factory=list)
     #: "device" when the person was named by the voice satellite assigned to them.
     identified_by: str | None = None
     api_key: str | None = None         # decrypted at resolution time for tool usage

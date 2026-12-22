@@ -4514,7 +4514,7 @@ export interface BibleAchievementsResponse {
   announced: { posted: number; status: string };
 }
 
-export type BibleGameMode = 'daily' | 'verse_race' | 'which_book' | 'fill_blank' | 'next_verse' | 'books';
+export type BibleGameMode = 'daily' | 'verse_race' | 'which_book' | 'fill_blank' | 'next_verse' | 'guess_the_verse' | 'word_find' | 'true_false' | 'books';
 
 export interface BibleGameInfo {
   mode: BibleGameMode;
@@ -4527,7 +4527,7 @@ export interface BibleGameInfo {
 
 export interface BibleGameQuestion {
   id: number;
-  kind: 'which_book' | 'fill_blank' | 'next_verse' | 'book_after' | 'chapter_count';
+  kind: 'which_book' | 'fill_blank' | 'next_verse' | 'book_after' | 'chapter_count' | 'guess_the_verse' | 'word_find' | 'true_false';
   prompt: string;
   options: string[];
   /** The verse, for verse questions; a fill-the-gap verse carries the blank. */

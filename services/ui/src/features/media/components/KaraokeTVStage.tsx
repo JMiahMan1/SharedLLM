@@ -386,7 +386,7 @@ export default function KaraokeTVStage() {
           <div className="flex items-center gap-2 text-white/80">
             <ListMusic className="text-2xl" aria-hidden />
             <span className="text-lg font-medium">
-              Karaoke Queue · {state.queue.length} track{state.queue.length !== 1 ? 's' : ''}
+              Karaoke Queue - {state.queue.length} track{state.queue.length !== 1 ? 's' : ''}
             </span>
             {state.shuffle && (
               <span aria-label="Shuffle on">

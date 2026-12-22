@@ -22,7 +22,25 @@ PERMISSIONS: dict[str, str] = {
     "devices.lock": "Lock and unlock devices, and choose who may use a locked one",
     "family.manage": "Manage family roles, mother/child links and household sharing",
     "entities.weather": "View and use weather, sunrise, sunset and solar entities",
+    # Delegated per-service permissions (resolved once per identity and enforced by
+    # the gateway so every service applies the same rules). A role that grants NO
+    # services.* key is treated as unrestricted for backward compat; adding any
+    # services.* key makes the role an explicit allowlist.
+    "services.chat": "Use chat and the AI assistant",
+    "services.guardian": "Use Guardian safety and guidance features",
+    "services.beloved": "Use Beloved relationship features",
+    "services.mail": "Use mail",
+    "services.studio": "Use Studio and workspaces",
+    "services.media": "Use music, video and media",
+    "services.arcade": "Use arcade and games",
+    "services.home": "Use HomeHub and home controls",
 }
+
+#: Service-scope permission keys (the delegated per-service bundle).
+SERVICE_PERMISSIONS: tuple[str, ...] = tuple(k for k in PERMISSIONS if k.startswith("services."))
+
+#: Full service access, used by default household roles.
+ALL_SERVICE_PERMISSIONS: list[str] = list(SERVICE_PERMISSIONS)
 
 #: The family roles Identity understands. These are relationships whose
 #: permissions come from the matching built-in role below, so the household
@@ -61,43 +79,61 @@ DEFAULT_ROLES: list[dict] = [
         "builtin": "mother",
         "name": "Mother",
         "description": "Runs the household: every device, family links and family sharing. No account or server settings.",
-        "permissions": ["devices.use_all", "devices.use_locked", "devices.assign", "devices.lock", "family.manage"],
+        "permissions": [
+            "devices.use_all", "devices.use_locked", "devices.assign", "devices.lock", "family.manage",
+            *ALL_SERVICE_PERMISSIONS,
+        ],
     },
     {
         "builtin": "adult_child",
         "name": "Adult child",
         "description": "An adult in the household: every device that is not locked, with their own sharing choices.",
-        "permissions": ["devices.use_all"],
+        "permissions": ["devices.use_all", *ALL_SERVICE_PERMISSIONS],
     },
     {
         "builtin": "teen",
         "name": "Teen",
         "description": "A minor in the household: every device that is not locked. Family circle sharing stays on.",
-        "permissions": ["devices.use_all"],
+        "permissions": ["devices.use_all", *ALL_SERVICE_PERMISSIONS],
     },
     {
         "builtin": "child",
         "name": "Child",
-        "description": "A minor in the household: only the devices assigned to them. Family circle sharing stays on.",
-        "permissions": [],
+        "description": "A minor in the household: Guardian and family-circle features, and only the devices assigned to them.",
+        "permissions": ["services.guardian"],
     },
     {
         "builtin": "home_manager",
         "name": "Home manager",
         "description": "Runs the house: every device, who uses which, family roles and locks. No say over accounts or server settings.",
-        "permissions": ["devices.use_all", "devices.use_locked", "devices.assign", "devices.lock", "family.manage"],
+        "permissions": [
+            "devices.use_all", "devices.use_locked", "devices.assign", "devices.lock", "family.manage",
+            *ALL_SERVICE_PERMISSIONS,
+        ],
     },
     {
         "builtin": "family_member",
         "name": "Family member",
         "description": "Every device that is not locked.",
-        "permissions": ["devices.use_all"],
+        "permissions": ["devices.use_all", *ALL_SERVICE_PERMISSIONS],
     },
     {
         "builtin": "guest",
         "name": "Guest",
-        "description": "Only the devices assigned to them.",
-        "permissions": [],
+        "description": "Chat only, plus the devices assigned to them. No other household services.",
+        "permissions": ["services.chat"],
+    },
+    {
+        "builtin": "chat_only",
+        "name": "Chat only",
+        "description": "Chat and the AI assistant only. No home controls or other household services.",
+        "permissions": ["services.chat"],
+    },
+    {
+        "builtin": "guardian_only",
+        "name": "Guardian only",
+        "description": "Guardian safety and guidance only. No chat, home controls, or other household services.",
+        "permissions": ["services.guardian"],
     },
     {
         "builtin": "weather",
@@ -218,6 +254,88 @@ def has_permission(session: Session, user: User, permission: str) -> bool:
     return permission in user_permissions(session, user)
 
 
+def service_access(session: Session, user: User) -> list[str] | None:
+    """Delegated per-service permission bundle for this account.
+
+    Returns a sorted list of granted ``services.*`` permission keys when the
+    account has an explicit service allowlist (any ``services.*`` permission is
+    present). Returns ``None`` when no service permissions are configured,
+    meaning unrestricted for backward compatibility with legacy roles that
+    predate service bundles. Admins always receive the full service set.
+    """
+    if user.is_admin:
+        return list(SERVICE_PERMISSIONS)
+    perms = user_permissions(session, user)
+    svc = sorted(perms & set(SERVICE_PERMISSIONS))
+    if not svc:
+        return None
+    return svc
+
+
+def has_service_access(session: Session, user: User, service: str) -> bool:
+    """Whether this account may use a delegated service scope.
+
+    ``service`` is a ``services.*`` permission key. Unrestricted (legacy) accounts
+    and admins are allowed. Unknown service keys fail closed.
+    """
+    if service not in SERVICE_PERMISSIONS:
+        return False
+    allowed = service_access(session, user)
+    if allowed is None:
+        return True
+    return service in allowed
+
+
+# Previous factory permission sets for built-in roles (before service-permission
+# bundles). Used only to upgrade untouched roles safely; a role whose permissions
+# were customized by an admin never matches and is left alone.
+_LEGACY_BUILTIN_PERMISSIONS: dict[str, list[str]] = {
+    "father": [],
+    "mother": ["devices.use_all", "devices.use_locked", "devices.assign", "devices.lock", "family.manage"],
+    "adult_child": ["devices.use_all"],
+    "teen": ["devices.use_all"],
+    "child": [],
+    "home_manager": ["devices.use_all", "devices.use_locked", "devices.assign", "devices.lock", "family.manage"],
+    "family_member": ["devices.use_all"],
+    "guest": [],
+    "weather": ["entities.weather"],
+}
+
+
+def reconcile_builtin_role_permissions(session: Session) -> None:
+    """Upgrade untouched built-in roles to the current default permission set.
+
+    Only roles whose stored permissions exactly match a known legacy factory
+    default are updated. Customized roles are never changed. This lets new
+    delegated service-permission bundles land on existing installs without
+    overriding admin intent.
+    """
+    defaults = {spec["builtin"]: spec for spec in DEFAULT_ROLES}
+    changed = False
+    for role in session.exec(select(Role).where(Role.builtin.is_not(None))).all():
+        spec = defaults.get(role.builtin or "")
+        if not spec:
+            continue
+        current = role_permissions(role)
+        target = list(spec["permissions"])
+        if current == target:
+            continue
+        legacy = _LEGACY_BUILTIN_PERMISSIONS.get(role.builtin or "")
+        if current != legacy:
+            # Customized by an admin (or an unknown prior state): leave it alone.
+            continue
+        role.permissions = json.dumps(target)
+        if role.description == spec.get("description", role.description) or not (role.description or "").strip():
+            role.description = spec["description"]
+        # Keep the Guest name/description upgrade when untouched.
+        if role.builtin == "guest" and role.name == "Guest":
+            role.description = spec["description"]
+        session.add(role)
+        changed = True
+    if changed:
+        session.commit()
+
+
 def seed_default_roles(session: Session) -> None:
     """Add any built-in role that is missing. Never changes an existing one."""
     have = set(session.exec(select(Role.builtin).where(Role.builtin.is_not(None))).all())  # type: ignore[union-attr]
@@ -238,3 +356,4 @@ def seed_default_roles(session: Session) -> None:
         added = True
     if added:
         session.commit()
+    reconcile_builtin_role_permissions(session)

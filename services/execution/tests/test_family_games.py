@@ -13,6 +13,7 @@ from services.execution.handlers.family_games import (
     apply_trivia_answer,
     game_card,
     is_correct,
+    leaderboard_card,
     memory_prompt,
     trivia_prompt,
 )
@@ -259,3 +260,25 @@ def test_answers_are_forgiving_but_not_loose(given, accepted, expected):
     from services.execution.handlers.family_games import is_correct
 
     assert is_correct(given, accepted) is expected
+
+
+def test_leaderboard_card_builds_talk_card_without_live_state():
+    card = leaderboard_card(
+        "Friday Family Game Night",
+        detail="Fri Dec 04, 7:00 PM - 60 min",
+        standings=[("Alex", "Host"), ("Sam", "Joined"), ("Mia", "Invited")],
+    )
+    assert card["kind"] == "game"
+    assert card["title"] == "Friday Family Game Night"
+    assert card["detail"] == "Fri Dec 04, 7:00 PM - 60 min"
+    assert card["stats"] == [
+        {"label": "Alex", "value": "Host"},
+        {"label": "Sam", "value": "Joined"},
+        {"label": "Mia", "value": "Invited"},
+    ]
+
+
+def test_leaderboard_card_omits_empty_standings():
+    card = leaderboard_card("Empty night", detail="No players yet", standings=[])
+    assert card["kind"] == "game"
+    assert "stats" not in card

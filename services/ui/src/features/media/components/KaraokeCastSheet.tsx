@@ -178,7 +178,7 @@ export default function KaraokeCastSheet({
                           <div className="min-w-0 flex-1">
                             <p className="truncate text-sm font-medium text-white">{screen.name}</p>
                             <p className="truncate text-xs text-slate-400">
-                              {screen.method_labels.join(', ')} · {screen.platform}
+                              {screen.method_labels.join(', ')} - {screen.platform}
                             </p>
                           </div>
                           <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-400" aria-hidden />
@@ -221,7 +221,7 @@ export default function KaraokeCastSheet({
                           <div className="min-w-0 flex-1">
                             <p className="truncate text-sm font-medium text-white">{screen.name}</p>
                             <p className="truncate text-xs text-slate-400">
-                              {screen.method_labels.join(', ')} · {screen.platform}
+                              {screen.method_labels.join(', ')} - {screen.platform}
                             </p>
                           </div>
                           <span className="h-2 w-2 shrink-0 rounded-full bg-[var(--media-accent)]" aria-hidden />
