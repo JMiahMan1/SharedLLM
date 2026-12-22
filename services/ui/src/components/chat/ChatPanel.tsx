@@ -412,6 +412,13 @@ export default function ChatPanel({ className = '', onOpenTab }: ChatPanelProps)
       navigate(`/beloved?section=${encodeURIComponent(belovedSection)}`, { replace: true });
       return;
     }
+    // Legacy private-chat links in /family (e.g. old shortcuts, notices) must redirect
+    // to the standalone Beloved app, never render the private chat inside Family Chat.
+    const isPrivateChatLink = searchParams.get('private') === '1';
+    if (isPrivateChatLink) {
+      navigate('/beloved?section=chat', { replace: true });
+      return;
+    }
     if (!linkedToken) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- following the link
     setSelectedToken(linkedToken);
