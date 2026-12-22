@@ -20,6 +20,7 @@ import unicodedata
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from household_tz import household_tz
 from typing import Any
 
 # Module-level nutrition cache: bounded, keyed by household + path + etag
@@ -566,16 +567,15 @@ async def week_suggestions(
     protein_target: int | None = None,
 ) -> dict:
     """Suggest a week of dinners from the cookbook, with nutrition targets.
-
+ 
     Reads every recipe with a stated per-serving nutrition line, ranks them by
     calories, then picks a week's spread of 7 dinners - light, mid and heartier
     options - with their nutrition summaries. Recipes without nutrition are
     left out (nothing is estimated).
-
-    Uses the household/user nutrition targets if available, otherwise accepts
-    optional calorie and protein targets chosen in the panel. Excludes dishes
-    already on this week's plan, prefers ones not planned recently, and varies
-    by week deterministically (seed from the ISO week).
+ 
+    Uses the per-dinner calorie and protein targets entered by the person.
+    Excludes dishes already on this week's plan, prefers ones not planned recently,
+    and varies by week deterministically (seed from the ISO week).
     """
     # Validate calorie_target and protein_target as positive finite numbers
     if calorie_target is not None:
@@ -689,12 +689,18 @@ async def week_suggestions(
         # Rank by combined distance to calorie and protein targets
         def target_distance(recipe: dict) -> float:
             cal = recipe["calories"] or 0
-            prot = recipe["protein_g"] or 0
+            prot = recipe["protein_g"]
+            # Ensure prot is numeric; if not, treat as very large distance
+            if not isinstance(prot, (int, float)) or not math.isfinite(prot):
+                dist_prot = float('inf') if protein_target is not None else 0.0
+            else:
+                dist_prot = abs(prot - protein_target) / max(protein_target, 1) if protein_target is not None else 0.0
+            
             dist = 0.0
             if calorie_target is not None:
                 dist += abs(cal - calorie_target) / max(calorie_target, 1)
             if protein_target is not None:
-                dist += abs(prot - protein_target) / max(protein_target, 1)
+                dist += dist_prot
             return dist
         available.sort(key=target_distance)
     else:
@@ -704,12 +710,16 @@ async def week_suggestions(
     # Deterministic selection by ISO week using household's timezone if available
     # For now use UTC as gateway doesn't have household timezone readily available
     # TODO: Pass household timezone from caller if available
-    now = datetime.now(UTC)
+    now = datetime.now(household_tz.zoneinfo())
     _iso_year, iso_week, _ = now.isocalendar()
     week_seed = iso_week - 1  # 0-51
 
     # Pick recipes: split sorted list into 7 equal bands and pick one per band
-    picked = _pick_from_bands(available, week_seed)
+    if has_target:
+        window_size = min(len(available), 14)
+        picked = _pick_from_bands(available[:window_size], week_seed)
+    else:
+        picked = _pick_from_bands(available, week_seed)
 
     suggestions: list[dict] = []
     for recipe in picked:
