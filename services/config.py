@@ -100,6 +100,7 @@ BIBLE_SVC_URL = _net_url("BIBLE", "http://bible:8010")
 HEALTH_SVC_URL = _net_url("HEALTH", "http://health:8011")
 GARDEN_SVC_URL = _net_url("GARDEN", "http://garden:8012")
 MAIL_SVC_URL = _net_url("MAIL", "http://mail:8013")
+CHAT_SVC_URL = _net_url("CHAT", "http://chat:8014")
 CONTROL_PLANE_URL = os.getenv("CONTROL_PLANE_URL")
 SEARXNG_URL = os.getenv(f"{NETWORK_MODE.upper()}_SEARXNG_URL") or os.getenv("SEARXNG_URL", "")
 # A retired HA host answers through homehub (services/common/ha_redirect.py).
@@ -276,6 +277,7 @@ IDENTITY_CORS_ORIGINS = [
     if origin != "*"
 ]
 BIBLE_DATABASE_URL = os.getenv("BIBLE_DATABASE_URL")
+CHAT_DATABASE_URL = os.getenv("CHAT_DATABASE_URL")
 # Bible study settings. Deliberately no code defaults: an unset BLB base URL
 # must produce a visible "configure this" state in the devotional card, not a
 # deep link guessed at some host that may not be blb.org's.
@@ -402,6 +404,7 @@ TELEMETRY_SVC = TELEMETRY_SVC_URL
 HEALTH_SVC = HEALTH_SVC_URL
 GARDEN_SVC = GARDEN_SVC_URL
 MAIL_SVC = MAIL_SVC_URL
+CHAT_SVC = CHAT_SVC_URL
 
 #: Settings whose blank value means "off", so a blank row in Identity clears the
 #: .env value instead of being ignored. Only the integration switches: most
@@ -571,6 +574,7 @@ async def resolve_runtime_config(
         f"{NETWORK_MODE}_telemetry_svc_url": "TELEMETRY_SVC_URL",
         f"{NETWORK_MODE}_garden_svc_url": "GARDEN_SVC_URL",
         f"{NETWORK_MODE}_mail_svc_url": "MAIL_SVC_URL",
+        f"{NETWORK_MODE}_chat_svc_url": "CHAT_SVC_URL",
         f"{NETWORK_MODE}_searxng_url": "SEARXNG_URL",
         "blb_base_url": "BLB_BASE_URL",
         "bible_devotional_dir": "BIBLE_DEVOTIONAL_DIR",
@@ -704,6 +708,7 @@ async def resolve_runtime_config(
                 globals()["HEALTH_SVC"] = globals()["HEALTH_SVC_URL"]
                 globals()["TELEMETRY_SVC"] = globals()["TELEMETRY_SVC_URL"]
                 globals()["GARDEN_SVC"] = globals()["GARDEN_SVC_URL"]
+                globals()["CHAT_SVC"] = globals().get("CHAT_SVC_URL")
                 CONFIG["assistant_model"] = globals().get("ASSISTANT_MODEL") or ""
                 CONFIG["librarian_model"] = globals().get("LIBRARIAN_MODEL") or ""
                 CONFIG["coding_model"] = globals().get("CODING_MODEL") or ""

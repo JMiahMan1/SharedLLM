@@ -51,7 +51,7 @@ jobs:
       uses: ./.github/actions/soa-python-deps
 
     - name: Ruff (syntax and undefined names)
-      run: ruff check --select E9,F63,F7,F82 services/gateway services/garden services/execution services/mail
+      run: ruff check --select E9,F63,F7,F82 services/gateway services/garden services/execution services/mail services/chat
 
     # pytest --collect-only imports every test module (and thus the whole service
     # import graph) without running a test, so a broken import fails here in a
