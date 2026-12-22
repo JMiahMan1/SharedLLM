@@ -334,8 +334,10 @@ existing Nextcloud private calendars need migration.
   `@Jarvis steps` / `@Jarvis steps @user` command in `services/execution/handlers/talk.py`
   and `services/gateway/background_worker.py` answering from geo activity
   summaries and goals (consent-gated for other users).
-- veg-servings challenge kind (`services/health/challenges.py` KINDS). Owner:
-  health.
+- veg-servings challenge kind: **Shipped (2026-12-22):** added `veg_servings`
+  to `services/health/challenges.py` (`KINDS`/`STORE_KINDS`), `FoodEntry.category`
+  + `FoodSeed.search` category export, and USDA/WWEIA vegetable-category counting
+  in `_challenge_member_days`.
 - Household meeting mode: agenda card in family hub (game-night scheduler
   pattern reused), notes to the shared notes service, decisions posted as
   cards. Owner: gateway + ui.

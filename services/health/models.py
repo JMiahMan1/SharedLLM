@@ -220,6 +220,10 @@ class FoodEntry(SQLModel, table=True):  # type: ignore
     Nutrition values are stored **per serving**; ``servings`` is the multiplier.
     That keeps a recipe's per-serving macros intact and lets a person log half
     a portion without the UI doing silent arithmetic.
+
+    ``category`` is the USDA food category (e.g., "Vegetables and Vegetable Products")
+    when the entry came from the USDA seed. It is used for the veg-servings challenge.
+    Other sources (OpenFoodFacts, manual, recipe) do not provide a reliable category.
     """
 
     __table_args__ = {"extend_existing": True}
@@ -243,6 +247,7 @@ class FoodEntry(SQLModel, table=True):  # type: ignore
     recipe_path: str | None = None
     source: str = Field(default="manual")
     external_id: str | None = None
+    category: str | None = None
     created_at: str = Field(default_factory=utcnow)
 
 

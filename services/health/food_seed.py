@@ -76,7 +76,7 @@ class FoodSeed:
         match = " AND ".join(f"{token}*" for token in tokens)
         columns = ", ".join(f"f.{column}" for column in _COLUMNS.values())
         rows = conn.execute(
-            f"SELECT f.key, f.description, {columns} FROM food_fts "
+            f"SELECT f.key, f.description, f.category, {columns} FROM food_fts "
             "JOIN foods f ON f.key = food_fts.key "
             "WHERE food_fts MATCH ? ORDER BY bm25(food_fts) LIMIT ?",
             (match, limit),
@@ -93,6 +93,7 @@ class FoodSeed:
                 "per_100g": {api: row[column] for api, column in _COLUMNS.items()},
                 "portions": portions.get(row["key"], []),
                 "source": "usda_fdc",
+                "category": row["category"] or None,
             }
             for row in rows
         ]

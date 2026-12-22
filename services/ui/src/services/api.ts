@@ -4627,11 +4627,14 @@ export const api = {
     return resp.data;
   },
 
-  /** Events in `range` (ISO dates, end exclusive; the server caps it at 120 days), or the next week. */
-  async getCalendarEvents(calendar_name?: string, integration?: string, range?: { start: string; end: string }): Promise<ExecutionResponse> {
+  /** Events in `range` (ISO dates, end exclusive; the server caps it at 120 days), or the next week.
+   *  `scope: 'shared'` (Daily Brief / dashboard widget) excludes all private
+   *  calendars server-side; unset or 'personal' includes the caller's own. */
+  async getCalendarEvents(calendar_name?: string, integration?: string, range?: { start: string; end: string }, scope?: 'shared' | 'personal'): Promise<ExecutionResponse> {
     const params: Record<string, string> = {};
     if (calendar_name) params.calendar_name = calendar_name;
     if (integration) params.integration = integration;
+    if (scope) params.scope = scope;
     if (range) {
       params.start = range.start;
       params.end = range.end;
@@ -4660,7 +4663,22 @@ export const api = {
     return resp.data;
   },
 
-  async updateCalendarSettings(payload: { default?: string; disabled?: string[]; priority?: Record<string, number>; ical_urls?: string[]; people?: CalendarPerson[]; reminder_minutes?: number; timezone?: string }): Promise<ExecutionResponse> {
+  async updateCalendarSettings(payload: {
+    default?: string;
+    disabled?: string[];
+    priority?: Record<string, number>;
+    /** When collapsing cross-source duplicates, the highest-priority source wins. */
+    priority_wins?: boolean;
+    ical_urls?: string[];
+    /** Per-feed visibility: feed URL -> shown in the household agenda. */
+    ical_feed_visibility?: Record<string, boolean>;
+    people?: CalendarPerson[];
+    /** Owner-only private CalDAV connectors; passwords are encrypted at rest
+     *  and never returned (entries carry `has_password` instead). */
+    private_calendars?: Array<{ kind: string; base_url: string; username: string; password?: string; read_only?: boolean; label?: string; has_password?: boolean }>;
+    reminder_minutes?: number;
+    timezone?: string;
+  }): Promise<ExecutionResponse> {
     const resp = await apiClient.put('/api/calendar/settings', payload);
     return resp.data;
   },

@@ -51,4 +51,4 @@ def test_steps_are_not_a_personal_goal(client):
     day = MONDAY.isoformat()
     assert client.post("/goals", json={"kind": "step_days", "day": day, "target_days": 3}).status_code == 422
     kinds = [row["kind"] for row in client.get(f"/goals?day={day}").json()["kinds"]]
-    assert kinds == ["water_days", "sleep_nights", "cook_nights"]
+    assert kinds == ["water_days", "sleep_nights", "cook_nights", "veg_servings"]
