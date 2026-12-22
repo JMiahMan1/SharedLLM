@@ -136,7 +136,7 @@ describe('a phone never stays alone in a call it did not start', () => {
     expect(rang.calls).toEqual([]);
   });
 
-  it('hangs up 15 s after everyone else has left', async () => {
+  it('hangs up shortly after everyone else has left', async () => {
     FakeSocket.welcomePeers = [{ id: 'dad-1', username: 'dad', name: 'Dad', muted: false, camera: false }];
     renderCalls();
     await waitFor(() => expect(native.onJoin).toBeTypeOf('function'));
@@ -147,9 +147,10 @@ describe('a phone never stays alone in a call it did not start', () => {
     vi.useFakeTimers();
     act(() => FakeSocket.last?.receive({ type: 'peer-left', from: 'dad-1', id: 'dad-1' }));
     expect(FakeSocket.last?.closed).toBe(false);
-    await act(async () => { vi.advanceTimersByTime(14_000); });
+    // Small grace period for transient reconnect races, then end the dead call.
+    await act(async () => { vi.advanceTimersByTime(1_500); });
     expect(FakeSocket.last?.closed).toBe(false);
-    await act(async () => { vi.advanceTimersByTime(2_000); });
+    await act(async () => { vi.advanceTimersByTime(1_000); });
     expect(FakeSocket.last?.closed).toBe(true);
   });
 });

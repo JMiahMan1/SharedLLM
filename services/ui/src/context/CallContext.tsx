@@ -47,7 +47,10 @@ const RING_INTERVAL_MS = 2_500;
 /** How long someone who joined another person's call stays once everyone else has left. */
 /** How long a drop-in Android answered waits to learn whether it is a video one, at most. */
 const VIDEO_LOOKUP_MS = 1500;
-const ALONE_HANGUP_MS = 15_000;
+// When the other party leaves, a joined caller should not linger alone in a dead
+// call. Keep a short grace period so a transient reconnect can rejoin, but end
+// promptly after an explicit hangup (issue: lingered alone for 15s).
+const ALONE_HANGUP_MS = 2_000;
 /** A drop-in answered from the background asks for the microphone this often, this many times (about 8 s). */
 const DROP_IN_MIC_RETRY_MS = 800;
 const DROP_IN_MIC_ATTEMPTS = 10;
@@ -341,7 +344,7 @@ export class CallSession {
   ) {
     this.token = token;
     this.room = room;
-    this.roomName = name || 'Family call';
+    this.roomName = name || (options.private ? 'Beloved call' : 'Family call');
     this.events = events;
     this.callKey = options.callKey ?? null;
     this.privateRoom = Boolean(options.private);

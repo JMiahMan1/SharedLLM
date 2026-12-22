@@ -191,11 +191,14 @@ final class DropInCall {
             answerNow(context, room, name);
             return;
         }
-        // Android refuses a microphone foreground service started while the app is in the
-        // background (Android 17 reports the refusal as microphone_refused), and a call answered
-        // without the service loses its microphone as soon as the screen goes off: the caller then
-        // hears nothing until the person calls back from the foreground. Bring the call page up
-        // first, the way an incoming call does, and answer once the Activity is really in front.
+        // Android refuses a microphone/phone-call foreground service started while the
+        // app is in the background (Android 14+/target 36 reports the refusal as
+        // microphone_refused / SecurityException), and a call answered without the
+        // service loses its microphone as soon as the screen goes off. Post a
+        // full-screen incoming-call intent notification to bring the Activity up
+        // (works on a locked screen), then answer only once the Activity is really
+        // in front so mic/camera capture starts in the foreground.
+        DropInService.postIncomingNotification(context.getApplicationContext(), room, name);
         openCallPage(context.getApplicationContext(), room);
         awaitForegroundThenAnswer(context.getApplicationContext(), room, name, 0);
     }
@@ -209,14 +212,26 @@ final class DropInCall {
     }
 
     /**
-     * Wait for the call page to reach the foreground, then answer. If the page never comes up
-     * (Android blocks opening over another app without "Display over other apps") the answer goes
-     * ahead once the wait runs out, as before: the call then works while the screen stays on, and
-     * the safety net rings it if the join never confirms.
+     * Wait for the call page to reach the foreground, then answer. Starting a
+     * microphone/phone-call foreground service from the background is refused on
+     * Android 14+/target 36 (the SecurityException reported as microphone_refused),
+     * so we only start capture once the Activity is actually in front. If the page
+     * never comes up (e.g. "Display over other apps" not granted on an unlocked
+     * device), we do NOT start the FGS in the background: the safety net will ring
+     * the call instead so the user can answer manually.
      */
     private static void awaitForegroundThenAnswer(Context context, String room, String name, long waitedMs) {
-        if (PushNotifier.appVisible || waitedMs >= FOREGROUND_WAIT_MS) {
+        if (PushNotifier.appVisible) {
             answerNow(context, room, name);
+            return;
+        }
+        if (waitedMs >= FOREGROUND_WAIT_MS) {
+            // Foreground never arrived; starting a mic/phone-call FGS here would be
+            // refused by Android and strand the call until the safety-net timeout.
+            Log.w(TAG, "call page did not reach foreground for " + room + "; not starting FGS in background");
+            DropInReport.send(context, room, "foreground_not_reached",
+                    "call page did not reach foreground within " + FOREGROUND_WAIT_MS
+                            + " ms; refusing to start call FGS in background");
             return;
         }
         new Handler(Looper.getMainLooper()).postDelayed(
@@ -316,6 +331,9 @@ final class DropInCall {
     static void end(Context context) {
         joinedRoom = null;
         DropInService.stop(context);
+        // Also clears the incoming-call full-screen notification if it was posted
+        // without the FGS being started (foreground never arrived).
+        DropInService.cancelIncomingNotification(context);
     }
 
     /** Hang up from the notification: leave the room, then end the call. */
