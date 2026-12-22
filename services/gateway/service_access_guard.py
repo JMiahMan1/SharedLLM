@@ -25,7 +25,7 @@ SERVICE_ROUTE_PREFIXES: dict[str, tuple[str, ...]] = {
     "services.beloved": ("/api/beloved",),
     "services.mail": ("/api/mail",),
     "services.studio": ("/api/studio", "/api/workspaces", "/api/curator"),
-    "services.media": ("/api/music", "/api/media", "/api/books", "/api/audiobooks", "/api/podcasts"),
+    "services.media": ("/api/music", "/api/media", "/api/books", "/api/audiobooks", "/api/podcasts", "/api/karaoke"),
     "services.arcade": ("/api/arcade", "/api/games"),
     "services.home": (
         "/api/homehub",
