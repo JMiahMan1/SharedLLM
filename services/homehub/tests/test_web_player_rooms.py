@@ -169,3 +169,24 @@ def test_a_pinned_record_is_never_inherited_on_reconnect(env):
     store.save_entity(fresh)
     hub.bus.fire("entity_registry_updated", {"action": "create", "entity_id": fresh.entity_id})
     assert fresh.area_id is None  # the pin keeps inheritance out even with no room elsewhere
+
+
+def test_named_web_player_inherits_room_of_device_last_played_from(env):
+    """A real-named web player like "Jeremiah's Web Player" inherits the room of the device it was last played from."""
+    hub, store, _rt = env
+    dev = hub.devices["d-web"]
+    dev.name = "Jeremiah's Web Player"
+    store.save_device(dev)
+
+    wpr.record_transfer(hub, KITCHEN_EID, WEB_PLAYER_EID)  # last played from the kitchen speaker
+    assert hub.entities[WEB_PLAYER_EID].area_id == "kitchen"
+    assert hub.entity_area_id(WEB_PLAYER_EID) == "kitchen"
+
+    # After reconnect it still finds that room back (same unique_id).
+    hub.entities.pop(WEB_PLAYER_EID)
+    hub.states.remove(WEB_PLAYER_EID)
+    fresh = EntityEntry("media_player.jeremiahs_web_player_2", "music_assistant", "wsp-alex", "ma1", "d-web")
+    hub.entities[fresh.entity_id] = fresh
+    store.save_entity(fresh)
+    hub.bus.fire("entity_registry_updated", {"action": "create", "entity_id": fresh.entity_id})
+    assert fresh.area_id == "kitchen"

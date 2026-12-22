@@ -751,7 +751,7 @@ def _device_pair_set(values: list[list[str]] | None) -> set[tuple[str, str]]:
     return out
 
 
-def inherited_area_id(hub: "Hub", dev: DeviceEntry, *, _seen: set[str] | None = None) -> str | None:
+def inherited_area_id(hub: Hub, dev: DeviceEntry, *, _seen: set[str] | None = None) -> str | None:
     """Room for a device that has none: parent (via_device_id) or a linked primary twin.
 
     "Linked primary twin" is another device representing the same hardware (shares an identifier or
@@ -789,7 +789,7 @@ def inherited_area_id(hub: "Hub", dev: DeviceEntry, *, _seen: set[str] | None = 
     return fallback
 
 
-def propagate_inherited_area(hub: "Hub", parent_id: str) -> list[str]:
+def propagate_inherited_area(hub: Hub, parent_id: str) -> list[str]:
     """Give a parent/primary device's room to unroomed child/twin devices.
 
     Only devices with no explicit manual area_id (None/empty) are changed. Propagates through
@@ -885,7 +885,22 @@ class Hub:
         if e.area_id:
             return e.area_id
         dev = self.devices.get(e.device_id or "")
-        return dev.area_id if dev else None
+        if dev is None:
+            return None
+        if dev.area_id:
+            return dev.area_id
+        # An unroomed child entity/device inherits its parent device's room (via_device).
+        seen: set[str] = set()
+        current = dev
+        while current.via_device_id and current.via_device_id not in seen:
+            seen.add(current.id)
+            parent = self.devices.get(current.via_device_id)
+            if parent is None:
+                return None
+            if parent.area_id:
+                return parent.area_id
+            current = parent
+        return None
 
     def area_name(self, entity_id_or_area: str) -> str | None:
         if entity_id_or_area in self.areas:

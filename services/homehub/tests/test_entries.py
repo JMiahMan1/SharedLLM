@@ -311,6 +311,25 @@ async def test_child_device_inherits_parent_area_on_initial_registration(env):
     assert saved[child.id].area_id == "den"
 
 
+def test_child_echo_entity_inherits_parent_device_room_when_unassigned(env):
+    """Child Echo entities with no room of their own inherit the parent device's room."""
+    hub, store, _rt = env
+    entries.update_device(_rt, "d-br", {"area_id": "Den"})
+    # A child device (via the parent) with no room assigned, carrying an Echo entity.
+    child = DeviceEntry("d-echo", name="Echo Dot 3 6f8156", via_device_id="d-br", config_entries=["hk1"])
+    hub.devices[child.id] = child
+    store.save_device(child)
+    ent = EntityEntry("media_player.echo_dot_3_6f8156", "homekit_controller", "echo-6f8156", "hk1", "d-echo",
+                      original_name="Echo Dot 3 6f8156")
+    hub.entities[ent.entity_id] = ent
+    store.save_entity(ent)
+
+    assert ent.area_id is None
+    assert child.area_id is None
+    assert hub.entity_area_id(ent.entity_id) == "den"
+    assert hub.area_name(ent.entity_id) == "Den"
+
+
 def test_twin_device_inherits_area_when_connections_match_primary(env):
     """A device sharing a connection with a roomed primary twin inherits that room (registration)."""
     hub, store, _rt = env
