@@ -54,9 +54,10 @@ mail; no shared family brain/external AI without owner opt-in). Phases: P0
 MailCow API/auth audit + Identity/SSO mapping + link existing (OIDC SSO
 shipped); P1 read-only MailCow IMAP/SMTP + `/api/mail/*` + Mail app shell
 (shipped and deployed 2026-12-21 in `2a19f9aa7`, `sharedllm_mail` live and
-healthy); P2 full client + generic IMAP/SMTP + Outlook Graph; P3 admin
-console/logs/spam; P4 automations; P5 opt-in insights + SOGo CalDAV/CardDAV/
-private calendar/contacts. Depends on:
+healthy); P2 generic IMAP/SMTP accounts + compose/reply/forward/drafts/attachments
++ P3 account settings UI (`MailAccountManager`) shipped in `f47fd39c0` /
+`c3cff8acd` (2026-12-21); remaining: Outlook Graph + admin console/logs/spam
++ P4 automations + P5 opt-in insights/CalDAV/CardDAV. Depends on:
 Identity roles/credential storage; existing `services/email` stub and
 `email_routes.py` must be replaced or retired coherently. Owner: new `mail`
 service + gateway + identity + ui + automation + control_plane; cross-service
@@ -114,12 +115,10 @@ for these (direct routes).
 
 ### MDM gaps (control_plane + gateway)
 
-From the audit: the notice queue is check-in based (a device that never checks
-in misses notices), there is one global build, and wipe requires device owner.
-What can be done: server-side pending-notice delivery on next check-in with
-expiry, per-device build channels, and a documented owner-enrollment flow.
-Depends on: nothing. Owner: control_plane. Cross-service: Windows Guard phases
-below share the agent.
+Progress (2026-12-21, `fba3d33b6`/`9ce792d4c`): server-side pending-notice
+delivery with expiry, per-device `build_channel` selection, and documented
+owner-enrollment flow shipped (`docs/MDM.md`). Remaining: Windows Guard P4/P5
+integration below. Owner: control_plane.
 
 ### Windows Guard phases (agent/jarvis-guard)
 
@@ -142,9 +141,14 @@ captured positives/negatives. Owner: gateway + training box.
 
 ### Video chat UI overhaul, camera switching, and call reliability (ui + gateway + coturn + Android)
 
-Hold until after the Alpaca Curator deploy; then queue as a high-priority
-backlog project. Learn from best-in-class video calling apps (FaceTime, Signal,
-Google Meet, WhatsApp) and fix the live production issues captured from
+Progress (2026-12-21, `eefe9a2f4`, `1e54dcdc2`, `90167841e`): Android 17
+incoming-call `microphone_refused` foreground launch fix (`DropInCall.java`),
+Camera2 track release before switching cameras, Beloved header audio/video call
+buttons, and multi-camera `selectCamera` selector + mic/connection status
+badges + 44px responsive overlay shipped. Remaining: full-screen draggable PiP,
+auto-hiding control bar, `getStats()` connection quality badge, and multi-person
+speaker pin/spotlight. Learn from best-in-class video calling apps (FaceTime,
+Signal, Google Meet, WhatsApp) and fix remaining live production items from
 2026-12-21 cellular-to-home video call logs:
 
 - **Camera switching & device controls:** Add one-tap front/rear camera flip
@@ -198,39 +202,21 @@ Owner: homehub + execution + ui.
 
 ### Child/linked & Echo Dot device room inheritance (`via_device_id` / twins) (homehub)
 
-Hold until after the Alpaca Curator deploy; then queue alongside Web player
-room inheritance. Some Echo Dot satellite/twin devices (such as `Echo Dot 3
-6f8156` and sibling entries) appear in HomeHub without a room (`area_id =
-None`) even when their parent device (or linked hardware twin) is already
-assigned to a room. Audit `via_device_id` / `device_twins` / driver area
-propagation in HomeHub so unroomed child or twin devices inherit and follow
-their parent/primary device's `area_id` when no explicit manual room is set.
+### Echo child-device room inheritance (homehub)
 
-Owner: homehub.
+Shipped (2026-12-21, `d1e5e768e`): unroomed child entities/devices (such as
+`Echo Dot 3 6f8156`) resolve `entity_area_id()` through the `via_device_id`
+parent chain when unassigned, with targeted tests for child Echo entities and
+named web-player room inheritance (`test_entries.py`, `test_web_player_rooms.py`).
 
 ### Device sub-categories, breaker/circuit groups, and RV nomadic profiles (homehub + gateway + energy + OpenWrt)
 
-Hold until after the Alpaca Curator deploy; include in the Network IP Plan /
-OpenWrt router config revision-control rollout:
-
-- **Whole-house category & sub-categories / logical groups (e.g. shared breakers / circuits):**
-  - Provide a dedicated **`Whole House` / `House`** category/scope for
-    house-wide sensors and infrastructure that span all rooms (for example,
-    whole-home power usage / main panel energy monitoring) so they don't get
-    forced into a single room or left awkwardly "unassigned".
-  - Allow areas, devices, and IP/device-class assignments to carry hierarchical
-    sub-categories and cross-room logical groups — for example grouping outlets/
-    fixtures across multiple bathrooms that share the same electrical breaker so
-    power management, load-shedding, and energy reporting target the whole
-    circuit cleanly alongside per-room views.
-- **RV & nomadic connectivity profiles (home / park Wi-Fi / hotspot / offline):**
-  Support portable/RV hardware (RV TV, future RV Echo Dot, RV travel router) so
-  devices work identically whether parked on home Wi-Fi, tethered to a mobile
-  hotspot, bridged to an RV park's Wi-Fi, or running offline/local-only while
-  camping — preserving stable identity, local fallback control, and seamless IP
-  subnet transitions without stale offline alarms.
-
-Owner: homehub + gateway + control_plane.
+Progress (2026-12-21, `a7ac4fe0e`, `2bfb3be75`): `Whole House`/`house`
+category normalization, `sub_categories` and `breaker_groups` on areas/devices
+and `CapabilityIndex` (`test_device_groups.py`), plus RV nomadic connectivity
+profile & address-follow resilience tests (`test_rv_network_resilience.py`)
+shipped. Remaining: UI editors for breaker/sub-category assignment and OpenWrt
+router config integration.
 
 ## P1 — family, faith, marriage, kids
 
