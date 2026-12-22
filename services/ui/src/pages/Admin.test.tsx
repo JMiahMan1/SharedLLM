@@ -82,6 +82,28 @@ describe('Admin page', () => {
     expect(await screen.findByText('Alex Rivera')).toBeInTheDocument();
   });
 
+  it('creates an external account with allowed apps', async () => {
+    renderWithProviders(<Admin />);
+
+    fireEvent.click(await screen.findByText('Create User'));
+    fireEvent.change(screen.getByLabelText(/^Username$/i), { target: { value: 'guestplayer' } });
+    fireEvent.change(screen.getByLabelText(/^Display Name$/i), { target: { value: 'Guest Player' } });
+    fireEvent.change(screen.getByLabelText(/^Password$/i), { target: { value: 'guest-pass-1' } });
+
+    // Switch to external account scope.
+    fireEvent.click(screen.getByLabelText(/External \(Outside Family\)/i));
+    // External accounts cannot be admins.
+    expect(screen.getByLabelText(/Grant admin privileges/i)).toBeDisabled();
+    // Allow only the Games app.
+    fireEvent.click(screen.getByLabelText(/^Games$/i));
+
+    fireEvent.click(screen.getByText('Save User'));
+
+    expect(await screen.findByText('Guest Player')).toBeInTheDocument();
+    // The list shows an External badge for the account.
+    expect(await screen.findByText('External')).toBeInTheDocument();
+  });
+
   it('imports a discovered user into the user list', async () => {
     renderWithProviders(<Admin />);
 

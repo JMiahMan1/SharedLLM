@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useEffect } from 'react';
-import { act, render, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { AuthProvider } from '../context/AuthContext';
@@ -359,5 +359,70 @@ describe('video calls', () => {
     await waitFor(() => expect(calls!.cameraOn).toBe(false));
     expect(calls!.localStream?.getVideoTracks() ?? []).toHaveLength(0);
     expect(pc?.senders.some((s) => s.track === oldTrack)).toBe(false);
+  });
+
+  it('shows an enumerated camera selector when more than one camera exists and switches to the selected camera', async () => {
+    const events: string[] = [];
+    let videoOpens = 0;
+    const gum = vi.fn((constraints: { video?: unknown; audio?: unknown }) => {
+      if (constraints.video) {
+        videoOpens += 1;
+        const requested = (constraints.video as { deviceId?: { exact?: string } })?.deviceId?.exact;
+        const id = requested || (videoOpens === 1 ? 'front-cam' : `cam-${videoOpens}`);
+        events.push(`open:${id}`);
+        return Promise.resolve(new FakeStream([{
+          stop: () => events.push(`stop:${id}`),
+          enabled: true,
+          kind: 'video',
+          getSettings: () => ({ deviceId: id }),
+        }]));
+      }
+      return Promise.resolve(new FakeStream([{ stop: vi.fn(), enabled: true, kind: 'audio' }]));
+    });
+    const devices = navigator.mediaDevices as unknown as Record<string, unknown>;
+    devices.getUserMedia = gum;
+    devices.enumerateDevices = async () => [
+      { kind: 'videoinput', deviceId: 'front-cam', label: 'Front Camera' },
+      { kind: 'videoinput', deviceId: 'back-cam', label: 'Back Camera' },
+      { kind: 'audioinput', deviceId: 'mic-1', label: 'Mic' },
+    ];
+
+    await ready();
+    await act(async () => { await calls!.startCall('room-1', 'Dad', { video: true }); });
+    await waitFor(() => expect(calls!.cameraOn).toBe(true));
+
+    const select = await screen.findByTestId('call-camera-select');
+    const options = Array.from((select as HTMLSelectElement).options).map((o) => ({ value: o.value, label: o.textContent }));
+    expect(options).toEqual([
+      { value: 'front-cam', label: 'Front Camera' },
+      { value: 'back-cam', label: 'Back Camera' },
+    ]);
+
+    events.length = 0;
+    await act(async () => {
+      fireEvent.change(select, { target: { value: 'back-cam' } });
+    });
+
+    await waitFor(() => expect(calls!.activeVideoDeviceId).toBe('back-cam'));
+    expect(events).toContain('open:back-cam');
+    expect(events).toContain('stop:front-cam');
+    const pc = FakePeerConnection.instances.at(-1);
+    const videoTrack = calls!.localStream?.getVideoTracks()[0];
+    expect(videoTrack?.getSettings?.().deviceId).toBe('back-cam');
+    expect(pc?.senders.some((s) => s.track === videoTrack)).toBe(true);
+  });
+
+  it('shows clear mic and connection state in the call overlay', async () => {
+    FakeSocket.welcomePeers = [{ id: 'dad-1', username: 'dad', name: 'Dad', muted: false, camera: false }];
+    await ready();
+    await act(async () => { await calls!.startCall('room-1', 'Dad'); });
+    await waitFor(() => expect(screen.getByTestId('call-overlay')).toBeInTheDocument());
+
+    expect(screen.getByTestId('call-mic-state')).toHaveTextContent('Mic on');
+    expect(screen.getByTestId('call-connection-state')).toHaveTextContent('Connected');
+
+    await act(async () => { calls!.toggleMute(); });
+    await waitFor(() => expect(screen.getByTestId('call-mic-state')).toHaveTextContent('Mic muted'));
+    expect(screen.getByTestId('call-mute-toggle')).toHaveAttribute('aria-pressed', 'true');
   });
 });

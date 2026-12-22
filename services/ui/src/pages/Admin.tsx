@@ -142,6 +142,8 @@ type UserFormState = {
   username: string;
   full_name: string;
   is_admin: boolean;
+  account_scope: 'family' | 'external';
+  allowed_apps: string[];
   password: string;
   ha_url: string;
   ha_token: string;
@@ -164,10 +166,16 @@ type UserFormState = {
   google_books_key: string;
 };
 
+const EXTERNAL_APP_OPTIONS: { id: string; label: string }[] = [
+  { id: 'games', label: 'Games' },
+];
+
 const emptyUserForm: UserFormState = {
   username: '',
   full_name: '',
   is_admin: false,
+  account_scope: 'family',
+  allowed_apps: [],
   password: '',
   ha_url: '',
   ha_token: '',
@@ -194,6 +202,8 @@ const toUserForm = (user?: UserProfile | null): UserFormState => ({
   username: user?.username ?? '',
   full_name: user?.full_name ?? '',
   is_admin: Boolean(user?.is_admin),
+  account_scope: user?.account_scope === 'external' ? 'external' : 'family',
+  allowed_apps: Array.isArray(user?.allowed_apps) ? [...user!.allowed_apps!] : [],
   password: '',
   ha_url: String(user?.ha_url ?? ''),
   ha_token: '',
@@ -473,21 +483,32 @@ const Admin = () => {
       // Only what was typed: a blank field keeps what is saved, and removing a
       // login is asked for by name (see lib/credentialForm).
       const clear = INTEGRATIONS.filter((i) => clearIntegrations.includes(i.id)).flatMap((i) => i.fields.map((f) => f.key));
-      const payload = {
+      const accountScope = form.account_scope === 'external' ? 'external' : 'family';
+      const payload: Record<string, unknown> = {
         username: form.username.trim().toLowerCase(),
         full_name: form.full_name,
-        is_admin: form.is_admin,
+        is_admin: accountScope === 'external' ? false : form.is_admin,
+        account_scope: accountScope,
+        allowed_apps: accountScope === 'external' ? form.allowed_apps : [],
         password: form.password || undefined,
-        ...credentialPayload(form as unknown as Record<string, unknown>, CREDENTIAL_KEYS, editingUser ? clear : [], {
+      };
+      // External accounts must not carry household credentials; skip them entirely.
+      if (accountScope !== 'external') {
+        Object.assign(payload, credentialPayload(form as unknown as Record<string, unknown>, CREDENTIAL_KEYS, editingUser ? clear : [], {
           saved: new Set(editingUser?.saved_credentials ?? []),
           prefilled,
-        }),
-      };
+        }));
+      } else if (editingUser) {
+        // When converting to external, clear any saved household credentials.
+        const saved = new Set(editingUser.saved_credentials ?? []);
+        const toClear = CREDENTIAL_KEYS.filter((k) => saved.has(k));
+        if (toClear.length) payload.clear_fields = toClear;
+      }
 
       if (editingUser) {
-        return api.updateUser(editingUser.username, payload);
+        return api.updateUser(editingUser.username, payload as unknown as Partial<UserProfile>);
       }
-      return api.createUser(payload);
+      return api.createUser(payload as unknown as Partial<UserProfile> & { username: string });
     },
     onSuccess: () => {
       setClearIntegrations([]);
@@ -872,6 +893,14 @@ const Admin = () => {
                         }`}>
                           {user.is_admin ? 'Admin' : roleNames(user) || 'User'}
                         </span>
+                        {user.account_scope === 'external' && (
+                          <span
+                            className="rounded-full bg-cyan-500/10 px-2 py-0.5 text-[10px] font-black uppercase tracking-widest text-cyan-300"
+                            title={`External account${Array.isArray(user.allowed_apps) && user.allowed_apps.length ? `: ${user.allowed_apps.join(', ')}` : ' (no apps allowed)'}`}
+                          >
+                            External
+                          </span>
+                        )}
                         {user.has_password === false && (
                           // An account with no password is listed and appears all
                           // over the family pages, but nobody can sign in with it.
@@ -2215,15 +2244,104 @@ const Admin = () => {
             </div>
           )}
 
-          <label className="flex items-center gap-3 rounded-2xl border border-white/5 bg-white/5 p-4">
-            <input
-              type="checkbox"
-              checked={userForm.is_admin}
-              onChange={(event) => setUserForm((current) => ({ ...current, is_admin: event.target.checked }))}
-            />
-            <span className="text-sm text-slate-300">Grant admin privileges</span>
-          </label>
+          <div className="space-y-3 rounded-2xl border border-white/10 bg-white/5 p-4">
+            <div className="space-y-2">
+              <span className="text-xs font-black uppercase tracking-widest text-slate-500">Account Type</span>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {([
+                  { value: 'family' as const, label: 'Family / Household', hint: 'Full household account.' },
+                  { value: 'external' as const, label: 'External (Outside Family)', hint: 'Limited to allowed apps only.' },
+                ]).map((opt) => (
+                  <label
+                    key={opt.value}
+                    className={`flex min-h-11 cursor-pointer items-start gap-3 rounded-xl border px-3 py-2 transition ${
+                      userForm.account_scope === opt.value
+                        ? 'border-indigo-500/40 bg-indigo-500/10 text-white'
+                        : 'border-white/10 bg-black/10 text-slate-300 hover:bg-white/5'
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="account_scope"
+                      value={opt.value}
+                      checked={userForm.account_scope === opt.value}
+                      onChange={() => setUserForm((current) => ({
+                        ...current,
+                        account_scope: opt.value,
+                        // External accounts cannot be admins; family keeps current choice.
+                        is_admin: opt.value === 'external' ? false : current.is_admin,
+                        allowed_apps: opt.value === 'external' ? current.allowed_apps : [],
+                      }))}
+                      className="mt-1 h-4 w-4 shrink-0"
+                    />
+                    <span className="min-w-0">
+                      <span className="block text-sm font-medium">{opt.label}</span>
+                      <span className="block text-[11px] text-slate-400">{opt.hint}</span>
+                    </span>
+                  </label>
+                ))}
+              </div>
+            </div>
 
+            {userForm.account_scope === 'external' && (
+              <div className="space-y-2">
+                <span className="text-xs font-black uppercase tracking-widest text-slate-500">Allowed Apps</span>
+                <p className="text-[11px] text-slate-400">External accounts can only access the apps you select.</p>
+                <div className="flex flex-wrap gap-2">
+                  {EXTERNAL_APP_OPTIONS.map((app) => {
+                    const checked = userForm.allowed_apps.includes(app.id);
+                    return (
+                      <label
+                        key={app.id}
+                        className={`flex min-h-11 min-w-11 cursor-pointer items-center gap-2 rounded-xl border px-3 py-2 text-sm transition ${
+                          checked
+                            ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200'
+                            : 'border-white/10 bg-black/10 text-slate-300 hover:bg-white/5'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(e) => setUserForm((current) => {
+                            const next = new Set(current.allowed_apps);
+                            if (e.target.checked) next.add(app.id); else next.delete(app.id);
+                            return { ...current, allowed_apps: [...next] };
+                          })}
+                          className="h-4 w-4 shrink-0"
+                        />
+                        <span>{app.label}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            <label className={`flex min-h-11 items-center gap-3 rounded-xl border border-white/5 bg-black/10 px-3 py-2 ${userForm.account_scope === 'external' ? 'opacity-50' : ''}`}>
+              <input
+                type="checkbox"
+                checked={userForm.is_admin}
+                disabled={userForm.account_scope === 'external'}
+                onChange={(event) => setUserForm((current) => ({ ...current, is_admin: event.target.checked }))}
+                className="h-4 w-4 shrink-0"
+              />
+              <span className="text-sm text-slate-300">
+                Grant admin privileges
+                {userForm.account_scope === 'external' && (
+                  <span className="ml-2 text-[11px] text-slate-500">(not available for external accounts)</span>
+                )}
+              </span>
+            </label>
+          </div>
+
+          {userForm.account_scope === 'external' ? (
+            <div className="rounded-2xl border border-cyan-500/20 bg-cyan-500/5 p-4">
+              <p className="text-sm font-medium text-cyan-200">External account</p>
+              <p className="mt-1 text-xs text-slate-400">
+                Household service integrations (Nextcloud, Home Assistant, mail, etc.) are not available for external accounts.
+              </p>
+            </div>
+          ) : (
           <div className="space-y-4">
             {INTEGRATIONS.map((integration) => {
               const saved = new Set(editingUser?.saved_credentials ?? []);
@@ -2304,6 +2422,7 @@ const Admin = () => {
               );
             })}
           </div>
+          )}
 
           <div className="flex gap-3">
             <button
@@ -2330,12 +2449,14 @@ const Admin = () => {
                   toast.error('Give the new account a password (at least 4 characters)');
                   return;
                 }
-                const saved = new Set(editingUser?.saved_credentials ?? []);
-                const keep = INTEGRATIONS.filter((i) => !clearIntegrations.includes(i.id)).map((i) => i.id);
-                const problems = validateIntegrations(userForm as unknown as Record<string, unknown>, saved, keep, prefilled);
-                if (problems.length) {
-                  toast.error(`Finish or clear these logins first. ${problems.join('; ')}`);
-                  return;
+                if (userForm.account_scope !== 'external') {
+                  const saved = new Set(editingUser?.saved_credentials ?? []);
+                  const keep = INTEGRATIONS.filter((i) => !clearIntegrations.includes(i.id)).map((i) => i.id);
+                  const problems = validateIntegrations(userForm as unknown as Record<string, unknown>, saved, keep, prefilled);
+                  if (problems.length) {
+                    toast.error(`Finish or clear these logins first. ${problems.join('; ')}`);
+                    return;
+                  }
                 }
                 saveUserMutation.mutate(userForm);
               }}

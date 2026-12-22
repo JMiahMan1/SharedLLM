@@ -7987,6 +7987,32 @@ async def proxy_sharing_recipients(request: Request):
         return await _proxy_json_response(resp)
 
 
+@app.post("/api/users")
+async def proxy_create_user(request: Request):
+    body = await request.json()
+    auth_header = request.headers.get("Authorization")
+    async with shared_http_client() as client:
+        resp = await client.post(
+            f"{IDENTITY_SVC}/api/users",
+            json=body,
+            headers={"Authorization": auth_header} if auth_header else {},
+            timeout=aiohttp.ClientTimeout(total=10.0),
+        )
+        return await _proxy_json_response(resp)
+
+
+@app.delete("/api/users/{username}")
+async def proxy_delete_user(username: str, request: Request):
+    auth_header = request.headers.get("Authorization")
+    async with shared_http_client() as client:
+        resp = await client.delete(
+            f"{IDENTITY_SVC}/api/users/{username}",
+            headers={"Authorization": auth_header} if auth_header else {},
+            timeout=aiohttp.ClientTimeout(total=10.0),
+        )
+        return await _proxy_json_response(resp)
+
+
 @app.patch("/api/users/{username}")
 async def proxy_update_user(username: str, request: Request):
     body = await request.json()
