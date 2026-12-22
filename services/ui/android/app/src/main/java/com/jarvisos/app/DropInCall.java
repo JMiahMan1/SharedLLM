@@ -1,4 +1,5 @@
 package com.jarvisos.app;
+import android.Manifest;
 import android.os.Build;
 import android.media.AudioAttributes;
 
@@ -6,6 +7,7 @@ import android.app.KeyguardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.graphics.PixelFormat;
 import android.media.AudioManager;
 import android.media.MediaPlayer;
@@ -71,6 +73,10 @@ final class DropInCall {
     /** How long a Drop In taken by itself may take to really connect before it rings instead. */
     static final long CONNECT_WITHIN_MS = 15_000;
     private static final long DROP_IN_ALERT_MS = 1200;
+    /** How long a Drop In waits for the call page to reach the foreground before answering anyway. */
+    private static final long FOREGROUND_WAIT_MS = 5_000;
+    /** How often that wait looks for the app to be in the foreground. */
+    private static final long FOREGROUND_POLL_MS = 250;
     /** The room the app said it is in (DropInPlugin.joined); null when none. */
     static volatile String joinedRoom;
 
@@ -81,8 +87,9 @@ final class DropInCall {
      * itself: a Drop In left over from before (the app was closed, so it cannot still be in it) is ended
      * first, then the web app joins the SharedLLM CallHub room over WebRTC after the pre-drop-in alert.
      * Anything that would stop it connecting by itself makes it ring as an ordinary call instead: Drop In
-     * switched off here, an unlocked device whose app is closed and may not open over other apps (Android
-     * would only show a notification), or a join the app has not confirmed within {@link #CONNECT_WITHIN_MS}.
+     * switched off here, the microphone permission not granted, an unlocked device whose app is closed and
+     * may not open over other apps (Android would only show a notification), or a join the app has not
+     * confirmed within {@link #CONNECT_WITHIN_MS}.
      * True when it took the call (the ringing notice is then not shown now). Every outcome is reported
      * to the server (DropInReport), so the gateway's log says what the device did and why.
      */
@@ -91,6 +98,16 @@ final class DropInCall {
         if (room == null || !allowedByRing(notice)) return false; // not a Drop In: an ordinary call rings
         if (!enabled(context)) {
             DropInReport.send(context, room, "rang", "Drop In is switched off on this device");
+            return false;
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
+                && context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            // The one permission a Drop In lives on is not granted: answering by itself could only open a
+            // call the device cannot speak into, and Android refuses the microphone service without it.
+            // Ring instead: opening the app asks for the microphone (DropInPlugin), and the next ring
+            // then answers by itself.
+            DropInReport.send(context, room, "rang",
+                    "RECORD_AUDIO is not granted, so this device cannot answer by itself");
             return false;
         }
         boolean appRunning = DropInPlugin.hasWebView();
@@ -170,10 +187,41 @@ final class DropInCall {
     }
 
     private static void joinNow(Context context, String room, String name) {
+        if (PushNotifier.appVisible) {
+            answerNow(context, room, name);
+            return;
+        }
+        // Android refuses a microphone foreground service started while the app is in the
+        // background (Android 17 reports the refusal as microphone_refused), and a call answered
+        // without the service loses its microphone as soon as the screen goes off: the caller then
+        // hears nothing until the person calls back from the foreground. Bring the call page up
+        // first, the way an incoming call does, and answer once the Activity is really in front.
+        openCallPage(context.getApplicationContext(), room);
+        awaitForegroundThenAnswer(context.getApplicationContext(), room, name, 0);
+    }
+
+    /** Answer now: start the microphone service, then the running WebView (or the opened page). */
+    private static void answerNow(Context context, String room, String name) {
         DropInService.start(context, room, name);
         if (DropInPlugin.join(room, name)) return;
         // No WebView running: open the call page (over the lock screen, or over another app).
         openCallPage(context.getApplicationContext(), room);
+    }
+
+    /**
+     * Wait for the call page to reach the foreground, then answer. If the page never comes up
+     * (Android blocks opening over another app without "Display over other apps") the answer goes
+     * ahead once the wait runs out, as before: the call then works while the screen stays on, and
+     * the safety net rings it if the join never confirms.
+     */
+    private static void awaitForegroundThenAnswer(Context context, String room, String name, long waitedMs) {
+        if (PushNotifier.appVisible || waitedMs >= FOREGROUND_WAIT_MS) {
+            answerNow(context, room, name);
+            return;
+        }
+        new Handler(Looper.getMainLooper()).postDelayed(
+                () -> awaitForegroundThenAnswer(context, room, name, waitedMs + FOREGROUND_POLL_MS),
+                FOREGROUND_POLL_MS);
     }
 
     /** Distinctive pre-drop-in alert: sound and vibration before the microphone opens. */

@@ -81,6 +81,18 @@ class FakeSocket {
   close() { this.closed = true; this.readyState = 3; }
 }
 
+/** A sender as the call code uses it: it carries a track and can replace it. */
+class FakeSender {
+  track: unknown;
+  replaceTrackCalls: unknown[] = [];
+  constructor(track: unknown) { this.track = track; }
+  replaceTrack(next: unknown): Promise<void> {
+    this.replaceTrackCalls.push(next);
+    this.track = next;
+    return Promise.resolve();
+  }
+}
+
 class FakePeerConnection {
   signalingState = 'stable';
   connectionState = 'new';
@@ -89,8 +101,12 @@ class FakePeerConnection {
   ontrack = null;
   onnegotiationneeded = null;
   onconnectionstatechange = null;
-  addTrack() { return {}; }
-  getSenders() { return []; }
+  senders: FakeSender[] = [];
+  static instances: FakePeerConnection[] = [];
+  constructor() { FakePeerConnection.instances.push(this); }
+  addTrack(track: unknown) { const sender = new FakeSender(track); this.senders.push(sender); return sender; }
+  getSenders() { return this.senders; }
+  removeTrack(sender: FakeSender) { this.senders = this.senders.filter((s) => s !== sender); }
   getTransceivers() { return []; }
   addTransceiver() { return {}; }
   setLocalDescription() { return Promise.resolve(); }
@@ -101,11 +117,14 @@ class FakePeerConnection {
 
 
 
+/** A track as a browser's behaves: it can be stopped, and may report its settings. */
+type FakeTrack = { kind: string; stop: () => void; enabled: boolean; getSettings?: () => { deviceId?: string } };
+
 /** A media stream as a browser's behaves: tracks can be added and listed by kind. */
 class FakeStream {
-  tracks: { kind: string; stop: () => void; enabled: boolean }[];
-  constructor(tracks: { kind: string; stop: () => void; enabled: boolean }[] = []) { this.tracks = [...tracks]; }
-  addTrack(track: { kind: string; stop: () => void; enabled: boolean }) { this.tracks.push(track); }
+  tracks: FakeTrack[];
+  constructor(tracks: FakeTrack[] = []) { this.tracks = [...tracks]; }
+  addTrack(track: FakeTrack) { this.tracks.push(track); }
   removeTrack(track: unknown) { this.tracks = this.tracks.filter((t) => t !== track); }
   getTracks() { return [...this.tracks]; }
   getAudioTracks() { return this.tracks.filter((t) => t.kind === 'audio'); }
@@ -142,6 +161,7 @@ describe('video calls', () => {
   beforeEach(() => {
     FakeSocket.last = null;
     FakeSocket.welcomePeers = [{ id: 'dad-1', username: 'dad', name: 'Dad', muted: false, camera: true }];
+    FakePeerConnection.instances = [];
     calls = null;
     asked.length = 0;
     localStorage.setItem('jarvis_api_key', 'test-key');
@@ -174,6 +194,51 @@ describe('video calls', () => {
     await waitFor(() => expect(native.onJoin).toBeTypeOf('function'));
     await waitFor(() => expect(rang.signedIn).toBe(true));
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+  }
+
+  /**
+   * A getUserMedia stub that records what a camera switch does: every video open is
+   * numbered (``open:cam-N``) and every track reports its own stop (``stop:cam-N``).
+   * ``failFromVideoOpen`` makes the Nth video open, and every later one, fail; an
+   * array fails exactly the opens it lists. A failure is the error a camera the
+   * hardware will not open again gives. The device list stays empty, so a switch
+   * falls to the facingMode toggle.
+   */
+  function recordingMedia(failFromVideoOpen?: number | number[]) {
+    const events: string[] = [];
+    let videoOpens = 0;
+    const gum = vi.fn((constraints: { video?: unknown }) => {
+      if (constraints.video) {
+        videoOpens += 1;
+        const fails = Array.isArray(failFromVideoOpen)
+          ? failFromVideoOpen.includes(videoOpens)
+          : failFromVideoOpen !== undefined && videoOpens >= failFromVideoOpen;
+        if (fails) {
+          events.push('open-failed');
+          return Promise.reject(Object.assign(new Error('Cannot open the camera.'), { name: 'NotReadableError' }));
+        }
+        const id = `cam-${videoOpens}`;
+        events.push(`open:${id}`);
+        return Promise.resolve(new FakeStream([{
+          stop: () => events.push(`stop:${id}`),
+          enabled: true,
+          kind: 'video',
+          getSettings: () => ({ deviceId: id }),
+        }]));
+      }
+      return Promise.resolve(new FakeStream([{ stop: vi.fn(), enabled: true, kind: 'audio' }]));
+    });
+    const devices = navigator.mediaDevices as unknown as Record<string, unknown> | undefined;
+    if (devices) {
+      devices.getUserMedia = gum;
+      devices.enumerateDevices = async () => [];
+    } else {
+      Object.defineProperty(navigator, 'mediaDevices', {
+        configurable: true,
+        value: { getUserMedia: gum, enumerateDevices: async () => [] },
+      });
+    }
+    return events;
   }
 
   it('a call started as video rings as video and turns the camera on', async () => {
@@ -210,5 +275,89 @@ describe('video calls', () => {
     await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
     expect(calls!.cameraOn).toBe(false);
     expect(asked.some((a) => a.video)).toBe(false);
+  });
+
+  it('a camera switch stops the current track before opening the next one', async () => {
+    FakeSocket.welcomePeers = [];
+    const events = recordingMedia();
+    await ready();
+    await act(async () => { await calls!.startCall('room-1', 'Dad', { video: true }); });
+    await waitFor(() => expect(calls!.cameraOn).toBe(true));
+    events.length = 0;
+
+    await act(async () => { await calls!.switchCamera(); });
+
+    // Android WebView (Camera2) lets only one camera be open at a time, so the
+    // switch stops the track that is on before getUserMedia opens the next one.
+    expect(events).toEqual(['stop:cam-1', 'open:cam-2']);
+    const video = calls!.localStream?.getVideoTracks() ?? [];
+    expect(video).toHaveLength(1);
+    expect(video[0].getSettings?.().deviceId).toBe('cam-2');
+  });
+
+  it('a camera switch replaces the outgoing track so peers keep receiving', async () => {
+    const events = recordingMedia();
+    await ready();
+    await act(async () => { await calls!.startCall('room-1', 'Dad', { video: true }); });
+    await waitFor(() => expect(calls!.cameraOn).toBe(true));
+    const oldTrack = calls!.localStream?.getVideoTracks()[0];
+    const pc = FakePeerConnection.instances.at(-1);
+    expect(pc?.senders.some((s) => s.track === oldTrack)).toBe(true);
+    events.length = 0;
+
+    await act(async () => { await calls!.switchCamera(); });
+
+    expect(events).toEqual(['stop:cam-1', 'open:cam-2']);
+    expect(calls!.cameraOn).toBe(true);
+    const video = calls!.localStream?.getVideoTracks() ?? [];
+    expect(video).toHaveLength(1);
+    expect(video[0]).not.toBe(oldTrack);
+    // The peer's video sender carries the new track: replaced, never dropped.
+    const sender = pc?.senders.find((s) => s.track === video[0]);
+    expect(sender).toBeDefined();
+    expect(sender?.replaceTrackCalls).toEqual([video[0]]);
+    expect(pc?.senders.some((s) => s.track === oldTrack)).toBe(false);
+  });
+
+  it('a camera switch that cannot open the next camera reopens the one that was on', async () => {
+    // The next camera will not open, but the camera that was on reopens after the
+    // failed attempt: the call keeps its video instead of ending it.
+    const events = recordingMedia([2]);
+    await ready();
+    await act(async () => { await calls!.startCall('room-1', 'Dad', { video: true }); });
+    await waitFor(() => expect(calls!.cameraOn).toBe(true));
+    events.length = 0;
+
+    await act(async () => { await calls!.switchCamera(); });
+
+    expect(events).toEqual(['stop:cam-1', 'open-failed', 'open:cam-3']);
+    expect(calls!.cameraOn).toBe(true);
+    const video = calls!.localStream?.getVideoTracks() ?? [];
+    expect(video).toHaveLength(1);
+    expect(video[0].getSettings?.().deviceId).toBe('cam-3');
+  });
+
+  it('a camera switch that cannot reopen any camera ends with the camera off, cleanly', async () => {
+    // The first video open (the call's own camera) succeeds; the switch's open and
+    // the reopen of the camera that was on both fail, like hardware that is gone.
+    const events = recordingMedia(2);
+    await ready();
+    await act(async () => { await calls!.startCall('room-1', 'Dad', { video: true }); });
+    await waitFor(() => expect(calls!.cameraOn).toBe(true));
+    const oldTrack = calls!.localStream?.getVideoTracks()[0];
+    const pc = FakePeerConnection.instances.at(-1);
+    expect(pc?.senders.some((s) => s.track === oldTrack)).toBe(true);
+    events.length = 0;
+
+    await act(async () => { await calls!.switchCamera(); });
+
+    // The stopped track comes before every open attempt that follows the switch.
+    expect(events[0]).toBe('stop:cam-1');
+    expect(events.filter((e) => e === 'open-failed')).toHaveLength(2);
+    // The panel follows the session: the camera is off, the local stream has no
+    // video, and the stopped track is released from the senders, not left dead.
+    await waitFor(() => expect(calls!.cameraOn).toBe(false));
+    expect(calls!.localStream?.getVideoTracks() ?? []).toHaveLength(0);
+    expect(pc?.senders.some((s) => s.track === oldTrack)).toBe(false);
   });
 });
