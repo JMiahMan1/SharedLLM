@@ -464,4 +464,63 @@ describe('video calls', () => {
     expect(screen.getByTestId('call-quality-badge')).toHaveTextContent('620 ms');
     expect(screen.getByTestId('call-quality-badge')).toHaveTextContent('Relay');
   });
+
+  it('local PiP toggles between minimized and expanded on tap during a video call', async () => {
+    FakeSocket.welcomePeers = [];
+    await ready();
+    await act(async () => { await calls!.startCall('room-1', 'Dad', { video: true }); });
+    await waitFor(() => expect(calls!.cameraOn).toBe(true));
+
+    const pip = await screen.findByTestId('call-local-pip');
+    expect(pip.tagName.toLowerCase()).toBe('button');
+    expect(pip).toHaveAttribute('data-pip-minimized', 'false');
+    expect(pip).toHaveAttribute('aria-label', 'Minimize self view');
+    expect(pip.className).toMatch(/min-h-11/);
+    expect(pip.className).toMatch(/min-w-11/);
+
+    fireEvent.click(pip);
+    const minimized = screen.getByTestId('call-local-pip');
+    expect(minimized).toHaveAttribute('data-pip-minimized', 'true');
+    expect(minimized).toHaveAttribute('aria-label', 'Expand self view');
+    expect(minimized.className).toMatch(/min-h-11/);
+    expect(minimized.className).toMatch(/min-w-11/);
+
+    fireEvent.click(minimized);
+    expect(screen.getByTestId('call-local-pip')).toHaveAttribute('data-pip-minimized', 'false');
+  });
+
+  it('tapping the call stage toggles the bottom control bar during a video call', async () => {
+    FakeSocket.welcomePeers = [];
+    await ready();
+    await act(async () => { await calls!.startCall('room-1', 'Dad', { video: true }); });
+    await waitFor(() => expect(calls!.cameraOn).toBe(true));
+
+    const controls = screen.getByTestId('call-controls');
+    expect(controls).toHaveAttribute('data-visible', 'true');
+
+    fireEvent.click(screen.getByTestId('call-stage'));
+    await waitFor(() => expect(screen.getByTestId('call-controls')).toHaveAttribute('data-visible', 'false'));
+
+    fireEvent.click(screen.getByTestId('call-stage'));
+    await waitFor(() => expect(screen.getByTestId('call-controls')).toHaveAttribute('data-visible', 'true'));
+  });
+
+  it('tapping a control does not toggle the auto-hidden control bar', async () => {
+    FakeSocket.welcomePeers = [];
+    await ready();
+    await act(async () => { await calls!.startCall('room-1', 'Dad', { video: true }); });
+    await waitFor(() => expect(calls!.cameraOn).toBe(true));
+
+    // hide controls by tapping the stage
+    fireEvent.click(screen.getByTestId('call-stage'));
+    await waitFor(() => expect(screen.getByTestId('call-controls')).toHaveAttribute('data-visible', 'false'));
+
+    // controls are hidden (opacity/pointer-events) but still in DOM; the stage tap brought them back when clicked
+    // show them again and click mute (a button) -- should not toggle visibility
+    fireEvent.click(screen.getByTestId('call-stage'));
+    await waitFor(() => expect(screen.getByTestId('call-controls')).toHaveAttribute('data-visible', 'true'));
+
+    fireEvent.click(screen.getByTestId('call-mute-toggle'));
+    expect(screen.getByTestId('call-controls')).toHaveAttribute('data-visible', 'true');
+  });
 });
