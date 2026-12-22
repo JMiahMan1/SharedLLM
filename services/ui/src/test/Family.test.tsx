@@ -34,6 +34,17 @@ describe('Family hub', () => {
     );
   });
 
+  it('shows the family dashboard widgets on the hub', async () => {
+    renderWithProviders(<Family />);
+
+    const widgets = await screen.findByTestId('family-dashboard-widgets');
+    expect(within(widgets).getByRole('link', { name: /chores/i })).toHaveAttribute('href', '/');
+    expect(within(widgets).getByRole('link', { name: /stars/i })).toHaveAttribute('href', '/fitness');
+    expect(within(widgets).getByRole('link', { name: /next event/i })).toHaveAttribute('href', '/calendar');
+    expect(within(widgets).getByRole('link', { name: /verse/i }).getAttribute('href')).toMatch(/^\/bible/);
+    await waitFor(() => expect(widgets).toHaveTextContent('4 stars'));
+  });
+
   it('opens the tab a notice links to, with On my way and SOS beside the title', async () => {
     renderWithProviders(<Family />, { route: '/family?tab=create' });
     expect(await screen.findByTestId('family-create')).toBeInTheDocument();

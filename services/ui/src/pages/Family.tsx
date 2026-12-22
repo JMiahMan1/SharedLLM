@@ -5,6 +5,7 @@ import AnnouncementsPanel from '../components/family/AnnouncementsPanel';
 import ArcadeGames from '../components/family/ArcadeGames';
 import FamilyGames from '../components/family/FamilyGames';
 import FamilyCalls from '../components/family/FamilyCalls';
+import FamilyDashboardWidgets from '../components/family/FamilyDashboardWidgets';
 import DrawCanvas from '../components/family/DrawCanvas';
 import MakeMusic from '../components/family/MakeMusic';
 import SafetyButtons from '../components/family/SafetyButtons';
@@ -113,6 +114,8 @@ export default function Family() {
         </div>
         </div>
       </div>
+
+      {!isExternal && effectiveTab !== null && <FamilyDashboardWidgets />}
 
       {effectiveTab === 'chat' && <ChatPanel onOpenTab={changeTab} />}
 

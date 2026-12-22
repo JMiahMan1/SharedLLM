@@ -667,6 +667,7 @@
 [data-theme-scheme="dark"] .bg-slate-950\/20 { background-color: var(--site-card-bg) !important; }
 [data-theme-scheme="dark"] .bg-slate-950\/30 { background-color: var(--site-card-bg) !important; }
 [data-theme-scheme="dark"] .bg-slate-950\/40 { background-color: var(--site-card-bg) !important; }
+[data-theme-scheme="dark"] .bg-slate-950\/50 { background-color: var(--site-card-bg) !important; }
 [data-theme-scheme="dark"] .bg-slate-950\/60 { background-color: color-mix(in srgb, var(--ht-surface) 60%, transparent) !important; }
 [data-theme-scheme="dark"] .bg-slate-950\/70 { background-color: color-mix(in srgb, var(--ht-surface) 70%, transparent) !important; }
 [data-theme-scheme="dark"] .bg-slate-950\/80 { background-color: color-mix(in srgb, var(--ht-surface) 80%, transparent) !important; }
@@ -834,6 +835,7 @@
 [data-theme-scheme="light"] .bg-slate-950\/20 { background-color: var(--site-card-bg) !important; }
 [data-theme-scheme="light"] .bg-slate-950\/30 { background-color: var(--site-card-bg) !important; }
 [data-theme-scheme="light"] .bg-slate-950\/40 { background-color: var(--site-card-bg) !important; }
+[data-theme-scheme="light"] .bg-slate-950\/50 { background-color: var(--site-card-bg) !important; }
 [data-theme-scheme="light"] .bg-slate-950\/60 { background-color: color-mix(in srgb, var(--ht-surface) 60%, transparent) !important; }
 [data-theme-scheme="light"] .bg-slate-950\/70 { background-color: color-mix(in srgb, var(--ht-surface) 70%, transparent) !important; }
 [data-theme-scheme="light"] .bg-slate-950\/80 { background-color: color-mix(in srgb, var(--ht-surface) 80%, transparent) !important; }
