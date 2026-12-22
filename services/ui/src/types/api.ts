@@ -6699,6 +6699,187 @@ export interface PantryViewResponse {
   goal_progress: PantryGoalProgress[];
 }
 
+/* ---------- Preservation Tools (Phase 9) ---------- */
+
+export interface CanningAltitudeAdjustedIn {
+  food: string;
+  method: string;
+  altitude_ft: number;
+  base_processing_min: number;
+}
+
+export interface CanningAltitudeAdjustedResult {
+  method: string;
+  food: string;
+  altitude_ft: number;
+  base_processing_min: number;
+  adjusted_processing_min: number;
+  acidification_needed: boolean;
+  acid_type: string;
+  acid_amount: string;
+}
+
+export interface CanningAcidificationIn {
+  food: string;
+  batch_volume_quarts: number;
+  acidity_class: string;
+}
+
+export interface CanningAcidificationResult {
+  method: string;
+  food: string;
+  altitude_ft: number;
+  base_processing_min: number;
+  adjusted_processing_min: number;
+  acidification_needed: boolean;
+  acid_type: string;
+  acid_amount: string;
+}
+
+export interface CanningChecklistIn {
+  method: string;
+  food: string;
+  altitude_ft: number;
+  base_processing_min: number;
+}
+
+export interface ChecklistStepResult {
+  step_number: number;
+  instruction: string;
+  timer_minutes: number | null;
+  reminder_24h: boolean;
+}
+
+export interface CanningChecklistResult {
+  method: string;
+  food: string;
+  altitude_ft: number;
+  steps: ChecklistStepResult[];
+  seal_check_date: string | null;
+}
+
+export interface TinctureRatioIn {
+  herb: string;
+  herb_form: 'dried' | 'fresh';
+  herb_weight_oz: number;
+  alcohol_type?: string;
+}
+
+export interface TinctureRatioResult {
+  herb: string;
+  herb_form: string;
+  herb_weight_oz: number;
+  alcohol_type: string;
+  alcohol_volume_fl_oz: number;
+  ratio_label: string;
+}
+
+export interface OxymelRatioIn {
+  herb: string;
+  honey_fl_oz: number;
+}
+
+export interface OxymelRatioResult {
+  herb: string;
+  honey_fl_oz: number;
+  vinegar_fl_oz: number;
+}
+
+export interface GlyceriteRatioIn {
+  herb: string;
+  herb_weight_oz: number;
+}
+
+export interface GlyceriteRatioResult {
+  herb: string;
+  herb_weight_oz: number;
+  glycerin_fl_oz: number;
+  water_fl_oz: number;
+}
+
+export interface InfusedOilRatioIn {
+  herb: string;
+  herb_weight_oz: number;
+}
+
+export interface InfusedOilRatioResult {
+  herb: string;
+  herb_weight_oz: number;
+  oil_fl_oz: number;
+}
+
+export interface SalveRatioIn {
+  oil_fl_oz: number;
+}
+
+export interface SalveRatioResult {
+  oil_fl_oz: number;
+  beeswax_oz: number;
+  essential_oils_fl_oz: number;
+}
+
+export interface MacerationCountdownIn {
+  start_date?: string | null;
+  days?: number;
+}
+
+export interface MacerationCountdownResult {
+  start_date: string;
+  end_date: string;
+  days: number;
+  shake_reminders: string[];
+  strain_date: string;
+}
+
+export interface BrineCalculatorIn {
+  vegetable: string;
+  vegetable_weight_lbs: number;
+  brine_strength?: 'low' | 'medium' | 'high';
+}
+
+export interface BrineCalculatorResult {
+  vegetable: string;
+  vegetable_weight_lbs: number;
+  brine_strength: string;
+  salt_oz: number;
+  water_cups: number;
+  salt_water_ratio: string;
+}
+
+export interface DehydrationGuideIn {
+  food_type: string;
+}
+
+export interface DehydrationGuideResult {
+  food_type: string;
+  temp_min_f: number;
+  temp_max_f: number;
+  time_hours: number;
+  condition: string;
+}
+
+export interface RootCellarGuideIn {
+  crop: string;
+}
+
+export interface RootCellarGuideResult {
+  crop: string;
+  temp_min_f: number;
+  temp_max_f: number;
+  humidity_min_pct: number;
+  humidity_max_pct: number;
+  storage_days: number;
+}
+
+export interface PreservationSupply {
+  category?: string;
+  category_key?: string;
+  match_keywords?: string[];
+  supply?: string;
+  method?: string;
+  label?: string;
+}
+
 export interface PantryBatchIn {
   label: string;
   goal_id?: string | null;
