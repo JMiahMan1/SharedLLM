@@ -10387,31 +10387,19 @@ async def cookbook_resolve_suggestion(request: Request):
 @app.post("/api/recipes/cookbook/week-suggestions")
 async def cookbook_week_suggestions(request: Request):
     """Weekly meal suggestions from the cookbook with nutrition targets.
-
+ 
     Returns a week's worth of recipe suggestions ranked by nutrition,
     considering calorie budgets and macro targets for family dinners.
-    Accepts optional calorie_target and protein_target to override the
-    household/user nutrition targets.
+    Accepts optional calorie_target and protein_target to use the per-dinner targets
+    entered by the person.
     
-    Uses the household/user nutrition targets from the health service if available,
-    otherwise uses the provided targets or makes no target-based filtering.
+    Uses the per-dinner calorie and protein targets provided in the request.
+    If not provided, no target-based filtering is applied.
     """
     body = await _request_json_object(request)
     caller = await _cookbook_caller(request)
     calorie_target = body.get("calorie_target")
     protein_target = body.get("protein_target")
-    
-    # Fetch nutrition target from health service if not provided
-    if calorie_target is None or protein_target is None:
-        try:
-            nutrition = await _health_json("GET", "/nutrition/day", request)
-            target = nutrition.get("target") or {}
-            if calorie_target is None:
-                calorie_target = target.get("min") or target.get("max")
-            if protein_target is None:
-                protein_target = target.get("protein_g")
-        except Exception:
-            pass  # Health service unavailable; use provided targets or none
     
     return await cookbook.week_suggestions(
         _cookbook_run, caller, calorie_target=calorie_target, protein_target=protein_target
