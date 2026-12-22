@@ -308,6 +308,7 @@ import type {
   HealthCyclePeriod,
   HealthCycleLog,
   StarsResponse,
+  AwardsResponse,
   StarGrant,
   AdminStarGrantResponse,
   AllowancesResponse,
@@ -4255,6 +4256,13 @@ export const api = {
     const query = new URLSearchParams();
     withUserParam(query, userId);
     const resp = await apiClient.get(`/api/geo/allowances?${query.toString()}`);
+    return resp.data;
+  },
+
+  async getAwards(userId?: string): Promise<AwardsResponse> {
+    const query = new URLSearchParams();
+    withUserParam(query, userId);
+    const resp = await apiClient.get(`/api/geo/awards?${query.toString()}`);
     return resp.data;
   },
 

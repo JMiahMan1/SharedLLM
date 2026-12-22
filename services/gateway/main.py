@@ -19840,15 +19840,34 @@ async def proxy_put_goals(request: Request):
 @app.get("/api/geo/stars")
 async def proxy_get_stars(request: Request, user_id: str | None = None):
     """Read a star balance. Own balance by default; another user's needs admin."""
-    viewer = await _user_id_from_request(request)
+    viewer = (await _user_id_from_request(request) or "").strip().lower()
     if not viewer:
         raise HTTPException(status_code=401, detail="Authentication required")
-    target = (user_id or "").strip() or viewer
+    target = (user_id or "").strip().lower() or viewer
     if target != viewer and not await _caller_is_admin(request):
         raise HTTPException(status_code=403, detail="Admin access required")
     async with shared_http_client() as client:
         resp = await client.get(
             f"{GEO_SVC}/api/geo/stars",
+            params={"user_id": target},
+            headers={"X-Internal-Secret": INTERNAL_SECRET},
+            timeout=aiohttp.ClientTimeout(total=10.0),
+        )
+        return await _proxy_json_response(resp)
+
+
+@app.get("/api/geo/awards")
+async def proxy_get_awards(request: Request, user_id: str | None = None):
+    """Family awards from the stars ledger. Own awards by default; another user's needs admin."""
+    viewer = (await _user_id_from_request(request) or "").strip().lower()
+    if not viewer:
+        raise HTTPException(status_code=401, detail="Authentication required")
+    target = (user_id or "").strip().lower() or viewer
+    if target != viewer and not await _caller_is_admin(request):
+        raise HTTPException(status_code=403, detail="Admin access required")
+    async with shared_http_client() as client:
+        resp = await client.get(
+            f"{GEO_SVC}/api/geo/awards",
             params={"user_id": target},
             headers={"X-Internal-Secret": INTERNAL_SECRET},
             timeout=aiohttp.ClientTimeout(total=10.0),
@@ -20440,6 +20459,81 @@ async def proxy_bible_devotional_sources(request: Request):
     await _bible_caller(request)
     return await _bible_json(
         "GET", "/devotional/sources", label="Devotional sources unavailable"
+    )
+
+
+@app.get("/api/bible/season")
+async def proxy_bible_season(request: Request, day: str | None = None):
+    """Current liturgical season and seasonal reading-plan awareness."""
+    await _bible_caller(request)
+    return await _bible_json(
+        "GET", "/season", label="Liturgical season unavailable", params={"day": day}
+    )
+
+
+@app.get("/api/bible/season/plan")
+async def proxy_bible_season_plan(request: Request, day: str | None = None):
+    """Today's seasonal reading plan (Advent/Lent), when in season."""
+    await _bible_caller(request)
+    return await _bible_json(
+        "GET", "/season/plan", label="Seasonal plan unavailable", params={"day": day}
+    )
+
+
+@app.get("/api/bible/lords-day")
+async def proxy_bible_lords_day(request: Request, day: str | None = None):
+    """Lord's Day quiet-hours suggestion (Sundays only)."""
+    await _bible_caller(request)
+    return await _bible_json(
+        "GET", "/lords-day", label="Lord's Day suggestion unavailable", params={"day": day}
+    )
+
+
+@app.get("/api/bible/calendar")
+async def proxy_bible_calendar(
+    request: Request,
+    day: str | None = None,
+    days: int = 30,
+    limit: int = 10,
+):
+    """Liturgical calendar awareness: current season plus upcoming observances."""
+    await _bible_caller(request)
+    return await _bible_json(
+        "GET",
+        "/calendar",
+        label="Liturgical calendar unavailable",
+        params={"day": day, "days": days, "limit": limit},
+    )
+
+
+@app.get("/api/bible/referrals")
+async def proxy_bible_referrals(
+    request: Request,
+    q: str = "",
+    category: str = "",
+):
+    """Curated counselor/pastor referral directory (privacy-respecting).
+
+    Read-only public resources. No user identity is forwarded and no query is
+    stored by the bible service.
+    """
+    await _bible_caller(request)
+    return await _bible_json(
+        "GET",
+        "/referrals",
+        label="Referral directory unavailable",
+        params={"q": q, "category": category},
+    )
+
+
+@app.get("/api/bible/referrals/{referral_id}")
+async def proxy_bible_referral(request: Request, referral_id: str):
+    """A single referral directory entry by id (privacy-respecting)."""
+    await _bible_caller(request)
+    return await _bible_json(
+        "GET",
+        f"/referrals/{quote(referral_id, safe='')}",
+        label="Referral directory unavailable",
     )
 
 

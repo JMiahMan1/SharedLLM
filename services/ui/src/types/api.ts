@@ -3908,6 +3908,12 @@ export interface StarsResponse {
   grants: StarGrant[];
 }
 
+export interface AwardsResponse {
+  user_id: string;
+  stars: number;
+  awards: StarGrant[];
+}
+
 /**
  * The Skylight half of an admin grant.
  *

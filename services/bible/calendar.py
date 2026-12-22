@@ -266,3 +266,212 @@ def seasonal_announcement_for_date(d: date) -> dict | None:
         })
 
     return announcements[0] if announcements else None
+
+
+def palm_sunday(year: int) -> date:
+    """Return Palm Sunday for a given year (Sunday before Easter)."""
+    return easter_date(year) - timedelta(days=7)
+
+
+def good_friday(year: int) -> date:
+    """Return Good Friday for a given year (Friday before Easter)."""
+    return easter_date(year) - timedelta(days=2)
+
+
+def holy_saturday(year: int) -> date:
+    """Return Holy Saturday for a given year (day before Easter)."""
+    return easter_date(year) - timedelta(days=1)
+
+
+def ascension_day(year: int) -> date:
+    """Return Ascension Day (40th day of Easter, Thursday after Easter).
+
+    Some traditions observe Ascension on the following Sunday; this returns
+    the traditional Thursday observance (39 days after Easter Sunday).
+    """
+    return easter_date(year) + timedelta(days=39)
+
+
+def trinity_sunday(year: int) -> date:
+    """Return Trinity Sunday (Sunday after Pentecost)."""
+    return easter_season_end(year) + timedelta(days=7)
+
+
+def christ_the_king(year: int) -> date:
+    """Return Christ the King Sunday (last Sunday before Advent)."""
+    return advent_start(year) - timedelta(days=7)
+
+
+def epiphany(year: int) -> date:
+    """Return Epiphany (January 6)."""
+    return date(year, 1, 6)
+
+
+def ash_wednesday(year: int) -> date:
+    """Alias for lent_start (Ash Wednesday)."""
+    return lent_start(year)
+
+
+def observances_for_year(year: int) -> list[dict[str, object]]:
+    """Return major Western liturgical observances for a calendar year.
+
+    Deterministic and stateless. Dates are computed from the liturgical
+    calendar rules used elsewhere in this module.
+    """
+    easter = easter_date(year)
+    advent = advent_start(year)
+    lent = lent_start(year)
+    pentecost = easter_season_end(year)
+    items = [
+        {
+            "key": "epiphany",
+            "name": "Epiphany",
+            "date": epiphany(year).isoformat(),
+            "season": LiturgicalSeason.CHRISTMAS,
+            "description": "The manifestation of Christ to the nations; the visit of the Magi is remembered.",
+        },
+        {
+            "key": "baptism_of_the_lord",
+            "name": "Baptism of the Lord",
+            "date": christmas_season_end(year - 1).isoformat(),
+            "season": LiturgicalSeason.CHRISTMAS,
+            "description": "The Baptism of the Lord concludes the Christmas season.",
+        },
+        {
+            "key": "ash_wednesday",
+            "name": "Ash Wednesday",
+            "date": lent.isoformat(),
+            "season": LiturgicalSeason.LENT,
+            "description": "The beginning of Lent: repentance, prayer, and preparation for Easter.",
+        },
+        {
+            "key": "palm_sunday",
+            "name": "Palm Sunday",
+            "date": palm_sunday(year).isoformat(),
+            "season": LiturgicalSeason.LENT,
+            "description": "The beginning of Holy Week, remembering Christ's entry into Jerusalem.",
+        },
+        {
+            "key": "good_friday",
+            "name": "Good Friday",
+            "date": good_friday(year).isoformat(),
+            "season": LiturgicalSeason.LENT,
+            "description": "The commemoration of the crucifixion of Jesus Christ.",
+        },
+        {
+            "key": "holy_saturday",
+            "name": "Holy Saturday",
+            "date": holy_saturday(year).isoformat(),
+            "season": LiturgicalSeason.LENT,
+            "description": "The day of waiting between the cross and the resurrection.",
+        },
+        {
+            "key": "easter_sunday",
+            "name": "Easter Sunday",
+            "date": easter.isoformat(),
+            "season": LiturgicalSeason.EASTER,
+            "description": "The resurrection of Jesus Christ, the central feast of the Christian year.",
+        },
+        {
+            "key": "ascension_day",
+            "name": "Ascension Day",
+            "date": ascension_day(year).isoformat(),
+            "season": LiturgicalSeason.EASTER,
+            "description": "The ascension of Christ, observed on the 40th day of Eastertide.",
+        },
+        {
+            "key": "pentecost",
+            "name": "Pentecost",
+            "date": pentecost.isoformat(),
+            "season": LiturgicalSeason.EASTER,
+            "description": "The outpouring of the Holy Spirit and the birth of the church.",
+        },
+        {
+            "key": "trinity_sunday",
+            "name": "Trinity Sunday",
+            "date": trinity_sunday(year).isoformat(),
+            "season": LiturgicalSeason.ORDINARY_TIME,
+            "description": "A Sunday devoted to the doctrine of the Holy Trinity.",
+        },
+        {
+            "key": "christ_the_king",
+            "name": "Christ the King",
+            "date": christ_the_king(year).isoformat(),
+            "season": LiturgicalSeason.ORDINARY_TIME,
+            "description": "The final Sunday of the liturgical year, celebrating Christ's reign.",
+        },
+        {
+            "key": "advent_begins",
+            "name": "Advent Begins",
+            "date": advent.isoformat(),
+            "season": LiturgicalSeason.ADVENT,
+            "description": "The first Sunday of Advent and the beginning of the liturgical year.",
+        },
+        {
+            "key": "christmas_day",
+            "name": "Christmas Day",
+            "date": date(year, 12, 25).isoformat(),
+            "season": LiturgicalSeason.CHRISTMAS,
+            "description": "The Nativity of our Lord Jesus Christ.",
+        },
+    ]
+    # Deduplicate by (key, date) while preserving stable order.
+    seen: set[tuple[str, str]] = set()
+    out: list[dict[str, object]] = []
+    for item in items:
+        k = (str(item["key"]), str(item["date"]))
+        if k in seen:
+            continue
+        seen.add(k)
+        out.append(item)
+    out.sort(key=lambda x: str(x["date"]))
+    return out
+
+
+def upcoming_observances(d: date, *, days: int = 30, limit: int = 10) -> list[dict[str, object]]:
+    """Return upcoming liturgical observances within the next `days` days.
+
+    Includes observances on `d` itself. Deterministic and stateless.
+    """
+    window_days = max(0, min(int(days), 366))
+    max_items = max(0, min(int(limit), 50))
+    if max_items == 0:
+        return []
+    end = d + timedelta(days=window_days)
+    candidates: list[dict[str, object]] = []
+    for year in (d.year - 1, d.year, d.year + 1):
+        for item in observances_for_year(year):
+            item_date = date.fromisoformat(str(item["date"]))
+            if d <= item_date <= end:
+                enriched = dict(item)
+                enriched["days_until"] = (item_date - d).days
+                candidates.append(enriched)
+    candidates.sort(key=lambda x: (str(x["date"]), str(x["key"])))
+    # Deduplicate by key+date
+    seen: set[tuple[str, str]] = set()
+    result: list[dict[str, object]] = []
+    for item in candidates:
+        k = (str(item["key"]), str(item["date"]))
+        if k in seen:
+            continue
+        seen.add(k)
+        result.append(item)
+        if len(result) >= max_items:
+            break
+    return result
+
+
+def liturgical_calendar(d: date, *, days: int = 30, limit: int = 10) -> dict[str, object]:
+    """Return a calendar-awareness bundle for the given date.
+
+    Combines the current season with upcoming observances so clients can show
+    "what's coming up" without storing any user state.
+    """
+    season = get_liturgical_season(d)
+    return {
+        "date": d.isoformat(),
+        "season": season,
+        "season_name": season.replace("_", " ").title(),
+        "upcoming": upcoming_observances(d, days=days, limit=limit),
+        "window_days": max(0, min(int(days), 366)),
+    }
