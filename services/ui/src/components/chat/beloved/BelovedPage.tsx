@@ -133,10 +133,14 @@ export default function BelovedPage({
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !editing) onClose();
+      if (event.key !== 'Escape' || editing) return;
+      // Escape closes what is on top (the gallery, a slideshow, a message's sheet), not the page under it.
+      if (document.querySelectorAll('[role="dialog"]').length > 1) return;
+      onClose();
     };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
+    // Heard first, while whatever is on top is still there to be counted.
+    document.addEventListener('keydown', onKey, true);
+    return () => document.removeEventListener('keydown', onKey, true);
   }, [editing, onClose]);
 
   const notFound = (data.error as { response?: { status?: number } } | null)?.response?.status === 404;
