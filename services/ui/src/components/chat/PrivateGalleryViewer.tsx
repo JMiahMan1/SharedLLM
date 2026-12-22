@@ -250,7 +250,10 @@ export default function PrivateGalleryViewer({
       if (editorOpen) return;
       const target = event.target as HTMLElement | null;
       const inField = target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA';
-      if (event.key === 'Escape') onClose();
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        onClose();
+      }
       else if (inField) return;
       else if (event.key === 'ArrowRight') go(1);
       else if (event.key === 'ArrowLeft') go(-1);
@@ -297,113 +300,117 @@ export default function PrivateGalleryViewer({
     >
       <Preload token={token} vault={vault} item={prev} />
       <Preload token={token} vault={vault} item={next} />
-      <div className="flex shrink-0 items-center gap-2 px-2 pb-2 pt-[max(0.5rem,var(--safe-top))]">
-        <button type="button" onClick={onClose} aria-label="Back to the gallery" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white/10 text-white hover:bg-white/20">
-          <ChevronLeft size={20} />
-        </button>
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-semibold text-white">
-            {item.own ? 'You' : item.actorName || 'Your partner'}
-            <span className="ml-2 text-xs font-normal tabular-nums text-slate-400" data-testid="private-gallery-position">
-              {index + 1} of {items.length}
-            </span>
-            {totalViews > 0 && (
-              <span className="ml-2 text-xs font-normal tabular-nums text-slate-300" data-testid="private-gallery-views">
-                | Viewed {totalViews}×
+      <div className="flex flex-wrap shrink-0 items-start gap-2 px-2 pb-2 pt-[max(0.5rem,var(--safe-top))]">
+        <div className="flex items-center gap-2 min-w-0 flex-1 basis-[200px]">
+          <button type="button" onClick={onClose} aria-label="Back to the gallery" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white/10 text-white hover:bg-white/20">
+            <ChevronLeft size={20} />
+          </button>
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm font-semibold text-white">
+              {item.own ? 'You' : item.actorName || 'Your partner'}
+              <span className="ml-2 text-xs font-normal tabular-nums text-slate-400" data-testid="private-gallery-position">
+                {index + 1} of {items.length}
               </span>
-            )}
-          </p>
-          {item.entryId ? (
-            <>
-              <p className="truncate text-xs text-slate-300" data-testid="private-gallery-stamp">
-                {item.takenAt ? `Taken ${stampLabel(item.takenAt)}` : `Added ${stampLabel(item.at)}`}
-              </p>
-              <p className="truncate text-xs text-slate-400" data-testid="private-gallery-details">
-                {[
-                  item.details?.source === 'between' ? 'From Between' : 'Added to the gallery',
-                  item.name,
-                  item.details?.camera,
-                  item.details?.width && item.details?.height ? `${item.details.width}×${item.details.height}` : undefined,
-                ]
-                  .filter(Boolean)
-                  .join(' | ')}
-              </p>
-              {item.details?.gps && (
-                <p className="flex items-center gap-1 truncate text-xs text-slate-400" data-testid="private-gallery-place">
-                  <MapPin size={11} aria-hidden /> {item.details.gps.lat.toFixed(4)}, {item.details.gps.lon.toFixed(4)}
-                </p>
+              {totalViews > 0 && (
+                <span className="ml-2 text-xs font-normal tabular-nums text-slate-300" data-testid="private-gallery-views">
+                  | Viewed {totalViews}×
+                </span>
               )}
-            </>
-          ) : (
-            <>
-              <p className="truncate text-xs text-slate-300" data-testid="private-gallery-stamp">
-                Sent {stampLabel(item.at)}
-              </p>
-              {item.takenAt && Math.abs(item.takenAt - item.at) > 60 && <p className="truncate text-xs text-slate-400">Taken {stampLabel(item.takenAt)}</p>}
-            </>
-          )}
+            </p>
+            {item.entryId ? (
+              <>
+                <p className="truncate text-xs text-slate-300" data-testid="private-gallery-stamp">
+                  {item.takenAt ? `Taken ${stampLabel(item.takenAt)}` : `Added ${stampLabel(item.at)}`}
+                </p>
+                <p className="truncate text-xs text-slate-400" data-testid="private-gallery-details">
+                  {[
+                    item.details?.source === 'between' ? 'From Between' : 'Added to the gallery',
+                    item.name,
+                    item.details?.camera,
+                    item.details?.width && item.details?.height ? `${item.details.width}×${item.details.height}` : undefined,
+                  ]
+                    .filter(Boolean)
+                    .join(' | ')}
+                </p>
+                {item.details?.gps && (
+                  <p className="flex items-center gap-1 truncate text-xs text-slate-400" data-testid="private-gallery-place">
+                    <MapPin size={11} aria-hidden /> {item.details.gps.lat.toFixed(4)}, {item.details.gps.lon.toFixed(4)}
+                  </p>
+                )}
+              </>
+            ) : (
+              <>
+                <p className="truncate text-xs text-slate-300" data-testid="private-gallery-stamp">
+                  Sent {stampLabel(item.at)}
+                </p>
+                {item.takenAt && Math.abs(item.takenAt - item.at) > 60 && <p className="truncate text-xs text-slate-400">Taken {stampLabel(item.takenAt)}</p>}
+              </>
+            )}
+          </div>
         </div>
-        {onToggleFavourite && (
+        <div className="flex flex-wrap items-center gap-2 shrink-0 basis-auto">
+          {onToggleFavourite && (
+            <button
+              type="button"
+              onClick={() => onToggleFavourite(item.blob, !myFavourite)}
+              aria-pressed={myFavourite}
+              aria-label={myFavourite ? 'Remove from favourites' : 'Add to favourites'}
+              title={myFavourite ? 'Favourited' : 'Favourite'}
+              data-testid="private-gallery-favourite"
+              className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition ${
+                anyFavourited ? 'bg-rose-500/25 text-rose-300 hover:bg-rose-500/35' : 'bg-white/10 text-white hover:bg-white/20'
+              }`}
+            >
+              <Heart size={18} className={anyFavourited ? 'fill-rose-400 text-rose-300' : ''} />
+            </button>
+          )}
           <button
             type="button"
-            onClick={() => onToggleFavourite(item.blob, !myFavourite)}
-            aria-pressed={myFavourite}
-            aria-label={myFavourite ? 'Remove from favourites' : 'Add to favourites'}
-            title={myFavourite ? 'Favourited' : 'Favourite'}
-            data-testid="private-gallery-favourite"
-            className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition ${
-              anyFavourited ? 'bg-rose-500/25 text-rose-300 hover:bg-rose-500/35' : 'bg-white/10 text-white hover:bg-white/20'
-            }`}
-          >
-            <Heart size={18} className={anyFavourited ? 'fill-rose-400 text-rose-300' : ''} />
-          </button>
-        )}
-        <button
-          type="button"
-          onClick={() => onSlideshow(item)}
-          aria-label="Slideshow from this one"
-          title="Slideshow from this one"
-          data-testid="private-gallery-viewer-slideshow"
-          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white/10 text-white hover:bg-white/20"
-        >
-          <Play size={17} className="ml-0.5" />
-        </button>
-        {!item.video && !item.audio && onEdit && (
-          <button
-            type="button"
-            onClick={() => onEdit(item)}
-            disabled={Boolean(editing)}
-            aria-label={item.edit ? 'Edit again, from the original' : 'Edit this photo'}
-            title={item.edit ? 'Edit again' : 'Edit'}
-            data-testid="private-gallery-edit"
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white/10 text-white hover:bg-white/20 disabled:opacity-50"
-          >
-            {editing === item.blob ? <Loader2 size={17} className="animate-spin" /> : <Pencil size={17} />}
-          </button>
-        )}
-        {!item.entryId && onRemoveFromGallery && (
-          <button
-            type="button"
-            onClick={() => onRemoveFromGallery(item)}
-            aria-label={`Remove this ${kind} from the gallery (it stays in the chat)`}
-            title="Remove from gallery"
-            data-testid="private-gallery-remove"
+            onClick={() => onSlideshow(item)}
+            aria-label="Slideshow from this one"
+            title="Slideshow from this one"
+            data-testid="private-gallery-viewer-slideshow"
             className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white/10 text-white hover:bg-white/20"
           >
-            <ImageMinus size={17} />
+            <Play size={17} className="ml-0.5" />
           </button>
-        )}
-        {item.own && (
-          <button
-            type="button"
-            onClick={() => (item.entryId ? onRemoveEntry(item) : void onDelete(item.messageId, itemBlobs(item)))}
-            aria-label={`Delete this ${kind} for both of you`}
-            data-testid="private-gallery-delete"
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-rose-500/20 text-rose-100 hover:bg-rose-500/30"
-          >
-            <Trash2 size={17} />
-          </button>
-        )}
+          {!item.video && !item.audio && onEdit && (
+            <button
+              type="button"
+              onClick={() => onEdit(item)}
+              disabled={Boolean(editing)}
+              aria-label={item.edit ? 'Edit again, from the original' : 'Edit this photo'}
+              title={item.edit ? 'Edit again' : 'Edit'}
+              data-testid="private-gallery-edit"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white/10 text-white hover:bg-white/20 disabled:opacity-50"
+            >
+              {editing === item.blob ? <Loader2 size={17} className="animate-spin" /> : <Pencil size={17} />}
+            </button>
+          )}
+          {!item.entryId && onRemoveFromGallery && (
+            <button
+              type="button"
+              onClick={() => onRemoveFromGallery(item)}
+              aria-label={`Remove this ${kind} from the gallery (it stays in the chat)`}
+              title="Remove from gallery"
+              data-testid="private-gallery-remove"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white/10 text-white hover:bg-white/20"
+            >
+              <ImageMinus size={17} />
+            </button>
+          )}
+          {item.own && (
+            <button
+              type="button"
+              onClick={() => (item.entryId ? onRemoveEntry(item) : void onDelete(item.messageId, itemBlobs(item)))}
+              aria-label={`Delete this ${kind} for both of you`}
+              data-testid="private-gallery-delete"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-rose-500/20 text-rose-100 hover:bg-rose-500/30"
+            >
+              <Trash2 size={17} />
+            </button>
+          )}
+        </div>
       </div>
 
       <div

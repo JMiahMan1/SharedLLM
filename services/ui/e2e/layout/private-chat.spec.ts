@@ -762,7 +762,7 @@ test.describe('private chat on every form factor', () => {
     await opened.waitForURL('https://example.com/cabin?week=2');
     await opened.close();
     // The tap went to the link only: the message's own sheet stayed closed.
-    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page.getByTestId('private-message-actions')).toHaveCount(0);
     done(run);
   });
 
@@ -891,7 +891,8 @@ test.describe('private chat on every form factor', () => {
     expect(box.width).toBeLessThanOrEqual(bubble.width + 1);
     expect(Math.abs(box.width / box.height - 16 / 9)).toBeLessThan(0.05);
     // The tap played the video; it did not open the message's sheet.
-    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page.getByTestId('private-message-actions')).toHaveCount(0);
+    await expect(page.getByTestId('private-video-player')).toHaveCount(0);
     await frame.scrollIntoViewIfNeeded();
     await check(page, info, run, 'private link video playing', page.getByTestId('private-chat'), [
       { ...inline, where: /^private link video playing$/ }]);
@@ -911,7 +912,8 @@ test.describe('private chat on every form factor', () => {
     await clip.getByRole('button', { name: 'Play video: kids.webm' }).click();
     await expect(clip.locator('video')).toBeVisible();
     await expect.poll(() => thirdParty.some((u) => u === 'https://media.example/kids.webm')).toBe(true);
-    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page.getByTestId('private-message-actions')).toHaveCount(0);
+    await expect(page.getByTestId('private-video-player')).toHaveCount(0);
     done(run);
   });
 
@@ -1151,7 +1153,7 @@ test.describe('private chat on every form factor', () => {
     });
     await expect(page.getByText('Only photos and videos can be sent in a private chat')).toBeVisible();
     expect(server.uploads).toHaveLength(2);
-    expect(page.url()).toContain('/family');
+    expect(page.url()).toContain('/beloved?section=chat');
     done(run);
   });
 
@@ -1266,7 +1268,8 @@ test.describe('private chat on every form factor', () => {
 
     // A reload in the same session: still paused.
     await page.reload();
-    await expect(page.getByText('Camping trip planning').first()).toBeVisible();
+    // At /beloved, the lock screen is shown directly.
+    await expect(page.getByTestId('private-lock')).toBeVisible();
     await unlockChat();
     await expect(feed.getByRole('button', { name: 'Pause animation' })).toHaveAttribute('aria-pressed', 'true');
     await expect(feed.getByTestId('animation-still')).toBeVisible();
@@ -1274,7 +1277,8 @@ test.describe('private chat on every form factor', () => {
     // A new session plays again.
     await page.evaluate(() => window.sessionStorage.clear());
     await page.reload();
-    await expect(page.getByText('Camping trip planning').first()).toBeVisible();
+    // At /beloved, the lock screen is shown directly.
+    await expect(page.getByTestId('private-lock')).toBeVisible();
     await unlockChat();
     await expect(feed.getByRole('button', { name: 'Pause animation' })).toHaveAttribute('aria-pressed', 'false');
     await expect(feed.getByTestId('animation-still')).toHaveCount(0);
@@ -1283,7 +1287,8 @@ test.describe('private chat on every form factor', () => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.evaluate(() => window.sessionStorage.clear());
     await page.reload();
-    await expect(page.getByText('Camping trip planning').first()).toBeVisible();
+    // At /beloved, the lock screen is shown directly.
+    await expect(page.getByTestId('private-lock')).toBeVisible();
     await unlockChat();
     const reduced = feed.getByRole('button', { name: 'Pause animation' });
     await expect(reduced).toHaveAttribute('aria-pressed', 'true');
@@ -1603,7 +1608,6 @@ test.describe('private chat on every form factor', () => {
     const show = page.getByTestId('private-slideshow');
     await expect(show.getByTestId('private-slideshow-position')).toHaveText('1 of 2');
     await page.keyboard.press('Escape');
-    if (await show.count()) await page.keyboard.press('Escape');
     await expect(show).toHaveCount(0);
     await gallery.getByRole('button', { name: 'Stop selecting' }).click();
     await expect(gallery.getByTestId('private-gallery-selected-count')).toHaveCount(0);

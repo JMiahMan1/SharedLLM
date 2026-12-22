@@ -21,6 +21,7 @@ export async function mockBelovedShell(page: Page, token: string): Promise<void>
       'study-sources': { enabled: false, books: [], chapter_index: 0, updated_at: 0 },
       'calibre-books': { available: false, books: [] },
       'study/today': { study: null, enabled: false, books_count: 0 },
+      'gallery-stats': { me: 'parent', items: {} },
     };
     return what in answers ? route.fulfill({ json: answers[what] }) : route.fallback();
   });
