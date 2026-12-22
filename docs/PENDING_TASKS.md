@@ -267,7 +267,12 @@ existing Nextcloud private calendars need migration.
 ### Faith & Biblical worldview (bible + execution + gateway)
 
 - Bible workspace export (study sessions out of Jarvis). Owner: bible.
-- Jarvis-authored quiz questions (today's banks are curated). Owner: bible.
+- Jarvis-authored quiz questions: **Shipped (2026-12-22):** added
+  `services/bible/quiz_authoring.py`, `AuthoredQuestion` model, `"authored"`
+  game mode in `services/bible/games.py`, and admin endpoints
+  `GET /api/bible/admin/quiz/bank` + `POST /api/bible/admin/quiz/author` that
+  draft questions via Jarvis and mechanically verify every reference, answer,
+  and distractor against the installed Bible corpus before banking.
 - Extra game modes: guess_the_verse, word_find, true_false; plus Talk
   leaderboard cards for game nights. Owner: bible + execution.
 - Scripture-memory quiz nights: schedule via game nights, server-scored from
