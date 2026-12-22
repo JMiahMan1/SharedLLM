@@ -2800,6 +2800,18 @@ async def decompose_command_query(query: str) -> list[str]:
     parts = re.split(r'\s+(?:and|then)\s+', query, flags=re.IGNORECASE)
     return [p.strip() for p in parts if p.strip()]
 
+_gateway_request_path: ContextVar[str] = ContextVar("gateway_request_path", default="")
+
+
+@app.middleware("http")
+async def _capture_gateway_request_path(request: Request, call_next):
+    token = _gateway_request_path.set(request.url.path)
+    try:
+        return await call_next(request)
+    finally:
+        _gateway_request_path.reset(token)
+
+
 async def resolve_identity(body: dict, *, voice_device_checked: bool = False) -> Any:
     from services.gateway.cache import get_cached_identity
 
@@ -2847,13 +2859,33 @@ async def resolve_identity(body: dict, *, voice_device_checked: bool = False) ->
         return data
 
     try:
-        return await get_cached_identity(
+        data = await get_cached_identity(
             payload,
             lambda: retry_http_request(_do_resolve, "Identity resolution", max_retries=2, base_delay=0.1),
         )
     except aiohttp.ClientError as e:
         log.error(f"Identity service unreachable: {e}")
         raise HTTPException(status_code=503, detail="Identity service unreachable") from e
+
+    # Fail closed: external accounts may only access explicitly allowlisted app routes.
+    path = _gateway_request_path.get("")
+    if path:
+        try:
+            from services.gateway.external_account_guard import (
+                allowed_apps_for,
+                external_route_allowed,
+                is_external_account,
+            )
+
+            if is_external_account(data) and not external_route_allowed(path, allowed_apps_for(data)):
+                raise HTTPException(status_code=403, detail="External accounts are not allowed to access this route")
+        except HTTPException:
+            raise
+        except Exception:
+            if isinstance(data, dict) and str(data.get("account_scope") or "family").lower() == "external":
+                raise HTTPException(status_code=403, detail="External accounts are not allowed to access this route")
+            raise
+    return data
 
 
 async def resolve_first_user() -> Any:
@@ -2942,6 +2974,20 @@ async def _resolve_identity_from_request(request: Request, body: dict | None = N
     return await _require_identity_from_request(request, body)
 
 
+def _enforce_external_account_scope(request: Request, creds: Any) -> None:
+    from services.gateway.external_account_guard import (
+        allowed_apps_for,
+        external_route_allowed,
+        is_external_account,
+    )
+
+    if not is_external_account(creds):
+        return
+    path = request.url.path
+    if not external_route_allowed(path, allowed_apps_for(creds)):
+        raise HTTPException(status_code=403, detail="External accounts are not allowed to access this route")
+
+
 async def _resolve_identity_allow_anonymous(
     request: Request,
     body: dict | None = None,
@@ -2972,7 +3018,9 @@ async def _resolve_identity_allow_anonymous(
     )
     if not has_identifier:
         payload["household" if household else "anonymous"] = True
-    return await resolve_identity(payload)
+    creds = await resolve_identity(payload)
+    _enforce_external_account_scope(request, creds)
+    return creds
 
 
 def _credential_presented(request, body) -> bool:

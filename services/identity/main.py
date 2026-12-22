@@ -239,6 +239,10 @@ SCHEMA_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("user", "is_admin", "ALTER TABLE user ADD COLUMN is_admin BOOLEAN NOT NULL DEFAULT 0"),
     ("user", "family_role", "ALTER TABLE user ADD COLUMN family_role VARCHAR NOT NULL DEFAULT 'other'"),
     ("user", "mother_username", "ALTER TABLE user ADD COLUMN mother_username VARCHAR"),
+    ("user", "account_scope", "ALTER TABLE user ADD COLUMN account_scope VARCHAR NOT NULL DEFAULT 'family'"),
+    ("user", "allowed_apps", "ALTER TABLE user ADD COLUMN allowed_apps VARCHAR"),
+    ("user", "invited_by", "ALTER TABLE user ADD COLUMN invited_by VARCHAR"),
+    ("user", "expires_at", "ALTER TABLE user ADD COLUMN expires_at VARCHAR"),
     ("user", "birth_date", "ALTER TABLE user ADD COLUMN birth_date VARCHAR"),
     ("user", "phone_number", "ALTER TABLE user ADD COLUMN phone_number VARCHAR"),
     ("user", "password_hash", "ALTER TABLE user ADD COLUMN password_hash VARCHAR"),
@@ -1241,6 +1245,7 @@ def require_api_key(authorization: str = Header(None), session: Session = Depend
 
     user = _find_user_for_api_key(session, key)
     if user:
+        _require_active_account(user)
         return user
     # A Windows PC's agent key authenticates as the member the PC is assigned
     # to, with the administrator bit dropped: a device sitting on a desk is a
@@ -1249,6 +1254,7 @@ def require_api_key(authorization: str = Header(None), session: Session = Depend
     if device and device.owner_username:
         owner = session.exec(select(User).where(User.username == device.owner_username)).first()
         if owner is not None:
+            _require_active_account(owner)
             safe = User.model_validate(owner)
             safe.is_admin = False
             return safe
@@ -1442,6 +1448,9 @@ def resolve_identity(req: ResolveRequest, session: Session = Depends(get_session
             "(default-account fallback because no confident person identity was available)"
         )
 
+    if not household:
+        _require_active_account(user)
+
     # Per-service credential policy: the user's own credentials, else the
     # system default user's shared ones when an admin granted that service.
     granted = set(_granted_services(session, user.username))
@@ -1511,17 +1520,35 @@ def resolve_identity(req: ResolveRequest, session: Session = Depends(get_session
     else:
         credential_sources["music_assistant"] = "absent"
 
+    account_scope = FAMILY_ACCOUNT_SCOPE if household else str(getattr(user, "account_scope", FAMILY_ACCOUNT_SCOPE) or FAMILY_ACCOUNT_SCOPE)
+    allowed_apps = [] if household else _normalize_allowed_apps(getattr(user, "allowed_apps", None))
+    external_blocked = (account_scope == EXTERNAL_ACCOUNT_SCOPE)
+    if external_blocked:
+        # Fail closed: external accounts never receive household/LAN/Nextcloud/HomeHub/MailCow credentials.
+        nextcloud = {"nextcloud_url": None, "nextcloud_user": None, "nextcloud_pass": None}
+        ha = {"ha_url": None, "ha_token": None}
+        abs_ = {"audiobookshelf_url": None, "audiobookshelf_user": None, "audiobookshelf_pass": None, "audiobookshelf_api_key": None}
+        mass = {"mass_url": None, "mass_token": None}
+        skylight_user = None
+        skylight_source = "absent"
+        household_default = {svc: {k: None for k in vals} for svc, vals in household_default.items()}
+        credential_sources = {k: "absent" for k in credential_sources}
+
     log.info(
         f"[resolve] Returning credentials for user={user.username}, "
-        f"credential_sources={credential_sources}"
+        f"credential_sources={credential_sources}, account_scope={account_scope}"
     )
 
     return ResolvedCredentials(
         user=HOUSEHOLD_IDENTITY if household else user.username,
         id=None if household else user.id,
-        is_admin=False if (household or by_device) else user.is_admin,
+        # External accounts can never be administrators; the validation on
+        # create/update enforces it, and this keeps a bad row from escalating.
+        is_admin=False if (household or by_device or external_blocked) else user.is_admin,
         is_minor=False if household else user.family_role in roles.MINOR_FAMILY_ROLES,
         family_role=None if household else user.family_role,
+        account_scope=account_scope,
+        allowed_apps=allowed_apps,
         identified_by="device" if by_device else None,
         api_key=None if household else (decrypt(user.api_key_enc) if user.api_key_enc else req.api_key),
         nextcloud_url=nextcloud["nextcloud_url"],
@@ -1543,19 +1570,19 @@ def resolve_identity(req: ResolveRequest, session: Session = Depends(get_session
         audiobookshelf_user=abs_["audiobookshelf_user"],
         audiobookshelf_pass=abs_["audiobookshelf_pass"],
         audiobookshelf_api_key=abs_["audiobookshelf_api_key"],
-        mailcow_url=None if household else user.mailcow_url,
-        mailcow_api_key=None if household else (
+        mailcow_url=None if (household or external_blocked) else user.mailcow_url,
+        mailcow_api_key=None if (household or external_blocked) else (
             decrypt(user.mailcow_api_key_enc) if user.mailcow_api_key_enc else None
         ),
-        mail_user=None if household else user.mail_user,
-        mail_pass=None if household else (
+        mail_user=None if (household or external_blocked) else user.mail_user,
+        mail_pass=None if (household or external_blocked) else (
             decrypt(user.mail_pass_enc) if user.mail_pass_enc else None
         ),
-        mass_url=mass["mass_url"] if mass_res.token else None,
-        mass_token=mass["mass_token"],
-        mass_server=mass_res.server,
-        mass_user_id=mass_res.user_id,
-        mass_error=mass_res.error,
+        mass_url=None if external_blocked else (mass["mass_url"] if mass_res.token else None),
+        mass_token=None if external_blocked else mass["mass_token"],
+        mass_server="absent" if external_blocked else mass_res.server,
+        mass_user_id=None if external_blocked else mass_res.user_id,
+        mass_error="External accounts cannot access household services" if external_blocked else mass_res.error,
         git_url=None if household else user.git_url,
         git_user=None if household else user.git_user,
         git_token=None if household else (
@@ -3152,9 +3179,43 @@ def update_user(username: str, body: UserUpdate, request: Request, session: Sess
     sign_in_reset.refuse_test_account_privilege(
         user, is_admin=update_data.get("is_admin"), is_system_default=update_data.get("is_system_default"),
     )
+    if "allowed_apps" in update_data:
+        update_data["allowed_apps"] = _dump_allowed_apps(update_data.get("allowed_apps"))
+    if "expires_at" in update_data:
+        update_data["expires_at"] = _parse_expires_at(update_data.get("expires_at"))
+    if "invited_by" in update_data and update_data["invited_by"] is not None:
+        update_data["invited_by"] = str(update_data["invited_by"]).strip().lower() or None
+
     before = audit.snapshot(user)
     _merge_book_metadata(user, update_data)
     _apply_user_update(user, update_data, clear_fields)
+
+    # Enforce external-account invariants on the resulting state (fail closed).
+    scope = (getattr(user, "account_scope", FAMILY_ACCOUNT_SCOPE) or FAMILY_ACCOUNT_SCOPE).strip().lower()
+    if scope not in ACCOUNT_SCOPES:
+        raise HTTPException(status_code=422, detail="account_scope must be 'family' or 'external'")
+    user.account_scope = scope
+    if scope == EXTERNAL_ACCOUNT_SCOPE:
+        if user.is_admin or user.is_system_default:
+            raise HTTPException(status_code=422, detail="External accounts cannot be admin or system default")
+        leaked = []
+        for field in EXTERNAL_FORBIDDEN_CREDENTIAL_FIELDS:
+            plain = field
+            enc = CREDENTIAL_COLUMNS.get(plain)
+            value = getattr(user, enc, None) if enc else str(getattr(user, plain, None) or "").strip()
+            if value:
+                leaked.append(plain)
+        if leaked:
+            raise HTTPException(
+                status_code=422,
+                detail=f"External accounts cannot receive household credentials ({', '.join(sorted(leaked))})",
+            )
+        if user.family_role not in ("other",):
+            raise HTTPException(status_code=422, detail="External accounts cannot have a household family role")
+        # External accounts must not hold household shared-credential grants.
+        for share in session.exec(select(UserCredentialShare).where(UserCredentialShare.username == user.username)).all():
+            session.delete(share)
+
     session.add(user)
     session.commit()
     session.refresh(user)
@@ -3907,6 +3968,112 @@ def update_family(
     return _family_read(target)
 
 
+EXTERNAL_ACCOUNT_SCOPE = "external"
+FAMILY_ACCOUNT_SCOPE = "family"
+ACCOUNT_SCOPES = {FAMILY_ACCOUNT_SCOPE, EXTERNAL_ACCOUNT_SCOPE}
+# Household/LAN credential fields that an external account must never receive.
+EXTERNAL_FORBIDDEN_CREDENTIAL_FIELDS = {
+    "nextcloud_url", "nextcloud_user", "nextcloud_pass",
+    "ha_url", "ha_token",
+    "mailcow_url", "mailcow_api_key", "mail_user", "mail_pass", "mailcow_address",
+}
+
+
+def _normalize_allowed_apps(raw: Any) -> list[str]:
+    if raw is None:
+        return []
+    if isinstance(raw, str):
+        raw = raw.strip()
+        if not raw:
+            return []
+        try:
+            raw = json.loads(raw)
+        except ValueError:
+            raw = [part.strip() for part in raw.split(",")]
+    if not isinstance(raw, list):
+        return []
+    out: list[str] = []
+    for item in raw:
+        name = str(item).strip().lower()
+        if name and name not in out:
+            out.append(name)
+    return out
+
+
+def _dump_allowed_apps(raw: Any) -> str | None:
+    apps = _normalize_allowed_apps(raw)
+    return json.dumps(apps) if apps else None
+
+
+def _parse_expires_at(raw: Any) -> str | None:
+    if raw is None:
+        return None
+    value = str(raw).strip()
+    if not value:
+        return None
+    try:
+        # Accept ISO 8601 datetimes; normalize to an explicit UTC ISO string.
+        dt_value = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="expires_at must be a valid ISO datetime") from exc
+    if dt_value.tzinfo is None:
+        dt_value = dt_value.replace(tzinfo=UTC)
+    return dt_value.astimezone(UTC).isoformat()
+
+
+def _is_account_expired(user: User, *, now: datetime | None = None) -> bool:
+    raw = getattr(user, "expires_at", None)
+    if not raw:
+        return False
+    try:
+        expires = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+    except ValueError:
+        # Malformed expiry is fail-closed for external accounts.
+        return str(getattr(user, "account_scope", FAMILY_ACCOUNT_SCOPE) or FAMILY_ACCOUNT_SCOPE) == EXTERNAL_ACCOUNT_SCOPE
+    if expires.tzinfo is None:
+        expires = expires.replace(tzinfo=UTC)
+    current = now or datetime.now(UTC)
+    return current >= expires.astimezone(UTC)
+
+
+def _require_active_account(user: User) -> None:
+    if _is_account_expired(user):
+        raise HTTPException(status_code=401, detail="Account expired")
+
+
+def _validate_account_scope_fields(
+    *,
+    account_scope: str,
+    is_admin: bool,
+    is_system_default: bool,
+    allowed_apps: list[str],
+    invited_by: str | None,
+    expires_at: str | None,
+    credential_values: dict[str, Any],
+) -> tuple[str, list[str], str | None, str | None]:
+    scope = (account_scope or FAMILY_ACCOUNT_SCOPE).strip().lower()
+    if scope not in ACCOUNT_SCOPES:
+        raise HTTPException(status_code=422, detail="account_scope must be 'family' or 'external'")
+    apps = _normalize_allowed_apps(allowed_apps)
+    invited = (str(invited_by).strip().lower() or None) if invited_by is not None else None
+    expires_norm = _parse_expires_at(expires_at)
+    if scope == EXTERNAL_ACCOUNT_SCOPE:
+        if is_admin or is_system_default:
+            raise HTTPException(status_code=422, detail="External accounts cannot be admin or system default")
+        leaked = [field for field in EXTERNAL_FORBIDDEN_CREDENTIAL_FIELDS if str(credential_values.get(field) or "").strip()]
+        if leaked:
+            raise HTTPException(
+                status_code=422,
+                detail=f"External accounts cannot receive household credentials ({', '.join(sorted(leaked))})",
+            )
+        # External accounts are outside the family; do not mark them as a family role.
+    else:
+        # Family accounts may carry allowed_apps field empty; keep normal.
+        if expires_norm and is_system_default:
+            raise HTTPException(status_code=422, detail="System default account cannot expire")
+    return scope, apps, invited, expires_norm
+
+
 @app.post("/api/users", response_model=UserRead)
 def create_user(body: UserCreate, request: Request, session: Session = Depends(get_session), admin: User = Depends(require_api_key)):
     if not admin.is_admin:
@@ -3928,6 +4095,31 @@ def create_user(body: UserCreate, request: Request, session: Session = Depends(g
         _check_mother(session, body.username.lower(), body.mother_username)
     _check_abuse_ch_key({abuse_ch.FIELD: body.malwarebazaar_key})
 
+    credential_values = {
+        "nextcloud_url": body.nextcloud_url,
+        "nextcloud_user": body.nextcloud_user,
+        "nextcloud_pass": body.nextcloud_pass,
+        "ha_url": body.ha_url,
+        "ha_token": body.ha_token,
+        "mailcow_url": body.mailcow_url,
+        "mailcow_api_key": body.mailcow_api_key,
+        "mail_user": body.mail_user,
+        "mail_pass": body.mail_pass,
+        "mailcow_address": body.mailcow_address,
+    }
+    account_scope, allowed_apps, invited_by, expires_at = _validate_account_scope_fields(
+        account_scope=body.account_scope,
+        is_admin=body.is_admin,
+        is_system_default=body.is_system_default,
+        allowed_apps=body.allowed_apps,
+        invited_by=body.invited_by or admin.username,
+        expires_at=body.expires_at,
+        credential_values=credential_values,
+    )
+    if account_scope == EXTERNAL_ACCOUNT_SCOPE and body.family_role not in ("other",):
+        # External accounts are not household family members.
+        raise HTTPException(status_code=422, detail="External accounts cannot have a household family role")
+
     user = User(
         username=body.username.lower(),
         display_name=body.display_name,
@@ -3936,6 +4128,10 @@ def create_user(body: UserCreate, request: Request, session: Session = Depends(g
         is_test_account=body.is_test_account,
         family_role=body.family_role,
         mother_username=(body.mother_username or "").strip().lower() or None,
+        account_scope=account_scope,
+        allowed_apps=_dump_allowed_apps(allowed_apps),
+        invited_by=invited_by,
+        expires_at=expires_at,
         password_hash=hash_password(body.password) if body.password else None,
         nextcloud_url=_coerce(body.nextcloud_url),
         nextcloud_user=_coerce(body.nextcloud_user),
@@ -3989,14 +4185,17 @@ def create_user(body: UserCreate, request: Request, session: Session = Depends(g
         return _sync_user_ma_audiobookshelf(session, user, best_effort=True, remove_if_unconfigured=False)
 
     try:
-        provisioning_results = onboarding.provision_new_user_accounts(
-            session,
-            user,
-            admin=admin,
-            raw_password=body.password,
-            resolve_ma_fn=_resolve_ma,
-            sync_ma_abs_fn=_sync_ma_abs,
-        )
+        if account_scope == EXTERNAL_ACCOUNT_SCOPE:
+            provisioning_results = {}
+        else:
+            provisioning_results = onboarding.provision_new_user_accounts(
+                session,
+                user,
+                admin=admin,
+                raw_password=body.password,
+                resolve_ma_fn=_resolve_ma,
+                sync_ma_abs_fn=_sync_ma_abs,
+            )
         # Audit account provisioning if any service ran (status != 'skipped')
         ran_any = any(v.get("status") in ("created", "linked") for v in provisioning_results.values())
         if ran_any:
@@ -4548,6 +4747,9 @@ def internal_validate_api_key(
     user = _find_user_for_api_key(session, api_key)
     if not user:
         raise sign_in_reset.refusal(session, api_key)
+    # The gateway's strict auth gate calls this endpoint: an expired account's
+    # key must fail here as well, not only later in /api/resolve.
+    _require_active_account(user)
     return {
         "user": user.username,
         "user_id": user.id or 0,
@@ -4630,6 +4832,9 @@ def login(req: LoginRequest, request: Request, session: Session = Depends(get_se
         _recent_failures(ip_key, now).append(now)
         central_audit("auth.sign_in_failed", user=user.username, origin=ip, service="identity", reason="bad_password")
         raise HTTPException(status_code=401, detail="Invalid username or password")
+    # An expired account must not sign in and mint a session key, even though
+    # every later API call would refuse it anyway.
+    _require_active_account(user)
 
     _LOGIN_FAILURES.pop(user_key, None)
     _LOGIN_FAILURES.pop(ip_key, None)
@@ -4979,6 +5184,8 @@ def _oauth_issue_tokens(
         "uid": str(user.id),
         "name": user.display_name or "",
         "is_admin": bool(user.is_admin),
+        "account_scope": str(getattr(user, "account_scope", FAMILY_ACCOUNT_SCOPE) or FAMILY_ACCOUNT_SCOPE),
+        "allowed_apps": _normalize_allowed_apps(getattr(user, "allowed_apps", None)),
         "iat": issued,
         "exp": issued + oauth.ACCESS_TOKEN_TTL_S,
         "jti": uuid.uuid4().hex,
@@ -5101,6 +5308,8 @@ async def oauth_token(request: Request, session: Session = Depends(get_session))
                 # The account was renamed or deleted between code and exchange:
                 # never sign a token for an account that no longer exists.
                 return refuse("invalid_grant", "The account behind this code no longer exists")
+            if _is_account_expired(user_row):
+                return refuse("invalid_grant", "The account behind this code has expired", status=403)
             scopes = record.scopes
             nonce = record.nonce
             body = _oauth_issue_tokens(
@@ -5137,6 +5346,8 @@ async def oauth_token(request: Request, session: Session = Depends(get_session))
             user_row = session.exec(select(User).where(User.id == int(record.user_id))).first()
             if user_row is None:
                 return refuse("invalid_grant", "The account behind this refresh token no longer exists")
+            if _is_account_expired(user_row):
+                return refuse("invalid_grant", "The account behind this refresh token has expired", status=403)
             body = _oauth_issue_tokens(
                 session, client_id=client_id, client=client, user=user_row,
                 scopes=scopes, nonce=None,
@@ -5197,6 +5408,8 @@ def oauth_userinfo(
         "uid": str(user.id),
         "username": username,
         "is_admin": bool(user.is_admin),
+        "account_scope": str(getattr(user, "account_scope", FAMILY_ACCOUNT_SCOPE) or FAMILY_ACCOUNT_SCOPE),
+        "allowed_apps": _normalize_allowed_apps(getattr(user, "allowed_apps", None)),
         "name": (user.display_name or str(claims.get("name") or "")) or username,
         "client_id": claims.get("aud"),
     }

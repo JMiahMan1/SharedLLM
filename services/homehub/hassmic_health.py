@@ -24,10 +24,13 @@ are unknown). ``ok`` otherwise.
 
 **Notices.** :func:`maybe_notify` sends one admin notice for an Echo that is ``degraded`` or ``offline``, and
 never twice for one episode: the notice's ``once`` key is the entry and the episode, and repeats are rate
-limited by :data:`NOTICE_COOLDOWN_S` so an Echo that flaps cannot spam the admins. A snapshot that is ``ok``
-again clears the record, so the next episode notifies once more. The manager evaluates the snapshot and this
-notice in its own background loop (after each reconcile and microphone check) and when the Echo disconnects,
-using only state the hub already holds; the admin API is not needed for an alert to fire.
+limited by :data:`NOTICE_COOLDOWN_S` so an Echo that flaps cannot spam the admins. An ``offline`` notice waits
+:data:`OFFLINE_NOTIFY_GRACE_S` of continuous offline first, so a brief reconnect blip is not reported; the live
+snapshot severity is still ``offline`` immediately. A snapshot that is ``ok`` again clears active episode
+tracking (keeping a cooldown marker while the cooldown is active) so the next episode notifies once more. The
+manager evaluates the snapshot and this notice in its own background loop (after each reconcile and microphone
+check) and when the Echo disconnects, using only state the hub already holds; the admin API is not needed for an
+alert to fire.
 """
 from __future__ import annotations
 
@@ -42,6 +45,8 @@ MAX_ERRORS = 8
 ERROR_CHARS_MAX = 240
 #: A notice for one Echo at most this often while it stays degraded or offline.
 NOTICE_COOLDOWN_S = 6 * 3600
+#: How long an Echo must stay offline before an offline notice fires (a brief reconnect blip is not an episode).
+OFFLINE_NOTIFY_GRACE_S = 90
 #: The states a snapshot may have.
 SEVERITIES = ("ok", "degraded", "offline", "unknown")
 #: Where the notice bookkeeping lives in the hub's store.
@@ -368,35 +373,78 @@ async def maybe_notify(hub: Any, snap: dict[str, Any], *, notifier: Any = None,
     """One admin notice for a degraded or offline Echo; True when one was sent.
 
     De-duplicated per entry and episode (the ``once`` key), rate limited by :data:`NOTICE_COOLDOWN_S`, and
-    cleared once the Echo is ``ok`` again so a later episode notifies once more. A hub without a store, or a
-    notice telemetry refused, simply sends nothing and says nothing: health is never changed by a notice.
+    cleared once the Echo is ``ok`` again so a later episode notifies once more. An offline alert is held for
+    :data:`OFFLINE_NOTIFY_GRACE_S` of continuous offline first so a brief reconnect blip does not notify; the
+    live snapshot severity is unaffected. A hub without a store, or a notice telemetry refused, simply sends
+    nothing and says nothing: health is never changed by a notice.
     """
     entry_id = str(snap.get("entry_id") or "")
     store = _store(hub)
     if not entry_id or store is None:
         return False
     async with _notify_lock(hub):
-        if snap.get("severity") not in ("degraded", "offline"):
+        at = time.time() if now is None else float(now)
+        severity = snap.get("severity")
+        if severity not in ("degraded", "offline"):
             doc = store.get_kv(NOTICE_KV_KEY, {}) or {}
             if isinstance(doc, dict) and entry_id in doc:
+                seen = doc.get(entry_id)
                 latest = store.get_kv(NOTICE_KV_KEY, {}) or {}
                 latest = dict(latest) if isinstance(latest, dict) else {}
-                latest.pop(entry_id, None)
+                # A real notification was sent: keep a cooldown marker while the cooldown is active so a
+                # rapid flap-reconnect-flap cannot spam. Sub-grace offline tracking (never notified) is
+                # dropped entirely so the next blip starts a fresh grace window.
+                keep: dict[str, Any] | None = None
+                if isinstance(seen, dict) and "at" in seen:
+                    try:
+                        if at - float(seen.get("at") or 0) < NOTICE_COOLDOWN_S:
+                            keep = {"at": seen["at"], "severity": seen.get("severity")}
+                    except (TypeError, ValueError):
+                        pass
+                if keep is not None:
+                    latest[entry_id] = keep
+                else:
+                    latest.pop(entry_id, None)
                 store.set_kv(NOTICE_KV_KEY, latest)
             return False
-        at = time.time() if now is None else float(now)
+
         doc = store.get_kv(NOTICE_KV_KEY, {}) or {}
         doc = dict(doc) if isinstance(doc, dict) else {}
-        seen = doc.get(entry_id)
+        seen = doc.get(entry_id) if isinstance(doc.get(entry_id), dict) else None
         episode = _episode(snap)
+
+        # Offline grace period: require continuous offline before alerting, so a brief reconnect blip
+        # (e.g. a 2-second ESPHome reconnect) does not fire a notification. The snapshot severity is
+        # already "offline"; only the notification is deferred.
+        if severity == "offline":
+            offline_since = seen.get("offline_since") if seen is not None else None
+            if offline_since is None:
+                offline_since = at
+                latest = store.get_kv(NOTICE_KV_KEY, {}) or {}
+                latest = dict(latest) if isinstance(latest, dict) else {}
+                base = dict(seen) if seen is not None else {}
+                base["offline_since"] = offline_since
+                base.setdefault("severity", severity)
+                latest[entry_id] = base
+                store.set_kv(NOTICE_KV_KEY, latest)
+                return False
+            try:
+                offline_since_f = float(offline_since)
+            except (TypeError, ValueError):
+                offline_since_f = at
+            if at - offline_since_f < OFFLINE_NOTIFY_GRACE_S:
+                return False
+
         if isinstance(seen, dict):
             if seen.get("episode") == episode:
                 return False
-            try:
-                if at - float(seen.get("at") or 0) < NOTICE_COOLDOWN_S:
-                    return False
-            except (TypeError, ValueError):
-                pass
+            last_at = seen.get("at")
+            if last_at is not None:
+                try:
+                    if at - float(last_at) < NOTICE_COOLDOWN_S:
+                        return False
+                except (TypeError, ValueError):
+                    pass
         from services.common import notify
 
         title = f"{snap.get('name') or 'An Echo'} needs attention"
@@ -416,6 +464,11 @@ async def maybe_notify(hub: Any, snap: dict[str, Any], *, notifier: Any = None,
         # Re-read before saving so a concurrent update for another entry is not clobbered.
         latest = store.get_kv(NOTICE_KV_KEY, {}) or {}
         latest = dict(latest) if isinstance(latest, dict) else {}
-        latest[entry_id] = {"at": at, "episode": episode, "severity": snap.get("severity")}
+        rec: dict[str, Any] = {"at": at, "episode": episode, "severity": severity}
+        if severity == "offline":
+            # Preserve when this offline episode started so the grace window is not reset by later calls.
+            prev_offline_since = seen.get("offline_since") if isinstance(seen, dict) else None
+            rec["offline_since"] = at if prev_offline_since is None else prev_offline_since
+        latest[entry_id] = rec
         store.set_kv(NOTICE_KV_KEY, latest)
         return True
