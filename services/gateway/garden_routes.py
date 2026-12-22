@@ -1171,10 +1171,12 @@ async def garden_herbal_herb_get(key: str, request: Request):
 @router.get("/herbal/harvest-windows")
 async def garden_herbal_harvest_windows(request: Request):
     headers = await _verified_headers(request)
+    herb_keys = request.query_params.getlist("herb_keys")
+    params = {"herb_keys": herb_keys} if herb_keys else {}
     return await _call(
         "GET",
         "/herbal/harvest-windows",
-        params={k: v for k, v in request.query_params.items() if k in ("herb_keys",)},
+        params=params,
         headers=headers,
     )
 
