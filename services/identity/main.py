@@ -306,6 +306,7 @@ SCHEMA_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("device", "entity_ids", "ALTER TABLE device ADD COLUMN entity_ids VARCHAR NOT NULL DEFAULT '[]'"),
     ("device", "room", "ALTER TABLE device ADD COLUMN room VARCHAR"),
     ("device", "hub_area", "ALTER TABLE device ADD COLUMN hub_area VARCHAR"),
+    ("device", "build_channel", "ALTER TABLE device ADD COLUMN build_channel VARCHAR NOT NULL DEFAULT 'stable'"),
     ("deviceevent", "client_id", "ALTER TABLE deviceevent ADD COLUMN client_id VARCHAR DEFAULT ''"),
     ("useravatarimage", "original", "ALTER TABLE useravatarimage ADD COLUMN original BLOB"),
     ("useravatarimage", "original_mime", "ALTER TABLE useravatarimage ADD COLUMN original_mime VARCHAR"),
@@ -4413,7 +4414,12 @@ def internal_owned_devices(username: str, session: Session = Depends(get_session
 def internal_device_registered(device_key: str, session: Session = Depends(get_session), _: None = Depends(require_internal)):
     """Internal: whether a phone or tablet with this key has registered."""
     row = session.exec(select(Device).where(Device.device_key == device_key.strip())).first()
-    return {"registered": bool(row and row.kind in MOBILE_DEVICE_KINDS), "owner": row.owner_username if row else None}
+    return {
+        "registered": bool(row and row.kind in MOBILE_DEVICE_KINDS),
+        "owner": row.owner_username if row else None,
+        "build_channel": (row.build_channel or "stable") if row else None,
+        "kind": row.kind if row else None,
+    }
 
 
 @app.post("/api/internal/device-key/verify")
@@ -12288,6 +12294,7 @@ def _device_to_read(d: Device) -> DeviceRead:
         last_seen_at=d.last_seen_at,
         first_seen_at=d.first_seen_at,
         archived_at=d.archived_at,
+        build_channel=(d.build_channel or "stable"),
     )
 
 
@@ -12974,6 +12981,17 @@ def update_device(
         device.kind = new_kind
     if body.label is not None:
         device.label = body.label.strip()
+    if body.build_channel is not None:
+        channel = str(body.build_channel).strip().lower()
+        if not channel:
+            channel = "stable"
+        allowed = {"stable", "beta", "canary", "full", "beloved", "family", "kiosk"}
+        if channel not in allowed:
+            raise HTTPException(
+                status_code=422,
+                detail=f"build_channel must be one of {', '.join(sorted(allowed))}",
+            )
+        device.build_channel = channel
     session.add(device)
     session.commit()
     session.refresh(device)

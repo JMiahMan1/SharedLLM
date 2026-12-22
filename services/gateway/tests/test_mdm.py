@@ -645,3 +645,94 @@ def test_a_failed_library_listing_is_not_kept(world):
         {"path": "/Books/Text/A/Book (1)/Book - A.epub", "name": "Book - A.epub", "is_dir": False, "size": 42},
     ]})
     assert [b["name"] for b in client.get("/api/mdm/library/books").json()["books"]] == ["Book - A.epub"]
+
+
+def test_pending_notice_expires_and_is_delivered_only_on_checkin(world, monkeypatch, tmp_path):
+    """A queued notice waits for the device's own check-in and expires by TTL."""
+    client, state = world
+    state["internal"]["/api/internal/device-registered/kid-phone-0001"] = (200, {"registered": True, "owner": "kid"})
+    state["internal"]["/api/internal/device-registered/kid-tab-0002"] = (200, {"registered": True, "owner": "kid"})
+    state["devices"]["/api/screen-time/kid/rules"] = (200, {"rules": {}, "technical": True})
+
+    async def _no_usage(*_args, **_kwargs):
+        return []
+
+    monkeypatch.setattr(gateway_main, "_own_telemetry", _no_usage)
+
+    live = mdm.queue_notice("kid-phone-0001", "kid", "Update ready", "Install now.", url="/settings")
+    stale = mdm.queue_notice("kid-phone-0001", "kid", "Old update", "Too late.", url="/settings")
+    # Force the second notice to be expired.
+    data = mdm.read_notices()
+    for row in data.get("kid-phone-0001", []):
+        if row.get("id") == stale["id"]:
+            row["at"] = (datetime.now(UTC) - timedelta(seconds=mdm.NOTICE_TTL_S + 5)).isoformat()
+    (mdm._notices_path()).write_text(json.dumps(data))
+
+    # Delivered only to the named device on check-in.
+    handed = client.get("/api/screen-time/kid/status", params={"device_key": "kid-phone-0001"}).json()
+    assert [n["id"] for n in handed["notices"]] == [live["id"]]
+
+    # Another device of the same owner does not receive it.
+    other = client.get("/api/screen-time/kid/status", params={"device_key": "kid-tab-0002"}).json()
+    assert other.get("notices") == []
+
+
+def test_build_channel_normalization_and_resolution():
+    assert gateway_main._normalize_build_channel("") == "stable"
+    assert gateway_main._normalize_build_channel("BETA") == "beta"
+    assert gateway_main._normalize_build_channel("canary") == "canary"
+    assert gateway_main._normalize_build_channel("family") == "family"
+
+    version_data = {"channels": {"beta": {"flavor": "beloved"}, "canary": "full"}}
+    # Named channels can map through version metadata.
+    assert gateway_main._resolve_channel_flavor("beta", "full", version_data) == "beloved"
+    assert gateway_main._resolve_channel_flavor("canary", "beloved", version_data) == "full"
+    # Stable keeps requested/default flavor.
+    assert gateway_main._resolve_channel_flavor("stable", "full", version_data) == "full"
+    # Flavor override channel wins over requested flavor.
+    assert gateway_main._resolve_channel_flavor("family", "full", version_data) == "family"
+    # Unknown/unmapped channel falls back to requested flavor.
+    assert gateway_main._resolve_channel_flavor("nightly", "full", {"channels": {}}) == "full"
+
+
+def test_version_offer_resolves_build_channel_from_device(world, monkeypatch, tmp_path):
+    client, state = world
+
+    async def _fake_channel(device_key):
+        if device_key == "kid-phone-0001":
+            return "beta"
+        return None
+
+    monkeypatch.setattr(gateway_main, "_resolve_device_build_channel", _fake_channel)
+    # Version metadata maps beta channel to beloved flavor.
+    updates = tmp_path / "app_updates"
+    updates.mkdir(parents=True, exist_ok=True)
+    (updates / "version.json").write_text(json.dumps({
+        "version": "2.0.0",
+        "git_sha": "abc123",
+        "build_timestamp": "2026-01-01T00:00:00+00:00",
+        "release_notes": "notes",
+        "channels": {"beta": {"flavor": "beloved"}},
+        "flavors": {"beloved": {"apk_version_code": 99}},
+    }))
+    (updates / "jarvis-os-beloved.apk").write_bytes(b"not-a-real-apk")
+    monkeypatch.setattr(gateway_main, "APP_UPDATES_DIR", updates)
+
+    # Avoid real APK manifest parsing; we only care about channel/flavor resolution.
+    monkeypatch.setattr(gateway_main, "read_apk_version", lambda _p: {"version_code": 99, "version_name": "2.0.0-beta"})
+    monkeypatch.setattr(gateway_main, "read_apk_digest", lambda _p: "sha256:test")
+
+    resp = client.get("/api/app-updates/version", params={"device_key": "kid-phone-0001", "flavor": "full"})
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["build_channel"] == "beta"
+    assert body["requested_flavor"] == "full"
+    assert body["apk_flavor"] == "beloved"
+    assert body["apk_url"].endswith("/api/app-updates/jarvis-os-beloved.apk")
+
+    # Explicit channel param overrides device lookup.
+    resp2 = client.get("/api/app-updates/version", params={"device_key": "kid-phone-0001", "channel": "stable", "flavor": "full"})
+    assert resp2.status_code == 200
+    body2 = resp2.json()
+    assert body2["build_channel"] == "stable"
+    assert body2["apk_flavor"] == "full"
