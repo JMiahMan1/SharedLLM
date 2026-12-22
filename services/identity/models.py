@@ -582,6 +582,17 @@ class Device(SQLModel, table=True):  # type: ignore
     agent_key_hash: str = Field(default="")
     agent_key_created_at: str | None = None
 
+    # Managed PC suite metadata (docs/WINDOWS_CLIENT_PLAN.md R17): one
+    # ``windows-pc`` record carries both halves of the suite and the Windows
+    # profile the client is bound to. A phone or tablet never fills these in.
+    guard_version: str | None = None  # e.g. "0.2.0" (the Guard service build)
+    desktop_client_version: str | None = None  # e.g. "0.3.0" (the desktop client)
+    #: The child's Windows standard-user profile the suite was enrolled under:
+    #: the account name and its SID, so a parent can see what the PC is bound
+    #: to and a copied/cloned install cannot silently claim the same profile.
+    windows_profile_user: str | None = None
+    windows_profile_sid: str | None = None
+
     # Collected without opt-in.
     last_ip_address: str | None = None
     last_seen_at: str | None = None

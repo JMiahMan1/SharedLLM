@@ -317,6 +317,10 @@ SCHEMA_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("device", "room", "ALTER TABLE device ADD COLUMN room VARCHAR"),
     ("device", "hub_area", "ALTER TABLE device ADD COLUMN hub_area VARCHAR"),
     ("device", "build_channel", "ALTER TABLE device ADD COLUMN build_channel VARCHAR NOT NULL DEFAULT 'stable'"),
+    ("device", "guard_version", "ALTER TABLE device ADD COLUMN guard_version VARCHAR"),
+    ("device", "desktop_client_version", "ALTER TABLE device ADD COLUMN desktop_client_version VARCHAR"),
+    ("device", "windows_profile_user", "ALTER TABLE device ADD COLUMN windows_profile_user VARCHAR"),
+    ("device", "windows_profile_sid", "ALTER TABLE device ADD COLUMN windows_profile_sid VARCHAR"),
     ("deviceevent", "client_id", "ALTER TABLE deviceevent ADD COLUMN client_id VARCHAR DEFAULT ''"),
     ("useravatarimage", "original", "ALTER TABLE useravatarimage ADD COLUMN original BLOB"),
     ("useravatarimage", "original_mime", "ALTER TABLE useravatarimage ADD COLUMN original_mime VARCHAR"),
@@ -12587,6 +12591,10 @@ def _device_to_read(d: Device) -> DeviceRead:
         esphome_version=d.esphome_version,
         hardware=d.hardware,
         hardware_id=d.hardware_id,
+        guard_version=d.guard_version,
+        desktop_client_version=d.desktop_client_version,
+        windows_profile_user=d.windows_profile_user,
+        windows_profile_sid=d.windows_profile_sid,
         hub_device_id=d.hub_device_id,
         entity_ids=[e for e in entity_ids if isinstance(e, str)] if isinstance(entity_ids, list) else [],
         room=d.room,
@@ -12779,6 +12787,19 @@ async def register_device(
     now = datetime.now().isoformat()
     if body.kind == "windows-pc" and body.form_factor:
         raise HTTPException(status_code=422, detail="Send either kind or form_factor, not both")
+    #: Suite/profile metadata is a managed PC's report (docs/WINDOWS_CLIENT_PLAN.md
+    #: R7/R17). A phone or tablet has no Windows profile and no suite builds, so
+    #: sending any of them is a client bug, not a field to store.
+    suite_fields = {
+        "guard_version": body.guard_version,
+        "desktop_client_version": body.desktop_client_version,
+        "windows_profile_user": body.windows_profile_user,
+        "windows_profile_sid": body.windows_profile_sid,
+    }
+    if body.kind != "windows-pc" and any(suite_fields.values()):
+        raise HTTPException(status_code=422, detail="Only a managed PC (kind=windows-pc) reports suite versions or a Windows profile")
+    if body.windows_profile_sid and not body.windows_profile_sid.startswith("S-1-"):
+        raise HTTPException(status_code=422, detail="windows_profile_sid must be a Windows SID (S-1-...)")
     device = session.exec(select(Device).where(Device.device_key == key)).first()
     if device is None:
         device = Device(
@@ -12826,6 +12847,30 @@ async def register_device(
     device.os_build = body.os_build or device.os_build
     device.app_version = body.app_version or device.app_version
     device.app_build = body.app_build or device.app_build
+    if body.kind == "windows-pc":
+        # One managed PC record per suite (R17): the versions and the bound
+        # Windows profile come from the installer/agent, and a profile SID
+        # binds at most one active PC - a second PC claiming the same SID is
+        # a copied image or a renamed key, not something to trust silently.
+        device.guard_version = body.guard_version or device.guard_version
+        device.desktop_client_version = body.desktop_client_version or device.desktop_client_version
+        device.windows_profile_user = body.windows_profile_user or device.windows_profile_user
+        device.windows_profile_sid = body.windows_profile_sid or device.windows_profile_sid
+        if device.windows_profile_sid:
+            claimed_rows = session.exec(
+                select(Device).where(
+                    Device.kind == "windows-pc",
+                    Device.windows_profile_sid == device.windows_profile_sid,
+                    Device.device_key != key,
+                    Device.revoked == False,  # noqa: E712 - a revoked PC's binding is free again
+                )
+            ).all()
+            claimed = next((row for row in claimed_rows if not row.archived_at), None)
+            if claimed is not None:
+                raise HTTPException(
+                    status_code=409,
+                    detail=f"This Windows profile is already enrolled on another managed PC ({claimed.device_key})",
+                )
     ip = _client_ip(request)
     device.last_ip_address = ip
     if not device.hardware_id:

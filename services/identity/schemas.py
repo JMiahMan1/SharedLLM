@@ -797,6 +797,13 @@ class DeviceSelfRegister(BaseModel):
     os_build: str | None = None
     app_version: str | None = None
     app_build: str | None = None
+    #: Managed PC suite metadata (docs/WINDOWS_CLIENT_PLAN.md R17): only a
+    #: ``kind="windows-pc"`` registration may send these, and the server
+    #: refuses a profile SID another PC already claims.
+    guard_version: str | None = None
+    desktop_client_version: str | None = None
+    windows_profile_user: str | None = None
+    windows_profile_sid: str | None = None
 
 
 class DeviceAdminCreate(BaseModel):
@@ -866,6 +873,12 @@ class DeviceRead(BaseModel):
     hardware: str | None = None
     #: ``mac:...`` when the device's own network identity is known (best effort).
     hardware_id: str | None = None
+    #: Managed PC suite (docs/WINDOWS_CLIENT_PLAN.md R17): both halves' builds
+    #: and the Windows profile the client is bound to; None/empty on other kinds.
+    guard_version: str | None = None
+    desktop_client_version: str | None = None
+    windows_profile_user: str | None = None
+    windows_profile_sid: str | None = None
     hub_device_id: str | None = None
     #: Home Assistant entities this device was assigned (hub_devices.py).
     entity_ids: list[str] = Field(default_factory=list)
