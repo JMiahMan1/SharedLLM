@@ -345,6 +345,26 @@ class HealthShare(SQLModel, table=True):  # type: ignore
     created_at: str = Field(default_factory=utcnow)
 
 
+class ClinicianConsent(SQLModel, table=True):
+    """A member's standing consent for a clinician export/print summary.
+
+    Off is the default and there is no export for anyone who has not turned it
+    on in their own Health settings: the summary is consent-gated, not a
+    background feature. ``include_cycle`` is a second, separate choice - cycle
+    data is the hub's most private scope, and only an adult may put it on a
+    printed page. Free-text notes are never part of an export either way.
+    """
+
+    __table_args__ = {"extend_existing": True}
+
+    user_id: str = Field(primary_key=True)
+    consented: bool = Field(default=False)
+    #: The instant consent was last given (not when it was revoked).
+    consented_at: str | None = None
+    include_cycle: bool = Field(default=False)
+    updated_at: str = Field(default_factory=utcnow)
+
+
 class OffProduct(SQLModel, table=True):  # type: ignore
     """Permanent cache of an OpenFoodFacts product read.
 
