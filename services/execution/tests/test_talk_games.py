@@ -100,6 +100,104 @@ def test_memory_flip_posts_a_card(talk, monkeypatch):
     assert any("jarvis-envelope" in p["message"] for p in talk.posted)
 
 
+def test_draw_starts_without_revealing_the_word(talk, monkeypatch):
+    monkeypatch.setenv("FAMILY_GAMES_ENABLED", "1")
+    from services.execution.handlers import family_games as games
+
+    start = asyncio.run(
+        talk.handle_talk(_request(game_command="start", game_kind="draw"))
+    )
+    assert start.status == "SUCCESS"
+    state = games.registry.get("room-1")
+    assert state is not None and state.kind == "draw"
+    assert state.secret
+    # The starter (round-1 artist) receives the secret privately in detail.
+    assert start.detail["secret"] == state.secret
+    prompts = [p["message"] for p in talk.posted if "Draw & Guess" in p["message"]]
+    assert prompts, "the room should have been told a drawing round started"
+    assert all(state.secret not in p for p in prompts), "the secret must not leak into the prompt"
+
+
+@pytest.mark.asyncio
+async def test_draw_peek_returns_secret_only_to_current_artist(talk, monkeypatch):
+    monkeypatch.setenv("FAMILY_GAMES_ENABLED", "1")
+    from services.execution.handlers import family_games as games
+
+    await talk.handle_talk(
+        _request(game_command="start", game_kind="draw", user_context={"user": "Dad"})
+    )
+    state = games.registry.get("room-1")
+    assert state is not None
+    secret = state.secret
+    talk.posted.clear()
+
+    # The artist can peek privately without posting anything to the room.
+    artist_peek = await talk.handle_talk(
+        _request(game_command="peek", user_context={"user": "Dad"})
+    )
+    assert artist_peek.status == "SUCCESS"
+    assert artist_peek.detail["secret"] == secret
+    assert talk.posted == []
+
+    # Another player is refused and never sees the secret word.
+    other_peek = await talk.handle_talk(
+        _request(game_command="peek", user_context={"user": "Kiddo"})
+    )
+    assert other_peek.status == "FAILURE"
+    assert secret not in (other_peek.message or "")
+    assert not (other_peek.detail and secret in str(other_peek.detail))
+    assert talk.posted == []
+
+
+@pytest.mark.asyncio
+async def test_typed_draw_guesses_are_judged_from_plain_chat(talk, monkeypatch):
+    monkeypatch.setenv("FAMILY_GAMES_ENABLED", "1")
+    from services.execution.handlers import family_games as games
+
+    await talk.handle_talk(_request(game_command="start", game_kind="draw"))
+    state = games.registry.get("room-1")
+    talk.posted.clear()
+
+    # Dad started the game, so he is the artist; Kiddo's typed guess is judged.
+    result = await talk.handle_talk(
+        _request(action="send", message=state.secret, user_context={"user": "Kiddo"})
+    )
+    if talk._GAME_TASKS:
+        await asyncio.gather(*list(talk._GAME_TASKS))
+
+    assert result.status == "SUCCESS"
+    assert state.round == 2
+    assert any("guessed it" in p["message"] for p in talk.posted)
+
+
+@pytest.mark.asyncio
+async def test_draw_guesses_bank_a_star_and_record_the_win(talk, monkeypatch):
+    monkeypatch.setenv("FAMILY_GAMES_ENABLED", "1")
+    from services.execution.handlers import family_games as games
+
+    banked: list[dict] = []
+
+    async def fake_bank(user, stars, reason):
+        banked.append({"user": user, "stars": stars, "reason": reason})
+
+    monkeypatch.setattr(talk, "_bank_game_stars", fake_bank)
+    from unittest.mock import AsyncMock
+
+    recorded = AsyncMock()
+    monkeypatch.setattr("services.execution.activity.record", recorded)
+
+    await talk.handle_talk(_request(game_command="start", game_kind="draw"))
+    state = games.registry.get("room-1")
+    await talk._apply_game_answer(None, "room-1", "Kiddo", state.secret)
+
+    assert banked and banked[0]["user"] == "Kiddo"
+    assert banked[0]["stars"] == 1
+    assert "Draw & Guess" in banked[0]["reason"]
+    recorded.assert_awaited_once()
+    assert recorded.await_args.args[:2] == ("Kiddo", "game")
+    assert recorded.await_args.kwargs["action"] == "win"
+
+
 def test_stopping_a_game_clears_it(talk, monkeypatch):
     monkeypatch.setenv("FAMILY_GAMES_ENABLED", "1")
     from services.execution.handlers import family_games as games
@@ -530,7 +628,17 @@ def test_stopping_a_game_the_server_forgot_closes_it_in_the_room(talk, monkeypat
 def test_stop_phrases():
     import services.execution.handlers.talk as talk_module
 
-    for text in ["stop the game", "End game.", "quit trivia", "please stop this game", "cancel bible trivia"]:
+    for text in [
+        "stop the game",
+        "End game.",
+        "quit trivia",
+        "please stop this game",
+        "cancel bible trivia",
+        "stop drawing",
+        "stop the draw",
+        "end draw & guess",
+        "finish draw and guess",
+    ]:
         assert talk_module._STOP_GAME.match(text), text
-    for text in ["stop", "Moses", "the game was fun", "stop the car"]:
+    for text in ["stop", "Moses", "the game was fun", "stop the car", "draw me a picture"]:
         assert not talk_module._STOP_GAME.match(text), text

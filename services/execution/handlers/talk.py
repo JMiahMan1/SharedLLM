@@ -574,11 +574,12 @@ def _game_wire(text: str, card: dict | None = None) -> str:
     return _encode_envelope(text, {"kind": "assistant", "title": "Jarvis"})
 
 
-GAME_COMMANDS = ("start", "answer", "flip", "stop")
+GAME_COMMANDS = ("start", "answer", "flip", "stop", "peek")
 # "stop the game", "end game", "quit trivia": typed in a room with a game
 # running, any player ends it, rather than it being judged as a guess.
 _STOP_GAME = re.compile(
-    r"^\s*(?:please\s+)?(?:stop|end|quit|cancel|finish)\s+(?:the\s+|this\s+)?(?:game|trivia|quiz|memory|bible\s+trivia)\s*[.!]*\s*$",
+    r"^\s*(?:please\s+)?(?:stop|end|quit|cancel|finish)\s+(?:the\s+|this\s+)?"
+    r"(?:game|trivia|quiz|memory|bible\s+trivia|draw(?:ing)?(?:\s*(?:&|and)\s*guess)?)\s*[.!]*\s*$",
     re.IGNORECASE,
 )
 
@@ -594,7 +595,7 @@ def _stop_game(token: str, who: str) -> str | None:
     board = ", ".join(f"{p.name} {p.stars} ⭐" for p in state.leaderboard)
     by = f" {who} stopped it." if who else ""
     return f"🛑 Game over.{by}" + (f" Final board: {board}" if board else " Good game.")
-GAME_KINDS = ("trivia", "bible", "memory")
+GAME_KINDS = ("trivia", "bible", "memory", "draw")
 
 
 async def _bank_game_stars(user: str, total_stars: int, reason: str) -> None:
@@ -758,9 +759,24 @@ async def _run_game_command(req: TalkRequest, provider: Any) -> ExecutionResult:
                 message=f"game_kind must be one of: {', '.join(GAME_KINDS)}",
                 service="talk_game",
             )
+        detail: dict[str, Any] = {"kind": kind, "token": req.token}
         if kind == "memory":
             state = games.registry.start_memory(req.token)
             await say(games.memory_prompt(state))
+        elif kind == "draw":
+            # Draw & Guess: the room's participant list locks the players and
+            # sets the drawing rotation; whoever started draws first.
+            starter = (getattr(req.user_context, "user", None) or "").strip() or "family"
+            roster, roster_names = await _trivia_roster(provider, req.token)
+            state = games.registry.start_draw(
+                req.token, roster=roster, roster_names=roster_names, starter=starter
+            )
+            await say(games.draw_prompt(state))
+            # Return the secret word ONLY in the private HTTP response to the
+            # starter (who is the round-1 artist) - never in the room message.
+            detail["secret"] = state.secret
+            detail["drawer"] = state.roster_names.get(state.drawer) or state.drawer
+            detail["round"] = state.round
         else:
             pool = games.BIBLE_TRIVIA_QUESTIONS if kind == "bible" else games.TRIVIA_QUESTIONS
             roster, roster_names = await _trivia_roster(provider, req.token)
@@ -772,7 +788,31 @@ async def _run_game_command(req: TalkRequest, provider: Any) -> ExecutionResult:
             status="SUCCESS",
             message=f"Started a {kind} game.",
             service="talk_game",
-            detail={"kind": kind, "token": req.token},
+            detail=detail,
+        )
+
+    if command == "peek":
+        state = games.registry.get(req.token)
+        if state is None or state.kind != "draw" or state.over:
+            return ExecutionResult(
+                status="FAILURE",
+                message="No Draw & Guess round is running here.",
+                service="talk_game",
+            )
+        who = (getattr(req.user_context, "user", None) or "").strip() or "family"
+        caller_key = state.canonical(who)
+        drawer_name = state.roster_names.get(state.drawer) or state.drawer
+        if caller_key != state.drawer and games.normalize(who) != state.drawer:
+            return ExecutionResult(
+                status="FAILURE",
+                message=f"Only {drawer_name} can see the secret word.",
+                service="talk_game",
+            )
+        return ExecutionResult(
+            status="SUCCESS",
+            message=f"Your word to draw: {state.secret}",
+            service="talk_game",
+            detail={"secret": state.secret, "round": state.round, "drawer": drawer_name},
         )
 
     state = games.registry.get(req.token)
@@ -794,7 +834,12 @@ async def _run_game_command(req: TalkRequest, provider: Any) -> ExecutionResult:
             message="No game is running here. Say 'start a game' first.",
             service="talk_game",
         )
-    message = ("Answer correct." if outcome["result"]["correct"] else "Not this time.") if outcome["kind"] == "trivia" else "Flip processed."
+    if outcome["kind"] == "trivia":
+        message = "Answer correct." if outcome["result"]["correct"] else "Not this time."
+    elif outcome["kind"] == "draw":
+        message = "Guess correct!" if outcome["result"].get("correct") else "Guess noted."
+    else:
+        message = "Flip processed."
     return ExecutionResult(status="SUCCESS", message=message, service="talk_game", detail=outcome["result"])
 
 
@@ -898,6 +943,61 @@ def _judge_game_answer(
             reveal = f"The answer was {answer}." if answer else "Nobody got that one."
             posts.append((f"{reveal}\n\n{next_round()}", None))
         # A lone wrong answer stays quiet: the round keeps its secret.
+        return outcome, announce
+
+    if state.kind == "draw":
+        result = games.apply_draw_guess(state, who, text)
+        outcome = {"kind": "draw", "result": result}
+
+        def next_round() -> str:
+            # The round already advanced inside apply_draw_guess; this only
+            # renders what follows the verdict: the next drawer's prompt, or
+            # the final board.
+            if result.get("finished"):
+                board = ", ".join(f"{name} {stars} ⭐" for name, stars in result["leaderboard"])
+                return f"🏆 Game over! {board}" if board else "🏆 Game over!"
+            return games.draw_prompt(state)
+
+        if result.get("ignored"):
+            # The artist guessing their own word, or someone outside the
+            # roster: the round carries on without them.
+            pass
+        elif result["correct"]:
+            # Announce the win and the next round in one message; bank the
+            # guesser's star and record the win alongside.
+            from services.execution import activity
+
+            say_msg = (
+                f"✅ {result['player']} guessed it! It was {result['secret']}.\n"
+                f"{result['drawer']} was drawing.\n\n{next_round()}"
+            )
+            posts.append((say_msg, games.game_card(state, "Guessed it!", f"{result['player']} is on {result['stars']} ⭐")))
+            follow_ups.append(lambda: _bank_game_stars(who, 1, f"Draw & Guess: {result['secret']}"))
+            drawer_key = str(result.get("drawer_key") or "").strip()
+            if drawer_key and drawer_key not in ("anon", "family") and drawer_key.lower() != who.strip().lower():
+                follow_ups.append(
+                    lambda dk=drawer_key, sec=result["secret"]: _bank_game_stars(
+                        dk, 1, f"Draw & Guess (artist): {sec}"
+                    )
+                )
+            follow_ups.append(
+                lambda: activity.record(
+                    who,
+                    "game",
+                    item=result["secret"],
+                    action="win",
+                    detail={"player": result["player"], "drawer": result["drawer"]},
+                )
+            )
+        elif result.get("round_complete") == "timeout":
+            posts.append((f"⏰ Time! The word was {result['secret']}.\n\n{next_round()}", None))
+        elif result.get("hint"):
+            # Wrong guesses stay quiet, but a newly unlocked letter is worth
+            # posting: it is the room's only feedback while the artist draws.
+            posts.append((f"💡 Hint: {result['mask']}", None))
+        if result.get("finished"):
+            games.registry.drop(token)
+        # A wrong guess with no new hint stays quiet, like a wrong trivia answer.
         return outcome, announce
 
     words = [w for w in (game_words or text).split() if w][:2]

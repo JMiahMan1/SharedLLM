@@ -5045,13 +5045,19 @@ export const api = {
     return resp.data;
   },
 
-  /** Start a family game in a room: trivia, memory, or the Bible quiz. */
-  async startTalkGame(token: string, kind: 'trivia' | 'memory' | 'bible'): Promise<ExecutionResponse> {
+  /** Start a family game in a room: trivia, memory, the Bible quiz, or Draw & Guess. */
+  async startTalkGame(token: string, kind: 'trivia' | 'memory' | 'bible' | 'draw'): Promise<ExecutionResponse> {
     const resp = await apiClient.post('/api/communication/talk/game', {
       token,
       game_command: 'start',
       game_kind: kind,
     });
+    return resp.data;
+  },
+
+  /** Privately fetch the current Draw & Guess secret word for the active artist. */
+  async peekTalkDrawWord(token: string): Promise<ExecutionResponse> {
+    const resp = await apiClient.post('/api/communication/talk/game', { token, game_command: 'peek' });
     return resp.data;
   },
 

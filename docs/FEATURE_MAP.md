@@ -290,7 +290,7 @@ disagree with this map, this map wins.
 | Arcade live multiplayer rooms + party TV stage | Implemented | gateway | `/api/arcade/live`, `/party/rooms`, `/tvs`, `/cast` | — |
 | Family trivia + Bible trivia (chat sessions) | Implemented | execution | `family_games.py`, `bible_trivia_bank.py` | one game per room |
 | Memory game | Implemented | execution | `family_games.py` | — |
-| Draw & Guess | Proposed | — | named in `docs/ARCADE_INTEGRATION.md`, no implementation in this repo | may live in the external arcade repo |
+| Draw & Guess | Implemented | execution | `family_games.py` | one game per room |
 | Make music | Implemented | gateway | `/api/music/songs` | needs `ALPACA_AUDIO_URL` |
 | Avatars (picker/cropper, family directory) | Implemented | ui | `AvatarPicker.tsx`, `AvatarCropper.tsx` | — |
 | Challenges / rewards (family health challenges, stars) | Implemented | health, geo | `challenges.py`; stars ledger | see §8 |
