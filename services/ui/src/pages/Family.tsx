@@ -76,7 +76,7 @@ export default function Family() {
       // On a phone the chat tab is exactly the shell's height and only the
       // conversation list scrolls; the other tabs scroll the page as usual.
       className={`mx-auto flex w-full min-w-0 max-w-6xl flex-col gap-3 px-1 sm:gap-4 sm:px-0 ${
-        effectiveTab === 'chat' ? 'max-lg:h-full max-lg:min-h-0 lg:pb-28' : 'pb-28'
+        effectiveTab === 'chat' ? 'max-lg:min-h-full lg:pb-28' : 'pb-28'
       }`}
       data-testid="family-page"
     >

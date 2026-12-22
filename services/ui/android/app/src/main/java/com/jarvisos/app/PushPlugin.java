@@ -11,6 +11,7 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
+import org.json.JSONObject;
 
 /**
  * JS side of {@link PushService}: start it once signed in (asking for
@@ -103,8 +104,25 @@ public class PushPlugin extends Plugin {
     public void ringAlarm(PluginCall call) {
         String title = call.getString("title", "Alarm");
         String body = call.getString("body", "Time is up!");
-        FindPhoneService.startAlarm(getContext(), title, body);
-        call.resolve();
+        String id = call.getString("id", "");
+        String occurrence = call.getString("occurrence", "");
+        boolean ringing = true;
+        boolean own = true;
+        if (id != null && !id.isEmpty() && LocalTimerRules.dueMsFromIso(occurrence) > 0) {
+            // A timer the page saw come due: most likely it rings here already.
+            Integer minutes = call.getInt("snoozeMinutes", AlarmRings.DEFAULT_SNOOZE_MINUTES);
+            ringing = AlarmRings.offer(getContext(), new AlarmRings.Ring(id, occurrence, id, occurrence,
+                    call.getString("name", title), "alarm", minutes == null ? 0 : minutes, new JSONObject(),
+                    System.currentTimeMillis()));
+        } else if (id == null || id.isEmpty() || !AlarmRings.ringing(getContext(), id)) {
+            own = false;
+            FindPhoneService.startAlarm(getContext(), title, body);
+        }
+        JSObject result = new JSObject();
+        result.put("ringing", ringing);
+        // The phone keeps this ring itself until it is answered: the page need not sound it.
+        if (own) result.put("own", true);
+        call.resolve(result);
     }
 
     @PluginMethod
@@ -112,8 +130,12 @@ public class PushPlugin extends Plugin {
         String id = call != null ? call.getString("id") : null;
         // Stop the generic alarm/find-phone ringer (global).
         FindPhoneService.stop(getContext());
-        // Stop the local offline timer ring service (global or for a specific timer).
-        LocalAlarmRingService.stop(getContext(), id);
+        if (id == null || id.isEmpty()) {
+            AlarmRings.silenceAll(getContext());
+        } else {
+            // The page tells the server itself.
+            AlarmRings.endedElsewhere(getContext(), id, call.getString("occurrence", ""));
+        }
         call.resolve();
     }
 
@@ -169,6 +191,16 @@ public class PushPlugin extends Plugin {
     }
 
     /** A nudge arrived: the open page shows it (nothing is kept if no page listens). */
+    /** A ring ended outside the page (lock screen, notification, another device): it stops showing it. */
+    static void ringEnded(String timerId, String occurrence) {
+        PushPlugin plugin = current;
+        if (plugin == null) return;
+        JSObject data = new JSObject();
+        data.put("timerId", timerId);
+        data.put("occurrence", occurrence == null ? "" : occurrence);
+        plugin.notifyListeners("ringEnded", data);
+    }
+
     static void nudged(String title, String body, String path, String kind) {
         PushPlugin plugin = current;
         if (plugin == null || !PushNotifier.appVisible) return;

@@ -592,6 +592,14 @@ function answer(p: string, url: URL, method: string, today?: Date, rawBody?: str
       return { status: 'SUCCESS', detail: { integrations: CALENDAR_INTEGRATIONS, default: 'nextcloud' }, events: calendarEvents(today) };
     case '/api/calendar/settings': return { status: 'SUCCESS', settings: CALENDAR_SETTINGS };
     case '/api/weather': return forecast();
+    // Star allowance rules (services/geo/allowances.py): none set up.
+    case '/api/geo/allowances': return { rules: [], today: day() };
+    // The family hub's widgets: stars and the verse of the day.
+    case '/api/geo/stars': return { user_id: 'parent', stars: 4, grants: [] };
+    case '/api/bible/daily': return {
+      day: day(), verse_of_day: { reference: 'Psalm 23:1', text: 'The LORD is my shepherd; I shall not want.' },
+      devotional: { entry: null }, sources: [],
+    };
     default: break;
   }
   const tripRoute = /^\/api\/geo\/trips\/([^/]+)\/route$/.exec(p);

@@ -50,12 +50,17 @@ async def test_one_more_minute_keeps_an_alarm_an_alarm(execution):
     assert calls[0][2] == {"action": "add", "type": "alarm", "duration_str": "1m", "title": "Wake"}
 
 
-async def test_stop_deletes_a_one_off_by_id_and_leaves_a_recurring_alarm(execution):
+async def test_stop_always_calls_stop_with_id_and_occurrence(execution):
     calls, _answer = execution
+    # One-off timer: stop with id (no occurrence in old notice)
     await push_callbacks.PUSH_CALLBACKS["timer_stop"](object(), {"id": "t1"}, None)
-    assert calls[0][2] == {"action": "delete", "id": "t1"}
+    assert calls[0][2] == {"action": "stop", "id": "t1"}
     calls.clear()
-    # No id (recurring alarm): keep it scheduled but silence the active ring/loop.
+    # Recurring alarm with occurrence: stop with id and occurrence
+    await push_callbacks.PUSH_CALLBACKS["timer_stop"](object(), {"id": "a1", "occurrence": "2026-10-15T18:00:00+00:00"}, None)
+    assert calls[0][2] == {"action": "stop", "id": "a1", "occurrence": "2026-10-15T18:00:00+00:00"}
+    calls.clear()
+    # No id (legacy recurring alarm button): stop with no params
     assert (await push_callbacks.PUSH_CALLBACKS["timer_stop"](object(), {}, None))["status"] == "SUCCESS"
     assert calls[0][2] == {"action": "stop"}
     calls.clear()
@@ -67,14 +72,12 @@ async def test_stop_already_fired_timer_still_silences(monkeypatch):
 
     async def proxy(request, endpoint, payload=None, **_):
         calls.append((endpoint, payload))
-        if payload and payload.get("action") == "delete":
-            return JSONResponse(content={"status": "FAILURE", "message": "No matching timer found."})
+        # Execution now handles "stop" for both one-off (deletes) and recurring (keeps)
         return JSONResponse(content={"status": "SUCCESS", "message": "Stopped."})
 
     monkeypatch.setattr(main, "_proxy_execution_with_identity", proxy)
     assert (await push_callbacks.PUSH_CALLBACKS["timer_stop"](object(), {"id": "t1"}, None))["status"] == "SUCCESS"
-    assert calls[0][1] == {"action": "delete", "id": "t1"}
-    assert calls[1][1] == {"action": "stop", "id": "t1"}
+    assert calls[0][1] == {"action": "stop", "id": "t1"}
 
 
 async def test_a_snooze_names_the_timer_it_snoozes_so_its_satellite_hears(execution):

@@ -1032,6 +1032,13 @@ export async function mockHome(page: Page, role: Role, options: HomeOptions = {}
     if (p === '/api/deploy-status') return route.fulfill({ status: 404, body: '' });
     // The local AI is up (the offline banner's status; local-ai-offline.spec.ts answers it itself).
     if (p === '/api/status/local-ai') return route.fulfill({ json: { local_ai: { state: 'up', offline: false, since: null, message: null, still_working: [] }, backends: {}, any_offline: false } });
+    // Breaker groups (Devices > Setup > Electrical): made-up groups for the panel.
+    if (p === '/api/homehub/breaker_groups' && method === 'GET') {
+      return json({ breaker_groups: [
+        { group_id: 'main_panel', name: 'Main Panel', description: 'Main electrical panel', icon: 'panel', sub_categories: ['lighting', 'outlets'], breaker_groups: [], areas: ['living', 'kitchen'] },
+        { group_id: 'sub_panel', name: 'Sub Panel', description: 'Bedroom sub-panel', icon: 'panel', sub_categories: ['hvac', 'heavy'], breaker_groups: [], areas: ['bedroom'] },
+      ] });
+    }
     unmocked.push(`${method} ${p}`);
     return route.fulfill({ json: [] });
   });

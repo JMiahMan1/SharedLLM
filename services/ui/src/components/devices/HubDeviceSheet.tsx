@@ -581,7 +581,7 @@ function Body({ device, kind, areas, onChanged, onRemoved }: {
               <input id={`name-${device.id}`} className={INPUT} value={name} placeholder={device.original_name || device.name}
                 onChange={(e) => setName(e.target.value)} />
               <button type="submit" className={BTN} disabled={rename.isPending || name.trim() === (device.name_by_user || device.name)}>
-                {rename.isPending ? <Loader2 size={14} className="animate-spin" aria-hidden /> : null} Save
+                {rename.isPending ? <Loader2 size={14} className="animate-spin" aria-hidden /> : null} Save name
               </button>
             </div>
           </form>
