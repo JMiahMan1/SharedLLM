@@ -587,7 +587,7 @@ async def week_suggestions(
             return _fail("protein_target must be a positive finite number", status_code=422)
         protein_target = int(protein_target)
 
-    notes, listing_res = await _listing(run, caller.house_creds, COOKBOOK_DIR)
+    notes, _listing_res = await _listing(run, caller.house_creds, COOKBOOK_DIR)
     if notes is None:
         return _ok("No recipes available for suggestions", suggestions=[])
     recipes = [n for n in notes if is_recipe_path(n.get("path"))]
@@ -635,7 +635,7 @@ async def week_suggestions(
                 return None
 
         async with semaphore:
-            text, read_etag, _ = await _read(run, caller.house_creds, path)
+            text, _read_etag, _ = await _read(run, caller.house_creds, path)
             if text is None:
                 return None
             body = strip_stored_header(text)
@@ -705,7 +705,7 @@ async def week_suggestions(
     # For now use UTC as gateway doesn't have household timezone readily available
     # TODO: Pass household timezone from caller if available
     now = datetime.now(UTC)
-    iso_year, iso_week, _ = now.isocalendar()
+    _iso_year, iso_week, _ = now.isocalendar()
     week_seed = iso_week - 1  # 0-51
 
     # Pick recipes: split sorted list into 7 equal bands and pick one per band
