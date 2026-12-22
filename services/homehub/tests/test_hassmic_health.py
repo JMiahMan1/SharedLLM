@@ -410,7 +410,10 @@ async def test_an_ok_echo_clears_the_record_so_a_later_episode_notifies_again():
     mgr.in_network = True
     good = _snapshot(hub, device)
     assert await hassmic_health.maybe_notify(hub, good, notifier=notifier) is False
-    assert hub.store.get_kv("hassmic_health_notices") == {}
+    # Recovery clears active episode tracking. A cooldown marker may remain so a rapid flap-reconnect-flap
+    # cannot spam, but it must not block a genuinely later episode past the cooldown.
+    rec = (hub.store.get_kv("hassmic_health_notices") or {}).get(ENTRY_ID)
+    assert rec is None or "episode" not in rec
     mgr.in_network = False
     later = _snapshot(hub, device)
     assert await hassmic_health.maybe_notify(hub, later, notifier=notifier, now=1e12) is True
@@ -441,7 +444,7 @@ async def test_a_flapping_echo_is_rate_limited():
 
 
 @pytest.mark.asyncio
-async def test_an_offline_echo_notifies_and_an_ok_one_does_not():
+async def test_an_offline_echo_notifies_after_grace_and_an_ok_one_does_not():
     hub, device, driver, _mgr = _hub_with_echo()
     hub.store = FakeStore()
     sent: list[dict[str, Any]] = []
@@ -450,10 +453,16 @@ async def test_an_offline_echo_notifies_and_an_ok_one_does_not():
         sent.append(payload)
 
     good = _snapshot(hub, device)
-    assert await hassmic_health.maybe_notify(hub, good, notifier=notifier) is False
+    assert await hassmic_health.maybe_notify(hub, good, notifier=notifier, now=1000.0) is False
     driver._connected = False
     down = _snapshot(hub, device)
-    assert await hassmic_health.maybe_notify(hub, down, notifier=notifier) is True
+    # First sighting starts the grace window: no immediate notification for a brief blip.
+    assert await hassmic_health.maybe_notify(hub, down, notifier=notifier, now=1000.0) is False
+    assert sent == []
+    # Still offline past the grace period: notify once.
+    assert await hassmic_health.maybe_notify(
+        hub, down, notifier=notifier, now=1000.0 + hassmic_health.OFFLINE_NOTIFY_GRACE_S) is True
+    assert len(sent) == 1
     assert sent[0]["priority"] == 3
 
 
@@ -478,6 +487,117 @@ async def test_a_hub_without_a_store_sends_nothing():
     mgr.in_network = False
     snap = _snapshot(hub, device)
     assert await hassmic_health.maybe_notify(hub, snap) is False
+
+
+# -- offline debounce / grace period --------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_a_brief_offline_blip_does_not_notify():
+    """A 2-second reconnect blip is not an episode: no notification, and the next blip starts fresh."""
+    hub, device, driver, _mgr = _hub_with_echo()
+    hub.store = FakeStore()
+    sent: list[dict[str, Any]] = []
+
+    async def notifier(payload: dict[str, Any]) -> None:
+        sent.append(payload)
+
+    now = 1_800_000_000.0
+    driver._connected = False
+    down = _snapshot(hub, device)
+    assert down["severity"] == "offline"  # live severity is still reported immediately
+
+    # A 2-second reconnect blip: first sighting, then it comes back before the grace period.
+    assert await hassmic_health.maybe_notify(hub, down, notifier=notifier, now=now) is False
+    assert await hassmic_health.maybe_notify(hub, down, notifier=notifier, now=now + 2) is False
+    driver._connected = True
+    ok = _snapshot(hub, device)
+    assert await hassmic_health.maybe_notify(hub, ok, notifier=notifier, now=now + 2) is False
+    assert sent == []
+    # The record was only sub-grace tracking, so recovery cleared it completely.
+    assert hub.store.get_kv(hassmic_health.NOTICE_KV_KEY) == {}
+
+    # A later blip is also silent (fresh grace window, no stale offline_since).
+    driver._connected = False
+    down2 = _snapshot(hub, device)
+    assert await hassmic_health.maybe_notify(hub, down2, notifier=notifier, now=now + 3600) is False
+    assert await hassmic_health.maybe_notify(hub, down2, notifier=notifier, now=now + 3602) is False
+    assert sent == []
+
+
+@pytest.mark.asyncio
+async def test_sustained_offline_past_grace_notifies_once():
+    """Continuous offline past the grace period notifies once, not on every poll."""
+    hub, device, driver, _mgr = _hub_with_echo()
+    hub.store = FakeStore()
+    sent: list[dict[str, Any]] = []
+
+    async def notifier(payload: dict[str, Any]) -> None:
+        sent.append(payload)
+
+    now = 1_800_000_000.0
+    driver._connected = False
+    down = _snapshot(hub, device)
+    assert down["severity"] == "offline"
+
+    # Within the grace window: no notification.
+    assert await hassmic_health.maybe_notify(hub, down, notifier=notifier, now=now) is False
+    assert await hassmic_health.maybe_notify(hub, down, notifier=notifier, now=now + 30) is False
+    assert await hassmic_health.maybe_notify(hub, down, notifier=notifier, now=now + 89) is False
+    assert sent == []
+
+    # Past the grace period: notify once.
+    assert await hassmic_health.maybe_notify(
+        hub, down, notifier=notifier, now=now + hassmic_health.OFFLINE_NOTIFY_GRACE_S) is True
+    assert len(sent) == 1
+    assert "attention" in sent[0]["title"]
+
+    # Still offline, same episode: no repeat.
+    assert await hassmic_health.maybe_notify(
+        hub, down, notifier=notifier, now=now + hassmic_health.OFFLINE_NOTIFY_GRACE_S + 5) is False
+    assert await hassmic_health.maybe_notify(
+        hub, down, notifier=notifier, now=now + hassmic_health.OFFLINE_NOTIFY_GRACE_S + 600) is False
+    assert len(sent) == 1
+
+
+@pytest.mark.asyncio
+async def test_offline_recovery_then_flap_is_protected_by_cooldown():
+    """After a real offline notification, recovery clears tracking but cooldown blocks flap-reconnect-flap spam."""
+    hub, device, driver, _mgr = _hub_with_echo()
+    hub.store = FakeStore()
+    sent: list[dict[str, Any]] = []
+
+    async def notifier(payload: dict[str, Any]) -> None:
+        sent.append(payload)
+
+    now = 1_800_000_000.0
+    driver._connected = False
+    down = _snapshot(hub, device)
+    assert await hassmic_health.maybe_notify(hub, down, notifier=notifier, now=now) is False
+    assert await hassmic_health.maybe_notify(
+        hub, down, notifier=notifier, now=now + hassmic_health.OFFLINE_NOTIFY_GRACE_S) is True
+    assert len(sent) == 1
+
+    # Recovery: clears active episode tracking.
+    driver._connected = True
+    ok = _snapshot(hub, device)
+    assert await hassmic_health.maybe_notify(hub, ok, notifier=notifier, now=now + 120) is False
+    rec = (hub.store.get_kv(hassmic_health.NOTICE_KV_KEY) or {}).get(ENTRY_ID)
+    assert rec is None or "episode" not in rec
+
+    # Rapid flap: goes offline again and stays past grace, but still within cooldown -> no spam.
+    driver._connected = False
+    down2 = _snapshot(hub, device)
+    assert await hassmic_health.maybe_notify(hub, down2, notifier=notifier, now=now + 130) is False
+    assert await hassmic_health.maybe_notify(
+        hub, down2, notifier=notifier, now=now + 130 + hassmic_health.OFFLINE_NOTIFY_GRACE_S) is False
+    assert len(sent) == 1
+
+    # After the cooldown window, a sustained offline episode notifies again.
+    assert await hassmic_health.maybe_notify(
+        hub, down2, notifier=notifier,
+        now=now + hassmic_health.NOTICE_COOLDOWN_S + hassmic_health.OFFLINE_NOTIFY_GRACE_S + 1) is True
+    assert len(sent) == 2
 
 
 # -- the admin API ---------------------------------------------------------------------------------------------
@@ -619,6 +739,10 @@ def test_maybe_notify_concurrent_different_entries_do_not_clobber():
         "reasons": ["It is not connected."],
         "restarts": {"last": {"at": "2026-01-02T00:00:00Z"}},
     }
+    # echo-b was already offline long enough to pass the grace period.
+    hub.store.set_kv(hassmic_health.NOTICE_KV_KEY, {
+        "echo-b": {"offline_since": 0.0, "severity": "offline"},
+    })
 
     async def go() -> tuple[bool, bool]:
         r1, r2 = await asyncio.gather(

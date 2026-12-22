@@ -45,6 +45,11 @@ class ResolvedCredentials(BaseModel):
     #: services use it to decide who may manage another member's devices (a parent setting an
     #: alarm on a child's phone). Not a credential; None for the household identity.
     family_role: FamilyRole | None = None
+    #: Account boundary: "family" (household member) or "external" (outside person,
+    #: limited to allowed_apps). Gateway uses this to fail-closed on household routes.
+    account_scope: str = "family"
+    #: App identifiers an external account may access (e.g. ["games"]). Empty for family.
+    allowed_apps: list[str] = Field(default_factory=list)
     #: "device" when the person was named by the voice satellite assigned to them.
     identified_by: str | None = None
     api_key: str | None = None         # decrypted at resolution time for tool usage
@@ -134,6 +139,10 @@ class UserCreate(BaseModel):
     is_test_account: bool = False
     family_role: FamilyRole = "other"
     mother_username: str | None = None
+    account_scope: Literal["family", "external"] = "family"
+    allowed_apps: list[str] = Field(default_factory=list)
+    invited_by: str | None = None
+    expires_at: str | None = None
     api_key: str | None = None
     password: str | None = None
     nextcloud_url: str | None = None
@@ -171,6 +180,10 @@ class UserCreate(BaseModel):
 
 class UserUpdate(BaseModel):
     display_name: str | None = None
+    account_scope: Literal["family", "external"] | None = None
+    allowed_apps: list[str] | None = None
+    invited_by: str | None = None
+    expires_at: str | None = None
     nextcloud_url: str | None = None
     nextcloud_user: str | None = None
     nextcloud_pass: str | None = None
@@ -304,6 +317,32 @@ def forbidden_branch_list(raw: Any) -> list[str]:
     return [str(item).strip() for item in raw if str(item).strip()]
 
 
+def allowed_apps_list(raw: Any) -> list[str]:
+    """Normalise an allowed-apps value to a clean list of app identifiers.
+
+    Stored as a JSON array string on the User row (like forbidden_branches);
+    also accepts an already-parsed list from API payloads.
+    """
+    if raw is None:
+        return []
+    if isinstance(raw, str):
+        raw = raw.strip()
+        if not raw:
+            return []
+        try:
+            raw = json.loads(raw)
+        except ValueError:
+            raw = [part.strip() for part in raw.split(",")]
+    if not isinstance(raw, list):
+        return []
+    out: list[str] = []
+    for item in raw:
+        name = str(item).strip().lower()
+        if name and name not in out:
+            out.append(name)
+    return out
+
+
 class UserRead(BaseModel):
     id: int
     username: str
@@ -323,6 +362,12 @@ class UserRead(BaseModel):
     #: Household relationship and the mother account a child/teen belongs to.
     family_role: FamilyRole = "other"
     mother_username: str | None = None
+    #: Account boundary: "family" (household member) or "external" (outside person).
+    account_scope: str = "family"
+    #: App identifiers an external account may access (e.g. ["games"]).
+    allowed_apps: list[str] = []
+    invited_by: str | None = None
+    expires_at: str | None = None
     #: Derived: child/teen are minors. Their activity sharing cannot be turned
     #: off (the family circle sees totals); adult children can opt out.
     is_minor: bool = False
@@ -389,6 +434,8 @@ class UserRead(BaseModel):
                 data = {**data, "saved_credentials": saved}
             if "forbidden_branches" in data:
                 data = {**data, "forbidden_branches": forbidden_branch_list(data.get("forbidden_branches"))}
+            if "allowed_apps" in data:
+                data = {**data, "allowed_apps": allowed_apps_list(data.get("allowed_apps"))}
             return data
         saved = [plain for plain, enc in CREDENTIAL_COLUMNS.items() if getattr(data, enc, None)]
         saved += [k for k in PLAIN_CREDENTIAL_FIELDS if getattr(data, k, None)]
@@ -396,6 +443,7 @@ class UserRead(BaseModel):
         values = {k: v for k, v in values.items() if v is not None}
         values["saved_credentials"] = saved
         values["forbidden_branches"] = forbidden_branch_list(getattr(data, "forbidden_branches", None))
+        values["allowed_apps"] = allowed_apps_list(getattr(data, "allowed_apps", None))
         return values
 
 

@@ -45,6 +45,10 @@ class ResolvedCredentials(BaseModel):
     #: survive a pydantic round-trip, or the numeric id resolves back to the bare
     #: username and the mission is refused as "not one".
     id: int | None = None
+    #: Account boundary: "family" (default) or "external" (outside person limited to allowed_apps).
+    account_scope: str = "family"
+    #: App identifiers an external account may access (e.g. ["games"]).
+    allowed_apps: list[str] = Field(default_factory=list)
     github_token: str | None = None
     gitlab_token: str | None = None
     git_token: str | None = None
