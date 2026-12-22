@@ -208,6 +208,16 @@ export interface HubDevice {
   entities: string[];
   /** Settings a change asked for that the hub did not hold afterwards (the gateway's readback note). */
   not_kept?: string[];
+  /** Hierarchical sub-categories, e.g. ["lighting", "recessed"]; absent from older hubs. */
+  sub_categories?: string[];
+  /** Cross-room logical groups (breaker/circuit names shared across rooms). */
+  breaker_groups?: string[];
+  /** Portable/RV hardware: preserves stable identity across network changes. */
+  nomadic?: boolean;
+  /** Current connectivity profile for nomadic hardware. */
+  connectivity_profile?: string | null;
+  /** Allowed connectivity profiles for this nomadic device. */
+  connectivity_profiles?: string[];
 }
 
 export interface HubEntry {
@@ -327,7 +337,9 @@ export async function removeEntry(entryId: string, force = false): Promise<Remov
 }
 
 export async function updateHubDevice(deviceId: string,
-  body: { name_by_user?: string | null; area_id?: string | null; labels?: string[]; hidden?: boolean }): Promise<HubDevice> {
+  body: { name_by_user?: string | null; area_id?: string | null; labels?: string[]; hidden?: boolean;
+    sub_categories?: string[]; breaker_groups?: string[]; nomadic?: boolean;
+    connectivity_profiles?: string[]; connectivity_profile?: string | null }): Promise<HubDevice> {
   const resp = await apiClient.patch(`/api/homehub/devices/${encodeURIComponent(deviceId)}`, body);
   return resp.data;
 }

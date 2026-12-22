@@ -1082,6 +1082,7 @@ export const server = setupServer(
 
   // Media groups / light groups / light patterns
   http.get('/api/homehub/light_groups', () => HttpResponse.json({ groups: [], lights: [], areas: [] })),
+  http.get('/api/homehub/breaker_groups', () => HttpResponse.json({ breaker_groups: [] })),
   http.get('/api/groups/patterns', () => HttpResponse.json({ patterns: [] })),
   http.post('/api/groups/patterns', () => HttpResponse.json({ status: 'SUCCESS', message: 'Pattern created' })),
   http.delete('/api/groups/patterns/:name', () => HttpResponse.json({ status: 'SUCCESS', message: 'Pattern deleted' })),

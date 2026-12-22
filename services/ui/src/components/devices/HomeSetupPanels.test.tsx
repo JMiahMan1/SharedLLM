@@ -14,6 +14,7 @@ vi.mock('../../lib/homeSetup', async (importOriginal) => {
     ...real,
     getAreas: vi.fn(), getFloors: vi.fn(), createArea: vi.fn(), updateArea: vi.fn(), deleteArea: vi.fn(),
     createFloor: vi.fn(), updateFloor: vi.fn(), deleteFloor: vi.fn(),
+    getBreakerGroups: vi.fn(), createBreakerGroup: vi.fn(), deleteBreakerGroup: vi.fn(),
     getZones: vi.fn(), createZone: vi.fn(), updateZone: vi.fn(), deleteZone: vi.fn(), updateHome: vi.fn(),
     getPersons: vi.fn(), createPerson: vi.fn(), updatePerson: vi.fn(), deletePerson: vi.fn(),
   };
@@ -41,9 +42,15 @@ describe('AreasPanel', () => {
   beforeEach(() => {
     m.getFloors.mockResolvedValue([{ floor_id: 'up', name: 'Upstairs', level: 1, icon: null, aliases: [] }]);
     m.getAreas.mockResolvedValue([
-      { area_id: 'den', name: 'Den', floor_id: null, icon: null, aliases: [], labels: [] },
+      { area_id: 'den', name: 'Den', floor_id: null, icon: null, aliases: [], labels: [],
+        category: 'room', sub_categories: ['upstairs'], breaker_groups: [] },
       { area_id: 'loft', name: 'Loft', floor_id: 'up', icon: null, aliases: [], labels: [] },
     ]);
+    m.getBreakerGroups.mockResolvedValue([{ group_id: 'g1', name: 'Upstairs circuits', description: null,
+      icon: null, sub_categories: [], breaker_groups: [], areas: ['den'] }]);
+    m.createBreakerGroup.mockResolvedValue({ group_id: 'g2', name: 'New group', description: null,
+      icon: null, sub_categories: [], breaker_groups: [], areas: [] });
+    m.deleteBreakerGroup.mockResolvedValue({ status: 'removed', group_id: 'g1' });
   });
 
   it('groups rooms by floor, moves one to a floor and adds a room on a floor', async () => {
@@ -59,6 +66,32 @@ describe('AreasPanel', () => {
     fireEvent.change(screen.getByLabelText('Floor of the new room'), { target: { value: 'up' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add room' }));
     await waitFor(() => expect(m.createArea).toHaveBeenCalledWith({ name: 'Study', floor_id: 'up' }));
+  });
+
+  it('edits an area\'s category, sub-categories and breaker groups', async () => {
+    m.updateArea.mockResolvedValue({ area_id: 'den', name: 'Den', floor_id: null, icon: null, aliases: [], labels: [],
+      category: 'utility', sub_categories: ['bathroom'], breaker_groups: ['g1'] });
+    wrap(<AreasPanel />);
+    const denRow = await screen.findAllByTestId('area');
+    const den = denRow.find((r) => within(r).queryByRole('button', { name: 'Groupings of Den' }))!;
+    fireEvent.click(within(den).getByRole('button', { name: 'Groupings of Den' }));
+    fireEvent.change(within(den).getByLabelText('Category of Den'), { target: { value: 'utility' } });
+    fireEvent.change(within(den).getByLabelText('Sub-categories of Den'), { target: { value: 'bathroom, upstairs' } });
+    fireEvent.click(within(den).getByRole('checkbox', { name: 'Den in Upstairs circuits' }));
+    fireEvent.click(within(den).getByRole('button', { name: 'Save groupings' }));
+    await waitFor(() => expect(m.updateArea).toHaveBeenCalledWith('den', { category: 'utility',
+      sub_categories: ['bathroom', 'upstairs'], breaker_groups: ['g1'] }));
+  });
+
+  it('adds and deletes a breaker group', async () => {
+    wrap(<AreasPanel />);
+    await screen.findByTestId('breaker-groups');
+    expect(await screen.findByRole('button', { name: 'Remove breaker group Upstairs circuits' })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('New breaker group name'), { target: { value: 'New group' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add group' }));
+    await waitFor(() => expect(m.createBreakerGroup).toHaveBeenCalledWith({ name: 'New group' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove breaker group Upstairs circuits' }));
+    await waitFor(() => expect(m.deleteBreakerGroup).toHaveBeenCalledWith('g1'));
   });
 
   it('adds a floor with its level and removes one after asking', async () => {
