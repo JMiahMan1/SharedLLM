@@ -98,11 +98,18 @@ category preferences, and the stars/achievements ledger.
 **Missing:** coaching nudges on the event bus and challenge completion
 celebrating where it is seen (family hub, satellite announce option).
 
-**Next step:** P1 "Coaching/reminders": a health→automation rule type
-(daily/interval, per-person, quiet-hours aware) that posts a nudge push and,
-on challenge completion, grants stars and posts a family-hub celebration card.
-Privacy rule: health nudges go to the individual; only challenge *results*
-are family-visible, and only with the member's consent setting.
+**Shipped (2026-12-21):** the health→automation rule type —
+`services/health/coaching.py`: per-person `CoachingRule` rows (hydration /
+sleep / movement; daily wall-clock or interval inside a waking window), a
+recurring `timer:__health__:health-coaching-tick` the health service keeps
+alive and dispatches to `POST /coaching/tick`, quiet-hours aware via the
+shared helper (held nudges write no state and are never sent late), honoring
+the `coach` preference switch, gateway proxies at `/api/health/coaching/rules`.
+Nudges go to the individual only.
+
+**Next step:** on challenge completion, grant stars and post a family-hub
+celebration card. Privacy rule: only challenge *results* are family-visible,
+and only with the member's consent setting.
 
 ## 6. Beloved / couple reminder → private chat → push
 

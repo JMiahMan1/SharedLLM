@@ -56,6 +56,14 @@ describe('FamilyDashboardWidgets', () => {
           sources: [],
         })
       ),
+      http.get('/api/geo/allowances', () =>
+        HttpResponse.json({
+          rules: [
+            { id: 'r1', user_id: 'sam', stars: 5, frequency: 'weekly', day_of_week: 5, note: 'Allowance', enabled: true, created_at: 1, updated_at: 1 },
+          ],
+          today: '2026-05-06',
+        })
+      ),
     );
 
     renderWithProviders(<FamilyDashboardWidgets />);
@@ -71,6 +79,11 @@ describe('FamilyDashboardWidgets', () => {
     const stars = screen.getByTestId('family-widget-stars');
     await waitFor(() => expect(stars).toHaveTextContent('7 stars'));
     expect(stars).toHaveAttribute('href', '/fitness');
+
+    const allowance = screen.getByTestId('family-widget-allowance');
+    await waitFor(() => expect(allowance).toHaveTextContent('5 stars weekly'));
+    expect(allowance).toHaveTextContent('Every Saturday');
+    expect(allowance).toHaveAttribute('href', '/fitness');
 
     const event = screen.getByTestId('family-widget-event');
     await waitFor(() => expect(event).toHaveTextContent('Family dinner'));
@@ -107,6 +120,9 @@ describe('FamilyDashboardWidgets', () => {
           sources: [],
         })
       ),
+      http.get('/api/geo/allowances', () =>
+        HttpResponse.json({ rules: [], today: '2026-05-06' })
+      ),
     );
 
     renderWithProviders(<FamilyDashboardWidgets />);
@@ -114,6 +130,7 @@ describe('FamilyDashboardWidgets', () => {
     await waitFor(() => {
       expect(screen.getByTestId('family-widget-chores')).toHaveTextContent('No chores today');
       expect(screen.getByTestId('family-widget-stars')).toHaveTextContent('0 stars');
+      expect(screen.getByTestId('family-widget-allowance')).toHaveTextContent('No allowance set');
       expect(screen.getByTestId('family-widget-event')).toHaveTextContent('Story time');
       expect(screen.getByTestId('family-widget-verse')).toHaveTextContent('No verse today');
     });
@@ -129,13 +146,14 @@ describe('FamilyDashboardWidgets', () => {
       http.get('/api/communication/calendar/events', () =>
         HttpResponse.json({ status: 'FAILURE', message: 'Calendar offline' })
       ),
-      http.get('/api/bible/daily', () => new HttpResponse(null, { status: 404 }))
+      http.get('/api/bible/daily', () => new HttpResponse(null, { status: 404 })),
+      http.get('/api/geo/allowances', () => new HttpResponse(null, { status: 404 }))
     );
 
     renderWithProviders(<FamilyDashboardWidgets />);
 
     await waitFor(() => {
-      for (const key of ['chores', 'stars', 'event', 'verse']) {
+      for (const key of ['chores', 'stars', 'allowance', 'event', 'verse']) {
         expect(screen.getByTestId(`family-widget-${key}`)).toHaveTextContent('Unavailable');
       }
     });

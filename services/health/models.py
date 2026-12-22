@@ -438,3 +438,39 @@ class RecipeMade(SQLModel, table=True):  # type: ignore
     recipe: str = Field(index=True)
     day: str
     created_at: str = Field(default_factory=utcnow)
+
+
+class CoachingRule(SQLModel, table=True):  # type: ignore
+    """One coaching nudge a person asked Health to keep up.
+
+    Hydration, sleep and movement (``coaching.KINDS``); at most one rule per
+    kind. A daily rule fires at a wall-clock time in the person's own time
+    zone; an interval rule fires every N minutes inside a waking window. The
+    tick on the automation bus (``coaching.tick_once``) consults the shared
+    quiet-hours helper and never sends -- and never catches up -- inside it.
+
+    ``last_sent_at`` is the last nudge that actually went out (UTC ISO), and
+    ``last_sent_local_day`` the person's local day it went out on; the tick
+    writes them only when a notice really left the building, so a restart or
+    a held send never eats a person's nudge.
+    """
+
+    __table_args__ = (UniqueConstraint("user_id", "kind", name="uq_coaching_rule_user_kind"), {"extend_existing": True})
+
+    id: int | None = Field(default=None, primary_key=True)
+    user_id: str = Field(index=True)
+    kind: str  # hydration | sleep | movement
+    cadence: str  # daily | interval
+    # Daily cadence: wall-clock time in the person's own time zone.
+    at_hour: int = Field(default=0)
+    at_minute: int = Field(default=0)
+    # Interval cadence: minutes between nudges (15..360) and the waking
+    # window they spread across (start hour 0..23, end hour 1..23, start < end).
+    interval_minutes: int = Field(default=0)
+    start_hour: int = Field(default=0)
+    end_hour: int = Field(default=0)
+    enabled: bool = Field(default=True)
+    last_sent_at: str | None = None
+    last_sent_local_day: str | None = None
+    created_at: str = Field(default_factory=utcnow)
+    updated_at: str = Field(default_factory=utcnow)

@@ -57,6 +57,7 @@ from services.gateway.config import (
     INTERNAL_SECRET,
     RAG_SVC,
     RAVEN_HEARTBEAT_INTERVAL,
+    RAVEN_HUNG_INFERENCE_TIMEOUT_S,
     RAVEN_HUNG_THRESHOLD,
     RAVEN_MAX_TOTAL_SECONDS,
     RAVEN_PREEMPTION_WAIT_CAP_SECONDS,
@@ -112,6 +113,14 @@ from services.gateway.llm_providers import (
     strip_thinking_blocks,
 )
 from services.gateway.mission_discipline import Discipline
+from services.gateway.mission_waypoints import (
+    create_waypoint as _create_waypoint_record,
+)
+from services.gateway.mission_waypoints import (
+    select_rollback_target,
+    waypoints_from_checkpoint,
+    waypoints_to_checkpoint,
+)
 from services.gateway.prompts import PROMPT_RAVEN_PLAN, PROMPT_RAVEN_REFLECTION, load_prompt
 from services.gateway.repo_clone_sources import (
     parse_git_checkout,
@@ -8561,6 +8570,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
 
     # --- CHECKPOINT/RESUME ---
     start_iteration = 0
+    mission_waypoints = []
     if mission_id:
         try:
             r_cp = await _get_redis_cmd()
@@ -8585,8 +8595,9 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                 _cp_web = cp.get("web_research_calls")
                 if isinstance(_cp_web, int):
                     _web_research_calls = _cp_web
+                mission_waypoints = waypoints_from_checkpoint(cp.get("waypoints"))
                 _discipline.restore(cp)
-                log.info(f"[AgentLoop] Resuming mission {mission_id} from iteration {start_iteration} (restored {len(action_log)} action log entries)")
+                log.info(f"[AgentLoop] Resuming mission {mission_id} from iteration {start_iteration} (restored {len(action_log)} action log entries, {len(mission_waypoints)} waypoints)")
             # NOTE: do NOT close r_cp; it is the module-level shared singleton
             # returned by _get_redis_cmd(). Closing it here would set the
             # connection dead while _redis_cmd still points to it (no None
@@ -9429,10 +9440,76 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
         )
         return summary, recent_joined
 
+    async def _create_mission_waypoint(iter_num: int, reason: str) -> None:
+        """Best-effort workspace waypoint snapshot (git ref) + in-memory record."""
+        nonlocal mission_waypoints
+        if not workspace_id:
+            return
+        revision = None
+        try:
+            async with shared_http_client() as client:
+                resp = await client.post(
+                    f"{WORKSPACE_RUNTIME_SVC}/git/waypoint/create",
+                    json={
+                        "workspace_id": workspace_id,
+                        "name": f"mission-{mission_id or 'adhoc'}-iter-{iter_num}",
+                        "reason": reason,
+                        "user_context": _citation_user_context,
+                    },
+                    headers={"X-Internal-Secret": INTERNAL_SECRET},
+                    timeout=aiohttp.ClientTimeout(total=15.0),
+                )
+                if resp.status == 200:
+                    data = await resp.json()
+                    revision = ((data.get("waypoint") or {}).get("head_sha")
+                                or (data.get("waypoint") or {}).get("ref"))
+        except Exception as e:
+            log.debug(f"[AgentLoop] Waypoint git snapshot skipped for iter {iter_num}: {e}")
+        wp, mission_waypoints = _create_waypoint_record(
+            mission_waypoints,
+            iteration=iter_num,
+            reason=reason,
+            workspace_revision=revision,
+            created_at=asyncio.get_event_loop().time(),
+            metadata={"workspace_id": workspace_id},
+        )
+        log.info(f"[AgentLoop] Waypoint {wp.id} recorded at iter {iter_num} (rev={revision!r})")
+
+    async def _rollback_mission_waypoint(*, waypoint_id: str | None = None, before_iteration: int | None = None) -> dict:
+        """Rollback workspace to a recorded waypoint. Best-effort, returns status dict."""
+        target = select_rollback_target(mission_waypoints, waypoint_id=waypoint_id, before_iteration=before_iteration)
+        if not target:
+            return {"status": "NO_WAYPOINT", "message": "No waypoint available for rollback"}
+        if not workspace_id:
+            return {"status": "NO_WORKSPACE", "message": "No workspace to roll back"}
+        if not target.workspace_revision and not target.metadata.get("workspace_id"):
+            return {"status": "NO_REVISION", "message": f"Waypoint {target.id} has no workspace revision"}
+        try:
+            async with shared_http_client() as client:
+                resp = await client.post(
+                    f"{WORKSPACE_RUNTIME_SVC}/git/waypoint/rollback",
+                    json={
+                        "workspace_id": workspace_id,
+                        "name": f"mission-{mission_id or 'adhoc'}-iter-{target.iteration}",
+                        "user_context": _citation_user_context,
+                    },
+                    headers={"X-Internal-Secret": INTERNAL_SECRET},
+                    timeout=aiohttp.ClientTimeout(total=30.0),
+                )
+                body = await resp.json() if resp.content_type == "application/json" else {"detail": await resp.text()}
+                if resp.status != 200:
+                    return {"status": "ERROR", "message": body.get("detail") or f"Rollback failed ({resp.status})", "waypoint": target.to_dict()}
+                return {"status": "SUCCESS", "waypoint": target.to_dict(), "result": body}
+        except Exception as e:
+            return {"status": "ERROR", "message": str(e), "waypoint": target.to_dict()}
+
     async def _save_checkpoint(iter_num: int) -> None:
         if not mission_id:
             return
         try:
+            # Create a git waypoint snapshot at coarse intervals (best-effort).
+            if workspace_id and (iter_num == 1 or iter_num % 5 == 0):
+                await _create_mission_waypoint(iter_num, reason=f"checkpoint-iter-{iter_num}")
             r_cp = await _get_redis_cmd()
             cp_data = {
                 "iteration": iter_num,
@@ -9448,6 +9525,7 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                 "written_files": sorted(_written_files),
                 "verified_files": sorted(_verified_files),
                 "web_research_calls": _web_research_calls,
+                "waypoints": waypoints_to_checkpoint(mission_waypoints),
                 **_discipline.to_checkpoint(),
                 "updated_at": asyncio.get_event_loop().time(),
             }
@@ -10082,13 +10160,16 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                                 # dequeued into `tool_data`. No new LLM inference is performed.
                                 data = {"message": {"content": f"[batch] {tool_data.get('action')}"}}
                             else:
-                                data = await execute_inference_with_kill(
-                                    provider,
-                                    selected_model,
-                                    cast(list, ollama_payload["messages"]),
-                                    inference_options,
-                                    mission_id=mission_id,
-                                    chunk_callback=chunk_logger
+                                data = await asyncio.wait_for(
+                                    execute_inference_with_kill(
+                                        provider,
+                                        selected_model,
+                                        cast(list, ollama_payload["messages"]),
+                                        inference_options,
+                                        mission_id=mission_id,
+                                        chunk_callback=chunk_logger,
+                                    ),
+                                    timeout=RAVEN_HUNG_INFERENCE_TIMEOUT_S,
                                 )
 
                             # Handle thinking-capable models: some models put their entire response
@@ -10123,6 +10204,23 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                             raise  # the machine is off: retrying in 5 and 10 s cannot help
                         except SlotBusyError:
                             raise  # propagate to outer while-loop; does NOT consume a retry
+                        except TimeoutError as e:
+                            log.warning(
+                                f"[AgentLoop] Inference hung (>{RAVEN_HUNG_INFERENCE_TIMEOUT_S}s) on attempt {retry_count + 1}/{MAX_INFERENCE_RETRIES}: {e!r}"
+                            )
+                            with contextlib.suppress(Exception):
+                                await stream_event(
+                                    "system",
+                                    f"Inference hung after {RAVEN_HUNG_INFERENCE_TIMEOUT_S}s; cancelled and retrying "
+                                    f"(attempt {retry_count + 1}/{MAX_INFERENCE_RETRIES}).",
+                                )
+                            if retry_count < MAX_INFERENCE_RETRIES - 1:
+                                wait_time = 5 * (retry_count + 1)
+                                log.info(f"[AgentLoop] Retrying hung inference in {wait_time}s...")
+                                await asyncio.sleep(wait_time)
+                                retry_count += 1
+                                continue
+                            raise
                         except Exception as e:
                             if _is_capacity_busy_error(e):
                                 raise SlotBusyError(str(e)) from e

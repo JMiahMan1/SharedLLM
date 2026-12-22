@@ -188,6 +188,19 @@ Tests: `services/gateway/tests/test_mission_discipline.py`.
 
 ## Next
 
-Done: fuel gauge, field kit, mission discipline. Remaining: waypoint checkpoints with rollback,
-cancel and retry on a hung inference, then a harness benchmark that runs the same tasks as Raven
-missions and through opencode on kat-coder, so progress is measured.
+Done: fuel gauge, field kit, mission discipline, waypoint checkpoints with rollback, hung-inference
+cancel/retry, and a harness benchmark.
+
+- **Waypoint checkpoints with rollback.** Each mission checkpoint records a waypoint
+  (`services/gateway/mission_waypoints.py`). At coarse intervals the agent loop snapshots the
+  workspace git state through `POST /git/waypoint/create` (`services/workspace_runtime/git_ops.py`),
+  storing the HEAD SHA and (when dirty) a stash object. `POST /git/waypoint/rollback` restores the
+  workspace to a recorded waypoint (`git reset --hard` + clean + stash apply). The agent loop keeps
+  waypoint records in the Redis checkpoint and exposes `_rollback_mission_waypoint()` for recovery.
+- **Hung-inference cancel/retry.** `execute_inference_with_kill()` is wrapped with
+  `asyncio.wait_for(..., timeout=RAVEN_HUNG_INFERENCE_TIMEOUT_S)` (default `RAVEN_HUNG_THRESHOLD`).
+  On timeout the hung call is cancelled and retried within the normal inference retry budget; a real
+  user kill still raises `MissionKilledError` and is not retried.
+- **Harness benchmark.** `scripts/benchmark_raven_harness.py` runs the same benchmark tasks as Raven
+  missions (`/api/raven/missions`) and, optionally, through `opencode --model kat-coder`, reporting
+  per-task success/latency and a summary JSON.

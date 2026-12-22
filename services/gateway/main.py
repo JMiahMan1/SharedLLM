@@ -19978,6 +19978,136 @@ async def proxy_get_points(request: Request, user_id: str | None = None):
     await _raise_scoped_failure(resp, "Failed to read points")
 
 
+@app.get("/api/geo/allowances")
+async def proxy_list_allowances(request: Request, user_id: str | None = None):
+    """List recurring allowance rules.
+
+    An admin may inspect any user (or all users when no filter is given). A
+    non-admin only sees their own rules.
+    """
+    ident = await _acting_identity(request)
+    if not ident:
+        raise HTTPException(status_code=401, detail="Authentication required")
+    viewer = (ident.get("user") or "").strip().lower()
+    is_admin = bool(ident.get("is_admin"))
+    target = (user_id or "").strip().lower()
+    if target and target != viewer and not is_admin:
+        raise HTTPException(status_code=403, detail="Admin access required")
+    if not target and not is_admin:
+        target = viewer
+    async with shared_http_client() as client:
+        resp = await client.get(
+            f"{GEO_SVC}/api/geo/allowances",
+            params={"user_id": target} if target else {},
+            headers={"X-Internal-Secret": INTERNAL_SECRET},
+            timeout=aiohttp.ClientTimeout(total=10.0),
+        )
+        return await _proxy_json_response(resp)
+
+
+@app.post("/api/geo/allowances")
+async def proxy_create_allowance(request: Request):
+    """Create a recurring allowance rule. Admin only."""
+    if not await _caller_is_admin(request):
+        raise HTTPException(status_code=403, detail="Admin access required to manage allowances")
+    body = await request.json()
+    async with shared_http_client() as client:
+        resp = await client.post(
+            f"{GEO_SVC}/api/geo/allowances",
+            json=body,
+            headers={"X-Internal-Secret": INTERNAL_SECRET},
+            timeout=aiohttp.ClientTimeout(total=10.0),
+        )
+        return await _proxy_json_response(resp)
+
+
+@app.put("/api/geo/allowances/{rule_id}")
+async def proxy_update_allowance(rule_id: str, request: Request):
+    """Update a recurring allowance rule. Admin only."""
+    if not await _caller_is_admin(request):
+        raise HTTPException(status_code=403, detail="Admin access required to manage allowances")
+    body = await request.json()
+    async with shared_http_client() as client:
+        resp = await client.put(
+            f"{GEO_SVC}/api/geo/allowances/{rule_id}",
+            json=body,
+            headers={"X-Internal-Secret": INTERNAL_SECRET},
+            timeout=aiohttp.ClientTimeout(total=10.0),
+        )
+        return await _proxy_json_response(resp)
+
+
+@app.delete("/api/geo/allowances/{rule_id}")
+async def proxy_delete_allowance(rule_id: str, request: Request):
+    """Delete a recurring allowance rule. Admin only."""
+    if not await _caller_is_admin(request):
+        raise HTTPException(status_code=403, detail="Admin access required to manage allowances")
+    async with shared_http_client() as client:
+        resp = await client.delete(
+            f"{GEO_SVC}/api/geo/allowances/{rule_id}",
+            headers={"X-Internal-Secret": INTERNAL_SECRET},
+            timeout=aiohttp.ClientTimeout(total=10.0),
+        )
+        return await _proxy_json_response(resp)
+
+
+@app.post("/api/admin/allowances/apply-due")
+async def admin_apply_due_allowances(request: Request):
+    """Apply due recurring allowances: record in the stars ledger, then mirror
+    each grant to Skylight (best-effort).
+
+    The ledger is the source of truth (geo). A Skylight outage cannot lose an
+    allowance; mirror failures are reported per grant.
+    """
+    if not await _caller_is_admin(request):
+        raise HTTPException(status_code=403, detail="Admin access required to apply allowances")
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    async with shared_http_client() as client:
+        resp = await client.post(
+            f"{GEO_SVC}/api/geo/allowances/apply-due",
+            json=body,
+            headers={"X-Internal-Secret": INTERNAL_SECRET},
+            timeout=aiohttp.ClientTimeout(total=15.0),
+        )
+        if resp.status >= 400:
+            return await _proxy_json_response(resp)
+        result = await resp.json()
+
+        applied = result.get("applied") or []
+        for item in applied:
+            if not body.get("mirror_to_skylight", True):
+                item["skylight"] = {"status": "SKIPPED", "message": "mirror_to_skylight was false"}
+                continue
+            ledger = item.get("ledger") or {}
+            mirror = await client.post(
+                f"{EXECUTION_SVC}/api/integrations/skylight/stars",
+                json={
+                    "member": item.get("user_id"),
+                    "stars": ledger.get("stars"),
+                    "reason": "allowance",
+                    "note": ledger.get("note") or "Allowance",
+                    "user": item.get("user_id"),
+                },
+                headers={"X-Internal-Secret": INTERNAL_SECRET},
+                timeout=aiohttp.ClientTimeout(total=30.0),
+            )
+            try:
+                item["skylight"] = await mirror.json()
+            except Exception:
+                item["skylight"] = {
+                    "status": "FAILURE",
+                    "message": f"Skylight mirror returned HTTP {mirror.status}",
+                }
+            if mirror.status >= 400 and isinstance(item.get("skylight"), dict):
+                item["skylight"]["status"] = "FAILURE"
+
+        result["applied"] = applied
+        return JSONResponse(status_code=200, content=result)
+
+
 @app.get("/api/geo/activity/summary")
 async def proxy_activity_summary(
     request: Request, user_id: str | None = None, window: str = "week"
@@ -21985,6 +22115,17 @@ async def get_health_profile(request: Request):
 @app.put("/api/health/profile")
 async def put_health_profile(request: Request):
     return await _health_json("PUT", "/profile", request, body=await request.json())
+
+
+@app.get("/api/health/coaching/rules")
+async def get_health_coaching_rules(request: Request):
+    """The person's own coaching rules (hydration / sleep / movement nudges)."""
+    return await _health_json("GET", "/coaching/rules", request)
+
+
+@app.put("/api/health/coaching/rules")
+async def put_health_coaching_rules(request: Request):
+    return await _health_json("PUT", "/coaching/rules", request, body=await request.json())
 
 
 @app.get("/api/health/summary")

@@ -147,6 +147,10 @@ RAVEN_PREEMPTION_WAIT_CAP_SECONDS = _safe_int("RAVEN_PREEMPTION_WAIT_CAP_SECONDS
 RAVEN_ITERATION_TIMEOUT = _safe_int("RAVEN_ITERATION_TIMEOUT", 600)
 RAVEN_HEARTBEAT_INTERVAL = _safe_int("RAVEN_HEARTBEAT_INTERVAL", 30)
 RAVEN_HUNG_THRESHOLD = _safe_int("RAVEN_HUNG_THRESHOLD", 600)
+# Hard wall-clock cap for a single inference call. A wedged local-model stream
+# can block forever (the heartbeat only warns); on timeout the call is cancelled
+# and retried. Default aligns with RAVEN_HUNG_THRESHOLD.
+RAVEN_HUNG_INFERENCE_TIMEOUT_S = _safe_int("RAVEN_HUNG_INFERENCE_TIMEOUT_S", RAVEN_HUNG_THRESHOLD)
 RAVEN_CHECK_INTERVAL = _safe_int("RAVEN_CHECK_INTERVAL", 300)
 RAVEN_ERROR_THRESHOLD = _safe_int("RAVEN_ERROR_THRESHOLD", 5)
 

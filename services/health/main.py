@@ -43,6 +43,7 @@ from services.health import (
     challenges,
     cheers,
     clinician,
+    coaching,
     cycle,
     fasting,
     fasting_notices,
@@ -61,6 +62,7 @@ from services.health.models import (
     Checkin,
     Cheer,
     ClinicianConsent,
+    CoachingRule,
     CycleLog,
     CyclePeriod,
     CycleSettings,
@@ -183,10 +185,16 @@ async def lifespan(app: FastAPI):
     log.info("[Health] ready db=%s", _database_url())
     # The hours of prayer and the end of a running fast (fasting_notices).
     reminders = asyncio.create_task(fasting_notices.reminder_loop(_db, _household_tz))
+    # The coach's in-process safety net (hydration/sleep/movement nudges) and
+    # the keep-alive that keeps its timer on the automation bus (coaching).
+    coach_tick = asyncio.create_task(coaching.reminder_loop(_db, _household_tz))
+    coach_bus = asyncio.create_task(coaching.bus_loop(coaching.redis_factory))
     try:
         yield
     finally:
         reminders.cancel()
+        coach_tick.cancel()
+        coach_bus.cancel()
 
 
 from services.common.logging_utils import redact_access_log  # noqa: E402
@@ -863,6 +871,70 @@ def put_profile(body: ProfileUpdate, request: Request, session: Session = Depend
     session.commit()
     session.refresh(profile)
     return _profile_out(session, profile, user, family_minor=_family_minor(request))
+
+
+# --- coaching rules (hydration / sleep / movement nudges) -------------------
+
+
+def _coaching_catalog() -> list[dict]:
+    """The nudge kinds a person can switch on, with their words."""
+    return [
+        {"kind": kind, "title": words["title"], "body": words["body"]}
+        for kind, words in coaching.KINDS.items()
+    ]
+
+
+@app.get("/coaching/rules")
+def get_coaching_rules(request: Request, session: Session = Depends(get_session)):
+    """The person's own coaching rules and the catalog of kinds."""
+    user = _user(request)
+    rows = session.exec(
+        select(CoachingRule).where(CoachingRule.user_id == user).order_by(CoachingRule.kind.asc())
+    ).all()
+    return {"rules": [coaching._rule_row(row) for row in rows], "catalog": _coaching_catalog()}
+
+
+@app.put("/coaching/rules")
+async def put_coaching_rules(request: Request, session: Session = Depends(get_session)):
+    """Replace the person's rule set: upsert each rule, drop the kinds gone.
+
+    One rule per kind; validation says why a rule is refused in plain words.
+    """
+    user = _user(request)
+    try:
+        body = await request.json()
+        clean = coaching.validate_rules((body or {}).get("rules"))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    existing = {
+        row.kind: row
+        for row in session.exec(select(CoachingRule).where(CoachingRule.user_id == user)).all()
+    }
+    for rule in clean:
+        row = existing.get(rule["kind"])
+        if row is None:
+            row = CoachingRule(user_id=user, kind=rule["kind"])
+            session.add(row)
+        for field, value in rule.items():
+            if field != "kind":
+                setattr(row, field, value)
+        row.updated_at = utcnow()
+        existing.pop(rule["kind"], None)
+    for gone in existing.values():
+        session.delete(gone)
+    session.commit()
+    return get_coaching_rules(request, session)
+
+
+@app.post("/coaching/tick")
+async def coaching_tick():
+    """One pass of the coach; the automation bus's recurring timer calls this.
+
+    No user context: the tick reads every person's rules from the store and
+    sends each nudge to the person themselves. Report goes into the bus run
+    history for the tick timer.
+    """
+    return await coaching.tick_once(_db, _household_tz)
 
 
 # --- cycle tracking --------------------------------------------------------

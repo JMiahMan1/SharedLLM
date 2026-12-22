@@ -310,6 +310,7 @@ import type {
   StarsResponse,
   StarGrant,
   AdminStarGrantResponse,
+  AllowancesResponse,
   TelemetryNotification,
   TelemetryReport,
   TelemetryReportPeriod,
@@ -4247,6 +4248,13 @@ export const api = {
     const query = new URLSearchParams();
     withUserParam(query, userId);
     const resp = await apiClient.get(`/api/geo/stars?${query.toString()}`);
+    return resp.data;
+  },
+
+  async getAllowances(userId?: string): Promise<AllowancesResponse> {
+    const query = new URLSearchParams();
+    withUserParam(query, userId);
+    const resp = await apiClient.get(`/api/geo/allowances?${query.toString()}`);
     return resp.data;
   },
 

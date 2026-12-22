@@ -14,6 +14,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlmodel import SQLModel, create_engine
 
+from services.health import coaching
 from services.health import main as health_main
 from services.health.tests import frozen_clock
 
@@ -140,6 +141,22 @@ def frozen_clock_fixture(monkeypatch):
 @pytest.fixture
 def mini_seed_path(tmp_path) -> Path:
     return write_mini_seed(tmp_path)
+
+
+@pytest.fixture(autouse=True)
+def coaching_bus_fakeredis(monkeypatch):
+    """The coach's bus keep-alive runs against fakeredis, never a real server.
+
+    The app's lifespan starts ``coaching.bus_loop``, which would otherwise
+    reach for the configured redis in every test that opens the app and log a
+    warning when nothing listens. fakeredis keeps the real ``ensure_bus_tick``
+    path exercised -- the tick timer lands on it -- without the noise.
+    """
+    from fakeredis import aioredis as fakeredis_aioredis
+
+    shared = fakeredis_aioredis.FakeRedis()
+    monkeypatch.setattr(coaching, "redis_factory", lambda: shared)
+    yield shared
 
 
 @pytest.fixture
