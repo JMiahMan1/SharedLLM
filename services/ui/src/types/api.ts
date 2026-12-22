@@ -5816,9 +5816,12 @@ export interface WeekSuggestion {
   /** The recipe note path (e.g. "Recipes/Chicken Chili.md"). */
   path: string;
   calories: number;
-  protein_g: number;
-  carbs_g: number;
-  fat_g: number;
+  /** Per-serving protein in grams; null when not stated in the recipe. */
+  protein_g: number | null;
+  /** Per-serving carbs in grams; null when not stated in the recipe. */
+  carbs_g: number | null;
+  /** Per-serving fat in grams; null when not stated in the recipe. */
+  fat_g: number | null;
   /** Human-readable meal type categorisation. */
   meal_type: string;
 }
