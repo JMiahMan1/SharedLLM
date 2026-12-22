@@ -3926,6 +3926,27 @@ export interface AdminStarGrantResponse {
   skylight: StarMirrorOutcome;
 }
 
+export interface AllowanceRule {
+  id: string;
+  user_id: string;
+  stars: number;
+  frequency: 'weekly' | 'monthly';
+  day_of_week?: number | null;
+  day_of_month?: number | null;
+  note: string;
+  enabled: boolean;
+  created_at: number;
+  updated_at: number;
+  last_applied_period?: string | null;
+  last_applied_at?: number | null;
+  due_today?: boolean;
+}
+
+export interface AllowancesResponse {
+  rules: AllowanceRule[];
+  today?: string;
+}
+
 export interface ActivityGoals {
   daily_steps: number;
   weekly_steps: number;

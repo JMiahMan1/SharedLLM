@@ -395,9 +395,6 @@ existing Nextcloud private calendars need migration.
 
 ### Health & wellness (health + execution)
 
-- Coaching/reminders: hydration, sleep, movement nudges on the automation bus
-  (challenge kinds already exist). Depends on: quiet-hours helper. Owner:
-  health + automation.
 - Medication/visit notes: nothing exists; a notes-service template + reminder
   is the smallest version. Owner: execution.
 - Nutrition/meal-plan loop: connect recipes → nutrition targets → challenges
@@ -518,13 +515,16 @@ Full design in [`docs/PLANT_CARE.md`](PLANT_CARE.md) (section 4.I & Phase 9 road
   sharing core UI/auth/E2EE libraries with isolated `applicationId`, launcher
   icons, deep links, and notification channels.
 
-### Raven capability gaps
+### Raven capability gaps (done 2026-12-21)
 
-(The section `docs/RAVEN_LEARNING_MEMORY.md` points at.) From
-`docs/RAVEN_HARNESS.md` "Next": waypoint checkpoints with rollback,
-hung-inference cancel/retry, and a harness benchmark. Job persistence and
-tiered locks already shipped (ADR 005/010 implemented differently). Owner:
-gateway + workspace_runtime.
+(The section `docs/RAVEN_LEARNING_MEMORY.md` points at.) Implemented from
+`docs/RAVEN_HARNESS.md` "Next": waypoint checkpoints with rollback
+(workspace_runtime git waypoint endpoints + agent-loop checkpoint waypoint
+records/rollback helper), hung-inference cancel/retry (timeout-wrapped
+inference with retry), and a harness benchmark
+(`scripts/benchmark_raven_harness.py`, Raven missions vs opencode/kat-coder on
+the same tasks). Job persistence and tiered locks already shipped (ADR 005/010
+implemented differently). Owner: gateway + workspace_runtime.
 
 ### Fun & delight (gateway + execution + ui)
 
@@ -583,6 +583,17 @@ Where each 2026-12-18 cleanup brief deep-dive landed:
 - Platform → P2 section above.
 
 ## Recently closed (kept for traceability)
+
+- Health coaching/reminders shipped: hydration, sleep and movement nudges on
+  the automation bus (`services/health/coaching.py`, `CoachingRule` table,
+  `GET/PUT /coaching/rules` + `POST /coaching/tick`, gateway proxies
+  `/api/health/coaching/rules`, automation `DISPATCH_TARGETS["health"]` and a
+  recurring `timer:__health__:health-coaching-tick` the health service
+  keeps alive). Daily or interval cadences per person, honoring the shared
+  quiet-hours helper (household or per-person window; held nudges write no
+  state and are never sent late) and the `coach` preference switch. Nudges go
+  to the individual only; tests `services/health/tests/test_coaching.py`
+  (+ a dispatch test in `services/automation/tests/test_scheduler.py`).
 
 - Shared goals + conflict-repair prompts (Beloved, gateway): added sealed
   `goal` record kind (E2EE envelope, couple-only, admin excluded, shared by

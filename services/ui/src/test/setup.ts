@@ -450,6 +450,9 @@ export const server = setupServer(
   http.get('/api/geo/stars', () =>
     HttpResponse.json({ user_id: 'default', stars: 4, grants: [] })
   ),
+  http.get('/api/geo/allowances', () =>
+    HttpResponse.json({ rules: [], today: '2026-05-06' })
+  ),
   http.get('/api/integrations/skylight/chores', () =>
     HttpResponse.json({ status: 'SUCCESS', chores: [] })
   ),

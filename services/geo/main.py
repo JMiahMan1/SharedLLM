@@ -48,6 +48,7 @@ from services.config import (
 )
 from services.geo import (
     achievements,
+    allowances,
     day_history,
     directions,
     driving,
@@ -6810,9 +6811,44 @@ async def get_points(
     }
 
 
-STAR_REASONS = ("bonus", "achievement", "game", "chore", "manual")
+STAR_REASONS = ("bonus", "achievement", "game", "chore", "manual", "allowance")
 
 MAX_STARS_PER_GRANT = 100
+
+
+async def _record_star_grant(
+    r,
+    *,
+    user_id: str,
+    amount: int,
+    reason: str,
+    note: str = "",
+    granted_by: str = "admin",
+) -> dict:
+    """Apply a star delta to the ledger (source of truth) and return the entry.
+
+    Caller validates inputs. Raises HTTPException(422) when the delta would make
+    the balance negative.
+    """
+    key = f"geo:stars:{user_id}"
+    balance = int(await r.get(key) or 0)
+    new_balance = balance + amount
+    if new_balance < 0:
+        raise HTTPException(
+            status_code=422,
+            detail=f"{user_id} only has {balance} star(s); cannot remove {abs(amount)}",
+        )
+    await r.set(key, new_balance)
+    entry = {
+        "stars": amount,
+        "balance": new_balance,
+        "reason": reason,
+        "note": note,
+        "granted_by": granted_by,
+        "at": time.time(),
+    }
+    await r.lpush(f"geo:stars_ledger:{user_id}", json.dumps(entry))
+    return {"user_id": user_id, **entry}
 
 
 @app.get("/api/geo/stars")
@@ -6878,25 +6914,141 @@ async def grant_stars(
     if not r:
         raise HTTPException(status_code=503, detail="Redis unavailable")
 
-    key = f"geo:stars:{clean}"
-    balance = int(await r.get(key) or 0)
-    new_balance = balance + amount
-    if new_balance < 0:
-        raise HTTPException(
-            status_code=422,
-            detail=f"{clean} only has {balance} star(s); cannot remove {abs(amount)}",
+    return await _record_star_grant(
+        r,
+        user_id=clean,
+        amount=amount,
+        reason=reason,
+        note=note,
+        granted_by=granted_by,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Recurring allowance rules (stars economy)
+# ---------------------------------------------------------------------------
+
+
+def _parse_allowance_date(value: str | None) -> date:
+    if value:
+        try:
+            return date.fromisoformat(str(value))
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail="date must be YYYY-MM-DD") from exc
+    return _today_date()
+
+
+@app.get("/api/geo/allowances")
+async def list_allowance_rules(
+    user_id: str | None = None,
+    x_internal_secret: str | None = Header(None, alias="X-Internal-Secret"),
+):
+    if not _verify_internal_secret(x_internal_secret):
+        raise HTTPException(status_code=403, detail="Forbidden")
+    r = await get_redis()
+    if not r:
+        return {"rules": []}
+    clean = allowances.clean_user_id(user_id) if user_id else None
+    today = _today_date()
+    rules = [allowances.rule_to_response(rule, today=today) for rule in await allowances.list_rules(r, user_id=clean)]
+    return {"rules": rules, "today": today.isoformat()}
+
+
+@app.post("/api/geo/allowances")
+async def create_allowance_rule(
+    payload: dict,
+    x_internal_secret: str | None = Header(None, alias="X-Internal-Secret"),
+):
+    if not _verify_internal_secret(x_internal_secret):
+        raise HTTPException(status_code=403, detail="Forbidden")
+    r = await get_redis()
+    if not r:
+        raise HTTPException(status_code=503, detail="Redis unavailable")
+    try:
+        rule = allowances.normalize_rule(payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    await allowances.save_rule(r, rule)
+    return {"rule": allowances.rule_to_response(rule, today=_today_date())}
+
+
+@app.put("/api/geo/allowances/{rule_id}")
+async def update_allowance_rule(
+    rule_id: str,
+    payload: dict,
+    x_internal_secret: str | None = Header(None, alias="X-Internal-Secret"),
+):
+    if not _verify_internal_secret(x_internal_secret):
+        raise HTTPException(status_code=403, detail="Forbidden")
+    r = await get_redis()
+    if not r:
+        raise HTTPException(status_code=503, detail="Redis unavailable")
+    existing = await allowances.load_rule(r, rule_id)
+    if not existing:
+        raise HTTPException(status_code=404, detail="Allowance rule not found")
+    try:
+        rule = allowances.normalize_rule(payload, existing=existing)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    rule["id"] = rule_id
+    rule["created_at"] = existing.get("created_at", rule["created_at"])
+    await allowances.save_rule(r, rule)
+    return {"rule": allowances.rule_to_response(rule, today=_today_date())}
+
+
+@app.delete("/api/geo/allowances/{rule_id}")
+async def delete_allowance_rule(
+    rule_id: str,
+    x_internal_secret: str | None = Header(None, alias="X-Internal-Secret"),
+):
+    if not _verify_internal_secret(x_internal_secret):
+        raise HTTPException(status_code=403, detail="Forbidden")
+    r = await get_redis()
+    if not r:
+        raise HTTPException(status_code=503, detail="Redis unavailable")
+    deleted = await allowances.delete_rule(r, rule_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Allowance rule not found")
+    return {"deleted": True, "id": rule_id}
+
+
+@app.post("/api/geo/allowances/apply-due")
+async def apply_due_allowances(
+    request: Request,
+    x_internal_secret: str | None = Header(None, alias="X-Internal-Secret"),
+):
+    """Apply due recurring allowance rules to the stars ledger.
+
+    Idempotent per (rule, period): a rule fires at most once per scheduled
+    period. The ledger is the source of truth; callers may mirror applied
+    grants to Skylight after this returns.
+    """
+    if not _verify_internal_secret(x_internal_secret):
+        raise HTTPException(status_code=403, detail="Forbidden")
+    r = await get_redis()
+    if not r:
+        raise HTTPException(status_code=503, detail="Redis unavailable")
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    if not isinstance(body, dict):
+        body = {}
+    today = _parse_allowance_date(body.get("date"))
+    user_id = allowances.clean_user_id(body.get("user_id")) if body.get("user_id") else None
+
+    async def _grant(redis, uid, stars, reason, note, granted_by):
+        return await _record_star_grant(
+            redis,
+            user_id=uid,
+            amount=stars,
+            reason=reason,
+            note=note,
+            granted_by=granted_by,
         )
-    await r.set(key, new_balance)
-    entry = {
-        "stars": amount,
-        "balance": new_balance,
-        "reason": reason,
-        "note": note,
-        "granted_by": granted_by,
-        "at": time.time(),
-    }
-    await r.lpush(f"geo:stars_ledger:{clean}", json.dumps(entry))
-    return {"user_id": clean, **entry}
+
+    applied = await allowances.apply_due_rules(r, today=today, user_id=user_id, grant_fn=_grant)
+    return {"applied": applied, "count": len(applied), "date": today.isoformat()}
 
 
 @app.get("/steps/goal")

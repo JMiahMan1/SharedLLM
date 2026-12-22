@@ -1,9 +1,9 @@
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { BookOpen, CalendarClock, ListChecks, Star } from 'lucide-react';
+import { BookOpen, CalendarClock, Coins, ListChecks, Star } from 'lucide-react';
 import { api } from '../../services/api';
 import type { CalendarEvent } from '../../types/widget';
-import type { BibleDailyResponse, BibleVerseOfDay } from '../../types/api';
+import type { AllowanceRule, BibleDailyResponse, BibleVerseOfDay } from '../../types/api';
 import { formatRelativeTime, isUpcoming } from '../../lib/eventTiming';
 
 /**
@@ -77,6 +77,36 @@ function verseFrom(day: BibleDailyResponse | undefined): BibleVerseOfDay | null 
   return verse;
 }
 
+const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+
+function allowanceSchedule(rule: AllowanceRule): string {
+  if (rule.frequency === 'weekly') {
+    const day = typeof rule.day_of_week === 'number' ? WEEKDAYS[rule.day_of_week] ?? null : null;
+    return day ? `Every ${day}` : 'Weekly';
+  }
+  const dom = typeof rule.day_of_month === 'number' ? rule.day_of_month : null;
+  return dom ? `Day ${dom} each month` : 'Monthly';
+}
+
+function allowancePrimary(rules: AllowanceRule[]): string {
+  const active = rules.filter((r) => r.enabled);
+  if (active.length === 0) return 'No allowance set';
+  if (active.length === 1) {
+    const r = active[0];
+    const freq = r.frequency === 'weekly' ? 'weekly' : 'monthly';
+    return `${r.stars} star${r.stars === 1 ? '' : 's'} ${freq}`;
+  }
+  const total = active.reduce((sum, r) => sum + (Number(r.stars) || 0), 0);
+  return `${total} stars scheduled`;
+}
+
+function allowanceDetail(rules: AllowanceRule[]): string {
+  const active = rules.filter((r) => r.enabled);
+  if (active.length === 0) return 'Recurring star allowance';
+  if (active.length === 1) return allowanceSchedule(active[0]);
+  return `${active.length} active rules`;
+}
+
 export default function FamilyDashboardWidgets() {
   const choresQuery = useQuery({
     queryKey: ['family-dashboard-chores'],
@@ -117,6 +147,15 @@ export default function FamilyDashboardWidgets() {
     staleTime: 30 * 60 * 1000,
   });
 
+  const allowanceQuery = useQuery({
+    queryKey: ['allowances', 'me'],
+    queryFn: async () => {
+      const response = await api.getAllowances();
+      return Array.isArray(response?.rules) ? (response.rules as AllowanceRule[]) : null;
+    },
+    staleTime: 60_000,
+  });
+
   const chores = choresQuery.data ?? null;
   const stars = typeof starsQuery.data?.stars === 'number' && Number.isFinite(starsQuery.data.stars)
     ? starsQuery.data.stars
@@ -124,6 +163,7 @@ export default function FamilyDashboardWidgets() {
   const eventResult = eventQuery.data ?? null;
   const nextEvent = eventResult?.next ?? null;
   const verse = verseFrom(verseQuery.data);
+  const allowanceRules = allowanceQuery.data ?? null;
 
   const choresDone = chores?.filter((chore) => chore.completed).length ?? 0;
   const nextChore = chores?.find((chore) => !chore.completed);
@@ -146,6 +186,15 @@ export default function FamilyDashboardWidgets() {
   } else if (stars !== null) {
     starsPrimary = `${stars} star${stars === 1 ? '' : 's'}`;
     starsDetail = 'Family star balance';
+  }
+
+  let allowancePrimaryText = 'Unavailable';
+  let allowanceDetailText = 'Recurring star allowance';
+  if (allowanceQuery.isLoading) {
+    allowancePrimaryText = 'Loading...';
+  } else if (allowanceRules) {
+    allowancePrimaryText = allowancePrimary(allowanceRules);
+    allowanceDetailText = allowanceDetail(allowanceRules);
   }
 
   let eventPrimary = 'Unavailable';
@@ -194,6 +243,15 @@ export default function FamilyDashboardWidgets() {
       color: 'text-amber-300',
     },
     {
+      key: 'allowance',
+      to: '/fitness',
+      icon: Coins,
+      label: 'Allowance',
+      primary: allowancePrimaryText,
+      detail: allowanceDetailText,
+      color: 'text-lime-300',
+    },
+    {
       key: 'event',
       to: '/calendar',
       icon: CalendarClock,
@@ -219,7 +277,7 @@ export default function FamilyDashboardWidgets() {
       data-testid="family-dashboard-widgets"
       className="min-w-0 shrink-0"
     >
-      <div className="flex w-full min-w-0 snap-x gap-2 overflow-x-auto px-1 pb-1 [scrollbar-width:none] sm:grid sm:grid-cols-2 sm:overflow-visible sm:px-0 sm:pb-0 lg:grid-cols-4">
+      <div className="flex w-full min-w-0 snap-x gap-2 overflow-x-auto px-1 pb-1 [scrollbar-width:none] sm:grid sm:grid-cols-2 sm:overflow-visible sm:px-0 sm:pb-0 lg:grid-cols-5">
         {cards.map(({ key, to, icon: Icon, label, primary, detail, color }) => (
           <Link
             key={key}

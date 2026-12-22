@@ -74,9 +74,11 @@ Also built on Android (same caveat, Phase 8): the *Health today* home-screen wid
 
 Built since on the server and web (2026-10-24): per-metric switches, kid-mode hiding, the
 fasting window, weekly active minutes, streaks, micro-lessons, coach surfaces (weekly goals in
-`health`; the chat answers themselves are the gateway's agent loop, and the daily reminders are
-ordinary timers created from the UI — the health service exposes no `/coach`, `/reminders` or
-`/lessons` endpoint), cheers and share-my-day, the dashboard's Health today card, plan <-> log
+`health`; the chat answers themselves are the gateway's agent loop; the UI's daily reminders
+stay ordinary timers created from the UI, while the server-side coach — hydration, sleep and
+movement nudges, daily or interval, quiet-hours aware — lives in `services/health/coaching.py`
+behind `/coaching/rules` and a recurring automation-bus tick; `/lessons` still has no endpoint),
+cheers and share-my-day, the dashboard's Health today card, plan <-> log
 <-> shopping list, calendar workouts, and photo and voice food logging.
 
 Built since (2026-10-25, the last open non-device items): **what you do in Jarvis** (a member's

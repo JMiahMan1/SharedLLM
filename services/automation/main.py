@@ -15,6 +15,7 @@ from services.common.secrets import secret_matches
 from services.config import (
     EXECUTION_SVC_URL,
     GEO_SVC_URL,
+    HEALTH_SVC_URL,
     IDENTITY_SVC_URL,
     INTERNAL_SECRET,
     RAG_SVC_URL,
@@ -56,6 +57,7 @@ DISPATCH_TARGETS: dict[str, str] = {
     "identity": (IDENTITY_SVC_URL or "").rstrip("/"),
     "geo": (GEO_SVC_URL or "").rstrip("/"),
     "rag": (RAG_SVC_URL or "").rstrip("/"),
+    "health": (HEALTH_SVC_URL or "").rstrip("/"),
 }
 DISPATCH_TARGETS = {k: v for k, v in DISPATCH_TARGETS.items() if v}
 
