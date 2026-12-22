@@ -1,7 +1,7 @@
-import { useEffect } from 'react';
+import { useContext, useEffect } from 'react';
 import { Capacitor } from '@capacitor/core';
 
-import { useAuth } from '../../context/AuthContext';
+import { AuthContext } from '../../context/AuthContext';
 import { storageGetSync } from '../../lib/storage';
 import { getDeviceKey } from '../../lib/deviceRegistration';
 import PhoneUsage from '../../plugins/phoneUsage';
@@ -149,7 +149,7 @@ async function syncPhoneUsage(): Promise<void> {
  * protection when it changes.
  */
 export default function PhoneUsageSync() {
-  const isExternal = useAuth().user?.account_scope === 'external';
+  const isExternal = useContext(AuthContext)?.user?.account_scope === 'external';
   useEffect(() => {
     if (isExternal) return;
     void syncPhoneUsage();

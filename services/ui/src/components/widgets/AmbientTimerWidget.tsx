@@ -922,11 +922,8 @@ const AmbientTimerWidget = ({ settingsButton }: IWidgetProps) => {
             <p className="text-xs text-slate-600 mt-1">Alarms and timers you create will show up here.</p>
           </div>
         )}
-      </div>
-
-      <div className="shrink-0 space-y-2.5">
-        {showOptions && (
-          <div className="rounded-xl border border-white/10 bg-black/30 p-3 space-y-2.5 max-h-60 overflow-y-auto">
+      {showOptions && (
+          <div className="rounded-xl border border-white/10 bg-black/30 p-3 space-y-2.5">
             {/* Mode & Scope row */}
             <div className="flex flex-wrap items-center justify-between gap-1.5">
               <div className="flex items-center gap-1">
@@ -1166,7 +1163,9 @@ const AmbientTimerWidget = ({ settingsButton }: IWidgetProps) => {
             )}
           </div>
         )}
+      </div>
 
+      <div className="shrink-0 space-y-2.5">
         <div className="flex gap-2">
           <NumberField
             inputMode="numeric"
