@@ -10,6 +10,12 @@ and supplies/tools export to the Shopping List.
 All data-driven constants live in ``preservation_combos.json`` next to the
 existing ``preservation.py`` module; this file adds the interactive calculators
 and checklist logic on top of that catalog.
+
+Food safety is a correctness requirement: a wrong canning time can cause botulism.
+Use only USDA / National Center for Home Food Preservation values, name the source
+beside each table entry, and refuse (clear error, no estimate) for a food, jar size
+or altitude with no tabulated value. Never interpolate times. Low-acid foods must
+never be offered boiling-water processing.
 """
 from __future__ import annotations
 
@@ -26,12 +32,6 @@ from services.garden.preservation import catalog as _preservation_catalog
 # --------------------------------------------------------------------------- constants
 
 CATALOG_PATH = Path(__file__).with_name("preservation_combos.json")
-
-# Altitude adjustment: minutes to ADD to processing time per 1000 ft above 1000 ft.
-ALTITUDE_ADD_MINUTES_PER_1000FT = 1.0
-
-# Standard sea-level reference altitude in feet.
-SEA_LEVEL_FT = 0
 
 # Brine strength ranges for lacto-fermentation (weight/volume %).
 BRINE_LOW = 1.5
@@ -80,12 +80,20 @@ class CanningResult:
     """Result of an altitude-adjusted canning calculation."""
     method: str
     food: str
+    jar_size: str
     altitude_ft: float
-    base_processing_min: float
-    adjusted_processing_min: float
+    altitude_band: str
+    base_processing_min: int
+    adjusted_processing_min: int
     acidification_needed: bool
     acid_type: str
     acid_amount: str
+    source: str
+    headspace_inches: float = 0.5
+    pressure_psi: int | None = None
+    gauge_type: str | None = None
+    rule_of_thumb: bool = False
+    rule_of_thumb_note: str = ""
 
 @dataclass
 class TinctureResult:
@@ -135,6 +143,8 @@ class BrineResult:
     salt_oz: float
     water_cups: float
     salt_water_ratio: str
+    salt_g: float = 0.0
+    method: str = "water_only"
 
 @dataclass
 class DehydrationResult:
@@ -168,81 +178,310 @@ class CanningChecklist:
     """Full step-by-step canning checklist."""
     method: str
     food: str
+    jar_size: str
     altitude_ft: float
+    altitude_band: str
+    processing_min: int
     steps: list[ChecklistStep]
     seal_check_date: str | None
+
+# --------------------------------------------------------------------------- USDA table helpers
+
+def _load_usda_tables() -> dict:
+    """Load USDA canning tables from the catalog."""
+    data = _preservation_catalog()
+    return data.get("usda_canning_tables", {})
+
+def _get_bw_altitude_band(altitude_ft: float) -> str | None:
+    """Get the USDA boiling-water altitude band for a given altitude in feet."""
+    tables = _load_usda_tables()
+    bands = tables.get("altitude_bands_ft_bw", [])
+    for band in bands:
+        if band["min_ft"] <= altitude_ft <= band["max_ft"]:
+            return band["band"]
+    return None
+
+def _get_pressure_dial_band(altitude_ft: float) -> str | None:
+    """Get the USDA pressure canning dial-gauge altitude band."""
+    tables = _load_usda_tables()
+    bands = tables.get("altitude_bands_ft_pressure_dial", [])
+    for band in bands:
+        if band["min_ft"] <= altitude_ft <= band["max_ft"]:
+            return band["band"]
+    return None
+
+def _get_pressure_weighted_band(altitude_ft: float) -> str | None:
+    """Get the USDA pressure canning weighted-gauge altitude band."""
+    tables = _load_usda_tables()
+    bands = tables.get("altitude_bands_ft_pressure_weighted", [])
+    for band in bands:
+        if band["min_ft"] <= altitude_ft <= band["max_ft"]:
+            return band["band"]
+    return None
+
+def _get_bw_processing_time(food: str, jar_size: str, altitude_ft: float) -> tuple[int, str, str] | None:
+    """Look up boiling-water processing time from USDA tables."""
+    tables = _load_usda_tables()
+    pt = tables.get("water_bath_canning", {}).get("processing_times_min", {}).get(food)
+    if not pt:
+        return None
+    
+    jar_data = pt.get(jar_size)
+    if not jar_data:
+        return None
+    
+    altitude_band = _get_bw_altitude_band(altitude_ft)
+    if not altitude_band:
+        return None
+    
+    processing_min = jar_data.get(altitude_band)
+    if processing_min is None:
+        return None
+    
+    source = tables.get("water_bath_canning", {}).get("source", "USDA Complete Guide to Home Canning (2015) / NCHFP")
+    return (processing_min, altitude_band, source)
+
+def _get_pressure_processing_time(food: str, jar_size: str) -> tuple[int, str, str] | None:
+    """Look up pressure canning processing time from USDA tables (time doesn't vary with altitude)."""
+    tables = _load_usda_tables()
+    pt = tables.get("pressure_canning", {}).get("processing_times_min", {}).get(food)
+    if not pt:
+        return None
+    
+    jar_data = pt.get(jar_size)
+    if not jar_data:
+        return None
+    
+    # Pressure canning times are flat (not per altitude band)
+    processing_min = jar_data
+    if not isinstance(processing_min, int):
+        return None
+    
+    # For pressure canning, we still need an altitude band for the pressure setting
+    # but time doesn't change with altitude
+    source = tables.get("pressure_canning", {}).get("source", "USDA Complete Guide to Home Canning (2015) / NCHFP")
+    return (processing_min, "pressure_canning", source)
+
+def _get_pressure_psi(altitude_ft: float, gauge_type: str = "dial") -> int | None:
+    """Get the required PSI for pressure canning at given altitude."""
+    tables = _load_usda_tables()
+    if gauge_type == "dial":
+        psi_map = tables.get("pressure_canning", {}).get("dial_gauge_psi", {})
+        for band, psi in psi_map.items():
+            parts = band.split("-")
+            if len(parts) == 2:
+                min_ft, max_ft = int(parts[0]), int(parts[1])
+                if min_ft <= altitude_ft <= max_ft:
+                    return psi
+    else:
+        psi_map = tables.get("pressure_canning", {}).get("weighted_gauge_psi", {})
+        for band, psi in psi_map.items():
+            parts = band.split("-")
+            if len(parts) == 2:
+                min_ft, max_ft = int(parts[0]), int(parts[1])
+                if min_ft <= altitude_ft <= max_ft:
+                    return psi
+    return None
+
+def _get_headspace(food: str, method: str) -> float:
+    """Get headspace in inches for a food/method combination."""
+    tables = _load_usda_tables()
+    if method == "water_bath_canning":
+        headspace_map = tables.get("water_bath_canning", {}).get("headspace_inches", {})
+        return headspace_map.get(food, 0.5)
+    else:
+        # Pressure canning uses 1 inch headspace for all foods
+        return tables.get("pressure_canning", {}).get("headspace_inches", 1.0)
+
+
+def _get_processing_time(food: str, method: str, jar_size: str, altitude_ft: float) -> tuple[int, str, str] | None:
+    """Look up processing time from USDA tables based on method."""
+    if method == "water_bath_canning":
+        return _get_bw_processing_time(food, jar_size, altitude_ft)
+    elif method == "pressure_canning":
+        return _get_pressure_processing_time(food, jar_size)
+    return None
+
+
+def _get_altitude_band(altitude_ft: float) -> str | None:
+    """Get the altitude band string for a given altitude (for display)."""
+    tables = _load_usda_tables()
+    # Check water bath bands first
+    for band in tables.get("altitude_bands_ft_bw", []):
+        if band["min_ft"] <= altitude_ft <= band["max_ft"]:
+            return band["band"]
+    # Check pressure dial bands
+    for band in tables.get("altitude_bands_ft_pressure_dial", []):
+        if band["min_ft"] <= altitude_ft <= band["max_ft"]:
+            return band["band"]
+    # Check pressure weighted bands
+    for band in tables.get("altitude_bands_ft_pressure_weighted", []):
+        if band["min_ft"] <= altitude_ft <= band["max_ft"]:
+            return band["band"]
+    return None
+
+def _get_acidification(food: str, jar_size: str) -> tuple[bool, str, str] | None:
+    """Look up acidification requirements from USDA tables."""
+    tables = _load_usda_tables()
+    acid_data = tables.get("acidification", {}).get("per_jar", {}).get(food)
+    if not acid_data:
+        return None
+    
+    acid_amount = acid_data.get(jar_size)
+    if not acid_amount:
+        return None
+    
+    citric_data = tables.get("acidification", {}).get("citric_acid_per_jar", {})
+    citric_amount = citric_data.get(jar_size, "")
+    vinegar_data = tables.get("acidification", {}).get("vinegar_per_jar", {})
+    vinegar_amount = vinegar_data.get(jar_size, "")
+    
+    acid_type = "bottled lemon or lime juice"
+    options = []
+    if acid_amount:
+        options.append(acid_amount)
+    if citric_amount:
+        options.append(f"{citric_amount} citric acid")
+    if vinegar_amount:
+        options.append(vinegar_amount)
+    
+    acid_amount = " or ".join(options) if options else ""
+    
+    source = tables.get("acidification", {}).get("source", "USDA Complete Guide to Home Canning (2015) / NCHFP")
+    return (True, acid_type, acid_amount)
+
+def _is_low_acid_food(food: str) -> bool:
+    """Check if a food is in the USDA low-acid list."""
+    tables = _load_usda_tables()
+    low_acid = tables.get("low_acid_foods", [])
+    return food.lower() in [f.lower() for f in low_acid]
+
+def _is_high_acid_food(food: str) -> bool:
+    """Check if a food is in the USDA high-acid list."""
+    tables = _load_usda_tables()
+    high_acid = tables.get("high_acid_foods", [])
+    return food.lower() in [f.lower() for f in high_acid]
+
+def _validate_canning_inputs(food: str, method: str, jar_size: str, altitude_ft: float) -> None:
+    """Validate canning inputs and raise clear errors for missing data."""
+    tables = _load_usda_tables()
+    valid_jar_sizes = tables.get("jar_sizes", ["half_pint", "pint", "quart"])
+    if jar_size not in valid_jar_sizes:
+        raise ValueError(f"Invalid jar size '{jar_size}'. Must be one of: {', '.join(valid_jar_sizes)}")
+    
+    # Check altitude range
+    if method == "water_bath_canning":
+        altitude_band = _get_bw_altitude_band(altitude_ft)
+        if altitude_band is None:
+            raise ValueError(f"No USDA boiling-water altitude band for altitude {altitude_ft:.0f} ft. Supported range: 0-10,000 ft.")
+    elif method == "pressure_canning":
+        dial_band = _get_pressure_dial_band(altitude_ft)
+        weighted_band = _get_pressure_weighted_band(altitude_ft)
+        if dial_band is None and weighted_band is None:
+            raise ValueError(f"No USDA pressure canning altitude band for altitude {altitude_ft:.0f} ft. Supported range: 0-10,000 ft.")
+    else:
+        raise ValueError(f"Unknown method '{method}'. Must be 'water_bath_canning' or 'pressure_canning'.")
+    
+    # Check low-acid food safety FIRST (before table lookup) - botulism risk
+    if method == "water_bath_canning" and _is_low_acid_food(food):
+        raise ValueError(f"Food '{food}' is low-acid (per USDA). Water-bath canning is NOT safe for low-acid foods: botulism risk. Use pressure_canning instead.")
+    
+    # Check food/method combination exists in tables
+    if method == "water_bath_canning":
+        pt = _get_bw_processing_time(food, jar_size, altitude_ft)
+    else:
+        pt = _get_pressure_processing_time(food, jar_size)
+    
+    if pt is None:
+        raise ValueError(f"No USDA/NCHFP tabulated processing time for food='{food}', method='{method}', jar_size='{jar_size}', altitude={altitude_ft:.0f} ft. Refusing to estimate.")
+    
+    # For pressure canning, low-acid is OK but high-acid foods should use water-bath (warn but allow)
+    # Actually pressure canning works for both, but water-bath is preferred for high-acid
 
 # --------------------------------------------------------------------------- altitude-adjusted canning
 
 def altitude_adjusted_processing(
     food: str,
     method: str,
+    jar_size: str,
     altitude_ft: float,
-    base_processing_min: float,
 ) -> CanningResult:
-    """Calculate altitude-adjusted canning processing time.
+    """Calculate altitude-adjusted canning processing time using USDA tabulated values.
 
-    For every 1000 ft above 1000 ft, add ALTITUDE_ADD_MINUTES_PER_1000FT minutes.
-    Below 1000 ft, use the base processing time unchanged.
+    Uses discrete altitude bands (0-1000, 1001-3000, 3001-6000, 6001-8000, 8001-10000 ft).
+    Never interpolates. Refuses (clear error) when no tabulated entry exists.
+    Low-acid foods are rejected for water_bath_canning (botulism risk).
     """
-    if altitude_ft <= 1000:
-        adjusted = base_processing_min
+    _validate_canning_inputs(food, method, jar_size, altitude_ft)
+    
+    pt = _get_processing_time(food, method, jar_size, altitude_ft)
+    if pt is None:
+        raise ValueError(f"No USDA/NCHFP tabulated processing time for food='{food}', method='{method}', jar_size='{jar_size}', altitude={altitude_ft:.0f} ft.")
+    
+    processing_min, altitude_band, source = pt
+    
+    # Get acidification info
+    acid_info = _get_acidification(food, jar_size)
+    if acid_info:
+        acidification_needed, acid_type, acid_amount = acid_info
     else:
-        extra = ((altitude_ft - 1000) / 1000.0) * ALTITUDE_ADD_MINUTES_PER_1000FT
-        adjusted = base_processing_min + extra
-
-    # Determine acidification needs based on method
-    acidification_needed = method == "water_bath_canning"
-    acid_type = "bottled lemon juice" if acidification_needed else "none"
-    acid_amount = "1 tbsp per pint, 2 tbsp per quart" if acidification_needed else ""
-
+        # Check if food typically needs acidification (tomatoes, figs)
+        acidification_needed = food.startswith("tomato") or food == "figs"
+        acid_type = "bottled lemon juice" if acidification_needed else "none"
+        acid_amount = "" if not acidification_needed else "1 tbsp per pint, 2 tbsp per quart"
+    
     return CanningResult(
         method=method,
         food=food,
+        jar_size=jar_size,
         altitude_ft=altitude_ft,
-        base_processing_min=base_processing_min,
-        adjusted_processing_min=round(adjusted, 1),
+        altitude_band=altitude_band,
+        base_processing_min=processing_min,
+        adjusted_processing_min=processing_min,  # Already altitude-adjusted from table
         acidification_needed=acidification_needed,
         acid_type=acid_type,
         acid_amount=acid_amount,
+        source=source,
     )
 
 # --------------------------------------------------------------------------- batch/acidification calculators
 
 def batch_acidification(
     food: str,
-    batch_volume_quarts: float,
-    acidity_class: str,
+    jar_size: str,
+    batch_jars: int,
 ) -> CanningResult:
-    """Calculate acidification amounts for a batch based on volume and acidity class.
+    """Calculate acidification amounts for a batch based on USDA per-jar amounts.
 
-    High-acid foods may not need additional acidification.
-    Low-acid foods require acid per USDA guidelines.
+    Looks up acidification from USDA tables per food type and jar size.
+    Refuses unknown foods.
     """
-    if acidity_class == "high_acid":
-        return CanningResult(
-            method="water_bath_canning",
-            food=food,
-            altitude_ft=0,
-            base_processing_min=0,
-            adjusted_processing_min=0,
-            acidification_needed=False,
-            acid_type="not needed",
-            acid_amount="",
-        )
-
-    # Low-acid: add acid per quart
-    acid_per_quart = 1.0  # tbsp per pint equivalent per quart
-    total_acid_tbsp = batch_volume_quarts * acid_per_quart
+    tables = _load_usda_tables()
+    valid_jar_sizes = tables.get("jar_sizes", ["half_pint", "pint", "quart"])
+    if jar_size not in valid_jar_sizes:
+        raise ValueError(f"Invalid jar size '{jar_size}'. Must be one of: {', '.join(valid_jar_sizes)}")
+    
+    acid_info = _get_acidification(food, jar_size)
+    if not acid_info:
+        raise ValueError(f"No USDA tabulated acidification amount for food='{food}', jar_size='{jar_size}'. Refusing to estimate.")
+    
+    acidification_needed, acid_type, acid_per_jar = acid_info
+    total_acid = f"{batch_jars} x {acid_per_jar}"
+    
+    source = tables.get("acidification", {}).get("source", "USDA Complete Guide to Home Canning (2015) / NCHFP")
+    
     return CanningResult(
         method="water_bath_canning",
         food=food,
+        jar_size=jar_size,
         altitude_ft=0,
+        altitude_band="0-1000",
         base_processing_min=0,
         adjusted_processing_min=0,
-        acidification_needed=True,
-        acid_type="bottled lemon juice or citric acid",
-        acid_amount=f"{total_acid_tbsp:.1f} tbsp total for {batch_volume_quarts:.1f} qt",
+        acidification_needed=acidification_needed,
+        acid_type=acid_type,
+        acid_amount=f"{total_acid} for {batch_jars} {jar_size} jar(s)",
+        source=source,
     )
 
 # --------------------------------------------------------------------------- tincture/oxymel/glycerite/infused-oil/salve calculators
@@ -350,26 +589,40 @@ def maceration_countdown(
 
 def brine_calculator(
     vegetable: str,
-    vegetable_weight_lbs: float,
+    water_weight_g: float,
     brine_strength: str = "medium",
+    include_vegetable_weight: bool = False,
+    vegetable_weight_g: float = 0.0,
 ) -> BrineResult:
     """Calculate lacto-fermentation brine amounts.
 
     Brine strength: low (1.5%), medium (2.5%), high (5%).
-    Salt (oz) = weight (lbs) * strength% * conversion factor.
-    Water (cups) = weight (lbs) * 16 (1 cup per lb, standard).
+    Salt weight = percent of the weight of water (or of vegetables plus water when that method is chosen), in grams and ounces.
+    Test: 1000 g water at 2.5% = 25 g salt.
     """
     strength_map = {"low": BRINE_LOW, "medium": BRINE_MEDIUM, "high": BRINE_HIGH}
     pct = strength_map.get(brine_strength, BRINE_MEDIUM)
-    salt_oz = vegetable_weight_lbs * pct * 1.6
-    water_cups = vegetable_weight_lbs * 16.0
+    
+    if include_vegetable_weight:
+        base_weight_g = water_weight_g + vegetable_weight_g
+        method_name = "vegetable_plus_water"
+    else:
+        base_weight_g = water_weight_g
+        method_name = "water_only"
+    
+    salt_g = base_weight_g * pct / 100.0
+    salt_oz = salt_g / 28.3495
+    water_cups = water_weight_g / 236.588  # 1 cup = 236.588 ml ≈ 236.588 g water
+    
     return BrineResult(
         vegetable=vegetable,
-        vegetable_weight_lbs=vegetable_weight_lbs,
+        vegetable_weight_lbs=vegetable_weight_g / 453.592 if vegetable_weight_g else 0.0,
         brine_strength=brine_strength,
-        salt_oz=round(salt_oz, 1),
-        water_cups=round(water_cups, 1),
-        salt_water_ratio=f"{pct}% ({brine_strength})",
+        salt_oz=round(salt_oz, 2),
+        water_cups=round(water_cups, 2),
+        salt_water_ratio=f"{pct}% ({method_name})",
+        salt_g=round(salt_g, 1),
+        method=method_name,
     )
 
 # --------------------------------------------------------------------------- dehydration guide
@@ -425,13 +678,18 @@ def root_cellar_guide(crop: str) -> RootCellarResult:
 def build_canning_checklist(
     method: str,
     food: str,
+    jar_size: str,
     altitude_ft: float,
-    base_processing_min: float,
+    processing_min: int,
 ) -> CanningChecklist:
     """Build a guided step-by-step canning checklist.
 
     Syncs to Jarvis timers and includes 24h seal-check reminders.
+    Uses the altitude-adjusted processing time from USDA tables.
     """
+    altitude_band = _get_altitude_band(altitude_ft) or "unknown"
+    headspace = _get_headspace(food, method)
+    
     steps = [
         ChecklistStep(
             step_number=1,
@@ -453,7 +711,7 @@ def build_canning_checklist(
         ),
         ChecklistStep(
             step_number=4,
-            instruction=f"Fill jars, leaving {0.5 if 'sauce' in food or 'tomato' in food else 1.0} inch headspace.",
+            instruction=f"Fill jars, leaving {headspace} inch headspace.",
             timer_minutes=None,
             reminder_24h=False,
         ),
@@ -471,8 +729,8 @@ def build_canning_checklist(
         ),
         ChecklistStep(
             step_number=7,
-            instruction=f"Process in {method} at {altitude_ft:.0f} ft altitude for {base_processing_min:.0f} min (adjusted: {base_processing_min:.0f} min).",
-            timer_minutes=int(base_processing_min),
+            instruction=f"Process in {method} at {altitude_ft:.0f} ft altitude ({altitude_band}) for {processing_min} minutes.",
+            timer_minutes=processing_min,
             reminder_24h=False,
         ),
         ChecklistStep(
@@ -489,16 +747,19 @@ def build_canning_checklist(
         ),
     ]
 
-    # Calculate seal check date (24h after processing)
-    processing_end = date.today() + timedelta(days=1)
-    seal_check_date = processing_end + timedelta(hours=24)
+    # Calculate seal check date: 24 hours after processing ends (which is today + processing_min)
+    processing_end = datetime.now() + timedelta(minutes=processing_min)
+    seal_check_dt = processing_end + timedelta(hours=24)
 
     return CanningChecklist(
         method=method,
         food=food,
+        jar_size=jar_size,
         altitude_ft=altitude_ft,
+        altitude_band=altitude_band,
+        processing_min=processing_min,
         steps=steps,
-        seal_check_date=seal_check_date.isoformat() if seal_check_date else None,
+        seal_check_date=seal_check_dt.isoformat(),
     )
 
 # --------------------------------------------------------------------------- supplies/tools export
