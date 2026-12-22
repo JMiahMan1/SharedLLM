@@ -463,6 +463,21 @@
       "choices": {},
       "description": "Media"
     },
+    "videos": {
+      "path": "/videos",
+      "query": [
+        "video"
+      ],
+      "hashes": [],
+      "hash_pattern": "",
+      "focus": [
+        "video"
+      ],
+      "guard": "member",
+      "query_guards": {},
+      "choices": {},
+      "description": "The Videos app, at a video"
+    },
     "workspaces": {
       "path": "/workspaces",
       "query": [
