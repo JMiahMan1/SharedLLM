@@ -556,6 +556,8 @@ const normalizeUser = (raw: UserProfileRaw): UserProfile => ({
   role: raw.role ?? (raw.is_admin ? 'admin' : 'user'),
   is_admin: Boolean(raw.is_admin),
   voice_id: raw.voice_id ?? raw.voice_fingerprint ?? null,
+  account_scope: raw.account_scope === 'external' ? 'external' : 'family',
+  allowed_apps: Array.isArray(raw.allowed_apps) ? raw.allowed_apps : [],
 });
 
 /**

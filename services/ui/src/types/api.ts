@@ -172,6 +172,10 @@ export interface UserProfileRaw {
   /** Derived: child/teen. Their activity sharing cannot be switched off. */
   is_minor?: boolean;
   sharing_locked?: boolean;
+  /** Account boundary: "family" (household member) or "external" (outside person). */
+  account_scope?: 'family' | 'external' | string;
+  /** App identifiers an external account may access (e.g. ["games"]). */
+  allowed_apps?: string[] | null;
   /** Roles this user holds, and the permissions they add up to (all for an admin). */
   role_ids?: number[];
   permissions?: string[];

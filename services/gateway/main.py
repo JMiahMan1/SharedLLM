@@ -2883,7 +2883,7 @@ async def resolve_identity(body: dict, *, voice_device_checked: bool = False) ->
             raise
         except Exception:
             if isinstance(data, dict) and str(data.get("account_scope") or "family").lower() == "external":
-                raise HTTPException(status_code=403, detail="External accounts are not allowed to access this route")
+                raise HTTPException(status_code=403, detail="External accounts are not allowed to access this route") from None
             raise
     return data
 
@@ -4895,9 +4895,7 @@ def _is_notification_query(query: str) -> bool:
     if not _NOTIFICATION_QUERY_RE.search(q):
         return False
     # Avoid hijacking unrelated "notify/remind me" commands.
-    if re.search(r"\b(remind me|notify me|send (?:a|me) (?:message|text|email)|set (?:a )?timer)\b", q, re.I):
-        return False
-    return True
+    return not re.search(r"\b(remind me|notify me|send (?:a|me) (?:message|text|email)|set (?:a )?timer)\b", q, re.I)
 
 
 def _notification_query_window(query: str) -> tuple[str | None, str | None]:
@@ -8480,7 +8478,11 @@ async def proxy_arcade_live(request: Request):
     (Jubilee, Checkers, Parable Party): game, room code, first names and
     whether there is a seat. Any signed-in member: it is what the family's
     home-screen Games widget shows as "playing now"."""
-    await _require_identity_from_request(request)
+    creds = await _require_identity_from_request(request)
+    from services.gateway.external_account_guard import is_external_account
+    if is_external_account(creds):
+        # Presence/who-is-playing is family-only.
+        return {"success": True, "arcade_available": True, "rooms": []}
     try:
         async with shared_http_client() as client:
             resp = await client.get(f"{_arcade_url()}/api/rooms/live", timeout=aiohttp.ClientTimeout(total=6.0))
@@ -8577,25 +8579,31 @@ async def proxy_arcade_scoreboard(request: Request):
     creds = await _require_identity_from_request(request)
     me = str((creds or {}).get("user") or "")
     collection = _arcade_collection(request)
+    from services.gateway.external_account_guard import is_external_account
+    is_external = is_external_account(creds)
     headers = {}
     auth = request.headers.get("Authorization")
     if auth:
         headers["Authorization"] = auth
     try:
         async with shared_http_client() as client:
-            members_resp = await client.get(
-                f"{IDENTITY_SVC}/api/users/family-directory",
-                headers=headers,
-                timeout=aiohttp.ClientTimeout(total=8.0),
-            )
-            if members_resp.status != 200:
-                raise ValueError(f"identity responded {members_resp.status}")
-            members = await members_resp.json()
-            members = [
-                m
-                for m in members
-                if m.get("username") and str(m["username"]).lower() not in {"default", "anonymous", "household"}
-            ]
+            if is_external:
+                # External accounts see only their own data (no household directory/roles/presence/devices).
+                members = [{"username": me, "display_name": str((creds or {}).get("display_name") or me), "avatar": None}]
+            else:
+                members_resp = await client.get(
+                    f"{IDENTITY_SVC}/api/users/family-directory",
+                    headers=headers,
+                    timeout=aiohttp.ClientTimeout(total=8.0),
+                )
+                if members_resp.status != 200:
+                    raise ValueError(f"identity responded {members_resp.status}")
+                members = await members_resp.json()
+                members = [
+                    m
+                    for m in members
+                    if m.get("username") and str(m["username"]).lower() not in {"default", "anonymous", "household"}
+                ]
 
             async def one(member: dict) -> dict:
                 username = str(member.get("username") or "")
@@ -8640,7 +8648,7 @@ async def proxy_arcade_scoreboard(request: Request):
                 player_url = f"{_arcade_public_url()}/player/{initials}"
                 if collection == "family":
                     player_url += "?collection=family"
-                return {
+                row = {
                     "username": username,
                     "display_name": member.get("display_name") or username,
                     "avatar": member.get("avatar"),
@@ -8650,9 +8658,19 @@ async def proxy_arcade_scoreboard(request: Request):
                     "per_game": per_game,
                     **stats,
                 }
+                if is_external:
+                    # External callers see only their own data; no household member profiles/links.
+                    return {
+                        "display_name": row["display_name"],
+                        "initials": row["initials"],
+                        "you": row["you"],
+                        "per_game": per_game,
+                        **stats,
+                    }
+                return row
 
             players = await asyncio.gather(*(one(m) for m in members if m.get("username")))
-        players.sort(key=lambda p: (-p["best_score"], p["display_name"].lower()))
+        players.sort(key=lambda p: (-p["best_score"], str(p.get("display_name") or "").lower()))
         return {"success": True, "arcade_available": True, "players": players}
     except (TimeoutError, aiohttp.ClientError, ValueError, BackendUnavailable) as exc:
         return {
@@ -8738,6 +8756,8 @@ async def proxy_arcade_highscores(request: Request):
     """
     creds = await _require_identity_from_request(request)
     me = str((creds or {}).get("user") or "")
+    from services.gateway.external_account_guard import is_external_account
+    is_external = is_external_account(creds)
     try:
         async with shared_http_client() as client:
             resp = await client.get(
@@ -8756,11 +8776,40 @@ async def proxy_arcade_highscores(request: Request):
                     str(player.get("player_id") or "") == me
                     or str(player.get("initials") or "") == _arcade_initials(me)
                 )
+        games = payload.get("games") or []
+        if is_external:
+            # External accounts may see leaderboard display names + scores only.
+            def _pub_player(p: dict) -> dict:
+                return {
+                    "initials": str(p.get("initials") or ""),
+                    "best_score": p.get("best_score"),
+                    "you": bool(p.get("you")),
+                }
+
+            def _pub_score(s: dict) -> dict:
+                return {
+                    "initials": str(s.get("initials") or ""),
+                    "score": s.get("score"),
+                    "you": bool(me) and (str(s.get("player_id") or "") == me or str(s.get("initials") or "") == _arcade_initials(me)),
+                }
+
+            players = [_pub_player(p) for p in players if isinstance(p, dict)]
+            sanitized_games = []
+            for g in games:
+                if not isinstance(g, dict):
+                    continue
+                scores = g.get("scores") if isinstance(g.get("scores"), list) else []
+                sanitized_games.append({
+                    "slug": str(g.get("slug") or ""),
+                    "title": str(g.get("title") or ""),
+                    "scores": [_pub_score(s) for s in scores if isinstance(s, dict)],
+                })
+            games = sanitized_games
         return {
             "success": True,
             "arcade_available": True,
             "players": players,
-            "games": payload.get("games") or [],
+            "games": games,
         }
     except (TimeoutError, aiohttp.ClientError, ValueError, BackendUnavailable) as exc:
         return {
@@ -8886,6 +8935,9 @@ def _arcade_stage_url(room_code: str, game: str = "") -> str:
 async def proxy_arcade_tvs(request: Request, refresh: bool = False):
     """Household screens that can show a party game's live TV stage (discovered, never configured)."""
     creds = await _require_identity_from_request(request)
+    from services.gateway.external_account_guard import is_external_account
+    if is_external_account(creds):
+        raise HTTPException(status_code=403, detail="Not available for this account")
     user = str(_identity_cred_dict(creds).get("user") or "")
     try:
         async with shared_http_client() as client:
@@ -8907,6 +8959,9 @@ async def proxy_arcade_tvs(request: Request, refresh: bool = False):
 async def proxy_arcade_cast(request: Request):
     """Put a party room's live TV stage on a household screen."""
     creds = await _require_identity_from_request(request)
+    from services.gateway.external_account_guard import is_external_account
+    if is_external_account(creds):
+        raise HTTPException(status_code=403, detail="Not available for this account")
     user = str(_identity_cred_dict(creds).get("user") or "")
     body = await request.json()
     if not isinstance(body, dict):

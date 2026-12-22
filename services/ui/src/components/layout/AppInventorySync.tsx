@@ -16,11 +16,12 @@ export default function AppInventorySync() {
   const { user } = useAuth();
   const minor = Boolean(user?.is_minor);
   const username = user?.username || '';
+  const isExternal = user?.account_scope === 'external';
   useEffect(() => {
-    if (!minor || !username || Capacitor.getPlatform() !== 'android') return undefined;
+    if (isExternal || !minor || !username || Capacitor.getPlatform() !== 'android') return undefined;
     void syncAppInventory(username);
     const timer = window.setInterval(() => void syncAppInventory(username), CHECK_INTERVAL_MS);
     return () => window.clearInterval(timer);
-  }, [minor, username]);
+  }, [minor, username, isExternal]);
   return null;
 }

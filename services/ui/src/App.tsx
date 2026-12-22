@@ -29,6 +29,7 @@ import CommsSync from './components/layout/CommsSync';
 import AdminElevation from './components/auth/AdminElevation';
 import LockedShell from './components/layout/LockedShell';
 import { useLockedMode } from './lib/lockedMode';
+import { externalPathAllowed } from './components/layout/navItems';
 // Every page is loaded on demand. The whole app used to be a single chunk, so a
 // phone downloaded all of it - the workspace IDE, the charts, the Bible reader -
 // before it could show the first screen.
@@ -120,6 +121,15 @@ const ProtectedRoute = ({ children, requireAdmin = false, isMobile = false }: { 
   if (initError || !token) return <Navigate to="/login" replace state={{ from: `${location.pathname}${location.search}${location.hash}` }} />;
   
   if (locked.active) return <LockedShell sections={locked.sections}><PageErrorBoundary>{children}</PageErrorBoundary></LockedShell>;
+
+  // External (outside-family) accounts may only open their allowed app surfaces.
+  if (user?.account_scope === 'external') {
+    const allowedApps = Array.isArray(user.allowed_apps) ? user.allowed_apps : [];
+    if (!externalPathAllowed(location.pathname, allowedApps)) {
+      const landing = allowedApps.includes('games') ? '/family?tab=games' : '/login';
+      return <Navigate to={landing} replace />;
+    }
+  }
 
   // A page for admins says so (a notice, a bookmark or a typed address can lead
   // here); nothing of the page itself is loaded.

@@ -168,7 +168,54 @@ export const NAV_PAGES: NavPage[] = [
  * `isCouple` is true only for an adult couple-role user (father/mother), never
  * a minor or the system account, and gates couple-only pages such as Beloved.
  */
-export function navPagesFor(isAdmin: boolean, hubs: HubIntegrations = EVERY_HUB, isCouple = false): NavPage[] {
+export function isExternalScope(user: { account_scope?: string } | null | undefined): boolean {
+  return user?.account_scope === 'external';
+}
+
+export function externalAllowedApps(user: { allowed_apps?: string[] | null } | null | undefined): string[] {
+  return Array.isArray(user?.allowed_apps) ? user.allowed_apps : [];
+}
+
+/** Routes an external account may open per allowed app id. */
+export const EXTERNAL_APP_ROUTES: Record<string, string[]> = {
+  // Games live in the Family hub's Games tab and link into Bible game pages.
+  games: ['/family', '/bible'],
+};
+
+/** The nav entries shown to an external account for a given allowed app id. */
+const EXTERNAL_APP_NAV: Record<string, NavPage> = {
+  games: {
+    icon: Trophy,
+    label: 'Games',
+    path: '/family?tab=games',
+    keywords: 'games arcade play bible quiz',
+    group: 'everyday',
+  },
+};
+
+export function navPagesFor(
+  isAdmin: boolean,
+  hubs: HubIntegrations = EVERY_HUB,
+  isCoupleOrOpts: boolean | { isCouple?: boolean; accountScope?: string; allowedApps?: string[] } = false,
+): NavPage[] {
+  const opts = typeof isCoupleOrOpts === 'object' ? isCoupleOrOpts : { isCouple: isCoupleOrOpts };
+  const isCouple = opts.isCouple ?? false;
+  const accountScope = opts.accountScope ?? 'family';
+  const allowedApps = opts.allowedApps ?? [];
+
+  if (accountScope === 'external') {
+    const seen = new Set<string>();
+    const pages: NavPage[] = [];
+    for (const app of allowedApps) {
+      const page = EXTERNAL_APP_NAV[app];
+      if (page && !seen.has(page.path)) {
+        seen.add(page.path);
+        pages.push(page);
+      }
+    }
+    return pages;
+  }
+
   return NAV_PAGES.filter((page) => (!page.adminOnly || isAdmin) && (!page.coupleOnly || isCouple) && hubRequirementMet(page.requires, hubs)).map((page) => {
     if (isAdmin) return page;
     return {
@@ -177,6 +224,19 @@ export function navPagesFor(isAdmin: boolean, hubs: HubIntegrations = EVERY_HUB,
       ...(page.memberGroup ? { group: page.memberGroup } : {}),
     };
   });
+}
+
+/** True when an external account is allowed to open this pathname. */
+export function externalPathAllowed(pathname: string, allowedApps: string[]): boolean {
+  const allowed = new Set<string>();
+  for (const app of allowedApps) {
+    for (const route of EXTERNAL_APP_ROUTES[app] ?? []) allowed.add(route);
+  }
+  // Always allow root-less landing resolution to be handled by caller.
+  for (const route of allowed) {
+    if (pathname === route || pathname.startsWith(`${route}/`)) return true;
+  }
+  return false;
 }
 
 export interface NavSection extends NavGroup {

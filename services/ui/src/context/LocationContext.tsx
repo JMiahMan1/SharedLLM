@@ -110,7 +110,9 @@ export function LocationProvider({ children }: { children: React.ReactNode }) {
    * this cannot silently stop the sensors anywhere they were running.
    */
   const auth = useContext(AuthContext);
-  const signedIn = auth === undefined ? true : Boolean(auth.token);
+  // External (outside-family) accounts must never run household telemetry/location tracking.
+  const isExternal = auth?.user?.account_scope === 'external';
+  const signedIn = auth === undefined ? true : (Boolean(auth.token) && !isExternal);
 
   const [state, setState] = useState<LocationState>({
     latitude: null,

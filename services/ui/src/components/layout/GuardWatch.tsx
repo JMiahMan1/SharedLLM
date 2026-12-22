@@ -6,13 +6,15 @@ import { useAuth } from '../../context/AuthContext';
 const CHECK_MS = 5 * 60 * 1000;
 
 export default function GuardWatch() {
-  const username = useAuth().user?.username;
+  const { user } = useAuth();
+  const username = user?.username;
+  const isExternal = user?.account_scope === 'external';
   useEffect(() => {
-    if (!username || Capacitor.getPlatform() !== 'android') return undefined;
+    if (isExternal || !username || Capacitor.getPlatform() !== 'android') return undefined;
     const tick = () => void checkGuard(username).catch(() => undefined);
     tick();
     const timer = window.setInterval(tick, CHECK_MS);
     return () => window.clearInterval(timer);
-  }, [username]);
+  }, [username, isExternal]);
   return null;
 }

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { NAV_GROUPS, NAV_PAGES, navPagesFor, navSectionsFor, sectionOfPath } from './navItems';
+import { NAV_GROUPS, NAV_PAGES, externalPathAllowed, navPagesFor, navSectionsFor, sectionOfPath } from './navItems';
 
 describe('nav pages', () => {
   it('offers the family guardian as its own page, right after Family', () => {
@@ -59,6 +59,33 @@ describe('nav pages', () => {
     }
     expect(navPagesFor(true).some((page) => page.path === '/room-detection')).toBe(true);
     expect(navPagesFor(false).some((page) => page.path === '/room-detection')).toBe(false);
+  });
+
+  describe('external accounts', () => {
+    it('shows only allowed app nav entries for an external account', () => {
+      const pages = navPagesFor(false, undefined, { isCouple: false, accountScope: 'external', allowedApps: ['games'] });
+      expect(pages.map((p) => p.label)).toEqual(['Games']);
+      expect(pages[0].path).toBe('/family?tab=games');
+    });
+
+    it('hides all family nav items when an external account has no allowed apps', () => {
+      expect(navPagesFor(false, undefined, { accountScope: 'external', allowedApps: [] })).toEqual([]);
+    });
+
+    it('keeps normal family nav for non-external accounts', () => {
+      const pages = navPagesFor(false, undefined, { isCouple: false, accountScope: 'family', allowedApps: ['games'] });
+      expect(pages.some((p) => p.path === '/family')).toBe(true);
+      expect(pages.some((p) => p.label === 'Games')).toBe(false);
+    });
+
+    it('allows only mapped routes for external app access', () => {
+      expect(externalPathAllowed('/family', ['games'])).toBe(true);
+      expect(externalPathAllowed('/family/chat', ['games'])).toBe(true);
+      expect(externalPathAllowed('/bible', ['games'])).toBe(true);
+      expect(externalPathAllowed('/admin', ['games'])).toBe(false);
+      expect(externalPathAllowed('/settings', ['games'])).toBe(false);
+      expect(externalPathAllowed('/', ['games'])).toBe(false);
+    });
   });
 
   describe('sections', () => {
