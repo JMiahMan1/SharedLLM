@@ -279,6 +279,7 @@ SCHEMA_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("user", "skylight_url", "ALTER TABLE user ADD COLUMN skylight_url VARCHAR"),
     ("user", "avatar", "ALTER TABLE user ADD COLUMN avatar VARCHAR"),
     ("user", "persona", "ALTER TABLE user ADD COLUMN persona VARCHAR"),
+    ("user", "reading_level", "ALTER TABLE user ADD COLUMN reading_level VARCHAR NOT NULL DEFAULT 'adult'"),
     ("user", "chat_default_token", "ALTER TABLE user ADD COLUMN chat_default_token VARCHAR"),
     ("user", "push_topic", "ALTER TABLE user ADD COLUMN push_topic VARCHAR"),
     ("user", "skylight_email", "ALTER TABLE user ADD COLUMN skylight_email VARCHAR"),

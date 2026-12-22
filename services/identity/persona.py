@@ -175,11 +175,12 @@ def build_router(
         session: Session = Depends(get_session),
         _: None = Depends(require_internal),
     ):
-        """For the gateway: the person's selected persona (or None)."""
+        """For the gateway: the person's selected persona and reading level."""
         subject = _subject(session, username)
         return {
             "username": subject.username,
             "persona": subject.persona,
+            "reading_level": subject.reading_level,
             "is_minor": is_minor(subject),
         }
 
@@ -219,9 +220,11 @@ def build_router(
         if _is_minor(user):
             raise HTTPException(status_code=403, detail="A parent manages this for a child")
         reading_level = body.get("reading_level")
-        if reading_level and reading_level not in ("child", "teen", "adult"):
+        if reading_level is None:
+            raise HTTPException(status_code=422, detail="reading_level is required")
+        if reading_level not in ("child", "teen", "adult"):
             raise HTTPException(status_code=422, detail="Unknown reading level.")
-        user.reading_level = reading_level if reading_level else "adult"
+        user.reading_level = reading_level
         session.add(user)
         session.commit()
         session.refresh(user)
@@ -245,9 +248,11 @@ def build_router(
             raise HTTPException(status_code=403, detail="Grown members set this themselves")
 
         reading_level = body.get("reading_level")
-        if reading_level and reading_level not in ("child", "teen", "adult"):
+        if reading_level is None:
+            raise HTTPException(status_code=422, detail="reading_level is required")
+        if reading_level not in ("child", "teen", "adult"):
             raise HTTPException(status_code=422, detail="Unknown reading level.")
-        subject.reading_level = reading_level if reading_level else "adult"
+        subject.reading_level = reading_level
         session.add(subject)
         session.commit()
         session.refresh(subject)
@@ -266,20 +271,6 @@ def build_router(
         return {
             "username": subject.username,
             "reading_level": subject.reading_level,
-            "is_minor": _is_minor(subject),
-        }
-
-    @router.get("/api/internal/persona/{username}")
-    def internal_persona(
-        username: str,
-        session: Session = Depends(get_session),
-        _: None = Depends(require_internal),
-    ):
-        """For the gateway: the person's selected persona (or None)."""
-        subject = _subject(session, username)
-        return {
-            "username": subject.username,
-            "persona": subject.persona,
             "is_minor": _is_minor(subject),
         }
 
