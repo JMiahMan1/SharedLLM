@@ -19,6 +19,9 @@ vi.mock('../lib/mail', async (importOriginal) => {
     testMailConnection: vi.fn(),
     sendMail: vi.fn(),
     saveDraft: vi.fn(),
+    createMailAccount: vi.fn(),
+    updateMailAccount: vi.fn(),
+    deleteMailAccount: vi.fn(),
   };
 });
 
@@ -166,5 +169,54 @@ describe('the Mail page', () => {
     fireEvent.click(screen.getByRole('button', { name: /Reply/ }));
     expect(await screen.findByRole('heading', { name: 'Reply' })).toBeTruthy();
     expect((screen.getByLabelText('Subject') as HTMLInputElement).value).toContain('Re:');
+  });
+
+  it('adds a mail account from the manage accounts panel', async () => {
+    vi.mocked(mail.createMailAccount).mockResolvedValue({ id: 'new-1', label: 'Work', provider: 'generic', from_address: 'me@example.com' });
+    wrap();
+    fireEvent.click(await screen.findByTestId('mail-manage-accounts'));
+    expect(await screen.findByTestId('mail-account-manager')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('mail-account-add'));
+    fireEvent.change(screen.getByLabelText('Account label *'), { target: { value: 'Work' } });
+    fireEvent.change(screen.getByLabelText('From address'), { target: { value: 'me@example.com' } });
+    fireEvent.change(screen.getByLabelText('IMAP host *'), { target: { value: 'imap.example.com' } });
+    fireEvent.change(screen.getByLabelText('IMAP username *'), { target: { value: 'me@example.com' } });
+    fireEvent.change(screen.getByLabelText('IMAP password *'), { target: { value: 'secret' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add account' }));
+    await waitFor(() => expect(mail.createMailAccount).toHaveBeenCalled());
+    const payload = vi.mocked(mail.createMailAccount).mock.calls[0][0] as mail.MailAccountConfigInput;
+    expect(payload.label).toBe('Work');
+    expect(payload.imap_host).toBe('imap.example.com');
+    expect(payload.imap_user).toBe('me@example.com');
+    expect(payload.imap_pass).toBe('secret');
+  });
+
+  it('edits and deletes a mail account', async () => {
+    vi.mocked(mail.updateMailAccount).mockResolvedValue({ id: 'primary', label: 'Renamed', provider: 'mailcow', from_address: 'casey@mail.invalid' });
+    vi.mocked(mail.deleteMailAccount).mockResolvedValue(undefined);
+    wrap();
+    fireEvent.click(await screen.findByTestId('mail-manage-accounts'));
+    expect(await screen.findByText('MailCow')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: /Edit MailCow/i }));
+    const labelInput = await screen.findByLabelText('Account label *');
+    fireEvent.change(labelInput, { target: { value: 'Renamed' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(mail.updateMailAccount).toHaveBeenCalled());
+    expect(vi.mocked(mail.updateMailAccount).mock.calls[0][0]).toBe('primary');
+
+    fireEvent.click(screen.getByRole('button', { name: /Delete Renamed|Delete MailCow/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /Confirm delete/i }));
+    await waitFor(() => expect(mail.deleteMailAccount).toHaveBeenCalledWith('primary'));
+  });
+
+  it('shows account manager when no mailbox is linked', async () => {
+    vi.mocked(mail.getMailAccount).mockResolvedValue({ linked: false, address: null, provider: null });
+    vi.mocked(mail.getMailAccounts).mockResolvedValue([]);
+    wrap();
+    expect(await screen.findByText('No mailbox linked yet')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('mail-manage-accounts'));
+    expect(await screen.findByTestId('mail-account-manager')).toBeTruthy();
+    expect(screen.getByText('No mail accounts configured yet.')).toBeTruthy();
   });
 });
