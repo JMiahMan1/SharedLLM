@@ -53,6 +53,7 @@ from services.bible import (
     plans,
     provider_cache,
     providers,
+    quiz_authoring,
     quiz_nudges,
     referrals,
     reminders,
@@ -2435,6 +2436,68 @@ async def attempt_game(
         "results": results,
         "stars": stars,
         "newly_earned": badges["newly_earned"],
+    }
+
+
+# admin: Jarvis-authored quiz questions
+
+
+class QuizAuthorPayload(BaseModel):
+    version: str | None = None
+    count: int = Field(default=quiz_authoring.DEFAULT_COUNT, ge=1, le=quiz_authoring.MAX_COUNT)
+    theme: str = Field(default="", max_length=200)
+
+
+@app.get("/admin/quiz/bank")
+def admin_quiz_bank(
+    version: str | None = Query(default=None),
+    session: Session = Depends(get_session),
+) -> dict:
+    """What is banked for a translation: how many verified questions, by kind."""
+    code = _game_version(session, version)
+    return quiz_authoring.bank_summary(session, code)
+
+
+@app.post("/admin/quiz/author")
+async def admin_quiz_author(
+    payload: QuizAuthorPayload,
+    session: Session = Depends(get_session),
+):
+    """Have Jarvis draft new questions, keep only what the corpus verifies, and bank them.
+
+    The model proposes, the server disposes: every draft is checked against the
+    installed text -- a verse that is not there, an answer the verse does not
+    support, distractors that are not real books or references -- and dropped
+    with a logged reason if it fails. Nothing unverified is ever stored, and a
+    question already banked for the same verse is not written twice.
+    """
+    code = _game_version(session, payload.version)
+    passages = quiz_authoring.passages_for_authoring(session, code)
+    if not passages:
+        raise HTTPException(
+            409, f"No curated passages are installed for {code!r}, so there is nothing to author from."
+        )
+    try:
+        drafts = await quiz_authoring.collect_drafts(
+            passages=passages,
+            count=payload.count,
+            gateway_url=GATEWAY_INTERNAL_URL,
+            internal_secret=INTERNAL_SECRET,
+            theme=payload.theme,
+        )
+    except quiz_authoring.AuthoringUnavailable as exc:
+        raise HTTPException(503, str(exc)) from exc
+    except quiz_authoring.AuthoringError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    verified = [v for v in (quiz_authoring.verify_draft(session, code, d) for d in drafts) if v is not None]
+    saved = quiz_authoring.store_verified(session, code, verified)
+    return {
+        "version": code,
+        "drafted": len(drafts),
+        "verified": len(verified),
+        "saved": len(saved),
+        "dropped": len(drafts) - len(verified),
+        "bank": quiz_authoring.bank_summary(session, code),
     }
 
 

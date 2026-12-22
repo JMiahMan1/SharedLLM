@@ -21527,6 +21527,32 @@ async def proxy_bible_admin_doctrine_import(request: Request):
     )
 
 
+@app.get("/api/bible/admin/quiz/bank")
+async def proxy_bible_admin_quiz_bank(request: Request, version: str | None = None):
+    """Summary of Jarvis-authored verified Bible quiz questions. Admin only."""
+    await _require_admin(request)
+    params = {"version": version} if version else None
+    return await _bible_json(
+        "GET",
+        "/admin/quiz/bank",
+        params=params,
+        label="Bible quiz bank unavailable",
+    )
+
+
+@app.post("/api/bible/admin/quiz/author")
+async def proxy_bible_admin_quiz_author(request: Request):
+    """Have Jarvis draft and corpus-verify new Bible quiz questions. Admin only."""
+    await _require_admin(request)
+    return await _bible_json(
+        "POST",
+        "/admin/quiz/author",
+        label="Bible quiz authoring unavailable",
+        json=await request.json(),
+        timeout=aiohttp.ClientTimeout(total=180.0),
+    )
+
+
 @app.get("/api/bible/sermon-notes")
 async def proxy_bible_sermon_notes(request: Request):
     """The caller's own sermon notes, newest first."""

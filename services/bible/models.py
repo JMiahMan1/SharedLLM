@@ -475,6 +475,33 @@ class GameScore(SQLModel, table=True):
     created_at: datetime = Field(default_factory=utcnow)
 
 
+class AuthoredQuestion(SQLModel, table=True):
+    """A quiz question Jarvis wrote and the corpus verified.
+
+    Rows are written only by :mod:`services.bible.quiz_authoring`, after the
+    reference was found in ``version_code`` and the answer was checked against
+    that verse. The coordinates are kept alongside the display reference so a
+    question can be re-checked (and skipped) if the corpus is re-imported, and
+    ``options`` holds the four choices as JSON in the order the server built
+    them. ``active`` lets an operator retire a question without deleting it.
+    """
+
+    __table_args__ = {"extend_existing": True}
+    id: int | None = Field(default=None, primary_key=True)
+    version_code: str = Field(index=True)
+    kind: str = Field(index=True)
+    osis: str = Field(default="")
+    chapter: int = Field(default=0)
+    verse: int = Field(default=0)
+    reference: str = Field(default="")
+    prompt: str = Field(default="")
+    answer: str = Field(default="")
+    options: str = Field(default="[]")
+    model: str = Field(default="")
+    active: bool = Field(default=True)
+    created_at: datetime = Field(default_factory=utcnow)
+
+
 class MemoryVerse(SQLModel, table=True):
     """A verse (or short passage) a reader is memorising.
 
