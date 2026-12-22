@@ -105,6 +105,7 @@ import type {
   HealthStatus,
   ServiceInfo,
   LogEntry,
+  HealthOverview,
   Workspace,
   WorkspaceListResponse,
   UserProfileRaw,
@@ -414,6 +415,11 @@ export type {
   PairDeviceRequest,
   DiscoveredDevice,
   LogEntry,
+  ReadinessBoard,
+  FailedAnnouncement,
+  ParkedTimer,
+  BreakerSnapshot,
+  HealthOverview,
   RavenMission,
   RavenConfig,
   SearchResult,
@@ -2397,6 +2403,15 @@ export const api = {
     // Always a list: the header and dashboard call .filter on it, and an
     // error body ({detail: ...}) used to take the whole app down.
     return Array.isArray(resp.data) ? resp.data : [];
+  },
+
+  async getHealthOverview(): Promise<HealthOverview> {
+    // Admin only: the combined audit/health view (readiness board, failed
+    // announcements, parked timers, breaker states, recent audit events).
+    // Every section degrades to an `errors` entry server-side, so a partial
+    // answer is normal and worth showing rather than retrying.
+    const resp = await apiClient.get('/api/admin/health-overview');
+    return resp.data as HealthOverview;
   },
 
   getLogWebSocketUrl(): string {

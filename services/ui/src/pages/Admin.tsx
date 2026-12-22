@@ -39,12 +39,14 @@ import {
   BookMarked,
   Wifi,
   Archive,
+  Gauge,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { ExportSheet } from '../components/settings/AccountExportPanel';
 import SecretInput from '../components/ui/SecretInput';
 import SystemValueHint from '../components/ui/SystemValueHint';
 import AccountAuditPanel from '../components/admin/AccountAuditPanel';
+import HealthOverviewPanel from '../components/admin/HealthOverviewPanel';
 import { INTEGRATIONS, canReveal, credentialPayload, inUse, missingFields, prefill, validateIntegrations, type Defaults } from '../lib/credentialForm';
 import { api } from '../services/api';
 import { errorText } from '../lib/errorText';
@@ -93,7 +95,7 @@ import { DeviceAccessPage } from '../components/admin/DeviceAccessPage';
 import { confirmDialog } from '../components/ui/confirmDialog';
 import SignInResetPanel, { TestAccountBadge, UserSignInResetButton } from '../components/admin/SignInResetPanel';
 
-type AdminTab = 'people' | 'users' | 'device-access' | 'groups' | 'hardware' | 'firmware' | 'telemetry' | 'storage' | 'network' | 'intercom' | 'raven' | 'settings' | 'database' | 'services' | 'bible';
+type AdminTab = 'people' | 'users' | 'device-access' | 'groups' | 'hardware' | 'firmware' | 'telemetry' | 'storage' | 'network' | 'intercom' | 'raven' | 'settings' | 'database' | 'health' | 'services' | 'bible';
 
 const tabs: { id: AdminTab; label: string; icon: React.ElementType; path: string }[] = [
   { id: 'users', label: 'Users & Devices', icon: Shield, path: '/admin/users' },
@@ -109,6 +111,7 @@ const tabs: { id: AdminTab; label: string; icon: React.ElementType; path: string
   { id: 'raven', label: 'Raven Ops', icon: ShieldAlert, path: '/admin/ops' },
   { id: 'settings', label: 'LLM & Settings', icon: Code2, path: '/admin/integrations' },
   { id: 'database', label: 'Database & Audit', icon: BarChart3, path: '/admin/database' },
+  { id: 'health', label: 'Audit & Health', icon: Gauge, path: '/admin/health' },
   { id: 'services', label: 'System Services', icon: Server, path: '/admin/services' },
   { id: 'bible', label: 'Bible', icon: BookMarked, path: '/admin/bible' },
 ];
@@ -133,6 +136,7 @@ const adminTabFromPathname = (pathname: string): AdminTab => {
   if (pathname.startsWith('/admin/users')) return 'users';
   if (pathname.startsWith('/admin/device-access')) return 'device-access';
   if (pathname.startsWith('/admin/services')) return 'services';
+  if (pathname.startsWith('/admin/health')) return 'health';
   if (pathname.startsWith('/admin/bible')) return 'bible';
   if (pathname.startsWith('/admin/people')) return 'people';
   return 'users';
@@ -1955,6 +1959,8 @@ const Admin = () => {
           </div>
         </div>
       )}
+
+      {activeTab === 'health' && <HealthOverviewPanel />}
 
       {activeTab === 'services' && (
         <section className="space-y-6">

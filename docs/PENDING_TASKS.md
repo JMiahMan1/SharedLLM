@@ -470,12 +470,24 @@ Full design in [`docs/PLANT_CARE.md`](PLANT_CARE.md) (section 4.I & Phase 9 road
   Depends on: guest role work. Owner: identity.
 - Offline cache expansion: sealed snapshots exist for chat/mesh; extend to
   calendar + recipes read caches. Owner: gateway.
-- Audit/health dashboards: the audit stream + readiness board exist; combine
-  into one admin view (failed announcements, parked timers, breaker states).
-  Depends on: announcement outbox. Owner: gateway + control_plane.
-- Diagnostics for failed announcements/timers: a "why did this not fire"
-  trace (automation history + announce summary + push outbox in one view).
-  Owner: gateway.
+- Audit/health dashboards: **Shipped (2026-12-22):**
+  one admin view combining the readiness board, failed announcements, parked
+  timers, circuit-breaker states and the newest audit events.
+  `GET /api/admin/health-overview` (admin only, `services/gateway/health_overview.py`)
+  assembles them read-only: the `/health/ready` board (refactored into
+  `_readiness_snapshot()` so both share one answer), a capped scan of the
+  announcement outbox (`announce:outbox:*` -> message, targets, missed rooms,
+  next attempt), a capped scan of automation's parked timers (`timer:*` marked
+  `failed`), this gateway process's breaker snapshots, and the audit stream via
+  the logging service; every section degrades to an `errors` entry instead of
+  failing the view. The UI adds an Admin > "Audit & Health" tab
+  (`/admin/health`, `HealthOverviewPanel.tsx`) and the gateway route is wired
+  through the Caddyfile ahead of the `/api/admin*` catch-all.
+- Diagnostics for failed announcements/timers: **Shipped (2026-12-22):**
+  `GET /api/diagnostics/fire-trace` (`services/gateway/diagnostics_routes.py`)
+  combines automation timer records/history, announce outbox delivery state,
+  and recent telemetry notifications in one view with per-user visibility
+  filtering.
 - Backup automation: an in-stack scheduled `backup_databases.sh` run +
   rotation check; automate `INTERNAL_SECRET` rotation procedure. Owner:
   scripts + control_plane.

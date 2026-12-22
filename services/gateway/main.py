@@ -118,6 +118,7 @@ from services.gateway import (
     firmware_routes,
     garden_routes,
     hassmic_health_routes,
+    health_overview,
     helper_routes,
     hub_registry_routes,
     kiosk_routes,
@@ -200,7 +201,7 @@ from services.gateway.config import (
 from services.gateway.config_validator import CLOUD_PROVIDERS, validate_config
 from services.gateway.deliverable_sections import parse_section_state
 from services.gateway.external_agent import run_external_agent
-from services.gateway.history import get_history, get_long_term_memory, ping_redis, update_history
+from services.gateway.history import get_history, get_long_term_memory, get_redis, ping_redis, update_history
 from services.gateway.intent_engine import engine, is_raven_intent
 from services.gateway.lesson_evidence import render_lesson_hit
 from services.gateway.llm_providers import (
@@ -1355,13 +1356,14 @@ async def clear_history_endpoint(request: Request):
 def health():
     return {"status": "ok", "service": "gateway"}
 
-@app.get("/health/ready")
-async def readiness():
+async def _readiness_snapshot() -> dict[str, Any]:
     """Every service's status, from the list the containers declare (gateway/readiness.py).
 
     No service names live here: the control plane lists the ``sharedllm_*``
     containers and each one's compose labels say how it is checked, so a new
     service appears on the board (and in admin alerts) without editing code.
+    Shared by ``/health/ready`` and the admin health overview so both show
+    exactly the same board.
     """
     from services.gateway import readiness as _readiness
 
@@ -1408,6 +1410,11 @@ async def readiness():
 
     return results
 
+
+@app.get("/health/ready")
+async def readiness():
+    return await _readiness_snapshot()
+
 # --- Documentation Endpoint ---
 _DOCS_BASE_DIR = Path(__file__).parent.parent.parent
 _DOCS_DIR = _DOCS_BASE_DIR / "docs"
@@ -1450,6 +1457,33 @@ async def circuit_breaker_health(request: Request):
     if not creds_data.get("is_admin"):
         raise HTTPException(status_code=403, detail="Admin only")
     return {"breakers": breaker_snapshots()}
+
+
+@app.get("/api/admin/health-overview")
+async def health_overview_dashboard(request: Request):
+    """One admin view: readiness board, failed announcements, parked timers,
+    circuit-breaker states and the newest audit events (gateway/health_overview.py).
+
+    Admin-only: the board and the audit stream are operational/account data,
+    not family-facing. Read-only, and every section degrades to an ``errors``
+    entry instead of failing the whole view.
+    """
+    await _require_admin(request)
+    readiness_snapshot: dict[str, Any] | None = None
+    readiness_error: str | None = None
+    try:
+        readiness_snapshot = await _readiness_snapshot()
+    except Exception as e:
+        readiness_error = f"{type(e).__name__}: {e}"
+    async with shared_http_client() as client:
+        return await health_overview.collect(
+            readiness=readiness_snapshot,
+            readiness_error=readiness_error,
+            client=client,
+            logging_url=LOGGING_SVC,
+            secret=INTERNAL_SECRET or "",
+            redis_getter=get_redis,
+        )
 
 
 @app.get("/api/status/local-ai")

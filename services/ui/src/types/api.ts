@@ -32,6 +32,72 @@ export interface LogEntry {
   context?: Record<string, unknown> | null;
 }
 
+/** The readiness board: the same answer /health/ready gives (gateway/readiness.py). */
+export interface ReadinessBoard {
+  status: string;
+  services: Record<string, string>;
+  service_details?: Record<string, ServiceDetail>;
+  inventory?: { source?: string; error?: string; as_of?: number };
+  config?: {
+    functional?: boolean;
+    degraded?: boolean;
+    critical_failures?: string[];
+    required_failures?: string[];
+    summary?: string;
+  };
+}
+
+/** An announcement whose targets missed it and await the outbox's one retry. */
+export interface FailedAnnouncement {
+  announce_id: string;
+  message: string;
+  user?: string | null;
+  room?: string | null;
+  targets: string[];
+  missed: string[];
+  attempts: number;
+  next_attempt?: string | null;
+  expires_at?: string | null;
+  digest_sent: boolean;
+  emergency_bypass: boolean;
+}
+
+/** A timer automation parked after its dispatch attempt budget ran out. */
+export interface ParkedTimer {
+  id: string;
+  title?: string | null;
+  user_id?: string | null;
+  recurrence?: string | null;
+  attempts: number;
+  max_attempts?: number | null;
+  last_status?: string | null;
+  last_error?: string | null;
+  failed_at?: string | null;
+  expires_at?: string | null;
+}
+
+/** One outbound circuit breaker's state (services/common/circuit_breaker.py). */
+export interface BreakerSnapshot {
+  name: string;
+  state: string;
+  failures: number;
+  fail_max: number;
+  reset_timeout_s: number;
+  retry_after_s: number;
+}
+
+/** The combined admin view (GET /api/admin/health-overview, gateway/health_overview.py). */
+export interface HealthOverview {
+  generated_at: string;
+  readiness: ReadinessBoard | null;
+  failed_announcements: FailedAnnouncement[];
+  parked_timers: ParkedTimer[];
+  breakers: BreakerSnapshot[];
+  audit_events: LogEntry[];
+  /** Per-section failure notes; the view stays usable when one source is down. */
+  errors: Record<string, string>;
+}
+
 export interface Workspace {
   id: string;
   display_name: string;
