@@ -57,7 +57,10 @@ const Sidebar = () => {
   // never to minors or the system account. No names are hardcoded.
   const isCouple = mayUsePrivateChat(user);
   const { hubs } = useIntegrations();
-  const sections = navSectionsFor(isAdmin, navPagesFor(isAdmin, hubs, isCouple));
+  const sections = navSectionsFor(
+    isAdmin,
+    navPagesFor(isAdmin, hubs, { isCouple, accountScope: user?.account_scope, allowedApps: user?.allowed_apps ?? [] }),
+  );
   const { pathname } = useLocation();
   const activeSection = sectionOfPath(sections, pathname);
   // Sections a person folded away stay folded on this device; the one holding

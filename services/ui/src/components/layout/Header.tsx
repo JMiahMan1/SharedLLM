@@ -67,10 +67,14 @@ const Header = () => {
 
   const { hubs } = useIntegrations();
   const isCouple = mayUsePrivateChat(user);
-  const navItems = useMemo<NavItem[]>(() => [
-    ...navPagesFor(!!user?.is_admin, hubs, isCouple).map(({ label, path, keywords }) => ({ label, path, keywords, section: 'Pages' })),
-    ...EXTRA_ITEMS,
-  ], [user?.is_admin, hubs, isCouple]);
+  const accountScope = user?.account_scope;
+  const allowedApps = user?.allowed_apps;
+  const navItems = useMemo<NavItem[]>(() => {
+    const base = navPagesFor(!!user?.is_admin, hubs, { isCouple, accountScope, allowedApps: allowedApps ?? [] }).map(({ label, path, keywords }) => ({ label, path, keywords, section: 'Pages' }));
+    // External accounts only see their allowed apps; admin/family extras would leak household surfaces.
+    if (accountScope === 'external') return base;
+    return [...base, ...EXTRA_ITEMS];
+  }, [user?.is_admin, hubs, isCouple, accountScope, allowedApps]);
 
   const matches = useMemo(() => {
     const q = navQuery.trim().toLowerCase();

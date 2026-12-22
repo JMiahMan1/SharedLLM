@@ -543,6 +543,8 @@ class LoginResponse(BaseModel):
     api_key: str
     username: str
     is_admin: bool
+    account_scope: str = "family"
+    allowed_apps: list[str] = []
 
 class ChangePasswordRequest(BaseModel):
     new_password: str

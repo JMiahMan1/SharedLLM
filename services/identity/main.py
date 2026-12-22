@@ -4850,7 +4850,9 @@ def login(req: LoginRequest, request: Request, session: Session = Depends(get_se
     return LoginResponse(
         api_key=session_key or "",
         username=user.username,
-        is_admin=user.is_admin
+        is_admin=user.is_admin,
+        account_scope=str(getattr(user, "account_scope", "family") or "family"),
+        allowed_apps=_normalize_allowed_apps(getattr(user, "allowed_apps", None)),
     )
 
 _DUMMY_PASSWORD_HASH = "pbkdf2_sha256$" + "00" * 16 + "$" + "00" * 32

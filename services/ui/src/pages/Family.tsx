@@ -10,6 +10,7 @@ import MakeMusic from '../components/family/MakeMusic';
 import SafetyButtons from '../components/family/SafetyButtons';
 import Recipes from './Recipes';
 import { lockedFamilyTabs, useLockedMode } from '../lib/lockedMode';
+import { useAuth } from '../context/AuthContext';
 
 type Tab = 'chat' | 'calls' | 'games' | 'create' | 'announce';
 
@@ -40,16 +41,24 @@ const TABS: Array<{ id: Tab; label: string; icon: typeof MessageCircle }> = [
  */
 export default function Family() {
   const [searchParams, setSearchParams] = useSearchParams();
+  const { user } = useAuth();
+  const isExternal = user?.account_scope === 'external';
+  const allowedApps = Array.isArray(user?.allowed_apps) ? user.allowed_apps : [];
+  const externalGamesOnly = isExternal && allowedApps.includes('games');
+
   // A deep link that names a game (?play=<slug>) without naming a tab still
   // belongs on the games tab; the default below would have dropped it on chat.
-  const tab: Tab = TABS.find((t) => t.id === searchParams.get('tab'))?.id ?? (searchParams.get('play') ? 'games' : 'chat');
+  const requestedTab = TABS.find((t) => t.id === searchParams.get('tab'))?.id;
+  const tab: Tab = requestedTab ?? (searchParams.get('play') || externalGamesOnly ? 'games' : 'chat');
   // Opened from the screen-time lock: only the tabs a parent left open show.
   const locked = useLockedMode();
   const openTabs = locked.active ? lockedFamilyTabs(locked.sections) : null;
-  const tabs = openTabs ? TABS.filter((t) => openTabs.has(t.id)) : TABS;
+  const baseTabs = openTabs ? TABS.filter((t) => openTabs.has(t.id)) : TABS;
+  // External accounts only see the app surfaces they were granted (e.g. Games).
+  const tabs = externalGamesOnly ? baseTabs.filter((t) => t.id === 'games') : baseTabs;
   // A locked mode that hides the requested tab uses the first tab it leaves
   // open. If it leaves none open, no family panel may render.
-  const effectiveTab: Tab | null = openTabs
+  const effectiveTab: Tab | null = (openTabs || externalGamesOnly)
     ? tabs.find((t) => t.id === tab)?.id ?? tabs[0]?.id ?? null
     : tab;
 
@@ -75,8 +84,8 @@ export default function Family() {
           labels never fit, so the row shows icons only - the labels return
           from sm up and the accessible name is the label at every size. */}
       <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 px-1">
-        <h1 className="shrink-0 text-2xl font-bold tracking-tight text-white">Family</h1>
-        <SafetyButtons />
+        <h1 className="shrink-0 text-2xl font-bold tracking-tight text-white">{externalGamesOnly ? 'Games' : 'Family'}</h1>
+        {!isExternal && <SafetyButtons />}
         <div
           className="flex grow justify-end"
         >

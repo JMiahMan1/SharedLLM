@@ -14,8 +14,9 @@ import Nearby from '../plugins/nearby';
 export default function NearbySync() {
   const { token, user } = useAuth();
   const username = user?.username;
+  const isExternal = user?.account_scope === 'external';
   useEffect(() => {
-    if (Capacitor.getPlatform() !== 'android' || !token || !username) return;
+    if (isExternal || Capacitor.getPlatform() !== 'android' || !token || !username) return;
     let cancelled = false;
     api
       .getNearbySettings()
@@ -41,6 +42,6 @@ export default function NearbySync() {
     return () => {
       cancelled = true;
     };
-  }, [token, username]);
+  }, [token, username, isExternal]);
   return null;
 }

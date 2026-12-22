@@ -45,7 +45,7 @@ const BottomNav = () => {
   // A pinned page whose home integration is off is not shown, but stays saved:
   // it comes back when the hub does.
   const { hubs } = useIntegrations();
-  const pages = navPagesFor(isAdmin, hubs, isCouple);
+  const pages = navPagesFor(isAdmin, hubs, { isCouple, accountScope: user?.account_scope, allowedApps: user?.allowed_apps ?? [] });
   const pageByPath = new Map(pages.map((page) => [page.path, page]));
   const pinnedItems = pinnedPaths.flatMap((path): NavPage[] => {
     const page = pageByPath.get(path);
