@@ -248,12 +248,17 @@ async def test_a_fired_timer_puts_a_notice_on_the_phone(monkeypatch):
     assert url.endswith("/api/telemetry/notify")
     assert body["user"] == "sam"
     assert body["title"] == "Timer: Pasta" and body["body"] == "Pasta is done"
-    assert body["once"] == "timer:t1:2026-10-15T18:00:00+00:00"
+    # once key now includes user for personal timers (per-user deduplication)
+    assert body["once"] == "timer:t1:2026-10-15T18:00:00+00:00:sam"
     assert body["category"] == "timers" and body["tag"] == "timer:t1"
     stop, snooze, more = body["actions"]
-    assert (stop["callback"], stop["params"]) == ("timer_stop", {"id": "t1"})
+    # Every button names the ring it answers.
+    ring = "2026-10-15T18:00:00+00:00"
+    assert (stop["callback"], stop["params"]) == ("timer_stop", {"id": "t1", "occurrence": ring})
     assert snooze["callback"] == "timer_snooze" and more["callback"] == "timer_add_minute"
-    assert snooze["params"] == {"title": "Pasta", "type": "timer", "target_device": None}
+    assert snooze["params"] == {
+        "title": "Pasta", "type": "timer", "target_device": None, "again_of": "t1", "occurrence": ring,
+    }
 
 
 async def test_stop_leaves_a_recurring_alarm_scheduled(monkeypatch):
@@ -262,10 +267,10 @@ async def test_stop_leaves_a_recurring_alarm_scheduled(monkeypatch):
 
     _FakeSession.calls, _FakeSession.fail = [], False
     monkeypatch.setattr(http, "get_client", _FakeSession)
-    await notify_timer_done("sam", {"id": "a1", "title": "Wake up", "type": "alarm", "recurrence": "daily"})
+    await notify_timer_done("sam", {"id": "a1", "title": "Wake up", "type": "alarm", "recurrence": "daily", "expires_at": "2026-10-15T18:00:00+00:00"})
     (_, body), = _FakeSession.calls
     assert body["title"] == "Alarm: Wake up" and body["kind"] == "alarm"
-    assert body["actions"][0]["params"] == {}
+    assert body["actions"][0]["params"] == {"id": "a1", "occurrence": "2026-10-15T18:00:00+00:00"}
 
 
 async def test_a_notice_failure_does_not_raise(monkeypatch):

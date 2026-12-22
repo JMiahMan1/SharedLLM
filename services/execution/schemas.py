@@ -734,6 +734,9 @@ class TimerRequest(BaseRequest):
     # add: this alarm's snooze override in minutes (1-120). When unset, snoozing uses the user's
     # default_snooze_minutes from their Identity alarm settings (Identity /api/alarm/settings).
     snooze_minutes: int | None = None
+    # stop/snooze: the occurrence (expires_at ISO-8601 UTC) of the ring to stop/snooze.
+    # Required for recurring alarms so the next occurrence still fires.
+    occurrence: str | None = None
 
 
 class TalkFileRequest(BaseModel):

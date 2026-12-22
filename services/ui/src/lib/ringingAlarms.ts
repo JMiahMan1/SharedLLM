@@ -24,13 +24,20 @@ export interface RingingAlarm {
   scope?: string;
   /** Whose device it is ringing for, when someone set it for another member. */
   targetUser?: string | null;
+  /** The occurrence (expires_at ISO-8601 UTC) this ring was scheduled for. */
+  occurrence?: string | null;
   startedAt: number;
 }
 
 type Listener = () => void;
 
+/** Key is "timer_id:occurrence" so a recurring alarm's next ring is tracked separately. */
 const ringers = new Map<string, RingingAlarm>();
 const listeners = new Set<Listener>();
+
+function ringKey(id: string, occurrence?: string | null): string {
+  return occurrence ? `${id}:${occurrence}` : id;
+}
 
 /** Cached so useSyncExternalStore sees a stable snapshot between changes. */
 let snapshot: RingingAlarm[] = [];
@@ -47,7 +54,7 @@ const emit = () => {
  */
 const chimeLoop = async (): Promise<{
   startLoopingAlarm?: (sound?: string, emoji?: string, title?: string) => void;
-  stopLoopingAlarm?: (id?: string) => void;
+  stopLoopingAlarm?: (id?: string, occurrence?: string | null) => void;
 }> => {
   try {
     const mod = await import('./chime');
@@ -60,11 +67,12 @@ const chimeLoop = async (): Promise<{
   }
 };
 
-const stopNativeOnly = async (id?: string): Promise<void> => {
+const stopNativeOnly = async (id?: string, occurrence?: string | null): Promise<void> => {
   try {
     const { default: ChatNotify } = await import('../plugins/chatNotify');
     if (typeof ChatNotify?.stopAlarm === 'function') {
-      await ChatNotify.stopAlarm(id ? { id } : undefined).catch(() => {});
+      // Pass occurrence if available for native alarm stopping
+      await ChatNotify.stopAlarm(id ? { id, occurrence } : undefined).catch(() => {});
     }
   } catch {
     // Native bridge unavailable (browser); web loop state handled by callers.
@@ -80,15 +88,28 @@ export const subscribeRingingAlarms = (fn: Listener): (() => void) => {
 
 export const listRingingAlarms = (): RingingAlarm[] => snapshot;
 
-export const isRinging = (id: string): boolean => ringers.has(id);
+/** Check if any ring of this timer id is ringing (with optional occurrence filter). */
+export const isRinging = (id: string, occurrence?: string | null): boolean => {
+  if (occurrence) {
+    return ringers.has(ringKey(id, occurrence));
+  }
+  // Without occurrence, match every ring of that id
+  for (const key of ringers.keys()) {
+    if (key.startsWith(`${id}:`) || key === id) {
+      return true;
+    }
+  }
+  return false;
+};
 
 /**
  * Mark an alarm as ringing. The first surface to report an alarm starts the
  * audible loop; reporting one that already rings only keeps the banner in sync.
  */
 export const startRinging = (alarm: Omit<RingingAlarm, 'startedAt'>): void => {
-  const already = ringers.has(alarm.id);
-  ringers.set(alarm.id, { ...alarm, startedAt: Date.now() });
+  const key = ringKey(alarm.id, alarm.occurrence);
+  const already = ringers.has(key);
+  ringers.set(key, { ...alarm, startedAt: Date.now() });
   emit();
   if (!already) {
     void chimeLoop().then((chime) => chime.startLoopingAlarm?.(alarm.sound ?? undefined, alarm.emoji ?? undefined, alarm.title));
@@ -96,20 +117,40 @@ export const startRinging = (alarm: Omit<RingingAlarm, 'startedAt'>): void => {
 };
 
 /** Stop one alarm everywhere; the loop goes quiet when nothing rings any more. */
-export const stopRinging = (id: string): void => {
-  const wasTracked = ringers.delete(id);
-  if (wasTracked) {
-    emit();
-  }
-  if (ringers.size === 0) {
-    // No tracked JS ringers remain: stop web loop and native alarm. This also
-    // covers native-started alarms that were never registered in the JS map.
-    void chimeLoop().then((chime) => chime.stopLoopingAlarm?.(id));
+export const stopRinging = (id: string, occurrence?: string | null): void => {
+  if (occurrence) {
+    // Stop specific occurrence
+    // A ring this page started without knowing its occurrence has the plain id as its key.
+    const tracked = ringers.delete(ringKey(id, occurrence));
+    if (ringers.delete(id) || tracked) {
+      emit();
+    }
   } else {
-    // Other JS ringers remain: keep the shared web loop, but still stop the
-    // native alarm for this specific id (it may be ringing natively).
-    void stopNativeOnly(id);
+    // Stop all occurrences of this timer id
+    let anyDeleted = false;
+    for (const key of ringers.keys()) {
+      if (key.startsWith(`${id}:`) || key === id) {
+        ringers.delete(key);
+        anyDeleted = true;
+      }
+    }
+    if (anyDeleted) {
+      emit();
+    }
   }
+  // Always stop the native alarm for this specific id/occurrence
+  void stopNativeOnly(id, occurrence);
+  if (ringers.size === 0) {
+    // No tracked JS ringers remain: stop web loop and native alarm for this timer.
+    // This also covers native-started alarms that were never registered in the JS map.
+    void chimeLoop().then((chime) => chime.stopLoopingAlarm?.(id, occurrence));
+  }
+  // If other JS ringers remain, the shared web loop continues (handled by stopNativeOnly above)
+};
+
+/** Handle timer_ring_ended signal from the server - stop the specific occurrence. */
+export const handleRingEnded = (timerId: string, occurrence: string): void => {
+  stopRinging(timerId, occurrence);
 };
 
 /** Stop everything (e.g. leaving a page, or a global "stop all" command). */

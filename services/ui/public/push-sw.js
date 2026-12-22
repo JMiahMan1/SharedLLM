@@ -54,6 +54,30 @@ self.addEventListener('push', (event) => {
     if (event.data) payload.body = event.data.text();
   }
   const data = payload.data || {};
+
+  // Handle timer_ring_ended signal: data-only, must not appear as a notification
+  // Must not loop back (no callback action). Just tell clients to stop the specific ring.
+  const kind = payload.kind || data.kind;
+  if (kind === 'timer_ring_ended') {
+    const timerId = data.timer_id;
+    const occurrence = data.occurrence;
+    if (timerId && occurrence) {
+      // Post message to all clients to call handleRingEnded
+      event.waitUntil(
+        self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
+          for (const client of clientList) {
+            client.postMessage({
+              type: 'jarvis-timer-ring-ended',
+              timerId,
+              occurrence,
+            });
+          }
+        })
+      );
+    }
+    return; // Do not show a notification
+  }
+
   const actions = Array.isArray(payload.actions) ? payload.actions.filter((a) => a && typeof a === 'object') : [];
   const options = {
     body: payload.body,
