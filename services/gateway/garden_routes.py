@@ -1111,6 +1111,48 @@ async def garden_delete_pantry_batch(batch_id: str, request: Request):
     return await _call("DELETE", f"/pantry-batches/{seg(batch_id)}", headers=headers)
 
 
+# --------------------------------------------------------------------------- Herbal Batches
+
+
+@router.get("/herbal-batches")
+async def garden_list_herbal_batches(request: Request):
+    headers = await _verified_headers(request)
+    return await _call(
+        "GET",
+        "/herbal-batches",
+        params={k: v for k, v in request.query_params.items() if k in ("herb_key", "include_empty")},
+        headers=headers,
+    )
+
+
+@router.post("/herbal-batches")
+async def garden_create_herbal_batch(request: Request):
+    headers = await _verified_headers(request)
+    body = await _json_body(request)
+    return await _call("POST", "/herbal-batches", json=body, headers=headers)
+
+
+@router.patch("/herbal-batches/{batch_id}")
+async def garden_patch_herbal_batch(batch_id: str, request: Request):
+    headers = await _verified_headers(request)
+    body = await _json_body(request, required=False)
+    return await _call("PATCH", f"/herbal-batches/{seg(batch_id)}", json=body, headers=headers)
+
+
+@router.post("/herbal-batches/{batch_id}/use")
+async def garden_use_herbal_batch(batch_id: str, request: Request):
+    # Every family role may use a herbal batch, children included.
+    headers = await _verified_headers(request)
+    body = await _json_body(request, required=False)
+    return await _call("POST", f"/herbal-batches/{seg(batch_id)}/use", json=body, headers=headers)
+
+
+@router.delete("/herbal-batches/{batch_id}")
+async def garden_delete_herbal_batch(batch_id: str, request: Request):
+    headers = await _verified_headers(request)
+    return await _call("DELETE", f"/herbal-batches/{seg(batch_id)}", headers=headers)
+
+
 # --------------------------------------------------------------------------- assistant: one answer any surface can use (Phase 7)
 
 #: Roles that may add plants from a photo (the same rule as adding one in the UI).

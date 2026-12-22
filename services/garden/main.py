@@ -3668,6 +3668,142 @@ def delete_pantry_batch(
     return JSONResponse(status_code=204, content=None)
 
 
+# --------------------------------------------------------------------------- Herbal Batches
+
+
+@app.get("/herbal-batches")
+def list_herbal_batches(
+    request: Request,
+    herb_key: str | None = Query(None, description="Filter by herb key"),
+    include_empty: bool = Query(False, description="Include batches with nothing left"),
+    session: Session = Depends(get_session),
+):
+    """List stored herbal preparation batches."""
+    _user(request)
+    from services.garden import herbal_guide
+
+    statement = select(herbal_guide.HerbalBatch)
+    if herb_key:
+        statement = statement.where(herbal_guide.HerbalBatch.herb_key == herb_key)
+    if not include_empty:
+        statement = statement.where(herbal_guide.HerbalBatch.qty_remaining > 0)
+    batches = session.exec(statement).all()
+    return [herbal_guide.HerbalBatchOut.model_validate(b).model_dump() for b in batches]
+
+
+@app.post("/herbal-batches", status_code=201)
+def create_herbal_batch(
+    body: herbal_guide.HerbalBatchIn,
+    request: Request,
+    session: Session = Depends(get_session),
+):
+    """Log a herbal preparation batch (adults and admins)."""
+    _user(request)
+    _require_admin_or_adult(request)
+    from services.garden import herbal_guide
+    from services.garden.models import utcnow
+
+    batch_date = body.batch_date or _today_iso()
+    _validate_iso_date("batch_date", batch_date)
+    use_by = body.use_by_date
+    if use_by:
+        _validate_iso_date("use_by_date", use_by)
+    qty_remaining = body.qty_initial if body.qty_remaining is None else body.qty_remaining
+    row = herbal_guide.HerbalBatch(
+        herb_key=body.herb_key or "",
+        label=body.label,
+        method=body.method,
+        batch_date=batch_date,
+        qty_initial=body.qty_initial,
+        qty_remaining=qty_remaining,
+        unit=body.unit,
+        storage_location=body.storage_location,
+        use_by_date=use_by,
+        notes=body.notes,
+    )
+    session.add(row)
+    session.commit()
+    session.refresh(row)
+    return herbal_guide.HerbalBatchOut.model_validate(row).model_dump()
+
+
+@app.patch("/herbal-batches/{batch_id}")
+def patch_herbal_batch(
+    batch_id: str,
+    body: herbal_guide.HerbalBatchPatch,
+    request: Request,
+    session: Session = Depends(get_session),
+):
+    """Edit a herbal batch (adults and admins)."""
+    _user(request)
+    _require_admin_or_adult(request)
+    from services.garden import herbal_guide
+    from services.garden.models import utcnow
+
+    row = session.get(herbal_guide.HerbalBatch, batch_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Herbal batch not found")
+    fields = body.model_dump(exclude_unset=True)
+    if fields.get("batch_date"):
+        _validate_iso_date("batch_date", fields["batch_date"])
+    if fields.get("use_by_date"):
+        _validate_iso_date("use_by_date", fields["use_by_date"])
+    for key, value in fields.items():
+        if key == "qty_remaining" and value is None:
+            continue
+        setattr(row, key, value)
+    if row.qty_remaining > row.qty_initial:
+        row.qty_initial = row.qty_remaining
+    row.updated_at = utcnow()
+    session.commit()
+    session.refresh(row)
+    return herbal_guide.HerbalBatchOut.model_validate(row).model_dump()
+
+
+@app.post("/herbal-batches/{batch_id}/use")
+def use_herbal_batch(
+    batch_id: str,
+    request: Request,
+    body: herbal_guide.HerbalBatchUseIn | None = None,
+    session: Session = Depends(get_session),
+):
+    """Use some of a herbal batch (every family role, children included)."""
+    _user(request)
+    from services.garden import herbal_guide
+    from services.garden.models import utcnow
+
+    row = session.get(herbal_guide.HerbalBatch, batch_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Herbal batch not found")
+    used = body.qty_used if body is not None else 1.0
+    row.qty_remaining = max(0.0, round(row.qty_remaining - used, 3))
+    row.updated_at = utcnow()
+    session.commit()
+    session.refresh(row)
+    data = herbal_guide.HerbalBatchOut.model_validate(row).model_dump()
+    data["used_by"] = _user(request)
+    data["qty_used"] = used
+    return data
+
+
+@app.delete("/herbal-batches/{batch_id}", status_code=204)
+def delete_herbal_batch(
+    batch_id: str,
+    request: Request,
+    session: Session = Depends(get_session),
+):
+    """Delete a herbal batch (adults and admins)."""
+    _user(request)
+    _require_admin_or_adult(request)
+    from services.garden import herbal_guide
+
+    row = session.get(herbal_guide.HerbalBatch, batch_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Herbal batch not found")
+    session.delete(row)
+    session.commit()
+    return JSONResponse(status_code=204, content=None)
+
 
 # --------------------------------------------------------------------------- Phase 7: photos, journal & name resolution
 

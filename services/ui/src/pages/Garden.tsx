@@ -22,7 +22,7 @@ import { invalidateGarden } from '../lib/gardenInvalidate';
 import { PhotoInput, PhotoJournalPanel, PlantDoctorModal } from '../components/garden/PhotoJournalPanel';
 import { HomeHubBindingPanel } from '../components/garden/HomeHubBindingPanel';
 import { TagScanCard } from '../components/garden/TagScanCard';
-import type { GardenPlant, GardenTodayTask, GardenTodaySummary, GardenSpecies, GardenLocation, GardenWeatherSummary, GardenCustomSpeciesIn, GardenSkylightOptions, HarvestLogIn, HarvestReadyItem, GardenIdentifyResult } from '../types/api';
+import type { GardenPlant, GardenTodayTask, GardenTodaySummary, GardenSpecies, GardenLocation, GardenWeatherSummary, GardenCustomSpeciesIn, GardenSkylightOptions, HarvestLogIn, HarvestReadyItem, GardenIdentifyResult, HerbalBatch, HerbalBatchIn, HerbalBatchPatch, HerbalBatchUseIn } from '../types/api';
 
 /* ========================= Garden Page ========================= */
 
@@ -32,7 +32,7 @@ export default function Garden() {
   const isParent = Boolean(user?.is_admin || user?.family_role === 'mother' || user?.family_role === 'father');
   // Adults and admins log and edit pantry batches; everyone may take one out.
   const isAdult = Boolean(user?.is_admin || ['mother', 'father', 'adult_child'].includes(user?.family_role ?? ''));
-  const [tab, setTab] = useState<'today' | 'plants' | 'planner' | 'pantry'>('today');
+  const [tab, setTab] = useState<'today' | 'plants' | 'planner' | 'pantry' | 'herbal'>('today');
   const [mineOnly, setMineOnly] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [digestOpen, setDigestOpen] = useState(false);
@@ -162,7 +162,18 @@ export default function Garden() {
             >
               <ShoppingCart size={16} /> Pantry
             </button>
-            {tab !== 'planner' && tab !== 'pantry' && (
+            <button
+              type="button"
+              onClick={() => setTab('herbal')}
+              className={`inline-flex items-center gap-1.5 px-4 py-2 min-h-11 rounded-lg text-sm font-medium transition-all shrink-0 ${
+                tab === 'herbal'
+                  ? 'bg-purple-600 text-white shadow-lg shadow-purple-500/20'
+                  : 'bg-white/5 text-slate-300 hover:bg-white/10'
+              }`}
+            >
+              <Leaf size={16} className="text-green-400" /> Herbal
+            </button>
+            {tab !== 'planner' && tab !== 'pantry' && tab !== 'herbal' && (
               <div className="inline-flex items-center shrink-0 border border-white/10 rounded-lg overflow-hidden">
                 <button
                   type="button"
@@ -223,12 +234,14 @@ export default function Garden() {
           <PlantsTab plants={plants} locations={locations} mineOnly={mineOnly} currentUser={user?.username ?? ''} />
         ) : tab === 'planner' ? (
           <PlannerTab locations={locations} canEdit={isParent} />
-        ) : (
+        ) : tab === 'pantry' ? (
           <PantryTab
             canEdit={isAdult}
             onAddSupplies={setPantrySupplies}
             onOpenRecipes={() => navigate('/recipes')}
           />
+        ) : (
+          <HerbalTab canEdit={isAdult} />
         )}
 
         <AddPlantModal
@@ -2656,6 +2669,338 @@ function AddPlantModal({
           </div>
         </div>
       </div>
+    </div>
+  );
+}
+
+/* ========================= Herbal Tab ========================= */
+
+function HerbalTab({ canEdit }: { canEdit: boolean }) {
+  const queryClient = useQueryClient();
+
+  const batchesQuery = useQuery({
+    queryKey: ['garden-herbal-batches'],
+    queryFn: () => api.gardenListHerbalBatches(),
+    staleTime: 60_000,
+  });
+
+  const createMutation = useMutation({
+    mutationFn: (body: HerbalBatchIn) => api.gardenCreateHerbalBatch(body),
+    onSuccess: () => {
+      invalidateGarden(queryClient, { path: '/herbal-batches' });
+      toast.success('Herbal batch created');
+    },
+    onError: () => toast.error('Failed to create herbal batch'),
+  });
+
+  const patchMutation = useMutation({
+    mutationFn: ({ batchId, body }: { batchId: string; body: HerbalBatchPatch }) =>
+      api.gardenPatchHerbalBatch(batchId, body),
+    onSuccess: () => {
+      invalidateGarden(queryClient, { path: '/herbal-batches' });
+      toast.success('Herbal batch updated');
+    },
+    onError: () => toast.error('Failed to update herbal batch'),
+  });
+
+  const useMutation = useMutation({
+    mutationFn: ({ batchId, qtyUsed }: { batchId: string; qtyUsed: number }) =>
+      api.gardenUseHerbalBatch(batchId, qtyUsed),
+    onSuccess: () => {
+      invalidateGarden(queryClient, { path: '/herbal-batches' });
+      toast.success('Batch used');
+    },
+    onError: () => toast.error('Failed to use batch'),
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: (batchId: string) => api.gardenDeleteHerbalBatch(batchId),
+    onSuccess: () => {
+      invalidateGarden(queryClient, { path: '/herbal-batches' });
+      toast.success('Herbal batch deleted');
+    },
+    onError: () => toast.error('Failed to delete herbal batch'),
+  });
+
+  const batches = batchesQuery.data ?? [];
+  const [addOpen, setAddOpen] = useState(false);
+  const [editBatch, setEditBatch] = useState<HerbalBatch | null>(null);
+
+  const methods = ['tea', 'tincture', 'syrup', 'infused_oil', 'salve', 'oxymel', 'glycerite'];
+
+  const handleCreate = (body: HerbalBatchIn) => {
+    createMutation.mutate(body);
+    setAddOpen(false);
+  };
+
+  const handlePatch = (body: HerbalBatchPatch) => {
+    if (!editBatch) return;
+    patchMutation.mutate({ batchId: editBatch.id, body });
+    setEditBatch(null);
+  };
+
+  const handleUse = (batchId: string, qtyUsed = 1) => {
+    useMutation.mutate({ batchId, qtyUsed });
+  };
+
+  const handleDelete = (batchId: string) => {
+    if (window.confirm('Delete this herbal batch?')) {
+      deleteMutation.mutate(batchId);
+    }
+  };
+
+  if (batchesQuery.isLoading) {
+    return <div className="text-slate-400 text-center py-8">Loading herbal batches...</div>;
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between">
+        <h2 className="text-xl font-semibold text-white">Herbal Batches</h2>
+        {canEdit && (
+          <button
+            type="button"
+            onClick={() => setAddOpen(true)}
+            className="inline-flex items-center gap-2 px-4 py-2 min-h-11 bg-purple-600 hover:bg-purple-500 text-white rounded-xl text-sm font-medium transition-colors"
+          >
+            <Plus size={16} /> Add Batch
+          </button>
+        )}
+      </div>
+
+      {batches.length === 0 ? (
+        <div className="text-center py-12 bg-white/5 border border-white/10 rounded-xl">
+          <Leaf size={48} className="mx-auto text-slate-500 mb-4" />
+          <p className="text-slate-400">No herbal batches yet</p>
+          <p className="text-xs text-slate-500 mt-1">
+            Track your dried herbs, teas, tinctures, salves, and other preparations.
+          </p>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {batches.map((batch) => (
+            <div
+              key={batch.id}
+              className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3 rounded-xl bg-white/5 border border-white/10"
+            >
+              <div className="flex-1 min-w-0">
+                <div className="flex flex-wrap items-center gap-2 mb-1">
+                  <span className="font-semibold text-white">{batch.label}</span>
+                  <span className="px-2 py-0.5 text-xs rounded bg-green-500/20 text-green-300 border border-green-500/30">
+                    {batch.method.replace('_', ' ')}
+                  </span>
+                  {batch.herb_key && (
+                    <span className="text-xs text-slate-400">({batch.herb_key})</span>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-400">
+                  <span>{batch.qty_remaining.toFixed(2)} / {batch.qty_initial.toFixed(2)} {batch.unit}</span>
+                  {batch.storage_location && <span>| {batch.storage_location}</span>}
+                  {batch.use_by_date && (
+                    <span className={new Date(batch.use_by_date) < new Date() ? 'text-amber-400' : ''}>
+                      Use by: {batch.use_by_date}
+                    </span>
+                  )}
+                  {batch.batch_date && <span>Made: {batch.batch_date}</span>}
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                {canEdit && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => handleUse(batch.id, 1)}
+                      disabled={batch.qty_remaining <= 0}
+                      className="px-3 py-1.5 min-h-10 text-xs font-medium rounded-lg bg-green-600/20 text-green-300 hover:bg-green-600/30 border border-green-600/30 disabled:opacity-50"
+                    >
+                      Use 1
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditBatch(batch)}
+                      className="px-3 py-1.5 min-h-10 text-xs font-medium rounded-lg bg-white/5 text-slate-300 hover:bg-white/10 border border-white/10"
+                    >
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDelete(batch.id)}
+                      className="px-3 py-1.5 min-h-10 text-xs font-medium rounded-lg bg-red-600/20 text-red-300 hover:bg-red-600/30 border border-red-600/30"
+                    >
+                      Delete
+                    </button>
+                  </>
+                )}
+                {!canEdit && batch.qty_remaining > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => handleUse(batch.id, 1)}
+                    className="px-3 py-1.5 min-h-10 text-xs font-medium rounded-lg bg-green-600/20 text-green-300 hover:bg-green-600/30 border border-green-600/30"
+                  >
+                    Use 1
+                  </button>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Add Batch Modal */}
+      {addOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+          <div className="w-full max-w-md bg-slate-900 rounded-2xl border border-white/10 p-6 shadow-2xl">
+            <h3 className="text-lg font-semibold text-white mb-4">Add Herbal Batch</h3>
+            <div className="space-y-3">
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">Herb Key (from catalog)</label>
+                <input
+                  type="text"
+                  placeholder="e.g., chamomile, lavender, peppermint"
+                  className="w-full px-3 py-2 bg-white/5 border border-white/10 rounded-lg text-white focus:outline-none focus:ring-2 focus:ring-purple-500"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">Label</label>
+                <input
+                  type="text"
+                  placeholder="e.g., Chamomile tea batch #1"
+                  className="w-full px-3 py-2 bg-white/5 border border-white/10 rounded-lg text-white focus:outline-none focus:ring-2 focus:ring-purple-500"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">Method</label>
+                <select
+                  className="w-full px-3 py-2 bg-white/5 border border-white/10 rounded-lg text-white focus:outline-none focus:ring-2 focus:ring-purple-500"
+                >
+                  {methods.map((m) => (
+                    <option key={m} value={m}>
+                      {m.replace('_', ' ')}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">Batch Date (YYYY-MM-DD)</label>
+                <input
+                  type="date"
+                  className="w-full px-3 py-2 bg-white/5 border border-white/10 rounded-lg text-white focus:outline-none focus:ring-2 focus:ring-purple-500"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">Quantity</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  className="w-full px-3 py-2 bg-white/5 border border-white/10 rounded-lg text-white focus:outline-none focus:ring-2 focus:ring-purple-500"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">Unit</label>
+                <input
+                  type="text"
+                  placeholder="cups, ml, oz, jars, tins, bottles"
+                  className="w-full px-3 py-2 bg-white/5 border border-white/10 rounded-lg text-white focus:outline-none focus:ring-2 focus:ring-purple-500"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">Storage Location (optional)</label>
+                <input
+                  type="text"
+                  placeholder="e.g., Pantry shelf A"
+                  className="w-full px-3 py-2 bg-white/5 border border-white/10 rounded-lg text-white focus:outline-none focus:ring-2 focus:ring-purple-500"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">Use By Date (optional)</label>
+                <input
+                  type="date"
+                  className="w-full px-3 py-2 bg-white/5 border border-white/10 rounded-lg text-white focus:outline-none focus:ring-2 focus:ring-purple-500"
+                />
+              </div>
+            </div>
+            <div className="mt-6 flex gap-3">
+              <button
+                type="button"
+                onClick={() => setAddOpen(false)}
+                className="flex-1 px-4 py-2.5 min-h-11 rounded-lg bg-white/5 text-slate-300 hover:bg-white/10 border border-white/10"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  // For now just close - need proper form handling
+                  setAddOpen(false);
+                  toast.info('Form submission not fully implemented yet');
+                }}
+                disabled={createMutation.isPending}
+                className="flex-1 px-4 py-2.5 min-h-11 rounded-lg bg-purple-600 text-white hover:bg-purple-500 disabled:opacity-50"
+              >
+                {createMutation.isPending ? 'Creating...' : 'Add Batch'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Batch Modal */}
+      {editBatch && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+          <div className="w-full max-w-md bg-slate-900 rounded-2xl border border-white/10 p-6 shadow-2xl">
+            <h3 className="text-lg font-semibold text-white mb-4">Edit Herbal Batch</h3>
+            <div className="space-y-3">
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">Label</label>
+                <input
+                  type="text"
+                  defaultValue={editBatch.label}
+                  className="w-full px-3 py-2 bg-white/5 border border-white/10 rounded-lg text-white focus:outline-none focus:ring-2 focus:ring-purple-500"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">Quantity Remaining</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  defaultValue={editBatch.qty_remaining}
+                  className="w-full px-3 py-2 bg-white/5 border border-white/10 rounded-lg text-white focus:outline-none focus:ring-2 focus:ring-purple-500"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">Storage Location</label>
+                <input
+                  type="text"
+                  defaultValue={editBatch.storage_location ?? ''}
+                  className="w-full px-3 py-2 bg-white/5 border border-white/10 rounded-lg text-white focus:outline-none focus:ring-2 focus:ring-purple-500"
+                />
+              </div>
+            </div>
+            <div className="mt-6 flex gap-3">
+              <button
+                type="button"
+                onClick={() => setEditBatch(null)}
+                className="flex-1 px-4 py-2.5 min-h-11 rounded-lg bg-white/5 text-slate-300 hover:bg-white/10 border border-white/10"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setEditBatch(null);
+                  toast.info('Form submission not fully implemented yet');
+                }}
+                disabled={patchMutation.isPending}
+                className="flex-1 px-4 py-2.5 min-h-11 rounded-lg bg-purple-600 text-white hover:bg-purple-500 disabled:opacity-50"
+              >
+                {patchMutation.isPending ? 'Saving...' : 'Save Changes'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

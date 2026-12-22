@@ -3933,6 +3933,33 @@ export const api = {
     await apiClient.delete(`/api/garden/pantry-batches/${encodeURIComponent(batchId)}`);
   },
 
+  // --- Herbal Batches ---
+
+  async gardenListHerbalBatches(params?: { herb_key?: string | null; include_empty?: boolean }): Promise<HerbalBatch[]> {
+    const resp = await apiClient.get('/api/garden/herbal-batches', { params });
+    return resp.data;
+  },
+
+  async gardenCreateHerbalBatch(body: HerbalBatchIn): Promise<HerbalBatch> {
+    const resp = await apiClient.post('/api/garden/herbal-batches', body);
+    return resp.data;
+  },
+
+  async gardenPatchHerbalBatch(batchId: string, body: HerbalBatchPatch): Promise<HerbalBatch> {
+    const resp = await apiClient.patch(`/api/garden/herbal-batches/${encodeURIComponent(batchId)}`, body);
+    return resp.data;
+  },
+
+  /** Use some of a herbal batch. Every family role may do this. */
+  async gardenUseHerbalBatch(batchId: string, qtyUsed = 1): Promise<HerbalBatch> {
+    const resp = await apiClient.post(`/api/garden/herbal-batches/${encodeURIComponent(batchId)}/use`, { qty_used: qtyUsed });
+    return resp.data;
+  },
+
+  async gardenDeleteHerbalBatch(batchId: string): Promise<void> {
+    await apiClient.delete(`/api/garden/herbal-batches/${encodeURIComponent(batchId)}`);
+  },
+
   // --- Photos, Plant ID & Plant Doctor (Phase 7) ----------------
 
   /** Snap-to-add: identify a plant or seed packet; nothing is created. */
