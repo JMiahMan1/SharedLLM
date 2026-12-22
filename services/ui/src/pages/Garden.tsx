@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
   Plus, Sun, Droplets, Leaf, X, ChevronRight,
   ShieldAlert, RotateCw, Flower, User, Zap, Settings, Search,
-  Scissors, ShoppingCart, HeartPulse,
+  Scissors, ShoppingCart, HeartPulse, ChefHat,
 } from 'lucide-react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'react-hot-toast';
@@ -18,6 +18,7 @@ import {
   BedGridEditor, DualSizingPanel, PlansPanel, TimelinePanel, YardMapPanel, ZoneFrostPanel,
 } from '../components/garden/PlannerPanels';
 import { PantryTab } from '../components/garden/PantryPanels';
+import { PreservationToolsPanel } from '../components/garden/PreservationToolsPanel';
 import { invalidateGarden } from '../lib/gardenInvalidate';
 import { PhotoInput, PhotoJournalPanel, PlantDoctorModal } from '../components/garden/PhotoJournalPanel';
 import { HomeHubBindingPanel } from '../components/garden/HomeHubBindingPanel';
@@ -32,7 +33,7 @@ export default function Garden() {
   const isParent = Boolean(user?.is_admin || user?.family_role === 'mother' || user?.family_role === 'father');
   // Adults and admins log and edit pantry batches; everyone may take one out.
   const isAdult = Boolean(user?.is_admin || ['mother', 'father', 'adult_child'].includes(user?.family_role ?? ''));
-  const [tab, setTab] = useState<'today' | 'plants' | 'planner' | 'pantry'>('today');
+  const [tab, setTab] = useState<'today' | 'plants' | 'planner' | 'pantry' | 'preservation'>('today');
   const [mineOnly, setMineOnly] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [digestOpen, setDigestOpen] = useState(false);
@@ -162,7 +163,18 @@ export default function Garden() {
             >
               <ShoppingCart size={16} /> Pantry
             </button>
-            {tab !== 'planner' && tab !== 'pantry' && (
+            <button
+              type="button"
+              onClick={() => setTab('preservation')}
+              className={`inline-flex items-center gap-1.5 px-4 py-2 min-h-11 rounded-lg text-sm font-medium transition-all shrink-0 ${
+                tab === 'preservation'
+                  ? 'bg-purple-600 text-white shadow-lg shadow-purple-500/20'
+                  : 'bg-white/5 text-slate-300 hover:bg-white/10'
+              }`}
+            >
+              <ChefHat size={16} /> Preservation
+            </button>
+            {tab !== 'planner' && tab !== 'pantry' && tab !== 'preservation' && (
               <div className="inline-flex items-center shrink-0 border border-white/10 rounded-lg overflow-hidden">
                 <button
                   type="button"
@@ -223,6 +235,8 @@ export default function Garden() {
           <PlantsTab plants={plants} locations={locations} mineOnly={mineOnly} currentUser={user?.username ?? ''} />
         ) : tab === 'planner' ? (
           <PlannerTab locations={locations} canEdit={isParent} />
+        ) : tab === 'preservation' ? (
+          <PreservationToolsPanel onAddSupplies={setPantrySupplies} />
         ) : (
           <PantryTab
             canEdit={isAdult}
