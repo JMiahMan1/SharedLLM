@@ -239,7 +239,7 @@ def build_router(
         """A grown member sets their own; a minor's parents set the minor's reading level."""
         subject = _subject(session, username)
         if _is_minor(subject):
-            if caller.username != subject.username or not _may_manage_reading_level(caller, subject):
+            if not _may_manage_reading_level(caller, subject):
                 raise HTTPException(status_code=403, detail="Only this child's parents can change this reading level")
         elif caller.username != subject.username:
             raise HTTPException(status_code=403, detail="Grown members set this themselves")
