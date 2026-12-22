@@ -2,6 +2,7 @@ import { test, expect as baseExpect, type Locator, type Page, type Route, type T
 import { mockHome, type HomeMocks } from '../fixtures/homeMocks';
 import { mockHealth } from '../fixtures/healthMocks';
 import { mockBible } from '../fixtures/bibleMocks';
+import { mockBelovedShell } from '../fixtures/belovedMocks';
 import { mockFamilyPages, CONVERSATIONS } from '../fixtures/familyPagesMocks';
 import { screenFindings, settle, shot, quietHotReload } from '../fixtures/pageAudit';
 import {
@@ -155,7 +156,7 @@ async function chat(picture?: Buffer): Promise<{ server: Server; key: CryptoKey 
   const kdf = { salt: toBase64(randomBytes(16)), iterations: PBKDF2_ITERATIONS };
   const key = await deriveKey(PASSWORD, kdf);
   const server: Server = {
-    chats: [{ token: TOKEN, members: ['parent', 'robin'], partner: 'robin', partner_name: 'Robin', created_by: 'robin', created_at: SEC - 86400, version: 1,
+    chats: [{ token: TOKEN, beloved: true, members: ['parent', 'robin'], partner: 'robin', partner_name: 'Robin', created_by: 'robin', created_at: SEC - 86400, version: 1,
       kdf: { name: 'PBKDF2-SHA256', ...kdf }, verifier: await makeVerifier(key) }],
     messages: [{ id: 1, token: TOKEN, actor_type: 'users', actor_id: 'robin', actor_display_name: 'Robin', timestamp: SEC - 900, message_type: 'comment',
       message: await sealMessage(key, { t: 'text', text: 'Show me the garden' }) }],
@@ -180,20 +181,22 @@ async function chat(picture?: Buffer): Promise<{ server: Server; key: CryptoKey 
   return { server, key };
 }
 
-async function open(page: Page, server: Server): Promise<Run> {
+async function open(page: Page, server: Server, path: '/beloved?section=chat' | '/family' = '/beloved?section=chat'): Promise<Run> {
   await quietHotReload(page);
   const mocks = await mockHome(page, 'admin');
   await mockHealth(page);
   await mockBible(page);
   await mockFamilyPages(page);
   await serve(page, server);
+  await mockBelovedShell(page, TOKEN);
   const run: Run = { mocks, errors: [], found: [] };
   page.on('pageerror', (e) => run.errors.push(e.message));
   page.on('console', (m) => {
     if (m.type() === 'error' && /React UI error|Uncaught|is not a function|Cannot read prop/.test(m.text())) run.errors.push(m.text().slice(0, 400));
   });
-  await page.goto('/family');
-  await expect(page.getByText('Camping trip planning').first()).toBeVisible();
+  // Private chat is now at /beloved (the couple's standalone page), not inside Family.
+  await page.goto(path);
+  if (path !== '/family') await expect(page.getByTestId('private-lock')).toBeVisible();
   return run;
 }
 
@@ -210,7 +213,7 @@ function done(run: Run) {
 }
 
 async function unlock(page: Page): Promise<void> {
-  await page.getByRole('button', { name: /Private chat/ }).first().click();
+  // At /beloved, the lock screen is shown directly.
   await page.getByTestId('private-password').fill(PASSWORD);
   await page.getByTestId('private-unlock').click();
   await expect(page.getByTestId('private-feed').getByText('Show me the garden')).toBeVisible();
@@ -452,7 +455,7 @@ test.describe('the photo editor everywhere a picture is chosen', () => {
 
   test('a family chat: the photo picker opens the editor and only the edited picture is sent', async ({ page }, info) => {
     const { server } = await chat();
-    const run = await open(page, server);
+    const run = await open(page, server, '/family');
     const png = await drawnPng(page);
     await page.getByRole('list', { name: 'Conversations' }).getByText('Camping trip planning').first().click();
     await page.getByRole('button', { name: 'More options' }).click();
@@ -553,7 +556,7 @@ test.describe('the photo editor everywhere a picture is chosen', () => {
 
   test('clear of the Android bars in a family chat tray, with 3-button nav and large text', async ({ page }, info) => {
     const { server } = await chat();
-    const run = await open(page, server);
+    const run = await open(page, server, '/family');
     const png = await drawnPng(page);
     const STATUS_BAR = 32;
     const NAV_BAR = 48;

@@ -285,7 +285,8 @@ export default function BelovedPage({
             <button
               key={id}
               type="button"
-              onClick={() => setTab(id)}
+              // Opened on top of the chat, there is no Chat tab to show: the chat is underneath.
+              onClick={() => (id === 'chat' && !renderChat ? onClose() : setTab(id))}
               aria-current={on ? 'page' : undefined}
               data-testid={`beloved-tab-${id}`}
               className={`flex min-h-12 min-w-0 flex-col items-center justify-center gap-1 rounded-2xl px-1 py-1 text-xs font-semibold transition-colors ${

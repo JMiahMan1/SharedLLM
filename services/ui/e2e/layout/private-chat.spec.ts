@@ -2,6 +2,7 @@ import { test, expect as baseExpect, type Locator, type Page, type Route, type T
 import { mockHome, type HomeMocks } from '../fixtures/homeMocks';
 import { mockHealth } from '../fixtures/healthMocks';
 import { mockBible } from '../fixtures/bibleMocks';
+import { mockBelovedShell } from '../fixtures/belovedMocks';
 import { mockFamilyPages, CONVERSATIONS } from '../fixtures/familyPagesMocks';
 import { screenFindings, settle, shot, quietHotReload, type Allowed } from '../fixtures/pageAudit';
 import JSZip from 'jszip';
@@ -83,7 +84,7 @@ async function serve(page: Page, server: Server): Promise<void> {
     if (p === '/api/private-chat/chats' && req.method() === 'POST') {
       const body = req.postDataJSON() as Record<string, unknown>;
       server.created.push(body);
-      const chat = { token: TOKEN, members: ['parent', 'robin'], partner: 'robin', partner_name: 'Robin', created_by: 'parent',
+      const chat = { token: TOKEN, beloved: true, members: ['parent', 'robin'], partner: 'robin', partner_name: 'Robin', created_by: 'parent',
         created_at: SEC, version: 2, kdf: { name: 'PBKDF2-SHA256', ...(body.kdf as object) }, wrapped_key: body.wrapped_key, verifier: body.verifier };
       server.chats.push(chat);
       return route.fulfill({ json: chat });
@@ -271,7 +272,7 @@ async function v1Chat(password: string): Promise<{ key: CryptoKey; salt: string;
 async function v1Server(): Promise<{ server: Server; key: CryptoKey }> {
   const secrets = await v1Chat(PASSWORD);
   const server: Server = {
-    chats: [{ token: TOKEN, members: ['parent', 'robin'], partner: 'robin', partner_name: 'Robin', created_by: 'robin', created_at: SEC - 86400,
+    chats: [{ token: TOKEN, beloved: true, members: ['parent', 'robin'], partner: 'robin', partner_name: 'Robin', created_by: 'robin', created_at: SEC - 86400,
       version: 1, kdf: { name: 'PBKDF2-SHA256', salt: secrets.salt, iterations: secrets.iterations }, verifier: secrets.verifier }],
     messages: [{ id: 1, token: TOKEN, actor_type: 'users', actor_id: 'robin', actor_display_name: 'Robin', timestamp: SEC - 600,
       message_type: 'comment', message: await sealMessage(secrets.key, { t: 'text', text: 'Sent before any change' }) }],
@@ -339,23 +340,17 @@ async function open(page: Page, server: Server): Promise<Run> {
   await mockBible(page);
   await mockFamilyPages(page);
   await serve(page, server);
+  await mockBelovedShell(page, TOKEN);
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => {
     if (m.type() === 'error' && /React UI error|Uncaught|is not a function|Cannot read prop/.test(m.text())) errors.push(m.text().slice(0, 400));
   });
-  await page.goto('/family');
-  await expect(page.getByText('Camping trip planning').first()).toBeVisible();
+  // Private chat is now at /beloved (the couple's standalone page), not inside Family.
+  await page.goto('/beloved?section=chat');
+  // With no chat yet the page offers to make one instead.
+  await expect(page.getByTestId(server.chats.length ? 'private-lock' : 'new-private-chat')).toBeVisible();
   return { mocks, errors, found: [] };
-}
-
-/** The open thread is full screen below lg, but still inside the panel it covers: measure it against the screen, not the panel. */
-async function overPanel(page: Page, where: RegExp): Promise<Allowed[]> {
-  const fixed = await page.getByTestId('chat-thread').evaluate((el) => getComputedStyle(el).position === 'fixed');
-  if (!fixed) return [];
-  const panel = (await page.getByTestId('chat-panel').boundingBox())!;
-  const edges = `outside ${Math.round(panel.x)}..${Math.round(panel.x + panel.width)})`;
-  return [{ where, finding: new RegExp(`outside its card: .* ${edges.replace(/[.)]/g, '\\$&')}$`), why: 'the full-screen thread measured against the panel it covers' }];
 }
 
 async function check(page: Page, info: TestInfo, run: Run, where: string, scope: Locator, allowed: Allowed[] = []): Promise<void> {
@@ -384,8 +379,6 @@ test.describe('private chat on every form factor', () => {
     const server: Server = { chats: [], messages: [], blobs: {}, posted: [], created: [], nudges: 0 };
     const run = await open(page, server);
 
-    await page.getByTestId('chat-new').click();
-    await page.getByTestId('new-private-chat-open').click();
     const sheet = page.getByTestId('new-private-chat');
     await expect(sheet).toBeVisible();
     await check(page, info, run, 'private create', page.getByRole('dialog').last());
@@ -413,14 +406,14 @@ test.describe('private chat on every form factor', () => {
     expect(server.posted[0]).toContain('```jarvis-envelope');
     expect(server.posted[0]).not.toContain('Date night');
     expect(server.talk ?? []).toEqual([]);
-    await check(page, info, run, 'private new chat', page.getByTestId('chat-thread'), await overPanel(page, /^private new chat$/));
+    await check(page, info, run, 'private new chat', page.getByTestId('private-chat'));
 
     await page.getByTestId('private-lock-now').click();
     await expect(page.getByTestId('private-lock')).toBeVisible();
     done(run);
   });
 
-  test('open one: list, lock screen, wrong password, unlocked with a photo and Nudge, viewer, lock on background', async ({ page }, info) => {
+  test('open one: lock screen, wrong password, unlocked with a photo and Nudge, viewer, lock on background', async ({ page }, info) => {
     const secrets = await v1Chat(PASSWORD);
     const sealedPhoto = await encryptBytes(secrets.key, new Uint8Array(PNG));
     const blobId = 'ab'.repeat(16);
@@ -429,7 +422,7 @@ test.describe('private chat on every form factor', () => {
       message: await sealMessage(secrets.key, { t: 'text', text }),
     });
     const server: Server = {
-      chats: [{ token: TOKEN, members: ['parent', 'robin'], partner: 'robin', partner_name: 'Robin', created_by: 'robin',
+      chats: [{ token: TOKEN, beloved: true, members: ['parent', 'robin'], partner: 'robin', partner_name: 'Robin', created_by: 'robin',
         created_at: SEC - 86400, kdf: { name: 'PBKDF2-SHA256', salt: secrets.salt, iterations: secrets.iterations }, verifier: secrets.verifier }],
       messages: [
         await message(1, 'robin', 'Robin', 'Thank you for this morning. A long note so the bubble wraps on a small phone and stays inside it.', 3600),
@@ -442,22 +435,16 @@ test.describe('private chat on every form factor', () => {
     };
     const run = await open(page, server);
 
-    // The list: a lock, and never a preview.
-    await expect(page.getByTestId(`private-lock-${TOKEN}`)).toBeVisible();
-    const row = page.getByRole('button', { name: /Private chat/ }).first();
-    await expect(row).toContainText('Encrypted message');
-    await check(page, info, run, 'private list', page.locator('main'));
-
-    await row.click();
+    // At /beloved with an existing private chat: the lock screen is shown directly.
     const lock = page.getByTestId('private-lock');
     await expect(lock).toBeVisible();
     await expect(page.getByTestId('private-feed')).toHaveCount(0);
-    await check(page, info, run, 'private lock screen', page.getByTestId('chat-thread'), await overPanel(page, /^private lock screen$/));
+    await check(page, info, run, 'private lock screen', page.getByTestId('private-lock'));
 
     await page.getByTestId('private-password').fill('not the password');
     await page.getByTestId('private-unlock').click();
     await expect(page.getByTestId('private-wrong')).toBeVisible();
-    await check(page, info, run, 'private wrong password', page.getByTestId('chat-thread'), await overPanel(page, /^private wrong password$/));
+    await check(page, info, run, 'private wrong password', page.getByTestId('private-lock'));
 
     await page.getByTestId('private-password').fill(PASSWORD);
     await page.getByTestId('private-unlock').click();
@@ -469,7 +456,7 @@ test.describe('private chat on every form factor', () => {
     expect(await picture.getAttribute('src')).toMatch(/^blob:/);
     expect(await picture.getAttribute('draggable')).toBe('false');
     await expect(page.getByTestId('private-nudge')).toBeVisible();
-    await check(page, info, run, 'private unlocked', page.getByTestId('chat-thread'), await overPanel(page, /^private unlocked$/));
+    await check(page, info, run, 'private unlocked', page.getByTestId('private-chat'));
 
     await page.getByTestId('private-nudge').click();
     await expect.poll(() => server.nudges).toBe(1);
@@ -495,7 +482,7 @@ test.describe('private chat on every form factor', () => {
   test('change the password: the dialog, a wrong current password, then the history still opens with the new one', async ({ page }, info) => {
     const { server } = await v1Server();
     const run = await open(page, server);
-    await page.getByRole('button', { name: /Private chat/ }).first().click();
+    // At /beloved, the lock screen is shown directly.
     await unlockWith(page, PASSWORD);
     const feed = page.getByTestId('private-feed');
     await expect(feed.getByText('Sent before any change')).toBeVisible();
@@ -570,7 +557,7 @@ test.describe('private chat on every form factor', () => {
     });
     const { server } = await v1Server();
     const run = await open(page, server);
-    await page.getByRole('button', { name: /Private chat/ }).first().click();
+    // At /beloved, the lock screen is shown directly.
     await unlockWith(page, PASSWORD);
     await expect(page.getByTestId('private-feed').getByText('Sent before any change')).toBeVisible();
 
@@ -603,7 +590,7 @@ test.describe('private chat on every form factor', () => {
     const unlock = page.getByTestId('private-phone-unlock');
     await expect(unlock).toBeVisible();
     await expect(page.getByTestId('private-use-password')).toBeVisible();
-    await check(page, info, run, 'private phone unlock', page.getByTestId('chat-thread'), await overPanel(page, /^private phone unlock$/));
+    await check(page, info, run, 'private phone unlock', page.getByTestId('private-lock'));
     await unlock.click();
     await expect(page.getByTestId('private-feed').getByText('Sent before any change')).toBeVisible();
 
@@ -624,7 +611,7 @@ test.describe('private chat on every form factor', () => {
     });
     const heartId = 'f'.repeat(32);
     const server: Server = {
-      chats: [{ token: TOKEN, members: ['parent', 'robin'], partner: 'robin', partner_name: 'Robin', created_by: 'robin',
+      chats: [{ token: TOKEN, beloved: true, members: ['parent', 'robin'], partner: 'robin', partner_name: 'Robin', created_by: 'robin',
         created_at: SEC - 86400, kdf: { name: 'PBKDF2-SHA256', salt: secrets.salt, iterations: secrets.iterations }, verifier: secrets.verifier }],
       messages: [
         await text(1, 'robin', 'Robin', 'Made it home. The kids are asleep and I saved you some soup.', 3600),
@@ -641,7 +628,7 @@ test.describe('private chat on every form factor', () => {
     const run = await open(page, server);
     // A phone with a home indicator: the sheet must sit clear of it.
     await page.evaluate(() => document.documentElement.style.setProperty('--safe-area-inset-bottom', '34px'));
-    await page.getByRole('button', { name: /Private chat/ }).first().click();
+    // At /beloved, the lock screen is shown directly.
     await unlockWith(page, PASSWORD);
     const feed = page.getByTestId('private-feed');
     await expect(feed.getByText('Dinner at seven, just us?')).toBeVisible();
@@ -706,7 +693,7 @@ test.describe('private chat on every form factor', () => {
     await sheet.getByTestId('private-message-edit').click();
     await expect(page.getByTestId('private-editing')).toBeVisible();
     await expect(page.getByTestId('private-input')).toHaveValue('Dinner at seven, just us?');
-    await check(page, info, run, 'private editing', page.getByTestId('chat-thread'), await overPanel(page, /^private editing$/));
+    await check(page, info, run, 'private editing', page.getByTestId('private-chat'));
     await page.getByTestId('private-input').fill('Dinner at eight, just us?');
     await page.getByTestId('private-edit-save').click();
     await expect(feed.getByText('Dinner at eight, just us?')).toBeVisible();
@@ -718,7 +705,7 @@ test.describe('private chat on every form factor', () => {
     await feed.getByText('Dinner at eight, just us?').click();
     await expect(sheet.getByTestId('private-edited-at')).toContainText('Edited at');
     await sheet.getByTestId('private-message-cancel').click();
-    await check(page, info, run, 'private edited and reacted', page.getByTestId('chat-thread'), await overPanel(page, /^private edited and reacted$/));
+    await check(page, info, run, 'private edited and reacted', page.getByTestId('private-chat'));
 
     // A reaction from Robin while the chat is open and on screen plays at once, on the next refresh.
     server.marks!.push({ message_id: 1, edit: null, reactions: [{ id: 'e'.repeat(32), by: 'robin', by_name: 'Robin', own: false, at: SEC, seen: false,
@@ -760,13 +747,12 @@ test.describe('private chat on every form factor', () => {
       message_type: 'comment', message: await sealMessage(key, { t: 'text', text: 'The cabin is https://example.com/cabin?week=2, look!' }) });
     await context.route('https://example.com/**', (route) => route.fulfill({ body: 'cabin', contentType: 'text/plain' }));
     const run = await open(page, server);
-    await page.getByRole('button', { name: /Private chat/ }).first().click();
+    // At /beloved, the lock screen is shown directly.
     await unlockWith(page, PASSWORD);
     const link = page.getByTestId('private-link');
     await expect(link).toHaveAttribute('href', 'https://example.com/cabin?week=2');
     await expect(link).toHaveText('https://example.com/cabin?week=2');
-    await check(page, info, run, 'private chat link', page.getByTestId('chat-thread'), [
-      ...await overPanel(page, /private chat link/),
+    await check(page, info, run, 'private chat link', page.getByTestId('private-chat'), [
       // WCAG 2.5.8 exempts a link inside a sentence: its size is the text's.
       { where: /private chat link/, finding: /under 44px: https:\/\/example\.com\/cabin/, why: 'an inline link in message text' },
     ]);
@@ -788,16 +774,16 @@ test.describe('private chat on every form factor', () => {
       'https://example.com/cabin': { url: 'https://example.com/cabin', title: 'The lake cabin, two bedrooms and a dock', site_name: 'Example Rentals',
         description: 'Quiet water, a fire pit and the best sunsets on the lake. Sleeps four.', kind: 'link', image: thumb },
     };
-    await page.getByRole('button', { name: /Private chat/ }).first().click();
+    // At /beloved, the lock screen is shown directly.
     await unlockWith(page, PASSWORD);
     await expect(page.getByTestId('private-feed').getByText('Sent before any change')).toBeVisible();
 
     const input = page.getByTestId('private-input');
     await input.fill('This one? https://example.com/cabin');
     await expect(page.getByTestId('private-link-draft-loading')).toBeVisible();
-    await check(page, info, run, 'private link preview loading', page.getByTestId('chat-thread'), await overPanel(page, /^private link preview loading$/));
+    await check(page, info, run, 'private link preview loading', page.getByTestId('private-chat'));
     await expect(page.getByTestId('private-link-draft-card')).toContainText('The lake cabin');
-    await check(page, info, run, 'private link preview draft', page.getByTestId('chat-thread'), await overPanel(page, /^private link preview draft$/));
+    await check(page, info, run, 'private link preview draft', page.getByTestId('private-chat'));
     // Only the address went to the server, and only once.
     expect(server.previewAsks).toEqual(['https://example.com/cabin']);
 
@@ -814,8 +800,7 @@ test.describe('private chat on every form factor', () => {
     await expect(card).toBeVisible();
     await expect(card).toHaveAttribute('href', 'https://example.com/cabin');
     await expect(page.getByTestId('private-link-draft')).toHaveCount(0);
-    await check(page, info, run, 'private link preview sent', page.getByTestId('chat-thread'), [
-      ...await overPanel(page, /^private link preview sent$/),
+    await check(page, info, run, 'private link preview sent', page.getByTestId('private-chat'), [
       { where: /^private link preview sent$/, finding: /under 44px: https:\/\/example\.com\/cabin/, why: 'an inline link in message text' },
     ]);
 
@@ -883,13 +868,13 @@ test.describe('private chat on every form factor', () => {
       await from(5, 'The kids https://media.example/kids.webm', { url: 'https://media.example/kids.webm', title: 'kids.webm', site_name: 'media.example',
         kind: 'video', embed: { provider: 'file', src: 'https://media.example/kids.webm', mime: 'video/webm' } }),
     );
-    await page.getByRole('button', { name: /Private chat/ }).first().click();
+    // At /beloved, the lock screen is shown directly.
     await unlockWith(page, PASSWORD);
     const feed = page.getByTestId('private-feed');
     await expect(feed.getByTestId('private-link-card')).toHaveCount(4);
     await expect(feed.getByText('Ridge trail loop')).toBeVisible();
     const inline = { where: /^private link cards/, finding: /under 44px: https:\/\//, why: 'an inline link in message text' };
-    await check(page, info, run, 'private link cards', page.getByTestId('chat-thread'), [...await overPanel(page, /^private link cards$/), inline]);
+    await check(page, info, run, 'private link cards', page.getByTestId('private-chat'), [inline]);
     // Drawn from the messages alone: no player, no picture and no file has been asked of anyone.
     expect(thirdParty).toEqual([]);
     await expect(page.locator('iframe, video[src^="http"], audio')).toHaveCount(0);
@@ -908,7 +893,7 @@ test.describe('private chat on every form factor', () => {
     // The tap played the video; it did not open the message's sheet.
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await frame.scrollIntoViewIfNeeded();
-    await check(page, info, run, 'private link video playing', page.getByTestId('chat-thread'), [...await overPanel(page, /^private link video playing$/),
+    await check(page, info, run, 'private link video playing', page.getByTestId('private-chat'), [
       { ...inline, where: /^private link video playing$/ }]);
     expect(thirdParty.some((u) => u.includes('media.example'))).toBe(false);
 
@@ -919,7 +904,7 @@ test.describe('private chat on every form factor', () => {
     expect(await player.getAttribute('src')).toBe('https://media.example/memo.wav');
     expect(await player.getAttribute('preload')).toBe('none');
     await audio.scrollIntoViewIfNeeded();
-    await check(page, info, run, 'private link audio player', page.getByTestId('chat-thread'), [...await overPanel(page, /^private link audio player$/),
+    await check(page, info, run, 'private link audio player', page.getByTestId('private-chat'), [
       { ...inline, where: /^private link audio player$/ }]);
 
     const clip = feed.locator('[data-testid="private-link-card"][data-kind="video"]').last();
@@ -952,7 +937,7 @@ test.describe('private chat on every form factor', () => {
       await from(4, 'Memo https://news.example/memo', { url: 'https://news.example/memo', title: 'Memo', site_name: 'News',
         kind: 'audio', embed: { provider: 'file', src: 'https://media.example/memo.wav', mime: 'audio/wav' } }),
     );
-    await page.getByRole('button', { name: /Private chat/ }).first().click();
+    // At /beloved, the lock screen is shown directly.
     await unlockWith(page, PASSWORD);
     const feed = page.getByTestId('private-feed');
     await expect(feed.getByTestId('private-link-card')).toHaveCount(3);
@@ -967,7 +952,7 @@ test.describe('private chat on every form factor', () => {
     await expect(memo.getByTestId('private-link-media-host')).toHaveText('Plays from media.example');
     await expect(memo.getByTestId('private-link-media-host')).toBeVisible();
     const inline = { where: /^private link hosts/, finding: /under 44px: https:\/\//, why: 'an inline link in message text' };
-    await check(page, info, run, 'private link hosts', page.getByTestId('chat-thread'), [...await overPanel(page, /^private link hosts$/), inline]);
+    await check(page, info, run, 'private link hosts', page.getByTestId('private-chat'), [inline]);
     expect(asked).toEqual([]);
     done(run);
   });
@@ -1002,16 +987,19 @@ test.describe('private chat on every form factor', () => {
   test('lock timing: kept open for a minute after leaving, locked at once by default', async ({ page }, info) => {
     const { server } = await v1Server();
     const run = await open(page, server);
-    const privateRow = page.getByRole('button', { name: /Private chat/ }).first();
+    // Inside the app, without a reload: the key lives only in memory, so a reload would always lock.
+    const goInApp = (path: string) => page.evaluate((to) => {
+      window.history.pushState({}, '', to);
+      window.dispatchEvent(new PopStateEvent('popstate', { state: {} }));
+    }, path);
     const leaveAndComeBack = async () => {
-      const back = page.getByRole('button', { name: 'Back to chats' });
-      if (await back.isVisible()) await back.click();
-      await page.getByText('Camping trip planning').first().click();
-      if (await back.isVisible()) await back.click();
-      await privateRow.click();
+      await goInApp('/family');
+      await expect(page.getByText('Camping trip planning').first()).toBeVisible();
+      await expect(page.getByTestId('private-feed')).toHaveCount(0);
+      await goInApp('/beloved?section=chat');
     };
 
-    await privateRow.click();
+    // At /beloved, the lock screen is shown directly.
     await unlockWith(page, PASSWORD);
     await expect(page.getByTestId('private-feed').getByText('Sent before any change')).toBeVisible();
     await page.getByTestId('private-security-open').click();
@@ -1043,7 +1031,7 @@ test.describe('private chat on every form factor', () => {
       message: await sealMessage(secrets.key, { t: 'text', text }),
     });
     const server: Server = {
-      chats: [{ token: TOKEN, members: ['parent', 'robin'], partner: 'robin', partner_name: 'Robin', created_by: 'robin', created_at: SEC - 86400,
+      chats: [{ token: TOKEN, beloved: true, members: ['parent', 'robin'], partner: 'robin', partner_name: 'Robin', created_by: 'robin', created_at: SEC - 86400,
         version: 1, storage: 'store', kdf: { name: 'PBKDF2-SHA256', salt: secrets.salt, iterations: secrets.iterations }, verifier: secrets.verifier }],
       messages: [
         await message(1, 'parent', 'Parent', 'Home by six', 7200),
@@ -1053,7 +1041,7 @@ test.describe('private chat on every form factor', () => {
       blobs: {}, posted: [], created: [], nudges: 0,
     };
     const run = await open(page, server);
-    await page.getByRole('button', { name: /Private chat/ }).first().click();
+    // At /beloved, the lock screen is shown directly.
     await unlockWith(page, PASSWORD);
     await expect(page.getByTestId('private-feed').getByText('Love you')).toBeVisible();
 
@@ -1094,7 +1082,7 @@ test.describe('private chat on every form factor', () => {
     });
     const { server } = await v1Server();
     const run = await open(page, server);
-    await page.getByRole('button', { name: /Private chat/ }).first().click();
+    // At /beloved, the lock screen is shown directly.
     await unlockWith(page, PASSWORD);
     await expect(page.getByTestId('private-feed')).toBeVisible();
     await page.getByTestId('private-security-open').click();
@@ -1123,7 +1111,7 @@ test.describe('private chat on every form factor', () => {
   test('a pasted or dropped photo is encrypted before it leaves the device, and a non-photo is refused', async ({ page }) => {
     const { server } = await v1Server();
     const run = await open(page, server);
-    await page.getByRole('button', { name: /Private chat/ }).first().click();
+    // At /beloved, the lock screen is shown directly.
     await unlockWith(page, PASSWORD);
     await expect(page.getByTestId('private-feed')).toBeVisible();
     const png = [...PNG];
@@ -1170,7 +1158,7 @@ test.describe('private chat on every form factor', () => {
   test('a GIF from the phone keyboard (GIPHY, Tenor) is encrypted, sent as a GIF and shown', async ({ page }, info) => {
     const { server, key } = await v1Server();
     const run = await open(page, server);
-    await page.getByRole('button', { name: /Private chat/ }).first().click();
+    // At /beloved, the lock screen is shown directly.
     await unlockWith(page, PASSWORD);
     await expect(page.getByTestId('private-feed').getByText('Sent before any change')).toBeVisible();
 
@@ -1194,7 +1182,7 @@ test.describe('private chat on every form factor', () => {
     const picture = page.getByTestId('private-feed').getByTestId('private-picture').last();
     await expect(picture).toBeVisible();
     await expect.poll(() => picture.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)).toBe(true);
-    await check(page, info, run, 'private keyboard gif sent', page.getByTestId('chat-thread'), await overPanel(page, /^private keyboard gif sent$/));
+    await check(page, info, run, 'private keyboard gif sent', page.getByTestId('private-chat'));
 
     // Nothing focused that takes a picture: the keyboard's GIF is not lost silently.
     await page.getByTestId('private-input').blur();
@@ -1218,7 +1206,6 @@ test.describe('private chat on every form factor', () => {
     });
     const run = await open(page, server);
     const unlockChat = async () => {
-      await page.getByRole('button', { name: /Private chat/ }).first().click();
       await unlockWith(page, PASSWORD);
       await expect(page.getByTestId('private-feed').getByText('Sent before any change')).toBeVisible();
     };
@@ -1231,7 +1218,7 @@ test.describe('private chat on every form factor', () => {
     expect(box.width).toBeGreaterThanOrEqual(44);
     expect(box.height).toBeGreaterThanOrEqual(44);
     await expect(feed.getByTestId('private-picture')).toBeVisible();
-    await check(page, info, run, 'private gif playing', page.getByTestId('chat-thread'), await overPanel(page, /^private gif playing$/));
+    await check(page, info, run, 'private gif playing', page.getByTestId('private-chat'));
 
     // Paused: the frame on screen is drawn on a canvas and stays put; nothing is asked of the server.
     const reads = blobReads.length;
@@ -1246,7 +1233,7 @@ test.describe('private chat on every form factor', () => {
     await page.waitForTimeout(700);
     expect(await pixel()).toEqual(frozen);
     expect(blobReads.length).toBe(reads);
-    await check(page, info, run, 'private gif paused', page.getByTestId('chat-thread'), await overPanel(page, /^private gif paused$/));
+    await check(page, info, run, 'private gif paused', page.getByTestId('private-chat'));
 
     // The keyboard works it too.
     await toggle.focus();
@@ -1345,7 +1332,7 @@ test.describe('private chat on every form factor', () => {
     });
     const { server } = await v1Server();
     const run = await open(page, server);
-    await page.getByRole('button', { name: /Private chat/ }).first().click();
+    // At /beloved, the lock screen is shown directly.
     await unlockWith(page, PASSWORD);
     await expect(page.getByTestId('private-feed')).toBeVisible();
     // Never the system camera: no capture input anywhere on the page.
@@ -1391,7 +1378,7 @@ test.describe('private chat on every form factor', () => {
         message_type: 'comment', message: await sealMessage(key, { t: 'comment', blob: photoB, text: 'What a view' }) },
     );
     const run = await open(page, server);
-    await page.getByRole('button', { name: /Private chat/ }).first().click();
+    // At /beloved, the lock screen is shown directly.
     await unlockWith(page, PASSWORD);
     // In the thread a comment shows as a reply to a photo.
     const bubble = page.getByTestId('private-comment-bubble');
@@ -1453,7 +1440,7 @@ test.describe('private chat on every form factor', () => {
         message_type: 'comment', message: await sealMessage(key, { t: 'image', blob: gifC, mime: 'image/gif' }) },
     );
     const run = await open(page, server);
-    await page.getByRole('button', { name: /Private chat/ }).first().click();
+    // At /beloved, the lock screen is shown directly.
     await unlockWith(page, PASSWORD);
     await expect(page.getByTestId('private-media-bubble')).toHaveCount(3);
 
@@ -1581,7 +1568,7 @@ test.describe('private chat on every form factor', () => {
       message_type: 'comment', message: await sealMessage(key, { t: 'video', mime: 'video/webm', size: sealed.size, duration: 2,
         poster, chunks: sealed.chunks, clip: sealed.clip, chunk_bytes: sealed.chunk_bytes, sent_at: SEC - 60 }) });
 
-    await page.getByRole('button', { name: /Private chat/ }).first().click();
+    // At /beloved, the lock screen is shown directly.
     await unlockWith(page, PASSWORD);
     await page.getByTestId('private-gallery-open').click();
     const gallery = page.getByTestId('private-gallery');
@@ -1721,7 +1708,7 @@ test.describe('private chat on every form factor', () => {
       message_type: 'comment', message: await sealMessage(key, { t: 'video', mime: 'video/webm', size: sealed.size, duration: 2,
         poster, chunks: sealed.chunks, clip: sealed.clip, chunk_bytes: sealed.chunk_bytes, sent_at: SEC - 60 }) });
 
-    await page.getByRole('button', { name: /Private chat/ }).first().click();
+    // At /beloved, the lock screen is shown directly.
     await unlockWith(page, PASSWORD);
     await page.getByTestId('private-gallery-open').click();
     const gallery = page.getByTestId('private-gallery');
@@ -1755,7 +1742,7 @@ test.describe('private chat on every form factor', () => {
   test('add pictures to the gallery without sending them, and import a Between export: by the day taken, never in the chat', async ({ page }, info) => {
     const { server, key } = await v1Server();
     const run = await open(page, server);
-    await page.getByRole('button', { name: /Private chat/ }).first().click();
+    // At /beloved, the lock screen is shown directly.
     await unlockWith(page, PASSWORD);
     await expect(page.getByText('Sent before any change')).toBeVisible();
     await page.getByTestId('private-gallery-open').click();
@@ -1851,7 +1838,7 @@ test.describe('private chat on every form factor', () => {
   test('a video clip from the phone: sent encrypted in pieces with its poster, shown with its length, played, in the gallery, deleted', async ({ page }, info) => {
     const { server, key } = await v1Server();
     const run = await open(page, server);
-    await page.getByRole('button', { name: /Private chat/ }).first().click();
+    // At /beloved, the lock screen is shown directly.
     await unlockWith(page, PASSWORD);
     const feed = page.getByTestId('private-feed');
     await expect(feed.getByText('Sent before any change')).toBeVisible();
@@ -1895,7 +1882,7 @@ test.describe('private chat on every form factor', () => {
     await expect(bubble.getByTestId('private-video-duration')).toHaveText('0:02');
     expect(await bubble.getByTestId('private-video-poster').getAttribute('src')).toMatch(/^blob:/);
     expect(await bubble.getByTestId('private-video-poster').getAttribute('draggable')).toBe('false');
-    await check(page, info, run, 'private video bubble', page.getByTestId('chat-thread'), await overPanel(page, /^private video bubble$/));
+    await check(page, info, run, 'private video bubble', page.getByTestId('private-chat'));
 
     // The player: decrypted into memory, played from a blob: URL, with reactions and delete.
     await bubble.click();
@@ -1999,7 +1986,7 @@ test.describe('private chat on every form factor', () => {
     });
     const { server, key } = await v1Server();
     const run = await open(page, server);
-    await page.getByRole('button', { name: /Private chat/ }).first().click();
+    // At /beloved, the lock screen is shown directly.
     await unlockWith(page, PASSWORD);
     await expect(page.getByTestId('private-feed')).toBeVisible();
 
