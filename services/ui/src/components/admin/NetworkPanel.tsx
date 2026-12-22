@@ -1,7 +1,7 @@
 import { useState, type FC, type FormEvent } from 'react';
 import PasswordField from '../ui/PasswordField';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, ArrowDown, ArrowUp, Globe, RefreshCw, Router, ScrollText, Wifi, WifiOff } from 'lucide-react';
+import { AlertTriangle, ArrowDown, ArrowUp, FileText, Globe, RefreshCw, Router, ScrollText, Wifi, WifiOff } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { api } from '../../services/api';
 import { formatBytes } from '../chat/chatModel';
@@ -13,7 +13,9 @@ import {
   type NetworkRadio,
   type NetworkStatus,
   type NetworkUsage,
+  type OpenWrtGuardViolation,
 } from '../../lib/network';
+import { failureText } from '../../lib/discoveredDevices';
 import SitesSection from './SitesSection';
 import NetworkDevices from './NetworkDevices';
 
@@ -65,6 +67,29 @@ export const NetworkPanel: FC = () => {
     mutationFn: () => api.checkNetwork(),
     onSuccess: (next) => queryClient.setQueryData(['network-status'], next),
     onError: () => toast.error('Could not check the network'),
+  });
+
+  const [routerName, setRouterName] = useState('router');
+  const [fileName, setFileName] = useState('network');
+  const [currentText, setCurrentText] = useState('');
+  const [proposedText, setProposedText] = useState('');
+  const [previewResult, setPreviewResult] = useState<{ ok: boolean; diff: string; violations: OpenWrtGuardViolation[]; message?: string } | null>(null);
+  const preview = useMutation({
+    mutationFn: () => api.previewOpenWrtChanges({
+      router: routerName.trim() || 'router',
+      current: currentText.trim() ? { [fileName.trim() || 'network']: currentText } : {},
+      proposed: { [fileName.trim() || 'network']: proposedText },
+    }),
+    onSuccess: (r) => setPreviewResult({ ok: r.ok, diff: r.diff, violations: r.violations ?? [] }),
+    onError: (err: unknown) => {
+      const detail = (err as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail;
+      if (detail && typeof detail === 'object') {
+        const d = detail as { message?: string; ok?: boolean; diff?: string; violations?: OpenWrtGuardViolation[] };
+        setPreviewResult({ ok: false, diff: d.diff ?? '', violations: d.violations ?? [], message: d.message ?? 'Unsafe change refused' });
+      } else {
+        setPreviewResult({ ok: false, diff: '', violations: [{ rule: 'request', message: failureText(err), path: '' }] });
+      }
+    },
   });
 
   if (isPending) return <p className="text-sm text-slate-400 p-4">Loading the network...</p>;
@@ -164,6 +189,64 @@ export const NetworkPanel: FC = () => {
 
       {s.configured && <UsageSection hours={usageHours} onHours={setUsageHours} usage={usage} />}
       {s.configured && <SitesSection />}
+
+      {!isPending && (
+        <section className="glass-panel p-4 sm:p-5 space-y-3" data-testid="openwrt-preview">
+          <div>
+            <h3 className="flex items-center gap-2 text-sm font-semibold text-white">
+              <FileText size={15} className="text-purple-300" /> OpenWrt config preview
+            </h3>
+            <p className="mt-0.5 text-[11px] text-slate-500">
+              Dry-run: the diff and the safety guard for a proposed /etc/config change. Nothing is applied.
+            </p>
+          </div>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <input className="glass-input min-h-11 px-3 text-sm" aria-label="Config file name" value={fileName}
+              onChange={(e) => setFileName(e.target.value)} placeholder="network" />
+            <input className="glass-input min-h-11 px-3 text-sm" aria-label="Router name" value={routerName}
+              onChange={(e) => setRouterName(e.target.value)} placeholder="router" autoComplete="off" />
+          </div>
+          <label className="block text-xs font-medium text-slate-400">
+            Current config (optional)
+            <textarea value={currentText} onChange={(e) => setCurrentText(e.target.value)} aria-label="Current config"
+              rows={5} spellCheck={false} className="glass-input mt-1 max-h-48 w-full resize-y p-2 font-mono text-[11px] text-slate-200"
+              placeholder="Paste the file as it is on the router" />
+          </label>
+          <label className="block text-xs font-medium text-slate-400">
+            Proposed config
+            <textarea value={proposedText} onChange={(e) => setProposedText(e.target.value)} aria-label="Proposed config"
+              rows={8} required spellCheck={false} className="glass-input mt-1 max-h-64 w-full resize-y p-2 font-mono text-[11px] text-slate-200"
+              placeholder="Paste the proposed file (the whole file, not a patch)" />
+          </label>
+          <button type="button" onClick={() => preview.mutate()} disabled={preview.isPending || !proposedText.trim()}
+            className="glass-button min-h-11 px-4 text-xs font-semibold">
+            {preview.isPending ? 'Checking...' : 'Preview changes'}
+          </button>
+          {previewResult ? (
+            <div data-testid="openwrt-result" className="rounded-xl border border-white/10 bg-black/20 p-3">
+              {previewResult.ok ? (
+                <p className="text-sm font-semibold text-emerald-300">Safe to apply - no safety violations.</p>
+              ) : (
+                <p className="text-sm font-semibold text-rose-300">{previewResult.message ?? 'Unsafe change refused'}</p>
+              )}
+              {previewResult.violations.length > 0 && (
+                <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-rose-200">
+                  {previewResult.violations.map((v, i) => (
+                    <li key={`${v.rule}-${i}`}>{v.message}{v.path ? ` (${v.path})` : ''}</li>
+                  ))}
+                </ul>
+              )}
+              {previewResult.diff.trim() ? (
+                <pre className="mt-2 max-h-64 overflow-auto whitespace-pre rounded-lg bg-black/40 p-2 font-mono text-[11px] leading-relaxed text-slate-200">
+                  {previewResult.diff}
+                </pre>
+              ) : (previewResult.ok && <p className="mt-1 text-[11px] text-slate-500">No changes.</p>)}
+            </div>
+          ) : (
+            <p className="text-[11px] text-slate-500">Nothing applied - this is a dry run.</p>
+          )}
+        </section>
+      )}
 
       {s.configured && <OutagesSection />}
 

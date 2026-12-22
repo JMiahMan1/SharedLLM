@@ -5,7 +5,7 @@ import type { CollectorHealth } from '../lib/collectorHealth';
 import type { ProfileStats, SharingState, ShareArea } from '../lib/profileStats';
 import type { AdminPersonStats } from '../lib/adminPeople';
 import type {
-  InternetOutage, NetworkDevice, NetworkDeviceFields, NetworkStatus, NetworkUsage, RouterLogLine,
+  InternetOutage, NetworkDevice, NetworkDeviceFields, NetworkStatus, NetworkUsage, OpenWrtPreviewResult, RouterLogLine,
 } from '../lib/network';
 import type { CameraInfo, CameraRecordings } from '../lib/cameras';
 import type { WindowsInstallerInfo, AppAction, AppPolicy, AppRating, AdminGuardianMetric, GuardianApps, GuardianInsights, GuardianLocks, HubDevice, HubVoiceSettings, NotifyLevel, TtsVoices, VoiceAdminOverview, VoiceCalibration, WhisperModeSettings } from '../types/api';
@@ -1467,6 +1467,14 @@ export const api = {
   },
   async forgetNetworkDevice(mac: string): Promise<{ status: string }> {
     return (await apiClient.delete(`/api/network/devices/${encodeURIComponent(mac)}`)).data;
+  },
+  /** Admin > Network: dry-run a proposed OpenWrt config (diff + safety guard; nothing is applied). */
+  async previewOpenWrtChanges(body: {
+    router?: string;
+    current?: Record<string, string>;
+    proposed: Record<string, string>;
+  }): Promise<OpenWrtPreviewResult> {
+    return (await apiClient.post('/api/network/openwrt/preview', body)).data;
   },
   async getUserTheme(): Promise<{ theme_id: string; packs: unknown[] }> {
     // Runs before/independently of auth, so a 401 must not log the user out.
