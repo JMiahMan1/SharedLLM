@@ -41,7 +41,7 @@ from services.common import weather_client as weather
 from services.common.secrets import secret_matches
 from services.common.sqlite import add_missing_columns, apply_sqlite_pragmas
 from services.config import INTERNAL_SECRET
-from services.garden import clock, flavor_health, household, plant_seed, weather_care
+from services.garden import clock, flavor_health, household, plant_seed, seed_price_checks, seed_retailer, seed_reviews, weather_care
 from services.garden import homehub_hardware as hardware
 from services.garden import hub_rooms as rooms_hub
 from services.garden import preservation as pantry
@@ -93,6 +93,11 @@ from services.garden.models import (
     PlantPhoto,
     PlantPhotoIn,
     PlantPhotoOut,
+    SeedPacket,
+    SeedPacketIn,
+    SeedPacketOut,
+    SeedPriceCheckIn,
+    SeedReviewIn,
     ValveRun,
     ValveRunIn,
     utcnow,
@@ -4236,6 +4241,352 @@ async def scan_tag(tag_id: str, request: Request, session: Session = Depends(get
         raise HTTPException(status_code=exc.status, detail=exc.reason) from None
 
 
+# ========================= Phase 9: Seed Packet Vault, Reviews & Prices =========================
+
+
+class SeedImportUrlIn(BaseModel):
+    url: str
+    use_llm: bool = True
+
+
+class SeedImportPasteIn(BaseModel):
+    text: str
+
+
+class CartOptimizeIn(BaseModel):
+    species_keys: list[str]
+    kind: str | None = None
+
+
+def _packet_out(row: SeedPacket) -> dict[str, Any]:
+    pct, status = seed_retailer.compute_viability_estimate(
+        species_ref=row.species_ref,
+        lot_year=row.lot_year,
+        viability_test_pct=row.viability_test_pct,
+        viability_tested_at=row.viability_tested_at,
+    )
+    out = SeedPacketOut.model_validate(row).model_dump()
+    out["viability_estimate_pct"] = pct
+    out["viability_status"] = status
+    return out
+
+
+@app.post("/seed-packets/import/url")
+async def import_seed_packet_url(body: SeedImportUrlIn, request: Request):
+    """Extract a reviewable seed packet draft from an allowlisted retailer URL (never auto-saves)."""
+    _user(request)
+    try:
+        if "rareseeds.com" in body.url.lower():
+            draft = await seed_retailer.extract_rareseeds(body.url)
+        else:
+            draft = await seed_retailer.extract_from_url(body.url, use_llm=body.use_llm)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    return {"draft": draft, "auto_saved": False}
+
+
+@app.post("/seed-packets/import/paste")
+def import_seed_packet_paste(body: SeedImportPasteIn, request: Request):
+    """Parse pasted seed-packet or OCR text into a reviewable draft (never auto-saves)."""
+    _user(request)
+    if not body.text or not body.text.strip():
+        raise HTTPException(status_code=422, detail="text is required")
+    return {"draft": seed_retailer.parse_paste_text(body.text), "auto_saved": False}
+
+
+@app.get("/seed-packets")
+def list_seed_packets(
+    request: Request,
+    species_ref: str | None = None,
+    retailer: str | None = None,
+    wishlisted: bool | None = None,
+    source: str | None = None,
+    session: Session = Depends(get_session),
+):
+    """List household seed packets with species-aware viability estimates."""
+    _user(request)
+    query = select(SeedPacket)
+    if species_ref:
+        query = query.where(SeedPacket.species_ref == species_ref.strip().lower())
+    if retailer:
+        query = query.where(SeedPacket.retailer == retailer.strip().lower())
+    if wishlisted is not None:
+        query = query.where(SeedPacket.wishlisted == wishlisted)
+    if source:
+        query = query.where(SeedPacket.source == source.strip().lower())
+    rows = session.exec(query.order_by(SeedPacket.updated_at.desc())).all()
+    packets = [_packet_out(r) for r in rows]
+    return {"packets": packets, "count": len(packets)}
+
+
+@app.post("/seed-packets", status_code=201)
+def create_seed_packet(
+    body: SeedPacketIn,
+    request: Request,
+    session: Session = Depends(get_session),
+):
+    """Create a seed packet after user review (auto-increments generation for home-saved lineage)."""
+    actor = _user(request)
+    cultivar = (body.cultivar_name or "").strip()
+    if not cultivar:
+        raise HTTPException(status_code=422, detail="cultivar_name is required")
+    species_ref = (body.species_ref or "").strip().lower() or seed_retailer._normalize_key(cultivar)
+    retailer = (body.retailer or "manual").strip().lower()
+    data = body.model_dump(exclude_unset=True)
+    data["cultivar_name"] = cultivar
+    data["species_ref"] = species_ref
+    data["retailer"] = retailer
+    if data.get("parent_plant_id") and "generation" not in data:
+        parent = session.get(SeedPacket, data["parent_plant_id"])
+        if parent is not None:
+            data["generation"] = int(parent.generation) + 1
+    data["reviewed_by"] = actor
+    data["reviewed_at"] = datetime.now(UTC).isoformat()
+    row = SeedPacket(**data)
+    session.add(row)
+    session.commit()
+    session.refresh(row)
+    return _packet_out(row)
+
+
+@app.get("/seed-packets/{packet_id}")
+def get_seed_packet(
+    packet_id: str,
+    request: Request,
+    session: Session = Depends(get_session),
+):
+    """Get one seed packet along with its home-saved lineage (ancestors + offspring)."""
+    _user(request)
+    row = session.get(SeedPacket, packet_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Seed packet not found")
+    ancestors: list[dict[str, Any]] = []
+    seen = {row.id}
+    cursor = row.parent_plant_id
+    while cursor and cursor not in seen and len(ancestors) < 10:
+        seen.add(cursor)
+        parent = session.get(SeedPacket, cursor)
+        if parent is None:
+            break
+        ancestors.append({"id": parent.id, "cultivar_name": parent.cultivar_name, "generation": parent.generation, "lot_year": parent.lot_year})
+        cursor = parent.parent_plant_id
+    children = session.exec(select(SeedPacket).where(SeedPacket.parent_plant_id == row.id)).all()
+    out = _packet_out(row)
+    out["lineage"] = {
+        "ancestors": ancestors,
+        "offspring": [{"id": c.id, "cultivar_name": c.cultivar_name, "generation": c.generation, "lot_year": c.lot_year} for c in children],
+    }
+    return out
+
+
+@app.patch("/seed-packets/{packet_id}")
+def patch_seed_packet(
+    packet_id: str,
+    body: SeedPacketIn,
+    request: Request,
+    session: Session = Depends(get_session),
+):
+    """Update a seed packet (remaining count, paper-towel viability test, wishlist, etc.)."""
+    actor = _user(request)
+    row = session.get(SeedPacket, packet_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Seed packet not found")
+    updates = body.model_dump(exclude_unset=True)
+    if updates.get("species_ref"):
+        updates["species_ref"] = str(updates["species_ref"]).strip().lower()
+    if updates.get("retailer"):
+        updates["retailer"] = str(updates["retailer"]).strip().lower()
+    if "viability_test_pct" in updates and "viability_tested_at" not in updates:
+        updates["viability_tested_at"] = datetime.now(UTC).date().isoformat()
+    for key, value in updates.items():
+        setattr(row, key, value)
+    row.reviewed_by = actor
+    row.reviewed_at = datetime.now(UTC).isoformat()
+    row.updated_at = datetime.now(UTC).isoformat()
+    session.commit()
+    session.refresh(row)
+    return _packet_out(row)
+
+
+@app.delete("/seed-packets/{packet_id}")
+def delete_seed_packet(
+    packet_id: str,
+    request: Request,
+    session: Session = Depends(get_session),
+):
+    """Delete a seed packet."""
+    _user(request)
+    row = session.get(SeedPacket, packet_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Seed packet not found")
+    session.delete(row)
+    session.commit()
+    return {"deleted": packet_id}
+
+
+# --- Seed Reviews ---
+
+
+@app.get("/seed-reviews/species/{species_key}")
+def get_species_seed_reviews(
+    species_key: str,
+    request: Request,
+    session: Session = Depends(get_session),
+):
+    """Aggregated grower seed reviews for a species (separate from family taste ratings)."""
+    _user(request)
+    return seed_reviews.list_species_reviews(session, species_key)
+
+
+@app.get("/seed-reviews")
+def list_seed_reviews(
+    request: Request,
+    species_key: str | None = None,
+    zone: str | None = None,
+    min_rating: int | None = None,
+    would_buy_again: bool | None = None,
+    limit: int = Query(default=50, ge=1, le=200),
+    session: Session = Depends(get_session),
+):
+    _user(request)
+    return seed_reviews.list_reviews(
+        session,
+        species_key=species_key,
+        zone=zone,
+        min_rating=min_rating,
+        would_buy_again=would_buy_again,
+        limit=limit,
+    )
+
+
+@app.post("/seed-reviews", status_code=201)
+def create_seed_review(
+    body: SeedReviewIn,
+    request: Request,
+    session: Session = Depends(get_session),
+):
+    actor = _user(request)
+    return seed_reviews.create_review(session, body, grower=actor)
+
+
+@app.get("/seed-reviews/{review_id}")
+def get_seed_review(
+    review_id: str,
+    request: Request,
+    session: Session = Depends(get_session),
+):
+    _user(request)
+    return seed_reviews.get_review(session, review_id)
+
+
+@app.patch("/seed-reviews/{review_id}")
+def patch_seed_review(
+    review_id: str,
+    body: SeedReviewIn,
+    request: Request,
+    session: Session = Depends(get_session),
+):
+    _user(request)
+    return seed_reviews.patch_review(session, review_id, body)
+
+
+@app.delete("/seed-reviews/{review_id}")
+def delete_seed_review(
+    review_id: str,
+    request: Request,
+    session: Session = Depends(get_session),
+):
+    _user(request)
+    return seed_reviews.delete_review(session, review_id)
+
+
+# --- Seed Price Checks & Total Landed Cost Cart Optimizer ---
+
+
+@app.post("/seed-prices/optimize-cart")
+def optimize_seed_cart(
+    body: CartOptimizeIn,
+    request: Request,
+    session: Session = Depends(get_session),
+):
+    """Optimize a multi-species seed cart across 1-2 retailers for lowest Total Landed Cost."""
+    _user(request)
+    return seed_price_checks.optimize_cart(session, body.species_keys, kind=body.kind)
+
+
+@app.get("/seed-prices/parity/{species_key}")
+def seed_price_parity(
+    species_key: str,
+    request: Request,
+    session: Session = Depends(get_session),
+):
+    """Compare standard vs organic/heirloom cost per seed for a species."""
+    _user(request)
+    return seed_price_checks.check_organic_parity(session, species_key)
+
+
+@app.get("/seed-prices")
+def list_seed_prices(
+    request: Request,
+    species_key: str | None = None,
+    retailer: str | None = None,
+    kind: str | None = None,
+    status: str | None = None,
+    limit: int = Query(default=50, ge=1, le=200),
+    session: Session = Depends(get_session),
+):
+    _user(request)
+    return seed_price_checks.list_price_checks(
+        session,
+        species_key=species_key,
+        retailer=retailer,
+        kind=kind,
+        status=status,
+        limit=limit,
+    )
+
+
+@app.post("/seed-prices", status_code=201)
+def create_seed_price(
+    body: SeedPriceCheckIn,
+    request: Request,
+    session: Session = Depends(get_session),
+):
+    _user(request)
+    return seed_price_checks.create_price_check(session, body)
+
+
+@app.get("/seed-prices/{check_id}")
+def get_seed_price(
+    check_id: str,
+    request: Request,
+    session: Session = Depends(get_session),
+):
+    _user(request)
+    return seed_price_checks.get_price_check(session, check_id)
+
+
+@app.patch("/seed-prices/{check_id}")
+def patch_seed_price(
+    check_id: str,
+    body: SeedPriceCheckIn,
+    request: Request,
+    session: Session = Depends(get_session),
+):
+    _user(request)
+    return seed_price_checks.patch_price_check(session, check_id, body)
+
+
+@app.delete("/seed-prices/{check_id}")
+def delete_seed_price(
+    check_id: str,
+    request: Request,
+    session: Session = Depends(get_session),
+):
+    _user(request)
+    return seed_price_checks.delete_price_check(session, check_id)
+
+
 # --- Deleting a person, and finding references they left behind --------------
 # The garden is the household's, so a deleted person's plants and beds stay:
 # only the "assigned to / logged by" names are cleared. Protected by the
@@ -4256,6 +4607,7 @@ _GARDEN_REFERENCES = (
     (PantryBatch, PantryBatch.logged_by),
     (PlantPhoto, PlantPhoto.taken_by),
     (ValveRun, ValveRun.performed_by),
+    (SeedPacket, SeedPacket.reviewed_by),
 )
 
 
