@@ -846,3 +846,81 @@ class PrayerTap(SQLModel, table=True):
     prayer_id: int = Field(index=True)
     username: str = Field(index=True)
     created_at: datetime = Field(default_factory=utcnow)
+
+
+class ParentApprovedStorySource(SQLModel, table=True):
+    """A story source a parent has approved for their child.
+
+    Sources can be Bible passages (e.g., "Genesis 1-2", "Psalm 23") or sections
+    from imported study/devotional books. The parent chooses the source, gives
+    it a child-friendly title, and optionally sets a reading depth (child/teen/adult)
+    that overrides the child's default for this story. The child can then read
+    or listen to these stories without further parent interaction.
+    """
+
+    __table_args__ = {"extend_existing": True}
+    id: int | None = Field(default=None, primary_key=True)
+    # The parent who approved this story
+    parent_username: str = Field(index=True)
+    # The child this story is approved for
+    child_username: str = Field(index=True)
+    # A parent-chosen title for the story (e.g., "Creation", "David and Goliath")
+    title: str = Field(default="")
+    # Source type: "bible" | "imported_book"
+    source_type: str = Field(default="bible", index=True)
+    # For Bible: the reference (e.g., "Genesis 1:1-2:3", "Psalm 23")
+    bible_reference: str = Field(default="")
+    # For Bible: the translation code (e.g., "kjv", "esv")
+    bible_version: str = Field(default="")
+    # For Bible: the study edition code (optional, for study notes)
+    bible_edition: str = Field(default="")
+    # For imported_book: the book ID
+    book_id: int | None = Field(default=None, index=True)
+    # For imported_book: the chapter/section ordinal
+    book_ordinal: int | None = Field(default=None)
+    # Optional: override the child's default reading depth for this story
+    # None means use the child's default depth from their profile
+    reading_depth: str | None = Field(default=None)  # child | teen | adult | None
+    # Whether this story is currently available to the child
+    is_active: bool = Field(default=True, index=True)
+    # Display order for the child's story list
+    display_order: int = Field(default=0)
+    # When this was approved
+    created_at: datetime = Field(default_factory=utcnow)
+    # When this was last updated
+    updated_at: datetime = Field(default_factory=utcnow)
+
+
+class ChildStorySession(SQLModel, table=True):
+    """A child's reading/listening session for an approved story.
+
+    Tracks when a child starts, continues, or finishes a parent-approved story.
+    Parents can see these sessions for visibility into what their child is
+    reading. No unsolicited AI disclaimers or gatekeeping - the parent's
+    pre-approval is the gate.
+    """
+
+    __table_args__ = {"extend_existing": True}
+    id: int | None = Field(default=None, primary_key=True)
+    # The child reading the story
+    child_username: str = Field(index=True)
+    # The approved story source
+    story_source_id: int = Field(index=True)
+    # Session kind: "read" | "listen" | "homework"
+    kind: str = Field(default="read", index=True)
+    # For homework: the question asked
+    question: str = Field(default="")
+    # For homework: the answer given
+    answer: str = Field(default="")
+    # For homework: the depth used
+    depth_used: str = Field(default="")
+    # Current position (for resume)
+    position: str = Field(default="")  # e.g., "chunk_3" or "verse_5"
+    # Whether the child completed this session
+    completed: bool = Field(default=False)
+    # When the session started
+    started_at: datetime = Field(default_factory=utcnow)
+    # When the session was last updated
+    updated_at: datetime = Field(default_factory=utcnow)
+    # When the session was completed (if applicable)
+    completed_at: datetime | None = Field(default=None)

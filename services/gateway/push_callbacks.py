@@ -93,36 +93,46 @@ async def _execute_timer(request: Request, payload: dict) -> dict:
         return {"status": "FAILURE", "message": "Execution gave no answer"}
 
 
-async def _again(request: Request, params: dict, duration: str) -> dict:
+async def _again(request: Request, params: dict, duration: str, occurrence: str | None = None) -> dict:
     kind = params.get("type") if params.get("type") in ("alarm", "reminder") else "timer"
     payload = {"action": "add", "type": kind, "duration_str": duration}
     payload.update({k: params[k] for k in _AGAIN_FIELDS if params.get(k) is not None and params.get(k) != ""})
+    if occurrence:
+        payload["occurrence"] = occurrence
     return await _execute_timer(request, payload)
+
+
+def _stop_payload(action: str, id: str | None = None, device: str | None = None, occurrence: str | None = None) -> dict:
+    """Build stop/snooze payload, only including occurrence when provided."""
+    payload = {"action": action}
+    if id:
+        payload["id"] = id
+    if device:
+        payload["target_device"] = device
+    if occurrence:
+        payload["occurrence"] = occurrence
+    return payload
 
 
 @push_callback("timer_stop")
 async def timer_stop(request: Request, params: dict, reply: str | None) -> dict:
-    """Stop ringing. A one-off timer is normally gone once it fires; one the
-    scheduler is still retrying is deleted so it cannot ring again. A
-    recurring alarm sends no id and stays scheduled, but we still ask execution
-    to stop the active rich-alarm loop / ringing devices for this user."""
+    """Stop ringing. Always call "stop" with id and occurrence. Execution decides:
+    - recurring alarm: keep scheduled, silence this occurrence
+    - one-off alarm: remove it
+    Notices already on phones (id, no occurrence) keep working and must not
+    delete a recurring alarm either.
+    """
+    occurrence = params.get("occurrence")
     if params.get("device"):
         return await _execute_timer(
             request,
-            {
-                "action": "stop",
-                "id": str(params["id"]) if params.get("id") else None,
-                "target_device": str(params["device"]),
-            },
+            _stop_payload("stop", params.get("id"), params.get("device"), occurrence),
         )
-    if not params.get("id"):
-        # Recurring alarm: keep it scheduled, but silence the current ring/loop.
-        return await _execute_timer(request, {"action": "stop"})
-    result = await _execute_timer(request, {"action": "delete", "id": str(params["id"])})
-    if result.get("status") != "SUCCESS" and "No matching timer" in str(result.get("message")):
-        # Already fired/removed: still stop any active loop/ringing.
-        return await _execute_timer(request, {"action": "stop", "id": str(params["id"])})
-    return result
+    # Always call stop with id and occurrence. Execution decides delete vs keep.
+    return await _execute_timer(
+        request,
+        _stop_payload("stop", params.get("id"), occurrence=occurrence),
+    )
 
 
 @push_callback("timer_snooze")
@@ -133,16 +143,22 @@ async def timer_snooze(request: Request, params: dict, reply: str | None) -> dic
     override or the person's default from Identity, resolved when the alarm rang),
     so the button and the countdown agree. Without it (an older notice) fall back
     to the product default (9 minutes) - the same default used by Execution.
+
+    The phone may send its own ``snooze_minutes`` (1-120) which overrides the
+    notice's value. A repeated snooze for the same occurrence (a queued retry)
+    is idempotent and must not create two timers.
     """
+    occurrence = params.get("occurrence")
     minutes = params.get("snooze_minutes")
     if isinstance(minutes, (int, float)) and not isinstance(minutes, bool) and 1 <= minutes <= 120:
-        return await _again(request, params, f"{int(round(minutes))}m")  # noqa: RUF046 (round() is a float)
-    return await _again(request, params, f"{SNOOZE_DEFAULT_MINUTES}m")
+        return await _again(request, params, f"{int(round(minutes))}m", occurrence)  # noqa: RUF046 (round() is a float)
+    return await _again(request, params, f"{SNOOZE_DEFAULT_MINUTES}m", occurrence)
 
 
 @push_callback("timer_add_minute")
 async def timer_add_minute(request: Request, params: dict, reply: str | None) -> dict:
-    return await _again(request, params, "1m")
+    occurrence = params.get("occurrence")
+    return await _again(request, params, "1m", occurrence)
 
 
 # Home (the device hub's notify.mobile_app_* sends these when a phone has no companion app push channel)

@@ -78,6 +78,7 @@ export default function BelovedPage({
 }) {
   const data = useBeloved(token, vault);
   const [tab, setTab] = useState<Tab>(initialTab ?? 'home');
+  const [daysSubView, setDaysSubView] = useState<'days' | 'milestones'>('days');
   const supportQuery = useQuery({
     queryKey: ['beloved-cycle-support', token],
     queryFn: () => api.getBelovedCycleSupport(token),
@@ -132,10 +133,14 @@ export default function BelovedPage({
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !editing) onClose();
+      if (event.key !== 'Escape' || editing) return;
+      // Escape closes what is on top (the gallery, a slideshow, a message's sheet), not the page under it.
+      if (document.querySelectorAll('[role="dialog"]').length > 1) return;
+      onClose();
     };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
+    // Heard first, while whatever is on top is still there to be counted.
+    document.addEventListener('keydown', onKey, true);
+    return () => document.removeEventListener('keydown', onKey, true);
   }, [editing, onClose]);
 
   const notFound = (data.error as { response?: { status?: number } } | null)?.response?.status === 404;
@@ -229,9 +234,24 @@ export default function BelovedPage({
                 <Loader2 size={16} className="animate-spin" /> Opening...
               </p>
             ) : tab === 'home' ? (
-              <HomeSection data={data} token={token} vault={vault} onEdit={() => setEditing(true)} onTab={setTab} upcoming={days} onOpenChat={renderChat ? () => setTab('chat') : undefined} />
+              <HomeSection
+                data={data}
+                token={token}
+                vault={vault}
+                onEdit={() => setEditing(true)}
+                onTab={(next) => {
+                  setDaysSubView('days');
+                  setTab(next);
+                }}
+                onOpenMilestones={() => {
+                  setDaysSubView('milestones');
+                  setTab('days');
+                }}
+                upcoming={days}
+                onOpenChat={renderChat ? () => setTab('chat') : undefined}
+              />
             ) : tab === 'days' ? (
-              <DaysSection data={data} days={days} reminders={reminders} />
+              <DaysSection data={data} days={days} reminders={reminders} token={token} initialView={daysSubView} />
             ) : tab === 'today' ? (
               <TodaySection data={data} today={today} />
             ) : tab === 'notes' ? (
@@ -269,7 +289,8 @@ export default function BelovedPage({
             <button
               key={id}
               type="button"
-              onClick={() => setTab(id)}
+              // Opened on top of the chat, there is no Chat tab to show: the chat is underneath.
+              onClick={() => (id === 'chat' && !renderChat ? onClose() : setTab(id))}
               aria-current={on ? 'page' : undefined}
               data-testid={`beloved-tab-${id}`}
               className={`flex min-h-12 min-w-0 flex-col items-center justify-center gap-1 rounded-2xl px-1 py-1 text-xs font-semibold transition-colors ${
@@ -322,6 +343,7 @@ function HomeSection({
   vault,
   onEdit,
   onTab,
+  onOpenMilestones,
   upcoming,
   onOpenChat,
 }: {
@@ -330,6 +352,7 @@ function HomeSection({
   vault: PrivateVault;
   onEdit: () => void;
   onTab: (tab: Tab) => void;
+  onOpenMilestones: () => void;
   upcoming: ReturnType<typeof specialDays>;
   onOpenChat?: () => void;
 }) {
@@ -368,6 +391,7 @@ function HomeSection({
       case 'question':
       case 'devotion': onTab('today'); break;
       case 'day': onTab('days'); break;
+      case 'milestones': onOpenMilestones(); break;
       case 'children':
       case 'cover': onEdit(); break;
       case 'heart': void heart(); break;

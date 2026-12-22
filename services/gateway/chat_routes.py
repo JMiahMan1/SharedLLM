@@ -14,7 +14,7 @@ from urllib.parse import quote
 import aiohttp
 from fastapi import APIRouter, HTTPException, Request
 
-from services.gateway.config import CHAT_SVC, IDENTITY_SVC, INTERNAL_SECRET
+from services.gateway.config import CHAT_SVC, IDENTITY_SVC, INTERNAL_SECRET, LLM_URL
 
 log = logging.getLogger("gateway.chat_routes")
 
@@ -270,3 +270,68 @@ async def vote_poll(room_id: str, poll_id: str, request: Request):
     ident = await _identity(request)
     body = await request.json()
     return await _call("POST", f"/rooms/{_q(room_id)}/polls/{_q(poll_id)}/vote", ident=ident, json=body)
+
+
+@router.post("/rooms/{room_id}/messages/{message_id}/translate")
+async def translate_message(room_id: str, message_id: str, request: Request):
+    ident = await _identity(request)
+    body = await request.json()
+    target_lang = str((body or {}).get("target_language") or "").strip().lower()
+    if not target_lang:
+        raise HTTPException(status_code=400, detail="target_language is required")
+
+    target_msg = await _call(
+        "GET",
+        f"/rooms/{_q(room_id)}/messages/{_q(message_id)}",
+        ident=ident,
+    )
+    if not isinstance(target_msg, dict) or not target_msg.get("id"):
+        raise HTTPException(status_code=404, detail="Message not found")
+    if target_msg.get("deleted_at") is not None:
+        raise HTTPException(status_code=400, detail="Cannot translate a deleted message")
+
+    source_text = str(target_msg.get("body") or "")
+    source_lang = str(target_msg.get("language") or "en").strip().lower()
+
+    if source_lang == target_lang or not source_text.strip():
+        return {
+            "translated_text": source_text,
+            "source_language": source_lang,
+            "target_language": target_lang,
+            "original_text": source_text,
+        }
+
+    from services.gateway.main import select_model_for_query, shared_http_client
+
+    selected_model = await select_model_for_query(f"translate to {target_lang}")
+    prompt = (
+        f"Translate the following text from {source_lang} to {target_lang}. "
+        f"Only return the translation, no explanations:\n\n{source_text}"
+    )
+
+    try:
+        async with shared_http_client() as client, client.post(
+            f"{LLM_URL}/api/chat",
+            json={
+                "model": selected_model,
+                "messages": [{"role": "user", "content": prompt}],
+                "stream": False,
+            },
+            timeout=aiohttp.ClientTimeout(total=30),
+        ) as resp:
+            if resp.status != 200:
+                raise HTTPException(status_code=502, detail="Translation service unavailable")
+            data = await resp.json(content_type=None)
+            translated = (data.get("message") or {}).get("content", "") or data.get("response", "")
+    except HTTPException:
+        raise
+    except Exception as exc:
+        log.warning("Translation failed: %s", exc)
+        raise HTTPException(status_code=502, detail="Translation failed") from exc
+
+    return {
+        "translated_text": str(translated).strip(),
+        "source_language": source_lang,
+        "target_language": target_lang,
+        "original_text": source_text,
+    }

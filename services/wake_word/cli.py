@@ -41,6 +41,15 @@ def setup_logging(verbose: bool = False) -> None:
     )
 
 
+def _add_dry_run(subparser, help_text: str = "Dry run (no GPU/heavy deps)") -> None:
+    """Add --dry-run to a subparser.
+
+    SUPPRESS keeps an explicitly-set top-level --dry-run intact when the
+    flag is not repeated after the subcommand name.
+    """
+    subparser.add_argument("--dry-run", action="store_true", default=argparse.SUPPRESS, help=help_text)
+
+
 def cmd_prepare(args: argparse.Namespace) -> int:
     """Prepare dataset from wake_voice export."""
     cfg = DatasetConfig(
@@ -144,10 +153,112 @@ def cmd_publish(args: argparse.Namespace) -> int:
 
 
 def cmd_status(args: argparse.Namespace) -> int:
-    """Show pipeline status."""
-    # TODO: implement status command
-    print(json.dumps({"status": "not_implemented"}, indent=2))
+    """Show pipeline status for a pipeline output directory."""
+    root = Path(args.output_dir)
+    if not root.exists():
+        print(json.dumps({
+            "output_dir": str(root),
+            "status": "missing",
+            "error": f"Pipeline output directory not found: {root}",
+        }, indent=2))
+        return 1
+
+    status = {
+        "output_dir": str(root),
+        "dataset": _status_dataset(root / "dataset"),
+        "train": _status_train(root / "train"),
+        "evaluate": _status_evaluate(root / "eval"),
+        "export": _status_export(root / "export"),
+    }
+    status["complete"] = all(stage.get("present") for stage in status.values() if isinstance(stage, dict) and "present" in stage)
+    print(json.dumps(status, indent=2))
     return 0
+
+
+def _status_dataset(dataset_dir: Path) -> dict:
+    if not dataset_dir.exists():
+        return {"present": False, "error": f"Dataset directory not found: {dataset_dir}"}
+    splits = {}
+    for split in ["train", "val", "test"]:
+        split_dir = dataset_dir / split
+        manifest_path = split_dir / "manifest.json"
+        entry: dict = {"present": split_dir.exists(), "manifest": manifest_path.exists()}
+        if manifest_path.exists():
+            try:
+                manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+                entry["counts"] = manifest.get("counts", {})
+            except (json.JSONDecodeError, OSError) as exc:
+                entry["error"] = f"Could not read manifest: {exc}"
+        splits[split] = entry
+    return {
+        "present": True,
+        "manifest": (dataset_dir / "manifest.yaml").exists(),
+        "splits": splits,
+    }
+
+
+def _status_train(train_dir: Path) -> dict:
+    if not train_dir.exists():
+        return {"present": False, "error": f"Training output directory not found: {train_dir}"}
+    checkpoints = sorted((train_dir / "checkpoints").glob("model_step_*.tflite")) if (train_dir / "checkpoints").exists() else []
+    train_config = train_dir / "train_config.json"
+    entry: dict = {
+        "present": True,
+        "checkpoints": len(checkpoints),
+        "latest_checkpoint": str(checkpoints[-1]) if checkpoints else None,
+        "train_config": train_config.exists(),
+        "final_model": _find_final_model(train_dir),
+    }
+    return entry
+
+
+def _find_final_model(train_dir: Path) -> str | None:
+    candidates = sorted(p for p in train_dir.glob("*.tflite") if not p.name.startswith("model_step_"))
+    return str(candidates[-1]) if candidates else None
+
+
+def _status_evaluate(eval_dir: Path) -> dict:
+    if not eval_dir.exists():
+        return {"present": False, "error": f"Evaluation output directory not found: {eval_dir}"}
+    report_path = eval_dir / "evaluation_report.json"
+    if not report_path.exists():
+        return {"present": True, "report": False, "error": f"Evaluation report not found: {report_path}"}
+    try:
+        report = json.loads(report_path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError) as exc:
+        return {"present": True, "report": False, "error": f"Could not read evaluation report: {exc}"}
+    return {
+        "present": True,
+        "report": True,
+        "gate_passed": report.get("gate_passed"),
+        "fa_per_hour": report.get("fa_per_hour"),
+        "child_recall": report.get("child_recall"),
+        "optimal_cutoff": report.get("optimal_cutoff"),
+        "optimal_window": report.get("optimal_window"),
+    }
+
+
+def _status_export(export_dir: Path) -> dict:
+    if not export_dir.exists():
+        return {"present": False, "error": f"Export directory not found: {export_dir}"}
+    json_files = sorted(p.name for p in export_dir.glob("*.json"))
+    tflite_files = sorted(p.name for p in export_dir.glob("*.tflite"))
+    sha_files = sorted(p.name for p in export_dir.glob("*.sha256"))
+    export_metadata = export_dir / "export_metadata.json"
+    entry: dict = {
+        "present": True,
+        "manifests": json_files,
+        "models": tflite_files,
+        "checksums": sha_files,
+        "export_metadata": export_metadata.exists(),
+    }
+    if export_metadata.exists():
+        try:
+            metadata = json.loads(export_metadata.read_text(encoding="utf-8"))
+            entry["validation_passed"] = metadata.get("validation_passed")
+        except (json.JSONDecodeError, OSError) as exc:
+            entry["error"] = f"Could not read export metadata: {exc}"
+    return entry
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -176,6 +287,7 @@ def main(argv: list[str] | None = None) -> int:
     p_prepare.add_argument("--val-split", type=float, default=0.15, help="Validation split ratio")
     p_prepare.add_argument("--test-split", type=float, default=0.15, help="Test split ratio")
     p_prepare.add_argument("--seed", type=int, default=42, help="Random seed for deterministic splits")
+    _add_dry_run(p_prepare)
     p_prepare.set_defaults(func=cmd_prepare)
 
     # train
@@ -194,6 +306,7 @@ def main(argv: list[str] | None = None) -> int:
     p_train.add_argument("--micro-wakeword-commit", default="v0.5.0", help="microWakeWord commit/tag")
     p_train.add_argument("--resume-from", help="Resume from checkpoint path")
     p_train.add_argument("--seed", type=int, default=42, help="Random seed")
+    _add_dry_run(p_train)
     p_train.set_defaults(func=cmd_train)
 
     # evaluate
@@ -208,6 +321,7 @@ def main(argv: list[str] | None = None) -> int:
     p_eval.add_argument("--ambient-hours", type=float, default=24.0, help="Hours of ambient audio for FA evaluation")
     p_eval.add_argument("--child-recall-target", type=float, default=0.8, help="Target child recall")
     p_eval.add_argument("--gate", action="store_true", help="Enforce gating criteria")
+    _add_dry_run(p_eval)
     p_eval.set_defaults(func=cmd_evaluate)
 
     # export
@@ -221,6 +335,7 @@ def main(argv: list[str] | None = None) -> int:
     p_export.add_argument("--sample-rate", type=int, default=16000, help="Sample rate")
     p_export.add_argument("--validate-with-hassmic", action="store_true", help="Validate with hassmic mww_ref")
     p_export.add_argument("--hassmic-ref-path", help="Path to hassmic mww_ref.py for validation")
+    _add_dry_run(p_export)
     p_export.set_defaults(func=cmd_export)
 
     # publish
@@ -230,10 +345,12 @@ def main(argv: list[str] | None = None) -> int:
     p_publish.add_argument("--internal-secret", required=True, help="Internal secret for HomeHub API")
     p_publish.add_argument("--model-id", default="hey_jarvis_family", help="Model identifier")
     p_publish.add_argument("--verify", action="store_true", help="Verify after upload")
+    _add_dry_run(p_publish)
     p_publish.set_defaults(func=cmd_publish)
 
     # status
     p_status = sub.add_parser("status", help="Show pipeline status")
+    p_status.add_argument("--output-dir", required=True, help="Root pipeline output directory to inspect")
     p_status.set_defaults(func=cmd_status)
 
     # run pipeline
@@ -245,6 +362,7 @@ def main(argv: list[str] | None = None) -> int:
     p_run.add_argument("--homehub-url", help="HomeHub base URL (required if --publish)")
     p_run.add_argument("--internal-secret", help="Internal secret (required if --publish)")
     p_run.add_argument("--gate", action="store_true", help="Enforce evaluation gating")
+    _add_dry_run(p_run)
     p_run.set_defaults(func=lambda args: cmd_run_pipeline(args, parser))
 
     args = parser.parse_args(argv)

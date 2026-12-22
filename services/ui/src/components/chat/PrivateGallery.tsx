@@ -374,6 +374,8 @@ export default function PrivateGallery({
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      // The slideshow or viewer closed on this same press; the selection under it stays.
+      if (event.defaultPrevented) return;
       if (event.key !== 'Escape' || chosen || importing || slideshow || editGate.open) return;
       if (confirmDelete) setConfirmDelete(false);
       else if (selecting) stopSelecting();

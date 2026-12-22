@@ -42,6 +42,10 @@ import type {
   BelovedStudySourcesUpdate,
   BelovedTodayStudy,
   CalibreBooksResponse,
+  BelovedMilestone,
+  BelovedMilestonesResponse,
+  BelovedMilestoneCreate,
+  BelovedMilestoneUpdate,
 } from '../lib/beloved/studies';
 import type {
   BelovedActivityEntry,
@@ -5686,6 +5690,29 @@ export const api = {
     return resp.data;
   },
 
+  /** Get the couple's anniversary/special-day milestones (server-side timeline). */
+  async getBelovedMilestones(token: string): Promise<BelovedMilestonesResponse> {
+    const resp = await apiClient.get(`/api/private-chat/chats/${encodeURIComponent(token)}/beloved/milestones`);
+    return resp.data;
+  },
+
+  /** Add a new anniversary/special-day milestone. */
+  async addBelovedMilestone(token: string, body: BelovedMilestoneCreate): Promise<BelovedMilestone> {
+    const resp = await apiClient.post(`/api/private-chat/chats/${encodeURIComponent(token)}/beloved/milestones`, body);
+    return resp.data;
+  },
+
+  /** Update a milestone. */
+  async updateBelovedMilestone(token: string, id: string, body: BelovedMilestoneUpdate): Promise<BelovedMilestone> {
+    const resp = await apiClient.put(`/api/private-chat/chats/${encodeURIComponent(token)}/beloved/milestones/${encodeURIComponent(id)}`, body);
+    return resp.data;
+  },
+
+  /** Delete a milestone. */
+  async deleteBelovedMilestone(token: string, id: string): Promise<void> {
+    await apiClient.delete(`/api/private-chat/chats/${encodeURIComponent(token)}/beloved/milestones/${encodeURIComponent(id)}`);
+  },
+
   /** A chat attachment's bytes (or its thumbnail), fetched as the caller. */
   async getTalkFileBlob(params: { path?: string; file_id?: string | number; preview?: boolean; size?: number }): Promise<Blob> {
     const query = new URLSearchParams();
@@ -7055,6 +7082,12 @@ export const api = {
   /** A notice's callback or reply button, answered as this person (gateway `POST /api/push/action`). */
   async pushAction(callback: string, params: Record<string, unknown>, reply?: string): Promise<{ status?: string; message?: string }> {
     const resp = await apiClient.post('/api/push/action', reply === undefined ? { callback, params } : { callback, params, reply });
+    return resp.data;
+  },
+
+  /** Parent-only alerts surface (SOS, screen-time requests, unlock requests, etc.). */
+  async getParentAlerts(limit = 50): Promise<{ status: string; alerts: Array<TelemetryNotification & { category?: string }> }> {
+    const resp = await apiClient.get('/api/parent/alerts', { params: { limit } });
     return resp.data;
   },
 

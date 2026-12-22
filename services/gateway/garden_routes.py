@@ -1507,3 +1507,229 @@ async def garden_scan_tag(tag_id: str, request: Request):
     """Scan an NFC/QR tag: which plant or bed, and what is owed (every role)."""
     headers = await _verified_headers(request)
     return await _call("GET", f"/tags/{seg(tag_id)}", headers=headers)
+
+
+
+# ========================= Phase 9: Seed Packet Vault, Reviews & Prices =========================
+
+
+@router.post("/seed-packets/import/url")
+async def garden_seed_packet_import_url(request: Request):
+    headers = await _verified_headers(request)
+    body = await _json_body(request)
+    return await _call("POST", "/seed-packets/import/url", json=body, headers=headers)
+
+
+@router.post("/seed-packets/import/paste")
+async def garden_seed_packet_import_paste(request: Request):
+    headers = await _verified_headers(request)
+    body = await _json_body(request)
+    return await _call("POST", "/seed-packets/import/paste", json=body, headers=headers)
+
+
+@router.get("/seed-packets")
+async def garden_list_seed_packets(request: Request):
+    headers = await _verified_headers(request)
+    params = {
+        k: v
+        for k, v in request.query_params.items()
+        if k in ("species_ref", "retailer", "wishlisted", "source")
+    }
+    return await _call("GET", "/seed-packets", params=params, headers=headers)
+
+
+@router.post("/seed-packets")
+async def garden_create_seed_packet(request: Request):
+    headers = await _verified_headers(request)
+    body = await _json_body(request)
+    return await _call("POST", "/seed-packets", json=body, headers=headers)
+
+
+@router.get("/seed-packets/{packet_id}")
+async def garden_get_seed_packet(packet_id: str, request: Request):
+    headers = await _verified_headers(request)
+    return await _call("GET", f"/seed-packets/{seg(packet_id)}", headers=headers)
+
+
+@router.patch("/seed-packets/{packet_id}")
+async def garden_patch_seed_packet(packet_id: str, request: Request):
+    headers = await _verified_headers(request)
+    body = await _json_body(request)
+    return await _call("PATCH", f"/seed-packets/{seg(packet_id)}", json=body, headers=headers)
+
+
+@router.delete("/seed-packets/{packet_id}")
+async def garden_delete_seed_packet(packet_id: str, request: Request):
+    headers = await _verified_headers(request)
+    return await _call("DELETE", f"/seed-packets/{seg(packet_id)}", headers=headers)
+
+
+@router.get("/seed-reviews/species/{species_key}")
+async def garden_species_seed_reviews(species_key: str, request: Request):
+    headers = await _verified_headers(request)
+    return await _call("GET", f"/seed-reviews/species/{seg(species_key)}", headers=headers)
+
+
+@router.get("/seed-reviews")
+async def garden_list_seed_reviews(request: Request):
+    headers = await _verified_headers(request)
+    params = {
+        k: v
+        for k, v in request.query_params.items()
+        if k in ("species_key", "zone", "min_rating", "would_buy_again", "limit")
+    }
+    return await _call("GET", "/seed-reviews", params=params, headers=headers)
+
+
+@router.post("/seed-reviews")
+async def garden_create_seed_review(request: Request):
+    headers = await _verified_headers(request)
+    body = await _json_body(request)
+    return await _call("POST", "/seed-reviews", json=body, headers=headers)
+
+
+@router.get("/seed-reviews/{review_id}")
+async def garden_get_seed_review(review_id: str, request: Request):
+    headers = await _verified_headers(request)
+    return await _call("GET", f"/seed-reviews/{seg(review_id)}", headers=headers)
+
+
+@router.patch("/seed-reviews/{review_id}")
+async def garden_patch_seed_review(review_id: str, request: Request):
+    headers = await _verified_headers(request)
+    body = await _json_body(request)
+    return await _call("PATCH", f"/seed-reviews/{seg(review_id)}", json=body, headers=headers)
+
+
+@router.delete("/seed-reviews/{review_id}")
+async def garden_delete_seed_review(review_id: str, request: Request):
+    headers = await _verified_headers(request)
+    return await _call("DELETE", f"/seed-reviews/{seg(review_id)}", headers=headers)
+
+
+@router.post("/seed-prices/optimize-cart")
+async def garden_optimize_seed_cart(request: Request):
+    headers = await _verified_headers(request)
+    body = await _json_body(request)
+    return await _call("POST", "/seed-prices/optimize-cart", json=body, headers=headers)
+
+
+@router.get("/seed-prices/parity/{species_key}")
+async def garden_seed_price_parity(species_key: str, request: Request):
+    headers = await _verified_headers(request)
+    return await _call("GET", f"/seed-prices/parity/{seg(species_key)}", headers=headers)
+
+
+@router.get("/seed-prices")
+async def garden_list_seed_prices(request: Request):
+    headers = await _verified_headers(request)
+    params = {
+        k: v
+        for k, v in request.query_params.items()
+        if k in ("species_key", "retailer", "kind", "status", "limit")
+    }
+    return await _call("GET", "/seed-prices", params=params, headers=headers)
+
+
+@router.post("/seed-prices")
+async def garden_create_seed_price(request: Request):
+    headers = await _verified_headers(request)
+    body = await _json_body(request)
+    return await _call("POST", "/seed-prices", json=body, headers=headers)
+
+
+@router.get("/seed-prices/{check_id}")
+async def garden_get_seed_price(check_id: str, request: Request):
+    headers = await _verified_headers(request)
+    return await _call("GET", f"/seed-prices/{seg(check_id)}", headers=headers)
+
+
+@router.patch("/seed-prices/{check_id}")
+async def garden_patch_seed_price(check_id: str, request: Request):
+    headers = await _verified_headers(request)
+    body = await _json_body(request)
+    return await _call("PATCH", f"/seed-prices/{seg(check_id)}", json=body, headers=headers)
+
+
+@router.delete("/seed-prices/{check_id}")
+async def garden_delete_seed_price(check_id: str, request: Request):
+    headers = await _verified_headers(request)
+    return await _call("DELETE", f"/seed-prices/{seg(check_id)}", headers=headers)
+
+
+
+# ========================= Phase 9: Plant Experiments & Journal =========================
+
+
+@router.get("/plant-experiments")
+async def garden_list_plant_experiments(request: Request):
+    headers = await _verified_headers(request)
+    params = {
+        k: v
+        for k, v in request.query_params.items()
+        if k in ("experiment_type", "status", "limit")
+    }
+    return await _call("GET", "/plant-experiments", params=params, headers=headers)
+
+
+@router.post("/plant-experiments")
+async def garden_create_plant_experiment(request: Request):
+    headers = await _verified_headers(request)
+    body = await _json_body(request)
+    return await _call("POST", "/plant-experiments", json=body, headers=headers)
+
+
+@router.get("/plant-experiments/{experiment_id}")
+async def garden_get_plant_experiment(experiment_id: str, request: Request):
+    headers = await _verified_headers(request)
+    return await _call("GET", f"/plant-experiments/{seg(experiment_id)}", headers=headers)
+
+
+@router.patch("/plant-experiments/{experiment_id}")
+async def garden_patch_plant_experiment(experiment_id: str, request: Request):
+    headers = await _verified_headers(request)
+    body = await _json_body(request)
+    return await _call("PATCH", f"/plant-experiments/{seg(experiment_id)}", json=body, headers=headers)
+
+
+@router.delete("/plant-experiments/{experiment_id}")
+async def garden_delete_plant_experiment(experiment_id: str, request: Request):
+    headers = await _verified_headers(request)
+    return await _call("DELETE", f"/plant-experiments/{seg(experiment_id)}", headers=headers)
+
+
+@router.get("/plant-journal-entries")
+async def garden_list_plant_journal_entries(request: Request):
+    headers = await _verified_headers(request)
+    params = {
+        k: v
+        for k, v in request.query_params.items()
+        if k in ("entry_type", "plant_id", "experiment_id", "limit")
+    }
+    return await _call("GET", "/plant-journal-entries", params=params, headers=headers)
+
+
+@router.post("/plant-journal-entries")
+async def garden_create_plant_journal_entry(request: Request):
+    headers = await _verified_headers(request)
+    body = await _json_body(request)
+    return await _call("POST", "/plant-journal-entries", json=body, headers=headers)
+
+
+@router.get("/plant-journal-entries/{entry_id}")
+async def garden_get_plant_journal_entry(entry_id: str, request: Request):
+    headers = await _verified_headers(request)
+    return await _call("GET", f"/plant-journal-entries/{seg(entry_id)}", headers=headers)
+
+
+@router.patch("/plant-journal-entries/{entry_id}")
+async def garden_patch_plant_journal_entry(entry_id: str, request: Request):
+    headers = await _verified_headers(request)
+    body = await _json_body(request)
+    return await _call("PATCH", f"/plant-journal-entries/{seg(entry_id)}", json=body, headers=headers)
+
+
+@router.delete("/plant-journal-entries/{entry_id}")
+async def garden_delete_plant_journal_entry(entry_id: str, request: Request):
+    headers = await _verified_headers(request)
+    return await _call("DELETE", f"/plant-journal-entries/{seg(entry_id)}", headers=headers)
