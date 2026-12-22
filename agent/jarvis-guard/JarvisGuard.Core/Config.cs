@@ -213,6 +213,8 @@ public sealed class GuardState
     public bool UsageUnknown { get; set; }
     /// <summary>When the parents' current pause was set (ISO), from the rules' paused_at; null with none.</summary>
     public string? PausedAt { get; set; }
+    /// <summary>P4: The web filter mode this PC reports: "off", "report", or "enforce".</summary>
+    public string? WebFilterMode { get; set; }
     public string HubUrl { get; set; } = "";
     public string Username { get; set; } = "";
 }

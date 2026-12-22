@@ -8502,6 +8502,12 @@ def _clean_screen_rules(body: dict) -> dict:
                 if not isinstance(wf[key], bool):
                     raise HTTPException(status_code=422, detail=f"web_filter.{key} must be true or false")
                 clean[key] = wf[key]
+        # P4: Web filter mode for Windows Guard (off/report/enforce)
+        if wf.get("mode") is not None:
+            mode = wf["mode"]
+            if not isinstance(mode, str) or mode not in ("off", "report", "enforce"):
+                raise HTTPException(status_code=422, detail="web_filter.mode must be off, report, or enforce")
+            clean["mode"] = mode
         for key in ("block", "allow"):
             if wf.get(key) is not None:
                 domains = wf[key]
