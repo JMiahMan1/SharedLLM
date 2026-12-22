@@ -425,3 +425,189 @@ def test_attach_to_hub_unusable_time_zone_falls_back_to_none(monkeypatch) -> Non
         assert constructed["tz"] is None
     finally:
         detach()
+
+
+# ---------------------------------------------------------------------------
+# Water leaks: a flood is a safety emergency heard by one satellite
+# ---------------------------------------------------------------------------
+
+
+def test_water_leak_is_a_safety_emergency() -> None:
+    cls = CLASSIFICATION["water_leak"]
+    assert cls.kind == "emergency"
+    assert cls.urgency == 5
+    assert cls.announce is True and cls.push is True
+    assert (cls.push_category, cls.push_priority, cls.push_audience) == ("family_safety", 5, "all")
+    assert cls.flash_rings is True
+    # One satellite hears a leaking pipe: the leak never waits for a second device.
+    assert cls.corroborate is False
+    assert "water_leak" in sound_guard.EMERGENCY_EVENTS
+
+
+def test_water_leak_alerts_on_the_first_satellite_while_someone_is_home() -> None:
+    guard = SoundGuard()
+    alert = guard.evaluate(device_id="e1", entity_id="event.laundry_sound", room="Laundry",
+                           event_type="water_leak", now=0.0, nobody_home=False)
+    assert alert is not None
+    assert alert.priority == 5
+    assert alert.rooms == ["Laundry"]
+    assert alert.flash_rings is True
+    # Corroboration is reported honestly: one device heard it.
+    assert alert.corroborated is False
+
+
+def test_smoke_still_waits_for_corroboration_while_someone_is_home() -> None:
+    guard = SoundGuard()
+    assert guard.evaluate(device_id="e1", entity_id="event.kitchen_sound", room="Kitchen",
+                          event_type="smoke_or_co_alarm", now=0.0, nobody_home=False) is None
+
+
+def test_water_leak_bypasses_quiet_hours() -> None:
+    gate = _QuietGate(quiet=True)
+    plan = SoundRouter(quiet_hours=gate).plan(_alert("water_leak", 5, rooms=("Laundry",)))
+    assert plan.speak is True and plan.push is True
+    assert plan.emergency is True and plan.emergency_bypass is True
+    assert plan.hold_reason is None
+    assert gate.calls == []
+
+
+def test_water_leak_spoken_message() -> None:
+    assert build_message(_alert("water_leak", 5, rooms=("Laundry",))) == (
+        "Emergency: a water leak detected in Laundry. Check now.")
+
+
+@pytest.mark.asyncio
+async def test_water_leak_dispatch_speaks_bypasses_and_pushes_family_safety() -> None:
+    announce = _RecordingDelivery()
+    push = _RecordingDelivery()
+    router = SoundRouter(announce=announce, push=push, quiet_hours=_QuietGate(True))
+    result = await router.dispatch(_alert("water_leak", 5, rooms=("Laundry",)))
+    assert result.spoke is True and result.pushed is True
+    assert result.held_reason is None
+    assert announce.plans[0].emergency_bypass is True
+    assert push.plans[0].push_category == "family_safety"
+    assert push.plans[0].push_priority == 5
+    assert push.plans[0].push_audience == "all"
+
+
+def test_water_leak_cooldown_is_household_wide() -> None:
+    guard = SoundGuard()
+    assert guard.evaluate(device_id="e1", entity_id="event.e1_sound", room="Laundry",
+                          event_type="water_leak", now=0.0) is not None
+    assert guard.evaluate(device_id="e2", entity_id="event.e2_sound", room="Bathroom",
+                          event_type="water_leak", now=5.0) is None
+    assert guard.evaluate(device_id="e2", entity_id="event.e2_sound", room="Bathroom",
+                          event_type="water_leak", now=60.0) is not None
+
+
+# ---------------------------------------------------------------------------
+# Satellite event-name aliases
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("reported,canonical", [
+    ("smoke_or_co_alarm", "smoke_or_co_alarm"),
+    ("smoke_alarm", "smoke_or_co_alarm"),
+    ("smoke", "smoke_or_co_alarm"),
+    ("CO_Alarm", "smoke_or_co_alarm"),
+    ("co_alarm", "smoke_or_co_alarm"),
+    ("carbon_monoxide_alarm", "smoke_or_co_alarm"),
+    ("glass_break", "glass_break"),
+    ("glassbreak", "glass_break"),
+    ("water_leak", "water_leak"),
+    ("water_leak_detected", "water_leak"),
+    ("Water Leak", "water_leak"),
+    ("baby_cry", "baby_cry"),
+])
+def test_extract_sound_event_normalizes_aliases(reported: str, canonical: str) -> None:
+    assert sound_guard.extract_sound_event(
+        "event.kitchen_sound", {"state": "t", "attributes": {"event_type": reported}}) == canonical
+
+
+@pytest.mark.parametrize("reported", ["something_else", "unknown", "unavailable", ""])
+def test_extract_sound_event_rejects_unknown_and_empty(reported: str) -> None:
+    assert sound_guard.extract_sound_event(
+        "event.kitchen_sound", {"state": "t", "attributes": {"event_type": reported}}) is None
+
+
+def test_every_alias_targets_a_classified_or_known_sound() -> None:
+    for canonical in sound_guard.EVENT_ALIASES.values():
+        assert canonical in sound_guard.ALL_SOUND_EVENTS
+
+
+@pytest.mark.asyncio
+async def test_water_leak_state_change_reaches_the_router(monkeypatch) -> None:
+    from services.homehub.core import Area, DeviceEntry, EntityEntry
+
+    monkeypatch.setattr(echo_ring, "flash_all", AsyncMock(return_value={"targeted": [], "failed": []}))
+    hub = Hub(time_zone="UTC")
+    hub.areas["laundry"] = Area(area_id="laundry", name="Laundry")
+    hub.devices["dev_laundry"] = DeviceEntry(id="dev_laundry", name="Laundry Echo", area_id="laundry")
+    hub.entities["event.laundry_echo_sound"] = EntityEntry(
+        entity_id="event.laundry_echo_sound", platform="esphome", device_id="dev_laundry",
+        unique_id="laundry_sound", original_name="Laundry Sound")
+    router = _RecordingRouter()
+    detach = sound_guard.attach_to_hub(hub, router=router)
+    try:
+        # The satellite reports its own name for the sound; the guard still
+        # classifies it as a water leak and routes it as an emergency.
+        hub.states.set("event.laundry_echo_sound", "2026-12-21T03:00:00Z",
+                       {"event_type": "water_leak_detected"})
+        if detach.tasks:
+            await asyncio.gather(*list(detach.tasks))
+    finally:
+        detach()
+    assert router.dispatched == [{"event_type": "water_leak", "priority": 5}]
+
+
+# ---------------------------------------------------------------------------
+# Brief-named household sound events: priority announce + push + bypass
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("event_type", ["smoke_or_co_alarm", "glass_break", "water_leak"])
+def test_emergency_household_events_bypass_quiet_hours_with_priority_announce_and_push(event_type: str) -> None:
+    gate = _QuietGate(quiet=True)
+    plan = SoundRouter(quiet_hours=gate).plan(_alert(event_type, 5, rooms=("Hall",)))
+    assert plan.speak is True and plan.push is True
+    assert plan.emergency is True and plan.emergency_bypass is True
+    assert plan.hold_reason is None
+    assert (plan.push_category, plan.push_priority, plan.push_audience) == ("family_safety", 5, "all")
+    # Emergency bypass means the quiet-hours gate is not consulted (matches is_alarm/emergency_bypass pattern).
+    assert gate.calls == []
+
+
+@pytest.mark.asyncio
+async def test_baby_cry_announces_and_pushes_parents_but_holds_during_quiet_hours() -> None:
+    gate = _QuietGate(quiet=True)
+    plan = SoundRouter(quiet_hours=gate).plan(_alert("baby_cry", 3, rooms=("Nursery",), drop_in_room="Nursery"))
+    assert plan.speak is False and plan.push is False
+    assert plan.hold_reason == "quiet_hours"
+    assert plan.emergency_bypass is False
+
+    announce = _RecordingDelivery()
+    push = _RecordingDelivery()
+    router = SoundRouter(announce=announce, push=push, quiet_hours=_QuietGate(False))
+    result = await router.dispatch(_alert("baby_cry", 3, rooms=("Nursery",), drop_in_room="Nursery"))
+    assert result.spoke is True and result.pushed is True
+    assert push.plans[0].push_category == "home"
+    assert push.plans[0].push_priority == 3
+    assert push.plans[0].push_audience == "parents"
+    assert announce.plans[0].emergency_bypass is False
+
+
+@pytest.mark.parametrize("reported,canonical", [
+    ("smoke_alarm", "smoke_or_co_alarm"),
+    ("co_alarm", "smoke_or_co_alarm"),
+    ("smoke", "smoke_or_co_alarm"),
+    ("glass_break", "glass_break"),
+    ("glassbreak", "glass_break"),
+    ("water_leak_detected", "water_leak"),
+    ("baby_cry", "baby_cry"),
+])
+def test_brief_named_sound_events_normalize_to_supported_capabilities(reported: str, canonical: str) -> None:
+    # Real household entities report these event_type names; the guard normalizes them
+    # to the canonical classified sound so routing/quiet-hours bypass applies.
+    assert sound_guard.extract_sound_event(
+        "event.kitchen_sound", {"state": "2026-12-21T03:00:00Z", "attributes": {"event_type": reported}}) == canonical
+    assert canonical in CLASSIFICATION
