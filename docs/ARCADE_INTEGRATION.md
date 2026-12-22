@@ -159,9 +159,9 @@ it never touches a running, paused or restarting game.
    needs to be exposed publicly.
 3. **Family -> Games tab** shows two groups:
    - **Family games** (ours, later slices): Bible Trivia, Bible Memory Verses,
-     Family Trivia, Draw & Guess (the first three ship; Draw & Guess is not
-     built in this repository yet). State lives in Talk rooms, scores feed the
-     points ledger.
+     Family Trivia, Draw & Guess (all four ship; Draw & Guess is a chat game
+     in this repository, not an arcade title). State lives in Talk rooms,
+     scores feed the points ledger.
    - **Arcade**: curated/auto-selected games sorted by rating, each with its
      stars and vote count, so the family sees *why* something is featured.
 4. **Playing.**

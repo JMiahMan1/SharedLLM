@@ -289,6 +289,25 @@ MEMORY_WORDS = [
     "cupcake", "volcano", "penguin", "telescope", "blanket", "garden",
 ]
 
+# Draw & Guess words: concrete, drawable things a child knows, no abstract
+# terms that turn into an argument about whether a scribble "counts".
+DRAW_WORDS = [
+    "ladder", "rocket", "elephant", "spider", "castle", "teapot", "drum",
+    "umbrella", "octopus", "dragon", "pumpkin", "lighthouse", "cactus",
+    "penguin", "violin", "tractor", "snowman", "kettle", "giraffe",
+    "helicopter", "pizza", "backpack", "windmill", "turtle", "waffle",
+    "campfire", "parachute", "toaster", "hammock", "jellyfish", "milkshake",
+    "scarecrow", "spaceship", "sandwich", "treasure chest", "sloth",
+    "bicycle", "candle", "dolphin", "ferris wheel", "mailbox", "robot",
+]
+
+# How long one drawing lasts, and how many wrong guesses before an extra
+# letter of the word is revealed. Without the second rule one quiet artist can
+# leave the room guessing a word they have no way to narrow down.
+DRAW_ROUND_SECONDS = 90
+DRAW_HINT_EVERY = 3
+DRAW_MAX_ROUNDS = 6
+
 
 def normalize(text: str) -> str:
     return re.sub(r"[^a-z0-9 ]+", "", str(text or "").lower()).strip()
@@ -377,6 +396,18 @@ class GameState:
     # display name (empty roster = an open room).
     pool: list[dict[str, Any]] = field(default_factory=list)
     served: list[str] = field(default_factory=list)
+
+    # Draw & guess state: the session's words (one per round, drawn in order),
+    # the secret word, who is drawing it (canonical key), the rotation of
+    # drawers for a multi-round session, and how many wrong guesses have come
+    # in for the current word (they unlock hints).
+    words: list[str] = field(default_factory=list)
+    secret: str = ""
+    drawer: str = ""
+    drawers: list[str] = field(default_factory=list)
+    wrong_guesses: int = 0
+    hints_shown: int = 0
+    draw_started_at: float = 0.0
     dial: int = 1
     session_len: int = 0
     question_number: int = 0
@@ -530,6 +561,54 @@ class GameRegistry:
             # could not finish.
             revealed=[],
         )
+        self._games[token] = state
+        return state
+
+    def start_draw(
+        self,
+        token: str,
+        roster: dict[str, str] | None = None,
+        roster_names: dict[str, str] | None = None,
+        rounds: int | None = None,
+        word: str | None = None,
+        starter: str | None = None,
+    ) -> GameState:
+        """Start a Draw & Guess session: one drawing per round, the drawer
+        rotating through the roster in order. `starter` draws first; `word`
+        pins the first secret (unit tests). Without a roster the room stays
+        open and the starter draws every round."""
+        total = max(1, min(int(rounds or DRAW_MAX_ROUNDS), DRAW_MAX_ROUNDS))
+        words = [word] if word else []
+        filler = random.sample([w for w in DRAW_WORDS if w not in words], total - len(words))
+        words = (words + filler)[:total]
+        rotation: list[str] = []
+        for key in (roster or {}).values():
+            if key not in rotation:
+                rotation.append(key)
+        starter_key = ""
+        if starter:
+            starter_key = (roster or {}).get(normalize(starter)) or normalize(starter) or "anon"
+            if starter_key in rotation:
+                # Whoever started the game draws first, then the rotation.
+                rotation.remove(starter_key)
+                rotation.insert(0, starter_key)
+        if not rotation:
+            rotation = [starter_key or "anon"]
+        state = GameState(
+            kind="draw",
+            token=token,
+            roster=dict(roster or {}),
+            roster_names=dict(roster_names or {}),
+            words=words,
+            drawers=rotation,
+            secret=words[0],
+            drawer=rotation[0],
+            round=1,
+            session_len=len(words),
+            draw_started_at=time.time(),
+        )
+        if starter:
+            state.session_player(starter_key or "anon", fallback=starter)
         self._games[token] = state
         return state
 
@@ -748,6 +827,141 @@ def apply_memory_flip(state: GameState, who: str, words: list[str]) -> dict[str,
         "stars": player.stars,
         "message": f"Not a pair: {flipped_words[0]} and {flipped_words[1]} flip back.",
     }
+
+
+def draw_mask(secret: str, hints_shown: int = 0) -> str:
+    """The secret as the room sees it: every letter hidden, the last ones
+    revealed as hints unlock. Spaces stay, so a two-word secret keeps its
+    shape ("tr______ chest")."""
+    letters = [i for i, ch in enumerate(secret) if ch != " "]
+    revealed = set(letters[-hints_shown:]) if hints_shown else set()
+    return "".join(ch if ch == " " or i in revealed else "_" for i, ch in enumerate(secret))
+
+
+def draw_prompt(state: GameState) -> str:
+    """What the room sees when a round starts. Never the secret itself."""
+    drawer = state.roster_names.get(state.drawer) or state.drawer
+    letters = sum(1 for ch in state.secret if ch != " ")
+    return "\n".join(
+        [
+            f"🎨 Draw & Guess - round {state.round} of {state.session_len}",
+            f"{drawer} is drawing. Paper and pencil, go!",
+            f"Word: {draw_mask(state.secret, state.hints_shown)} ({letters} letters)",
+            f"Type your guess in chat - {DRAW_ROUND_SECONDS} seconds a round.",
+        ]
+    )
+
+
+def _advance_draw(state: GameState) -> dict[str, Any]:
+    """Close the finished round and set up the next one: the next drawer in
+    the rotation draws the next word. The last round ends the session."""
+    if state.round >= state.session_len:
+        state.over = True
+        return {"finished": True, "leaderboard": [(p.name, p.stars) for p in state.leaderboard]}
+    state.round += 1
+    if state.drawers:
+        try:
+            current = state.drawers.index(state.drawer)
+        except ValueError:
+            current = -1
+        state.drawer = state.drawers[(current + 1) % len(state.drawers)]
+    if state.round - 1 < len(state.words):
+        state.secret = state.words[state.round - 1]
+    state.wrong_guesses = 0
+    state.hints_shown = 0
+    state.draw_started_at = time.time()
+    return {
+        "finished": False,
+        "drawer": state.drawer,
+        "round": state.round,
+        "leaderboard": [(p.name, p.stars) for p in state.leaderboard],
+    }
+
+
+def apply_draw_guess(state: GameState, who: str, guess: str) -> dict[str, Any]:
+    """Score one typed guess. The artist never guesses their own word; a
+    correct guess scores the guesser and the artist and moves to the next
+    round; wrong guesses unlock a letter of the word every DRAW_HINT_EVERY
+    tries; a round left open past DRAW_ROUND_SECONDS closes on the clock with
+    the word revealed."""
+    board = [(p.name, p.stars) for p in state.leaderboard]
+    if state.over:
+        return {
+            "ignored": True,
+            "correct": False,
+            "player": None,
+            "stars": None,
+            "round_complete": None,
+            "leaderboard": board,
+        }
+    key = state.canonical(who)
+    if key is None:
+        # Not in the roster that started this session: ignore silently.
+        return {
+            "ignored": True,
+            "correct": False,
+            "player": None,
+            "stars": None,
+            "round_complete": None,
+            "leaderboard": board,
+        }
+    drawer_key = state.drawer
+    drawer_name = state.roster_names.get(drawer_key) or drawer_key
+    if key == drawer_key:
+        # The artist is drawing, not guessing.
+        player = state.session_player(key, fallback=who)
+        return {
+            "ignored": True,
+            "artist": True,
+            "correct": False,
+            "player": player.name,
+            "stars": player.stars,
+            "round_complete": None,
+            "leaderboard": board,
+        }
+    player = state.session_player(key, fallback=who)
+    secret = state.secret  # read before the round advances and replaces it
+    if is_correct(guess, [secret]):
+        player.correct += 1
+        player.stars += 1
+        # The artist earns a star too: their drawing got it guessed.
+        state.session_player(drawer_key, fallback=drawer_key).stars += 1
+        advanced = _advance_draw(state)
+        return {
+            "correct": True,
+            "player": player.name,
+            "stars": player.stars,
+            "secret": secret,
+            "drawer": drawer_name,
+            "drawer_key": drawer_key,
+            "round_complete": "correct",
+            **advanced,
+        }
+    player.attempts += 1
+    state.wrong_guesses += 1
+    hint = False
+    letters = sum(1 for ch in secret if ch != " ")
+    if state.wrong_guesses % DRAW_HINT_EVERY == 0 and state.hints_shown < letters:
+        state.hints_shown += 1
+        hint = True
+    complete: str | None = None
+    if state.draw_started_at and time.time() - state.draw_started_at > DRAW_ROUND_SECONDS:
+        complete = "timeout"
+    result: dict[str, Any] = {
+        "correct": False,
+        "player": player.name,
+        "stars": player.stars,
+        "secret": secret,
+        "drawer": drawer_name,
+        "drawer_key": drawer_key,
+        "hint": hint,
+        "mask": draw_mask(secret, state.hints_shown),
+        "round_complete": complete,
+        "leaderboard": [(p.name, p.stars) for p in state.leaderboard],
+    }
+    if complete == "timeout":
+        result.update(_advance_draw(state))
+    return result
 
 
 def game_card(state: GameState, headline: str, detail: str | None = None) -> dict[str, Any]:

@@ -243,6 +243,15 @@ never wanders off mid-game:
   66-book canon; tradition and opinion are left out.
 - **Memory**: pick the words, then duplicate them, shuffle, and flip two at a
   time. A pair stays up; a miss flips back.
+- **Draw & Guess**: one player draws the secret word on paper (or the Family
+  draw canvas) while the room types guesses in chat. The artist rotates
+  through the room's participants; a correct guess scores the guesser and the
+  artist; every three wrong guesses unlock one letter of the word, last
+  letters last. Each round runs 90 seconds - when the clock runs out the word
+  is revealed and the next artist takes over - and a session is six rounds.
+  Started from the chat composer's **Draw & guess** action; the current artist
+  views their secret word privately via the game bar's **My word** button
+  (`game_command: "peek"`).
 
 The roster is locked when a session starts, taken from the room's participant
 list - the bot and anyone joining later sit the session out, and a display name
@@ -250,7 +259,8 @@ and an account id resolve to the same player. One game per room, a leaderboard
 in every card, and `FAMILY_GAMES_ENABLED` must be set or the bot refuses to
 start; compose enables it by default (`FAMILY_GAMES_ENABLED=1`) and an operator
 can set `0` to turn games off. Gateway: `POST /api/communication/talk/game`
-with `game_command` (start/answer/flip/stop). Correct answers are banked in
+with `game_command` (start/answer/flip/stop) and `game_kind`
+(trivia/bible/memory/draw). Correct answers are banked in
 geo's star ledger (`reason: "game"`) once per round, so stars outlive the
 round; a geo outage is logged and never breaks a game in progress. Tests:
 `services/execution/tests/test_family_games.py`, `test_talk_games.py`.

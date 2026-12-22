@@ -109,6 +109,7 @@ from services.gateway import (
     fast_announce,
     fast_bible,
     fast_garden,
+    fast_jokes,
     fast_lights,
     fast_media,
     fast_read,
@@ -6486,6 +6487,17 @@ async def _chat_handler_impl(request: Request, background_tasks=None):
             if is_openai:
                 return _make_openai_response(announce_answer, selected_model, "announce")
             return _make_ollama_response(announce_answer, selected_model, "announce")
+
+    # Joke/riddle library: deterministic, no model, kid-safe by construction.
+    # Runs ahead of the offline gate so "tell me a joke" works without the AI box.
+    if not grounded and (joke_ask := fast_jokes.parse(query)) is not None:
+        joke_answer = fast_jokes.handle(joke_ask, creds.model_dump())
+        log.info(f"[FastJoke] MATCHED: kind='{joke_ask.kind}' (deterministic library, kid-safe)")
+        await update_history(user_id, "user", query)
+        await update_history(user_id, "assistant", joke_answer)
+        if is_openai:
+            return _make_openai_response(joke_answer, selected_model, "joke")
+        return _make_ollama_response(joke_answer, selected_model, "joke")
 
     # "Is the hall lamp on?" is answered from the device's state whenever the device is
     # clearly named, whatever the classifier scored: a misheard word ("on" heard as "ons")

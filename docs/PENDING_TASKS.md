@@ -546,15 +546,24 @@ implemented differently). Owner: gateway + workspace_runtime.
 - Seasonal celebrations: birthday/anniversary prompts exist (Beloved,
   special days); extend to a household celebration card (calendar + announce +
   decoration scenes). Owner: gateway.
-- Joke/riddle library: a deterministic library (no online models) served by
-  the fast path ("tell me a joke") + kid-safe filtering. Owner: gateway.
+- Joke/riddle library: **Shipped (2026-12-22):** deterministic offline
+  joke/riddle library (`services/gateway/fast_jokes.py`) served by the gateway
+  fast path ("tell me a joke", "tell me a riddle", "make me laugh") ahead of
+  the offline gate, with no model or network dependency.
 - Family awards + shared memories: awards from the stars ledger; a memories
   page (photos from the gallery share flow) is the bigger piece. Owner: geo +
   ui.
 - Avatar/character modes: avatars exist; assistant persona modes tracked under
   kids above. Owner: ui + gateway.
-- Draw & Guess: confirm whether it lives in the external arcade repo; if not,
-  port it into the Family Games collection. Owner: gateway.
+- Draw & Guess: **Shipped (2026-12-22):** it does not live in the external
+  arcade repo, so it is ported into this repository's Family Games collection
+  as a Talk chat game (`handlers/family_games.py`): one player draws the
+  secret word on paper (or the Family draw canvas) while the room types
+  guesses in chat. The artist rotates through the room's participants, a
+  correct guess scores the guesser and the artist, every three wrong guesses
+  unlock a letter of the word, and each round runs 90 seconds over six
+  rounds. Started from the chat composer's **Draw & guess** action
+  (`game_kind: "draw"`).
 
 ## Deep-dive coverage map
 
