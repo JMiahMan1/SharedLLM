@@ -18,6 +18,7 @@ import json
 import logging
 import os
 import re
+import secrets
 import threading
 import time
 from datetime import date
@@ -963,3 +964,340 @@ async def today(token: str, day: str) -> dict[str, Any]:
     sources = await asyncio.to_thread(load_sources, token)
     cached = await asyncio.to_thread(load_for_day, token, day) if sources["enabled"] else None
     return {"study": cached, "enabled": sources["enabled"], "books_count": len(sources["books"])}
+
+
+# --- Couple Prayer/Devotion Plans -----------------------------------------------
+#
+# Three small, non-secret files beside the study files:
+#   plan.json          - reading cadence, reminder time, book progress
+#   prayer_pairs.json  - shared prayer prompts and answers
+#   milestones.json    - anniversary and special-day milestones
+#
+# All are couple-readable, couple-writable metadata (never sealed).
+
+
+_PLAN_DEFAULTS = {
+    "cadence": "daily",
+    "custom_days": [0, 1, 2, 3, 4, 5, 6],
+    "reminder_hour": 8,
+    "reminder_minute": 0,
+    "current_book_index": 0,
+    "chapter_offset": 0,
+    "books": [],
+    "start_date": "",
+    "updated_at": 0,
+}
+
+_PRAYER_PAIRS_DEFAULTS = {"pairs": [], "updated_at": 0}
+
+_MILESTONES_DEFAULTS = {"milestones": [], "updated_at": 0}
+
+_MILESTONE_TYPES = frozenset({
+    "anniversary", "engagement", "first_date", "first_kiss", "wedding", "birth",
+    "adoption", "baptism", "dedication", "home_purchase", "move", "job_change",
+    "graduation", "recovery", "other",
+})
+
+
+def _plan_path(token: str) -> Path:
+    return _folder(token) / "plan.json"
+
+
+def _prayer_pairs_path(token: str) -> Path:
+    return _folder(token) / "prayer_pairs.json"
+
+
+def _milestones_path(token: str) -> Path:
+    return _folder(token) / "milestones.json"
+
+
+def _valid_iso_day(value: str) -> bool:
+    if not _DAY.match(value):
+        return False
+    try:
+        date.fromisoformat(value)
+    except ValueError:
+        return False
+    return True
+
+
+def normalize_plan(raw: Any) -> dict[str, Any]:
+    """The saved plan shape, always complete and safe to show."""
+    data = raw if isinstance(raw, dict) else {}
+    cadence = str(data.get("cadence", "daily")).strip().lower()
+    if cadence not in ("daily", "weekdays", "custom"):
+        cadence = "daily"
+    custom_days = data.get("custom_days")
+    if not isinstance(custom_days, list):
+        custom_days = list(range(7))
+    custom_days = sorted({
+        d for d in custom_days if isinstance(d, int) and not isinstance(d, bool) and 0 <= d <= 6
+    })
+    if not custom_days:
+        custom_days = list(range(7))
+    reminder_hour = data.get("reminder_hour", 8)
+    if isinstance(reminder_hour, bool) or not isinstance(reminder_hour, int) or not 0 <= reminder_hour <= 23:
+        reminder_hour = 8
+    reminder_minute = data.get("reminder_minute", 0)
+    if isinstance(reminder_minute, bool) or not isinstance(reminder_minute, int) or not 0 <= reminder_minute <= 59:
+        reminder_minute = 0
+    current_book_index = data.get("current_book_index", 0)
+    if isinstance(current_book_index, bool) or not isinstance(current_book_index, int) or current_book_index < 0:
+        current_book_index = 0
+    chapter_offset = data.get("chapter_offset", 0)
+    if isinstance(chapter_offset, bool) or not isinstance(chapter_offset, int) or chapter_offset < 0:
+        chapter_offset = 0
+    books: list[dict[str, Any]] = []
+    seen: set[int] = set()
+    for entry in data.get("books") if isinstance(data.get("books"), list) else []:
+        book = clean_book(entry)
+        if book and book["id"] not in seen:
+            seen.add(book["id"])
+            chapters_per_session = entry.get("chapters_per_session", 1)
+            if isinstance(chapters_per_session, bool) or not isinstance(chapters_per_session, int) or chapters_per_session < 1:
+                chapters_per_session = 1
+            books.append({**book, "chapters_per_session": min(chapters_per_session, 10)})
+            if len(books) >= MAX_STUDY_BOOKS:
+                break
+    start_date = str(data.get("start_date") or "").strip()
+    if start_date and not _valid_iso_day(start_date):
+        start_date = ""
+    updated_at = int(data.get("updated_at") or 0)
+    return {
+        "cadence": cadence,
+        "custom_days": custom_days,
+        "reminder_hour": reminder_hour,
+        "reminder_minute": reminder_minute,
+        "current_book_index": current_book_index,
+        "chapter_offset": chapter_offset,
+        "books": books,
+        "start_date": start_date,
+        "updated_at": updated_at,
+    }
+
+
+def load_plan(token: str) -> dict[str, Any]:
+    return normalize_plan(_read_json(_plan_path(token), "plan", token))
+
+
+def save_plan(token: str, plan: dict[str, Any]) -> dict[str, Any]:
+    clean = normalize_plan({**plan, "updated_at": int(time.time())})
+    with _file_lock:
+        _write_json(_plan_path(token), clean)
+    return clean
+
+
+def normalize_prayer_pairs(raw: Any) -> dict[str, Any]:
+    data = raw if isinstance(raw, dict) else {}
+    pairs: list[dict[str, Any]] = []
+    for item in data.get("pairs") if isinstance(data.get("pairs"), list) else []:
+        if not isinstance(item, dict):
+            continue
+        pair_id = str(item.get("id") or "").strip()
+        if not pair_id or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", pair_id):
+            pair_id = secrets.token_hex(8)
+        title = str(item.get("title") or "").strip()[:120]
+        prompt = str(item.get("prompt") or "").strip()[:2000]
+        by = str(item.get("by") or "").strip()
+        for_whom = str(item.get("for") or "both").strip().lower()
+        if for_whom not in ("husband", "wife", "both"):
+            for_whom = "both"
+        created_at = int(item.get("created_at") or 0)
+        answered_at = item.get("answered_at")
+        if answered_at is not None and (isinstance(answered_at, bool) or not isinstance(answered_at, int) or answered_at < 0):
+            answered_at = None
+        answers: list[dict[str, Any]] = []
+        for ans in item.get("answers") if isinstance(item.get("answers"), list) else []:
+            if not isinstance(ans, dict):
+                continue
+            ans_by = str(ans.get("by") or "").strip()
+            ans_text = str(ans.get("text") or "").strip()[:3000]
+            ans_at = int(ans.get("at") or 0)
+            if ans_by and ans_text:
+                answers.append({"by": ans_by, "text": ans_text, "at": ans_at})
+        if not (title and prompt and by):
+            continue
+        pairs.append({
+            "id": pair_id,
+            "title": title,
+            "prompt": prompt,
+            "by": by,
+            "for": for_whom,
+            "created_at": created_at,
+            "answered_at": answered_at,
+            "answers": answers,
+        })
+    updated_at = int(data.get("updated_at") or 0)
+    return {"pairs": pairs, "updated_at": updated_at}
+
+
+def load_prayer_pairs(token: str) -> dict[str, Any]:
+    return normalize_prayer_pairs(_read_json(_prayer_pairs_path(token), "prayer_pairs", token))
+
+
+def save_prayer_pairs(token: str, pairs_data: dict[str, Any]) -> dict[str, Any]:
+    clean = normalize_prayer_pairs({**pairs_data, "updated_at": int(time.time())})
+    with _file_lock:
+        _write_json(_prayer_pairs_path(token), clean)
+    return clean
+
+
+def add_prayer_pair(token: str, pair: dict[str, Any]) -> dict[str, Any]:
+    now = int(time.time())
+    new_pair = {
+        "id": pair.get("id") or secrets.token_hex(8),
+        "title": str(pair.get("title") or "").strip()[:120],
+        "prompt": str(pair.get("prompt") or "").strip()[:2000],
+        "by": str(pair.get("by") or "").strip(),
+        "for": str(pair.get("for") or "both").strip().lower(),
+        "created_at": now,
+        "answered_at": None,
+        "answers": [],
+    }
+    if not (new_pair["title"] and new_pair["prompt"] and new_pair["by"]):
+        raise ValueError("title, prompt, and by are required")
+    if new_pair["for"] not in ("husband", "wife", "both"):
+        new_pair["for"] = "both"
+    with _file_lock:
+        pairs_data = load_prayer_pairs(token)
+        pairs_data["pairs"].insert(0, new_pair)
+        pairs_data["updated_at"] = now
+        _write_json(_prayer_pairs_path(token), normalize_prayer_pairs(pairs_data))
+    return new_pair
+
+
+def answer_prayer_pair(token: str, pair_id: str, by: str, text: str) -> dict[str, Any] | None:
+    with _file_lock:
+        pairs_data = load_prayer_pairs(token)
+        for pair in pairs_data["pairs"]:
+            if pair["id"] == pair_id:
+                now = int(time.time())
+                pair["answers"].append({"by": by, "text": text[:3000], "at": now})
+                if pair["answered_at"] is None:
+                    pair["answered_at"] = now
+                pairs_data["updated_at"] = now
+                _write_json(_prayer_pairs_path(token), normalize_prayer_pairs(pairs_data))
+                return pair
+    return None
+
+
+def normalize_milestones(raw: Any) -> dict[str, Any]:
+    data = raw if isinstance(raw, dict) else {}
+    milestones: list[dict[str, Any]] = []
+    for item in data.get("milestones") if isinstance(data.get("milestones"), list) else []:
+        if not isinstance(item, dict):
+            continue
+        ms_id = str(item.get("id") or "").strip()
+        if not ms_id or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", ms_id):
+            ms_id = secrets.token_hex(8)
+        title = str(item.get("title") or "").strip()[:120]
+        date_str = str(item.get("date") or "").strip()
+        if not _valid_iso_day(date_str):
+            continue
+        ms_type = str(item.get("type") or "other").strip().lower()
+        if ms_type not in _MILESTONE_TYPES:
+            ms_type = "other"
+        years = item.get("years")
+        if isinstance(years, bool) or not isinstance(years, int) or years < 0:
+            years = None
+        description = str(item.get("description") or "").strip()[:500]
+        created_at = int(item.get("created_at") or 0)
+        celebrated = bool(item.get("celebrated", False))
+        if not title:
+            continue
+        milestones.append({
+            "id": ms_id,
+            "title": title,
+            "date": date_str,
+            "type": ms_type,
+            "years": years,
+            "description": description,
+            "created_at": created_at,
+            "celebrated": celebrated,
+        })
+    # Sort by date ascending
+    milestones.sort(key=lambda m: m["date"])
+    updated_at = int(data.get("updated_at") or 0)
+    return {"milestones": milestones, "updated_at": updated_at}
+
+
+def load_milestones(token: str) -> dict[str, Any]:
+    return normalize_milestones(_read_json(_milestones_path(token), "milestones", token))
+
+
+def save_milestones(token: str, milestones_data: dict[str, Any]) -> dict[str, Any]:
+    clean = normalize_milestones({**milestones_data, "updated_at": int(time.time())})
+    with _file_lock:
+        _write_json(_milestones_path(token), clean)
+    return clean
+
+
+def add_milestone(token: str, milestone: dict[str, Any]) -> dict[str, Any]:
+    now = int(time.time())
+    new_ms = {
+        "id": milestone.get("id") or secrets.token_hex(8),
+        "title": str(milestone.get("title") or "").strip()[:120],
+        "date": str(milestone.get("date") or "").strip(),
+        "type": str(milestone.get("type") or "other").strip().lower(),
+        "years": milestone.get("years"),
+        "description": str(milestone.get("description") or "").strip()[:500],
+        "created_at": now,
+        "celebrated": False,
+    }
+    if not new_ms["title"] or not _valid_iso_day(new_ms["date"]):
+        raise ValueError("title and valid date (YYYY-MM-DD) are required")
+    if new_ms["type"] not in _MILESTONE_TYPES:
+        new_ms["type"] = "other"
+    if new_ms["years"] is not None and (isinstance(new_ms["years"], bool) or not isinstance(new_ms["years"], int) or new_ms["years"] < 0):
+        new_ms["years"] = None
+    with _file_lock:
+        milestones_data = load_milestones(token)
+        milestones_data["milestones"].append(new_ms)
+        milestones_data["milestones"].sort(key=lambda m: m["date"])
+        milestones_data["updated_at"] = now
+        _write_json(_milestones_path(token), normalize_milestones(milestones_data))
+    return new_ms
+
+
+def update_milestone(token: str, ms_id: str, updates: dict[str, Any]) -> dict[str, Any] | None:
+    with _file_lock:
+        milestones_data = load_milestones(token)
+        for ms in milestones_data["milestones"]:
+            if ms["id"] == ms_id:
+                if "title" in updates:
+                    title = str(updates["title"] or "").strip()[:120]
+                    if title:
+                        ms["title"] = title
+                if "date" in updates:
+                    date_str = str(updates["date"] or "").strip()
+                    if _valid_iso_day(date_str):
+                        ms["date"] = date_str
+                if "type" in updates:
+                    ms_type = str(updates["type"] or "").strip().lower()
+                    if ms_type in _MILESTONE_TYPES:
+                        ms["type"] = ms_type
+                if "years" in updates:
+                    years = updates["years"]
+                    if years is None or (isinstance(years, int) and not isinstance(years, bool) and years >= 0):
+                        ms["years"] = years
+                if "description" in updates:
+                    ms["description"] = str(updates["description"] or "").strip()[:500]
+                if "celebrated" in updates:
+                    ms["celebrated"] = bool(updates["celebrated"])
+                milestones_data["milestones"].sort(key=lambda m: m["date"])
+                milestones_data["updated_at"] = int(time.time())
+                _write_json(_milestones_path(token), normalize_milestones(milestones_data))
+                return ms
+    return None
+
+
+def delete_milestone(token: str, ms_id: str) -> bool:
+    with _file_lock:
+        milestones_data = load_milestones(token)
+        original_len = len(milestones_data["milestones"])
+        milestones_data["milestones"] = [m for m in milestones_data["milestones"] if m["id"] != ms_id]
+        if len(milestones_data["milestones"]) < original_len:
+            milestones_data["updated_at"] = int(time.time())
+            _write_json(_milestones_path(token), normalize_milestones(milestones_data))
+            return True
+    return False

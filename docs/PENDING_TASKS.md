@@ -358,11 +358,18 @@ existing Nextcloud private calendars need migration.
   moved the couple's E2EE chat completely into `/beloved` with separate backend
   storage, redirecting legacy `/family?private=1` and `/family?beloved=...`
   links directly to `/beloved`.
-- Voice-accessible private briefings (Beloved content via the voice path,
-  couple-only). Depends on: voice signatures (shipped). Owner: gateway.
-- Couple prayer/devotion plans: the daily-study plumbing exists
-  (`beloved_studies.py`); add a shared plan (reading cadence, prayer pairs,
-  anniversary milestones). Owner: gateway.
+- Voice-accessible private briefings: **Shipped (2026-12-22):** "our
+  briefing"/"the beloved briefing" on the voice fast path reads a daily
+  briefing aloud for one of the couple only (`services/gateway/beloved_briefing.py`):
+  today's devotion or the couple's own study, the next queued encouragement
+  for the listener and how many more are waiting (never a sealed record;
+  anyone not one of the couple gets the ordinary chat path, naming nothing;
+  `docs/BELOVED.md`, "Voice briefing").
+- Couple prayer/devotion plans: **Shipped (2026-12-22):** added shared reading
+  cadence plans (`GET/PUT /plan`), shared prayer pairs (`GET/POST /prayer-pairs`,
+  `POST /prayer-pairs/{id}/answer`), and anniversary milestones
+  (`GET/POST/PUT/DELETE /milestones`) with curated prompts/types in
+  `services/gateway/beloved.py`, `beloved_studies.py`, and `beloved_catalog.py`.
 - Date-night planning + reminders: **Shipped (2026-12-22):** added a
   pick-from-ideas planning form in Beloved Dates (`BelovedSections.tsx`) that
   saves directly to the Just us calendar with spouse push notification and
