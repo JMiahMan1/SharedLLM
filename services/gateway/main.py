@@ -12057,6 +12057,56 @@ async def guardian_insights(request: Request, username: str, days: int = 14):
     return JSONResponse(status_code=code, content=body)
 
 
+@app.get("/api/parent/alerts")
+async def parent_alerts(request: Request, limit: int = 50):
+    """Parent-only surface: all alerts for this parent's children (SOS, screen-time
+    requests, unlock requests, chore checks, tamper reports, crash alerts, talk
+    requests). Only a parent (family_role father or mother) may call this."""
+    from services.common.http import get_client
+    from services.gateway.config import TELEMETRY_SVC
+
+    me = await _require_authenticated(request)
+    # Verify the caller is a parent
+    async with get_client().get(
+        f"{IDENTITY_SVC}/api/internal/family-role/{me}",
+        headers={"X-Internal-Secret": INTERNAL_SECRET},
+        timeout=aiohttp.ClientTimeout(total=10),
+    ) as resp:
+        if resp.status != 200:
+            raise HTTPException(status_code=503, detail="Could not verify family role")
+        info = await resp.json(content_type=None)
+    role = str((info or {}).get("family_role") or "other").lower()
+    if role not in ("father", "mother"):
+        raise HTTPException(status_code=403, detail="Only a parent can view this")
+
+    # Fetch this parent's telemetry notifications (which include parent-only alerts)
+    async with get_client().get(
+        f"{TELEMETRY_SVC}/api/telemetry/notifications/{me}",
+        params={"limit": max(1, min(limit, 200))},
+        headers={"X-Internal-Secret": INTERNAL_SECRET},
+        timeout=aiohttp.ClientTimeout(total=10),
+    ) as resp:
+        if resp.status != 200:
+            raise HTTPException(status_code=503, detail="Could not fetch notifications")
+        data = await resp.json(content_type=None)
+
+    notifications = (data or {}).get("notifications") or []
+    # Filter to parent-relevant categories/kinds
+    parent_kinds = {
+        "sos", "screen_time_request", "unlock_request", "chore_check",
+        "tamper", "crash", "talk", "screen_time_decision", "unlock_decision",
+        "screen_time_bonus", "family_safety"
+    }
+    parent_categories = {"family_safety", "guardian_apps"}
+    filtered = [
+        n for n in notifications
+        if n.get("kind") in parent_kinds or n.get("category") in parent_categories
+    ]
+    # Sort newest first
+    filtered.sort(key=lambda n: n.get("created_at") or "", reverse=True)
+    return {"status": "SUCCESS", "alerts": filtered[:limit]}
+
+
 @app.get("/api/admin/guardian/metrics")
 async def admin_guardian_metrics(request: Request, days: int = 30):
     """Every child's screen-time rollup for admins tuning limits."""

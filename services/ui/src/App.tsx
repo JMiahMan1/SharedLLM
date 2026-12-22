@@ -75,6 +75,7 @@ const CycleDetail = lazy(() => import('./components/health/CycleDetail'));
 const Garden = lazy(() => import('./pages/Garden'));
 const PlantDetail = lazy(() => import('./pages/Garden').then((m) => ({ default: m.PlantDetail })));
 const Guardian = lazy(() => import('./pages/Guardian'));
+const ParentAlerts = lazy(() => import('./pages/ParentAlerts'));
 const Devices = lazy(() => import('./pages/Devices'));
 const DisplayKiosk = lazy(() => import('./pages/DisplayKiosk'));
 const FamilyMember = lazy(() => import('./pages/FamilyMember'));
@@ -271,6 +272,8 @@ function App() {
             {/* The family guardian hub; `/guardian?child=...` (older notices) still
                 opens that child's family member page. */}
             <Route path="/guardian" element={<ProtectedRoute isMobile={isMobile}><Guardian /></ProtectedRoute>} />
+            {/* Parent-only alerts surface: SOS, screen-time requests, etc. */}
+            <Route path="/parent/alerts" element={<ProtectedRoute isMobile={isMobile}><ParentAlerts /></ProtectedRoute>} />
             <Route path="/devices" element={<ProtectedRoute isMobile={isMobile}><Devices /></ProtectedRoute>} />
             {/* Echo Show kiosk (`kiosk-satellite`) in the browser; hassmic keeps wake word/audio. */}
             <Route path="/display" element={<ProtectedRoute isMobile={isMobile}><DisplayKiosk /></ProtectedRoute>} />

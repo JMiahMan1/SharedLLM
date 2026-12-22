@@ -7079,6 +7079,12 @@ export const api = {
     return resp.data;
   },
 
+  /** Parent-only alerts surface (SOS, screen-time requests, unlock requests, etc.). */
+  async getParentAlerts(limit = 50): Promise<{ status: string; alerts: Array<TelemetryNotification & { category?: string }> }> {
+    const resp = await apiClient.get('/api/parent/alerts', { params: { limit } });
+    return resp.data;
+  },
+
   async getPushPublicKey(): Promise<{ public_key: string | null }> {
     const resp = await apiClient.get('/api/telemetry/push/key');
     return resp.data;

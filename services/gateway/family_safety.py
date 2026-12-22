@@ -205,18 +205,21 @@ async def sos(request: Request):
     actions = [notify.view_action(url, "Map")]
     if link:
         actions.append(notify.view_action(link, "Directions"))
-    family = [u for u in await notify.family() if u != user]
+    # SOS alerts only go to parents (parent-only visibility)
+    from services.gateway.main import _my_parents
+    parents, _ = await _my_parents(user)
     sent = await notify.send_many(
-        family,
+        parents,
         lambda viewer: notify.notice(
             viewer, "family_safety", title, text, link=url, priority=5, tag=f"sos:{user}",
-            once=f"sos:{user}:{int(now)}", data={"person": user, "sos": True, "map": link}, actions=actions),
+            once=f"sos:{user}:{int(now)}", data={"person": user, "sos": True, "map": link}, actions=actions,
+            audience="parents"),
     )
-    log.warning(f"[family-safety] SOS from {user}: {sent} of {len(family)} notices accepted")
+    log.warning(f"[family-safety] SOS from {user}: {sent} of {len(parents)} parent notices accepted")
     if not sent:
         await _end_cooldown(cooldown)
 
-    return {"status": "SUCCESS", "sent": sent, "family": len(family), "located": link is not None}
+    return {"status": "SUCCESS", "sent": sent, "parents": len(parents), "located": link is not None}
 
 
 CRASH_COOLDOWN_S = 2 * 60
