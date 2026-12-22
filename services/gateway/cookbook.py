@@ -20,7 +20,7 @@ import unicodedata
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from household_tz import household_tz
+from services.common import household_tz
 from typing import Any
 
 # Module-level nutrition cache: bounded, keyed by household + path + etag
