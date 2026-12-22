@@ -722,6 +722,8 @@ class DeviceAssign(BaseModel):
     owner_username: str | None = None
     kind: str | None = None
     label: str | None = None
+    #: Release channel for update offers (stable, beta, canary, or a flavor override).
+    build_channel: str | None = None
 
 
 class BatteryReading(BaseModel):
@@ -763,6 +765,8 @@ class DeviceRead(BaseModel):
     first_seen_at: str | None = None
     #: When it was archived for not checking in (device_archive.py); None while it is not.
     archived_at: str | None = None
+    #: Release channel for update offers (stable, beta, canary, or a flavor override).
+    build_channel: str = "stable"
     #: The device's latest battery report, when it sends them.
     battery: BatteryReading | None = None
 

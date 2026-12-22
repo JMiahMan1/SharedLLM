@@ -241,6 +241,68 @@ daily budgets, per-app limits and chore gates still need the server (or a
 future local usage tracker). The rules model has no date exceptions, so there
 is nothing else to cache.
 
+## Android device-owner enrollment flow
+
+Device-owner mode is what lets the Jarvis guard enforce lock, wipe, kiosk, and
+other Android DevicePolicy actions on a managed phone or tablet. Without device
+owner, those actions are best-effort or refused.
+
+Provisioning flow (one-time, factory-reset device recommended by Android):
+
+1. Factory reset the device (Android requires no accounts be present before
+   device-owner provisioning in the normal case).
+2. Install the Jarvis app APK on the device.
+3. On a workstation with `adb` access, run:
+   `adb shell dpm set-device-owner com.jarvisos.app/.GuardAdminReceiver`
+4. Open Jarvis on the device and sign in as the intended family member. The
+   app self-registers the device with identity (device key, model, app build,
+   capabilities) and reports guard capabilities including `deviceOwner`.
+5. In Admin > Devices, confirm the device shows "Device owner: yes" (or the
+   guard capability is reported). MDM actions that require device owner
+   (remote wipe, some lock/kiosk enforcement) are gated on this capability.
+
+If the command fails with "Not allowed to set the device owner because there
+   are already some accounts on the device", remove accounts / factory reset
+   and retry. Re-provisioning requires removing the device owner first.
+
+## Per-device build channels
+
+Each device record carries a `build_channel` (MDM device metadata). Supported
+values are `stable` (default), `beta`, `canary`, or a flavor override
+(`full`, `beloved`, `family`, `kiosk`).
+
+- Admins set the channel via `PATCH /api/user-panel/devices/{device_key}` with
+  `{"build_channel": "beta"}` (or another allowed value).
+- The device inventory (`GET /api/mdm/devices`) includes `build_channel` from
+  identity so the Devices UI can show it.
+- Update-offer resolution (`GET /api/app-updates/version`) accepts
+  `device_key` and/or `channel`. When `device_key` is provided (and no explicit
+  `channel` override is passed), the gateway resolves the device's configured
+  channel from identity and maps it to an effective APK flavor.
+- Channel mapping: `stable` uses the requested/default flavor. `beta`/`canary`
+  may be mapped through `version.json` `channels` (for example
+  `{"channels":{"beta":{"flavor":"beloved"}}}`); if no mapping exists they fall
+  back to the requested/default flavor. A flavor-name channel acts as a direct
+  flavor override.
+- The version response reports `build_channel`, `requested_flavor`, and the
+  resolved `apk_flavor` so clients and admins can verify which offer was selected.
+
+## Notice and update lifecycle
+
+- An admin queues an app-update notice with `POST /api/mdm/devices/update`.
+  Person targets receive a normal push (all that person's devices). Device
+  targets receive a per-device queued notice in `notice_requests.json`.
+- A queued notice record includes id, owner, timestamp, title, body, optional
+  URL/tag/actions. At most 20 notices are kept per device (oldest dropped).
+- Delivery happens on the next device check-in: the screen-time status poll
+  (`GET /api/screen-time/{user}/status?device_key=...`) includes `notices` only
+  for the owning device key confirmed by identity.
+- The device acknowledges shown notices via `POST /api/mdm/devices/notices/ack`
+  (owner or admin only). Ack removes only the named ids.
+- Expiry: notices older than `NOTICE_TTL_S` (7 days) are not offered and are
+  cleaned up when notices are read/cleared. This prevents a device that was
+  offline for a long time from showing a stale update notice.
+
 ## What is still open
 
 - **A queued notice waits for the next check-in.** It is handed over when the

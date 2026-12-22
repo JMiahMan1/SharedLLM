@@ -22328,14 +22328,91 @@ def _bundle_predates_apk(bundle: Path, apk: Path, digest: str, bundle_sha: str) 
         return False
 
 
+async def _resolve_device_build_channel(device_key: str) -> str | None:
+    """Return the device's configured build channel from identity, or None when unknown."""
+    key = str(device_key or "").strip()
+    if not key:
+        return None
+    try:
+        async with get_client().get(
+            f"{IDENTITY_SVC}/api/internal/device-registered/{key}",
+            headers={"X-Internal-Secret": INTERNAL_SECRET},
+            timeout=aiohttp.ClientTimeout(total=5),
+        ) as resp:
+            if resp.status != 200:
+                return None
+            data = await resp.json(content_type=None)
+    except Exception as e:
+        log.warning("[AppUpdates] device channel lookup failed for %s: %s", key, e)
+        return None
+    if not isinstance(data, dict):
+        return None
+    channel = str(data.get("build_channel") or "").strip().lower()
+    return channel or None
+
+
+def _normalize_build_channel(value: object) -> str:
+    """Normalize a build channel name. Empty/unknown values become 'stable'."""
+    channel = str(value or "").strip().lower()
+    if not channel:
+        return "stable"
+    # Allow the named release channels and the known APK flavor overrides.
+    allowed = {"stable", "beta", "canary", "full", "beloved", "family", "kiosk"}
+    if channel in allowed:
+        return channel
+    # Preserve unknown-but-safe slugs so future channels don't crash resolution.
+    cleaned = re.sub(r"[^a-z0-9._-]+", "", channel)[:32]
+    return cleaned or "stable"
+
+
+def _resolve_channel_flavor(channel: str, requested_flavor: str, version_data: dict) -> str:
+    """Resolve an effective APK flavor for a build channel.
+
+    A channel may be a direct flavor override (full/beloved/family/kiosk) or a
+    named release channel (stable/beta/canary). Release channels can be mapped
+    to a flavor via version.json["channels"][channel]["flavor"]; otherwise stable
+    uses the requested/default flavor and other named channels fall back to the
+    requested/default flavor.
+    """
+    normalized = _normalize_build_channel(channel)
+    known_flavors = {"full", "beloved", "family", "kiosk"}
+    if normalized in known_flavors:
+        return _normalize_apk_flavor(normalized)
+    channels = version_data.get("channels") if isinstance(version_data, dict) else None
+    if isinstance(channels, dict):
+        entry = channels.get(normalized)
+        if isinstance(entry, dict):
+            mapped = str(entry.get("flavor") or "").strip().lower()
+            if mapped in known_flavors:
+                return _normalize_apk_flavor(mapped)
+        elif isinstance(entry, str) and entry.strip().lower() in known_flavors:
+            return _normalize_apk_flavor(entry.strip().lower())
+    return _normalize_apk_flavor(requested_flavor)
+
+
 @app.get("/api/app-updates/version")
-async def get_app_update_version(request: Request, flavor: str = DEFAULT_APK_FLAVOR):
+async def get_app_update_version(
+    request: Request,
+    flavor: str = DEFAULT_APK_FLAVOR,
+    channel: str = "",
+    device_key: str = "",
+):
     """Return version and bundle info for OTA live updates and native APK updates.
 
     `flavor` selects which packaged app variant (e.g. full/beloved/family/kiosk)
     the client is asking about. Unknown values fall back to the default flavor.
+    `channel`/`device_key` allow per-device build channel resolution: a device's
+    configured channel (stable/beta/canary or a flavor override) selects the
+    effective update offer.
     """
-    apk_flavor = _normalize_apk_flavor(flavor)
+    requested_flavor = _normalize_apk_flavor(flavor)
+    effective_channel = _normalize_build_channel(channel)
+    if not channel and device_key:
+        resolved = await _resolve_device_build_channel(device_key)
+        if resolved:
+            effective_channel = _normalize_build_channel(resolved)
+    # Flavor is resolved after version metadata is loaded (channels may map to flavors).
+    apk_flavor = requested_flavor
     apk_filename = _apk_filename_for_flavor(apk_flavor)
     # 1. Published metadata on local disk (release notes, apk_version_code, ...)
     local_version_file = APP_UPDATES_DIR / "version.json"
@@ -22364,6 +22441,10 @@ async def get_app_update_version(request: Request, flavor: str = DEFAULT_APK_FLA
             "build_timestamp": datetime.now(UTC).isoformat(),
             "release_notes": "Jarvis OS Over-The-Air Update",
         }
+
+    # Resolve per-device/per-request build channel to an effective APK flavor.
+    apk_flavor = _resolve_channel_flavor(effective_channel, requested_flavor, version_data)
+    apk_filename = _apk_filename_for_flavor(apk_flavor)
 
     # 4. The bundle we will actually serve is authoritative for git_sha. The
     #    published metadata is written by the deploy script from the server's
@@ -22492,6 +22573,8 @@ async def get_app_update_version(request: Request, flavor: str = DEFAULT_APK_FLA
         "apk_sha256": apk_sha256,
         "apk_flavor": apk_flavor,
         "apk_flavors": sorted((version_data.get("flavors") or {}).keys()) if isinstance(version_data.get("flavors"), dict) else [],
+        "build_channel": effective_channel,
+        "requested_flavor": requested_flavor,
     }
 
 

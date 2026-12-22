@@ -524,6 +524,9 @@ class Device(SQLModel, table=True):  # type: ignore
     os_build: str | None = None
     app_version: str | None = None  # versionName, e.g. "1.5.0"
     app_build: str | None = None  # versionCode, e.g. 24
+    #: Which release channel this device follows (e.g. stable, beta, canary).
+    #: Empty means the default stable channel. Used by MDM/update-offer resolution.
+    build_channel: str = Field(default="stable")
 
     # Assistant / light metadata, reported by the device.
     esphome_version: str | None = None
