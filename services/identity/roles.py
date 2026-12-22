@@ -99,8 +99,8 @@ DEFAULT_ROLES: list[dict] = [
     {
         "builtin": "child",
         "name": "Child",
-        "description": "A minor in the household: Guardian and family-circle features, and only the devices assigned to them.",
-        "permissions": ["services.guardian"],
+        "description": "A minor in the household: only the devices assigned to them.",
+        "permissions": [*ALL_SERVICE_PERMISSIONS],
     },
     {
         "builtin": "home_manager",

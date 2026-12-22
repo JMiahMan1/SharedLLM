@@ -9042,13 +9042,15 @@ def _karaoke_stage_url(queue_id: str = "", track_uri: str = "") -> str:
     ``queue_id`` is the Music Assistant player queue ID (optional, for queue mode).
     ``track_uri`` is the currently playing track URI (optional, for lyrics display).
     """
+    from urllib.parse import urlencode
+
     base = _web_public_url()
-    params = []
+    params: dict[str, str] = {}
     if queue_id:
-        params.append(f"queue={queue_id}")
+        params["queue"] = queue_id
     if track_uri:
-        params.append(f"track={track_uri}")
-    query = f"?{'&'.join(params)}" if params else ""
+        params["track"] = track_uri
+    query = f"?{urlencode(params, safe=':')}" if params else ""
     return f"{base}{_KARAOKE_STAGE_PATH}{query}"
 
 
@@ -9120,18 +9122,29 @@ async def proxy_karaoke_cast(request: Request):
 
 
 @app.get("/api/karaoke/queue")
-async def proxy_karaoke_queue(request: Request, queue_id: str):
-    """Get the karaoke queue for a Music Assistant player."""
+@app.post("/api/karaoke/queue")
+async def proxy_karaoke_queue(request: Request, queue_id: str = ""):
+    """Get the karaoke queue for a Music Assistant player (GET query or POST JSON)."""
     creds = await _require_identity_from_request(request)
     from services.gateway.external_account_guard import is_external_account
     if is_external_account(creds):
         raise HTTPException(status_code=403, detail="Not available for this account")
+    resolved_queue_id = str(queue_id or "").strip()
+    if not resolved_queue_id and request.method == "POST":
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        if isinstance(body, dict):
+            resolved_queue_id = str(body.get("queue_id") or "").strip()
+    if not resolved_queue_id:
+        raise HTTPException(status_code=422, detail="queue_id is required")
     user = str(_identity_cred_dict(creds).get("user") or "")
     try:
         async with shared_http_client() as client:
             resp = await client.post(
                 f"{EXECUTION_SVC}/execute/mass/command",
-                json={"command": "player_queues/items", "args": {"queue_id": queue_id, "limit": 100}},
+                json={"command": "player_queues/items", "args": {"queue_id": resolved_queue_id, "limit": 100}},
                 headers={"X-Internal-Secret": INTERNAL_SECRET, "X-User-ID": user},
                 timeout=aiohttp.ClientTimeout(total=15.0),
             )
