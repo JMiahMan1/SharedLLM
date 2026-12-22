@@ -554,11 +554,12 @@ async def resolve_suggestion(run: Runner, caller: Caller, path: Any, decision: A
 
 
 async def week_suggestions(run: Runner, caller: Caller) -> dict:
-    """Generate weekly meal suggestions from the cookbook with nutrition targets.
+    """Suggest a week of dinners from the cookbook, with nutrition targets.
 
-    Reads all cookbook recipes, extracts per-serving nutrition data, and ranks
-    them for a balanced week's dinners considering calorie budgets and macro
-    targets. Returns a week's worth of suggestions with nutrition summaries.
+    Reads every recipe with a stated per-serving nutrition line, ranks them by
+    calories, then picks a week's spread of 7 dinners - light, mid and heartier
+    options - with their nutrition summaries. Recipes without nutrition are
+    left out (nothing is estimated).
     """
     notes, _ = await _listing(run, caller.house_creds, COOKBOOK_DIR)
     if notes is None:
@@ -567,16 +568,15 @@ async def week_suggestions(run: Runner, caller: Caller) -> dict:
     if not recipes:
         return _ok("No recipes available for suggestions", suggestions=[])
 
-    # Extract nutrition from each recipe body
+    # Extract per-serving nutrition from each recipe's body.
     scored: list[dict] = []
     for note in recipes:
         path = clean_path(note.get("path"))
         text, _, _ = await _read(run, caller.house_creds, path)
         if text is None:
             continue
-        body = strip_stored_header(text)
-        nutrition = _extract_nutrition(body)
-        if nutrition is None:
+        nutrition = _extract_nutrition(strip_stored_header(text))
+        if nutrition is None or "calories" not in nutrition:
             continue
         title = note.get("title") or path.rsplit("/", 1)[-1][:-3]
         scored.append({
@@ -591,20 +591,23 @@ async def week_suggestions(run: Runner, caller: Caller) -> dict:
     if not scored:
         return _ok("No recipes with nutrition data available for suggestions", suggestions=[])
 
-    # Sort by calories (ascending) for variety, then by staple count
+    # Sort light to heartier, then pick the 7 fairest evenly spaced slots so the
+    # week shows a spread of light, balanced and heartier dinners rather than
+    # seven copies of the lightest dish.
     scored.sort(key=lambda r: (r["calories"], r["title"].lower()))
+    if len(scored) <= 7:
+        picked = list(scored)
+    else:
+        last = len(scored) - 1
+        picked = [scored[int(i * last / 6)] for i in range(7)]
 
-    # Select a balanced week of 7 dinners: low, medium, high calorie options
-    suggestions: list[dict] = []
     seen_titles: set[str] = set()
-    for i, recipe in enumerate(scored):
-        if len(suggestions) >= 7:
-            break
+    suggestions: list[dict] = []
+    for recipe in picked:
         title = recipe["title"]
         if title in seen_titles:
             continue
         seen_titles.add(title)
-        # Determine meal type based on calorie range
         cal = recipe["calories"]
         if cal <= 400:
             meal_type = "Lighter option"
@@ -628,57 +631,75 @@ async def week_suggestions(run: Runner, caller: Caller) -> dict:
     )
 
 
-def _extract_nutrition(body: str) -> dict | None:
-    """Extract per-serving nutrition from a recipe note's ## Nutrition section."""
-    # Look for the nutrition line pattern: *Per serving, as stated by the submitter - foodcom: ...
-    # Or: *Per serving: 350.2 kcal · 12 g fat · ...
-    nutrition re_start = body.find("## Nutrition")
-    if nutrition_re_start == -1:
+_NUTRITION_SECTION = re.compile(r"^\s*#{1,6}\s*nutrition\s*$", re.IGNORECASE)
+_NUTRITION_NEXT_HEADING = re.compile(r"^#{1,6}\s")
+_NUTRITION_NUMBER = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*(.*?)\s*$")
+
+
+def _nutrition_section(body: str) -> str | None:
+    """The text under the `## Nutrition` heading, up to the next heading."""
+    lines = body.split("\n")
+    start = next((i for i, line in enumerate(lines) if _NUTRITION_SECTION.match(line)), None)
+    if start is None:
         return None
-    # Find the nutrition line
-    section = body[nutrition_re_start:]
-    # Find the per-serving line
-    per_serving_line = None
-    for line in section.splitlines():
-        if "Per serving" in line or "per serving" in line.lower():
-            per_serving_line = line
+    rest: list[str] = []
+    for line in lines[start + 1:]:
+        if _NUTRITION_NEXT_HEADING.match(line.strip()):
             break
-    if per_serving_line is None:
+        rest.append(line)
+    return "\n".join(rest)
+
+
+def _nutrition_field(label: str) -> str | None:
+    """Which logged core field one `350.2 kcal` / `12 g fat` part names."""
+    text = label.lower().strip()
+    if re.search(r"\bkcal$|\bcalories$", text):
+        return "calories"
+    if re.search(r"sat(urated)? fat$", text):
         return None
-    # Parse the nutrition values using similar logic to recipe_import.py
-    # _NUTRITION_FIELDS = (
-    #     ("calories", "calories"),
-    #     ("fatContent", "fat_g"),
-    #     ("saturatedFatContent", "sat_fat_g"),
-    #     ("cholesterolContent", "cholesterol_mg"),
-    #     ("sodiumContent", "sodium_mg"),
-    #     ("carbohydrateContent", "carbs_g"),
-    #     ("fiberContent", "fiber_g"),
-    #     ("sugarContent", "sugar_g"),
-    #     ("proteinContent", "protein_g"),
-    # )
-    import re as re_mod
-    _LEADING_NUMBER = re_mod.compile(r"^\s*(\d+(?:\.\d+)?)")
-    _NUTRITION_FIELDS = (
-        ("calories", "calories"),
-        ("fat_g", "fat_g"),
-        ("sat_fat_g", "sat_fat_g"),
-        ("cholesterol_mg", "cholesterol_mg"),
-        ("sodium_mg", "sodium_mg"),
-        ("carbs_g", "carbs_g"),
-        ("fiber_g", "fiber_g"),
-        ("sugar_g", "sugar_g"),
-        ("protein_g", "protein_g"),
-    )
-    found: dict[str, float] = {}
-    for field, name in _NUTRITION_FIELDS:
-        # Try to match patterns like "350.2 kcal" or "12 g fat"
-        match = _LEADING_NUMBER.search(per_serving_line)
-        if match:
-            found[name] = float(match.group(1))
-    if not found:
+    if re.search(r"\bfat$", text):
+        return "fat_g"
+    if re.search(r"\bcarbs$|\bcarbohydrates?$", text):
+        return "carbs_g"
+    if re.search(r"\bprotein$", text):
+        return "protein_g"
+    if re.search(r"\bfib(er|re)$", text):
+        return "fiber_g"
+    if re.search(r"\bsugars?$", text):
+        return "sugar_g"
+    if re.search(r"\bsodium$", text):
+        return "sodium_mg"
+    return None
+
+
+def _extract_nutrition(body: str) -> dict | None:
+    """Per-serving nutrition from a note's `## Nutrition` section.
+
+    Reads the `Per serving` line the importer writes (`350.2 kcal · 12 g fat · 25 g
+    protein`) and the hand-typed example (`280 kcal · 9 g fat`), returning the stated
+    values - never estimated. `None` when the section or the line is absent, or
+    nothing parses.
+    """
+    section = _nutrition_section(body)
+    if section is None:
         return None
-    return found
+    for line in section.splitlines():
+        if not re.search(r"per serving", line, re.IGNORECASE):
+            continue
+        # Everything after the line's first colon carries the values.
+        values_text = line.split(":", 1)[1] if ":" in line else line
+        values_text = values_text.replace("*", "")
+        found: dict[str, float] = {}
+        for part in re.split(r"[\u00b7|]", values_text):
+            match = _NUTRITION_NUMBER.match(part)
+            if not match:
+                continue
+            value = float(match.group(1))
+            field = _nutrition_field(match.group(2))
+            if field and field not in found:
+                found[field] = value
+        return found or None
+    return None
 
 
 async def personal_recipes(run: Runner, caller: Caller) -> list[dict]:

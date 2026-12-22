@@ -10391,7 +10391,6 @@ async def cookbook_week_suggestions(request: Request):
     Returns a week's worth of recipe suggestions ranked by nutrition,
     considering calorie budgets and macro targets for family dinners.
     """
-    body = await _request_json_object(request)
     caller = await _cookbook_caller(request)
     return await cookbook.week_suggestions(_cookbook_run, caller)
 
