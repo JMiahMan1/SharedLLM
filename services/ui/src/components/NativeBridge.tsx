@@ -9,6 +9,7 @@ import { isVoicePath, openVoiceAssistant } from '../lib/voiceLaunch';
 import { inAppPath } from '../lib/noticeLink';
 import { stashPendingDeepLink, takeStashedDeepLink } from '../lib/pendingDeepLink';
 import NudgeOverlay, { type Nudge } from './chat/NudgeOverlay';
+import { handleRingEnded } from '../lib/ringingAlarms';
 
 /**
  * Android glue that needs the router: once signed in, notifications are
@@ -165,6 +166,18 @@ export default function NativeBridge() {
       .catch(() => {});
   }, [native]);
 
+  // Listen for timer_ring_ended signal from service worker (web push)
+  useEffect(() => {
+    const handler = (event: MessageEvent) => {
+      const data = event.data || {};
+      if (data.type === 'jarvis-timer-ring-ended' && data.timerId && data.occurrence) {
+        handleRingEnded(data.timerId, data.occurrence);
+      }
+    };
+    window.addEventListener('message', handler);
+    return () => window.removeEventListener('message', handler);
+  }, []);
+
   useEffect(() => {
     if (!native || !token) return;
     void ChatNotify.start()
@@ -176,6 +189,17 @@ export default function NativeBridge() {
       void resumed.then((h) => h.remove()).catch(() => {});
     };
   }, [native, token]);
+
+  // Stop on the lock screen, in the notification or on another device clears the banner here too.
+  useEffect(() => {
+    if (!native) return;
+    const handle = ChatNotify.addListener('ringEnded', ({ timerId, occurrence }) => {
+      if (timerId) handleRingEnded(timerId, occurrence);
+    });
+    return () => {
+      void handle.then((h) => h.remove()).catch(() => {});
+    };
+  }, [native]);
 
   useEffect(() => {
     if (!native) return;

@@ -177,6 +177,7 @@ export default function Alarms() {
         emoji: t.emoji,
         scope: t.scope,
         targetUser: t.target_user ?? undefined,
+        occurrence: t.expires_at,
       });
     }
   }, [timers, now]);

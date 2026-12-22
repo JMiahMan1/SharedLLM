@@ -179,13 +179,21 @@ public class LocalTimerRulesTest {
     }
 
     @Test
+    public void anAlarmForThisPhoneRingsWhetherOrNotTheServerIsThere() {
+        LocalTimerRules.Record r = LocalTimerRules.parse(
+                record("t1", "active", iso(NOW), 1).replaceFirst("\\{", "{\"rings_phone\":true,"));
+        assertTrue(LocalTimerRules.ringLocally(r, true));
+        assertTrue(LocalTimerRules.ringLocally(r, false));
+    }
+
+    @Test
     public void neverRingsWhatIsNotActive() {
         for (String status : new String[]{"paused", "cancelled", "missed", "fired"}) {
             // missed/fired are local-only statuses; build each record directly
             // so the rule is tested for all of them, not just the wire's three.
             LocalTimerRules.Record r = new LocalTimerRules.Record("t1", "alarm", "Wake up",
                     iso(NOW), 0, null, null, null, null, java.util.List.of(), null, "user",
-                    status, 1);
+                    status, 1, true, 9);
             assertFalse(status, LocalTimerRules.ringLocally(r, false));
             assertFalse(status, LocalTimerRules.ringLocally(r, true));
         }

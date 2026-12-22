@@ -11,6 +11,7 @@ import ErrorBoundary from './components/ErrorBoundary.tsx';
 import { startBackgroundTask, finishBackgroundTask } from './lib/backgroundTask';
 import { applySiteTheme } from './themes/siteTheme';
 import { themeRegistry } from './themes/registry';
+import { handleRingEnded } from './lib/ringingAlarms';
 
 const rootElement = document.getElementById('root');
 
@@ -81,6 +82,16 @@ const bootThemeId =
   localStorage.getItem('jarvis_site_theme_id');
 if (bootThemeId && themeRegistry.getTheme(bootThemeId)) {
   applySiteTheme(bootThemeId);
+}
+
+// Listen for timer_ring_ended signals from the push service worker
+if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
+  navigator.serviceWorker.addEventListener('message', (event) => {
+    const data = event.data;
+    if (data && data.type === 'jarvis-timer-ring-ended' && data.timerId && data.occurrence) {
+      handleRingEnded(data.timerId, data.occurrence);
+    }
+  });
 }
 
 createRoot(rootElement).render(
