@@ -448,6 +448,21 @@ Full design in [`docs/PLANT_CARE.md`](PLANT_CARE.md) (section 4.I & Phase 9 road
   weather & estimated soil-temp stamping, linked photos) plus year-over-year
   household learning summaries and opt-in `garden_journal` RAG recall. Owner:
   garden + gateway + rag + ui.
+- Herb tracker & traditional herbal remedy suggestions: track fresh herbs
+  (peak-oil harvest windows for leaves/flowers/roots) and stored herbal
+  preparations (`herbal_batches`: dried, teas, syrups, infused oils, salves,
+  oxymels, glycerites, tinctures) with `services/garden/herbal_guide.py` +
+  `herbal_remedies.json` suggesting multiple traditional preparations matched
+  to the household's growing/stored herbs with step-by-step instructions and
+  factual safety notes, plus herb seed suggestions. Owner: garden + gateway + ui.
+- Interactive canning, tincture & long-term storage tools: add
+  `services/garden/preservation_tools.py` with altitude-adjusted canning
+  processing & batch/acidification calculators, guided step-by-step canning
+  checklist synced to Jarvis timers & 24h seal-check reminders, tincture /
+  oxymel / glycerite / infused-oil / salve ratio calculators + maceration
+  shake/strain countdowns, lacto-fermentation brine % calculator, dehydration
+  temp/conditioning & root-cellar curing guides, and supplies/tools export to
+  Shopping List. Owner: garden + gateway + execution + ui.
 
 ## P2 — platform & fun
 
