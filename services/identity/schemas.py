@@ -111,6 +111,7 @@ class ResolvedCredentials(BaseModel):
     skylight_enabled: bool = True
     preferred_tts_voice: str | None = None
     persona: str | None = None
+    reading_level: str | None = None
     calendar_settings: dict = {}  # per-user calendar integration prefs (default/disabled/priority/ical_urls)
     # Where each shared-able service's credentials came from:
     #   "own"     -> this user's own entry

@@ -1438,6 +1438,12 @@ export const api = {
     return normalizeUser(resp.data);
   },
 
+  /** Set another user's reading level (parent managing child or self). Pass null to clear. */
+  async putReadingLevel(username: string, readingLevel: string | null): Promise<UserProfile> {
+    const resp = await apiClient.put(`/api/users/${username}/reading-level`, { reading_level: readingLevel });
+    return normalizeUser(resp.data);
+  },
+
   // Admin > Network: the router monitor (docs/NETWORK.md).
   async getNetworkStatus(): Promise<NetworkStatus> {
     return (await apiClient.get('/api/network/status')).data;
