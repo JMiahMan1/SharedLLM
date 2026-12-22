@@ -150,12 +150,10 @@ export default function BelovedPage({
       {...noSave}
     >
       <div className="flex shrink-0 items-center gap-2 border-b border-rose-300/10 px-2 pb-1 pt-[max(0.5rem,var(--safe-top))]">
-        {/* Back to the chat, in words as well as an arrow: the X it replaced
-            read as "dismiss this panel", and people looked for Chat instead. */}
-        <button type="button" onClick={onClose} aria-label="Back to Private Chat" data-testid="beloved-back"
+        <button type="button" onClick={onClose} aria-label="Back" data-testid="beloved-back"
           className="flex h-11 shrink-0 items-center gap-1 rounded-xl px-2 text-slate-200 hover:bg-white/10">
           <ArrowLeft size={20} />
-          <span className="text-sm font-semibold">Chat</span>
+          <span className="text-sm font-semibold">Back</span>
         </button>
         <h2 className="flex min-w-0 flex-1 items-center gap-1.5 truncate font-serif text-lg font-semibold text-rose-100">
           <Lily size={18} className="shrink-0 text-rose-200" /> Beloved
