@@ -82,3 +82,77 @@ def test_nothing_deployed_yet_says_so(tmp_path, monkeypatch):
     _manager(monkeypatch)
     body = _client().get("/api/app-updates/windows/info").json()
     assert body == {"available": False, "version": None, "sha256": None, "git_sha": None, "built_at": None, "files": []}
+
+
+def _enrolled_device(monkeypatch, creds=None):
+    async def _device_key(request):
+        return creds
+
+    monkeypatch.setattr(gateway_main, "_device_agent_key", _device_key)
+
+
+def test_enrolled_agent_reads_ci_published_version_and_downloads(tmp_path, monkeypatch):
+    payload = b"MZ" + b"guard-binary" * 200
+    (tmp_path / "jarvis-guard.exe").write_bytes(payload)
+    (tmp_path / "windows-version.json").write_text(json.dumps({
+        "version": "0.3.0",
+        "exe_sha256": "cd" * 32,
+        "git_sha": "deadbeef",
+        "release_notes": "Auto-update test",
+        "exe_name": "jarvis-guard.exe",
+    }))
+    monkeypatch.setattr(gateway_main, "APP_UPDATES_DIR", tmp_path)
+    monkeypatch.setattr(gateway_main, "WINDOWS_INSTALLER_DIR", tmp_path / "missing")
+    _enrolled_device(monkeypatch, {"device_key": "pc-1", "owner_username": "kid"})
+
+    client = TestClient(app, headers={"Authorization": "Bearer agent-key"})
+    ver = client.get("/api/app-updates/windows/agent/version")
+    assert ver.status_code == 200
+    body = ver.json()
+    assert body["available"] is True
+    assert body["version"] == "0.3.0"
+    assert body["sha256"] == "cd" * 32
+    assert body["release_notes"] == "Auto-update test"
+    assert body["size_bytes"] == len(payload)
+
+    dl = client.get("/api/app-updates/windows/agent/download")
+    assert dl.status_code == 200
+    assert dl.content == payload
+    assert dl.headers["cache-control"] == "no-store"
+
+
+def test_enrolled_agent_falls_back_to_installer_dir(installer, tmp_path, monkeypatch):
+    monkeypatch.setattr(gateway_main, "APP_UPDATES_DIR", tmp_path / "empty-root")
+    _enrolled_device(monkeypatch, {"device_key": "pc-1", "owner_username": "kid"})
+
+    client = TestClient(app, headers={"Authorization": "Bearer agent-key"})
+    ver = client.get("/api/app-updates/windows/agent/version")
+    assert ver.status_code == 200
+    body = ver.json()
+    assert body["available"] is True
+    assert body["version"] == "0.2.0"
+    assert body["sha256"] == "ab" * 32
+
+    dl = client.get("/api/app-updates/windows/agent/download")
+    assert dl.status_code == 200 and dl.content.startswith(b"MZ")
+
+
+def test_agent_update_endpoints_reject_unauthenticated_and_non_device_keys(installer, monkeypatch):
+    _enrolled_device(monkeypatch, None)
+    assert TestClient(app).get("/api/app-updates/windows/agent/version").status_code == 401
+    assert TestClient(app).get("/api/app-updates/windows/agent/download").status_code == 401
+    non_device = TestClient(app, headers={"Authorization": "Bearer child-user-key"})
+    assert non_device.get("/api/app-updates/windows/agent/version").status_code == 403
+    assert non_device.get("/api/app-updates/windows/agent/download").status_code == 403
+
+
+def test_agent_update_reports_unavailable_when_missing(tmp_path, monkeypatch):
+    monkeypatch.setattr(gateway_main, "APP_UPDATES_DIR", tmp_path / "empty-a")
+    monkeypatch.setattr(gateway_main, "WINDOWS_INSTALLER_DIR", tmp_path / "empty-b")
+    _enrolled_device(monkeypatch, {"device_key": "pc-1", "owner_username": "kid"})
+
+    client = TestClient(app, headers={"Authorization": "Bearer agent-key"})
+    body = client.get("/api/app-updates/windows/agent/version").json()
+    assert body["available"] is False
+    assert body["version"] is None
+    assert client.get("/api/app-updates/windows/agent/download").status_code == 404
