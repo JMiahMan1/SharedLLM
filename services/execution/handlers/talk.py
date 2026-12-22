@@ -726,7 +726,7 @@ GAME_COMMANDS = ("start", "answer", "flip", "stop", "peek")
 # running, any player ends it, rather than it being judged as a guess.
 _STOP_GAME = re.compile(
     r"^\s*(?:please\s+)?(?:stop|end|quit|cancel|finish)\s+(?:the\s+|this\s+)?"
-    r"(?:game|trivia|quiz|memory|bible\s+trivia|draw(?:ing)?(?:\s*(?:&|and)\s*guess)?)\s*[.!]*\s*$",
+    r"(?:game|trivia|quiz|memory|bible\s+trivia|draw(?:ing)?(?:\s*(?:&|and)\s*guess)?|story)\s*[.!]*\s*$",
     re.IGNORECASE,
 )
 
@@ -742,7 +742,7 @@ def _stop_game(token: str, who: str) -> str | None:
     board = ", ".join(f"{p.name} {p.stars} ⭐" for p in state.leaderboard)
     by = f" {who} stopped it." if who else ""
     return f"🛑 Game over.{by}" + (f" Final board: {board}" if board else " Good game.")
-GAME_KINDS = ("trivia", "bible", "memory", "draw")
+GAME_KINDS = ("trivia", "bible", "memory", "draw", "story")
 
 
 async def _bank_game_stars(user: str, total_stars: int, reason: str) -> None:
@@ -924,6 +924,12 @@ async def _run_game_command(req: TalkRequest, provider: Any) -> ExecutionResult:
             detail["secret"] = state.secret
             detail["drawer"] = state.roster_names.get(state.drawer) or state.drawer
             detail["round"] = state.round
+        elif kind == "story":
+            # Choose-your-own-adventure: the room reads one bundled story aloud
+            # together; anyone in the roster picks what happens next.
+            roster, roster_names = await _trivia_roster(provider, req.token)
+            state = games.registry.start_story(req.token, roster=roster, roster_names=roster_names)
+            await say(games.story_prompt(state))
         else:
             pool = games.BIBLE_TRIVIA_QUESTIONS if kind == "bible" else games.TRIVIA_QUESTIONS
             roster, roster_names = await _trivia_roster(provider, req.token)
@@ -983,6 +989,8 @@ async def _run_game_command(req: TalkRequest, provider: Any) -> ExecutionResult:
         )
     if outcome["kind"] == "trivia":
         message = "Answer correct." if outcome["result"]["correct"] else "Not this time."
+    elif outcome["kind"] == "story":
+        message = "Choice noted." if outcome["result"].get("valid") else "Not a choice."
     elif outcome["kind"] == "draw":
         message = "Guess correct!" if outcome["result"].get("correct") else "Guess noted."
     else:
@@ -1145,6 +1153,50 @@ def _judge_game_answer(
         if result.get("finished"):
             games.registry.drop(token)
         # A wrong guess with no new hint stays quiet, like a wrong trivia answer.
+        return outcome, announce
+
+    if state.kind == "story":
+        from services.execution import activity
+
+        result = games.apply_story_choice(state, who, text)
+        outcome = {"kind": "story", "result": result}
+        if result.get("ignored") or not result.get("valid"):
+            # Not in the roster, the story is over, or the reply picks nothing:
+            # the story waits quietly, exactly like a wrong trivia answer.
+            pass
+        elif result.get("ending"):
+            # The last passage: post the ending, bank the chooser's star, and
+            # close the game so the room's "in progress" banner clears.
+            board = ", ".join(f"{name} {stars} ⭐" for name, stars in result["leaderboard"])
+            say_msg = f"📖 The End! {result['passage']}"
+            say_msg += f"\n\n🏆 Game over! {board}" if board else "\n\n🏆 Game over!"
+            posts.append((say_msg, games.game_card(state, "The End", f"{result['player']} carried the story to its end")))
+
+            follow_ups.append(lambda: _bank_game_stars(who, 1, f"Story: {result['title']}"))
+            follow_ups.append(
+                lambda: activity.record(
+                    who,
+                    "game",
+                    item=result["title"],
+                    action="win",
+                    detail={"player": result["player"], "ending": True},
+                )
+            )
+            games.registry.drop(token)
+        else:
+            # The story moved on: post the next passage and bank the chooser's
+            # star, the way trivia banks a correct answer.
+            posts.append((games.story_prompt(state), None))
+            follow_ups.append(lambda: _bank_game_stars(who, 1, f"Story: {result['title']}"))
+            follow_ups.append(
+                lambda: activity.record(
+                    who,
+                    "game",
+                    item=result["title"],
+                    action="win",
+                    detail={"player": result["player"]},
+                )
+            )
         return outcome, announce
 
     words = [w for w in (game_words or text).split() if w][:2]
