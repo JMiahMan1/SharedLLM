@@ -7051,6 +7051,41 @@ async def apply_due_allowances(
     return {"applied": applied, "count": len(applied), "date": today.isoformat()}
 
 
+@app.get("/api/geo/awards")
+async def get_awards(
+    user_id: str | None = None,
+    x_internal_secret: str | None = Header(None, alias="X-Internal-Secret"),
+):
+    """Family awards from the stars ledger: every star grant, newest first.
+
+    This is the family-facing view of the same ledger that /api/geo/stars
+    exposes. Each entry records who granted the stars, why, and when.
+    """
+    if not _verify_internal_secret(x_internal_secret):
+        raise HTTPException(status_code=403, detail="Forbidden")
+    clean = (user_id or "").split(".")[-1].lower()
+    if not clean:
+        raise HTTPException(status_code=400, detail="user_id required")
+    r = await get_redis()
+    if not r:
+        return {"user_id": clean, "stars": 0, "awards": []}
+    grants_raw = await r.lrange(f"geo:stars_ledger:{clean}", 0, -1) or []
+    awards: list[dict] = []
+    for raw in grants_raw:
+        try:
+            entry = json.loads(raw)
+        except (TypeError, ValueError):
+            log.warning("[awards] skipping unreadable ledger entry for %s", clean)
+            continue
+        if isinstance(entry, dict):
+            awards.append(entry)
+    return {
+        "user_id": clean,
+        "stars": int(await r.get(f"geo:stars:{clean}") or 0),
+        "awards": awards,
+    }
+
+
 @app.get("/steps/goal")
 async def get_step_goal(
     user_id: str | None = None,

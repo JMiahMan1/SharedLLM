@@ -54,6 +54,7 @@ from services.bible import (
     provider_cache,
     providers,
     quiz_nudges,
+    referrals,
     reminders,
     study,
     study_ask,
@@ -1651,6 +1652,62 @@ def lords_day(
     if not suggestion:
         raise HTTPException(status_code=404, detail="Not a Lord's Day (Sunday).")
     return suggestion
+
+
+@app.get("/calendar")
+def liturgical_calendar(
+    day: str | None = Query(default=None, description="ISO date; defaults to today"),
+    days: int = Query(default=30, ge=0, le=366, description="How many days ahead to include"),
+    limit: int = Query(default=10, ge=0, le=50, description="Maximum upcoming observances to return"),
+):
+    """Liturgical calendar awareness: current season plus upcoming observances.
+
+    Deterministic and stateless. Helps clients surface "what's coming up" in
+    the church year without storing any user data.
+    """
+    when = _parse_day(day) or date.today()
+    return calendar.liturgical_calendar(when, days=days, limit=limit)
+
+
+# counselor / pastor referral directory (privacy-respecting)
+
+
+@app.get("/referrals")
+def list_referrals(
+    q: str = Query(default="", description="Optional search text (matched locally; not stored)"),
+    category: str = Query(default="", description="Optional category id filter"),
+):
+    """Curated counselor/pastor referral directory.
+
+    Privacy-respecting: read-only public/professional resources, no user
+    identity accepted, no query logging, no personal data stored.
+    """
+    try:
+        return referrals.describe_directory(q=q, category=category)
+    except referrals.ReferralError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@app.get("/referrals/{referral_id}")
+def get_referral(referral_id: str):
+    """A single referral directory entry by id."""
+    try:
+        entry = referrals.get_entry(referral_id)
+    except referrals.ReferralError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    if not entry:
+        raise HTTPException(status_code=404, detail="Referral entry not found.")
+    return {
+        "disclaimer": referrals.DISCLAIMER,
+        "crisis_note": referrals.CRISIS_NOTE,
+        "privacy": {
+            "no_user_tracking": True,
+            "no_query_logging": True,
+            "no_personal_data_stored": True,
+            "directory_scope": "curated public/professional referral resources only",
+        },
+        "entry": entry,
+    }
 
 
 # reading state

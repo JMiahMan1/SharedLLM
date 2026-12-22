@@ -80,6 +80,7 @@ const DisplayKiosk = lazy(() => import('./pages/DisplayKiosk'));
 const FamilyMember = lazy(() => import('./pages/FamilyMember'));
 const NotFound = lazy(() => import('./pages/NotFound'));
 const Bible = lazy(() => import('./pages/Bible'));
+const Memories = lazy(() => import('./pages/Memories'));
 const KaraokeTVStage = lazy(() => import('./features/media/components/KaraokeTVStage'));
 
 import { initAppUpdater } from './lib/appUpdater';
@@ -274,6 +275,7 @@ function App() {
             {/* Echo Show kiosk (`kiosk-satellite`) in the browser; hassmic keeps wake word/audio. */}
             <Route path="/display" element={<ProtectedRoute isMobile={isMobile}><DisplayKiosk /></ProtectedRoute>} />
             <Route path="/bible" element={<ProtectedRoute isMobile={isMobile}><Bible /></ProtectedRoute>} />
+            <Route path="/memories" element={<ProtectedRoute isMobile={isMobile}><Memories /></ProtectedRoute>} />
             {/* TV stage pages (public, for casting to household screens) */}
             <Route path="/tv/karaoke" element={<KaraokeTVStage />} />
             {/* Historic alias for the same page. Redirecting rather than
