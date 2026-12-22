@@ -23430,6 +23430,85 @@ async def get_windows_installer_file(name: str, request: Request):
     )
 
 
+def _resolve_windows_agent_artifact() -> tuple[Path | None, dict]:
+    """Return ``(exe_path, metadata)`` for enrolled Jarvis Guard PC self-updates.
+
+    Prefers the CI-published exe in ``APP_UPDATES_DIR`` (written by
+    ``POST /api/app-updates/windows``) and falls back to the installer
+    directory populated by ``scripts/deploy_remote.sh``.
+    """
+    direct_exe = APP_UPDATES_DIR / WINDOWS_EXE_NAME
+    if direct_exe.is_file():
+        meta = _read_windows_version()
+        if meta.get("version"):
+            return direct_exe, meta
+
+    installer_exe = WINDOWS_INSTALLER_DIR / WINDOWS_EXE_NAME
+    if installer_exe.is_file():
+        try:
+            meta = json.loads((WINDOWS_INSTALLER_DIR / "version.json").read_text())
+        except Exception:
+            meta = {}
+        if meta.get("version"):
+            return installer_exe, meta
+
+    return None, {}
+
+
+async def _require_enrolled_device_agent(request: Request) -> dict:
+    """401/403 unless the caller presents an enrolled device's scoped agent key."""
+    if not _presented_api_key(request):
+        raise HTTPException(status_code=401, detail="Device agent key required")
+    device_creds = await _device_agent_key(request)
+    if not device_creds:
+        raise HTTPException(status_code=403, detail="Only an enrolled device agent may check for agent updates")
+    return device_creds
+
+
+@app.get("/api/app-updates/windows/agent/version")
+async def get_windows_agent_version(request: Request):
+    """Latest Jarvis Guard version and SHA-256 for enrolled Windows PCs."""
+    await _require_enrolled_device_agent(request)
+    exe_path, meta = _resolve_windows_agent_artifact()
+    if exe_path is None:
+        return {
+            "available": False,
+            "version": None,
+            "sha256": None,
+            "filename": WINDOWS_EXE_NAME,
+            "release_notes": None,
+            "git_sha": None,
+            "size_bytes": 0,
+        }
+    sha256 = str(meta.get("exe_sha256") or meta.get("sha256") or "").strip().lower()
+    if not sha256:
+        sha256 = hashlib.sha256(exe_path.read_bytes()).hexdigest()
+    return {
+        "available": True,
+        "version": str(meta.get("version") or ""),
+        "sha256": sha256,
+        "filename": str(meta.get("exe_name") or WINDOWS_EXE_NAME),
+        "release_notes": meta.get("release_notes"),
+        "git_sha": meta.get("git_sha"),
+        "size_bytes": exe_path.stat().st_size,
+    }
+
+
+@app.get("/api/app-updates/windows/agent/download")
+async def download_windows_agent_exe(request: Request):
+    """Download the latest ``jarvis-guard.exe`` for enrolled Windows PCs."""
+    await _require_enrolled_device_agent(request)
+    exe_path, _ = _resolve_windows_agent_artifact()
+    if exe_path is None or not exe_path.is_file():
+        raise HTTPException(status_code=404, detail="No Windows Guard update is published")
+    return FileResponse(
+        str(exe_path),
+        media_type="application/vnd.microsoft.portable-executable",
+        headers={"Cache-Control": "no-store"},
+        filename=WINDOWS_EXE_NAME,
+    )
+
+
 
 #: Transcription is minutes of CPU, not milliseconds of I/O. Whisper runs
 #: faster than realtime for short clips but a service recording or a video's

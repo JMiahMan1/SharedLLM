@@ -36,6 +36,24 @@ jobs:
     - name: Publish jarvis-guard.exe
       run: dotnet publish agent/jarvis-guard/jarvis-guard.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:DebugType=None -o dist/
 
+    - name: Sign the exe (if certificate configured)
+      if: env.AZURE_KEYVAULT_CERT_NAME != '' && env.AZURE_KEYVAULT_CLIENT_ID != '' && env.AZURE_KEYVAULT_TENANT_ID != '' && env.AZURE_KEYVAULT_VAULT_URI != ''
+      shell: pwsh
+      env:
+        AZURE_KEYVAULT_CERT_NAME: ${{ secrets.AZURE_KEYVAULT_CERT_NAME }}
+        AZURE_KEYVAULT_CLIENT_ID: ${{ secrets.AZURE_KEYVAULT_CLIENT_ID }}
+        AZURE_KEYVAULT_TENANT_ID: ${{ secrets.AZURE_KEYVAULT_TENANT_ID }}
+        AZURE_KEYVAULT_VAULT_URI: ${{ secrets.AZURE_KEYVAULT_VAULT_URI }}
+        AZURE_KEYVAULT_CLIENT_SECRET: ${{ secrets.AZURE_KEYVAULT_CLIENT_SECRET }}
+      run: |
+        # Install Azure Key Vault extension for signtool if needed
+        # Sign using Azure Key Vault (requires Azure CLI and signtool)
+        # This is a placeholder - actual implementation depends on your signing setup
+        Write-Host "Code signing step - configure with your certificate details"
+        # Example using signtool with Azure Key Vault:
+        # signtool sign /fd sha256 /tr http://timestamp.digicert.com /td sha256 /a dist/jarvis-guard.exe
+        # For Azure Key Vault, you'd typically use AzureSignTool or similar
+
     - name: Verify the exe exists and is a PE binary
       shell: bash
       run: |
