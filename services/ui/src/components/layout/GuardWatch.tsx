@@ -1,12 +1,12 @@
-import { useEffect } from 'react';
+import { useContext, useEffect } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { checkGuard } from '../../lib/guardWatch';
-import { useAuth } from '../../context/AuthContext';
+import { AuthContext } from '../../context/AuthContext';
 
 const CHECK_MS = 5 * 60 * 1000;
 
 export default function GuardWatch() {
-  const { user } = useAuth();
+  const user = useContext(AuthContext)?.user;
   const username = user?.username;
   const isExternal = user?.account_scope === 'external';
   useEffect(() => {

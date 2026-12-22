@@ -9,6 +9,7 @@ import {
   type MailAccountSummary,
 } from '../../lib/mail';
 import { HEADER_ACTION } from '../ui/PageHeader';
+import PasswordField from '../ui/PasswordField';
 
 interface Props {
   accounts: MailAccountSummary[];
@@ -287,10 +288,10 @@ export default function MailAccountManager({ accounts, activeAccountId, onChange
                 <span>{mode === 'add' ? 'IMAP username *' : 'IMAP username (leave blank to keep)'}</span>
                 <input className={INPUT} value={form.imap_user} onChange={(e) => set('imap_user', e.target.value)} required={mode === 'add'} placeholder="you@example.com" autoComplete="username" />
               </label>
-              <label className={LABEL}>
-                <span>{mode === 'add' ? 'IMAP password *' : 'IMAP password (leave blank to keep)'}</span>
-                <input className={INPUT} type="password" value={form.imap_pass} onChange={(e) => set('imap_pass', e.target.value)} required={mode === 'add'} placeholder={mode === 'edit' ? 'Unchanged' : ''} autoComplete="new-password" />
-              </label>
+              <div className={LABEL}>
+                <label htmlFor="mail-imap-pass">{mode === 'add' ? 'IMAP password *' : 'IMAP password (leave blank to keep)'}</label>
+                <PasswordField id="mail-imap-pass" className={INPUT} value={form.imap_pass} onChange={(e) => set('imap_pass', e.target.value)} required={mode === 'add'} placeholder={mode === 'edit' ? 'Unchanged' : ''} autoComplete="new-password" />
+              </div>
             </div>
             <label className="flex min-h-11 items-center gap-2 text-sm text-slate-300">
               <input type="checkbox" checked={form.imap_tls} onChange={(e) => set('imap_tls', e.target.checked)} className="h-5 w-5 rounded border-white/20 bg-white/5" />
@@ -313,10 +314,10 @@ export default function MailAccountManager({ accounts, activeAccountId, onChange
                 <span>SMTP username</span>
                 <input className={INPUT} value={form.smtp_user} onChange={(e) => set('smtp_user', e.target.value)} placeholder="you@example.com" autoComplete="username" />
               </label>
-              <label className={LABEL}>
-                <span>{mode === 'add' ? 'SMTP password' : 'SMTP password (leave blank to keep)'}</span>
-                <input className={INPUT} type="password" value={form.smtp_pass} onChange={(e) => set('smtp_pass', e.target.value)} placeholder={mode === 'edit' ? 'Unchanged' : ''} autoComplete="new-password" />
-              </label>
+              <div className={LABEL}>
+                <label htmlFor="mail-smtp-pass">{mode === 'add' ? 'SMTP password' : 'SMTP password (leave blank to keep)'}</label>
+                <PasswordField id="mail-smtp-pass" className={INPUT} value={form.smtp_pass} onChange={(e) => set('smtp_pass', e.target.value)} placeholder={mode === 'edit' ? 'Unchanged' : ''} autoComplete="new-password" />
+              </div>
             </div>
             <label className="flex min-h-11 items-center gap-2 text-sm text-slate-300">
               <input type="checkbox" checked={form.smtp_tls} onChange={(e) => set('smtp_tls', e.target.checked)} className="h-5 w-5 rounded border-white/20 bg-white/5" />
