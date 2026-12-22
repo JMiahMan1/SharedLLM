@@ -1,16 +1,24 @@
 import { useState } from 'react';
-import { MailCheck, MailWarning, PlugZap } from 'lucide-react';
+import { MailCheck, MailWarning, PlugZap, Settings2 } from 'lucide-react';
 import { mailErrorText, testMailConnection, type MailAccount, type MailConnectionTest } from '../../lib/mail';
 import { HEADER_ACTION } from '../ui/PageHeader';
 
 /**
  * Who this mailbox is, in one line, and whether it answers right now.
  *
- * An unlinked account gets the one thing it can act on: who can link it. The
- * page never offers to read anyone else's mail - the gateway only ever sends
- * the signed-in user's own username to the mail service.
+ * An unlinked account can be connected by the signed-in user from the account
+ * manager. The page never offers to read anyone else's mail - the gateway only
+ * ever sends the signed-in user's own username to the mail service.
  */
-export default function MailAccountBanner({ account, accountId = null }: { account: MailAccount; accountId?: string | null }) {
+export default function MailAccountBanner({
+  account,
+  accountId = null,
+  onManage,
+}: {
+  account: MailAccount;
+  accountId?: string | null;
+  onManage?: () => void;
+}) {
   const [result, setResult] = useState<MailConnectionTest | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -34,15 +42,20 @@ export default function MailAccountBanner({ account, accountId = null }: { accou
         role="status"
         data-testid="mail-unlinked"
       >
-        <div className="flex items-start gap-3">
+        <div className="flex flex-wrap items-start gap-3">
           <MailWarning size={20} className="mt-0.5 shrink-0 text-amber-300" aria-hidden />
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <h2 className="text-sm font-semibold text-white">No mailbox linked yet</h2>
             <p className="mt-1 text-sm text-slate-400">
-              A parent or admin links your mail account to your Jarvis account. Once it is linked, your
-              inbox appears here - and only yours: nobody else in the household can read it.
+              Add your own IMAP/SMTP mail account to link it to your Jarvis account. Once it is linked,
+              your inbox appears here - and only yours: nobody else in the household can read it.
             </p>
           </div>
+          {onManage && (
+            <button type="button" className={HEADER_ACTION} onClick={onManage} data-testid="mail-add-account-banner">
+              <Settings2 size={14} aria-hidden /> Add account
+            </button>
+          )}
         </div>
       </section>
     );

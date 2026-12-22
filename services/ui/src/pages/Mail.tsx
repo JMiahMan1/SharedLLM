@@ -1,9 +1,10 @@
 import { useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Mail as MailIcon, Menu, Pencil, Search, Send, X } from 'lucide-react';
+import { Mail as MailIcon, Menu, Pencil, Search, Send, Settings2, X } from 'lucide-react';
 import PageHeader, { HEADER_ACTION } from '../components/ui/PageHeader';
 import { CardSkeletons, ErrorRetry } from '../components/ui/StateViews';
 import MailAccountBanner from '../components/mail/MailAccountBanner';
+import MailAccountManager from '../components/mail/MailAccountManager';
 import MailFolderList from '../components/mail/MailFolderList';
 import MailMessageList from '../components/mail/MailMessageList';
 import MailReadingPane from '../components/mail/MailReadingPane';
@@ -78,6 +79,7 @@ export default function Mail() {
   const [composeBusy, setComposeBusy] = useState<'send' | 'draft' | null>(null);
   const [composeError, setComposeError] = useState<string | null>(null);
   const [composeNotice, setComposeNotice] = useState<string | null>(null);
+  const [managingAccounts, setManagingAccounts] = useState(false);
 
   const accounts = useQuery({ queryKey: ['mail', 'accounts'], queryFn: getMailAccounts });
   const defaultAccountId = accounts.data?.[0]?.id ?? null;
@@ -220,11 +222,25 @@ export default function Mail() {
         icon={MailIcon}
         title="Mail"
         subtitle="Your own mailbox: folders, messages and a safe reading pane."
-        actions={linked ? (
-          <button type="button" className={HEADER_ACTION} onClick={() => openCompose('new')}>
-            <Pencil size={14} aria-hidden /> Compose
-          </button>
-        ) : undefined}
+        actions={(
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              className={HEADER_ACTION}
+              onClick={() => setManagingAccounts((v) => !v)}
+              aria-expanded={managingAccounts}
+              aria-controls="mail-account-manager"
+              data-testid="mail-manage-accounts"
+            >
+              <Settings2 size={14} aria-hidden /> {managingAccounts ? 'Hide accounts' : 'Manage accounts'}
+            </button>
+            {linked && (
+              <button type="button" className={HEADER_ACTION} onClick={() => openCompose('new')}>
+                <Pencil size={14} aria-hidden /> Compose
+              </button>
+            )}
+          </div>
+        )}
       />
 
       {accountOptions.length > 1 && (
@@ -245,6 +261,22 @@ export default function Mail() {
         </label>
       )}
 
+      {managingAccounts && (
+        <div id="mail-account-manager">
+          <MailAccountManager
+            accounts={accountOptions}
+            activeAccountId={effectiveAccountId}
+            onChanged={() => {
+              void qc.invalidateQueries({ queryKey: ['mail', 'accounts'] });
+              void qc.invalidateQueries({ queryKey: ['mail', 'account'] });
+              void qc.invalidateQueries({ queryKey: ['mail', 'folders'] });
+              void qc.invalidateQueries({ queryKey: ['mail', 'messages'] });
+            }}
+            onClose={() => setManagingAccounts(false)}
+          />
+        </div>
+      )}
+
       {account.isLoading && (
         <CardSkeletons count={1} className="grid" height="h-20" label="Loading your mailbox" />
       )}
@@ -254,7 +286,13 @@ export default function Mail() {
           onRetry={() => void account.refetch()}
         />
       )}
-      {account.data && <MailAccountBanner account={account.data} accountId={effectiveAccountId} />}
+      {account.data && (
+        <MailAccountBanner
+          account={account.data}
+          accountId={effectiveAccountId}
+          onManage={() => setManagingAccounts(true)}
+        />
+      )}
 
       {compose && linked && (
         <section className="rounded-2xl border border-white/10 bg-white/5 p-4" aria-label="Compose message">
