@@ -21911,6 +21911,21 @@ async def get_health_summary(request: Request, day: str | None = None):
     return await _health_json("GET", "/summary", request, params={"day": day})
 
 
+@app.get("/api/health/clinician-export/consent")
+async def get_health_clinician_consent(request: Request):
+    return await _health_json("GET", "/clinician-export/consent", request)
+
+
+@app.put("/api/health/clinician-export/consent")
+async def put_health_clinician_consent(request: Request):
+    return await _health_json("PUT", "/clinician-export/consent", request, body=await request.json())
+
+
+@app.get("/api/health/clinician-export")
+async def get_health_clinician_export(request: Request, days: int = 90):
+    return await _health_json("GET", "/clinician-export", request, params={"days": days})
+
+
 @app.get("/api/health/weekly")
 async def get_health_weekly(request: Request, end: str | None = None):
     return await _health_json("GET", "/weekly", request, params={"end": end})

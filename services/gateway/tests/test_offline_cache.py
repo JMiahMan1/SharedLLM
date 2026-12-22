@@ -32,6 +32,19 @@ def routes(monkeypatch):
             return 200, {"status": "SUCCESS", "message": "- [ ] milk"}
         if "bible" in path:
             return 500, None
+        if path == "/api/communication/calendar/calendars":
+            return 200, {"status": "SUCCESS", "detail": {"calendars": [
+                {"name": f"{member}-personal", "id": "cal1", "color": "#fff", "owner": member, "secret": "nope"},
+                {"name": "Family", "id": "cal2"},
+            ], "default": "nextcloud"}}
+        if path.startswith("/api/communication/calendar/events"):
+            return 200, {"status": "SUCCESS", "detail": {"events": [{"summary": "Dentist", "start": "2026-01-01T09:00:00"}]}}
+        if path == "/api/recipes/cookbook/list":
+            return 200, {"status": "SUCCESS", "message": "Recipes listed", "service": "cookbook",
+                         "detail": {"notes": [
+                             {"path": "Recipes/Tacos.md", "title": "Tacos", "category": "Recipes", "image": "img.jpg", "etag": "e1"},
+                             {"path": "Recipes/Soup.md", "title": "Soup", "category": "Recipes"},
+                         ], "me": member, "is_admin": False}}
         return 200, {"for": member}
 
     monkeypatch.setattr(offline_relay, "_call_self", _call)
@@ -64,6 +77,45 @@ async def test_the_version_changes_only_when_the_content_does(routes):
     assert await offline_cache.version_of(conn, "pat", "locations", "other-digest", 3_000_000) == 3_000_000
 
 
+@pytest.mark.asyncio
+async def test_calendar_and_recipe_read_caches_are_built_per_member_and_sealed(routes):
+    conn = FakeRedis()
+    items = await offline_cache.build_for(conn, "pat", KEYS["pat"], time.time())
+    by_key = {i["key"]: i for i in items}
+
+    # calendar read caches: the member's calendar list and today's events
+    assert "calendars" in by_key
+    inner, data = open_item(by_key["calendars"], "pat")
+    assert inner["to"] == "pat"
+    assert data == {"calendars": [
+        {"name": "pat-personal", "id": "cal1", "color": "#fff", "owner": "pat"},
+        {"name": "Family", "id": "cal2"},
+    ]}
+    assert "calendar" in by_key
+    _, cal = open_item(by_key["calendar"], "pat")
+    assert cal["detail"]["events"][0]["summary"] == "Dentist"
+
+    # recipes read cache: the cookbook shelf, trimmed for offline browsing
+    assert "recipes" in by_key
+    inner, data = open_item(by_key["recipes"], "pat")
+    assert inner["to"] == "pat"
+    assert data == {"recipes": [
+        {"path": "Recipes/Tacos.md", "title": "Tacos", "category": "Recipes", "image": "img.jpg"},
+        {"path": "Recipes/Soup.md", "title": "Soup", "category": "Recipes"},
+    ]}
+
+    # only the member can open their sealed read caches
+    _, alex_seal = offline_relay.derive_keys(KEYS["alex"])
+    assert offline_relay.open_sealed(alex_seal, by_key["recipes"]["env"]) is None
+    assert offline_relay.open_sealed(alex_seal, by_key["calendars"]["env"]) is None
+
+    # every source, including calendar/recipes read caches, was asked as Pat (not the relay)
+    asked = {(m, p) for m, p in routes}
+    assert ("pat", "/api/communication/calendar/calendars") in asked
+    assert ("pat", "/api/recipes/cookbook/list") in asked
+    assert all(m == "pat" for m, _ in routes)
+
+
 def test_items_too_big_to_carry_are_left_out():
     assert offline_cache.pack({"a": "x" * 100}) is not None
     assert offline_cache.pack({"a": base64.b64encode(os.urandom(20_000)).decode()}) is None
@@ -75,6 +127,28 @@ def test_trips_are_trimmed_to_what_an_offline_screen_shows():
         "id": "t", "user_id": "pat", "user_name": None, "start_time": None, "end_time": None, "start_location": None,
         "end_location": None, "vehicle_name": None, "vehicle_source": None, "together": [{"user_id": "alex"}],
         "distance_miles": None}]}
+
+
+def test_calendars_are_trimmed_to_offline_browse_fields():
+    data = {"status": "SUCCESS", "detail": {"calendars": [
+        {"name": "Personal", "id": "c1", "color": "#abc", "owner": "pat", "secret": "nope", "read_only": False},
+        "Family",
+    ], "default": "nextcloud", "integrations": []}}
+    assert offline_cache.trim("calendars", data) == {"calendars": [
+        {"name": "Personal", "id": "c1", "color": "#abc", "owner": "pat", "read_only": False},
+        "Family",
+    ]}
+
+
+def test_recipes_are_trimmed_to_the_cookbook_shelf():
+    data = {"status": "SUCCESS", "service": "cookbook", "detail": {"notes": [
+        {"path": "Recipes/Tacos.md", "title": "Tacos", "category": "Recipes", "image": "img.jpg", "etag": "e1", "favorite": True},
+        {"path": "Recipes/Soup.md", "title": "Soup"},
+    ], "me": "pat", "is_admin": False}}
+    assert offline_cache.trim("recipes", data) == {"recipes": [
+        {"path": "Recipes/Tacos.md", "title": "Tacos", "category": "Recipes", "image": "img.jpg"},
+        {"path": "Recipes/Soup.md", "title": "Soup"},
+    ]}
 
 
 # -- shopping edits ----------------------------------------------------------

@@ -42,6 +42,7 @@ from services.config import INTERNAL_SECRET
 from services.health import (
     challenges,
     cheers,
+    clinician,
     cycle,
     fasting,
     fasting_notices,
@@ -58,6 +59,7 @@ from services.health.models import (
     ChallengeMember,
     Checkin,
     Cheer,
+    ClinicianConsent,
     CycleLog,
     CyclePeriod,
     CycleSettings,
@@ -674,6 +676,19 @@ class ShareIn(BaseModel):
         if value not in ("sleep", "nutrition", "cycle", "digital", "fasting"):
             raise ValueError("scope must be sleep, nutrition, cycle or digital")
         return value
+
+
+class ClinicianConsentIn(BaseModel):
+    """The export switches the member moves themselves.
+
+    ``consented`` is the gate for the whole summary; ``include_cycle`` is a
+    second switch the service only honours for an adult (see
+    ``clinician.can_include_cycle``), so a child's cycle data can never end up
+    on a printed page even by a wrong tap.
+    """
+
+    consented: bool
+    include_cycle: bool = False
 
 
 class CycleSettingsUpdate(BaseModel):
@@ -2046,6 +2061,102 @@ def put_share(body: ShareIn, request: Request, session: Session = Depends(get_se
         session.delete(row)
     session.commit()
     return {"owner": user, "viewer": viewer, "scope": body.scope, "enabled": body.enabled}
+
+
+# --- clinician export (consent-gated, read-only) ----------------------------
+
+
+def _clinician_consent(session: Session, user: str) -> ClinicianConsent | None:
+    return session.get(ClinicianConsent, user)
+
+
+@app.get("/clinician-export/consent")
+def get_clinician_consent(request: Request, session: Session = Depends(get_session)):
+    """The export's consent state as the member's settings screen shows it."""
+    user = _user(request)
+    profile = session.get(HealthProfile, user)
+    return clinician.consent_out(_clinician_consent(session, user), profile)
+
+
+@app.put("/clinician-export/consent")
+def put_clinician_consent(
+    body: ClinicianConsentIn,
+    request: Request,
+    session: Session = Depends(get_session),
+):
+    """Turn the export on or off, and cycle data on or off inside it.
+
+    Turning it off keeps no memory of a former grant: the row is deleted, so
+    the next "on" starts a fresh ``consented_at`` and there is no stale flag
+    that says yes while the person believes it says no.
+
+    ``include_cycle`` may only be ``True`` for an adult with cycle tracking
+    available; otherwise the request is refused with 422 but the consent row
+    is still stored with ``include_cycle=False`` so the export remains
+    available (without cycle data).
+    """
+    user = _user(request)
+    profile = session.get(HealthProfile, user)
+    consented = bool(body.consented)
+    include_cycle = bool(body.include_cycle)
+
+    # Honour the adult-only rule for cycle data.
+    if consented and include_cycle and not clinician.can_include_cycle(profile):
+        # Still store the row so the export remains available (without cycle).
+        row = _clinician_consent(session, user)
+        if row is None:
+            row = ClinicianConsent(user_id=user)
+            session.add(row)
+        row.consented = True
+        row.include_cycle = False
+        row.consented_at = utcnow()
+        row.updated_at = utcnow()
+        session.commit()
+        raise HTTPException(
+            status_code=422,
+            detail="Cycle data can be included only by an adult with cycle tracking available.",
+        )
+
+    row = _clinician_consent(session, user)
+    if consented:
+        if row is None:
+            row = ClinicianConsent(user_id=user)
+            session.add(row)
+        row.consented = True
+        row.include_cycle = include_cycle
+        if not clinician.can_include_cycle(profile):
+            row.include_cycle = False
+        row.consented_at = utcnow()
+        row.updated_at = utcnow()
+    elif row is not None:
+        session.delete(row)
+    session.commit()
+    return clinician.consent_out(
+        _clinician_consent(session, user),
+        profile,
+    )
+
+
+@app.get("/clinician-export")
+def clinician_export(
+    request: Request,
+    days: int = Query(default=90, ge=7, le=365),
+    session: Session = Depends(get_session),
+):
+    """A read-only summary of this member's health page for a clinician.
+
+    403 until the member consented in their own settings - an export must
+    exist only for someone who asked for one, however the route is reached.
+    """
+    user = _user(request)
+    consent = _clinician_consent(session, user)
+    if consent is None or not consent.consented:
+        raise HTTPException(
+            status_code=403,
+            detail="The clinician export is off. Turn it on in Health > Health > Clinician summary first.",
+        )
+    profile = session.get(HealthProfile, user)
+    return clinician.build_export(session, user, profile, consent, days)
 
 
 def _fasting_share(session: Session, owner: str) -> dict:
