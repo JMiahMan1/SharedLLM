@@ -30,7 +30,9 @@ __all__ = [
     "GEO_KINDS",
     "KINDS",
     "STORE_KINDS",
+    "VEG_CATEGORY",
     "day_counts",
+    "is_veg_category",
     "leaderboard",
     "progress",
     "step_progress",
@@ -76,8 +78,17 @@ def week_days(start: date) -> list[str]:
     return [(start + timedelta(days=offset)).isoformat() for offset in range(7)]
 
 
-# USDA category that identifies vegetable foods.
+# USDA category that identifies vegetable foods. Foundation and SR Legacy
+# carry this exact name; FNDDS uses WWEIA names (e.g. "Vegetables and
+# Vegetable Combinations"), so a food is a vegetable when its normalized
+# category starts with "Vegetables", not only when it equals this constant.
 VEG_CATEGORY = "Vegetables and Vegetable Products"
+
+
+def is_veg_category(category: str | None) -> bool:
+    """Whether a USDA food category names vegetables (case/whitespace tolerant)."""
+    normalized = " ".join((category or "").split()).lower()
+    return normalized.startswith("vegetable")
 
 
 def day_counts(
