@@ -1,7 +1,7 @@
-import { useEffect, useRef } from 'react';
+import { useContext, useEffect, useRef } from 'react';
 import { useLocation } from 'react-router-dom';
 
-import { useAuth } from '../../context/AuthContext';
+import { AuthContext } from '../../context/AuthContext';
 import { featureForPath } from '../../lib/activityFeature';
 import { storageGetSync } from '../../lib/storage';
 import { api } from '../../services/api';
@@ -14,7 +14,7 @@ import { api } from '../../services/api';
 export default function ActivityBeacon() {
   const location = useLocation();
   const lastPath = useRef<string>('');
-  const isExternal = useAuth().user?.account_scope === 'external';
+  const isExternal = useContext(AuthContext)?.user?.account_scope === 'external';
 
   useEffect(() => {
     if (isExternal) return;

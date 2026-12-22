@@ -1,7 +1,7 @@
-import { useEffect } from 'react';
+import { useContext, useEffect } from 'react';
 import { Capacitor } from '@capacitor/core';
 
-import { useAuth } from '../../context/AuthContext';
+import { AuthContext } from '../../context/AuthContext';
 import { syncAppInventory } from '../../lib/appInventorySync';
 
 const CHECK_INTERVAL_MS = 5 * 60 * 1000;
@@ -13,7 +13,7 @@ const CHECK_INTERVAL_MS = 5 * 60 * 1000;
  * (and the server refuses it anyway).
  */
 export default function AppInventorySync() {
-  const { user } = useAuth();
+  const user = useContext(AuthContext)?.user;
   const minor = Boolean(user?.is_minor);
   const username = user?.username || '';
   const isExternal = user?.account_scope === 'external';
