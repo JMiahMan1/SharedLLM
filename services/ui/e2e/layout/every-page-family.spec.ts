@@ -134,6 +134,29 @@ test.describe('every family page on every form factor', () => {
     done(run);
   });
 
+  test('Child member page: Persona picker and Reading Level picker open and layout clean', async ({ page }, info) => {
+    const run = await open(page, '/family/member/jordan', (p) => p.getByTestId('member-header'));
+    await expect(page.getByTestId('member-header')).toContainText('Jordan');
+
+    // Open Persona picker
+    await page.getByTestId('member-persona').click();
+    const personaDialog = page.getByRole('dialog', { name: 'Assistant Persona' });
+    await expect(personaDialog).toBeVisible();
+    await check(page, info, run, 'member persona picker', personaDialog);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+
+    // Open Reading Level picker
+    await page.getByTestId('member-reading-level').click();
+    const readingLevelDialog = page.getByRole('dialog', { name: 'Reading Level' });
+    await expect(readingLevelDialog).toBeVisible();
+    await check(page, info, run, 'member reading level picker', readingLevelDialog);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+
+    done(run);
+  });
+
   test('Wander: presence, places, trips, the trip dialogs and all trips', async ({ page }, info) => {
     const run = await open(page, '/wander', (p) => p.getByTestId('trip-card').first());
     await expect(page.getByTestId('places-panel')).toBeVisible();

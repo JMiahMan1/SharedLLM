@@ -4044,6 +4044,8 @@ def _family_read(user: User) -> FamilyMemberRead:
         sharing_locked=role in roles.MINOR_FAMILY_ROLES,
         is_admin=bool(user.is_admin),
         avatar=user.avatar or None,
+        persona=user.persona or None,
+        reading_level=user.reading_level or None,
     )
 
 

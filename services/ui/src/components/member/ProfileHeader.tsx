@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { Lock, MapPin, MessageCircle, Pause, Play, PlusCircle, Smartphone } from 'lucide-react';
+import { Lock, MapPin, MessageCircle, Pause, Play, PlusCircle, Smartphone, BookOpen, User } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { isAxiosError } from 'axios';
 import { api } from '../../services/api';
@@ -15,6 +15,8 @@ import { lockedLine } from '../../lib/screenTimeText';
 import { localDay } from '../../lib/healthHub';
 import type { FamilyRecord } from '../../types/api';
 import { useMemberDeviceNoun } from '../../hooks/useDeviceNoun';
+import PersonaPicker from '../PersonaPicker';
+import ReadingLevelPicker from '../ReadingLevelPicker';
 
 const ROLE_WORDS: Record<string, string> = { child: 'Child', teen: 'Teen' };
 const LOCK_FOR = [30, 60, 120];
@@ -27,6 +29,7 @@ const STATE_DOT: Record<string, string> = {
 /**
  * The top of a child's page (Aura's profile): who, what they are doing and
  * where, and the urgent actions one tap away (pause, bonus time, lock, talk).
+ * Also shows reading level and persona pickers when the viewer can manage them.
  */
 export default function ProfileHeader({ child }: { child: FamilyRecord }) {
   const device = useMemberDeviceNoun(child.username);
@@ -38,6 +41,8 @@ export default function ProfileHeader({ child }: { child: FamilyRecord }) {
   const { data: where } = useQuery({ ...userLocationsQuery, select: (all) => all[username] ?? null });
   const { data: zones } = useQuery({ queryKey: geoZonesQueryKey(), queryFn: () => api.getGeoZones(), retry: false, staleTime: 5 * 60_000 });
   const [open, setOpen] = useState<'lock' | 'bonus' | null>(null);
+  const [pickingPersona, setPickingPersona] = useState(false);
+  const [pickingReadingLevel, setPickingReadingLevel] = useState(false);
 
   const refresh = () => {
     setOpen(null);
@@ -83,6 +88,11 @@ export default function ProfileHeader({ child }: { child: FamilyRecord }) {
           ? `Last on the ${device} ${relativeTime(today.last_use)}`
           : `No ${device} use reported today.`;
 
+  // Can the viewer manage this child's reading level / persona?
+  // The server's can_manage flag (from screen time) is used as a proxy for
+  // parent-of-minor access. A minor's parents are the only ones who can manage.
+  const canManage = Boolean(status?.can_manage);
+
   return (
     <header className="glass-panel space-y-3 rounded-2xl border border-white/10 p-3.5 sm:p-5 [@media(max-height:760px)]:space-y-2.5 [@media(max-height:760px)]:p-3" data-testid="member-header">
       <div className="flex items-center gap-3">
@@ -124,7 +134,7 @@ export default function ProfileHeader({ child }: { child: FamilyRecord }) {
         </div>
       </dl>
 
-      {status?.can_manage && (
+      {canManage && status && (
         <div className="space-y-2">
           <div className="grid grid-cols-4 gap-1.5 sm:flex sm:flex-wrap sm:gap-2" role="group" aria-label={`Quick actions for ${name}`}>
             <button
@@ -159,6 +169,26 @@ export default function ProfileHeader({ child }: { child: FamilyRecord }) {
             <Link to="/family" className={action} data-testid="member-talk">
               <MessageCircle size={16} /> Talk
             </Link>
+          </div>
+          <div className="grid grid-cols-2 gap-1.5 sm:flex sm:flex-wrap sm:gap-2" role="group" aria-label={`Profile settings for ${name}`}>
+            <button
+              type="button"
+              className={action}
+              disabled={busy}
+              onClick={() => setPickingPersona(true)}
+              data-testid="member-persona"
+            >
+              <User size={16} /> <span>Persona</span>
+            </button>
+            <button
+              type="button"
+              className={action}
+              disabled={busy}
+              onClick={() => setPickingReadingLevel(true)}
+              data-testid="member-reading-level"
+            >
+              <BookOpen size={16} /> <span>Reading Level</span>
+            </button>
           </div>
           {open && (
             <div
@@ -200,6 +230,23 @@ export default function ProfileHeader({ child }: { child: FamilyRecord }) {
           )}
           {failure && <p className="text-xs text-amber-300" role="alert">{failure}</p>}
         </div>
+      )}
+
+      {pickingPersona && (
+        <PersonaPicker
+          user={child}
+          onClose={() => setPickingPersona(false)}
+          isParentView={true}
+          targetUser={child}
+        />
+      )}
+      {pickingReadingLevel && (
+        <ReadingLevelPicker
+          user={child}
+          onClose={() => setPickingReadingLevel(false)}
+          isParentView={true}
+          targetUser={child}
+        />
       )}
     </header>
   );

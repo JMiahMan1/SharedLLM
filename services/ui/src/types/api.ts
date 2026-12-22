@@ -533,6 +533,34 @@ export interface UserProfile extends UserProfileRaw {
   voice_id?: string | null;
 }
 
+/** Minimal response from PUT /api/users/{username}/persona */
+export interface PersonaResponse {
+  username: string;
+  persona: string | null;
+  managed_by_parent: boolean;
+  can_change: boolean;
+}
+
+/** Minimal response from PUT /api/users/{username}/reading-level */
+export interface ReadingLevelResponse {
+  username: string;
+  reading_level: 'child' | 'teen' | 'adult' | null;
+}
+
+/** Minimal response from GET /api/users/{username}/persona */
+export interface PersonaGetResponse {
+  username: string;
+  persona: string | null;
+  managed_by_parent: boolean;
+  can_change: boolean;
+}
+
+/** Minimal response from GET /api/users/{username}/reading-level */
+export interface ReadingLevelGetResponse {
+  username: string;
+  reading_level: 'child' | 'teen' | 'adult' | null;
+}
+
 export interface APIKey {
   id: string | number;
   label: string;
@@ -1684,6 +1712,8 @@ export interface FamilyRecord {
   sharing_locked: boolean;
   is_admin: boolean;
   avatar: string | null;
+  persona: string | null;
+  reading_level: 'child' | 'teen' | 'adult' | null;
 }
 
 /**

@@ -1,13 +1,13 @@
-import { useEffect, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Check, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { api } from '../services/api';
-import type { UserProfile } from '../types/api';
+import type { UserProfile, FamilyRecord } from '../types/api';
 import { AVATAR_PRESETS } from '../lib/avatarPresets';
 import UserAvatar from './UserAvatar';
 import { errorText } from '../lib/errorText';
+import Modal from '../components/ui/Modal';
 
 /**
  * Choose an assistant persona/character mode: a Bible-story character that
@@ -20,15 +20,18 @@ export default function PersonaPicker({
   isParentView = false,
   targetUser,
 }: {
-  user: UserProfile;
+  user: UserProfile | FamilyRecord;
   onClose: () => void;
   isParentView?: boolean;
-  targetUser?: UserProfile;
+  targetUser?: UserProfile | FamilyRecord;
 }) {
   const queryClient = useQueryClient();
   const [busy, setBusy] = useState(false);
-  const current = targetUser?.persona ?? user.persona ?? null;
-  const displayName = targetUser?.full_name || targetUser?.username || user.full_name || user.username;
+  // When targetUser is given (parent viewing child), use ONLY the target's value.
+  // Do not fall back to the parent's persona.
+  const current = targetUser ? targetUser.persona ?? null : user.persona ?? null;
+  const getFullName = (u: UserProfile | FamilyRecord | undefined): string | undefined => u && 'full_name' in u ? u.full_name : undefined;
+  const displayName = targetUser?.display_name ?? getFullName(targetUser) ?? targetUser?.username ?? user.display_name ?? getFullName(user) ?? user.username;
   const targetUsername = targetUser?.username || user.username;
   const isMinor = targetUser?.is_minor ?? user.is_minor;
   const canChange = !isMinor || isParentView;
@@ -43,8 +46,10 @@ export default function PersonaPicker({
       // data is {username, persona, managed_by_parent, can_change} - minimal response.
       // Do NOT write to ['me'] cache (would replace with minimal data). Just invalidate.
       queryClient.invalidateQueries({ queryKey: ['me'] });
+      queryClient.invalidateQueries({ queryKey: ['family-roster'] });
       queryClient.invalidateQueries({ queryKey: ['family-directory'] });
       queryClient.invalidateQueries({ queryKey: ['users'] });
+      queryClient.invalidateQueries({ queryKey: ['family-member', targetUsername] });
       toast.success(`Persona set to ${AVATAR_PRESETS.find(p => p.id === data.persona)?.name || data.persona}`);
     },
     onError: (e) => toast.error(errorText(e, 'That did not work')),
@@ -57,26 +62,19 @@ export default function PersonaPicker({
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['me'] });
+      queryClient.invalidateQueries({ queryKey: ['family-roster'] });
       queryClient.invalidateQueries({ queryKey: ['family-directory'] });
       queryClient.invalidateQueries({ queryKey: ['users'] });
+      queryClient.invalidateQueries({ queryKey: ['family-member', targetUsername] });
       toast.success('Persona cleared to household default');
     },
     onError: (e) => toast.error(errorText(e, 'That did not work')),
     onSettled: () => setBusy(false),
   });
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [onClose]);
-
-  return createPortal(
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center sm:justify-center" role="dialog" aria-modal="true" aria-label="Choose assistant persona">
-      <button type="button" aria-label="Close" onClick={onClose} className="absolute inset-0 bg-black/60 backdrop-blur-sm" />
-      <div className="relative w-full sm:max-w-2xl max-h-[88vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl border border-white/10 bg-slate-950 p-5 pb-[max(1.25rem,var(--safe-bottom))]">
+  return (
+    <Modal isOpen={true} onClose={onClose} title="Assistant Persona" size="lg">
+      <div className="space-y-5">
         <div className="flex items-center gap-4">
           <UserAvatar username={targetUsername} avatar={targetUser?.avatar ?? user.avatar} name={displayName} size={72} />
           <div className="min-w-0 flex-1">
@@ -89,12 +87,9 @@ export default function PersonaPicker({
                 : 'Pick a Bible character to shape how Jarvis talks to you.'}
             </p>
           </div>
-          <button type="button" onClick={onClose} aria-label="Close" className="min-h-11 min-w-11 flex items-center justify-center rounded-xl text-slate-400">
-            <X size={18} />
-          </button>
         </div>
 
-        <div className="mt-4 flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2">
           <button
             type="button"
             disabled={busy || !canChange || !current}
@@ -105,7 +100,7 @@ export default function PersonaPicker({
           </button>
         </div>
 
-        <div className="mt-5 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3" data-testid="persona-presets">
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3" data-testid="persona-presets">
           {AVATAR_PRESETS.map((preset) => {
             const selected = current === preset.id;
             return (
@@ -135,7 +130,6 @@ export default function PersonaPicker({
           </div>
         )}
       </div>
-    </div>,
-    document.body
+    </Modal>
   );
 }
