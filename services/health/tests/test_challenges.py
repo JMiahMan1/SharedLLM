@@ -62,7 +62,7 @@ class TestPure:
     def test_steps_are_a_geo_kind_not_a_store_kind(self):
         assert "step_days" in challenges.KINDS and "step_days" in challenges.GEO_KINDS
         assert "step_days" not in challenges.STORE_KINDS
-        assert set(challenges.STORE_KINDS) == {"water_days", "sleep_nights", "cook_nights"}
+        assert set(challenges.STORE_KINDS) == {"water_days", "sleep_nights", "cook_nights", "veg_servings"}
 
     def test_unknown_kind_is_an_error(self):
         with pytest.raises(ValueError):
@@ -79,6 +79,17 @@ class TestPure:
     def test_no_kind_is_about_calories_or_weight(self):
         text = " ".join(f"{kind} {meta['title']} {meta['detail']}" for kind, meta in challenges.KINDS.items()).lower()
         assert "calor" not in text and "weight" not in text and "kcal" not in text
+
+    def test_veg_servings_counts_days_with_vegetable_servings(self):
+        days = [
+            {"day": "d1", "veg_servings": 2.5},
+            {"day": "d2", "veg_servings": None},
+            {"day": "d3", "veg_servings": 0.5},
+            {"day": "d4", "veg_servings": 0},
+        ]
+        assert challenges.progress("veg_servings", days) == {"count": 2, "days": ["d1", "d3"]}
+        # Missing or zero veg_servings never counts.
+        assert challenges.progress("veg_servings", [{"day": "d5"}]) == {"count": 0, "days": []}
 
 
 class TestRoutes:
@@ -127,6 +138,7 @@ class TestRoutes:
             "sleep_nights": False,
             "cook_nights": True,
             "step_days": False,
+            "veg_servings": False,
         }
         # Next week is free again.
         assert client.post("/challenges", json={**payload, "day": "2026-10-26"}, headers=ADULT).status_code == 200
@@ -214,3 +226,76 @@ class TestRoutes:
         ).json()
         exported = client.get("/export").json()
         assert [row["challenge_id"] for row in exported["challenges_joined"]] == [created["id"]]
+
+    def test_veg_servings_challenge_counts_vegetable_days(self, client):
+        created = client.post(
+            "/challenges", json={"kind": "veg_servings", "day": WEEK_DAY, "target_days": 3}, headers=ADULT
+        ).json()
+        assert created["title"] == "Veg serving days"
+        client.post(f"/challenges/{created['id']}/join", headers=_as("emma"))
+        # Log a vegetable (from USDA seed) and a non-vegetable.
+        # The test client uses an in-memory DB, so we need to set the category manually.
+        # We log food with the vegetable category.
+        client.post(
+            "/food",
+            json={
+                "day": "2026-10-19",
+                "meal": "lunch",
+                "name": "Broccoli",
+                "calories": 50,
+                "category": "Vegetables and Vegetable Products",
+                "servings": 1,
+                "source": "usda_fdc",
+            },
+        )
+        client.post(
+            "/food",
+            json={
+                "day": "2026-10-20",
+                "meal": "dinner",
+                "name": "Chicken",
+                "calories": 200,
+                "category": "Poultry Products",
+                "servings": 1,
+                "source": "usda_fdc",
+            },
+        )
+        client.post(
+            "/food",
+            json={
+                "day": "2026-10-21",
+                "meal": "lunch",
+                "name": "Carrots",
+                "calories": 40,
+                "category": "Vegetables and Vegetable Products",
+                "servings": 2,
+                "source": "usda_fdc",
+            },
+        )
+        # Emma logs a vegetable too.
+        client.post(
+            "/food",
+            json={
+                "day": "2026-10-19",
+                "meal": "lunch",
+                "name": "Spinach",
+                "calories": 20,
+                "category": "Vegetables and Vegetable Products",
+                "servings": 1,
+                "source": "usda_fdc",
+            },
+            headers=_as("emma"),
+        )
+
+        listing = client.get("/challenges", params={"day": WEEK_DAY}).json()
+        board = listing["challenges"][0]["leaderboard"]
+        # Alex has veg on 10-19 and 10-21 (2 days)
+        assert board[0] == {
+            "user_id": "alex",
+            "count": 2,
+            "days": ["2026-10-19", "2026-10-21"],
+            "guideline_goal": False,
+            "reached": False,
+        }
+        # Emma has veg on 10-19 (1 day)
+        assert board[1]["user_id"] == "emma" and board[1]["count"] == 1 and board[1]["reached"] is False

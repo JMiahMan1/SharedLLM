@@ -488,6 +488,7 @@ def _food_out(entry: FoodEntry) -> dict:
         "recipe_path": entry.recipe_path,
         "source": entry.source,
         "external_id": entry.external_id,
+        "category": entry.category,
         "created_at": entry.created_at,
         "density": scoring.food_density(
             entry.calories / entry.serving_grams * 100.0
@@ -652,6 +653,7 @@ class FoodIn(BaseModel):
     recipe_path: str | None = Field(default=None, max_length=500)
     source: str = "manual"
     external_id: str | None = Field(default=None, max_length=128)
+    category: str | None = Field(default=None, max_length=120)
 
     @field_validator("meal")
     @classmethod
@@ -1758,6 +1760,7 @@ def add_food(body: FoodIn, request: Request, session: Session = Depends(get_sess
         recipe_path=body.recipe_path,
         source=source,
         external_id=body.external_id,
+        category=body.category,
     )
     session.add(row)
     session.commit()
@@ -2706,8 +2709,20 @@ def _challenge_member_days(session: Session, user: str, start: date) -> tuple[li
         ).all()
         if row.recipe_path
     }
+    # Veg servings: sum servings for foods with the USDA vegetable category.
+    veg_servings: dict[str, float] = {}
+    for row in session.exec(
+        select(FoodEntry).where(
+            FoodEntry.user_id == user,
+            FoodEntry.category == challenges.VEG_CATEGORY,
+            FoodEntry.day >= start.isoformat(),
+            FoodEntry.day < stop,
+        )
+    ).all():
+        veg_servings[row.day] = veg_servings.get(row.day, 0.0) + max(0.0, row.servings)
     for record in days:
         record["recipe_dinner"] = record["day"] in recipe_dinners
+        record["veg_servings"] = veg_servings.get(record["day"])
     return days, goals
 
 
