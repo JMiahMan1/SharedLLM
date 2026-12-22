@@ -546,6 +546,7 @@ class GameNightRequest(BaseRequest):
     description: str | None = None  # create: the calendar event's body text
     room_code: str | None = None  # create: a party room already open, linked from the tap-to-join notices
     integration: str | None = None  # create: which calendar the event lands on (default: the household's)
+    set_id: str | None = None  # create: memory set ID for scripture_memory game
 
 
 class NoteRequest(BaseRequest):

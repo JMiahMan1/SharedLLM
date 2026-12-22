@@ -1632,6 +1632,14 @@ class GameAttempt(BaseModel):
     duration_ms: int = Field(default=0, ge=0, le=3_600_000)
 
 
+class ScriptureMemoryAttempt(BaseModel):
+    seed: str = Field(..., min_length=1, max_length=40)
+    version: str | None = None
+    answers: list[str | None] = Field(..., max_length=50)
+    duration_ms: int = Field(default=0, ge=0, le=3_600_000)
+    set_id: str = Field(..., min_length=1, max_length=60)
+
+
 def _game_version(session: Session, version: str | None) -> str:
     if version:
         return _require_version(session, version)
@@ -1731,15 +1739,19 @@ def get_game(
     username: str = Query(...),
     seed: str | None = Query(default=None),
     version: str | None = Query(default=None),
+    set_id: str | None = Query(default=None),
     session: Session = Depends(get_session),
 ):
-    """A game's questions, without the answers."""
+    """A game's questions, without the answers.
+
+    For scripture_memory mode, set_id is required to select the memory set.
+    """
     code = _game_version(session, version)
     try:
         resolved = games.resolve_seed(mode, seed)
-        questions = games.build(session, mode, resolved, code)
+        questions = games.build(session, mode, resolved, code, set_id)
     except games.GameError as exc:
-        raise HTTPException(400 if "Unknown game" in str(exc) or "seed" in str(exc) else 503, str(exc)) from exc
+        raise HTTPException(400 if "Unknown game" in str(exc) or "seed" in str(exc) or "set_id" in str(exc) or "memory set" in str(exc) else 503, str(exc)) from exc
     spec = games.MODES[mode]
     played = None
     if spec.get("daily"):
@@ -1758,6 +1770,79 @@ def get_game(
         "seconds": spec.get("seconds"),
         "questions": [q.public() for q in questions],
         "played_today": played,
+    }
+
+
+@app.post("/games/scripture_memory/attempt")
+async def attempt_scripture_memory(
+    payload: ScriptureMemoryAttempt,
+    username: str = Query(...),
+    session: Session = Depends(get_session),
+):
+    """Score a scripture memory quiz attempt.
+
+    Questions are drawn from a memory set (set_id). Every correct answer
+    earns a star (reason: game). This is not a daily game; each attempt counts.
+    """
+    code = _game_version(session, payload.version)
+    try:
+        questions = games.build(session, "scripture_memory", payload.seed, code, payload.set_id)
+        results = games.score(questions, payload.answers)
+    except games.GameError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    correct = sum(1 for r in results if r["correct"])
+    today = games.today()
+    # Every scripture_memory attempt counts (not daily-limited)
+    session.add(
+        GameScore(
+            username=username,
+            mode="scripture_memory",
+            day=today,
+            seed=payload.seed,
+            version_code=code,
+            correct=correct,
+            total=len(questions),
+            duration_ms=payload.duration_ms,
+            counted=True,
+            answers=json.dumps(payload.answers),
+        )
+    )
+    session.commit()
+    _record_event(session, username, "quiz_played", ref="scripture_memory", value=len(questions))
+    if correct:
+        _record_event(session, username, "quiz_correct", ref="scripture_memory", value=correct)
+
+    stars = {"granted": 0, "status": "no right answers, so no stars this time"}
+    if correct:
+        stars = await _award_stars(
+            username, [{"stars": correct, "reason": "game", "detail": f"Scripture memory quiz {correct}/{len(questions)}"}]
+        )
+    announced = await _share_card(
+        username,
+        {
+            "message": f"{username} scored {correct}/{len(questions)} on a Scripture Memory Quiz",
+            "card_kind": "game",
+            "card_title": "Scripture Memory Quiz",
+            "card_detail": f"{correct} of {len(questions)} right",
+            "card_stars": correct,
+            "card_stats": [
+                {"label": "Score", "value": f"{correct}/{len(questions)}"},
+                {"label": "Set", "value": payload.set_id},
+                {"label": "Time", "value": f"{round(payload.duration_ms / 1000)}s"},
+            ],
+        },
+    )
+    badges = await get_achievements(username=username, session=session)
+    return {
+        "announced": announced,
+        "mode": "scripture_memory",
+        "correct": correct,
+        "total": len(questions),
+        "duration_ms": payload.duration_ms,
+        "counted": True,
+        "results": results,
+        "stars": stars,
+        "newly_earned": badges["newly_earned"],
     }
 
 
