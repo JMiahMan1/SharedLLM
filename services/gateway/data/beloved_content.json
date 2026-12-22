@@ -351,7 +351,8 @@
     "no_visit_recent": "Today's verse and question are waiting in Beloved. Talk it over tonight?",
     "devotion_morning": "Today's Beloved verse & Bible study: {ref} ({title}). Read and talk it over with {other_name}?",
     "devotion_morning_fallback": "Today's Beloved verse & Bible study are ready. Read and talk it over with {other_name}?",
-    "test_notice": "Beloved phone reminders are working on your phone."
+    "test_notice": "Beloved phone reminders are working on your phone.",
+    "queued_encouragement_fallback": "Your spouse left you a kind word in Beloved."
   },
   "notices": {
     "heart": "{name} is thinking of you",
@@ -363,7 +364,8 @@
     "profile": "{name} updated your Beloved page",
     "plan": "Something from {name} is waiting",
     "devotion": "{name} completed today's Beloved Bible study",
-    "goal": "{name} shared a goal with you"
+    "goal": "{name} shared a goal with you",
+    "gratitude": "{name} shared something they're grateful for"
   },
   "updated_notices": {
     "day": "{name} updated a special day",
@@ -372,7 +374,8 @@
     "prayer": "{name} answered a prayer request",
     "idea": "{name} updated a date night idea",
     "devotion": "{name} answered today's Beloved Bible study",
-    "goal": "{name} updated a shared goal"
+    "goal": "{name} updated a shared goal",
+    "gratitude": "{name} updated a gratitude note"
   },
   "conflict_repair_prompts": [
     {
