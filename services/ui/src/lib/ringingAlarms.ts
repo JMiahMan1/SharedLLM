@@ -36,7 +36,8 @@ const ringers = new Map<string, RingingAlarm>();
 const listeners = new Set<Listener>();
 
 function ringKey(id: string, occurrence?: string | null): string {
-  return occurrence ? `${id}:${occurrence}` : id;
+  // By moment, not by text: the server writes +00:00 where the page writes Z.
+  return occurrence ? `${id}:${Date.parse(occurrence) || occurrence}` : id;
 }
 
 /** Cached so useSyncExternalStore sees a stable snapshot between changes. */
@@ -53,7 +54,7 @@ const emit = () => {
  * looping-alarm functions must still share the ring *state* without crashing.
  */
 const chimeLoop = async (): Promise<{
-  startLoopingAlarm?: (sound?: string, emoji?: string, title?: string) => void;
+  startLoopingAlarm?: (sound?: string, emoji?: string, title?: string, options?: { id?: string; occurrence?: string | null }) => void;
   stopLoopingAlarm?: (id?: string, occurrence?: string | null) => void;
 }> => {
   try {
@@ -106,13 +107,19 @@ export const isRinging = (id: string, occurrence?: string | null): boolean => {
  * Mark an alarm as ringing. The first surface to report an alarm starts the
  * audible loop; reporting one that already rings only keeps the banner in sync.
  */
-export const startRinging = (alarm: Omit<RingingAlarm, 'startedAt'>): void => {
+export const startRinging = (reported: Omit<RingingAlarm, 'startedAt'>): void => {
+  // A repeating alarm's list entry may already name its next moment; that one is not ringing.
+  const ahead = Date.parse(reported.occurrence ?? '') > Date.now() + 5000;
+  const alarm = ahead ? { ...reported, occurrence: undefined } : reported;
   const key = ringKey(alarm.id, alarm.occurrence);
   const already = ringers.has(key);
   ringers.set(key, { ...alarm, startedAt: Date.now() });
   emit();
   if (!already) {
-    void chimeLoop().then((chime) => chime.startLoopingAlarm?.(alarm.sound ?? undefined, alarm.emoji ?? undefined, alarm.title));
+    void chimeLoop().then((chime) => chime.startLoopingAlarm?.(alarm.sound ?? undefined, alarm.emoji ?? undefined, alarm.title, {
+      id: alarm.id,
+      occurrence: alarm.occurrence,
+    }));
   }
 };
 

@@ -83,11 +83,16 @@ final class PushNotice {
      * local schedule stores it as it is ({@link LocalTimerStore}).
      */
     final String timerJson;
+    /** Which ring a timer notice is about ({@code data.timer_id}, {@code data.occurrence}), "" when it does not say. */
+    final String timerId;
+    final String occurrence;
+    final int snoozeMinutes;
 
     private PushNotice(String id, String category, String kind, String title, String body,
                        int priority, String tag, String path, String dataToken,
                        boolean ringPhone, String sound, String emoji, List<Action> actions,
-                       boolean privateChat, long messageId, boolean preview, String timerJson) {
+                       boolean privateChat, long messageId, boolean preview, String timerJson,
+                       String timerId, String occurrence, int snoozeMinutes) {
         this.id = id;
         this.category = category;
         this.kind = kind;
@@ -105,12 +110,16 @@ final class PushNotice {
         this.messageId = messageId;
         this.preview = preview;
         this.timerJson = timerJson;
+        this.timerId = timerId;
+        this.occurrence = occurrence;
+        this.snoozeMinutes = snoozeMinutes;
     }
 
     /** The same notice with the text this phone decrypted for a private-chat preview. */
     PushNotice withPreview(String text) {
         return new PushNotice(id, category, kind, title, text, priority, tag, path, dataToken,
-                ringPhone, sound, emoji, actions, privateChat, messageId, true, timerJson);
+                ringPhone, sound, emoji, actions, privateChat, messageId, true, timerJson,
+                timerId, occurrence, snoozeMinutes);
     }
 
     /** The notice in a stream message, or null when the text is not a notice. */
@@ -155,14 +164,17 @@ final class PushNotice {
                 privateChat,
                 Math.max(0, messageId),
                 false,
-                timer != null ? timer.toString() : "");
+                timer != null ? timer.toString() : "",
+                data != null ? str(data, "timer_id") : "",
+                data != null ? str(data, "occurrence") : "",
+                data != null ? data.optInt("snooze_minutes", 0) : 0);
     }
 
     /** A message that is not a notice (sent to the topic by hand): shown as it is. */
     static PushNotice plain(String id, String title, String body) {
         return new PushNotice(id == null ? "" : id, PushCategories.GENERAL, "",
                 title == null || title.isEmpty() ? "Jarvis" : title, body == null ? "" : body,
-                3, "", "", "", false, "", "", Collections.<Action>emptyList(), false, 0, false, "");
+                3, "", "", "", false, "", "", Collections.<Action>emptyList(), false, 0, false, "", "", "", 0);
     }
 
     private static List<Action> actions(JSONArray list) {
@@ -223,8 +235,22 @@ final class PushNotice {
         return lower.contains("paused") && !lower.contains("unpaused");
     }
 
+    /** The data-only signal that a ring was answered on some device ({@code timer_ring_ended}). */
+    boolean isRingEnded() {
+        return "timer_ring_ended".equals(kind);
+    }
+
+    /** What the notice's Snooze button sends, as JSON; "{}" when it has none. */
+    String snoozeParams() {
+        for (Action a : actions) {
+            if ("timer_snooze".equals(a.callback)) return a.params;
+        }
+        return "{}";
+    }
+
     /** An alarm or phone-targeted timer that should ring on the Android alarm stream. */
     boolean isAlarmRing() {
+        if (isRingEnded()) return false;
         return "timers".equals(category) && ("alarm".equals(kind) || ringPhone || priority >= 5);
     }
 
