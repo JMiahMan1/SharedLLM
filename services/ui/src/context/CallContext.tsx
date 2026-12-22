@@ -464,9 +464,20 @@ export class CallSession {
     this.sendState();
   }
 
+  /** Whether the camera is on: a switch that could not reopen one leaves it off. */
+  get cameraOn(): boolean {
+    return this.camera;
+  }
+
   /**
    * Cycle to the next available camera (front/rear/USB) without dropping the call.
    * Replaces the outgoing video track on existing senders so peers keep receiving.
+   *
+   * The current track is stopped before the next camera is opened: on Android WebView
+   * (Camera2) the hardware lets only one camera be open at a time, so opening the
+   * second one while the first is still live fails. If no camera can be opened
+   * afterwards, the one that was on is reopened; if even that fails, the camera goes
+   * off cleanly (senders released, peers told) instead of leaving a dead track behind.
    */
   async switchCamera(): Promise<void> {
     if (this.closed || !this.camera) return;
@@ -475,6 +486,8 @@ export class CallSession {
     }
 
     const oldTrack = this.localStream?.getVideoTracks()[0] ?? null;
+    const prevDeviceId = oldTrack?.getSettings?.()?.deviceId || this.currentVideoDeviceId || null;
+    const prevFacing = this.videoFacing;
     let nextDeviceId: string | null = null;
     let nextFacing: 'user' | 'environment' | undefined;
 
@@ -482,40 +495,59 @@ export class CallSession {
       const devices = (await navigator.mediaDevices.enumerateDevices?.()) ?? [];
       const inputs = devices.filter((d) => d.kind === 'videoinput');
       if (inputs.length > 1) {
-        const currentId = oldTrack?.getSettings?.()?.deviceId || this.currentVideoDeviceId;
-        const idx = currentId ? inputs.findIndex((d) => d.deviceId === currentId) : -1;
+        const idx = prevDeviceId ? inputs.findIndex((d) => d.deviceId === prevDeviceId) : -1;
         const next = inputs[(idx + 1) % inputs.length];
         nextDeviceId = next.deviceId;
       } else {
         // Single or unknown device: toggle facingMode as a best-effort fallback.
-        nextFacing = this.videoFacing === 'user' ? 'environment' : 'user';
+        nextFacing = prevFacing === 'user' ? 'environment' : 'user';
       }
     } catch {
-      nextFacing = this.videoFacing === 'user' ? 'environment' : 'user';
+      nextFacing = prevFacing === 'user' ? 'environment' : 'user';
     }
 
-    let video: MediaStream;
+    // Stop the current track first: Android WebView (Camera2) allows only one open
+    // camera, and opening the next one while this is still live fails on that lock.
+    if (oldTrack) oldTrack.stop();
+
+    let video: MediaStream | null = null;
     try {
       video = await navigator.mediaDevices.getUserMedia({
         video: this.videoConstraints(nextDeviceId, nextFacing),
         audio: false,
       });
-    } catch (error) {
+    } catch {
       // If exact deviceId failed (stale id), fall back to facingMode toggle.
       if (nextDeviceId) {
-        const facing = this.videoFacing === 'user' ? 'environment' : 'user';
+        try {
+          video = await navigator.mediaDevices.getUserMedia({
+            video: this.videoConstraints(null, prevFacing === 'user' ? 'environment' : 'user'),
+            audio: false,
+          });
+        } catch {
+          // Nothing opened yet: the camera that was on gets one more chance below.
+        }
+      }
+    }
+    if (!video) {
+      // Put the camera that was on back, so a failed switch does not end the video.
+      try {
         video = await navigator.mediaDevices.getUserMedia({
-          video: this.videoConstraints(null, facing),
+          video: this.videoConstraints(prevDeviceId, prevFacing),
           audio: false,
         });
-      } else {
-        throw error;
+      } catch {
+        // No camera can be opened at all: end the video cleanly rather than leave the
+        // stopped track on the senders.
+        await this.setCamera(false);
+        throw new Error('The camera could not be switched, so the video is off.');
       }
     }
 
     const newTrack = video.getVideoTracks()[0];
     if (!newTrack) {
       video.getTracks().forEach((t) => t.stop());
+      await this.setCamera(false);
       throw new Error('No camera was available.');
     }
     if (this.closed) {
@@ -527,13 +559,13 @@ export class CallSession {
       await this.replaceOutgoingVideoTrack(newTrack, oldTrack);
     } catch (error) {
       newTrack.stop();
+      // The switch failed midway: end the camera cleanly instead of leaving a dead
+      // track on the senders.
+      await this.setCamera(false);
       throw error;
     }
 
-    if (oldTrack) {
-      this.localStream?.removeTrack(oldTrack);
-      oldTrack.stop();
-    }
+    if (oldTrack) this.localStream?.removeTrack(oldTrack);
     if (!this.localStream) this.localStream = new MediaStream();
     this.localStream.addTrack(newTrack);
     this.rememberVideoTrack(newTrack);
@@ -1841,6 +1873,12 @@ export function CallProvider({ children }: { children: ReactNode }) {
     try {
       await session.switchCamera();
     } catch (error) {
+      // A switch that could not reopen any camera ends with the session's camera off
+      // (it released the senders and told peers); keep the panel's button in step.
+      if (!session.cameraOn) {
+        cameraRef.current = false;
+        setCameraOn(false);
+      }
       toast.error(messageError(error));
     }
   }, []);
