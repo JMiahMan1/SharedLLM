@@ -35,16 +35,17 @@ export default function PersonaPicker({
 
   const choose = useMutation({
     mutationFn: async (personaId: string) => {
-      if (isParentView && targetUser) {
-        return api.putPersona(targetUsername, personaId);
-      }
-      return api.updateProfile({ persona: personaId });
+      // Always use the dedicated persona endpoint; updateProfile must not be used for persona
+      // (the endpoint handles both self (grown) and parent-managed (minor) with correct auth).
+      return api.putPersona(targetUsername, personaId);
     },
-    onSuccess: (profile) => {
-      queryClient.setQueryData(['me'], profile);
+    onSuccess: (data) => {
+      // data is {username, persona, managed_by_parent, can_change} - minimal response.
+      // Do NOT write to ['me'] cache (would replace with minimal data). Just invalidate.
+      queryClient.invalidateQueries({ queryKey: ['me'] });
       queryClient.invalidateQueries({ queryKey: ['family-directory'] });
       queryClient.invalidateQueries({ queryKey: ['users'] });
-      toast.success(`Persona set to ${AVATAR_PRESETS.find(p => p.id === profile.persona)?.name || profile.persona}`);
+      toast.success(`Persona set to ${AVATAR_PRESETS.find(p => p.id === data.persona)?.name || data.persona}`);
     },
     onError: (e) => toast.error(errorText(e, 'That did not work')),
     onSettled: () => setBusy(false),
@@ -52,13 +53,10 @@ export default function PersonaPicker({
 
   const clear = useMutation({
     mutationFn: async () => {
-      if (isParentView && targetUser) {
-        return api.putPersona(targetUsername, '');
-      }
-      return api.updateProfile({ persona: '' });
+      return api.putPersona(targetUsername, '');
     },
-    onSuccess: (profile) => {
-      queryClient.setQueryData(['me'], profile);
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['me'] });
       queryClient.invalidateQueries({ queryKey: ['family-directory'] });
       queryClient.invalidateQueries({ queryKey: ['users'] });
       toast.success('Persona cleared to household default');
@@ -100,14 +98,14 @@ export default function PersonaPicker({
           <button
             type="button"
             disabled={busy || !canChange || !current}
-            onClick={() => clear.mutate()}
+            onClick={() => { setBusy(true); clear.mutate(); }}
             className="min-h-11 rounded-xl border border-white/10 px-4 text-sm text-slate-300 flex items-center gap-2 disabled:opacity-60"
           >
             <X size={14} /> Use household default
           </button>
         </div>
 
-        <div className="mt-5 grid grid-cols-3 sm:grid-cols-5 gap-3" data-testid="persona-presets">
+        <div className="mt-5 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3" data-testid="persona-presets">
           {AVATAR_PRESETS.map((preset) => {
             const selected = current === preset.id;
             return (
@@ -119,18 +117,13 @@ export default function PersonaPicker({
                 aria-pressed={selected}
                 aria-label={preset.name}
                 data-testid={`persona-preset-${preset.id}`}
-                className={`relative flex flex-col items-center gap-1.5 rounded-2xl p-2 text-center transition ${
+                className={`relative flex flex-col items-center gap-1.5 rounded-2xl p-2 text-center transition min-h-[100px] min-w-[72px] ${
                   selected ? 'bg-purple-500/20 ring-2 ring-purple-400' : 'hover:bg-white/5 disabled:opacity-50'
                 }`}
               >
                 <UserAvatar username={targetUsername} avatar={`preset:${preset.id}`} size={64} />
                 <span className="text-[11px] leading-tight text-slate-300">{preset.name}</span>
                 {selected && <Check size={14} className="absolute right-2 top-2 text-purple-200" />}
-                {isMinor && !isParentView && (
-                  <span className="absolute bottom-1 left-1/2 -translate-x-1/2 text-[9px] text-amber-400">
-                    Parent sets this
-                  </span>
-                )}
               </button>
             );
           })}
