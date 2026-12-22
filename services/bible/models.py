@@ -713,3 +713,69 @@ class StudySessionTurn(SQLModel, table=True):
     answer: str = Field(default="")
     references: str = Field(default="")
     created_at: datetime = Field(default_factory=utcnow)
+
+
+class DoctrinalDocument(SQLModel, table=True):
+    """One catechism, creed or confession on the corpus axis.
+
+    Like a Bible translation it is imported, immutable in spirit (re-import
+    replaces its items wholesale) and shared by every reader, so the same
+    document is never half-copied per user. ``complete`` is what the source
+    said about itself: a starter catechism of ten questions is honest about
+    being a starter, and the admin knows to install the whole thing.
+    """
+
+    __table_args__ = {"extend_existing": True}
+    id: int | None = Field(default=None, primary_key=True)
+    slug: str = Field(index=True)
+    name: str = Field(default="")
+    #: Every bundled or imported document must declare where its text came
+    #: from; "public-domain" or "cc0" only.
+    license: str = Field(default="")
+    complete: bool = Field(default=True)
+    #: "bundled" (shipped with the service) or "admin" (operator import).
+    source: str = Field(default="admin")
+    #: JSON array of curated topic words, from the source document, that help
+    #: match a question whose words the items themselves never use ("trinity"
+    #: for a catechism that says "three persons in the Godhead").
+    topics: str = Field(default="")
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class DoctrinalItem(SQLModel, table=True):
+    """One question-and-answer, article or paragraph of a doctrinal document.
+
+    ``label`` is the locator the reader already knows ("Q.21", "Article I",
+    "Lord's Day 9"); it is what a citation marker names, so it is what the
+    citation verifier resolves. ``text`` holds the item as the document
+    prints it, which is the only text the model may quote.
+    """
+
+    __table_args__ = {"extend_existing": True}
+    id: int | None = Field(default=None, primary_key=True)
+    document_id: int = Field(index=True)
+    ordinal: int = Field(default=0)
+    label: str = Field(default="", index=True)
+    text: str = Field(default="")
+
+
+class SermonNote(SQLModel, table=True):
+    """A family member's notes on one sermon, theirs alone.
+
+    Preaching notes and what was heard in a service are private: rows are
+    indexed on the owner's username and every read is scoped to it, the same
+    rule as the memorization sets. The ``outline`` column is filled only by
+    the local model, never a cloud fallback -- a note never leaves the house.
+    """
+
+    __table_args__ = {"extend_existing": True}
+    id: int | None = Field(default=None, primary_key=True)
+    username: str = Field(index=True)
+    title: str = Field(default="")
+    speaker: str = Field(default="")
+    delivered_on: str = Field(default="")
+    reference: str = Field(default="")
+    text: str = Field(default="")
+    outline: str = Field(default="")
+    created_at: datetime = Field(default_factory=utcnow)
+    updated_at: datetime = Field(default_factory=utcnow)
