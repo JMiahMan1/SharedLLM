@@ -3797,6 +3797,71 @@ def delete_herbal_batch(
     return JSONResponse(status_code=204, content=None)
 
 
+# --------------------------------------------------------------------------- Herbal Guide (catalog, harvest windows, remedy suggestions)
+
+
+@app.get("/herbal/catalog")
+def herbal_catalog(
+    request: Request,
+):
+    """Full herbal remedy catalog."""
+    _user(request)
+    return herbal_guide.catalog()
+
+
+@app.get("/herbal/herbs/{key}")
+def herbal_herb_get(
+    key: str,
+    request: Request,
+):
+    """One herb's entry from the catalog."""
+    _user(request)
+    herb = herbal_guide.herb_info(key)
+    if herb is None:
+        raise HTTPException(status_code=404, detail="Herb not found")
+    return herb
+
+
+@app.get("/herbal/harvest-windows")
+def herbal_harvest_windows(
+    request: Request,
+    herb_keys: list[str] = Query(None, description="Specific herb keys; omit for all"),
+):
+    """Harvest-window status for one or more herbs."""
+    _user(request)
+    return herbal_guide.harvest_windows_for_herbs(herb_keys)
+
+
+@app.get("/herbal/seed-suggestions")
+def herbal_seed_suggestions(
+    request: Request,
+):
+    """Herb seed suggestions from the catalog."""
+    _user(request)
+    return herbal_guide.seed_suggestions()
+
+
+@app.get("/herbal/preparation-methods")
+def herbal_preparation_methods(
+    request: Request,
+):
+    """Preparation method descriptions from the catalog."""
+    _user(request)
+    return herbal_guide.preparation_methods()
+
+
+@app.get("/herbal/remedies/suggest")
+def herbal_remedies_suggest(
+    request: Request,
+    max_results: int = Query(10, ge=1, le=50),
+    include_stored: bool = Query(True),
+    session: Session = Depends(get_session),
+):
+    """Suggest remedies the household can make with what they have."""
+    _user(request)
+    return herbal_guide.suggest_remedies(session, max_results=max_results, include_stored=include_stored)
+
+
 # --------------------------------------------------------------------------- Phase 7: photos, journal & name resolution
 
 PHOTO_KINDS = frozenset({"progress", "id", "diagnosis"})
