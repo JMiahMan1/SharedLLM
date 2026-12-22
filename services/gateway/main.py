@@ -2885,6 +2885,24 @@ async def resolve_identity(body: dict, *, voice_device_checked: bool = False) ->
             if isinstance(data, dict) and str(data.get("account_scope") or "family").lower() == "external":
                 raise HTTPException(status_code=403, detail="External accounts are not allowed to access this route") from None
             raise
+
+        # Delegated per-service permissions: identity resolves the role bundle once;
+        # the gateway enforces it centrally (services keep their own checks too).
+        try:
+            from services.gateway.service_access_guard import assert_service_route_allowed
+
+            assert_service_route_allowed(data, path)
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from None
+        except HTTPException:
+            raise
+        except Exception:
+            # Fail closed only when identity explicitly reported a service allowlist;
+            # legacy/unrestricted responses (service_access None/missing) must not be
+            # blocked by a guard bug.
+            if isinstance(data, dict) and isinstance(data.get("service_access"), list):
+                raise HTTPException(status_code=403, detail="Account is not permitted to access this service") from None
+            raise
     return data
 
 

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
-import { BookOpen, Check, ChevronRight, Crown, Gamepad2, Library, ListOrdered, Loader2, PenLine, RotateCcw, Star, Timer, Trophy, X, Zap } from 'lucide-react';
+import { BookOpen, Check, ChevronRight, CircleHelp, Crown, Gamepad2, Library, ListOrdered, Loader2, PenLine, RotateCcw, Search, Star, Target, Timer, Trophy, X, Zap } from 'lucide-react';
 import { api } from '../../services/api';
 import { useHaptics } from '../../hooks/useHaptics';
 import type { BibleGame, BibleGameInfo, BibleGameMode, BibleGameResult, BibleGameReviewItem } from '../../types/api';
@@ -15,6 +15,9 @@ const ICONS: Record<BibleGameMode, typeof Gamepad2> = {
   which_book: BookOpen,
   fill_blank: PenLine,
   next_verse: ListOrdered,
+  guess_the_verse: Target,
+  word_find: Search,
+  true_false: CircleHelp,
   books: Library,
 };
 

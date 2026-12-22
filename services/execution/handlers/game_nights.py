@@ -357,6 +357,7 @@ async def _create(req: GameNightRequest) -> ExecutionResult:
             "id": night_id,
             "invites_sent": sent,
             "calendar_event_id": night.get("calendar_event_id"),
+            "card": game_night_leaderboard_card(night),
         },
     )
 
@@ -386,6 +387,50 @@ def organiser_of(night: dict) -> str:
     return str(night.get("organiser") or "")
 
 
+def game_night_leaderboard_card(night: dict) -> dict[str, Any]:
+    """A Talk leaderboard/standings card for a scheduled game night.
+
+    The standings show the organiser and invited family members with their
+    RSVP status so a game night can be posted into Talk as a card.
+    """
+    from services.execution.handlers.family_games import leaderboard_card
+
+    title = str(night.get("title") or "Family game time")
+    start = _night_start(night)
+    recurring = _repeat_weekday(night) is not None
+    weekday = WEEKDAYS[_repeat_weekday(night) or 0].title() if recurring else ""
+    detail_parts = []
+    if start:
+        detail_parts.append(_when(start))
+    detail_parts.append(f"{int(night.get('duration_minutes') or 60)} min")
+    if recurring:
+        detail_parts.append(f"every {weekday}")
+    slug = str(night.get("game_slug") or "").strip()
+    if slug:
+        detail_parts.append(slug)
+
+    rsvp = night.get("rsvp") or {}
+    standings: list[tuple[str, str]] = []
+    organiser = str(night.get("organiser") or "").strip()
+    if organiser:
+        status = "Joined" if rsvp.get(organiser) == "join" else "Host"
+        standings.append((organiser, status))
+    for invitee in night.get("invitees") or []:
+        name = str(invitee or "").strip()
+        if not name or name == organiser:
+            continue
+        answer = str(rsvp.get(name) or "")
+        if answer == "join":
+            label = "Joined"
+        elif answer == "decline":
+            label = "Can't make it"
+        else:
+            label = "Invited"
+        standings.append((name, label))
+
+    return leaderboard_card(title, detail=" - ".join(detail_parts), standings=standings)
+
+
 async def _list(req: GameNightRequest) -> ExecutionResult:
     now = datetime.now(UTC)
     nights: list[dict] = []
@@ -393,7 +438,11 @@ async def _list(req: GameNightRequest) -> ExecutionResult:
         if night.get("status") != "scheduled":
             continue
         upcoming = occurrences(night, lo=now, hi=now + timedelta(days=366))
-        enriched = {**night, "next_occurrence": upcoming[0].isoformat() if upcoming else None}
+        enriched = {
+            **night,
+            "next_occurrence": upcoming[0].isoformat() if upcoming else None,
+            "card": game_night_leaderboard_card(night),
+        }
         nights.append(enriched)
     nights.sort(key=lambda n: n.get("next_occurrence") or str(n.get("start_time") or ""))
     return ExecutionResult(
@@ -417,7 +466,12 @@ async def _rsvp(req: GameNightRequest) -> ExecutionResult:
     night.setdefault("rsvp", {})[user] = response
     await _save(night)
     message = f"{user} is in, see you there." if response == "join" else f"{user} can't make it."
-    return ExecutionResult(status="SUCCESS", message=message, service="game_nights")
+    return ExecutionResult(
+        status="SUCCESS",
+        message=message,
+        service="game_nights",
+        detail={"night_id": night.get("id"), "rsvp": night.get("rsvp"), "card": game_night_leaderboard_card(night)},
+    )
 
 
 async def _cancel(req: GameNightRequest) -> ExecutionResult:

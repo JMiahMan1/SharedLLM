@@ -227,3 +227,78 @@ def test_a_non_sharers_attempt_is_not_found(game_client: TestClient, monkeypatch
     with Session(bible_main.app.state.engine) as s:
         attempt = s.exec(select(bible_main.GameScore)).first().id
     assert game_client.get(f"/games/attempts/{attempt}", params={"viewer": "sam"}).status_code == 404
+
+
+def test_the_catalogue_lists_the_extra_game_modes(game_client: TestClient):
+    modes = {m["mode"] for m in game_client.get("/games").json()["modes"]}
+    assert {"guess_the_verse", "word_find", "true_false"} <= modes
+    by_mode = {m["mode"]: m for m in game_client.get("/games").json()["modes"]}
+    assert by_mode["guess_the_verse"]["count"] == 8
+    assert by_mode["word_find"]["name"] == "Word Find"
+    assert by_mode["true_false"]["blurb"]
+
+
+def test_guess_the_verse_asks_for_the_reference(game_client: TestClient):
+    body = game_client.get("/games/guess_the_verse", params={"username": "sam", "seed": "gv1"}).json()
+    assert len(body["questions"]) == 8
+    for q in body["questions"]:
+        assert q["kind"] == "guess_the_verse"
+        assert q["prompt"] == "Which verse is this?"
+        assert q.get("text")
+        assert "reference" not in q, "the reference would give the answer away"
+        assert len(q["options"]) == 4 and len(set(q["options"])) == 4
+    with Session(bible_main.app.state.engine) as session:
+        key = [q.answer for q in games.build(session, "guess_the_verse", "gv1", "kjv")]
+    assert all(":" in ref and " " in ref for ref in key)
+    assert body["questions"][0]["options"] and key[0] in body["questions"][0]["options"]
+
+
+def test_word_find_picks_a_word_that_is_in_the_verse(game_client: TestClient):
+    with Session(bible_main.app.state.engine) as session:
+        questions = games.build(session, "word_find", "wf1", "kjv")
+    assert len(questions) == 8
+    for q in questions:
+        assert q.kind == "word_find"
+        assert q.show_reference is True
+        assert q.reference
+        verse_words = {w.lower() for w in games._WORD_RE.findall(q.text)}
+        assert q.answer.lower() in verse_words
+        assert len(q.options) == 4 and len(set(o.lower() for o in q.options)) == 4
+        distractors = [o for o in q.options if o.lower() != q.answer.lower()]
+        assert len(distractors) == 3
+        for d in distractors:
+            assert d.lower() not in verse_words
+
+
+def test_true_false_uses_real_facts_and_true_false_options(game_client: TestClient):
+    with Session(bible_main.app.state.engine) as session:
+        questions = games.build(session, "true_false", "tf1", "kjv")
+    assert len(questions) == 8
+    for q in questions:
+        assert q.kind == "true_false"
+        assert q.options == ["True", "False"]
+        assert q.answer in {"True", "False"}
+        assert q.prompt.lower().startswith("true or false:")
+        assert q.reference
+    # deterministic: same seed, same game
+    with Session(bible_main.app.state.engine) as session:
+        again = games.build(session, "true_false", "tf1", "kjv")
+    assert [(q.prompt, q.answer, q.reference) for q in questions] == [(q.prompt, q.answer, q.reference) for q in again]
+
+
+def test_new_modes_can_be_played_and_scored(game_client: TestClient, monkeypatch):
+    async def fake_award(username, grants):
+        return {"granted": 0, "status": "ok"}
+
+    monkeypatch.setattr(bible_main, "_award_stars", fake_award)
+    for mode in ("guess_the_verse", "word_find", "true_false"):
+        key = _key(game_client, mode, f"seed-{mode}")
+        body = game_client.post(
+            f"/games/{mode}/attempt",
+            params={"username": "sam"},
+            json={"seed": f"seed-{mode}", "answers": key, "duration_ms": 1000},
+        ).json()
+        assert body["mode"] == mode
+        assert body["correct"] == len(key) and body["total"] == len(key)
+        assert body["counted"] is False, "practice modes do not bank daily-quiz stars"
+        assert all(r["correct"] for r in body["results"])

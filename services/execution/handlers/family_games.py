@@ -762,6 +762,27 @@ def game_card(state: GameState, headline: str, detail: str | None = None) -> dic
     return card
 
 
+def leaderboard_card(
+    headline: str,
+    *,
+    detail: str | None = None,
+    standings: list[tuple[str, str]] | None = None,
+) -> dict[str, Any]:
+    """A Talk leaderboard card.
+
+    Unlike ``game_card`` this does not need a live ``GameState``: callers pass
+    ready-made ``(label, value)`` rows, so scheduled game nights can post a
+    standings card before or after a room game runs.
+    """
+    card: dict[str, Any] = {"kind": "game", "title": str(headline or "Leaderboard")[:120]}
+    if detail:
+        card["detail"] = str(detail)[:200]
+    rows = [(str(label)[:60], str(value)[:40]) for label, value in (standings or []) if str(label).strip()]
+    if rows:
+        card["stats"] = [{"label": label, "value": value} for label, value in rows[:10]]
+    return card
+
+
 def encode_game_card(text: str, card: dict[str, Any]) -> str:
     return f"{text.strip()}\n\n{FENCE}\n{__import__('json').dumps(card)}\n{FENCE}"
 
