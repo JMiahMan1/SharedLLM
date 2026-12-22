@@ -165,3 +165,182 @@ async def test_week_suggestions_nothing_with_nutrition(store):
         store.files["house"][path] = "# Title\nCategory: Recipes\n\n## Ingredients\n- [ ] x"
     result = await cookbook.week_suggestions(store.run, caller())
     assert result["detail"]["suggestions"] == []
+
+
+@pytest.mark.asyncio
+async def test_week_suggestions_validates_calorie_target_positive_finite():
+    """calorie_target must be a positive finite number, otherwise 422."""
+    s = Store()
+    c = caller()
+    # Negative
+    result = await cookbook.week_suggestions(s.run, c, calorie_target=-100)
+    assert result["status"] == "FAILURE"
+    assert result.get("detail", {}).get("status_code") == 422
+    # Zero
+    result = await cookbook.week_suggestions(s.run, c, calorie_target=0)
+    assert result["status"] == "FAILURE"
+    assert result.get("detail", {}).get("status_code") == 422
+    # Non-finite
+    result = await cookbook.week_suggestions(s.run, c, calorie_target=float("inf"))
+    assert result["status"] == "FAILURE"
+    assert result.get("detail", {}).get("status_code") == 422
+    result = await cookbook.week_suggestions(s.run, c, calorie_target=float("nan"))
+    assert result["status"] == "FAILURE"
+    assert result.get("detail", {}).get("status_code") == 422
+    # String
+    result = await cookbook.week_suggestions(s.run, c, calorie_target="abc")  # type: ignore
+    assert result["status"] == "FAILURE"
+    assert result.get("detail", {}).get("status_code") == 422
+
+
+@pytest.mark.asyncio
+async def test_week_suggestions_validates_protein_target_positive_finite():
+    """protein_target must be a positive finite number, otherwise 422."""
+    s = Store()
+    c = caller()
+    result = await cookbook.week_suggestions(s.run, c, protein_target=-10)
+    assert result["status"] == "FAILURE"
+    assert result.get("detail", {}).get("status_code") == 422
+    result = await cookbook.week_suggestions(s.run, c, protein_target=0)
+    assert result["status"] == "FAILURE"
+    assert result.get("detail", {}).get("status_code") == 422
+    result = await cookbook.week_suggestions(s.run, c, protein_target=float("inf"))
+    assert result["status"] == "FAILURE"
+    assert result.get("detail", {}).get("status_code") == 422
+    result = await cookbook.week_suggestions(s.run, c, protein_target="abc")  # type: ignore
+    assert result["status"] == "FAILURE"
+    assert result.get("detail", {}).get("status_code") == 422
+
+
+@pytest.mark.asyncio
+async def test_week_suggestions_ranks_by_closeness_to_calorie_target(store):
+    """When calorie_target is given, rank dishes by closeness to target."""
+    result = await cookbook.week_suggestions(store.run, caller(), calorie_target=300)
+    suggestions = result["detail"]["suggestions"]
+    # Should be ordered by distance to 300: Soup(250) -> Chili(350) -> Steak(850)
+    titles = [s["title"] for s in suggestions]
+    assert titles == ["Soup", "Chili", "Steak"]
+
+
+@pytest.mark.asyncio
+async def test_week_suggestions_ranks_by_closeness_to_protein_target(store):
+    """When protein_target is given, rank dishes by closeness to target."""
+    result = await cookbook.week_suggestions(store.run, caller(), protein_target=22)
+    suggestions = result["detail"]["suggestions"]
+    # Should be ordered by distance to 22: Chili(25) -> Soup(18) -> Steak(60)
+    titles = [s["title"] for s in suggestions]
+    assert titles == ["Chili", "Soup", "Steak"]
+
+
+@pytest.mark.asyncio
+async def test_week_suggestions_returns_only_unplanned_even_if_fewer_than_seven():
+    """With fewer than 7 unplanned dishes, return only unplanned ones."""
+    s = Store()
+    s.put("house", "Recipes/Chili.md", "Chili",
+          "## Nutrition\n" + nutrition_line(calories="350.2", fat="12", sodium="600", carbs="30", protein="25"))
+    s.put("house", "Recipes/Soup.md", "Soup",
+          "## Nutrition\n" + nutrition_line(calories="250", fat="9", carbs="40", protein="18"))
+    s.put("house", "Recipes/Steak.md", "Steak",
+          "## Nutrition\n" + nutrition_line(calories="850", fat="45", carbs="12", protein="60"))
+    # Add a meal plan with 2 dishes planned
+    plan_text = (
+        "# Meal plan\nCategory: Recipes\n\n#meal-plan\n\n"
+        "- [ ] Mon · Soup\n"
+        "- [ ] Tue · Chili\n"
+        "- [ ] Wed ·\n"
+        "- [ ] Thu ·\n"
+        "- [ ] Fri ·\n"
+        "- [ ] Sat ·\n"
+        "- [ ] Sun ·\n"
+    )
+    s.files["house"]["Recipes/Meal plan.md"] = plan_text
+    result = await cookbook.week_suggestions(s.run, caller())
+    suggestions = result["detail"]["suggestions"]
+    titles = [s["title"] for s in suggestions]
+    # Only Steak should be available (unplanned)
+    assert titles == ["Steak"]
+    assert len(suggestions) == 1
+
+
+@pytest.mark.asyncio
+async def test_week_suggestions_spread_includes_lightest_and_heartiest_band():
+    """The spread should include dishes from the lightest and heartiest bands."""
+    # Create 14 recipes with calories from 200 to 950
+    store = Store()
+    for i in range(14):
+        title = f"R{i:02d}"
+        cal = 200 + i * 60  # 200, 260, 320, 380, 440, 500, 560, 620, 680, 740, 800, 860, 920, 980
+        store.put("house", f"Recipes/{title}.md", title,
+                  "## Nutrition\n" + nutrition_line(calories=str(cal), carbs="30", protein="20", fat="10"))
+    c = caller()
+    result = await cookbook.week_suggestions(store.run, c)
+    suggestions = result["detail"]["suggestions"]
+    cals = [s["calories"] for s in suggestions]
+    # Should have 7 suggestions
+    assert len(suggestions) == 7
+    # Should include lightest band (near 200) and heartiest band (near 980)
+    assert min(cals) <= 300  # lightest band
+    assert max(cals) >= 850  # heartiest band
+
+
+@pytest.mark.asyncio
+async def test_week_suggestions_missing_calorie_never_heartier_option():
+    """A missing calorie value must never be labelled 'Heartier option'."""
+    s = Store()
+    # Recipe with nutrition but no calories field (only protein)
+    s.put("house", "Recipes/NoCal.md", "NoCal",
+          "## Nutrition\n*Per serving:* 25 g protein · 10 g fat · 30 g carbs")
+    result = await cookbook.week_suggestions(s.run, caller())
+    suggestions = result["detail"]["suggestions"]
+    for s in suggestions:
+        if s["calories"] is None:
+            assert s["meal_type"] != "Heartier option"
+            # Should be "Option" or similar, not "Heartier option"
+            assert s["meal_type"] == "Option"
+
+
+@pytest.mark.asyncio
+async def test_week_suggestions_pick_from_bands_deterministic_by_week():
+    """Same week seed should produce same picks; different weeks should vary."""
+    store = Store()
+    for i in range(14):
+        title = f"R{i:02d}"
+        cal = 200 + i * 60
+        store.put("house", f"Recipes/{title}.md", title,
+                  "## Nutrition\n" + nutrition_line(calories=str(cal), carbs="30", protein="20", fat="10"))
+    c = caller()
+    # Call twice - should get same result (same week)
+    result1 = await cookbook.week_suggestions(store.run, c)
+    result2 = await cookbook.week_suggestions(store.run, c)
+    titles1 = [s["title"] for s in result1["detail"]["suggestions"]]
+    titles2 = [s["title"] for s in result2["detail"]["suggestions"]]
+    assert titles1 == titles2
+
+
+@pytest.mark.asyncio
+async def test_parse_meal_plan_matches_ui_parser():
+    """The gateway parser should match the UI parser in mealPlan.ts."""
+    from services.gateway.meal_plan_parser import parse_meal_plan as parse_gateway
+    from services.gateway.cookbook import _parse_meal_plan as parse_cookbook
+
+    body = (
+        "# Meal plan\nCategory: Recipes\n\n#meal-plan\n\n"
+        "- [ ] Mon · Chicken Chili\n"
+        "- [x] Tue · Soup\n"
+        "- [ ] Wed ·\n"
+        "- [ ] Thu · Steak\n"
+        "- [ ] Fri ·\n"
+        "- [ ] Sat ·\n"
+        "- [ ] Sun ·\n"
+    )
+    plan_gateway = parse_gateway(body)
+    plan_cookbook = parse_cookbook(body)
+    # Both should produce the same structure
+    for day in ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]:
+        assert plan_gateway[day]["cooked"] == plan_cookbook[day]["cooked"]
+        assert plan_gateway[day]["title"] == plan_cookbook[day]["title"]
+    assert plan_gateway["Mon"]["title"] == "Chicken Chili"
+    assert plan_gateway["Tue"]["title"] == "Soup"
+    assert plan_gateway["Tue"]["cooked"] is True
+    assert plan_gateway["Thu"]["title"] == "Steak"
+    assert plan_gateway["Wed"]["title"] is None

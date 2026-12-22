@@ -363,11 +363,11 @@ describe('weekly meal suggestions', () => {
     );
   });
 
-  it('shows the toggle button even without suggestions', async () => {
+  it('shows the toggle button with "Weekly dinners" when closed and not loaded', async () => {
     renderAt();
     await screen.findByTestId(`recipe-tile-${CHILI.path}`);
     const toggle = await screen.findByTestId('recipe-weekly-suggestions-toggle');
-    expect(toggle).toHaveTextContent('No suggestions available');
+    expect(toggle).toHaveTextContent('Weekly dinners');
   });
 });
 
