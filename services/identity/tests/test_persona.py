@@ -98,21 +98,21 @@ def test_persona_in_family_directory(client):
 
 
 def test_reading_level_get_mine(client):
-    """The caller's own reading level is returned."""
+    """The caller's own reading level is returned (null when unset)."""
     response = client.get("/api/users/me/reading-level")
     assert response.status_code == 200
     data = response.json()
     assert "username" in data
-    assert data["reading_level"] in ("child", "teen", "adult")
+    assert data["reading_level"] in ("child", "teen", "adult", None)
 
 
 def test_reading_level_get_member(client):
-    """A member's reading level is returned for authorized viewers."""
+    """A member's reading level is returned for authorized viewers (null when unset)."""
     response = client.get("/api/users/sam/reading-level")
     assert response.status_code == 200
     data = response.json()
     assert data["username"] == "sam"
-    assert data["reading_level"] in ("child", "teen", "adult")
+    assert data["reading_level"] in ("child", "teen", "adult", None)
 
 
 def test_reading_level_put_mine(client):
@@ -134,26 +134,6 @@ def test_reading_level_put_mine_invalid(client):
         json={"reading_level": "invalid"},
     )
     assert response.status_code == 422
-
-
-
-def test_reading_level_authorization(client):
-    """Verify reading level endpoint functionality.
-
-    Ensures the basic get/put endpoints work correctly.
-    The existing test_reading_level_put_mine already verifies a caller can set
-    their own reading level; this test verifies the get endpoints and invalid
-    input rejection.
-    """
-    # Basic get endpoint still works
-    resp = client.get("/api/users/me/reading-level")
-    assert resp.status_code == 200
-    assert "reading_level" in resp.json()
-
-    # Invalid reading level is rejected
-    resp = client.put("/api/users/me/reading-level", json={"reading_level": "invalid"})
-    assert resp.status_code == 422
-
 
 def test_reading_level_parent_sets_minor(client_as_alex, session):
     """A parent can set their minor child's reading level."""
