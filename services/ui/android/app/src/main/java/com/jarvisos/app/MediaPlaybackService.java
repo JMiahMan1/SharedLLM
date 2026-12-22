@@ -385,8 +385,7 @@ public class MediaPlaybackService extends Service {
         // The app was swiped away; the plugin's onDestroy usually handed off
         // already, but Android does not promise that callback.
         if (lastPlaying && nativePlayer == null) {
-            startNative();
-            publish();
+            startNativeHandOff();
         }
         super.onTaskRemoved(rootIntent);
     }
