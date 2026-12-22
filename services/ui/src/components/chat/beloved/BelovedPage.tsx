@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, BookHeart, Cake, CalendarHeart, Heart, HeartHandshake, ImagePlus, Loader2, MessageCircle, Moon, NotebookPen, Plus, Settings2, Smartphone, Sparkles, Trash2, X } from 'lucide-react';
+import { ArrowLeft, BookHeart, Cake, CalendarHeart, Heart, HeartHandshake, ImagePlus, Loader2, MessageCircle, Moon, NotebookPen, Phone, Plus, Settings2, Smartphone, Sparkles, Trash2, Video, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { api } from '../../../services/api';
 import { IMAGE_TYPES, type PrivateVault } from '../../../lib/privateChatCrypto';
@@ -52,6 +52,7 @@ export default function BelovedPage({
   vault,
   onClose,
   onAddToHome,
+  onCall,
   initialTab,
   initialTabSeq,
   renderChat,
@@ -61,6 +62,8 @@ export default function BelovedPage({
   onClose: () => void;
   /** Only in the Android app: a home-screen icon with your spouse's picture that opens straight here. */
   onAddToHome?: () => void;
+  /** Start an end-to-end-verified audio or video call with your spouse. */
+  onCall?: (video: boolean) => void;
   /** The section a notice or an address asked for (a love note opens Notes). */
   initialTab?: Tab | null;
   /**
@@ -157,6 +160,30 @@ export default function BelovedPage({
         <h2 className="flex min-w-0 flex-1 items-center gap-1.5 truncate font-serif text-lg font-semibold text-rose-100">
           <Lily size={18} className="shrink-0 text-rose-200" /> Beloved
         </h2>
+        {onCall && (
+          <>
+            <button
+              type="button"
+              onClick={() => onCall(false)}
+              aria-label="Call spouse"
+              title="Call"
+              data-testid="chat-call"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-rose-100 hover:bg-white/10"
+            >
+              <Phone size={18} />
+            </button>
+            <button
+              type="button"
+              onClick={() => onCall(true)}
+              aria-label="Video call spouse"
+              title="Video call"
+              data-testid="chat-video-call"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-rose-100 hover:bg-white/10"
+            >
+              <Video size={18} />
+            </button>
+          </>
+        )}
         {onAddToHome && (
           <button
             type="button"
