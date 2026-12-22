@@ -6712,6 +6712,54 @@ export interface PantryBatchIn {
   notes?: string | null;
 }
 
+/* ---------- Herbal Batches ---------- */
+
+export interface HerbalBatch {
+  id: string;
+  herb_key: string;
+  label: string;
+  method: string;
+  batch_date: string;
+  qty_initial: number;
+  qty_remaining: number;
+  unit: string;
+  storage_location: string | null;
+  use_by_date: string | null;
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface HerbalBatchIn {
+  herb_key?: string | null;
+  label: string;
+  method: string;
+  batch_date?: string | null;
+  qty_initial: number;
+  qty_remaining?: number | null;
+  unit: string;
+  storage_location?: string | null;
+  use_by_date?: string | null;
+  notes?: string | null;
+}
+
+export interface HerbalBatchPatch {
+  herb_key?: string | null;
+  label?: string | null;
+  method?: string | null;
+  batch_date?: string | null;
+  qty_initial?: number | null;
+  qty_remaining?: number | null;
+  unit?: string | null;
+  storage_location?: string | null;
+  use_by_date?: string | null;
+  notes?: string | null;
+}
+
+export interface HerbalBatchUseIn {
+  qty_used: number;
+}
+
 /* ---------- Photo journal, Plant ID & Plant Doctor (Phase 7) ---------- */
 
 export interface GardenPlantPhoto {
