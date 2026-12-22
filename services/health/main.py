@@ -49,6 +49,7 @@ from services.health import (
     fasting_traditions,
     food_seed,
     goals,
+    meal_loop,
     preferences,
     recipe_estimate,
     scoring,
@@ -1798,6 +1799,121 @@ def nutrition_day(
     day = _day(day or date.today().isoformat())
     return {"user_id": user, **_nutrition_day(session, user, day, session.get(HealthProfile, user))}
 
+
+class MealLoopCandidate(BaseModel):
+    recipe: str
+    calories: float | None = None
+    protein_g: float | None = None
+    carbs_g: float | None = None
+    fat_g: float | None = None
+    servings: float | None = None
+    rating: float | None = None
+    made: int | None = None
+    recipe_path: str | None = None
+
+    @field_validator("recipe")
+    @classmethod
+    def _recipe(cls, value: str) -> str:
+        name = (value or "").strip()
+        if not name:
+            raise ValueError("recipe is required")
+        return name
+
+
+class MealLoopRequest(BaseModel):
+    day: str | None = None
+    meal: str = "dinner"
+    candidates: list[MealLoopCandidate] = Field(default_factory=list)
+    limit: int | None = Field(default=None, ge=1, le=meal_loop.MAX_CANDIDATES)
+
+    @field_validator("meal")
+    @classmethod
+    def _meal(cls, value: str) -> str:
+        meal = (value or "").strip().lower()
+        if meal not in MEALS:
+            raise ValueError(f"meal must be one of: {', '.join(MEALS)}")
+        return meal
+
+
+def _cook_nights_status(session: Session, user: str, day: str) -> dict:
+    """This week's cook_nights challenge progress for one member (the loop's challenge leg)."""
+    start = challenges.week_start(date.fromisoformat(day))
+    row = session.exec(
+        select(FamilyChallenge).where(
+            FamilyChallenge.kind == "cook_nights",
+            FamilyChallenge.week_start == start.isoformat(),
+        )
+    ).first()
+    if row is None:
+        return {
+            "kind": "cook_nights",
+            "active": False,
+            "week_start": start.isoformat(),
+            "week_end": (start + timedelta(days=6)).isoformat(),
+        }
+    member = session.exec(
+        select(ChallengeMember).where(ChallengeMember.challenge_id == row.id, ChallengeMember.user_id == user)
+    ).first()
+    if member is None:
+        return {
+            "kind": "cook_nights",
+            "active": True,
+            "joined": False,
+            "challenge_id": row.id,
+            "week_start": row.week_start,
+            "week_end": (start + timedelta(days=6)).isoformat(),
+            "target_days": row.target_days,
+        }
+    days, member_goals = _challenge_member_days(session, user, start)
+    result = challenges.progress(
+        "cook_nights",
+        days,
+        water_goal_ml=member_goals["water_goal_ml"],
+        sleep_need_minutes=member_goals["sleep_need_minutes"],
+    )
+    return {
+        "kind": "cook_nights",
+        "active": True,
+        "joined": True,
+        "challenge_id": row.id,
+        "week_start": row.week_start,
+        "week_end": (start + timedelta(days=6)).isoformat(),
+        "target_days": row.target_days,
+        **result,
+        "reached": result["count"] >= row.target_days,
+    }
+
+
+@app.post("/nutrition/meal-loop")
+def nutrition_meal_loop(body: MealLoopRequest, request: Request, session: Session = Depends(get_session)):
+    """Connect recipes -> nutrition targets -> cook_nights challenge.
+
+    Ranks recipe candidates against the member's nutrition target for the given
+    meal (recipes -> targets) and reports this week's cook_nights challenge
+    progress (targets/plan -> challenge). A dinner logged from a recipe
+    (a food entry with recipe_path and meal=dinner) counts toward cook_nights.
+    """
+    user = _user(request)
+    day = _day(body.day or date.today().isoformat())
+    profile = session.get(HealthProfile, user)
+    nutrition = _nutrition_day(session, user, day, profile)
+    target = nutrition.get("target")
+    candidates = [candidate.model_dump() for candidate in body.candidates]
+    ranked = meal_loop.rank(candidates, target, meal=body.meal, limit=body.limit)
+    cook_nights = _cook_nights_status(session, user, day)
+    return {
+        "user_id": user,
+        "day": day,
+        "meal": body.meal,
+        "target": target,
+        "candidates_considered": min(len(candidates), meal_loop.MAX_CANDIDATES),
+        "ranked": ranked,
+        "cook_nights": cook_nights,
+        "loop": {
+            "recipes_to_targets": "Recipes are ranked by how one serving fits this meal's share of the member's nutrition target.",
+            "targets_to_challenge": "Cooking a dinner from a recipe (logged with recipe_path) counts toward the cook_nights challenge.",
+        },
+    }
 
 @app.get("/nutrition/history")
 def nutrition_history(

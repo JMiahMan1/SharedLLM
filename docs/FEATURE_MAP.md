@@ -99,6 +99,7 @@ disagree with this map, this map wins.
 | Family cookbook (shared shelf + suggestions) | Implemented | gateway | `cookbook.py` | — |
 | Family games in chat (trivia, memory, Bible trivia) | Implemented | execution | `handlers/family_games.py`, `bible_trivia_bank.py` | `FAMILY_GAMES_ENABLED` gate (default on); one game per room |
 | Family game nights (schedule/invite/RSVP) | Implemented | execution, gateway | `handlers/game_nights.py`; `/api/family/game-nights*` | — |
+| Quiz nights: scheduled game nights played in teams | Implemented | execution, gateway, ui | `handlers/game_nights.py` (`mode: "quiz"`, `teams`, `score`/`leaderboard` actions); `/api/family/game-nights/{id}/score` + `/leaderboard`; `FamilyGames.tsx` teams field + team standings | teams are the organiser's lists (no auto-roster); points are trust-based (+1 taps), no per-question scoring yet |
 | Draw together + improve pass | Implemented | ui, gateway | `DrawCanvas.tsx`, `drawing.py`, `handlers/image_edit.py` | board state in memory, lost on gateway restart |
 | Make music (songs) | Implemented | gateway | `/api/music/songs`; `MakeMusic.tsx` | requires `ALPACA_AUDIO_URL` |
 | Calls (WebRTC drop-in, TURN) | Implemented | gateway, ui, Android | `calls.py`; `FamilyCalls.tsx`; `lib/callVerify.ts` | rooms in memory; TURN env required |

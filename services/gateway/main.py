@@ -8578,10 +8578,13 @@ async def proxy_party_room_end(code: str, request: Request):
 @app.post("/api/family/game-nights")
 async def create_family_game_night(request: Request):
     """Schedule a family game night: stored server-side, becomes a calendar
-    event, invites each invitee, then reminds and starts it."""
+    event, invites each invitee, then reminds and starts it.
+
+    ``mode: "quiz"`` (or naming teams) schedules a quiz night played in teams;
+    the teams ride along as names or a name -> members map."""
     body = await request.json()
     payload = {"action": "create"}
-    for key in ("game_slug", "title", "start_time", "duration_minutes", "repeat_weekly_on", "invitees", "room_code"):
+    for key in ("game_slug", "title", "start_time", "duration_minutes", "repeat_weekly_on", "invitees", "room_code", "mode", "teams"):
         if body.get(key) is not None:
             payload[key] = body.get(key)
     return await _proxy_execution_with_identity(request, "/execute/game_nights", payload)
@@ -8606,6 +8609,26 @@ async def family_game_night_rsvp(night_id: str, request: Request):
 async def family_game_night_cancel(night_id: str, request: Request):
     """The organiser ends a game night."""
     return await _proxy_execution_with_identity(request, "/execute/game_nights", {"action": "cancel", "night_id": night_id})
+
+
+@app.post("/api/family/game-nights/{night_id}/score")
+async def family_game_night_score(night_id: str, request: Request):
+    """Score a quiz night's team as the caller (organiser or an invitee).
+
+    ``{"team": "Red", "points": 1}`` adds the points; a negative count takes
+    them back. The refreshed leaderboard card rides the answer in ``detail``."""
+    body = await request.json()
+    payload = {"action": "score", "night_id": night_id, "team": body.get("team")}
+    points = body.get("points")
+    if points is not None:
+        payload["points"] = points
+    return await _proxy_execution_with_identity(request, "/execute/game_nights", payload)
+
+
+@app.post("/api/family/game-nights/{night_id}/leaderboard")
+async def family_game_night_leaderboard(night_id: str, request: Request):
+    """The game night's leaderboard card (a quiz night's team standings)."""
+    return await _proxy_execution_with_identity(request, "/execute/game_nights", {"action": "leaderboard", "night_id": night_id})
 
 
 @app.post("/api/family/household-meetings")
@@ -22060,6 +22083,12 @@ async def _burden_check(request: Request) -> None:
 @app.get("/api/health/nutrition/day")
 async def get_health_nutrition_day(request: Request, day: str | None = None):
     return await _health_json("GET", "/nutrition/day", request, params={"day": day})
+
+
+@app.post("/api/health/nutrition/meal-loop")
+async def post_health_nutrition_meal_loop(request: Request):
+    """Rank recipe candidates against the caller's nutrition target and cook_nights progress."""
+    return await _health_json("POST", "/nutrition/meal-loop", request, body=await request.json())
 
 
 @app.get("/api/health/nutrition/history")

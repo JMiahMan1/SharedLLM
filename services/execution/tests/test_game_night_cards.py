@@ -38,3 +38,45 @@ def test_game_night_leaderboard_card_handles_missing_optional_fields():
     assert card["kind"] == "game"
     assert card["title"] == "Game time"
     assert card["stats"] == [{"label": "mom", "value": "Host"}]
+
+
+def test_game_night_leaderboard_card_shows_quiz_teams_best_first():
+    night = {
+        "id": "gn-1",
+        "organiser": "alex",
+        "title": "Trivia Friday",
+        "start_time": "2026-12-25T19:00:00-07:00",
+        "duration_minutes": 60,
+        "mode": "quiz",
+        "teams": {
+            "Red": {"members": ["kate", "sam"], "points": 2},
+            "Blue": {"members": [], "points": 7},
+        },
+    }
+
+    card = game_night_leaderboard_card(night)
+
+    assert card["kind"] == "game"
+    assert card["title"] == "Trivia Friday"
+    assert "Teams: Red vs Blue" in (card.get("detail") or "")
+    assert card["stats"] == [
+        {"label": "Blue", "value": "7 pts"},
+        {"label": "Red (kate, sam)", "value": "2 pts"},
+    ]
+
+
+def test_game_night_leaderboard_card_without_teams_falls_back_to_rsvps():
+    night = {
+        "id": "gn-1",
+        "organiser": "alex",
+        "title": "Trivia Friday",
+        "mode": "quiz",  # claimed quiz, but no teams survived: the RSVPs still show
+        "invitees": ["sam"],
+    }
+
+    card = game_night_leaderboard_card(night)
+
+    assert card["stats"] == [
+        {"label": "alex", "value": "Host"},
+        {"label": "sam", "value": "Invited"},
+    ]

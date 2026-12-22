@@ -373,12 +373,15 @@ existing Nextcloud private calendars need migration.
 
 ### Kids & guardianship (identity + gateway + agent)
 
-- Age-appropriate assistant persona/content boundaries: study depths
-  (child/teen/adult) exist; extend to a persona layer (vocabulary, topics,
-  refusal style) with parent-set defaults. Owner: gateway + bible.
-- Safe stories + homework helper: nothing exists; scope stories (source set,
-  read-aloud via the TTS chain) and homework help (study-ask pattern with
-  child depth + parent visibility). Owner: gateway + bible.
+- Parent-configured assistant persona/depth presets: study depths
+  (child/teen/adult) and parent-chosen character personas exist; allow parents
+  to configure optional reading-level/vocabulary presets per child profile
+  (strictly parent-selected, never AI-enforced refusal/gatekeeping or
+  unsolicited warnings). Owner: gateway + bible.
+- Parent-approved stories + homework helper: scope parent-chosen stories
+  (source set, read-aloud via the TTS chain) and homework help (study-ask
+  pattern with parent-selected reading depth + parent visibility; no
+  unsolicited AI disclaimers or gatekeeping). Owner: gateway + bible.
 - Positive routines: morning/evening routine cards (timers + announcements +
   checklist) reused from the timer/announce stack. Owner: execution + ui.
 - Screen-time / voice-device controls for kids: offline guard exists; add
@@ -468,9 +471,16 @@ gateway + workspace_runtime.
 
 ### Fun & delight (gateway + execution + ui)
 
-- Collaborative trivia/quiz nights: party rooms + TV stage exist; add a
-  scheduled quiz-night mode with teams and a leaderboard card. Depends on:
-  game nights (shipped). Owner: gateway.
+- Collaborative trivia/quiz nights: **Shipped (2026-12-21):**
+  a scheduled quiz-night mode with teams and a leaderboard card. A game night
+  created with `mode: "quiz"` (or naming teams) plays in teams -- names or a
+  name -> members map, normalized and capped server-side (`handlers/game_nights.py`);
+  any player (organiser or invitee) scores a team (`POST
+  /api/family/game-nights/{id}/score`, negatives correct a slip, zero refused),
+  `POST .../{id}/leaderboard` answers with the Talk standings card (team points
+  best first for a quiz night, RSVP status otherwise), the invite notice and
+  calendar body name the teams, and the UI's game-time sheet schedules them
+  (`FamilyGames.tsx`) with standings and a +1 per team on the card.
 - Choose-your-own-adventure family stories: stories pipeline does not exist;
   start as a Family Games collection entry (the test/publish flow is built).
   Owner: gateway.

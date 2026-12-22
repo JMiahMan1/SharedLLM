@@ -530,12 +530,13 @@ class GameNightRequest(BaseRequest):
 
     ``action`` drives it: ``create`` (a night from the organiser), ``list``
     (the nights on the household calendar), ``rsvp`` (Join / Can't make it on
-    one), ``cancel`` (the organiser ends it).
+    one), ``cancel`` (the organiser ends it), ``score`` (add points to a quiz
+    night's team) and ``leaderboard`` (the standings card).
     """
 
     user_context: UserContext
-    action: Literal["create", "list", "rsvp", "cancel"] = "create"
-    night_id: str | None = None  # rsvp / cancel: which night
+    action: Literal["create", "list", "rsvp", "cancel", "score", "leaderboard"] = "create"
+    night_id: str | None = None  # rsvp / cancel / score / leaderboard: which night
     game_slug: str | None = None  # create: the game the night is for
     title: str | None = None  # create: the event summary (else "<game> game night")
     start_time: str | None = None  # create: ISO date/datetime of the start
@@ -547,6 +548,12 @@ class GameNightRequest(BaseRequest):
     room_code: str | None = None  # create: a party room already open, linked from the tap-to-join notices
     integration: str | None = None  # create: which calendar the event lands on (default: the household's)
     set_id: str | None = None  # create: memory set ID for scripture_memory game
+    mode: str | None = None  # create: "quiz" schedules a trivia night played in teams
+    # create: the quiz-night teams, either plain names ("Red", "Blue") or a
+    # name -> member usernames map for teams the organiser picked in advance.
+    teams: list[str] | dict[str, list[str]] | None = None
+    team: str | None = None  # score: which team earns the points
+    points: int = 1  # score: how many points (negative takes them back)
 
 
 class HouseholdMeetingRequest(BaseRequest):
