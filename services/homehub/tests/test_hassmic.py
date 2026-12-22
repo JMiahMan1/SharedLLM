@@ -591,14 +591,20 @@ async def test_a_background_manager_tick_notifies_a_degraded_echo_once_without_a
 
 
 async def test_a_background_manager_tick_notifies_an_offline_echo_once_without_an_http_get(env):
-    _hub, drv, mgr, _now = await _up_healthy(env)
+    _hub, drv, mgr, now = await _up_healthy(env)
     calls_before = list(env.echo.calls)
     drv._client = None  # disconnected; the manager's own connection is already gone
 
+    # The first offline sighting only opens the grace window: a brief reconnect blip must not notify.
+    await mgr.health_tick()
+    assert len(mgr.notices) == 0
+    # Offline continuously past the grace period: notify once.
+    now[0] += hassmic_health.OFFLINE_NOTIFY_GRACE_S
     await mgr.health_tick()
     assert len(mgr.notices) == 1
     assert "not connected" in mgr.notices[0]["body"].lower()
     assert env.echo.calls == calls_before
+    # Still offline, same episode: no repeat.
     await mgr.health_tick()
     assert len(mgr.notices) == 1
 
@@ -622,8 +628,8 @@ async def test_a_background_manager_tick_cooldown_suppresses_a_new_episode(env):
     assert len(mgr.notices) == 2
 
 
-async def test_a_background_manager_tick_recovery_clears_the_notice_record(env):
-    hub, drv, mgr, _now = await _up_healthy(env)
+async def test_a_background_manager_tick_recovery_clears_episode_tracking_but_keeps_cooldown(env):
+    hub, drv, mgr, now = await _up_healthy(env)
     mgr.in_network = False
     await mgr.health_tick()
     assert len(mgr.notices) == 1
@@ -631,11 +637,21 @@ async def test_a_background_manager_tick_recovery_clears_the_notice_record(env):
 
     mgr.in_network = True
     await mgr.health_tick()
-    assert hub.store.kv.get(hassmic_health.NOTICE_KV_KEY) == {}
+    # Recovery clears active episode tracking; a cooldown marker may remain while the cooldown is
+    # active so a rapid flap-reconnect-flap cannot spam the admins.
+    rec = (hub.store.kv.get(hassmic_health.NOTICE_KV_KEY) or {}).get(drv.entry.entry_id)
+    assert rec is None or "episode" not in rec
     assert len(mgr.notices) == 1
 
-    # The same episode again after recovery notifies once more immediately.
+    # The same episode again straight after recovery stays inside the cooldown: no spam.
     mgr.in_network = False
+    await mgr.health_tick()
+    assert len(mgr.notices) == 1
+
+    # After the cooldown window a genuinely later episode notifies once more.
+    now[0] += hassmic_health.NOTICE_COOLDOWN_S + 1
+    await mgr.health_tick()
+    assert len(mgr.notices) == 2
     await mgr.health_tick()
     assert len(mgr.notices) == 2
 
