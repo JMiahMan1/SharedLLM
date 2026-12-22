@@ -381,8 +381,10 @@ existing Nextcloud private calendars need migration.
 - Screen-time / voice-device controls for kids: offline guard exists; add
   per-child satellite quiet windows and voice-feature gates. Depends on:
   quiet-hours helper. Owner: gateway + homehub.
-- Alerts to parents: kids' requests (screen-time
-  asks, SOS) should surface in a parents' surface. Owner: gateway.
+- Alerts to parents (parent-only visibility): kids' screen-time asks and
+  SOS alerts surface in a parents-only surface/route so only parents can see
+  SOS info (other users except parents must never see SOS info; do not add
+  AI warnings or disclaimers). Owner: gateway + ui.
 - Custom child-hearing wake model: training steps tracked under P0 above.
 
 ### Health & wellness (health + execution)
