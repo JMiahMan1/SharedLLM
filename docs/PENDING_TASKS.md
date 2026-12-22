@@ -352,10 +352,10 @@ existing Nextcloud private calendars need migration.
 
 ### Marriage & Beloved (gateway + ui)
 
-- Standalone encrypted Beloved Chat inside `/beloved` (moving the couple's
-  E2EE chat completely out of Family Chat while keeping backend stores
-  strictly separate; in progress in `SharedLLM-beloved-chat-in-app`). Owner:
-  ui + gateway.
+- Standalone encrypted Beloved Chat inside `/beloved`: **Shipped (2026-12-22):**
+  moved the couple's E2EE chat completely into `/beloved` with separate backend
+  storage, redirecting legacy `/family?private=1` and `/family?beloved=...`
+  links directly to `/beloved`.
 - Voice-accessible private briefings (Beloved content via the voice path,
   couple-only). Depends on: voice signatures (shipped). Owner: gateway.
 - Couple prayer/devotion plans: the daily-study plumbing exists
