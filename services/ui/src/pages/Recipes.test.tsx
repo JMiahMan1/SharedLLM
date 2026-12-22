@@ -146,6 +146,7 @@ beforeEach(() => {
     ready_ingredients: [],
     matches: [],
   });
+  m.gardenHarvestReady.mockResolvedValue({ count: 0, ready: [] });
   m.gardenRecipeDraft.mockResolvedValue({
     status: 'SUCCESS',
     draft: true,
@@ -351,6 +352,8 @@ describe('weekly meal suggestions', () => {
     renderAt();
     fireEvent.click(await screen.findByTestId('recipe-weekly-suggestions-toggle'));
     const panel = await screen.findByTestId('recipe-weekly-suggestions');
+    // Wait for loading to complete
+    await waitFor(() => expect(panel).not.toHaveTextContent('Loading suggestions...'));
     expect(panel).toHaveTextContent('Chicken Chili');
     expect(panel).toHaveTextContent('350 kcal');
     fireEvent.click(screen.getByTestId('recipe-weekly-plan-0'));
@@ -360,10 +363,11 @@ describe('weekly meal suggestions', () => {
     );
   });
 
-  it('keeps the week panel toggleable without suggestions', async () => {
+  it('shows the toggle button even without suggestions', async () => {
     renderAt();
     await screen.findByTestId(`recipe-tile-${CHILI.path}`);
-    expect(screen.queryByTestId('recipe-weekly-suggestions-toggle')).toBeNull();
+    const toggle = await screen.findByTestId('recipe-weekly-suggestions-toggle');
+    expect(toggle).toHaveTextContent('No suggestions available');
   });
 });
 

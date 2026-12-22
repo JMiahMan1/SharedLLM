@@ -4992,7 +4992,7 @@ export const api = {
     return resp.data;
   },
 
-  /** Titles still in the caller's own Recipes/ folder, from before the cookbook. */
+  /** Weekly meal suggestions from the cookbook with nutrition targets. */
   async cookbookWeekSuggestions(): Promise<WeekSuggestion[]> {
     const resp = await apiClient.post('/api/recipes/cookbook/week-suggestions', {}, { timeout: 60_000 });
     const rows = (resp.data?.detail?.suggestions ?? []) as unknown[];
@@ -5001,6 +5001,7 @@ export const api = {
     );
   },
 
+  /** Titles still in the caller's own Recipes/ folder, from before the cookbook. */
   async cookbookPersonal(): Promise<string[]> {
     const resp = await apiClient.post('/api/recipes/cookbook/personal', {}, { timeout: 60_000 });
     const titles = (resp.data?.detail?.titles ?? []) as unknown[];

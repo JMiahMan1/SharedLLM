@@ -10390,9 +10390,16 @@ async def cookbook_week_suggestions(request: Request):
 
     Returns a week's worth of recipe suggestions ranked by nutrition,
     considering calorie budgets and macro targets for family dinners.
+    Accepts optional calorie_target and protein_target to override the
+    household/user nutrition targets.
     """
+    body = await _request_json_object(request)
     caller = await _cookbook_caller(request)
-    return await cookbook.week_suggestions(_cookbook_run, caller)
+    calorie_target = body.get("calorie_target")
+    protein_target = body.get("protein_target")
+    return await cookbook.week_suggestions(
+        _cookbook_run, caller, calorie_target=calorie_target, protein_target=protein_target
+    )
 
 
 @app.post("/api/recipes/cookbook/personal")

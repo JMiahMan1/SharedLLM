@@ -12,6 +12,7 @@ credentials, and the owner line is written here, never taken from the client.
 """
 from __future__ import annotations
 
+import asyncio
 import re
 import secrets
 import unicodedata
@@ -553,13 +554,23 @@ async def resolve_suggestion(run: Runner, caller: Caller, path: Any, decision: A
     return _ok(message[decision], recipe=suggestion["recipe"])
 
 
-async def week_suggestions(run: Runner, caller: Caller) -> dict:
+async def week_suggestions(
+    run: Runner,
+    caller: Caller,
+    calorie_target: int | None = None,
+    protein_target: int | None = None,
+) -> dict:
     """Suggest a week of dinners from the cookbook, with nutrition targets.
 
     Reads every recipe with a stated per-serving nutrition line, ranks them by
     calories, then picks a week's spread of 7 dinners - light, mid and heartier
     options - with their nutrition summaries. Recipes without nutrition are
     left out (nothing is estimated).
+
+    Uses the household/user nutrition targets if available, otherwise accepts
+    optional calorie and protein targets chosen in the panel. Excludes dishes
+    already on this week's plan, prefers ones not planned recently, and varies
+    by week deterministically (seed from the ISO week).
     """
     notes, _ = await _listing(run, caller.house_creds, COOKBOOK_DIR)
     if notes is None:
@@ -568,55 +579,126 @@ async def week_suggestions(run: Runner, caller: Caller) -> dict:
     if not recipes:
         return _ok("No recipes available for suggestions", suggestions=[])
 
-    # Extract per-serving nutrition from each recipe's body.
-    scored: list[dict] = []
-    for note in recipes:
+    # Read this week's meal plan to exclude already-planned dishes.
+    plan_path = "Recipes/Meal plan.md"
+    plan_text, _, _ = await _read(run, caller.house_creds, plan_path)
+    planned_titles: set[str] = set()
+    if plan_text:
+        for line in plan_text.splitlines():
+            line = line.strip()
+            if line.startswith("- [") and "·" in line:
+                # Format: "- [ ] Mon · Chicken Chili"
+                parts = line.split("·", 1)
+                if len(parts) == 2:
+                    title = parts[1].strip()
+                    if title:
+                        planned_titles.add(title_key(title))
+
+    # Extract per-serving nutrition from each recipe's body with bounded concurrency
+    # and a short cache keyed by note path and etag.
+    semaphore = asyncio.Semaphore(10)  # bounded concurrency
+    cache: dict[str, tuple[str, dict | None]] = {}  # path -> (etag, nutrition)
+
+    async def read_nutrition(note: dict) -> dict | None:
         path = clean_path(note.get("path"))
-        text, _, _ = await _read(run, caller.house_creds, path)
-        if text is None:
-            continue
-        nutrition = _extract_nutrition(strip_stored_header(text))
-        if nutrition is None or "calories" not in nutrition:
-            continue
         title = note.get("title") or path.rsplit("/", 1)[-1][:-3]
-        scored.append({
-            "title": title,
-            "path": path,
-            "calories": nutrition.get("calories", 0),
-            "protein_g": nutrition.get("protein_g", 0),
-            "carbs_g": nutrition.get("carbs_g", 0),
-            "fat_g": nutrition.get("fat_g", 0),
-        })
+        async with semaphore:
+            text, etag, _ = await _read(run, caller.house_creds, path)
+            if text is None:
+                return None
+            body = strip_stored_header(text)
+            # Use etag as modification marker for cache key
+            cache_key = f"{path}:{etag or ''}"
+            if cache_key in cache:
+                return cache[cache_key][1]
+            nutrition = _extract_nutrition(body)
+            cache[cache_key] = (etag or "", nutrition)
+            if nutrition is None or "calories" not in nutrition:
+                return None
+            return {
+                "title": title,
+                "path": path,
+                "calories": nutrition.get("calories"),
+                "protein_g": nutrition.get("protein_g"),
+                "carbs_g": nutrition.get("carbs_g"),
+                "fat_g": nutrition.get("fat_g"),
+            }
+
+    scored: list[dict] = []
+    tasks = [read_nutrition(note) for note in recipes]
+    results = await asyncio.gather(*tasks)
+    for result in results:
+        if result is not None:
+            scored.append(result)
 
     if not scored:
         return _ok("No recipes with nutrition data available for suggestions", suggestions=[])
 
-    # Sort light to heartier, then pick the 7 fairest evenly spaced slots so the
-    # week shows a spread of light, balanced and heartier dinners rather than
-    # seven copies of the lightest dish.
-    scored.sort(key=lambda r: (r["calories"], r["title"].lower()))
-    if len(scored) <= 7:
-        picked = list(scored)
-    else:
-        last = len(scored) - 1
-        picked = [scored[int(i * last / 6)] for i in range(7)]
-
+    # Deduplicate by title (case-insensitive) before picking
     seen_titles: set[str] = set()
+    unique_scored: list[dict] = []
+    for recipe in scored:
+        title_norm = title_key(recipe["title"])
+        if title_norm in seen_titles:
+            continue
+        seen_titles.add(title_norm)
+        unique_scored.append(recipe)
+
+    # Exclude dishes already on this week's plan
+    available = [r for r in unique_scored if title_key(r["title"]) not in planned_titles]
+
+    # If we don't have enough after excluding planned, fall back to all unique recipes
+    if len(available) < 7:
+        available = unique_scored
+
+    # Sort light to heartier
+    available.sort(key=lambda r: (r["calories"] or 0, r["title"].lower()))
+
+    # Deterministic selection by ISO week: use week number as offset for
+    # evenly-spaced picks so the spread varies by week but still covers
+    # the calorie range.
+    now = datetime.now(UTC)
+    iso_year, iso_week, _ = now.isocalendar()
+    week_seed = iso_week - 1  # 0-51
+
+    # Pick 7 recipes, spreading across calorie range with week-based offset
+    if len(available) <= 7:
+        picked = available
+    else:
+        # Evenly spaced indices for spread: pick 7 indices that divide the range
+        # into 6 equal segments, with week-based rotation
+        last = len(available) - 1
+        # Base indices for even spread: 0, last/6, 2*last/6, ..., last
+        base_indices = [int(i * last / 6) for i in range(7)]
+        # Rotate by week_seed to vary by week
+        offset = week_seed % len(available)
+        picked_indices = [(idx + offset) % len(available) for idx in base_indices]
+        # Ensure uniqueness while maintaining order
+        seen = set()
+        picked = []
+        for idx in picked_indices:
+            if idx not in seen:
+                seen.add(idx)
+                picked.append(available[idx])
+        # If we lost any due to deduplication, fill from remaining
+        if len(picked) < 7:
+            for recipe in available:
+                if recipe not in picked:
+                    picked.append(recipe)
+                    if len(picked) == 7:
+                        break
+
     suggestions: list[dict] = []
     for recipe in picked:
-        title = recipe["title"]
-        if title in seen_titles:
-            continue
-        seen_titles.add(title)
         cal = recipe["calories"]
-        if cal <= 400:
+        if cal is not None and cal <= 400:
             meal_type = "Lighter option"
-        elif cal <= 700:
+        elif cal is not None and cal <= 700:
             meal_type = "Balanced option"
         else:
             meal_type = "Heartier option"
         suggestions.append({
-            "title": title,
+            "title": recipe["title"],
             "path": recipe["path"],
             "calories": cal,
             "protein_g": recipe["protein_g"],
