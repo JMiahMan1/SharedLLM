@@ -1158,3 +1158,117 @@ class SeedPriceCheckOut(SQLModel):
     recommended: bool
     notes: str | None
     checked_at: str
+
+
+# ========================= Phase 9: Plant Experiments & Journal =========================
+
+
+class PlantExperiment(SQLModel, table=True):
+    """A trial / experiment for testing new cultivars, microclimates, timings, or companion pairings."""
+
+    __tablename__ = "plant_experiments"
+
+    id: str = Field(primary_key=True, default_factory=lambda: str(uuid4()))
+    title: str = Field(max_length=200)
+    experiment_type: str = Field(max_length=32, index=True)
+    hypothesis: str | None = Field(default=None, max_length=1000)
+    status: str = Field(default="planned", max_length=32, index=True)
+    started_at: str | None = Field(default=None, max_length=32)
+    concluded_at: str | None = Field(default=None, max_length=32)
+    outcome: str | None = Field(default=None, max_length=32)
+    lessons_learned: str | None = Field(default=None, max_length=2000)
+    seed_start_id: str | None = Field(default=None, max_length=128)
+    plant_id: str | None = Field(default=None, max_length=128)
+    control_plant_id: str | None = Field(default=None, max_length=128)
+    created_at: str = Field(default_factory=utcnow)
+    updated_at: str = Field(default_factory=utcnow)
+
+
+class PlantJournalEntry(SQLModel, table=True):
+    """A structured, learnable plant/seed/experiment journal entry."""
+
+    __tablename__ = "plant_journal_entries"
+
+    id: str = Field(primary_key=True, default_factory=lambda: str(uuid4()))
+    plant_id: str | None = Field(default=None, max_length=128, index=True)
+    seed_start_id: str | None = Field(default=None, max_length=128, index=True)
+    experiment_id: str | None = Field(default=None, max_length=128, index=True)
+    entry_date: str | None = Field(default=None, max_length=10)
+    entry_type: str = Field(default="observation", max_length=32, index=True)
+    title: str = Field(max_length=200)
+    body: str | None = Field(default=None, max_length=2000)
+    metrics_json: str = Field(default="{}")
+    tags_json: str = Field(default="{}")
+    photo_id: str | None = Field(default=None, max_length=128)
+    weather_snapshot_json: str = Field(default="{}")
+    logged_by: str | None = Field(default=None, max_length=128)
+    created_at: str = Field(default_factory=utcnow)
+    updated_at: str = Field(default_factory=utcnow)
+
+
+class PlantExperimentIn(SQLModel):
+    """Create / update request for a plant experiment. All fields optional for PATCH."""
+
+    title: str | None = None
+    experiment_type: str | None = None
+    hypothesis: str | None = None
+    status: str | None = None
+    started_at: str | None = None
+    concluded_at: str | None = None
+    outcome: str | None = None
+    lessons_learned: str | None = None
+    seed_start_id: str | None = None
+    plant_id: str | None = None
+    control_plant_id: str | None = None
+
+
+class PlantExperimentOut(SQLModel):
+    id: str
+    title: str
+    experiment_type: str
+    hypothesis: str | None = None
+    status: str
+    started_at: str | None = None
+    concluded_at: str | None = None
+    outcome: str | None = None
+    lessons_learned: str | None = None
+    seed_start_id: str | None = None
+    plant_id: str | None = None
+    control_plant_id: str | None = None
+    created_at: str
+    updated_at: str
+
+
+class PlantJournalEntryIn(SQLModel):
+    """Create / update request for a plant journal entry. All fields optional for PATCH."""
+
+    plant_id: str | None = None
+    seed_start_id: str | None = None
+    experiment_id: str | None = None
+    entry_date: str | None = None
+    entry_type: str | None = None
+    title: str | None = None
+    body: str | None = None
+    metrics_json: str | None = None
+    tags_json: str | None = None
+    photo_id: str | None = None
+    weather_snapshot_json: str | None = None
+    logged_by: str | None = None
+
+
+class PlantJournalEntryOut(SQLModel):
+    id: str
+    plant_id: str | None = None
+    seed_start_id: str | None = None
+    experiment_id: str | None = None
+    entry_date: str | None = None
+    entry_type: str | None = None
+    title: str | None = None
+    body: str | None = None
+    metrics_json: str | None = None
+    tags_json: str | None = None
+    photo_id: str | None = None
+    weather_snapshot_json: str | None = None
+    logged_by: str | None = None
+    created_at: str
+    updated_at: str

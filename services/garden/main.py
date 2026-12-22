@@ -89,7 +89,13 @@ from services.garden.models import (
     PlanCell,
     PlanCellIn,
     Plant,
+    PlantExperiment,
+    PlantExperimentIn,
+    PlantExperimentOut,
     PlantIn,
+    PlantJournalEntry,
+    PlantJournalEntryIn,
+    PlantJournalEntryOut,
     PlantPhoto,
     PlantPhotoIn,
     PlantPhotoOut,
@@ -4587,6 +4593,307 @@ def delete_seed_price(
     return seed_price_checks.delete_price_check(session, check_id)
 
 
+# ========================= Phase 9: Plant Experiments & Journal API =========================
+
+_VALID_EXPERIMENT_TYPES = (
+    "new_cultivar",
+    "timing",
+    "soil_amendment",
+    "microclimate",
+    "companion",
+    "propagation",
+)
+_VALID_EXPERIMENT_STATUS = ("planned", "active", "concluded")
+_VALID_EXPERIMENT_OUTCOMES = ("thrived", "mixed", "failed", "grow_again", "skip_next_year")
+_VALID_JOURNAL_ENTRY_TYPES = (
+    "sowing",
+    "germination",
+    "milestone",
+    "observation",
+    "pest_disease",
+    "weather_event",
+    "taste_test",
+    "harvest_review",
+    "experiment_note",
+    "season_wrap",
+)
+
+
+@app.post("/plant-experiments", status_code=201)
+def create_plant_experiment(
+    body: PlantExperimentIn, request: Request, session: Session = Depends(get_session)
+):
+    """Create a new plant experiment/trial. Adults and admins only."""
+    _require_admin_or_adult(request)
+    title = (body.title or "").strip()
+    if not title:
+        raise HTTPException(status_code=422, detail="title is required")
+    if body.experiment_type not in _VALID_EXPERIMENT_TYPES:
+        raise HTTPException(
+            status_code=422,
+            detail=f"experiment_type must be one of: {', '.join(_VALID_EXPERIMENT_TYPES)}",
+        )
+    if body.status and body.status not in _VALID_EXPERIMENT_STATUS:
+        raise HTTPException(
+            status_code=422,
+            detail=f"status must be one of: {', '.join(_VALID_EXPERIMENT_STATUS)}",
+        )
+    if body.outcome and body.outcome not in _VALID_EXPERIMENT_OUTCOMES:
+        raise HTTPException(
+            status_code=422,
+            detail=f"outcome must be one of: {', '.join(_VALID_EXPERIMENT_OUTCOMES)}",
+        )
+    data = body.model_dump(exclude_unset=True)
+    data["title"] = title
+    experiment = PlantExperiment(**data)
+    session.add(experiment)
+    session.commit()
+    session.refresh(experiment)
+    return PlantExperimentOut.model_validate(experiment).model_dump()
+
+
+@app.get("/plant-experiments")
+def list_plant_experiments(
+    request: Request,
+    session: Session = Depends(get_session),
+    experiment_type: str | None = Query(None),
+    status: str | None = Query(None),
+    limit: int = Query(100, ge=1, le=500),
+):
+    """List plant experiments. Open to any authenticated user."""
+    _user(request)
+    query = select(PlantExperiment)
+    if experiment_type:
+        query = query.where(PlantExperiment.experiment_type == experiment_type)
+    if status:
+        query = query.where(PlantExperiment.status == status)
+    query = query.order_by(PlantExperiment.created_at.desc()).limit(limit)
+    experiments = session.exec(query).all()
+    return {
+        "experiments": [PlantExperimentOut.model_validate(e).model_dump() for e in experiments],
+        "count": len(experiments),
+    }
+
+
+@app.get("/plant-experiments/{experiment_id}")
+def get_plant_experiment(
+    experiment_id: str, request: Request, session: Session = Depends(get_session)
+):
+    """Get one plant experiment. Open to any authenticated user."""
+    _user(request)
+    experiment = session.get(PlantExperiment, experiment_id)
+    if experiment is None:
+        raise HTTPException(status_code=404, detail=f"Experiment {experiment_id!r} not found")
+    return PlantExperimentOut.model_validate(experiment).model_dump()
+
+
+@app.patch("/plant-experiments/{experiment_id}")
+def patch_plant_experiment(
+    experiment_id: str,
+    body: PlantExperimentIn,
+    request: Request,
+    session: Session = Depends(get_session),
+):
+    """Patch a plant experiment. Parents and admins only."""
+    _require_parent_or_admin(request)
+    experiment = session.get(PlantExperiment, experiment_id)
+    if experiment is None:
+        raise HTTPException(status_code=404, detail=f"Experiment {experiment_id!r} not found")
+    update_data = body.model_dump(exclude_unset=True)
+    if "experiment_type" in update_data and update_data["experiment_type"] not in _VALID_EXPERIMENT_TYPES:
+        raise HTTPException(
+            status_code=422,
+            detail=f"experiment_type must be one of: {', '.join(_VALID_EXPERIMENT_TYPES)}",
+        )
+    if "status" in update_data and update_data["status"] not in _VALID_EXPERIMENT_STATUS:
+        raise HTTPException(
+            status_code=422,
+            detail=f"status must be one of: {', '.join(_VALID_EXPERIMENT_STATUS)}",
+        )
+    if update_data.get("outcome") and update_data["outcome"] not in _VALID_EXPERIMENT_OUTCOMES:
+        raise HTTPException(
+            status_code=422,
+            detail=f"outcome must be one of: {', '.join(_VALID_EXPERIMENT_OUTCOMES)}",
+        )
+    for key, value in update_data.items():
+        setattr(experiment, key, value)
+    experiment.updated_at = utcnow()
+    session.add(experiment)
+    session.commit()
+    session.refresh(experiment)
+    return PlantExperimentOut.model_validate(experiment).model_dump()
+
+
+@app.delete("/plant-experiments/{experiment_id}")
+def delete_plant_experiment(
+    experiment_id: str, request: Request, session: Session = Depends(get_session)
+):
+    """Delete a plant experiment. Parents and admins only."""
+    _require_parent_or_admin(request)
+    experiment = session.get(PlantExperiment, experiment_id)
+    if experiment is None:
+        raise HTTPException(status_code=404, detail=f"Experiment {experiment_id!r} not found")
+    session.delete(experiment)
+    session.commit()
+    return {"deleted": experiment_id}
+
+
+@app.post("/plant-journal-entries", status_code=201)
+def create_plant_journal_entry(
+    body: PlantJournalEntryIn, request: Request, session: Session = Depends(get_session)
+):
+    """Create a new plant journal entry. Open to any authenticated user."""
+    actor = _user(request)
+    title = (body.title or "").strip()
+    if not title:
+        raise HTTPException(status_code=422, detail="title is required")
+    entry_type = (body.entry_type or "observation").strip().lower()
+    if entry_type not in _VALID_JOURNAL_ENTRY_TYPES:
+        raise HTTPException(
+            status_code=422,
+            detail=f"entry_type must be one of: {', '.join(_VALID_JOURNAL_ENTRY_TYPES)}",
+        )
+    data = body.model_dump(exclude_unset=True)
+    data["title"] = title
+    data["entry_type"] = entry_type
+    data.setdefault("entry_date", datetime.now(UTC).date().isoformat())
+    data["logged_by"] = data.get("logged_by") or actor
+    entry = PlantJournalEntry(**data)
+    session.add(entry)
+    session.commit()
+    session.refresh(entry)
+    return PlantJournalEntryOut.model_validate(entry).model_dump()
+
+
+@app.get("/plant-journal-entries")
+def list_plant_journal_entries(
+    request: Request,
+    session: Session = Depends(get_session),
+    entry_type: str | None = Query(None),
+    plant_id: str | None = Query(None),
+    experiment_id: str | None = Query(None),
+    limit: int = Query(100, ge=1, le=500),
+):
+    """List plant journal entries. Open to any authenticated user."""
+    _user(request)
+    query = select(PlantJournalEntry)
+    if entry_type:
+        query = query.where(PlantJournalEntry.entry_type == entry_type)
+    if plant_id:
+        query = query.where(PlantJournalEntry.plant_id == plant_id)
+    if experiment_id:
+        query = query.where(PlantJournalEntry.experiment_id == experiment_id)
+    query = query.order_by(PlantJournalEntry.entry_date.desc(), PlantJournalEntry.created_at.desc()).limit(limit)
+    entries = session.exec(query).all()
+    return {
+        "entries": [PlantJournalEntryOut.model_validate(e).model_dump() for e in entries],
+        "count": len(entries),
+    }
+
+
+@app.get("/plant-journal-entries/{entry_id}")
+def get_plant_journal_entry(
+    entry_id: str, request: Request, session: Session = Depends(get_session)
+):
+    """Get one plant journal entry. Open to any authenticated user."""
+    _user(request)
+    entry = session.get(PlantJournalEntry, entry_id)
+    if entry is None:
+        raise HTTPException(status_code=404, detail=f"Journal entry {entry_id!r} not found")
+    return PlantJournalEntryOut.model_validate(entry).model_dump()
+
+
+@app.patch("/plant-journal-entries/{entry_id}")
+def patch_plant_journal_entry(
+    entry_id: str,
+    body: PlantJournalEntryIn,
+    request: Request,
+    session: Session = Depends(get_session),
+):
+    """Patch a plant journal entry. Open to any authenticated user."""
+    _user(request)
+    entry = session.get(PlantJournalEntry, entry_id)
+    if entry is None:
+        raise HTTPException(status_code=404, detail=f"Journal entry {entry_id!r} not found")
+    update_data = body.model_dump(exclude_unset=True)
+    if update_data.get("entry_type") and update_data["entry_type"] not in _VALID_JOURNAL_ENTRY_TYPES:
+        raise HTTPException(
+            status_code=422,
+            detail=f"entry_type must be one of: {', '.join(_VALID_JOURNAL_ENTRY_TYPES)}",
+        )
+    for key, value in update_data.items():
+        setattr(entry, key, value)
+    entry.updated_at = utcnow()
+    session.add(entry)
+    session.commit()
+    session.refresh(entry)
+    return PlantJournalEntryOut.model_validate(entry).model_dump()
+
+
+@app.delete("/plant-journal-entries/{entry_id}")
+def delete_plant_journal_entry(
+    entry_id: str, request: Request, session: Session = Depends(get_session)
+):
+    """Delete a plant journal entry. Open to any authenticated user."""
+    _user(request)
+    entry = session.get(PlantJournalEntry, entry_id)
+    if entry is None:
+        raise HTTPException(status_code=404, detail=f"Journal entry {entry_id!r} not found")
+    session.delete(entry)
+    session.commit()
+    return {"deleted": entry_id}
+
+
+def _build_garden_journal_index(session: Session) -> dict[str, list[dict[str, Any]]]:
+    """Build an in-memory keyword index from journal entries for natural language recall."""
+    entries = session.exec(select(PlantJournalEntry)).all()
+    index: dict[str, list[dict[str, Any]]] = {}
+    for entry in entries:
+        data = PlantJournalEntryOut.model_validate(entry).model_dump()
+        text_to_index = " ".join(
+            [
+                str(data.get("title") or ""),
+                str(data.get("body") or ""),
+                str(data.get("metrics_json") or ""),
+                str(data.get("tags_json") or ""),
+            ]
+        ).lower()
+        for word in set(re.findall(r"\w+", text_to_index)):
+            index.setdefault(word, []).append(data)
+    return index
+
+
+@app.post("/internal/garden-journal/build-index")
+def internal_build_garden_journal_index(request: Request, session: Session = Depends(get_session)):
+    """Build the garden_journal RAG index (internal, admin-only)."""
+    if not _is_admin(request):
+        raise HTTPException(status_code=403, detail="Admin required")
+    index = _build_garden_journal_index(session)
+    return {"service": "garden", "garden_journal_index_size": len(index)}
+
+
+@app.get("/internal/garden-journal/query")
+def internal_garden_journal_query(
+    request: Request,
+    q: str = Query(..., description="Natural language query"),
+    session: Session = Depends(get_session),
+):
+    """Query the garden_journal keyword index (internal, admin-only)."""
+    if not _is_admin(request):
+        raise HTTPException(status_code=403, detail="Admin required")
+    index = _build_garden_journal_index(session)
+    words = set(re.findall(r"\w+", q.lower()))
+    matched: dict[str, dict[str, Any]] = {}
+    for word in words:
+        for entry in index.get(word, []):
+            matched[entry["id"]] = entry
+    return {
+        "query": q,
+        "results": list(matched.values()),
+        "index_size": len(index),
+    }
+
+
 # --- Deleting a person, and finding references they left behind --------------
 # The garden is the household's, so a deleted person's plants and beds stay:
 # only the "assigned to / logged by" names are cleared. Protected by the
@@ -4608,6 +4915,7 @@ _GARDEN_REFERENCES = (
     (PlantPhoto, PlantPhoto.taken_by),
     (ValveRun, ValveRun.performed_by),
     (SeedPacket, SeedPacket.reviewed_by),
+    (PlantJournalEntry, PlantJournalEntry.logged_by),
 )
 
 
