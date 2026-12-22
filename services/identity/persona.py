@@ -187,10 +187,6 @@ def build_router(
     # ------------------------------------------------------------------ reading level
 
 
-    def _is_minor(user: User) -> bool:
-        return (user.family_role or "other") in roles.MINOR_FAMILY_ROLES
-
-
     @router.get("/api/users/me/reading-level")
     def get_mine_reading_level(session: Session = Depends(get_session), user: User = Depends(require_api_key)) -> dict[str, str | None]:
         """The caller's own reading level."""
@@ -217,7 +213,7 @@ def build_router(
         user: User = Depends(require_api_key),
     ) -> dict[str, str | None]:
         """The caller sets their own reading level; a minor cannot set their own. Send null to clear."""
-        if _is_minor(user):
+        if is_minor(user):
             raise HTTPException(status_code=403, detail="A parent manages this for a child")
         if "reading_level" not in body:
             raise HTTPException(status_code=422, detail="reading_level is required")
@@ -241,7 +237,7 @@ def build_router(
     ) -> dict[str, str | None]:
         """A grown member sets their own; a minor's parents set the minor's reading level. Send null to clear."""
         subject = _subject(session, username)
-        if _is_minor(subject):
+        if is_minor(subject):
             if not _may_manage_reading_level(caller, subject):
                 raise HTTPException(status_code=403, detail="Only this child's parents can change this reading level")
         elif caller.username != subject.username:

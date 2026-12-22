@@ -6,31 +6,7 @@ import toast from 'react-hot-toast';
 import { api } from '../services/api';
 import type { UserProfile } from '../types/api';
 import { errorText } from '../lib/errorText';
-
-/** Reading level vocabulary preset for children/teens, set by parents. */
-export interface ReadingLevelOption {
-  id: 'child' | 'teen' | 'adult';
-  label: string;
-  description: string;
-}
-
-export const READING_LEVEL_OPTIONS: ReadingLevelOption[] = [
-  {
-    id: 'child',
-    label: 'Child',
-    description: 'Simple words, short sentences',
-  },
-  {
-    id: 'teen',
-    label: 'Teen',
-    description: 'Clear language, everyday vocabulary',
-  },
-  {
-    id: 'adult',
-    label: 'Adult',
-    description: 'Full vocabulary and complexity',
-  },
-];
+import { READING_LEVEL_OPTIONS } from './ReadingLevelConstants';
 
 /**
  * Choose a reading level vocabulary preset. A grown member sets their own;
@@ -57,16 +33,18 @@ export default function ReadingLevelPicker({
 
   const choose = useMutation({
     mutationFn: async (levelId: string | null) => {
-      if (isParentView && targetUser) {
-        return api.putReadingLevel(targetUsername, levelId);
-      }
-      return api.updateProfile({ reading_level: levelId });
+      // Always use the dedicated reading-level endpoint; updateProfile must not accept reading_level
+      // (a child could then set their own). PUT /api/users/{username}/reading-level handles
+      // both self (grown) and parent-managed (minor) with correct auth.
+      return api.putReadingLevel(targetUsername, levelId);
     },
-    onSuccess: (profile) => {
-      queryClient.setQueryData(['me'], profile);
+    onSuccess: (data) => {
+      // data is {username, reading_level} - minimal response. Do NOT write to ['me'] cache
+      // (would replace parent's profile with child's minimal data). Just invalidate.
+      queryClient.invalidateQueries({ queryKey: ['me'] });
       queryClient.invalidateQueries({ queryKey: ['family-directory'] });
       queryClient.invalidateQueries({ queryKey: ['users'] });
-      const levelName = READING_LEVEL_OPTIONS.find(l => l.id === profile.reading_level)?.label || profile.reading_level || 'unset';
+      const levelName = READING_LEVEL_OPTIONS.find(l => l.id === data.reading_level)?.label || data.reading_level || 'unset';
       toast.success(`Reading level set to ${levelName}`);
     },
     onError: (e) => toast.error(errorText(e, 'That did not work')),
@@ -75,13 +53,10 @@ export default function ReadingLevelPicker({
 
   const clear = useMutation({
     mutationFn: async () => {
-      if (isParentView && targetUser) {
-        return api.putReadingLevel(targetUsername, null);
-      }
-      return api.updateProfile({ reading_level: null });
+      return api.putReadingLevel(targetUsername, null);
     },
-    onSuccess: (profile) => {
-      queryClient.setQueryData(['me'], profile);
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['me'] });
       queryClient.invalidateQueries({ queryKey: ['family-directory'] });
       queryClient.invalidateQueries({ queryKey: ['users'] });
       toast.success('Reading level cleared to no instruction');
@@ -122,14 +97,14 @@ export default function ReadingLevelPicker({
           <button
             type="button"
             disabled={busy || !canChange || !current}
-            onClick={() => clear.mutate()}
+            onClick={() => { setBusy(true); clear.mutate(); }}
             className="min-h-11 rounded-xl border border-white/10 px-4 text-sm text-slate-300 flex items-center gap-2 disabled:opacity-60"
           >
             <X size={14} /> No instruction (use default)
           </button>
         </div>
 
-        <div className="mt-5 grid grid-cols-3 gap-3" data-testid="reading-level-options">
+        <div className="mt-5 grid grid-cols-1 sm:grid-cols-3 gap-3" data-testid="reading-level-options">
           {READING_LEVEL_OPTIONS.map((option) => {
             const selected = current === option.id;
             return (
@@ -141,7 +116,7 @@ export default function ReadingLevelPicker({
                 aria-pressed={selected}
                 aria-label={`${option.label}: ${option.description}`}
                 data-testid={`reading-level-${option.id}`}
-                className={`relative flex flex-col items-center gap-1.5 rounded-2xl p-4 text-center transition min-h-[120px] ${
+                className={`relative flex flex-col items-center gap-1.5 rounded-2xl p-4 text-center transition min-h-[120px] min-w-[80px] ${
                   selected ? 'bg-purple-500/20 ring-2 ring-purple-400' : 'hover:bg-white/5 disabled:opacity-50'
                 }`}
               >
@@ -149,11 +124,6 @@ export default function ReadingLevelPicker({
                 <span className="text-base font-semibold text-white">{option.label}</span>
                 <span className="text-[11px] leading-tight text-slate-400">{option.description}</span>
                 {selected && <Check size={14} className="absolute right-2 top-2 text-purple-200" />}
-                {isMinor && !isParentView && (
-                  <span className="absolute bottom-1 left-1/2 -translate-x-1/2 text-[9px] text-amber-400">
-                    Parent sets this
-                  </span>
-                )}
               </button>
             );
           })}

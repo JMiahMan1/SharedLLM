@@ -1078,27 +1078,18 @@ const Identity = () => {
                           disabled={!fullUser}
                           aria-label="Change reading level"
                           data-testid="reading-level-open"
-                          className="w-24 h-24 rounded-full flex items-center justify-center relative group overflow-hidden mb-4"
+                          className="w-full min-h-11 flex items-center justify-between px-4 py-3 glass-card rounded-xl text-left group hover:bg-white/5 transition-colors"
                        >
-                          {fullUser ? (
-                            <div className="w-full h-full rounded-full bg-gradient-to-br from-purple-500 to-purple-700 flex items-center justify-center text-4xl">
-                              {fullUser.reading_level === 'child' ? '📖' : fullUser.reading_level === 'teen' ? '📚' : fullUser.reading_level === 'adult' ? '📕' : '📗'}
-                            </div>
-                          ) : (
-                            <Plus size={32} className="text-slate-600" />
-                          )}
-                          <span className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 pointer-coarse:opacity-75 flex items-center justify-center transition-opacity rounded-full">
-                             <Edit3 size={20} className="text-white" />
+                          <span className="text-[10px] text-slate-500 uppercase font-black tracking-widest">Reading Level</span>
+                          <span className="text-white font-bold flex items-center gap-2">
+                            {fullUser?.reading_level
+                              ? fullUser.reading_level.charAt(0).toUpperCase() + fullUser.reading_level.slice(1)
+                              : 'No instruction (uses default)'}
+                            <Edit3 size={16} className="text-slate-400 group-hover:text-white transition-colors" />
                           </span>
                        </button>
                        {pickingReadingLevel && fullUser && <ReadingLevelPicker user={fullUser} onClose={() => setPickingReadingLevel(false)} />}
-                       <p className="text-[10px] text-slate-500 uppercase font-black tracking-widest mb-1">Tap to set reading level</p>
-                       <p className="text-white font-bold">
-                         {fullUser?.reading_level
-                           ? `Reading level: ${fullUser.reading_level.charAt(0).toUpperCase() + fullUser.reading_level.slice(1)}`
-                           : 'No instruction (uses default)'}
-                       </p>
-                    </div>
+                     </div>
 
                     <div>
                        <label htmlFor="identity-display-name" className="text-[9px] text-slate-500 uppercase font-black block mb-2 tracking-widest">Display Name</label>
