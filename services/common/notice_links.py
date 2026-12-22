@@ -95,7 +95,7 @@ BELOVED_SECTIONS = ("1", "home", "days", "today", "notes", "dates", "goals", "ju
 # read, today, play, memorize, studies, progress
 # Old values kept so existing links still validate.
 BIBLE_TABS = ("read", "today", "plans", "memorize", "play", "study", "notes", "devotional",
-              "studies", "progress")
+              "studies", "progress", "prayer")
 
 #: Every page a notice may open, by name. Adding a notice that needs a page not
 #: listed here means adding the page here (and running ``write_routes_json``).
@@ -136,7 +136,7 @@ ROUTES: dict[str, Route] = {
     # Study books use ?tab=studies&book=<id>&section=<id>&ordinal=<n> with
     # an optional #p-<id> anchor for a paragraph.
     "bible": _r("/bible", query=("tab", "ref", "book", "chapter", "verse", "translation", "plan", "group", "day",
-                                  "section", "ordinal"),
+                                  "section", "ordinal", "prayer"),
                 choices={"tab": BIBLE_TABS}, hash_pattern=r"^(v|verse-?)[0-9]{1,3}(-[0-9]{1,3})?$|^p-[a-z0-9]{1,32}$",
                 description="The Bible reader"),
     "garden": _r("/garden", query=("tag",), focus=("plant",), description="The garden, at a plant"),
