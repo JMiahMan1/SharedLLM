@@ -731,6 +731,12 @@ http://{$MUSIC_ASSISTANT_EXTERNAL_HOST:music.invalid} {
             import patient
         }
     }
+    # Recurring allowance rules (admin apply-due endpoint lives in gateway).
+    handle /api/admin/allowances* {
+        reverse_proxy gateway:11435 {
+            import patient
+        }
+    }
     # The combined audit/health dashboard (readiness board, failed
     # announcements, parked timers, breaker states, recent audit events).
     handle /api/admin/health-overview* {
