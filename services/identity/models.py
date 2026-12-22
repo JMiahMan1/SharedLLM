@@ -1173,6 +1173,12 @@ class ScreenRules(SQLModel, table=True):  # type: ignore
         the safety categories (``family_safety``) can never be allowed
       - notification_disabled: list of notice categories a parent has disabled
         (switched off) for the minor; safety categories can never be disabled
+      - voice_features: {enabled: bool, allowed: list[str], blocked: list[str]}
+        Voice feature gates for the child's assigned satellite. When enabled is
+        false, all voice features are disabled on the satellite. allowed/blocked
+        are lists of feature names (e.g. "commands", "drop_in", "announcements",
+        "music", "home_control") that refine the gate. Absent means voice
+        features follow the household default (enabled).
     The evaluation lives in services/common/screen_time.py.
     """
     __table_args__ = {"extend_existing": True}

@@ -153,6 +153,7 @@ import type {
   ArcadeCollection,
   FamilyGamesResponse,
   FamilyGameNightsResponse,
+  FamilyHouseholdMeetingsResponse,
   FamilyGameState,
   TimerRecord,
   TimerDevicesResponse,
@@ -5717,6 +5718,37 @@ export const api = {
 
   async cancelFamilyGameNight(nightId: string): Promise<ExecutionResponse> {
     const resp = await apiClient.post(`/api/family/game-nights/${encodeURIComponent(nightId)}/cancel`, {});
+    return resp.data;
+  },
+
+  /** The household's upcoming household meetings (create/list/RSVP/cancel). */
+  async getFamilyHouseholdMeetings(): Promise<FamilyHouseholdMeetingsResponse> {
+    const resp = await apiClient.post('/api/family/household-meetings/list', {});
+    return resp.data;
+  },
+
+  async createFamilyHouseholdMeeting(body: {
+    title?: string;
+    agenda?: string;
+    start_time?: string;
+    duration_minutes?: number;
+    repeat_weekly_on?: string;
+    invitees?: string[];
+    notes?: string;
+    decision?: string;
+    conversation_token?: string;
+  }): Promise<ExecutionResponse> {
+    const resp = await apiClient.post('/api/family/household-meetings', body);
+    return resp.data;
+  },
+
+  async rsvpFamilyHouseholdMeeting(meetingId: string, response: 'join' | 'decline'): Promise<ExecutionResponse> {
+    const resp = await apiClient.post(`/api/family/household-meetings/${encodeURIComponent(meetingId)}/rsvp`, { response });
+    return resp.data;
+  },
+
+  async cancelFamilyHouseholdMeeting(meetingId: string): Promise<ExecutionResponse> {
+    const resp = await apiClient.post(`/api/family/household-meetings/${encodeURIComponent(meetingId)}/cancel`, {});
     return resp.data;
   },
 

@@ -360,6 +360,25 @@ async def game_night_rsvp(request: Request, params: dict, reply: str | None) -> 
         return {"status": "FAILURE", "message": "Execution gave no answer"}
 
 
+@push_callback("household_meeting_rsvp")
+async def household_meeting_rsvp(request: Request, params: dict, reply: str | None) -> dict:
+    """A family member taps Join / Can't make it on a household-meeting notice,
+    as the authenticated caller (never spoofable)."""
+    meeting_id = str(params.get("id") or "").strip()
+    response = str(params.get("response") or "").strip().lower()
+    if not meeting_id or response not in ("join", "decline"):
+        raise HTTPException(status_code=422, detail="params.id and params.response (join or decline) are required")
+    from services.gateway.main import _proxy_execution_with_identity
+
+    resp = await _proxy_execution_with_identity(
+        request, "/execute/household_meetings", {"action": "rsvp", "meeting_id": meeting_id, "rsvp": response}
+    )
+    try:
+        return json.loads(resp.body)
+    except ValueError:
+        return {"status": "FAILURE", "message": "Execution gave no answer"}
+
+
 # --------------------------------------------------------------------------- Garden push callbacks (Phase 2)
 #
 # The morning digest surfaces garden_done / garden_snooze inline buttons.  A tap

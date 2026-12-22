@@ -8608,6 +8608,52 @@ async def family_game_night_cancel(night_id: str, request: Request):
     return await _proxy_execution_with_identity(request, "/execute/game_nights", {"action": "cancel", "night_id": night_id})
 
 
+@app.post("/api/family/household-meetings")
+async def create_household_meeting(request: Request):
+    """Schedule a household meeting: stored server-side, becomes a calendar
+    event, invites each invitee, writes the agenda to the shared notes and
+    posts an agenda card to Talk when a conversation token is given."""
+    body = await request.json()
+    payload = {"action": "create"}
+    for key in (
+        "title",
+        "agenda",
+        "start_time",
+        "duration_minutes",
+        "repeat_weekly_on",
+        "invitees",
+        "notes",
+        "decision",
+        "conversation_token",
+    ):
+        if body.get(key) is not None:
+            payload[key] = body.get(key)
+    return await _proxy_execution_with_identity(request, "/execute/household_meetings", payload)
+
+
+@app.post("/api/family/household-meetings/list")
+async def list_household_meetings(request: Request):
+    """The household's upcoming household meetings."""
+    return await _proxy_execution_with_identity(request, "/execute/household_meetings", {"action": "list"})
+
+
+@app.post("/api/family/household-meetings/{meeting_id}/rsvp")
+async def household_meeting_rsvp(meeting_id: str, request: Request):
+    """Join / Can't make it, answered from a household-meeting notice (as the caller)."""
+    body = await request.json()
+    return await _proxy_execution_with_identity(
+        request, "/execute/household_meetings", {"action": "rsvp", "meeting_id": meeting_id, "rsvp": body.get("response")}
+    )
+
+
+@app.post("/api/family/household-meetings/{meeting_id}/cancel")
+async def household_meeting_cancel(meeting_id: str, request: Request):
+    """The organiser ends a household meeting."""
+    return await _proxy_execution_with_identity(
+        request, "/execute/household_meetings", {"action": "cancel", "meeting_id": meeting_id}
+    )
+
+
 def _arcade_initials(username: str) -> str:
     """The arcade callsign for a signed-in family member."""
     return re.sub(r"[^A-Za-z0-9]", "", username or "")[:3].upper() or "YOU"
