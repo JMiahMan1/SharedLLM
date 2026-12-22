@@ -208,48 +208,55 @@ export default function BelovedPage({
           <Settings2 size={18} />
         </button>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-[max(1.25rem,var(--safe-bottom))] pt-3 sm:px-4">
-        <div className="mx-auto w-full max-w-2xl">
-          {tab === 'chat' && renderChat ? (
-            <div data-testid="beloved-chat">{renderChat()}</div>
-          ) : notFound ? (
-            <p className="rounded-2xl border border-white/10 bg-white/5 p-4 text-center text-sm text-slate-300" role="alert">
-              Not available.
-            </p>
-          ) : data.error ? (
-            <p className="rounded-2xl border border-amber-400/20 bg-amber-500/10 p-4 text-sm text-amber-100" role="alert">
-              {errorText(data.error, 'Could not open Beloved; try again.')}
-            </p>
-          ) : data.loading ? (
-            <p className="flex items-center justify-center gap-2 py-16 text-sm text-slate-400">
-              <Loader2 size={16} className="animate-spin" /> Opening...
-            </p>
-          ) : tab === 'home' ? (
-            <HomeSection data={data} token={token} vault={vault} onEdit={() => setEditing(true)} onTab={setTab} upcoming={days} onOpenChat={renderChat ? () => setTab('chat') : undefined} />
-          ) : tab === 'days' ? (
-            <DaysSection data={data} days={days} reminders={reminders} />
-          ) : tab === 'today' ? (
-            <TodaySection data={data} today={today} />
-          ) : tab === 'notes' ? (
-            <NotesSection data={data} />
-          ) : tab === 'dates' ? (
-            <DatesSection data={data} />
-          ) : tab === 'support' ? (
-            <SupportSection token={token} spouseName={data.spouse?.display_name ?? 'your spouse'} />
-          ) : (
-            <JustUsSection
-              data={data}
-              today={today}
-              nudge={nudge}
-              reminders={reminders}
-              onNudge={(after) => {
-                setNudgeAfter(after);
-                setNudge(after);
-              }}
-            />
-          )}
+      {tab === 'chat' && renderChat ? (
+        <div
+          className="mx-auto flex min-h-0 w-full max-w-2xl flex-1 flex-col overflow-hidden px-1 sm:px-4"
+          data-testid="beloved-chat"
+        >
+          {renderChat()}
         </div>
-      </div>
+      ) : (
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-[max(1.25rem,var(--safe-bottom))] pt-3 sm:px-4">
+          <div className="mx-auto w-full max-w-2xl">
+            {notFound ? (
+              <p className="rounded-2xl border border-white/10 bg-white/5 p-4 text-center text-sm text-slate-300" role="alert">
+                Not available.
+              </p>
+            ) : data.error ? (
+              <p className="rounded-2xl border border-amber-400/20 bg-amber-500/10 p-4 text-sm text-amber-100" role="alert">
+                {errorText(data.error, 'Could not open Beloved; try again.')}
+              </p>
+            ) : data.loading ? (
+              <p className="flex items-center justify-center gap-2 py-16 text-sm text-slate-400">
+                <Loader2 size={16} className="animate-spin" /> Opening...
+              </p>
+            ) : tab === 'home' ? (
+              <HomeSection data={data} token={token} vault={vault} onEdit={() => setEditing(true)} onTab={setTab} upcoming={days} onOpenChat={renderChat ? () => setTab('chat') : undefined} />
+            ) : tab === 'days' ? (
+              <DaysSection data={data} days={days} reminders={reminders} />
+            ) : tab === 'today' ? (
+              <TodaySection data={data} today={today} />
+            ) : tab === 'notes' ? (
+              <NotesSection data={data} />
+            ) : tab === 'dates' ? (
+              <DatesSection data={data} />
+            ) : tab === 'support' ? (
+              <SupportSection token={token} spouseName={data.spouse?.display_name ?? 'your spouse'} />
+            ) : (
+              <JustUsSection
+                data={data}
+                today={today}
+                nudge={nudge}
+                reminders={reminders}
+                onNudge={(after) => {
+                  setNudgeAfter(after);
+                  setNudge(after);
+                }}
+              />
+            )}
+          </div>
+        </div>
+      )}
       {editing && <ProfileSheet data={data} token={token} vault={vault} reminders={reminders} scheduledCount={scheduledCount} onClose={() => setEditing(false)} />}
 
       {/* The sections live at the bottom, where a thumb reaches them: six 11px

@@ -318,6 +318,7 @@ export default function Beloved() {
           onUnlockedChange={() => undefined}
           onChanged={refreshThread}
           focusSeq={tabSeq}
+          embeddedInBeloved
         />
       ) : undefined}
     />

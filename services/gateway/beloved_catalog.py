@@ -46,6 +46,10 @@ def load_catalog(path: str | Path | None = None) -> dict[str, Any]:
     for map_key in ("encouragements", "notices", "updated_notices"):
         if not isinstance(data[map_key], dict):
             raise ValueError(f"Beloved catalog {map_key!r} must be an object: {source}")
+    # conflict_repair_prompts is optional for backward compat with custom catalogs.
+    prompts = data.get("conflict_repair_prompts")
+    if prompts is not None and not isinstance(prompts, list):
+        raise ValueError(f"Beloved catalog conflict_repair_prompts must be a list: {source}")
     return data
 
 
@@ -102,3 +106,33 @@ def notice_templates(path: str | Path | None = None) -> dict[str, str]:
 
 def updated_notice_templates(path: str | Path | None = None) -> dict[str, str]:
     return {str(k): str(v) for k, v in _catalog(path)["updated_notices"].items()}
+
+
+def conflict_repair_prompts(path: str | Path | None = None) -> list[dict[str, str]]:
+    """Curated conflict-repair prompts for the couple (generic, never personal data).
+
+    Served only behind the couple-only Beloved route so the sealed boundary stays
+    absolute (admin/outsiders never reach it).
+    """
+    raw = _catalog(path).get("conflict_repair_prompts") or []
+    out: list[dict[str, str]] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        prompt = str(item.get("prompt") or "").strip()
+        if not prompt:
+            continue
+        out.append({
+            "id": str(item.get("id") or ""),
+            "title": str(item.get("title") or "").strip(),
+            "prompt": prompt,
+        })
+    return out
+
+
+def conflict_repair_prompt_for_day(day: date, path: str | Path | None = None) -> dict[str, str] | None:
+    """Deterministic daily conflict-repair prompt (same rotation style as devotions)."""
+    prompts = conflict_repair_prompts(path)
+    if not prompts:
+        return None
+    return prompts[day_number(day) % len(prompts)]

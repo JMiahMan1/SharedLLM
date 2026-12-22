@@ -365,8 +365,6 @@ existing Nextcloud private calendars need migration.
 - Gratitude journal + love-language encouragement queue: extend the daily
   encouragement picker with couple-authored entries and a queue. Owner:
   gateway.
-- Shared goals + conflict-repair prompts: proposed; keep the sealed-boundary
-  rules (admin excluded, E2EE) absolute. Owner: gateway.
 - Anniversary/milestone timelines: special-day reminders exist device-side;
   add a server-side timeline view. Owner: gateway + ui.
 
@@ -516,6 +514,11 @@ Where each 2026-12-18 cleanup brief deep-dive landed:
 
 ## Recently closed (kept for traceability)
 
+- Shared goals + conflict-repair prompts (Beloved, gateway): added sealed
+  `goal` record kind (E2EE envelope, couple-only, admin excluded, shared by
+  either spouse) and a couple-only conflict-repair prompts catalog/endpoint
+  (`GET /beloved/conflict-repair`) with deterministic daily prompt rotation.
+  Sealed-boundary rules kept absolute. (2026-12-21)
 - Standalone parents-only Beloved app (`/beloved`) shipped and deployed
   (2026-12-21, `d93922058`..`770ed3153`, deployed in `ef4524e78`): moved Beloved
   out of `PrivateChatPanel` into its own `/beloved` parents-only route with

@@ -177,6 +177,8 @@ describe('Beloved page', () => {
     fireEvent.click(screen.getByTestId('beloved-tab-chat'));
     expect(await screen.findByTestId('private-chat-thread')).toBeInTheDocument();
     expect(screen.getByTestId('private-chat-thread').getAttribute('data-token')).toBe('roomcouple1');
+    const chatContainer = screen.getByTestId('beloved-chat');
+    expect(chatContainer).toHaveClass('flex', 'min-h-0', 'flex-1', 'flex-col', 'overflow-hidden');
   });
 
   it('non-eligible users still see AccessRefused', async () => {

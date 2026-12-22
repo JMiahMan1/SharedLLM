@@ -17,6 +17,8 @@ chat is unlocked.
 | **Cycle support** | When the wife has cycle tracking enabled in Health Hub, the husband's Beloved page shows a gentle daily summary — phase and tips only, never raw logs, and opt-in on her side (see below). |
 | **Notes** | Love notes (the other spouse is told one arrived) and prayer requests for each other, with "Prayed for this" counts and answered-prayer tracking (with how it was answered). |
 | **Dates** | 54 date night ideas (at home, out, outdoors, serving together, faith), a fresh handful each day; tap one to suggest it to your spouse, mark it done, or suggest your own. |
+| **Goals** | Shared goals the couple keeps together (sealed records, E2EE like every other record). Either spouse can add or update a goal; the other is told only that a goal was shared/updated (never the content). |
+| **Repair** | Curated conflict-repair prompts (gentle, practical steps for repairing after conflict). Served by the gateway only to the couple; never personal data and never shown outside the sealed boundary. |
 | **Just us** | The couple's own private calendar (a moon on the tab). See below. |
 | **Our details** | Wedding date, first date, both birthdays, their children's birthdays, what the couple calls themselves, the cover photo, and this phone's reminder setting. |
 
@@ -69,10 +71,10 @@ Beloved uses the private chat's end-to-end encryption unchanged
   note, a prayer, an answer, a date idea choice or the cover photo.
 - **Kinds**: `profile` (wedding and first date, birthdays, title, cover photo
   pointer), `day`, `note`, `heart`, `prayer`, `devotion` (one per spouse per
-  day), `idea`, and Just us's `together` and `plan`. The kind is visible to
+  day), `idea`, `goal` (a shared goal), and Just us's `together` and `plan`. The kind is visible to
   the server (it has to name a notice); the contents are not. Notes, hearts,
   devotion answers and marked days can be changed or removed only by their
-  author; profile, days, prayers, ideas and plans by either spouse. At most 5,000 records per kind per couple.
+  author; profile, days, prayers, ideas, goals and plans by either spouse. At most 5,000 records per kind per couple.
 - **The cover photo** is encrypted on the device and kept as an opaque blob in
   the chat's blob store, exactly like a private chat picture.
 - **Opened only while the chat is unlocked**: Beloved lives inside the unlocked
