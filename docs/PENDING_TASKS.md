@@ -354,9 +354,11 @@ existing Nextcloud private calendars need migration.
 - Couple prayer/devotion plans: the daily-study plumbing exists
   (`beloved_studies.py`); add a shared plan (reading cadence, prayer pairs,
   anniversary milestones). Owner: gateway.
-- Date-night planning + reminders: date ideas exist in
-  `lib/beloved/content.ts`; add pick-from-ideas → calendar (Just us) → push
-  reminder flow. Owner: gateway + ui.
+- Date-night planning + reminders: **Shipped (2026-12-22):** added a
+  pick-from-ideas planning form in Beloved Dates (`BelovedSections.tsx`) that
+  saves directly to the Just us calendar with spouse push notification and
+  device reminders, resolves date-idea titles in `JustUsSection.tsx`, and
+  enables night-sky forecasts for stargazing (`i05`).
 - Gratitude journal + love-language encouragement queue: **Shipped (2026-12-22):**
   added `gratitude` as a sealed, author-only Beloved record kind with
   content-free notices and a couple-only love-language encouragement queue
