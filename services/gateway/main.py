@@ -150,6 +150,7 @@ from services.gateway import (
 )
 from services.gateway import beloved as beloved_routes
 from services.gateway import calls as _calls
+from services.gateway import celebrations as celebrations_routes
 from services.gateway import (
     wake_voice as wake_voice_routes,
 )
@@ -1216,6 +1217,7 @@ app.include_router(private_chat_messages.router)  # The private chat's sealed me
 app.include_router(private_chat_preview.router)  # Link previews the sender's device seals into a private message
 app.include_router(private_chat_reminders.router)  # Gentle reply reminders in the private chat (metadata only)
 app.include_router(beloved_routes.router)  # Beloved: the couple's page inside the private chat (one father, one mother)
+app.include_router(celebrations_routes.router)  # Household celebration cards (calendar + announce + decoration scenes)
 app.include_router(account_export.router)  # Export my data and restore it (docs/ACCOUNT_EXPORT.md)
 app.include_router(wake_voice_routes.router)  # Wake-word clips, the opt-in ingest, purge and training export
 app.include_router(private_chat.router)  # Private chat: the parents' end-to-end encrypted conversation  # Lists: the hub's to-do lists for every member

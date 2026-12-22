@@ -1,0 +1,64 @@
+{
+  "version": 1,
+  "description": "Household celebration definitions used to build celebration cards (calendar + announce + decoration scenes). Personal birthdays/anniversaries belong in the household calendar or a local override; do not hardcode private dates here.",
+  "seasonal": [
+    {
+      "id": "new-year",
+      "name": "New Year",
+      "kind": "seasonal",
+      "month": 1,
+      "day": 1,
+      "announcement_template": "Happy New Year! Wishing the whole household a joyful year ahead.",
+      "prompt": "Wish everyone a warm, hopeful New Year and invite one small intention for the year.",
+      "decoration_scenes": [],
+      "calendar_keywords": ["new year", "new year's"]
+    },
+    {
+      "id": "valentines-day",
+      "name": "Valentine's Day",
+      "kind": "seasonal",
+      "month": 2,
+      "day": 14,
+      "announcement_template": "Happy Valentine's Day! Take a moment to show someone you love them.",
+      "prompt": "Offer a kind, family-friendly Valentine's Day message about love and appreciation.",
+      "decoration_scenes": [],
+      "calendar_keywords": ["valentine", "valentines"]
+    },
+    {
+      "id": "easter-sunday",
+      "name": "Easter Sunday",
+      "kind": "seasonal",
+      "month": null,
+      "day": null,
+      "announcement_template": "Happy Easter! Rejoice, He is risen.",
+      "prompt": "Share a joyful, reverent Easter greeting for the household.",
+      "decoration_scenes": [],
+      "calendar_keywords": ["easter"],
+      "note": "Date varies by year; add a calendar event or local override with month/day for the current year."
+    },
+    {
+      "id": "thanksgiving",
+      "name": "Thanksgiving",
+      "kind": "seasonal",
+      "month": 11,
+      "day": null,
+      "announcement_template": "Happy Thanksgiving! Take a moment to give thanks together.",
+      "prompt": "Invite the household to share one thing they are thankful for.",
+      "decoration_scenes": [],
+      "calendar_keywords": ["thanksgiving"],
+      "note": "Date varies by locale; match via calendar keyword or local override."
+    },
+    {
+      "id": "christmas-day",
+      "name": "Christmas Day",
+      "kind": "seasonal",
+      "month": 12,
+      "day": 25,
+      "announcement_template": "Merry Christmas! May your home be filled with peace and joy.",
+      "prompt": "Share a warm, faith-friendly Christmas greeting for the whole household.",
+      "decoration_scenes": [],
+      "calendar_keywords": ["christmas"]
+    }
+  ],
+  "household": []
+}

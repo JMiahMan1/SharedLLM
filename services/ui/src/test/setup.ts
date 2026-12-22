@@ -446,6 +446,21 @@ export const server = setupServer(
   http.get('/api/telemetry/notifications', () =>
     HttpResponse.json({ status: 'SUCCESS', notifications: telemetryNotifications })
   ),
+  // Family hub dashboard widgets.
+  http.get('/api/geo/stars', () =>
+    HttpResponse.json({ user_id: 'default', stars: 4, grants: [] })
+  ),
+  http.get('/api/integrations/skylight/chores', () =>
+    HttpResponse.json({ status: 'SUCCESS', chores: [] })
+  ),
+  http.get('/api/bible/daily', () =>
+    HttpResponse.json({
+      day: '2026-05-06',
+      verse_of_day: { reference: 'Psalm 23:1', text: 'The LORD is my shepherd; I shall not want.' },
+      devotional: { entry: null },
+      sources: [],
+    })
+  ),
   http.get('/api/geo/achievements', () =>
     HttpResponse.json({
       user_id: 'default',
