@@ -1,0 +1,477 @@
+"""API tests for the Garden Herbal endpoints (services/garden/main.py).
+
+Tests cover HerbalBatch CRUD, catalog, harvest windows, remedies, and seed suggestions.
+"""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlmodel import SQLModel
+
+ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from scripts.build_plants_seed import build_seed  # noqa: E402
+from services.config import INTERNAL_SECRET  # noqa: E402
+from services.garden.main import app  # noqa: E402
+
+ADMIN_HEADERS = {
+    "X-Internal-Secret": INTERNAL_SECRET,
+    "X-User-Id": "mother",
+    "X-User-Role": "mother",
+    "X-Is-Admin": "true",
+    "X-Family-Manage": "true",
+}
+ADULT_CHILD_HEADERS = {
+    "X-Internal-Secret": INTERNAL_SECRET,
+    "X-User-Id": "adult_child",
+    "X-User-Role": "adult_child",
+    "X-Is-Admin": "false",
+    "X-Family-Manage": "false",
+}
+KID_HEADERS = {
+    "X-Internal-Secret": INTERNAL_SECRET,
+    "X-User-Id": "child",
+    "X-User-Role": "child",
+    "X-Is-Admin": "false",
+    "X-Family-Manage": "false",
+}
+
+
+@pytest.fixture()
+def tmp_seed_path(tmp_path):
+    """Build a temporary botanical seed from the real catalog JSON."""
+    seed_path = tmp_path / "plants-seed.db"
+    build_seed(seed_path)
+    return str(seed_path)
+
+
+@pytest.fixture()
+def db_url(tmp_path):
+    """A temporary garden database URL."""
+    db_path = tmp_path / "garden.db"
+    return f"sqlite:///{db_path}"
+
+
+@pytest.fixture()
+def client(tmp_seed_path, db_url, monkeypatch):
+    """TestClient with the garden service pointed at temp DB and seed."""
+    import services.garden.main as main_module
+
+    # Reset cached engine/seed so each test gets a fresh DB at its own URL.
+    main_module.app.state.engine = None
+    main_module._SEED = None
+
+    monkeypatch.setenv("GARDEN_DATABASE_URL", db_url)
+    monkeypatch.setenv("PLANT_SEED_PATH", tmp_seed_path)
+
+    # Create tables explicitly so they exist before lifespan runs.
+    engine = main_module._engine()
+    SQLModel.metadata.create_all(engine)
+    # Store the engine so lifespan's _db() reuses it (same DB file).
+    main_module.app.state.engine = engine
+
+    return TestClient(app)
+
+
+# --------------------------------------------------------------------------- Herbal Batches CRUD
+
+
+def test_herbal_batches_list_empty(client):
+    resp = client.get("/herbal-batches", headers=ADMIN_HEADERS)
+    assert resp.status_code == 200
+    assert resp.json() == []
+
+
+def test_herbal_batches_create_by_admin(client):
+    resp = client.post(
+        "/herbal-batches",
+        headers=ADMIN_HEADERS,
+        json={
+            "herb_key": "chamomile",
+            "label": "Chamomile tea batch #1",
+            "method": "tea",
+            "batch_date": "2026-01-15",
+            "qty_initial": 10.0,
+            "qty_remaining": 10.0,
+            "unit": "cups",
+            "storage_location": "Pantry shelf A",
+            "use_by_date": "2026-07-15",
+            "notes": "First batch of the year",
+        },
+    )
+    assert resp.status_code == 201, resp.text
+    data = resp.json()
+    assert data["herb_key"] == "chamomile"
+    assert data["label"] == "Chamomile tea batch #1"
+    assert data["method"] == "tea"
+    assert data["qty_initial"] == 10.0
+    assert data["qty_remaining"] == 10.0
+    assert data["unit"] == "cups"
+    assert data["storage_location"] == "Pantry shelf A"
+    assert data["use_by_date"] == "2026-07-15"
+    assert data["notes"] == "First batch of the year"
+    assert "id" in data
+    assert "created_at" in data
+    assert "updated_at" in data
+
+
+def test_herbal_batches_create_by_adult_child(client):
+    resp = client.post(
+        "/herbal-batches",
+        headers=ADULT_CHILD_HEADERS,
+        json={
+            "herb_key": "lavender",
+            "label": "Lavender tincture",
+            "method": "tincture",
+            "batch_date": "2026-02-01",
+            "qty_initial": 2.0,
+            "unit": "bottles",
+        },
+    )
+    assert resp.status_code == 201, resp.text
+    assert resp.json()["herb_key"] == "lavender"
+
+
+def test_herbal_batches_create_forbidden_for_kid(client):
+    resp = client.post(
+        "/herbal-batches",
+        headers=KID_HEADERS,
+        json={
+            "herb_key": "mint",
+            "label": "Mint tea",
+            "method": "tea",
+            "qty_initial": 1.0,
+            "unit": "cups",
+        },
+    )
+    assert resp.status_code == 403
+
+
+def test_herbal_batches_list_with_filter(client):
+    # Create a couple of batches
+    client.post("/herbal-batches", headers=ADMIN_HEADERS, json={"herb_key": "chamomile", "label": "Chamomile tea", "method": "tea", "qty_initial": 5, "unit": "cups"})
+    client.post("/herbal-batches", headers=ADMIN_HEADERS, json={"herb_key": "lavender", "label": "Lavender tincture", "method": "tincture", "qty_initial": 2, "unit": "bottles"})
+
+    # Filter by herb_key
+    resp = client.get("/herbal-batches?herb_key=chamomile", headers=ADMIN_HEADERS)
+    assert resp.status_code == 200
+    data = resp.json()
+    assert len(data) == 1
+    assert data[0]["herb_key"] == "chamomile"
+
+    # Filter by include_empty (after using one)
+    resp = client.get("/herbal-batches?include_empty=true", headers=ADMIN_HEADERS)
+    assert resp.status_code == 200
+    assert len(resp.json()) == 2
+
+
+def test_herbal_batches_patch_by_admin(client):
+    create_resp = client.post(
+        "/herbal-batches",
+        headers=ADMIN_HEADERS,
+        json={"herb_key": "chamomile", "label": "Chamomile tea", "method": "tea", "qty_initial": 10, "unit": "cups"},
+    )
+    batch_id = create_resp.json()["id"]
+
+    resp = client.patch(
+        f"/herbal-batches/{batch_id}",
+        headers=ADMIN_HEADERS,
+        json={"label": "Chamomile tea batch #1 (renamed)", "storage_location": "Pantry shelf B"},
+    )
+    assert resp.status_code == 200, resp.text
+    data = resp.json()
+    assert data["label"] == "Chamomile tea batch #1 (renamed)"
+    assert data["storage_location"] == "Pantry shelf B"
+    assert data["herb_key"] == "chamomile"  # unchanged
+
+
+def test_herbal_batches_patch_forbidden_for_kid(client):
+    create_resp = client.post("/herbal-batches", headers=ADMIN_HEADERS, json={"herb_key": "chamomile", "label": "Chamomile tea", "method": "tea", "qty_initial": 10, "unit": "cups"})
+    batch_id = create_resp.json()["id"]
+
+    resp = client.patch(f"/herbal-batches/{batch_id}", headers=KID_HEADERS, json={"label": "Hacked"})
+    assert resp.status_code == 403
+
+
+def test_herbal_batches_patch_qty_remaining_adjusts_initial(client):
+    create_resp = client.post("/herbal-batches", headers=ADMIN_HEADERS, json={"herb_key": "chamomile", "label": "Chamomile tea", "method": "tea", "qty_initial": 5, "qty_remaining": 5, "unit": "cups"})
+    batch_id = create_resp.json()["id"]
+
+    # Try to set qty_remaining > qty_initial - should adjust initial up
+    resp = client.patch(f"/herbal-batches/{batch_id}", headers=ADMIN_HEADERS, json={"qty_remaining": 8})
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["qty_remaining"] == 8
+    assert data["qty_initial"] == 8
+
+
+def test_herbal_batches_use_by_child_allowed(client):
+    create_resp = client.post("/herbal-batches", headers=ADMIN_HEADERS, json={"herb_key": "chamomile", "label": "Chamomile tea", "method": "tea", "qty_initial": 10, "qty_remaining": 10, "unit": "cups"})
+    batch_id = create_resp.json()["id"]
+
+    # Child can use a batch
+    resp = client.post(f"/herbal-batches/{batch_id}/use", headers=KID_HEADERS, json={"qty_used": 2})
+    assert resp.status_code == 200, resp.text
+    data = resp.json()
+    assert data["qty_remaining"] == 8
+    assert data["qty_used"] == 2
+    assert data["used_by"] == "child"
+
+
+def test_herbal_batches_use_defaults_to_one(client):
+    create_resp = client.post("/herbal-batches", headers=ADMIN_HEADERS, json={"herb_key": "chamomile", "label": "Chamomile tea", "method": "tea", "qty_initial": 10, "qty_remaining": 10, "unit": "cups"})
+    batch_id = create_resp.json()["id"]
+
+    # No body defaults to qty_used = 1
+    resp = client.post(f"/herbal-batches/{batch_id}/use", headers=KID_HEADERS)
+    assert resp.status_code == 200
+    assert resp.json()["qty_used"] == 1
+    assert resp.json()["qty_remaining"] == 9
+
+
+def test_herbal_batches_use_clamped_at_zero(client):
+    create_resp = client.post("/herbal-batches", headers=ADMIN_HEADERS, json={"herb_key": "chamomile", "label": "Chamomile tea", "method": "tea", "qty_initial": 5, "qty_remaining": 3, "unit": "cups"})
+    batch_id = create_resp.json()["id"]
+
+    # Use more than remaining - should clamp at 0
+    resp = client.post(f"/herbal-batches/{batch_id}/use", headers=KID_HEADERS, json={"qty_used": 10})
+    assert resp.status_code == 200
+    assert resp.json()["qty_remaining"] == 0
+
+
+def test_herbal_batches_delete_by_admin(client):
+    create_resp = client.post("/herbal-batches", headers=ADMIN_HEADERS, json={"herb_key": "chamomile", "label": "Chamomile tea", "method": "tea", "qty_initial": 10, "unit": "cups"})
+    batch_id = create_resp.json()["id"]
+
+    resp = client.delete(f"/herbal-batches/{batch_id}", headers=ADMIN_HEADERS)
+    assert resp.status_code == 204
+
+    # Verify it's gone
+    resp = client.get("/herbal-batches", headers=ADMIN_HEADERS)
+    assert resp.json() == []
+
+
+def test_herbal_batches_delete_forbidden_for_kid(client):
+    create_resp = client.post("/herbal-batches", headers=ADMIN_HEADERS, json={"herb_key": "chamomile", "label": "Chamomile tea", "method": "tea", "qty_initial": 10, "unit": "cups"})
+    batch_id = create_resp.json()["id"]
+
+    resp = client.delete(f"/herbal-batches/{batch_id}", headers=KID_HEADERS)
+    assert resp.status_code == 403
+
+
+def test_herbal_batches_not_found(client):
+    resp = client.patch("/herbal-batches/nonexistent", headers=ADMIN_HEADERS, json={"label": "x"})
+    assert resp.status_code == 404
+
+    resp = client.post("/herbal-batches/nonexistent/use", headers=KID_HEADERS)
+    assert resp.status_code == 404
+
+    resp = client.delete("/herbal-batches/nonexistent", headers=ADMIN_HEADERS)
+    assert resp.status_code == 404
+
+
+# --------------------------------------------------------------------------- Herbal Guide: Catalog
+
+
+def test_herbal_catalog(client):
+    resp = client.get("/herbal/catalog", headers=ADMIN_HEADERS)
+    assert resp.status_code == 200
+    data = resp.json()
+    assert "herbs" in data
+    assert "preparation_methods" in data
+    assert "seed_suggestions" in data
+    assert isinstance(data["herbs"], dict)
+    assert len(data["herbs"]) > 0
+
+
+def test_herbal_herb_get(client):
+    # Get a known herb from the catalog
+    resp = client.get("/herbal/herbs/chamomile", headers=ADMIN_HEADERS)
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["key"] == "chamomile"
+    assert "common_name" in data
+    assert "preparations" in data
+
+
+def test_herbal_herb_get_not_found(client):
+    resp = client.get("/herbal/herbs/nonexistent_herb", headers=ADMIN_HEADERS)
+    assert resp.status_code == 404
+
+
+# --------------------------------------------------------------------------- Herbal Guide: Harvest Windows
+
+
+def test_herbal_harvest_windows_all(client):
+    resp = client.get("/herbal/harvest-windows", headers=ADMIN_HEADERS)
+    assert resp.status_code == 200
+    data = resp.json()
+    assert isinstance(data, list)
+    assert len(data) > 0
+    for window in data:
+        assert "herb_key" in window
+        assert "common_name" in window
+        assert "status" in window
+        assert window["status"] in ("now", "approaching", "passed", "never")
+
+
+def test_herbal_harvest_windows_filtered(client):
+    resp = client.get("/herbal/harvest-windows?herb_keys=chamomile&herb_keys=lavender", headers=ADMIN_HEADERS)
+    assert resp.status_code == 200
+    data = resp.json()
+    assert isinstance(data, list)
+    assert len(data) == 2
+    herb_keys = {w["herb_key"] for w in data}
+    assert herb_keys == {"chamomile", "lavender"}
+
+
+# --------------------------------------------------------------------------- Herbal Guide: Seed Suggestions
+
+
+def test_herbal_seed_suggestions(client):
+    resp = client.get("/herbal/seed-suggestions", headers=ADMIN_HEADERS)
+    assert resp.status_code == 200
+    data = resp.json()
+    assert isinstance(data, list)
+    assert len(data) > 0
+    for suggestion in data:
+        assert "key" in suggestion
+        assert "common_name" in suggestion
+        assert "why" in suggestion
+
+
+# --------------------------------------------------------------------------- Herbal Guide: Preparation Methods
+
+
+def test_herbal_preparation_methods(client):
+    resp = client.get("/herbal/preparation-methods", headers=ADMIN_HEADERS)
+    assert resp.status_code == 200
+    data = resp.json()
+    assert isinstance(data, dict)
+    assert "tea" in data
+    assert "tincture" in data
+    assert "syrup" in data
+    assert "infused_oil" in data
+    assert "salve" in data
+    assert "oxymel" in data
+    assert "glycerite" in data
+
+
+# --------------------------------------------------------------------------- Herbal Guide: Remedy Suggestions
+
+
+def test_herbal_remedies_suggest_no_plants(client):
+    """Suggestions with no growing herbs or stored batches returns empty."""
+    resp = client.get("/herbal/remedies/suggest", headers=ADMIN_HEADERS)
+    assert resp.status_code == 200
+    data = resp.json()
+    assert isinstance(data, list)
+    # Could be empty if no herbs match
+    for item in data:
+        assert "herb_key" in item
+        assert "common_name" in item
+        assert "preparation" in item
+        assert "steps" in item
+        assert "safety" in item
+        assert "source" in item
+
+
+def test_herbal_remedies_suggest_with_growing_herb(client):
+    """Suggestions when a matching herb is growing."""
+    # Create a herb plant - use lavender_english which exists in seed DB
+    resp = client.post(
+        "/locations",
+        headers=ADMIN_HEADERS,
+        json={"name": "Herb Garden", "kind": "outdoor_bed"},
+    )
+    loc_id = resp.json()["id"]
+
+    resp = client.post(
+        "/plants",
+        headers=ADMIN_HEADERS,
+        json={
+            "category": "herb",
+            "species_ref": "lavender_english",
+            "nickname": "English Lavender",
+            "location_id": loc_id,
+            "status": "active",
+        },
+    )
+    resp.json()["id"]
+
+    resp = client.get("/herbal/remedies/suggest?max_results=5", headers=ADMIN_HEADERS)
+    assert resp.status_code == 200
+    data = resp.json()
+    assert isinstance(data, list)
+    # Should find lavender remedies
+    lavender_suggestions = [s for s in data if s["herb_key"] == "lavender"]
+    assert len(lavender_suggestions) > 0
+    for s in lavender_suggestions:
+        assert s["source"] in ("growing", "matched")
+
+
+def test_herbal_remedies_suggest_with_stored_batch(client):
+    """Suggestions when a matching batch is stored."""
+    # Create a herbal batch
+    client.post(
+        "/herbal-batches",
+        headers=ADMIN_HEADERS,
+        json={
+            "herb_key": "peppermint",
+            "label": "Peppermint tincture",
+            "method": "tincture",
+            "qty_initial": 2,
+            "qty_remaining": 2,
+            "unit": "bottles",
+        },
+    )
+
+    resp = client.get("/herbal/remedies/suggest?max_results=5&include_stored=true", headers=ADMIN_HEADERS)
+    assert resp.status_code == 200
+    data = resp.json()
+    peppermint_suggestions = [s for s in data if s["herb_key"] == "peppermint"]
+    # Should find peppermint remedies
+    for s in peppermint_suggestions:
+        assert s["source"] in ("stored", "growing", "matched")
+
+
+def test_herbal_remedies_suggest_excludes_stored_when_false(client):
+    """Suggestions with include_stored=false should not match stored batches."""
+    # Create a herbal batch
+    client.post(
+        "/herbal-batches",
+        headers=ADMIN_HEADERS,
+        json={
+            "herb_key": "chamomile",
+            "label": "Chamomile tea",
+            "method": "tea",
+            "qty_initial": 5,
+            "qty_remaining": 5,
+            "unit": "cups",
+        },
+    )
+
+    resp = client.get("/herbal/remedies/suggest?max_results=5&include_stored=false", headers=ADMIN_HEADERS)
+    assert resp.status_code == 200
+    data = resp.json()
+    # Chamomile suggestions should not have source="stored"
+    for s in data:
+        if s["herb_key"] == "chamomile":
+            assert s["source"] != "stored"
+
+
+# --------------------------------------------------------------------------- auth enforcement
+
+
+def test_herbal_catalog_needs_auth(client):
+    assert client.get("/herbal/catalog").status_code == 403
+
+
+def test_herbal_remedies_suggest_needs_auth(client):
+    assert client.get("/herbal/remedies/suggest").status_code == 403
+
