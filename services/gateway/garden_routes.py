@@ -1083,6 +1083,14 @@ async def garden_canning_altitude_adjusted(request: Request):
     return await _call("POST", "/preservation/canning/altitude-adjusted", json=body, headers=headers)
 
 
+@router.post("/preservation/canning/rule-of-thumb")
+async def garden_canning_rule_of_thumb(request: Request):
+    """Rule-of-thumb altitude adjustment for a high-acid-kind BW recipe NOT in the table."""
+    headers = await _verified_headers(request)
+    body = await _json_body(request)
+    return await _call("POST", "/preservation/canning/rule-of-thumb", json=body, headers=headers)
+
+
 @router.post("/preservation/canning/acidification")
 async def garden_canning_acidification(request: Request):
     """Calculate batch acidification amounts."""
