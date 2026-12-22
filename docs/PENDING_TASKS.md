@@ -407,6 +407,36 @@ existing Nextcloud private calendars need migration.
 - Real-device checks: Health Connect import + Android health widget were built
   and need verification on real devices. Owner: ui (Android).
 
+### Garden Phase 9: Seed Planning, Retailer Imports, Flavor/Health/Meal Integration, Experiments & Learning Journal (garden + gateway + health + rag + ui)
+
+Full design in [`docs/PLANT_CARE.md`](PLANT_CARE.md) (section 4.I & Phase 9 roadmap):
+
+- Seed packet vault & retailer importer (`rareseeds.com` & other seed retailers):
+  add `seed_packets` table and SSRF-safe `services/garden/seed_retailer.py`
+  extractor for Baker Creek (`rareseeds.com`) plus generic JSON-LD/HTML seed
+  retailers and paste-text / seed-packet photo fallback (reviewable drafts
+  with germination days/temp, sowing depth, days to maturity, care & harvest
+  tips, flavor profiles, nutrition highlights, and USDA zone ranges). Owner:
+  garden + gateway + ui.
+- Planted seed/seedling batch tracker & zone-aware suggestions: add
+  `seed_starts` table (sowing date, method, seed count, heat mat/grow light,
+  expected vs actual germination days & rate %, stage progression, one-tap
+  transplant promotion to `plants`) and `services/garden/seed_advisor.py`
+  for USDA-zone/frost-aware "Start Now / Sow Next" and new-cultivar
+  recommendations. Owner: garden + gateway + ui.
+- Flavor profiles, Health Hub & meal-plan garden integration: connect cultivar
+  flavor tags, family taste ratings, and nutrient highlights (`fdc-seed.db`)
+  with Health Hub (`meal_loop`, `veg_servings`, `cook_nights`) and
+  `garden_recipes.py` (flavor-aware harvest recipe suggestions and meal-plan
+  demand feedback for next season's seed list). Owner: garden + gateway +
+  health + ui.
+- Plant experiments & structured learning journal: add `plant_experiments`
+  (trials for new plants, microclimates, timings, companions with hypothesis,
+  control planting, and Grow Again / Skip verdicts) and `plant_journal_entries`
+  (observations, structured metrics, taste tests, weather snapshots, linked
+  photos) plus year-over-year household learning summaries and opt-in
+  `garden_journal` RAG recall. Owner: garden + gateway + rag + ui.
+
 ## P2 — platform & fun
 
 ### Platform (gateway + identity + scripts)
