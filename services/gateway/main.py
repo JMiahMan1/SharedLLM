@@ -22334,7 +22334,7 @@ async def _resolve_device_build_channel(device_key: str) -> str | None:
     if not key:
         return None
     try:
-        async with get_client().get(
+        async with get_http_client().get(
             f"{IDENTITY_SVC}/api/internal/device-registered/{key}",
             headers={"X-Internal-Secret": INTERNAL_SECRET},
             timeout=aiohttp.ClientTimeout(total=5),
