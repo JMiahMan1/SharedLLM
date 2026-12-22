@@ -8,7 +8,7 @@ import type {
   InternetOutage, NetworkDevice, NetworkDeviceFields, NetworkStatus, NetworkUsage, OpenWrtPreviewResult, RouterLogLine,
 } from '../lib/network';
 import type { CameraInfo, CameraRecordings } from '../lib/cameras';
-import type { WindowsInstallerInfo, AppAction, AppPolicy, AppRating, AdminGuardianMetric, GuardianApps, GuardianInsights, GuardianLocks, HubDevice, HubVoiceSettings, NotifyLevel, TtsVoices, VoiceAdminOverview, VoiceCalibration, WhisperModeSettings } from '../types/api';
+import type { WindowsInstallerInfo, AppAction, AppPolicy, AppRating, AdminGuardianMetric, GuardianApps, GuardianInsights, GuardianLocks, HubDevice, HubVoiceSettings, NotifyLevel, TtsVoices, VoiceAdminOverview, VoiceCalibration, WhisperModeSettings, WeekSuggestion } from '../types/api';
 import type {
   SimConsolidateResponse,
   SimHarness,
@@ -4993,6 +4993,14 @@ export const api = {
   },
 
   /** Titles still in the caller's own Recipes/ folder, from before the cookbook. */
+  async cookbookWeekSuggestions(): Promise<WeekSuggestion[]> {
+    const resp = await apiClient.post('/api/recipes/cookbook/week-suggestions', {}, { timeout: 60_000 });
+    const rows = (resp.data?.detail?.suggestions ?? []) as unknown[];
+    return rows.filter(
+      (row): row is WeekSuggestion => Boolean(row) && typeof (row as WeekSuggestion).title === 'string',
+    );
+  },
+
   async cookbookPersonal(): Promise<string[]> {
     const resp = await apiClient.post('/api/recipes/cookbook/personal', {}, { timeout: 60_000 });
     const titles = (resp.data?.detail?.titles ?? []) as unknown[];

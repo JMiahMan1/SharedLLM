@@ -64,6 +64,7 @@ export default function Recipes() {
   const [logRequest, setLogRequest] = useState<LogRequest | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [suggestionsOpen, setSuggestionsOpen] = useState(false);
+  const [weeklySuggestionsOpen, setWeeklySuggestionsOpen] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
 
   const { data: me } = useQuery({ queryKey: ['me'], queryFn: () => api.getMe(), staleTime: 300_000 });
@@ -78,6 +79,8 @@ export default function Recipes() {
   const suggestionsQuery = useQuery({ queryKey: ['recipe-suggestions'], queryFn: () => api.cookbookSuggestions(), staleTime: 30_000, retry: false });
   const suggestions = suggestionsQuery.data ?? [];
   const toReview = suggestions.filter((s) => s.can_review).length;
+  const weekSuggestionsQuery = useQuery({ queryKey: ['recipe-week-suggestions'], queryFn: () => api.cookbookWeekSuggestions(), staleTime: 60_000, retry: false });
+  const weekSuggestions = weekSuggestionsQuery.data ?? [];
   const personalQuery = useQuery({ queryKey: ['recipe-personal'], queryFn: () => api.cookbookPersonal(), staleTime: 300_000, retry: false });
   const personal = personalQuery.data ?? [];
   const skylightQuery = useQuery({ queryKey: ['skylight-meals'], queryFn: () => api.getSkylightMeals(), staleTime: 300_000, retry: false });
@@ -422,6 +425,48 @@ export default function Recipes() {
                 void queryClient.invalidateQueries({ queryKey: ['recipe-body', path] });
               }}
             />
+          )}
+          {weekSuggestions.length > 0 && (
+            <div
+              onClick={() => setWeeklySuggestionsOpen((open) => !open)}
+              className={`glass-button min-h-11 px-3 text-xs ${weeklySuggestionsOpen ? 'ring-1 ring-amber-400/60' : ''}`}
+              role="button"
+              aria-pressed={weeklySuggestionsOpen}
+              aria-label="View weekly meal suggestions"
+              data-testid="recipe-weekly-suggestions-toggle"
+            >
+              <Loader2 size={14} className="mr-1" /> {weekSuggestions.length} weekly suggestion(s)
+            </div>
+          )}
+          {weeklySuggestionsOpen && weekSuggestions.length > 0 && (
+            <div className="glass-panel space-y-3 rounded-3xl border border-white/5 p-4" data-testid="recipe-weekly-suggestions">
+              <h2 className="text-sm font-semibold text-slate-200">Weekly meal suggestions</h2>
+              <p className="text-xs text-slate-400">Suggestions based on nutrition targets and cookbook recipes</p>
+              <div className="space-y-2">
+                {weekSuggestions.map((s) => (
+                  <div key={s.path} className="rounded-2xl border border-white/10 bg-black/20 p-3">
+                    <p className="text-xs text-slate-300">
+                      <span className="font-semibold text-slate-100">{s.title}</span>
+                      <span className="text-slate-500"> ({s.meal_type}) - {s.calories} kcal</span>
+                    </p>
+                    <p className="text-xs text-slate-400">
+                      protein: {s.protein_g}g · carbs: {s.carbs_g}g · fat: {s.fat_g}g
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const day = s.meal_type.toLowerCase().includes('light') ? 'Mon' : 'Tue';
+                        setDay(day, s.title);
+                        setWeeklySuggestionsOpen(false);
+                      }}
+                      className="glass-button min-h-11 px-2 text-xs disabled:opacity-60"
+                    >
+                      Plan this meal
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
           )}
         </header>
       )}

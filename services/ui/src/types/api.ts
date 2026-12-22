@@ -5810,6 +5810,19 @@ export interface CookbookSuggestion {
   can_review: boolean;
 }
 
+/** A weekly meal suggestion from the cookbook with nutrition targets. */
+export interface WeekSuggestion {
+  title: string;
+  /** The recipe note path (e.g. "Recipes/Chicken Chili.md"). */
+  path: string;
+  calories: number;
+  protein_g: number;
+  carbs_g: number;
+  fat_g: number;
+  /** Human-readable meal type categorisation. */
+  meal_type: string;
+}
+
 export interface RecipeStapleRank {
   title: string;
   path: string;

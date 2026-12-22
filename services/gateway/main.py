@@ -10384,6 +10384,18 @@ async def cookbook_resolve_suggestion(request: Request):
     return await cookbook.resolve_suggestion(_cookbook_run, caller, body.get("path"), body.get("decision"))
 
 
+@app.post("/api/recipes/cookbook/week-suggestions")
+async def cookbook_week_suggestions(request: Request):
+    """Weekly meal suggestions from the cookbook with nutrition targets.
+
+    Returns a week's worth of recipe suggestions ranked by nutrition,
+    considering calorie budgets and macro targets for family dinners.
+    """
+    body = await _request_json_object(request)
+    caller = await _cookbook_caller(request)
+    return await cookbook.week_suggestions(_cookbook_run, caller)
+
+
 @app.post("/api/recipes/cookbook/personal")
 async def cookbook_personal(request: Request):
     """How many recipes are still in the caller's own folder, from before the cookbook."""
