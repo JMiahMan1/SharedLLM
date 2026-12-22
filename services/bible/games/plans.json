@@ -36,6 +36,20 @@
      "tracks": [{"from": "Prov", "to": "Prov"}]},
     {"id": "psalms-150", "name": "A Psalm a Day", "category": "Wisdom", "days": 150,
      "blurb": "All 150 psalms, one each morning.",
-     "tracks": [{"from": "Ps", "to": "Ps"}]}
+     "tracks": [{"from": "Ps", "to": "Ps"}]},
+    {"id": "advent-28", "name": "Advent in 28 Days", "category": "Seasonal", "days": 28,
+     "blurb": "Four weeks of promise and fulfillment: Isaiah's prophecies, the Gospels' nativity, and the Christmas story.",
+     "tracks": [
+       {"from": "Isa", "to": "Isa"},
+       {"from": "Matt", "to": "Luke"},
+       {"from": "John", "to": "John"}
+     ]},
+    {"id": "lent-46", "name": "Lent in 46 Days", "category": "Seasonal", "days": 46,
+     "blurb": "From Ash Wednesday to Holy Saturday: penitential psalms, Isaiah's suffering servant, and the Passion narratives.",
+     "tracks": [
+       {"from": "Ps", "to": "Ps"},
+       {"from": "Isa", "to": "Isa"},
+       {"from": "Matt", "to": "John"}
+     ]}
   ]
 }

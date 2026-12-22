@@ -39,6 +39,7 @@ from services.bible import achievements as ach
 from services.bible import (
     blb_links,
     book_import,
+    calendar,
     concordance,
     corpus,
     doctrine,
@@ -1542,6 +1543,114 @@ def _doy(when: date) -> int:
 @app.get("/devotional/sources")
 def devotional_sources():
     return {"sources": devotional_registry.describe_sources()}
+
+
+# seasonal rhythms
+
+
+class SeasonResponse(BaseModel):
+    date: str
+    season: str
+    season_name: str
+    seasonal_plan: str | None = None
+    plan: dict | None = None
+    day_of_season: int | None = None
+    is_lords_day: bool
+    lords_day_suggestion: dict | None = None
+    announcement: dict | None = None
+
+
+@app.get("/season", response_model=SeasonResponse)
+def season(
+    day: str | None = Query(default=None, description="ISO date; defaults to today"),
+    session: Session = Depends(get_session),
+):
+    """The current liturgical season and any associated seasonal reading plan.
+
+    Deterministic by date: the same date always yields the same season and plan.
+    Includes Lord's Day quiet-hours suggestion on Sundays and seasonal transition
+    announcements (Advent begins, Christmas, Ash Wednesday, Easter, Pentecost).
+    """
+    when = _parse_day(day) or date.today()
+    season_name = calendar.get_liturgical_season(when)
+    seasonal_plan = calendar.seasonal_plan_for_date(when)
+    day_of_season = calendar.days_into_season(when) if seasonal_plan else None
+    is_lords_day = calendar.is_lords_day(when)
+    lords_day_suggestion = calendar.lords_day_quiet_hours_suggestion(when) if is_lords_day else None
+    announcement = calendar.seasonal_announcement_for_date(when)
+
+    # If there's a seasonal plan, include its metadata
+    plan_meta = None
+    if seasonal_plan:
+        try:
+            plan = plans.find(seasonal_plan)
+            plan_meta = {"id": plan["id"], "name": plan["name"], "days": plan["days"], "blurb": plan["blurb"]}
+        except plans.PlanError:
+            pass
+
+    return {
+        "date": when.isoformat(),
+        "season": season_name,
+        "season_name": season_name.replace("_", " ").title(),
+        "seasonal_plan": seasonal_plan,
+        "plan": plan_meta,
+        "day_of_season": day_of_season,
+        "is_lords_day": is_lords_day,
+        "lords_day_suggestion": lords_day_suggestion,
+        "announcement": announcement,
+    }
+
+
+@app.get("/season/plan")
+def season_plan(
+    day: str | None = Query(default=None, description="ISO date; defaults to today"),
+    session: Session = Depends(get_session),
+):
+    """The seasonal reading plan for today, if in Advent or Lent.
+
+    Returns the plan's day readings with progress info, or 404 if not in a
+    seasonal plan period.
+    """
+    when = _parse_day(day) or date.today()
+    seasonal_plan = calendar.seasonal_plan_for_date(when)
+    if not seasonal_plan:
+        raise HTTPException(status_code=404, detail="No seasonal plan for this date.")
+
+    day_of_season = calendar.days_into_season(when)
+    if not day_of_season or day_of_season < 1:
+        raise HTTPException(status_code=404, detail="Seasonal plan day not determined.")
+
+    try:
+        readings = plans.day_readings(seasonal_plan, day_of_season)
+    except plans.PlanError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    plan = plans.find(seasonal_plan)
+    return {
+        "plan_id": seasonal_plan,
+        "plan_name": plan["name"],
+        "day": day_of_season,
+        "total_days": plan["days"],
+        "readings": readings,
+        "date": when.isoformat(),
+        "season": calendar.get_liturgical_season(when),
+    }
+
+
+@app.get("/lords-day")
+def lords_day(
+    day: str | None = Query(default=None, description="ISO date; defaults to today"),
+):
+    """Lord's Day (Sunday) quiet-hours suggestion.
+
+    Returns a suggestion for worship and rest windows on Sundays, with a
+    Scripture focus. Returns 404 for non-Sunday dates.
+    """
+    when = _parse_day(day) or date.today()
+    suggestion = calendar.lords_day_quiet_hours_suggestion(when)
+    if not suggestion:
+        raise HTTPException(status_code=404, detail="Not a Lord's Day (Sunday).")
+    return suggestion
 
 
 # reading state
