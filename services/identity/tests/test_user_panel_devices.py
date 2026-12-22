@@ -613,7 +613,12 @@ def test_internal_owned_devices_lists_a_persons_phones_and_tablets(client: TestC
 
 def test_internal_device_registered(client: TestClient, session: Session):
     client.post(REGISTER, json=_phone_payload(device_key="phone-abc12345"))
-    assert client.get("/api/internal/device-registered/phone-abc12345").json() == {"registered": True, "owner": "sam"}
+    assert client.get("/api/internal/device-registered/phone-abc12345").json() == {
+        "registered": True,
+        "owner": "sam",
+        "build_channel": "stable",
+        "kind": "phone",
+    }
     assert client.get("/api/internal/device-registered/never-seen-key-01").json()["registered"] is False
 
 
