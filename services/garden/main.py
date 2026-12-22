@@ -104,6 +104,9 @@ from services.garden.models import (
     SeedPacketOut,
     SeedPriceCheckIn,
     SeedReviewIn,
+    SeedStart,
+    SeedStartIn,
+    SeedStartOut,
     ValveRun,
     ValveRunIn,
     utcnow,
@@ -135,6 +138,20 @@ from services.garden.weather_care import (
     handle_weather_webhook,
     pause_watering,
     weather_poller,
+)
+from services.garden.seed_advisor import (
+    SOWING_METHODS,
+    STAGE_ORDER,
+    create_seed_start,
+    update_seed_start,
+    advance_seed_start_stage,
+    promote_seed_start_to_plant,
+    seed_start_to_out,
+    get_advisor_summary,
+    compute_germination_stats,
+    get_sow_now_suggestions,
+    get_sow_next_suggestions,
+    get_new_cultivar_recommendations,
 )
 from services.shared.info_endpoint import info_router
 
@@ -4892,6 +4909,269 @@ def internal_garden_journal_query(
         "results": list(matched.values()),
         "index_size": len(index),
     }
+
+
+# --- Planted Seed/Seedling Batch Tracker (seed_starts) ---
+
+
+@app.get("/seed-starts")
+def list_seed_starts(
+    request: Request,
+    seed_packet_id: str | None = None,
+    location_id: str | None = None,
+    stage: str | None = None,
+    session: Session = Depends(get_session),
+):
+    """List seed start batches with optional filters."""
+    _user(request)
+    query = select(SeedStart)
+    if seed_packet_id:
+        query = query.where(SeedStart.seed_packet_id == seed_packet_id)
+    if location_id:
+        query = query.where(SeedStart.location_id == location_id)
+    if stage:
+        query = query.where(SeedStart.stage == stage)
+    rows = session.exec(query.order_by(SeedStart.sowed_date.desc(), SeedStart.created_at.desc())).all()
+    return {"seed_starts": [seed_start_to_out(r, session) for r in rows], "count": len(rows)}
+
+
+@app.post("/seed-starts", status_code=201)
+def create_seed_start_endpoint(
+    body: SeedStartIn,
+    request: Request,
+    session: Session = Depends(get_session),
+):
+    """Create a new seed start batch."""
+    _require_admin_or_adult(request)
+    if not body.sowed_date:
+        raise HTTPException(status_code=422, detail="sowed_date is required")
+    if not body.method or body.method not in SOWING_METHODS:
+        raise HTTPException(status_code=422, detail=f"method must be one of: {', '.join(SOWING_METHODS)}")
+    if not body.seeds_sown or body.seeds_sown < 1:
+        raise HTTPException(status_code=422, detail="seeds_sown must be >= 1")
+
+    # Auto-compute expected germination window from species/seed packet if not provided
+    expected_germ_start = body.expected_germ_start
+    expected_germ_end = body.expected_germ_end
+    if body.seed_packet_id and (not expected_germ_start or not expected_germ_end):
+        packet = session.get(SeedPacket, body.seed_packet_id)
+        if packet:
+            species = _seed().get(packet.species_ref) if _seed().present else None
+            if species:
+                profile = session.get(GardenProfile, "household")
+                spring_frost = profile.last_spring_frost_mmdd if profile else None
+                fall_frost = profile.first_fall_frost_mmdd if profile else None
+                if spring_frost:
+                    from services.garden.planner import planting_milestones
+                    milestones = planting_milestones(species, spring_frost, fall_frost)
+                    for m in milestones:
+                        if "start seeds" in m.get("stage", "").lower() and body.method == "indoor_tray":
+                            expected_germ_start = expected_germ_start or m.get("mmdd")
+                            expected_germ_end = expected_germ_end or m.get("mmdd")
+                            break
+                        if "direct sow" in m.get("stage", "").lower() and body.method in ("direct_sow", "winter_sow"):
+                            expected_germ_start = expected_germ_start or m.get("mmdd")
+                            expected_germ_end = expected_germ_end or m.get("mmdd")
+                            break
+
+    start = create_seed_start(
+        session=session,
+        seed_packet_id=body.seed_packet_id,
+        location_id=body.location_id,
+        sowed_date=body.sowed_date,
+        method=body.method,
+        seeds_sown=body.seeds_sown,
+        medium=body.medium,
+        heat_mat=body.heat_mat or False,
+        grow_light=body.grow_light or False,
+        humidity_dome=body.humidity_dome or False,
+        expected_germ_start=expected_germ_start,
+        expected_germ_end=expected_germ_end,
+        notes=body.notes,
+    )
+    return seed_start_to_out(start, session)
+
+
+@app.get("/seed-starts/{start_id}")
+def get_seed_start(
+    start_id: str,
+    request: Request,
+    session: Session = Depends(get_session),
+):
+    """Get a single seed start batch with germination stats."""
+    _user(request)
+    row = session.get(SeedStart, start_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Seed start not found")
+    return seed_start_to_out(row, session)
+
+
+@app.patch("/seed-starts/{start_id}")
+def patch_seed_start(
+    start_id: str,
+    body: SeedStartIn,
+    request: Request,
+    session: Session = Depends(get_session),
+):
+    """Update a seed start batch (including stage progression)."""
+    _user(request)
+    row = session.get(SeedStart, start_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Seed start not found")
+
+    fields = body.model_dump(exclude_unset=True)
+
+    # Handle stage advancement specially
+    new_stage = fields.pop("stage", None)
+    if new_stage and new_stage != row.stage:
+        if new_stage not in STAGE_ORDER:
+            raise HTTPException(status_code=422, detail=f"Invalid stage: {new_stage}")
+        current_idx = STAGE_ORDER.index(row.stage) if row.stage in STAGE_ORDER else 0
+        new_idx = STAGE_ORDER.index(new_stage)
+        if new_idx < current_idx:
+            raise HTTPException(status_code=422, detail=f"Cannot move backwards from {row.stage} to {new_stage}")
+        row = advance_seed_start_stage(session, start_id, new_stage)
+        if row is None:
+            raise HTTPException(status_code=500, detail="Failed to advance stage")
+
+    # Apply other field updates
+    if fields:
+        for key, value in fields.items():
+            if hasattr(row, key):
+                setattr(row, key, value)
+        row.updated_at = datetime.now(UTC).isoformat()
+        session.add(row)
+        session.commit()
+        session.refresh(row)
+
+    return seed_start_to_out(row, session)
+
+
+@app.post("/seed-starts/{start_id}/advance-stage")
+def advance_seed_start_stage_endpoint(
+    start_id: str,
+    request: Request,
+    stage: str = Query(..., description="New stage: germinating, sprouted, true_leaves, potted_up, hardening_off, transplanted, failed"),
+    session: Session = Depends(get_session),
+):
+    """Advance a seed start to the next stage with automatic date stamping."""
+    _user(request)
+    if stage not in STAGE_ORDER:
+        raise HTTPException(status_code=422, detail=f"Invalid stage: {stage}")
+    try:
+        row = advance_seed_start_stage(session, start_id, stage)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    if row is None:
+        raise HTTPException(status_code=404, detail="Seed start not found")
+    return seed_start_to_out(row, session)
+
+
+@app.post("/seed-starts/{start_id}/promote", status_code=201)
+async def promote_seed_start(
+    start_id: str,
+    request: Request,
+    session: Session = Depends(get_session),
+):
+    """Promote a transplanted seed start to a Plant row (one-tap transplant).
+
+    Requires the seed start to be in 'transplanted' stage, or advances it there.
+    Body should contain plant fields (category, species_ref, location_id, etc.).
+    """
+    from services.garden.models import PlantIn
+
+    _require_admin_or_adult(request)
+    try:
+        body = await request.json()
+    except ValueError:
+        raise HTTPException(status_code=422, detail="Invalid JSON body")
+
+    # Validate plant data
+    try:
+        plant_in = PlantIn.model_validate(body)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+
+    # Check seed start exists
+    start = session.get(SeedStart, start_id)
+    if start is None:
+        raise HTTPException(status_code=404, detail="Seed start not found")
+
+    # Promote
+    plant, updated_start = promote_seed_start_to_plant(
+        session=session,
+        start_id=start_id,
+        plant_data=plant_in.model_dump(exclude_unset=True),
+    )
+
+    species = resolve_species(session, plant.species_ref)
+    return {
+        "plant": _plant_out(plant, species, session),
+        "seed_start": seed_start_to_out(updated_start, session),
+    }
+
+
+@app.delete("/seed-starts/{start_id}", status_code=204)
+def delete_seed_start(
+    start_id: str,
+    request: Request,
+    session: Session = Depends(get_session),
+):
+    """Delete a seed start batch."""
+    _user(request)
+    row = session.get(SeedStart, start_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Seed start not found")
+    session.delete(row)
+    session.commit()
+    return JSONResponse(status_code=204, content=None)
+
+
+# --- Zone-Aware Seed Advisor ---
+
+
+@app.get("/seed-advisor/summary")
+def seed_advisor_summary(
+    request: Request,
+    session: Session = Depends(get_session),
+):
+    """Complete advisor summary: Start Now, Sow Next, new cultivar recommendations."""
+    _user(request)
+    return get_advisor_summary(session, _seed())
+
+
+@app.get("/seed-advisor/sow-now")
+def seed_advisor_sow_now(
+    request: Request,
+    limit: int = Query(default=10, ge=1, le=50),
+    session: Session = Depends(get_session),
+):
+    """Seed packets in their optimal sowing window right now."""
+    _user(request)
+    return {"suggestions": get_sow_now_suggestions(session, _seed(), limit=limit)}
+
+
+@app.get("/seed-advisor/sow-next")
+def seed_advisor_sow_next(
+    request: Request,
+    weeks_ahead: int = Query(default=4, ge=1, le=12),
+    limit: int = Query(default=10, ge=1, le=50),
+    session: Session = Depends(get_session),
+):
+    """Seed packets coming into their sowing window soon."""
+    _user(request)
+    return {"suggestions": get_sow_next_suggestions(session, _seed(), weeks_ahead=weeks_ahead, limit=limit)}
+
+
+@app.get("/seed-advisor/new-cultivars")
+def seed_advisor_new_cultivars(
+    request: Request,
+    limit: int = Query(default=10, ge=1, le=50),
+    session: Session = Depends(get_session),
+):
+    """New cultivar recommendations based on zone, flavor prefs, and growing history."""
+    _user(request)
+    return {"recommendations": get_new_cultivar_recommendations(session, _seed(), limit=limit)}
 
 
 # --- Deleting a person, and finding references they left behind --------------

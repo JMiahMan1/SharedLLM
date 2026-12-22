@@ -1,0 +1,796 @@
+"""Tests for seed_starts (planted seed/seedling batch tracker) and seed_advisor."""
+from __future__ import annotations
+
+import json
+from datetime import UTC, date, datetime, timedelta
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlmodel import Session, SQLModel, create_engine, select
+
+from services.config import INTERNAL_SECRET
+from services.garden.main import app
+from services.garden.models import (
+    GardenProfile,
+    Location,
+    Plant,
+    SeedPacket,
+    SeedStart,
+    utcnow,
+)
+from scripts.build_plants_seed import build_seed
+
+ADMIN_HEADERS = {
+    "X-Internal-Secret": INTERNAL_SECRET,
+    "X-User-Id": "mother",
+    "X-User-Role": "mother",
+    "X-Is-Admin": "true",
+    "X-Family-Manage": "true",
+}
+
+
+@pytest.fixture()
+def tmp_seed_path(tmp_path):
+    """Build a temporary botanical seed from the real catalog JSON."""
+    seed_path = tmp_path / "plants-seed.db"
+    build_seed(seed_path)
+    return str(seed_path)
+
+
+@pytest.fixture()
+def db_url(tmp_path):
+    """A temporary garden database URL."""
+    db_path = tmp_path / "garden.db"
+    return f"sqlite:///{db_path}"
+
+
+@pytest.fixture()
+def client(tmp_seed_path, db_url, monkeypatch):
+    """TestClient with the garden service pointed at temp DB and seed."""
+    import services.garden.main as main_module
+    from sqlmodel import SQLModel
+
+    main_module.app.state.engine = None
+    main_module._SEED = None
+
+    monkeypatch.setenv("GARDEN_DATABASE_URL", db_url)
+    monkeypatch.setenv("PLANT_SEED_PATH", tmp_seed_path)
+
+    engine = main_module._engine()
+    SQLModel.metadata.create_all(engine)
+    main_module.app.state.engine = engine
+
+    # Set up household zone and frost dates
+    with Session(engine) as session:
+        profile = GardenProfile(
+            user_id="household",
+            hardiness_zone="7b",
+            last_spring_frost_mmdd="04-15",
+            first_fall_frost_mmdd="10-15",
+        )
+        session.add(profile)
+        session.commit()
+
+    return TestClient(app)
+
+
+def _headers(role="mother", admin=True, family_manage=True):
+    return {
+        "X-Internal-Secret": "test-secret",
+        "X-User-Id": role,
+        "X-User-Role": role,
+        "X-Is-Admin": "true" if admin else "false",
+        "X-Family-Manage": "true" if family_manage else "false",
+    }
+
+
+# --------------------------------------------------------------------------- seed_starts CRUD
+
+
+def test_seed_start_create(client):
+    """Create a seed start batch."""
+    # First create a seed packet
+    resp = client.post(
+        "/seed-packets",
+        headers=ADMIN_HEADERS,
+        json={
+            "cultivar_name": "Brandywine Tomato",
+            "species_ref": "tomato_brandywine",
+            "retailer": "rareseeds.com",
+            "seeds_remaining": 20,
+        },
+    )
+    assert resp.status_code == 201
+    packet_id = resp.json()["id"]
+
+    # Create a location
+    resp = client.post(
+        "/locations",
+        headers=ADMIN_HEADERS,
+        json={"name": "Seed Starting Shelf", "kind": "indoor_room"},
+    )
+    assert resp.status_code == 201
+    loc_id = resp.json()["id"]
+
+    # Create seed start
+    resp = client.post(
+        "/seed-starts",
+        headers=ADMIN_HEADERS,
+        json={
+            "seed_packet_id": packet_id,
+            "location_id": loc_id,
+            "sowed_date": date.today().isoformat(),
+            "method": "indoor_tray",
+            "seeds_sown": 10,
+            "medium": "seed starting mix",
+            "heat_mat": True,
+            "grow_light": True,
+            "humidity_dome": True,
+        },
+    )
+    assert resp.status_code == 201
+    data = resp.json()
+    assert data["seed_packet_id"] == packet_id
+    assert data["location_id"] == loc_id
+    assert data["method"] == "indoor_tray"
+    assert data["seeds_sown"] == 10
+    assert data["heat_mat"] is True
+    assert data["stage"] == "sown"
+    assert "germination_rate_pct" in data
+    assert "actual_germ_days" in data
+
+
+def test_seed_start_create_validation(client):
+    """Test validation on seed start creation."""
+    # Missing required fields
+    resp = client.post(
+        "/seed-starts",
+        headers=ADMIN_HEADERS,
+        json={},
+    )
+    assert resp.status_code == 422
+
+    # Invalid method
+    resp = client.post(
+        "/seed-starts",
+        headers=ADMIN_HEADERS,
+        json={
+            "sowed_date": date.today().isoformat(),
+            "method": "invalid_method",
+            "seeds_sown": 10,
+        },
+    )
+    assert resp.status_code == 422
+
+    # seeds_sown < 1
+    resp = client.post(
+        "/seed-starts",
+        headers=ADMIN_HEADERS,
+        json={
+            "sowed_date": date.today().isoformat(),
+            "method": "indoor_tray",
+            "seeds_sown": 0,
+        },
+    )
+    assert resp.status_code == 422
+
+
+def test_seed_start_list(client):
+    """List seed starts with filters."""
+    # Create a few seed starts
+    resp = client.post(
+        "/seed-packets",
+        headers=ADMIN_HEADERS,
+        json={"cultivar_name": "Tomato A", "species_ref": "tomato_a", "seeds_remaining": 20},
+    )
+    packet1 = resp.json()["id"]
+
+    resp = client.post(
+        "/seed-packets",
+        headers=ADMIN_HEADERS,
+        json={"cultivar_name": "Tomato B", "species_ref": "tomato_b", "seeds_remaining": 20},
+    )
+    packet2 = resp.json()["id"]
+
+    resp = client.post(
+        "/locations",
+        headers=ADMIN_HEADERS,
+        json={"name": "Shelf 1", "kind": "indoor_room"},
+    )
+    loc_id = resp.json()["id"]
+
+    for pid in [packet1, packet2]:
+        client.post(
+            "/seed-starts",
+            headers=ADMIN_HEADERS,
+            json={
+                "seed_packet_id": pid,
+                "location_id": loc_id,
+                "sowed_date": date.today().isoformat(),
+                "method": "indoor_tray",
+                "seeds_sown": 5,
+            },
+        )
+
+    # List all
+    resp = client.get("/seed-starts", headers=ADMIN_HEADERS)
+    assert resp.status_code == 200
+    assert resp.json()["count"] == 2
+
+    # Filter by seed_packet_id
+    resp = client.get("/seed-starts", headers=ADMIN_HEADERS, params={"seed_packet_id": packet1})
+    assert resp.status_code == 200
+    assert resp.json()["count"] == 1
+
+
+def test_seed_start_get(client):
+    """Get a single seed start."""
+    resp = client.post(
+        "/seed-packets",
+        headers=ADMIN_HEADERS,
+        json={"cultivar_name": "Test Tomato", "species_ref": "tomato_test", "seeds_remaining": 20},
+    )
+    packet_id = resp.json()["id"]
+
+    resp = client.post(
+        "/seed-starts",
+        headers=ADMIN_HEADERS,
+        json={
+            "seed_packet_id": packet_id,
+            "sowed_date": date.today().isoformat(),
+            "method": "indoor_tray",
+            "seeds_sown": 8,
+        },
+    )
+    start_id = resp.json()["id"]
+
+    resp = client.get(f"/seed-starts/{start_id}", headers=ADMIN_HEADERS)
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["id"] == start_id
+    assert data["seeds_sown"] == 8
+
+
+def test_seed_start_patch(client):
+    """Patch a seed start (update fields)."""
+    resp = client.post(
+        "/seed-packets",
+        headers=ADMIN_HEADERS,
+        json={"cultivar_name": "Patch Tomato", "species_ref": "tomato_patch", "seeds_remaining": 20},
+    )
+    packet_id = resp.json()["id"]
+
+    resp = client.post(
+        "/seed-starts",
+        headers=ADMIN_HEADERS,
+        json={
+            "seed_packet_id": packet_id,
+            "sowed_date": date.today().isoformat(),
+            "method": "indoor_tray",
+            "seeds_sown": 6,
+            "notes": "original notes",
+        },
+    )
+    start_id = resp.json()["id"]
+
+    # Patch notes
+    resp = client.patch(
+        f"/seed-starts/{start_id}",
+        headers=ADMIN_HEADERS,
+        json={"notes": "updated notes", "medium": "coco coir"},
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["notes"] == "updated notes"
+    assert data["medium"] == "coco coir"
+
+
+def test_seed_start_advance_stage(client):
+    """Advance seed start through stages."""
+    resp = client.post(
+        "/seed-packets",
+        headers=ADMIN_HEADERS,
+        json={"cultivar_name": "Stage Tomato", "species_ref": "tomato_stage", "seeds_remaining": 20},
+    )
+    packet_id = resp.json()["id"]
+
+    resp = client.post(
+        "/seed-starts",
+        headers=ADMIN_HEADERS,
+        json={
+            "seed_packet_id": packet_id,
+            "sowed_date": date.today().isoformat(),
+            "method": "indoor_tray",
+            "seeds_sown": 10,
+        },
+    )
+    start_id = resp.json()["id"]
+
+    # Advance to germinating
+    resp = client.post(
+        f"/seed-starts/{start_id}/advance-stage",
+        headers=ADMIN_HEADERS,
+        params={"stage": "germinating"},
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["stage"] == "germinating"
+    assert data["first_sprout_date"] is not None
+
+    # Advance to sprouted
+    resp = client.post(
+        f"/seed-starts/{start_id}/advance-stage",
+        headers=ADMIN_HEADERS,
+        params={"stage": "sprouted"},
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["stage"] == "sprouted"
+
+    # Advance to true_leaves
+    resp = client.post(
+        f"/seed-starts/{start_id}/advance-stage",
+        headers=ADMIN_HEADERS,
+        params={"stage": "true_leaves"},
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["stage"] == "true_leaves"
+
+    # Advance to potted_up
+    resp = client.post(
+        f"/seed-starts/{start_id}/advance-stage",
+        headers=ADMIN_HEADERS,
+        params={"stage": "potted_up"},
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["stage"] == "potted_up"
+    assert data["potted_up_date"] is not None
+
+    # Advance to hardening_off
+    resp = client.post(
+        f"/seed-starts/{start_id}/advance-stage",
+        headers=ADMIN_HEADERS,
+        params={"stage": "hardening_off"},
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["stage"] == "hardening_off"
+    assert data["harden_off_start"] is not None
+
+    # Advance to transplanted
+    resp = client.post(
+        f"/seed-starts/{start_id}/advance-stage",
+        headers=ADMIN_HEADERS,
+        params={"stage": "transplanted"},
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["stage"] == "transplanted"
+    assert data["transplanted_date"] is not None
+
+
+def test_seed_start_advance_stage_backwards_fails(client):
+    """Cannot move backwards in stages."""
+    resp = client.post(
+        "/seed-packets",
+        headers=ADMIN_HEADERS,
+        json={"cultivar_name": "Backwards Tomato", "species_ref": "tomato_back", "seeds_remaining": 20},
+    )
+    packet_id = resp.json()["id"]
+
+    resp = client.post(
+        "/seed-starts",
+        headers=ADMIN_HEADERS,
+        json={
+            "seed_packet_id": packet_id,
+            "sowed_date": date.today().isoformat(),
+            "method": "indoor_tray",
+            "seeds_sown": 10,
+        },
+    )
+    start_id = resp.json()["id"]
+
+    # Advance to sprouted
+    client.post(
+        f"/seed-starts/{start_id}/advance-stage",
+        headers=ADMIN_HEADERS,
+        params={"stage": "sprouted"},
+    )
+
+    # Try to go back to germinating
+    resp = client.post(
+        f"/seed-starts/{start_id}/advance-stage",
+        headers=ADMIN_HEADERS,
+        params={"stage": "germinating"},
+    )
+    assert resp.status_code == 422
+
+
+def test_seed_start_promote_to_plant(client):
+    """Promote a transplanted seed start to a Plant."""
+    resp = client.post(
+        "/seed-packets",
+        headers=ADMIN_HEADERS,
+        json={"cultivar_name": "Promote Tomato", "species_ref": "tomato_promote", "seeds_remaining": 20},
+    )
+    packet_id = resp.json()["id"]
+
+    resp = client.post(
+        "/locations",
+        headers=ADMIN_HEADERS,
+        json={"name": "Garden Bed 1", "kind": "raised_bed"},
+    )
+    bed_id = resp.json()["id"]
+
+    resp = client.post(
+        "/seed-starts",
+        headers=ADMIN_HEADERS,
+        json={
+            "seed_packet_id": packet_id,
+            "location_id": bed_id,
+            "sowed_date": (date.today() - timedelta(days=60)).isoformat(),
+            "method": "indoor_tray",
+            "seeds_sown": 5,
+        },
+    )
+    start_id = resp.json()["id"]
+
+    # Advance to transplanted
+    for stage in ["germinating", "sprouted", "true_leaves", "potted_up", "hardening_off", "transplanted"]:
+        client.post(
+            f"/seed-starts/{start_id}/advance-stage",
+            headers=ADMIN_HEADERS,
+            params={"stage": stage},
+        )
+
+    # Promote to plant
+    resp = client.post(
+        f"/seed-starts/{start_id}/promote",
+        headers=ADMIN_HEADERS,
+        json={
+            "category": "vegetable",
+            "species_ref": "tomato_promote",
+            "location_id": bed_id,
+            "nickname": "Brandywine #1",
+            "quantity": 3,
+        },
+    )
+    assert resp.status_code == 201
+    data = resp.json()
+    assert "plant" in data
+    assert "seed_start" in data
+    assert data["plant"]["nickname"] == "Brandywine #1"
+    assert data["plant"]["species_ref"] == "tomato_promote"
+    assert data["plant"]["location_id"] == bed_id
+    assert data["seed_start"]["plant_id"] == data["plant"]["id"]
+    assert data["seed_start"]["stage"] == "transplanted"
+
+    # Verify seed packet seeds_remaining was decremented
+    resp = client.get(f"/seed-packets/{packet_id}", headers=ADMIN_HEADERS)
+    assert resp.status_code == 200
+    assert resp.json()["seeds_remaining"] == 15  # 20 - 5
+
+
+def test_seed_start_delete(client):
+    """Delete a seed start."""
+    resp = client.post(
+        "/seed-packets",
+        headers=ADMIN_HEADERS,
+        json={"cultivar_name": "Delete Tomato", "species_ref": "tomato_del", "seeds_remaining": 20},
+    )
+    packet_id = resp.json()["id"]
+
+    resp = client.post(
+        "/seed-starts",
+        headers=ADMIN_HEADERS,
+        json={
+            "seed_packet_id": packet_id,
+            "sowed_date": date.today().isoformat(),
+            "method": "indoor_tray",
+            "seeds_sown": 5,
+        },
+    )
+    start_id = resp.json()["id"]
+
+    resp = client.delete(f"/seed-starts/{start_id}", headers=ADMIN_HEADERS)
+    assert resp.status_code == 204
+
+    resp = client.get(f"/seed-starts/{start_id}", headers=ADMIN_HEADERS)
+    assert resp.status_code == 404
+
+
+# --------------------------------------------------------------------------- seed_advisor
+
+
+def test_seed_advisor_summary(client):
+    """Get complete advisor summary."""
+    # Create some seed packets
+    client.post(
+        "/seed-packets",
+        headers=ADMIN_HEADERS,
+        json={
+            "cultivar_name": "Early Girl Tomato",
+            "species_ref": "tomato_early_girl",
+            "retailer": "rareseeds.com",
+            "seeds_remaining": 20,
+            "days_to_maturity": 55,
+        },
+    )
+
+    resp = client.get("/seed-advisor/summary", headers=ADMIN_HEADERS)
+    assert resp.status_code == 200
+    data = resp.json()
+    assert "household_zone" in data
+    assert data["household_zone"] == "7b"
+    assert "last_spring_frost_mmdd" in data
+    assert "first_fall_frost_mmdd" in data
+    assert "sow_now" in data
+    assert "sow_next" in data
+    assert "new_cultivar_recommendations" in data
+    assert "active_starts_by_stage" in data
+    assert "zone_configured" in data
+    assert data["zone_configured"] is True
+
+
+def test_seed_advisor_sow_now(client):
+    """Get 'Start Now' suggestions."""
+    # Create a seed packet for a crop that should be sowed now (indoor_tray in zone 7b, April)
+    client.post(
+        "/seed-packets",
+        headers=ADMIN_HEADERS,
+        json={
+            "cultivar_name": "Test Pepper",
+            "species_ref": "pepper_test",
+            "retailer": "rareseeds.com",
+            "seeds_remaining": 20,
+            "days_to_maturity": 70,
+        },
+    )
+
+    resp = client.get("/seed-advisor/sow-now", headers=ADMIN_HEADERS)
+    assert resp.status_code == 200
+    data = resp.json()
+    assert "suggestions" in data
+    # In zone 7b with spring frost 04-15, peppers need indoor start ~8-10 weeks before
+    # If today is around that window, we should get suggestions
+
+
+def test_seed_advisor_sow_next(client):
+    """Get 'Sow Next' suggestions."""
+    client.post(
+        "/seed-packets",
+        headers=ADMIN_HEADERS,
+        json={
+            "cultivar_name": "Next Crop",
+            "species_ref": "crop_next",
+            "retailer": "rareseeds.com",
+            "seeds_remaining": 20,
+            "days_to_maturity": 60,
+        },
+    )
+
+    resp = client.get("/seed-advisor/sow-next", headers=ADMIN_HEADERS, params={"weeks_ahead": 4})
+    assert resp.status_code == 200
+    data = resp.json()
+    assert "suggestions" in data
+
+
+def test_seed_advisor_new_cultivars(client):
+    """Get new cultivar recommendations."""
+    resp = client.get("/seed-advisor/new-cultivars", headers=ADMIN_HEADERS)
+    assert resp.status_code == 200
+    data = resp.json()
+    assert "recommendations" in data
+    assert isinstance(data["recommendations"], list)
+
+
+def test_seed_advisor_without_zone(client, monkeypatch):
+    """Advisor degrades gracefully without zone configured."""
+    import services.garden.main as main_module
+    from sqlmodel import Session
+
+    # Clear the profile zone
+    engine = main_module._engine()
+    with Session(engine) as session:
+        profile = session.get(GardenProfile, "household")
+        if profile:
+            profile.hardiness_zone = None
+            profile.last_spring_frost_mmdd = None
+            profile.first_fall_frost_mmdd = None
+            session.add(profile)
+            session.commit()
+
+    resp = client.get("/seed-advisor/summary", headers=ADMIN_HEADERS)
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["zone_configured"] is False
+    assert data["sow_now"] == []
+    assert data["sow_next"] == []
+
+
+def test_germination_stats_computation(client):
+    """Test germination statistics are computed correctly."""
+    resp = client.post(
+        "/seed-packets",
+        headers=ADMIN_HEADERS,
+        json={
+            "cultivar_name": "Stats Tomato",
+            "species_ref": "tomato_stats",
+            "retailer": "rareseeds.com",
+            "seeds_remaining": 20,
+            "germ_days_min": 5,
+            "germ_days_max": 10,
+        },
+    )
+    packet_id = resp.json()["id"]
+
+    sowed = (date.today() - timedelta(days=7)).isoformat()
+    resp = client.post(
+        "/seed-starts",
+        headers=ADMIN_HEADERS,
+        json={
+            "seed_packet_id": packet_id,
+            "sowed_date": sowed,
+            "method": "indoor_tray",
+            "seeds_sown": 20,
+            "expected_germ_start": (date.today() - timedelta(days=5)).isoformat(),
+            "expected_germ_end": date.today().isoformat(),
+        },
+    )
+    start_id = resp.json()["id"]
+
+    # Update with actual germination data
+    resp = client.patch(
+        f"/seed-starts/{start_id}",
+        headers=ADMIN_HEADERS,
+        json={"sprouted_count": 15, "first_sprout_date": (date.today() - timedelta(days=5)).isoformat()},
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    # 15/20 = 75%
+    assert data["germination_rate_pct"] == 75.0
+    # Actual germ days: (today - 5) - (today - 7) = 2 days
+    assert data["actual_germ_days"] == 2
+    # Expected germ days from start row's expected_germ_start
+    assert data["expected_germ_days_min"] == 2
+    assert data["expected_germ_days_max"] == 7
+
+    # Test fallback to packet germ_days when start row doesn't have expected_germ_start
+    resp2 = client.post(
+        "/seed-starts",
+        headers=ADMIN_HEADERS,
+        json={
+            "seed_packet_id": packet_id,
+            "sowed_date": (date.today() - timedelta(days=7)).isoformat(),
+            "method": "indoor_tray",
+            "seeds_sown": 20,
+            # No expected_germ_start/end on start row
+        },
+    )
+    start_id2 = resp2.json()["id"]
+    resp2 = client.patch(
+        f"/seed-starts/{start_id2}",
+        headers=ADMIN_HEADERS,
+        json={"sprouted_count": 10, "first_sprout_date": (date.today() - timedelta(days=5)).isoformat()},
+    )
+    assert resp2.status_code == 200
+    data2 = resp2.json()
+    # Should fall back to packet's germ_days_min/max
+    assert data2["expected_germ_days_min"] == 5
+    assert data2["expected_germ_days_max"] == 10
+
+
+def test_seed_start_stage_progression_dates(client):
+    """Test that stage progression auto-stamps dates."""
+    resp = client.post(
+        "/seed-packets",
+        headers=ADMIN_HEADERS,
+        json={"cultivar_name": "Date Tomato", "species_ref": "tomato_date", "seeds_remaining": 20},
+    )
+    packet_id = resp.json()["id"]
+
+    resp = client.post(
+        "/seed-starts",
+        headers=ADMIN_HEADERS,
+        json={
+            "seed_packet_id": packet_id,
+            "sowed_date": (date.today() - timedelta(days=14)).isoformat(),
+            "method": "indoor_tray",
+            "seeds_sown": 10,
+        },
+    )
+    start_id = resp.json()["id"]
+
+    # Advance through stages
+    client.post(f"/seed-starts/{start_id}/advance-stage", headers=ADMIN_HEADERS, params={"stage": "germinating"})
+    client.post(f"/seed-starts/{start_id}/advance-stage", headers=ADMIN_HEADERS, params={"stage": "sprouted"})
+    client.post(f"/seed-starts/{start_id}/advance-stage", headers=ADMIN_HEADERS, params={"stage": "potted_up"})
+    client.post(f"/seed-starts/{start_id}/advance-stage", headers=ADMIN_HEADERS, params={"stage": "hardening_off"})
+    resp = client.post(f"/seed-starts/{start_id}/advance-stage", headers=ADMIN_HEADERS, params={"stage": "transplanted"})
+
+    data = resp.json()
+    assert data["first_sprout_date"] is not None
+    assert data["potted_up_date"] is not None
+    assert data["harden_off_start"] is not None
+    assert data["transplanted_date"] is not None
+
+
+# --------------------------------------------------------------------------- permissions
+
+
+def test_seed_start_create_forbidden_for_kid(client):
+    """Kids cannot create seed starts."""
+    resp = client.post(
+        "/seed-packets",
+        headers=ADMIN_HEADERS,
+        json={"cultivar_name": "Kid Tomato", "species_ref": "tomato_kid", "seeds_remaining": 20},
+    )
+    packet_id = resp.json()["id"]
+
+    resp = client.post(
+        "/seed-starts",
+        headers=_headers("child", admin=False),
+        json={
+            "seed_packet_id": packet_id,
+            "sowed_date": date.today().isoformat(),
+            "method": "indoor_tray",
+            "seeds_sown": 5,
+        },
+    )
+    assert resp.status_code == 403
+
+
+def test_seed_start_promote_forbidden_for_kid(client):
+    """Kids cannot promote seed starts to plants."""
+    resp = client.post(
+        "/seed-packets",
+        headers=ADMIN_HEADERS,
+        json={"cultivar_name": "Promote Kid Tomato", "species_ref": "tomato_promote_kid", "seeds_remaining": 20},
+    )
+    packet_id = resp.json()["id"]
+
+    resp = client.post(
+        "/locations",
+        headers=ADMIN_HEADERS,
+        json={"name": "Kid Bed", "kind": "raised_bed"},
+    )
+    bed_id = resp.json()["id"]
+
+    resp = client.post(
+        "/seed-starts",
+        headers=ADMIN_HEADERS,
+        json={
+            "seed_packet_id": packet_id,
+            "location_id": bed_id,
+            "sowed_date": (date.today() - timedelta(days=60)).isoformat(),
+            "method": "indoor_tray",
+            "seeds_sown": 5,
+        },
+    )
+    start_id = resp.json()["id"]
+
+    # Advance to transplanted
+    for stage in ["germinating", "sprouted", "true_leaves", "potted_up", "hardening_off", "transplanted"]:
+        client.post(
+            f"/seed-starts/{start_id}/advance-stage",
+            headers=ADMIN_HEADERS,
+            params={"stage": stage},
+        )
+
+    # Try to promote as kid
+    resp = client.post(
+        f"/seed-starts/{start_id}/promote",
+        headers=_headers("child", admin=False),
+        json={
+            "category": "vegetable",
+            "species_ref": "tomato_promote_kid",
+            "location_id": bed_id,
+        },
+    )
+    assert resp.status_code == 403
+
+
+if __name__ == "__main__":
+    pytest.main([__file__, "-v"])
