@@ -475,3 +475,243 @@ def test_herbal_catalog_needs_auth(client):
 def test_herbal_remedies_suggest_needs_auth(client):
     assert client.get("/herbal/remedies/suggest").status_code == 403
 
+
+# --------------------------------------------------------------------------- input validation edge cases
+
+
+def test_herbal_batches_create_rejects_zero_qty_initial(client):
+    resp = client.post(
+        "/herbal-batches",
+        headers=ADMIN_HEADERS,
+        json={
+            "herb_key": "chamomile",
+            "label": "Chamomile tea",
+            "method": "tea",
+            "qty_initial": 0,
+            "unit": "cups",
+        },
+    )
+    assert resp.status_code == 400
+    assert "qty_initial must be positive" in resp.json()["detail"]
+
+
+def test_herbal_batches_create_rejects_negative_qty(client):
+    resp = client.post(
+        "/herbal-batches",
+        headers=ADMIN_HEADERS,
+        json={
+            "herb_key": "chamomile",
+            "label": "Chamomile tea",
+            "method": "tea",
+            "qty_initial": -1,
+            "unit": "cups",
+        },
+    )
+    assert resp.status_code == 422  # Pydantic model validation
+
+
+def test_herbal_batches_create_rejects_huge_qty(client):
+    resp = client.post(
+        "/herbal-batches",
+        headers=ADMIN_HEADERS,
+        json={
+            "herb_key": "chamomile",
+            "label": "Chamomile tea",
+            "method": "tea",
+            "qty_initial": 2_000_000,
+            "unit": "cups",
+        },
+    )
+    assert resp.status_code == 400
+    assert "qty_initial exceeds maximum allowed" in resp.json()["detail"]
+
+
+def test_herbal_batches_create_rejects_missing_label(client):
+    resp = client.post(
+        "/herbal-batches",
+        headers=ADMIN_HEADERS,
+        json={
+            "herb_key": "chamomile",
+            "method": "tea",
+            "qty_initial": 10,
+            "unit": "cups",
+        },
+    )
+    assert resp.status_code == 422  # Pydantic model validation
+
+
+def test_herbal_batches_create_rejects_missing_unit(client):
+    resp = client.post(
+        "/herbal-batches",
+        headers=ADMIN_HEADERS,
+        json={
+            "herb_key": "chamomile",
+            "label": "Chamomile tea",
+            "method": "tea",
+            "qty_initial": 10,
+        },
+    )
+    assert resp.status_code == 422  # Pydantic model validation
+
+
+def test_herbal_batches_create_rejects_unknown_method(client):
+    resp = client.post(
+        "/herbal-batches",
+        headers=ADMIN_HEADERS,
+        json={
+            "herb_key": "chamomile",
+            "label": "Chamomile tea",
+            "method": "invalid_method",
+            "qty_initial": 10,
+            "unit": "cups",
+        },
+    )
+    assert resp.status_code == 400
+    assert "Invalid method" in resp.json()["detail"]
+
+
+def test_herbal_batches_create_rejects_very_long_label(client):
+    resp = client.post(
+        "/herbal-batches",
+        headers=ADMIN_HEADERS,
+        json={
+            "herb_key": "chamomile",
+            "label": "x" * 121,
+            "method": "tea",
+            "qty_initial": 10,
+            "unit": "cups",
+        },
+    )
+    assert resp.status_code == 422  # Pydantic model validation (max_length)
+
+
+def test_herbal_batches_create_rejects_very_long_unit(client):
+    resp = client.post(
+        "/herbal-batches",
+        headers=ADMIN_HEADERS,
+        json={
+            "herb_key": "chamomile",
+            "label": "Chamomile tea",
+            "method": "tea",
+            "qty_initial": 10,
+            "unit": "x" * 33,
+        },
+    )
+    assert resp.status_code == 422  # Pydantic model validation (max_length)
+
+
+def test_herbal_batches_create_rejects_very_long_storage_location(client):
+    resp = client.post(
+        "/herbal-batches",
+        headers=ADMIN_HEADERS,
+        json={
+            "herb_key": "chamomile",
+            "label": "Chamomile tea",
+            "method": "tea",
+            "qty_initial": 10,
+            "unit": "cups",
+            "storage_location": "x" * 121,
+        },
+    )
+    assert resp.status_code == 422  # Pydantic model validation (max_length)
+
+
+def test_herbal_batches_create_rejects_very_long_notes(client):
+    resp = client.post(
+        "/herbal-batches",
+        headers=ADMIN_HEADERS,
+        json={
+            "herb_key": "chamomile",
+            "label": "Chamomile tea",
+            "method": "tea",
+            "qty_initial": 10,
+            "unit": "cups",
+            "notes": "x" * 1001,
+        },
+    )
+    assert resp.status_code == 422  # Pydantic model validation (max_length)
+
+
+def test_herbal_batches_patch_rejects_negative_qty_remaining(client):
+    create_resp = client.post(
+        "/herbal-batches",
+        headers=ADMIN_HEADERS,
+        json={"herb_key": "chamomile", "label": "Chamomile tea", "method": "tea", "qty_initial": 10, "unit": "cups"},
+    )
+    batch_id = create_resp.json()["id"]
+
+    resp = client.patch(
+        f"/herbal-batches/{batch_id}",
+        headers=ADMIN_HEADERS,
+        json={"qty_remaining": -1},
+    )
+    assert resp.status_code == 422  # Pydantic model validation
+
+
+def test_herbal_batches_patch_rejects_unknown_method(client):
+    create_resp = client.post(
+        "/herbal-batches",
+        headers=ADMIN_HEADERS,
+        json={"herb_key": "chamomile", "label": "Chamomile tea", "method": "tea", "qty_initial": 10, "unit": "cups"},
+    )
+    batch_id = create_resp.json()["id"]
+
+    resp = client.patch(
+        f"/herbal-batches/{batch_id}",
+        headers=ADMIN_HEADERS,
+        json={"method": "invalid_method"},
+    )
+    assert resp.status_code == 400
+    assert "Invalid method" in resp.json()["detail"]
+
+
+def test_herbal_batches_use_rejects_negative_qty_used(client):
+    create_resp = client.post(
+        "/herbal-batches",
+        headers=ADMIN_HEADERS,
+        json={"herb_key": "chamomile", "label": "Chamomile tea", "method": "tea", "qty_initial": 10, "qty_remaining": 10, "unit": "cups"},
+    )
+    batch_id = create_resp.json()["id"]
+
+    resp = client.post(
+        f"/herbal-batches/{batch_id}/use",
+        headers=KID_HEADERS,
+        json={"qty_used": -1},
+    )
+    assert resp.status_code == 422  # Pydantic model validation
+
+
+def test_herbal_batches_use_rejects_huge_qty_used(client):
+    create_resp = client.post(
+        "/herbal-batches",
+        headers=ADMIN_HEADERS,
+        json={"herb_key": "chamomile", "label": "Chamomile tea", "method": "tea", "qty_initial": 10, "qty_remaining": 10, "unit": "cups"},
+    )
+    batch_id = create_resp.json()["id"]
+
+    resp = client.post(
+        f"/herbal-batches/{batch_id}/use",
+        headers=KID_HEADERS,
+        json={"qty_used": 2_000_000},
+    )
+    assert resp.status_code == 400
+    assert "qty_used exceeds maximum allowed" in resp.json()["detail"]
+
+
+def test_herbal_batches_use_allows_zero_qty_used(client):
+    create_resp = client.post(
+        "/herbal-batches",
+        headers=ADMIN_HEADERS,
+        json={"herb_key": "chamomile", "label": "Chamomile tea", "method": "tea", "qty_initial": 10, "qty_remaining": 10, "unit": "cups"},
+    )
+    batch_id = create_resp.json()["id"]
+
+    resp = client.post(
+        f"/herbal-batches/{batch_id}/use",
+        headers=KID_HEADERS,
+        json={"qty_used": 0},
+    )
+    assert resp.status_code == 200
+    assert resp.json()["qty_used"] == 0
+    assert resp.json()["qty_remaining"] == 10
+

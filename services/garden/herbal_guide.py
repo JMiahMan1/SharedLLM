@@ -37,6 +37,7 @@ from pathlib import Path
 
 from sqlmodel import Session, select
 
+from services.garden import clock
 from services.garden.models import (
     HerbalBatch,
     HerbalBatchIn,  # noqa: F401 - re-exported for public API
@@ -66,13 +67,15 @@ APPROACHING_DAYS = 14
 
 
 def _today_mmdd() -> tuple[int, int]:
-    """Today's month and day as (mm, dd)."""
-    return (date.today().month, date.today().day)
+    """Today's month and day as (mm, dd) in the household timezone."""
+    today = clock.today()
+    return (today.month, today.day)
 
 
 def _mmdd_to_dayofyear(mm: int, dd: int) -> int:
-    """Convert a month/day pair to day-of-year (1-366)."""
-    return date(date.today().year, mm, dd).timetuple().tm_yday
+    """Convert a month/day pair to day-of-year (1-366) using the household's current year."""
+    today = clock.today()
+    return date(today.year, mm, dd).timetuple().tm_yday
 
 
 def _parse_mmdd(value: str | None) -> tuple[int, int] | None:
@@ -92,11 +95,11 @@ def _parse_mmdd(value: str | None) -> tuple[int, int] | None:
 
 
 def _day_distance(start_mmdd: tuple[int, int]) -> int:
-    """Days from today to the given month/day this year.
+    """Days from today to the given month/day this year (household timezone).
 
     Negative means the date has already passed this year.
     """
-    today = date.today()
+    today = clock.today()
     try:
         target = date(today.year, start_mmdd[0], start_mmdd[1])
     except ValueError:
