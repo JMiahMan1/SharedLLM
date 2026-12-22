@@ -39,6 +39,26 @@ public class SendspinProtocolTest {
     }
 
     @Test
+    public void goodbyeAnnouncesTheRestartReasonUsedForAppHandBack() throws Exception {
+        // When the app reopens, the native player says goodbye(reason=restart) so
+        // Music Assistant frees the slot for the returning web player.
+        JSONObject bye = SendspinProtocol.goodbye("restart");
+        assertEquals("client/goodbye", bye.getString("type"));
+        assertEquals("restart", bye.getJSONObject("payload").getString("reason"));
+    }
+
+    @Test
+    public void helloAnnouncesControllerAndMetadataRolesForHandoffControl() throws Exception {
+        JSONObject hello = SendspinProtocol.hello("4024", "Alex's Web Player (Mobile)", "Google", "17");
+        org.json.JSONArray roles = hello.getJSONObject("payload").getJSONArray("supported_roles");
+        java.util.HashSet<String> roleSet = new java.util.HashSet<>();
+        for (int i = 0; i < roles.length(); i++) roleSet.add(roles.getString(i));
+        assertTrue(roleSet.contains("player@v1"));
+        assertTrue(roleSet.contains("controller@v1"));
+        assertTrue(roleSet.contains("metadata@v1"));
+    }
+
+    @Test
     public void anAudioChunkCarriesItsServerTimeAndSamples() {
         byte[] msg = {4, 0, 0, 0, 0, 0, 0, 0x01, 0x02, 9, 8, 7, 6};
         SendspinProtocol.Chunk c = SendspinProtocol.parseChunk(msg);
