@@ -4950,29 +4950,35 @@ def create_seed_start_endpoint(
     if not body.seeds_sown or body.seeds_sown < 1:
         raise HTTPException(status_code=422, detail="seeds_sown must be >= 1")
 
-    # Auto-compute expected germination window from species/seed packet if not provided
+    # Auto-compute expected germination window from seed packet or species if not provided
+    # expected_germ_start/end are ISO dates (YYYY-MM-DD) = sowed_date + germ_days range
     expected_germ_start = body.expected_germ_start
     expected_germ_end = body.expected_germ_end
     if body.seed_packet_id and (not expected_germ_start or not expected_germ_end):
         packet = session.get(SeedPacket, body.seed_packet_id)
         if packet:
-            species = _seed().get(packet.species_ref) if _seed().present else None
-            if species:
-                profile = session.get(GardenProfile, "household")
-                spring_frost = profile.last_spring_frost_mmdd if profile else None
-                fall_frost = profile.first_fall_frost_mmdd if profile else None
-                if spring_frost:
-                    from services.garden.planner import planting_milestones
-                    milestones = planting_milestones(species, spring_frost, fall_frost)
-                    for m in milestones:
-                        if "start seeds" in m.get("stage", "").lower() and body.method == "indoor_tray":
-                            expected_germ_start = expected_germ_start or m.get("mmdd")
-                            expected_germ_end = expected_germ_end or m.get("mmdd")
-                            break
-                        if "direct sow" in m.get("stage", "").lower() and body.method in ("direct_sow", "winter_sow"):
-                            expected_germ_start = expected_germ_start or m.get("mmdd")
-                            expected_germ_end = expected_germ_end or m.get("mmdd")
-                            break
+            # Use packet's germ_days_min/max first
+            germ_min = packet.germ_days_min
+            germ_max = packet.germ_days_max
+            # Fall back to species data if packet doesn't have it
+            if (germ_min is None or germ_max is None) and _seed().present:
+                species = _seed().get(packet.species_ref)
+                if species:
+                    germ_min = germ_min or species.get("germ_days_min")
+                    germ_max = germ_max or species.get("germ_days_max")
+            # Compute ISO dates from sowed_date + germ_days range
+            if germ_min is not None:
+                try:
+                    sowed = datetime.strptime(body.sowed_date[:10], "%Y-%m-%d").date()
+                    expected_germ_start = expected_germ_start or (sowed + timedelta(days=germ_min)).isoformat()
+                except (ValueError, TypeError):
+                    pass
+            if germ_max is not None:
+                try:
+                    sowed = datetime.strptime(body.sowed_date[:10], "%Y-%m-%d").date()
+                    expected_germ_end = expected_germ_end or (sowed + timedelta(days=germ_max)).isoformat()
+                except (ValueError, TypeError):
+                    pass
 
     start = create_seed_start(
         session=session,
@@ -5014,12 +5020,32 @@ def patch_seed_start(
     session: Session = Depends(get_session),
 ):
     """Update a seed start batch (including stage progression)."""
-    _user(request)
+    _require_admin_or_adult(request)
     row = session.get(SeedStart, start_id)
     if row is None:
         raise HTTPException(status_code=404, detail="Seed start not found")
 
     fields = body.model_dump(exclude_unset=True)
+
+    # Validate required columns are not null when provided
+    if "sowed_date" in fields and not fields["sowed_date"]:
+        raise HTTPException(status_code=422, detail="sowed_date is required")
+    if "method" in fields and (not fields["method"] or fields["method"] not in SOWING_METHODS):
+        raise HTTPException(status_code=422, detail=f"method must be one of: {', '.join(SOWING_METHODS)}")
+    if "seeds_sown" in fields and (fields["seeds_sown"] is None or fields["seeds_sown"] < 1):
+        raise HTTPException(status_code=422, detail="seeds_sown must be >= 1")
+    if "sprouted_count" in fields and fields["sprouted_count"] is not None:
+        if fields["sprouted_count"] < 0:
+            raise HTTPException(status_code=422, detail="sprouted_count must be >= 0")
+        if fields["sprouted_count"] > row.seeds_sown:
+            raise HTTPException(status_code=422, detail="sprouted_count cannot exceed seeds_sown")
+    # Validate date formats
+    for date_field in ("sowed_date", "expected_germ_start", "expected_germ_end", "first_sprout_date", "potted_up_date", "harden_off_start", "transplanted_date"):
+        if date_field in fields and fields[date_field]:
+            try:
+                datetime.strptime(str(fields[date_field])[:10], "%Y-%m-%d")
+            except (ValueError, TypeError):
+                raise HTTPException(status_code=422, detail=f"{date_field} must be an ISO date (YYYY-MM-DD)")
 
     # Handle stage advancement specially
     new_stage = fields.pop("stage", None)
@@ -5055,7 +5081,7 @@ def advance_seed_start_stage_endpoint(
     session: Session = Depends(get_session),
 ):
     """Advance a seed start to the next stage with automatic date stamping."""
-    _user(request)
+    _require_admin_or_adult(request)
     if stage not in STAGE_ORDER:
         raise HTTPException(status_code=422, detail=f"Invalid stage: {stage}")
     try:
@@ -5118,13 +5144,13 @@ def delete_seed_start(
     session: Session = Depends(get_session),
 ):
     """Delete a seed start batch."""
-    _user(request)
+    _require_admin_or_adult(request)
     row = session.get(SeedStart, start_id)
     if row is None:
         raise HTTPException(status_code=404, detail="Seed start not found")
     session.delete(row)
     session.commit()
-    return JSONResponse(status_code=204, content=None)
+    return Response(status_code=204)
 
 
 # --- Zone-Aware Seed Advisor ---

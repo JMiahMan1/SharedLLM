@@ -6183,6 +6183,109 @@ export interface GardenSkylightOptions {
   skylight_sync_enabled: boolean;
 }
 
+/* ---------- Seed Starts / Seedlings (Phase 9) ---------- */
+
+export interface GardenSeedStart {
+  id: string;
+  seed_packet_id: string | null;
+  plant_id: string | null;
+  location_id: string | null;
+  sowed_date: string;
+  method: string;
+  seeds_sown: number;
+  medium: string | null;
+  heat_mat: boolean;
+  grow_light: boolean;
+  humidity_dome: boolean;
+  expected_germ_start: string | null;
+  expected_germ_end: string | null;
+  first_sprout_date: string | null;
+  sprouted_count: number;
+  potted_up_date: string | null;
+  harden_off_start: string | null;
+  transplanted_date: string | null;
+  stage: string;
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
+  // Computed fields
+  germination_rate_pct: number | null;
+  actual_germ_days: number | null;
+  expected_germ_days_min: number | null;
+  expected_germ_days_max: number | null;
+}
+
+export interface GardenSeedStartList {
+  seed_starts: GardenSeedStart[];
+  count: number;
+}
+
+export interface GardenSeedAdvisorSummary {
+  household_zone: string | null;
+  last_spring_frost_mmdd: string | null;
+  first_fall_frost_mmdd: string | null;
+  sow_now: GardenSowNowSuggestion[];
+  sow_next: GardenSowNextSuggestion[];
+  new_cultivar_recommendations: GardenNewCultivarRecommendation[];
+  active_starts_by_stage: Record<string, number>;
+  total_active_starts: number;
+  zone_configured: boolean;
+  frost_dates_configured: boolean;
+}
+
+export interface GardenSowNowSuggestion {
+  seed_packet_id: string;
+  cultivar_name: string;
+  species_ref: string;
+  common_name: string | null;
+  category: string | null;
+  recommended_method: string;
+  sow_window_start_mmdd: string | null;
+  sow_window_end_mmdd: string | null;
+  zone_fit: string;
+  zone_fit_label: string;
+  zone_fit_reasons: string[];
+  days_to_maturity: number | null;
+  packet_seeds_remaining: number;
+  viability_estimate_pct: number | null;
+  viability_status: string | null;
+  urgency: string;
+}
+
+export interface GardenSowNextSuggestion {
+  seed_packet_id: string;
+  cultivar_name: string;
+  species_ref: string;
+  common_name: string | null;
+  category: string | null;
+  recommended_method: string;
+  sow_window_start_mmdd: string | null;
+  sow_window_end_mmdd: string | null;
+  days_until_window: number;
+  zone_fit: string;
+  zone_fit_label: string;
+  zone_fit_reasons: string[];
+  days_to_maturity: number | null;
+  packet_seeds_remaining: number;
+  urgency: string;
+}
+
+export interface GardenNewCultivarRecommendation {
+  species_ref: string;
+  common_name: string | null;
+  scientific_name: string | null;
+  category: string | null;
+  zone_fit: string;
+  zone_fit_label: string;
+  reasons: string[];
+  score: number;
+  days_to_maturity: number | null;
+  usda_zone_min: number | null;
+  usda_zone_max: number | null;
+  flavor_profile: string[] | null;
+  culinary_uses: string[] | null;
+}
+
 export interface GardenNoticeTest {
   ok: boolean;
   digest: {
