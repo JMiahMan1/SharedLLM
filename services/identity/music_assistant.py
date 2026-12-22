@@ -215,6 +215,13 @@ def resolve(
     server = server_fn()
     household_url = server.get("url")
     if not household_url:
+        if own_token:
+            # The token is the person's own login for the household server. If the hub
+            # cannot name that server now, use a known household server address but never
+            # substitute someone else's token.
+            url = (grant[0] if grant and grant[0] else None) or (fallback[0] if fallback and fallback[0] else None)
+            if url:
+                return Resolution(url=url, token=own_token, server="household", login="own", user_id=own_user_id)
         if grant and grant[0] and grant[1]:
             # No household server to make an account on; an admin lent the household account's own server.
             return Resolution(url=grant[0], token=grant[1], server="own", login="granted")

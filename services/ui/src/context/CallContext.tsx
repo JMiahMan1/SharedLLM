@@ -113,6 +113,53 @@ export interface VideoInputDevice {
   label: string;
 }
 
+export type ConnectionQualityLevel = 'good' | 'fair' | 'poor' | 'unknown';
+
+export interface ConnectionQuality {
+  level: ConnectionQualityLevel;
+  /** Round-trip time in milliseconds for the active candidate pair, when available. */
+  rttMs: number | null;
+  /** True when the active candidate pair is using a relay (TURN). */
+  relay: boolean | null;
+}
+
+const UNKNOWN_CONNECTION_QUALITY: ConnectionQuality = {
+  level: 'unknown',
+  rttMs: null,
+  relay: null,
+};
+
+/** How often to sample WebRTC stats while connected. */
+const STATS_POLL_MS = 2000;
+
+/** RTT thresholds (ms) used to classify connection quality. */
+const QUALITY_RTT_GOOD_MS = 180;
+const QUALITY_RTT_FAIR_MS = 450;
+
+function qualityRank(level: ConnectionQualityLevel): number {
+  switch (level) {
+    case 'good': return 0;
+    case 'fair': return 1;
+    case 'poor': return 2;
+    default: return -1;
+  }
+}
+
+function classifyConnectionQuality(rttMs: number | null, relay: boolean | null): ConnectionQualityLevel {
+  if (rttMs === null && relay === null) return 'unknown';
+  if (rttMs !== null && rttMs > QUALITY_RTT_FAIR_MS) return 'poor';
+  if (relay === true) return 'fair';
+  if (rttMs !== null && rttMs > QUALITY_RTT_GOOD_MS) return 'fair';
+  return 'good';
+}
+
+function worseQuality(a: ConnectionQuality, b: ConnectionQuality): ConnectionQuality {
+  // Unknown is not worse than a known reading; prefer known.
+  if (a.level === 'unknown') return b;
+  if (b.level === 'unknown') return a;
+  return qualityRank(b.level) > qualityRank(a.level) ? b : a;
+}
+
 interface CallContextValue {
   call: CallInfo | null;
   peers: CallPeer[];
@@ -124,6 +171,8 @@ interface CallContextValue {
   videoDevices: VideoInputDevice[];
   /** The active camera device id, when known. */
   activeVideoDeviceId: string | null;
+  /** Lightweight WebRTC connection quality sampled while the call is connected. */
+  connectionQuality: ConnectionQuality;
   /** Join or start a call; ``video`` turns the camera on with it (and rings it as a video call). */
   startCall: (room: string, name: string, options?: StartCallOptions) => Promise<void>;
   endCall: () => void;
@@ -150,6 +199,7 @@ export const callFallback: CallContextValue = {
   cameraOn: false,
   videoDevices: [],
   activeVideoDeviceId: null,
+  connectionQuality: UNKNOWN_CONNECTION_QUALITY,
   startCall: async () => {},
   endCall: () => {},
   toggleMute: () => {},
@@ -1077,6 +1127,73 @@ export class CallSession {
     );
   }
 
+  /**
+   * Sample WebRTC stats across all peer connections and summarize connection quality.
+   * Prefers the selected/nominated candidate pair; falls back to any succeeded pair.
+   */
+  async getConnectionQuality(): Promise<ConnectionQuality> {
+    const peerConnections = Array.from(this.peers.values());
+    if (peerConnections.length === 0) return UNKNOWN_CONNECTION_QUALITY;
+
+    let overall: ConnectionQuality = UNKNOWN_CONNECTION_QUALITY;
+
+    for (const peer of peerConnections) {
+      try {
+        const report = await peer.pc.getStats();
+        const stats = this.readStatsReport(report);
+        const pair = this.pickCandidatePair(stats);
+        if (!pair) continue;
+        const rttSeconds = typeof pair.currentRoundTripTime === 'number' ? pair.currentRoundTripTime : null;
+        const rttMs = rttSeconds !== null ? Math.max(0, Math.round(rttSeconds * 1000)) : null;
+        const local = pair.localCandidateId ? stats.get(String(pair.localCandidateId)) : undefined;
+        const relay = local ? String(local.candidateType || '') === 'relay' : null;
+        const level = classifyConnectionQuality(rttMs, relay);
+        overall = worseQuality(overall, { level, rttMs, relay });
+      } catch {
+        // Stats are best-effort; one peer failing must not break the overlay.
+      }
+    }
+
+    return overall;
+  }
+
+  private readStatsReport(report: unknown): Map<string, Record<string, unknown>> {
+    const map = new Map<string, Record<string, unknown>>();
+    if (!report || typeof report !== 'object') return map;
+    const maybe = report as { forEach?: (cb: (value: unknown) => void) => void; values?: () => IterableIterator<unknown> };
+    if (typeof maybe.forEach === 'function') {
+      maybe.forEach((value) => {
+        if (value && typeof value === 'object') {
+          const record = value as Record<string, unknown>;
+          if (typeof record.id === 'string') map.set(record.id, record);
+        }
+      });
+      return map;
+    }
+    if (typeof maybe.values === 'function') {
+      for (const value of maybe.values()) {
+        if (value && typeof value === 'object') {
+          const record = value as Record<string, unknown>;
+          if (typeof record.id === 'string') map.set(record.id, record);
+        }
+      }
+    }
+    return map;
+  }
+
+  private pickCandidatePair(stats: Map<string, Record<string, unknown>>): Record<string, unknown> | null {
+    let fallback: Record<string, unknown> | null = null;
+    for (const stat of stats.values()) {
+      if (String(stat.type) !== 'candidate-pair') continue;
+      const state = String(stat.state || '');
+      const nominated = stat.nominated === true;
+      const selected = stat.selected === true;
+      if ((nominated || selected) && state === 'succeeded') return stat;
+      if (!fallback && state === 'succeeded') fallback = stat;
+    }
+    return fallback;
+  }
+
   private sendState(): void {
     this.send({ type: 'state', muted: this.muted, camera: this.camera });
   }
@@ -1163,6 +1280,7 @@ function CallOverlay({
   cameraOn,
   videoDevices,
   activeVideoDeviceId,
+  connectionQuality,
   now,
   onMute,
   onCamera,
@@ -1178,6 +1296,7 @@ function CallOverlay({
   cameraOn: boolean;
   videoDevices: VideoInputDevice[];
   activeVideoDeviceId: string | null;
+  connectionQuality: ConnectionQuality;
   now: number;
   onMute: () => void;
   onCamera: () => void;
@@ -1204,6 +1323,21 @@ function CallOverlay({
       : call.status === 'error'
         ? 'Error'
         : 'Ended';
+  const qualityLabel = (() => {
+    if (connectionQuality.level === 'unknown') return 'Checking quality';
+    const name = connectionQuality.level === 'good' ? 'Good' : connectionQuality.level === 'fair' ? 'Fair' : 'Poor';
+    const parts = [name];
+    if (connectionQuality.rttMs !== null) parts.push(`${connectionQuality.rttMs} ms`);
+    if (connectionQuality.relay !== null) parts.push(connectionQuality.relay ? 'Relay' : 'Direct');
+    return parts.join(' | ');
+  })();
+  const qualityTone = connectionQuality.level === 'good'
+    ? 'bg-emerald-500/15 text-emerald-200'
+    : connectionQuality.level === 'fair'
+      ? 'bg-amber-500/15 text-amber-200'
+      : connectionQuality.level === 'poor'
+        ? 'bg-rose-500/15 text-rose-200'
+        : 'bg-slate-500/15 text-slate-300';
   const statusText = call.status === 'connecting'
     ? 'Connecting...'
     : calling
@@ -1343,6 +1477,13 @@ function CallOverlay({
                 >
                   <span className={`h-1.5 w-1.5 rounded-full ${talking ? 'bg-emerald-400' : call.status === 'connected' ? 'bg-sky-400' : 'bg-amber-400'}`} aria-hidden />
                   {connectionLabel}
+                </span>
+                <span
+                  className={`inline-flex min-h-7 items-center gap-1.5 rounded-full px-2.5 font-medium ${qualityTone}`}
+                  data-testid="call-quality-badge"
+                  title="Connection quality"
+                >
+                  {qualityLabel}
                 </span>
               </div>
 
@@ -1579,6 +1720,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
   const [cameraOn, setCameraOn] = useState(false);
   const [videoDevices, setVideoDevices] = useState<VideoInputDevice[]>([]);
   const [activeVideoDeviceId, setActiveVideoDeviceId] = useState<string | null>(null);
+  const [connectionQuality, setConnectionQuality] = useState<ConnectionQuality>(UNKNOWN_CONNECTION_QUALITY);
   const [dismissed, setDismissed] = useState<string[]>([]);
   const [autoDropIn, setAutoDropIn] = useState(false);
   /** This device turns its camera on by itself on a video drop-in (from the call list poll). */
@@ -1662,6 +1804,26 @@ export function CallProvider({ children }: { children: ReactNode }) {
     setNow(Date.now());
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
+  }, [call]);
+
+  useEffect(() => {
+    if (!call || call.status !== 'connected') {
+      setConnectionQuality(UNKNOWN_CONNECTION_QUALITY);
+      return;
+    }
+    let cancelled = false;
+    const sample = async () => {
+      const session = sessionRef.current;
+      if (!session) return;
+      const quality = await session.getConnectionQuality();
+      if (!cancelled) setConnectionQuality(quality);
+    };
+    void sample();
+    const timer = window.setInterval(() => { void sample(); }, STATS_POLL_MS);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
   }, [call]);
 
   useEffect(() => {
@@ -2167,13 +2329,14 @@ export function CallProvider({ children }: { children: ReactNode }) {
     cameraOn,
     videoDevices,
     activeVideoDeviceId,
+    connectionQuality,
     startCall,
     endCall,
     toggleMute,
     toggleCamera,
     switchCamera,
     selectCamera,
-  }), [call, peers, localStream, activeCalls, muted, cameraOn, videoDevices, activeVideoDeviceId, startCall, endCall, toggleMute, toggleCamera, switchCamera, selectCamera]);
+  }), [call, peers, localStream, activeCalls, muted, cameraOn, videoDevices, activeVideoDeviceId, connectionQuality, startCall, endCall, toggleMute, toggleCamera, switchCamera, selectCamera]);
 
   return (
     <CallContext.Provider value={value}>
@@ -2231,6 +2394,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
           cameraOn={cameraOn}
           videoDevices={videoDevices}
           activeVideoDeviceId={activeVideoDeviceId}
+          connectionQuality={connectionQuality}
           now={now}
           onMute={toggleMute}
           onCamera={() => void toggleCamera()}

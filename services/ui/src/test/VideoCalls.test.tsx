@@ -103,6 +103,7 @@ class FakePeerConnection {
   onconnectionstatechange = null;
   senders: FakeSender[] = [];
   static instances: FakePeerConnection[] = [];
+  static stats: Record<string, unknown>[] = [];
   constructor() { FakePeerConnection.instances.push(this); }
   addTrack(track: unknown) { const sender = new FakeSender(track); this.senders.push(sender); return sender; }
   getSenders() { return this.senders; }
@@ -112,6 +113,13 @@ class FakePeerConnection {
   setLocalDescription() { return Promise.resolve(); }
   setRemoteDescription() { return Promise.resolve(); }
   addIceCandidate() { return Promise.resolve(); }
+  getStats() {
+    const entries = FakePeerConnection.stats;
+    return Promise.resolve({
+      forEach: (cb: (value: unknown) => void) => entries.forEach(cb),
+      values: () => entries.values(),
+    });
+  }
   close() {}
 }
 
@@ -162,6 +170,7 @@ describe('video calls', () => {
     FakeSocket.last = null;
     FakeSocket.welcomePeers = [{ id: 'dad-1', username: 'dad', name: 'Dad', muted: false, camera: true }];
     FakePeerConnection.instances = [];
+    FakePeerConnection.stats = [];
     calls = null;
     asked.length = 0;
     localStorage.setItem('jarvis_api_key', 'test-key');
@@ -424,5 +433,35 @@ describe('video calls', () => {
     await act(async () => { calls!.toggleMute(); });
     await waitFor(() => expect(screen.getByTestId('call-mic-state')).toHaveTextContent('Mic muted'));
     expect(screen.getByTestId('call-mute-toggle')).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('shows a connection quality badge from WebRTC stats while connected', async () => {
+    FakePeerConnection.stats = [
+      { id: 'pair1', type: 'candidate-pair', state: 'succeeded', nominated: true, currentRoundTripTime: 0.042, localCandidateId: 'lc1' },
+      { id: 'lc1', type: 'local-candidate', candidateType: 'host' },
+    ];
+    FakeSocket.welcomePeers = [{ id: 'dad-1', username: 'dad', name: 'Dad', muted: false, camera: false }];
+    await ready();
+    await act(async () => { await calls!.startCall('room-1', 'Dad'); });
+    await waitFor(() => expect(screen.getByTestId('call-overlay')).toBeInTheDocument());
+
+    await waitFor(() => expect(screen.getByTestId('call-quality-badge')).toHaveTextContent('Good'));
+    expect(screen.getByTestId('call-quality-badge')).toHaveTextContent('42 ms');
+    expect(screen.getByTestId('call-quality-badge')).toHaveTextContent('Direct');
+  });
+
+  it('shows relay/high-latency connections as poor quality in the badge', async () => {
+    FakePeerConnection.stats = [
+      { id: 'pair1', type: 'candidate-pair', state: 'succeeded', nominated: true, currentRoundTripTime: 0.62, localCandidateId: 'lc1' },
+      { id: 'lc1', type: 'local-candidate', candidateType: 'relay' },
+    ];
+    FakeSocket.welcomePeers = [{ id: 'dad-1', username: 'dad', name: 'Dad', muted: false, camera: false }];
+    await ready();
+    await act(async () => { await calls!.startCall('room-1', 'Dad'); });
+    await waitFor(() => expect(screen.getByTestId('call-overlay')).toBeInTheDocument());
+
+    await waitFor(() => expect(screen.getByTestId('call-quality-badge')).toHaveTextContent('Poor'));
+    expect(screen.getByTestId('call-quality-badge')).toHaveTextContent('620 ms');
+    expect(screen.getByTestId('call-quality-badge')).toHaveTextContent('Relay');
   });
 });
