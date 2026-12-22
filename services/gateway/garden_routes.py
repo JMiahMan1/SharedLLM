@@ -1072,6 +1072,112 @@ async def garden_preservation_advice(request: Request):
     )
 
 
+# --------------------------------------------------------------------------- preservation tools proxy (Phase 9)
+
+
+@router.post("/preservation/canning/altitude-adjusted")
+async def garden_canning_altitude_adjusted(request: Request):
+    """Calculate altitude-adjusted canning processing time."""
+    headers = await _verified_headers(request)
+    body = await _json_body(request)
+    return await _call("POST", "/preservation/canning/altitude-adjusted", json=body, headers=headers)
+
+
+@router.post("/preservation/canning/acidification")
+async def garden_canning_acidification(request: Request):
+    """Calculate batch acidification amounts."""
+    headers = await _verified_headers(request)
+    body = await _json_body(request)
+    return await _call("POST", "/preservation/canning/acidification", json=body, headers=headers)
+
+
+@router.post("/preservation/canning/checklist")
+async def garden_canning_checklist(request: Request):
+    """Build a guided canning checklist with timer sync and 24h seal-check reminders."""
+    headers = await _verified_headers(request)
+    body = await _json_body(request)
+    return await _call("POST", "/preservation/canning/checklist", json=body, headers=headers)
+
+
+@router.post("/preservation/tincture")
+async def garden_tincture_ratio(request: Request):
+    """Calculate tincture ratios (dried 1:5, fresh 1:2)."""
+    headers = await _verified_headers(request)
+    body = await _json_body(request)
+    return await _call("POST", "/preservation/tincture", json=body, headers=headers)
+
+
+@router.post("/preservation/oxymel")
+async def garden_oxymel_ratio(request: Request):
+    """Calculate oxymel ratios (honey : vinegar = 1:1)."""
+    headers = await _verified_headers(request)
+    body = await _json_body(request)
+    return await _call("POST", "/preservation/oxymel", json=body, headers=headers)
+
+
+@router.post("/preservation/glycerite")
+async def garden_glycerite_ratio(request: Request):
+    """Calculate glycerite ratios (herb : glycerin : water)."""
+    headers = await _verified_headers(request)
+    body = await _json_body(request)
+    return await _call("POST", "/preservation/glycerite", json=body, headers=headers)
+
+
+@router.post("/preservation/infused-oil")
+async def garden_infused_oil_ratio(request: Request):
+    """Calculate infused oil ratios (herb : oil = 1:1)."""
+    headers = await _verified_headers(request)
+    body = await _json_body(request)
+    return await _call("POST", "/preservation/infused-oil", json=body, headers=headers)
+
+
+@router.post("/preservation/salve")
+async def garden_salve_ratio(request: Request):
+    """Calculate salve ratios (oil : beeswax = 4:1)."""
+    headers = await _verified_headers(request)
+    body = await _json_body(request)
+    return await _call("POST", "/preservation/salve", json=body, headers=headers)
+
+
+@router.post("/preservation/maceration")
+async def garden_maceration_countdown(request: Request):
+    """Calculate maceration shake/strain countdown."""
+    headers = await _verified_headers(request)
+    body = await _json_body(request, required=False)
+    return await _call("POST", "/preservation/maceration", json=body, headers=headers)
+
+
+@router.post("/preservation/brine")
+async def garden_brine_calculator(request: Request):
+    """Calculate lacto-fermentation brine amounts."""
+    headers = await _verified_headers(request)
+    body = await _json_body(request)
+    return await _call("POST", "/preservation/brine", json=body, headers=headers)
+
+
+@router.post("/preservation/dehydration")
+async def garden_dehydration_guide(request: Request):
+    """Get dehydration temperature and conditioning guide."""
+    headers = await _verified_headers(request)
+    body = await _json_body(request)
+    return await _call("POST", "/preservation/dehydration", json=body, headers=headers)
+
+
+@router.post("/preservation/root-cellar")
+async def garden_root_cellar_guide(request: Request):
+    """Get root-cellar curing conditions for a crop."""
+    headers = await _verified_headers(request)
+    body = await _json_body(request)
+    return await _call("POST", "/preservation/root-cellar", json=body, headers=headers)
+
+
+@router.get("/preservation/supplies")
+async def garden_preservation_supplies(request: Request):
+    """Export supplies and tools from the preservation catalog."""
+    headers = await _verified_headers(request)
+    return await _call("GET", "/preservation/supplies", headers=headers)
+
+
 @router.get("/pantry-batches")
 async def garden_list_pantry_batches(request: Request):
     headers = await _verified_headers(request)
