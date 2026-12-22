@@ -1,7 +1,7 @@
 {
-  "version": 1,
-  "source": "docs/PLANT_CARE.md 4.D — family preservation catalog (methods, safety, combos, supplies)",
-  "notes": "Data only: no preservation logic lives in Python. Safety copy points at USDA/NCHFP/Ball tested recipes and never states processing times.",
+  "version": 2,
+  "source": "USDA Complete Guide to Home Canning (2015) / NCHFP / Ball Blue Book — family preservation catalog (methods, safety, combos, supplies, USDA processing time tables)",
+  "notes": "Data only: no preservation logic lives in Python. Safety copy points at USDA/NCHFP/Ball tested recipes. Processing times are tabulated from USDA/NCHFP; never interpolate; refuse (clear error) when no tabulated entry exists for a food/method/jar size/altitude band.",
   "methods": {
     "water_bath_canning": {
       "label": "Water-bath canning",
@@ -215,5 +215,234 @@
       "note": "Blanch first (see each crop's blanching time) so the texture survives the freezer.",
       "supplies": ["Freezer bags or containers", "Freezer tape and marker"]
     }
-  ]
+  ],
+  "usda_canning_tables": {
+    "altitude_bands_ft_bw": [
+      { "band": "0-1000", "min_ft": 0, "max_ft": 1000 },
+      { "band": "1001-3000", "min_ft": 1001, "max_ft": 3000 },
+      { "band": "3001-6000", "min_ft": 3001, "max_ft": 6000 },
+      { "band": "6001-10000", "min_ft": 6001, "max_ft": 10000 }
+    ],
+    "altitude_bands_ft_pressure_dial": [
+      { "band": "0-2000", "min_ft": 0, "max_ft": 2000 },
+      { "band": "2001-4000", "min_ft": 2001, "max_ft": 4000 },
+      { "band": "4001-6000", "min_ft": 4001, "max_ft": 6000 },
+      { "band": "6001-8000", "min_ft": 6001, "max_ft": 8000 },
+      { "band": "8001-10000", "min_ft": 8001, "max_ft": 10000 }
+    ],
+    "altitude_bands_ft_pressure_weighted": [
+      { "band": "0-1000", "min_ft": 0, "max_ft": 1000 },
+      { "band": "1001-10000", "min_ft": 1001, "max_ft": 10000 }
+    ],
+    "jar_sizes": ["half_pint", "pint", "quart"],
+    "water_bath_canning": {
+      "note": "Water-bath canning ONLY for high-acid foods. Low-acid foods (vegetables, meats, soups) must use pressure canning. Tomatoes and figs require added acid per USDA.",
+      "source": "USDA Complete Guide to Home Canning (2015) / NCHFP (https://nchfp.uga.edu/how/can)",
+      "headspace_inches": {
+        "tomato_crushed": 0.5,
+        "tomato_whole_halved_packed_in_water": 0.5,
+        "tomato_juice": 0.5,
+        "tomato_sauce": 0.25,
+        "apple_sauce": 0.5,
+        "apple_juice": 0.25,
+        "berry_jam": 0.25,
+        "pickles_cucumber_dill": 0.5,
+        "pickles_cucumber_bread_butter": 0.5,
+        "pickled_peppers": 0.5,
+        "salsa": 0.5,
+        "peaches_halved_sliced": 0.5,
+        "pears_halved": 0.5,
+        "fruit_puree": 0.5,
+        "peaches_raw_halved_sliced": 0.5,
+        "sliced_apples_hot": 0.5,
+        "whole_berries_hot": 0.5,
+        "whole_berries_raw": 0.5
+      },
+      "processing_times_min": {
+        "tomato_crushed": {
+          "half_pint": { "0-1000": 35, "1001-3000": 40, "3001-6000": 45, "6001-10000": 50 },
+          "pint": { "0-1000": 35, "1001-3000": 40, "3001-6000": 45, "6001-10000": 50 },
+          "quart": { "0-1000": 45, "1001-3000": 50, "3001-6000": 55, "6001-10000": 60 }
+        },
+        "tomato_whole_halved_packed_in_water": {
+          "half_pint": { "0-1000": 40, "1001-3000": 45, "3001-6000": 50, "6001-10000": 55 },
+          "pint": { "0-1000": 40, "1001-3000": 45, "3001-6000": 50, "6001-10000": 55 },
+          "quart": { "0-1000": 45, "1001-3000": 50, "3001-6000": 55, "6001-10000": 60 }
+        },
+        "tomato_juice": {
+          "half_pint": { "0-1000": 35, "1001-3000": 40, "3001-6000": 45, "6001-10000": 50 },
+          "pint": { "0-1000": 35, "1001-3000": 40, "3001-6000": 45, "6001-10000": 50 },
+          "quart": { "0-1000": 40, "1001-3000": 45, "3001-6000": 50, "6001-10000": 55 }
+        },
+        "tomato_sauce": {
+          "half_pint": { "0-1000": 35, "1001-3000": 40, "3001-6000": 45, "6001-10000": 50 },
+          "pint": { "0-1000": 35, "1001-3000": 40, "3001-6000": 45, "6001-10000": 50 },
+          "quart": { "0-1000": 40, "1001-3000": 45, "3001-6000": 50, "6001-10000": 55 }
+        },
+        "apple_sauce": {
+          "half_pint": { "0-1000": 15, "1001-3000": 20, "3001-6000": 20, "6001-10000": 25 },
+          "pint": { "0-1000": 15, "1001-3000": 20, "3001-6000": 20, "6001-10000": 25 },
+          "quart": { "0-1000": 20, "1001-3000": 25, "3001-6000": 30, "6001-10000": 35 }
+        },
+        "apple_juice": {
+          "half_pint": { "0-1000": 5, "1001-3000": 10, "3001-6000": 10, "6001-10000": 15 },
+          "pint": { "0-1000": 5, "1001-3000": 10, "3001-6000": 10, "6001-10000": 15 },
+          "quart": { "0-1000": 10, "1001-3000": 10, "3001-6000": 15, "6001-10000": 20 }
+        },
+        "berry_jam": {
+          "half_pint": { "0-1000": 5, "1001-3000": 10, "3001-6000": 10, "6001-10000": 15 },
+          "pint": { "0-1000": 10, "1001-3000": 10, "3001-6000": 15, "6001-10000": 20 }
+        },
+        "pickles_cucumber_dill": {
+          "half_pint": { "0-1000": 10, "1001-3000": 15, "3001-6000": 15, "6001-10000": 20 },
+          "pint": { "0-1000": 10, "1001-3000": 15, "3001-6000": 15, "6001-10000": 20 },
+          "quart": { "0-1000": 15, "1001-3000": 20, "3001-6000": 20, "6001-10000": 25 }
+        },
+        "pickles_cucumber_bread_butter": {
+          "half_pint": { "0-1000": 10, "1001-3000": 15, "3001-6000": 15, "6001-10000": 20 },
+          "pint": { "0-1000": 10, "1001-3000": 15, "3001-6000": 15, "6001-10000": 20 },
+          "quart": { "0-1000": 15, "1001-3000": 20, "3001-6000": 20, "6001-10000": 25 }
+        },
+        "pickled_peppers": {
+          "half_pint": { "0-1000": 10, "1001-3000": 15, "3001-6000": 15, "6001-10000": 20 },
+          "pint": { "0-1000": 10, "1001-3000": 15, "3001-6000": 15, "6001-10000": 20 }
+        },
+        "salsa": {
+          "half_pint": { "0-1000": 15, "1001-3000": 20, "3001-6000": 20, "6001-10000": 25 },
+          "pint": { "0-1000": 15, "1001-3000": 20, "3001-6000": 20, "6001-10000": 25 },
+          "quart": { "0-1000": 20, "1001-3000": 25, "3001-6000": 30, "6001-10000": 35 }
+        },
+        "peaches_halved_sliced": {
+          "half_pint": { "0-1000": 20, "1001-3000": 25, "3001-6000": 30, "6001-10000": 35 },
+          "pint": { "0-1000": 25, "1001-3000": 30, "3001-6000": 35, "6001-10000": 40 },
+          "quart": { "0-1000": 25, "1001-3000": 30, "3001-6000": 35, "6001-10000": 40 }
+        },
+        "peaches_raw_halved_sliced": {
+          "half_pint": { "0-1000": 25, "1001-3000": 30, "3001-6000": 35, "6001-10000": 40 },
+          "pint": { "0-1000": 25, "1001-3000": 30, "3001-6000": 35, "6001-10000": 40 },
+          "quart": { "0-1000": 30, "1001-3000": 35, "3001-6000": 40, "6001-10000": 45 }
+        },
+        "pears_halved": {
+          "half_pint": { "0-1000": 20, "1001-3000": 25, "3001-6000": 30, "6001-10000": 35 },
+          "pint": { "0-1000": 25, "1001-3000": 30, "3001-6000": 35, "6001-10000": 40 },
+          "quart": { "0-1000": 25, "1001-3000": 30, "3001-6000": 35, "6001-10000": 40 }
+        },
+        "sliced_apples_hot": {
+          "half_pint": { "0-1000": 20, "1001-3000": 25, "3001-6000": 30, "6001-10000": 35 },
+          "pint": { "0-1000": 20, "1001-3000": 25, "3001-6000": 30, "6001-10000": 35 },
+          "quart": { "0-1000": 20, "1001-3000": 25, "3001-6000": 30, "6001-10000": 35 }
+        },
+        "whole_berries_hot": {
+          "half_pint": { "0-1000": 15, "1001-3000": 20, "3001-6000": 20, "6001-10000": 25 },
+          "pint": { "0-1000": 15, "1001-3000": 20, "3001-6000": 20, "6001-10000": 25 },
+          "quart": { "0-1000": 15, "1001-3000": 20, "3001-6000": 20, "6001-10000": 25 }
+        },
+        "whole_berries_raw": {
+          "half_pint": { "0-1000": 15, "1001-3000": 20, "3001-6000": 20, "6001-10000": 25 },
+          "pint": { "0-1000": 15, "1001-3000": 20, "3001-6000": 20, "6001-10000": 25 },
+          "quart": { "0-1000": 20, "1001-3000": 25, "3001-6000": 30, "6001-10000": 35 }
+        },
+        "fruit_puree": {
+          "half_pint": { "0-1000": 15, "1001-3000": 20, "3001-6000": 20, "6001-10000": 25 },
+          "pint": { "0-1000": 20, "1001-3000": 20, "3001-6000": 25, "6001-10000": 30 },
+          "quart": { "0-1000": 20, "1001-3000": 25, "3001-6000": 30, "6001-10000": 35 }
+        }
+      }
+    },
+    "pressure_canning": {
+      "note": "Pressure canning required for ALL low-acid foods (vegetables, meats, poultry, seafood, soups, mixed vegetables). Dial-gauge and weighted-gauge pressures differ by altitude. Time does not change with altitude; pressure does.",
+      "source": "USDA Complete Guide to Home Canning (2015) / NCHFP (https://nchfp.uga.edu/how/can)",
+      "headspace_inches": 1.0,
+      "dial_gauge_psi": {
+        "0-2000": 11,
+        "2001-4000": 12,
+        "4001-6000": 13,
+        "6001-8000": 14,
+        "8001-10000": 15
+      },
+      "weighted_gauge_psi": {
+        "0-1000": 10,
+        "1001-10000": 15
+      },
+      "processing_times_min": {
+        "green_beans": {
+          "half_pint": 20,
+          "pint": 20,
+          "quart": 25
+        },
+        "carrots": {
+          "half_pint": 25,
+          "pint": 25,
+          "quart": 30
+        },
+        "corn_whole_kernel": {
+          "half_pint": 55,
+          "pint": 55,
+          "quart": 85
+        },
+        "potatoes": {
+          "half_pint": 35,
+          "pint": 35,
+          "quart": 40
+        },
+        "meat_poultry_strips_cubes": {
+          "half_pint": 75,
+          "pint": 75,
+          "quart": 90
+        },
+        "broth_stock": {
+          "half_pint": 20,
+          "pint": 20,
+          "quart": 25
+        },
+        "chicken_turkey_stock": {
+          "half_pint": 20,
+          "pint": 20,
+          "quart": 25
+        }
+      }
+    },
+    "acidification": {
+      "note": "Acidification required for tomatoes and figs in water-bath canning. Use bottled lemon or lime juice 1 tbsp per pint, 2 per quart; or citric acid 1/4 tsp per pint, 1/2 per quart; or 5% vinegar 2 tbsp per pint, 4 per quart.",
+      "source": "USDA Complete Guide to Home Canning (2015) / NCHFP (https://nchfp.uga.edu/how/can)",
+      "per_jar": {
+        "tomato_crushed": { "half_pint": "1 tbsp lemon juice", "pint": "1 tbsp lemon juice", "quart": "2 tbsp lemon juice" },
+        "tomato_whole_halved_packed_in_water": { "half_pint": "1 tbsp lemon juice", "pint": "1 tbsp lemon juice", "quart": "2 tbsp lemon juice" },
+        "tomato_juice": { "half_pint": "1 tbsp lemon juice", "pint": "1 tbsp lemon juice", "quart": "2 tbsp lemon juice" },
+        "tomato_sauce": { "half_pint": "1 tbsp lemon juice", "pint": "1 tbsp lemon juice", "quart": "2 tbsp lemon juice" },
+        "figs": { "half_pint": "1 tbsp lemon juice", "pint": "1 tbsp lemon juice", "quart": "2 tbsp lemon juice" }
+      },
+      "citric_acid_per_jar": {
+        "half_pint": "1/4 tsp",
+        "pint": "1/4 tsp",
+        "quart": "1/2 tsp"
+      },
+      "vinegar_per_jar": {
+        "half_pint": "2 tbsp 5% vinegar",
+        "pint": "2 tbsp 5% vinegar",
+        "quart": "4 tbsp 5% vinegar"
+      }
+    },
+    "jar_sterilization": {
+      "note": "Sterilize jars only when processing is under 10 minutes: boil 10 min, plus 1 min per additional 1000 ft above 1000. Cool 12 to 24 hours at room temperature, then test seals; an unsealed jar is reprocessed within 24 hours, refrigerated or frozen.",
+      "source": "USDA Complete Guide to Home Canning (2015) / NCHFP (https://nchfp.uga.edu/how/can)"
+    },
+    "low_acid_foods": [
+      "asparagus", "beans_dry", "beans_fresh", "beans_lima", "beans_snap", "green_beans", "beets", "broccoli", "brussels_sprouts",
+      "cabbage", "carrots", "cauliflower", "celery", "corn", "cucumbers", "eggplant", "greens", "kale",
+      "okra", "onions", "parsnips", "peas", "peppers", "potatoes", "pumpkin", "rutabaga", "spinach",
+      "squash", "sweet_potatoes", "turnips", "meat", "poultry", "seafood", "soup", "stock", "broth",
+      "mixed_vegetables", "vegetable_soup", "tomato_vegetable_soup", "green_beans", "carrots", "corn_whole_kernel",
+      "potatoes", "meat_poultry_strips_cubes", "broth_stock", "chicken_turkey_stock"
+    ],
+    "high_acid_foods": [
+      "apple", "applesauce", "apricots", "berries", "cherries", "cranberries", "figs", "fruit_juice",
+      "fruit_puree", "grapefruit", "grapes", "nectarines", "oranges", "peaches", "pears", "pineapple",
+      "plums", "rhubarb", "strawberries", "tomato_crushed", "tomato_juice", "tomato_sauce",
+      "tomato_whole_halved_packed_in_water", "pickles", "salsa", "jam", "jelly", "marmalade",
+      "apple_sauce", "apple_juice", "berry_jam", "pickles_cucumber_dill", "pickles_cucumber_bread_butter",
+      "pickled_peppers", "salsa", "peaches_halved_sliced", "peaches_raw_halved_sliced",
+      "pears_halved", "sliced_apples_hot", "whole_berries_hot", "whole_berries_raw", "fruit_puree"
+    ]
+  }
 }
