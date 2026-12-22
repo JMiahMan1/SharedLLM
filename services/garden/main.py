@@ -41,7 +41,7 @@ from services.common import weather_client as weather
 from services.common.secrets import secret_matches
 from services.common.sqlite import add_missing_columns, apply_sqlite_pragmas
 from services.config import INTERNAL_SECRET
-from services.garden import clock, flavor_health, household, plant_seed, seed_price_checks, seed_retailer, seed_reviews, weather_care
+from services.garden import clock, flavor_health, herbal_guide, household, plant_seed, seed_price_checks, seed_retailer, seed_reviews, weather_care
 from services.garden import homehub_hardware as hardware
 from services.garden import hub_rooms as rooms_hub
 from services.garden import preservation as pantry
@@ -3680,7 +3680,6 @@ def list_herbal_batches(
 ):
     """List stored herbal preparation batches."""
     _user(request)
-    from services.garden import herbal_guide
 
     statement = select(herbal_guide.HerbalBatch)
     if herb_key:
@@ -3700,8 +3699,6 @@ def create_herbal_batch(
     """Log a herbal preparation batch (adults and admins)."""
     _user(request)
     _require_admin_or_adult(request)
-    from services.garden import herbal_guide
-    from services.garden.models import utcnow
 
     batch_date = body.batch_date or _today_iso()
     _validate_iso_date("batch_date", batch_date)
@@ -3737,8 +3734,6 @@ def patch_herbal_batch(
     """Edit a herbal batch (adults and admins)."""
     _user(request)
     _require_admin_or_adult(request)
-    from services.garden import herbal_guide
-    from services.garden.models import utcnow
 
     row = session.get(herbal_guide.HerbalBatch, batch_id)
     if row is None:
@@ -3769,8 +3764,6 @@ def use_herbal_batch(
 ):
     """Use some of a herbal batch (every family role, children included)."""
     _user(request)
-    from services.garden import herbal_guide
-    from services.garden.models import utcnow
 
     row = session.get(herbal_guide.HerbalBatch, batch_id)
     if row is None:
@@ -3795,7 +3788,6 @@ def delete_herbal_batch(
     """Delete a herbal batch (adults and admins)."""
     _user(request)
     _require_admin_or_adult(request)
-    from services.garden import herbal_guide
 
     row = session.get(herbal_guide.HerbalBatch, batch_id)
     if row is None:
