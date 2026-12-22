@@ -126,10 +126,14 @@ Depends on: MDM build channels. Owner: agent.
 ### Wake-word model: training, evaluation, serving (gateway + training box)
 
 Capture shipped (`services/gateway/wake_voice.py`: clips, opt-in turns,
-export). Steps 2–5 of `docs/WAKE_WORD.md` remain: household negatives,
-microWakeWord training on the quiet-window GPU, honest evaluation (held-out
-real clips), and serving the `.tflite` to satellites + phone. Depends on:
-captured positives/negatives. Owner: gateway + training box.
+export). The training pipeline now ships in `services/wake_word/` (dataset
+preparation, synthetic/augmentation, deterministic splits, microWakeWord
+training orchestration with checkpoint/resume + GPU caps, evaluation gating,
+HomeHub export + opt-in publish; hermetic tests in `services/wake_word/tests/`).
+Still pending: a real training run on the quiet-window GPU (RTX 4060, 01:00–06:00
+quiet window), honest evaluation on held-out real child clips, and serving the
+`.tflite` to satellites + phone. Depends on: captured positives/negatives.
+Owner: gateway + training box. See `docs/WAKE_WORD_TRAINING.md`.
 
 ### Video chat UI overhaul, camera switching, and call reliability (ui + gateway + coturn + Android)
 
