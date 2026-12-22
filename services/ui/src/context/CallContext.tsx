@@ -1354,6 +1354,56 @@ function CallOverlay({
                 ? 'Unlock to call'
                 : '';
 
+  const [controlsDismissed, setControlsDismissed] = useState(false);
+  const [pipMinimized, setPipMinimized] = useState(false);
+  const [cameraWasOn, setCameraWasOn] = useState(cameraOn);
+  const hideControlsTimerRef = useRef<number | null>(null);
+
+  // Reset transient overlay UI when the camera turns on/off (render-time adjustment, no effect setState).
+  if (cameraOn !== cameraWasOn) {
+    setCameraWasOn(cameraOn);
+    setControlsDismissed(false);
+    setPipMinimized(false);
+  }
+
+  const controlsVisible = !cameraOn || finished ? true : !controlsDismissed;
+
+  const clearHideControlsTimer = useCallback(() => {
+    if (hideControlsTimerRef.current !== null) {
+      window.clearTimeout(hideControlsTimerRef.current);
+      hideControlsTimerRef.current = null;
+    }
+  }, []);
+
+  const scheduleHideControls = useCallback(() => {
+    clearHideControlsTimer();
+    hideControlsTimerRef.current = window.setTimeout(() => {
+      hideControlsTimerRef.current = null;
+      setControlsDismissed(true);
+    }, 4000);
+  }, [clearHideControlsTimer]);
+
+  useEffect(() => {
+    if (!cameraOn || finished) {
+      clearHideControlsTimer();
+      return;
+    }
+    scheduleHideControls();
+    return clearHideControlsTimer;
+  }, [cameraOn, finished, clearHideControlsTimer, scheduleHideControls]);
+
+  const handleStageTap = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
+    if (!cameraOn || finished) return;
+    const target = event.target as HTMLElement | null;
+    if (target?.closest('button, select, a, input, textarea, [role="button"]')) return;
+    setControlsDismissed((dismissed) => {
+      const next = !dismissed;
+      clearHideControlsTimer();
+      if (!next) scheduleHideControls();
+      return next;
+    });
+  }, [cameraOn, finished, clearHideControlsTimer, scheduleHideControls]);
+
   return (
     <div className="fixed inset-0 z-[120] flex h-[100dvh] w-full items-stretch justify-center bg-slate-950/80 sm:pointer-events-none sm:h-auto sm:items-end sm:justify-end sm:bg-transparent sm:p-5">
       <section
@@ -1390,7 +1440,11 @@ function CallOverlay({
           </button>
         </header>
 
-        <div className="relative min-h-0 flex-1 overflow-y-auto px-4 pb-44 pt-20 sm:pb-40">
+        <div
+          className={`relative min-h-0 flex-1 overflow-y-auto px-4 pt-20 ${controlsVisible ? 'pb-44 sm:pb-40' : 'pb-8 sm:pb-8'}`}
+          onClick={handleStageTap}
+          data-testid="call-stage"
+        >
           {finished ? (
             <div
               className="flex h-full min-h-56 flex-col items-center justify-center gap-3 text-center"
@@ -1507,22 +1561,42 @@ function CallOverlay({
                 )}
               </div>
 
-              {/* Crisp local PiP preview when camera is on. */}
+              {/* Crisp local PiP preview when camera is on. Tap to minimize/expand. */}
               {cameraOn && localStream && (
-                <div
-                  className="absolute bottom-40 right-4 z-20 aspect-[3/4] w-24 overflow-hidden rounded-2xl border border-white/20 bg-slate-900 shadow-2xl ring-1 ring-black/40 sm:bottom-40 sm:w-32"
-                  data-testid="call-local-pip"
-                >
-                  <CallVideo stream={localStream} muted className="h-full w-full object-cover" />
-                  <span className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-slate-950/80 to-transparent px-2 py-1.5 text-[10px] font-semibold text-white">
-                    You
-                  </span>
-                  {muted && (
-                    <span className="absolute right-1.5 top-1.5 rounded-full bg-slate-950/80 p-1 text-rose-200" title="You are muted">
-                      <MicOff size={11} />
+                pipMinimized ? (
+                  <button
+                    type="button"
+                    data-testid="call-local-pip"
+                    data-pip-minimized="true"
+                    aria-label="Expand self view"
+                    aria-pressed="true"
+                    onClick={() => setPipMinimized(false)}
+                    className="absolute bottom-40 right-4 z-20 flex h-11 min-h-11 w-11 min-w-11 items-center justify-center overflow-hidden rounded-2xl border border-white/20 bg-slate-900/95 text-white shadow-2xl ring-1 ring-black/40 hover:bg-slate-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 sm:bottom-40"
+                  >
+                    <Video size={18} aria-hidden />
+                    <span className="sr-only">You</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    data-testid="call-local-pip"
+                    data-pip-minimized="false"
+                    aria-label="Minimize self view"
+                    aria-pressed="false"
+                    onClick={() => setPipMinimized(true)}
+                    className="absolute bottom-40 right-4 z-20 aspect-[3/4] min-h-11 min-w-11 w-24 overflow-hidden rounded-2xl border border-white/20 bg-slate-900 shadow-2xl ring-1 ring-black/40 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 sm:bottom-40 sm:w-32"
+                  >
+                    <CallVideo stream={localStream} muted className="h-full w-full object-cover" />
+                    <span className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-slate-950/80 to-transparent px-2 py-1.5 text-left text-[10px] font-semibold text-white">
+                      You
                     </span>
-                  )}
-                </div>
+                    {muted && (
+                      <span className="absolute right-1.5 top-1.5 rounded-full bg-slate-950/80 p-1 text-rose-200" title="You are muted">
+                        <MicOff size={11} />
+                      </span>
+                    )}
+                  </button>
+                )
               )}
 
               {call.private ? (
@@ -1546,10 +1620,13 @@ function CallOverlay({
 
         {!finished && (
           <footer
-            className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex items-end justify-center px-3 pt-8 sm:px-4"
+            data-testid="call-controls"
+            data-visible={controlsVisible ? 'true' : 'false'}
+            aria-hidden={!controlsVisible}
+            className={`pointer-events-none absolute inset-x-0 bottom-0 z-20 flex items-end justify-center px-3 pt-8 transition-opacity duration-200 sm:px-4 ${controlsVisible ? 'opacity-100' : 'opacity-0'}`}
             style={{ paddingBottom: 'max(1rem, var(--safe-bottom))', background: 'linear-gradient(to top, rgba(2,6,23,0.92), rgba(2,6,23,0.0))' }}
           >
-            <div className="pointer-events-auto flex w-full max-w-md flex-col items-center gap-2 rounded-3xl border border-white/10 bg-slate-950/70 px-3 py-3 shadow-2xl backdrop-blur-md sm:px-4">
+            <div className={`${controlsVisible ? 'pointer-events-auto' : 'pointer-events-none'} flex w-full max-w-md flex-col items-center gap-2 rounded-3xl border border-white/10 bg-slate-950/70 px-3 py-3 shadow-2xl backdrop-blur-md sm:px-4`}>
               {cameraOn && videoDevices.length > 1 && (
                 <label className="flex w-full min-w-0 items-center gap-2 text-xs text-slate-300">
                   <span className="shrink-0 font-medium">Camera</span>
