@@ -129,6 +129,7 @@ def _make_session(settings, ollama_iter):
                 "ha_url": "http://ha.local", "ha_token": "token",
                 "nextcloud_url": "http://nc.local",
                 "nextcloud_user": "ncuser", "nextcloud_pass": "ncpass",
+                "language": "en",
             }))
         if "/rag/search" in url:
             return MockRequestContextManager(_aio_resp(200, {"results": []}))

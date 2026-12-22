@@ -28,7 +28,7 @@ from sqlmodel import Session, SQLModel, col, create_engine, select
 from services.chat.models import Message, Poll, PollOption, PollVote, Reaction, Room, RoomMember, utcnow
 from services.common.logging_utils import redact_access_log
 from services.common.secrets import secret_matches
-from services.common.sqlite import apply_sqlite_pragmas
+from services.common.sqlite import add_missing_columns, apply_sqlite_pragmas
 
 log = logging.getLogger("chat")
 logging.basicConfig(level=logging.INFO)
@@ -54,6 +54,7 @@ if CHAT_DATABASE_URL.startswith("sqlite"):
 
 def _init_db() -> None:
     SQLModel.metadata.create_all(engine)
+    add_missing_columns(engine, SQLModel.metadata)
 
 
 def get_session():
@@ -294,6 +295,7 @@ def _serialize_message(msg: Message | None, *, session: Session | None = None) -
         "sender": msg.sender,
         "kind": msg.kind,
         "body": body,
+        "language": msg.language,
         "reply_to_id": msg.reply_to_id,
         "created_at": msg.created_at.isoformat(),
         "edited_at": msg.edited_at.isoformat() if msg.edited_at else None,
@@ -372,6 +374,8 @@ class CreateRoomRequest(BaseModel):
 class SendMessageRequest(BaseModel):
     kind: str = "text"
     body: str = ""
+    # Language of the message (ISO 639-1 code, e.g. "en", "es", "fr")
+    language: str | None = None
     reply_to_id: str | None = None
     meta: dict[str, Any] = Field(default_factory=dict)
     client_id: str | None = None
@@ -750,6 +754,7 @@ async def send_message(
         sender=user,
         kind=kind,
         body=payload.body or "",
+        language=payload.language,
         reply_to_id=payload.reply_to_id,
         created_at=now,
         meta=payload.meta or {},
@@ -1040,6 +1045,24 @@ async def vote_poll(
     out = get_poll(room_id, poll_id, session=session, x_user_id=x_user_id)
     await hub.broadcast(room_id, {"type": "poll.updated", "room_id": room_id, "poll": out})
     return out
+
+
+@app.get("/rooms/{room_id}/messages/{message_id}", dependencies=[Depends(require_internal_secret)])
+def get_message(
+    room_id: str,
+    message_id: str,
+    session: Session = Depends(get_session),
+    x_user_id: str = Header(default=""),
+):
+    """Return a single message in a room the caller belongs to."""
+    user = _require_user(x_user_id)
+    _room_or_404(session, room_id)
+    _require_member(session, room_id, user)
+
+    msg = session.get(Message, message_id)
+    if not msg or msg.room_id != room_id:
+        raise HTTPException(status_code=404, detail="Message not found")
+    return _serialize_message(msg, session=session)
 
 
 @app.post("/internal/users/{username}/purge", dependencies=[Depends(require_internal_secret)])

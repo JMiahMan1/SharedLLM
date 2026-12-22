@@ -293,6 +293,7 @@ SCHEMA_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("user", "router_cert_sha256", "ALTER TABLE user ADD COLUMN router_cert_sha256 VARCHAR"),
     ("user", "voice_fingerprint", "ALTER TABLE user ADD COLUMN voice_fingerprint VARCHAR"),
     ("user", "preferred_tts_voice", "ALTER TABLE user ADD COLUMN preferred_tts_voice VARCHAR"),
+    ("user", "language", "ALTER TABLE user ADD COLUMN language VARCHAR"),
     ("user", "malwarebazaar_key_enc", "ALTER TABLE user ADD COLUMN malwarebazaar_key_enc VARCHAR"),
     ("user", "google_books_key_enc", "ALTER TABLE user ADD COLUMN google_books_key_enc VARCHAR"),
     ("user", "book_metadata", "ALTER TABLE user ADD COLUMN book_metadata VARCHAR"),
@@ -1637,6 +1638,7 @@ def resolve_identity(req: ResolveRequest, session: Session = Depends(get_session
         skylight_enabled=user.skylight_enabled,
         # None is Jarvis's own voice; the household has none of its own.
         preferred_tts_voice=None if household else (user.preferred_tts_voice or None),
+        language=None if household else (user.language or None),
         persona=None if household else (user.persona or None),
         calendar_settings={} if household else _load_calendar_settings(session, user.username),
         credential_sources=credential_sources,
