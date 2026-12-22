@@ -45,23 +45,19 @@ android {
             noCompress "tflite"
         }
     }
-    flavorDimensions += "app"
+    // Flavors come from the single-source registry (services/ui/android/flavors.json)
+    // so adding a Jarvis app flavor is: add an entry there + a src/<slug>/res/values/
+    // strings.xml (+ icon colors / manifest overlay if it needs one) -- no edit to this file.
+    def flavorRegistry = new groovy.json.JsonSlurper().parseText(new File(rootProject.projectDir, "flavors.json").text)
+    flavorDimensions += flavorRegistry.dimension
     productFlavors {
-        full {
-            dimension "app"
-            // Default Jarvis app: keeps existing applicationId/name/behavior.
-        }
-        beloved {
-            dimension "app"
-            applicationIdSuffix ".beloved"
-        }
-        family {
-            dimension "app"
-            applicationIdSuffix ".family"
-        }
-        kiosk {
-            dimension "app"
-            applicationIdSuffix ".kiosk"
+        flavorRegistry.flavors.each { name, spec ->
+            def flavor = create(name)
+            flavor.dimension = flavorRegistry.dimension
+            // The full app keeps the default applicationId; other flavors suffix it.
+            if (spec.applicationIdSuffix) {
+                flavor.applicationIdSuffix = spec.applicationIdSuffix
+            }
         }
     }
     // The web app's theme packs, bundled so native surfaces (widgets, the lock
