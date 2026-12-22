@@ -199,8 +199,10 @@ def test_the_api_lists_the_live_areas(hub):
     rt = Runtime(hub, SimpleNamespace(get_kv=lambda *a, **k: None))
     client = TestClient(build_app(rt, Auth(hub, SECRET)))
     body = client.get("/api/homehub/capabilities", headers=H).json()
-    assert body["areas"] == [{"area_id": "den", "name": "Den", "aliases": ["Family room"]},
-                             {"area_id": "porch", "name": "Porch", "aliases": []}]
+    assert body["areas"] == [
+        {"area_id": "den", "name": "Den", "aliases": ["Family room"], "category": "room", "sub_categories": [], "breaker_groups": []},
+        {"area_id": "porch", "name": "Porch", "aliases": [], "category": "room", "sub_categories": [], "breaker_groups": []},
+    ]
     hub.areas["attic"] = Area("attic", "Attic")  # added at runtime: in the next answer, no restart
     names = [a["name"] for a in client.get("/api/homehub/capabilities?ability=dim", headers=H).json()["areas"]]
     assert names == ["Attic", "Den", "Porch"]
