@@ -108,6 +108,11 @@ export interface StartCallOptions {
   private?: boolean;
 }
 
+export interface VideoInputDevice {
+  deviceId: string;
+  label: string;
+}
+
 interface CallContextValue {
   call: CallInfo | null;
   peers: CallPeer[];
@@ -115,6 +120,10 @@ interface CallContextValue {
   activeCalls: ActiveCall[];
   muted: boolean;
   cameraOn: boolean;
+  /** Available camera inputs (populated when camera is on / devices can be enumerated). */
+  videoDevices: VideoInputDevice[];
+  /** The active camera device id, when known. */
+  activeVideoDeviceId: string | null;
   /** Join or start a call; ``video`` turns the camera on with it (and rings it as a video call). */
   startCall: (room: string, name: string, options?: StartCallOptions) => Promise<void>;
   endCall: () => void;
@@ -122,6 +131,8 @@ interface CallContextValue {
   toggleCamera: () => Promise<void>;
   /** Cycle to the next camera (front/rear/USB) without dropping the call. */
   switchCamera: () => Promise<void>;
+  /** Select a specific camera device by id without dropping the call. */
+  selectCamera: (deviceId: string) => Promise<void>;
 }
 
 /**
@@ -137,11 +148,14 @@ export const callFallback: CallContextValue = {
   activeCalls: [],
   muted: false,
   cameraOn: false,
+  videoDevices: [],
+  activeVideoDeviceId: null,
   startCall: async () => {},
   endCall: () => {},
   toggleMute: () => {},
   toggleCamera: async () => {},
   switchCamera: async () => {},
+  selectCamera: async () => {},
 };
 
 const CallContext = createContext<CallContextValue | null>(null);
@@ -467,6 +481,89 @@ export class CallSession {
   /** Whether the camera is on: a switch that could not reopen one leaves it off. */
   get cameraOn(): boolean {
     return this.camera;
+  }
+
+  /** The active camera device id, when known. */
+  get currentVideoDevice(): string | null {
+    return this.currentVideoDeviceId;
+  }
+
+  /** List available video input devices. Labels may be blank until camera permission is granted. */
+  async listVideoDevices(): Promise<Array<{ deviceId: string; label: string }>> {
+    if (!navigator.mediaDevices?.enumerateDevices) return [];
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    return devices
+      .filter((device) => device.kind === 'videoinput')
+      .map((device, index) => ({
+        deviceId: device.deviceId,
+        label: device.label || `Camera ${index + 1}`,
+      }));
+  }
+
+  /**
+   * Switch to a specific camera device by id. Keeps the call live by replacing the outgoing
+   * track on existing senders (same stop-before-open pattern as switchCamera for Android WebView).
+   */
+  async selectVideoDevice(deviceId: string): Promise<void> {
+    if (!deviceId) return;
+    if (this.closed || !this.camera) return;
+    if (!navigator.mediaDevices?.getUserMedia) {
+      throw new Error('This device cannot switch cameras.');
+    }
+    const oldTrack = this.localStream?.getVideoTracks()[0] ?? null;
+    const prevDeviceId = oldTrack?.getSettings?.()?.deviceId || this.currentVideoDeviceId || null;
+    const prevFacing = this.videoFacing;
+    if (deviceId && deviceId === prevDeviceId) return;
+
+    // Stop the current track first: Android WebView (Camera2) allows only one open camera.
+    if (oldTrack) oldTrack.stop();
+
+    let video: MediaStream | null = null;
+    try {
+      video = await navigator.mediaDevices.getUserMedia({
+        video: this.videoConstraints(deviceId, undefined),
+        audio: false,
+      });
+    } catch {
+      // Stale/unavailable id: fall back to reopening the previous camera.
+    }
+    if (!video) {
+      try {
+        video = await navigator.mediaDevices.getUserMedia({
+          video: this.videoConstraints(prevDeviceId, prevFacing),
+          audio: false,
+        });
+      } catch {
+        await this.setCamera(false);
+        throw new Error('The selected camera could not be opened, so the video is off.');
+      }
+    }
+
+    const newTrack = video.getVideoTracks()[0];
+    if (!newTrack) {
+      video.getTracks().forEach((t) => t.stop());
+      await this.setCamera(false);
+      throw new Error('No camera was available.');
+    }
+    if (this.closed) {
+      newTrack.stop();
+      return;
+    }
+
+    try {
+      await this.replaceOutgoingVideoTrack(newTrack, oldTrack);
+    } catch (error) {
+      newTrack.stop();
+      await this.setCamera(false);
+      throw error;
+    }
+
+    if (oldTrack) this.localStream?.removeTrack(oldTrack);
+    if (!this.localStream) this.localStream = new MediaStream();
+    this.localStream.addTrack(newTrack);
+    this.rememberVideoTrack(newTrack);
+    this.camera = true;
+    this.events.onLocalStream(new MediaStream(this.localStream.getTracks()));
   }
 
   /**
@@ -1034,15 +1131,20 @@ function PeerTile({ peer, large = false }: { peer: CallPeer; large?: boolean }) 
         <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-gradient-to-br from-slate-800 to-slate-950">
           <UserAvatar username={person?.username || peer.username || name} avatar={person?.avatar} name={name} size={large ? 72 : 56} />
           <span className="max-w-full break-words px-3 text-center text-sm font-semibold text-slate-100">{name}</span>
-          <span className="text-[11px] text-slate-400">
-            {peer.connection === 'connected' ? 'Audio call' : peer.connection === 'failed' ? 'Reconnecting...' : 'Connecting...'}
+          <span className="text-[11px] text-slate-400" data-testid={`call-peer-connection-${peer.id}`}>
+            {peer.connection === 'connected' ? 'Connected | Audio' : peer.connection === 'failed' ? 'Reconnecting...' : 'Connecting...'}
           </span>
         </div>
       )}
       {peer.hasVideo && peer.stream && (
-        <span className="absolute bottom-0 left-0 right-0 truncate bg-gradient-to-t from-slate-950/90 to-transparent px-3 py-2 text-xs font-semibold text-white">
-          {name}
-        </span>
+        <div className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-slate-950/90 to-transparent px-3 py-2">
+          <span className="block truncate text-xs font-semibold text-white">{name}</span>
+          {peer.connection !== 'connected' && (
+            <span className="block truncate text-[10px] text-slate-300" data-testid={`call-peer-connection-${peer.id}`}>
+              {peer.connection === 'failed' ? 'Reconnecting...' : 'Connecting...'}
+            </span>
+          )}
+        </div>
       )}
       {peer.muted && (
         <span className="absolute right-2 top-2 rounded-full bg-slate-950/80 p-1.5 text-slate-200" title={`${peer.name} is muted`}>
@@ -1059,10 +1161,13 @@ function CallOverlay({
   localStream,
   muted,
   cameraOn,
+  videoDevices,
+  activeVideoDeviceId,
   now,
   onMute,
   onCamera,
   onSwitchCamera,
+  onSelectCamera,
   onHangup,
   onOpenChat,
 }: {
@@ -1071,10 +1176,13 @@ function CallOverlay({
   localStream: MediaStream | null;
   muted: boolean;
   cameraOn: boolean;
+  videoDevices: VideoInputDevice[];
+  activeVideoDeviceId: string | null;
   now: number;
   onMute: () => void;
   onCamera: () => void;
   onSwitchCamera: () => void;
+  onSelectCamera: (deviceId: string) => void;
   onHangup: () => void;
   /** Open the private chat to unlock it (shown when a private call needs the chat unlocked). */
   onOpenChat?: () => void;
@@ -1089,12 +1197,19 @@ function CallOverlay({
   const calling = call.status === 'connected' && call.outgoing && peers.length === 0;
   const unanswered = calling && now - call.startedAt >= RING_MAX_MS;
   const label = call.name || (call.private ? 'Beloved call' : 'Family call');
+  const connectionLabel = call.status === 'connecting'
+    ? 'Connecting'
+    : call.status === 'connected'
+      ? 'Connected'
+      : call.status === 'error'
+        ? 'Error'
+        : 'Ended';
   const statusText = call.status === 'connecting'
     ? 'Connecting...'
     : calling
       ? (unanswered ? 'No answer yet' : 'Calling...')
       : call.status === 'connected'
-        ? `${peers.length + 1} in the call | ${elapsed(call.startedAt, now)}`
+        ? `Connected | ${peers.length + 1} in the call | ${elapsed(call.startedAt, now)}`
         : call.status === 'ended' && !call.problem
           ? 'Call ended'
           : call.status === 'error' && !call.problem
@@ -1141,7 +1256,7 @@ function CallOverlay({
           </button>
         </header>
 
-        <div className="relative min-h-0 flex-1 overflow-y-auto px-4 pb-28 pt-20 sm:pb-24">
+        <div className="relative min-h-0 flex-1 overflow-y-auto px-4 pb-44 pt-20 sm:pb-40">
           {finished ? (
             <div
               className="flex h-full min-h-56 flex-col items-center justify-center gap-3 text-center"
@@ -1208,6 +1323,29 @@ function CallOverlay({
                 </p>
               )}
 
+              <div className="mb-3 flex flex-wrap items-center justify-center gap-2 text-[11px]" data-testid="call-state-indicators">
+                <span
+                  className={`inline-flex min-h-7 items-center gap-1.5 rounded-full px-2.5 font-medium ${
+                    muted ? 'bg-rose-500/15 text-rose-200' : 'bg-emerald-500/15 text-emerald-200'
+                  }`}
+                  data-testid="call-mic-state"
+                >
+                  {muted ? <MicOff size={12} aria-hidden /> : <Mic size={12} aria-hidden />}
+                  {muted ? 'Mic muted' : 'Mic on'}
+                </span>
+                <span
+                  className={`inline-flex min-h-7 items-center gap-1.5 rounded-full px-2.5 font-medium ${
+                    talking || call.status === 'connected'
+                      ? 'bg-sky-500/15 text-sky-200'
+                      : 'bg-amber-500/15 text-amber-200'
+                  }`}
+                  data-testid="call-connection-state"
+                >
+                  <span className={`h-1.5 w-1.5 rounded-full ${talking ? 'bg-emerald-400' : call.status === 'connected' ? 'bg-sky-400' : 'bg-amber-400'}`} aria-hidden />
+                  {connectionLabel}
+                </span>
+              </div>
+
               {/* Remote peers: one peer gets a large stage, multiple use a grid. */}
               <div className={peers.length === 1 ? 'grid grid-cols-1 gap-2' : 'grid grid-cols-2 gap-2'}>
                 {peers.map((peer) => (
@@ -1231,7 +1369,7 @@ function CallOverlay({
               {/* Crisp local PiP preview when camera is on. */}
               {cameraOn && localStream && (
                 <div
-                  className="absolute bottom-24 right-4 z-20 aspect-[3/4] w-28 overflow-hidden rounded-2xl border border-white/20 bg-slate-900 shadow-2xl ring-1 ring-black/40 sm:bottom-24 sm:w-32"
+                  className="absolute bottom-40 right-4 z-20 aspect-[3/4] w-24 overflow-hidden rounded-2xl border border-white/20 bg-slate-900 shadow-2xl ring-1 ring-black/40 sm:bottom-40 sm:w-32"
                   data-testid="call-local-pip"
                 >
                   <CallVideo stream={localStream} muted className="h-full w-full object-cover" />
@@ -1267,55 +1405,80 @@ function CallOverlay({
 
         {!finished && (
           <footer
-            className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex items-end justify-center px-4 pt-8"
+            className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex items-end justify-center px-3 pt-8 sm:px-4"
             style={{ paddingBottom: 'max(1rem, var(--safe-bottom))', background: 'linear-gradient(to top, rgba(2,6,23,0.92), rgba(2,6,23,0.0))' }}
           >
-            <div className="pointer-events-auto flex items-center gap-3 rounded-full border border-white/10 bg-slate-950/70 px-4 py-2.5 shadow-2xl backdrop-blur-md">
-              <button
-                type="button"
-                onClick={onMute}
-                disabled={connecting}
-                aria-label={muted ? 'Unmute microphone' : 'Mute microphone'}
-                aria-pressed={muted}
-                className={`flex h-12 w-12 items-center justify-center rounded-full transition disabled:opacity-40 ${
-                  muted ? 'bg-rose-500 text-white' : 'bg-white/[0.08] text-slate-100 hover:bg-white/[0.14]'
-                }`}
-              >
-                {muted ? <MicOff size={20} /> : <Mic size={20} />}
-              </button>
-              <button
-                type="button"
-                onClick={onCamera}
-                disabled={connecting}
-                aria-label={cameraOn ? 'Turn camera off' : 'Turn camera on'}
-                aria-pressed={cameraOn}
-                className={`flex h-12 w-12 items-center justify-center rounded-full transition disabled:opacity-40 ${
-                  cameraOn ? 'bg-indigo-500 text-white' : 'bg-white/[0.08] text-slate-100 hover:bg-white/[0.14]'
-                }`}
-              >
-                {cameraOn ? <Video size={20} /> : <VideoOff size={20} />}
-              </button>
-              {cameraOn && (
+            <div className="pointer-events-auto flex w-full max-w-md flex-col items-center gap-2 rounded-3xl border border-white/10 bg-slate-950/70 px-3 py-3 shadow-2xl backdrop-blur-md sm:px-4">
+              {cameraOn && videoDevices.length > 1 && (
+                <label className="flex w-full min-w-0 items-center gap-2 text-xs text-slate-300">
+                  <span className="shrink-0 font-medium">Camera</span>
+                  <select
+                    data-testid="call-camera-select"
+                    aria-label="Select camera"
+                    className="min-h-11 w-full min-w-0 rounded-xl border border-white/10 bg-slate-900/90 px-3 py-2 text-sm text-white outline-none ring-emerald-400/40 focus:ring-2"
+                    value={activeVideoDeviceId ?? ''}
+                    onChange={(e) => onSelectCamera(e.target.value)}
+                    disabled={connecting}
+                  >
+                    {!activeVideoDeviceId && <option value="">Select a camera</option>}
+                    {videoDevices.map((device, index) => (
+                      <option key={device.deviceId || `camera-${index}`} value={device.deviceId}>
+                        {device.label || `Camera ${index + 1}`}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <div className="flex items-center justify-center gap-3">
                 <button
                   type="button"
-                  onClick={onSwitchCamera}
+                  onClick={onMute}
                   disabled={connecting}
-                  aria-label="Switch camera"
-                  className="flex h-12 w-12 items-center justify-center rounded-full bg-white/[0.08] text-slate-100 transition hover:bg-white/[0.14] disabled:opacity-40"
-                  data-testid="call-switch-camera"
-                  title="Switch camera"
+                  aria-label={muted ? 'Unmute microphone' : 'Mute microphone'}
+                  aria-pressed={muted}
+                  data-testid="call-mute-toggle"
+                  className={`flex h-12 min-h-11 w-12 min-w-11 items-center justify-center rounded-full transition disabled:opacity-40 ${
+                    muted ? 'bg-rose-500 text-white' : 'bg-white/[0.08] text-slate-100 hover:bg-white/[0.14]'
+                  }`}
                 >
-                  <SwitchCamera size={20} />
+                  {muted ? <MicOff size={20} /> : <Mic size={20} />}
                 </button>
-              )}
-              <button
-                type="button"
-                onClick={onHangup}
-                aria-label="Hang up"
-                className="flex h-12 w-14 items-center justify-center rounded-full bg-rose-500 text-white hover:bg-rose-400"
-              >
-                <PhoneOff size={20} />
-              </button>
+                <button
+                  type="button"
+                  onClick={onCamera}
+                  disabled={connecting}
+                  aria-label={cameraOn ? 'Turn camera off' : 'Turn camera on'}
+                  aria-pressed={cameraOn}
+                  data-testid="call-camera-toggle"
+                  className={`flex h-12 min-h-11 w-12 min-w-11 items-center justify-center rounded-full transition disabled:opacity-40 ${
+                    cameraOn ? 'bg-indigo-500 text-white' : 'bg-white/[0.08] text-slate-100 hover:bg-white/[0.14]'
+                  }`}
+                >
+                  {cameraOn ? <Video size={20} /> : <VideoOff size={20} />}
+                </button>
+                {cameraOn && (
+                  <button
+                    type="button"
+                    onClick={onSwitchCamera}
+                    disabled={connecting}
+                    aria-label="Switch camera"
+                    className="flex h-12 min-h-11 w-12 min-w-11 items-center justify-center rounded-full bg-white/[0.08] text-slate-100 transition hover:bg-white/[0.14] disabled:opacity-40"
+                    data-testid="call-switch-camera"
+                    title="Switch camera"
+                  >
+                    <SwitchCamera size={20} />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={onHangup}
+                  aria-label="Hang up"
+                  data-testid="call-hangup"
+                  className="flex h-12 min-h-11 w-14 min-w-11 items-center justify-center rounded-full bg-rose-500 text-white hover:bg-rose-400"
+                >
+                  <PhoneOff size={20} />
+                </button>
+              </div>
             </div>
           </footer>
         )}
@@ -1414,6 +1577,8 @@ export function CallProvider({ children }: { children: ReactNode }) {
   const [activeCalls, setActiveCalls] = useState<ActiveCall[]>([]);
   const [muted, setMuted] = useState(false);
   const [cameraOn, setCameraOn] = useState(false);
+  const [videoDevices, setVideoDevices] = useState<VideoInputDevice[]>([]);
+  const [activeVideoDeviceId, setActiveVideoDeviceId] = useState<string | null>(null);
   const [dismissed, setDismissed] = useState<string[]>([]);
   const [autoDropIn, setAutoDropIn] = useState(false);
   /** This device turns its camera on by itself on a video drop-in (from the call list poll). */
@@ -1702,10 +1867,18 @@ export function CallProvider({ children }: { children: ReactNode }) {
         : current);
       if (options?.video) {
         // A video call: the camera comes on with it. Without one the call goes on with sound.
-        void session.setCamera(true).then(() => {
+        void session.setCamera(true).then(async () => {
           if (sessionRef.current !== session) return;
           cameraRef.current = true;
           setCameraOn(true);
+          try {
+            const devices = await session.listVideoDevices();
+            if (sessionRef.current !== session) return;
+            setVideoDevices(devices);
+            setActiveVideoDeviceId(session.currentVideoDevice);
+          } catch {
+            // Device enumeration is best-effort; the call keeps working.
+          }
         }).catch((error) => {
           if (sessionRef.current === session) toast.error(`Camera unavailable, so this call is sound only. ${messageError(error)}`);
         });
@@ -1829,6 +2002,8 @@ export function CallProvider({ children }: { children: ReactNode }) {
     setLocalStream(null);
     setMuted(false);
     setCameraOn(false);
+    setVideoDevices([]);
+    setActiveVideoDeviceId(null);
     mutedRef.current = false;
     cameraRef.current = false;
   }, []);
@@ -1847,6 +2022,22 @@ export function CallProvider({ children }: { children: ReactNode }) {
     return () => window.clearTimeout(id);
   }, [alone]);
 
+  const refreshVideoDevices = useCallback(async () => {
+    const session = sessionRef.current;
+    if (!session) {
+      setVideoDevices([]);
+      setActiveVideoDeviceId(null);
+      return;
+    }
+    try {
+      const devices = await session.listVideoDevices();
+      setVideoDevices(devices);
+      setActiveVideoDeviceId(session.currentVideoDevice);
+    } catch {
+      // Device enumeration is best-effort; the call keeps working.
+    }
+  }, []);
+
   const toggleMute = useCallback(() => {
     const next = !mutedRef.current;
     mutedRef.current = next;
@@ -1862,26 +2053,66 @@ export function CallProvider({ children }: { children: ReactNode }) {
       await session.setCamera(next);
       cameraRef.current = next;
       setCameraOn(next);
+      if (next) {
+        await refreshVideoDevices();
+      } else {
+        setActiveVideoDeviceId(null);
+      }
     } catch (error) {
       toast.error(messageError(error));
     }
-  }, []);
+  }, [refreshVideoDevices]);
 
   const switchCamera = useCallback(async () => {
     const session = sessionRef.current;
     if (!session || !cameraRef.current) return;
     try {
       await session.switchCamera();
+      cameraRef.current = session.cameraOn;
+      setCameraOn(session.cameraOn);
+      if (session.cameraOn) {
+        await refreshVideoDevices();
+      } else {
+        setActiveVideoDeviceId(null);
+      }
     } catch (error) {
       // A switch that could not reopen any camera ends with the session's camera off
       // (it released the senders and told peers); keep the panel's button in step.
       if (!session.cameraOn) {
         cameraRef.current = false;
         setCameraOn(false);
+        setActiveVideoDeviceId(null);
+      } else {
+        await refreshVideoDevices();
       }
       toast.error(messageError(error));
     }
-  }, []);
+  }, [refreshVideoDevices]);
+
+  const selectCamera = useCallback(async (deviceId: string) => {
+    if (!deviceId) return;
+    const session = sessionRef.current;
+    if (!session || !cameraRef.current) return;
+    try {
+      await session.selectVideoDevice(deviceId);
+      cameraRef.current = session.cameraOn;
+      setCameraOn(session.cameraOn);
+      if (session.cameraOn) {
+        await refreshVideoDevices();
+      } else {
+        setActiveVideoDeviceId(null);
+      }
+    } catch (error) {
+      if (!session.cameraOn) {
+        cameraRef.current = false;
+        setCameraOn(false);
+        setActiveVideoDeviceId(null);
+      } else {
+        await refreshVideoDevices();
+      }
+      toast.error(messageError(error));
+    }
+  }, [refreshVideoDevices]);
 
   // The provider sits above the router, so it moves the router the way a link would.
   const openPrivateChat = useCallback(() => {
@@ -1934,12 +2165,15 @@ export function CallProvider({ children }: { children: ReactNode }) {
     activeCalls,
     muted,
     cameraOn,
+    videoDevices,
+    activeVideoDeviceId,
     startCall,
     endCall,
     toggleMute,
     toggleCamera,
     switchCamera,
-  }), [call, peers, localStream, activeCalls, muted, cameraOn, startCall, endCall, toggleMute, toggleCamera, switchCamera]);
+    selectCamera,
+  }), [call, peers, localStream, activeCalls, muted, cameraOn, videoDevices, activeVideoDeviceId, startCall, endCall, toggleMute, toggleCamera, switchCamera, selectCamera]);
 
   return (
     <CallContext.Provider value={value}>
@@ -1973,7 +2207,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
           <button
             type="button"
             onClick={() => void startCall(bannerCall.token, bannerCall.name || (bannerCall.private ? 'Beloved call' : 'Family call'), { private: bannerCall.private })}
-            className="min-h-9 shrink-0 rounded-xl bg-emerald-500 px-3 text-xs font-bold text-emerald-950 hover:bg-emerald-400"
+            className="min-h-11 shrink-0 rounded-xl bg-emerald-500 px-4 text-sm font-bold text-emerald-950 hover:bg-emerald-400"
           >
             Join
           </button>
@@ -1981,9 +2215,9 @@ export function CallProvider({ children }: { children: ReactNode }) {
             type="button"
             onClick={() => setDismissed((current) => [...current, bannerCall.token])}
             aria-label="Dismiss call alert"
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-white/[0.07] hover:text-white"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-white/[0.07] hover:text-white"
           >
-            <X size={15} />
+            <X size={16} />
           </button>
         </div>,
         document.body,
@@ -1995,10 +2229,13 @@ export function CallProvider({ children }: { children: ReactNode }) {
           localStream={localStream}
           muted={muted}
           cameraOn={cameraOn}
+          videoDevices={videoDevices}
+          activeVideoDeviceId={activeVideoDeviceId}
           now={now}
           onMute={toggleMute}
           onCamera={() => void toggleCamera()}
           onSwitchCamera={() => void switchCamera()}
+          onSelectCamera={(deviceId) => void selectCamera(deviceId)}
           onHangup={endCall}
           onOpenChat={call.problem === 'locked' ? () => openPrivateChat() : undefined}
         />,
