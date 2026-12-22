@@ -627,3 +627,23 @@ def pytest_addoption(parser):
         default=False,
         help="Run tests that target a deployed stack (tests/integration, test/local, ...). Same as SHAREDLLM_RUN_LIVE=1.",
     )
+
+
+@pytest.fixture(autouse=True)
+def _pin_quiet_hours_midday_when_unfrozen(monkeypatch):
+    """Prevent wall-clock UTC time (e.g. 22:00-07:00 UTC) from flipping unrelated tests into quiet hours.
+
+    Tests that pass an explicit ``now`` or ``tz`` (like ``test_quiet_hours.py``) still exercise the
+    real ``_local_hour`` calculation unchanged; tests that opt into ``{"start": 0, "end": 23}``
+    also evaluate consistently at hour 12 instead of flaking at 23:00-23:59 UTC.
+    """
+    from services.common import quiet_hours as _qh
+
+    orig_local_hour = _qh._local_hour
+
+    def _deterministic_local_hour(now, tz):
+        if now is None and tz is None:
+            return 12
+        return orig_local_hour(now, tz)
+
+    monkeypatch.setattr(_qh, "_local_hour", _deterministic_local_hour)
