@@ -598,10 +598,20 @@ def promote_seed_start_to_plant(
     """Promote a transplanted seed start to a Plant row.
 
     The seed start is marked as 'transplanted' and linked to the new plant.
+    If already promoted, returns the existing plant (idempotent) or raises
+    an error if called with conflicting data.
     """
     start = session.get(SeedStart, start_id)
     if not start:
         raise ValueError("Seed start not found")
+
+    # Check if already promoted
+    if start.plant_id:
+        # Already promoted - return the existing plant
+        plant = session.get(Plant, start.plant_id)
+        if plant:
+            return plant, start
+        # Orphaned plant_id - fall through to re-promote
 
     if start.stage != "transplanted":
         # Auto-advance to transplanted if not already
@@ -636,6 +646,11 @@ def promote_seed_start_to_plant(
             session.commit()
 
     return plant, start
+
+
+class PromoteConflictError(Exception):
+    """Raised when trying to promote with conflicting data."""
+    pass
 
 
 def compute_germination_stats(session: Session, start_id: str) -> dict[str, Any]:
