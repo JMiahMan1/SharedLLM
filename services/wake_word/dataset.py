@@ -691,18 +691,100 @@ def _split_deterministic(
     val_keys = set(group_keys[n_train:n_train + n_val])
     test_keys = set(group_keys[n_train + n_val:])
 
+    # Map each group to its split, then re-balance so every split carries at
+    # least one positive and one negative clip when the dataset has enough
+    # groups to spare (whole groups move, so no person+style+date leaks across
+    # splits). Whole-group moves are deterministic (shuffled group order).
+    split_group_map: dict[str, str] = {}
+    for key in train_keys:
+        split_group_map[key] = "train"
+    for key in val_keys:
+        split_group_map[key] = "val"
+    for key in test_keys:
+        split_group_map[key] = "test"
+
+    # Guarantee every split holds at least one group when the dataset has
+    # enough groups: move the smallest group out of the largest split,
+    # deterministically, so no split is left empty.
+    if len(split_group_map) >= 3:
+        for split_name in ("train", "val", "test"):
+            if any(v == split_name for v in split_group_map.values()):
+                continue
+            counts = {s: sum(1 for v in split_group_map.values() if v == s) for s in ("train", "val", "test")}
+            source_split = max(counts, key=lambda s: counts[s])
+            if source_split == split_name:
+                continue
+            source_keys_list = sorted(
+                [k for k, v in split_group_map.items() if v == source_split],
+                key=lambda k: len(groups[k]),
+            )
+            if source_keys_list:
+                split_group_map[source_keys_list[0]] = split_name
+                log.info("Forced %s -> %s: no-group split rebalance", source_split, split_name)
+
+    def _split_has_label(split_name: str, label: str) -> bool:
+        return any(
+            c.label == label
+            for key, clips in groups.items()
+            if split_group_map[key] == split_name
+            for c in clips
+        )
+
+    for split_name in ("train", "val", "test"):
+        for label, required in (("positive", True), ("negative", False)):
+            if _split_has_label(split_name, label):
+                continue
+            # Pick the smallest group containing the needed label, from a
+            # source that can afford to give it up (every split requires
+            # at least one positive clip; whole groups move so no
+            # person+style+date leaks across splits).
+            candidates = []
+            for key in group_keys:
+                if split_group_map[key] == split_name:
+                    continue
+                group_clips = groups[key]
+                if not any(c.label == label for c in group_clips):
+                    continue
+                source = split_group_map[key]
+                source_keeps_positive = any(
+                    c.label == "positive"
+                    for other_key, other_clips in groups.items()
+                    if other_key != key and split_group_map[other_key] == source
+                    for c in other_clips
+                )
+                if not source_keeps_positive:
+                    continue
+                if label != "positive":
+                    source_keeps_label = any(
+                        c.label == label
+                        for other_key, other_clips in groups.items()
+                        if other_key != key and split_group_map[other_key] == source
+                        for c in other_clips
+                    )
+                    if not source_keeps_label:
+                        continue
+                clips_to_move = sum(1 for c in group_clips if c.label == label)
+                candidates.append((clips_to_move, key, source))
+            if not candidates:
+                if required:
+                    log.warning("Split %s still has no positive clips; further splits may fail validation", split_name)
+                continue
+            candidates.sort(key=lambda c: (c[0], c[1]))
+            clips_to_move, key, source = candidates[0]
+            split_group_map[key] = split_name
+            log.info("Rebalanced %s -> %s: moved group %s (%d %s clips)",
+                     source, split_name, key, clips_to_move, label)
+
     splits: dict[str, list[ClipInfo]] = {"train": [], "val": [], "test": []}
     for key, group_clips in groups.items():
-        if key in train_keys:
-            splits["train"].extend(group_clips)
-        elif key in val_keys:
-            splits["val"].extend(group_clips)
-        else:
-            splits["test"].extend(group_clips)
+        splits[split_group_map[key]].extend(group_clips)
 
+    group_counts = {"train": 0, "val": 0, "test": 0}
+    for v in split_group_map.values():
+        group_counts[v] += 1
     log.info("Split: train=%d, val=%d, test=%d (groups: %d/%d/%d)",
              len(splits["train"]), len(splits["val"]), len(splits["test"]),
-             len(train_keys), len(val_keys), len(test_keys))
+             group_counts["train"], group_counts["val"], group_counts["test"])
 
     return splits
 
