@@ -64,9 +64,9 @@ log = logging.getLogger("gateway.beloved")
 router = APIRouter(prefix="/api/private-chat/chats/{token}/beloved")
 
 #: The kinds of record a couple keeps. The kind is not secret (the notices name it); what is in it is.
-KINDS = frozenset({"profile", "day", "note", "heart", "prayer", "devotion", "idea", "together", "plan", "goal"})
+KINDS = frozenset({"profile", "day", "note", "heart", "prayer", "devotion", "idea", "together", "plan", "goal", "gratitude"})
 #: Kinds only their author may change or remove (what someone wrote or felt is theirs).
-AUTHOR_ONLY = frozenset({"note", "heart", "devotion", "together"})
+AUTHOR_ONLY = frozenset({"note", "heart", "devotion", "together", "gratitude"})
 #: One sealed record: room for a long note or prayer, never a picture (those are blobs).
 MAX_RECORD_BYTES = 16 * 1024
 #: Records per kind per couple, so a runaway client cannot fill the disk.
@@ -78,7 +78,7 @@ NOTICES = beloved_catalog.notice_templates()
 UPDATED_NOTICES = beloved_catalog.updated_notice_templates()
 #: One notice per kind per sender in this many seconds; a record sent sooner is kept, just not announced.
 NOTICE_INTERVAL_S = {"heart": 60, "note": 30, "prayer": 30, "idea": 30, "plan": 30,
-                     "day": 30, "together": 30, "profile": 60, "devotion": 60, "goal": 30}
+                     "day": 30, "together": 30, "profile": 60, "devotion": 60, "goal": 30, "gratitude": 30}
 
 #: What a spouse may share about their own reading, by ``what``. Never any content.
 SEEN_NOTICES = {
@@ -311,6 +311,160 @@ def _json_dict_save(path: Path, data: dict[str, Any]) -> None:
     os.replace(tmp, path)
 
 
+#: Love-language encouragement queue (server-readable, couple-only).
+# These entries are NOT E2EE-sealed because the daily encouragement picker
+# must read the text to deliver it as a notification. They are still protected
+# by the couple-only route guard and stored inside the Beloved folder.
+ENCOURAGEMENT_QUEUE_FILE = "encouragement_queue.json"
+MAX_ENCOURAGEMENT_QUEUE = 200
+MAX_ENCOURAGEMENT_TEXT = 500
+LOVE_LANGUAGES = frozenset({
+    "words_of_affirmation",
+    "acts_of_service",
+    "receiving_gifts",
+    "quality_time",
+    "physical_touch",
+})
+
+
+def _encouragement_queue_path(token: str) -> Path:
+    private_chat.get_store()._chat_path(token)  # validates the token
+    return get_store().root / "beloved" / token / ENCOURAGEMENT_QUEUE_FILE
+
+
+def load_encouragement_queue(token: str) -> list[dict[str, Any]]:
+    path = _encouragement_queue_path(token)
+    try:
+        data = json.loads(path.read_text())
+    except FileNotFoundError:
+        return []
+    except (OSError, ValueError):
+        log.warning("[beloved] %s: encouragement queue unreadable; starting empty", token)
+        return []
+    if not isinstance(data, list):
+        return []
+    out: list[dict[str, Any]] = []
+    for item in data:
+        if not isinstance(item, dict):
+            continue
+        text = item.get("text")
+        by = item.get("by")
+        entry_id = item.get("id")
+        if not isinstance(text, str) or not isinstance(by, str) or not isinstance(entry_id, str):
+            continue
+        out.append(item)
+    return out
+
+
+def _save_encouragement_queue(token: str, entries: list[dict[str, Any]]) -> None:
+    path = _encouragement_queue_path(token)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(entries, sort_keys=True))
+    os.replace(tmp, path)
+
+
+def _clean_love_language(value: Any) -> str | None:
+    if value is None or value == "":
+        return None
+    if not isinstance(value, str):
+        return None
+    cleaned = value.strip().lower().replace("-", "_").replace(" ", "_")
+    if not cleaned or len(cleaned) > 64:
+        return None
+    # Accept known labels; also accept other short safe labels so the queue is not brittle.
+    if cleaned in LOVE_LANGUAGES:
+        return cleaned
+    if re.fullmatch(r"[a-z][a-z0-9_]{1,63}", cleaned):
+        return cleaned
+    return None
+
+
+def add_encouragement_entry(token: str, by: str, text: Any, love_language: Any = None) -> dict[str, Any]:
+    if not isinstance(text, str) or not text.strip():
+        raise HTTPException(status_code=422, detail="An encouragement message is required.")
+    cleaned = text.strip()
+    if len(cleaned) > MAX_ENCOURAGEMENT_TEXT:
+        raise HTTPException(status_code=422, detail=f"That encouragement is too long (max {MAX_ENCOURAGEMENT_TEXT} characters).")
+    lang = _clean_love_language(love_language)
+    if love_language not in (None, "") and lang is None:
+        raise HTTPException(status_code=422, detail="love_language must be a short label (for example words_of_affirmation).")
+    with _lock:
+        entries = load_encouragement_queue(token)
+        queued = [e for e in entries if e.get("status") == "queued"]
+        if len(queued) >= MAX_ENCOURAGEMENT_QUEUE:
+            raise HTTPException(status_code=409, detail="The encouragement queue is full. Remove an entry before adding more.")
+        next_seq = max((int(e.get("seq") or 0) for e in entries), default=0) + 1
+        entry = {
+            "id": secrets.token_hex(8),
+            "seq": next_seq,
+            "by": by,
+            "text": cleaned,
+            "love_language": lang,
+            "created_at": int(time.time()),
+            "status": "queued",
+            "sent_at": None,
+            "delivered_to": None,
+        }
+        entries.append(entry)
+        _save_encouragement_queue(token, entries)
+    return entry
+
+
+def list_encouragement_queue(token: str) -> list[dict[str, Any]]:
+    return sorted(
+        load_encouragement_queue(token),
+        key=lambda e: (e.get("created_at", 0), int(e.get("seq") or 0), e.get("id", "")),
+    )
+
+
+def delete_encouragement_entry(token: str, entry_id: str, user: str) -> None:
+    if not isinstance(entry_id, str) or not re.fullmatch(r"[0-9a-f]{16}", entry_id or ""):
+        raise HTTPException(status_code=404, detail="No such encouragement.")
+    with _lock:
+        entries = load_encouragement_queue(token)
+        remaining = [e for e in entries if e.get("id") != entry_id]
+        if len(remaining) == len(entries):
+            raise HTTPException(status_code=404, detail="No such encouragement.")
+        _save_encouragement_queue(token, remaining)
+
+
+def next_queued_encouragement(token: str, for_user: str) -> dict[str, Any] | None:
+    """Oldest queued encouragement authored by someone else, for `for_user`."""
+    for entry in list_encouragement_queue(token):
+        if entry.get("status") != "queued":
+            continue
+        if entry.get("by") == for_user:
+            continue
+        return entry
+    return None
+
+
+def mark_encouragement_sent(token: str, entry_id: str, delivered_to: str, now: int | None = None) -> dict[str, Any] | None:
+    ts = int(now if now is not None else time.time())
+    with _lock:
+        entries = load_encouragement_queue(token)
+        updated = None
+        for e in entries:
+            if e.get("id") == entry_id and e.get("status") == "queued":
+                e["status"] = "sent"
+                e["sent_at"] = ts
+                e["delivered_to"] = delivered_to
+                updated = e
+                break
+        if updated is None:
+            return None
+        _save_encouragement_queue(token, entries)
+    return updated
+
+
+def encouragement_queue_summary(token: str) -> dict[str, int]:
+    entries = load_encouragement_queue(token)
+    queued = [e for e in entries if e.get("status") == "queued"]
+    sent = [e for e in entries if e.get("status") == "sent"]
+    return {"queued": len(queued), "sent": len(sent), "total": len(entries)}
+
+
 def _media_events_path(token: str) -> Path:
     private_chat.get_store()._chat_path(token)
     return get_store().root / "beloved" / token / "media_events.json"
@@ -530,6 +684,7 @@ BELOVED_SECTIONS = {
     "profile": "home",
     "devotion": "today",
     "goal": "goals",
+    "gratitude": "notes",
 }
 
 
@@ -1115,6 +1270,68 @@ async def cycle_support(token: str, request: Request):
         "gentle_reminder": support.get("gentle_reminder"),
         "disclaimer": "This is general support information, not medical advice.",
     }
+
+
+@router.get("/encouragement-queue")
+async def get_encouragement_queue(token: str, request: Request):
+    """The couple's love-language encouragement queue (server-readable, couple-only).
+
+    Entries are stored server-readable (not E2EE-sealed) so the daily
+    encouragement picker can deliver them as notifications. Access is restricted
+    to the couple by the same guard as every other Beloved route.
+    """
+    user, _chat, people = await _couple(request, token)
+    entries = await asyncio.to_thread(list_encouragement_queue, token)
+    out = []
+    for e in entries:
+        by = str(e.get("by") or "")
+        out.append({
+            "id": e.get("id"),
+            "by": by,
+            "by_name": private_chat._display(people.get(by) or {"username": by}),
+            "own": by == user,
+            "text": e.get("text"),
+            "love_language": e.get("love_language"),
+            "created_at": e.get("created_at", 0),
+            "status": e.get("status"),
+            "sent_at": e.get("sent_at"),
+            "delivered_to": e.get("delivered_to"),
+        })
+    return {"me": user, "queue": out, "summary": await asyncio.to_thread(encouragement_queue_summary, token)}
+
+
+@router.post("/encouragement-queue")
+async def post_encouragement_queue(token: str, request: Request):
+    """Add a couple-authored encouragement to the queue (delivered by the daily picker)."""
+    user, _chat, people = await _couple(request, token)
+    body = await _body(request)
+    entry = await asyncio.to_thread(
+        add_encouragement_entry,
+        token,
+        user,
+        body.get("text"),
+        body.get("love_language"),
+    )
+    return {
+        "id": entry.get("id"),
+        "by": user,
+        "by_name": private_chat._display(people.get(user) or {"username": user}),
+        "own": True,
+        "text": entry.get("text"),
+        "love_language": entry.get("love_language"),
+        "created_at": entry.get("created_at", 0),
+        "status": entry.get("status"),
+        "sent_at": entry.get("sent_at"),
+        "delivered_to": entry.get("delivered_to"),
+    }
+
+
+@router.delete("/encouragement-queue/{entry_id}")
+async def delete_encouragement_queue_entry(token: str, entry_id: str, request: Request):
+    """Remove an encouragement queue entry."""
+    user, _chat, _people = await _couple(request, token)
+    await asyncio.to_thread(delete_encouragement_entry, token, entry_id, user)
+    return {"deleted": entry_id}
 
 
 @router.post("/{kind}")

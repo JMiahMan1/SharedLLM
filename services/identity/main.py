@@ -6469,9 +6469,11 @@ async def discover_users(session: Session = Depends(get_session), admin: User = 
 
 # Onboarding: one-time password -> per-user token
 
-# Every exchange trades a password the user typed once for a long-lived token
-# that Jarvis can use afterwards. The password is never stored.
-_TOKEN_EXCHANGES = ("home_assistant", "nextcloud", "audiobookshelf")
+# The services the token flow can exchange for. home_assistant and audiobookshelf
+# trade a password the user typed once for a long-lived token (never stored);
+# nextcloud and music_assistant need no password -- an admin connection mints the
+# credential. Every exchange ends with a long-lived token Jarvis can use.
+_TOKEN_EXCHANGES = ("home_assistant", "nextcloud", "audiobookshelf", "music_assistant")
 
 HA_CLIENT_ID = "http://homeassistant.local/"
 HA_REDIRECT_URI = "homeassistant://auth-callback"
@@ -6573,6 +6575,21 @@ async def _create_nextcloud_app_password(admin: User, nc_username: str) -> str:
         return password
 
 
+def _exchange_music_assistant_token(username: str, display_name: str | None = None) -> dict[str, Any]:
+    """Give ``username`` their own Music Assistant account on the household server, with a fresh token.
+
+    Music Assistant has no password login an exchange could trade: the hub's admin
+    connection makes the account (with a random password nobody knows) and mints a
+    long-lived token for it, so -- like Nextcloud's app password -- no password is
+    needed. Unlike the resolve path this never falls back to the household default
+    login: the person gets an account of their own, or this fails loudly. It runs
+    under the same per-person lock the resolve path uses, so two requests cannot
+    each make a token at once.
+    """
+    with _ma_provision_lock(username):
+        return music_assistant.provision_account(username, display_name)
+
+
 @app.post("/api/users/{username}/service-token")
 async def create_service_token(
     username: str,
@@ -6583,10 +6600,13 @@ async def create_service_token(
 ):
     """Trade a one-time password for a long-lived per-user token.
 
-    `service` is home_assistant, nextcloud or audiobookshelf. The password is
-    used once inside the exchange and never persisted: only the resulting
-    token is stored (encrypted). Callers may be the user themselves or an
-    admin onboarding them.
+    `service` is home_assistant, nextcloud, audiobookshelf or music_assistant.
+    The password is used once inside the exchange and never persisted: only the
+    resulting token is stored (encrypted). home_assistant and audiobookshelf need
+    the typed password; nextcloud and music_assistant need none -- an admin
+    connection mints the credential. The music_assistant exchange gives the person
+    their own account on the household server instead of the household-default
+    fallback. Callers may be the user themselves or an admin onboarding them.
     """
     service = str(body.get("service") or "").strip()
     if service not in _TOKEN_EXCHANGES:
@@ -6618,6 +6638,36 @@ async def create_service_token(
         if not target.audiobookshelf_url:
             target.audiobookshelf_url = normalize_abs_url(abs_url)
         target.audiobookshelf_api_key_enc = encrypt(token)
+    elif service == "music_assistant":
+        # No password: Music Assistant keeps only a hash, so there is nothing to
+        # trade one for. The hub's admin connection makes the account and mints
+        # its token; the household-default login is never the outcome here.
+        if _is_system_default_user(target):
+            raise HTTPException(status_code=422, detail=(
+                "The household account uses the household Music Assistant login and does not "
+                "get an account of its own"))
+        if target.is_test_account:
+            raise HTTPException(status_code=422, detail="Test accounts do not get Music Assistant accounts")
+        if (target.mass_url or "").strip():
+            raise HTTPException(status_code=422, detail=(
+                f"{target.username} has their own Music Assistant server, and the household hub can "
+                "only issue tokens for the household server; add that server's token in Accounts & "
+                "Integrations"))
+        try:
+            made = await asyncio.to_thread(
+                _exchange_music_assistant_token,
+                target.username,
+                target.display_name,
+            )
+        except music_assistant.HubUnavailable as exc:
+            # Fail loudly rather than leaving the person on the household default.
+            raise HTTPException(status_code=502, detail=f"Music Assistant account provisioning failed: {exc}") from exc
+        if not made.get("token"):
+            raise HTTPException(status_code=502, detail="Music Assistant issued no token")
+        _MA_PROVISION_FAILED.pop(target.username, None)
+        target.mass_token_enc = encrypt(made["token"])
+        if made.get("user_id"):
+            target.mass_user_id = str(made["user_id"])
     else:  # nextcloud
         nc_username = body.get("source_username") or target.nextcloud_user or target.username
         app_password = await _create_nextcloud_app_password(admin, nc_username)
@@ -6628,7 +6678,9 @@ async def create_service_token(
     session.commit()
     _audit(request, session, "credential.service_token", target.username, actor=admin,
            changes=[{"field": f"{service}_token", "change": "set", "secret": True}])
-    if service == "audiobookshelf":
+    if service in ("audiobookshelf", "music_assistant"):
+        # A fresh Music Assistant account starts shared-providers-only; bind its
+        # Audiobookshelf provider (if the person has one) right away, as onboarding does.
         session.refresh(target)
         _sync_user_ma_audiobookshelf(session, target, best_effort=True)
 
@@ -6636,7 +6688,12 @@ async def create_service_token(
         "success": True,
         "username": target.username,
         "service": service,
-        "message": f"{service} token stored for {target.username}; the password was not saved",
+        "message": (
+            f"Music Assistant account ready for {target.username} on the household server; "
+            "their own token is stored (no password was involved)"
+            if service == "music_assistant"
+            else f"{service} token stored for {target.username}; the password was not saved"
+        ),
     }
 
 

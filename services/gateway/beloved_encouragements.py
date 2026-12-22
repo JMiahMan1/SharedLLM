@@ -151,13 +151,17 @@ def _tip(facts: CoupleFacts, token: str, today) -> str:
 
 
 def choose_message(*, facts: CoupleFacts, spouse: str, other: str, other_name: str, now: float,
-                   tz: ZoneInfo, token: str) -> str | None:
+                   tz: ZoneInfo, token: str, queued_text: str | None = None) -> str | None:
     """The pure decision: which warm line, if any, ``spouse`` is owed now.
 
     ``other_name`` is the other spouse's display name (the caller knows it; the
     pure function only reads metadata). Returns the message body, or None when
     nothing is due (quiet hours, outside the chosen hour, already encouraged
     today, encouragements off).
+
+    ``queued_text`` is an optional couple-authored encouragement (from the
+    love-language encouragement queue) selected by the caller. When present it
+    is delivered first, so authored messages take priority over automatic rules.
     """
     pref = facts.prefs.get(spouse) or {}
     if not pref.get("encouragements", True):
@@ -169,9 +173,14 @@ def choose_message(*, facts: CoupleFacts, spouse: str, other: str, other_name: s
     if spouse in facts.sent_today:
         return None
 
-    # a. no heart or note from this spouse in two days or more
+    # queued couple-authored encouragement (love-language encouragement queue)
+    if isinstance(queued_text, str) and queued_text.strip():
+        return queued_text.strip()
+
+    # a. no heart, note, or gratitude from this spouse in two days or more
     last_love = max(_last_at(facts, kind="heart", user=spouse),
-                    _last_at(facts, kind="note", user=spouse))
+                    _last_at(facts, kind="note", user=spouse),
+                    _last_at(facts, kind="gratitude", user=spouse))
     if now - last_love >= LONELY_DAYS * 86400:
         return _encouragement("no_love_recent").format(other_name=other_name)
 
@@ -193,10 +202,10 @@ def choose_message(*, facts: CoupleFacts, spouse: str, other: str, other_name: s
 
 
 def decide(*, facts: CoupleFacts, spouse: str, other: str, other_name: str, now: float, tz: ZoneInfo,
-           token: str) -> str | None:
+           token: str, queued_text: str | None = None) -> str | None:
     """Public alias of :func:`choose_message` (the tested, pure decision)."""
     return choose_message(facts=facts, spouse=spouse, other=other, other_name=other_name, now=now, tz=tz,
-                          token=token)
+                          token=token, queued_text=queued_text)
 
 
 def choose_devotion_message(*, prefs: dict[str, Any], other_name: str, now: float, tz: ZoneInfo,
@@ -410,8 +419,11 @@ async def check_once(client, *, identity: str, secret: str, now: float | None = 
                 else:
                     await asyncio.to_thread(_release_claim, r, token, spouse, today, kind="feature")
 
+            queued_entry = await asyncio.to_thread(beloved.next_queued_encouragement, token, spouse)
+            queued_text = (queued_entry or {}).get("text") if isinstance(queued_entry, dict) else None
             body = await asyncio.to_thread(decide, facts=facts, spouse=spouse, other=other,
-                                           other_name=other_name, now=at, tz=tz, token=token)
+                                           other_name=other_name, now=at, tz=tz, token=token,
+                                           queued_text=queued_text)
             if not body:
                 continue
             if not await asyncio.to_thread(_claim_once, r, token, spouse, today, kind="encourage"):
@@ -422,9 +434,19 @@ async def check_once(client, *, identity: str, secret: str, now: float | None = 
                 else beloved_catalog.feature_tip_section(body)
             )
             if await _send(token, spouse, body, client=client, secret=secret, beloved=encourage_section):
+                if isinstance(queued_entry, dict) and queued_text and body == str(queued_text).strip():
+                    await asyncio.to_thread(
+                        beloved.mark_encouragement_sent,
+                        token,
+                        str(queued_entry.get("id") or ""),
+                        spouse,
+                        int(at),
+                    )
+                    log.info("[beloved] %s: delivered queued encouragement to %s", token, spouse)
+                else:
+                    log.info("[beloved] %s: encouraged %s", token, spouse)
                 sent += 1
                 sent_today.add(spouse)
-                log.info("[beloved] %s: encouraged %s", token, spouse)
             else:
                 await asyncio.to_thread(_release_claim, r, token, spouse, today, kind="encourage")
     return sent

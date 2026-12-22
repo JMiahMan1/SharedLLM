@@ -95,14 +95,6 @@ Workspaces Curator runs panel) shipped and deployed (2026-12-21, `ef4524e78`).
 Remaining in this task: end-to-end validation against the live `alpaca-curator`
 deployment and orchestrator pilot evaluation/expansion (slice 4 follow-up).
 
-### Music Assistant password exchange in the token flow (identity)
-
-Identity exchanges tokens for home_assistant, nextcloud, audiobookshelf — not
-Music Assistant; MA relies on the household-default fallback. What can be done:
-add the MA exchange (or the password-exchange step MA needs) so per-user MA
-accounts work without the household default. Depends on: MA account provisioning
-in onboarding. Owner: identity.
-
 ### Sound-event recognition → announcements (homehub + execution)
 
 `sound_guard.py` corroborates sounds (15 s window) but the catalogue is not
@@ -365,9 +357,12 @@ existing Nextcloud private calendars need migration.
 - Date-night planning + reminders: date ideas exist in
   `lib/beloved/content.ts`; add pick-from-ideas → calendar (Just us) → push
   reminder flow. Owner: gateway + ui.
-- Gratitude journal + love-language encouragement queue: extend the daily
-  encouragement picker with couple-authored entries and a queue. Owner:
-  gateway.
+- Gratitude journal + love-language encouragement queue: **Shipped (2026-12-22):**
+  added `gratitude` as a sealed, author-only Beloved record kind with
+  content-free notices and a couple-only love-language encouragement queue
+  (`GET/POST/DELETE /api/private-chat/chats/{token}/beloved/encouragement-queue`)
+  delivered FIFO by the daily encouragement picker (`services/gateway/beloved.py`,
+  `beloved_encouragements.py`).
 - Anniversary/milestone timelines: special-day reminders exist device-side;
   add a server-side timeline view. Owner: gateway + ui.
 
@@ -604,6 +599,19 @@ Where each 2026-12-18 cleanup brief deep-dive landed:
 - Platform → P2 section above.
 
 ## Recently closed (kept for traceability)
+
+- Music Assistant password exchange in the token flow (identity) shipped
+  (2026-12-22): `POST /api/users/{username}/service-token` now accepts
+  `service: "music_assistant"` alongside home_assistant, nextcloud and
+  audiobookshelf (`_TOKEN_EXCHANGES`). Music Assistant keeps only a password
+  hash, so the exchange needs no password: the hub's admin connection makes the
+  person's own account on the household server and mints its long-lived token
+  (`_exchange_music_assistant_token`), stored encrypted with the account id. It
+  never lands on the household-default fallback -- with no household Music
+  Assistant it fails loudly (502) -- and refuses the household account, test
+  accounts, and people with their own MA server. The account's Audiobookshelf
+  provider is scoped right after, as in onboarding. Tests:
+  `services/identity/tests/test_service_token_exchange.py`. Owner: identity.
 
 - Health coaching/reminders shipped: hydration, sleep and movement nudges on
   the automation bus (`services/health/coaching.py`, `CoachingRule` table,
