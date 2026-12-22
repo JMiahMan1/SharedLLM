@@ -80,6 +80,7 @@ const DisplayKiosk = lazy(() => import('./pages/DisplayKiosk'));
 const FamilyMember = lazy(() => import('./pages/FamilyMember'));
 const NotFound = lazy(() => import('./pages/NotFound'));
 const Bible = lazy(() => import('./pages/Bible'));
+const KaraokeTVStage = lazy(() => import('./features/media/components/KaraokeTVStage'));
 
 import { initAppUpdater } from './lib/appUpdater';
 import { CompanionAppRedirect } from './lib/companionApp';
@@ -273,6 +274,8 @@ function App() {
             {/* Echo Show kiosk (`kiosk-satellite`) in the browser; hassmic keeps wake word/audio. */}
             <Route path="/display" element={<ProtectedRoute isMobile={isMobile}><DisplayKiosk /></ProtectedRoute>} />
             <Route path="/bible" element={<ProtectedRoute isMobile={isMobile}><Bible /></ProtectedRoute>} />
+            {/* TV stage pages (public, for casting to household screens) */}
+            <Route path="/tv/karaoke" element={<KaraokeTVStage />} />
             {/* Historic alias for the same page. Redirecting rather than
                 mounting a second copy keeps one URL per page, so the query
                 cache and "you are here" state can't diverge between them. */}

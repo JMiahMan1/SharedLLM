@@ -750,3 +750,98 @@ def test_cast_builds_each_games_own_stage_page(monkeypatch):
     assert gw._arcade_stage_url("ROOM", "family-good-word") == "https://games.example/tv/ROOM"
     # An unknown game or a path-shaped one is never a path: the party stage.
     assert gw._arcade_stage_url("ROOM", "../admin") == "https://games.example/tv/ROOM"
+
+
+# ---------------------------------------------------------------- karaoke TV stage
+
+def test_karaoke_stage_url_builds_correctly(monkeypatch):
+    """Karaoke TV stage URL is built from the web UI public URL with queue and track params."""
+    import services.gateway.config as gw_cfg
+    import services.gateway.main as gw
+
+    monkeypatch.setattr(gw_cfg, "ALPACA_WEB_URL", "https://jarvis.example/")
+    # Basic URL without params
+    assert gw._karaoke_stage_url() == "https://jarvis.example/tv/karaoke"
+    # With queue ID
+    assert gw._karaoke_stage_url("queue-123") == "https://jarvis.example/tv/karaoke?queue=queue-123"
+    # With track URI
+    assert gw._karaoke_stage_url("", "track-uri-456") == "https://jarvis.example/tv/karaoke?track=track-uri-456"
+    # With both
+    assert gw._karaoke_stage_url("queue-123", "track-uri-456") == "https://jarvis.example/tv/karaoke?queue=queue-123&track=track-uri-456"
+    # Special characters in queue/track are preserved (they're already URL-safe)
+    assert gw._karaoke_stage_url("queue_abc", "spotify:track:xyz") == "https://jarvis.example/tv/karaoke?queue=queue_abc&track=spotify:track:xyz"
+
+
+@pytest.mark.asyncio
+async def test_proxy_karaoke_tvs_calls_execution_stage_screens(monkeypatch):
+    """GET /api/karaoke/tvs proxies to execution service's stage/screens endpoint."""
+    from contextlib import asynccontextmanager
+    from unittest.mock import AsyncMock, MagicMock
+
+    import services.gateway.main as gw
+
+    class _Resp:
+        status = 200
+        async def json(self):
+            return {"screens": [{"id": "cast:abc", "name": "Living Room TV", "platform": "cast", "state": "on", "display": "web", "methods": ["cast_web"], "method_labels": ["Google Cast (live page)"], "source": "mdns"}], "home_assistant": True}
+
+    class _Client:
+        async def get(self, *args, **kwargs):
+            return _Resp()
+
+    @asynccontextmanager
+    async def fake_shared_client():
+        yield _Client()
+
+    monkeypatch.setattr(gw, "shared_http_client", fake_shared_client)
+    monkeypatch.setattr(gw, "_require_identity_from_request", AsyncMock(return_value={"user": "testuser"}))
+    monkeypatch.setattr(gw, "EXECUTION_SVC", "http://execution:8000")
+    monkeypatch.setattr(gw, "INTERNAL_SECRET", "test-secret")
+
+    request = MagicMock()
+    request.query_params = {"refresh": "true"}
+    result = await gw.proxy_karaoke_tvs(request, refresh=True)
+
+    assert result["success"] is True
+    assert len(result["tvs"]) == 1
+    assert result["tvs"][0]["name"] == "Living Room TV"
+    assert result["home_assistant"] is True
+
+
+@pytest.mark.asyncio
+async def test_proxy_karaoke_cast_shows_stage_on_screen(monkeypatch):
+    """POST /api/karaoke/cast sends the karaoke stage URL to execution service."""
+    from contextlib import asynccontextmanager
+    from unittest.mock import AsyncMock, MagicMock
+
+    import services.gateway.config as gw_cfg
+    import services.gateway.main as gw
+
+    class _Resp:
+        status = 200
+        async def json(self):
+            return {"success": True, "screen": {"name": "Living Room TV"}, "method": "cast_web"}
+
+    class _Client:
+        async def post(self, url, **kwargs):
+            return _Resp()
+
+    @asynccontextmanager
+    async def fake_shared_client():
+        yield _Client()
+
+    monkeypatch.setattr(gw, "shared_http_client", fake_shared_client)
+    monkeypatch.setattr(gw, "_require_identity_from_request", AsyncMock(return_value={"user": "testuser"}))
+    monkeypatch.setattr(gw, "EXECUTION_SVC", "http://execution:8000")
+    monkeypatch.setattr(gw, "INTERNAL_SECRET", "test-secret")
+    monkeypatch.setattr(gw_cfg, "ALPACA_WEB_URL", "https://jarvis.example/")
+
+    request = MagicMock()
+    request.json = AsyncMock(return_value={
+        "screen_id": "cast:abc",
+        "queue_id": "queue-123",
+        "track_uri": "spotify:track:xyz",
+    })
+    response = await gw.proxy_karaoke_cast(request)
+
+    assert response.status_code == 200

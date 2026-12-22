@@ -9012,6 +9012,139 @@ async def proxy_arcade_cast(request: Request):
         raise HTTPException(status_code=502, detail=f"Execution service unreachable: {exc}") from exc
 
 
+# --- Karaoke / dance party TV stage -------------------------------------------
+
+#: The TV stage path for karaoke on the web UI.
+_KARAOKE_STAGE_PATH = "/tv/karaoke"
+
+
+def _karaoke_stage_url(queue_id: str = "", track_uri: str = "") -> str:
+    """The live TV stage URL for karaoke, built from the web UI's public URL.
+
+    ``queue_id`` is the Music Assistant player queue ID (optional, for queue mode).
+    ``track_uri`` is the currently playing track URI (optional, for lyrics display).
+    """
+    base = _web_public_url()
+    params = []
+    if queue_id:
+        params.append(f"queue={queue_id}")
+    if track_uri:
+        params.append(f"track={track_uri}")
+    query = f"?{'&'.join(params)}" if params else ""
+    return f"{base}{_KARAOKE_STAGE_PATH}{query}"
+
+
+def _web_public_url() -> str:
+    """The public URL for the web UI (ALPACA_WEB_URL)."""
+    from services.gateway import config as gw_cfg
+
+    url = getattr(gw_cfg, "ALPACA_WEB_URL", "") or ""
+    if not url:
+        log.warning("ALPACA_WEB_URL not configured; karaoke TV stage will not work")
+    return url.rstrip("/")
+
+
+@app.get("/api/karaoke/tvs")
+async def proxy_karaoke_tvs(request: Request, refresh: bool = False):
+    """Household screens that can show the karaoke TV stage (same as arcade TVs)."""
+    creds = await _require_identity_from_request(request)
+    from services.gateway.external_account_guard import is_external_account
+    if is_external_account(creds):
+        raise HTTPException(status_code=403, detail="Not available for this account")
+    user = str(_identity_cred_dict(creds).get("user") or "")
+    try:
+        async with shared_http_client() as client:
+            resp = await client.get(
+                f"{EXECUTION_SVC}/execute/stage/screens",
+                params={"user_id": user, "refresh": "true" if refresh else "false"},
+                headers={"X-Internal-Secret": INTERNAL_SECRET},
+                timeout=aiohttp.ClientTimeout(total=20.0),
+            )
+            data = await resp.json() if resp.status == 200 else {}
+    except Exception as exc:
+        log.warning("karaoke screen discovery failed: %s", exc)
+        return {"success": False, "tvs": [], "error": "Screen discovery is unavailable."}
+    from services.execution.handlers import tv_stage
+    screens = data.get("screens") if isinstance(data, dict) else None
+    return {"success": True, "tvs": [tv_stage.public_screen(s) for s in (screens or [])], "home_assistant": bool((data or {}).get("home_assistant"))}
+
+
+@app.post("/api/karaoke/cast")
+async def proxy_karaoke_cast(request: Request):
+    """Put the karaoke TV stage on a household screen."""
+    creds = await _require_identity_from_request(request)
+    from services.gateway.external_account_guard import is_external_account
+    if is_external_account(creds):
+        raise HTTPException(status_code=403, detail="Not available for this account")
+    user = str(_identity_cred_dict(creds).get("user") or "")
+    body = await request.json()
+    if not isinstance(body, dict):
+        body = {}
+    screen_id = str(body.get("screen_id") or body.get("entity_id") or "").strip()
+    if not screen_id:
+        raise HTTPException(status_code=400, detail="screen_id is required")
+    queue_id = str(body.get("queue_id") or "").strip()
+    track_uri = str(body.get("track_uri") or "").strip()
+    stage_url = _karaoke_stage_url(queue_id, track_uri)
+    action = "stop" if body.get("stop") else "show"
+    try:
+        async with shared_http_client() as client:
+            resp = await client.post(
+                f"{EXECUTION_SVC}/execute/stage/{action}",
+                json={"screen_id": screen_id, "url": stage_url, "method": str(body.get("method") or ""),
+                      "user_id": user},
+                headers={"X-Internal-Secret": INTERNAL_SECRET},
+                timeout=aiohttp.ClientTimeout(total=90.0),
+            )
+            return await _proxy_json_response(resp)
+    except aiohttp.ClientError as exc:
+        raise HTTPException(status_code=502, detail=f"Execution service unreachable: {exc}") from exc
+
+
+@app.get("/api/karaoke/queue")
+async def proxy_karaoke_queue(request: Request, queue_id: str):
+    """Get the karaoke queue for a Music Assistant player."""
+    creds = await _require_identity_from_request(request)
+    from services.gateway.external_account_guard import is_external_account
+    if is_external_account(creds):
+        raise HTTPException(status_code=403, detail="Not available for this account")
+    user = str(_identity_cred_dict(creds).get("user") or "")
+    try:
+        async with shared_http_client() as client:
+            resp = await client.post(
+                f"{EXECUTION_SVC}/execute/mass/command",
+                json={"command": "player_queues/items", "args": {"queue_id": queue_id, "limit": 100}},
+                headers={"X-Internal-Secret": INTERNAL_SECRET, "X-User-ID": user},
+                timeout=aiohttp.ClientTimeout(total=15.0),
+            )
+            return await _proxy_json_response(resp)
+    except aiohttp.ClientError as exc:
+        raise HTTPException(status_code=502, detail=f"Execution service unreachable: {exc}") from exc
+
+
+@app.post("/api/karaoke/lyrics")
+async def proxy_karaoke_lyrics(request: Request):
+    """Get lyrics for a track (from Music Assistant or external source)."""
+    creds = await _require_identity_from_request(request)
+    from services.gateway.external_account_guard import is_external_account
+    if is_external_account(creds):
+        raise HTTPException(status_code=403, detail="Not available for this account")
+    body = await request.json()
+    if not isinstance(body, dict):
+        body = {}
+    track_uri = str(body.get("track_uri") or "").strip()
+    if not track_uri:
+        raise HTTPException(status_code=400, detail="track_uri is required")
+    # Try to get lyrics from MA first (if MA exposes them in the future)
+    # For now, return a placeholder structure
+    return {
+        "success": True,
+        "lyrics": None,
+        "synced": False,
+        "message": "Lyrics not available from Music Assistant yet. External lyrics provider needed."
+    }
+
+
 @app.get("/api/widgets/settings")
 async def proxy_get_widget_settings(request: Request):
     auth_header = request.headers.get("Authorization")

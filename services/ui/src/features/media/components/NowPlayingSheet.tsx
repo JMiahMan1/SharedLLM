@@ -3,7 +3,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { Link } from 'react-router-dom';
 import { Capacitor } from '@capacitor/core';
 import {
-  ChevronDown, ChevronUp, Cast, Heart, ListMusic, Music, Pause, Play, Repeat, Repeat1, RotateCcw, RotateCw,
+  ChevronDown, ChevronUp, Cast, Heart, ListMusic, Music, Mic, Pause, Play, Repeat, Repeat1, RotateCcw, RotateCw,
   Shuffle, SkipBack, SkipForward, Timer,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -15,6 +15,7 @@ import { formatDuration } from '../format';
 import { proxiedImage } from '../../../lib/mediaImage';
 import { useMediaToken } from '../../../lib/mediaToken';
 import OutputSheet from './OutputSheet';
+import KaraokeCastSheet from './KaraokeCastSheet';
 import { Scrubber, VolumeSlider } from './Scrubber';
 import { imageWidth } from './image';
 import { webPlayerAdapter } from '../engine/adapters/adapters';
@@ -72,6 +73,7 @@ export default function NowPlayingSheet({
   const [sleepLabel, setSleepLabel] = useState('Sleep timer');
   const [sleepMenu, setSleepMenu] = useState(false);
   const [outputOpen, setOutputOpen] = useState(false);
+  const [karaokeOpen, setKaraokeOpen] = useState(false);
   const [now, setNow] = useState(() => Date.now());
 
   const close = useCallback(() => {
@@ -495,6 +497,17 @@ export default function NowPlayingSheet({
                 </button>
                 <button
                   type="button"
+                  onClick={() => setKaraokeOpen(true)}
+                  aria-label="Cast karaoke to TV"
+                  aria-haspopup="dialog"
+                  className="flex min-h-11 items-center gap-1.5 rounded-xl px-2 text-xs text-slate-400 hover:bg-white/10 hover:text-white"
+                >
+                  <Mic size={15} aria-hidden />
+                  <span>Karaoke</span>
+                  <ChevronUp size={13} aria-hidden />
+                </button>
+                <button
+                  type="button"
                   onClick={() => setSleepMenu((value) => !value)}
                   aria-expanded={sleepMenu}
                   aria-label="Sleep timer"
@@ -510,6 +523,12 @@ export default function NowPlayingSheet({
           </motion.div>
 
           <OutputSheet open={open && outputOpen} onClose={() => setOutputOpen(false)} onTransferred={close} />
+          <KaraokeCastSheet
+            open={open && karaokeOpen}
+            onClose={() => setKaraokeOpen(false)}
+            queueId={playerId ?? ''}
+            trackUri={player?.mediaUri ?? ''}
+          />
         </motion.div>
       )}
     </AnimatePresence>
