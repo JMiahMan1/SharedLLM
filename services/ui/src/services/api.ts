@@ -4992,6 +4992,13 @@ export const api = {
     return resp.data;
   },
 
+  /** Titles still in the caller's own Recipes/ folder, from before the cookbook. */
+  async cookbookPersonal(): Promise<string[]> {
+    const resp = await apiClient.post('/api/recipes/cookbook/personal', {}, { timeout: 60_000 });
+    const titles = (resp.data?.detail?.titles ?? []) as unknown[];
+    return titles.filter((title): title is string => typeof title === 'string');
+  },
+
   /** Weekly meal suggestions from the cookbook with nutrition targets. */
   async cookbookWeekSuggestions(): Promise<WeekSuggestion[]> {
     const resp = await apiClient.post('/api/recipes/cookbook/week-suggestions', {}, { timeout: 60_000 });
@@ -4999,13 +5006,6 @@ export const api = {
     return rows.filter(
       (row): row is WeekSuggestion => Boolean(row) && typeof (row as WeekSuggestion).title === 'string',
     );
-  },
-
-  /** Titles still in the caller's own Recipes/ folder, from before the cookbook. */
-  async cookbookPersonal(): Promise<string[]> {
-    const resp = await apiClient.post('/api/recipes/cookbook/personal', {}, { timeout: 60_000 });
-    const titles = (resp.data?.detail?.titles ?? []) as unknown[];
-    return titles.filter((title): title is string => typeof title === 'string');
   },
 
   async cookbookAdopt(): Promise<ExecutionResponse> {

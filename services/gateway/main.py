@@ -10392,11 +10392,27 @@ async def cookbook_week_suggestions(request: Request):
     considering calorie budgets and macro targets for family dinners.
     Accepts optional calorie_target and protein_target to override the
     household/user nutrition targets.
+    
+    Uses the household/user nutrition targets from the health service if available,
+    otherwise uses the provided targets or makes no target-based filtering.
     """
     body = await _request_json_object(request)
     caller = await _cookbook_caller(request)
     calorie_target = body.get("calorie_target")
     protein_target = body.get("protein_target")
+    
+    # Fetch nutrition target from health service if not provided
+    if calorie_target is None or protein_target is None:
+        try:
+            nutrition = await _health_json("GET", "/nutrition/day", request)
+            target = nutrition.get("target") or {}
+            if calorie_target is None:
+                calorie_target = target.get("min") or target.get("max")
+            if protein_target is None:
+                protein_target = target.get("protein_g")
+        except Exception:
+            pass  # Health service unavailable; use provided targets or none
+    
     return await cookbook.week_suggestions(
         _cookbook_run, caller, calorie_target=calorie_target, protein_target=protein_target
     )
