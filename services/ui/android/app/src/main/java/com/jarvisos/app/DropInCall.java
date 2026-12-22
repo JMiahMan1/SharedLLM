@@ -79,6 +79,14 @@ final class DropInCall {
     private static final long FOREGROUND_POLL_MS = 250;
     /** The room the app said it is in (DropInPlugin.joined); null when none. */
     static volatile String joinedRoom;
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    private static Runnable pendingSafetyRing;
+
+    private static void cancelSafetyRing() {
+        Runnable pending = pendingSafetyRing;
+        pendingSafetyRing = null;
+        if (pending != null) MAIN.removeCallbacks(pending);
+    }
 
     /**
      * Take a Drop In by itself, or ring it - never neither.
@@ -135,7 +143,9 @@ final class DropInCall {
 
     /** The safety net: a Drop In the app has not confirmed joining in time ends and rings instead. */
     private static void ringUnlessJoined(Context context, PushNotice notice, String room) {
-        new Handler(Looper.getMainLooper()).postDelayed(() -> {
+        cancelSafetyRing();
+        Runnable task = () -> {
+            pendingSafetyRing = null;
             if (room.equals(joinedRoom)) return;
             Log.w(TAG, "Drop In " + room + " did not connect by itself; ringing instead");
             end(context);
@@ -146,12 +156,15 @@ final class DropInCall {
             }
             DropInReport.send(context, room, "rang", "did not connect by itself within "
                     + (CONNECT_WITHIN_MS / 1000) + " s");
-        }, CONNECT_WITHIN_MS);
+        };
+        pendingSafetyRing = task;
+        MAIN.postDelayed(task, CONNECT_WITHIN_MS);
     }
 
     /** The app is in the Drop In (DropInPlugin.joined). */
     static void markJoined(String room) {
         joinedRoom = room;
+        cancelSafetyRing();
     }
 
     private static boolean isLocked(Context context) {
@@ -315,6 +328,7 @@ final class DropInCall {
     /** The call is over (hung up here, in the app, or from the notification). */
     static void end(Context context) {
         joinedRoom = null;
+        cancelSafetyRing();
         DropInService.stop(context);
     }
 
