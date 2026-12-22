@@ -179,7 +179,7 @@ def lords_day_quiet_hours_suggestion(d: date) -> dict | None:
             {"start": "10:00", "end": "12:00", "label": "Morning Worship"},
             {"start": "18:00", "end": "20:00", "label": "Evening Rest"},
         ],
-        "scripture_focus": "Psalm 92:1-2 — It is good to give thanks to the Lord, to sing praises to your name, O Most High; to declare your steadfast love in the morning, and your faithfulness by night.",
+        "scripture_focus": "Psalm 92:1-2 - It is good to give thanks to the Lord, to sing praises to your name, O Most High; to declare your steadfast love in the morning, and your faithfulness by night.",
     }
 
 
@@ -224,7 +224,7 @@ def seasonal_announcement_for_date(d: date) -> dict | None:
     elif d == lent_begins:
         announcements.append({
             "key": "lent_begins",
-            "title": "Lent Begins — Ash Wednesday",
+            "title": "Lent Begins - Ash Wednesday",
             "body": "Remember that you are dust, and to dust you shall return. A season of repentance and renewal begins.",
             "plan_id": "lent-46",
             "season": LiturgicalSeason.LENT,
@@ -232,7 +232,7 @@ def seasonal_announcement_for_date(d: date) -> dict | None:
     elif d == easter_day:
         announcements.append({
             "key": "easter_sunday",
-            "title": "Easter Sunday — He Is Risen!",
+            "title": "Easter Sunday - He Is Risen!",
             "body": "Christ is risen! He is risen indeed. The fifty days of Eastertide begin today.",
             "season": LiturgicalSeason.EASTER,
         })
