@@ -32,6 +32,8 @@ const buttonClass =
   'inline-flex items-center justify-center gap-1.5 px-3 py-1.5 min-h-11 rounded-lg bg-white/5 border border-white/10 text-slate-300 hover:bg-white/10 text-xs transition-colors disabled:opacity-50';
 const selectClass = inputClass;
 
+type ApiError = { response?: { data?: { detail?: string } } };
+
 function methodName(method: string) {
   return method.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 }
@@ -82,7 +84,7 @@ function CanningAltitudeAdjusted() {
       setResult(data);
       setError(null);
     },
-    onError: (err: any) => {
+    onError: (err: ApiError) => {
       setError(err?.response?.data?.detail || 'Failed to calculate');
       setResult(null);
     },
@@ -219,7 +221,7 @@ function RuleOfThumb() {
       setResult(data);
       setError(null);
     },
-    onError: (err: any) => {
+    onError: (err: ApiError) => {
       setError(err?.response?.data?.detail || 'Failed to calculate');
       setResult(null);
     },
@@ -309,7 +311,7 @@ function BatchAcidification() {
       setResult(data);
       setError(null);
     },
-    onError: (err: any) => {
+    onError: (err: ApiError) => {
       setError(err?.response?.data?.detail || 'Failed to calculate');
       setResult(null);
     },
@@ -427,7 +429,7 @@ function CanningChecklist() {
       setResult(data);
       setError(null);
     },
-    onError: (err: any) => {
+    onError: (err: ApiError) => {
       setError(err?.response?.data?.detail || 'Failed to build checklist');
       setResult(null);
     },
