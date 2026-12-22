@@ -3668,6 +3668,340 @@ def delete_pantry_batch(
     return JSONResponse(status_code=204, content=None)
 
 
+# --------------------------------------------------------------------------- Phase 9: interactive preservation tools
+
+
+# Import the preservation tools module
+from services.garden import preservation_tools
+
+
+class CanningAltitudeAdjustedIn(SQLModel):
+    food: str
+    method: str
+    altitude_ft: float
+    base_processing_min: float
+
+
+class CanningAcidificationIn(SQLModel):
+    food: str
+    batch_volume_quarts: float
+    acidity_class: str
+
+
+class CanningChecklistIn(SQLModel):
+    method: str
+    food: str
+    altitude_ft: float
+    base_processing_min: float
+
+
+class TinctureRatioIn(SQLModel):
+    herb: str
+    herb_form: str  # "dried" or "fresh"
+    herb_weight_oz: float
+    alcohol_type: str = "vodka"
+
+
+class OxymelRatioIn(SQLModel):
+    herb: str
+    honey_fl_oz: float
+
+
+class GlyceriteRatioIn(SQLModel):
+    herb: str
+    herb_weight_oz: float
+
+
+class InfusedOilRatioIn(SQLModel):
+    herb: str
+    herb_weight_oz: float
+
+
+class SalveRatioIn(SQLModel):
+    oil_fl_oz: float
+
+
+class MacerationCountdownIn(SQLModel):
+    start_date: str | None = None  # ISO date
+    days: int = 14
+
+
+class BrineCalculatorIn(SQLModel):
+    vegetable: str
+    vegetable_weight_lbs: float
+    brine_strength: str = "medium"  # "low", "medium", "high"
+
+
+class DehydrationGuideIn(SQLModel):
+    food_type: str
+
+
+class RootCellarGuideIn(SQLModel):
+    crop: str
+
+
+@app.post("/preservation/canning/altitude-adjusted")
+def preservation_canning_altitude_adjusted(
+    body: CanningAltitudeAdjustedIn,
+    request: Request,
+):
+    """Calculate altitude-adjusted canning processing time (USDA/NCHFP values only)."""
+    _user(request)
+    result = preservation_tools.altitude_adjusted_processing(
+        food=body.food,
+        method=body.method,
+        altitude_ft=body.altitude_ft,
+        base_processing_min=body.base_processing_min,
+    )
+    return {
+        "method": result.method,
+        "food": result.food,
+        "altitude_ft": result.altitude_ft,
+        "base_processing_min": result.base_processing_min,
+        "adjusted_processing_min": result.adjusted_processing_min,
+        "acidification_needed": result.acidification_needed,
+        "acid_type": result.acid_type,
+        "acid_amount": result.acid_amount,
+    }
+
+
+@app.post("/preservation/canning/acidification")
+def preservation_canning_acidification(
+    body: CanningAcidificationIn,
+    request: Request,
+):
+    """Calculate batch acidification amounts."""
+    _user(request)
+    result = preservation_tools.batch_acidification(
+        food=body.food,
+        batch_volume_quarts=body.batch_volume_quarts,
+        acidity_class=body.acidity_class,
+    )
+    return {
+        "method": result.method,
+        "food": result.food,
+        "altitude_ft": result.altitude_ft,
+        "base_processing_min": result.base_processing_min,
+        "adjusted_processing_min": result.adjusted_processing_min,
+        "acidification_needed": result.acidification_needed,
+        "acid_type": result.acid_type,
+        "acid_amount": result.acid_amount,
+    }
+
+
+@app.post("/preservation/canning/checklist")
+def preservation_canning_checklist(
+    body: CanningChecklistIn,
+    request: Request,
+):
+    """Build a guided canning checklist with timer sync and 24h seal-check reminders."""
+    _user(request)
+    result = preservation_tools.build_canning_checklist(
+        method=body.method,
+        food=body.food,
+        altitude_ft=body.altitude_ft,
+        base_processing_min=body.base_processing_min,
+    )
+    return {
+        "method": result.method,
+        "food": result.food,
+        "altitude_ft": result.altitude_ft,
+        "steps": [
+            {
+                "step_number": step.step_number,
+                "instruction": step.instruction,
+                "timer_minutes": step.timer_minutes,
+                "reminder_24h": step.reminder_24h,
+            }
+            for step in result.steps
+        ],
+        "seal_check_date": result.seal_check_date,
+    }
+
+
+@app.post("/preservation/tincture")
+def preservation_tincture_ratio(
+    body: TinctureRatioIn,
+    request: Request,
+):
+    """Calculate tincture ratios (dried 1:5, fresh 1:2)."""
+    _user(request)
+    result = preservation_tools.tincture_ratio(
+        herb=body.herb,
+        herb_form=body.herb_form,
+        herb_weight_oz=body.herb_weight_oz,
+        alcohol_type=body.alcohol_type,
+    )
+    return {
+        "herb": result.herb,
+        "herb_form": result.herb_form,
+        "herb_weight_oz": result.herb_weight_oz,
+        "alcohol_type": result.alcohol_type,
+        "alcohol_volume_fl_oz": result.alcohol_volume_fl_oz,
+        "ratio_label": result.ratio_label,
+    }
+
+
+@app.post("/preservation/oxymel")
+def preservation_oxymel_ratio(
+    body: OxymelRatioIn,
+    request: Request,
+):
+    """Calculate oxymel ratios (honey : vinegar = 1:1)."""
+    _user(request)
+    result = preservation_tools.oxymel_ratio(
+        herb=body.herb,
+        honey_fl_oz=body.honey_fl_oz,
+    )
+    return {
+        "herb": result.herb,
+        "honey_fl_oz": result.honey_fl_oz,
+        "vinegar_fl_oz": result.vinegar_fl_oz,
+    }
+
+
+@app.post("/preservation/glycerite")
+def preservation_glycerite_ratio(
+    body: GlyceriteRatioIn,
+    request: Request,
+):
+    """Calculate glycerite ratios (herb : glycerin : water)."""
+    _user(request)
+    result = preservation_tools.glycerite_ratio(
+        herb=body.herb,
+        herb_weight_oz=body.herb_weight_oz,
+    )
+    return {
+        "herb": result.herb,
+        "herb_weight_oz": result.herb_weight_oz,
+        "glycerin_fl_oz": result.glycerin_fl_oz,
+        "water_fl_oz": result.water_fl_oz,
+    }
+
+
+@app.post("/preservation/infused-oil")
+def preservation_infused_oil_ratio(
+    body: InfusedOilRatioIn,
+    request: Request,
+):
+    """Calculate infused oil ratios (herb : oil = 1:1)."""
+    _user(request)
+    result = preservation_tools.infused_oil_ratio(
+        herb=body.herb,
+        herb_weight_oz=body.herb_weight_oz,
+    )
+    return {
+        "herb": result.herb,
+        "herb_weight_oz": result.herb_weight_oz,
+        "oil_fl_oz": result.oil_fl_oz,
+    }
+
+
+@app.post("/preservation/salve")
+def preservation_salve_ratio(
+    body: SalveRatioIn,
+    request: Request,
+):
+    """Calculate salve ratios (oil : beeswax = 4:1)."""
+    _user(request)
+    result = preservation_tools.salve_ratio(
+        oil_fl_oz=body.oil_fl_oz,
+    )
+    return {
+        "oil_fl_oz": result.oil_fl_oz,
+        "beeswax_oz": result.beeswax_oz,
+        "essential_oils_fl_oz": result.essential_oils_fl_oz,
+    }
+
+
+@app.post("/preservation/maceration")
+def preservation_maceration_countdown(
+    body: MacerationCountdownIn,
+    request: Request,
+):
+    """Calculate maceration shake/strain countdown."""
+    _user(request)
+    start_date = None
+    if body.start_date:
+        from datetime import date
+        start_date = date.fromisoformat(body.start_date)
+    result = preservation_tools.maceration_countdown(
+        start_date=start_date,
+        days=body.days,
+    )
+    return result
+
+
+@app.post("/preservation/brine")
+def preservation_brine_calculator(
+    body: BrineCalculatorIn,
+    request: Request,
+):
+    """Calculate lacto-fermentation brine amounts."""
+    _user(request)
+    result = preservation_tools.brine_calculator(
+        vegetable=body.vegetable,
+        vegetable_weight_lbs=body.vegetable_weight_lbs,
+        brine_strength=body.brine_strength,
+    )
+    return {
+        "vegetable": result.vegetable,
+        "vegetable_weight_lbs": result.vegetable_weight_lbs,
+        "brine_strength": result.brine_strength,
+        "salt_oz": result.salt_oz,
+        "water_cups": result.water_cups,
+        "salt_water_ratio": result.salt_water_ratio,
+    }
+
+
+@app.post("/preservation/dehydration")
+def preservation_dehydration_guide(
+    body: DehydrationGuideIn,
+    request: Request,
+):
+    """Get dehydration temperature and conditioning guide."""
+    _user(request)
+    result = preservation_tools.dehydration_guide(
+        food_type=body.food_type,
+    )
+    return {
+        "food_type": result.food_type,
+        "temp_min_f": result.temp_min_f,
+        "temp_max_f": result.temp_max_f,
+        "time_hours": result.time_hours,
+        "condition": result.condition,
+    }
+
+
+@app.post("/preservation/root-cellar")
+def preservation_root_cellar_guide(
+    body: RootCellarGuideIn,
+    request: Request,
+):
+    """Get root-cellar curing conditions for a crop."""
+    _user(request)
+    result = preservation_tools.root_cellar_guide(
+        crop=body.crop,
+    )
+    return {
+        "crop": result.crop,
+        "temp_min_f": result.temp_min_f,
+        "temp_max_f": result.temp_max_f,
+        "humidity_min_pct": result.humidity_min_pct,
+        "humidity_max_pct": result.humidity_max_pct,
+        "storage_days": result.storage_days,
+    }
+
+
+@app.get("/preservation/supplies")
+def preservation_supplies_export(
+    request: Request,
+):
+    """Export supplies and tools from the preservation catalog."""
+    _user(request)
+    result = preservation_tools.supplies_export()
+    return result
+
 
 # --------------------------------------------------------------------------- Phase 7: photos, journal & name resolution
 
