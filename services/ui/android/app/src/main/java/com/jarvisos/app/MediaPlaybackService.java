@@ -119,6 +119,21 @@ public class MediaPlaybackService extends Service {
             if (nativePlayer == null) stop(context);
             return;
         }
+        MediaPlaybackService s = instance;
+        if (s != null) {
+            // The service is already running (foreground while playing). Dispatch
+            // directly so the hand-off does not depend on a background
+            // startForegroundService()/startService() call, which Android 8+/12+
+            // can block when the app is being swiped away. This is the same
+            // in-process path onTaskRemoved uses as its backstop.
+            s.main.post(() -> {
+                if (nativePlayer == null && lastPlaying && lastPlayerId != null) {
+                    s.startNative();
+                    s.publish();
+                }
+            });
+            return;
+        }
         Intent intent = new Intent(context, MediaPlaybackService.class)
                 .setAction("native")
                 .putExtra("playerId", lastPlayerId)
