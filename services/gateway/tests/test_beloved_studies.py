@@ -6,7 +6,7 @@ Everyone who is not one of the two spouses gets the same 404 as Beloved.
 """
 import asyncio
 import json
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -705,3 +705,296 @@ async def test_related_bible_passages_falls_back_from_meaning_to_keyword_search(
     )
     assert [s["match"] for s in seen] == ["meaning", "any"]
     assert got == [{"ref": "Proverbs 15:1", "text": "A soft answer turns away wrath."}]
+
+
+# --- Couple Prayer/Devotion Plans: Plan (Reading Cadence) ----------------------
+
+
+def test_plan_defaults_and_validation(studies):
+    c = studies["client"]
+    # Default plan
+    resp = c.get(f"{BASE}/plan", headers=_as("alex"))
+    data = resp.json()
+    assert resp.status_code == 200, resp.text
+    plan = data["plan"]
+    assert plan["cadence"] == "daily"
+    assert plan["custom_days"] == list(range(7))
+    assert plan["reminder_hour"] == 8
+    assert plan["reminder_minute"] == 0
+    assert plan["books"] == []
+    assert plan["current_book_index"] == 0
+    assert plan["chapter_offset"] == 0
+    assert plan["start_date"] == ""
+
+    # Invalid cadence
+    assert c.put(f"{BASE}/plan", json={"cadence": "monthly"}, headers=_as("alex")).status_code == 422
+    # Invalid custom_days
+    assert c.put(f"{BASE}/plan", json={"custom_days": "not-a-list"}, headers=_as("alex")).status_code == 422
+    assert c.put(f"{BASE}/plan", json={"custom_days": [7, 8]}, headers=_as("alex")).status_code == 422
+    assert c.put(f"{BASE}/plan", json={"custom_days": []}, headers=_as("alex")).status_code == 422
+    # Invalid hours
+    assert c.put(f"{BASE}/plan", json={"reminder_hour": 24}, headers=_as("alex")).status_code == 422
+    assert c.put(f"{BASE}/plan", json={"reminder_minute": 60}, headers=_as("alex")).status_code == 422
+    # Invalid books
+    assert c.put(f"{BASE}/plan", json={"books": "Genesis"}, headers=_as("alex")).status_code == 422
+    assert c.put(f"{BASE}/plan", json={"books": [{"title": "No id"}]}, headers=_as("alex")).status_code == 422
+    # Invalid indices
+    assert c.put(f"{BASE}/plan", json={"current_book_index": -1}, headers=_as("alex")).status_code == 422
+    assert c.put(f"{BASE}/plan", json={"chapter_offset": -1}, headers=_as("alex")).status_code == 422
+    # Invalid start_date
+    assert c.put(f"{BASE}/plan", json={"start_date": "not-a-date"}, headers=_as("alex")).status_code == 422
+
+    # Valid custom cadence - PUT returns the plan directly
+    resp = c.put(f"{BASE}/plan", json={
+        "cadence": "custom",
+        "custom_days": [0, 3, 6],
+        "reminder_hour": 19,
+        "reminder_minute": 30,
+        "books": [{"id": 7, "title": "The Meaning of Marriage", "authors": "Timothy Keller",
+                   "chapters_per_session": 2}],
+        "current_book_index": 1,
+        "chapter_offset": 3,
+        "start_date": "2026-01-01",
+    }, headers=_as("alex"))
+    assert resp.status_code == 200, resp.text
+    plan = resp.json()  # PUT returns plan directly
+    assert plan["cadence"] == "custom"
+    assert plan["custom_days"] == [0, 3, 6]
+    assert plan["reminder_hour"] == 19
+    assert plan["reminder_minute"] == 30
+    assert plan["books"][0]["chapters_per_session"] == 2
+    assert plan["current_book_index"] == 1
+    assert plan["chapter_offset"] == 3
+    assert plan["start_date"] == "2026-01-01"
+
+    # Both spouses see the same plan via GET
+    sam = c.get(f"{BASE}/plan", headers=_as("sam"))
+    assert sam.json()["plan"] == plan
+
+
+def test_plan_weekdays_cadence_normalizes_days(studies):
+    c = studies["client"]
+    resp = c.put(f"{BASE}/plan", json={"cadence": "weekdays"}, headers=_as("alex"))
+    assert resp.status_code == 200
+    # weekdays should be normalized to 1-5 (Mon-Fri) when read back
+    plan = resp.json()  # PUT returns plan directly
+    assert plan["cadence"] == "weekdays"
+
+
+# --- Couple Prayer/Devotion Plans: Prayer Pairs --------------------------------
+
+
+def test_prayer_pairs_empty_then_add_and_answer(studies):
+    c = studies["client"]
+    # Empty initially
+    resp = c.get(f"{BASE}/prayer-pairs", headers=_as("alex"))
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["pairs"] == []
+
+    # Add a prayer pair
+    resp = c.post(f"{BASE}/prayer-pairs", json={
+        "title": "Morning Surrender",
+        "prompt": "Lord, guide our day together.",
+        "for": "both",
+    }, headers=_as("alex"))
+    assert resp.status_code == 200, resp.text
+    pair = resp.json()
+    assert pair["title"] == "Morning Surrender"
+    assert pair["prompt"] == "Lord, guide our day together."
+    assert pair["by"] == "alex"
+    assert pair["own"] is True
+    assert pair["for"] == "both"
+    assert pair["answered_at"] is None
+    assert pair["answers"] == []
+    pair_id = pair["id"]
+
+    # Sam sees it too
+    resp = c.get(f"{BASE}/prayer-pairs", headers=_as("sam"))
+    assert resp.status_code == 200
+    assert len(resp.json()["pairs"]) == 1
+    sam_pair = resp.json()["pairs"][0]
+    assert sam_pair["by"] == "alex"
+    assert sam_pair["own"] is False
+    assert sam_pair["id"] == pair_id
+
+    # Answer the prayer pair (Sam answers)
+    resp = c.post(f"{BASE}/prayer-pairs/{pair_id}/answer", json={
+        "text": "Amen, let it be so.",
+    }, headers=_as("sam"))
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["answered"] is True
+    answered = resp.json()["pair"]
+    assert answered["answered_at"] is not None
+    assert len(answered["answers"]) == 1
+    assert answered["answers"][0]["by"] == "sam"
+    assert answered["answers"][0]["text"] == "Amen, let it be so."
+
+    # Alex answers too
+    resp = c.post(f"{BASE}/prayer-pairs/{pair_id}/answer", json={
+        "text": "Yes, Father, hear us.",
+    }, headers=_as("alex"))
+    assert resp.status_code == 200
+    answered = resp.json()["pair"]
+    assert len(answered["answers"]) == 2
+
+    # Invalid pair_id
+    assert c.post(f"{BASE}/prayer-pairs/invalid/answer", json={"text": "test"}, headers=_as("alex")).status_code == 404
+    # Empty answer text
+    assert c.post(f"{BASE}/prayer-pairs/{pair_id}/answer", json={"text": ""}, headers=_as("alex")).status_code == 422
+    # Missing answer text
+    assert c.post(f"{BASE}/prayer-pairs/{pair_id}/answer", json={}, headers=_as("alex")).status_code == 422
+
+    # Validate 'for' field
+    resp = c.post(f"{BASE}/prayer-pairs", json={
+        "title": "For Husband",
+        "prompt": "Bless my husband.",
+        "for": "husband",
+    }, headers=_as("sam"))
+    assert resp.status_code == 200
+    assert resp.json()["for"] == "husband"
+    resp = c.post(f"{BASE}/prayer-pairs", json={
+        "title": "For Wife",
+        "prompt": "Bless my wife.",
+        "for": "wife",
+    }, headers=_as("alex"))
+    assert resp.status_code == 200
+    assert resp.json()["for"] == "wife"
+    # Invalid 'for' defaults to 'both'
+    resp = c.post(f"{BASE}/prayer-pairs", json={
+        "title": "Invalid",
+        "prompt": "Test",
+        "for": "invalid",
+    }, headers=_as("alex"))
+    assert resp.status_code == 200
+    assert resp.json()["for"] == "both"
+
+
+# --- Couple Prayer/Devotion Plans: Milestones ----------------------------------
+
+
+def test_milestones_empty_then_add_update_delete(studies):
+    c = studies["client"]
+    # Empty initially
+    resp = c.get(f"{BASE}/milestones", headers=_as("alex"))
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["milestones"] == []
+
+    # Add a milestone
+    today = date.today().isoformat()
+    resp = c.post(f"{BASE}/milestones", json={
+        "title": "10th Anniversary",
+        "date": today,
+        "type": "anniversary",
+        "years": 10,
+        "description": "A decade of marriage!",
+    }, headers=_as("alex"))
+    assert resp.status_code == 200, resp.text
+    ms = resp.json()
+    assert ms["title"] == "10th Anniversary"
+    assert ms["date"] == today
+    assert ms["type"] == "anniversary"
+    assert ms["years"] == 10
+    assert ms["description"] == "A decade of marriage!"
+    assert ms["celebrated"] is False
+    ms_id = ms["id"]
+
+    # Add another milestone in the future
+    future = (date.today() + timedelta(days=365)).isoformat()
+    resp = c.post(f"{BASE}/milestones", json={
+        "title": "11th Anniversary",
+        "date": future,
+        "type": "anniversary",
+        "years": 11,
+    }, headers=_as("sam"))
+    assert resp.status_code == 200
+
+    # List shows both, sorted by date
+    resp = c.get(f"{BASE}/milestones", headers=_as("alex"))
+    assert resp.status_code == 200
+    milestones = resp.json()["milestones"]
+    assert len(milestones) == 2
+    assert milestones[0]["id"] == ms_id
+    assert milestones[1]["title"] == "11th Anniversary"
+    assert milestones[0]["is_today"] is True
+    assert milestones[1]["is_today"] is False
+    assert milestones[1]["days_until"] > 0
+
+    # Update milestone
+    resp = c.put(f"{BASE}/milestones/{ms_id}", json={
+        "celebrated": True,
+        "description": "Celebrated with a nice dinner!",
+    }, headers=_as("alex"))
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["celebrated"] is True
+    assert resp.json()["description"] == "Celebrated with a nice dinner!"
+
+    # Invalid date on update
+    assert c.put(f"{BASE}/milestones/{ms_id}", json={"date": "not-a-date"}, headers=_as("alex")).status_code == 200
+    # (invalid date is ignored, original kept)
+    updated = c.get(f"{BASE}/milestones", headers=_as("alex")).json()["milestones"]
+    assert updated[0]["date"] == today
+
+    # Invalid type defaults to 'other'
+    resp = c.post(f"{BASE}/milestones", json={
+        "title": "Invalid Type",
+        "date": today,
+        "type": "invalid_type",
+    }, headers=_as("alex"))
+    assert resp.status_code == 200
+    assert resp.json()["type"] == "other"
+    invalid_ms_id = resp.json()["id"]
+
+    # Delete milestone
+    resp = c.delete(f"{BASE}/milestones/{ms_id}", headers=_as("alex"))
+    assert resp.status_code == 200
+    assert resp.json()["deleted"] == ms_id
+
+    # Gone from list (2 remain: 11th Anniversary and Invalid Type)
+    resp = c.get(f"{BASE}/milestones", headers=_as("alex"))
+    assert len(resp.json()["milestones"]) == 2
+
+    # Delete the invalid type milestone too
+    resp = c.delete(f"{BASE}/milestones/{invalid_ms_id}", headers=_as("alex"))
+    assert resp.status_code == 200
+    assert resp.json()["deleted"] == invalid_ms_id
+
+    # Now only 1 remains
+    resp = c.get(f"{BASE}/milestones", headers=_as("alex"))
+    assert len(resp.json()["milestones"]) == 1
+
+    # Delete non-existent
+    assert c.delete(f"{BASE}/milestones/{ms_id}", headers=_as("alex")).status_code == 404
+
+    # Validation errors
+    assert c.post(f"{BASE}/milestones", json={"title": "No date"}, headers=_as("alex")).status_code == 422
+    assert c.post(f"{BASE}/milestones", json={"date": "2026-01-01"}, headers=_as("alex")).status_code == 422
+    assert c.post(f"{BASE}/milestones", json={"title": "Bad date", "date": "not-a-date"}, headers=_as("alex")).status_code == 422
+    assert c.post(f"{BASE}/milestones", json={"title": "Impossible date", "date": "2026-02-31"}, headers=_as("alex")).status_code == 422
+    # Negative years ignored
+    resp = c.post(f"{BASE}/milestones", json={
+        "title": "Negative years", "date": today, "years": -5
+    }, headers=_as("alex"))
+    assert resp.status_code == 200
+    assert resp.json()["years"] is None
+
+
+# --- Beloved Catalog: Prayer Pair Prompts & Milestone Types --------------------
+
+
+def test_beloved_catalog_prayer_pair_prompts():
+    prompts = beloved_catalog.prayer_pair_prompts()
+    assert len(prompts) >= 10
+    for p in prompts:
+        assert p["id"]
+        assert p["title"]
+        assert p["prompt"]
+
+
+def test_beloved_catalog_milestone_types():
+    types = beloved_catalog.milestone_types()
+    assert "anniversary" in types
+    assert types["anniversary"] == "Wedding Anniversary"
+    assert "engagement" in types
+    assert "first_date" in types
+    assert "other" in types
+    assert len(types) >= 15

@@ -86,6 +86,7 @@ from services.gateway import (
     admin_orphans_routes,
     app_vetting_routes,
     automation_routes,
+    beloved_briefing,
     calls,
     camera_live_routes,
     camera_routes,
@@ -6534,6 +6535,28 @@ async def _chat_handler_impl(request: Request, background_tasks=None):
         if is_openai:
             return _make_openai_response(joke_answer, selected_model, "joke")
         return _make_ollama_response(joke_answer, selected_model, "joke")
+
+    # Beloved: the couple's private briefing, read aloud only for one of the two
+    # spouses (services/gateway/beloved_briefing.py). Deterministic, and built
+    # only from what the server may already know (today's devotion, the couple's
+    # own study cache, the encouragement queue) - never a sealed record. Runs
+    # ahead of the offline gate like the other fast paths. The speaker is who
+    # the voice signatures (or the session) resolved; anyone who is not one of
+    # the couple gets nothing here and the ask falls through, naming nothing.
+    if not grounded and beloved_briefing.parse(query) is not None:
+        try:
+            found = await _beloved_couple_for_user(user_id)
+            briefing_answer = await beloved_briefing.gather(*found, user_id) if found else None
+        except Exception as exc:
+            log.warning(f"[BelovedBriefing] briefing for {query!r} failed: {exc}")
+            briefing_answer = None
+        if briefing_answer is not None:
+            log.info("[FastPath] MATCHED: intent='beloved_briefing' (couple-only, no model)")
+            await update_history(user_id, "user", query)
+            await update_history(user_id, "assistant", briefing_answer)
+            if is_openai:
+                return _make_openai_response(briefing_answer, selected_model, "beloved_briefing")
+            return _make_ollama_response(briefing_answer, selected_model, "beloved_briefing")
 
     # "Is the hall lamp on?" is answered from the device's state whenever the device is
     # clearly named, whatever the classifier scored: a misheard word ("on" heard as "ons")
