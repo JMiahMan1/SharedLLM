@@ -1878,6 +1878,12 @@ export interface FamilyGameNight {
   room_code?: string | null;
   calendar_event_id?: string | null;
   calendar_integration?: string | null;
+  /** "quiz": a trivia night played in teams (see `teams`). */
+  mode?: string | null;
+  /** Quiz-night teams: name -> roster and points, as the server keeps them. */
+  teams?: Record<string, { members?: string[]; points?: number }> | null;
+  /** The night's Talk leaderboard card (team standings or RSVP status). */
+  card?: { kind: string; title: string; detail?: string; stats?: { label: string; value: string }[] } | null;
   /** The next occurrence's ISO start, for the list. */
   next_occurrence?: string | null;
 }

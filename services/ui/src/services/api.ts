@@ -5706,6 +5706,10 @@ export const api = {
     repeat_weekly_on?: string;
     invitees?: string[];
     room_code?: string;
+    /** "quiz" schedules a trivia night played in teams; naming teams implies it too. */
+    mode?: string;
+    /** The quiz-night teams, plain names or a name -> member usernames map. */
+    teams?: string[] | Record<string, string[]>;
   }): Promise<ExecutionResponse> {
     const resp = await apiClient.post('/api/family/game-nights', body);
     return resp.data;
@@ -5749,6 +5753,18 @@ export const api = {
 
   async cancelFamilyHouseholdMeeting(meetingId: string): Promise<ExecutionResponse> {
     const resp = await apiClient.post(`/api/family/household-meetings/${encodeURIComponent(meetingId)}/cancel`, {});
+    return resp.data;
+  },
+
+  /** Adds a quiz night's team points as the signed-in player (negative corrects). */
+  async scoreFamilyGameNightTeam(nightId: string, team: string, points: number): Promise<ExecutionResponse> {
+    const resp = await apiClient.post(`/api/family/game-nights/${encodeURIComponent(nightId)}/score`, { team, points });
+    return resp.data;
+  },
+
+  /** The night's leaderboard card (a quiz night's team standings). */
+  async getFamilyGameNightLeaderboard(nightId: string): Promise<ExecutionResponse> {
+    const resp = await apiClient.post(`/api/family/game-nights/${encodeURIComponent(nightId)}/leaderboard`, {});
     return resp.data;
   },
 
