@@ -21,6 +21,7 @@ import aiohttp
 import redis.asyncio as redis
 
 from services.common.backend_health import BackendUnavailable, is_unreachable
+from services.common.sanitizer import sanitize_key, sanitize_text
 from services.gateway import local_ai, repo_clone_sources, source_store, workspace_read_sources
 from services.gateway import reasoning_effort as reff
 from services.gateway.artifacts import create_artifact as create_artifact_record
@@ -2358,28 +2359,19 @@ def is_system_maintenance_task(query: str | None) -> bool:
 def sanitize_for_llm(obj: Any, depth: int = 0) -> Any:
     """Recursively sanitize any object to remove credentials before feeding to LLM.
 
-    This is a credential scrubber only: it does NOT touch ``full_content`` or
-    ``truncated``; those are preserved for source persistence and stripped
-    separately by :func:`strip_full_content` where tool results become model
-    context.
+    Centralized via :mod:`services.common.sanitizer` (ADR 004). This is a
+    credential scrubber only: it does NOT touch ``full_content`` or ``truncated``;
+    those are preserved for source persistence and stripped separately by
+    :func:`strip_full_content` where tool results become model context.
     """
     if depth > 10:
         return "[REDACTED]"
     if isinstance(obj, str):
-        result = obj
-        for pattern in CREDENTIAL_PATTERNS:
-            def _redact(m):
-                try:
-                    secret = m.group(1)
-                    return m.group(0).replace(secret, "[REDACTED]")
-                except IndexError:
-                    return "[REDACTED]"
-            result = pattern.sub(_redact, result)
-        return result
+        return sanitize_text(obj)
     if isinstance(obj, dict):
         sanitized = {}
         for k, v in obj.items():
-            if k.lower() in CREDENTIAL_KEYS:
+            if sanitize_key(str(k), None) == "[REDACTED]":
                 sanitized[k] = "[REDACTED]"
             else:
                 sanitized[k] = sanitize_for_llm(v, depth + 1)
@@ -2632,24 +2624,15 @@ async def missing_required_deliverable(
 
 
 def _payload_for_action_log(payload: object) -> object:
-    """Deep-copied payload with credential keys redacted, as in the single path."""
+    """Deep-copied payload with credential keys redacted (ADR 004 central sanitizer)."""
     if payload is None:
         return None
-    log_payload = json.loads(json.dumps(payload))
-
-    def redact(node: object) -> None:
-        if isinstance(node, dict):
-            for key, value in node.items():
-                if key in ("github_token", "gitlab_token", "git_token", "api_key", "ha_token", "nextcloud_pass"):
-                    node[key] = "[REDACTED]"
-                else:
-                    redact(value)
-        elif isinstance(node, list):
-            for item in node:
-                redact(item)
-
-    redact(log_payload)
-    return log_payload
+    try:
+        log_payload = json.loads(json.dumps(payload))
+    except Exception:
+        log_payload = payload
+    from services.common.sanitizer import sanitize_dict
+    return sanitize_dict(log_payload)
 
 
 def _tool_result_message(result: Any) -> str:

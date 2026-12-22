@@ -97,6 +97,7 @@ from services.gateway import (
     curator_operator_routes,
     curator_workspace_routes,
     dashboard_routes,
+    diagnostics_routes,
     discovery_routes,
     drawing,
     echo_dropin_routes,
@@ -272,6 +273,20 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] [%(n
 from services.common.central_log import install_central_logging  # noqa: E402
 
 install_central_logging("gateway")
+
+# ADR 004: structured request tracing + context fields on every log record.
+from services.common.logging_config import (  # noqa: E402
+    current_action,
+    current_job_id,
+    current_request_id,
+    current_user,
+    install_json_formatter,
+    install_request_context,
+)
+
+install_request_context("gateway")
+if os.getenv("LOG_FORMAT", "json").lower() == "json":
+    install_json_formatter("gateway")
 
 # Singleton lock for Ollama inference to prevent concurrent VRAM exhaustion
 INFERENCE_LOCK = asyncio.Lock()
@@ -1209,6 +1224,7 @@ app.include_router(light_group_routes.router)  # Light groups (parents and admin
 app.include_router(phone_routes.router)  # Phones: companion app and Jarvis sensors
 app.include_router(room_presence.router)  # Room detection: phone beacons and the room map
 app.include_router(dashboard_routes.router)  # Rooms, Energy, History, Climate pages
+app.include_router(diagnostics_routes.router)  # "Why did this not fire": automation history + announce outbox + push outbox in one view
 app.include_router(todo_routes.router)
 app.include_router(vacuum_routes.router)  # HomeHub vacuum room mapping proxy
 app.include_router(private_chat_export.router)  # Export, back up and restore the private chat (only ever encrypted)
@@ -2806,6 +2822,30 @@ _gateway_request_path: ContextVar[str] = ContextVar("gateway_request_path", defa
 
 
 @app.middleware("http")
+async def _request_tracing_middleware(request: Request, call_next):
+    """ADR 004: propagate/generate X-Request-ID and bind tracing contextvars."""
+    from services.common.logging_config import normalize_request_id
+
+    rid = normalize_request_id(request.headers.get("X-Request-ID"))
+    request.state.request_id = rid
+    tokens = {
+        "rid": current_request_id.set(rid),
+        "job": current_job_id.set(None),
+        "user": current_user.set(None),
+        "action": current_action.set(None),
+    }
+    try:
+        response = await call_next(request)
+        response.headers["X-Request-ID"] = rid
+        return response
+    finally:
+        current_request_id.reset(tokens["rid"])
+        current_job_id.reset(tokens["job"])
+        current_user.reset(tokens["user"])
+        current_action.reset(tokens["action"])
+
+
+@app.middleware("http")
 async def _capture_gateway_request_path(request: Request, call_next):
     token = _gateway_request_path.set(request.url.path)
     try:
@@ -2868,6 +2908,14 @@ async def resolve_identity(body: dict, *, voice_device_checked: bool = False) ->
     except aiohttp.ClientError as e:
         log.error(f"Identity service unreachable: {e}")
         raise HTTPException(status_code=503, detail="Identity service unreachable") from e
+
+    # ADR 004: bind resolved identity to tracing context.
+    try:
+        uid = data.get("user_id") or data.get("user") or data.get("name")
+        if uid:
+            current_user.set(str(uid))
+    except Exception:
+        pass
 
     # Fail closed: external accounts may only access explicitly allowlisted app routes.
     path = _gateway_request_path.get("")
