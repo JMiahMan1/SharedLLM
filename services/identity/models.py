@@ -133,6 +133,8 @@ class User(SQLModel, table=True):  # type: ignore
     voice_fingerprint: str | None = None
     # The voice Jarvis speaks to this person with; None is Jarvis's own (Settings).
     preferred_tts_voice: str | None = Field(default=None)
+    # Preferred language for this person (e.g. "en", "es", "fr"). Empty means use household default.
+    language: str | None = Field(default=None)
 
     # Relationships
     devices: list["DeviceAssignment"] = Relationship(back_populates="user")
@@ -875,6 +877,7 @@ DEFAULT_GLOBAL_SETTINGS = [
     {"key": "speech_server_url", "value": "", "description": "alpaca's audio server (http://<gpu-host>:8082) that speaks every voice Jarvis uses, Kokoro and Piper; empty uses KOKORO_GPU_URL from .env. Edit in Admin > Raven > Spoken replies."},
 
     # --- VOICE SATELLITES ---
+    {"key": "household_language", "value": "en", "description": "Default language for the household (ISO 639-1 code, e.g. en, es, fr). Used as fallback when a person has no language preference set."},
     {"key": "voice_satellite_playback", "value": "this_device", "description": "Where media asked for at a voice satellite plays when no device is named: this_device (the satellite's own speaker) or last_used (the last player the household used). A device named in the request always wins."},
     {"key": "video_safe_search", "value": "strict", "description": "Safe search for every web video Jarvis searches for or plays (voice and assistant): strict (the default), moderate or off. Only an admin can change it, and it is always strict for a child or teen and for a speaker Jarvis did not recognise. Videos rated 13+ never play on a shared screen, 18+ never."},
     {"key": "video_blocklist", "value": "", "description": "Words or phrases, comma separated or one per line, that keep a web video from playing when its title or channel contains them. Empty by default."},

@@ -103,4 +103,32 @@ describe('Beloved metadata API calls', () => {
     await api.replaceBelovedRecord('tok', 'note', 'abc', 'sealed-text');
     expect(apiClient.put).toHaveBeenLastCalledWith('/api/private-chat/chats/tok/beloved/note/abc', { sealed: 'sealed-text', notify: false });
   });
+
+  it('fetches, adds, updates, and deletes milestones', async () => {
+    const milestones = {
+      me: 'partnerA',
+      milestones: [
+        { id: 'ms1', title: '10th Anniversary', date: '2026-06-15', type: 'anniversary', years: 10, description: 'A decade together', created_at: 1_000_000_000, celebrated: false, is_past: false, is_today: false, days_until: 30 },
+        { id: 'ms2', title: 'First Date', date: '2016-03-20', type: 'first_date', years: null, description: '', created_at: 1_000_000_001, celebrated: true, is_past: true, is_today: false, days_until: -100 },
+      ],
+      updated_at: 1_000_000_002,
+    };
+    vi.mocked(apiClient.get).mockResolvedValue(reply(milestones));
+    await expect(api.getBelovedMilestones('tok')).resolves.toEqual(milestones);
+    expect(apiClient.get).toHaveBeenCalledWith('/api/private-chat/chats/tok/beloved/milestones');
+
+    const newMs = { id: 'ms3', title: 'Wedding', date: '2026-08-01', type: 'wedding' as const, years: 1, description: 'Our big day', created_at: 2_000_000_000, celebrated: false };
+    vi.mocked(apiClient.post).mockResolvedValue(reply(newMs));
+    await expect(api.addBelovedMilestone('tok', { title: 'Wedding', date: '2026-08-01', type: 'wedding', years: 1, description: 'Our big day' })).resolves.toEqual(newMs);
+    expect(apiClient.post).toHaveBeenCalledWith('/api/private-chat/chats/tok/beloved/milestones', { title: 'Wedding', date: '2026-08-01', type: 'wedding', years: 1, description: 'Our big day' });
+
+    const updatedMs = { ...newMs, title: 'Wedding Anniversary', celebrated: true };
+    vi.mocked(apiClient.put).mockResolvedValue(reply(updatedMs));
+    await expect(api.updateBelovedMilestone('tok', 'ms3', { title: 'Wedding Anniversary', celebrated: true })).resolves.toEqual(updatedMs);
+    expect(apiClient.put).toHaveBeenCalledWith('/api/private-chat/chats/tok/beloved/milestones/ms3', { title: 'Wedding Anniversary', celebrated: true });
+
+    vi.mocked(apiClient.delete).mockResolvedValue(reply(undefined));
+    await api.deleteBelovedMilestone('tok', 'ms3');
+    expect(apiClient.delete).toHaveBeenCalledWith('/api/private-chat/chats/tok/beloved/milestones/ms3');
+  });
 });

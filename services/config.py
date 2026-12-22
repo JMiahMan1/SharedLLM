@@ -669,6 +669,7 @@ async def resolve_runtime_config(
         "homehub_voice_jarvis_url": "HOMEHUB_VOICE_JARVIS_URL",
         "homehub_voice_jarvis_timeout_s": "HOMEHUB_VOICE_JARVIS_TIMEOUT_S",
         "homehub_voice_vad_min_rms": "HOMEHUB_VOICE_VAD_MIN_RMS",
+        "household_language": "HOMEHUB_VOICE_LANGUAGE",
         "homehub_external_url": "HOMEHUB_EXTERNAL_URL",
         "jarvis_ui_url": "JARVIS_UI_URL",
         "thinking_harnesses": "THINKING_HARNESSES",

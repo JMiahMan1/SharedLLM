@@ -99,6 +99,7 @@ class ResolvedCredentials(BaseModel):
     skylight_pass: str | None = None
     skylight_enabled: bool = True
     preferred_tts_voice: str | None = None
+    language: str | None = None
     persona: str | None = None
     reading_level: str | None = None
     calendar_settings: dict = Field(default_factory=dict)
@@ -108,7 +109,7 @@ class ResolvedCredentials(BaseModel):
     @field_validator(
         "github_token", "nextcloud_url", "nextcloud_user", "nextcloud_pass",
         "ha_url", "ha_token", "audiobookshelf_url", "audiobookshelf_user", "audiobookshelf_pass",
-        "audiobookshelf_api_key", "openai_key", "mass_url", "mass_token", "git_url", "git_user", "family_role", "github_url", "github_user", "gitlab_url", "gitlab_user", "mailcow_url", "mailcow_api_key", "mail_user", "mail_pass", "huggingface_token", "malwarebazaar_key", "skylight_url", "skylight_email", "skylight_pass", "preferred_tts_voice", "shared_credential_owner", mode="before"
+        "audiobookshelf_api_key", "openai_key", "mass_url", "mass_token", "git_url", "git_user", "family_role", "github_url", "github_user", "gitlab_url", "gitlab_user", "mailcow_url", "mailcow_api_key", "mail_user", "mail_pass", "huggingface_token", "malwarebazaar_key", "skylight_url", "skylight_email", "skylight_pass", "preferred_tts_voice", "shared_credential_owner", "language", mode="before"
     )
     @classmethod
     def coerce_empty_to_none(cls, v: Any) -> str | None:

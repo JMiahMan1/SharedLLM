@@ -41,7 +41,7 @@ from services.common import weather_client as weather
 from services.common.secrets import secret_matches
 from services.common.sqlite import add_missing_columns, apply_sqlite_pragmas
 from services.config import INTERNAL_SECRET
-from services.garden import clock, flavor_health, household, plant_seed, weather_care
+from services.garden import clock, flavor_health, household, plant_seed, seed_price_checks, seed_retailer, seed_reviews, weather_care
 from services.garden import homehub_hardware as hardware
 from services.garden import hub_rooms as rooms_hub
 from services.garden import preservation as pantry
@@ -89,10 +89,21 @@ from services.garden.models import (
     PlanCell,
     PlanCellIn,
     Plant,
+    PlantExperiment,
+    PlantExperimentIn,
+    PlantExperimentOut,
     PlantIn,
+    PlantJournalEntry,
+    PlantJournalEntryIn,
+    PlantJournalEntryOut,
     PlantPhoto,
     PlantPhotoIn,
     PlantPhotoOut,
+    SeedPacket,
+    SeedPacketIn,
+    SeedPacketOut,
+    SeedPriceCheckIn,
+    SeedReviewIn,
     ValveRun,
     ValveRunIn,
     utcnow,
@@ -4236,6 +4247,653 @@ async def scan_tag(tag_id: str, request: Request, session: Session = Depends(get
         raise HTTPException(status_code=exc.status, detail=exc.reason) from None
 
 
+# ========================= Phase 9: Seed Packet Vault, Reviews & Prices =========================
+
+
+class SeedImportUrlIn(BaseModel):
+    url: str
+    use_llm: bool = True
+
+
+class SeedImportPasteIn(BaseModel):
+    text: str
+
+
+class CartOptimizeIn(BaseModel):
+    species_keys: list[str]
+    kind: str | None = None
+
+
+def _packet_out(row: SeedPacket) -> dict[str, Any]:
+    pct, status = seed_retailer.compute_viability_estimate(
+        species_ref=row.species_ref,
+        lot_year=row.lot_year,
+        viability_test_pct=row.viability_test_pct,
+        viability_tested_at=row.viability_tested_at,
+    )
+    out = SeedPacketOut.model_validate(row).model_dump()
+    out["viability_estimate_pct"] = pct
+    out["viability_status"] = status
+    return out
+
+
+@app.post("/seed-packets/import/url")
+async def import_seed_packet_url(body: SeedImportUrlIn, request: Request):
+    """Extract a reviewable seed packet draft from an allowlisted retailer URL (never auto-saves)."""
+    _user(request)
+    try:
+        if "rareseeds.com" in body.url.lower():
+            draft = await seed_retailer.extract_rareseeds(body.url)
+        else:
+            draft = await seed_retailer.extract_from_url(body.url, use_llm=body.use_llm)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    return {"draft": draft, "auto_saved": False}
+
+
+@app.post("/seed-packets/import/paste")
+def import_seed_packet_paste(body: SeedImportPasteIn, request: Request):
+    """Parse pasted seed-packet or OCR text into a reviewable draft (never auto-saves)."""
+    _user(request)
+    if not body.text or not body.text.strip():
+        raise HTTPException(status_code=422, detail="text is required")
+    return {"draft": seed_retailer.parse_paste_text(body.text), "auto_saved": False}
+
+
+@app.get("/seed-packets")
+def list_seed_packets(
+    request: Request,
+    species_ref: str | None = None,
+    retailer: str | None = None,
+    wishlisted: bool | None = None,
+    source: str | None = None,
+    session: Session = Depends(get_session),
+):
+    """List household seed packets with species-aware viability estimates."""
+    _user(request)
+    query = select(SeedPacket)
+    if species_ref:
+        query = query.where(SeedPacket.species_ref == species_ref.strip().lower())
+    if retailer:
+        query = query.where(SeedPacket.retailer == retailer.strip().lower())
+    if wishlisted is not None:
+        query = query.where(SeedPacket.wishlisted == wishlisted)
+    if source:
+        query = query.where(SeedPacket.source == source.strip().lower())
+    rows = session.exec(query.order_by(SeedPacket.updated_at.desc())).all()
+    packets = [_packet_out(r) for r in rows]
+    return {"packets": packets, "count": len(packets)}
+
+
+@app.post("/seed-packets", status_code=201)
+def create_seed_packet(
+    body: SeedPacketIn,
+    request: Request,
+    session: Session = Depends(get_session),
+):
+    """Create a seed packet after user review (auto-increments generation for home-saved lineage)."""
+    actor = _user(request)
+    cultivar = (body.cultivar_name or "").strip()
+    if not cultivar:
+        raise HTTPException(status_code=422, detail="cultivar_name is required")
+    species_ref = (body.species_ref or "").strip().lower() or seed_retailer._normalize_key(cultivar)
+    retailer = (body.retailer or "manual").strip().lower()
+    data = body.model_dump(exclude_unset=True)
+    data["cultivar_name"] = cultivar
+    data["species_ref"] = species_ref
+    data["retailer"] = retailer
+    if data.get("parent_plant_id") and "generation" not in data:
+        parent = session.get(SeedPacket, data["parent_plant_id"])
+        if parent is not None:
+            data["generation"] = int(parent.generation) + 1
+    data["reviewed_by"] = actor
+    data["reviewed_at"] = datetime.now(UTC).isoformat()
+    row = SeedPacket(**data)
+    session.add(row)
+    session.commit()
+    session.refresh(row)
+    return _packet_out(row)
+
+
+@app.get("/seed-packets/{packet_id}")
+def get_seed_packet(
+    packet_id: str,
+    request: Request,
+    session: Session = Depends(get_session),
+):
+    """Get one seed packet along with its home-saved lineage (ancestors + offspring)."""
+    _user(request)
+    row = session.get(SeedPacket, packet_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Seed packet not found")
+    ancestors: list[dict[str, Any]] = []
+    seen = {row.id}
+    cursor = row.parent_plant_id
+    while cursor and cursor not in seen and len(ancestors) < 10:
+        seen.add(cursor)
+        parent = session.get(SeedPacket, cursor)
+        if parent is None:
+            break
+        ancestors.append({"id": parent.id, "cultivar_name": parent.cultivar_name, "generation": parent.generation, "lot_year": parent.lot_year})
+        cursor = parent.parent_plant_id
+    children = session.exec(select(SeedPacket).where(SeedPacket.parent_plant_id == row.id)).all()
+    out = _packet_out(row)
+    out["lineage"] = {
+        "ancestors": ancestors,
+        "offspring": [{"id": c.id, "cultivar_name": c.cultivar_name, "generation": c.generation, "lot_year": c.lot_year} for c in children],
+    }
+    return out
+
+
+@app.patch("/seed-packets/{packet_id}")
+def patch_seed_packet(
+    packet_id: str,
+    body: SeedPacketIn,
+    request: Request,
+    session: Session = Depends(get_session),
+):
+    """Update a seed packet (remaining count, paper-towel viability test, wishlist, etc.)."""
+    actor = _user(request)
+    row = session.get(SeedPacket, packet_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Seed packet not found")
+    updates = body.model_dump(exclude_unset=True)
+    if updates.get("species_ref"):
+        updates["species_ref"] = str(updates["species_ref"]).strip().lower()
+    if updates.get("retailer"):
+        updates["retailer"] = str(updates["retailer"]).strip().lower()
+    if "viability_test_pct" in updates and "viability_tested_at" not in updates:
+        updates["viability_tested_at"] = datetime.now(UTC).date().isoformat()
+    for key, value in updates.items():
+        setattr(row, key, value)
+    row.reviewed_by = actor
+    row.reviewed_at = datetime.now(UTC).isoformat()
+    row.updated_at = datetime.now(UTC).isoformat()
+    session.commit()
+    session.refresh(row)
+    return _packet_out(row)
+
+
+@app.delete("/seed-packets/{packet_id}")
+def delete_seed_packet(
+    packet_id: str,
+    request: Request,
+    session: Session = Depends(get_session),
+):
+    """Delete a seed packet."""
+    _user(request)
+    row = session.get(SeedPacket, packet_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Seed packet not found")
+    session.delete(row)
+    session.commit()
+    return {"deleted": packet_id}
+
+
+# --- Seed Reviews ---
+
+
+@app.get("/seed-reviews/species/{species_key}")
+def get_species_seed_reviews(
+    species_key: str,
+    request: Request,
+    session: Session = Depends(get_session),
+):
+    """Aggregated grower seed reviews for a species (separate from family taste ratings)."""
+    _user(request)
+    return seed_reviews.list_species_reviews(session, species_key)
+
+
+@app.get("/seed-reviews")
+def list_seed_reviews(
+    request: Request,
+    species_key: str | None = None,
+    zone: str | None = None,
+    min_rating: int | None = None,
+    would_buy_again: bool | None = None,
+    limit: int = Query(default=50, ge=1, le=200),
+    session: Session = Depends(get_session),
+):
+    _user(request)
+    return seed_reviews.list_reviews(
+        session,
+        species_key=species_key,
+        zone=zone,
+        min_rating=min_rating,
+        would_buy_again=would_buy_again,
+        limit=limit,
+    )
+
+
+@app.post("/seed-reviews", status_code=201)
+def create_seed_review(
+    body: SeedReviewIn,
+    request: Request,
+    session: Session = Depends(get_session),
+):
+    actor = _user(request)
+    return seed_reviews.create_review(session, body, grower=actor)
+
+
+@app.get("/seed-reviews/{review_id}")
+def get_seed_review(
+    review_id: str,
+    request: Request,
+    session: Session = Depends(get_session),
+):
+    _user(request)
+    return seed_reviews.get_review(session, review_id)
+
+
+@app.patch("/seed-reviews/{review_id}")
+def patch_seed_review(
+    review_id: str,
+    body: SeedReviewIn,
+    request: Request,
+    session: Session = Depends(get_session),
+):
+    _user(request)
+    return seed_reviews.patch_review(session, review_id, body)
+
+
+@app.delete("/seed-reviews/{review_id}")
+def delete_seed_review(
+    review_id: str,
+    request: Request,
+    session: Session = Depends(get_session),
+):
+    _user(request)
+    return seed_reviews.delete_review(session, review_id)
+
+
+# --- Seed Price Checks & Total Landed Cost Cart Optimizer ---
+
+
+@app.post("/seed-prices/optimize-cart")
+def optimize_seed_cart(
+    body: CartOptimizeIn,
+    request: Request,
+    session: Session = Depends(get_session),
+):
+    """Optimize a multi-species seed cart across 1-2 retailers for lowest Total Landed Cost."""
+    _user(request)
+    return seed_price_checks.optimize_cart(session, body.species_keys, kind=body.kind)
+
+
+@app.get("/seed-prices/parity/{species_key}")
+def seed_price_parity(
+    species_key: str,
+    request: Request,
+    session: Session = Depends(get_session),
+):
+    """Compare standard vs organic/heirloom cost per seed for a species."""
+    _user(request)
+    return seed_price_checks.check_organic_parity(session, species_key)
+
+
+@app.get("/seed-prices")
+def list_seed_prices(
+    request: Request,
+    species_key: str | None = None,
+    retailer: str | None = None,
+    kind: str | None = None,
+    status: str | None = None,
+    limit: int = Query(default=50, ge=1, le=200),
+    session: Session = Depends(get_session),
+):
+    _user(request)
+    return seed_price_checks.list_price_checks(
+        session,
+        species_key=species_key,
+        retailer=retailer,
+        kind=kind,
+        status=status,
+        limit=limit,
+    )
+
+
+@app.post("/seed-prices", status_code=201)
+def create_seed_price(
+    body: SeedPriceCheckIn,
+    request: Request,
+    session: Session = Depends(get_session),
+):
+    _user(request)
+    return seed_price_checks.create_price_check(session, body)
+
+
+@app.get("/seed-prices/{check_id}")
+def get_seed_price(
+    check_id: str,
+    request: Request,
+    session: Session = Depends(get_session),
+):
+    _user(request)
+    return seed_price_checks.get_price_check(session, check_id)
+
+
+@app.patch("/seed-prices/{check_id}")
+def patch_seed_price(
+    check_id: str,
+    body: SeedPriceCheckIn,
+    request: Request,
+    session: Session = Depends(get_session),
+):
+    _user(request)
+    return seed_price_checks.patch_price_check(session, check_id, body)
+
+
+@app.delete("/seed-prices/{check_id}")
+def delete_seed_price(
+    check_id: str,
+    request: Request,
+    session: Session = Depends(get_session),
+):
+    _user(request)
+    return seed_price_checks.delete_price_check(session, check_id)
+
+
+# ========================= Phase 9: Plant Experiments & Journal API =========================
+
+_VALID_EXPERIMENT_TYPES = (
+    "new_cultivar",
+    "timing",
+    "soil_amendment",
+    "microclimate",
+    "companion",
+    "propagation",
+)
+_VALID_EXPERIMENT_STATUS = ("planned", "active", "concluded")
+_VALID_EXPERIMENT_OUTCOMES = ("thrived", "mixed", "failed", "grow_again", "skip_next_year")
+_VALID_JOURNAL_ENTRY_TYPES = (
+    "sowing",
+    "germination",
+    "milestone",
+    "observation",
+    "pest_disease",
+    "weather_event",
+    "taste_test",
+    "harvest_review",
+    "experiment_note",
+    "season_wrap",
+)
+
+
+@app.post("/plant-experiments", status_code=201)
+def create_plant_experiment(
+    body: PlantExperimentIn, request: Request, session: Session = Depends(get_session)
+):
+    """Create a new plant experiment/trial. Adults and admins only."""
+    _require_admin_or_adult(request)
+    title = (body.title or "").strip()
+    if not title:
+        raise HTTPException(status_code=422, detail="title is required")
+    if body.experiment_type not in _VALID_EXPERIMENT_TYPES:
+        raise HTTPException(
+            status_code=422,
+            detail=f"experiment_type must be one of: {', '.join(_VALID_EXPERIMENT_TYPES)}",
+        )
+    if body.status and body.status not in _VALID_EXPERIMENT_STATUS:
+        raise HTTPException(
+            status_code=422,
+            detail=f"status must be one of: {', '.join(_VALID_EXPERIMENT_STATUS)}",
+        )
+    if body.outcome and body.outcome not in _VALID_EXPERIMENT_OUTCOMES:
+        raise HTTPException(
+            status_code=422,
+            detail=f"outcome must be one of: {', '.join(_VALID_EXPERIMENT_OUTCOMES)}",
+        )
+    data = body.model_dump(exclude_unset=True)
+    data["title"] = title
+    experiment = PlantExperiment(**data)
+    session.add(experiment)
+    session.commit()
+    session.refresh(experiment)
+    return PlantExperimentOut.model_validate(experiment).model_dump()
+
+
+@app.get("/plant-experiments")
+def list_plant_experiments(
+    request: Request,
+    session: Session = Depends(get_session),
+    experiment_type: str | None = Query(None),
+    status: str | None = Query(None),
+    limit: int = Query(100, ge=1, le=500),
+):
+    """List plant experiments. Open to any authenticated user."""
+    _user(request)
+    query = select(PlantExperiment)
+    if experiment_type:
+        query = query.where(PlantExperiment.experiment_type == experiment_type)
+    if status:
+        query = query.where(PlantExperiment.status == status)
+    query = query.order_by(PlantExperiment.created_at.desc()).limit(limit)
+    experiments = session.exec(query).all()
+    return {
+        "experiments": [PlantExperimentOut.model_validate(e).model_dump() for e in experiments],
+        "count": len(experiments),
+    }
+
+
+@app.get("/plant-experiments/{experiment_id}")
+def get_plant_experiment(
+    experiment_id: str, request: Request, session: Session = Depends(get_session)
+):
+    """Get one plant experiment. Open to any authenticated user."""
+    _user(request)
+    experiment = session.get(PlantExperiment, experiment_id)
+    if experiment is None:
+        raise HTTPException(status_code=404, detail=f"Experiment {experiment_id!r} not found")
+    return PlantExperimentOut.model_validate(experiment).model_dump()
+
+
+@app.patch("/plant-experiments/{experiment_id}")
+def patch_plant_experiment(
+    experiment_id: str,
+    body: PlantExperimentIn,
+    request: Request,
+    session: Session = Depends(get_session),
+):
+    """Patch a plant experiment. Parents and admins only."""
+    _require_parent_or_admin(request)
+    experiment = session.get(PlantExperiment, experiment_id)
+    if experiment is None:
+        raise HTTPException(status_code=404, detail=f"Experiment {experiment_id!r} not found")
+    update_data = body.model_dump(exclude_unset=True)
+    if "experiment_type" in update_data and update_data["experiment_type"] not in _VALID_EXPERIMENT_TYPES:
+        raise HTTPException(
+            status_code=422,
+            detail=f"experiment_type must be one of: {', '.join(_VALID_EXPERIMENT_TYPES)}",
+        )
+    if "status" in update_data and update_data["status"] not in _VALID_EXPERIMENT_STATUS:
+        raise HTTPException(
+            status_code=422,
+            detail=f"status must be one of: {', '.join(_VALID_EXPERIMENT_STATUS)}",
+        )
+    if update_data.get("outcome") and update_data["outcome"] not in _VALID_EXPERIMENT_OUTCOMES:
+        raise HTTPException(
+            status_code=422,
+            detail=f"outcome must be one of: {', '.join(_VALID_EXPERIMENT_OUTCOMES)}",
+        )
+    for key, value in update_data.items():
+        setattr(experiment, key, value)
+    experiment.updated_at = utcnow()
+    session.add(experiment)
+    session.commit()
+    session.refresh(experiment)
+    return PlantExperimentOut.model_validate(experiment).model_dump()
+
+
+@app.delete("/plant-experiments/{experiment_id}")
+def delete_plant_experiment(
+    experiment_id: str, request: Request, session: Session = Depends(get_session)
+):
+    """Delete a plant experiment. Parents and admins only."""
+    _require_parent_or_admin(request)
+    experiment = session.get(PlantExperiment, experiment_id)
+    if experiment is None:
+        raise HTTPException(status_code=404, detail=f"Experiment {experiment_id!r} not found")
+    session.delete(experiment)
+    session.commit()
+    return {"deleted": experiment_id}
+
+
+@app.post("/plant-journal-entries", status_code=201)
+def create_plant_journal_entry(
+    body: PlantJournalEntryIn, request: Request, session: Session = Depends(get_session)
+):
+    """Create a new plant journal entry. Open to any authenticated user."""
+    actor = _user(request)
+    title = (body.title or "").strip()
+    if not title:
+        raise HTTPException(status_code=422, detail="title is required")
+    entry_type = (body.entry_type or "observation").strip().lower()
+    if entry_type not in _VALID_JOURNAL_ENTRY_TYPES:
+        raise HTTPException(
+            status_code=422,
+            detail=f"entry_type must be one of: {', '.join(_VALID_JOURNAL_ENTRY_TYPES)}",
+        )
+    data = body.model_dump(exclude_unset=True)
+    data["title"] = title
+    data["entry_type"] = entry_type
+    data.setdefault("entry_date", datetime.now(UTC).date().isoformat())
+    data["logged_by"] = data.get("logged_by") or actor
+    entry = PlantJournalEntry(**data)
+    session.add(entry)
+    session.commit()
+    session.refresh(entry)
+    return PlantJournalEntryOut.model_validate(entry).model_dump()
+
+
+@app.get("/plant-journal-entries")
+def list_plant_journal_entries(
+    request: Request,
+    session: Session = Depends(get_session),
+    entry_type: str | None = Query(None),
+    plant_id: str | None = Query(None),
+    experiment_id: str | None = Query(None),
+    limit: int = Query(100, ge=1, le=500),
+):
+    """List plant journal entries. Open to any authenticated user."""
+    _user(request)
+    query = select(PlantJournalEntry)
+    if entry_type:
+        query = query.where(PlantJournalEntry.entry_type == entry_type)
+    if plant_id:
+        query = query.where(PlantJournalEntry.plant_id == plant_id)
+    if experiment_id:
+        query = query.where(PlantJournalEntry.experiment_id == experiment_id)
+    query = query.order_by(PlantJournalEntry.entry_date.desc(), PlantJournalEntry.created_at.desc()).limit(limit)
+    entries = session.exec(query).all()
+    return {
+        "entries": [PlantJournalEntryOut.model_validate(e).model_dump() for e in entries],
+        "count": len(entries),
+    }
+
+
+@app.get("/plant-journal-entries/{entry_id}")
+def get_plant_journal_entry(
+    entry_id: str, request: Request, session: Session = Depends(get_session)
+):
+    """Get one plant journal entry. Open to any authenticated user."""
+    _user(request)
+    entry = session.get(PlantJournalEntry, entry_id)
+    if entry is None:
+        raise HTTPException(status_code=404, detail=f"Journal entry {entry_id!r} not found")
+    return PlantJournalEntryOut.model_validate(entry).model_dump()
+
+
+@app.patch("/plant-journal-entries/{entry_id}")
+def patch_plant_journal_entry(
+    entry_id: str,
+    body: PlantJournalEntryIn,
+    request: Request,
+    session: Session = Depends(get_session),
+):
+    """Patch a plant journal entry. Open to any authenticated user."""
+    _user(request)
+    entry = session.get(PlantJournalEntry, entry_id)
+    if entry is None:
+        raise HTTPException(status_code=404, detail=f"Journal entry {entry_id!r} not found")
+    update_data = body.model_dump(exclude_unset=True)
+    if update_data.get("entry_type") and update_data["entry_type"] not in _VALID_JOURNAL_ENTRY_TYPES:
+        raise HTTPException(
+            status_code=422,
+            detail=f"entry_type must be one of: {', '.join(_VALID_JOURNAL_ENTRY_TYPES)}",
+        )
+    for key, value in update_data.items():
+        setattr(entry, key, value)
+    entry.updated_at = utcnow()
+    session.add(entry)
+    session.commit()
+    session.refresh(entry)
+    return PlantJournalEntryOut.model_validate(entry).model_dump()
+
+
+@app.delete("/plant-journal-entries/{entry_id}")
+def delete_plant_journal_entry(
+    entry_id: str, request: Request, session: Session = Depends(get_session)
+):
+    """Delete a plant journal entry. Open to any authenticated user."""
+    _user(request)
+    entry = session.get(PlantJournalEntry, entry_id)
+    if entry is None:
+        raise HTTPException(status_code=404, detail=f"Journal entry {entry_id!r} not found")
+    session.delete(entry)
+    session.commit()
+    return {"deleted": entry_id}
+
+
+def _build_garden_journal_index(session: Session) -> dict[str, list[dict[str, Any]]]:
+    """Build an in-memory keyword index from journal entries for natural language recall."""
+    entries = session.exec(select(PlantJournalEntry)).all()
+    index: dict[str, list[dict[str, Any]]] = {}
+    for entry in entries:
+        data = PlantJournalEntryOut.model_validate(entry).model_dump()
+        text_to_index = " ".join(
+            [
+                str(data.get("title") or ""),
+                str(data.get("body") or ""),
+                str(data.get("metrics_json") or ""),
+                str(data.get("tags_json") or ""),
+            ]
+        ).lower()
+        for word in set(re.findall(r"\w+", text_to_index)):
+            index.setdefault(word, []).append(data)
+    return index
+
+
+@app.post("/internal/garden-journal/build-index")
+def internal_build_garden_journal_index(request: Request, session: Session = Depends(get_session)):
+    """Build the garden_journal RAG index (internal, admin-only)."""
+    if not _is_admin(request):
+        raise HTTPException(status_code=403, detail="Admin required")
+    index = _build_garden_journal_index(session)
+    return {"service": "garden", "garden_journal_index_size": len(index)}
+
+
+@app.get("/internal/garden-journal/query")
+def internal_garden_journal_query(
+    request: Request,
+    q: str = Query(..., description="Natural language query"),
+    session: Session = Depends(get_session),
+):
+    """Query the garden_journal keyword index (internal, admin-only)."""
+    if not _is_admin(request):
+        raise HTTPException(status_code=403, detail="Admin required")
+    index = _build_garden_journal_index(session)
+    words = set(re.findall(r"\w+", q.lower()))
+    matched: dict[str, dict[str, Any]] = {}
+    for word in words:
+        for entry in index.get(word, []):
+            matched[entry["id"]] = entry
+    return {
+        "query": q,
+        "results": list(matched.values()),
+        "index_size": len(index),
+    }
+
+
 # --- Deleting a person, and finding references they left behind --------------
 # The garden is the household's, so a deleted person's plants and beds stay:
 # only the "assigned to / logged by" names are cleared. Protected by the
@@ -4256,6 +4914,8 @@ _GARDEN_REFERENCES = (
     (PantryBatch, PantryBatch.logged_by),
     (PlantPhoto, PlantPhoto.taken_by),
     (ValveRun, ValveRun.performed_by),
+    (SeedPacket, SeedPacket.reviewed_by),
+    (PlantJournalEntry, PlantJournalEntry.logged_by),
 )
 
 

@@ -280,7 +280,7 @@ test.describe('Devices: the tile grid', () => {
     await snap(page, info, 'devices-detail-settings');
 
     await detail.getByLabel('Name', { exact: true }).fill('Chair lamp');
-    await detail.getByTestId('section-settings').getByRole('button', { name: 'Save' }).click();
+    await detail.getByTestId('section-settings').getByRole('button', { name: 'Save name' }).click();
     await expect.poll(() => run.mocks.posts.find((p) => p.path === '/api/homehub/devices/hw-lamp')?.body)
       .toEqual({ name_by_user: 'Chair lamp' });
 

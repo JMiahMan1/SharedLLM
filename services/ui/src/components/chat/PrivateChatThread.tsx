@@ -147,7 +147,10 @@ export default function PrivateChatThread({
 
   // Leaving (this screen going away, the tab or app going to the background)
   // locks now or starts the lock timer; coming back cancels a pending lock.
+  // Inside Beloved the page does this: going from Chat to another section is not
+  // leaving, and two watchers would spend the photo picker's grace twice.
   useEffect(() => {
+    if (embeddedInBeloved) return;
     chatShown(token);
     const onVisibility = () => {
       if (document.visibilityState === 'hidden') chatLeft(token);
@@ -168,7 +171,7 @@ export default function PrivateChatThread({
       for (const handle of handles) void handle.remove();
       chatLeft(token);
     };
-  }, [token]);
+  }, [token, embeddedInBeloved]);
 
   // Gone from the screen is locked: the panel must not mark it read behind the lock.
   useEffect(() => () => onUnlockedChange(token, false), [token, onUnlockedChange]);
@@ -456,8 +459,10 @@ function UnlockedChat({ partnerName, partner, token, conversation, messages, ope
   const belovedAsk = useMemo(() => {
     const params = new URLSearchParams(search);
     const tab = belovedTab(params.get('section')) ?? belovedTab(params.get('beloved'));
-    return { tab, private: params.get('private') === '1' };
-  }, [search]);
+    // Inside Beloved the page around this chat answers the address; and asking
+    // for the chat is asking for what is already here. Neither opens Beloved on top.
+    return { tab: embeddedInBeloved || tab === 'chat' ? null : tab, private: params.get('private') === '1' };
+  }, [search, embeddedInBeloved]);
   // `?private=1` wins over `?beloved=...`: a shortcut that asks for the chat
   // itself must not be handed a page on top of it, even if the address still
   // carries the section the old one named.
