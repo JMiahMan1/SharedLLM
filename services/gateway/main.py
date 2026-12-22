@@ -23361,6 +23361,12 @@ async def publish_app_update(request: Request):
 #: by enrolled machines only after they have paired with the hub.
 WINDOWS_EXE_NAME = "jarvis-guard.exe"
 WINDOWS_VERSION_FILE = "windows-version.json"
+#: The desktop client half of the same suite (docs/WINDOWS_CLIENT_PLAN.md R11):
+#: one release pipeline publishes both, each under its own name, so an update
+#: to one never overwrites the other's bytes. ``windows-suite.json`` is the
+#: manifest the updater reads; it carries both components and the channel.
+WINDOWS_DESKTOP_EXE_NAME = "jarvis-desktop.exe"
+WINDOWS_SUITE_FILE = "windows-suite.json"
 #: A Windows executable always starts with the DOS "MZ" stub; a PE signature is
 #: the minimum payload an enrolled machine will accept.
 _WINDOWS_MZ = b"MZ"
@@ -23379,13 +23385,22 @@ def _read_windows_version() -> dict:
 
 @app.post("/api/app-updates/windows")
 async def publish_windows_agent(request: Request):
-    """Publish the managed family PC agent exe (CI only).
+    """Publish the managed family PC suite artifacts (CI only).
 
     Mirrors the APK publish step: the exe lands in ``data/app_updates/`` next
     to the bundle and the APK, the advertised version information is read from
     the uploaded file rather than trusted from the caller, and the install
     hash is published so enrolled machines can verify the download against
     ``windows-version.json`` before handing it to the service to swap in.
+
+    The suite (docs/WINDOWS_CLIENT_PLAN.md R11) has two artifacts: the Guard
+    exe and the desktop client installer. Each lands under its own name, so
+    publishing one never overwrites the other's bytes. CI may upload both in
+    one call (``exe`` plus ``desktop_exe``) or either alone: a desktop-only
+    publish keeps the Guard metadata already on the server, and the other way
+    round. ``windows-suite.json`` carries both components and the channel for
+    the one updater; ``windows-version.json`` keeps its old Guard-only shape
+    for readers that predate the suite.
     """
     form = await request.form()
     secret = request.headers.get("X-Internal-Secret") or form.get("secret")
@@ -23395,23 +23410,24 @@ async def publish_windows_agent(request: Request):
     version = str(form.get("version") or "0.1.0")
     git_sha = str(form.get("git_sha") or "unknown")
     notes = str(form.get("release_notes") or "Jarvis Guard agent")
+    channel = str(form.get("channel") or "stable").strip().lower() or "stable"
 
-    exe_file = form.get("exe")
-    if not (isinstance(exe_file, UploadFile) and exe_file.filename):
-        raise HTTPException(status_code=400, detail="An exe\'s bytes are required.")
+    async def _read_pe(field: str, label: str) -> bytes | None:
+        """The uploaded artifact's bytes, with the same PE sanity checks as ever."""
+        upload = form.get(field)
+        if not (isinstance(upload, UploadFile) and upload.filename):
+            return None
+        content = await upload.read()
+        if len(content) < 1024:
+            raise HTTPException(status_code=400, detail=f"Uploaded {label} is suspiciously small; refusing to publish it.")
+        if not content.startswith(_WINDOWS_MZ):
+            raise HTTPException(status_code=400, detail=f"Uploaded {label} does not start with an MZ header; refusing to publish it.")
+        return content
 
-    content = await exe_file.read()
-    if len(content) < 1024:
-        raise HTTPException(status_code=400, detail="Uploaded exe is suspiciously small; refusing to publish it.")
-    if not content.startswith(_WINDOWS_MZ):
-        raise HTTPException(status_code=400, detail="Uploaded exe does not start with an MZ header; refusing to publish it.")
-
-    out = APP_UPDATES_DIR / WINDOWS_EXE_NAME
-    tmp = APP_UPDATES_DIR / f".{WINDOWS_EXE_NAME}.tmp"
-    tmp.write_bytes(content)
-    tmp.replace(out)
-    digest = hashlib.sha256(content).hexdigest()
-    log.info(f"[AppUpdates] Published new {WINDOWS_EXE_NAME} ({len(content)} bytes, sha256 {digest})")
+    guard_content = await _read_pe("exe", "exe")
+    desktop_content = await _read_pe("desktop_exe", "desktop installer")
+    if guard_content is None and desktop_content is None:
+        raise HTTPException(status_code=400, detail="An exe's bytes are required.")
 
     meta = {
         "version": version,
@@ -23419,11 +23435,99 @@ async def publish_windows_agent(request: Request):
         "build_timestamp": datetime.now(UTC).isoformat(),
         "release_notes": notes,
         "exe_name": WINDOWS_EXE_NAME,
-        "exe_size_bytes": len(content),
-        "exe_sha256": digest,
+        "exe_size_bytes": 0,
+        "exe_sha256": "",
     }
-    _windows_versions_path().write_text(json.dumps(meta, indent=2))
-    return {"status": "ok", "metadata": meta}
+    if guard_content is not None:
+        out = APP_UPDATES_DIR / WINDOWS_EXE_NAME
+        tmp = APP_UPDATES_DIR / f".{WINDOWS_EXE_NAME}.tmp"
+        tmp.write_bytes(guard_content)
+        tmp.replace(out)
+        digest = hashlib.sha256(guard_content).hexdigest()
+        log.info(f"[AppUpdates] Published new {WINDOWS_EXE_NAME} ({len(guard_content)} bytes, sha256 {digest})")
+        meta["exe_size_bytes"] = len(guard_content)
+        meta["exe_sha256"] = digest
+        _windows_versions_path().write_text(json.dumps(meta, indent=2))
+    else:
+        # A desktop-only publish must not blank out the Guard half: keep what
+        # the last Guard build published so the suite still advertises it.
+        meta.update({k: v for k, v in _read_windows_version().items() if k in meta})
+
+    desktop_meta = None
+    if desktop_content is not None:
+        desktop_name = WINDOWS_DESKTOP_EXE_NAME
+        out = APP_UPDATES_DIR / desktop_name
+        tmp = APP_UPDATES_DIR / f".{desktop_name}.tmp"
+        tmp.write_bytes(desktop_content)
+        tmp.replace(out)
+        digest = hashlib.sha256(desktop_content).hexdigest()
+        log.info(f"[AppUpdates] Published new {desktop_name} ({len(desktop_content)} bytes, sha256 {digest})")
+        desktop_meta = {
+            "version": str(form.get("desktop_version") or version),
+            "git_sha": git_sha,
+            "build_timestamp": datetime.now(UTC).isoformat(),
+            "release_notes": str(form.get("desktop_release_notes") or notes),
+            "exe_name": desktop_name,
+            "exe_size_bytes": len(desktop_content),
+            "exe_sha256": digest,
+        }
+    else:
+        # Symmetric with the Guard half above: a publish that does not carry
+        # the client leaves the client build already advertised in place.
+        previous = windows_suite_manifest().get("desktop_client")
+        desktop_meta = previous if isinstance(previous, dict) else None
+
+    suite = {
+        "channel": channel,
+        "git_sha": git_sha,
+        "build_timestamp": datetime.now(UTC).isoformat(),
+        "guard": meta if meta.get("exe_sha256") else None,
+        "desktop_client": desktop_meta,
+    }
+    (APP_UPDATES_DIR / WINDOWS_SUITE_FILE).write_text(json.dumps(suite, indent=2))
+    return {"status": "ok", "metadata": meta, "desktop_client": desktop_meta, "channel": channel}
+
+
+def windows_suite_manifest() -> dict:
+    """What the one updater serves for the suite: both components and the channel.
+
+    Reads ``windows-suite.json``. A server that only ever published the Guard
+    exe (before the suite existed) still answers honestly: the Guard entry is
+    derived from ``windows-version.json`` and the client half is ``None``,
+    which is the same "not published yet" answer the installer info gives.
+    """
+    try:
+        suite = json.loads((APP_UPDATES_DIR / WINDOWS_SUITE_FILE).read_text())
+        if isinstance(suite, dict) and ("guard" in suite or "desktop_client" in suite):
+            return suite
+    except Exception:
+        pass
+    guard = _read_windows_version()
+    return {
+        "channel": "stable",
+        "git_sha": guard.get("git_sha"),
+        "build_timestamp": guard.get("build_timestamp"),
+        "guard": guard if guard.get("exe_sha256") else None,
+        "desktop_client": None,
+    }
+
+
+@app.get("/api/app-updates/windows/suite")
+async def get_windows_suite_manifest(request: Request):
+    """The managed PC suite manifest: Guard and desktop-client builds, channel.
+
+    Device-manager gated like the installer info: an enrolled PC's updater is
+    driven by the parent's hub, so a child (or an anonymous caller) never even
+    sees where the binaries live.
+    """
+    await _require_device_manager(request)
+    manifest = windows_suite_manifest()
+    for component in ("guard", "desktop_client"):
+        entry = manifest.get(component)
+        if isinstance(entry, dict) and entry.get("exe_name"):
+            entry = {**entry, "url": f"/api/app-updates/windows/files/{entry['exe_name']}"}
+        manifest[component] = entry
+    return manifest
 
 
 #: The family PC installer as a parent downloads it: what scripts/deploy_remote.sh
@@ -23435,6 +23539,8 @@ WINDOWS_INSTALLER_FILES = {
     "jarvis-guard-windows.zip": "application/zip",
     "jarvis-guard.exe": "application/vnd.microsoft.portable-executable",
     "jarvis-guard.exe.sha256": "text/plain",
+    "jarvis-desktop.exe": "application/vnd.microsoft.portable-executable",
+    "jarvis-desktop.exe.sha256": "text/plain",
     "install.ps1": "text/plain",
     "uninstall.ps1": "text/plain",
     "README.md": "text/markdown",
