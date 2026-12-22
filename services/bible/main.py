@@ -41,6 +41,7 @@ from services.bible import (
     book_import,
     concordance,
     corpus,
+    doctrine,
     games,
     importer,
     interlinear,
@@ -66,6 +67,7 @@ from services.bible import (
     narration as narration_mod,
 )
 from services.bible import search as verse_search
+from services.bible import sermon_notes as sermon_notes_mod
 from services.bible.corpus import CorpusError
 from services.bible.devotionals import registry as devotional_registry
 from services.bible.models import (
@@ -80,6 +82,7 @@ from services.bible.models import (
     PlanGroupMember,
     PlanReflection,
     ReadingEvent,
+    SermonNote,
     StudyNote,
     StudySession,
     StudySessionTurn,
@@ -910,6 +913,319 @@ def _span_payload(span) -> dict:
         "whole_book": span.whole_book,
         "display": span.display(),
     }
+
+
+# --- catechism/doctrine Q&A and sermon notes (docs/CATECHISM_DOCTRINE.md) ----
+
+
+class DoctrineAskPayload(BaseModel):
+    question: str = Field(..., min_length=1, max_length=2_000)
+    #: Optional passage to read the question against; its verses are the only
+    #: Scripture the answer may quote.
+    ref: str | None = None
+    version: str | None = None
+    depth: str = Field(default="adult", pattern="^(child|teen|adult)$")
+
+
+@app.get("/doctrine/docs")
+def doctrine_docs(session: Session = Depends(get_session)):
+    """Every stored catechism, creed and confession, with its items."""
+    return {"documents": doctrine.list_documents(session)}
+
+
+@app.post("/doctrine/ask")
+async def doctrine_ask_route(
+    payload: DoctrineAskPayload,
+    username: str = Query(...),
+    session: Session = Depends(get_session),
+):
+    """Ask what the church teaches, answered from stored doctrinal documents.
+
+    The same guardrails as a study question: the model quotes only the stored
+    entries and the passage's text, cites them as ``[slug label]`` markers,
+    and every marker and Scripture reference is verified before the reader
+    sees a chip. A marker that names no stored item comes back as
+    ``unverified_citations`` instead of being served as fact.
+
+    The reading event is recorded (``assistant_ask``) but never the question
+    or the answer, because reading events are metadata only.
+    """
+    doctrine.ensure_bundled(session)
+    items, skipped = doctrine.select_items(session, payload.question)
+    verses: list[dict] = []
+    reference = ""
+    resolved = ""
+    if payload.ref:
+        resolved = _require_version(session, payload.version) if payload.version else _default_version(session)
+        try:
+            spans = parse_reference(payload.ref)
+        except ReferenceError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        verses = corpus.fetch_passage(session, resolved, spans)
+        reference = format_reference(spans)
+
+    online_note = None
+    try:
+        prompt = doctrine.build_prompt(
+            question=payload.question, reference=reference, verses=verses, items=items
+        )
+        answer = await study_ask.ask(
+            prompt=prompt,
+            user=username,
+            gateway_url=GATEWAY_INTERNAL_URL,
+            internal_secret=INTERNAL_SECRET,
+            depth=payload.depth,
+            system=doctrine.system_prompt(payload.depth),
+        )
+    except (study_ask.StudyAskError, doctrine.DoctrineError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except study_ask.StudyAskOffline as exc:
+        # The online fallback carries a passage and the question only, the
+        # same shape as a study question, and only when a passage was asked
+        # about: the gateway's bible-study body requires at least one verse.
+        online = (
+            await _online_answer(reference=reference, verses=verses, version=resolved,
+                                 question=payload.question, depth=payload.depth)
+            if verses else None
+        )
+        if online is None:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        answer, online_note = online
+    except study_ask.StudyAskUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    citations, unverified = doctrine.resolve_citations(session, answer)
+    check_version = resolved or _default_version(session)
+    references: list[str] = []
+    for ref in study_ask.find_references(answer):
+        try:
+            exists = bool(corpus.fetch_passage(session, check_version, parse_reference(ref)))
+        except Exception:
+            exists = False
+        if exists:
+            references.append(ref)
+    _record_event(session, username, "assistant_ask", ref=reference)
+    return {
+        "question": payload.question,
+        "reference": reference,
+        "version": resolved,
+        "depth": payload.depth,
+        "answer": answer,
+        "citations": citations,
+        "unverified_citations": unverified,
+        "scripture_references": references,
+        "verses_used": len(verses),
+        **doctrine.summarize_selection(items, skipped),
+        "online_note": online_note,
+    }
+
+
+@app.post("/admin/doctrine/import")
+async def admin_doctrine_import(
+    request: Request,
+    session: Session = Depends(get_session),
+):
+    """Install doctrinal documents from a JSON body (see docs/CATECHISM_DOCTRINE.md).
+
+    The whole body is validated before one row is written, so a document with
+    a bad item leaves the store exactly as it was. A slug that exists is
+    replaced wholesale -- re-import is the only way items change.
+    """
+    try:
+        body = await request.json()
+    except Exception as exc:
+        raise HTTPException(
+            status_code=400, detail="The body must be JSON: {\"documents\": [...]}."
+        ) from exc
+    try:
+        documents = doctrine.validate_payload(body)
+    except doctrine.DoctrineDataError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    imported = [doctrine.import_document(session, document, source="admin") for document in documents]
+    return {"imported": imported}
+
+
+# --- sermon notes ------------------------------------------------------------
+
+
+class SermonNoteCreate(BaseModel):
+    title: str = Field(..., min_length=1, max_length=sermon_notes_mod.MAX_TITLE_CHARACTERS)
+    speaker: str = Field(default="", max_length=sermon_notes_mod.MAX_SPEAKER_CHARACTERS)
+    delivered_on: str = Field(default="", max_length=10)
+    reference: str = Field(default="", max_length=sermon_notes_mod.MAX_REFERENCE_CHARACTERS)
+    text: str = Field(default="", max_length=sermon_notes_mod.MAX_NOTE_CHARACTERS)
+
+
+class SermonNoteUpdate(BaseModel):
+    #: Every field optional; a field left out is left as it is, so a small
+    #: edit never wipes the note it did not mention.
+    title: str | None = Field(default=None, min_length=1, max_length=sermon_notes_mod.MAX_TITLE_CHARACTERS)
+    speaker: str | None = Field(default=None, max_length=sermon_notes_mod.MAX_SPEAKER_CHARACTERS)
+    delivered_on: str | None = Field(default=None, max_length=10)
+    reference: str | None = Field(default=None, max_length=sermon_notes_mod.MAX_REFERENCE_CHARACTERS)
+    text: str | None = Field(default=None, max_length=sermon_notes_mod.MAX_NOTE_CHARACTERS)
+
+
+def _require_note(session: Session, note_id: int, username: str) -> SermonNote:
+    note = session.get(SermonNote, note_id)
+    if note is None or note.username != username:
+        # Another member's note does not exist here, and that is all the
+        # caller learns: 404 either way, never a leak of what they have.
+        raise HTTPException(status_code=404, detail="No such sermon note.")
+    return note
+
+
+def _clean_delivered_on(value: str) -> str:
+    if not value:
+        return ""
+    try:
+        return datetime.strptime(value, "%Y-%m-%d").date().isoformat()
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=400, detail="delivered_on must be an ISO date (YYYY-MM-DD) or empty."
+        ) from exc
+
+
+def _note_summary(note: SermonNote) -> dict:
+    return {
+        "id": note.id,
+        "title": note.title,
+        "speaker": note.speaker,
+        "delivered_on": note.delivered_on,
+        "reference": note.reference,
+        "has_text": bool(note.text.strip()),
+        "has_outline": bool(note.outline.strip()),
+        "updated_at": note.updated_at,
+    }
+
+
+def _note_full(note: SermonNote) -> dict:
+    return {
+        **_note_summary(note),
+        "text": note.text,
+        "outline": note.outline,
+        "created_at": note.created_at,
+    }
+
+
+@app.get("/sermon-notes")
+def sermon_notes_list(username: str = Query(...), session: Session = Depends(get_session)):
+    """The caller's own sermon notes, newest first, without the heavy bodies."""
+    rows = session.exec(
+        select(SermonNote).where(SermonNote.username == username)  # type: ignore[arg-type]
+        .order_by(SermonNote.updated_at.desc())  # type: ignore[arg-type]
+    ).all()
+    return {"notes": [_note_summary(note) for note in rows]}
+
+
+@app.post("/sermon-notes")
+def sermon_note_create(
+    payload: SermonNoteCreate,
+    username: str = Query(...),
+    session: Session = Depends(get_session),
+):
+    """Keep one sermon note, owned by the caller."""
+    note = SermonNote(
+        username=username,
+        title=payload.title.strip(),
+        speaker=payload.speaker.strip(),
+        delivered_on=_clean_delivered_on(payload.delivered_on),
+        reference=payload.reference.strip(),
+        text=payload.text,
+    )
+    session.add(note)
+    session.commit()
+    session.refresh(note)
+    return _note_full(note)
+
+
+@app.get("/sermon-notes/{note_id}")
+def sermon_note_read(
+    note_id: int,
+    username: str = Query(...),
+    session: Session = Depends(get_session),
+):
+    """One sermon note in full, its owner only."""
+    return _note_full(_require_note(session, note_id, username))
+
+
+@app.put("/sermon-notes/{note_id}")
+def sermon_note_update(
+    note_id: int,
+    payload: SermonNoteUpdate,
+    username: str = Query(...),
+    session: Session = Depends(get_session),
+):
+    """Edit a sermon note. Fields left out stay exactly as they were."""
+    note = _require_note(session, note_id, username)
+    changes = payload.model_dump(exclude_unset=True)
+    if "title" in changes:
+        note.title = changes["title"].strip()
+    if "speaker" in changes:
+        note.speaker = changes["speaker"].strip()
+    if "delivered_on" in changes:
+        note.delivered_on = _clean_delivered_on(changes["delivered_on"])
+    if "reference" in changes:
+        note.reference = changes["reference"].strip()
+    if "text" in changes:
+        note.text = changes["text"]
+    note.updated_at = utcnow()
+    session.add(note)
+    session.commit()
+    session.refresh(note)
+    return _note_full(note)
+
+
+@app.delete("/sermon-notes/{note_id}")
+def sermon_note_delete(
+    note_id: int,
+    username: str = Query(...),
+    session: Session = Depends(get_session),
+):
+    """Delete a sermon note, its owner only."""
+    note = _require_note(session, note_id, username)
+    session.delete(note)
+    session.commit()
+    return {"ok": True}
+
+
+@app.post("/sermon-notes/{note_id}/outline")
+async def sermon_note_outline(
+    note_id: int,
+    username: str = Query(...),
+    session: Session = Depends(get_session),
+):
+    """Turn a note into a preaching/reading outline with the local model.
+
+    The note is private text, so it never leaves the machine: there is no
+    cloud-fallback path here on purpose. The outline comes back from the
+    model, is stored on the note and returned; a note with no text yet is a
+    400, not an invented outline.
+    """
+    note = _require_note(session, note_id, username)
+    try:
+        prompt = sermon_notes_mod.build_outline_prompt(
+            title=note.title, speaker=note.speaker, delivered_on=note.delivered_on,
+            reference=note.reference, text=note.text,
+        )
+        outline = await study_ask.ask(
+            prompt=prompt,
+            user=username,
+            gateway_url=GATEWAY_INTERNAL_URL,
+            internal_secret=INTERNAL_SECRET,
+            system=sermon_notes_mod.OUTLINE_SYSTEM,
+            timeout=sermon_notes_mod.OUTLINE_TIMEOUT,
+        )
+    except study_ask.StudyAskError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except study_ask.StudyAskUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    note.outline = outline
+    note.updated_at = utcnow()
+    session.add(note)
+    session.commit()
+    _record_event(session, username, "sermon_outline", ref=note.reference)
+    return {"id": note.id, "outline": outline, "references": study_ask.find_references(outline)}
 
 
 @app.get("/voices")

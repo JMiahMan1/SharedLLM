@@ -292,9 +292,12 @@ existing Nextcloud private calendars need migration.
 - Seasonal rhythms (Advent/Lent series, Lord's Day quiet-hours suggestion):
   deterministic calendar hooks in the bible service + optional announcement.
   Owner: bible.
-- Catechism/doctrine Q&A and sermon notes: no code or docs yet; scope first
-  (source set, guardrails, citation style), then build in the bible service
-  with the same AI guardrails as study-ask. Owner: bible.
+- Catechism/doctrine Q&A and sermon notes: shipped in the bible service
+  (2026-12-21, `docs/CATECHISM_DOCTRINE.md`): public-domain creeds and
+  catechisms (bundled starter + admin JSON import), doctrine Q&A with the same
+  AI guardrails as study-ask and citations verified against the store,
+  sermon notes with an AI outline that never goes online. Remaining: UI pages
+  for doctrine and sermon notes. Owner: bible.
 - Church calendar/liturgy awareness and a counselor/pastor referral directory
   (privacy-respecting): proposed; design before build. Owner: bible + gateway.
 

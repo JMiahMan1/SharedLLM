@@ -21077,6 +21077,131 @@ async def proxy_bible_study_ask_stream(request: Request):
     return StreamingResponse(relay(), media_type="application/x-ndjson")
 
 
+# --- catechism/doctrine Q&A and sermon notes ---------------------------------
+
+
+@app.get("/api/bible/doctrine/docs")
+async def proxy_bible_doctrine_docs(request: Request):
+    """Every stored catechism, creed and confession with its items."""
+    await _bible_caller(request)
+    return await _bible_json("GET", "/doctrine/docs", label="Doctrinal documents unavailable")
+
+
+@app.post("/api/bible/doctrine/ask")
+async def proxy_bible_doctrine_ask(request: Request):
+    """Ask what the church teaches, answered from the stored documents.
+
+    The caller is resolved here and sent as the username, never taken from
+    the body. A slow answer is expected, as with a study question, so the
+    study timeout applies.
+    """
+    username = await _bible_caller(request)
+    body = await request.json()
+    return await _bible_json(
+        "POST",
+        "/doctrine/ask",
+        label="Doctrine answers unavailable",
+        params={"username": username},
+        json={
+            "question": body.get("question"),
+            "ref": body.get("ref"),
+            "version": body.get("version"),
+            "depth": body.get("depth") or "adult",
+        },
+        timeout=_BIBLE_STUDY_TIMEOUT,
+    )
+
+
+@app.post("/api/bible/admin/doctrine/import")
+async def proxy_bible_admin_doctrine_import(request: Request):
+    """Install doctrinal documents. Admin only, like every bible admin route."""
+    await _require_admin(request)
+    return await _bible_json(
+        "POST",
+        "/admin/doctrine/import",
+        label="Doctrine import unavailable",
+        json=await request.json(),
+    )
+
+
+@app.get("/api/bible/sermon-notes")
+async def proxy_bible_sermon_notes(request: Request):
+    """The caller's own sermon notes, newest first."""
+    username = await _bible_caller(request)
+    return await _bible_json(
+        "GET", "/sermon-notes", label="Sermon notes unavailable", params={"username": username}
+    )
+
+
+@app.post("/api/bible/sermon-notes")
+async def proxy_bible_sermon_note_create(request: Request):
+    """Keep one sermon note, owned by the caller whose token resolved here."""
+    username = await _bible_caller(request)
+    return await _bible_json(
+        "POST",
+        "/sermon-notes",
+        label="Could not save the sermon note",
+        params={"username": username},
+        json=await request.json(),
+    )
+
+
+@app.get("/api/bible/sermon-notes/{note_id}")
+async def proxy_bible_sermon_note_read(request: Request, note_id: int):
+    """One sermon note in full, its owner only."""
+    username = await _bible_caller(request)
+    return await _bible_json(
+        "GET",
+        f"/sermon-notes/{note_id}",
+        label="Sermon note unavailable",
+        params={"username": username},
+    )
+
+
+@app.put("/api/bible/sermon-notes/{note_id}")
+async def proxy_bible_sermon_note_update(request: Request, note_id: int):
+    """Edit a sermon note; fields left out stay as they were."""
+    username = await _bible_caller(request)
+    return await _bible_json(
+        "PUT",
+        f"/sermon-notes/{note_id}",
+        label="Could not save the sermon note",
+        params={"username": username},
+        json=await request.json(),
+    )
+
+
+@app.delete("/api/bible/sermon-notes/{note_id}")
+async def proxy_bible_sermon_note_delete(request: Request, note_id: int):
+    """Delete a sermon note, its owner only."""
+    username = await _bible_caller(request)
+    return await _bible_json(
+        "DELETE",
+        f"/sermon-notes/{note_id}",
+        label="Could not delete the sermon note",
+        params={"username": username},
+    )
+
+
+@app.post("/api/bible/sermon-notes/{note_id}/outline")
+async def proxy_bible_sermon_note_outline(request: Request, note_id: int):
+    """Turn a note into an outline with the local model.
+
+    A note is private text, so this waits out the study timeout and has no
+    online fallback -- the bible service refuses to send a note to the cloud,
+    and the gateway never offers it one.
+    """
+    username = await _bible_caller(request)
+    return await _bible_json(
+        "POST",
+        f"/sermon-notes/{note_id}/outline",
+        label="Outlines unavailable",
+        params={"username": username},
+        json={},
+        timeout=_BIBLE_STUDY_TIMEOUT,
+    )
+
+
 @app.get("/api/bible/voices")
 async def proxy_bible_voices(request: Request):
     """Voice list for read-aloud. No username: these are engine voices, not user data."""
