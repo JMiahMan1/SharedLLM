@@ -179,7 +179,7 @@ function ScheduleMeetingSheet({
             ))}
           </select>
         </label>
-        <label className="block">
+        <div role="group" aria-label="Invite">
           <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-400">
             Invite
           </span>
@@ -200,7 +200,7 @@ function ScheduleMeetingSheet({
               );
             })}
           </div>
-        </label>
+        </div>
         <label className="block">
           <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-400">Notes (optional)</span>
           <textarea

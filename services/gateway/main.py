@@ -20351,6 +20351,18 @@ async def proxy_bible_study_memory(request: Request, q: str, limit: int = 20):
     )
 
 
+@app.post("/api/bible/study/sessions/export")
+async def proxy_bible_study_export(request: Request):
+    """Export the signed-in reader's study sessions, memory sets, and quiz results to their opt-in workspace."""
+    username = await _bible_caller(request)
+    return await _bible_json(
+        "POST",
+        "/study/sessions/export",
+        label="Could not export your study material",
+        params={"username": username},
+    )
+
+
 @app.get("/api/bible/study/sessions/{session_id}")
 async def proxy_bible_study_session(request: Request, session_id: int):
     username = await _bible_caller(request)
