@@ -1368,7 +1368,7 @@ function PeerTile({ peer, large = false, onPin, pinned = false }: { peer: CallPe
               onClick={onPin}
               aria-label={pinned ? 'Unpin from main stage' : 'Pin to main stage'}
               aria-pressed={pinned}
-              className={`mt-1 flex items-center gap-1 rounded-full bg-white/10 px-2 py-1 text-[10px] font-medium text-white hover:bg-white/20 transition ${pinned ? 'bg-emerald-500/20 text-emerald-200' : ''}`}
+              className={`mt-1 flex items-center gap-1 rounded-full bg-white/10 px-3 py-2 text-[10px] font-medium text-white hover:bg-white/20 transition min-h-11 min-w-11 ${pinned ? 'bg-emerald-500/20 text-emerald-200' : ''}`}
               data-testid={`call-pin-${peer.id}`}
             >
               {pinned ? <PinOff size={12} /> : <Pin size={12} />}
@@ -1386,7 +1386,7 @@ function PeerTile({ peer, large = false, onPin, pinned = false }: { peer: CallPe
               onClick={onPin}
               aria-label={pinned ? 'Unpin from main stage' : 'Pin to main stage'}
               aria-pressed={pinned}
-              className={`flex items-center gap-1 rounded-full bg-white/10 px-2 py-1 text-[10px] font-medium text-white hover:bg-white/20 transition ${pinned ? 'bg-emerald-500/20 text-emerald-200' : ''}`}
+              className={`flex items-center gap-1 rounded-full bg-white/10 px-3 py-2 text-[10px] font-medium text-white hover:bg-white/20 transition min-h-11 min-w-11 ${pinned ? 'bg-emerald-500/20 text-emerald-200' : ''}`}
               data-testid={`call-pin-${peer.id}`}
             >
               {pinned ? <PinOff size={12} /> : <Pin size={12} />}
@@ -1685,9 +1685,10 @@ function CallOverlay({
     return peers.find((p) => p.hasVideo) || peers[0] || null;
   }, [peers, pinnedPeerId]);
 
-  // Other peers for grid (excluding main stage peer)
+  // Other peers for grid (excluding main stage peer). In a 1-to-1 call the only
+  // remote peer is on the main stage, so the grid is empty.
   const otherPeers = useMemo(() => {
-    if (peers.length <= 1) return peers;
+    if (peers.length <= 1) return [];
     if (mainStagePeer) {
       return peers.filter((p) => p.id !== mainStagePeer.id);
     }
@@ -1905,7 +1906,7 @@ function CallOverlay({
                             onClick={() => handlePinPeer(mainStagePeer!.id)}
                             aria-label={pinnedPeerId === mainStagePeer!.id ? 'Unpin from main stage' : 'Pin to main stage'}
                             aria-pressed={pinnedPeerId === mainStagePeer!.id}
-                            className={`mt-1 flex items-center gap-1 rounded-full bg-white/10 px-2 py-1 text-[10px] font-medium text-white hover:bg-white/20 transition ${pinnedPeerId === mainStagePeer!.id ? 'bg-emerald-500/20 text-emerald-200' : ''}`}
+                            className={`mt-1 flex items-center gap-1 rounded-full bg-white/10 px-3 py-2 text-[10px] font-medium text-white hover:bg-white/20 transition min-h-11 min-w-11 ${pinnedPeerId === mainStagePeer!.id ? 'bg-emerald-500/20 text-emerald-200' : ''}`}
                             data-testid={`call-pin-${mainStagePeer.id}`}
                           >
                             {pinnedPeerId === mainStagePeer!.id ? <PinOff size={12} /> : <Pin size={12} />}
@@ -1923,7 +1924,7 @@ function CallOverlay({
                             onClick={() => handlePinPeer(mainStagePeer!.id)}
                             aria-label={pinnedPeerId === mainStagePeer!.id ? 'Unpin from main stage' : 'Pin to main stage'}
                             aria-pressed={pinnedPeerId === mainStagePeer!.id}
-                            className={`flex items-center gap-1 rounded-full bg-white/10 px-2 py-1 text-[10px] font-medium text-white hover:bg-white/20 transition ${pinnedPeerId === mainStagePeer!.id ? 'bg-emerald-500/20 text-emerald-200' : ''}`}
+                            className={`flex items-center gap-1 rounded-full bg-white/10 px-3 py-2 text-[10px] font-medium text-white hover:bg-white/20 transition min-h-11 min-w-11 ${pinnedPeerId === mainStagePeer!.id ? 'bg-emerald-500/20 text-emerald-200' : ''}`}
                             data-testid={`call-pin-${mainStagePeer.id}`}
                           >
                             {pinnedPeerId === mainStagePeer!.id ? <PinOff size={12} /> : <Pin size={12} />}
@@ -1973,98 +1974,103 @@ function CallOverlay({
                 </div>
               )}
 
-              {/* Corner PiP: self view, or the main stage peer when swapped */}
+              {/* Corner PiP: self view, or the main stage peer when swapped.
+                  The PiP and its swap button are siblings (not nested) so both are
+                  reachable by assistive tech and valid HTML. */}
               {((cameraOn && localStream && !pipSwapped) || (pipSwapped && mainStagePeer)) && (
-                <button
-                  type="button"
-                  onPointerDown={handlePipPointerDown}
-                  onClick={handlePipClick}
-                  data-testid="call-local-pip"
-                  data-pip-minimized={pipMinimized ? 'true' : 'false'}
-                  data-pip-swapped={pipSwapped ? 'true' : 'false'}
-                  aria-label={pipSwapped ? 'Tap to swap back' : pipMinimized ? 'Expand self view' : 'Minimize self view'}
-                  aria-pressed={pipMinimized}
-                  className={`
-                    absolute z-20 overflow-hidden rounded-2xl border border-white/20 bg-slate-900/95 shadow-2xl ring-1 ring-black/40
-                    focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400
-                    ${pipMinimized
-                      ? 'flex h-11 min-h-11 w-11 min-w-11 items-center justify-center hover:bg-slate-800'
-                      : 'aspect-[4/3] min-h-16 min-w-16 w-28 hover:border-white/30'
-                    }
-                  `}
+                <div
+                  className="absolute z-20"
                   style={pipPosition
-                    ? { left: pipPosition.x, top: pipPosition.y, touchAction: 'none' }
-                    : { right: '1rem', bottom: '1rem', touchAction: 'none' }}
+                    ? { left: pipPosition.x, top: pipPosition.y }
+                    : { right: '1rem', bottom: '1rem' }}
                 >
-                  {pipMinimized ? (
-                    pipSwapped ? (
-                      <>
-                        <UserAvatar username={mainStagePeer.username || mainStagePeer.name} name={mainStagePeer.name} size={18} />
-                        <span className="sr-only">{mainStagePeer.name}</span>
-                      </>
+                  <button
+                    type="button"
+                    onPointerDown={handlePipPointerDown}
+                    onClick={handlePipClick}
+                    data-testid="call-local-pip"
+                    data-pip-minimized={pipMinimized ? 'true' : 'false'}
+                    data-pip-swapped={pipSwapped ? 'true' : 'false'}
+                    aria-label={pipSwapped ? 'Tap to swap back' : pipMinimized ? 'Expand self view' : 'Minimize self view'}
+                    aria-pressed={pipMinimized}
+                    className={`
+                      relative overflow-hidden rounded-2xl border border-white/20 bg-slate-900/95 shadow-2xl ring-1 ring-black/40
+                      focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400
+                      ${pipMinimized
+                        ? 'flex h-11 min-h-11 w-11 min-w-11 items-center justify-center hover:bg-slate-800'
+                        : 'aspect-[4/3] min-h-16 min-w-16 w-28 hover:border-white/30'
+                      }
+                    `}
+                    style={{ touchAction: 'none' }}
+                  >
+                    {pipMinimized ? (
+                      pipSwapped ? (
+                        <>
+                          <UserAvatar username={mainStagePeer.username || mainStagePeer.name} name={mainStagePeer.name} size={18} />
+                          <span className="sr-only">{mainStagePeer.name}</span>
+                        </>
+                      ) : (
+                        <>
+                          <Video size={18} aria-hidden />
+                          <span className="sr-only">You</span>
+                        </>
+                      )
                     ) : (
-                      <>
-                        <Video size={18} aria-hidden />
-                        <span className="sr-only">You</span>
-                      </>
-                    )
-                  ) : (
-                    pipSwapped ? (
-                      <>
-                        {mainStagePeer.stream && (
-                          <CallVideo stream={mainStagePeer.stream} className={mainStagePeer.hasVideo ? 'h-full w-full object-cover' : 'pointer-events-none absolute h-px w-px opacity-0'} />
-                        )}
-                        {!mainStagePeer.hasVideo && (
-                          <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-slate-800 to-slate-950">
-                            <UserAvatar username={mainStagePeer.username || mainStagePeer.name} name={mainStagePeer.name} size={32} />
-                          </div>
-                        )}
-                        <span className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-slate-950/80 to-transparent px-2 py-1.5 text-left text-[10px] font-semibold text-white">
-                          {mainStagePeer.name}
-                        </span>
-                        {mainStagePeer.muted && (
-                          <span className="absolute right-1.5 top-1.5 rounded-full bg-slate-950/80 p-1 text-rose-200" title={`${mainStagePeer.name} is muted`}>
-                            <MicOff size={11} />
+                      pipSwapped ? (
+                        <>
+                          {mainStagePeer.stream && (
+                            <CallVideo stream={mainStagePeer.stream} className={mainStagePeer.hasVideo ? 'h-full w-full object-cover' : 'pointer-events-none absolute h-px w-px opacity-0'} />
+                          )}
+                          {!mainStagePeer.hasVideo && (
+                            <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-slate-800 to-slate-950">
+                              <UserAvatar username={mainStagePeer.username || mainStagePeer.name} name={mainStagePeer.name} size={32} />
+                            </div>
+                          )}
+                          <span className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-slate-950/80 to-transparent px-2 py-1.5 text-left text-[10px] font-semibold text-white">
+                            {mainStagePeer.name}
                           </span>
-                        )}
-                        <span
-                          role="button"
-                          tabIndex={0}
-                          aria-label="Swap back to self view"
-                          title="Swap back to self view"
-                          onClick={handleSwapToggle}
-                          onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); handleSwapToggle(event); } }}
-                          className="absolute top-1.5 left-1.5 cursor-pointer rounded-full bg-emerald-500/20 p-1 text-emerald-200"
-                        >
-                          <PinOff size={10} />
-                        </span>
-                      </>
-                    ) : (
-                      <>
-                        {localStream && <CallVideo stream={localStream} muted className="h-full w-full object-cover" />}
-                        <span className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-slate-950/80 to-transparent px-2 py-1.5 text-left text-[10px] font-semibold text-white">
-                          You
-                        </span>
-                        {muted && (
-                          <span className="absolute right-1.5 top-1.5 rounded-full bg-slate-950/80 p-1 text-rose-200" title="You are muted">
-                            <MicOff size={11} />
+                          {mainStagePeer.muted && (
+                            <span className="absolute right-1.5 top-1.5 rounded-full bg-slate-950/80 p-1 text-rose-200" title={`${mainStagePeer.name} is muted`}>
+                              <MicOff size={11} />
+                            </span>
+                          )}
+                        </>
+                      ) : (
+                        <>
+                          {localStream && <CallVideo stream={localStream} muted className="h-full w-full object-cover" />}
+                          <span className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-slate-950/80 to-transparent px-2 py-1.5 text-left text-[10px] font-semibold text-white">
+                            You
                           </span>
-                        )}
-                        <span
-                          role="button"
-                          tabIndex={0}
-                          aria-label="Swap self view and main stage"
-                          title="Swap self view and main stage"
-                          onClick={handleSwapToggle}
-                          onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); handleSwapToggle(event); } }}
-                          className="absolute top-1.5 left-1.5 cursor-pointer rounded-full bg-slate-950/60 p-1 text-slate-300"
-                        >
-                          <Pin size={10} />
-                        </span>
-                      </>
-                    )
+                          {muted && (
+                            <span className="absolute right-1.5 top-1.5 rounded-full bg-slate-950/80 p-1 text-rose-200" title="You are muted">
+                              <MicOff size={11} />
+                            </span>
+                          )}
+                        </>
+                      )
+                    )}
+                  </button>
+                  {!pipMinimized && (
+                    <button
+                      type="button"
+                      onClick={handleSwapToggle}
+                      onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); handleSwapToggle(event); } }}
+                      aria-label={pipSwapped ? 'Swap back to self view' : 'Swap self view and main stage'}
+                      title={pipSwapped ? 'Swap back to self view' : 'Swap self view and main stage'}
+                      className={`
+                        absolute top-1.5 left-1.5 z-30 flex h-11 min-h-11 w-11 min-w-11 items-center justify-center rounded-full cursor-pointer
+                        focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400
+                        ${pipSwapped
+                          ? 'bg-emerald-500/20 text-emerald-200 hover:bg-emerald-500/30'
+                          : 'bg-slate-950/60 text-slate-300 hover:bg-slate-950/80'
+                        }
+                      `}
+                      data-testid={pipSwapped ? 'call-swap-back' : 'call-swap-stage'}
+                    >
+                      {pipSwapped ? <PinOff size={16} /> : <Pin size={16} />}
+                    </button>
                   )}
-                </button>
+                </div>
               )}
 
               {call.private ? (
