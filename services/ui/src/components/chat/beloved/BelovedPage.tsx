@@ -78,6 +78,7 @@ export default function BelovedPage({
 }) {
   const data = useBeloved(token, vault);
   const [tab, setTab] = useState<Tab>(initialTab ?? 'home');
+  const [daysSubView, setDaysSubView] = useState<'days' | 'milestones'>('days');
   const supportQuery = useQuery({
     queryKey: ['beloved-cycle-support', token],
     queryFn: () => api.getBelovedCycleSupport(token),
@@ -229,9 +230,24 @@ export default function BelovedPage({
                 <Loader2 size={16} className="animate-spin" /> Opening...
               </p>
             ) : tab === 'home' ? (
-              <HomeSection data={data} token={token} vault={vault} onEdit={() => setEditing(true)} onTab={setTab} upcoming={days} onOpenChat={renderChat ? () => setTab('chat') : undefined} />
+              <HomeSection
+                data={data}
+                token={token}
+                vault={vault}
+                onEdit={() => setEditing(true)}
+                onTab={(next) => {
+                  setDaysSubView('days');
+                  setTab(next);
+                }}
+                onOpenMilestones={() => {
+                  setDaysSubView('milestones');
+                  setTab('days');
+                }}
+                upcoming={days}
+                onOpenChat={renderChat ? () => setTab('chat') : undefined}
+              />
             ) : tab === 'days' ? (
-              <DaysSection data={data} days={days} reminders={reminders} />
+              <DaysSection data={data} days={days} reminders={reminders} token={token} initialView={daysSubView} />
             ) : tab === 'today' ? (
               <TodaySection data={data} today={today} />
             ) : tab === 'notes' ? (
@@ -322,6 +338,7 @@ function HomeSection({
   vault,
   onEdit,
   onTab,
+  onOpenMilestones,
   upcoming,
   onOpenChat,
 }: {
@@ -330,6 +347,7 @@ function HomeSection({
   vault: PrivateVault;
   onEdit: () => void;
   onTab: (tab: Tab) => void;
+  onOpenMilestones: () => void;
   upcoming: ReturnType<typeof specialDays>;
   onOpenChat?: () => void;
 }) {
@@ -368,6 +386,7 @@ function HomeSection({
       case 'question':
       case 'devotion': onTab('today'); break;
       case 'day': onTab('days'); break;
+      case 'milestones': onOpenMilestones(); break;
       case 'children':
       case 'cover': onEdit(); break;
       case 'heart': void heart(); break;

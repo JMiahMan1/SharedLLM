@@ -16,6 +16,7 @@ import { hasRead } from '../../../lib/beloved/activity';
 import { Pomegranate, Vine } from './BelovedArt';
 import { ExpandableSpouseItem, ReadMarker } from './BelovedHighlights';
 import { Card, Field } from './BelovedUi';
+import { MilestonesSection } from './MilestonesSection';
 import { BelovedWeather } from './BelovedWeather';
 import { useVerse } from './useBeloved';
 import type { BelovedData } from './useBeloved';
@@ -45,7 +46,20 @@ function Heading({ children }: { children: ReactNode }) {
 
 // --- Special days -----------------------------------------------------------------
 
-export function DaysSection({ data, days, reminders }: { data: BelovedData; days: SpecialDay[]; reminders: ReminderState | null }) {
+export function DaysSection({
+  data,
+  days,
+  reminders,
+  token,
+  initialView = 'days',
+}: {
+  data: BelovedData;
+  days: SpecialDay[];
+  reminders: ReminderState | null;
+  token?: string;
+  initialView?: 'days' | 'milestones';
+}) {
+  const [view, setView] = useState<'days' | 'milestones'>(initialView);
   const [name, setName] = useState('');
   const [date, setDate] = useState('');
   const [yearly, setYearly] = useState(true);
@@ -65,7 +79,41 @@ export function DaysSection({ data, days, reminders }: { data: BelovedData; days
 
   return (
     <div className="space-y-4" data-testid="beloved-days">
-      <Heading>Special days</Heading>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Heading>{view === 'milestones' ? 'Timeline' : 'Special days'}</Heading>
+        {token && (
+          <div className="inline-flex rounded-xl border border-rose-300/15 bg-white/[0.04] p-0.5" role="tablist" aria-label="Days and timeline views">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={view === 'days'}
+              onClick={() => setView('days')}
+              data-testid="beloved-days-subtab-days"
+              className={`min-h-9 rounded-lg px-3 text-xs font-semibold transition-colors ${
+                view === 'days' ? 'bg-rose-500/25 text-rose-100' : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              Special days
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={view === 'milestones'}
+              onClick={() => setView('milestones')}
+              data-testid="beloved-days-subtab-milestones"
+              className={`min-h-9 rounded-lg px-3 text-xs font-semibold transition-colors ${
+                view === 'milestones' ? 'bg-rose-500/25 text-rose-100' : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              Timeline
+            </button>
+          </div>
+        )}
+      </div>
+      {view === 'milestones' && token ? (
+        <MilestonesSection token={token} />
+      ) : (
+        <>
       {!data.view.profile?.record.wedding && (
         <p className="rounded-2xl border border-rose-300/15 bg-rose-500/10 p-3 text-sm text-rose-100">
           Add your wedding date in Our details to count your days and see your milestones.
@@ -121,6 +169,8 @@ export function DaysSection({ data, days, reminders }: { data: BelovedData; days
           ? 'This phone reminds you the evening before and the morning of each day.'
           : 'Reminders come on the Jarvis Android app; the server never knows your dates.'}
       </p>
+        </>
+      )}
     </div>
   );
 }

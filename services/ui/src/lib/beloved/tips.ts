@@ -7,7 +7,7 @@
  */
 import { dayNumber, type Ymd } from './dates';
 
-export type BelovedTipTarget = 'plan' | 'prayer' | 'idea' | 'note' | 'question' | 'day' | 'children' | 'cover' | 'devotion' | 'heart';
+export type BelovedTipTarget = 'plan' | 'prayer' | 'idea' | 'note' | 'question' | 'day' | 'children' | 'cover' | 'devotion' | 'heart' | 'milestones';
 
 export interface BelovedTip {
   id: BelovedTipTarget;
@@ -27,6 +27,7 @@ export const BELOVED_TIPS: readonly BelovedTip[] = [
   { id: 'cover', text: 'Did you know? You can change the cover photo of your page.', link: 'Change the cover photo', target: 'cover' },
   { id: 'devotion', text: 'Did you know? There is a short devotion to read together each day.', link: 'Read the devotion', target: 'devotion' },
   { id: 'heart', text: 'Did you know? One tap sends a heart to the other phone.', link: 'Send a heart', target: 'heart' },
+  { id: 'milestones', text: 'Did you know? You can build a shared anniversary & milestone timeline.', link: 'Open the timeline', target: 'milestones' },
 ];
 
 /** The tip for this calendar day, cycling through the list from one day to the next. */
