@@ -39,10 +39,10 @@ from sqlmodel import Session, select
 
 from services.garden.models import (
     HerbalBatch,
-    HerbalBatchIn,
+    HerbalBatchIn,  # noqa: F401 - re-exported for public API
     HerbalBatchOut,
-    HerbalBatchPatch,
-    HerbalBatchUseIn,
+    HerbalBatchPatch,  # noqa: F401 - re-exported for public API
+    HerbalBatchUseIn,  # noqa: F401 - re-exported for public API
     Plant,
     utcnow,
 )

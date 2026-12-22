@@ -934,6 +934,18 @@ export async function mockHome(page: Page, role: Role, options: HomeOptions = {}
     if (/^\/api\/garden\/pantry-batches\/[^/]+\/use$/.test(p)) {
       return json({ id: p.split('/')[4], label: 'Jam', method: 'water_bath_canning', qty_initial: 1, qty_remaining: 0, unit: 'pints', used_by: 'parent', qty_used: 1 });
     }
+    // Herbal batches
+    if (p === '/api/garden/herbal-batches') {
+      if (method === 'POST') return json({ id: 'hb-new', herb_key: 'chamomile', label: 'Chamomile tea', method: 'tea', qty_initial: 1, qty_remaining: 1, unit: 'cups', batch_date: '2026-01-01' }, 201);
+      return json([]);
+    }
+    if (/^\/api\/garden\/herbal-batches\/[^/]+$/.test(p)) {
+      if (method === 'DELETE') return route.fulfill({ status: 204, body: '' });
+      return json({ id: p.split('/').pop(), herb_key: 'chamomile', label: 'Chamomile tea', method: 'tea', qty_initial: 1, qty_remaining: 1, unit: 'cups', batch_date: '2026-01-01' });
+    }
+    if (/^\/api\/garden\/herbal-batches\/[^/]+\/use$/.test(p)) {
+      return json({ id: p.split('/')[4], herb_key: 'chamomile', label: 'Chamomile tea', method: 'tea', qty_initial: 1, qty_remaining: 0, unit: 'cups', batch_date: '2026-01-01', used_by: 'parent', qty_used: 1 });
+    }
     if (p === '/api/garden/plans') return json({ count: 0, plans: [] });
     // Phase 8: a house with no garden hardware -- the UI must show nothing.
     if (p === '/api/garden/hardware/discover') {
