@@ -407,16 +407,27 @@ existing Nextcloud private calendars need migration.
 - Real-device checks: Health Connect import + Android health widget were built
   and need verification on real devices. Owner: ui (Android).
 
-### Garden Phase 9: Seed Planning, Retailer Imports, Flavor/Health/Meal Integration, Experiments & Learning Journal (garden + gateway + health + rag + ui)
+### Garden Phase 9: Seed Planning, Retailer Imports, Reviews, Price Check, Flavor/Health/Meal Integration, Experiments & Learning Journal (garden + gateway + health + rag + ui)
 
 Full design in [`docs/PLANT_CARE.md`](PLANT_CARE.md) (section 4.I & Phase 9 roadmap):
 
-- Seed packet vault & retailer importer (`rareseeds.com` & other seed retailers):
-  add `seed_packets` table and SSRF-safe `services/garden/seed_retailer.py`
-  extractor for Baker Creek (`rareseeds.com`) plus generic JSON-LD/HTML seed
-  retailers and paste-text / seed-packet photo fallback (reviewable drafts
-  with germination days/temp, sowing depth, days to maturity, care & harvest
-  tips, flavor profiles, nutrition highlights, and USDA zone ranges). Owner:
+- Seed packet vault, viability clock, home-saved lineage & retailer importer
+  (`rareseeds.com` & other seed retailers): add `seed_packets` table (with
+  species-based viability decay clock, paper-towel germination test logging,
+  and home-saved seed lineage tracking from parent harvests) plus SSRF-safe
+  `services/garden/seed_retailer.py` extractor for Baker Creek (`rareseeds.com`),
+  configurable major/regional seed retailers, generic JSON-LD/HTML + LLM parser
+  for any custom URL, and paste-text / seed-packet photo fallback (reviewable
+  drafts with germination days/temp, sowing depth, days to maturity, care &
+  harvest tips, flavor profiles, nutrition highlights, and USDA zone ranges).
+  Owner: garden + gateway + ui.
+- Seed reviews & multi-site price check with total landed cost optimizer &
+  pre-season watcher: add `seed_reviews_cache` (grower rating + takeaways for
+  germination, flavor reality, climate/disease notes, and yield/habit kept
+  separate from family ratings) and `seed_price_checks` (cost-per-seed/gram,
+  in-stock status, organic/heirloom parity, shipping thresholds, 1-2 retailer
+  Total Landed Cost cart optimizer, on-demand + optional weekly refresh +
+  pre-season Telemetry alerts for back-in-stock and price drops). Owner:
   garden + gateway + ui.
 - Planted seed/seedling batch tracker & zone-aware suggestions: add
   `seed_starts` table (sowing date, method, seed count, heat mat/grow light,
@@ -433,9 +444,10 @@ Full design in [`docs/PLANT_CARE.md`](PLANT_CARE.md) (section 4.I & Phase 9 road
 - Plant experiments & structured learning journal: add `plant_experiments`
   (trials for new plants, microclimates, timings, companions with hypothesis,
   control planting, and Grow Again / Skip verdicts) and `plant_journal_entries`
-  (observations, structured metrics, taste tests, weather snapshots, linked
-  photos) plus year-over-year household learning summaries and opt-in
-  `garden_journal` RAG recall. Owner: garden + gateway + rag + ui.
+  (observations, structured metrics, taste tests, automatic Open-Meteo 7-day
+  weather & estimated soil-temp stamping, linked photos) plus year-over-year
+  household learning summaries and opt-in `garden_journal` RAG recall. Owner:
+  garden + gateway + rag + ui.
 
 ## P2 — platform & fun
 
