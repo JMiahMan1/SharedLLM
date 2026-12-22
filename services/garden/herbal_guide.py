@@ -31,15 +31,21 @@ from __future__ import annotations
 import json
 import logging
 import re
-from datetime import date, datetime, timezone
+from datetime import date
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Iterable
-from uuid import uuid4
 
-from sqlmodel import Session, Field, SQLModel, select
+from sqlmodel import Session, select
 
-from services.garden.models import utcnow
+from services.garden.models import (
+    HerbalBatch,
+    HerbalBatchIn,
+    HerbalBatchOut,
+    HerbalBatchPatch,
+    HerbalBatchUseIn,
+    Plant,
+    utcnow,
+)
 
 log = logging.getLogger("garden.herbal_guide")
 
@@ -55,7 +61,7 @@ WINDOW_NEVER = "never"
 APPROACHING_DAYS = 14
 
 #: Months the herb is considered "never" (perennial, no meaningful window).
-#: Not used directly — perennials just have a window that effectively spans
+#: Not used directly - perennials just have a window that effectively spans
 #: the growing season.
 
 
@@ -65,7 +71,7 @@ def _today_mmdd() -> tuple[int, int]:
 
 
 def _mmdd_to_dayofyear(mm: int, dd: int) -> int:
-    """Convert a month/day pair to day-of-year (1–366)."""
+    """Convert a month/day pair to day-of-year (1-366)."""
     return date(date.today().year, mm, dd).timetuple().tm_yday
 
 
@@ -94,7 +100,7 @@ def _day_distance(start_mmdd: tuple[int, int]) -> int:
     try:
         target = date(today.year, start_mmdd[0], start_mmdd[1])
     except ValueError:
-        # Feb 30 etc. — treat as passed.
+        # Feb 30 etc. - treat as passed.
         return -1
     delta = (target - today).days
     # If the target is in the past this year, it'll come up next year.
@@ -172,10 +178,7 @@ def harvest_window_status(herb_key: str) -> dict:
             days_to_peak = 0
         elif today_doy < start_doy:
             days_to_peak = start_doy - today_doy
-            if days_to_peak <= APPROACHING_DAYS:
-                status = WINDOW_APPROACHING
-            else:
-                status = WINDOW_APPROACHING  # still approaching
+            status = WINDOW_APPROACHING
         else:
             status = WINDOW_PASSED
             days_to_peak = -(today_doy - end_doy)
@@ -226,9 +229,8 @@ def _word_matches(wanted: str, tokens: set[str]) -> bool:
     for token in tokens:
         if token == wanted_clean:
             return True
-        if len(token) >= 4:
-            if token == wanted_clean + "s" or token == wanted_clean + "es":
-                return True
+        if len(token) >= 4 and (token == wanted_clean + "s" or token == wanted_clean + "es"):
+            return True
     return False
 
 
@@ -244,7 +246,6 @@ def suggest_remedies(
     remedy catalog. Returns a list of suggested preparations, each with the
     herb name, the preparation method, steps, and safety notes.
     """
-    from services.garden.models import Plant, HerbalBatch
 
     # Collect tokens from growing herbs.
     growing_tokens: set[str] = set()
@@ -290,7 +291,6 @@ def suggest_remedies(
         for token in _TOKEN_SPLIT.split((herb_data.get("common_name") or "").lower()):
             if len(token) >= 3:
                 herb_tokens_set.add(token)
-        common = (herb_data.get("common_name") or "").lower()
         for word in herb_tokens_set:
             if _word_matches(word, growing_tokens) or _word_matches(word, stored_herb_keys):
                 matched_herbs.append(herb_data)
@@ -339,14 +339,6 @@ def harvest_windows_for_herbs(herb_keys: list[str] | None = None) -> list[dict]:
 
 # --------------------------------------------------------------------------- helpers
 
-from services.garden.models import (
-    HerbalBatch,
-    HerbalBatchIn,
-    HerbalBatchOut,
-    HerbalBatchPatch,
-    HerbalBatchUseIn,
-)
-
 _TOKEN_SPLIT = re.compile(r"[^a-z0-9]+")
 
 
@@ -355,8 +347,8 @@ def _resolve_species(session: Session, species_ref: str | None) -> dict | None:
     if not species_ref:
         return None
     # Reuse the garden seed lookup.
-    from services.garden.species_lookup import resolve_species
-    return resolve_species(session, species_ref)
+    from services.garden.species_lookup import resolve_species as _resolve_species_seed
+    return _resolve_species_seed(session, species_ref)
 
 
 def use_batch(session: Session, batch_id: str, qty: float) -> HerbalBatchOut | None:
