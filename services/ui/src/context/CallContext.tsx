@@ -1103,7 +1103,7 @@ function CallOverlay({
             type="button"
             onClick={onHangup}
             aria-label={finished ? 'Close the call panel' : 'Hang up'}
-            className="pointer-events-auto flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-white/10 bg-slate-950/60 text-slate-200 backdrop-blur-md hover:bg-white/10"
+            className="pointer-events-auto flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-white/10 bg-slate-950/60 text-slate-200 backdrop-blur-md hover:bg-white/10"
           >
             <X size={18} />
           </button>
