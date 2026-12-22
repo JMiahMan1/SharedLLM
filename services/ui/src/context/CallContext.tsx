@@ -1846,9 +1846,9 @@ export function CallProvider({ children }: { children: ReactNode }) {
   }, []);
 
   // The provider sits above the router, so it moves the router the way a link would.
-  const openPrivateChat = useCallback((room: string) => {
+  const openPrivateChat = useCallback(() => {
     setCall(null);
-    window.history.pushState({}, '', `/family?chat=${encodeURIComponent(room)}`);
+    window.history.pushState({}, '', '/beloved?section=chat');
     window.dispatchEvent(new PopStateEvent('popstate'));
   }, []);
 
@@ -1962,7 +1962,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
           onCamera={() => void toggleCamera()}
           onSwitchCamera={() => void switchCamera()}
           onHangup={endCall}
-          onOpenChat={call.problem === 'locked' ? () => openPrivateChat(call.room) : undefined}
+          onOpenChat={call.problem === 'locked' ? () => openPrivateChat() : undefined}
         />,
         document.body,
       )}

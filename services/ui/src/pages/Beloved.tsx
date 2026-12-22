@@ -6,6 +6,7 @@ import { Capacitor } from '@capacitor/core';
 import { Loader2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useAuth } from '../context/AuthContext';
+import { useCall } from '../context/CallContext';
 import AccessRefused from '../components/layout/AccessRefused';
 import BelovedPage, { type Tab } from '../components/chat/beloved/BelovedPage';
 import { LockScreen } from '../components/chat/PrivateChatThread';
@@ -40,6 +41,7 @@ const waitPrivate: LongPollWait = (token, lastId, wait, signal) => api.waitPriva
  */
 export default function Beloved() {
   const { user } = useAuth();
+  const { startCall } = useCall();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const queryClient = useQueryClient();
@@ -302,6 +304,7 @@ export default function Beloved() {
       initialTab={askedTab}
       initialTabSeq={tabSeq}
       onClose={back}
+      onCall={(video) => void startCall(belovedChat.token, belovedChat.partner_name || 'Beloved call', { video, private: true })}
       onAddToHome={shortcutSupport.data ? () => { void addToHome(); } : undefined}
       renderChat={conversation ? () => (
         <PrivateChatThread

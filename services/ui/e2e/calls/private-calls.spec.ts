@@ -31,7 +31,7 @@ async function setUp(page: Page): Promise<Signals> {
   const kdf = { salt: toBase64(randomBytes(16)), iterations: PBKDF2_ITERATIONS };
   const key = await deriveKey(PASSWORD, kdf);
   const chat = { token: TOKEN, members: ['parent', 'robin'], partner: 'robin', partner_name: 'Robin', created_by: 'robin',
-    created_at: SEC - 86400, version: 1, kdf: { name: 'PBKDF2-SHA256', ...kdf }, verifier: await makeVerifier(key) };
+    created_at: SEC - 86400, version: 1, beloved: true, kdf: { name: 'PBKDF2-SHA256', ...kdf }, verifier: await makeVerifier(key) };
   await page.route(/\/api\/(private-chat\/|communication\/talk\/(conversations|messages)(\?|$))/, async (route: Route) => {
     const url = new URL(route.request().url());
     const p = url.pathname;
@@ -42,6 +42,14 @@ async function setUp(page: Page): Promise<Signals> {
     if (p === `/api/private-chat/chats/${TOKEN}`) return route.fulfill({ json: chat });
     if (p.startsWith(`/api/private-chat/chats/${TOKEN}/gallery`)) return route.fulfill({ json: { entries: [] } });
     if (p.startsWith(`/api/private-chat/chats/${TOKEN}/marks`)) return route.fulfill({ json: { marks: [] } });
+    if (p === `/api/private-chat/chats/${TOKEN}/beloved/cycle-support`) return route.fulfill({ json: { available: false } });
+    if (p === `/api/private-chat/chats/${TOKEN}/beloved/media-events`) return route.fulfill({ json: { me: 'parent', events: {} } });
+    if (p === `/api/private-chat/chats/${TOKEN}/beloved/activity`) return route.fulfill({ json: { me: 'parent', activity: [] } });
+    if (p === `/api/private-chat/chats/${TOKEN}/beloved/prefs`) return route.fulfill({ json: { share_activity: false, encouragements: false, encourage_hour: 9 } });
+    if (p === `/api/private-chat/chats/${TOKEN}/beloved/study-sources`) return route.fulfill({ json: { enabled: false, books: [], chapter_index: 0, updated_at: SEC } });
+    if (p === `/api/private-chat/chats/${TOKEN}/beloved/calibre-books`) return route.fulfill({ json: { available: false, books: [], reason: 'Unavailable' } });
+    if (p === `/api/private-chat/chats/${TOKEN}/messages`) return route.fulfill({ json: { messages: [] } });
+    if (p.startsWith(`/api/private-chat/chats/${TOKEN}/beloved`)) return route.fulfill({ json: { records: [] } });
     if (p === '/api/communication/talk/conversations') {
       const own = { token: TOKEN, display_name: 'Private chat', type: 2, private: true, last_message: 'Encrypted message',
         last_activity: SEC - 30, unread_messages: 0, can_moderate: true };
@@ -81,8 +89,7 @@ async function setUp(page: Page): Promise<Signals> {
 }
 
 async function openPrivateChat(page: Page): Promise<void> {
-  await page.goto('/family');
-  await page.getByRole('button', { name: /Private chat/ }).first().click();
+  await page.goto('/beloved');
   await expect(page.getByTestId('private-lock')).toBeVisible();
 }
 
@@ -101,8 +108,23 @@ test.describe('private chat calls', () => {
 
   test('a locked private chat asks to unlock before calling, and never connects', async ({ page }, info) => {
     const signals = await setUp(page);
+    await page.route('**/api/communication/calls**', (route) => {
+      if (route.request().method() === 'GET' && new URL(route.request().url()).pathname === '/api/communication/calls') {
+        return route.fulfill({
+          json: {
+            calls: [{
+              token: TOKEN, room: TOKEN, name: 'Private chat', private: true, ringing: false,
+              participants: [{ username: 'robin', name: 'Robin' }],
+            }],
+          },
+        });
+      }
+      return route.fallback();
+    });
     await openPrivateChat(page);
-    await page.getByTestId('chat-call').click();
+    const banner = page.getByTestId('call-banner');
+    await expect(banner).toBeVisible();
+    await banner.getByRole('button', { name: 'Join' }).click();
     const locked = page.getByTestId('call-locked');
     await expect(locked).toBeVisible();
     await expect(page.getByTestId('call-overlay')).toContainText('Unlock to call');
@@ -120,7 +142,7 @@ test.describe('private chat calls', () => {
     await openPrivateChat(page);
     await page.getByTestId('private-password').fill(PASSWORD);
     await page.getByTestId('private-unlock').click();
-    await expect(page.getByTestId('private-feed')).toBeVisible();
+    await expect(page.getByTestId('beloved')).toBeVisible();
 
     await page.getByTestId('chat-call').click();
     await expect(page.getByTestId('call-private-status')).toContainText('Checking this call with your private chat key');
