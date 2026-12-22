@@ -42,12 +42,13 @@ def build_router(runtime: Any, auth: Auth) -> APIRouter:
             found = capabilities.find(
                 hub, q.getlist("ability"), area=q.get("area") or None, domain=q.get("domain") or None,
                 device_id=q.get("device_id") or None, platform=q.get("platform") or None,
-                available_only=str(q.get("available") or "").lower() in ("1", "true", "yes"))
+                available_only=str(q.get("available") or "").lower() in ("1", "true", "yes"),
+                category=q.get("category") or None)
         except ValueError as exc:
             return JSONResponse({"message": str(exc)}, status_code=400)
         except LookupError as exc:
             return JSONResponse({"message": str(exc)}, status_code=404)
-        filtered = any(q.get(k) for k in ("ability", "area", "domain", "device_id", "platform", "available"))
+        filtered = any(q.get(k) for k in ("ability", "area", "domain", "device_id", "platform", "available", "category"))
         return {"abilities": capabilities.ABILITIES,
                 "counts": capabilities.summary(hub) if not filtered else None,
                 "areas": capabilities.areas(hub), "entities": found}

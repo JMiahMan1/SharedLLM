@@ -438,6 +438,9 @@ def entity_capabilities(hub: Any, entity_id: str) -> dict[str, Any]:
         #: assist_satellite entity aliases on the same device ("Jarvis Show" matches all of them).
         "aliases": [str(a) for a in ent.aliases] if ent is not None else [],
         "area_id": area_id, "area_source": area_source,
+        "area_category": (getattr(hub.areas.get(area_id), "category", None) if area_id else None),
+        "sub_categories": list(getattr(dev, "sub_categories", []) or []) if dev is not None else [],
+        "breaker_groups": list(getattr(dev, "breaker_groups", []) or []) if dev is not None else [],
         "name": st.name if st is not None else (hub.friendly_name(ent) if ent is not None else entity_id),
         "available": st is not None and st.state != UNAVAILABLE,
         "abilities": sorted(abilities), "services": services, "details": details,
@@ -491,7 +494,10 @@ def inherited_area(hub: Any, ent: Any) -> str | None:
 
 def areas(hub: Any) -> list[dict[str, Any]]:
     """The live area registry, as the capability API serves it."""
-    return sorted(({"area_id": a.area_id, "name": a.name, "aliases": list(a.aliases or [])}
+    return sorted(({"area_id": a.area_id, "name": a.name, "aliases": list(a.aliases or []),
+                    "category": getattr(a, "category", "room"),
+                    "sub_categories": list(getattr(a, "sub_categories", []) or []),
+                    "breaker_groups": list(getattr(a, "breaker_groups", []) or [])}
                    for a in hub.areas.values()), key=lambda a: a["name"].lower())
 
 
@@ -507,7 +513,7 @@ def _candidates(hub: Any) -> list[str]:
 
 def find(hub: Any, abilities: list[str] | None = None, *, area: str | None = None, domain: str | None = None,
          device_id: str | None = None, platform: str | None = None,
-         available_only: bool = False) -> list[dict[str, Any]]:
+         available_only: bool = False, category: str | None = None) -> list[dict[str, Any]]:
     """Entities with every ability asked for, optionally in one area (id or name), domain, device or platform."""
     want = set(abilities or [])
     unknown = sorted(want - set(ABILITIES))
@@ -518,6 +524,13 @@ def find(hub: Any, abilities: list[str] | None = None, *, area: str | None = Non
         area_id = hub.area_id_by_name(area)
         if area_id is None:
             raise LookupError(f"There is no area {area!r}")
+    want_cat = None
+    if category:
+        want_cat = str(category).strip().lower()
+        if want_cat == "house":
+            want_cat = "whole_house"
+        if want_cat not in ("room", "whole_house", "outdoor", "utility", "other"):
+            raise ValueError(f"unknown area category: {category!r}")
     out = []
     for eid in _candidates(hub):
         if domain and not eid.startswith(domain + "."):
@@ -529,6 +542,8 @@ def find(hub: Any, abilities: list[str] | None = None, *, area: str | None = Non
             continue
         cap = entity_capabilities(hub, eid)
         if area_id and cap["area_id"] != area_id:
+            continue
+        if want_cat and cap.get("area_category") != want_cat:
             continue
         if want - set(cap["abilities"]):
             continue

@@ -85,6 +85,13 @@ def norm(text: str | None) -> str:
     return " ".join(re.split(r"[^0-9a-z]+", str(text or "").lower().replace("'", "").replace("\u2019", ""))).strip()
 
 
+def _norm_category(value: Any) -> str | None:
+    cat = str(value or "").strip().lower() or None
+    if cat == "house":
+        cat = "whole_house"
+    return cat
+
+
 class CapabilityIndex:
     """One snapshot of the hub's index, with its area registry."""
 
@@ -93,14 +100,21 @@ class CapabilityIndex:
         self.by_entity: dict[str, dict[str, Any]] = {e["entity_id"]: e for e in entities if e.get("entity_id")}
         self.abilities = abilities or {}
         self.areas: dict[str, dict[str, Any]] = {
-            str(a["area_id"]): {"area_id": str(a["area_id"]), "name": str(a.get("name") or a["area_id"]),
-                                "aliases": [str(x) for x in (a.get("aliases") or []) if x]}
+            str(a["area_id"]): {
+                "area_id": str(a["area_id"]),
+                "name": str(a.get("name") or a["area_id"]),
+                "aliases": [str(x) for x in (a.get("aliases") or []) if x],
+                "category": _norm_category(a.get("category")) or "room",
+                "sub_categories": [str(x) for x in (a.get("sub_categories") or []) if x],
+                "breaker_groups": [str(x) for x in (a.get("breaker_groups") or []) if x],
+            }
             for a in (areas or []) if isinstance(a, dict) and a.get("area_id")}
         # An entity may name an area the registry list did not carry; it is still a room.
         for cap in self.by_entity.values():
             aid = cap.get("area_id")
             if aid and aid not in self.areas:
-                self.areas[aid] = {"area_id": aid, "name": aid, "aliases": []}
+                self.areas[aid] = {"area_id": aid, "name": aid, "aliases": [], "category": "room",
+                                   "sub_categories": [], "breaker_groups": []}
         # Propagate every parent device's name_by_user / aliases and every sibling media_player /
         # assist_satellite entity alias onto all entities on that device_id, so "Jarvis Show"
         # resolves identically for media playback, Drop In, timers, volume and STT.
@@ -166,14 +180,43 @@ class CapabilityIndex:
         a = self.areas.get(area_id or "")
         return a["name"] if a else None
 
+    def area_category(self, area_id: str | None) -> str | None:
+        a = self.areas.get(area_id or "")
+        return a.get("category") if a else None
+
+    def sub_categories(self, area_id: str | None) -> list[str]:
+        a = self.areas.get(area_id or "")
+        return list((a or {}).get("sub_categories") or [])
+
+    def breaker_groups(self, area_id: str | None) -> list[str]:
+        a = self.areas.get(area_id or "")
+        return list((a or {}).get("breaker_groups") or [])
+
+    def areas_by_category(self, category: str | None) -> list[str]:
+        """Area ids whose category matches (accepts 'house' as alias for 'whole_house')."""
+        want = _norm_category(category)
+        if not want:
+            return []
+        return sorted(aid for aid, a in self.areas.items() if a.get("category") == want)
+
     def area_id_for(self, room: str | None) -> str | None:
-        """The area a room name means: its id, its name or one of its aliases (case and spacing ignored)."""
+        """The area a room name means: its id, its name or one of its aliases (case and spacing ignored).
+
+        As a fallback, a whole-house category token (``house`` / ``whole_house``) resolves to the
+        single whole-house area when one exists.
+        """
         want = norm(room)
         if not want:
             return None
         for phrase, aid in self._phrases():
             if phrase == want:
                 return aid
+        # Category fallback: "house"/"whole_house" resolves to the whole-house area.
+        want_cat = _norm_category(want.replace(" ", "_"))
+        if want_cat == "whole_house":
+            matches = self.areas_by_category("whole_house")
+            if len(matches) == 1:
+                return matches[0]
         return None
 
     def require_area(self, room: str) -> str:
@@ -243,6 +286,77 @@ class CapabilityIndex:
         same_area = sorted(e for e, c in self.by_entity.items()
                            if area and c.get("area_id") == area and e not in same_dev and ok(e) and not self.hidden(e))
         return same_dev + same_area
+
+    def sub_categories_for(self, entity_id: str) -> list[str]:
+        cap = self.by_entity.get(entity_id)
+        if not cap:
+            return []
+        # Prefer device-level sub_categories; fall back to area sub_categories.
+        subs = [str(x) for x in (cap.get("sub_categories") or []) if x]
+        if subs:
+            return subs
+        return self.sub_categories(cap.get("area_id"))
+
+    def breaker_groups_for(self, entity_id: str) -> list[str]:
+        cap = self.by_entity.get(entity_id)
+        if not cap:
+            return []
+        groups = [str(x) for x in (cap.get("breaker_groups") or []) if x]
+        if groups:
+            return groups
+        return self.breaker_groups(cap.get("area_id"))
+
+    def entities_by_sub_category(self, sub_category: str, *, domain: str | None = None) -> list[str]:
+        want = str(sub_category or "").strip().lower()
+        if not want:
+            return []
+        out = []
+        for eid, cap in self.by_entity.items():
+            if self.hidden(eid):
+                continue
+            if domain and cap.get("domain") != domain:
+                continue
+            subs = {str(x).strip().lower() for x in (cap.get("sub_categories") or [])}
+            aid = cap.get("area_id")
+            subs |= {str(x).strip().lower() for x in self.sub_categories(aid)}
+            if want in subs:
+                out.append(eid)
+        return sorted(out)
+
+    def entities_by_breaker_group(self, group: str, *, domain: str | None = None) -> list[str]:
+        want = str(group or "").strip().lower()
+        if not want:
+            return []
+        out = []
+        for eid, cap in self.by_entity.items():
+            if self.hidden(eid):
+                continue
+            if domain and cap.get("domain") != domain:
+                continue
+            groups = {str(x).strip().lower() for x in (cap.get("breaker_groups") or [])}
+            aid = cap.get("area_id")
+            groups |= {str(x).strip().lower() for x in self.breaker_groups(aid)}
+            if want in groups:
+                out.append(eid)
+        return sorted(out)
+
+    def entities_in_category(self, category: str, *, domain: str | None = None,
+                             available_only: bool = False) -> list[str]:
+        want = _norm_category(category)
+        if not want:
+            return []
+        area_ids = set(self.areas_by_category(want))
+        out = []
+        for eid, cap in self.by_entity.items():
+            if self.hidden(eid):
+                continue
+            if domain and cap.get("domain") != domain:
+                continue
+            if available_only and not cap.get("available"):
+                continue
+            if cap.get("area_id") in area_ids:
+                out.append(eid)
+        return sorted(out)
 
     # -- abilities ----------------------------------------------------------
     def has_any(self, entity_id: str, *abilities: str) -> bool:
