@@ -2,6 +2,7 @@ package com.jarvisos.app;
 import android.Manifest;
 
 import android.app.Notification;
+import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Context;
@@ -43,6 +44,32 @@ public class DropInService extends Service {
         }
     }
 
+    /**
+     * Posts the incoming call notification with a full-screen intent so Android
+     * can bring the call Activity to the foreground (locked screen / background)
+     * WITHOUT starting a microphone/phone-call foreground service. The FGS is
+     * only started once the Activity is actually in front (see DropInCall), which
+     * avoids the Android 14+/target-36 SecurityException from starting a mic/call
+     * FGS in the background.
+     */
+    static void postIncomingNotification(Context context, String room, String name) {
+        try {
+            NotificationManager nm = context.getSystemService(NotificationManager.class);
+            if (nm == null) return;
+            nm.notify(NOTIFICATION_ID, buildIncoming(context, room, name == null ? "Family call" : name));
+        } catch (Exception e) {
+            Log.w(TAG, "could not post incoming call notification: " + e.getMessage());
+        }
+    }
+
+    static void cancelIncomingNotification(Context context) {
+        try {
+            NotificationManager nm = context.getSystemService(NotificationManager.class);
+            if (nm != null) nm.cancel(NOTIFICATION_ID);
+        } catch (Exception ignored) {
+        }
+    }
+
     static void stop(Context context) {
         try {
             context.stopService(new Intent(context, DropInService.class));
@@ -76,31 +103,42 @@ public class DropInService extends Service {
             return START_NOT_STICKY;
         }
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            if (Build.VERSION.SDK_INT >= 34) {
+                // phoneCall is the target-36-compliant type for a self-managed
+                // incoming call; microphone covers WebRTC audio capture. The
+                // Activity is brought to the foreground before this starts.
+                startForeground(NOTIFICATION_ID, notification,
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL
+                                | ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
             } else {
                 startForeground(NOTIFICATION_ID, notification);
             }
         } catch (Exception e) {
-            // Refused (Android would not let a microphone service start): the call can still go ahead
-            // while the app is on screen, but not behind a locked screen. Said to the server, so a Drop
-            // In that drops is explained by the device itself.
+            // Refused (Android would not let a call/microphone service start):
+            // the call can still go ahead while the app is on screen, but not
+            // behind a locked screen. Reported so a dropped Drop In is explained.
             Log.w(TAG, "foreground refused: " + e.getMessage());
-            DropInReport.send(this, room, "microphone_refused",
+            DropInReport.send(this, room, "foreground_service_refused",
                     e.getClass().getSimpleName() + (e.getMessage() == null ? "" : ": " + e.getMessage()));
         }
         return START_NOT_STICKY;
     }
 
     private Notification build(String room, String name) {
-        PendingIntent open = PendingIntent.getActivity(this, NOTIFICATION_ID,
-                DropInCall.openIntent(this, room),
+        return buildIncoming(this, room, name);
+    }
+
+    private static Notification buildIncoming(Context context, String room, String name) {
+        PendingIntent open = PendingIntent.getActivity(context, NOTIFICATION_ID,
+                DropInCall.openIntent(context, room),
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        PendingIntent hangup = PendingIntent.getService(this, NOTIFICATION_ID,
-                new Intent(this, DropInService.class).setAction(ACTION_HANGUP),
+        PendingIntent hangup = PendingIntent.getService(context, NOTIFICATION_ID,
+                new Intent(context, DropInService.class).setAction(ACTION_HANGUP),
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         Person caller = new Person.Builder().setName(name).setImportant(true).build();
-        return new NotificationCompat.Builder(this, PushCategories.channelId("call", 4))
+        return new NotificationCompat.Builder(context, PushCategories.channelId("call", 4))
                 .setSmallIcon(PushCategories.icon("call", 4))
                 .setContentTitle(name)
                 .setContentText("Drop In: you're live")

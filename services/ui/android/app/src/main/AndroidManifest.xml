@@ -30,6 +30,13 @@
 <uses-permission android:name="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE" tools:ignore="ProtectedPermissions" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <!-- Phone-call FGS type is the correct Android 14+/target-36 exemption for a
+         self-managed VoIP/call service (incoming call brought to foreground via
+         full-screen intent before capture starts). MANAGE_OWN_CALLS is required
+         for the phoneCall foreground service type. No telephony/phone-account is
+         used; the call itself is SharedLLM WebRTC. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_PHONE_CALL" />
+    <uses-permission android:name="android.permission.MANAGE_OWN_CALLS" />
     <!-- Family Drop In answers by itself over SharedLLM's WebRTC call hub: no
          telephony, no phone account, no phone permission (tablets and desktops
          have no phone and work the same way). RECORD_AUDIO is the only runtime
@@ -1017,10 +1024,15 @@
             android:exported="true"
             android:permission="android.permission.BIND_VOICE_INTERACTION" />
 
+        <!-- Call foreground service: keeps a family drop-in alive while the
+             screen is off (DropInCall, DropInService). phoneCall is the
+             target-36-compliant type for an incoming self-managed call brought
+             to the foreground via full-screen intent before capture starts;
+             microphone covers WebRTC audio capture once live. -->
         <service
             android:name=".DropInService"
             android:exported="false"
-            android:foregroundServiceType="microphone" />
+            android:foregroundServiceType="phoneCall|microphone" />
 
         <!-- Rings the phone for a find_phone notice from the watch. -->
         <service

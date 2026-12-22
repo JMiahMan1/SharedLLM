@@ -60,7 +60,9 @@ export default function FamilyCalls() {
       }
       return response;
     },
-    refetchInterval: REFRESH_MS,
+    // Pause polling during active call setup/connection so background fetches do
+    // not compete with WebRTC negotiation on constrained/mobile links.
+    refetchInterval: call?.status === 'connecting' || call?.status === 'connected' ? false : REFRESH_MS,
     select: (response) => detailList<TalkConversation>(response, 'conversations').filter((c) => c.token && c.type !== 6),
   });
 
