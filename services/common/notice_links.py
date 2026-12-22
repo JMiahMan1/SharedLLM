@@ -153,6 +153,7 @@ ROUTES: dict[str, Route] = {
     "notes": _r("/notes", query=("note",), description="Notes, at a note"),
     "recipes": _r("/recipes", query=("tab", "recipe"), description="Recipes"),
     "media": _r("/media", description="Media"),
+    "videos": _r("/videos", query=("video",), focus=("video",), description="The Videos app, at a video"),
     "workspaces": _r("/workspaces", query=("select",), description="Workspaces, at a workspace"),
     "artifacts": _r("/artifacts", description="Artifacts (generated files)"),
     "knowledge": _r("/knowledge", description="Knowledge"),
