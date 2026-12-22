@@ -1422,6 +1422,13 @@ export const api = {
     });
     return resp.data;
   },
+
+  /** Set another user's persona (parent managing child). */
+  async putPersona(username: string, persona: string): Promise<UserProfile> {
+    const resp = await apiClient.put(`/api/users/${username}/persona`, { persona });
+    return normalizeUser(resp.data);
+  },
+
   // Admin > Network: the router monitor (docs/NETWORK.md).
   async getNetworkStatus(): Promise<NetworkStatus> {
     return (await apiClient.get('/api/network/status')).data;

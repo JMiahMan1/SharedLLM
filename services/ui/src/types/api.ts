@@ -456,6 +456,8 @@ export interface UserProfile extends UserProfileRaw {
   full_name?: string;
   /** The voice Jarvis speaks to this person with; null is Jarvis's own (Settings > Voice). */
   preferred_tts_voice?: string | null;
+  /** The assistant persona/character mode (e.g., "balaams-donkey", "noahs-ark"). */
+  persona?: string | null;
   role: 'admin' | 'user';
   is_admin: boolean;
   voice_id?: string | null;

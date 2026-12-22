@@ -110,6 +110,7 @@ class ResolvedCredentials(BaseModel):
     skylight_pass: str | None = None
     skylight_enabled: bool = True
     preferred_tts_voice: str | None = None
+    persona: str | None = None
     calendar_settings: dict = {}  # per-user calendar integration prefs (default/disabled/priority/ical_urls)
     # Where each shared-able service's credentials came from:
     #   "own"     -> this user's own entry
@@ -410,6 +411,7 @@ class UserRead(BaseModel):
     skylight_email: str | None = None
     skylight_enabled: bool = True
     avatar: str | None = None
+    persona: str | None = None
     chat_default_token: str | None = None
     #: Skylight for this user: "connected" (the household account is set up
     #: and they have it on), "off" (they turned it off) or "not_set_up".
@@ -515,6 +517,7 @@ class FamilyMemberRead(BaseModel):
     sharing_locked: bool = False
     is_admin: bool = False
     avatar: str | None = None
+    persona: str | None = None
 
 
 class EntityProtectionUpdate(BaseModel):

@@ -135,6 +135,6 @@ def test_the_family_directory_shows_names_pictures_and_the_family_role(client, s
     assert people["sam"]["avatar"] == "preset:jonahs-whale"
     # The role is family metadata (Garden decides who may take a chore from it);
     # nothing else about the account rides along.
-    assert set(people["sam"]) == {"username", "display_name", "nextcloud_user", "avatar", "family_role"}
+    assert set(people["sam"]) == {"username", "display_name", "nextcloud_user", "avatar", "family_role", "persona"}
     assert people["sam"]["family_role"] == "adult_child"
     assert "default" in people

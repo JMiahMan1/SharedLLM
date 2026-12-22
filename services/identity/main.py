@@ -67,6 +67,7 @@ from services.identity import (
     new_voices,
     oauth,
     onboarding,
+    persona,
     profile_sharing,
     prompt_seed,
     push,
@@ -277,6 +278,7 @@ SCHEMA_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("user", "skylight_enabled", "ALTER TABLE user ADD COLUMN skylight_enabled BOOLEAN NOT NULL DEFAULT 1"),
     ("user", "skylight_url", "ALTER TABLE user ADD COLUMN skylight_url VARCHAR"),
     ("user", "avatar", "ALTER TABLE user ADD COLUMN avatar VARCHAR"),
+    ("user", "persona", "ALTER TABLE user ADD COLUMN persona VARCHAR"),
     ("user", "chat_default_token", "ALTER TABLE user ADD COLUMN chat_default_token VARCHAR"),
     ("user", "push_topic", "ALTER TABLE user ADD COLUMN push_topic VARCHAR"),
     ("user", "skylight_email", "ALTER TABLE user ADD COLUMN skylight_email VARCHAR"),
@@ -1282,6 +1284,14 @@ app.include_router(wake_voice.build_router(
     lambda viewer, subject: _may_manage_screen_time(viewer, subject),
 ))
 
+# Assistant persona/character mode (a minor's set by their parents)
+app.include_router(persona.build_router(
+    get_session,
+    require_api_key,
+    require_internal,
+    lambda *args, **kwargs: _audit(*args, **kwargs),
+))
+
 # Settings > Alarms: default snooze length and default wake music (used by every alarm surface)
 app.include_router(alarm_settings.build_router(
     get_session,
@@ -1623,6 +1633,7 @@ def resolve_identity(req: ResolveRequest, session: Session = Depends(get_session
         skylight_enabled=user.skylight_enabled,
         # None is Jarvis's own voice; the household has none of its own.
         preferred_tts_voice=None if household else (user.preferred_tts_voice or None),
+        persona=None if household else (user.persona or None),
         calendar_settings={} if household else _load_calendar_settings(session, user.username),
         credential_sources=credential_sources,
         shared_credential_owner=user.username if household else shared_owner,
@@ -1788,6 +1799,16 @@ def skylight_status(session: Session, user: User) -> str:
 AVATAR_MAX_BYTES = 1_500_000
 #: The original a crop is cut from: shrunk on the device to at most 1600 px, so a few hundred kB.
 AVATAR_ORIGINAL_MAX_BYTES = 4_000_000
+# Valid avatar/persona IDs from avatarPresets.ts (must match frontend)
+_AVATAR_PRESET_IDS = {
+    "balaams-donkey", "jonahs-whale", "noahs-ark", "daniels-lion",
+    "davids-slingshot", "goliath", "zacchaeus", "burning-bush",
+    "samsons-hair", "josephs-coat", "loaves-fishes", "peters-rooster",
+    "lost-sheep", "frog-plague", "locusts", "jericho", "jacobs-ladder",
+    "elijahs-chariot", "manna", "mustard-seed", "red-sea",
+    "star-bethlehem", "water-wine", "walking-water", "gideons-fleece",
+    "ravens-delivery",
+}
 _AVATAR_PRESET = re.compile(r"^[a-z0-9-]{1,40}$")
 _IMAGE_MAGIC = {
     b"\x89PNG\r\n\x1a\n": "image/png",
@@ -1798,6 +1819,10 @@ _IMAGE_MAGIC = {
 
 class AvatarChoice(BaseModel):
     preset: str
+
+
+class PersonaChoice(BaseModel):
+    persona: str
 
 
 class AvatarCrop(BaseModel):
@@ -1912,6 +1937,24 @@ def remove_avatar(request: Request, user: User = Depends(require_api_key), sessi
     session.commit()
     session.refresh(user)
     _audit(request, session, "user.avatar", user.username, actor=user, note="removed")
+    return get_me(user, session)
+
+
+@app.put("/api/users/me/persona", response_model=UserRead)
+def choose_persona(
+    body: PersonaChoice,
+    request: Request,
+    user: User = Depends(require_api_key),
+    session: Session = Depends(get_session),
+):
+    """Pick an assistant persona/character mode. Empty string clears to default."""
+    if body.persona and body.persona not in _AVATAR_PRESET_IDS:
+        raise HTTPException(status_code=422, detail="Unknown persona.")
+    user.persona = body.persona if body.persona else None
+    session.add(user)
+    session.commit()
+    session.refresh(user)
+    _audit(request, session, "user.persona", user.username, actor=user, note=f"persona {body.persona or 'default'}")
     return get_me(user, session)
 
 
@@ -3774,8 +3817,8 @@ def service_defaults(session: Session = Depends(get_session), _caller: User = De
 @app.get("/api/users/family-directory")
 def family_directory(session: Session = Depends(get_session), _caller: User = Depends(require_api_key)):
     """Everyone in the household, as chat draws them: name, profile picture,
-    the Nextcloud account their Talk messages arrive from, and their family
-    role.
+    the Nextcloud account their Talk messages arrive from, their family
+    role, and their assistant persona.
 
     Profile pictures, names and the family role (mother/father/adult_child/
     child/teen/other) are meant to be seen by the family -- Garden uses it to
@@ -3789,6 +3832,7 @@ def family_directory(session: Session = Depends(get_session), _caller: User = De
             "nextcloud_user": u.nextcloud_user or None,
             "avatar": u.avatar or None,
             "family_role": u.family_role or None,
+            "persona": u.persona or None,
         }
         for u in session.exec(select(User)).all()
         if not u.is_test_account
