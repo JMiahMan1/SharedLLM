@@ -13,6 +13,7 @@ credentials, and the owner line is written here, never taken from the client.
 from __future__ import annotations
 
 import asyncio
+import math
 import re
 import secrets
 import unicodedata
@@ -20,6 +21,10 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
+
+# Module-level nutrition cache: bounded, keyed by household + path + etag
+_NUTRITION_CACHE: dict[str, tuple[str, dict | None]] = {}
+_NUTRITION_CACHE_MAX = 500
 
 COOKBOOK_DIR = "Recipes"
 SUGGESTIONS_DIR = "Recipes/Suggestions"
@@ -572,7 +577,17 @@ async def week_suggestions(
     already on this week's plan, prefers ones not planned recently, and varies
     by week deterministically (seed from the ISO week).
     """
-    notes, _ = await _listing(run, caller.house_creds, COOKBOOK_DIR)
+    # Validate calorie_target and protein_target as positive finite numbers
+    if calorie_target is not None:
+        if not isinstance(calorie_target, (int, float)) or not math.isfinite(calorie_target) or calorie_target <= 0:
+            return _fail("calorie_target must be a positive finite number", status_code=422)
+        calorie_target = int(calorie_target)
+    if protein_target is not None:
+        if not isinstance(protein_target, (int, float)) or not math.isfinite(protein_target) or protein_target <= 0:
+            return _fail("protein_target must be a positive finite number", status_code=422)
+        protein_target = int(protein_target)
+
+    notes, listing_res = await _listing(run, caller.house_creds, COOKBOOK_DIR)
     if notes is None:
         return _ok("No recipes available for suggestions", suggestions=[])
     recipes = [n for n in notes if is_recipe_path(n.get("path"))]
@@ -580,39 +595,60 @@ async def week_suggestions(
         return _ok("No recipes available for suggestions", suggestions=[])
 
     # Read this week's meal plan to exclude already-planned dishes.
+    # Use the same parser as the meal plan page (services/ui/src/lib/mealPlan.ts)
     plan_path = "Recipes/Meal plan.md"
     plan_text, _, _ = await _read(run, caller.house_creds, plan_path)
     planned_titles: set[str] = set()
     if plan_text:
-        for line in plan_text.splitlines():
-            line = line.strip()
-            if line.startswith("- [") and "·" in line:
-                # Format: "- [ ] Mon · Chicken Chili"
-                parts = line.split("·", 1)
-                if len(parts) == 2:
-                    title = parts[1].strip()
-                    if title:
-                        planned_titles.add(title_key(title))
+        plan = _parse_meal_plan(plan_text)
+        for day in plan.values():
+            if day["title"]:
+                planned_titles.add(title_key(day["title"]))
 
     # Extract per-serving nutrition from each recipe's body with bounded concurrency
-    # and a short cache keyed by note path and etag.
+    # and a module-level cache keyed by household + path + etag from listing.
+    # If the listing has no etag/mtime, skip the cache for that recipe.
     semaphore = asyncio.Semaphore(10)  # bounded concurrency
-    cache: dict[str, tuple[str, dict | None]] = {}  # path -> (etag, nutrition)
 
     async def read_nutrition(note: dict) -> dict | None:
         path = clean_path(note.get("path"))
         title = note.get("title") or path.rsplit("/", 1)[-1][:-3]
+        listing_etag = note.get("etag") or ""
+
+        # If listing has no etag, skip cache entirely for this recipe
+        use_cache = bool(listing_etag)
+        cache_key = f"{caller.house}:{path}:{listing_etag}" if use_cache else None
+
+        # Check module-level cache
+        if use_cache and cache_key and cache_key in _NUTRITION_CACHE:
+            cached_nutrition = _NUTRITION_CACHE[cache_key][1]
+            if cached_nutrition is not None and "calories" in cached_nutrition:
+                return {
+                    "title": title,
+                    "path": path,
+                    "calories": cached_nutrition.get("calories"),
+                    "protein_g": cached_nutrition.get("protein_g"),
+                    "carbs_g": cached_nutrition.get("carbs_g"),
+                    "fat_g": cached_nutrition.get("fat_g"),
+                }
+            if cached_nutrition is None:
+                return None
+
         async with semaphore:
-            text, etag, _ = await _read(run, caller.house_creds, path)
+            text, read_etag, _ = await _read(run, caller.house_creds, path)
             if text is None:
                 return None
             body = strip_stored_header(text)
-            # Use etag as modification marker for cache key
-            cache_key = f"{path}:{etag or ''}"
-            if cache_key in cache:
-                return cache[cache_key][1]
             nutrition = _extract_nutrition(body)
-            cache[cache_key] = (etag or "", nutrition)
+            # Store in cache only if listing had etag
+            if use_cache and cache_key:
+                _NUTRITION_CACHE[cache_key] = (listing_etag, nutrition)
+                # Bound the cache
+                if len(_NUTRITION_CACHE) > _NUTRITION_CACHE_MAX:
+                    # Remove oldest entries (first items)
+                    keys_to_remove = list(_NUTRITION_CACHE.keys())[: len(_NUTRITION_CACHE) - _NUTRITION_CACHE_MAX]
+                    for k in keys_to_remove:
+                        _NUTRITION_CACHE.pop(k, None)
             if nutrition is None or "calories" not in nutrition:
                 return None
             return {
@@ -644,49 +680,36 @@ async def week_suggestions(
         seen_titles.add(title_norm)
         unique_scored.append(recipe)
 
-    # Exclude dishes already on this week's plan
+    # Exclude dishes already on this week's plan - return only unplanned ones
     available = [r for r in unique_scored if title_key(r["title"]) not in planned_titles]
 
-    # If we don't have enough after excluding planned, fall back to all unique recipes
-    if len(available) < 7:
-        available = unique_scored
+    # If target is provided, rank by closeness to target; otherwise keep light-to-hearty spread
+    has_target = calorie_target is not None or protein_target is not None
+    if has_target:
+        # Rank by combined distance to calorie and protein targets
+        def target_distance(recipe: dict) -> float:
+            cal = recipe["calories"] or 0
+            prot = recipe["protein_g"] or 0
+            dist = 0.0
+            if calorie_target is not None:
+                dist += abs(cal - calorie_target) / max(calorie_target, 1)
+            if protein_target is not None:
+                dist += abs(prot - protein_target) / max(protein_target, 1)
+            return dist
+        available.sort(key=target_distance)
+    else:
+        # Sort light to heartier
+        available.sort(key=lambda r: (r["calories"] or 0, r["title"].lower()))
 
-    # Sort light to heartier
-    available.sort(key=lambda r: (r["calories"] or 0, r["title"].lower()))
-
-    # Deterministic selection by ISO week: use week number as offset for
-    # evenly-spaced picks so the spread varies by week but still covers
-    # the calorie range.
+    # Deterministic selection by ISO week using household's timezone if available
+    # For now use UTC as gateway doesn't have household timezone readily available
+    # TODO: Pass household timezone from caller if available
     now = datetime.now(UTC)
     iso_year, iso_week, _ = now.isocalendar()
     week_seed = iso_week - 1  # 0-51
 
-    # Pick 7 recipes, spreading across calorie range with week-based offset
-    if len(available) <= 7:
-        picked = available
-    else:
-        # Evenly spaced indices for spread: pick 7 indices that divide the range
-        # into 6 equal segments, with week-based rotation
-        last = len(available) - 1
-        # Base indices for even spread: 0, last/6, 2*last/6, ..., last
-        base_indices = [int(i * last / 6) for i in range(7)]
-        # Rotate by week_seed to vary by week
-        offset = week_seed % len(available)
-        picked_indices = [(idx + offset) % len(available) for idx in base_indices]
-        # Ensure uniqueness while maintaining order
-        seen = set()
-        picked = []
-        for idx in picked_indices:
-            if idx not in seen:
-                seen.add(idx)
-                picked.append(available[idx])
-        # If we lost any due to deduplication, fill from remaining
-        if len(picked) < 7:
-            for recipe in available:
-                if recipe not in picked:
-                    picked.append(recipe)
-                    if len(picked) == 7:
-                        break
+    # Pick recipes: split sorted list into 7 equal bands and pick one per band
+    picked = _pick_from_bands(available, week_seed)
 
     suggestions: list[dict] = []
     for recipe in picked:
@@ -695,8 +718,11 @@ async def week_suggestions(
             meal_type = "Lighter option"
         elif cal is not None and cal <= 700:
             meal_type = "Balanced option"
-        else:
+        elif cal is not None:
             meal_type = "Heartier option"
+        else:
+            # Missing calorie value - never label as "Heartier option"
+            meal_type = "Option"
         suggestions.append({
             "title": recipe["title"],
             "path": recipe["path"],
@@ -711,6 +737,44 @@ async def week_suggestions(
         f"{len(suggestions)} recipe suggestion(s) for the week",
         suggestions=suggestions,
     )
+
+
+def _parse_meal_plan(body: str) -> dict[str, dict[str, str | bool]]:
+    """Parse a meal plan note body using the same format as the meal plan page.
+
+    The plan uses one checklist line per day: "- [ ] Mon · Chicken Chili"
+    This mirrors the parser in services/ui/src/lib/mealPlan.ts.
+    """
+    from services.gateway.meal_plan_parser import parse_meal_plan as parse_mp
+    return parse_mp(body)
+
+
+def _pick_from_bands(available: list[dict], week_seed: int) -> list[dict]:
+    """Split the sorted list into 7 equal bands and pick one per band by week_seed."""
+    n = len(available)
+    if n == 0:
+        return []
+    if n <= 7:
+        return available
+
+    # Split into 7 bands
+    band_size = n / 7
+    bands: list[list[dict]] = []
+    for i in range(7):
+        start = int(i * band_size)
+        end = int((i + 1) * band_size) if i < 6 else n
+        band = available[start:end]
+        if band:
+            bands.append(band)
+
+    # Pick one from each band using week_seed for deterministic variation
+    picked: list[dict] = []
+    for i, band in enumerate(bands):
+        if band:
+            idx = (week_seed + i) % len(band)
+            picked.append(band[idx])
+
+    return picked
 
 
 _NUTRITION_SECTION = re.compile(r"^\s*#{1,6}\s*nutrition\s*$", re.IGNORECASE)

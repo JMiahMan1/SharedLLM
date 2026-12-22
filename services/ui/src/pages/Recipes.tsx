@@ -67,7 +67,8 @@ export default function Recipes() {
   const [weeklySuggestionsOpen, setWeeklySuggestionsOpen] = useState(false);
   const [planningFor, setPlanningFor] = useState<number | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const planMenuRef = useRef<HTMLDivElement>(null);
+  // Single ref for the currently open day menu wrapper (button + menu)
+  const dayMenuRef = useRef<HTMLDivElement | null>(null);
 
   const { data: me } = useQuery({ queryKey: ['me'], queryFn: () => api.getMe(), staleTime: 300_000 });
   const isAdmin = Boolean(me?.is_admin);
@@ -121,9 +122,9 @@ export default function Recipes() {
 
   // Close day plan menu on outside click or Escape
   useEffect(() => {
-    if (!planningFor) return;
+    if (planningFor === null) return;
     const handleClickOutside = (e: MouseEvent) => {
-      if (planMenuRef.current && !planMenuRef.current.contains(e.target as Node)) {
+      if (dayMenuRef.current && !dayMenuRef.current.contains(e.target as Node)) {
         setPlanningFor(null);
       }
     };
@@ -465,16 +466,18 @@ export default function Recipes() {
             data-testid="recipe-weekly-suggestions-toggle"
           >
             <CalendarDays size={14} className="mr-1" />
-            {weekSuggestionsQuery.isLoading ? (
+            {weeklySuggestionsOpen ? (
+              <> Weekly dinners </>
+            ) : weekSuggestionsQuery.isLoading ? (
               <> <Loader2 size={14} className="animate-spin mr-1" /> Loading...</>
             ) : weekSuggestions.length > 0 ? (
               <> {weekSuggestions.length} weekly suggestion(s) </>
             ) : (
-              <> No suggestions available </>
+              <> Weekly dinners </>
             )}
           </button>
           {weeklySuggestionsOpen && (
-            <div className="glass-panel space-y-3 rounded-3xl border border-white/5 p-4" data-testid="recipe-weekly-suggestions" ref={planMenuRef}>
+            <div className="glass-panel space-y-3 rounded-3xl border border-white/5 p-4" data-testid="recipe-weekly-suggestions">
               <h2 className="text-sm font-semibold text-slate-200">Weekly meal suggestions</h2>
               <p className="text-xs text-slate-400">Suggestions based on nutrition targets and cookbook recipes</p>
               {weekSuggestionsQuery.isLoading ? (
@@ -522,9 +525,10 @@ export default function Recipes() {
                         </button>
                         {planningFor === index && (
                           <div
-                            ref={planMenuRef}
-                            className="absolute left-0 z-20 mt-1 w-40 rounded-xl border border-white/10 bg-slate-900/95 p-1 shadow-xl backdrop-blur"
+                            ref={dayMenuRef}
+                            className="absolute left-0 z-20 mt-1 w-48 rounded-xl border border-white/10 bg-slate-900/95 p-1 shadow-xl backdrop-blur max-h-[calc(100vh-120px)] overflow-y-auto"
                             role="menu"
+                            style={{ maxWidth: 'calc(100vw - 32px)' }}
                           >
                             {PLAN_DAYS.map((day) => (
                               <button
@@ -537,10 +541,10 @@ export default function Recipes() {
                                   setPlanningFor(null);
                                   toast.success(`${s.title} is ${day}'s dinner`);
                                 }}
-                                className="flex min-h-11 w-full items-center justify-between rounded-lg px-3 text-left text-xs text-slate-200 hover:bg-white/10"
+                                className="flex min-h-[44px] w-full items-center justify-between rounded-lg px-3 text-left text-xs text-slate-200 hover:bg-white/10"
                               >
                                 <span>{day}</span>
-                                <span className="max-w-20 truncate text-[10px] text-slate-500">{plan[day].title ?? ''}</span>
+                                <span className="max-w-24 truncate text-[10px] text-slate-500">{plan[day].title ?? ''}</span>
                               </button>
                             ))}
                           </div>
