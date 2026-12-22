@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import random
 import re
 import secrets
@@ -28,8 +29,12 @@ from sqlmodel import Session
 from . import corpus
 from .books import BOOK_BY_OSIS
 from .models import BibleVerse
+from .refs import ReferenceError, parse_one
+
+log = logging.getLogger("bible.games")
 
 _VERSES_PATH = Path(__file__).parent / "games" / "verses.json"
+_SETS_PATH = Path(__file__).parent / "games" / "memory_sets.json"
 
 #: The games on offer. ``kinds`` cycle in order through the question list.
 MODES: dict[str, dict] = {
@@ -89,6 +94,13 @@ MODES: dict[str, dict] = {
         "kinds": ["book_after", "chapter_count"],
         "count": 8,
     },
+    "scripture_memory": {
+        "name": "Scripture Memory Quiz",
+        "blurb": "Questions drawn from a memory set. Each right answer earns a star.",
+        "kinds": ["which_book", "fill_blank", "guess_the_verse", "word_find", "true_false"],
+        "count": 10,
+        "daily": False,
+    },
 }
 
 BLANK = "_____"
@@ -140,6 +152,45 @@ def today() -> str:
     return date.today().isoformat()
 
 
+def _memory_set_verses(session: Session, version: str, set_id: str) -> list[dict]:
+    """Load verses from a memory set, with their text in this translation."""
+    sets = json.loads(_SETS_PATH.read_text(encoding="utf-8"))["sets"]
+    found = next((s for s in sets if s["id"] == set_id), None)
+    if found is None:
+        raise GameError(f"There is no memory set called {set_id!r}.")
+    out = []
+    for ref in found["refs"]:
+        try:
+            span = parse_one(ref)
+        except ReferenceError as exc:
+            log.warning(f"[games] memory set {set_id}: bad reference {ref!r}: {exc}")
+            continue
+        verses = corpus.fetch_span(session, version, span)
+        if not verses:
+            continue
+        text = " ".join(v["text"].strip() for v in verses)
+        if len(text) < 20:
+            continue
+        name = BOOK_BY_OSIS.get(span.book, {}).get("name", span.book)
+        display = f"{name} {span.chapter_start}:{span.verse_start}"
+        if span.verse_end and span.verse_end != span.verse_start:
+            display += f"-{span.verse_end}"
+        out.append(
+            {
+                "osis": span.book,
+                "chapter": span.chapter_start,
+                "verse": span.verse_start,
+                "verse_end": span.verse_end or span.verse_start,
+                "book_name": name,
+                "reference": display,
+                "text": text,
+            }
+        )
+    if not out:
+        raise GameError(f"Memory set {set_id!r} has no usable verses in {version!r}.")
+    return out
+
+
 def resolve_seed(mode: str, seed: str | None) -> str:
     """The daily quiz is keyed by the date; practice games by a fresh seed."""
     if mode not in MODES:
@@ -153,16 +204,27 @@ def resolve_seed(mode: str, seed: str | None) -> str:
     return seed
 
 
-def build(session: Session, mode: str, seed: str, version: str) -> list[Question]:
-    """The questions for one game. Same arguments, same questions, always."""
+def build(session: Session, mode: str, seed: str, version: str, set_id: str | None = None) -> list[Question]:
+    """The questions for one game. Same arguments, same questions, always.
+
+    For ``scripture_memory`` mode, ``set_id`` selects the memory set to draw from.
+    """
     spec = MODES.get(mode)
     if spec is None:
         raise GameError(f"Unknown game {mode!r}. Choose one of: {', '.join(MODES)}.")
-    digest = hashlib.sha256(f"{mode}|{seed}|{version}".encode()).digest()
+    digest = hashlib.sha256(f"{mode}|{seed}|{version}|{set_id or ''}".encode()).digest()
+    if mode == "scripture_memory":
+        if not set_id:
+            raise GameError("scripture_memory mode requires a set_id.")
+        verses = _memory_set_verses(session, version, set_id)
+        books = corpus.list_books(session, version)
+    else:
+        verses = _known_verses(session, version)
+        books = corpus.list_books(session, version)
     ctx = _Context(
         rng=random.Random(int.from_bytes(digest[:8], "big")),
-        verses=_known_verses(session, version),
-        books=corpus.list_books(session, version),
+        verses=verses,
+        books=books,
     )
     if "next_verse" in spec["kinds"]:
         ctx.followers = _followers(session, version, ctx.verses)
@@ -174,6 +236,11 @@ def build(session: Session, mode: str, seed: str, version: str) -> list[Question
         make = _GENERATORS[kinds[index % len(kinds)]]
         question = make(ctx, index)
         if question is None:
+            if mode == "scripture_memory":
+                raise GameError(
+                    f"Translation {version!r} does not hold enough verses for this game. "
+                    "Install a complete translation in Admin > Bible."
+                )
             raise GameError(
                 f"Translation {version!r} does not hold enough of the well-known verses this game "
                 "draws from. Install a complete translation in Admin > Bible."

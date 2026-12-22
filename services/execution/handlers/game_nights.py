@@ -180,6 +180,8 @@ def _game_night_link(night: dict, room_code: str | None = None) -> dict:
     params: dict[str, Any] = {"tab": "games"}
     if night.get("game_slug"):
         params["play"] = str(night["game_slug"])
+    if night.get("game_slug") == "scripture_memory" and night.get("set_id"):
+        params["set_id"] = str(night["set_id"])
     if room_code:
         params["room"] = str(room_code)
     return notify.link("family", **params)
@@ -238,6 +240,9 @@ def game_night_due(user: str, night: dict, occurrence: datetime, now_utc: dateti
     url = link["href"]
     key = f"game_night:{night.get('id')}:{occurrence.astimezone(UTC).isoformat()}:{user}"
     minutes_to_start = (occurrence - now_utc).total_seconds() / 60
+    data: dict[str, Any] = {"start_time": night.get("start_time"), "game_slug": slug}
+    if slug == "scripture_memory" and night.get("set_id"):
+        data["set_id"] = night["set_id"]
     if 0 < minutes_to_start <= INVITE_LEAD_MIN:
         mins = max(1, round(minutes_to_start))
         return notify.notice(
@@ -246,7 +251,7 @@ def game_night_due(user: str, night: dict, occurrence: datetime, now_utc: dateti
             f"Game time in {mins} min"[:120],
             f"{name} - {_when(occurrence)}."[:200],
             link=link,
-            data={"start_time": night.get("start_time"), "game_slug": slug},
+            data=data,
             priority=3,
             once=f"{key}:remind"[:200],
             actions=[notify.view_action(url)],
@@ -258,7 +263,7 @@ def game_night_due(user: str, night: dict, occurrence: datetime, now_utc: dateti
             f"It's starting: {name}"[:120],
             f"{int(_night_duration(night).total_seconds() // 60)} min, jump in."[:200],
             link=link,
-            data={"start_time": night.get("start_time"), "game_slug": slug},
+            data=data,
             priority=3,
             once=f"{key}:start"[:200],
             actions=[notify.view_action(url)],
@@ -334,6 +339,11 @@ async def _create(req: GameNightRequest) -> ExecutionResult:
         "room_code": (req.room_code or "").strip().upper() or None,
         "created_at": time.time(),
     }
+    # For scripture_memory game nights, store the memory set ID
+    if night["game_slug"] == "scripture_memory":
+        if not req.set_id:
+            return ExecutionResult(status="FAILURE", message="scripture_memory game nights require a set_id (memory set).", service="game_nights")
+        night["set_id"] = req.set_id.strip().lower()
 
     # The night is a calendar event too: the same add path the calendar UI
     # uses, so end time, description, attendees and weekly recurrence apply.

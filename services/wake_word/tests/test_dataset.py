@@ -522,6 +522,7 @@ class TestManifest:
         cfg = DatasetConfig(
             export_path=str(export_path),
             output_dir=str(output_dir),
+            negative_sources=["household"],
             dry_run=True,
         )
 
@@ -545,6 +546,245 @@ class TestManifest:
         assert manifest["counts"]["total"] == 20  # 12 pos + 8 neg
         assert manifest["counts"]["positive"] == 12
         assert manifest["counts"]["negative"] == 8
+        # The manifest counts must agree with the summary (both over the merged clip set).
+        assert manifest["counts"]["total"] == result.summary["total_clips"]
+
+    def test_manifest_counts_include_microwakeword_negatives(self, tmp_path: Path):
+        """With the microwakeword source enabled, dry-run mock negatives are in the manifest."""
+        export_path = self.create_mock_dataset_export(tmp_path)
+        output_dir = tmp_path / "dataset_out_mw"
+
+        cfg = DatasetConfig(
+            export_path=str(export_path),
+            output_dir=str(output_dir),
+            negative_sources=["household", "microwakeword"],
+            dry_run=True,
+        )
+        result = prepare_dataset(cfg)
+        import yaml
+        manifest = yaml.safe_load(Path(result.manifest_path).read_text())
+
+        assert manifest["counts"]["microwakeword_negatives"] == 500
+        assert manifest["counts"]["total"] == result.summary["total_clips"]
+        assert result.summary["microwakeword_negatives"] == 500
+        # 20 export clips + 500 dry-run mock negatives
+        assert manifest["counts"]["total"] == 520
+
+
+class TestThreePartHeyJarvisLayout:
+    """Real wake_voice export layout: hey_jarvis/<person>/<file> (style in the sidecar)."""
+
+    def create_flat_export(self, tmpdir: Path) -> Path:
+        export_dir = tmpdir / "export_flat"
+        person_dir = export_dir / "hey_jarvis" / "bob"
+        person_dir.mkdir(parents=True)
+
+        # Positive take: style comes from the sidecar
+        wav = person_dir / "20260102T090000Zp1.wav"
+        _write_silence_wav(wav, 2.0)
+        (person_dir / "20260102T090000Zp1.json").write_text(json.dumps({
+            "person": "bob", "label": "positive", "style": "quiet",
+            "created_at": "2026-01-02T09:00:00Z", "seconds": 2.0,
+        }))
+
+        # negative_speech take (post-wake command): never positive
+        wav = person_dir / "20260102T090100Zn1.wav"
+        _write_silence_wav(wav, 2.0)
+        (person_dir / "20260102T090100Zn1.json").write_text(json.dumps({
+            "person": "bob", "label": "positive", "style": "negative_speech",
+            "created_at": "2026-01-02T09:01:00Z", "seconds": 2.0,
+        }))
+        return export_dir
+
+    def test_three_part_layout_style_from_sidecar(self, tmp_path: Path):
+        clips = load_export(str(self.create_flat_export(tmp_path)))
+        assert len(clips) == 2
+        by_file = {c.filename: c for c in clips}
+        pos = by_file["20260102T090000Zp1.wav"]
+        neg = by_file["20260102T090100Zn1.wav"]
+        assert pos.style == "quiet"
+        assert pos.label == "positive"
+        assert pos.person == "bob"
+        # negative_speech style is a negative even though the sidecar says positive
+        assert neg.style == "negative_speech"
+        assert neg.label == "negative"
+
+    def test_prepare_counts_match_three_part_layout(self, tmp_path: Path):
+        export_path = str(self.create_flat_export(tmp_path))
+        result = prepare_dataset(DatasetConfig(
+            export_path=export_path, output_dir=str(tmp_path / "out"),
+            negative_sources=["household"], dry_run=True))
+        # 1 positive + 1 negative_speech, no dry-run household mocks
+        assert result.summary["positives"] == 1
+        assert result.summary["negatives"] == 1
+
+
+class TestNearPhraseNegatives:
+    """Near phrases sound like the wake word and must train as negatives."""
+
+    def test_mock_near_phrases_generated(self, tmp_path: Path):
+        cfg = DatasetConfig(
+            export_path=str(_tiny_export(tmp_path)),
+            output_dir=str(tmp_path / "out"),
+            negative_sources=["household"],
+            near_phrase_negatives=True,
+            dry_run=False,
+            tts_provider="mock",
+        )
+        result = prepare_dataset(cfg)
+        assert result.summary["near_phrase_negatives"] == 15  # 5 phrases x 3 speeds
+        near = [c for c in result.manifest.clip_index if c["style"] == "near_phrase"]
+        assert len(near) == 15
+        assert all(c["label"] == "negative" for c in near)
+        texts = {c["filename"] for c in near}
+        assert len(texts) == 15
+
+    def test_disabled_near_phrases(self, tmp_path: Path):
+        cfg = DatasetConfig(
+            export_path=str(_tiny_export(tmp_path)),
+            output_dir=str(tmp_path / "out"),
+            negative_sources=["household"],
+            near_phrase_negatives=False,
+            dry_run=False,
+            tts_provider="mock",
+        )
+        result = prepare_dataset(cfg)
+        assert result.summary["near_phrase_negatives"] == 0
+
+
+def _tiny_export(tmp_path: Path) -> Path:
+    """A minimal export dir with one positive clip (for near-phrase tests)."""
+    export_dir = tmp_path / "tiny_export"
+    person_dir = export_dir / "hey_jarvis" / "cara"
+    person_dir.mkdir(parents=True, exist_ok=True)
+    wav = person_dir / "20260103T100000Zt1.wav"
+    _write_silence_wav(wav, 2.0)
+    (person_dir / "20260103T100000Zt1.json").write_text(json.dumps({
+        "person": "cara", "label": "positive", "style": "normal",
+        "created_at": "2026-01-03T10:00:00Z", "seconds": 2.0,
+    }))
+    return export_dir
+
+
+class TestTTSProviders:
+    """Provider factory and the alpaca audio-server provider."""
+
+    def test_factory_returns_kokoro_and_piper(self):
+        from services.wake_word.dataset import KokoroTTSProvider, PiperTTSProvider
+
+        assert isinstance(get_tts_provider("kokoro", "http://gpu:8880"), KokoroTTSProvider)
+        assert isinstance(get_tts_provider("piper", "http://gpu:8880"), PiperTTSProvider)
+        with pytest.raises(NotImplementedError):
+            get_tts_provider("unknown", "http://gpu:8880")
+
+    def test_alpaca_provider_speaks_via_api_tts(self, tmp_path, monkeypatch):
+        import base64
+
+        import httpx
+
+        from services.wake_word.dataset import AlpacaTTSProvider
+
+        captured = {}
+
+        async def fake_post(self, url, json=None, **kwargs):
+            captured["url"] = url
+            captured["body"] = json
+            request = httpx.Request("POST", url)
+            return httpx.Response(200, request=request, json={
+                "audio_b64": base64.b64encode(b"RIFF-fake-wav-bytes").decode()})
+
+        monkeypatch.setattr(httpx.AsyncClient, "post", fake_post)
+        provider = AlpacaTTSProvider("http://gpu:8880/")
+        import asyncio
+
+        out = tmp_path / "clip.wav"
+        asyncio.run(provider.generate("Hey Jarvis", "af_bella", 1.0, out))
+        assert captured["url"] == "http://gpu:8880/api/tts"
+        assert captured["body"]["voice"] == "af_bella"
+        assert captured["body"]["text"] == "Hey Jarvis"
+        assert captured["body"]["normalize"] is False
+        assert captured["body"]["speed"] == 1.0
+        assert out.read_bytes() == b"RIFF-fake-wav-bytes"
+
+    def test_alpaca_provider_raises_on_error(self, tmp_path, monkeypatch):
+        import httpx
+
+        from services.wake_word.dataset import AlpacaTTSProvider
+
+        async def fake_post(self, url, json=None, **kwargs):
+            request = httpx.Request("POST", url)
+            return httpx.Response(500, request=request, json={"error": "gpu busy"})
+
+        monkeypatch.setattr(httpx.AsyncClient, "post", fake_post)
+        provider = AlpacaTTSProvider("http://gpu:8880")
+        import asyncio
+
+        with pytest.raises(RuntimeError, match="gpu busy"):
+            asyncio.run(provider.generate("Hey Jarvis", "af_bella", 1.0, tmp_path / "x.wav"))
+
+
+class TestAudioHelpers:
+    """Resampling, pitch/formant shifts and WAV round-trips."""
+
+    def test_wav_round_trip_preserves_samples(self, tmp_path):
+        import numpy as np
+
+        from services.wake_word.dataset import _read_wav_samples, _write_pcm16_wav
+
+        samples = np.sin(np.linspace(0, 2 * np.pi * 40, 16000)) * 0.5
+        path = tmp_path / "rt.wav"
+        _write_pcm16_wav(path, samples)
+        rate, loaded = _read_wav_samples(path)
+        assert rate == 16000
+        assert loaded.shape == samples.shape
+        assert np.max(np.abs(loaded - samples)) < 1e-3
+
+    def test_resample_changes_rate_and_length(self):
+        import numpy as np
+
+        from services.wake_word.dataset import _resample
+
+        samples = np.ones(24000)  # 1 s at 24 kHz
+        out = _resample(samples, 24000, 16000)
+        assert len(out) == 16000
+        assert abs(out.mean() - 1.0) < 1e-9
+
+    def test_pitch_shift_up_shortens_and_keeps_rate(self):
+        import numpy as np
+
+        from services.wake_word.dataset import _pitch_shift_resample
+
+        samples = np.ones(16000)  # 1 s
+        out = _pitch_shift_resample(samples, 6.0)  # factor 2^(6/12) ~= 1.414
+        assert len(out) == round(16000 / 2 ** (6.0 / 12.0))
+        assert abs(out.mean() - 1.0) < 1e-9
+        # A resample by >1 shortens the clip: duration scales with pitch.
+
+    def test_formant_shift_preserves_length_and_energy(self):
+        import numpy as np
+
+        from services.wake_word.dataset import _formant_shift
+
+        samples = np.zeros(16000)
+        # A 200 Hz-ish voiced waveform (formant-like spectral peaks)
+        t = np.arange(16000) / 16000
+        samples = 0.5 * np.sin(2 * np.pi * 200 * t) + 0.2 * np.sin(2 * np.pi * 800 * t)
+        out = _formant_shift(samples, 1.2)
+        assert out.shape == samples.shape
+        assert np.isfinite(out).all()
+        # Roughly constant energy (warping scales the spectrum by factor to keep power)
+        assert 0.25 < float(np.sqrt(np.mean(out ** 2)) / np.sqrt(np.mean(samples ** 2))) < 4.0
+
+    def test_render_tts_clip_with_mock_provider(self, tmp_path):
+        import numpy as np
+
+        from services.wake_word.dataset import _render_tts_clip, get_tts_provider
+
+        provider = get_tts_provider("mock", "http://localhost")
+        out = _render_tts_clip(provider, "Hey Jarvis", "mock_voice_1", 1.0, 6.0, 1.2)
+        # Mock writes 2 s of 16 kHz silence; shifts keep the length at ~2 s / 1.414
+        assert len(out) > 0
+        assert np.max(np.abs(out)) <= 0.91  # peak-normalized to 0.9 (silence stays 0)
 
 
 if __name__ == "__main__":
