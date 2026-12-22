@@ -795,7 +795,7 @@ export default function ChatPanel({ className = '', onOpenTab }: ChatPanelProps)
 
   return (
     <div
-      className={`grid min-h-0 overflow-hidden rounded-3xl max-lg:flex-1 max-lg:grid-cols-[minmax(0,1fr)] lg:min-h-[440px] border border-white/5 bg-black/20 lg:h-[680px] lg:grid-cols-[320px_minmax(0,1fr)] ${className}`}
+      className={`grid overflow-hidden rounded-3xl max-lg:min-h-[20rem] max-lg:flex-[1_1_0px] max-lg:grid-cols-[minmax(0,1fr)] lg:min-h-[440px] border border-white/5 bg-black/20 lg:h-[680px] lg:grid-cols-[320px_minmax(0,1fr)] ${className}`}
       data-testid="chat-panel"
     >
       {/* Inbox */}
