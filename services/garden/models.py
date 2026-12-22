@@ -119,6 +119,10 @@ class HarvestLog(SQLModel, table=True):
     unit: str = Field(max_length=32)  # oz | lb | bunch | leaf | pint | quart | piece
     disposition: str = Field(max_length=32)  # fresh | canned | frozen | dried | fermented | shared
     notes: str | None = Field(default=None, max_length=1000)
+    # Phase 9: family taste rating (1-5 stars) for flavor tracking
+    taste_rating: int | None = Field(default=None, ge=1, le=5)
+    # Phase 9: flavor notes for this harvest (free text)
+    flavor_notes: str | None = Field(default=None, max_length=500)
     created_at: str = Field(default_factory=utcnow)
 
 
@@ -433,6 +437,10 @@ class HarvestLogIn(SQLModel):
     unit: str = Field(default="count", max_length=32)  # oz | lb | bunch | pint | quart | piece | count
     disposition: str = Field(default="fresh", max_length=32)  # fresh | canned | frozen | dried | fermented | shared
     notes: str | None = Field(default=None, max_length=1000)
+    # Phase 9: family taste rating (1-5 stars) for flavor tracking
+    taste_rating: int | None = Field(default=None, ge=1, le=5)
+    # Phase 9: flavor notes for this harvest (free text)
+    flavor_notes: str | None = Field(default=None, max_length=500)
 
 
 class HarvestLogOut(SQLModel):
@@ -444,6 +452,8 @@ class HarvestLogOut(SQLModel):
     unit: str
     disposition: str
     notes: str | None
+    taste_rating: int | None = None
+    flavor_notes: str | None = None
     created_at: str
 
 

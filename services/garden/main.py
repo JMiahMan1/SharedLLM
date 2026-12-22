@@ -41,7 +41,7 @@ from services.common import weather_client as weather
 from services.common.secrets import secret_matches
 from services.common.sqlite import add_missing_columns, apply_sqlite_pragmas
 from services.config import INTERNAL_SECRET
-from services.garden import clock, household, plant_seed, weather_care
+from services.garden import clock, flavor_health, household, plant_seed, weather_care
 from services.garden import homehub_hardware as hardware
 from services.garden import hub_rooms as rooms_hub
 from services.garden import preservation as pantry
@@ -2315,6 +2315,8 @@ async def log_harvest(
         unit=body.unit,
         disposition=body.disposition,
         notes=body.notes,
+        taste_rating=body.taste_rating,
+        flavor_notes=body.flavor_notes,
     )
     session.add(row)
 
@@ -2415,6 +2417,8 @@ def list_harvests(
                 "unit": r.unit,
                 "disposition": r.disposition,
                 "notes": r.notes,
+                "taste_rating": r.taste_rating,
+                "flavor_notes": r.flavor_notes,
                 "created_at": r.created_at,
             }
             for r in rows
@@ -2528,6 +2532,277 @@ def harvest_ready(
             )
 
     return {"count": len(ready), "ready": ready}
+
+
+# --------------------------------------------------------------------------- Flavor & Health Integration (Phase 9)
+
+
+def _parse_utc_dt(value: str | None):
+    """Parse an ISO date or datetime string as timezone-aware UTC, or None."""
+    from datetime import UTC, datetime
+
+    if not value:
+        return None
+    try:
+        dt = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except (ValueError, TypeError):
+        return None
+    return dt if dt.tzinfo is not None else dt.replace(tzinfo=UTC)
+
+
+@app.get("/flavor/health-summary")
+def flavor_health_summary(
+    request: Request,
+    session: Session = Depends(get_session),
+):
+    """Get flavor and nutrient summary for harvest-ready produce.
+
+    Returns nutrient highlights, flavor tags, and family taste ratings
+    for currently harvest-ready plants.
+    """
+    _user(request)
+
+    from datetime import UTC, datetime, timedelta
+
+    now = datetime.now(UTC)
+    plants = session.exec(
+        select(Plant).where(
+            Plant.category.in_(("herb", "vegetable", "fruit")),
+            Plant.status.in_(("active", "harvesting")),
+        )
+    ).all()
+
+    ready = []
+    for plant in plants:
+        species = resolve_species(session, plant.species_ref) or {}
+        culinary_aliases_raw = species.get("culinary_aliases") or ""
+        culinary_aliases = [a.strip() for a in culinary_aliases_raw.split(",") if a.strip()]
+
+        in_cooldown = False
+        cooldown_until = None
+        if plant.category == "herb" and plant.last_harvested_at and plant.regrowth_cooldown_days:
+            harvested_dt = _parse_utc_dt(plant.last_harvested_at)
+            if harvested_dt is not None:
+                cooldown_until = harvested_dt + timedelta(days=plant.regrowth_cooldown_days)
+                if now < cooldown_until:
+                    in_cooldown = True
+
+        is_ready = False
+        if plant.category == "herb":
+            is_ready = not in_cooldown
+        elif plant.category in ("vegetable", "fruit"):
+            if plant.status == "harvesting":
+                is_ready = True
+            else:
+                start = _parse_utc_dt(plant.expected_harvest_start)
+                if start is not None:
+                    end = _parse_utc_dt(plant.expected_harvest_end)
+                    if end is not None:
+                        if start <= now <= end:
+                            is_ready = True
+                    elif now >= start:
+                        is_ready = True
+                if not is_ready and plant.last_harvested_at:
+                    harvested_dt = _parse_utc_dt(plant.last_harvested_at)
+                    if harvested_dt is not None and now - harvested_dt <= timedelta(days=14):
+                        is_ready = True
+
+        if is_ready:
+            flavor_profile = flavor_health.parse_json_list(species.get("flavor_profile_json"))
+            culinary_uses = flavor_health.parse_json_list(species.get("culinary_uses_json"))
+
+            crop_family = species.get("crop_family")
+            nutrient_highlights = flavor_health.get_nutrient_highlights(plant.species_ref, crop_family)
+
+            recent_harvests = session.exec(
+                select(HarvestLog)
+                .where(HarvestLog.plant_id == plant.id)
+                .order_by(HarvestLog.harvested_at.desc())
+                .limit(10)
+            ).all()
+
+            taste_rating_avg = flavor_health.get_family_taste_rating_avg([
+                {"taste_rating": h.taste_rating} for h in recent_harvests if h.taste_rating
+            ])
+
+            ready.append({
+                "plant_id": plant.id,
+                "nickname": plant.nickname,
+                "common_name": species.get("common_name") or plant.species_ref,
+                "category": plant.category,
+                "species_ref": plant.species_ref,
+                "culinary_aliases": culinary_aliases,
+                "flavor_profile": flavor_profile,
+                "culinary_uses": culinary_uses,
+                "nutrient_highlights": nutrient_highlights,
+                "taste_rating_avg": taste_rating_avg,
+                "harvest_count": len(recent_harvests),
+                "in_cooldown": in_cooldown,
+                "cooldown_until": cooldown_until.isoformat() if cooldown_until else None,
+                "pinching_bolting_notes": species.get("pinching_bolting_notes"),
+                "herb_preservation_tips": species.get("herb_preservation_tips"),
+            })
+
+    return {"count": len(ready), "ready": ready}
+
+
+@app.get("/flavor/meal-plan-feedback")
+def flavor_meal_plan_feedback(
+    request: Request,
+    session: Session = Depends(get_session),
+):
+    """Get seed planning feedback based on meal plan usage.
+
+    Analyzes garden plans and harvest history to suggest what to plant
+    next season based on what the family actually cooks.
+    """
+    _user(request)
+
+    plans = session.exec(
+        select(GardenPlan).where(GardenPlan.status == "active")
+    ).all()
+
+    from datetime import UTC, datetime, timedelta
+
+    cutoff = datetime.now(UTC) - timedelta(days=180)
+    harvest_logs = session.exec(
+        select(HarvestLog)
+        .where(HarvestLog.harvested_at >= cutoff.isoformat())
+        .order_by(HarvestLog.harvested_at.desc())
+    ).all()
+
+    plant_ids = {h.plant_id for h in harvest_logs}
+    plant_refs = {
+        pid: p.species_ref
+        for pid in plant_ids
+        if (p := session.get(Plant, pid)) is not None
+    }
+    harvest_data = [
+        {
+            "id": h.id,
+            "plant_id": h.plant_id,
+            "species_ref": plant_refs.get(h.plant_id),
+            "quantity": h.quantity,
+            "unit": h.unit,
+            "taste_rating": h.taste_rating,
+            "flavor_notes": h.flavor_notes,
+        }
+        for h in harvest_logs
+    ]
+
+    top_cultivars = flavor_health.get_most_liked_cultivars(harvest_data)
+    ps = _seed()
+
+    seed_suggestions = []
+    for cultivar in top_cultivars[:5]:
+        species = ps.get(cultivar["species_ref"])
+        if species:
+            seed_suggestions.append({
+                "species_ref": cultivar["species_ref"],
+                "common_name": species.get("common_name"),
+                "crop_family": species.get("crop_family"),
+                "avg_rating": cultivar["avg_rating"],
+                "harvest_count": cultivar["harvest_count"],
+                "reason": f"Family rated {cultivar['avg_rating']}/5 over {cultivar['harvest_count']} harvests",
+                "flavor_profile": flavor_health.parse_json_list(species.get("flavor_profile_json")),
+                "culinary_uses": flavor_health.parse_json_list(species.get("culinary_uses_json")),
+                "days_to_maturity": species.get("days_to_maturity"),
+                "usda_zone_min": species.get("usda_zone_min"),
+                "usda_zone_max": species.get("usda_zone_max"),
+            })
+
+    planned_crops = set()
+    for plan in plans:
+        cells = session.exec(select(PlanCell).where(PlanCell.plan_id == plan.id)).all()
+        for cell in cells:
+            if cell.species_ref:
+                planned_crops.add(cell.species_ref)
+
+    for species_ref in planned_crops:
+        species = ps.get(species_ref)
+        if species and not any(s["species_ref"] == species_ref for s in seed_suggestions):
+            seed_suggestions.append({
+                "species_ref": species_ref,
+                "common_name": species.get("common_name"),
+                "crop_family": species.get("crop_family"),
+                "reason": "In active garden plan",
+                "flavor_profile": flavor_health.parse_json_list(species.get("flavor_profile_json")),
+                "culinary_uses": flavor_health.parse_json_list(species.get("culinary_uses_json")),
+                "days_to_maturity": species.get("days_to_maturity"),
+                "usda_zone_min": species.get("usda_zone_min"),
+                "usda_zone_max": species.get("usda_zone_max"),
+            })
+
+    return {
+        "top_rated_cultivars": top_cultivars[:10],
+        "seed_suggestions": seed_suggestions[:15],
+        "active_plans_count": len(plans),
+        "recent_harvests_count": len(harvest_data),
+    }
+
+
+@app.get("/flavor/nutrient-mapping")
+def flavor_nutrient_mapping(
+    request: Request,
+    session: Session = Depends(get_session),
+):
+    """Map garden crops to nutrient contributions using FDC seed data.
+
+    Returns nutrient analysis for recent harvests and planned crops.
+    """
+    _user(request)
+
+    from datetime import UTC, datetime, timedelta
+
+    cutoff = datetime.now(UTC) - timedelta(days=90)
+    harvest_logs = session.exec(
+        select(HarvestLog)
+        .where(HarvestLog.harvested_at >= cutoff.isoformat())
+        .order_by(HarvestLog.harvested_at.desc())
+    ).all()
+
+    plant_ids = {h.plant_id for h in harvest_logs}
+    plant_refs = {
+        pid: p.species_ref
+        for pid in plant_ids
+        if (p := session.get(Plant, pid)) is not None
+    }
+    harvest_data = [
+        {
+            "id": h.id,
+            "plant_id": h.plant_id,
+            "species_ref": plant_refs.get(h.plant_id),
+            "quantity": h.quantity,
+            "unit": h.unit,
+        }
+        for h in harvest_logs
+    ]
+
+    ps = _seed()
+    from services.health.food_seed import FoodSeed
+
+    fdc_path = os.getenv("FDC_SEED_PATH") or "/data/fdc-seed.db"
+    fs = FoodSeed(fdc_path)
+
+    nutrient_mapping = flavor_health.map_harvest_to_nutrients(harvest_data, ps, fs if fs.present else None)
+
+    total_nutrients: dict[str, float] = {}
+    for item in nutrient_mapping:
+        for nutrient, value in item.get("fdc_nutrients", {}).items():
+            total_nutrients[nutrient] = total_nutrients.get(nutrient, 0.0) + value
+
+    return {
+        "period_days": 90,
+        "harvest_count": len(harvest_data),
+        "harvest_nutrients": nutrient_mapping,
+        "total_nutrients": {k: round(v, 1) for k, v in total_nutrients.items()},
+        "top_nutrient_sources": sorted(
+            [{"species_ref": n["species_ref"], "common_name": n["common_name"], "nutrients": n["fdc_nutrients"]}
+             for n in nutrient_mapping if n["fdc_nutrients"]],
+            key=lambda x: sum(x["nutrients"].values()) if x["nutrients"] else 0,
+            reverse=True,
+        )[:10],
+    }
 
 
 # --------------------------------------------------------------------------- care rules (admin+)
