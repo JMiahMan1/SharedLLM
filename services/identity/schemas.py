@@ -620,6 +620,56 @@ class RavenMissionUpdate(BaseModel):
     last_llm_reply: str | None = None
     artifacts: str | None = None
 
+
+class MailAccountCreate(BaseModel):
+    label: str = ""
+    provider: str = "generic_imap"
+    from_address: str = ""
+    imap_host: str
+    imap_port: int = 993
+    imap_tls: bool = True
+    imap_user: str
+    imap_pass: str
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_tls: bool = False
+    smtp_user: str = ""
+    smtp_pass: str = ""
+
+
+class MailAccountUpdate(BaseModel):
+    label: str | None = None
+    from_address: str | None = None
+    imap_host: str | None = None
+    imap_port: int | None = None
+    imap_tls: bool | None = None
+    imap_user: str | None = None
+    imap_pass: str | None = None
+    smtp_host: str | None = None
+    smtp_port: int | None = None
+    smtp_tls: bool | None = None
+    smtp_user: str | None = None
+    smtp_pass: str | None = None
+
+
+class MailAccountRead(BaseModel):
+    id: int
+    username: str
+    label: str = ""
+    provider: str = "generic_imap"
+    from_address: str = ""
+    imap_host: str = ""
+    imap_port: int = 993
+    imap_tls: bool = True
+    imap_user: str = ""
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_tls: bool = False
+    smtp_user: str = ""
+    has_imap_pass: bool = False
+    has_smtp_pass: bool = False
+    created_at: str = ""
+
 class RavenMissionRead(BaseModel):
     id: int
     slug: str | None = None

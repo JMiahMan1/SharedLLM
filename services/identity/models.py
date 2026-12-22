@@ -345,6 +345,32 @@ class UserWorkspaceSession(SQLModel, table=True):  # type: ignore
     updated_at: str = Field(default="")
 
 
+
+class UserMailAccount(SQLModel, table=True):  # type: ignore
+    """A per-user external mail account (generic IMAP/SMTP) linked to Jarvis Identity.
+
+    Credentials are encrypted at rest. The built-in MailCow mailbox remains on
+    the User row for backward compatibility; rows here are additional accounts.
+    """
+    __table_args__ = {"extend_existing": True}
+    id: int | None = Field(default=None, primary_key=True)
+    username: str = Field(index=True)
+    label: str = Field(default="")
+    provider: str = Field(default="generic_imap")  # generic_imap | mailcow
+    from_address: str = Field(default="")
+    imap_host: str = Field(default="")
+    imap_port: int = Field(default=993)
+    imap_tls: bool = Field(default=True)
+    imap_user: str = Field(default="")
+    imap_pass_enc: str | None = Field(default=None)
+    smtp_host: str = Field(default="")
+    smtp_port: int = Field(default=587)
+    smtp_tls: bool = Field(default=False)
+    smtp_user: str = Field(default="")
+    smtp_pass_enc: str | None = Field(default=None)
+    created_at: str = Field(default_factory=lambda: datetime.now(UTC).isoformat())
+
+
 class UserThemeSetting(SQLModel, table=True):  # type: ignore
     """Per-user website + widget theme preference.
 

@@ -3,16 +3,20 @@ import { apiClient } from '../services/api';
 /**
  * The Mail page's data: the caller's own mailbox through the gateway's
  * /api/mail routes (services/gateway/mail_routes.py over services/mail).
- *
- * Nothing here names a server, a person or an address: the gateway resolves the
- * signed-in user and the mail service resolves their linked mailbox. Every
- * address is whatever Identity has linked.
  */
 
 export interface MailAccount {
   linked: boolean;
   address: string | null;
   provider: string | null;
+  account_id?: string | null;
+}
+
+export interface MailAccountSummary {
+  id: string;
+  label: string;
+  provider: string;
+  from_address: string;
 }
 
 export interface MailFolder {
@@ -71,30 +75,102 @@ export interface MailConnectionTest {
   smtp: { configured: boolean; ok: boolean | null; error: string | null };
 }
 
-export async function getMailAccount(): Promise<MailAccount> {
-  return (await apiClient.get('/api/mail/account')).data;
+export interface MailComposePayload {
+  from_address?: string;
+  to: string[] | string;
+  cc?: string[] | string;
+  bcc?: string[] | string;
+  subject: string;
+  body_text: string;
+  body_html?: string;
+  in_reply_to?: string;
+  references?: string;
 }
 
-export async function getMailFolders(): Promise<MailFolder[]> {
-  return (await apiClient.get('/api/mail/folders')).data?.folders ?? [];
+export interface MailAccountConfigInput {
+  label: string;
+  provider?: string;
+  from_address?: string;
+  imap_host: string;
+  imap_port: number;
+  imap_tls: boolean;
+  imap_user: string;
+  imap_pass?: string;
+  smtp_host?: string;
+  smtp_port?: number;
+  smtp_tls?: boolean;
+  smtp_user?: string;
+  smtp_pass?: string;
 }
 
-export async function getMailMessages(folder: string, page: number, pageSize: number): Promise<MailMessagesPage> {
+function accountParams(accountId?: string | null): Record<string, string> {
+  return accountId ? { account_id: accountId } : {};
+}
+
+export async function getMailAccounts(): Promise<MailAccountSummary[]> {
+  return (await apiClient.get('/api/mail/accounts')).data?.accounts ?? [];
+}
+
+export async function createMailAccount(payload: MailAccountConfigInput): Promise<MailAccountSummary> {
+  return (await apiClient.post('/api/mail/accounts', payload)).data;
+}
+
+export async function updateMailAccount(id: string | number, payload: Partial<MailAccountConfigInput>): Promise<MailAccountSummary> {
+  return (await apiClient.patch(`/api/mail/accounts/${encodeURIComponent(String(id))}`, payload)).data;
+}
+
+export async function deleteMailAccount(id: string | number): Promise<void> {
+  await apiClient.delete(`/api/mail/accounts/${encodeURIComponent(String(id))}`);
+}
+
+export async function getMailAccount(accountId?: string | null): Promise<MailAccount> {
+  return (await apiClient.get('/api/mail/account', { params: accountParams(accountId) })).data;
+}
+
+export async function getMailFolders(accountId?: string | null): Promise<MailFolder[]> {
+  return (await apiClient.get('/api/mail/folders', { params: accountParams(accountId) })).data?.folders ?? [];
+}
+
+export async function getMailMessages(
+  folder: string,
+  page: number,
+  pageSize: number,
+  accountId?: string | null,
+): Promise<MailMessagesPage> {
   return (
-    await apiClient.get('/api/mail/messages', { params: { folder, page, page_size: pageSize } })
+    await apiClient.get('/api/mail/messages', {
+      params: { folder, page, page_size: pageSize, ...accountParams(accountId) },
+    })
   ).data;
 }
 
-export async function getMailMessage(folder: string, uid: number): Promise<MailMessageDetail> {
-  return (await apiClient.get(`/api/mail/messages/${encodeURIComponent(String(uid))}`, { params: { folder } })).data;
+export async function getMailMessage(folder: string, uid: number, accountId?: string | null): Promise<MailMessageDetail> {
+  return (
+    await apiClient.get(`/api/mail/messages/${encodeURIComponent(String(uid))}`, {
+      params: { folder, ...accountParams(accountId) },
+    })
+  ).data;
 }
 
-export async function searchMail(folder: string, q: string): Promise<MailSearchResult> {
-  return (await apiClient.get('/api/mail/search', { params: { folder, q } })).data;
+export async function searchMail(folder: string, q: string, accountId?: string | null): Promise<MailSearchResult> {
+  return (await apiClient.get('/api/mail/search', { params: { folder, q, ...accountParams(accountId) } })).data;
 }
 
-export async function testMailConnection(): Promise<MailConnectionTest> {
-  return (await apiClient.post('/api/mail/connection/test', {})).data;
+export async function testMailConnection(accountId?: string | null): Promise<MailConnectionTest> {
+  return (await apiClient.post('/api/mail/connection/test', {}, { params: accountParams(accountId) })).data;
+}
+
+export async function sendMail(payload: MailComposePayload, accountId?: string | null): Promise<{ ok: boolean }> {
+  return (await apiClient.post('/api/mail/messages/send', payload, { params: accountParams(accountId) })).data;
+}
+
+export async function saveDraft(payload: MailComposePayload, accountId?: string | null): Promise<{ ok: boolean }> {
+  return (await apiClient.post('/api/mail/drafts', payload, { params: accountParams(accountId) })).data;
+}
+
+export function mailAttachmentUrl(uid: number, index: number, folder: string, accountId?: string | null): string {
+  const params = new URLSearchParams({ folder, ...accountParams(accountId) });
+  return `/api/mail/messages/${encodeURIComponent(String(uid))}/attachments/${encodeURIComponent(String(index))}?${params.toString()}`;
 }
 
 /** What an error from any of the calls above may safely say to the reader. */

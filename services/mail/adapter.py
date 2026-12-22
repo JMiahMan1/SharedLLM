@@ -78,6 +78,7 @@ class MailAccountConfig:
     provider: str
     imap: ImapConfig
     smtp: SmtpConfig | None = None
+    account_id: str = "primary"
 
 
 @dataclass(frozen=True)
@@ -608,6 +609,135 @@ class MailCowImapAdapter:
 
     def _page(self, folder: str, page: int, page_size: int, total: int, rows: list[dict[str, Any]]) -> dict[str, Any]:
         return {"folder": folder, "page": page, "page_size": page_size, "total": total, "messages": rows}
+
+
+
+    def get_attachment(self, folder: str, uid: int, index: int) -> dict[str, Any]:
+        """Return one attachment's bytes and metadata (by walk order index)."""
+        with self._connection() as conn:
+            self._select(conn, folder)
+            status, fetched = conn.uid("FETCH", str(int(uid)), "(BODY.PEEK[])")
+        if status != "OK" or not fetched:
+            raise MailError("The message could not be read")
+        raw: bytes | None = None
+        for item in fetched:
+            if isinstance(item, tuple) and len(item) == 2 and item[1]:
+                raw = item[1]
+                break
+        if raw is None:
+            raise MailError("The message could not be read")
+        msg = email.message_from_bytes(raw)
+        i = 0
+        for part in msg.walk():
+            if part.is_multipart():
+                continue
+            if not _is_attachment(part):
+                continue
+            if i == index:
+                payload = part.get_payload(decode=True) or b""
+                return {
+                    "filename": _decode_header_value(part.get_filename()) or "attachment",
+                    "content_type": part.get_content_type() or "application/octet-stream",
+                    "size": len(payload),
+                    "data": payload,
+                }
+            i += 1
+        raise MailError("The attachment was not found")
+
+    def append_draft(self, folder: str, message_bytes: bytes, flags: str = "\\Draft \\Seen") -> dict[str, Any]:
+        """Append a message (draft or sent copy) to a folder."""
+        with self._connection() as conn:
+            # select not required for APPEND, but ensure folder name is safe
+            if _CONTROL_CHARS_RE.search(folder):
+                raise MailError("The mail folder name is not valid")
+            encoded = _encode_folder_name(folder).replace("\\", "\\\\").replace('"', '\\"')
+            try:
+                status, _data = conn.append(f'"{encoded}"', flags, None, message_bytes)
+            except imaplib.IMAP4.error as err:
+                log.warning("mail IMAP append failed folder=%s: %s", folder, err)
+                raise MailError("The draft could not be saved") from err
+        if status != "OK":
+            raise MailError("The draft could not be saved")
+        return {"ok": True}
+
+
+def build_message(
+    *,
+    from_address: str,
+    to: list[str],
+    cc: list[str] | None = None,
+    bcc: list[str] | None = None,
+    subject: str = "",
+    body_text: str = "",
+    body_html: str = "",
+    attachments: list[dict[str, Any]] | None = None,
+    in_reply_to: str = "",
+    references: str = "",
+) -> bytes:
+    """Build a MIME message. Attachments items: {filename, content_type, data(bytes)}."""
+    from email.message import EmailMessage
+    from email.utils import formatdate, make_msgid
+
+    msg = EmailMessage()
+    msg["From"] = from_address
+    msg["To"] = ", ".join([a for a in to if a])
+    if cc:
+        msg["Cc"] = ", ".join([a for a in cc if a])
+    msg["Subject"] = subject or ""
+    msg["Date"] = formatdate(localtime=True)
+    msg["Message-ID"] = make_msgid(domain=(from_address.split("@")[-1] if "@" in from_address else "localhost"))
+    if in_reply_to:
+        msg["In-Reply-To"] = in_reply_to
+    if references:
+        msg["References"] = references
+    # Body
+    if body_html:
+        # multipart/alternative
+        msg.set_content(body_text or html_to_text(body_html) or "")
+        msg.add_alternative(body_html, subtype="html")
+    else:
+        msg.set_content(body_text or "")
+    # Attachments
+    for att in (attachments or []):
+        data = att.get("data") or b""
+        if isinstance(data, str):
+            data = data.encode("utf-8")
+        filename = str(att.get("filename") or "attachment")
+        ctype = str(att.get("content_type") or "application/octet-stream")
+        maintype, _, subtype = ctype.partition("/")
+        if not subtype:
+            maintype, subtype = "application", "octet-stream"
+        try:
+            msg.add_attachment(data, maintype=maintype, subtype=subtype, filename=filename)
+        except Exception:
+            msg.add_attachment(data, maintype="application", subtype="octet-stream", filename=filename)
+    # Note: BCC recipients are not added as headers (correct) but must be passed to SMTP send
+    return msg.as_bytes()
+
+
+def send_smtp_message(config: SmtpConfig, from_address: str, to: list[str], message_bytes: bytes) -> dict[str, Any]:
+    """Send a message via SMTP. `to` must be a non-empty list of recipients."""
+    if not to:
+        raise MailError("No recipients were provided")
+    try:
+        if config.tls:
+            with smtplib.SMTP_SSL(config.host, config.port, context=ssl.create_default_context(), timeout=_SMTP_TIMEOUT_S) as smtp:
+                smtp.login(config.user, config.password)
+                smtp.sendmail(from_address, to, message_bytes)
+        else:
+            with smtplib.SMTP(config.host, config.port, timeout=_SMTP_TIMEOUT_S) as smtp:
+                smtp.ehlo()
+                if smtp.has_extn("starttls"):
+                    smtp.starttls(context=ssl.create_default_context())
+                    smtp.ehlo()
+                smtp.login(config.user, config.password)
+                smtp.sendmail(from_address, to, message_bytes)
+    except MailError:
+        raise
+    except Exception as err:
+        log.warning("mail SMTP send failed host=%s: %s", config.host, err)
+        raise MailError("The message could not be sent") from err
+    return {"ok": True}
 
 
 def test_smtp_connection(config: SmtpConfig) -> dict[str, Any]:

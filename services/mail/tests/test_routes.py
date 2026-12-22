@@ -50,7 +50,10 @@ def test_account_reports_a_linked_mailbox(owner_client, fake_adapter):
 def test_account_reports_no_mailbox_linked(owner_client, unlinked):
     resp = owner_client.get("/account")
     assert resp.status_code == 200
-    assert resp.json() == {"linked": False, "address": None, "provider": None}
+    body = resp.json()
+    assert body["linked"] is False
+    assert body["address"] is None
+    assert body["provider"] is None
 
 
 def test_folders_are_owner_scoped(owner_client, fake_adapter):

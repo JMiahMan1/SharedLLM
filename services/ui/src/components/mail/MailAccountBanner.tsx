@@ -10,7 +10,7 @@ import { HEADER_ACTION } from '../ui/PageHeader';
  * page never offers to read anyone else's mail - the gateway only ever sends
  * the signed-in user's own username to the mail service.
  */
-export default function MailAccountBanner({ account }: { account: MailAccount }) {
+export default function MailAccountBanner({ account, accountId = null }: { account: MailAccount; accountId?: string | null }) {
   const [result, setResult] = useState<MailConnectionTest | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -19,7 +19,7 @@ export default function MailAccountBanner({ account }: { account: MailAccount })
     setBusy(true);
     setError('');
     try {
-      setResult(await testMailConnection());
+      setResult(await testMailConnection(accountId));
     } catch (err) {
       setError(mailErrorText(err, 'Could not check the mailbox connection'));
     } finally {

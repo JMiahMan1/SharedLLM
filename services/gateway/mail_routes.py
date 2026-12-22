@@ -1,15 +1,12 @@
-"""Mail client proxy for the Gateway (docs/MAIL_PLATFORM_PLAN.md, Phase 1).
+"""Mail client proxy for the Gateway (docs/MAIL_PLATFORM_PLAN.md).
 
 Every route belongs to the caller's own mailbox. The Gateway resolves the
 authenticated user from their Bearer token and forwards ONLY that username to
 the mail service (``services/mail``, port 8013); admin and role headers are
-deliberately not forwarded, because strict owner-only privacy means a parent or
-admin reading someone else's mail would have to be that person.
+deliberately not forwarded.
 
-Nothing secret reaches a browser: the mail service never returns mail
-passwords, tokens or server addresses, and this proxy additionally drops
-known secret keys from any body and never puts the upstream URL (or an
-exception that might name it) into an error.
+Account configuration (generic IMAP/SMTP) is stored in Identity (encrypted) and
+proxied here for the UI under /api/mail/*.
 """
 from __future__ import annotations
 
@@ -21,7 +18,7 @@ from typing import Any
 import aiohttp
 from fastapi import APIRouter, HTTPException, Request, Response
 
-from services.gateway.config import INTERNAL_SECRET, MAIL_SVC
+from services.gateway.config import IDENTITY_SVC, INTERNAL_SECRET, MAIL_SVC
 
 log = logging.getLogger("gateway.mail_routes")
 
@@ -38,23 +35,23 @@ _SECRET_KEYS = frozenset(
         "credential",
         "credentials",
         "imap_password",
+        "imap_pass",
         "pass",
         "passwd",
         "password",
         "refresh_token",
         "secret",
         "smtp_password",
+        "smtp_pass",
         "token",
         "access_token",
+        "imap_pass_enc",
+        "smtp_pass_enc",
     }
 )
 
-#: What a failed upstream call may say instead of its real error. It never
-#: names a host, port or container: those are the household's private network.
 _UPSTREAM_DOWN = "The mail service did not answer"
 
-#: A URL, an IPv4 address or a host:port inside an upstream detail. Our mail
-#: service writes none of these, so one appearing means the text is not safe.
 _ADDRESSISH = re.compile(
     r"[a-z][a-z0-9+.-]*://\S+"
     r"|\b\d{1,3}(?:\.\d{1,3}){3}\b"
@@ -73,7 +70,6 @@ def _scrub(value: Any) -> Any:
 
 
 def _safe_detail(text: Any) -> str:
-    """An upstream detail a browser may read: short and free of addresses."""
     clean = " ".join(str(text or "").split())
     if not clean or _ADDRESSISH.search(clean):
         return _UPSTREAM_DOWN
@@ -81,23 +77,31 @@ def _safe_detail(text: Any) -> str:
 
 
 def _safe_setting(value: Any) -> str | None:
-    """A setting key worth showing ("mail_imap_port"), or None."""
     setting = str(value or "").strip()
     return setting if re.fullmatch(r"[a-z0-9_]{1,80}", setting) else None
 
 
 async def _verified_user(request: Request) -> str:
-    """The authenticated caller's username; 401 for anyone else.
-
-    The identity is resolved server-side from the Bearer token. A client
-    header is never believed: no X-User-Id from a browser is forwarded.
-    """
     from services.gateway import main as gateway
 
     ident = await gateway._acting_identity(request)
     if not ident:
         raise HTTPException(status_code=401, detail="Authentication required")
     return str(ident["user"])
+
+
+async def _verified_token(request: Request) -> str:
+    token = request.headers.get("Authorization", "")
+    if not token:
+        raise HTTPException(status_code=401, detail="Authentication required")
+    # ensure it resolves
+    await _verified_user(request)
+    return token
+
+
+def _account_id(request: Request) -> str | None:
+    aid = (request.query_params.get("account_id") or "").strip()
+    return aid or None
 
 
 async def _call(
@@ -108,7 +112,6 @@ async def _call(
     params: dict | None = None,
     json: Any = None,
 ) -> Any:
-    """One request to the mail service, as exactly this user."""
     from services.gateway.main import shared_http_client
 
     headers = {"X-Internal-Secret": INTERNAL_SECRET, "X-User-Id": user}
@@ -127,7 +130,6 @@ async def _call(
             except Exception:
                 body = None
     except Exception as err:
-        # Only the type: the exception text can carry the host and port.
         log.warning("mail service unreachable (%s)", type(err).__name__)
         raise HTTPException(status_code=503, detail=_UPSTREAM_DOWN) from None
 
@@ -149,52 +151,182 @@ async def _call(
     )
 
 
+async def _call_identity(method: str, path: str, *, token: str, json: Any = None) -> Any:
+    from services.gateway.main import shared_http_client
+
+    headers = {"Authorization": token}
+    try:
+        async with shared_http_client() as client, client.request(
+            method,
+            f"{IDENTITY_SVC.rstrip('/')}{path}",
+            json=json,
+            headers=headers,
+            timeout=_TIMEOUT,
+        ) as resp:
+            status = resp.status
+            try:
+                body = await resp.json(content_type=None)
+            except Exception:
+                body = None
+    except Exception as err:
+        log.warning("identity unreachable for mail accounts (%s)", type(err).__name__)
+        raise HTTPException(status_code=503, detail="The identity service did not answer") from None
+
+    if 200 <= status < 300:
+        return _scrub(body if body is not None else {})
+
+    detail = "The identity service did not answer as expected"
+    if isinstance(body, dict) and body.get("detail"):
+        detail = str(body.get("detail"))[:300]
+    return Response(
+        content=_json.dumps({"detail": detail}),
+        status_code=status if status >= 400 else 502,
+        media_type="application/json",
+    )
+
+
+@router.get("/accounts")
+async def mail_accounts(request: Request):
+    """List the caller's own mail accounts (MailCow primary + external IMAP/SMTP)."""
+    return await _call("GET", "/accounts", user=await _verified_user(request))
+
+
+@router.post("/accounts")
+async def mail_accounts_create(request: Request):
+    """Create a generic IMAP/SMTP account for the caller (stored encrypted in Identity)."""
+    token = await _verified_token(request)
+    payload = await request.json()
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail="Invalid payload")
+    return await _call_identity("POST", "/api/mail/accounts", token=token, json=payload)
+
+
+@router.patch("/accounts/{account_id}")
+async def mail_accounts_update(account_id: int, request: Request):
+    """Update a generic IMAP/SMTP account for the caller."""
+    token = await _verified_token(request)
+    payload = await request.json()
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail="Invalid payload")
+    return await _call_identity("PATCH", f"/api/mail/accounts/{int(account_id)}", token=token, json=payload)
+
+
+@router.delete("/accounts/{account_id}")
+async def mail_accounts_delete(account_id: int, request: Request):
+    """Delete a generic IMAP/SMTP account for the caller."""
+    token = await _verified_token(request)
+    return await _call_identity("DELETE", f"/api/mail/accounts/{int(account_id)}", token=token)
+
+
 @router.get("/account")
 async def mail_account(request: Request):
     """Whether the caller's own mailbox is linked (address and provider only)."""
-    return await _call("GET", "/account", user=await _verified_user(request))
+    params = {}
+    aid = _account_id(request)
+    if aid:
+        params["account_id"] = aid
+    return await _call("GET", "/account", user=await _verified_user(request), params=params or None)
 
 
 @router.get("/folders")
 async def mail_folders(request: Request):
     """The caller's own folders."""
-    return await _call("GET", "/folders", user=await _verified_user(request))
+    params = {}
+    aid = _account_id(request)
+    if aid:
+        params["account_id"] = aid
+    return await _call("GET", "/folders", user=await _verified_user(request), params=params or None)
 
 
 @router.get("/messages")
-async def mail_messages(request: Request, folder: str = "INBOX", page: int = 1, page_size: int = 25):
+async def mail_messages(request: Request, folder: str = "INBOX", page: int = 1, page_size: int = 25, account_id: str | None = None):
     """One page of the caller's own messages in a folder."""
-    return await _call(
-        "GET",
-        "/messages",
-        user=await _verified_user(request),
-        params={"folder": folder, "page": max(1, page), "page_size": max(1, min(page_size, 50))},
-    )
+    params: dict[str, Any] = {"folder": folder, "page": max(1, page), "page_size": max(1, min(page_size, 50))}
+    if account_id:
+        params["account_id"] = account_id
+    return await _call("GET", "/messages", user=await _verified_user(request), params=params)
 
 
 @router.get("/messages/{uid}")
-async def mail_message(uid: int, request: Request, folder: str = "INBOX"):
+async def mail_message(uid: int, request: Request, folder: str = "INBOX", account_id: str | None = None):
     """One message of the caller's own, with its HTML body already sanitized."""
-    return await _call(
-        "GET",
-        f"/messages/{int(uid)}",
-        user=await _verified_user(request),
-        params={"folder": folder},
-    )
+    params: dict[str, Any] = {"folder": folder}
+    if account_id:
+        params["account_id"] = account_id
+    return await _call("GET", f"/messages/{int(uid)}", user=await _verified_user(request), params=params)
+
+
+@router.get("/messages/{uid}/attachments/{index}")
+async def mail_message_attachment(uid: int, index: int, request: Request, folder: str = "INBOX", account_id: str | None = None):
+    """Download one attachment from a message (owner only)."""
+    from services.gateway.main import shared_http_client
+
+    user = await _verified_user(request)
+    params: dict[str, Any] = {"folder": folder}
+    if account_id:
+        params["account_id"] = account_id
+    headers = {"X-Internal-Secret": INTERNAL_SECRET, "X-User-Id": user}
+    try:
+        async with shared_http_client() as client, client.request(
+            "GET",
+            f"{MAIL_SVC.rstrip('/')}/messages/{int(uid)}/attachments/{int(index)}",
+            params=params,
+            headers=headers,
+            timeout=_TIMEOUT,
+        ) as resp:
+            status = resp.status
+            content = await resp.read()
+            content_type = resp.headers.get("content-type", "application/octet-stream")
+            disposition = resp.headers.get("content-disposition", "attachment")
+    except Exception as err:
+        log.warning("mail attachment unreachable (%s)", type(err).__name__)
+        raise HTTPException(status_code=503, detail=_UPSTREAM_DOWN) from None
+    if status >= 400:
+        # try to parse json error
+        detail = _UPSTREAM_DOWN
+        try:
+            body = _json.loads(content.decode("utf-8", "ignore"))
+            if isinstance(body, dict) and body.get("detail"):
+                detail = _safe_detail(body.get("detail"))
+        except Exception:
+            pass
+        return Response(content=_json.dumps({"detail": detail}), status_code=status, media_type="application/json")
+    # Never serve html inline
+    safe_type = content_type if "html" not in content_type.lower() else "text/plain"
+    return Response(content=content, media_type=safe_type, headers={"Content-Disposition": disposition})
 
 
 @router.get("/search")
-async def mail_search(request: Request, q: str, folder: str = "INBOX"):
+async def mail_search(request: Request, q: str, folder: str = "INBOX", account_id: str | None = None):
     """Search the caller's own folder."""
-    return await _call(
-        "GET",
-        "/search",
-        user=await _verified_user(request),
-        params={"q": q, "folder": folder},
-    )
+    params: dict[str, Any] = {"q": q, "folder": folder}
+    if account_id:
+        params["account_id"] = account_id
+    return await _call("GET", "/search", user=await _verified_user(request), params=params)
+
+
+@router.post("/messages/send")
+async def mail_send(request: Request, account_id: str | None = None):
+    """Send a message from the caller's own account."""
+    payload = await request.json()
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail="Invalid payload")
+    params = {"account_id": account_id} if account_id else None
+    return await _call("POST", "/messages/send", user=await _verified_user(request), params=params, json=payload)
+
+
+@router.post("/drafts")
+async def mail_draft(request: Request, account_id: str | None = None):
+    """Save a draft to the caller's own account."""
+    payload = await request.json()
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail="Invalid payload")
+    params = {"account_id": account_id} if account_id else None
+    return await _call("POST", "/drafts", user=await _verified_user(request), params=params, json=payload)
 
 
 @router.post("/connection/test")
-async def mail_connection_test(request: Request):
+async def mail_connection_test(request: Request, account_id: str | None = None):
     """Can the caller's own linked mailbox be reached right now?"""
-    return await _call("POST", "/connection/test", user=await _verified_user(request))
+    params = {"account_id": account_id} if account_id else None
+    return await _call("POST", "/connection/test", user=await _verified_user(request), params=params)
