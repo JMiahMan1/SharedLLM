@@ -209,6 +209,79 @@ def _serialize_reactions(session: Session, message_id: str) -> list[dict[str, An
     return list(grouped.values())
 
 
+def _like_pattern(query: str) -> str:
+    """Build a LIKE pattern for a literal user query (wildcards escaped)."""
+    escaped = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{escaped}%"
+
+
+def _searchable_room_ids(session: Session, username: str) -> list[str]:
+    """Non-archived room ids the user is an active member of (search must never cross this)."""
+    stmt = (
+        select(RoomMember.room_id)
+        .join(Room, Room.id == RoomMember.room_id)
+        .where(
+            RoomMember.username == username,
+            col(RoomMember.removed_at).is_(None),
+            col(Room.archived_at).is_(None),
+        )
+    )
+    return list(session.exec(stmt).all())
+
+
+def _search_messages(
+    session: Session,
+    *,
+    username: str,
+    query: str,
+    room_id: str | None = None,
+    limit: int = 25,
+) -> dict[str, Any]:
+    """Search non-deleted message bodies in rooms the caller belongs to."""
+    q = (query or "").strip()
+    if not q:
+        raise HTTPException(status_code=400, detail="Search query is required")
+
+    room_ids = _searchable_room_ids(session, username)
+    if room_id is not None:
+        _room_or_404(session, room_id)
+        _require_member(session, room_id, username)
+        room_ids = [room_id]
+    if not room_ids:
+        return {"query": q, "results": [], "count": 0}
+
+    pattern = _like_pattern(q)
+    stmt = (
+        select(Message)
+        .where(
+            Message.room_id.in_(room_ids),
+            col(Message.deleted_at).is_(None),
+            col(Message.body).like(pattern, escape="\\"),
+        )
+        .order_by(col(Message.created_at).desc(), col(Message.id).desc())
+        .limit(limit)
+    )
+    rows = list(session.exec(stmt).all())
+
+    room_names: dict[str, str] = {}
+    for rid in {m.room_id for m in rows}:
+        room = session.get(Room, rid)
+        room_names[rid] = (room.name if room else "") or ""
+
+    return {
+        "query": q,
+        "count": len(rows),
+        "results": [
+            {
+                "room_id": m.room_id,
+                "room_name": room_names.get(m.room_id, ""),
+                "message": _serialize_message(m, session=session),
+            }
+            for m in rows
+        ],
+    }
+
+
 def _serialize_message(msg: Message | None, *, session: Session | None = None) -> dict[str, Any] | None:
     if not msg:
         return None
@@ -384,7 +457,7 @@ def info():
         "version": "0.1.0",
         "phase": "phase-1-foundation",
         "features": [
-            "rooms", "members", "messages", "reactions", "read_markers", "polls", "websocket",
+            "rooms", "members", "messages", "search", "reactions", "read_markers", "polls", "websocket",
         ],
     }
 
@@ -755,6 +828,29 @@ async def delete_message(
     out = _serialize_message(msg, session=session)
     await hub.broadcast(room_id, {"type": "message.deleted", "room_id": room_id, "message": out})
     return {"status": "ok", "message": out}
+
+
+@app.get("/rooms/{room_id}/search", dependencies=[Depends(require_internal_secret)])
+def search_room_messages(
+    room_id: str,
+    session: Session = Depends(get_session),
+    x_user_id: str = Header(default=""),
+    q: str = Query(default=""),
+    limit: int = Query(default=25, ge=1, le=200),
+):
+    user = _require_user(x_user_id)
+    return _search_messages(session, username=user, query=q, room_id=room_id, limit=limit)
+
+
+@app.get("/search", dependencies=[Depends(require_internal_secret)])
+def search_messages(
+    session: Session = Depends(get_session),
+    x_user_id: str = Header(default=""),
+    q: str = Query(default=""),
+    limit: int = Query(default=25, ge=1, le=200),
+):
+    user = _require_user(x_user_id)
+    return _search_messages(session, username=user, query=q, limit=limit)
 
 
 @app.post("/rooms/{room_id}/messages/{message_id}/reactions", dependencies=[Depends(require_internal_secret)])
