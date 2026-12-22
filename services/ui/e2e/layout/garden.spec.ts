@@ -467,6 +467,134 @@ async function openGarden(page: Page, path = '/garden'): Promise<Run> {
         crops: [{ species_ref: 'tomato_roma', common_name: 'Roma Tomato', raw_lbs_needed: 120, plant_count: 12, sqft: 12 }],
       });
     }
+    // Phase 9: preservation tools endpoints
+    if (p === '/api/garden/preservation/canning/altitude-adjusted' && method === 'POST') {
+      return json({
+        method: 'water_bath_canning',
+        food: 'tomato',
+        altitude_ft: 2000,
+        base_processing_min: 30,
+        adjusted_processing_min: 31.0,
+        acidification_needed: true,
+        acid_type: 'bottled lemon juice',
+        acid_amount: '1 tbsp per pint, 2 tbsp per quart',
+      });
+    }
+    if (p === '/api/garden/preservation/canning/acidification' && method === 'POST') {
+      return json({
+        method: 'water_bath_canning',
+        food: 'zucchini',
+        altitude_ft: 0,
+        base_processing_min: 0,
+        adjusted_processing_min: 0,
+        acidification_needed: true,
+        acid_type: 'bottled lemon juice or citric acid',
+        acid_amount: '4.0 tbsp total for 4.0 qt',
+      });
+    }
+    if (p === '/api/garden/preservation/canning/checklist' && method === 'POST') {
+      return json({
+        method: 'water_bath_canning',
+        food: 'tomato',
+        altitude_ft: 0,
+        steps: [
+          { step_number: 1, instruction: 'Wash and prepare jars: sterilize in boiling water for 10 minutes.', timer_minutes: 10, reminder_24h: false },
+          { step_number: 2, instruction: 'Prepare food: wash, peel, chop as recipe requires.', timer_minutes: null, reminder_24h: false },
+          { step_number: 3, instruction: 'Prepare filling: heat food to recommended temperature.', timer_minutes: 15, reminder_24h: false },
+          { step_number: 4, instruction: 'Fill jars, leaving 0.5 inch headspace.', timer_minutes: null, reminder_24h: false },
+          { step_number: 5, instruction: 'Add acid if required (see acidification calculator).', timer_minutes: null, reminder_24h: false },
+          { step_number: 6, instruction: 'Wipe rims, apply lids and bands (finger-tight).', timer_minutes: null, reminder_24h: false },
+          { step_number: 7, instruction: 'Process in water_bath_canning at 0 ft altitude for 30 min (adjusted: 30 min).', timer_minutes: 30, reminder_24h: false },
+          { step_number: 8, instruction: 'Remove jars, cool undisturbed for 12-24 hours.', timer_minutes: 1440, reminder_24h: true },
+          { step_number: 9, instruction: 'Check seals: press center of lid - should not flex. Store properly.', timer_minutes: null, reminder_24h: false },
+        ],
+        seal_check_date: '2026-11-22T00:00:00.000Z',
+      });
+    }
+    if (p === '/api/garden/preservation/tincture' && method === 'POST') {
+      return json({
+        herb: 'echinacea',
+        herb_form: 'dried',
+        herb_weight_oz: 2.0,
+        alcohol_type: 'vodka',
+        alcohol_volume_fl_oz: 10.0,
+        ratio_label: '1:5 (dried)',
+      });
+    }
+    if (p === '/api/garden/preservation/oxymel' && method === 'POST') {
+      return json({
+        herb: 'elderflower',
+        honey_fl_oz: 8.0,
+        vinegar_fl_oz: 8.0,
+      });
+    }
+    if (p === '/api/garden/preservation/glycerite' && method === 'POST') {
+      return json({
+        herb: 'chamomile',
+        herb_weight_oz: 2.0,
+        glycerin_fl_oz: 2.0,
+        water_fl_oz: 8.0,
+      });
+    }
+    if (p === '/api/garden/preservation/infused-oil' && method === 'POST') {
+      return json({
+        herb: 'rosemary',
+        herb_weight_oz: 2.0,
+        oil_fl_oz: 2.0,
+      });
+    }
+    if (p === '/api/garden/preservation/salve' && method === 'POST') {
+      return json({
+        oil_fl_oz: 8.0,
+        beeswax_oz: 2.0,
+        essential_oils_fl_oz: 0.4,
+      });
+    }
+    if (p === '/api/garden/preservation/maceration' && method === 'POST') {
+      return json({
+        start_date: '2026-11-20',
+        end_date: '2026-12-04',
+        days: 14,
+        shake_reminders: ['2026-11-23', '2026-11-27', '2026-11-30'],
+        strain_date: '2026-12-04',
+      });
+    }
+    if (p === '/api/garden/preservation/brine' && method === 'POST') {
+      return json({
+        vegetable: 'cucumber',
+        vegetable_weight_lbs: 5.0,
+        brine_strength: 'medium',
+        salt_oz: 20.0,
+        water_cups: 80.0,
+        salt_water_ratio: '2.5% (medium)',
+      });
+    }
+    if (p === '/api/garden/preservation/dehydration' && method === 'POST') {
+      return json({
+        food_type: 'herbs',
+        temp_min_f: 95,
+        temp_max_f: 115,
+        time_hours: 4.0,
+        condition: 'Dry at 95-115°F until brittle or leathery',
+      });
+    }
+    if (p === '/api/garden/preservation/root-cellar' && method === 'POST') {
+      return json({
+        crop: 'potatoes',
+        temp_min_f: 31,
+        temp_max_f: 40,
+        humidity_min_pct: 85,
+        humidity_max_pct: 95,
+        storage_days: 180,
+      });
+    }
+    if (p === '/api/garden/preservation/supplies') {
+      return json([
+        { category: 'Jars & lids', category_key: 'jars_and_lids', match_keywords: ['jar', 'lid'] },
+        { category: 'Acid & safety', category_key: 'acid_and_safety', match_keywords: ['lemon', 'citric', 'acid'] },
+        { category: 'Freezer', category_key: 'freezer', match_keywords: ['freezer', 'bag'] },
+      ]);
+    }
     if (p === '/api/garden/plans') return json({ count: 1, plans: [SAMPLE_PLAN] });
     if (p === '/api/garden/plans/plan-2027/beds/loc-bed-north/cells') {
       return json({

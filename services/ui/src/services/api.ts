@@ -3908,6 +3908,72 @@ export const api = {
     return resp.data;
   },
 
+  // --- Preservation Tools (Phase 9) ----
+  async gardenCanningAltitudeAdjusted(body: CanningAltitudeAdjustedIn): Promise<CanningAltitudeAdjustedResult> {
+    const resp = await apiClient.post('/api/garden/preservation/canning/altitude-adjusted', body);
+    return resp.data;
+  },
+
+  async gardenCanningAcidification(body: CanningAcidificationIn): Promise<CanningAcidificationResult> {
+    const resp = await apiClient.post('/api/garden/preservation/canning/acidification', body);
+    return resp.data;
+  },
+
+  async gardenCanningChecklist(body: CanningChecklistIn): Promise<CanningChecklistResult> {
+    const resp = await apiClient.post('/api/garden/preservation/canning/checklist', body);
+    return resp.data;
+  },
+
+  async gardenTinctureRatio(body: TinctureRatioIn): Promise<TinctureRatioResult> {
+    const resp = await apiClient.post('/api/garden/preservation/tincture', body);
+    return resp.data;
+  },
+
+  async gardenOxymelRatio(body: OxymelRatioIn): Promise<OxymelRatioResult> {
+    const resp = await apiClient.post('/api/garden/preservation/oxymel', body);
+    return resp.data;
+  },
+
+  async gardenGlyceriteRatio(body: GlyceriteRatioIn): Promise<GlyceriteRatioResult> {
+    const resp = await apiClient.post('/api/garden/preservation/glycerite', body);
+    return resp.data;
+  },
+
+  async gardenInfusedOilRatio(body: InfusedOilRatioIn): Promise<InfusedOilRatioResult> {
+    const resp = await apiClient.post('/api/garden/preservation/infused-oil', body);
+    return resp.data;
+  },
+
+  async gardenSalveRatio(body: SalveRatioIn): Promise<SalveRatioResult> {
+    const resp = await apiClient.post('/api/garden/preservation/salve', body);
+    return resp.data;
+  },
+
+  async gardenMacerationCountdown(body: MacerationCountdownIn): Promise<MacerationCountdownResult> {
+    const resp = await apiClient.post('/api/garden/preservation/maceration', body);
+    return resp.data;
+  },
+
+  async gardenBrineCalculator(body: BrineCalculatorIn): Promise<BrineCalculatorResult> {
+    const resp = await apiClient.post('/api/garden/preservation/brine', body);
+    return resp.data;
+  },
+
+  async gardenDehydrationGuide(body: DehydrationGuideIn): Promise<DehydrationGuideResult> {
+    const resp = await apiClient.post('/api/garden/preservation/dehydration', body);
+    return resp.data;
+  },
+
+  async gardenRootCellarGuide(body: RootCellarGuideIn): Promise<RootCellarGuideResult> {
+    const resp = await apiClient.post('/api/garden/preservation/root-cellar', body);
+    return resp.data;
+  },
+
+  async gardenPreservationSupplies(): Promise<PreservationSupply[]> {
+    const resp = await apiClient.get('/api/garden/preservation/supplies');
+    return resp.data;
+  },
+
   async gardenListPantryBatches(params?: { goal_id?: string | null; include_empty?: boolean }): Promise<PantryViewResponse> {
     const resp = await apiClient.get('/api/garden/pantry-batches', { params });
     return resp.data;
