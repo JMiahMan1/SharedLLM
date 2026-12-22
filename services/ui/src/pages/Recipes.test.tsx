@@ -27,6 +27,7 @@ vi.mock('../services/api', async (importOriginal) => {
       cookbookSuggestions: vi.fn(),
       cookbookResolve: vi.fn(),
       cookbookPersonal: vi.fn(),
+      cookbookWeekSuggestions: vi.fn(),
       cookbookAdopt: vi.fn(),
       rateRecipe: vi.fn(),
       recipeMade: vi.fn(),
@@ -129,6 +130,7 @@ beforeEach(() => {
   m.cookbookSave.mockResolvedValue(ok('saved', { path: CHILI.path }));
   m.cookbookSuggestions.mockResolvedValue([]);
   m.cookbookPersonal.mockResolvedValue([]);
+  m.cookbookWeekSuggestions.mockResolvedValue([]);
   m.recipeSources.mockResolvedValue([]);
   m.readNote.mockImplementation(async (title: string) =>
     title === 'Meal plan' ? ({ status: 'SUCCESS', message: PLAN, service: 'note_read' }) : ({ status: 'FAILURE', message: 'not found', service: 'note_read' }),
@@ -338,6 +340,30 @@ describe('adding a recipe', () => {
     fireEvent.click(screen.getByRole('button', { name: /save recipe/i }));
     await waitFor(() => expect(m.cookbookSave).toHaveBeenCalledWith(expect.objectContaining({ title: 'Soup', path: undefined })));
     expect(m.cookbookSave.mock.calls[0][0].content).toContain('- [ ] bones');
+  });
+});
+
+describe('weekly meal suggestions', () => {
+  it('shows weekly suggestions and plans one into a chosen day', async () => {
+    m.cookbookWeekSuggestions.mockResolvedValue([
+      { title: 'Chicken Chili', path: CHILI.path, calories: 350, protein_g: 25, carbs_g: 30, fat_g: 12, meal_type: 'Lighter option' },
+    ]);
+    renderAt();
+    fireEvent.click(await screen.findByTestId('recipe-weekly-suggestions-toggle'));
+    const panel = await screen.findByTestId('recipe-weekly-suggestions');
+    expect(panel).toHaveTextContent('Chicken Chili');
+    expect(panel).toHaveTextContent('350 kcal');
+    fireEvent.click(screen.getByTestId('recipe-weekly-plan-0'));
+    fireEvent.click(screen.getByTestId('recipe-weekly-plan-day-0-Wed'));
+    await waitFor(() =>
+      expect(m.writeNote).toHaveBeenCalledWith(expect.objectContaining({ title: 'Meal plan', content: expect.stringContaining('Wed · Chicken Chili') })),
+    );
+  });
+
+  it('keeps the week panel toggleable without suggestions', async () => {
+    renderAt();
+    await screen.findByTestId(`recipe-tile-${CHILI.path}`);
+    expect(screen.queryByTestId('recipe-weekly-suggestions-toggle')).toBeNull();
   });
 });
 

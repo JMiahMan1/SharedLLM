@@ -7,7 +7,7 @@ import { api } from '../services/api';
 import { errorText } from '../lib/errorText';
 import { isKidMode } from '../lib/healthSwitches';
 import type { CookbookRecipe, ExecutionResponse, RecipeMatch, RecipeDraftResponse } from '../types/api';
-import type { PlanDay } from '../lib/mealPlan';
+import { PLAN_DAYS, type PlanDay } from '../lib/mealPlan';
 import SendAsSelector from '../components/chat/SendAsSelector';
 import { useSendAsPref } from '../components/chat/sendAsPref';
 import ShareToChatSheet from '../components/bible/ShareToChatSheet';
@@ -65,6 +65,7 @@ export default function Recipes() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [suggestionsOpen, setSuggestionsOpen] = useState(false);
   const [weeklySuggestionsOpen, setWeeklySuggestionsOpen] = useState(false);
+  const [planningFor, setPlanningFor] = useState<number | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
   const { data: me } = useQuery({ queryKey: ['me'], queryFn: () => api.getMe(), staleTime: 300_000 });
@@ -427,23 +428,23 @@ export default function Recipes() {
             />
           )}
           {weekSuggestions.length > 0 && (
-            <div
+            <button
+              type="button"
               onClick={() => setWeeklySuggestionsOpen((open) => !open)}
               className={`glass-button min-h-11 px-3 text-xs ${weeklySuggestionsOpen ? 'ring-1 ring-amber-400/60' : ''}`}
-              role="button"
               aria-pressed={weeklySuggestionsOpen}
               aria-label="View weekly meal suggestions"
               data-testid="recipe-weekly-suggestions-toggle"
             >
-              <Loader2 size={14} className="mr-1" /> {weekSuggestions.length} weekly suggestion(s)
-            </div>
+              <CalendarDays size={14} className="mr-1" /> {weekSuggestions.length} weekly suggestion(s)
+            </button>
           )}
           {weeklySuggestionsOpen && weekSuggestions.length > 0 && (
             <div className="glass-panel space-y-3 rounded-3xl border border-white/5 p-4" data-testid="recipe-weekly-suggestions">
               <h2 className="text-sm font-semibold text-slate-200">Weekly meal suggestions</h2>
               <p className="text-xs text-slate-400">Suggestions based on nutrition targets and cookbook recipes</p>
               <div className="space-y-2">
-                {weekSuggestions.map((s) => (
+                {weekSuggestions.map((s, index) => (
                   <div key={s.path} className="rounded-2xl border border-white/10 bg-black/20 p-3">
                     <p className="text-xs text-slate-300">
                       <span className="font-semibold text-slate-100">{s.title}</span>
@@ -452,17 +453,41 @@ export default function Recipes() {
                     <p className="text-xs text-slate-400">
                       protein: {s.protein_g}g · carbs: {s.carbs_g}g · fat: {s.fat_g}g
                     </p>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const day = s.meal_type.toLowerCase().includes('light') ? 'Mon' : 'Tue';
-                        setDay(day, s.title);
-                        setWeeklySuggestionsOpen(false);
-                      }}
-                      className="glass-button min-h-11 px-2 text-xs disabled:opacity-60"
-                    >
-                      Plan this meal
-                    </button>
+                    <div className="relative mt-2 inline-block">
+                      <button
+                        type="button"
+                        onClick={() => setPlanningFor(planningFor === index ? null : index)}
+                        aria-expanded={planningFor === index}
+                        data-testid={`recipe-weekly-plan-${index}`}
+                        className="glass-button min-h-11 px-2 text-xs disabled:opacity-60"
+                      >
+                        Plan this meal
+                      </button>
+                      {planningFor === index && (
+                        <div
+                          className="absolute left-0 z-20 mt-1 w-40 rounded-xl border border-white/10 bg-slate-900/95 p-1 shadow-xl backdrop-blur"
+                          role="menu"
+                        >
+                          {PLAN_DAYS.map((day) => (
+                            <button
+                              key={day}
+                              type="button"
+                              role="menuitem"
+                              data-testid={`recipe-weekly-plan-day-${index}-${day}`}
+                              onClick={() => {
+                                setDay(day, s.title);
+                                setPlanningFor(null);
+                                toast.success(`${s.title} is ${day}'s dinner`);
+                              }}
+                              className="flex min-h-11 w-full items-center justify-between rounded-lg px-3 text-left text-xs text-slate-200 hover:bg-white/10"
+                            >
+                              <span>{day}</span>
+                              <span className="max-w-20 truncate text-[10px] text-slate-500">{plan[day].title ?? ''}</span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
                   </div>
                 ))}
               </div>
