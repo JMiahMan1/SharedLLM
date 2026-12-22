@@ -160,6 +160,28 @@ def test_web_filter_categories_are_validated_and_saved(family):
     assert bad.status_code == 422
 
 
+def test_web_filter_mode_is_validated_and_saved(family):
+    # Valid modes are accepted and persisted
+    for mode in ("off", "report", "enforce"):
+        ok = family("dad").put("/api/screen-time/kid/rules", json={
+            "web_filter": {"enabled": True, "mode": mode},
+        })
+        assert ok.status_code == 200, f"mode {mode} should be accepted: {ok.text}"
+        assert ok.json()["rules"]["web_filter"]["mode"] == mode, f"mode {mode} not persisted"
+    # Invalid values are rejected (non-string, invalid string)
+    for invalid in ("block", "monitor", "strict", 123, True, ""):
+        bad = family("dad").put("/api/screen-time/kid/rules", json={
+            "web_filter": {"enabled": True, "mode": invalid},
+        })
+        assert bad.status_code == 422, f"mode {invalid!r} should be rejected: {bad.text}"
+    # Omitting mode is valid (treated as off by the agent)
+    ok = family("dad").put("/api/screen-time/kid/rules", json={
+        "web_filter": {"enabled": True},
+    })
+    assert ok.status_code == 200
+    assert "mode" not in ok.json()["rules"]["web_filter"]
+
+
 def test_uninstall_install_and_kiosk_rules_are_validated_and_saved(family):
     ok = family("dad").put("/api/screen-time/kid/rules", json={
         "uninstall_apps": ["com.roblox.client", "com.roblox.client"],

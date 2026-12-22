@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.IO.Pipes;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.Json;
 using JarvisGuard.Core;
 using Microsoft.Win32;
 
@@ -81,6 +82,8 @@ public sealed class GuardService : IDisposable
     /// <summary>Whether a signed-in child session has no tray (minutes not counted), and whether the hub has been told of the latest change.</summary>
     private bool _trayMissing;
     private bool _trayChangeDue;
+    /// <summary>P4: The web filter mode this PC reports (off/report/enforce). Updated from hub rules.</summary>
+    private string _webFilterMode = "off";
     /// <summary>
     /// This PC's unlock request still waiting for a parent (null: none), when
     /// it expires, and what the hub last said about the latest request (for the
@@ -191,9 +194,13 @@ public sealed class GuardService : IDisposable
     {
         try
         {
+            // Report capability capped to "off" until enforcement is implemented.
+            // The desired mode is tracked in _webFilterMode for future use.
             var resp = await _api.ReportCapabilitiesAsync(lockCapable: true, trayRunning: TrayRunning(), webFilterMode: "off");
             _lastCapability = DateTimeOffset.UtcNow;
-            Log($"capabilities: {(int)resp.StatusCode}");
+            string currentMode;
+            lock (_stateLock) currentMode = _webFilterMode;
+            Log($"capabilities: {(int)resp.StatusCode} (webFilterMode={currentMode}, reported=off)");
         }
         catch (Exception ex) { Log($"capabilities failed: {ex.Message}"); }
     }
@@ -258,6 +265,30 @@ public sealed class GuardService : IDisposable
             var now = DateTimeOffset.Now;
             var time = TimeBudget.Apply(hub, _meter.PendingMinutes, now);
             KeepLimitSnapshot(time);
+
+            // P4: Update web filter mode from hub rules (web_filter.mode: "off" | "report" | "enforce")
+            // The agent does not yet implement web filtering enforcement, so we only track the
+            // desired mode locally and cap the reported capability to "off" until enforcement exists.
+            // If the hub omits web_filter or its mode (or sends an unknown value), reset to "off".
+            if (hub.Rules is { } rules && rules.ValueKind == JsonValueKind.Object)
+            {
+                string nextMode = "off";
+                if (rules.TryGetProperty("web_filter", out var wf) && wf.ValueKind == JsonValueKind.Object
+                    && wf.TryGetProperty("mode", out var mode) && mode.ValueKind == JsonValueKind.String)
+                {
+                    var parsed = mode.GetString()?.ToLowerInvariant();
+                    if (parsed == "off" || parsed == "report" || parsed == "enforce")
+                        nextMode = parsed;
+                }
+                lock (_stateLock) _webFilterMode = nextMode;
+            }
+
+            // The reported capability is capped to "off" until the agent implements enforcement.
+            // The desired mode is tracked in _webFilterMode for future use.
+
+            string webFilterModeForState;
+            lock (_stateLock) webFilterModeForState = _webFilterMode;
+
             SetBase(new GuardState
             {
                 Locked = hub.Locked,
@@ -277,6 +308,7 @@ public sealed class GuardService : IDisposable
                 Source = HubReach.Hub,
                 HubUrl = _config.HubUrl.TrimEnd('/'),
                 Username = _config.Username,
+                WebFilterMode = webFilterModeForState,
             });
             if (DateTimeOffset.UtcNow - _lastCapability > TimeSpan.FromSeconds(CapabilitySeconds))
                 await ReportCapabilitiesAsync();
@@ -312,6 +344,10 @@ public sealed class GuardService : IDisposable
             }
         }
         var midnight = new DateTimeOffset(nowOffline.Date.AddDays(1), nowOffline.Offset);
+
+        string webFilterModeForStateOffline;
+        lock (_stateLock) webFilterModeForStateOffline = _webFilterMode;
+
         SetBase(new GuardState
         {
             Locked = offline.Locked,
@@ -332,6 +368,7 @@ public sealed class GuardService : IDisposable
             Problem = HubReach.Describe(source, statusCode),
             HubUrl = _config.HubUrl.TrimEnd('/'),
             Username = _config.Username,
+            WebFilterMode = webFilterModeForStateOffline,
         });
         if (_meter.DueForFlush) await FlushUsageAsync();
     }

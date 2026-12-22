@@ -198,6 +198,38 @@ public class HubStatusTests
         Assert.Null(s.LimitMinutes);
         Assert.Equal(0, s.RemainingMinutes);
     }
+
+    [Fact]
+    public void ParsesP4WebFilterFields()
+    {
+        const string json = "{\"locked\":false,\"web_allow\":[\"example.com\",\"test.org\"],\"web_block\":[\"bad.com\",\"evil.net\"]}";
+        var s = HubStatus.Parse(json);
+        Assert.Equal(new[] { "example.com", "test.org" }, s.WebAllow);
+        Assert.Equal(new[] { "bad.com", "evil.net" }, s.WebBlock);
+    }
+
+    [Fact]
+    public void ParsesP5AppControlFields()
+    {
+        const string json = "{\"locked\":false,\"blocked_apps\":[\"com.bad.app\"],\"app_minutes_left\":{\"com.limited.app\":15},\"install_approval\":true,\"uninstall_apps\":[\"com.remove.app\"],\"install_apps\":[\"com.approved.app\"],\"kiosk_mode\":true,\"kiosk_apps\":[\"com.kiosk.app\"]}";
+        var s = HubStatus.Parse(json);
+        Assert.Equal(new[] { "com.bad.app" }, s.BlockedApps);
+        Assert.Equal(15, s.AppMinutesLeft["com.limited.app"]);
+        Assert.True(s.InstallApproval);
+        Assert.Equal(new[] { "com.remove.app" }, s.UninstallApps);
+        Assert.Equal(new[] { "com.approved.app" }, s.InstallApps);
+        Assert.True(s.KioskMode);
+        Assert.Equal(new[] { "com.kiosk.app" }, s.KioskApps);
+    }
+
+    [Fact]
+    public void InstallApprovalDefaultsToTrueAndHonorsFalse()
+    {
+        var s = HubStatus.Parse("{\"locked\":false}");
+        Assert.True(s.InstallApproval);
+        var sFalse = HubStatus.Parse("{\"locked\":false,\"install_approval\":false}");
+        Assert.False(sFalse.InstallApproval);
+    }
 }
 
 public class TimeBudgetAndWarningTests
