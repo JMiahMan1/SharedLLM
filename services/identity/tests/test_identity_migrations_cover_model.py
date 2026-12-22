@@ -43,7 +43,7 @@ BASELINE: dict[str, set[str]] = {
     "screenrules": {"data", "updated_at", "updated_by", "username"},
     "screentimerequest": {"created_at", "day", "decided_at", "decided_by", "granted_minutes", "id", "minutes", "note", "status", "username"},
     "unifiedpushregistration": {"app", "created_at", "device_id", "id", "token", "topic", "username"},
-    "user": {"display_name", "ha_token_enc", "ha_url", "id", "is_system_default", "nextcloud_pass_enc", "nextcloud_url", "nextcloud_user", "username"},
+    "user": {"display_name", "ha_token_enc", "ha_url", "id", "is_system_default", "nextcloud_pass_enc", "nextcloud_url", "nextcloud_user", "username", "reading_level"},
     "useractivitysharing": {"data", "username"},
     "useravatarimage": {"data", "mime", "updated_at", "username"},
     "usercalendarsetting": {"data", "username"},
