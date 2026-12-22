@@ -118,7 +118,7 @@
           "safety": {
             "level": "moderate",
             "notes": "Alcohol-based preparation. Dose in drops or small tsp amounts. Do not exceed recommended doses.",
-            "contraindications": "Alcohol sensitivity, liver conditions, children; avoid with gallstones.",
+            "contraindications": "Alcohol sensitivity, liver conditions; avoid with gallstones.",
             "source": "British Herbal Pharmacopoeia"
           },
           "shelf_life_days": 730,
@@ -136,8 +136,8 @@
           "traditional_uses": "Topical relief for tension headaches (temples), muscle aches.",
           "safety": {
             "level": "mild",
-            "notes": "Dilute further if using concentrated oil. Avoid eyes and broken skin. Not for use on or near infants.",
-            "contraindications": "Avoid on children under 6; do not apply near nostrils of young children.",
+            "notes": "Dilute further if using concentrated oil. Avoid eyes and broken skin.",
+            "contraindications": "Avoid applying near nostrils of infants.",
             "source": "Tisserand & Young, Essential Oil Safety"
           },
           "shelf_life_days": 180,
@@ -307,8 +307,8 @@
           "traditional_uses": "Cough soothe, nausea, warming tonic.",
           "safety": {
             "level": "mild",
-            "notes": "Honey not for children under 1 year. Syrup keeps refrigerated for weeks.",
-            "contraindications": "Same as ginger tea plus honey restriction for infants.",
+            "notes": "Honey should not be given to infants under 12 months (botulism risk). Syrup keeps refrigerated for weeks.",
+            "contraindications": "Same as ginger tea plus honey restriction for infants under 12 months.",
             "source": "Grounds, The Herbal Home Remedy Book"
           },
           "shelf_life_days": 90,
@@ -376,8 +376,8 @@
           "traditional_uses": "Soothing cough and sore throat.",
           "safety": {
             "level": "mild",
-            "notes": "Honey not for children under 1. Same thyme cautions apply.",
-            "contraindications": "Infants under 1 year; pregnancy medicinal amounts.",
+            "notes": "Honey should not be given to infants under 12 months (botulism risk). Same thyme cautions apply.",
+            "contraindications": "Infants under 12 months; pregnancy medicinal amounts.",
             "source": "Traditional use"
           },
           "shelf_life_days": 365,
@@ -662,7 +662,7 @@
     {
       "key": "lemon_balm",
       "common_name": "Lemon Balm",
-      "why": "Fast-growing, forgiving; beautiful for children's herb gardens.",
+      "why": "Fast-growing, forgiving; beautiful for family herb gardens.",
       "difficulty": "easy",
       "sowing_notes": "Sow after last frost; germinates readily. Can self-sow — remove flower heads to control spread.",
       "container_friendly": true,
@@ -725,13 +725,13 @@
       "label": "Alcohol tincture",
       "best_for": "Roots, bark, seeds, and resilient herbs; concentrated extraction",
       "notes": "40–50% alcohol (vodka or food-grade grain alcohol) extracts both water- and alcohol-soluble compounds.",
-      "safety_note": "Not suitable for children, those avoiding alcohol, or alcohol sensitivity. Keep out of reach of children."
+      "safety_note": "Contains alcohol. Not for those avoiding alcohol or with alcohol sensitivity. Store securely."
     },
     "syrup": {
       "label": "Simple syrup / honey infusion",
       "best_for": "Respiratory herbs, cough soothers",
       "notes": "Simmer herb in water, strain, add equal or 2:1 honey/sugar. Honey preserves longer.",
-      "safety_note": "Honey not for children under 1 year. Refrigerate and use within months."
+      "safety_note": "Honey should not be given to infants under 12 months (botulism risk). Refrigerate and use within months."
     },
     "infused_oil": {
       "label": "Infused oil",
@@ -753,7 +753,7 @@
     },
     "glycerite": {
       "label": "Glycerite (vegetable glycerin)",
-      "best_for": "Alcohol-free tinctures; children's preparations",
+      "best_for": "Alcohol-free tinctures; gentle preparations",
       "notes": "Use 25–50% vegetable glycerin in water. Less extracting power than alcohol but alcohol-free.",
       "safety_note": "Better shelf life with higher glycerin percentage. May ferment if too dilute."
     }

@@ -22,6 +22,7 @@ import base64
 import binascii
 import json
 import logging
+import math
 import os
 import re
 from collections.abc import Iterator
@@ -154,6 +155,561 @@ ADULT_ROLES = frozenset({"adult_child", "mother", "father", "admin"})
 ALL_ROLES = frozenset({"child", "teen", "adult_child", "mother", "father", "admin"})
 
 
+# --------------------------------------------------------------------------- schema migrations
+
+#: ``SQLModel.metadata.create_all`` creates missing tables and never adds a
+#: column to one that exists, so every column added after the first release
+#: has to be listed here or an old install crashes with "no such column".
+#: ``(table, column, ALTER statement)``; additive only.
+SCHEMA_COLUMNS: tuple[tuple[str, str, str], ...] = (
+    # garden_profile additions
+    ("garden_profile", "family_size_override",
+     "ALTER TABLE garden_profile ADD COLUMN family_size_override INTEGER"),
+    ("garden_profile", "zone_source",
+     "ALTER TABLE garden_profile ADD COLUMN zone_source VARCHAR NOT NULL DEFAULT 'manual'"),
+    ("garden_profile", "yard_canvas_json",
+     "ALTER TABLE garden_profile ADD COLUMN yard_canvas_json VARCHAR"),
+    # plants additions
+    ("plants", "skylight_assignee",
+     "ALTER TABLE plants ADD COLUMN skylight_assignee VARCHAR"),
+    ("plants", "last_harvested_at",
+     "ALTER TABLE plants ADD COLUMN last_harvested_at VARCHAR"),
+    ("plants", "regrowth_cooldown_days",
+     "ALTER TABLE plants ADD COLUMN regrowth_cooldown_days INTEGER"),
+    ("plants", "expected_harvest_start",
+     "ALTER TABLE plants ADD COLUMN expected_harvest_start VARCHAR"),
+    ("plants", "expected_harvest_end",
+     "ALTER TABLE plants ADD COLUMN expected_harvest_end VARCHAR"),
+    ("plants", "planting_method",
+     "ALTER TABLE plants ADD COLUMN planting_method VARCHAR"),
+    ("plants", "area_sqft_used",
+     "ALTER TABLE plants ADD COLUMN area_sqft_used REAL"),
+    ("plants", "notes",
+     "ALTER TABLE plants ADD COLUMN notes VARCHAR"),
+    ("plants", "last_repotted_date",
+     "ALTER TABLE plants ADD COLUMN last_repotted_date VARCHAR"),
+    ("plants", "planted_date",
+     "ALTER TABLE plants ADD COLUMN planted_date VARCHAR"),
+    # harvest_logs additions (Phase 4)
+    ("harvest_logs", "taste_rating",
+     "ALTER TABLE harvest_logs ADD COLUMN taste_rating INTEGER"),
+    ("harvest_logs", "flavor_notes",
+     "ALTER TABLE harvest_logs ADD COLUMN flavor_notes VARCHAR"),
+    # care_rules additions
+    ("care_rules", "calibration_factor",
+     "ALTER TABLE care_rules ADD COLUMN calibration_factor REAL NOT NULL DEFAULT 1.0"),
+    ("care_rules", "rain_skip_enabled",
+     "ALTER TABLE care_rules ADD COLUMN rain_skip_enabled BOOLEAN NOT NULL DEFAULT 0"),
+    ("care_rules", "snoozed_until",
+     "ALTER TABLE care_rules ADD COLUMN snoozed_until VARCHAR"),
+    ("care_rules", "paused",
+     "ALTER TABLE care_rules ADD COLUMN paused BOOLEAN NOT NULL DEFAULT 0"),
+    # care_logs additions
+    ("care_logs", "sensor_snapshot_json",
+     "ALTER TABLE care_logs ADD COLUMN sensor_snapshot_json VARCHAR"),
+    ("care_logs", "location_id",
+     "ALTER TABLE care_logs ADD COLUMN location_id VARCHAR"),
+    # custom_species additions
+    ("custom_species", "updated_at",
+     "ALTER TABLE custom_species ADD COLUMN updated_at VARCHAR NOT NULL DEFAULT ''"),
+    ("custom_species", "cold_draft_sensitive",
+     "ALTER TABLE custom_species ADD COLUMN cold_draft_sensitive BOOLEAN NOT NULL DEFAULT 0"),
+    ("custom_species", "repot_interval_months",
+     "ALTER TABLE custom_species ADD COLUMN repot_interval_months REAL"),
+    ("custom_species", "grooming_propagation",
+     "ALTER TABLE custom_species ADD COLUMN grooming_propagation VARCHAR"),
+    ("custom_species", "common_pests",
+     "ALTER TABLE custom_species ADD COLUMN common_pests VARCHAR"),
+    ("custom_species", "symptoms",
+     "ALTER TABLE custom_species ADD COLUMN symptoms VARCHAR"),
+    ("custom_species", "frost_tolerance",
+     "ALTER TABLE custom_species ADD COLUMN frost_tolerance VARCHAR"),
+    ("custom_species", "usda_zone_min",
+     "ALTER TABLE custom_species ADD COLUMN usda_zone_min INTEGER"),
+    ("custom_species", "usda_zone_max",
+     "ALTER TABLE custom_species ADD COLUMN usda_zone_max INTEGER"),
+    ("custom_species", "days_to_maturity",
+     "ALTER TABLE custom_species ADD COLUMN days_to_maturity INTEGER"),
+    ("custom_species", "tall_trellis",
+     "ALTER TABLE custom_species ADD COLUMN tall_trellis INTEGER NOT NULL DEFAULT 0"),
+    ("custom_species", "toxicity_level",
+     "ALTER TABLE custom_species ADD COLUMN toxicity_level VARCHAR"),
+    ("custom_species", "toxicity_notes",
+     "ALTER TABLE custom_species ADD COLUMN toxicity_notes VARCHAR"),
+    ("custom_species", "preservation_methods",
+     "ALTER TABLE custom_species ADD COLUMN preservation_methods VARCHAR"),
+    ("custom_species", "usda_acidity_class",
+     "ALTER TABLE custom_species ADD COLUMN usda_acidity_class VARCHAR"),
+    ("custom_species", "category",
+     "ALTER TABLE custom_species ADD COLUMN category VARCHAR NOT NULL"),
+    ("custom_species", "scientific_name",
+     "ALTER TABLE custom_species ADD COLUMN scientific_name VARCHAR"),
+    ("custom_species", "source",
+     "ALTER TABLE custom_species ADD COLUMN source VARCHAR NOT NULL DEFAULT 'manual'"),
+    ("custom_species", "reviewed_by",
+     "ALTER TABLE custom_species ADD COLUMN reviewed_by VARCHAR"),
+    ("custom_species", "reviewed_at",
+     "ALTER TABLE custom_species ADD COLUMN reviewed_at VARCHAR"),
+    # pantry_goals (Phase 5)
+    ("pantry_goals", "id",
+     "ALTER TABLE pantry_goals ADD COLUMN id VARCHAR PRIMARY KEY"),
+    ("pantry_goals", "item",
+     "ALTER TABLE pantry_goals ADD COLUMN item VARCHAR NOT NULL"),
+    ("pantry_goals", "crop_refs_json",
+     "ALTER TABLE pantry_goals ADD COLUMN crop_refs_json VARCHAR NOT NULL DEFAULT '[]'"),
+    ("pantry_goals", "target_qty",
+     "ALTER TABLE pantry_goals ADD COLUMN target_qty REAL NOT NULL DEFAULT 0.0"),
+    ("pantry_goals", "unit",
+     "ALTER TABLE pantry_goals ADD COLUMN unit VARCHAR NOT NULL"),
+    ("pantry_goals", "method",
+     "ALTER TABLE pantry_goals ADD COLUMN method VARCHAR NOT NULL"),
+    ("pantry_goals", "season_year",
+     "ALTER TABLE pantry_goals ADD COLUMN season_year INTEGER NOT NULL DEFAULT 0"),
+    ("pantry_goals", "notes",
+     "ALTER TABLE pantry_goals ADD COLUMN notes VARCHAR"),
+    ("pantry_goals", "created_at",
+     "ALTER TABLE pantry_goals ADD COLUMN created_at VARCHAR NOT NULL DEFAULT ''"),
+    ("pantry_goals", "updated_at",
+     "ALTER TABLE pantry_goals ADD COLUMN updated_at VARCHAR NOT NULL DEFAULT ''"),
+    # pantry_batches (Phase 6)
+    ("pantry_batches", "id",
+     "ALTER TABLE pantry_batches ADD COLUMN id VARCHAR PRIMARY KEY"),
+    ("pantry_batches", "goal_id",
+     "ALTER TABLE pantry_batches ADD COLUMN goal_id VARCHAR"),
+    ("pantry_batches", "label",
+     "ALTER TABLE pantry_batches ADD COLUMN label VARCHAR NOT NULL"),
+    ("pantry_batches", "method",
+     "ALTER TABLE pantry_batches ADD COLUMN method VARCHAR NOT NULL"),
+    ("pantry_batches", "batch_date",
+     "ALTER TABLE pantry_batches ADD COLUMN batch_date VARCHAR NOT NULL DEFAULT ''"),
+    ("pantry_batches", "qty_initial",
+     "ALTER TABLE pantry_batches ADD COLUMN qty_initial REAL NOT NULL DEFAULT 0.0"),
+    ("pantry_batches", "qty_remaining",
+     "ALTER TABLE pantry_batches ADD COLUMN qty_remaining REAL NOT NULL DEFAULT 0.0"),
+    ("pantry_batches", "unit",
+     "ALTER TABLE pantry_batches ADD COLUMN unit VARCHAR NOT NULL"),
+    ("pantry_batches", "storage_location",
+     "ALTER TABLE pantry_batches ADD COLUMN storage_location VARCHAR"),
+    ("pantry_batches", "use_by_date",
+     "ALTER TABLE pantry_batches ADD COLUMN use_by_date VARCHAR"),
+    ("pantry_batches", "logged_by",
+     "ALTER TABLE pantry_batches ADD COLUMN logged_by VARCHAR"),
+    ("pantry_batches", "notes",
+     "ALTER TABLE pantry_batches ADD COLUMN notes VARCHAR"),
+    ("pantry_batches", "created_at",
+     "ALTER TABLE pantry_batches ADD COLUMN created_at VARCHAR NOT NULL DEFAULT ''"),
+    ("pantry_batches", "updated_at",
+     "ALTER TABLE pantry_batches ADD COLUMN updated_at VARCHAR NOT NULL DEFAULT ''"),
+    # plant_photos (Phase 7)
+    ("plant_photos", "id",
+     "ALTER TABLE plant_photos ADD COLUMN id VARCHAR PRIMARY KEY"),
+    ("plant_photos", "plant_id",
+     "ALTER TABLE plant_photos ADD COLUMN plant_id VARCHAR NOT NULL"),
+    ("plant_photos", "nextcloud_path",
+     "ALTER TABLE plant_photos ADD COLUMN nextcloud_path VARCHAR"),
+    ("plant_photos", "thumb_path",
+     "ALTER TABLE plant_photos ADD COLUMN thumb_path VARCHAR"),
+    ("plant_photos", "taken_at",
+     "ALTER TABLE plant_photos ADD COLUMN taken_at VARCHAR NOT NULL DEFAULT ''"),
+    ("plant_photos", "taken_by",
+     "ALTER TABLE plant_photos ADD COLUMN taken_by VARCHAR"),
+    ("plant_photos", "kind",
+     "ALTER TABLE plant_photos ADD COLUMN kind VARCHAR NOT NULL DEFAULT 'progress'"),
+    ("plant_photos", "ai_summary_json",
+     "ALTER TABLE plant_photos ADD COLUMN ai_summary_json VARCHAR"),
+    ("plant_photos", "notes",
+     "ALTER TABLE plant_photos ADD COLUMN notes VARCHAR"),
+    ("plant_photos", "created_at",
+     "ALTER TABLE plant_photos ADD COLUMN created_at VARCHAR NOT NULL DEFAULT ''"),
+    # garden_plans (Phase 5)
+    ("garden_plans", "id",
+     "ALTER TABLE garden_plans ADD COLUMN id VARCHAR PRIMARY KEY"),
+    ("garden_plans", "name",
+     "ALTER TABLE garden_plans ADD COLUMN name VARCHAR NOT NULL"),
+    ("garden_plans", "season",
+     "ALTER TABLE garden_plans ADD COLUMN season VARCHAR NOT NULL"),
+    ("garden_plans", "year",
+     "ALTER TABLE garden_plans ADD COLUMN year INTEGER NOT NULL DEFAULT 0"),
+    ("garden_plans", "family_size",
+     "ALTER TABLE garden_plans ADD COLUMN family_size INTEGER NOT NULL"),
+    ("garden_plans", "mode",
+     "ALTER TABLE garden_plans ADD COLUMN mode VARCHAR NOT NULL"),
+    ("garden_plans", "status",
+     "ALTER TABLE garden_plans ADD COLUMN status VARCHAR NOT NULL DEFAULT 'draft'"),
+    ("garden_plans", "created_at",
+     "ALTER TABLE garden_plans ADD COLUMN created_at VARCHAR NOT NULL DEFAULT ''"),
+    ("garden_plans", "updated_at",
+     "ALTER TABLE garden_plans ADD COLUMN updated_at VARCHAR NOT NULL DEFAULT ''"),
+    # plan_cells (Phase 5)
+    ("plan_cells", "id",
+     "ALTER TABLE plan_cells ADD COLUMN id VARCHAR PRIMARY KEY"),
+    ("plan_cells", "plan_id",
+     "ALTER TABLE plan_cells ADD COLUMN plan_id VARCHAR NOT NULL"),
+    ("plan_cells", "location_id",
+     "ALTER TABLE plan_cells ADD COLUMN location_id VARCHAR NOT NULL"),
+    ("plan_cells", "col",
+     "ALTER TABLE plan_cells ADD COLUMN col INTEGER NOT NULL DEFAULT 0"),
+    ("plan_cells", "row",
+     "ALTER TABLE plan_cells ADD COLUMN row INTEGER NOT NULL DEFAULT 0"),
+    ("plan_cells", "species_ref",
+     "ALTER TABLE plan_cells ADD COLUMN species_ref VARCHAR"),
+    ("plan_cells", "plant_id",
+     "ALTER TABLE plan_cells ADD COLUMN plant_id VARCHAR"),
+    ("plan_cells", "crop_family",
+     "ALTER TABLE plan_cells ADD COLUMN crop_family VARCHAR"),
+    ("plan_cells", "quantity",
+     "ALTER TABLE plan_cells ADD COLUMN quantity REAL NOT NULL DEFAULT 1.0"),
+    ("plan_cells", "notes",
+     "ALTER TABLE plan_cells ADD COLUMN notes VARCHAR"),
+    ("plan_cells", "created_at",
+     "ALTER TABLE plan_cells ADD COLUMN created_at VARCHAR NOT NULL DEFAULT ''"),
+    ("plan_cells", "updated_at",
+     "ALTER TABLE plan_cells ADD COLUMN updated_at VARCHAR NOT NULL DEFAULT ''"),
+    # garden_homehub_bindings (Phase 8)
+    ("garden_homehub_bindings", "id",
+     "ALTER TABLE garden_homehub_bindings ADD COLUMN id VARCHAR PRIMARY KEY"),
+    ("garden_homehub_bindings", "target_kind",
+     "ALTER TABLE garden_homehub_bindings ADD COLUMN target_kind VARCHAR NOT NULL"),
+    ("garden_homehub_bindings", "target_id",
+     "ALTER TABLE garden_homehub_bindings ADD COLUMN target_id VARCHAR NOT NULL"),
+    ("garden_homehub_bindings", "moisture_entity_id",
+     "ALTER TABLE garden_homehub_bindings ADD COLUMN moisture_entity_id VARCHAR"),
+    ("garden_homehub_bindings", "temperature_entity_id",
+     "ALTER TABLE garden_homehub_bindings ADD COLUMN temperature_entity_id VARCHAR"),
+    ("garden_homehub_bindings", "humidity_entity_id",
+     "ALTER TABLE garden_homehub_bindings ADD COLUMN humidity_entity_id VARCHAR"),
+    ("garden_homehub_bindings", "lux_entity_id",
+     "ALTER TABLE garden_homehub_bindings ADD COLUMN lux_entity_id VARCHAR"),
+    ("garden_homehub_bindings", "grow_light_entity_id",
+     "ALTER TABLE garden_homehub_bindings ADD COLUMN grow_light_entity_id VARCHAR"),
+    ("garden_homehub_bindings", "grow_light_on_time",
+     "ALTER TABLE garden_homehub_bindings ADD COLUMN grow_light_on_time VARCHAR"),
+    ("garden_homehub_bindings", "grow_light_off_time",
+     "ALTER TABLE garden_homehub_bindings ADD COLUMN grow_light_off_time VARCHAR"),
+    ("garden_homehub_bindings", "grow_light_enabled",
+     "ALTER TABLE garden_homehub_bindings ADD COLUMN grow_light_enabled BOOLEAN NOT NULL DEFAULT 0"),
+    ("garden_homehub_bindings", "valve_entity_id",
+     "ALTER TABLE garden_homehub_bindings ADD COLUMN valve_entity_id VARCHAR"),
+    ("garden_homehub_bindings", "valve_mode",
+     "ALTER TABLE garden_homehub_bindings ADD COLUMN valve_mode VARCHAR NOT NULL DEFAULT 'notify_only'"),
+    ("garden_homehub_bindings", "moisture_override_enabled",
+     "ALTER TABLE garden_homehub_bindings ADD COLUMN moisture_override_enabled BOOLEAN NOT NULL DEFAULT 0"),
+    ("garden_homehub_bindings", "moisture_threshold_pct",
+     "ALTER TABLE garden_homehub_bindings ADD COLUMN moisture_threshold_pct REAL NOT NULL DEFAULT 30.0"),
+    ("garden_homehub_bindings", "max_run_minutes",
+     "ALTER TABLE garden_homehub_bindings ADD COLUMN max_run_minutes INTEGER NOT NULL DEFAULT 5"),
+    ("garden_homehub_bindings", "daily_max_runs",
+     "ALTER TABLE garden_homehub_bindings ADD COLUMN daily_max_runs INTEGER NOT NULL DEFAULT 2"),
+    ("garden_homehub_bindings", "rain_interlock",
+     "ALTER TABLE garden_homehub_bindings ADD COLUMN rain_interlock BOOLEAN NOT NULL DEFAULT 1"),
+    ("garden_homehub_bindings", "active_run_started_at",
+     "ALTER TABLE garden_homehub_bindings ADD COLUMN active_run_started_at VARCHAR"),
+    ("garden_homehub_bindings", "active_run_ends_at",
+     "ALTER TABLE garden_homehub_bindings ADD COLUMN active_run_ends_at VARCHAR"),
+    ("garden_homehub_bindings", "nfc_tag_id",
+     "ALTER TABLE garden_homehub_bindings ADD COLUMN nfc_tag_id VARCHAR"),
+    ("garden_homehub_bindings", "created_at",
+     "ALTER TABLE garden_homehub_bindings ADD COLUMN created_at VARCHAR NOT NULL DEFAULT ''"),
+    ("garden_homehub_bindings", "updated_at",
+     "ALTER TABLE garden_homehub_bindings ADD COLUMN updated_at VARCHAR NOT NULL DEFAULT ''"),
+    # garden_valve_runs (Phase 8)
+    ("garden_valve_runs", "id",
+     "ALTER TABLE garden_valve_runs ADD COLUMN id VARCHAR PRIMARY KEY"),
+    ("garden_valve_runs", "binding_id",
+     "ALTER TABLE garden_valve_runs ADD COLUMN binding_id VARCHAR NOT NULL"),
+    ("garden_valve_runs", "valve_entity_id",
+     "ALTER TABLE garden_valve_runs ADD COLUMN valve_entity_id VARCHAR"),
+    ("garden_valve_runs", "performed_by",
+     "ALTER TABLE garden_valve_runs ADD COLUMN performed_by VARCHAR"),
+    ("garden_valve_runs", "minutes",
+     "ALTER TABLE garden_valve_runs ADD COLUMN minutes INTEGER NOT NULL DEFAULT 5"),
+    ("garden_valve_runs", "trigger",
+     "ALTER TABLE garden_valve_runs ADD COLUMN trigger VARCHAR NOT NULL DEFAULT 'manual'"),
+    ("garden_valve_runs", "started_at",
+     "ALTER TABLE garden_valve_runs ADD COLUMN started_at VARCHAR NOT NULL DEFAULT ''"),
+    ("garden_valve_runs", "ends_at",
+     "ALTER TABLE garden_valve_runs ADD COLUMN ends_at VARCHAR"),
+    ("garden_valve_runs", "closed_at",
+     "ALTER TABLE garden_valve_runs ADD COLUMN closed_at VARCHAR"),
+    # seed_packets (Phase 9)
+    ("seed_packets", "id",
+     "ALTER TABLE seed_packets ADD COLUMN id VARCHAR PRIMARY KEY"),
+    ("seed_packets", "cultivar_name",
+     "ALTER TABLE seed_packets ADD COLUMN cultivar_name VARCHAR NOT NULL"),
+    ("seed_packets", "species_ref",
+     "ALTER TABLE seed_packets ADD COLUMN species_ref VARCHAR NOT NULL"),
+    ("seed_packets", "retailer",
+     "ALTER TABLE seed_packets ADD COLUMN retailer VARCHAR NOT NULL"),
+    ("seed_packets", "product_url",
+     "ALTER TABLE seed_packets ADD COLUMN product_url VARCHAR"),
+    ("seed_packets", "lot_year",
+     "ALTER TABLE seed_packets ADD COLUMN lot_year VARCHAR"),
+    ("seed_packets", "packet_count",
+     "ALTER TABLE seed_packets ADD COLUMN packet_count INTEGER NOT NULL DEFAULT 1"),
+    ("seed_packets", "seeds_remaining",
+     "ALTER TABLE seed_packets ADD COLUMN seeds_remaining INTEGER NOT NULL DEFAULT 1"),
+    ("seed_packets", "price_cents",
+     "ALTER TABLE seed_packets ADD COLUMN price_cents INTEGER"),
+    ("seed_packets", "organic",
+     "ALTER TABLE seed_packets ADD COLUMN organic BOOLEAN NOT NULL DEFAULT 0"),
+    ("seed_packets", "heirloom",
+     "ALTER TABLE seed_packets ADD COLUMN heirloom BOOLEAN NOT NULL DEFAULT 0"),
+    ("seed_packets", "open_pollinated",
+     "ALTER TABLE seed_packets ADD COLUMN open_pollinated BOOLEAN NOT NULL DEFAULT 0"),
+    ("seed_packets", "parent_plant_id",
+     "ALTER TABLE seed_packets ADD COLUMN parent_plant_id VARCHAR"),
+    ("seed_packets", "generation",
+     "ALTER TABLE seed_packets ADD COLUMN generation INTEGER NOT NULL DEFAULT 0"),
+    ("seed_packets", "isolation_notes",
+     "ALTER TABLE seed_packets ADD COLUMN isolation_notes VARCHAR"),
+    ("seed_packets", "viability_test_pct",
+     "ALTER TABLE seed_packets ADD COLUMN viability_test_pct REAL"),
+    ("seed_packets", "viability_tested_at",
+     "ALTER TABLE seed_packets ADD COLUMN viability_tested_at VARCHAR"),
+    ("seed_packets", "germ_days_min",
+     "ALTER TABLE seed_packets ADD COLUMN germ_days_min INTEGER"),
+    ("seed_packets", "germ_days_max",
+     "ALTER TABLE seed_packets ADD COLUMN germ_days_max INTEGER"),
+    ("seed_packets", "germ_temp_min_f",
+     "ALTER TABLE seed_packets ADD COLUMN germ_temp_min_f REAL"),
+    ("seed_packets", "germ_temp_max_f",
+     "ALTER TABLE seed_packets ADD COLUMN germ_temp_max_f REAL"),
+    ("seed_packets", "sowing_depth_in",
+     "ALTER TABLE seed_packets ADD COLUMN sowing_depth_in REAL"),
+    ("seed_packets", "seed_spacing_in",
+     "ALTER TABLE seed_packets ADD COLUMN seed_spacing_in REAL"),
+    ("seed_packets", "days_to_maturity",
+     "ALTER TABLE seed_packets ADD COLUMN days_to_maturity INTEGER"),
+    ("seed_packets", "sun_requirement",
+     "ALTER TABLE seed_packets ADD COLUMN sun_requirement VARCHAR"),
+    ("seed_packets", "usda_zone_min",
+     "ALTER TABLE seed_packets ADD COLUMN usda_zone_min INTEGER"),
+    ("seed_packets", "usda_zone_max",
+     "ALTER TABLE seed_packets ADD COLUMN usda_zone_max INTEGER"),
+    ("seed_packets", "care_tips",
+     "ALTER TABLE seed_packets ADD COLUMN care_tips VARCHAR"),
+    ("seed_packets", "harvest_tips",
+     "ALTER TABLE seed_packets ADD COLUMN harvest_tips VARCHAR"),
+    ("seed_packets", "flavor_profile_json",
+     "ALTER TABLE seed_packets ADD COLUMN flavor_profile_json VARCHAR"),
+    ("seed_packets", "culinary_uses_json",
+     "ALTER TABLE seed_packets ADD COLUMN culinary_uses_json VARCHAR"),
+    ("seed_packets", "nutrition_highlights_json",
+     "ALTER TABLE seed_packets ADD COLUMN nutrition_highlights_json VARCHAR"),
+    ("seed_packets", "retailer_notes",
+     "ALTER TABLE seed_packets ADD COLUMN retailer_notes VARCHAR"),
+    ("seed_packets", "photo_url",
+     "ALTER TABLE seed_packets ADD COLUMN photo_url VARCHAR"),
+    ("seed_packets", "wishlisted",
+     "ALTER TABLE seed_packets ADD COLUMN wishlisted BOOLEAN NOT NULL DEFAULT 0"),
+    ("seed_packets", "watch_stock_price",
+     "ALTER TABLE seed_packets ADD COLUMN watch_stock_price BOOLEAN NOT NULL DEFAULT 0"),
+    ("seed_packets", "source",
+     "ALTER TABLE seed_packets ADD COLUMN source VARCHAR NOT NULL DEFAULT 'manual'"),
+    ("seed_packets", "reviewed_by",
+     "ALTER TABLE seed_packets ADD COLUMN reviewed_by VARCHAR"),
+    ("seed_packets", "reviewed_at",
+     "ALTER TABLE seed_packets ADD COLUMN reviewed_at VARCHAR"),
+    ("seed_packets", "created_at",
+     "ALTER TABLE seed_packets ADD COLUMN created_at VARCHAR NOT NULL DEFAULT ''"),
+    ("seed_packets", "updated_at",
+     "ALTER TABLE seed_packets ADD COLUMN updated_at VARCHAR NOT NULL DEFAULT ''"),
+    # seed_reviews (Phase 9)
+    ("seed_reviews", "id",
+     "ALTER TABLE seed_reviews ADD COLUMN id VARCHAR PRIMARY KEY"),
+    ("seed_reviews", "species_key",
+     "ALTER TABLE seed_reviews ADD COLUMN species_key VARCHAR NOT NULL"),
+    ("seed_reviews", "grower",
+     "ALTER TABLE seed_reviews ADD COLUMN grower VARCHAR NOT NULL"),
+    ("seed_reviews", "rating",
+     "ALTER TABLE seed_reviews ADD COLUMN rating INTEGER NOT NULL"),
+    ("seed_reviews", "would_buy_again",
+     "ALTER TABLE seed_reviews ADD COLUMN would_buy_again BOOLEAN NOT NULL DEFAULT 0"),
+    ("seed_reviews", "germination_quality",
+     "ALTER TABLE seed_reviews ADD COLUMN germination_quality VARCHAR"),
+    ("seed_reviews", "days_to_harvest",
+     "ALTER TABLE seed_reviews ADD COLUMN days_to_harvest INTEGER"),
+    ("seed_reviews", "seeds_sown",
+     "ALTER TABLE seed_reviews ADD COLUMN seeds_sown INTEGER"),
+    ("seed_reviews", "plants_germinated",
+     "ALTER TABLE seed_reviews ADD COLUMN plants_germinated INTEGER"),
+    ("seed_reviews", "germination_rate_pct",
+     "ALTER TABLE seed_reviews ADD COLUMN germination_rate_pct REAL"),
+    ("seed_reviews", "flavor_notes",
+     "ALTER TABLE seed_reviews ADD COLUMN flavor_notes VARCHAR"),
+    ("seed_reviews", "climate_notes",
+     "ALTER TABLE seed_reviews ADD COLUMN climate_notes VARCHAR"),
+    ("seed_reviews", "disease_notes",
+     "ALTER TABLE seed_reviews ADD COLUMN disease_notes VARCHAR"),
+    ("seed_reviews", "yield_habit_notes",
+     "ALTER TABLE seed_reviews ADD COLUMN yield_habit_notes VARCHAR"),
+    ("seed_reviews", "zone",
+     "ALTER TABLE seed_reviews ADD COLUMN zone VARCHAR"),
+    ("seed_reviews", "tags",
+     "ALTER TABLE seed_reviews ADD COLUMN tags VARCHAR"),
+    ("seed_reviews", "created_at",
+     "ALTER TABLE seed_reviews ADD COLUMN created_at VARCHAR NOT NULL DEFAULT ''"),
+    ("seed_reviews", "updated_at",
+     "ALTER TABLE seed_reviews ADD COLUMN updated_at VARCHAR NOT NULL DEFAULT ''"),
+    # seed_price_checks (Phase 9)
+    ("seed_price_checks", "id",
+     "ALTER TABLE seed_price_checks ADD COLUMN id VARCHAR PRIMARY KEY"),
+    ("seed_price_checks", "species_key",
+     "ALTER TABLE seed_price_checks ADD COLUMN species_key VARCHAR NOT NULL"),
+    ("seed_price_checks", "retailer",
+     "ALTER TABLE seed_price_checks ADD COLUMN retailer VARCHAR NOT NULL"),
+    ("seed_price_checks", "sku",
+     "ALTER TABLE seed_price_checks ADD COLUMN sku VARCHAR"),
+    ("seed_price_checks", "url",
+     "ALTER TABLE seed_price_checks ADD COLUMN url VARCHAR"),
+    ("seed_price_checks", "kind",
+     "ALTER TABLE seed_price_checks ADD COLUMN kind VARCHAR NOT NULL DEFAULT 'standard'"),
+    ("seed_price_checks", "quantity",
+     "ALTER TABLE seed_price_checks ADD COLUMN quantity INTEGER NOT NULL DEFAULT 0"),
+    ("seed_price_checks", "total_landed_cost",
+     "ALTER TABLE seed_price_checks ADD COLUMN total_landed_cost REAL NOT NULL DEFAULT 0.0"),
+    ("seed_price_checks", "base_price",
+     "ALTER TABLE seed_price_checks ADD COLUMN base_price REAL NOT NULL DEFAULT 0.0"),
+    ("seed_price_checks", "shipping_cost",
+     "ALTER TABLE seed_price_checks ADD COLUMN shipping_cost REAL NOT NULL DEFAULT 0.0"),
+    ("seed_price_checks", "shipping_threshold",
+     "ALTER TABLE seed_price_checks ADD COLUMN shipping_threshold REAL NOT NULL DEFAULT 0.0"),
+    ("seed_price_checks", "cost_per_seed",
+     "ALTER TABLE seed_price_checks ADD COLUMN cost_per_seed REAL"),
+    ("seed_price_checks", "seeds_per_gram",
+     "ALTER TABLE seed_price_checks ADD COLUMN seeds_per_gram REAL"),
+    ("seed_price_checks", "cost_per_gram",
+     "ALTER TABLE seed_price_checks ADD COLUMN cost_per_gram REAL"),
+    ("seed_price_checks", "status",
+     "ALTER TABLE seed_price_checks ADD COLUMN status VARCHAR NOT NULL DEFAULT 'in_stock'"),
+    ("seed_price_checks", "expected_back_in_stock",
+     "ALTER TABLE seed_price_checks ADD COLUMN expected_back_in_stock VARCHAR"),
+    ("seed_price_checks", "recommended",
+     "ALTER TABLE seed_price_checks ADD COLUMN recommended BOOLEAN NOT NULL DEFAULT 0"),
+    ("seed_price_checks", "notes",
+     "ALTER TABLE seed_price_checks ADD COLUMN notes VARCHAR"),
+    ("seed_price_checks", "checked_at",
+     "ALTER TABLE seed_price_checks ADD COLUMN checked_at VARCHAR NOT NULL DEFAULT ''"),
+    # plant_experiments (Phase 9)
+    ("plant_experiments", "id",
+     "ALTER TABLE plant_experiments ADD COLUMN id VARCHAR PRIMARY KEY"),
+    ("plant_experiments", "title",
+     "ALTER TABLE plant_experiments ADD COLUMN title VARCHAR NOT NULL"),
+    ("plant_experiments", "experiment_type",
+     "ALTER TABLE plant_experiments ADD COLUMN experiment_type VARCHAR NOT NULL"),
+    ("plant_experiments", "hypothesis",
+     "ALTER TABLE plant_experiments ADD COLUMN hypothesis VARCHAR"),
+    ("plant_experiments", "status",
+     "ALTER TABLE plant_experiments ADD COLUMN status VARCHAR NOT NULL DEFAULT 'planned'"),
+    ("plant_experiments", "started_at",
+     "ALTER TABLE plant_experiments ADD COLUMN started_at VARCHAR"),
+    ("plant_experiments", "concluded_at",
+     "ALTER TABLE plant_experiments ADD COLUMN concluded_at VARCHAR"),
+    ("plant_experiments", "outcome",
+     "ALTER TABLE plant_experiments ADD COLUMN outcome VARCHAR"),
+    ("plant_experiments", "lessons_learned",
+     "ALTER TABLE plant_experiments ADD COLUMN lessons_learned VARCHAR"),
+    ("plant_experiments", "seed_start_id",
+     "ALTER TABLE plant_experiments ADD COLUMN seed_start_id VARCHAR"),
+    ("plant_experiments", "plant_id",
+     "ALTER TABLE plant_experiments ADD COLUMN plant_id VARCHAR"),
+    ("plant_experiments", "control_plant_id",
+     "ALTER TABLE plant_experiments ADD COLUMN control_plant_id VARCHAR"),
+    ("plant_experiments", "created_at",
+     "ALTER TABLE plant_experiments ADD COLUMN created_at VARCHAR NOT NULL DEFAULT ''"),
+    ("plant_experiments", "updated_at",
+     "ALTER TABLE plant_experiments ADD COLUMN updated_at VARCHAR NOT NULL DEFAULT ''"),
+    # plant_journal_entries (Phase 9)
+    ("plant_journal_entries", "id",
+     "ALTER TABLE plant_journal_entries ADD COLUMN id VARCHAR PRIMARY KEY"),
+    ("plant_journal_entries", "plant_id",
+     "ALTER TABLE plant_journal_entries ADD COLUMN plant_id VARCHAR"),
+    ("plant_journal_entries", "seed_start_id",
+     "ALTER TABLE plant_journal_entries ADD COLUMN seed_start_id VARCHAR"),
+    ("plant_journal_entries", "experiment_id",
+     "ALTER TABLE plant_journal_entries ADD COLUMN experiment_id VARCHAR"),
+    ("plant_journal_entries", "entry_date",
+     "ALTER TABLE plant_journal_entries ADD COLUMN entry_date VARCHAR"),
+    ("plant_journal_entries", "entry_type",
+     "ALTER TABLE plant_journal_entries ADD COLUMN entry_type VARCHAR NOT NULL DEFAULT 'observation'"),
+    ("plant_journal_entries", "title",
+     "ALTER TABLE plant_journal_entries ADD COLUMN title VARCHAR NOT NULL"),
+    ("plant_journal_entries", "body",
+     "ALTER TABLE plant_journal_entries ADD COLUMN body VARCHAR"),
+    ("plant_journal_entries", "metrics_json",
+     "ALTER TABLE plant_journal_entries ADD COLUMN metrics_json VARCHAR NOT NULL DEFAULT '{}'"),
+    ("plant_journal_entries", "tags_json",
+     "ALTER TABLE plant_journal_entries ADD COLUMN tags_json VARCHAR NOT NULL DEFAULT '{}'"),
+    ("plant_journal_entries", "photo_id",
+     "ALTER TABLE plant_journal_entries ADD COLUMN photo_id VARCHAR"),
+    ("plant_journal_entries", "weather_snapshot_json",
+     "ALTER TABLE plant_journal_entries ADD COLUMN weather_snapshot_json VARCHAR NOT NULL DEFAULT '{}'"),
+    ("plant_journal_entries", "logged_by",
+     "ALTER TABLE plant_journal_entries ADD COLUMN logged_by VARCHAR"),
+    ("plant_journal_entries", "created_at",
+     "ALTER TABLE plant_journal_entries ADD COLUMN created_at VARCHAR NOT NULL DEFAULT ''"),
+    ("plant_journal_entries", "updated_at",
+     "ALTER TABLE plant_journal_entries ADD COLUMN updated_at VARCHAR NOT NULL DEFAULT ''"),
+    # herbal_batches (Herbal Tracker)
+    ("herbal_batches", "id",
+     "ALTER TABLE herbal_batches ADD COLUMN id VARCHAR PRIMARY KEY"),
+    ("herbal_batches", "herb_key",
+     "ALTER TABLE herbal_batches ADD COLUMN herb_key VARCHAR NOT NULL DEFAULT ''"),
+    ("herbal_batches", "label",
+     "ALTER TABLE herbal_batches ADD COLUMN label VARCHAR NOT NULL"),
+    ("herbal_batches", "method",
+     "ALTER TABLE herbal_batches ADD COLUMN method VARCHAR NOT NULL"),
+    ("herbal_batches", "batch_date",
+     "ALTER TABLE herbal_batches ADD COLUMN batch_date VARCHAR NOT NULL DEFAULT ''"),
+    ("herbal_batches", "qty_initial",
+     "ALTER TABLE herbal_batches ADD COLUMN qty_initial REAL NOT NULL DEFAULT 0.0"),
+    ("herbal_batches", "qty_remaining",
+     "ALTER TABLE herbal_batches ADD COLUMN qty_remaining REAL NOT NULL DEFAULT 0.0"),
+    ("herbal_batches", "unit",
+     "ALTER TABLE herbal_batches ADD COLUMN unit VARCHAR NOT NULL"),
+    ("herbal_batches", "storage_location",
+     "ALTER TABLE herbal_batches ADD COLUMN storage_location VARCHAR"),
+    ("herbal_batches", "use_by_date",
+     "ALTER TABLE herbal_batches ADD COLUMN use_by_date VARCHAR"),
+    ("herbal_batches", "notes",
+     "ALTER TABLE herbal_batches ADD COLUMN notes VARCHAR"),
+    ("herbal_batches", "created_at",
+     "ALTER TABLE herbal_batches ADD COLUMN created_at VARCHAR NOT NULL DEFAULT ''"),
+    ("herbal_batches", "updated_at",
+     "ALTER TABLE herbal_batches ADD COLUMN updated_at VARCHAR NOT NULL DEFAULT ''"),
+)
+
+
+def _ensure_schema_upgrades() -> None:
+    from sqlalchemy import inspect, text
+
+    _table_columns: dict[str, set[str]] = {}
+    _known_tables: set[str] = set()
+
+    engine = _engine()
+
+    def _table_exists(table_name: str) -> bool:
+        if table_name not in _known_tables:
+            try:
+                _known_tables.add(table_name) if table_name in inspect(engine).get_table_names() else None
+            except Exception:
+                return False
+        return table_name in _known_tables
+
+    def _has_column(table_name: str, col_name: str) -> bool:
+        key = table_name
+        if key not in _table_columns:
+            _table_columns[key] = {c["name"] for c in inspect(engine).get_columns(table_name)} if _table_exists(table_name) else set()
+        return col_name in _table_columns[key]
+
+    for table, column, ddl in SCHEMA_COLUMNS:
+        if _table_exists(table) and not _has_column(table, column):
+            with engine.connect() as conn:
+                conn.execute(text(ddl))
+                conn.commit()
+            log.info("[Garden] migration: added %s.%s", table, column)
+
+
 # --------------------------------------------------------------------------- database
 
 
@@ -208,6 +764,7 @@ async def lifespan(app: FastAPI):
     if added:
         log.info("[Garden] added missing column(s): %s", ", ".join(added))
     migrate_family_size(engine)
+    _ensure_schema_upgrades()
     # The household zone, logged once with its source. Unset is not fatal here:
     # every route that needs "today" answers 503 with how to set it.
     await household_tz.startup("garden")
@@ -3690,6 +4247,63 @@ def list_herbal_batches(
     return [herbal_guide.HerbalBatchOut.model_validate(b).model_dump() for b in batches]
 
 
+VALID_HERBAL_METHODS = frozenset({"tea", "tincture", "syrup", "infused_oil", "salve", "oxymel", "glycerite"})
+
+MAX_QTY = 1_000_000.0
+
+
+def _validate_herbal_batch_in(body: herbal_guide.HerbalBatchIn, is_patch: bool = False) -> None:
+    """Validate herbal batch input, raising HTTPException(400) with a clear message."""
+    if not is_patch:
+        if not body.label or not body.label.strip():
+            raise HTTPException(status_code=400, detail="Label is required")
+        if not body.unit or not body.unit.strip():
+            raise HTTPException(status_code=400, detail="Unit is required")
+        if body.method not in VALID_HERBAL_METHODS:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Invalid method '{body.method}'. Must be one of: {', '.join(sorted(VALID_HERBAL_METHODS))}",
+            )
+    else:
+        if body.method is not None and body.method not in VALID_HERBAL_METHODS:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Invalid method '{body.method}'. Must be one of: {', '.join(sorted(VALID_HERBAL_METHODS))}",
+            )
+
+    # Validate quantities
+    for field_name, value in [
+        ("qty_initial", body.qty_initial),
+        ("qty_remaining", body.qty_remaining),
+    ]:
+        if value is None:
+            continue
+        if not isinstance(value, (int, float)):
+            raise HTTPException(status_code=400, detail=f"{field_name} must be a number")
+        if math.isnan(value) or math.isinf(value):
+            raise HTTPException(status_code=400, detail=f"{field_name} must be a finite number")
+        if value < 0:
+            raise HTTPException(status_code=400, detail=f"{field_name} must be non-negative")
+        if value > MAX_QTY:
+            raise HTTPException(status_code=400, detail=f"{field_name} exceeds maximum allowed ({MAX_QTY})")
+
+    # For create, qty_initial must be positive
+    if not is_patch and body.qty_initial <= 0:
+        raise HTTPException(status_code=400, detail="qty_initial must be positive")
+
+    # Validate string lengths (beyond model max_length for clearer messages)
+    if body.label is not None and len(body.label) > 120:
+        raise HTTPException(status_code=400, detail="Label must be at most 120 characters")
+    if body.unit is not None and len(body.unit) > 32:
+        raise HTTPException(status_code=400, detail="Unit must be at most 32 characters")
+    if body.storage_location is not None and len(body.storage_location) > 120:
+        raise HTTPException(status_code=400, detail="Storage location must be at most 120 characters")
+    if body.notes is not None and len(body.notes) > 1000:
+        raise HTTPException(status_code=400, detail="Notes must be at most 1000 characters")
+    if body.herb_key is not None and len(body.herb_key) > 120:
+        raise HTTPException(status_code=400, detail="Herb key must be at most 120 characters")
+
+
 @app.post("/herbal-batches", status_code=201)
 def create_herbal_batch(
     body: herbal_guide.HerbalBatchIn,
@@ -3700,6 +4314,8 @@ def create_herbal_batch(
     _user(request)
     _require_admin_or_adult(request)
 
+    _validate_herbal_batch_in(body, is_patch=False)
+
     batch_date = body.batch_date or _today_iso()
     _validate_iso_date("batch_date", batch_date)
     use_by = body.use_by_date
@@ -3708,15 +4324,15 @@ def create_herbal_batch(
     qty_remaining = body.qty_initial if body.qty_remaining is None else body.qty_remaining
     row = herbal_guide.HerbalBatch(
         herb_key=body.herb_key or "",
-        label=body.label,
+        label=body.label.strip(),
         method=body.method,
         batch_date=batch_date,
         qty_initial=body.qty_initial,
         qty_remaining=qty_remaining,
-        unit=body.unit,
-        storage_location=body.storage_location,
+        unit=body.unit.strip(),
+        storage_location=body.storage_location.strip() if body.storage_location else None,
         use_by_date=use_by,
-        notes=body.notes,
+        notes=body.notes.strip() if body.notes else None,
     )
     session.add(row)
     session.commit()
@@ -3735,6 +4351,8 @@ def patch_herbal_batch(
     _user(request)
     _require_admin_or_adult(request)
 
+    _validate_herbal_batch_in(body, is_patch=True)
+
     row = session.get(herbal_guide.HerbalBatch, batch_id)
     if row is None:
         raise HTTPException(status_code=404, detail="Herbal batch not found")
@@ -3746,6 +4364,8 @@ def patch_herbal_batch(
     for key, value in fields.items():
         if key == "qty_remaining" and value is None:
             continue
+        if isinstance(value, str):
+            value = value.strip() or None
         setattr(row, key, value)
     if row.qty_remaining > row.qty_initial:
         row.qty_initial = row.qty_remaining
@@ -3769,6 +4389,18 @@ def use_herbal_batch(
     if row is None:
         raise HTTPException(status_code=404, detail="Herbal batch not found")
     used = body.qty_used if body is not None else 1.0
+    if not isinstance(used, (int, float)) or math.isnan(used) or math.isinf(used):
+        raise HTTPException(status_code=400, detail="qty_used must be a finite number")
+    if used < 0:
+        raise HTTPException(status_code=400, detail="qty_used must be non-negative")
+    if used > MAX_QTY:
+        raise HTTPException(status_code=400, detail=f"qty_used exceeds maximum allowed ({MAX_QTY})")
+    if used == 0:
+        # Allow but don't change anything
+        data = herbal_guide.HerbalBatchOut.model_validate(row).model_dump()
+        data["used_by"] = _user(request)
+        data["qty_used"] = 0
+        return data
     row.qty_remaining = max(0.0, round(row.qty_remaining - used, 3))
     row.updated_at = utcnow()
     session.commit()
