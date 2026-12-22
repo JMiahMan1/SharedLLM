@@ -83,7 +83,7 @@ export function nightSky(day: Ymd, nightCloud: number | null | undefined): Night
 
 /** An evening plan (no time, or from 5 PM on) or a stargazing one gets the night sky. */
 export function wantsNightSky(time: string | undefined, idea: string | undefined): boolean {
-  if (idea === 'stars') return true;
+  if (idea === 'stars' || idea === 'i05') return true;
   if (!time) return true;
   const hour = Number(time.split(':')[0]);
   return !Number.isFinite(hour) || hour >= 17 || hour < 4;

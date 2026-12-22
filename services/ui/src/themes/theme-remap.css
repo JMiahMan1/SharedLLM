@@ -67,6 +67,7 @@
 [data-site-theme-active] .bg-green-500\/20 { background-color: color-mix(in srgb, var(--site-accent) 20%, transparent) !important; }
 [data-site-theme-active] .bg-indigo-400 { background-color: var(--site-accent) !important; }
 [data-site-theme-active] .bg-indigo-500 { background-color: var(--site-accent) !important; }
+[data-site-theme-active] .bg-indigo-500\/\[0\.07\] { background-color: color-mix(in srgb, var(--site-accent) 7%, transparent) !important; }
 [data-site-theme-active] .bg-indigo-500\/10 { background-color: color-mix(in srgb, var(--site-accent) 10%, transparent) !important; }
 [data-site-theme-active] .bg-indigo-500\/15 { background-color: color-mix(in srgb, var(--site-accent) 15%, transparent) !important; }
 [data-site-theme-active] .bg-indigo-500\/20 { background-color: color-mix(in srgb, var(--site-accent) 20%, transparent) !important; }
@@ -223,6 +224,7 @@
 [data-site-theme-active] .border-green-500\/30 { border-color: color-mix(in srgb, var(--site-accent) 30%, transparent) !important; }
 [data-site-theme-active] .border-indigo-200\/15 { border-color: color-mix(in srgb, var(--site-accent) 30%, transparent) !important; }
 [data-site-theme-active] .border-indigo-300\/10 { border-color: color-mix(in srgb, var(--site-accent) 30%, transparent) !important; }
+[data-site-theme-active] .border-indigo-300\/15 { border-color: color-mix(in srgb, var(--site-accent) 30%, transparent) !important; }
 [data-site-theme-active] .border-indigo-300\/25 { border-color: color-mix(in srgb, var(--site-accent) 30%, transparent) !important; }
 [data-site-theme-active] .border-indigo-300\/30 { border-color: color-mix(in srgb, var(--site-accent) 30%, transparent) !important; }
 [data-site-theme-active] .border-indigo-400 { border-color: var(--site-accent) !important; }
