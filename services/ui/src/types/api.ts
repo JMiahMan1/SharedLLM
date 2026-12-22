@@ -1891,6 +1891,38 @@ export interface FamilyGameNightsResponse {
   detail?: { nights?: FamilyGameNight[] } | null;
 }
 
+/** One household meeting: an agenda the family gathers around. */
+export interface FamilyHouseholdMeeting {
+  id: string;
+  organiser: string;
+  title: string;
+  agenda?: string | null;
+  /** The start as the household's zone wrote it: ISO with its offset (or naive). */
+  start_time: string;
+  duration_minutes: number;
+  repeat_weekly_on: string | null;
+  invitees: string[];
+  /** username -> "join" | "decline"; the organiser may answer for nobody but themselves. */
+  rsvp: Record<string, string>;
+  status: string;
+  conversation_token?: string | null;
+  notes?: string | null;
+  decision?: string | null;
+  calendar_event_id?: string | null;
+  calendar_integration?: string | null;
+  /** The next occurrence's ISO start, for the list. */
+  next_occurrence?: string | null;
+}
+
+/** The household's upcoming household meetings (POST /api/family/household-meetings/list). */
+export interface FamilyHouseholdMeetingsResponse {
+  status: string;
+  message: string;
+  /** Which execution service answered (household_meetings, ...): the gateway proxies through execution. */
+  service?: string;
+  detail?: { meetings?: FamilyHouseholdMeeting[] } | null;
+}
+
 export interface ArcadeGamesResponse {
   success: boolean;
   arcade_available: boolean;

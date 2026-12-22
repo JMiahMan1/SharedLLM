@@ -4,6 +4,7 @@ import ChatPanel from '../components/chat/ChatPanel';
 import AnnouncementsPanel from '../components/family/AnnouncementsPanel';
 import ArcadeGames from '../components/family/ArcadeGames';
 import FamilyGames from '../components/family/FamilyGames';
+import FamilyMeetings from '../components/family/FamilyMeetings';
 import FamilyCalls from '../components/family/FamilyCalls';
 import FamilyDashboardWidgets from '../components/family/FamilyDashboardWidgets';
 import DrawCanvas from '../components/family/DrawCanvas';
@@ -128,6 +129,7 @@ export default function Family() {
       {effectiveTab === 'games' && (
         <div className="space-y-4" data-testid="family-games-tab">
           <FamilyGames />
+          <FamilyMeetings />
           <ArcadeGames />
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {BIBLE_GAMES.map(({ icon: Icon, name, detail, to }) => (

@@ -268,6 +268,42 @@ def test_a_parent_sets_mdm_device_policies(family):
     assert family("mom").put("/api/screen-time/kid/rules", json={"vpn_lockdown": "yes"}).status_code == 422
 
 
+def test_voice_feature_gates_are_validated_and_stored(family):
+    """Parents can control which voice features are enabled on a child's satellite."""
+    # Use the same pattern as test_a_parent_sets_rules_and_the_child_can_read_them
+    res = family("dad").put("/api/screen-time/kid/rules", json={
+        "voice_features": {
+            "enabled": True,
+            "allowed": ["commands", "music"],
+            "blocked": ["drop_in", "announcements", "home_control"],
+        }
+    })
+    assert res.status_code == 200
+    rules = family("kid").get("/api/screen-time/kid/rules").json()["rules"]
+    assert rules["voice_features"] == {
+        "enabled": True,
+        "allowed": ["commands", "music"],
+        "blocked": ["drop_in", "announcements", "home_control"],
+    }
+    # Disable all voice features
+    res = family("dad").put("/api/screen-time/kid/rules", json={"voice_features": {"enabled": False}})
+    assert res.status_code == 200
+    rules = family("kid").get("/api/screen-time/kid/rules").json()["rules"]
+    assert rules["voice_features"] == {"enabled": False}
+
+    # Validation errors
+    assert family("dad").put("/api/screen-time/kid/rules", json={"voice_features": "not an object"}).status_code == 422
+    assert family("dad").put("/api/screen-time/kid/rules", json={"voice_features": {"enabled": "yes"}}).status_code == 422
+    assert family("dad").put("/api/screen-time/kid/rules", json={"voice_features": {"allowed": ["not_a_feature"]}}).status_code == 422
+    assert family("dad").put("/api/screen-time/kid/rules", json={"voice_features": {"blocked": ["invalid"]}}).status_code == 422
+    # Unknown feature in allowed
+    assert family("dad").put("/api/screen-time/kid/rules", json={"voice_features": {"allowed": ["commands", "unknown"]}}).status_code == 422
+    # Duplicates are deduplicated
+    res = family("dad").put("/api/screen-time/kid/rules", json={"voice_features": {"allowed": ["commands", "commands", "music"]}})
+    assert res.status_code == 200
+    assert res.json()["rules"]["voice_features"]["allowed"] == ["commands", "music"]
+
+
 
 def test_geofence_alerts_take_a_wander_saved_place(family):
     # Wander's saved places are geo's place.<32 hex>; one in the list used to

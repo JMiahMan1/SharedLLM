@@ -105,6 +105,50 @@ def test_resolve_window_precedence():
     assert qh.resolve_window(settings, person="alex", room="den") == qh.QuietWindow(20, 6)
 
 
+def test_satellite_override_wins_over_person_and_household():
+    settings = {
+        qh.SETTING_WINDOW: '{"start": 22, "end": 7}',
+        qh.SETTING_PERSON_PREFIX + "alex": '{"start": 23, "end": 5}',
+        qh.SETTING_SATELLITE_PREFIX + "alex": '{"start": 19, "end": 8}',
+    }
+    # Satellite override wins: 19:00-08:00 (when satellite="alex" is passed)
+    assert qh.is_quiet_hours(_ts(20), ZoneInfo("UTC"), settings=settings, satellite="alex") is True
+    # Person override without satellite: 23:00-05:00, so 20:00 is NOT quiet
+    assert qh.is_quiet_hours(_ts(20), ZoneInfo("UTC"), settings=settings, person="alex") is False
+    # Household default: 22:00-07:00, so 20:00 is NOT quiet
+    assert qh.is_quiet_hours(_ts(20), ZoneInfo("UTC"), settings=settings) is False
+    # Person override at 22:00: person window is 23:00-05:00, so 22:00 is NOT quiet for alex
+    assert qh.is_quiet_hours(_ts(22), ZoneInfo("UTC"), settings=settings, person="alex") is False
+    # Household default at 22:00: 22:00-07:00, so 22:00 IS quiet
+    assert qh.is_quiet_hours(_ts(22), ZoneInfo("UTC"), settings=settings) is True
+
+
+def test_satellite_override_wins_over_room_override():
+    settings = {
+        qh.SETTING_ROOM_PREFIX + "nursery": '{"start": 19, "end": 8}',
+        qh.SETTING_SATELLITE_PREFIX + "alex": '{"start": 20, "end": 6}',
+    }
+    # Satellite override wins over room
+    assert qh.is_quiet_hours(_ts(19), ZoneInfo("UTC"), settings=settings, satellite="alex", room="nursery") is False
+    assert qh.is_quiet_hours(_ts(21), ZoneInfo("UTC"), settings=settings, satellite="alex", room="nursery") is True
+
+
+def test_satellite_in_resolve_window_precedence():
+    settings = {
+        qh.SETTING_WINDOW: '{"start": 22, "end": 7}',
+        qh.SETTING_PERSON_PREFIX + "alex": '{"start": 20, "end": 6}',
+        qh.SETTING_ROOM_PREFIX + "den": '{"start": 19, "end": 8}',
+        qh.SETTING_SATELLITE_PREFIX + "alex": '{"start": 18, "end": 9}',
+    }
+    # Satellite wins over person, room, and household
+    assert qh.resolve_window(settings, satellite="alex") == qh.QuietWindow(18, 9)
+    assert qh.resolve_window(settings, person="alex") == qh.QuietWindow(20, 6)
+    assert qh.resolve_window(settings, room="den") == qh.QuietWindow(19, 8)
+    assert qh.resolve_window(settings) == qh.QuietWindow(22, 7)
+    # With satellite, person, room - satellite wins
+    assert qh.resolve_window(settings, person="alex", room="den", satellite="alex") == qh.QuietWindow(18, 9)
+
+
 def test_missing_settings_use_default():
     assert qh.resolve_window(None) == qh.QuietWindow(22, 7)
     assert qh.resolve_window({}, person="alex", room="den") == qh.QuietWindow(22, 7)

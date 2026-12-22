@@ -62,6 +62,7 @@ from services.execution.handlers import (
     esphome,
     game_nights,
     groups,
+    household_meetings,
     learning,
     light,
     meal_plan,
@@ -117,6 +118,7 @@ from services.execution.schemas import (
     HAConfigRequest,
     HAServiceRequest,
     HomeEventsQueryRequest,
+    HouseholdMeetingRequest,
     IdentityManageRequest,
     IdentityRequest,
     ImageEditInlineRequest,
@@ -1321,6 +1323,13 @@ async def execute_calendar(req: CalendarRequest):
 async def execute_game_nights(req: GameNightRequest):
     """Family game nights: create, list, RSVP or cancel."""
     return await game_nights.handle_game_nights(req)
+
+
+@app.post("/execute/household_meetings", response_model=ExecutionResult)
+async def execute_household_meetings(req: HouseholdMeetingRequest):
+    """Household meetings: schedule, list, RSVP or cancel; agenda rides the notes
+    service and a Talk card when a conversation token is given."""
+    return await household_meetings.handle_household_meetings(req)
 
 @app.post("/execute/note", response_model=ExecutionResult)
 async def execute_note(req: NoteRequest):

@@ -549,6 +549,33 @@ class GameNightRequest(BaseRequest):
     set_id: str | None = None  # create: memory set ID for scripture_memory game
 
 
+class HouseholdMeetingRequest(BaseRequest):
+    """A household meeting: an agenda item the family gathers around.
+
+    ``action`` drives it: ``create`` (the organiser schedules it: title,
+    agenda, when it starts, how long, who is invited), ``list`` (the upcoming
+    meetings), ``rsvp`` (Join / Can't make it on one), ``cancel`` (the
+    organiser ends it). A meeting writes its agenda to the shared notes
+    service, posts an agenda card into a Talk room when a conversation token
+    is given, and each invitee is told through the notices.
+    """
+
+    user_context: UserContext
+    action: Literal["create", "list", "rsvp", "cancel"] = "create"
+    meeting_id: str | None = None  # rsvp / cancel: which meeting
+    title: str | None = None  # create: the meeting title
+    agenda: str | None = None  # create: what the meeting is about
+    start_time: str | None = None  # create: ISO date/datetime of the start
+    duration_minutes: int = 60  # create: how long the meeting runs
+    repeat_weekly_on: str | None = None  # create: weekday name (monday..sunday) to repeat on
+    invitees: list[str] | None = None  # create: family members to invite
+    rsvp: str | None = None  # rsvp: join | decline
+    notes: str | None = None  # create: agenda body written to the shared notes service
+    decision: str | None = None  # create: the decision, posted as a Talk card
+    conversation_token: str | None = None  # create: Talk room token the agenda card lands in
+    integration: str | None = None  # create: which calendar the event lands on (default: the household's)
+
+
 class NoteRequest(BaseRequest):
     user_context: UserContext
     action: Literal[
