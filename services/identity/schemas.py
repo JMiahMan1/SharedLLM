@@ -523,6 +523,7 @@ class FamilyMemberRead(BaseModel):
     is_admin: bool = False
     avatar: str | None = None
     persona: str | None = None
+    reading_level: str | None = None
 
 
 class EntityProtectionUpdate(BaseModel):
