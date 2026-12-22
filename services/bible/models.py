@@ -806,3 +806,43 @@ class SermonNote(SQLModel, table=True):
     outline: str = Field(default="")
     created_at: datetime = Field(default_factory=utcnow)
     updated_at: datetime = Field(default_factory=utcnow)
+
+
+class PrayerRequest(SQLModel, table=True):
+    """One household prayer request, and later its answer.
+
+    The household's testimony log (docs/CROSS_SERVICE_SYNERGIES.md section 7):
+    a member posts a request, others tap "praying", and the poster marks it
+    **answered** with a note of how. Who may read a request is the same consent
+    the Bible activity feed uses -- Identity's ``UserActivitySharing`` ``bible``
+    scope -- so a member who has not opted in keeps their prayers to themselves
+    and the answered history stays a family surface, never a private one.
+    """
+
+    __table_args__ = {"extend_existing": True}
+    id: int | None = Field(default=None, primary_key=True)
+    username: str = Field(index=True)
+    body: str = Field(default="")
+    created_at: datetime = Field(default_factory=utcnow)
+    answered: bool = Field(default=False, index=True)
+    answered_at: datetime | None = None
+    answered_by: str = Field(default="")
+    answered_note: str = Field(default="")
+
+
+class PrayerTap(SQLModel, table=True):
+    """One "I am praying for this" tap.
+
+    A row per (prayer, member): the tap is idempotent by construction and the
+    count is the row count, so no counter can drift from the people who made
+    it. Taps are only ever made on a request the tapper may already read.
+    """
+
+    __table_args__ = (
+        UniqueConstraint("prayer_id", "username", name="uq_prayer_tap"),
+        {"extend_existing": True},
+    )
+    id: int | None = Field(default=None, primary_key=True)
+    prayer_id: int = Field(index=True)
+    username: str = Field(index=True)
+    created_at: datetime = Field(default_factory=utcnow)

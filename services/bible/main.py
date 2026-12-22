@@ -51,6 +51,7 @@ from services.bible import (
     metrics,
     migrations,
     plans,
+    prayers,
     provider_cache,
     providers,
     quiz_authoring,
@@ -84,6 +85,8 @@ from services.bible.models import (
     PlanGroup,
     PlanGroupMember,
     PlanReflection,
+    PrayerRequest,
+    PrayerTap,
     ReadingEvent,
     SermonNote,
     StudyNote,
@@ -99,6 +102,7 @@ from services.common.notify import family_or_none as _family_or_none
 from services.common.notify import notice as _notice
 from services.common.notify import send as _notify_send
 from services.common.notify import view_action as _view_action
+from services.common.notice_links import link as _link
 from services.common.secrets import secret_matches
 from services.common.sqlite import apply_sqlite_pragmas
 from services.config import (
@@ -1190,6 +1194,243 @@ def sermon_note_delete(
     session.delete(note)
     session.commit()
     return {"ok": True}
+
+
+# --- household prayer requests & answered history ---------------------------------
+
+class PrayerCreate(BaseModel):
+    """Post a new prayer request."""
+    body: str = Field(..., min_length=1, max_length=prayers.MAX_PRAYER_CHARACTERS)
+    kind: str = Field(default="request", pattern="^(request|praise|thanksgiving)$")
+
+
+class PrayerAnswer(BaseModel):
+    """Mark a prayer as answered with a testimony note."""
+    note: str = Field(default="", max_length=prayers.MAX_ANSWER_CHARACTERS)
+
+
+async def _require_prayer(session: Session, prayer_id: int, viewer: str) -> PrayerRequest:
+    """Fetch a prayer the viewer may read, or raise 404."""
+    row = session.get(PrayerRequest, prayer_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="No such prayer request.")
+    if row.username != viewer and await _consent(row.username, viewer, "bible") is not True:
+        raise HTTPException(status_code=404, detail="No such prayer request.")
+    return row
+
+
+@app.post("/prayers")
+async def prayer_create(
+    payload: PrayerCreate,
+    username: str = Query(...),
+    session: Session = Depends(get_session),
+):
+    """Post a prayer request. Visible to family members who share Bible activity."""
+    try:
+        body = prayers.clean_body(payload.body)
+    except prayers.PrayerError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    row = PrayerRequest(username=username, body=body)
+    session.add(row)
+    session.commit()
+    session.refresh(row)
+    _record_event(session, username, "prayer_created", ref=row.body[:120], value=1)
+    await _notify_send(
+        _notice(
+            username,
+            prayers.PRAYER_NOTICE_CATEGORY,
+            prayers.request_title(username),
+            row.body,
+            link=_link("bible", tab="prayer", prayer=str(row.id)),
+            actions=[_view_action(_link("bible", tab="prayer", prayer=str(row.id)), "Open")],
+            kind="prayer",
+        ),
+        telemetry=TELEMETRY_SVC_URL,
+        secret=INTERNAL_SECRET,
+    )
+    return prayers.prayer_view(row, taps=0, tapped_by_me=False)
+
+
+@app.get("/prayers")
+async def prayer_list(
+    viewer: str = Query(...),
+    answered: bool | None = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    session: Session = Depends(get_session),
+):
+    """Prayer requests the viewer may read, newest first."""
+    stmt = select(PrayerRequest).order_by(PrayerRequest.created_at.desc(), PrayerRequest.id.desc())
+    if answered is not None:
+        stmt = stmt.where(PrayerRequest.answered == answered)
+    rows = list(session.exec(stmt))
+    visible: list[PrayerRequest] = []
+    for row in rows:
+        if row.username != viewer and await _consent(row.username, viewer, "bible") is not True:
+            continue
+        visible.append(row)
+    page = visible[offset : offset + limit]
+    out = []
+    for row in page:
+        taps = session.exec(
+            select(func.count(PrayerTap.id)).where(PrayerTap.prayer_id == row.id)
+        ).one()
+        tapped = session.exec(
+            select(PrayerTap).where(
+                PrayerTap.prayer_id == row.id, PrayerTap.username == viewer
+            )
+        ).first()
+        out.append(prayers.prayer_view(row, taps=taps, tapped_by_me=bool(tapped)))
+    return {"prayers": out, "count": len(out)}
+
+
+@app.get("/prayers/answered")
+async def prayer_answered_history(
+    viewer: str = Query(...),
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    session: Session = Depends(get_session),
+):
+    """Answered prayers the viewer may read, newest answer first."""
+    stmt = (
+        select(PrayerRequest)
+        .where(PrayerRequest.answered == True)  # noqa: E712
+        .order_by(PrayerRequest.answered_at.desc(), PrayerRequest.id.desc())
+    )
+    rows = list(session.exec(stmt))
+    visible: list[PrayerRequest] = []
+    for row in rows:
+        if row.username != viewer and await _consent(row.username, viewer, "bible") is not True:
+            continue
+        visible.append(row)
+    page = visible[offset : offset + limit]
+    out = []
+    for row in page:
+        taps = session.exec(
+            select(func.count(PrayerTap.id)).where(PrayerTap.prayer_id == row.id)
+        ).one()
+        tapped = session.exec(
+            select(PrayerTap).where(
+                PrayerTap.prayer_id == row.id, PrayerTap.username == viewer
+            )
+        ).first()
+        out.append(prayers.prayer_view(row, taps=taps, tapped_by_me=bool(tapped)))
+    return {"prayers": out, "count": len(out)}
+
+
+@app.get("/prayers/{prayer_id}")
+async def prayer_read(
+    prayer_id: int,
+    viewer: str = Query(...),
+    session: Session = Depends(get_session),
+):
+    """One prayer request with its tap count and the viewer's own tap."""
+    row = await _require_prayer(session, prayer_id, viewer)
+    taps = session.exec(
+        select(func.count(PrayerTap.id)).where(PrayerTap.prayer_id == row.id)
+    ).one()
+    tapped = session.exec(
+        select(PrayerTap).where(
+            PrayerTap.prayer_id == row.id, PrayerTap.username == viewer
+        )
+    ).first()
+    return prayers.prayer_view(row, taps=taps, tapped_by_me=bool(tapped))
+
+
+@app.post("/prayers/{prayer_id}/answer")
+async def prayer_answer(
+    prayer_id: int,
+    payload: PrayerAnswer,
+    username: str = Query(...),
+    session: Session = Depends(get_session),
+):
+    """Mark a prayer as answered (poster only)."""
+    row = session.get(PrayerRequest, prayer_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="No such prayer request.")
+    if row.username != username:
+        raise HTTPException(status_code=403, detail="Only the poster may answer their own prayer.")
+    if row.answered:
+        raise HTTPException(status_code=400, detail="This prayer is already answered.")
+    try:
+        note = prayers.clean_answer(payload.note)
+    except prayers.PrayerError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    row.answered = True
+    row.answered_at = utcnow()
+    row.answered_by = username
+    row.answered_note = note
+    session.add(row)
+    session.commit()
+    session.refresh(row)
+    _record_event(session, username, "prayer_answered", ref=row.body[:120], value=1)
+    await _notify_send(
+        _notice(
+            username,
+            prayers.PRAYER_NOTICE_CATEGORY,
+            prayers.answered_title(username),
+            row.body + ("\n\n" + note if note else ""),
+            link=_link("bible", tab="prayer", prayer=str(row.id)),
+            actions=[_view_action(_link("bible", tab="prayer", prayer=str(row.id)), "Open")],
+            kind="prayer",
+        ),
+        telemetry=TELEMETRY_SVC_URL,
+        secret=INTERNAL_SECRET,
+    )
+    taps = session.exec(
+        select(func.count(PrayerTap.id)).where(PrayerTap.prayer_id == row.id)
+    ).one()
+    tapped = session.exec(
+        select(PrayerTap).where(
+            PrayerTap.prayer_id == row.id, PrayerTap.username == username
+        )
+    ).first()
+    return prayers.prayer_view(row, taps=taps, tapped_by_me=bool(tapped))
+
+
+@app.post("/prayers/{prayer_id}/tap")
+async def prayer_tap(
+    prayer_id: int,
+    username: str = Query(...),
+    session: Session = Depends(get_session),
+):
+    """Tap 'praying' on a request (idempotent). Only on a prayer the user may read."""
+    row = await _require_prayer(session, prayer_id, username)
+    existing = session.exec(
+        select(PrayerTap).where(
+            PrayerTap.prayer_id == row.id, PrayerTap.username == username
+        )
+    ).first()
+    if existing is None:
+        session.add(PrayerTap(prayer_id=row.id, username=username))
+        session.commit()
+        _record_event(session, username, "prayer_tap", ref=str(row.id), value=1)
+    taps = session.exec(
+        select(func.count(PrayerTap.id)).where(PrayerTap.prayer_id == row.id)
+    ).one()
+    return {"prayer_id": row.id, "taps": taps, "tapped_by_me": True}
+
+
+@app.delete("/prayers/{prayer_id}/tap")
+async def prayer_untap(
+    prayer_id: int,
+    username: str = Query(...),
+    session: Session = Depends(get_session),
+):
+    """Remove a 'praying' tap."""
+    row = await _require_prayer(session, prayer_id, username)
+    tap = session.exec(
+        select(PrayerTap).where(
+            PrayerTap.prayer_id == row.id, PrayerTap.username == username
+        )
+    ).first()
+    if tap is not None:
+        session.delete(tap)
+        session.commit()
+    taps = session.exec(
+        select(func.count(PrayerTap.id)).where(PrayerTap.prayer_id == row.id)
+    ).one()
+    return {"prayer_id": row.id, "taps": taps, "tapped_by_me": False}
 
 
 @app.post("/sermon-notes/{note_id}/outline")
