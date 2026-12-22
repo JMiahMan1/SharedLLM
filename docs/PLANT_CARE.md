@@ -178,7 +178,7 @@ The Garden page includes a **Preservation** tab with interactive calculators for
 All endpoints require authentication via the Gateway (Bearer token). The Gateway forwards `X-User-Id`, `X-User-Role`, `X-Is-Admin`, `X-Family-Manage` headers.
 
 ### Canning
-```
+```http
 POST /api/garden/preservation/canning/altitude-adjusted
   { food, method, jar_size, altitude_ft, gauge_type? }
   → { method, food, jar_size, altitude_ft, altitude_band, base_processing_min,
@@ -203,7 +203,7 @@ POST /api/garden/preservation/canning/checklist
 ```
 
 ### Herbal Preparations
-```
+```http
 POST /api/garden/preservation/tincture      { herb, herb_form, herb_weight_oz, alcohol_type? }
 POST /api/garden/preservation/oxymel        { herb, honey_fl_oz }
 POST /api/garden/preservation/glycerite     { herb, herb_weight_oz }
@@ -213,7 +213,7 @@ POST /api/garden/preservation/maceration    { start_date?, days? }
 ```
 
 ### Fermentation & Storage
-```
+```http
 POST /api/garden/preservation/brine         { vegetable, water_weight_g, brine_strength?,
                                                include_vegetable_weight?, vegetable_weight_g? }
 POST /api/garden/preservation/dehydration   { food_type }   (refused for unknown food types)
@@ -221,7 +221,7 @@ POST /api/garden/preservation/root-cellar   { crop }      (refused for unknown c
 ```
 
 ### Supplies
-```
+```http
 GET /api/garden/preservation/supplies
   → [{ category?, category_key?, match_keywords?, supply?, method?, label? }]
 ```
