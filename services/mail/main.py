@@ -1,4 +1,5 @@
-"""The Jarvis mail service: one person's mailbox, read-only (Phase 1).
+"""The Jarvis mail service: one person's mailbox, read-only (Phase 1) plus
+generic IMAP/SMTP accounts, compose/draft/reply/forward, and attachments (Phase 2).
 
 Every request is the owner's, and only the owner's. The service asks Identity
 who the caller is (``X-User-Id``) and resolves that user's own linked mailbox;
@@ -7,23 +8,30 @@ that child. Mail bodies are sanitized here, before anything crosses the
 gateway toward a browser.
 
 Credentials and server addresses arrive from Identity at request time and are
-never stored, logged, or echoed. Phase 1 keeps no per-user rows, so the purge
-endpoint removes nothing (the contract still holds for the family-wide purge).
+never stored, logged, or echoed.
 """
 
 from __future__ import annotations
 
 import asyncio
+import base64
 import logging
 import os
 import time
+from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 
 from services.common.secrets import secret_matches
 from services.mail import mailbox as _mailbox
-from services.mail.adapter import MailError, MailProviderAdapter, test_smtp_connection
+from services.mail.adapter import (
+    MailError,
+    MailProviderAdapter,
+    build_message,
+    send_smtp_message,
+    test_smtp_connection,
+)
 from services.mail.sanitize import sanitize_html
 from services.shared.info_endpoint import info_router
 
@@ -51,14 +59,7 @@ def _internal_secret() -> str:
 
 @app.middleware("http")
 async def require_internal_secret_middleware(request: Request, call_next):
-    """Only the gateway and sibling services may call this service.
-
-    The secret check is app-wide, not per-route: a forgotten decorator would
-    otherwise expose a person's mail. ``/health`` is exempt (container
-    healthcheck, carries no data). The caller's own identity is enforced
-    per route, because the internal purge routes carry a target username
-    rather than an acting user.
-    """
+    """Only the gateway and sibling services may call this service."""
     if request.url.path.rstrip("/") in ("/health", ""):
         return await call_next(request)
     if not secret_matches(request.headers.get("X-Internal-Secret"), _internal_secret()):
@@ -74,22 +75,43 @@ def _user(request: Request) -> str:
     return user
 
 
-async def _adapter_or_none(username: str) -> tuple[MailProviderAdapter | None, object]:
+def _account_id(request: Request) -> str | None:
+    # query param preferred; header fallback for internal callers
+    aid = (request.query_params.get("account_id") or request.headers.get("X-Mail-Account-Id") or "").strip()
+    return aid or None
+
+
+async def _adapter_or_none(username: str, account_id: str | None = None) -> tuple[MailProviderAdapter | None, object]:
     """Resolve the caller's mailbox through Identity, or None when unlinked."""
     if app.state.adapter is not None:
         return app.state.adapter, app.state.account
     try:
-        config = await _mailbox.load_account(username)
+        try:
+            config = await _mailbox.load_account(username, account_id)
+        except TypeError:
+            # Backward compat with monkeypatches/tests that accept only (username).
+            config = await _mailbox.load_account(username)
     except _mailbox.MailboxNotLinked:
         return None, None
     return _mailbox.build_adapter(config), config
 
 
-async def _require_adapter(username: str) -> tuple[MailProviderAdapter, object]:
-    adapter, config = await _adapter_or_none(username)
+async def _require_adapter(username: str, account_id: str | None = None) -> tuple[MailProviderAdapter, object]:
+    adapter, config = await _adapter_or_none(username, account_id)
     if adapter is None:
         raise _mailbox.MailboxNotLinked()
     return adapter, config
+
+
+def _account_payload(config: Any) -> dict[str, Any]:
+    if config is None:
+        return {"linked": False, "address": None, "provider": None, "account_id": None}
+    return {
+        "linked": True,
+        "address": getattr(config, "address", None),
+        "provider": getattr(config, "provider", None),
+        "account_id": getattr(config, "account_id", "primary"),
+    }
 
 
 @app.get("/health")
@@ -97,27 +119,33 @@ async def health():
     return {"service": "mail", "status": "ok", "uptime_s": round(time.time() - _START_TIME, 1)}
 
 
+@app.get("/accounts")
+async def accounts(request: Request):
+    """List the caller's mail accounts (primary MailCow + external)."""
+    user = _user(request)
+    rows = await _mailbox.list_accounts(user)
+    return {"accounts": rows}
+
+
 @app.get("/account")
 async def account(request: Request):
     """Link status for the caller's own mailbox; the gateway passes it through."""
     user = _user(request)
-    _adapter, config = await _adapter_or_none(user)
-    if config is None:
-        return {"linked": False, "address": None, "provider": None}
-    return {"linked": True, "address": config.address, "provider": config.provider}
+    _adapter, config = await _adapter_or_none(user, _account_id(request))
+    return _account_payload(config)
 
 
 @app.get("/folders")
 async def folders(request: Request):
     user = _user(request)
-    adapter, _config = await _require_adapter(user)
+    adapter, _config = await _require_adapter(user, _account_id(request))
     return {"folders": await asyncio.to_thread(adapter.list_folders)}
 
 
 @app.get("/messages")
 async def messages(request: Request, folder: str = "INBOX", page: int = 1, page_size: int = 25):
     user = _user(request)
-    adapter, _config = await _require_adapter(user)
+    adapter, _config = await _require_adapter(user, _account_id(request))
     page = max(1, page)
     page_size = max(1, min(page_size, 50))
     result = await asyncio.to_thread(adapter.list_messages, folder, page, page_size)
@@ -134,7 +162,7 @@ async def messages(request: Request, folder: str = "INBOX", page: int = 1, page_
 @app.get("/messages/{uid}")
 async def message(request: Request, uid: int, folder: str = "INBOX"):
     user = _user(request)
-    adapter, _config = await _require_adapter(user)
+    adapter, _config = await _require_adapter(user, _account_id(request))
     detail = await asyncio.to_thread(adapter.get_message, folder, uid)
     return {
         "uid": detail.uid,
@@ -151,20 +179,159 @@ async def message(request: Request, uid: int, folder: str = "INBOX"):
     }
 
 
+@app.get("/messages/{uid}/attachments/{index}")
+async def message_attachment(request: Request, uid: int, index: int, folder: str = "INBOX"):
+    user = _user(request)
+    adapter, _config = await _require_adapter(user, _account_id(request))
+    if not hasattr(adapter, "get_attachment"):
+        raise HTTPException(status_code=501, detail="Attachments are not supported for this account")
+    att = await asyncio.to_thread(adapter.get_attachment, folder, uid, index)
+    data = att.get("data") or b""
+    if isinstance(data, str):
+        data = base64.b64decode(data)
+    filename = str(att.get("filename") or "attachment").replace("\r", "").replace("\n", "").replace('"', "").replace("\\", "")
+    content_type = str(att.get("content_type") or "application/octet-stream")
+    # Serve as attachment download; never inline executable HTML.
+    safe_type = content_type if content_type.lower() != "text/html" else "text/plain"
+    headers = {"Content-Disposition": f'attachment; filename="{filename}"'}
+    return Response(content=data, media_type=safe_type, headers=headers)
+
+
 @app.get("/search")
 async def search(request: Request, q: str, folder: str = "INBOX"):
     user = _user(request)
-    adapter, _config = await _require_adapter(user)
+    adapter, _config = await _require_adapter(user, _account_id(request))
     needle = (q or "")[:200]
     rows = await asyncio.to_thread(adapter.search_messages, folder, needle)
     return {"q": needle, "folder": folder, "total": len(rows), "messages": rows}
+
+
+def _parse_recipients(value: Any) -> list[str]:
+    if value is None:
+        return []
+    if isinstance(value, str):
+        parts = [p.strip() for p in value.replace(";", ",").split(",")]
+        return [p for p in parts if p]
+    if isinstance(value, list):
+        out = []
+        for v in value:
+            if isinstance(v, str) and v.strip():
+                out.append(v.strip())
+        return out
+    return []
+
+
+async def _build_outbound_message(config: Any, payload: dict[str, Any]) -> tuple[list[str], bytes]:
+    from_address = str(payload.get("from_address") or getattr(config, "address", "") or "").strip()
+    if not from_address:
+        raise HTTPException(status_code=422, detail="from_address is required")
+    to = _parse_recipients(payload.get("to"))
+    cc = _parse_recipients(payload.get("cc"))
+    bcc = _parse_recipients(payload.get("bcc"))
+    recipients = to + cc + bcc
+    if not recipients:
+        raise HTTPException(status_code=422, detail="At least one recipient is required")
+    subject = str(payload.get("subject") or "")
+    body_text = str(payload.get("body_text") or payload.get("text") or "")
+    body_html = str(payload.get("body_html") or payload.get("html") or "")
+    in_reply_to = str(payload.get("in_reply_to") or "")
+    references = str(payload.get("references") or "")
+    # Attachments: [{filename, content_type, data_base64}]
+    atts = []
+    for a in (payload.get("attachments") or []):
+        if not isinstance(a, dict):
+            continue
+        data_b64 = a.get("data_base64") or a.get("content_base64") or ""
+        try:
+            data = base64.b64decode(data_b64) if data_b64 else b""
+        except Exception:
+            data = b""
+        atts.append({
+            "filename": str(a.get("filename") or "attachment"),
+            "content_type": str(a.get("content_type") or "application/octet-stream"),
+            "data": data,
+        })
+    msg_bytes = build_message(
+        from_address=from_address,
+        to=to,
+        cc=cc,
+        bcc=bcc,
+        subject=subject,
+        body_text=body_text,
+        body_html=body_html,
+        attachments=atts,
+        in_reply_to=in_reply_to,
+        references=references,
+    )
+    return recipients, msg_bytes
+
+
+@app.post("/messages/send")
+async def send_message(request: Request):
+    user = _user(request)
+    _adapter, config = await _require_adapter(user, _account_id(request))
+    payload = await request.json()
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail="Invalid payload")
+    smtp_config = getattr(config, "smtp", None)
+    if smtp_config is None:
+        raise HTTPException(status_code=409, detail="No outgoing mail server is configured for this account")
+    recipients, msg_bytes = await _build_outbound_message(config, payload)
+    from_address = str(payload.get("from_address") or getattr(config, "address", "") or "").strip()
+    await asyncio.to_thread(send_smtp_message, smtp_config, from_address, recipients, msg_bytes)
+    # Optionally append to Sent
+    sent_folder = str(payload.get("sent_folder") or "Sent")
+    try:
+        if hasattr(_adapter, "append_draft"):
+            # Append as seen (not \Draft) to Sent; best-effort.
+            try:
+                await asyncio.to_thread(_adapter.append_draft, sent_folder, msg_bytes, "\\Seen")
+            except TypeError:
+                await asyncio.to_thread(_adapter.append_draft, sent_folder, msg_bytes)
+    except Exception as err:
+        log.warning("mail send succeeded but saving to Sent failed: %s", err)
+    return {"ok": True}
+
+
+@app.post("/drafts")
+async def save_draft(request: Request):
+    user = _user(request)
+    adapter, config = await _require_adapter(user, _account_id(request))
+    payload = await request.json()
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail="Invalid payload")
+    # Build a draft message (recipients optional for drafts)
+    from_address = str(payload.get("from_address") or getattr(config, "address", "") or "").strip() or "draft@localhost"
+    to = _parse_recipients(payload.get("to"))
+    cc = _parse_recipients(payload.get("cc"))
+    bcc = _parse_recipients(payload.get("bcc"))
+    subject = str(payload.get("subject") or "")
+    body_text = str(payload.get("body_text") or payload.get("text") or "")
+    body_html = str(payload.get("body_html") or payload.get("html") or "")
+    msg_bytes = build_message(
+        from_address=from_address,
+        to=to,
+        cc=cc,
+        bcc=bcc,
+        subject=subject,
+        body_text=body_text,
+        body_html=body_html,
+        attachments=[],
+        in_reply_to=str(payload.get("in_reply_to") or ""),
+        references=str(payload.get("references") or ""),
+    )
+    folder = str(payload.get("folder") or "Drafts")
+    if not hasattr(adapter, "append_draft"):
+        raise HTTPException(status_code=501, detail="Drafts are not supported for this account")
+    result = await asyncio.to_thread(adapter.append_draft, folder, msg_bytes)
+    return {"ok": True, "folder": folder, **(result if isinstance(result, dict) else {})}
 
 
 @app.post("/connection/test")
 async def connection_test(request: Request):
     """Can this person's linked mailbox be reached right now?"""
     user = _user(request)
-    adapter, config = await _require_adapter(user)
+    adapter, config = await _require_adapter(user, _account_id(request))
     imap_result = await asyncio.to_thread(adapter.test_connection)
     smtp_config = getattr(config, "smtp", None)
     if smtp_config is None:

@@ -22,6 +22,20 @@ class FakeConfig:
     )
     smtp = None
 
+    account_id = "primary"
+
+
+class FakeSmtpConfig:
+    host = "smtp.mail.invalid"
+    port = 587
+    tls = False
+    user = "casey@mail.invalid"
+    password = "not-a-real-password"
+
+
+class FakeConfigWithSmtp(FakeConfig):
+    smtp = FakeSmtpConfig()
+
 
 class FakeAdapter:
     """The provider adapter double, backed by canned lists."""
@@ -107,3 +121,17 @@ class FakeAdapter:
 
     def test_connection(self) -> dict[str, Any]:
         return {"ok": True, "error": None}
+
+    def get_attachment(self, folder: str, uid: int, index: int) -> dict[str, Any]:
+        if uid != 4 or index != 0:
+            raise MailError("The attachment was not found")
+        return {
+            "filename": "menu.txt",
+            "content_type": "text/plain",
+            "size": 12,
+            "data": b"pasta\ncurry\n",
+        }
+
+    def append_draft(self, folder: str, message_bytes: bytes) -> dict[str, Any]:
+        self.last_appended = {"folder": folder, "size": len(message_bytes), "bytes": message_bytes}
+        return {"ok": True}

@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { Mail as MailIcon, Menu, Search, X } from 'lucide-react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Mail as MailIcon, Menu, Pencil, Search, Send, X } from 'lucide-react';
 import PageHeader, { HEADER_ACTION } from '../components/ui/PageHeader';
 import { CardSkeletons, ErrorRetry } from '../components/ui/StateViews';
 import MailAccountBanner from '../components/mail/MailAccountBanner';
@@ -10,51 +10,106 @@ import MailReadingPane from '../components/mail/MailReadingPane';
 import {
   folderLabel,
   getMailAccount,
+  getMailAccounts,
   getMailFolders,
   getMailMessage,
   getMailMessages,
   mailErrorText,
+  saveDraft,
   searchMail,
+  sendMail,
+  type MailComposePayload,
+  type MailMessageDetail,
   type MailMessagesPage,
 } from '../lib/mail';
 import { cn } from '../lib/utils';
 
 const PAGE_SIZE = 25;
 
+type ComposeMode = 'new' | 'reply' | 'forward';
+
+interface ComposeState {
+  mode: ComposeMode;
+  to: string;
+  cc: string;
+  subject: string;
+  body: string;
+  inReplyTo?: string;
+}
+
+function emptyCompose(mode: ComposeMode = 'new'): ComposeState {
+  return { mode, to: '', cc: '', subject: '', body: '' };
+}
+
+function replySubject(subject: string): string {
+  const s = subject || '';
+  return /^re:/i.test(s) ? s : `Re: ${s}`;
+}
+
+function forwardSubject(subject: string): string {
+  const s = subject || '';
+  return /^fwd:/i.test(s) ? s : `Fwd: ${s}`;
+}
+
+function quotedBody(detail: MailMessageDetail): string {
+  const base = detail.text_body || '';
+  const lines = base.split('\n').map((l) => `> ${l}`).join('\n');
+  return `\n\nOn ${detail.date}, ${detail.sender} wrote:\n${lines}`;
+}
+
 /**
- * The Jarvis Email Client shell (docs/MAIL_PLATFORM_PLAN.md, Phase 1).
+ * The Jarvis Email Client shell (docs/MAIL_PLATFORM_PLAN.md).
  *
  * Mobile-first: the message list and the reading pane are one screen at a time
  * on a phone (a message replaces the list, with a Back button), side by side
  * from a tablet up. Everything this page can see is the signed-in person's own
- * mailbox; there is no account picker and no admin view, by design.
+ * mailbox; there is no admin view, by design.
  */
 export default function Mail() {
+  const qc = useQueryClient();
+  const [accountId, setAccountId] = useState<string>('');
   const [folder, setFolder] = useState('INBOX');
   const [page, setPage] = useState(1);
   const [draft, setDraft] = useState('');
   const [search, setSearch] = useState('');
   const [selectedUid, setSelectedUid] = useState<number | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [compose, setCompose] = useState<ComposeState | null>(null);
+  const [composeBusy, setComposeBusy] = useState<'send' | 'draft' | null>(null);
+  const [composeError, setComposeError] = useState<string | null>(null);
+  const [composeNotice, setComposeNotice] = useState<string | null>(null);
 
-  const account = useQuery({ queryKey: ['mail', 'account'], queryFn: getMailAccount });
+  const accounts = useQuery({ queryKey: ['mail', 'accounts'], queryFn: getMailAccounts });
+  const defaultAccountId = accounts.data?.[0]?.id ?? null;
+  const effectiveAccountId = accountId || defaultAccountId;
+
+  const accountsSettled = accounts.isFetched || accounts.isError;
+  const account = useQuery({
+    queryKey: ['mail', 'account', effectiveAccountId],
+    queryFn: () => getMailAccount(effectiveAccountId),
+    enabled: Boolean(accountId) || accountsSettled,
+  });
   const linked = account.data?.linked === true;
 
-  const folders = useQuery({ queryKey: ['mail', 'folders'], queryFn: getMailFolders, enabled: linked });
+  const folders = useQuery({
+    queryKey: ['mail', 'folders', effectiveAccountId],
+    queryFn: () => getMailFolders(effectiveAccountId),
+    enabled: linked,
+  });
   const messages = useQuery({
-    queryKey: ['mail', 'messages', folder, page, search],
+    queryKey: ['mail', 'messages', effectiveAccountId, folder, page, search],
     queryFn: async (): Promise<Pick<MailMessagesPage, 'total' | 'messages'>> => {
       if (search) {
-        const result = await searchMail(folder, search);
+        const result = await searchMail(folder, search, effectiveAccountId);
         return { total: result.total, messages: result.messages };
       }
-      return getMailMessages(folder, page, PAGE_SIZE);
+      return getMailMessages(folder, page, PAGE_SIZE, effectiveAccountId);
     },
     enabled: linked,
   });
   const detail = useQuery({
-    queryKey: ['mail', 'message', folder, selectedUid],
-    queryFn: () => getMailMessage(folder, selectedUid as number),
+    queryKey: ['mail', 'message', effectiveAccountId, folder, selectedUid],
+    queryFn: () => getMailMessage(folder, selectedUid as number, effectiveAccountId),
     enabled: selectedUid !== null,
   });
 
@@ -65,6 +120,18 @@ export default function Mail() {
     setDraft('');
     setSelectedUid(null);
     setDrawerOpen(false);
+  };
+
+  const chooseAccount = (id: string) => {
+    setAccountId(id);
+    setFolder('INBOX');
+    setPage(1);
+    setSearch('');
+    setDraft('');
+    setSelectedUid(null);
+    setCompose(null);
+    setComposeError(null);
+    setComposeNotice(null);
   };
 
   const submitSearch = (event: FormEvent) => {
@@ -80,10 +147,72 @@ export default function Mail() {
     setPage(1);
   };
 
+  const openCompose = (mode: ComposeMode, msg?: MailMessageDetail | null) => {
+    setComposeError(null);
+    setComposeNotice(null);
+    if (!msg || mode === 'new') {
+      setCompose(emptyCompose('new'));
+      return;
+    }
+    if (mode === 'reply') {
+      const sender = msg.sender || '';
+      const addrMatch = sender.match(/<([^>]+)>/);
+      const to = addrMatch ? addrMatch[1] : sender;
+      setCompose({
+        mode,
+        to,
+        cc: '',
+        subject: replySubject(msg.subject),
+        body: quotedBody(msg),
+        inReplyTo: undefined,
+      });
+      return;
+    }
+    // forward
+    setCompose({
+      mode,
+      to: '',
+      cc: '',
+      subject: forwardSubject(msg.subject),
+      body: quotedBody(msg),
+    });
+  };
+
+  const submitCompose = async (action: 'send' | 'draft') => {
+    if (!compose) return;
+    setComposeBusy(action);
+    setComposeError(null);
+    setComposeNotice(null);
+    const payload: MailComposePayload = {
+      to: compose.to,
+      cc: compose.cc,
+      subject: compose.subject,
+      body_text: compose.body,
+      in_reply_to: compose.inReplyTo,
+    };
+    try {
+      if (action === 'send') {
+        await sendMail(payload, effectiveAccountId);
+        setComposeNotice('Message sent.');
+        setCompose(null);
+      } else {
+        await saveDraft(payload, effectiveAccountId);
+        setComposeNotice('Draft saved.');
+      }
+      await qc.invalidateQueries({ queryKey: ['mail', 'messages'] });
+      await qc.invalidateQueries({ queryKey: ['mail', 'folders'] });
+    } catch (err) {
+      setComposeError(mailErrorText(err, action === 'send' ? 'Could not send message' : 'Could not save draft'));
+    } finally {
+      setComposeBusy(null);
+    }
+  };
+
   const folderName = folders.data?.find((entry) => entry.name === folder);
   const folderTitle = folderName ? folderLabel(folderName) : folder;
   const rows = messages.data?.messages ?? [];
   const total = messages.data?.total ?? 0;
+  const accountOptions = accounts.data ?? [];
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 pb-24" data-testid="mail-page">
@@ -91,7 +220,30 @@ export default function Mail() {
         icon={MailIcon}
         title="Mail"
         subtitle="Your own mailbox: folders, messages and a safe reading pane."
+        actions={linked ? (
+          <button type="button" className={HEADER_ACTION} onClick={() => openCompose('new')}>
+            <Pencil size={14} aria-hidden /> Compose
+          </button>
+        ) : undefined}
       />
+
+      {accountOptions.length > 1 && (
+        <label className="flex min-w-0 items-center gap-2 text-sm text-slate-300">
+          <span className="shrink-0">Account</span>
+          <select
+            aria-label="Mail account"
+            value={effectiveAccountId ?? ''}
+            onChange={(e) => chooseAccount(e.target.value)}
+            className="min-h-11 min-w-0 flex-1 rounded-xl border border-white/10 bg-white/5 px-3 text-sm text-white"
+          >
+            {accountOptions.map((a) => (
+              <option key={a.id} value={a.id} className="bg-slate-950">
+                {(a.label || a.from_address || a.id) + (a.from_address ? ` (${a.from_address})` : '')}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
 
       {account.isLoading && (
         <CardSkeletons count={1} className="grid" height="h-20" label="Loading your mailbox" />
@@ -102,7 +254,48 @@ export default function Mail() {
           onRetry={() => void account.refetch()}
         />
       )}
-      {account.data && <MailAccountBanner account={account.data} />}
+      {account.data && <MailAccountBanner account={account.data} accountId={effectiveAccountId} />}
+
+      {compose && linked && (
+        <section className="rounded-2xl border border-white/10 bg-white/5 p-4" aria-label="Compose message">
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold text-white">
+              {compose.mode === 'reply' ? 'Reply' : compose.mode === 'forward' ? 'Forward' : 'New message'}
+            </h2>
+            <button type="button" className={HEADER_ACTION} onClick={() => setCompose(null)} aria-label="Close compose">
+              <X size={14} aria-hidden /> Close
+            </button>
+          </div>
+          <div className="grid gap-2">
+            <label className="grid gap-1 text-xs text-slate-300">
+              <span>To</span>
+              <input value={compose.to} onChange={(e) => setCompose({ ...compose, to: e.target.value })} className="min-h-11 min-w-0 rounded-xl border border-white/10 bg-white/5 px-3 text-sm text-white" placeholder="recipient@example.com" />
+            </label>
+            <label className="grid gap-1 text-xs text-slate-300">
+              <span>Cc</span>
+              <input value={compose.cc} onChange={(e) => setCompose({ ...compose, cc: e.target.value })} className="min-h-11 min-w-0 rounded-xl border border-white/10 bg-white/5 px-3 text-sm text-white" placeholder="optional" />
+            </label>
+            <label className="grid gap-1 text-xs text-slate-300">
+              <span>Subject</span>
+              <input value={compose.subject} onChange={(e) => setCompose({ ...compose, subject: e.target.value })} className="min-h-11 min-w-0 rounded-xl border border-white/10 bg-white/5 px-3 text-sm text-white" />
+            </label>
+            <label className="grid gap-1 text-xs text-slate-300">
+              <span>Message body</span>
+              <textarea value={compose.body} onChange={(e) => setCompose({ ...compose, body: e.target.value })} rows={8} className="min-w-0 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm text-white" />
+            </label>
+          </div>
+          {composeError && <p className="mt-2 text-sm text-rose-300" role="alert">{composeError}</p>}
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button type="button" className={HEADER_ACTION} disabled={composeBusy !== null || !compose.to.trim()} onClick={() => void submitCompose('send')}>
+              <Send size={14} aria-hidden /> {composeBusy === 'send' ? 'Sending...' : 'Send'}
+            </button>
+            <button type="button" className={HEADER_ACTION} disabled={composeBusy !== null} onClick={() => void submitCompose('draft')}>
+              {composeBusy === 'draft' ? 'Saving...' : 'Save draft'}
+            </button>
+          </div>
+        </section>
+      )}
+      {composeNotice && <p className="text-sm text-emerald-300">{composeNotice}</p>}
 
       {linked && (
         <>
@@ -201,6 +394,10 @@ export default function Mail() {
                 error={detail.isError}
                 onRetry={() => void detail.refetch()}
                 onClose={() => setSelectedUid(null)}
+                folder={folder}
+                accountId={effectiveAccountId}
+                onReply={(msg) => openCompose('reply', msg)}
+                onForward={(msg) => openCompose('forward', msg)}
               />
             </section>
           </div>

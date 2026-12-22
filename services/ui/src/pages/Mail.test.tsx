@@ -11,11 +11,14 @@ vi.mock('../lib/mail', async (importOriginal) => {
   return {
     ...real,
     getMailAccount: vi.fn(),
+    getMailAccounts: vi.fn(),
     getMailFolders: vi.fn(),
     getMailMessages: vi.fn(),
     getMailMessage: vi.fn(),
     searchMail: vi.fn(),
     testMailConnection: vi.fn(),
+    sendMail: vi.fn(),
+    saveDraft: vi.fn(),
   };
 });
 
@@ -59,6 +62,7 @@ function wrap() {
 
 describe('the Mail page', () => {
   beforeEach(() => {
+    vi.mocked(mail.getMailAccounts).mockResolvedValue([{ id: 'primary', label: 'MailCow', provider: 'mailcow', from_address: 'casey@mail.invalid' }]);
     vi.mocked(mail.getMailAccount).mockResolvedValue(ACCOUNT);
     vi.mocked(mail.getMailFolders).mockResolvedValue(FOLDERS);
     vi.mocked(mail.getMailMessages).mockResolvedValue(MESSAGES);
@@ -85,7 +89,7 @@ describe('the Mail page', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Dinner plans/ }));
     expect(await screen.findByRole('heading', { name: 'Dinner plans' })).toBeTruthy();
-    await waitFor(() => expect(mail.getMailMessage).toHaveBeenCalledWith('INBOX', 4));
+    await waitFor(() => expect(mail.getMailMessage).toHaveBeenCalledWith('INBOX', 4, expect.anything()));
 
     const frame = screen.getByTestId('mail-html-body') as HTMLIFrameElement;
     expect(frame.getAttribute('sandbox')).toBe('');
@@ -98,7 +102,7 @@ describe('the Mail page', () => {
     await screen.findByText('Dinner plans');
     fireEvent.change(screen.getByLabelText('Search mail'), { target: { value: 'dinner' } });
     fireEvent.click(screen.getByRole('button', { name: /Search/ }));
-    await waitFor(() => expect(mail.searchMail).toHaveBeenCalledWith('INBOX', 'dinner'));
+    await waitFor(() => expect(mail.searchMail).toHaveBeenCalledWith('INBOX', 'dinner', expect.anything()));
 
     fireEvent.click(screen.getByRole('button', { name: 'Clear search' }));
     expect((screen.getByLabelText('Search mail') as HTMLInputElement).value).toBe('');
@@ -128,7 +132,7 @@ describe('the Mail page', () => {
     wrap();
     await screen.findByText('Dinner plans');
     fireEvent.click(screen.getByRole('button', { name: /Older/ }));
-    await waitFor(() => expect(mail.getMailMessages).toHaveBeenCalledWith('INBOX', 2, 25));
+    await waitFor(() => expect(mail.getMailMessages).toHaveBeenCalledWith('INBOX', 2, 25, expect.anything()));
   });
 
   it('opens and closes the folder drawer on a phone', async () => {
@@ -137,5 +141,30 @@ describe('the Mail page', () => {
     expect(screen.getByRole('dialog', { name: 'Mail folders' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Close folders' }));
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('composes and sends a message', async () => {
+    vi.mocked(mail.sendMail).mockResolvedValue({ ok: true });
+    wrap();
+    fireEvent.click(await screen.findByRole('button', { name: /Compose/ }));
+    expect(screen.getByRole('heading', { name: 'New message' })).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('To'), { target: { value: 'person@example.invalid' } });
+    fireEvent.change(screen.getByLabelText('Subject'), { target: { value: 'Hello' } });
+    fireEvent.change(screen.getByLabelText('Message body'), { target: { value: 'Hi there' } });
+    fireEvent.click(screen.getByRole('button', { name: /Send/ }));
+    await waitFor(() => expect(mail.sendMail).toHaveBeenCalled());
+    const payload = vi.mocked(mail.sendMail).mock.calls[0][0] as { to: string; subject: string; body_text: string };
+    expect(payload.to).toContain('person@example.invalid');
+    expect(payload.subject).toBe('Hello');
+  });
+
+  it('replies to a message', async () => {
+    vi.mocked(mail.sendMail).mockResolvedValue({ ok: true });
+    wrap();
+    fireEvent.click(await screen.findByText('Dinner plans'));
+    await screen.findByRole('heading', { name: 'Dinner plans' });
+    fireEvent.click(screen.getByRole('button', { name: /Reply/ }));
+    expect(await screen.findByRole('heading', { name: 'Reply' })).toBeTruthy();
+    expect((screen.getByLabelText('Subject') as HTMLInputElement).value).toContain('Re:');
   });
 });

@@ -112,6 +112,7 @@ from services.identity.models import (
     UserAvatarImage,
     UserCalendarSetting,
     UserCredentialShare,
+    UserMailAccount,
     UserRole,
     UserThemeSetting,
     UserWeatherSetting,
@@ -153,6 +154,9 @@ from services.identity.schemas import (
     ImportResponse,
     LoginRequest,
     LoginResponse,
+    MailAccountCreate,
+    MailAccountRead,
+    MailAccountUpdate,
     RavenMissionCreate,
     RavenMissionListItem,
     RavenMissionRead,
@@ -13413,3 +13417,231 @@ def report_capabilities(
 from services.identity import account_export as _account_export  # noqa: E402
 
 app.include_router(_account_export.build_router(get_session, require_internal, _audit))
+
+
+# --- Mail accounts (generic IMAP/SMTP, per-user) ---------------------------------
+
+def _mail_account_read(row: UserMailAccount) -> MailAccountRead:
+    return MailAccountRead(
+        id=row.id,
+        username=row.username,
+        label=row.label or "",
+        provider=row.provider or "generic_imap",
+        from_address=row.from_address or "",
+        imap_host=row.imap_host or "",
+        imap_port=row.imap_port or 993,
+        imap_tls=bool(row.imap_tls),
+        imap_user=row.imap_user or "",
+        smtp_host=row.smtp_host or "",
+        smtp_port=row.smtp_port or 587,
+        smtp_tls=bool(row.smtp_tls),
+        smtp_user=row.smtp_user or "",
+        has_imap_pass=bool(row.imap_pass_enc),
+        has_smtp_pass=bool(row.smtp_pass_enc),
+        created_at=row.created_at or "",
+    )
+
+
+@app.get("/api/mail/accounts")
+def list_my_mail_accounts(session: Session = Depends(get_session), user: User = Depends(require_api_key)):
+    rows = session.exec(
+        select(UserMailAccount).where(UserMailAccount.username == user.username).order_by(UserMailAccount.id)
+    ).all()
+    return [_mail_account_read(r) for r in rows]
+
+
+@app.post("/api/mail/accounts")
+def create_my_mail_account(
+    body: MailAccountCreate,
+    request: Request,
+    session: Session = Depends(get_session),
+    user: User = Depends(require_api_key),
+):
+    _require_active_account(user)
+    row = UserMailAccount(
+        username=user.username,
+        label=(body.label or "").strip(),
+        provider="generic_imap",
+        from_address=(body.from_address or "").strip(),
+        imap_host=(body.imap_host or "").strip(),
+        imap_port=int(body.imap_port or 993),
+        imap_tls=bool(body.imap_tls),
+        imap_user=(body.imap_user or "").strip(),
+        imap_pass_enc=encrypt(body.imap_pass) if body.imap_pass else None,
+        smtp_host=(body.smtp_host or "").strip(),
+        smtp_port=int(body.smtp_port or 587),
+        smtp_tls=bool(body.smtp_tls),
+        smtp_user=(body.smtp_user or "").strip(),
+        smtp_pass_enc=encrypt(body.smtp_pass) if body.smtp_pass else None,
+    )
+    if not row.imap_host or not row.imap_user or not row.imap_pass_enc:
+        raise HTTPException(status_code=422, detail="imap_host, imap_user, and imap_pass are required")
+    session.add(row)
+    session.commit()
+    session.refresh(row)
+    _audit(
+        request,
+        session,
+        "mail_account.create",
+        user.username,
+        actor=user,
+        before={},
+        after={"id": row.id, "label": row.label, "imap_host": row.imap_host},
+    )
+    return _mail_account_read(row)
+
+
+@app.patch("/api/mail/accounts/{account_id}")
+def update_my_mail_account(
+    account_id: int,
+    body: MailAccountUpdate,
+    request: Request,
+    session: Session = Depends(get_session),
+    user: User = Depends(require_api_key),
+):
+    _require_active_account(user)
+    row = session.get(UserMailAccount, account_id)
+    if not row or row.username != user.username:
+        raise HTTPException(status_code=404, detail="Mail account not found")
+    data = body.model_dump(exclude_unset=True)
+    before = {"id": row.id, "label": row.label}
+    for field in ("label", "from_address", "imap_host", "imap_user", "smtp_host", "smtp_user"):
+        if field in data and data[field] is not None:
+            setattr(row, field, str(data[field]).strip())
+    for field in ("imap_port", "smtp_port"):
+        if field in data and data[field] is not None:
+            setattr(row, field, int(data[field]))
+    for field in ("imap_tls", "smtp_tls"):
+        if field in data and data[field] is not None:
+            setattr(row, field, bool(data[field]))
+    if data.get("imap_pass"):
+        row.imap_pass_enc = encrypt(str(data["imap_pass"]))
+    if data.get("smtp_pass"):
+        row.smtp_pass_enc = encrypt(str(data["smtp_pass"]))
+    if not row.imap_host or not row.imap_user or not row.imap_pass_enc:
+        raise HTTPException(status_code=422, detail="imap_host, imap_user, and imap_pass are required")
+    session.add(row)
+    session.commit()
+    session.refresh(row)
+    _audit(
+        request,
+        session,
+        "mail_account.update",
+        user.username,
+        actor=user,
+        before=before,
+        after={"id": row.id, "label": row.label},
+    )
+    return _mail_account_read(row)
+
+
+@app.delete("/api/mail/accounts/{account_id}")
+def delete_my_mail_account(
+    account_id: int,
+    request: Request,
+    session: Session = Depends(get_session),
+    user: User = Depends(require_api_key),
+):
+    row = session.get(UserMailAccount, account_id)
+    if not row or row.username != user.username:
+        raise HTTPException(status_code=404, detail="Mail account not found")
+    session.delete(row)
+    session.commit()
+    _audit(
+        request,
+        session,
+        "mail_account.delete",
+        user.username,
+        actor=user,
+        before={"id": account_id, "label": row.label},
+        after={},
+    )
+    return {"status": "ok"}
+
+
+@app.get("/internal/mail/accounts/{username}")
+def internal_mail_accounts(username: str, session: Session = Depends(get_session), _: None = Depends(require_internal)):
+    user = session.exec(select(User).where(User.username == username.lower().strip())).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    rows = session.exec(
+        select(UserMailAccount).where(UserMailAccount.username == user.username).order_by(UserMailAccount.id)
+    ).all()
+    accounts = []
+    if (user.mail_user or "").strip() and user.mail_pass_enc:
+        accounts.append(
+            {
+                "id": "primary",
+                "label": "MailCow",
+                "provider": "mailcow",
+                "from_address": (user.mailcow_address or user.mail_user or "").strip(),
+                "imap_user": (user.mail_user or "").strip(),
+            }
+        )
+    for r in rows:
+        accounts.append(
+            {
+                "id": str(r.id),
+                "label": r.label or r.imap_user or "IMAP account",
+                "provider": r.provider or "generic_imap",
+                "from_address": (r.from_address or r.imap_user or "").strip(),
+                "imap_user": r.imap_user or "",
+            }
+        )
+    return {"accounts": accounts}
+
+
+@app.get("/internal/mail/accounts/{username}/{account_id}")
+def internal_mail_account_resolve(
+    username: str,
+    account_id: str,
+    session: Session = Depends(get_session),
+    _: None = Depends(require_internal),
+):
+    user = session.exec(select(User).where(User.username == username.lower().strip())).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    if account_id == "primary":
+        if not (user.mail_user or "").strip() or not user.mail_pass_enc:
+            raise HTTPException(status_code=404, detail="Mail account not found")
+        return {
+            "id": "primary",
+            "provider": "mailcow",
+            "username": user.username,
+            "from_address": (user.mailcow_address or user.mail_user or "").strip(),
+            "imap_host": "",
+            "imap_port": 0,
+            "imap_tls": True,
+            "imap_user": (user.mail_user or "").strip(),
+            "imap_pass": decrypt(user.mail_pass_enc) if user.mail_pass_enc else "",
+            "smtp_host": "",
+            "smtp_port": 0,
+            "smtp_tls": False,
+            "smtp_user": (user.mail_user or "").strip(),
+            "smtp_pass": decrypt(user.mail_pass_enc) if user.mail_pass_enc else "",
+            "use_global_settings": True,
+        }
+    try:
+        aid = int(account_id)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Mail account not found") from None
+    row = session.get(UserMailAccount, aid)
+    if not row or row.username != user.username:
+        raise HTTPException(status_code=404, detail="Mail account not found")
+    return {
+        "id": str(row.id),
+        "provider": row.provider or "generic_imap",
+        "username": user.username,
+        "from_address": (row.from_address or row.imap_user or "").strip(),
+        "imap_host": row.imap_host or "",
+        "imap_port": int(row.imap_port or 993),
+        "imap_tls": bool(row.imap_tls),
+        "imap_user": row.imap_user or "",
+        "imap_pass": decrypt(row.imap_pass_enc) if row.imap_pass_enc else "",
+        "smtp_host": row.smtp_host or "",
+        "smtp_port": int(row.smtp_port or 587),
+        "smtp_tls": bool(row.smtp_tls),
+        "smtp_user": row.smtp_user or "",
+        "smtp_pass": decrypt(row.smtp_pass_enc) if row.smtp_pass_enc else "",
+        "use_global_settings": False,
+    }

@@ -1,5 +1,5 @@
-import { ArrowLeft, Paperclip } from 'lucide-react';
-import { mailDate, mailReaderDocument, type MailMessageDetail } from '../../lib/mail';
+import { ArrowLeft, Download, Forward, Paperclip, Reply } from 'lucide-react';
+import { mailAttachmentUrl, mailDate, mailReaderDocument, type MailMessageDetail } from '../../lib/mail';
 import { ErrorRetry } from '../ui/StateViews';
 
 /**
@@ -23,12 +23,20 @@ export default function MailReadingPane({
   error,
   onRetry,
   onClose,
+  folder = 'INBOX',
+  accountId = null,
+  onReply,
+  onForward,
 }: {
   detail: MailMessageDetail | null;
   loading?: boolean;
   error?: boolean;
   onRetry?: () => void;
   onClose: () => void;
+  folder?: string;
+  accountId?: string | null;
+  onReply?: (detail: MailMessageDetail) => void;
+  onForward?: (detail: MailMessageDetail) => void;
 }) {
   if (loading) {
     return (
@@ -63,17 +71,31 @@ export default function MailReadingPane({
   }
 
   return (
-    <article className="glass-panel rounded-2xl border border-white/10" aria-label="Message" data-testid="mail-reading-pane">
+    <article className="glass-panel min-w-0 rounded-2xl border border-white/10" aria-label="Message" data-testid="mail-reading-pane">
       <header className="space-y-1 border-b border-white/5 p-4">
-        <button
-          type="button"
-          onClick={onClose}
-          className="mb-2 inline-flex min-h-11 items-center gap-1 rounded-xl text-sm text-slate-300 hover:text-white md:hidden"
-        >
-          <ArrowLeft size={16} aria-hidden /> Back to the list
-        </button>
-        <h2 className="text-lg font-bold text-white">{detail.subject || '(no subject)'}</h2>
-        <p className="text-sm text-slate-300">{detail.sender}</p>
+        <div className="mb-2 flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="inline-flex min-h-11 items-center gap-1 rounded-xl text-sm text-slate-300 hover:text-white md:hidden"
+          >
+            <ArrowLeft size={16} aria-hidden /> Back to the list
+          </button>
+          <div className="ml-auto flex flex-wrap gap-2">
+            {onReply && (
+              <button type="button" onClick={() => onReply(detail)} className="inline-flex min-h-11 items-center gap-1 rounded-xl border border-white/10 bg-white/5 px-3 text-sm text-slate-200">
+                <Reply size={14} aria-hidden /> Reply
+              </button>
+            )}
+            {onForward && (
+              <button type="button" onClick={() => onForward(detail)} className="inline-flex min-h-11 items-center gap-1 rounded-xl border border-white/10 bg-white/5 px-3 text-sm text-slate-200">
+                <Forward size={14} aria-hidden /> Forward
+              </button>
+            )}
+          </div>
+        </div>
+        <h2 className="break-words text-lg font-bold text-white">{detail.subject || '(no subject)'}</h2>
+        <p className="break-words text-sm text-slate-300">{detail.sender}</p>
         <time className="block text-xs text-slate-500">{mailDate(detail.date)}</time>
       </header>
 
@@ -84,12 +106,19 @@ export default function MailReadingPane({
           </h3>
           <ul className="space-y-1">
             {detail.attachments.map((attachment, index) => (
-              <li key={`${attachment.filename}-${index}`} className="flex flex-wrap items-baseline gap-2 text-sm text-slate-300">
+              <li key={`${attachment.filename}-${index}`} className="flex min-w-0 flex-wrap items-baseline gap-2 text-sm text-slate-300">
                 <span className="min-w-0 break-all">{attachment.filename}</span>
                 <span className="text-xs text-slate-500">
                   {attachment.content_type}
                   {attachment.size ? ` - ${sizeText(attachment.size)}` : ''}
                 </span>
+                <a
+                  href={mailAttachmentUrl(detail.uid, index, folder, accountId)}
+                  className="inline-flex items-center gap-1 text-xs text-blue-300 underline"
+                  download
+                >
+                  <Download size={12} aria-hidden /> Download
+                </a>
               </li>
             ))}
           </ul>
