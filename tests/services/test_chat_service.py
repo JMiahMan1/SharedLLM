@@ -379,3 +379,152 @@ async def test_gateway_chat_routes_override_spoofed_client_family_role(monkeypat
         {"username": "stranger", "family_role": "guest"},
     ]
     _ = AsyncMock  # keep import symmetry explicit
+
+
+def test_chat_search_scope_permissions_and_filtering(chat_client):
+    _mod, client = chat_client
+
+    assert "search" in client.get("/info").json()["features"]
+
+    group = client.post(
+        "/rooms",
+        json={"kind": "group", "name": "Family", "members": [
+            {"username": "mom", "family_role": "mother"},
+            {"username": "dad", "family_role": "father"},
+            {"username": "noah", "family_role": "child"},
+        ]},
+        headers=_auth("mom", "mother"),
+    ).json()
+    gid = group["id"]
+
+    dm = client.post(
+        "/rooms",
+        json={"kind": "dm", "members": [
+            {"username": "mom", "family_role": "mother"},
+            {"username": "dad", "family_role": "father"},
+        ]},
+        headers=_auth("mom", "mother"),
+    ).json()
+    dm_id = dm["id"]
+
+    client.post(f"/rooms/{gid}/messages", json={"body": "Dinner is ready"}, headers=_auth("mom", "mother"))
+    client.post(f"/rooms/{gid}/messages", json={"body": "secret picnic plans"}, headers=_auth("dad", "father"))
+    client.post(f"/rooms/{gid}/messages", json={"body": "todo: fix fence"}, headers=_auth("mom", "mother"))
+    client.post(f"/rooms/{dm_id}/messages", json={"body": "todo: groceries"}, headers=_auth("dad", "father"))
+
+    # Basic hit, scoped to the room, with room name and serialized message.
+    r = client.get(f"/rooms/{gid}/search", params={"q": "dinner"}, headers=_auth("noah", "child"))
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["query"] == "dinner"
+    assert body["count"] == 1
+    hit = body["results"][0]
+    assert hit["room_id"] == gid
+    assert hit["room_name"] == "Family"
+    assert hit["message"]["body"] == "Dinner is ready"
+    assert hit["message"]["sender"] == "mom"
+
+    # Non-members are blocked from room-scoped search.
+    r = client.get(f"/rooms/{dm_id}/search", params={"q": "groceries"}, headers=_auth("noah", "child"))
+    assert r.status_code == 403
+
+    # Cross-room search never crosses membership: noah cannot see DM messages.
+    r = client.get("/search", params={"q": "todo"}, headers=_auth("noah", "child"))
+    assert r.status_code == 200
+    assert [x["room_id"] for x in r.json()["results"]] == [gid]
+
+    # Mom is a member of both rooms, so cross-room search spans them.
+    r = client.get("/search", params={"q": "todo"}, headers=_auth("mom", "mother"))
+    assert r.status_code == 200
+    assert {x["room_id"] for x in r.json()["results"]} == {gid, dm_id}
+
+    # Deleted messages are excluded from results.
+    tmp_msg = client.post(f"/rooms/{gid}/messages", json={"body": "temporary note"}, headers=_auth("noah", "child")).json()
+    r = client.delete(f"/rooms/{gid}/messages/{tmp_msg['id']}", headers=_auth("noah", "child"))
+    assert r.status_code == 200
+    r = client.get(f"/rooms/{gid}/search", params={"q": "temporary"}, headers=_auth("noah", "child"))
+    assert r.json()["count"] == 0
+
+    # LIKE wildcards in the query are matched literally, not as SQL wildcards.
+    client.post(f"/rooms/{gid}/messages", json={"body": "discount 100% off"}, headers=_auth("dad", "father"))
+    client.post(f"/rooms/{gid}/messages", json={"body": "discount 100x off"}, headers=_auth("dad", "father"))
+    r = client.get(f"/rooms/{gid}/search", params={"q": "100%"}, headers=_auth("noah", "child"))
+    assert {x["message"]["body"] for x in r.json()["results"]} == {"discount 100% off"}
+
+    client.post(f"/rooms/{gid}/messages", json={"body": "code a_b here"}, headers=_auth("dad", "father"))
+    client.post(f"/rooms/{gid}/messages", json={"body": "code axb here"}, headers=_auth("dad", "father"))
+    r = client.get(f"/rooms/{gid}/search", params={"q": "a_b"}, headers=_auth("noah", "child"))
+    assert {x["message"]["body"] for x in r.json()["results"]} == {"code a_b here"}
+
+    # Empty or whitespace-only queries are rejected.
+    assert client.get(f"/rooms/{gid}/search", params={"q": "   "}, headers=_auth("noah", "child")).status_code == 400
+    assert client.get("/search", headers=_auth("noah", "child")).status_code == 400
+
+    # Limit is honored.
+    for i in range(3):
+        client.post(f"/rooms/{gid}/messages", json={"body": f"standup {i}"}, headers=_auth("mom", "mother"))
+    r = client.get("/search", params={"q": "standup", "limit": 2}, headers=_auth("mom", "mother"))
+    assert r.json()["count"] == 2
+
+    # A user with no rooms gets an empty result set, not an error.
+    r = client.get("/search", params={"q": "dinner"}, headers=_auth("sister", "child"))
+    assert r.status_code == 200
+    assert r.json() == {"query": "dinner", "results": [], "count": 0}
+
+    # Search requires the internal secret like every other route.
+    assert client.get("/search", params={"q": "dinner"}).status_code == 401
+
+    # Archived rooms are excluded from both room-scoped and cross-room search.
+    arch = client.post(
+        "/rooms",
+        json={"kind": "group", "name": "Old Project", "members": [
+            {"username": "mom", "family_role": "mother"},
+            {"username": "dad", "family_role": "father"},
+        ]},
+        headers=_auth("mom", "mother"),
+    ).json()
+    arch_id = arch["id"]
+    client.post(f"/rooms/{arch_id}/messages", json={"body": "archived unique keyword"}, headers=_auth("mom", "mother"))
+    assert client.get("/search", params={"q": "archived unique"}, headers=_auth("mom", "mother")).json()["count"] == 1
+    from sqlmodel import Session
+    with Session(_mod.engine) as session:
+        room = session.get(_mod.Room, arch_id)
+        room.archived_at = _mod.utcnow()
+        session.add(room)
+        session.commit()
+    assert client.get(f"/rooms/{arch_id}/search", params={"q": "archived unique"}, headers=_auth("mom", "mother")).status_code == 404
+    assert client.get("/search", params={"q": "archived unique"}, headers=_auth("mom", "mother")).json()["count"] == 0
+
+
+@pytest.mark.asyncio
+async def test_gateway_search_routes_forward_identity_and_params(monkeypatch):
+    from services.gateway import chat_routes
+
+    captured: list[dict] = []
+
+    async def fake_identity(_request):
+        return {"user": "noah", "family_role": "child"}
+
+    async def fake_call(method, path, *, ident, params=None, json=None):
+        captured.append({"method": method, "path": path, "ident": ident, "params": params})
+        return {"query": (params or {}).get("q"), "results": [], "count": 0}
+
+    monkeypatch.setattr(chat_routes, "_identity", fake_identity)
+    monkeypatch.setattr(chat_routes, "_call", fake_call)
+
+    class _FakeReq:
+        pass
+
+    await chat_routes.search_room_messages("room 1", _FakeReq(), q="dinner", limit=10)
+    await chat_routes.search_messages(_FakeReq(), q="todo")
+
+    assert captured[0] == {
+        "method": "GET",
+        "path": "/rooms/room%201/search",
+        "ident": {"user": "noah", "family_role": "child"},
+        "params": {"q": "dinner", "limit": 10},
+    }
+    assert captured[1]["method"] == "GET"
+    assert captured[1]["path"] == "/search"
+    assert captured[1]["ident"] == {"user": "noah", "family_role": "child"}
+    assert captured[1]["params"] == {"q": "todo", "limit": 25}

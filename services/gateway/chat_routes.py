@@ -215,6 +215,18 @@ async def delete_message(room_id: str, message_id: str, request: Request):
     return await _call("DELETE", f"/rooms/{_q(room_id)}/messages/{_q(message_id)}", ident=ident)
 
 
+@router.get("/rooms/{room_id}/search")
+async def search_room_messages(room_id: str, request: Request, q: str = "", limit: int = 25):
+    ident = await _identity(request)
+    return await _call("GET", f"/rooms/{_q(room_id)}/search", ident=ident, params={"q": q, "limit": limit})
+
+
+@router.get("/search")
+async def search_messages(request: Request, q: str = "", limit: int = 25):
+    ident = await _identity(request)
+    return await _call("GET", "/search", ident=ident, params={"q": q, "limit": limit})
+
+
 @router.post("/rooms/{room_id}/messages/{message_id}/reactions")
 async def add_reaction(room_id: str, message_id: str, request: Request):
     ident = await _identity(request)
