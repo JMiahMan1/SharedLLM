@@ -1026,6 +1026,27 @@ async def garden_delete_skylight_chore(plant_id: str, request: Request):
 
 
 
+# --------------------------------------------------------------------------- Flavor & Health Integration proxy (Phase 9)
+
+
+@router.get("/flavor/health-summary")
+async def garden_flavor_health_summary(request: Request):
+    headers = await _verified_headers(request)
+    return await _call("GET", "/flavor/health-summary", headers=headers)
+
+
+@router.get("/flavor/meal-plan-feedback")
+async def garden_flavor_meal_plan_feedback(request: Request):
+    headers = await _verified_headers(request)
+    return await _call("GET", "/flavor/meal-plan-feedback", headers=headers)
+
+
+@router.get("/flavor/nutrient-mapping")
+async def garden_flavor_nutrient_mapping(request: Request):
+    headers = await _verified_headers(request)
+    return await _call("GET", "/flavor/nutrient-mapping", headers=headers)
+
+
 # --------------------------------------------------------------------------- harvest, preservation & pantry proxy (Phase 6)
 
 

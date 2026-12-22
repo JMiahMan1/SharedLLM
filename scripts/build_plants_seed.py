@@ -89,6 +89,9 @@ COLUMN_TYPES: dict[str, str] = {
     "pinching_bolting_notes": "TEXT",
     "regrowth_cadence": "TEXT",
     "herb_preservation_tips": "TEXT",
+    # --- Flavor & Culinary (Phase 9) ---------------------------------------
+    "flavor_profile_json": "TEXT",
+    "culinary_uses_json": "TEXT",
 }
 
 # COLUMNS ends with "key" (added in fields); ensure it is TEXT PRIMARY KEY.
@@ -203,6 +206,36 @@ def _validate_record(record: dict, category: str) -> list[str]:
                     f"{key}: tender crop has positive {offset_col}={val_int} "
                     "(tender crops must direct-sow/transplant after last frost, offset <= 0)"
                 )
+
+    # Flavor profile JSON validation (Phase 9)
+    flavor_json = record.get("flavor_profile_json")
+    if flavor_json:
+        try:
+            import json
+            flavor_list = json.loads(flavor_json)
+            if not isinstance(flavor_list, list):
+                problems.append(f"{key}: flavor_profile_json must be a JSON array")
+            else:
+                for tag in flavor_list:
+                    if tag not in fields.FLAVOR_TAGS:
+                        problems.append(f"{key}: flavor_profile_json contains unknown tag '{tag}' (allowed: {fields.FLAVOR_TAGS})")
+        except json.JSONDecodeError:
+            problems.append(f"{key}: flavor_profile_json is not valid JSON")
+
+    # Culinary uses JSON validation (Phase 9)
+    culinary_json = record.get("culinary_uses_json")
+    if culinary_json:
+        try:
+            import json
+            culinary_list = json.loads(culinary_json)
+            if not isinstance(culinary_list, list):
+                problems.append(f"{key}: culinary_uses_json must be a JSON array")
+            else:
+                for use in culinary_list:
+                    if use not in fields.CULINARY_USES:
+                        problems.append(f"{key}: culinary_uses_json contains unknown use '{use}' (allowed: {fields.CULINARY_USES})")
+        except json.JSONDecodeError:
+            problems.append(f"{key}: culinary_uses_json is not valid JSON")
 
     return problems
 

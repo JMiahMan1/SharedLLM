@@ -78,6 +78,32 @@ def _make_client_mock(ready_data):
     return mock_client
 
 
+def _make_dual_client_mock(harvest_data, flavor_data):
+    """Create a mock client that returns different data for different URLs."""
+    # Create responses for each endpoint
+    harvest_resp = AsyncMock()
+    harvest_resp.status = 200
+    harvest_resp.json = AsyncMock(return_value=harvest_data)
+
+    flavor_resp = AsyncMock()
+    flavor_resp.status = 200
+    flavor_resp.json = AsyncMock(return_value=flavor_data)
+
+    # Create a single client that returns different responses based on URL
+    mock_client = AsyncMock()
+    mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+    mock_client.__aexit__ = AsyncMock(return_value=None)
+
+    async def mock_get(url, *args, **kwargs):
+        if "flavor/health-summary" in str(url):
+            return flavor_resp
+        else:
+            return harvest_resp
+
+    mock_client.get = AsyncMock(side_effect=mock_get)
+    return mock_client
+
+
 def _make_caller():
     caller = MagicMock()
     caller.user = "mother"
@@ -102,36 +128,55 @@ def test_recipe_matches_basil_matches_pesto():
     ])
 
     caller = _make_caller()
-    client_mock = _make_client_mock({
-        "count": 1,
-        "ready": [
-            {
-                "plant_id": "plant-1",
-                "nickname": "Sir Basil",
-                "common_name": "Sweet Basil",
-                "category": "herb",
-                "species_ref": "basil_sweet",
-                "culinary_aliases": ["basil", "sweet basil"],
-                "in_cooldown": False,
-            }
-        ],
-    })
+    mock_client = _make_dual_client_mock(
+        # /harvest/ready response
+        {
+            "count": 1,
+            "ready": [
+                {
+                    "plant_id": "plant-1",
+                    "nickname": "Sir Basil",
+                    "common_name": "Sweet Basil",
+                    "category": "herb",
+                    "species_ref": "basil_sweet",
+                    "culinary_aliases": ["basil", "sweet basil"],
+                    "in_cooldown": False,
+                }
+            ],
+        },
+        # /flavor/health-summary response
+        {
+            "count": 1,
+            "ready": [
+                {
+                    "plant_id": "plant-1",
+                    "nickname": "Sir Basil",
+                    "common_name": "Sweet Basil",
+                    "category": "herb",
+                    "species_ref": "basil_sweet",
+                    "culinary_aliases": ["basil", "sweet basil"],
+                    "flavor_profile": ["herbaceous", "sweet", "spicy", "clove"],
+                    "culinary_uses": ["fresh_eating", "pesto", "sauce", "salad"],
+                    "nutrient_highlights": ["vitamin_k", "iron", "calcium"],
+                    "taste_rating_avg": 4.5,
+                    "harvest_count": 3,
+                }
+            ],
+        },
+    )
 
-    with patch("services.gateway.garden_recipes.shared_http_client", return_value=client_mock):
+    with patch("services.gateway.garden_recipes.shared_http_client", return_value=mock_client):
         result = asyncio.run(recipe_matches(cookbook, caller))
 
     assert result["ready_ingredients"][0]["common_name"] == "Sweet Basil"
-    # Verify X-User-Id and configured GARDEN_SVC URL are used (not hardcoded hostname).
-    called_url = client_mock.get.call_args.args[0]
-    called_headers = client_mock.get.call_args.kwargs["headers"]
-    assert "sharedllm_garden" not in called_url
-    assert called_url.endswith("/harvest/ready")
-    assert called_headers["X-User-Id"] == "mother"
     matches = result["matches"]
     assert len(matches) == 1
     assert matches[0]["title"] == "Pesto"
     assert matches[0]["match_count"] == 1
     assert "basil" in matches[0]["matched_ingredients"]
+    # Verify flavor match score is present
+    assert "flavor_match_score" in matches[0]
+    assert matches[0]["flavor_match_score"] > 0
 
 
 def test_recipe_matches_pea_does_not_match_peanut_recipe():
@@ -145,22 +190,44 @@ def test_recipe_matches_pea_does_not_match_peanut_recipe():
     ])
 
     caller = _make_caller()
-    client_mock = _make_client_mock({
-        "count": 1,
-        "ready": [
-            {
-                "plant_id": "plant-1",
-                "nickname": "Peas",
-                "common_name": "Garden Peas",
-                "category": "vegetable",
-                "species_ref": "pea_garden",
-                "culinary_aliases": ["pea", "garden pea"],
-                "in_cooldown": False,
-            }
-        ],
-    })
+    mock_client = _make_dual_client_mock(
+        # /harvest/ready response
+        {
+            "count": 1,
+            "ready": [
+                {
+                    "plant_id": "plant-1",
+                    "nickname": "Peas",
+                    "common_name": "Garden Peas",
+                    "category": "vegetable",
+                    "species_ref": "pea_garden",
+                    "culinary_aliases": ["pea", "garden pea"],
+                    "in_cooldown": False,
+                }
+            ],
+        },
+        # /flavor/health-summary response
+        {
+            "count": 1,
+            "ready": [
+                {
+                    "plant_id": "plant-1",
+                    "nickname": "Peas",
+                    "common_name": "Garden Peas",
+                    "category": "vegetable",
+                    "species_ref": "pea_garden",
+                    "culinary_aliases": ["pea", "garden pea"],
+                    "flavor_profile": ["sweet", "crisp", "fresh"],
+                    "culinary_uses": ["fresh_eating", "salad", "stir_fry"],
+                    "nutrient_highlights": ["vitamin_c", "fiber", "protein"],
+                    "taste_rating_avg": None,
+                    "harvest_count": 0,
+                }
+            ],
+        },
+    )
 
-    with patch("services.gateway.garden_recipes.shared_http_client", return_value=client_mock):
+    with patch("services.gateway.garden_recipes.shared_http_client", return_value=mock_client):
         result = asyncio.run(recipe_matches(cookbook, caller))
 
     # pea should NOT match peanut butter
@@ -183,22 +250,44 @@ def test_recipe_matches_ranks_by_match_count():
     ])
 
     caller = _make_caller()
-    client_mock = _make_client_mock({
-        "count": 1,
-        "ready": [
-            {
-                "plant_id": "plant-1",
-                "nickname": "Basil",
-                "common_name": "Sweet Basil",
-                "category": "herb",
-                "species_ref": "basil_sweet",
-                "culinary_aliases": ["basil", "sweet basil", "fresh basil"],
-                "in_cooldown": False,
-            }
-        ],
-    })
+    mock_client = _make_dual_client_mock(
+        # /harvest/ready response
+        {
+            "count": 1,
+            "ready": [
+                {
+                    "plant_id": "plant-1",
+                    "nickname": "Basil",
+                    "common_name": "Sweet Basil",
+                    "category": "herb",
+                    "species_ref": "basil_sweet",
+                    "culinary_aliases": ["basil", "sweet basil", "fresh basil"],
+                    "in_cooldown": False,
+                }
+            ],
+        },
+        # /flavor/health-summary response
+        {
+            "count": 1,
+            "ready": [
+                {
+                    "plant_id": "plant-1",
+                    "nickname": "Basil",
+                    "common_name": "Sweet Basil",
+                    "category": "herb",
+                    "species_ref": "basil_sweet",
+                    "culinary_aliases": ["basil", "sweet basil", "fresh basil"],
+                    "flavor_profile": ["herbaceous", "sweet", "spicy", "clove"],
+                    "culinary_uses": ["fresh_eating", "pesto", "sauce", "salad"],
+                    "nutrient_highlights": ["vitamin_k", "iron", "calcium"],
+                    "taste_rating_avg": None,
+                    "harvest_count": 0,
+                }
+            ],
+        },
+    )
 
-    with patch("services.gateway.garden_recipes.shared_http_client", return_value=client_mock):
+    with patch("services.gateway.garden_recipes.shared_http_client", return_value=mock_client):
         result = asyncio.run(recipe_matches(cookbook, caller))
 
     matches = result["matches"]

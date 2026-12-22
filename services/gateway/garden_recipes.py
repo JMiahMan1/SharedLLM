@@ -87,11 +87,15 @@ async def recipe_matches(run: Any, caller: Any) -> dict:
     Returns ``{ ready_ingredients: [...], matches: [...] }`` ranked by
     ``match_count`` desc. Degrades to ``matches: []`` when cookbook or
     garden is unavailable.
+
+    Phase 9: Also fetches flavor/health summary for flavor-aware ranking.
     """
     # --- Get ready-to-harvest produce from garden service ---
     ready_ingredients: list[dict] = []
+    flavor_health_data: list[dict] = []
     try:
         async with shared_http_client() as client:
+            # Get harvest ready
             resp = await client.get(
                 f"{GARDEN_SVC.rstrip('/')}/harvest/ready",
                 headers=_garden_headers(caller),
@@ -111,6 +115,19 @@ async def recipe_matches(run: Any, caller: Any) -> dict:
                         "pinching_bolting_notes": item.get("pinching_bolting_notes"),
                         "herb_preservation_tips": item.get("herb_preservation_tips"),
                     })
+
+            # Get flavor/health summary for flavor-aware matching (Phase 9)
+            try:
+                resp = await client.get(
+                    f"{GARDEN_SVC.rstrip('/')}/flavor/health-summary",
+                    headers=_garden_headers(caller),
+                    timeout=_TIMEOUT,
+                )
+                if resp.status == 200:
+                    data = await resp.json(content_type=None)
+                    flavor_health_data = (data or {}).get("ready", [])
+            except Exception as e:
+                log.info("[GardenRecipes] garden flavor/health-summary unavailable: %s", e)
     except Exception as e:
         log.info("[GardenRecipes] garden harvest/ready unavailable: %s", e)
 
@@ -134,6 +151,18 @@ async def recipe_matches(run: Any, caller: Any) -> dict:
     if not ready_ingredients or not paths:
         # Nothing is ready to match: reading every recipe would answer nothing.
         return {"ready_ingredients": ready_ingredients, "matches": []}
+
+    # Build flavor profile lookup from flavor_health_data
+    flavor_lookup: dict[str, dict] = {}
+    for item in flavor_health_data:
+        species_ref = item.get("species_ref")
+        if species_ref:
+            flavor_lookup[species_ref] = {
+                "flavor_profile": item.get("flavor_profile", []),
+                "culinary_uses": item.get("culinary_uses", []),
+                "nutrient_highlights": item.get("nutrient_highlights", []),
+                "taste_rating_avg": item.get("taste_rating_avg"),
+            }
 
     gate = asyncio.Semaphore(_READ_CONCURRENCY)
 
@@ -170,11 +199,23 @@ async def recipe_matches(run: Any, caller: Any) -> dict:
 
         # Score each ready ingredient against this recipe's ingredients.
         matched_ingredients: list[str] = []
+        matched_flavor_info: list[dict] = []
         for ri in ready_ingredients:
             for alias in ri.get("culinary_aliases", []):
                 for iline in ingredient_lines:
                     if _word_boundary_match(iline, alias):
                         matched_ingredients.append(alias)
+                        # Collect flavor info for this match
+                        species_ref = ri.get("species_ref")
+                        if species_ref and species_ref in flavor_lookup:
+                            fi = flavor_lookup[species_ref]
+                            matched_flavor_info.append({
+                                "ingredient": alias,
+                                "flavor_profile": fi.get("flavor_profile", []),
+                                "culinary_uses": fi.get("culinary_uses", []),
+                                "nutrient_highlights": fi.get("nutrient_highlights", []),
+                                "taste_rating_avg": fi.get("taste_rating_avg"),
+                            })
                         break
                 else:
                     continue
@@ -191,6 +232,24 @@ async def recipe_matches(run: Any, caller: Any) -> dict:
                 seen.add(m_ing)
                 matched_unique.append(m_ing)
 
+        # Calculate flavor match score
+        all_flavors = []
+        for fi in matched_flavor_info:
+            all_flavors.extend(fi.get("flavor_profile", []))
+        unique_flavors = list(set(all_flavors))
+
+        # Simple flavor match score: more unique flavors matched = higher score
+        flavor_match_score = len(unique_flavors) * 5
+        # Boost for highly-rated cultivars
+        avg_taste_rating = 0
+        rating_count = 0
+        for fi in matched_flavor_info:
+            if fi.get("taste_rating_avg"):
+                avg_taste_rating += fi["taste_rating_avg"]
+                rating_count += 1
+        if rating_count > 0:
+            flavor_match_score += (avg_taste_rating / rating_count) * 3  # Up to 15 points for 5-star avg
+
         matches.append({
             "path": path,
             "title": read.get("detail", {}).get("title") or path.rsplit("/", 1)[-1].removesuffix(".md"),
@@ -198,10 +257,12 @@ async def recipe_matches(run: Any, caller: Any) -> dict:
             "match_count": len(matched_unique),
             "tags": read.get("detail", {}).get("tags", []),
             "servings": read.get("detail", {}).get("servings"),
+            "flavor_match_score": round(flavor_match_score, 1),
+            "flavor_details": matched_flavor_info,
         })
 
-    # Rank by match_count desc.
-    matches.sort(key=lambda m: (-m["match_count"], m["title"]))
+    # Rank by match_count desc, then flavor_match_score desc.
+    matches.sort(key=lambda m: (-m["match_count"], -m.get("flavor_match_score", 0), m["title"]))
 
     return {
         "ready_ingredients": ready_ingredients,
