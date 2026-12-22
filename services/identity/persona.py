@@ -49,6 +49,15 @@ def _may_manage_persona(viewer: User | None, subject: User | None) -> bool:
     )
 
 
+def _may_manage_reading_level(viewer: User | None, subject: User | None) -> bool:
+    """Parents of minors may manage their reading level (same rule as screen time)."""
+    return (
+        subject is not None
+        and (subject.family_role or "other") in roles.MINOR_FAMILY_ROLES
+        and _may_view_raw_data(viewer, subject)
+    )
+
+
 def _may_view_raw_data(viewer: User | None, subject: User | None) -> bool:
     """Whether viewer may see subject's raw data (mother/father of subject, or admin)."""
     if viewer is None or subject is None:
@@ -172,6 +181,92 @@ def build_router(
             "username": subject.username,
             "persona": subject.persona,
             "is_minor": is_minor(subject),
+        }
+
+    # ------------------------------------------------------------------ reading level
+
+
+    def _is_minor(user: User) -> bool:
+        return (user.family_role or "other") in roles.MINOR_FAMILY_ROLES
+
+
+    @router.get("/api/users/me/reading-level")
+    def get_mine_reading_level(session: Session = Depends(get_session), user: User = Depends(require_api_key)) -> dict[str, str]:
+        """The caller's own reading level."""
+        return {"username": user.username, "reading_level": user.reading_level}
+
+
+    @router.get("/api/users/{username}/reading-level")
+    def get_member_reading_level(
+        username: str,
+        session: Session = Depends(get_session),
+        caller: User = Depends(require_api_key),
+    ) -> dict[str, str]:
+        """A member's reading level: their own, or a minor's for that minor's parents."""
+        subject = _subject(session, username)
+        if not _may_read(caller, subject):
+            raise HTTPException(status_code=403, detail="Only this member or their parents can see this")
+        return {"username": subject.username, "reading_level": subject.reading_level}
+
+
+    @router.put("/api/users/me/reading-level")
+    def put_mine_reading_level(
+        body: dict = Body(...),
+        session: Session = Depends(get_session),
+        user: User = Depends(require_api_key),
+    ) -> dict[str, str]:
+        """The caller sets their own reading level; a minor cannot set their own."""
+        if _is_minor(user):
+            raise HTTPException(status_code=403, detail="A parent manages this for a child")
+        reading_level = body.get("reading_level")
+        if reading_level and reading_level not in ("child", "teen", "adult"):
+            raise HTTPException(status_code=422, detail="Unknown reading level.")
+        user.reading_level = reading_level if reading_level else "adult"
+        session.add(user)
+        session.commit()
+        session.refresh(user)
+        _audit(None, session, "user.reading_level", user.username, actor=user, note=f"reading_level {user.reading_level}")
+        return {"username": user.username, "reading_level": user.reading_level}
+
+
+    @router.put("/api/users/{username}/reading-level")
+    def put_member_reading_level(
+        username: str,
+        body: dict = Body(...),
+        session: Session = Depends(get_session),
+        caller: User = Depends(require_api_key),
+    ) -> dict[str, str]:
+        """A grown member sets their own; a minor's parents set the minor's reading level."""
+        subject = _subject(session, username)
+        if _is_minor(subject):
+            if caller.username != subject.username or not _may_manage_reading_level(caller, subject):
+                raise HTTPException(status_code=403, detail="Only this child's parents can change this reading level")
+        elif caller.username != subject.username:
+            raise HTTPException(status_code=403, detail="Grown members set this themselves")
+
+        reading_level = body.get("reading_level")
+        if reading_level and reading_level not in ("child", "teen", "adult"):
+            raise HTTPException(status_code=422, detail="Unknown reading level.")
+        subject.reading_level = reading_level if reading_level else "adult"
+        session.add(subject)
+        session.commit()
+        session.refresh(subject)
+        _audit(None, session, "user.reading_level", subject.username, actor=caller, note=f"reading_level {subject.reading_level}")
+        return {"username": subject.username, "reading_level": subject.reading_level}
+
+
+    @router.get("/api/internal/reading-level/{username}")
+    def internal_reading_level(
+        username: str,
+        session: Session = Depends(get_session),
+        _: None = Depends(require_internal),
+    ):
+        """For the gateway: the person's selected reading level (or default)."""
+        subject = _subject(session, username)
+        return {
+            "username": subject.username,
+            "reading_level": subject.reading_level,
+            "is_minor": _is_minor(subject),
         }
 
     return router

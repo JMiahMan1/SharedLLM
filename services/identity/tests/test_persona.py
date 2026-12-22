@@ -74,3 +74,49 @@ def test_persona_in_family_directory(client):
     assert response.status_code == 200
     people = {p["username"]: p for p in response.json()}
     assert people["sam"]["persona"] == "noahs-ark"
+
+
+def test_reading_level_get_mine(client):
+    """The caller's own reading level is returned."""
+    response = client.get("/api/users/me/reading-level")
+    assert response.status_code == 200
+    data = response.json()
+    assert "username" in data
+    assert data["reading_level"] in ("child", "teen", "adult")
+
+
+def test_reading_level_get_member(client):
+    """A member's reading level is returned for authorized viewers."""
+    response = client.get("/api/users/sam/reading-level")
+    assert response.status_code == 200
+    data = response.json()
+    assert data["username"] == "sam"
+    assert data["reading_level"] in ("child", "teen", "adult")
+
+
+def test_reading_level_put_mine(client):
+    """The caller can set their own reading level."""
+    client.put("/api/users/me/persona", json={"persona": "balaams-donkey"})
+    response = client.put(
+        "/api/users/me/reading-level",
+        json={"reading_level": "child"},
+    )
+    assert response.status_code == 200
+    data = response.json()
+    assert data["reading_level"] == "child"
+
+
+def test_reading_level_put_mine_invalid(client):
+    """Invalid reading level is rejected."""
+    response = client.put(
+        "/api/users/me/reading-level",
+        json={"reading_level": "invalid"},
+    )
+    assert response.status_code == 422
+
+
+def test_reading_level_defaults_to_adult():
+    """The User model defaults reading_level to 'adult'."""
+    from services.identity.models import User
+    u = User(display_name="test")
+    assert u.reading_level == "adult"
