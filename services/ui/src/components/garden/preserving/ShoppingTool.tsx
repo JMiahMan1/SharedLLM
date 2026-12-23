@@ -1,6 +1,6 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useMemo, useCallback } from 'react';
 import { ShoppingCart, ArrowLeft, Package, Tag } from 'lucide-react';
-import { useMutation } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { api } from '../../../services/api';
 
 const cardClass = 'rounded-xl border border-white/10 bg-white/5 p-4';
@@ -12,43 +12,38 @@ interface PreservationSuppliesResponse {
 }
 
 export function ShoppingTool({ onBack, onAddSupplies }: { onBack: () => void; onAddSupplies: (items: string[]) => void }) {
-  const [supplies, setSupplies] = useState<PreservationSuppliesResponse['supplies']>([]);
-  const [categories, setCategories] = useState<PreservationSuppliesResponse['categories']>([]);
-  const [loading, setLoading] = useState(true);
   const [chosen, setChosen] = useState<string[]>([]);
 
-  const fetchSupplies = useMutation({
-    mutationFn: () => api.gardenPreservationSupplies() as Promise<PreservationSuppliesResponse | unknown[]>,
-    onSuccess: (data) => {
-      if (data && !Array.isArray(data) && 'supplies' in data) {
-        setSupplies(data.supplies);
-        setCategories(data.categories || []);
-      } else if (Array.isArray(data)) {
-        // Backward compatibility with old format
-        const supplyItems = data.filter((item: unknown) => item && typeof item === 'object' && 'supply' in item);
-        setSupplies(supplyItems.map((item: unknown) => ({
-          supply: (item as Record<string, unknown>).supply as string || '',
-          category: (item as Record<string, unknown>).category as string || 'Other',
-          id: ((item as Record<string, unknown>).supply as string || '').toLowerCase().replace(/\s+/g, '-'),
-        })));
-        const categoryItems = data.filter((item: unknown) => item && typeof item === 'object' && 'category' in item && !('supply' in item));
-        setCategories(categoryItems.map((item: unknown) => ({
-          category: (item as Record<string, unknown>).category as string || '',
-          category_key: (item as Record<string, unknown>).category_key as string || '',
-          match_keywords: (item as Record<string, unknown>).match_keywords as string[] || [],
-        })));
-      }
-      setLoading(false);
-    },
-    onError: () => {
-      setLoading(false);
-      // Error is silent - user can still use the tool
-    },
+  const { data, isLoading } = useQuery({
+    queryKey: ['preservation-supplies'],
+    queryFn: () => api.gardenPreservationSupplies() as Promise<PreservationSuppliesResponse | unknown[]>,
   });
 
-  useEffect(() => {
-    fetchSupplies.mutate();
-  }, [fetchSupplies]);
+  const { supplies, categories } = useMemo(() => {
+    if (!data) return { supplies: [], categories: [] };
+    
+    if (data && !Array.isArray(data) && 'supplies' in data) {
+      return { supplies: data.supplies, categories: data.categories || [] };
+    } else if (Array.isArray(data)) {
+      // Backward compatibility with old format
+      const supplyItems = data.filter((item: unknown) => item && typeof item === 'object' && 'supply' in item);
+      const supplies = supplyItems.map((item: unknown) => ({
+        supply: (item as Record<string, unknown>).supply as string || '',
+        category: (item as Record<string, unknown>).category as string || 'Other',
+        id: ((item as Record<string, unknown>).supply as string || '').toLowerCase().replace(/\s+/g, '-'),
+      }));
+      const categoryItems = data.filter((item: unknown) => item && typeof item === 'object' && 'category' in item && !('supply' in item));
+      const categories = categoryItems.map((item: unknown) => ({
+        category: (item as Record<string, unknown>).category as string || '',
+        category_key: (item as Record<string, unknown>).category_key as string || '',
+        match_keywords: (item as Record<string, unknown>).match_keywords as string[] || [],
+      }));
+      return { supplies, categories };
+    }
+    return { supplies: [], categories: [] };
+  }, [data]);
+
+  const loading = isLoading;
 
   const handleAdd = useCallback(() => {
     if (chosen.length === 0) return;
