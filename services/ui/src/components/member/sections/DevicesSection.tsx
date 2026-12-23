@@ -112,11 +112,9 @@ function DeviceCard({ device, latest }: { device: MemberDevice; latest?: number 
         ))}
       </dl>
       {behind >= BEHIND_BUILDS && (
-        <p className="rounded-xl border border-amber-400/30 bg-amber-500/10 p-2 text-xs text-amber-200" data-testid="member-device-behind">
-          This {noun} is {behind} builds behind (build {device.app_build}, latest {latest}) and is not updating itself.
-          {guard?.installUpdates === false
-            ? ` On the ${noun}, open Jarvis, then Settings, App update, tap Allow updates and turn on "Allow from this source".`
-            : ` On the ${noun}, open Jarvis, then Settings, App update, and tap Install once; after that it updates on its own.`}
+        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-amber-400/30 bg-amber-500/10 px-2.5 py-2 text-xs text-amber-200" data-testid="member-device-behind">
+          <span className="min-w-0 flex-1">This {noun} needs an update.</span>
+          <span className="font-medium text-amber-100">Update it in the Jarvis app.</span>
         </p>
       )}
       {esphome ? (
@@ -218,10 +216,10 @@ function TamperCard({ username, name, tamper }: { username: string; name: string
             type="button"
             onClick={() => void askClear()}
             disabled={clear.isPending}
-            className="glass-button min-h-11 rounded-xl px-3 text-xs font-semibold text-slate-200 disabled:opacity-50"
+            className="inline-flex min-h-11 items-center rounded-lg border border-amber-400/25 px-2.5 py-1.5 text-xs font-medium text-amber-300 hover:bg-amber-400/10 disabled:opacity-50"
             data-testid="member-tamper-clear"
           >
-            Clear
+            Clear all
           </button>
         ) : null
       }
@@ -294,11 +292,11 @@ export default function DevicesSection({ username, name }: { username: string; n
         </ul>
         {anyCode ? (
           <p className="mt-2 text-[11px] text-slate-400" data-testid="member-offline-codes-note">
-            {name}&apos;s devices pick up a new or changed code the next time they are online.
+            New codes sync the next time a device is online.
           </p>
         ) : (
           <p className="mt-2 text-[11px] text-amber-300" data-testid="member-offline-codes-none">
-            No parent has set an offline code yet, so {name}&apos;s devices cannot be unlocked without a connection. Set yours under Your offline unlock code in the Time section; each device picks it up the next time it is online.
+            No offline unlock code set. <span className="text-slate-300">Set one in Time.</span>
           </p>
         )}
       </MemberCard>
