@@ -5095,7 +5095,7 @@ def patch_seed_start(
     # Moving the batch to another packet gives the seeds back to the old one
     # and takes from the new one, in this same commit.
     packet_changed = False
-    if "seed_packet_id" in fields and fields["seed_packet_id"]:
+    if fields.get("seed_packet_id"):
         new_packet_id = fields["seed_packet_id"]
         if session.get(SeedPacket, new_packet_id) is None:
             raise HTTPException(status_code=422, detail="seed_packet_id does not exist")

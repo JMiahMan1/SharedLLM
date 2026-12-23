@@ -12,9 +12,8 @@ from sqlmodel import Session, SQLModel
 
 from scripts.build_plants_seed import build_seed
 from services.garden.main import app
-from services.garden.models import GardenProfile, SeedPacket
+from services.garden.models import GardenProfile
 from services.garden.seed_advisor import _compute_sowing_window, _is_in_sowing_window
-
 
 ADMIN_HEADERS = {
     "X-Internal-Secret": "test-secret",
