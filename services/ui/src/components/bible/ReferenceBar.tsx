@@ -700,7 +700,7 @@ export default function ReferenceBar({
           aria-expanded={panel === 'passage'}
           aria-label={`Choose a passage. Now reading ${book?.name ?? position.book} ${position.chapter}.`}
           data-testid="bible-browse-open"
-          className={`${PILL} min-w-0 flex-initial !shrink`}
+          className={`${PILL} min-w-0 flex-initial !shrink !px-3 sm:!px-3.5`}
         >
           <span className="truncate font-medium">{passageLabel}</span>
           <ChevronDown size={15} className="shrink-0 text-slate-400" aria-hidden />
@@ -711,11 +711,11 @@ export default function ReferenceBar({
           aria-expanded={panel === 'version'}
           aria-label={`Translation: ${selectedVersion?.name ?? versionLabel}. Change it`}
           data-testid="bible-version-open"
-          className={`${PILL} min-w-0 max-w-[7.5rem] !shrink opacity-70 hover:opacity-100`}
+          className={`${PILL} max-w-[7.5rem] !px-2.5 opacity-80 hover:opacity-100 sm:!px-3.5`}
         >
           {isFavorite && <Star size={12} className="shrink-0 fill-amber-300 text-amber-300" aria-hidden />}
           <span className="truncate tabular-nums text-slate-300">{versionLabel}</span>
-          <ChevronDown size={15} className="shrink-0 text-slate-500" aria-hidden />
+          <ChevronDown size={15} className="hidden shrink-0 text-slate-500 sm:block" aria-hidden />
         </button>
         <div className="ml-auto flex shrink-0 items-center">
           {onListen && (

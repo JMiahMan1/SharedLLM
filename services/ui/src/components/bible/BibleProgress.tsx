@@ -19,6 +19,14 @@ interface BibleProgressProps {
  * Bible activity is simply not in the feed, and asking for one who has not
  * shared is a 404 that reads as "not shared" rather than as a failure.
  */
+/** A day that was read: green in every site theme. */
+const READ_DAY = 'bg-[#34d399]';
+
+/** The day on the reader's own clock. toISOString() gives the day in UTC, which is yesterday east of it. */
+function localDay(date: Date): string {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
 export default function BibleProgress({ marks, onDeleteMark, onOpenRef }: BibleProgressProps) {
   const { data: stats } = useQuery({ queryKey: ['bible-stats'], queryFn: () => api.getBibleStats(365) });
   const { data: achievements } = useQuery({
@@ -49,7 +57,7 @@ export default function BibleProgress({ marks, onDeleteMark, onOpenRef }: BibleP
     for (let i = 89; i >= 0; i--) {
       const d = new Date(today);
       d.setDate(d.getDate() - i);
-      const key = d.toISOString().split('T')[0];
+      const key = localDay(d);
       days.push({ date: d, read: (chaptersWindow[key] ?? 0) > 0 });
     }
     return days;
@@ -113,28 +121,24 @@ export default function BibleProgress({ marks, onDeleteMark, onOpenRef }: BibleP
             </div>
             <span className="text-xs text-slate-500">Last 90 days</span>
           </div>
-          <div className="grid grid-cols-15 gap-1" role="grid" aria-label="Reading activity calendar">
-            {calendarDays.map((day: { date: Date; read: boolean }) => {
-              const dayClass = `aspect-square rounded ${day.read ? 'bg-emerald-400/80' : 'bg-white/5'} hover:scale-110 transition-transform ${day.read ? 'ring-2 ring-emerald-400/50' : ''}`;
-              return (
-                <button
-                  key={day.date.toISOString()}
-                  type="button"
-                  disabled
-                  aria-label={`${day.date.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}: ${day.read ? 'Read' : 'No reading'}`}
-                  className={dayClass}
-                  data-read={day.read}
-                  data-date={day.date.toISOString().split('T')[0]}
-                  style={{ fontSize: '6px' }}
-                >
-                  <span className="sr-only">{day.date.getDate()}</span>
-                </button>
-              );
-            })}
+          <div
+            className="grid grid-cols-15 gap-1 sm:grid-cols-[repeat(30,minmax(0,1fr))]"
+            role="img"
+            aria-label={`${calendarDays.filter((day) => day.read).length} of the last 90 days with reading`}
+          >
+            {calendarDays.map((day) => (
+              <span
+                key={localDay(day.date)}
+                title={`${day.date.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}: ${day.read ? 'read' : 'no reading'}`}
+                className={`aspect-square rounded ${day.read ? READ_DAY : 'bg-white/[0.07]'}`}
+                data-read={day.read}
+                data-date={localDay(day.date)}
+              />
+            ))}
           </div>
           <div className="mt-3 flex items-center gap-4 text-[11px] text-slate-500">
             <span className="flex items-center gap-1"><span className="w-3 h-3 rounded bg-white/5 border border-white/10" /> No reading</span>
-            <span className="flex items-center gap-1"><span className="w-3 h-3 rounded bg-emerald-400/80" /> Read</span>
+            <span className="flex items-center gap-1"><span className={`h-3 w-3 rounded ${READ_DAY}`} /> Read</span>
           </div>
         </section>
       )}

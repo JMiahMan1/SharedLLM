@@ -58,6 +58,13 @@ export const STUDY_BOOK = { id: 7, title: 'A Made-up Study', author: 'Test Autho
 export const STUDY_TEXT = Array.from({ length: 30 }, (_, i) => `Paragraph ${i + 1}. Placeholder study text, long enough that the `
   + 'session is taller than the screen and auto scroll has somewhere to go.').join('\n\n');
 
+/** Made-up reading on the reader's own days: the last three, and some before. */
+const READ_DAYS = Object.fromEntries([0, 1, 2, 5, 6, 9, 14, 15, 16, 23, 31, 40, 41, 58, 73].map((ago) => {
+  const d = new Date();
+  d.setDate(d.getDate() - ago);
+  return [`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`, 1];
+}));
+
 export async function mockBible(page: Page) {
   const unknown: string[] = [];
   // The read-aloud panel asks which speakers it could play on.
@@ -95,7 +102,7 @@ export async function mockBible(page: Page) {
     if (p === '/study/sessions') return json({ sessions: [], count: 0 });
     if (p === '/stats') {
       return json({ username: 'parent', read_streak_current: 3, read_streak_longest: 9, open_streak_current: 4, open_streak_longest: 12,
-        days_read: 20, metrics: {}, days_opened: 30, marks: 0, highlights: 0, bookmarks: 0, position: null, last_read_at: null, window: {} });
+        days_read: 20, metrics: {}, days_opened: 30, marks: 0, highlights: 0, bookmarks: 0, position: null, last_read_at: null, window: {}, chapters_window: READ_DAYS });
     }
     if (p === '/encouragement/welcome-back') {
       return json({ reference: 'Lamentations 3:22-23', text: 'The steadfast love of the LORD never ceases; his mercies never come to an end; they are new every morning; great is your faithfulness.', book: 'Lamentations', chapter: 3, verse: 22 });
