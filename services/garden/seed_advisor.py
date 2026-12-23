@@ -317,7 +317,11 @@ def _is_in_sowing_window(
     if not end:
         end = start
     if end < start:
-        return today >= start or today <= end
+        # Window wraps the year boundary (e.g. 12-21 -> 01-11).
+        # Compare month-day strings so the wrap-around is handled correctly:
+        # today is in the window if its MM-DD is >= start MM-DD OR <= end MM-DD.
+        today_md = f"{today.month:02d}-{today.day:02d}"
+        return today_md >= sow_start_mmdd or today_md <= sow_end_mmdd
     return start <= today <= end
 
 
