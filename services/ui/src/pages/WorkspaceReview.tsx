@@ -57,7 +57,7 @@ export default function WorkspaceReview() {
 
   if (loading) {
     return (
-      <div className="h-dvh flex items-center justify-center bg-slate-950" aria-busy="true" aria-label="Loading review">
+      <div className="h-full flex items-center justify-center bg-slate-950" aria-busy="true" aria-label="Loading review">
         <div className="w-full max-w-5xl px-6 space-y-4 animate-pulse">
           <div className="h-4 w-40 rounded bg-white/10" />
           <div className="h-10 w-2/3 rounded bg-white/10" />
@@ -74,7 +74,7 @@ export default function WorkspaceReview() {
 
   if (error || !workspace) {
     return (
-      <div className="h-dvh flex items-center justify-center bg-slate-950 p-6">
+      <div className="h-full flex items-center justify-center bg-slate-950 p-6">
         <div className="max-w-md w-full text-center rounded-2xl border border-white/10 bg-white/[0.03] p-8">
           <X size={36} className="mx-auto text-rose-300 mb-3" />
           <h1 className="text-xl font-semibold text-white">Cannot open this review</h1>
@@ -92,7 +92,7 @@ export default function WorkspaceReview() {
     : null;
 
   return (
-    <div className="h-dvh flex flex-col bg-slate-950 overflow-hidden">
+    <div className="h-full flex flex-col bg-slate-950 overflow-hidden">
       <div className="shrink-0 flex items-center gap-3 px-4 py-2 border-b border-white/10 bg-black/30" data-testid="review-page-header">
         <Link
           to="/workspaces"
