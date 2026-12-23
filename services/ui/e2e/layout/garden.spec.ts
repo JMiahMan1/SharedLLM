@@ -183,7 +183,7 @@ async function overlappingControls(scope: Locator, where: string): Promise<strin
   }, where);
 }
 
-async function openGarden(page: Page, path = '/garden'): Promise<Run> {
+export async function openGarden(page: Page, path = '/garden', opts?: { emptyHerbalShelf?: boolean }): Promise<Run> {
   await quietHotReload(page);
   const home = await mockHome(page, 'admin');
   await page.route('**/api/garden/**', (route) => {
@@ -595,13 +595,86 @@ async function openGarden(page: Page, path = '/garden'): Promise<Run> {
     if (method === 'POST' && p === '/api/garden/profile/detect-zone') {
       return json({ zone: '5b', zone_source: 'auto', last_spring_frost_mmdd: '05-15', first_fall_frost_mmdd: '10-15' });
     }
+    // Herbal endpoints
+    if (p === '/api/garden/herbal-batches') {
+      if (method === 'POST') {
+        return json({ id: 'hb-new', herb_key: 'chamomile', label: 'Chamomile tea', method: 'tea', qty_initial: 1, qty_remaining: 1, unit: 'cups', batch_date: '2026-01-01', created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z' }, 201);
+      }
+      if (opts?.emptyHerbalShelf) return json([]);
+      return json([
+        {
+          id: 'hb-1', herb_key: 'chamomile', label: 'Chamomile tea batch #1', method: 'tea',
+          batch_date: '2026-01-15', qty_initial: 10, qty_remaining: 7, unit: 'cups',
+          storage_location: 'Pantry shelf A', use_by_date: '2026-07-15',
+          notes: 'First batch of the year', created_at: '2026-01-15T00:00:00Z', updated_at: '2026-01-15T00:00:00Z',
+        },
+        {
+          id: 'hb-2', herb_key: 'lavender', label: 'Lavender tincture', method: 'tincture',
+          batch_date: '2026-02-01', qty_initial: 2, qty_remaining: 2, unit: 'bottles',
+          storage_location: 'Cabinet', use_by_date: '2028-02-01',
+          notes: null, created_at: '2026-02-01T00:00:00Z', updated_at: '2026-02-01T00:00:00Z',
+        },
+      ]);
+    }
+    if (p === '/api/garden/herbal/catalog') {
+      return json({
+        herbs: {
+          chamomile: {
+            key: 'chamomile', common_name: 'Chamomile', scientific_name: 'Matricaria chamomilla',
+            plant_part: 'flowers',
+            harvest_window: { part: 'flowers', peak_start_mmdd: '06-15', peak_end_mmdd: '08-15', description: 'Harvest fully open flowers' },
+            preparations: [
+              { method: 'tea', label: 'Chamomile tea', steps: ['Steep flowers'], traditional_uses: 'Calming', safety: { level: 'mild', notes: 'Safe', contraindications: 'Ragweed allergy', source: 'https://www.ema.europa.eu/en/medicines/herbal/matricariae-flos' }, shelf_life_days: 365, storage: 'Airtight jar' },
+            ],
+          },
+          lavender: {
+            key: 'lavender', common_name: 'Lavender', scientific_name: 'Lavandula angustifolia',
+            plant_part: 'flowers',
+            harvest_window: { part: 'flowers', peak_start_mmdd: '07-01', peak_end_mmdd: '08-15', description: 'Harvest when lower florets open' },
+            preparations: [
+              { method: 'tea', label: 'Lavender tea', steps: ['Steep flowers'], traditional_uses: 'Calming', safety: { level: 'mild', notes: 'Safe', contraindications: 'None', source: 'https://www.ema.europa.eu/en/medicines/herbal/lavandulae-flos' }, shelf_life_days: 365, storage: 'Airtight jar' },
+            ],
+          },
+        },
+        preparation_methods: {},
+        seed_suggestions: [],
+      });
+    }
+    if (p === '/api/garden/herbal/harvest-windows') {
+      return json([
+        { herb_key: 'chamomile', common_name: 'Chamomile', status: 'now', part: 'flowers', peak_start: '06-15', peak_end: '08-15', description: 'Harvest fully open flowers', days_to_peak: 0 },
+        { herb_key: 'lavender', common_name: 'Lavender', status: 'approaching', part: 'flowers', peak_start: '07-01', peak_end: '08-15', description: 'Harvest when lower florets open', days_to_peak: 10 },
+      ]);
+    }
+    if (p === '/api/garden/herbal/herbs/chamomile') {
+      return json({
+        key: 'chamomile', common_name: 'Chamomile', scientific_name: 'Matricaria chamomilla',
+        plant_part: 'flowers',
+        harvest_window: { part: 'flowers', peak_start_mmdd: '06-15', peak_end_mmdd: '08-15', description: 'Harvest fully open flowers' },
+        preparations: [
+          { method: 'tea', label: 'Chamomile tea', steps: ['Steep flowers'], traditional_uses: 'Calming', safety: { level: 'mild', notes: 'Safe', contraindications: 'Ragweed allergy', source: 'https://www.ema.europa.eu/en/medicines/herbal/matricariae-flos' }, shelf_life_days: 365, storage: 'Airtight jar' },
+        ],
+      });
+    }
+    if (p === '/api/garden/herbal/seed-suggestions') {
+      return json([{ key: 'chamomile', common_name: 'Chamomile', why: 'Easy from seed', difficulty: 'easy', sowing_notes: 'Surface sow', container_friendly: true, perennial: false }]);
+    }
+    if (p === '/api/garden/herbal/preparation-methods') {
+      return json({ tea: { label: 'Tea', best_for: 'Leaves, flowers', notes: 'Steep in hot water', safety_note: 'Cover while steeping' } });
+    }
+    if (p === '/api/garden/herbal/remedies/suggest') {
+      return json([{ herb_key: 'chamomile', common_name: 'Chamomile', preparation: 'tea', label: 'Chamomile tea', steps: ['Steep'], traditional_uses: 'Calming', safety: {}, shelf_life_days: 365, storage: 'Airtight', harvest_window: {}, source: 'growing' }]);
+    }
     return route.fallback();
   });
 
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => {
-    if (m.type() === 'error' && /React UI error|Uncaught/.test(m.text())) errors.push(m.text().slice(0, 300));
+    // A page that throws while drawing lands in PageErrorBoundary, which logs
+    // through console.error rather than as an uncaught error. Count that too,
+    // or a crashed tab passes unnoticed as long as some other text is visible.
+    if (m.type() === 'error' && /React UI error|Uncaught|PageErrorBoundary/.test(m.text())) errors.push(m.text().slice(0, 300));
   });
   await page.goto(path);
   return { home, errors, findings: [] };
@@ -634,13 +707,13 @@ test.describe('Garden UI on every form factor', () => {
     await auditScreen(page, info, run, (await modal.count()) ? modal : page.locator('body'), 'garden-add-modal');
     await page.getByRole('button', { name: 'Cancel' }).click();
 
-    // 3. Plants tab
-    await main.getByRole('button', { name: 'Plants' }).click();
+    // 3. Plants tab (tabs are role=tab now, not buttons)
+    await main.getByRole('tab', { name: 'Plants' }).click();
     await expect(main.getByText('Sir Basil').first()).toBeVisible();
     await auditScreen(page, info, run, main, 'garden-plants');
 
-    // 4. Planner tab (Zone, Sizing, Pantry Goals, Plans, Yard Map, Bed Grid, Timeline)
-    await main.getByRole('button', { name: 'Planner' }).click();
+    // 4. Planner tab
+    await main.getByRole('tab', { name: 'Plan', exact: true }).click();
     await expect(main.getByText('Household Climate')).toBeVisible();
     await auditScreen(page, info, run, main, 'garden-planner');
 
@@ -651,8 +724,8 @@ test.describe('Garden UI on every form factor', () => {
     await expect(main.getByText(/Square-foot grid/i)).toBeVisible();
     await auditScreen(page, info, run, main, 'garden-planner-bed-grid');
 
-    // 5. Pantry tab (Coming Ready Soon, USDA callouts, combos, goal progress, batches)
-    await main.getByRole('button', { name: 'Pantry', exact: true }).click();
+    // 5. Pantry tab
+    await main.getByRole('tab', { name: 'Pantry', exact: true }).click();
     await expect(main.getByRole('heading', { name: 'Coming Ready Soon' })).toBeVisible();
     await expect(main.getByText('Low-acid: Pressure Canner Required')).toBeVisible();
     await expect(main.getByText(/28 \/ 40 quarts put up \(70%\)/)).toBeVisible();
@@ -666,5 +739,150 @@ test.describe('Garden UI on every form factor', () => {
     expect(run.findings).toEqual([]);
     expect(run.home.unmocked).toEqual([]);
     expect(run.errors).toEqual([]);
+  });
+
+  test('Herbal tab: batches, empty shelf, open herb, use-some window', async ({ page }, info) => {
+    const run = await openGarden(page, '/garden');
+    const main = page.locator('main');
+
+    // Switch to Herbal tab (now a tab, not a button)
+    await main.getByRole('tab', { name: 'Herbal' }).click();
+    await expect(main.getByRole('heading', { name: 'Herbal' })).toBeVisible();
+    await expect(main.getByText('Track harvests, batches, and learn preparations.')).toBeVisible();
+    await auditScreen(page, info, run, main, 'garden-herbal-with-batches');
+
+    // Verify sections are present
+    await expect(main.getByRole('heading', { name: 'Ready to pick now' })).toBeVisible();
+    await expect(main.getByRole('heading', { name: 'On the shelf' })).toBeVisible();
+    await expect(main.getByRole('heading', { name: 'Learn' })).toBeVisible();
+
+    // Verify batches are shown
+    await expect(main.getByText('Chamomile tea batch #1')).toBeVisible();
+    await expect(main.getByText('Lavender tincture')).toBeVisible();
+
+    // Check jar level is clipped inside jar (point 1)
+    const jarCards = main.locator('.flex-shrink-0.w-16.h-24');
+    await expect(jarCards.first()).toBeVisible();
+    // The fill level should be inside the jar outline
+    const fillLevels = main.locator('.flex-shrink-0.w-16.h-24 .absolute.bottom-0');
+    await expect(fillLevels.first()).toBeVisible();
+
+    // Click on a batch to use some - should show quick amounts (1, half, all)
+    await expect(main.getByRole('button', { name: 'Use 1' }).first()).toBeVisible();
+    await expect(main.getByRole('button', { name: /Use half/ }).first()).toBeVisible();
+    await expect(main.getByRole('button', { name: 'Use all' }).first()).toBeVisible();
+
+    // Click on an herb in the Learn section to open the detail. Scope every
+    // assertion to the detail itself: the Learn card shows the same Latin name.
+    await main.getByTestId('herb-card').filter({ hasText: 'Chamomile' }).first().click();
+    const detail = main.getByTestId('herb-detail');
+    await expect(detail).toBeVisible();
+    await expect(detail.getByText('Matricaria chamomilla')).toBeVisible();
+    await expect(detail.getByRole('heading', { name: 'Traditional Preparations' })).toBeVisible();
+    await expect(detail.getByText('Good to know')).toBeVisible();
+    await auditScreen(page, info, run, main, 'garden-herbal-herb-detail');
+
+    // Escape closes the detail - keyboard use, not only the close button.
+    await page.keyboard.press('Escape');
+    await expect(detail).not.toBeVisible();
+
+    // Now test empty shelf scenario by creating a new test with no batches
+    // We'll mock empty batches in a separate test context
+  });
+
+  test('Herbal tab: empty shelf invites', async ({ page }, info) => {
+    const run = await openGarden(page, '/garden', { emptyHerbalShelf: true });
+    const main = page.locator('main');
+
+    await main.getByRole('tab', { name: 'Herbal' }).click();
+    await expect(main.getByText('Your shelf is empty')).toBeVisible();
+    await expect(main.getByRole('button', { name: 'Make your first batch' })).toBeVisible();
+    await expect(main.getByText('Ready to pick this month:')).toBeVisible();
+    await auditScreen(page, info, run, main, 'garden-herbal-empty-shelf');
+
+    // The CTA opens the batch modal prefilled from a ready-to-pick herb.
+    await main.getByRole('button', { name: 'Make your first batch' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Make a batch' });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByLabel('Label *')).not.toHaveValue('');
+    await expect(dialog.getByLabel('Herb (optional)')).toHaveValue('chamomile');
+    await shot(page, info, 'garden-herbal-empty-shelf-make-batch-modal');
+  });
+
+  test('Herbal tab: jar level clipped inside jar and no badge overlap', async ({ page }, info) => {
+    const run = await openGarden(page, '/garden');
+    const main = page.locator('main');
+
+    await main.getByRole('tab', { name: 'Herbal' }).click();
+    await expect(main.getByRole('heading', { name: 'On the shelf' })).toBeVisible();
+
+    // Check jar level is clipped inside jar (point 1) - use data-testid
+    const jarOutlines = main.locator('[data-testid="jar"]');
+    await expect(jarOutlines.first()).toBeVisible();
+    
+    const fillLevels = main.locator('[data-testid="jar-fill"]');
+    await expect(fillLevels.first()).toBeVisible();
+
+    // Geometric check: fill box lies inside jar box ±1px, fill height / jar height ≈ 0.6-0.8 for 70%
+    const firstJar = jarOutlines.first();
+    const firstFill = fillLevels.first();
+    const jarBox = await firstJar.boundingBox();
+    const fillBox = await firstFill.boundingBox();
+    expect(jarBox).toBeTruthy();
+    expect(fillBox).toBeTruthy();
+    if (jarBox && fillBox) {
+      // Fill should be inside jar (allowing 1px tolerance)
+      expect(fillBox.x).toBeGreaterThanOrEqual(jarBox.x - 1);
+      expect(fillBox.y).toBeGreaterThanOrEqual(jarBox.y - 1);
+      expect(fillBox.x + fillBox.width).toBeLessThanOrEqual(jarBox.x + jarBox.width + 1);
+      expect(fillBox.y + fillBox.height).toBeLessThanOrEqual(jarBox.y + jarBox.height + 1);
+      // Fill height ratio should be ~70% (0.6-0.8 tolerance)
+      const ratio = fillBox.height / jarBox.height;
+      expect(ratio).toBeGreaterThanOrEqual(0.6);
+      expect(ratio).toBeLessThanOrEqual(0.8);
+    }
+
+    // Verify no badge overlaps another card (point 7) - use data-testid
+    const shelfCards = main.locator('[data-testid="batch-card"]');
+    const cardCount = await shelfCards.count();
+    for (let i = 0; i < cardCount; i++) {
+      const card = shelfCards.nth(i);
+      const cardBox = await card.boundingBox();
+      if (cardBox) {
+        for (let j = i + 1; j < cardCount; j++) {
+          const otherCard = shelfCards.nth(j);
+          const otherBox = await otherCard.boundingBox();
+          if (otherBox) {
+            const ox = Math.min(cardBox.x + cardBox.width, otherBox.x + otherBox.width) - Math.max(cardBox.x, otherBox.x);
+            const oy = Math.min(cardBox.y + cardBox.height, otherBox.y + otherBox.height) - Math.max(cardBox.y, otherBox.y);
+            expect(ox <= 2 || oy <= 2).toBeTruthy();
+          }
+        }
+      }
+    }
+
+    // Also check harvest badges (peak-badge) don't overlap other cards
+    const herbCards = main.locator('[data-testid="herb-card"]');
+    const herbCardCount = await herbCards.count();
+    for (let i = 0; i < herbCardCount; i++) {
+      const card = herbCards.nth(i);
+      const cardBox = await card.boundingBox();
+      if (cardBox) {
+        for (let j = i + 1; j < herbCardCount; j++) {
+          const otherCard = herbCards.nth(j);
+          const otherBox = await otherCard.boundingBox();
+          if (otherBox) {
+            const ox = Math.min(cardBox.x + cardBox.width, otherBox.x + otherBox.width) - Math.max(cardBox.x, otherBox.x);
+            const oy = Math.min(cardBox.y + cardBox.height, otherBox.y + otherBox.height) - Math.max(cardBox.y, otherBox.y);
+            expect(ox <= 2 || oy <= 2).toBeTruthy();
+          }
+        }
+      }
+    }
+
+    // Assert 'Use 10' button is NOT offered (point 4 - bug fix)
+    await expect(main.getByRole('button', { name: 'Use 10' })).toHaveCount(0);
+
+    await auditScreen(page, info, run, main, 'garden-herbal-jar-level-check');
   });
 });

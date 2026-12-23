@@ -1,0 +1,814 @@
+{
+  "version": 1,
+  "source": "Traditional herbalism references — educational only, not medical advice",
+  "notes": "Every remedy includes factual safety notes. Consult a qualified herbalist or healthcare provider before using herbs internally, especially during pregnancy, nursing, or with medications.",
+  "herbs": {
+    "chamomile": {
+      "key": "chamomile",
+      "common_name": "Chamomile",
+      "scientific_name": "Matricaria chamomilla",
+      "plant_part": "flowers",
+      "harvest_window": {
+        "part": "flowers",
+        "peak_start_mmdd": "06-15",
+        "peak_end_mmdd": "08-15",
+        "description": "Harvest fully open flowers in dry morning weather, before midday oil volatilises."
+      },
+      "preparations": [
+        {
+          "method": "tea",
+          "label": "Chamomile tea",
+          "steps": [
+            "Harvest fully open flower heads on a dry morning.",
+            "Dry flowers in a single layer on a screen in a warm, well-ventilated shade until crisp (1–2 days).",
+            "Place 1–2 tsp dried flowers per cup in a cup; pour just-boiled water over.",
+            "Cover and steep 5–10 minutes. Strain and drink."
+          ],
+          "traditional_uses": "Calming nervous tension, gentle sleep support, soothing mild stomach upset.",
+          "safety": {
+            "level": "mild",
+            "notes": "Generally recognized as safe. Rare allergic reactions in people sensitive to ragweed (Asteraceae). Avoid internal use in pregnancy beyond culinary amounts.",
+            "contraindications": "Ragweed allergy; consult provider if pregnant or nursing.",
+            "source": "https://www.ema.europa.eu/en/medicines/herbal/matricariae-flos"
+          },
+          "shelf_life_days": 365,
+          "storage": "Airtight jar, cool dark place"
+        },
+        {
+          "method": "infused_oil",
+          "label": "Chamomile infused oil (soothing compress)",
+          "steps": [
+            "Dry flowers completely — any moisture risks mould in the oil.",
+            "Pack dried flowers into a clean jar and cover with fractionated coconut or olive oil.",
+            "Seal and place in a warm spot for 2 weeks, shaking daily; or use a double-boiler method at low heat for 2–3 hours.",
+            "Strain through muslin; bottle in a dark glass container."
+          ],
+          "traditional_uses": "Soothing skin irritation, mild inflammation, skin care base for salves.",
+          "safety": {
+            "level": "mild",
+            "notes": "Topical only. Patch-test first. Do not use if oil shows cloudiness or off odour — signs of water contamination. Always use dried herb for oil infusions; fresh plant material can introduce water and risk botulism.",
+            "contraindications": "Ragweed allergy for topical use as well.",
+            "source": "https://www.nccih.nih.gov/health/chamomile"
+          },
+          "shelf_life_days": 180,
+          "storage": "Dark glass bottle, cool place"
+        },
+        {
+          "method": "salve",
+          "label": "Chamomile salve (skin soother)",
+          "steps": [
+            "Prepare chamomile-infused oil as above using dried flowers only.",
+            "Warm oil in a double boiler; add grated beeswax at roughly 1 tbsp per cup of oil.",
+            "Stir until melted, test consistency on a cool spoon.",
+            "Pour into tins or jars; cool uncovered until set."
+          ],
+          "traditional_uses": "Dry skin, minor cuts, diaper rash, irritated skin.",
+          "safety": {
+            "level": "mild",
+            "notes": "Topical use only. Keep away from deep or infected wounds. Infused oil must be made from dried herb only.",
+            "contraindications": "None known for topical use beyond ragweed sensitivity.",
+            "source": "https://www.ema.europa.eu/en/medicines/herbal/matricariae-flos"
+          },
+          "shelf_life_days": 365,
+          "storage": "Cool place; beeswax may soften in heat"
+        }
+      ]
+    },
+    "peppermint": {
+      "key": "peppermint",
+      "common_name": "Peppermint",
+      "scientific_name": "Mentha × piperita",
+      "plant_part": "leaves",
+      "harvest_window": {
+        "part": "leaves",
+        "peak_start_mmdd": "06-01",
+        "peak_end_mmdd": "09-15",
+        "description": "Harvest before flowering for peak essential-oil content; leaves contain most oil just as buds open."
+      },
+      "preparations": [
+        {
+          "method": "tea",
+          "label": "Peppermint tea",
+          "steps": [
+            "Snip young stems with leaves just as buds begin to form.",
+            "Dry in a shaded, airy place until leaves crumble easily.",
+            "Crush 1–2 tsp dried leaves per cup; pour just-boiled water over.",
+            "Steep 5–10 minutes covered; strain."
+          ],
+          "traditional_uses": "Soothing indigestion, nausea relief, tension headache steam inhalation.",
+          "safety": {
+            "level": "mild",
+            "notes": "Generally safe in food amounts. May relax the lower oesophageal sphincter — avoid large amounts with reflux.",
+            "contraindications": "Gallstones, hiatal hernia; not for infants under 1 year (risk of reflex apnoea).",
+            "source": "https://www.ema.europa.eu/en/medicines/herbal/menthae-piperitae-folium"
+          },
+          "shelf_life_days": 365,
+          "storage": "Airtight jar, cool dark place"
+        },
+        {
+          "method": "tincture",
+          "label": "Peppermint tincture (digestive)",
+          "steps": [
+            "Use fresh, just-harvested leaves (wet weight) or dry leaves (dry weight).",
+            "Pack chopped fresh leaves into a jar; add 40–50% alcohol (vodka or grain alcohol) at a 1:5 weight-to-volume ratio.",
+            "Seal, label, and steep 4–6 weeks, shaking daily.",
+            "Strain through muslin; bottle in a dark dropper bottle."
+          ],
+          "traditional_uses": "Digestive upset, bloating, nausea.",
+          "safety": {
+            "level": "moderate",
+            "notes": "Alcohol-based preparation. Dose in drops or small tsp amounts. Do not exceed recommended doses.",
+            "contraindications": "Alcohol sensitivity, liver conditions; avoid with gallstones.",
+            "source": "https://www.ema.europa.eu/en/medicines/herbal/menthae-piperitae-folium"
+          },
+          "shelf_life_days": 730,
+          "storage": "Dark glass bottle, cool place"
+        },
+        {
+          "method": "infused_oil",
+          "label": "Peppermint infused oil (topical)",
+          "steps": [
+            "Dry peppermint leaves completely — fresh leaves introduce water and risk botulism.",
+            "Cover dried leaves with olive or fractionated coconut oil in a jar.",
+            "Infuse 2 weeks in a warm spot, shaking daily; or low-heat double-boiler 2–3 hours.",
+            "Strain and bottle."
+          ],
+          "traditional_uses": "Topical relief for tension headaches (temples), muscle aches.",
+          "safety": {
+            "level": "mild",
+            "notes": "Dilute further if using concentrated oil. Avoid eyes and broken skin. Always use dried herb for oil infusions.",
+            "contraindications": "Avoid applying near nostrils of infants.",
+            "source": "https://www.nccih.nih.gov/health/peppermint-oil"
+          },
+          "shelf_life_days": 180,
+          "storage": "Dark glass bottle, cool place"
+        }
+      ]
+    },
+    "lavender": {
+      "key": "lavender",
+      "common_name": "Lavender",
+      "scientific_name": "Lavandula angustifolia",
+      "plant_part": "flowers",
+      "harvest_window": {
+        "part": "flowers",
+        "peak_start_mmdd": "07-01",
+        "peak_end_mmdd": "08-15",
+        "description": "Harvest when the lower florets open on the spike but upper buds remain closed — peak essential-oil content."
+      },
+      "preparations": [
+        {
+          "method": "tea",
+          "label": "Lavender tea (calming)",
+          "steps": [
+            "Harvest flower spikes when lower florets open.",
+            "Dry bundles hanging upside-down in a warm, dark, airy space.",
+            "Use 1 tsp dried flowers per cup; pour just-boiled water over.",
+            "Steep 5–10 minutes covered; strain through a fine sieve (florets pass through)."
+          ],
+          "traditional_uses": "Calming nerves, gentle sleep support, mild headache.",
+          "safety": {
+            "level": "mild",
+            "notes": "Generally safe. Very high doses of essential oil are not safe — tea uses dried flower material only.",
+            "contraindications": "None known at culinary/culinary-adjacent doses.",
+            "source": "https://www.ema.europa.eu/en/medicines/herbal/lavandulae-flos"
+          },
+          "shelf_life_days": 365,
+          "storage": "Airtight jar, cool dark place"
+        },
+        {
+          "method": "infused_oil",
+          "label": "Lavender infused oil",
+          "steps": [
+            "Dry lavender flower spikes completely — fresh flowers introduce water and risk botulism.",
+            "Pack dried flowers in a jar and cover with olive or fractionated coconut oil.",
+            "Infuse 2–4 weeks with daily shaking, or use low double-boiler heat for 2–3 hours.",
+            "Strain through muslin and bottle."
+          ],
+          "traditional_uses": "Soothing minor burns, sunburn, dry skin, sleep pillow spray base.",
+          "safety": {
+            "level": "mild",
+            "notes": "Topical use only. Patch-test first. Stop if irritation occurs. Always use dried herb for oil infusions.",
+            "contraindications": "None known for topical use at normal dilutions.",
+            "source": "https://www.nccih.nih.gov/health/lavender"
+          },
+          "shelf_life_days": 180,
+          "storage": "Dark glass bottle, cool place"
+        },
+        {
+          "method": "salve",
+          "label": "Lavender salve",
+          "steps": [
+            "Use lavender-infused oil made from dried flowers only.",
+            "Melt beeswax into the oil at about 1 tbsp per cup of oil using a double boiler.",
+            "Test consistency; pour into tins and cool."
+          ],
+          "traditional_uses": "Minor burns, insect bites, dry cracked skin.",
+          "safety": {
+            "level": "mild",
+            "notes": "Topical only. Not for deep wounds. Infused oil must be made from dried herb only.",
+            "contraindications": "None known.",
+            "source": "https://www.ema.europa.eu/en/medicines/herbal/lavandulae-flos"
+          },
+          "shelf_life_days": 365,
+          "storage": "Cool place"
+        }
+      ]
+    },
+    "echinacea": {
+      "key": "echinacea",
+      "common_name": "Echinacea",
+      "scientific_name": "Echinacea purpurea",
+      "plant_part": "roots_and_flowers",
+      "harvest_window": {
+        "part": "roots",
+        "peak_start_mmdd": "10-01",
+        "peak_end_mmdd": "11-15",
+        "description": "Harvest roots in the first or second autumn after planting, after the foliage has died back."
+      },
+      "preparations": [
+        {
+          "method": "tincture",
+          "label": "Echinacea tincture (immune support)",
+          "steps": [
+            "Harvest roots in autumn; wash and chop fresh.",
+            "Place chopped root in a jar; cover with 40–50% alcohol at a 1:5 weight-to-volume ratio.",
+            "Seal and steep 4–6 weeks, shaking daily.",
+            "Strain; bottle in a dark dropper bottle."
+          ],
+          "traditional_uses": "Early-stage cold support, immune system support at onset of symptoms.",
+          "safety": {
+            "level": "moderate",
+            "notes": "Short-term use only (up to 8–10 weeks). May interact with immune-suppressing medications.",
+            "contraindications": "Autoimmune conditions, allergies to Asteraceae, long-term continuous use.",
+            "source": "https://www.ema.europa.eu/en/medicines/herbal/echinaceae-purpureae-herba"
+          },
+          "shelf_life_days": 730,
+          "storage": "Dark glass bottle, cool place"
+        },
+        {
+          "method": "tea",
+          "label": "Echinacea root tea",
+          "steps": [
+            "Use dried chopped root (1 tsp per cup).",
+            "Cover with just-boiled water; simmer gently covered for 10–15 minutes.",
+            "Strain and drink."
+          ],
+          "traditional_uses": "Cold and sore throat support.",
+          "safety": {
+            "level": "moderate",
+            "notes": "Same contraindications as tincture but milder due to extraction differences.",
+            "contraindications": "Autoimmune conditions; Asteraceae allergy.",
+            "source": "https://www.nccih.nih.gov/health/echinacea"
+          },
+          "shelf_life_days": 365,
+          "storage": "Airtight jar, cool dark place"
+        }
+      ]
+    },
+    "ginger": {
+      "key": "ginger",
+      "common_name": "Ginger",
+      "scientific_name": "Zingiber officinale",
+      "plant_part": "roots",
+      "harvest_window": {
+        "part": "roots",
+        "peak_start_mmdd": "10-01",
+        "peak_end_mmdd": "11-15",
+        "description": "Dig mature rhizomes after foliage yellows and dies back. Young ginger can be harvested earlier but stores poorly."
+      },
+      "preparations": [
+        {
+          "method": "tea",
+          "label": "Ginger tea",
+          "steps": [
+            "Peel or scrub fresh rhizome; slice or crush lightly.",
+            "Simmer 1–2 tsp sliced root per cup of water for 10 minutes.",
+            "Strain; add honey or lemon if desired."
+          ],
+          "traditional_uses": "Nausea relief, warming circulation, cold/flu comfort.",
+          "safety": {
+            "level": "mild",
+            "notes": "Generally safe in culinary and medicinal amounts. May lower blood sugar and blood pressure.",
+            "contraindications": "Gallstones, blood-thinning medication — consult provider.",
+            "source": "https://www.nccih.nih.gov/health/ginger"
+          },
+          "shelf_life_days": 60,
+          "storage": "Fresh: cool dark place; dried: airtight jar"
+        },
+        {
+          "method": "syrup",
+          "label": "Ginger syrup (cough soothe)",
+          "steps": [
+            "Simmer sliced fresh ginger in equal parts water and honey (or sugar + water) for 20–30 minutes.",
+            "Strain while warm; bottle in a clean glass bottle.",
+            "Take 1–2 tsp as needed for cough or nausea."
+          ],
+          "traditional_uses": "Cough soothe, nausea, warming tonic.",
+          "safety": {
+            "level": "mild",
+            "notes": "Honey should not be given to infants under 12 months (botulism risk). Syrup keeps refrigerated for 90 days.",
+            "contraindications": "Same as ginger tea plus honey restriction for infants under 12 months.",
+            "source": "https://www.nccih.nih.gov/health/ginger"
+          },
+          "shelf_life_days": 90,
+          "storage": "Refrigerator"
+        },
+        {
+          "method": "infused_oil",
+          "label": "Ginger infused oil (warming rub)",
+          "steps": [
+            "Use dried sliced ginger only — fresh ginger introduces water and risks botulism in oil.",
+            "Cover with olive oil; infuse 2–4 weeks with shaking, or low double-boiler heat.",
+            "Strain and bottle."
+          ],
+          "traditional_uses": "Warming muscle rub, joint discomfort.",
+          "safety": {
+            "level": "mild",
+            "notes": "Topical only. May cause warmth/tingling — normal. Wash hands after use; avoid eyes. Always use dried ginger for oil infusions; fresh ginger contains moisture that can support botulism growth.",
+            "contraindications": "Broken skin; sensitive skin patch-test first.",
+            "source": "https://nchfp.uga.edu/how/dry/recipes/herbs/"
+          },
+          "shelf_life_days": 180,
+          "storage": "Cool dark place"
+        }
+      ]
+    },
+    "thyme": {
+      "key": "thyme",
+      "common_name": "Thyme",
+      "scientific_name": "Thymus vulgaris",
+      "plant_part": "leaves_and_flowers",
+      "harvest_window": {
+        "part": "leaves and flowers",
+        "peak_start_mmdd": "06-15",
+        "peak_end_mmdd": "08-31",
+        "description": "Harvest before or at early bloom for strongest flavour and oil content."
+      },
+      "preparations": [
+        {
+          "method": "tea",
+          "label": "Thyme tea (respiratory)",
+          "steps": [
+            "Harvest sprigs with flowers.",
+            "Dry in a single layer in shade until crisp.",
+            "Crush 1 tsp dried thyme per cup; pour just-boiled water over.",
+            "Steep 5–10 minutes covered; strain."
+          ],
+          "traditional_uses": "Cough, bronchial discomfort, expectorant support.",
+          "safety": {
+            "level": "mild",
+            "notes": "Culinary amounts are safe. Medicinal doses should not exceed 4 cups/day for more than 1–2 weeks.",
+            "contraindications": "Pregnancy (medicinal amounts); thymol sensitivity.",
+            "source": "https://www.ema.europa.eu/en/medicines/herbal/thymi-herba"
+          },
+          "shelf_life_days": 365,
+          "storage": "Airtight jar, cool dark place"
+        },
+        {
+          "method": "syrup",
+          "label": "Thyme honey syrup",
+          "steps": [
+            "Pack dried thyme into a jar; cover with honey.",
+            "Steep 2–4 weeks, shaking occasionally; strain.",
+            "Take 1 tsp as needed."
+          ],
+          "traditional_uses": "Soothing cough and sore throat.",
+          "safety": {
+            "level": "mild",
+            "notes": "Honey should not be given to infants under 12 months (botulism risk). Same thyme cautions apply.",
+            "contraindications": "Infants under 12 months; pregnancy medicinal amounts.",
+            "source": "https://www.ema.europa.eu/en/medicines/herbal/thymi-herba"
+          },
+          "shelf_life_days": 365,
+          "storage": "Pantry; refrigerate after opening"
+        }
+      ]
+    },
+    "lemon_balm": {
+      "key": "lemon_balm",
+      "common_name": "Lemon Balm",
+      "scientific_name": "Melissa officinalis",
+      "plant_part": "leaves",
+      "harvest_window": {
+        "part": "leaves",
+        "peak_start_mmdd": "05-15",
+        "peak_end_mmdd": "09-30",
+        "description": "Harvest young leaves before or at early flowering for best lemony oil."
+      },
+      "preparations": [
+        {
+          "method": "tea",
+          "label": "Lemon balm tea (calming)",
+          "steps": [
+            "Snip young stems with leaves.",
+            "Dry in shade until leaves crumble.",
+            "Use 1–2 tsp dried leaves per cup; pour just-boiled water over.",
+            "Steep 5–10 minutes covered; strain."
+          ],
+          "traditional_uses": "Calming nerves, sleep support, mild anxiety, digestive comfort.",
+          "safety": {
+            "level": "mild",
+            "notes": "Very well tolerated. May have mild sedative effects.",
+            "contraindications": "Thyroid medication — may interact; consult provider.",
+            "source": "https://www.ema.europa.eu/en/medicines/herbal/melissae-folium"
+          },
+          "shelf_life_days": 365,
+          "storage": "Airtight jar, cool dark place"
+        },
+        {
+          "method": "tincture",
+          "label": "Lemon balm tincture",
+          "steps": [
+            "Use fresh leaves (wet weight) at 1:5 ratio with 40–50% alcohol.",
+            "Steep 4–6 weeks, shaking daily.",
+            "Strain and bottle in a dark dropper bottle."
+          ],
+          "traditional_uses": "Nervous unrest, sleep support, tension.",
+          "safety": {
+            "level": "mild",
+            "notes": "Well tolerated. May enhance sedative medications.",
+            "contraindications": "Thyroid conditions; combine with sedatives only under guidance.",
+            "source": "https://www.ema.europa.eu/en/medicines/herbal/melissae-folium"
+          },
+          "shelf_life_days": 730,
+          "storage": "Dark glass bottle, cool place"
+        }
+      ]
+    },
+    "hollyhock": {
+      "key": "hollyhock",
+      "common_name": "Hollyhock",
+      "scientific_name": "Alcea rosea",
+      "plant_part": "flowers",
+      "harvest_window": {
+        "part": "flowers",
+        "peak_start_mmdd": "07-01",
+        "peak_end_mmdd": "09-15",
+        "description": "Harvest individual flowers as they open from the bottom of the spike."
+      },
+      "preparations": [
+        {
+          "method": "tea",
+          "label": "Hollyhock flower tea (soothing)",
+          "steps": [
+            "Dry fully open flowers in a single layer in shade.",
+            "Use 1–2 tsp dried petals per cup; pour just-boiled water over.",
+            "Steep 10 minutes covered; strain through fine cloth (mucilage passes through)."
+          ],
+          "traditional_uses": "Soothing sore throat, dry cough, digestive irritation (demulcent).",
+          "safety": {
+            "level": "mild",
+            "notes": "Mucilaginous — coats and soothes. Very safe. May slow absorption of oral medications if taken simultaneously.",
+            "contraindications": "Take medications 1–2 hours apart from medicinal amounts.",
+            "source": "Traditional use, no published source"
+          },
+          "shelf_life_days": 365,
+          "storage": "Airtight jar, cool dark place"
+        },
+        {
+          "method": "infused_oil",
+          "label": "Hollyhock infused oil (skin soother)",
+          "steps": [
+            "Dry flowers completely — fresh flowers introduce water and risk botulism.",
+            "Cover with olive oil in a jar; infuse 2–4 weeks with daily shaking.",
+            "Strain and bottle."
+          ],
+          "traditional_uses": "Dry irritated skin, minor burns, soothing compress base.",
+          "safety": {
+            "level": "mild",
+            "notes": "Topical only. Very gentle — suitable for sensitive skin. Always use dried herb for oil infusions.",
+            "contraindications": "None known.",
+            "source": "Traditional use, no published source"
+          },
+          "shelf_life_days": 180,
+          "storage": "Dark glass bottle, cool place"
+        }
+      ]
+    },
+    "yarrow": {
+      "key": "yarrow",
+      "common_name": "Yarrow",
+      "scientific_name": "Achillea millefolium",
+      "plant_part": "flowers_and_leaves",
+      "harvest_window": {
+        "part": "flowers and leaves",
+        "peak_start_mmdd": "06-15",
+        "peak_end_mmdd": "08-31",
+        "description": "Harvest flower heads as they open; dry quickly to preserve volatile oils."
+      },
+      "preparations": [
+        {
+          "method": "tea",
+          "label": "Yarrow tea (sweat / cold)",
+          "steps": [
+            "Harvest flower heads with some leaves.",
+            "Dry quickly in shade on a screen.",
+            "Use 1 tsp dried material per cup; pour just-boiled water over.",
+            "Steep 5–10 minutes covered; strain."
+          ],
+          "traditional_uses": "Promoting sweat at onset of cold/fever, digestive bitter.",
+          "safety": {
+            "level": "moderate",
+            "notes": "Potent herb. Do not use daily for more than 1 week. Contains thujone.",
+            "contraindications": "Pregnancy (emmenagogue), epilepsy, thujone sensitivity, Asteraceae allergy.",
+            "source": "https://www.ema.europa.eu/en/medicines/herbal/millefolii-herba"
+          },
+          "shelf_life_days": 365,
+          "storage": "Airtight jar, cool dark place"
+        },
+        {
+          "method": "infused_oil",
+          "label": "Yarrow infused oil (wound care)",
+          "steps": [
+            "Dry flowers and leaves completely — fresh material introduces water and risks botulism.",
+            "Cover with olive oil; infuse 2–4 weeks, shaking daily.",
+            "Strain; add beeswax to make a salve if desired."
+          ],
+          "traditional_uses": "Minor cuts, wounds, bruising (yarrow is a traditional wound herb).",
+          "safety": {
+            "level": "moderate",
+            "notes": "Topical use only for wounds. Deep or dirty wounds need medical attention. Always use dried herb for oil infusions.",
+            "contraindications": "Pregnancy; Asteraceae allergy.",
+            "source": "https://www.ema.europa.eu/en/medicines/herbal/millefolii-herba"
+          },
+          "shelf_life_days": 180,
+          "storage": "Dark glass bottle, cool place"
+        }
+      ]
+    },
+    "nettle": {
+      "key": "nettle",
+      "common_name": "Nettle",
+      "scientific_name": "Urtica dioica",
+      "plant_part": "leaves",
+      "harvest_window": {
+        "part": "leaves",
+        "peak_start_mmdd": "03-15",
+        "peak_end_mmdd": "05-31",
+        "description": "Harvest young, tender shoots in spring before flowering for best nutrition."
+      },
+      "preparations": [
+        {
+          "method": "tea",
+          "label": "Nettle leaf tea (nutrient)",
+          "steps": [
+            "Wear gloves; pick young tops (4–6 inches) in spring.",
+            "Dry in shade on a screen until crisp.",
+            "Use 1–2 tsp dried leaves per cup; pour just-boiled water over.",
+            "Steep 10 minutes covered; strain."
+          ],
+          "traditional_uses": "Nutrient-rich tonic, seasonal allergy support, mild diuretic.",
+          "safety": {
+            "level": "mild",
+            "notes": "Very safe. Rich in iron, calcium, vitamins A and C.",
+            "contraindications": "Diuretic medication — may augment effect; pregnancy consult provider.",
+            "source": "https://www.ema.europa.eu/en/medicines/herbal/urticae-folium"
+          },
+          "shelf_life_days": 365,
+          "storage": "Airtight jar, cool dark place"
+        },
+        {
+          "method": "tincture",
+          "label": "Nettle root tincture (prostate / urinary)",
+          "steps": [
+            "Harvest roots in autumn; wash and chop.",
+            "Cover dried root with 40–50% alcohol at 1:5 ratio.",
+            "Steep 4–6 weeks, shaking daily; strain and bottle."
+          ],
+          "traditional_uses": "Benign prostatic hyperplasia support, urinary tract health.",
+          "safety": {
+            "level": "mild",
+            "notes": "Well tolerated. Root and leaf have different traditional uses.",
+            "contraindications": "Diuretic or blood-pressure medication — consult provider.",
+            "source": "https://www.ema.europa.eu/en/medicines/herbal/urticae-radix"
+          },
+          "shelf_life_days": 730,
+          "storage": "Dark glass bottle, cool place"
+        }
+      ]
+    },
+    "mint_generic": {
+      "key": "mint_generic",
+      "common_name": "Mint (other)",
+      "scientific_name": "Mentha spp.",
+      "plant_part": "leaves",
+      "harvest_window": {
+        "part": "leaves",
+        "peak_start_mmdd": "05-15",
+        "peak_end_mmdd": "09-30",
+        "description": "Harvest before flowering for peak essential-oil content."
+      },
+      "preparations": [
+        {
+          "method": "tea",
+          "label": "Mint tea",
+          "steps": [
+            "Snip young stems just before flowering.",
+            "Dry in shade until leaves crumble.",
+            "Use 1–2 tsp dried leaves per cup; pour just-boiled water over.",
+            "Steep 5–10 minutes covered; strain."
+          ],
+          "traditional_uses": "Digestive comfort, nausea relief, tension.",
+          "safety": {
+            "level": "mild",
+            "notes": "Generally safe. Same reflux cautions as peppermint.",
+            "contraindications": "Gallstones, hiatal hernia; infants under 1 year (not specific to peppermint but general menthol caution).",
+            "source": "Traditional use, no published source"
+          },
+          "shelf_life_days": 365,
+          "storage": "Airtight jar, cool dark place"
+        },
+        {
+          "method": "tincture",
+          "label": "Mint tincture (digestive)",
+          "steps": [
+            "Use fresh, just-harvested leaves (wet weight) or dry leaves (dry weight).",
+            "Pack chopped fresh leaves into a jar; add 40–50% alcohol (vodka or grain alcohol) at a 1:5 weight-to-volume ratio.",
+            "Seal, label, and steep 4–6 weeks, shaking daily.",
+            "Strain through muslin; bottle in a dark dropper bottle."
+          ],
+          "traditional_uses": "Digestive upset, bloating, nausea.",
+          "safety": {
+            "level": "moderate",
+            "notes": "Alcohol-based preparation. Dose in drops or small tsp amounts. Do not exceed recommended doses.",
+            "contraindications": "Alcohol sensitivity, liver conditions; avoid with gallstones.",
+            "source": "Traditional use, no published source"
+          },
+          "shelf_life_days": 730,
+          "storage": "Dark glass bottle, cool place"
+        },
+        {
+          "method": "infused_oil",
+          "label": "Mint infused oil (topical)",
+          "steps": [
+            "Dry mint leaves completely — fresh leaves introduce water and risk botulism.",
+            "Cover dried leaves with olive or fractionated coconut oil in a jar.",
+            "Infuse 2 weeks in a warm spot, shaking daily; or low-heat double-boiler 2–3 hours.",
+            "Strain and bottle."
+          ],
+          "traditional_uses": "Topical relief for tension headaches (temples), muscle aches.",
+          "safety": {
+            "level": "mild",
+            "notes": "Dilute further if using concentrated oil. Avoid eyes and broken skin. Always use dried herb for oil infusions.",
+            "contraindications": "Avoid applying near nostrils of infants.",
+            "source": "Traditional use, no published source"
+          },
+          "shelf_life_days": 180,
+          "storage": "Dark glass bottle, cool place"
+        }
+      ]
+    }
+  },
+  "seed_suggestions": [
+    {
+      "key": "chamomile",
+      "common_name": "Chamomile",
+      "why": "Easy from seed, self-sows generously, Cuties variety stays low for containers. Flowers dry quickly.",
+      "difficulty": "easy",
+      "sowing_notes": "Surface-sow; light needed for germination. Transplant after last frost.",
+      "container_friendly": true,
+      "perennial": false
+    },
+    {
+      "key": "lavender",
+      "common_name": "Lavender",
+      "why": "Drought-tolerant perennial; pollinator magnet; flowers dry beautifully.",
+      "difficulty": "moderate",
+      "sowing_notes": "Slow germinator (2–4 weeks); warmth helps. Start indoors 8–10 weeks before last frost. Excellent drainage essential.",
+      "container_friendly": true,
+      "perennial": true
+    },
+    {
+      "key": "peppermint",
+      "common_name": "Peppermint",
+      "why": "Vigorous, nearly impossible to kill; great for kitchen herb access.",
+      "difficulty": "easy",
+      "sowing_notes": "Best started from division or cuttings — seed is unreliable and may not be true-to-type. Plant in container to curb spreading.",
+      "container_friendly": true,
+      "perennial": true
+    },
+    {
+      "key": "thyme",
+      "common_name": "Thyme",
+      "why": "Low-growing perennial; thrives in poor soil and containers; fragrant step-stone.",
+      "difficulty": "easy",
+      "sowing_notes": "Start indoors 8–10 weeks before last frost. Needs excellent drainage. Creeping varieties ideal for paths.",
+      "container_friendly": true,
+      "perennial": true
+    },
+    {
+      "key": "lemon_balm",
+      "common_name": "Lemon Balm",
+      "why": "Fast-growing, forgiving; beautiful for family herb gardens.",
+      "difficulty": "easy",
+      "sowing_notes": "Sow after last frost; germinates readily. Can self-sow — remove flower heads to control spread.",
+      "container_friendly": true,
+      "perennial": true
+    },
+    {
+      "key": "echinacea",
+      "common_name": "Echinacea",
+      "why": "Perennial pollinator favourite; medicinal roots harvestable in year 2+.",
+      "difficulty": "moderate",
+      "sowing_notes": "Fresh seed germinates best; may need cold stratification 30–60 days. Slow to establish.",
+      "container_friendly": false,
+      "perennial": true
+    },
+    {
+      "key": "ginger",
+      "common_name": "Ginger",
+      "why": "Grown from rhizome in a pot; tropical feel for warm windowsills or summer outdoors.",
+      "difficulty": "easy",
+      "sowing_notes": "Plant rhizome piece with eyes up in pot after last frost. Keep warm and moist. Harvest after 8–10 months.",
+      "container_friendly": true,
+      "perennial": false
+    },
+    {
+      "key": "hollyhock",
+      "common_name": "Hollyhock",
+      "why": "Mucilaginous flowers are soothing; biennial, self-sows, tall backdrop plant.",
+      "difficulty": "easy",
+      "sowing_notes": "Sow where wanted or start indoors; needs full sun. Biennial — flowers year 2.",
+      "container_friendly": false,
+      "perennial": false
+    },
+    {
+      "key": "yarrow",
+      "common_name": "Yarrow",
+      "why": "Drought-tolerant perennial; traditional wound herb; attractive to beneficial insects.",
+      "difficulty": "easy",
+      "sowing_notes": "Surface-sow; light needed. Germinates readily. Self-sows freely.",
+      "container_friendly": false,
+      "perennial": true
+    },
+    {
+      "key": "nettle",
+      "common_name": "Nettle",
+      "why": "Nutrient-dense wild edible; grows vigorously in shade; don't plant intentionally — comes on its own.",
+      "difficulty": "easy",
+      "sowing_notes": "Usually acquired, not planted. If sourcing seed, sow in fall or cold-stratify 30 days. Keep contained.",
+      "container_friendly": true,
+      "perennial": true
+    },
+    {
+      "key": "mint_generic",
+      "common_name": "Mint (other)",
+      "why": "Vigorous, nearly impossible to kill; great for kitchen herb access.",
+      "difficulty": "easy",
+      "sowing_notes": "Best started from division or cuttings — seed is unreliable and may not be true-to-type. Plant in container to curb spreading.",
+      "container_friendly": true,
+      "perennial": true
+    }
+  ],
+  "preparation_methods": {
+    "tea": {
+      "label": "Dried tea / infusion",
+      "best_for": "Leaves, flowers, soft aerial parts",
+      "notes": "Most forgiving method for beginners. Dried material is steeped in hot water.",
+      "safety_note": "Cover while steeping to retain volatile oils."
+    },
+    "tincture": {
+      "label": "Alcohol tincture",
+      "best_for": "Roots, bark, seeds, and resilient herbs; concentrated extraction",
+      "notes": "40–50% alcohol (vodka or food-grade grain alcohol) extracts both water- and alcohol-soluble compounds.",
+      "safety_note": "Contains alcohol. Not for those avoiding alcohol or with alcohol sensitivity. Store securely."
+    },
+    "syrup": {
+      "label": "Simple syrup / honey infusion",
+      "best_for": "Respiratory herbs, cough soothers",
+      "notes": "Simmer herb in water, strain, add equal or 2:1 honey/sugar. Honey preserves longer.",
+      "safety_note": "Honey should not be given to infants under 12 months (botulism risk). Refrigerate and use within months."
+    },
+    "infused_oil": {
+      "label": "Infused oil",
+      "best_for": "Flowers, dried herbs for topical use",
+      "notes": "Dried herb material is critical — any moisture causes mould in the oil and risks botulism. Use fractionated coconut, olive, or almond oil. Never use fresh plant material in oil infusions.",
+      "safety_note": "Always use dried herb for oil infusions. Discard if cloudiness or off odour develops."
+    },
+    "salve": {
+      "label": "Salve / balm",
+      "best_for": "Topical skin soothers",
+      "notes": "Infused oil melted with beeswax (roughly 1 tbsp beeswax per cup oil). Pour into tins. Infused oil must be made from dried herb only.",
+      "safety_note": "Topical use only. Not for deep or infected wounds."
+    },
+    "oxymel": {
+      "label": "Oxymel (vinegar + honey)",
+      "best_for": "Respiratory herbs, immune support, tangy tonic",
+      "notes": "Herb infused in apple-cider vinegar for 2–4 weeks; strain and mix with honey (1:1 or to taste).",
+      "safety_note": "Dilute in water when drinking. Not for people avoiding acids or with reflux."
+    },
+    "glycerite": {
+      "label": "Glycerite (vegetable glycerin)",
+      "best_for": "Alcohol-free tinctures; gentle preparations",
+      "notes": "Dried herb: 1 oz herb to 5 fl oz liquid, 75% glycerin and 25% water. Fresh herb: 1 oz herb to 2 fl oz liquid, 100% glycerin. Never use less than 60% glycerin — lower concentrations spoil.",
+      "safety_note": "Better shelf life with higher glycerin percentage. Concentrations below 60% glycerin risk fermentation and spoilage."
+    },
+    "dried": {
+      "label": "Dried herb (storage)",
+      "best_for": "Leaves, flowers, roots for long-term storage and later use",
+      "notes": "Harvest at peak; dry in a single layer on screens in warm, well-ventilated shade until crisp. Store in airtight jars away from light and heat. See NCHFP drying guidelines: https://nchfp.uga.edu/how/dry/recipes/herbs/",
+      "safety_note": "Ensure herb is completely dry before storing to prevent mould. Check periodically for moisture or off odours."
+    }
+  }
+}

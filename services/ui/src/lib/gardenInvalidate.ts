@@ -24,7 +24,7 @@ export const GARDEN_QUERY_KEYS = [
 ] as const;
 
 /** Invalidate the household-wide keys, plus the per-plant ones for `plantId`. */
-export function invalidateGarden(queryClient: QueryClient, options?: { plantId?: string }): void {
+export function invalidateGarden(queryClient: QueryClient, options?: { plantId?: string; path?: string }): void {
   for (const key of GARDEN_QUERY_KEYS) {
     void queryClient.invalidateQueries({ queryKey: [key] });
   }
@@ -33,5 +33,8 @@ export function invalidateGarden(queryClient: QueryClient, options?: { plantId?:
     void queryClient.invalidateQueries({ queryKey: ['garden-plant-logs', options.plantId] });
     void queryClient.invalidateQueries({ queryKey: ['garden-harvests', options.plantId] });
     void queryClient.invalidateQueries({ queryKey: ['garden-photos', options.plantId] });
+  }
+  if (options?.path) {
+    void queryClient.invalidateQueries({ queryKey: ['garden-herbal-batches'] });
   }
 }
