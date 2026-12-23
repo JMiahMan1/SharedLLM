@@ -97,7 +97,7 @@ export default function ReviewDecisionBar({
             <span className="text-[11px] text-slate-400">Reason for disapproving</span>
             <textarea
               value={reason}
-              onChange={(e) => { setReason(e.target.value); setConfirmDisapprove(false); }}
+              onChange={(e) => setReason(e.target.value)}
               rows={3}
               className="mt-1 w-full rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-rose-500/50"
               placeholder="Say why this should not go in."
