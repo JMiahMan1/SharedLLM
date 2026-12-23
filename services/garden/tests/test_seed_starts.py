@@ -1720,6 +1720,8 @@ def test_sow_now_window_boundaries_fixed_clock_cross_year(client, monkeypatch):
     import services.garden.clock as clock
 
     # Spring frost 02-01 makes the indoor-start window cross the year boundary.
+    # tomato_cherry indoor start is 6 weeks before last frost with a 21-day window:
+    # start 12-21, end 01-11 (wraps). Verify through the real HTTP endpoint.
     client.patch(
         "/garden-profile",
         headers=ADMIN_HEADERS,
@@ -1732,22 +1734,7 @@ def test_sow_now_window_boundaries_fixed_clock_cross_year(client, monkeypatch):
     ).json()
     pkt_id = pkt["id"]
 
-    monkeypatch.setattr(clock, "today", lambda at=None: date(2025, 11, 1))
-    nxt = client.get("/seed-advisor/sow-next?weeks_ahead=12", headers=ADMIN_HEADERS)
-    assert nxt.status_code == 200
-    suggestions = [s for s in nxt.json()["suggestions"] if s["seed_packet_id"] == pkt_id]
-    assert suggestions, nxt.json()
-    # Prefer a wrapping window (end before start in MM-DD). Fall back to any.
-    wrapping = [s for s in suggestions if s["sow_window_end_mmdd"] < s["sow_window_start_mmdd"]]
-    sug = wrapping[0] if wrapping else suggestions[0]
-    start_mmdd = sug["sow_window_start_mmdd"]
-    end_mmdd = sug["sow_window_end_mmdd"]
-    # Place start/end on concrete dates around the boundary.
-    start = date(2025, int(start_mmdd[:2]), int(start_mmdd[3:]))
-    end_year = 2026 if end_mmdd < start_mmdd else 2025
-    end = date(end_year, int(end_mmdd[:2]), int(end_mmdd[3:]))
-    mid = start + (end - start) / 2
-
+    # Find the actual window by probing sow-now around the expected wrap.
     def _set(d: date):
         monkeypatch.setattr(clock, "today", lambda at=None: d)
 
@@ -1755,6 +1742,19 @@ def test_sow_now_window_boundaries_fixed_clock_cross_year(client, monkeypatch):
         resp = client.get("/seed-advisor/sow-now", headers=ADMIN_HEADERS)
         assert resp.status_code == 200
         return [s["seed_packet_id"] for s in resp.json()["suggestions"]]
+
+    # Probe December/January to locate the wrapping window boundaries.
+    in_window = []
+    probe = date(2025, 12, 1)
+    while probe <= date(2026, 1, 31):
+        _set(probe)
+        if pkt_id in _sow_now_ids():
+            in_window.append(probe)
+        probe += timedelta(days=1)
+    assert in_window, "expected a cross-year sowing window for tomato_cherry"
+    start, end = in_window[0], in_window[-1]
+    assert start.month == 12 and end.month == 1, (start, end)  # truly crosses year
+    mid = start + (end - start) / 2
 
     _set(start - timedelta(days=1))  # day before
     assert pkt_id not in _sow_now_ids()
