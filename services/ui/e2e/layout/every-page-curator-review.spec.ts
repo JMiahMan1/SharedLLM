@@ -3,24 +3,17 @@ import { mockHome, type HomeMocks } from '../fixtures/homeMocks';
 import { mockHealth } from '../fixtures/healthMocks';
 import { mockBible } from '../fixtures/bibleMocks';
 import { mockCuratorWorkspace } from '../fixtures/curatorWorkspaceMocks';
-import { openAllDetails, screenFindings, settle, shot, type Allowed, quietHotReload } from '../fixtures/pageAudit';
-import { isPhone } from '../fixtures/screenAudit';
+import { openAllDetails, screenFindings, settle, shot, type Allowed } from '../fixtures/pageAudit';
 
 const expect = baseExpect.configure({ timeout: 15_000 });
 
-const ALLOWED: Allowed[] = [
-  // The diff editor and code viewer may have wider content; allow on desktop
-  { where: /^curator review$/, finding: /the page scrolls sideways by \d+px/, why: 'diff content may be wide on desktop' },
-]
+const ALLOWED: Allowed[] = [];
 
 interface Run { mocks: HomeMocks; errors: string[]; found: string[] }
 
-async function openCuratorReview(page: Page, ready: (p: Page) => Promise<void>): Promise<Run> {
-  await quietHotReload(page);
+async function openCuratorReview(page: Page): Promise<Run> {
   const mocks = await mockHome(page, 'admin');
-  // Register the Curator workspace mocks LAST: Playwright checks routes in
-  // reverse registration order, so these take precedence over mockHome's
-  // catch-all (which would answer every /api call with an empty list).
+  // Register Curator mocks LAST so they take precedence over home catch-alls.
   await mockCuratorWorkspace(page);
   await mockHealth(page);
   await mockBible(page);
@@ -31,14 +24,10 @@ async function openCuratorReview(page: Page, ready: (p: Page) => Promise<void>):
     if (m.type() === 'error' && /React UI error|Uncaught|is not a function|Cannot read prop/.test(m.text())) errors.push(m.text().slice(0, 400));
   });
 
-  // Navigate to the full-screen review route for the Curator job
   await page.goto('/workspaces/review/job_test0000000001');
-  // Wait for the review tab to be available and click it
-  await expect(page.getByRole('tab', { name: 'Review' })).toBeVisible({ timeout: 15_000 });
-  await page.getByRole('tab', { name: 'Review' }).click();
-  await expect(page.getByText('Changed files')).toBeVisible({ timeout: 15_000 });
-  await ready(page);
-
+  await page.waitForLoadState('networkidle');
+  await expect(page).toHaveURL(/review\/job_test0000000001/);
+  await expect(page.getByText('Files in this change').first()).toBeVisible({ timeout: 15_000 });
   return { mocks, errors, found: [] };
 }
 
@@ -56,118 +45,87 @@ function done(run: Run) {
   expect(run.mocks.unmocked, `unmocked: ${run.mocks.unmocked.join(', ')}`).toEqual([]);
 }
 
-// Main test: file list, diff view, verdict bar, editor modal
-test('Curator review: file list, diff view, verdict bar, editor modal', async ({ page }, info) => {
-  const run = await openCuratorReview(page, async (p) => {
-    await expect(p.getByText('Changed files')).toBeVisible({ timeout: 15_000 });
-  });
+test('Curator review: shows the code and the four choices', async ({ page }, info) => {
+  const run = await openCuratorReview(page);
   await check(page, info, run, 'curator review');
 
-  // Test unified and side-by-side diff views
-  await page.getByRole('button', { name: 'Side-by-side' }).click();
-  await expect(page.getByText('Old')).toBeVisible();
-  await expect(page.getByText('New')).toBeVisible();
-  await check(page, info, run, 'curator review side-by-side');
+  // The person sees what they need to decide (title/why/question/size).
+  await expect(page.getByText('Why a person is needed')).toBeVisible();
+  await expect(page.getByText('What you need to decide')).toBeVisible();
+  await expect(page.getByText('Should this greeting go in as it is?')).toBeVisible();
 
-  await page.getByRole('button', { name: 'Unified' }).click();
-  await check(page, info, run, 'curator review unified');
+  // All four choices are in view.
+  const approve = page.getByRole('button', { name: 'Approve', exact: true });
+  const change = page.getByRole('button', { name: 'Change the code myself', exact: true });
+  const sendBack = page.getByRole('button', { name: 'Send back to AI', exact: true });
+  const disapprove = page.getByRole('button', { name: 'Disapprove', exact: true });
+  await expect(approve).toBeVisible();
+  await expect(change).toBeVisible();
+  await expect(sendBack).toBeVisible();
+  await expect(disapprove).toBeVisible();
+  for (const btn of [approve, change, sendBack, disapprove]) {
+    await expect(btn).toBeInViewport();
+  }
 
-  // Test file list toggle
-  await page.getByRole('button', { name: 'File list' }).click();
-  await expect(page.getByText('Changed files')).toBeHidden();
-  await check(page, info, run, 'curator review no file list');
-
-  await page.getByRole('button', { name: 'File list' }).click();
-  await check(page, info, run, 'curator review with file list');
-
-  // Test editor modal
-  await page.getByRole('button', { name: 'Change code myself' }).click();
-  await expect(page.getByRole('dialog', { name: /Editing/i })).toBeVisible();
-  await check(page, info, run, 'curator review editor modal', page.getByRole('dialog', { name: /Editing/i }).last());
-
-  await page.getByRole('button', { name: 'Cancel' }).last().click();
-  await expect(page.getByRole('dialog', { name: /Editing/i })).toBeHidden();
-
-  // Test disapprove modal
-  await page.getByRole('button', { name: 'Disapprove' }).click();
-  await expect(page.getByRole('dialog', { name: 'Disapprove this review' })).toBeVisible();
-  await check(page, info, run, 'curator review disapprove modal', page.getByRole('dialog', { name: 'Disapprove this review' }));
-
-  await page.getByRole('button', { name: 'Cancel' }).click();
-  await expect(page.getByRole('dialog', { name: 'Disapprove this review' })).toBeHidden();
-
-  // Test your changes preview
-  await page.getByRole('button', { name: 'Change code myself' }).click();
-  await expect(page.getByRole('dialog', { name: /Editing/i })).toBeVisible();
-  await page.getByRole('button', { name: 'Your changes' }).click();
-  await expect(page.getByText('Your changes')).toBeVisible();
-  await check(page, info, run, 'curator review your changes', page.getByRole('dialog', { name: /Editing/i }).last());
-
-  await page.getByRole('button', { name: 'Cancel' }).last().click();
+  // Code is visible without scrolling on a phone (the diff is in view).
+  const diff = page.getByTestId('review-diff');
+  await expect(diff).toBeVisible();
+  await expect(diff).toBeInViewport();
+  await expect(page.getByText("print('new greeting')").first()).toBeVisible();
 
   done(run);
 });
 
-// Mobile form factor test
-test('Curator review: mobile file list sheet works on small phone', async ({ page }, info) => {
-  test.skip(!isPhone(page), 'Only runs on phone form factor');
-  const run = await openCuratorReview(page, async (p) => {
-    await expect(p.getByText('Changed files')).toBeVisible({ timeout: 15_000 });
-  });
-  await check(page, info, run, 'curator review mobile');
+test('Curator review: file list, next/prev, and comment on a line', async ({ page }, info) => {
+  const run = await openCuratorReview(page);
+  await check(page, info, run, 'curator review files');
 
-  // On mobile, the file list is a bottom sheet
-  await page.getByRole('button', { name: 'File list' }).click();
-  const sheet = page.locator('[class*="fixed bottom-0"]:has-text("Changed files")');
-  await expect(sheet).toBeVisible();
-  await check(page, info, run, 'curator review mobile file list sheet', sheet);
+  // File list shows the count (7 files in mock) and the big file.
+  await expect(page.getByText(/of 7 files/i).first()).toBeVisible();
+  await expect(page.getByText('big_change.ts').first()).toBeVisible();
 
-  // Select a file from the sheet (the sheet shows basenames with a status mark)
-  await page.getByRole('button', { name: /main\.py/ }).first().click();
-  await expect(sheet).toBeHidden();
-  await check(page, info, run, 'curator review mobile after file select');
+  // Open the big file (has 600 changed lines and very long lines).
+  await page.getByText('big_change.ts').first().click();
+  await expect(page.getByRole('heading', { name: /big_change\.ts/ })).toBeVisible();
+  await expect(page.getByText(/oldValue0/).first()).toBeVisible();
 
-  done(run);
-});
+  // Next/previous file controls work.
+  await page.getByRole('button', { name: 'Next file' }).click();
+  await expect(page.getByRole('heading', { name: /main\.py/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Previous file' }).click();
+  await expect(page.getByRole('heading', { name: /big_change\.ts/ })).toBeVisible();
 
-// Verdict choices test
-test('Curator review: all four verdict choices visible', async ({ page }, info) => {
-  const run = await openCuratorReview(page, async (p) => {
-    await expect(p.getByText('Changed files')).toBeVisible({ timeout: 15_000 });
-  });
-  await check(page, info, run, 'curator review verdict bar');
-
-  // All four choices should be visible
-  await expect(page.getByRole('button', { name: 'Approve' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Change code myself' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Send back to AI' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Disapprove' })).toBeVisible();
-
-  // Save comments link should also be present
-  await expect(page.getByRole('button', { name: 'Save comments' })).toBeVisible();
-});
-
-// Comments test
-test('Curator review: line comments and suggestions work', async ({ page }, info) => {
-  const run = await openCuratorReview(page, async (p) => {
-    await expect(p.getByText('Changed files')).toBeVisible({ timeout: 15_000 });
-  });
-  await check(page, info, run, 'curator review comments');
-
-  // Hover a diff line to reveal comment button
-  const diffLine = page.locator('.font-mono:has-text("print")').first();
-  await diffLine.hover();
-  await expect(page.getByLabelText('Add comment')).toBeVisible();
-
-  // Click to add a comment
-  await page.getByLabelText('Add comment').click();
-  await expect(page.getByRole('dialog', { name: /Add comment/i }).first()).toBeVisible();
-
-  // Fill and save
-  await page.getByRole('textbox', { name: /comment/i }).fill('Test comment');
-  await page.getByRole('button', { name: 'Save' }).click();
+  // Comment on a line.
+  await page.getByText('main.py').first().click();
+  await expect(page.getByRole('heading', { name: /main\.py/ })).toBeVisible();
+  const lineBtn = page.getByLabelText(/Comment on (new|old) line 2/).first();
+  await lineBtn.click();
+  await expect(page.getByLabel('Comment', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Suggest a change' }).click();
+  await expect(page.getByLabel('Suggested change')).toBeVisible();
+  await page.getByRole('button', { name: 'Cancel' }).first().click();
 
   await check(page, info, run, 'curator review after comment');
+  done(run);
+});
 
+test('Curator review: change the code myself opens editor', async ({ page }, info) => {
+  const run = await openCuratorReview(page);
+  await page.getByRole('button', { name: 'Change the code myself', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: /Editing/i })).toBeVisible();
+  await check(page, info, run, 'curator review editor', page.getByRole('dialog', { name: /Editing/i }));
+  await page.getByRole('button', { name: 'Close editor' }).click();
+  await expect(page.getByRole('dialog', { name: /Editing/i })).toBeHidden();
+  done(run);
+});
+
+test('Curator review: disapprove asks for reason and confirmation', async ({ page }, info) => {
+  const run = await openCuratorReview(page);
+  await page.getByRole('button', { name: 'Disapprove', exact: true }).click();
+  await expect(page.getByLabel('Reason for disapproving')).toBeVisible();
+  await page.getByLabel('Reason for disapproving').fill('Not safe to ship');
+  await page.getByRole('button', { name: 'Disapprove', exact: true }).nth(1).click();
+  await expect(page.getByRole('button', { name: 'Yes, disapprove' })).toBeVisible();
+  await check(page, info, run, 'curator review disapprove confirm');
   done(run);
 });

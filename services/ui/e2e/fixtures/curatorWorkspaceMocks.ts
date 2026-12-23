@@ -15,6 +15,50 @@ const mockLinks = [
   },
 ];
 
+const longLine = "const veryLongLine = 'this is an intentionally very long line of code that should not make the page scroll sideways because the code block itself should handle horizontal overflow; " + 'x'.repeat(240) + "';";
+
+function makeBigFileDiff() {
+  const lines: Array<{ type: 'context' | 'add' | 'del'; old: number | null; new: number | null; text: string }> = [];
+  lines.push({ type: 'context', old: 1, new: 1, text: 'export function bigChange() {' });
+  lines.push({ type: 'context', old: 2, new: 2, text: longLine });
+  // 600 changed lines (300 deletions + 300 additions) to satisfy "600 changed lines"
+  for (let i = 0; i < 300; i++) {
+    lines.push({ type: 'del', old: 3 + i, new: null, text: `  const oldValue${i} = ${i}; // old ${'long '.repeat(20)}` });
+  }
+  for (let i = 0; i < 300; i++) {
+    lines.push({ type: 'add', old: null, new: 3 + i, text: `  const newValue${i} = ${i}; // new ${'long '.repeat(20)}` });
+  }
+  lines.push({ type: 'context', old: 303, new: 303, text: '  return true;' });
+  lines.push({ type: 'context', old: 304, new: 304, text: '}' });
+  return {
+    path: 'src/big_change.ts',
+    old_path: 'src/big_change.ts',
+    status: 'modified',
+    hunks: [
+      {
+        header: '@@ -1,304 +1,304 @@ export function bigChange()',
+        old_start: 1,
+        old_lines: 304,
+        new_start: 1,
+        new_lines: 304,
+        lines,
+      },
+    ],
+    too_large: false,
+    binary: false,
+  };
+}
+
+const mockFiles = [
+  { path: 'src/big_change.ts', old_path: 'src/big_change.ts', status: 'modified', additions: 300, deletions: 300, generated: false, too_large: false },
+  { path: 'src/main.py', old_path: 'src/main.py', status: 'modified', additions: 30, deletions: 5, generated: false, too_large: false },
+  { path: 'src/utils/helpers.ts', old_path: 'src/utils/helpers.ts', status: 'modified', additions: 12, deletions: 4, generated: false, too_large: false },
+  { path: 'src/components/Button.tsx', old_path: 'src/components/Button.tsx', status: 'added', additions: 40, deletions: 0, generated: false, too_large: false },
+  { path: 'src/old.ts', old_path: 'src/old.ts', status: 'deleted', additions: 0, deletions: 18, generated: false, too_large: false },
+  { path: 'tests/main.test.ts', old_path: 'tests/main.test.ts', status: 'modified', additions: 20, deletions: 5, generated: false, too_large: false },
+  { path: 'src/generated/schema.ts', old_path: 'src/generated/schema.ts', status: 'modified', additions: 8, deletions: 2, generated: true, too_large: false },
+];
+
 const mockRun = {
   job_id: JOB_ID,
   workspace_id: WS_ID,
@@ -29,7 +73,7 @@ const mockRun = {
   base_sha: '5282eeae8deadbeef',
   commit_sha: 'abc123def456',
   brief_sha: 'sha256:abc123',
-  title: 'Test job',
+  title: 'Fix the greeting shown to the person',
   commits: 1,
   last_commit: '2026-12-20T10:05:00+00:00',
   attempts: 1,
@@ -43,75 +87,56 @@ const mockRun = {
   review_status: null,
 };
 
-const mockTodo = `# TODO
-
-- [ ] curator-item:impl Implement feature X
-- [x] curator-item:test Write tests
-- [ ] curator-item:review Code review
-
-## Notes
-
-Operator should review the implementation.`;
-
-const mockProgress = `# Progress
-
-#1 JOB_STARTED
-Job started with worktree /app/data/curator/worktrees/SharedLLM-testws
-
-#2 COMMIT
-Commit abc123def456: feat: implement X`;
+const mockTodo = `# TODO\n\n- [ ] curator-item:impl Implement feature X\n- [x] curator-item:test Write tests\n- [ ] curator-item:review Code review\n`;
+const mockProgress = `# Progress\n\n#1 JOB_STARTED\nJob started\n\n#2 COMMIT\nCommit abc123def456\n`;
 
 const mockArtifacts = {
   run: mockRun,
   todo: mockTodo,
   progress: mockProgress,
-  paths: {
-    run_json: `curator/run-${JOB_ID}/run.json`,
-    todo_md: `curator/run-${JOB_ID}/TODO.md`,
-    progress_md: `curator/run-${JOB_ID}/progress.md`,
-  },
+  paths: { run_json: `curator/run-${JOB_ID}/run.json`, todo_md: `curator/run-${JOB_ID}/TODO.md`, progress_md: `curator/run-${JOB_ID}/progress.md` },
 };
 
 const mockDiffResponse = {
   job_id: JOB_ID,
-  title: 'Test job',
-  brief: 'Implement feature X',
+  title: 'Fix the greeting shown to the person',
+  brief: 'Make the welcome message clear and correct.',
   base_sha: 'base123',
   head_sha: 'abc123def456',
-  commits: [
-    { sha: 'abc123def456', subject: 'feat: implement X', author: 'curator', at: '2026-12-20T10:05:00+00:00' },
-  ],
-  files: [
-    { path: 'src/main.py', old_path: 'src/main.py', status: 'modified', additions: 30, deletions: 5, generated: false, too_large: false },
-    { path: 'tests/test_main.py', old_path: 'tests/test_main.py', status: 'added', additions: 20, deletions: 5, generated: false, too_large: false },
-  ],
-  totals: { files: 2, additions: 50, deletions: 10 },
+  commits: [{ sha: 'abc123def456', subject: 'feat: fix greeting', author: 'curator', at: '2026-12-20T10:05:00+00:00' }],
+  files: mockFiles,
+  totals: { files: mockFiles.length, additions: 410, deletions: 329 },
   uncommitted: false,
 };
 
-const mockFileDiffResponse = {
-  path: 'src/main.py',
-  old_path: 'src/main.py',
-  status: 'modified',
-  hunks: [
-    {
-      header: '@@ -10,7 +10,7 @@ def main():',
-      old_start: 10,
-      old_lines: 7,
-      new_start: 10,
-      new_lines: 7,
-      lines: [
-        { type: 'context', old: 10, new: 10, text: 'def main():' },
-        { type: 'context', old: 11, new: 11, text: "    print('hello')" },
-        { type: 'del', old: 12, new: null, text: "    print('old')" },
-        { type: 'add', old: null, new: 12, text: "    print('new')" },
-        { type: 'context', old: 13, new: 13, text: '    return 0' },
-      ],
-    },
-  ],
-  too_large: false,
-  binary: false,
-};
+function fileDiffFor(path: string) {
+  if (path === 'src/big_change.ts') return makeBigFileDiff();
+  const f = mockFiles.find((x) => x.path === path) || mockFiles[0];
+  const status = f.status;
+  const baseName = path.split('/').pop() || path;
+  return {
+    path,
+    old_path: path,
+    status,
+    hunks: [
+      {
+        header: '@@ -1,4 +1,4 @@',
+        old_start: 1,
+        old_lines: 4,
+        new_start: 1,
+        new_lines: 4,
+        lines: [
+          { type: 'context', old: 1, new: 1, text: `// ${baseName}` },
+          ...(status !== 'added' ? [{ type: 'del' as const, old: 2, new: null, text: "print('old greeting')" }] : []),
+          ...(status !== 'deleted' ? [{ type: 'add' as const, old: null, new: 2, text: "print('new greeting')" }] : []),
+          { type: 'context', old: status === 'added' ? null : 3, new: status === 'deleted' ? null : 3, text: 'return 0' },
+        ],
+      },
+    ],
+    too_large: false,
+    binary: false,
+  };
+}
 
 const mockCommentsResponse = {
   comments: [
@@ -119,9 +144,9 @@ const mockCommentsResponse = {
       id: 'cmt_123',
       path: 'src/main.py',
       side: 'new',
-      line: 12,
-      start_line: 12,
-      body: 'This should be reviewed',
+      line: 2,
+      start_line: 2,
+      body: 'This should be clearer.',
       author: 'reviewer',
       author_kind: 'person',
       severity: 'medium',
@@ -133,37 +158,20 @@ const mockCommentsResponse = {
   ],
 };
 
-const mockFileContentResponse = {
-  path: 'src/main.py',
-  content: "def main():\n    print('hello')\n    print('new')\n    return 0\n",
-  blob_sha: 'blob123',
-  head_sha: 'abc123def456',
-  eol: 'lf',
-  final_newline: true,
-  size: 56,
-};
-
-const mockEditsResponse = {
-  head_sha: 'newhead456',
-  commit: 'newcommit789',
-  files_changed: 1,
-  warnings: [],
-};
-
 const mockReviewsResponse = {
   reviews: [
     {
       job_id: JOB_ID,
-      title: 'Test job',
+      title: 'Fix the greeting shown to the person',
       state: 'waiting',
       kind: 'backend_agentic',
       branch: `curator/${JOB_ID}`,
       repo: 'SharedLLM',
-      why: 'AI review flagged potential issues',
-      question: 'Should the AI\'s approach be approved?',
-      files_changed: 2,
-      additions: 50,
-      deletions: 10,
+      why: 'A person needs to confirm the greeting is right before it goes out.',
+      question: 'Should this greeting go in as it is?',
+      files_changed: mockFiles.length,
+      additions: 410,
+      deletions: 329,
       head_sha: 'abc123def456',
       updated_at: '2026-12-20T10:05:00+00:00',
       rounds: 1,
@@ -174,7 +182,6 @@ const mockReviewsResponse = {
 };
 
 export async function mockCuratorWorkspace(page: Page): Promise<void> {
-  // Curator workspace links
   await page.route('**/api/curator-workspace/links*', async (route: Route) => {
     const url = new URL(route.request().url());
     const workspaceId = url.searchParams.get('workspace_id');
@@ -185,7 +192,6 @@ export async function mockCuratorWorkspace(page: Page): Promise<void> {
     }
   });
 
-  // Curator workspace artifacts
   await page.route('**/api/curator-workspace/artifacts*', async (route: Route) => {
     const url = new URL(route.request().url());
     const workspaceId = url.searchParams.get('workspace_id');
@@ -197,7 +203,6 @@ export async function mockCuratorWorkspace(page: Page): Promise<void> {
     }
   });
 
-  // Curator workspace reviews
   await page.route('**/api/curator-workspace/reviews*', async (route: Route) => {
     const url = new URL(route.request().url());
     const workspaceId = url.searchParams.get('workspace_id');
@@ -208,8 +213,18 @@ export async function mockCuratorWorkspace(page: Page): Promise<void> {
     }
   });
 
-  // Curator job diff
-  await page.route(`**/api/curator-workspace/jobs/${JOB_ID}/diff*`, async (route: Route) => {
+  await page.route(/\/api\/curator-workspace\/jobs\/.*\/diff\/file.*/, async (route: Route) => {
+    const url = new URL(route.request().url());
+    const workspaceId = url.searchParams.get('workspace_id');
+    const path = url.searchParams.get('path') || mockFiles[0].path;
+    if (workspaceId === WS_ID) {
+      await route.fulfill({ json: fileDiffFor(path) });
+    } else {
+      await route.fulfill({ status: 404, json: { error: 'file_not_found' } });
+    }
+  });
+
+  await page.route(/\/api\/curator-workspace\/jobs\/.*\/diff.*/, async (route: Route) => {
     const url = new URL(route.request().url());
     const workspaceId = url.searchParams.get('workspace_id');
     if (workspaceId === WS_ID) {
@@ -219,55 +234,22 @@ export async function mockCuratorWorkspace(page: Page): Promise<void> {
     }
   });
 
-  // Curator job file diff
-  await page.route(`**/api/curator-workspace/jobs/${JOB_ID}/diff/file*`, async (route: Route) => {
-    const url = new URL(route.request().url());
-    const workspaceId = url.searchParams.get('workspace_id');
-    const path = url.searchParams.get('path');
-    if (workspaceId === WS_ID && (path === 'src/main.py' || path === 'tests/test_main.py')) {
-      await route.fulfill({ json: mockFileDiffResponse });
-    } else {
-      await route.fulfill({ status: 404, json: { error: 'file_not_found' } });
-    }
-  });
-
-  // Curator job diff lines
-  await page.route(`**/api/curator-workspace/jobs/${JOB_ID}/diff/lines*`, async (route: Route) => {
-    const url = new URL(route.request().url());
-    const workspaceId = url.searchParams.get('workspace_id');
-    if (workspaceId === WS_ID) {
-      await route.fulfill({
-        json: {
-          lines: [
-            { n: 1, text: "def main():" },
-            { n: 2, text: "    print('hello')" },
-            { n: 3, text: "    print('new')" },
-            { n: 4, text: '    return 0' },
-          ],
-        },
-      });
-    } else {
-      await route.fulfill({ status: 404, json: { error: 'lines_not_found' } });
-    }
-  });
-
-  // Curator job comments
-  await page.route(`**/api/curator-workspace/jobs/${JOB_ID}/comments*`, async (route: Route) => {
+  await page.route(/\/api\/curator-workspace\/jobs\/.*\/comments.*/, async (route: Route) => {
     const url = new URL(route.request().url());
     const workspaceId = url.searchParams.get('workspace_id');
     if (workspaceId === WS_ID) {
       if (route.request().method() === 'GET') {
         await route.fulfill({ json: mockCommentsResponse });
-      } else if (route.request().method() === 'POST') {
-        const body = route.request().postDataJSON();
+      } else {
+        const body = route.request().postDataJSON() as Record<string, unknown>;
         await route.fulfill({
           status: 201,
           json: {
             id: `cmt_${Date.now()}`,
             path: body.path || '',
             side: body.side || 'new',
-            line: body.line || null,
-            start_line: body.start_line || null,
+            line: body.line ?? null,
+            start_line: body.start_line ?? null,
             body: body.body || '',
             author: 'testuser',
             author_kind: 'person',
@@ -276,7 +258,7 @@ export async function mockCuratorWorkspace(page: Page): Promise<void> {
             outdated: false,
             resolved: false,
             created_at: new Date().toISOString(),
-            draft: body.draft || false,
+            draft: true,
           },
         });
       }
@@ -285,139 +267,74 @@ export async function mockCuratorWorkspace(page: Page): Promise<void> {
     }
   });
 
-  // Curator job verdict
-  await page.route(`**/api/curator-workspace/jobs/${JOB_ID}/verdict*`, async (route: Route) => {
+  await page.route(/\/api\/curator-workspace\/jobs\/.*\/verdict.*/, async (route: Route) => {
     const url = new URL(route.request().url());
     const workspaceId = url.searchParams.get('workspace_id');
-    if (workspaceId === WS_ID) {
-      const body = route.request().postDataJSON();
-      const verdict = body.verdict as string;
-      const headSha = body.head_sha as string;
-
-      if (headSha !== 'abc123def456') {
-        await route.fulfill({ status: 409, json: { error: 'stale', head_sha: 'abc123def456' } });
-        return;
-      }
-
-      const decisionMap: Record<string, string> = {
-        approve: 'accepted',
-        send_back: 'fixup_queued',
-        disapprove: 'rejected',
-        comment: 'commented',
-      };
-
-      await route.fulfill({
-        json: {
-          decision: decisionMap[verdict] || 'unknown',
-          job_id: JOB_ID,
-          head_sha: headSha,
-        },
-      });
-    } else {
+    if (workspaceId !== WS_ID) {
       await route.fulfill({ status: 404, json: { error: 'job_not_found' } });
+      return;
     }
+    const body = route.request().postDataJSON() as Record<string, unknown>;
+    const verdict = body.verdict as string;
+    const headSha = body.head_sha as string;
+    if (headSha !== 'abc123def456') {
+      await route.fulfill({ status: 409, json: { error: 'stale', head_sha: 'abc123def456' } });
+      return;
+    }
+    const decisionMap: Record<string, string> = { approve: 'accepted', send_back: 'fixup_queued', disapprove: 'rejected', comment: 'commented' };
+    await route.fulfill({ json: { decision: decisionMap[verdict] || 'unknown', job_id: JOB_ID, head_sha: headSha } });
   });
 
-  // Curator job file
-  await page.route(`**/api/curator-workspace/jobs/${JOB_ID}/file*`, async (route: Route) => {
+  await page.route(/\/api\/curator-workspace\/jobs\/.*\/file.*/, async (route: Route) => {
     const url = new URL(route.request().url());
     const workspaceId = url.searchParams.get('workspace_id');
-    const path = url.searchParams.get('path');
-    if (workspaceId === WS_ID && path === 'src/main.py') {
-      await route.fulfill({ json: mockFileContentResponse });
+    const path = url.searchParams.get('path') || 'src/main.py';
+    if (workspaceId === WS_ID) {
+      await route.fulfill({ json: { path, content: "print('new greeting')\nreturn 0\n", blob_sha: 'blob123', head_sha: 'abc123def456', eol: 'lf', final_newline: true, size: 30 } });
     } else {
       await route.fulfill({ status: 404, json: { error: 'file_not_found' } });
     }
   });
 
-  // Curator job edits
-  await page.route(`**/api/curator-workspace/jobs/${JOB_ID}/edits*`, async (route: Route) => {
+  await page.route(/\/api\/curator-workspace\/jobs\/.*\/edits.*/, async (route: Route) => {
     const url = new URL(route.request().url());
     const workspaceId = url.searchParams.get('workspace_id');
-    if (workspaceId === WS_ID) {
-      const body = route.request().postDataJSON();
-      const headSha = body.head_sha as string;
-
-      if (headSha !== 'abc123def456') {
-        await route.fulfill({ status: 409, json: { error: 'stale', head_sha: 'abc123def456' } });
-        return;
-      }
-
-      const files = body.files as Array<Record<string, unknown>>;
-      for (const f of files) {
-        if (f.blob_sha !== 'blob123' && f.blob_sha !== null) {
-          await route.fulfill({ status: 409, json: { error: 'stale', head_sha: 'abc123def456', blob_sha: 'blob123' } });
-          return;
-        }
-      }
-
-      await route.fulfill({ status: 201, json: mockEditsResponse });
-    } else {
+    if (workspaceId !== WS_ID) {
       await route.fulfill({ status: 404, json: { error: 'job_not_found' } });
+      return;
     }
+    const body = route.request().postDataJSON() as Record<string, unknown>;
+    if (body.head_sha !== 'abc123def456') {
+      await route.fulfill({ status: 409, json: { error: 'stale', head_sha: 'abc123def456' } });
+      return;
+    }
+    await route.fulfill({ status: 201, json: { head_sha: 'newhead456', commit: 'newcommit789', files_changed: 1, warnings: [] } });
   });
 
-  // Curator workspace run/artifacts (panel needs these)
   await page.route(`**/api/curator-workspace/run*`, async (route: Route) => {
     const url = new URL(route.request().url());
-    if (url.searchParams.get('workspace_id') === WS_ID) {
-      await route.fulfill({ json: { run: mockRun } });
-    } else {
-      await route.fulfill({ status: 404, json: { error: 'not_found' } });
-    }
-  });
-  await page.route(`**/api/curator-workspace/artifacts*`, async (route: Route) => {
-    const url = new URL(route.request().url());
-    if (url.searchParams.get('workspace_id') === WS_ID) {
-      await route.fulfill({ json: mockArtifacts });
-    } else {
-      await route.fulfill({ status: 404, json: { error: 'not_found' } });
-    }
+    if (url.searchParams.get('workspace_id') === WS_ID) await route.fulfill({ json: { run: mockRun } });
+    else await route.fulfill({ status: 404, json: { error: 'not_found' } });
   });
   await page.route(`**/api/curator-workspace/todo*`, async (route: Route) => {
     const url = new URL(route.request().url());
-    if (url.searchParams.get('workspace_id') === WS_ID) {
-      await route.fulfill({ json: { workspace_id: WS_ID, job_id: JOB_ID, path: mockArtifacts.paths.todo_md, content: mockTodo } });
-    } else {
-      await route.fulfill({ status: 404, json: { error: 'not_found' } });
-    }
+    if (url.searchParams.get('workspace_id') === WS_ID) await route.fulfill({ json: { workspace_id: WS_ID, job_id: JOB_ID, path: mockArtifacts.paths.todo_md, content: mockTodo } });
+    else await route.fulfill({ status: 404, json: { error: 'not_found' } });
   });
   await page.route(`**/api/curator-workspace/progress*`, async (route: Route) => {
     const url = new URL(route.request().url());
-    if (url.searchParams.get('workspace_id') === WS_ID) {
-      await route.fulfill({ json: { workspace_id: WS_ID, job_id: JOB_ID, path: mockArtifacts.paths.progress_md, content: mockProgress } });
-    } else {
-      await route.fulfill({ status: 404, json: { error: 'not_found' } });
-    }
+    if (url.searchParams.get('workspace_id') === WS_ID) await route.fulfill({ json: { workspace_id: WS_ID, job_id: JOB_ID, path: mockArtifacts.paths.progress_md, content: mockProgress } });
+    else await route.fulfill({ status: 404, json: { error: 'not_found' } });
   });
 
-  // Workspace listing. Only the exact /api/workspaces path is answered here;
-  // every other /api/workspaces/... path falls back to the earlier (homeMocks)
-  // handlers, which know about storage summaries and the like.
   await page.route('**/api/workspaces*', async (route: Route) => {
     const url = new URL(route.request().url());
-    if (url.pathname !== '/api/workspaces') {
-      await route.fallback();
-      return;
-    }
-    if (url.searchParams.has('rag_user')) {
-      await route.fulfill({
-        json: {
-          status: 'SUCCESS',
-          workspaces: [
-            { id: WS_ID, display_name: WS_ID, privacy: 'dev', sync_mode: 'local', nextcloud_synced: false, owner_user: 'testuser' },
-          ],
-        },
-      });
-    } else {
-      await route.fulfill({
-        json: {
-          status: 'SUCCESS',
-          workspaces: [
-            { id: WS_ID, display_name: WS_ID, local_path: 'SharedLLM', resolved_path: '/workspace/SharedLLM', available: true, scope: 'system', capabilities: [], sync_mode: 'local_git_authoritative', auto_pull_enabled: false, privacy: 'dev', nextcloud_synced: false },
-          ],
-        },
-      });
-    }
+    if (url.pathname !== '/api/workspaces') { await route.fallback(); return; }
+    await route.fulfill({
+      json: {
+        status: 'SUCCESS',
+        workspaces: [{ id: WS_ID, display_name: WS_ID, local_path: 'SharedLLM', resolved_path: '/workspace/SharedLLM', available: true, scope: 'system', capabilities: [], sync_mode: 'local_git_authoritative', auto_pull_enabled: false, privacy: 'dev', nextcloud_synced: false }],
+      },
+    });
   });
 }
