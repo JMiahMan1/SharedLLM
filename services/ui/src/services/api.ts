@@ -536,6 +536,26 @@ import type {
   HarvestLogOut,
   HarvestReadyItem,
   RecipeMatch,
+  CanningRuleOfThumbIn,
+  CanningRuleOfThumbResult,
+  CanningAltitude,
+  CanningChecklistIn,
+  CanningChecklistResult,
+  TinctureRatioIn,
+  TinctureRatioResult,
+  OxymelRatioIn,
+  OxymelRatioResult,
+  GlyceriteRatioIn,
+  GlyceriteRatioResult,
+  InfusedOilRatioIn,
+  InfusedOilRatioResult,
+  SalveRatioIn,
+  SalveRatioResult,
+  BrineCalculatorIn,
+  BrineCalculatorResult,
+  DehydrationGuideIn,
+  DehydrationGuideResult,
+  PreservationSupplies,
 } from '../types/api';
 
 declare module 'axios' {
@@ -3920,6 +3940,76 @@ export const api = {
 
   async gardenPreservationAdvice(params?: { days?: number }): Promise<PreservationAdviceResponse> {
     const resp = await apiClient.get('/api/garden/preservation/advice', { params });
+    return resp.data;
+  },
+
+  // --- Preservation Tools (Phase 9) ----
+  async gardenCanningRuleOfThumb(body: CanningRuleOfThumbIn): Promise<CanningRuleOfThumbResult> {
+    const resp = await apiClient.post('/api/garden/preservation/canning/rule-of-thumb', body);
+    return resp.data;
+  },
+
+  async gardenCanningChecklist(body: CanningChecklistIn): Promise<CanningChecklistResult> {
+    const resp = await apiClient.post('/api/garden/preservation/canning/checklist', body);
+    return resp.data;
+  },
+
+  async gardenCanningAltitude(): Promise<CanningAltitude> {
+    return (await apiClient.get('/api/garden/preservation/altitude')).data;
+  },
+
+  /** Start the timer of one canning step. */
+  async gardenCanningStartTimer(body: CanningChecklistIn & { step_number: number }): Promise<{ scheduled: boolean; timer_minutes: number }> {
+    return (await apiClient.post('/api/garden/preservation/canning/checklist/start-timer', body)).data;
+  },
+
+  /** Remind me in 24 hours to check that the jars sealed. */
+  async gardenCanningSealCheck(): Promise<{ scheduled: boolean }> {
+    return (await apiClient.post('/api/garden/preservation/canning/seal-check', {})).data;
+  },
+
+  async gardenTinctureRatio(body: TinctureRatioIn): Promise<TinctureRatioResult> {
+    const resp = await apiClient.post('/api/garden/preservation/tincture', body);
+    return resp.data;
+  },
+
+  async gardenOxymelRatio(body: OxymelRatioIn): Promise<OxymelRatioResult> {
+    const resp = await apiClient.post('/api/garden/preservation/oxymel', body);
+    return resp.data;
+  },
+
+  async gardenGlyceriteRatio(body: GlyceriteRatioIn): Promise<GlyceriteRatioResult> {
+    const resp = await apiClient.post('/api/garden/preservation/glycerite', body);
+    return resp.data;
+  },
+
+  async gardenInfusedOilRatio(body: InfusedOilRatioIn): Promise<InfusedOilRatioResult> {
+    const resp = await apiClient.post('/api/garden/preservation/infused-oil', body);
+    return resp.data;
+  },
+
+  async gardenSalveRatio(body: SalveRatioIn): Promise<SalveRatioResult> {
+    const resp = await apiClient.post('/api/garden/preservation/salve', body);
+    return resp.data;
+  },
+
+  /** Remind me when a tincture or oil is ready to strain. */
+  async gardenStrainReminder(body: { name: string; days: number }): Promise<{ scheduled: boolean }> {
+    return (await apiClient.post('/api/garden/preservation/strain-reminder', body)).data;
+  },
+
+  async gardenBrineCalculator(body: BrineCalculatorIn): Promise<BrineCalculatorResult> {
+    const resp = await apiClient.post('/api/garden/preservation/brine', body);
+    return resp.data;
+  },
+
+  async gardenDehydrationGuide(body: DehydrationGuideIn): Promise<DehydrationGuideResult> {
+    const resp = await apiClient.post('/api/garden/preservation/dehydration', body);
+    return resp.data;
+  },
+
+  async gardenPreservationSupplies(): Promise<PreservationSupplies> {
+    const resp = await apiClient.get('/api/garden/preservation/supplies');
     return resp.data;
   },
 

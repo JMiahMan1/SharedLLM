@@ -20,6 +20,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import binascii
+import dataclasses
 import json
 import logging
 import math
@@ -31,18 +32,30 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path as FilePath
 from typing import Any
 
+import aiohttp
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi import Path as PathParam
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel
-from sqlmodel import Session, SQLModel, create_engine, select
+from sqlmodel import Field, Session, SQLModel, create_engine, select
 
 from services.common import household_tz
 from services.common import weather_client as weather
 from services.common.secrets import secret_matches
 from services.common.sqlite import add_missing_columns, apply_sqlite_pragmas
 from services.config import INTERNAL_SECRET
-from services.garden import clock, flavor_health, herbal_guide, household, plant_seed, seed_price_checks, seed_retailer, seed_reviews, weather_care
+from services.garden import (
+    clock,
+    flavor_health,
+    herbal_guide,
+    household,
+    plant_seed,
+    preservation_tools,
+    seed_price_checks,
+    seed_retailer,
+    seed_reviews,
+    weather_care,
+)
 from services.garden import homehub_hardware as hardware
 from services.garden import hub_rooms as rooms_hub
 from services.garden import preservation as pantry
@@ -326,6 +339,77 @@ async def _no_household_zone(_request: Request, exc: household_tz.HouseholdTimeZ
 async def _household_unavailable(_request: Request, exc: household.HouseholdUnavailable):
     """No family size and no Identity: say so, never plan for a made-up number."""
     return JSONResponse(status_code=503, content={"detail": str(exc)})
+
+
+@app.exception_handler(preservation_tools.PreservationError)
+async def _preservation_error_handler(_request: Request, exc: preservation_tools.PreservationError):
+    """Translate PreservationError from preservation tools to 422 JSON detail responses."""
+    return JSONResponse(status_code=422, content={"detail": str(exc)})
+
+
+async def _schedule_timer(
+    user: str,
+    title: str,
+    duration_str: str | None = None,
+    time_str: str | None = None,
+    recurrence: str | None = None,
+    timer_type: str = "timer",
+    url: str | None = None,
+    role: str = "user",
+    is_admin: bool = False,
+) -> bool:
+    """Schedule a timer/reminder via the Execution service.
+
+    Best-effort: logs failures but does not raise.
+    Uses the caller's real role and admin status.
+    """
+    from services import config
+
+    exec_url = config.EXECUTION_SVC_URL
+    secret = config.INTERNAL_SECRET
+    if not exec_url or not secret:
+        logging.getLogger("garden.preservation").info(
+            "Timer scheduling skipped: EXECUTION_SVC_URL or INTERNAL_SECRET not configured"
+        )
+        return False
+
+    payload = {
+        "action": "add",
+        "type": timer_type,
+        "title": title,
+        "target_user": user,
+        "user_context": {"username": user, "role": role, "is_admin": is_admin},
+    }
+    if duration_str:
+        payload["duration_str"] = duration_str
+    if time_str:
+        payload["time_str"] = time_str
+    if recurrence:
+        payload["recurrence"] = recurrence
+    if url:
+        payload["url"] = url
+
+    try:
+        async with aiohttp.ClientSession(
+            timeout=aiohttp.ClientTimeout(total=10.0)
+        ) as client, client.post(
+            f"{exec_url.rstrip('/')}/execute/timer",
+            headers={"X-Internal-Secret": secret},
+            json=payload,
+        ) as resp:
+            if resp.status >= 400:
+                body = await resp.text()
+                logging.getLogger("garden.preservation").warning(
+                    "Timer scheduling failed for user %s: HTTP %s %s",
+                    user, resp.status, body[:200],
+                )
+                return False
+            return True
+    except Exception as e:
+        logging.getLogger("garden.preservation").warning(
+            "Timer scheduling failed for user %s: %s", user, e,
+        )
+        return False
 
 
 def _user(request: Request) -> str:
@@ -3667,6 +3751,427 @@ def delete_pantry_batch(
     session.delete(row)
     session.commit()
     return JSONResponse(status_code=204, content=None)
+
+
+# --------------------------------------------------------------------------- Phase 9: interactive preservation tools
+
+
+class CanningAltitudeAdjustedIn(SQLModel):
+    food: str
+    method: str
+    jar_size: str
+    altitude_ft: float
+    gauge_type: str = "dial"  # "dial" or "weighted" for pressure canning
+
+
+class CanningRuleOfThumbIn(SQLModel):
+    kind: str
+    sea_level_time_min: float
+    altitude_ft: float
+
+
+class CanningAcidificationIn(SQLModel):
+    food: str
+    jar_size: str
+    batch_jars: int
+
+
+class CanningChecklistIn(SQLModel):
+    method: str
+    food: str
+    jar_size: str
+    altitude_ft: float | None = None
+    gauge_type: str = "dial"
+
+
+class TinctureRatioIn(SQLModel):
+    herb: str
+    herb_form: str  # "dried" or "fresh"
+    herb_weight_oz: float
+    alcohol_type: str = "vodka"
+
+
+class OxymelRatioIn(SQLModel):
+    herb: str
+    honey_fl_oz: float
+
+
+class GlyceriteRatioIn(SQLModel):
+    herb: str
+    herb_form: str  # "dried" | "fresh"
+    herb_weight_oz: float
+
+
+class InfusedOilRatioIn(SQLModel):
+    herb: str
+    herb_form: str  # "dried" | "fresh"
+    herb_weight_oz: float
+
+
+class SalveRatioIn(SQLModel):
+    oil_fl_oz: float
+
+
+class BrineCalculatorIn(SQLModel):
+    vegetable: str
+    water_weight_g: float = 0.0
+    brine_strength: str = "sauerkraut"  # "sauerkraut" | "dill_pickles"
+    vegetable_weight_g: float = 0.0
+
+
+class DehydrationGuideIn(SQLModel):
+    food_type: str
+
+
+@app.post("/preservation/canning/altitude-adjusted")
+def preservation_canning_altitude_adjusted(
+    body: CanningAltitudeAdjustedIn,
+    request: Request,
+):
+    """Calculate altitude-adjusted canning processing time (USDA/NCHFP values only)."""
+    _user(request)
+    result = preservation_tools.altitude_adjusted_processing(
+        food=body.food,
+        method=body.method,
+        jar_size=body.jar_size,
+        altitude_ft=body.altitude_ft,
+        gauge_type=body.gauge_type,
+    )
+    return {
+        "method": result.method,
+        "food": result.food,
+        "jar_size": result.jar_size,
+        "altitude_ft": result.altitude_ft,
+        "altitude_band": result.altitude_band,
+        "base_processing_min": result.base_processing_min,
+        "adjusted_processing_min": result.adjusted_processing_min,
+        "acidification_needed": result.acidification_needed,
+        "acid_type": result.acid_type,
+        "acid_amount": result.acid_amount,
+        "headspace_inches": result.headspace_inches,
+        "pressure_psi": result.pressure_psi,
+        "gauge_type": result.gauge_type,
+        "source": result.source,
+        "rule_of_thumb": result.rule_of_thumb,
+        "rule_of_thumb_note": result.rule_of_thumb_note,
+    }
+
+
+@app.post("/preservation/canning/rule-of-thumb")
+def preservation_canning_rule_of_thumb(
+    body: CanningRuleOfThumbIn,
+    request: Request,
+):
+    """Rule-of-thumb altitude adjustment for a high-acid-kind BW recipe NOT in the table."""
+    _user(request)
+    result = preservation_tools.rule_of_thumb_processing(
+        kind=body.kind,
+        sea_level_time_min=body.sea_level_time_min,
+        altitude_ft=body.altitude_ft,
+    )
+    return {
+        "method": result.method,
+        "food": result.food,
+        "jar_size": result.jar_size,
+        "altitude_ft": result.altitude_ft,
+        "altitude_band": result.altitude_band,
+        "base_processing_min": result.base_processing_min,
+        "adjusted_processing_min": result.adjusted_processing_min,
+        "headspace_inches": result.headspace_inches,
+        "source": result.source,
+        "rule_of_thumb": result.rule_of_thumb,
+        "rule_of_thumb_note": result.rule_of_thumb_note,
+        "note": result.rule_of_thumb_note,
+    }
+
+
+@app.post("/preservation/canning/acidification")
+def preservation_canning_acidification(
+    body: CanningAcidificationIn,
+    request: Request,
+):
+    """Calculate batch acidification amounts."""
+    _user(request)
+    result = preservation_tools.batch_acidification(
+        food=body.food,
+        jar_size=body.jar_size,
+        batch_jars=body.batch_jars,
+    )
+    return {
+        "method": result.method,
+        "food": result.food,
+        "jar_size": result.jar_size,
+        "altitude_ft": result.altitude_ft,
+        "base_processing_min": result.base_processing_min,
+        "adjusted_processing_min": result.adjusted_processing_min,
+        "acidification_needed": result.acidification_needed,
+        "acid_type": result.acid_type,
+        "acid_amount": result.acid_amount,
+        "source": result.source,
+    }
+
+
+@app.get("/preservation/altitude")
+async def preservation_altitude(request: Request, session: Session = Depends(get_session)):
+    """The household's stored altitude, or a suggestion from the weather location.
+
+    The suggestion is rounded up to the next 100 ft: near the edge of an altitude band the longer time is safe.
+    """
+    _user(request)
+    profile = session.get(GardenProfile, "household")
+    stored = profile.altitude_ft if profile else None
+    suggested = None
+    if stored is None:
+        metres = await weather_care.home_elevation_m()
+        if metres is not None:
+            suggested = max(0, math.ceil(metres * 3.28084 / 100) * 100)
+    return {"altitude_ft": stored, "suggested_ft": suggested}
+
+
+def _checklist(body: CanningChecklistIn, session: Session):
+    altitude_ft = body.altitude_ft
+    if altitude_ft is None:
+        profile = session.get(GardenProfile, "household")
+        altitude_ft = profile.altitude_ft if profile else None
+    if altitude_ft is None:
+        # Never sea level by default: that time is too short for a home higher up.
+        raise preservation_tools.PreservationError("Enter your altitude first: the time depends on it.")
+    return preservation_tools.build_canning_checklist(
+        method=body.method, food=body.food, jar_size=body.jar_size, altitude_ft=altitude_ft,
+        gauge_type=body.gauge_type,
+    )
+
+
+@app.post("/preservation/canning/checklist")
+def preservation_canning_checklist(
+    body: CanningChecklistIn, request: Request, session: Session = Depends(get_session),
+):
+    """The steps for one food, jar and altitude. Starts no timer: each timed step has its own button."""
+    _user(request)
+    return dataclasses.asdict(_checklist(body, session))
+
+
+class StartTimerIn(CanningChecklistIn):
+    step_number: int
+
+
+@app.post("/preservation/canning/checklist/start-timer")
+async def preservation_canning_start_timer(
+    body: StartTimerIn, request: Request, session: Session = Depends(get_session),
+):
+    """Start the timer of one step. The minutes are looked up here, never taken from the browser."""
+    user = _user(request)
+    result = _checklist(body, session)
+    step = next((s for s in result.steps if s.step_number == body.step_number), None)
+    if step is None or not step.timer_minutes:
+        raise preservation_tools.PreservationError("This step has no timer.")
+    scheduled = await _schedule_timer(
+        user=user, title=f"Canning: {step.timer_title}", duration_str=f"{step.timer_minutes}m",
+        url="/garden", role=_role(request), is_admin=_is_admin(request),
+    )
+    return {"scheduled": scheduled, "timer_minutes": step.timer_minutes}
+
+
+@app.post("/preservation/canning/seal-check")
+async def preservation_canning_seal_check(request: Request):
+    """The jars are out: remind this person in 24 hours to check the seals."""
+    scheduled = await _schedule_timer(
+        user=_user(request), title="Canning: check that the jars sealed", duration_str=f"{24 * 60}m",
+        timer_type="reminder", url="/garden", role=_role(request), is_admin=_is_admin(request),
+    )
+    return {"scheduled": scheduled}
+
+
+@app.post("/preservation/tincture")
+def preservation_tincture_ratio(
+    body: TinctureRatioIn,
+    request: Request,
+):
+    """Calculate tincture ratios (dried 1:5, fresh 1:2)."""
+    _user(request)
+    result = preservation_tools.tincture_ratio(
+        herb=body.herb,
+        herb_form=body.herb_form,
+        herb_weight_oz=body.herb_weight_oz,
+        alcohol_type=body.alcohol_type,
+    )
+    return {
+        "herb": result.herb,
+        "herb_form": result.herb_form,
+        "herb_weight_oz": result.herb_weight_oz,
+        "alcohol_type": result.alcohol_type,
+        "alcohol_volume_fl_oz": result.alcohol_volume_fl_oz,
+        "ratio_label": result.ratio_label,
+    }
+
+
+@app.post("/preservation/oxymel")
+def preservation_oxymel_ratio(
+    body: OxymelRatioIn,
+    request: Request,
+):
+    """Calculate oxymel ratios (honey : vinegar = 1:1)."""
+    _user(request)
+    result = preservation_tools.oxymel_ratio(
+        herb=body.herb,
+        honey_fl_oz=body.honey_fl_oz,
+    )
+    return {
+        "herb": result.herb,
+        "honey_fl_oz": result.honey_fl_oz,
+        "vinegar_fl_oz": result.vinegar_fl_oz,
+    }
+
+
+@app.post("/preservation/glycerite")
+def preservation_glycerite_ratio(
+    body: GlyceriteRatioIn,
+    request: Request,
+):
+    """Calculate glycerite ratios.
+    Dried herb: 1 part herb (oz) to 5 parts liquid (fl oz), liquid = 75% glycerin, 25% water.
+    Fresh herb: 1 part herb (oz) to 2 parts liquid (fl oz), 100% glycerin.
+    Never returns a mix under 60% glycerin.
+    """
+    _user(request)
+    result = preservation_tools.glycerite_ratio(
+        herb=body.herb,
+        herb_form=body.herb_form,
+        herb_weight_oz=body.herb_weight_oz,
+    )
+    return {
+        "herb": result.herb,
+        "herb_form": result.herb_form,
+        "herb_weight_oz": result.herb_weight_oz,
+        "glycerin_fl_oz": result.glycerin_fl_oz,
+        "water_fl_oz": result.water_fl_oz,
+        "glycerin_pct": result.glycerin_pct,
+    }
+
+
+@app.post("/preservation/infused-oil")
+def preservation_infused_oil_ratio(
+    body: InfusedOilRatioIn,
+    request: Request,
+):
+    """Calculate infused oil ratios.
+    Dried herb: 1 oz herb to 5 fl oz oil (for skin use such as salves).
+    """
+    _user(request)
+    result = preservation_tools.infused_oil_ratio(
+        herb=body.herb,
+        herb_form=body.herb_form,
+        herb_weight_oz=body.herb_weight_oz,
+    )
+    return {
+        "herb": result.herb,
+        "herb_form": result.herb_form,
+        "herb_weight_oz": result.herb_weight_oz,
+        "oil_fl_oz": result.oil_fl_oz,
+        "note": result.note,
+    }
+
+
+@app.post("/preservation/salve")
+def preservation_salve_ratio(
+    body: SalveRatioIn,
+    request: Request,
+):
+    """Calculate salve ratios (oil : beeswax = 4:1, plus 5% essential oils)."""
+    _user(request)
+    result = preservation_tools.salve_ratio(
+        oil_fl_oz=body.oil_fl_oz,
+    )
+    return {
+        "oil_fl_oz": result.oil_fl_oz,
+        "beeswax_oz": result.beeswax_oz,
+        "essential_oils_fl_oz": result.essential_oils_fl_oz,
+    }
+
+
+class StrainReminderIn(SQLModel):
+    name: str = Field(default="", max_length=80)
+    days: int = Field(ge=1, le=90)
+
+
+@app.post("/preservation/strain-reminder")
+async def preservation_strain_reminder(body: StrainReminderIn, request: Request):
+    """Remind this person when a tincture, glycerite, oxymel or oil is ready to strain."""
+    scheduled = await _schedule_timer(
+        user=_user(request), title=f"Ready to strain: {body.name.strip() or 'your herb jar'}",
+        duration_str=f"{body.days * 24 * 60}m", timer_type="reminder", url="/garden",
+        role=_role(request), is_admin=_is_admin(request),
+    )
+    return {"scheduled": scheduled}
+
+
+@app.post("/preservation/brine")
+def preservation_brine_calculator(
+    body: BrineCalculatorIn,
+    request: Request,
+):
+    """Calculate lacto-fermentation brine amounts using published NCHFP recipes.
+    Sauerkraut: 2.25-2.5% of CABBAGE weight (NCHFP: 3 tbsp canning salt per 5 lb cabbage).
+    Dill pickles: per 4 lb pickling cucumbers, 1/2 cup salt, 1/4 cup vinegar (5%), 8 cups water (NCHFP).
+    Salt: canning or pickling salt. Water weight is optional for sauerkraut (used only for volume reporting).
+    Returns kitchen measures first (cups/tbsp), then grams/oz.
+    """
+    _user(request)
+    result = preservation_tools.brine_calculator(
+        vegetable=body.vegetable,
+        water_weight_g=body.water_weight_g,
+        brine_strength=body.brine_strength,
+        vegetable_weight_g=body.vegetable_weight_g,
+    )
+    return {
+        "vegetable": result.vegetable,
+        "vegetable_weight_g": result.vegetable_weight_g,
+        "water_weight_g": result.water_weight_g,
+        "brine_strength": result.brine_strength,
+        "salt_g": result.salt_g,
+        "salt_oz": result.salt_oz,
+        "salt_cups": result.salt_cups,
+        "salt_tbsp": result.salt_tbsp,
+        "vinegar_cups": result.vinegar_cups,
+        "water_cups": result.water_cups,
+        "method": result.method,
+        "source": result.source,
+    }
+
+
+@app.post("/preservation/dehydration")
+def preservation_dehydration_guide(
+    body: DehydrationGuideIn,
+    request: Request,
+):
+    """Get dehydration temperature and conditioning guide.
+    Meat and poultry require pre-heat step per USDA FSIS 'Jerky and Food Safety'.
+    Returns time range (min/max hours) instead of a single midpoint value.
+    """
+    _user(request)
+    result = preservation_tools.dehydration_guide(
+        food_type=body.food_type,
+    )
+    return {
+        "food_type": result.food_type,
+        "temp_min_f": result.temp_min_f,
+        "temp_max_f": result.temp_max_f,
+        "time_min_hours": result.time_min_hours,
+        "time_max_hours": result.time_max_hours,
+        "condition": result.condition,
+        "preheat_step": result.preheat_step,
+        "source": result.source,
+    }
+
+
+@app.get("/preservation/supplies")
+def preservation_supplies_export(
+    request: Request,
+):
+    """Export supplies and tools from the preservation catalog."""
+    _user(request)
+    result = preservation_tools.supplies_export()
+    return result
 
 
 # --------------------------------------------------------------------------- Herbal Batches
