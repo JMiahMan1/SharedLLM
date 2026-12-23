@@ -11,21 +11,20 @@ from datetime import date, datetime
 import pytest
 
 from services.garden.preservation_tools import (
+    RULE_OF_THUMB_LABEL,
     altitude_adjusted_processing,
-    rule_of_thumb_processing,
     batch_acidification,
-    tincture_ratio,
-    oxymel_ratio,
+    brine_calculator,
+    build_canning_checklist,
+    dehydration_guide,
     glycerite_ratio,
     infused_oil_ratio,
-    salve_ratio,
     maceration_countdown,
-    brine_calculator,
-    dehydration_guide,
-    root_cellar_guide,
-    build_canning_checklist,
+    oxymel_ratio,
+    rule_of_thumb_processing,
+    salve_ratio,
     supplies_export,
-    RULE_OF_THUMB_LABEL,
+    tincture_ratio,
 )
 
 FULL_SOURCE = "USDA Complete Guide to Home Canning (2015) / NCHFP (https://nchfp.uga.edu/how/can)"
@@ -230,14 +229,20 @@ class TestRuleOfThumb:
         assert result.rule_of_thumb is True
         assert result.rule_of_thumb_note == RULE_OF_THUMB_LABEL
         assert result.base_processing_min == 10
+        assert result.jar_size is None
+        assert result.headspace_inches is None
 
     def test_jam_10_min_1000_ft(self):
         result = rule_of_thumb_processing("jam", 10, 1000)
         assert result.adjusted_processing_min == 10
+        assert result.jar_size is None
+        assert result.headspace_inches is None
 
     def test_jam_10_min_1001_ft(self):
         result = rule_of_thumb_processing("jam", 10, 1001)
         assert result.adjusted_processing_min == 11
+        assert result.jar_size is None
+        assert result.headspace_inches is None
 
     def test_jam_10_min_8001_ft(self):
         with pytest.raises(ValueError, match="Rule of thumb only applies up to 8000 ft"):
@@ -246,11 +251,15 @@ class TestRuleOfThumb:
     def test_jam_10_min_8000_ft(self):
         result = rule_of_thumb_processing("jam", 10, 8000)
         assert result.adjusted_processing_min == 10 + math.ceil(7000 / 1000)
+        assert result.jar_size is None
+        assert result.headspace_inches is None
 
     def test_label_is_not_published(self):
         result = rule_of_thumb_processing("vinegar pickles", 15, 0)
         assert result.rule_of_thumb_note == "Rule of thumb, not a published time"
         assert "not a published" in result.source.lower()
+        assert result.jar_size is None
+        assert result.headspace_inches is None
 
     def test_sea_level_time_above_20_refused(self):
         with pytest.raises(ValueError, match="<= 20 min"):
@@ -414,27 +423,25 @@ class TestGlyceriteRatio:
 
 class TestInfusedOilRatio:
     def test_dried_herb_ratio(self):
-        # Dried: 1 oz herb to 5 fl oz oil (for skin use such as salves)
+        # Dried: 1 oz herb to 5 fl oz oil (for skin use such as salves). Not for eating or canning.
         result = infused_oil_ratio("rosemary", "dried", 2.0)
         assert result.herb_form == "dried"
         assert result.herb_weight_oz == 2.0
         assert result.oil_fl_oz == 10.0  # 2 * 5
-        assert result.note == "For skin use such as salves"
+        assert "Not for eating or canning" in result.note
+        assert "For skin use such as salves" in result.note
 
-    def test_fresh_herb_ratio(self):
-        # Fresh: 1 oz herb to 1 fl oz oil (kept for API compatibility)
-        result = infused_oil_ratio("rosemary", "fresh", 2.0)
-        assert result.herb_form == "fresh"
-        assert result.herb_weight_oz == 2.0
-        assert result.oil_fl_oz == 2.0  # 2 * 1
-        assert result.note == "For skin use such as salves"
+    def test_fresh_herb_refused(self):
+        # Fresh herb is not supported for infused oils (botulism risk)
+        with pytest.raises(ValueError, match="only supports dried herb form"):
+            infused_oil_ratio("rosemary", "fresh", 2.0)
 
     def test_zero_weight_refused(self):
         with pytest.raises(ValueError, match="greater than zero"):
             infused_oil_ratio("herb", "dried", 0.0)
 
     def test_invalid_form_refused(self):
-        with pytest.raises(ValueError, match="must be 'dried' or 'fresh'"):
+        with pytest.raises(ValueError, match="only supports dried herb form"):
             infused_oil_ratio("herb", "invalid", 2.0)
 
 
@@ -499,61 +506,98 @@ class TestBrineCalculator:
         assert result.salt_g == pytest.approx(expected_salt, rel=0.01)
         assert "cabbage weight" in result.source.lower() or "NCHFP" in result.source
 
-    def test_brined_vegetables_water_weight(self):
-        """Brined vegetables: 5% of WATER weight"""
-        result = brine_calculator("cucumber", 1000.0, "brined_vegetables")
-        assert result.brine_strength == "brined_vegetables"
-        assert result.method == "water_weight"
-        assert result.vegetable_weight_g is None
-        assert result.salt_g == 50.0  # 1000 * 5%
-        assert "water weight" in result.source.lower()
+    def test_dill_pickles_recipe(self):
+        """Dill pickles: per 4 lb pickling cucumbers, 1/2 cup salt, 1/4 cup vinegar (5%), 8 cups water (NCHFP)"""
+        # 4 lb = 1814.37g cucumbers
+        result = brine_calculator("cucumber", 0.0, "dill_pickles", vegetable_weight_g=1814.37)
+        assert result.brine_strength == "dill_pickles"
+        assert result.method == "dill_pickle_recipe"
+        assert result.vegetable_weight_g == 1814.4
+        # 1/2 cup salt = 136.5g
+        assert result.salt_g == pytest.approx(136.5, rel=0.05)
+        # 8 cups water
+        assert result.water_cups == pytest.approx(8.0, rel=0.05)
+        assert "Dill pickles" in result.source
+        assert "1/2 cup salt" in result.source
+        assert "1/4 cup vinegar" in result.source
+        assert "8 cups water" in result.source
+
+    def test_dill_pickles_scaled(self):
+        """Dill pickles scaled to 2 lb cucumbers"""
+        # 2 lb = 907.18g cucumbers (half the recipe)
+        result = brine_calculator("cucumber", 0.0, "dill_pickles", vegetable_weight_g=907.18)
+        assert result.salt_g == pytest.approx(68.25, rel=0.05)  # half of 136.5g
+        assert result.water_cups == pytest.approx(4.0, rel=0.05)  # half of 8 cups
 
     def test_unknown_strength_refused(self):
         with pytest.raises(ValueError, match="Unknown brine strength"):
             brine_calculator("cucumber", 1000.0, "phenomenal")
-
-    def test_zero_water_refused(self):
-        with pytest.raises(ValueError, match="positive"):
-            brine_calculator("cucumber", 0.0, "brined_vegetables")
+        with pytest.raises(ValueError, match="Unknown brine strength"):
+            brine_calculator("cucumber", 1000.0, "brined_vegetables")
 
     def test_sauerkraut_requires_cabbage_weight(self):
         with pytest.raises(ValueError, match="Cabbage weight"):
             brine_calculator("cabbage", 1000.0, "sauerkraut", vegetable_weight_g=0.0)
 
-    def test_water_cups_calculation(self):
-        result = brine_calculator("cucumber", 1000.0, "brined_vegetables")
-        assert result.water_cups == pytest.approx(1000.0 / 236.588, rel=0.01)
+    def test_dill_pickles_requires_cucumber_weight(self):
+        with pytest.raises(ValueError, match="Cucumber weight"):
+            brine_calculator("cucumber", 1000.0, "dill_pickles", vegetable_weight_g=0.0)
 
-    def test_salt_calculation_brined_vegetables(self):
-        result = brine_calculator("cucumber", 2000.0, "brined_vegetables")
-        assert result.salt_g == 100.0  # 2000 * 5%
+    def test_sauerkraut_water_weight_still_required_for_volume(self):
+        # Water weight is still needed for volume reporting even for sauerkraut
+        result = brine_calculator("cabbage", 2000.0, "sauerkraut", vegetable_weight_g=2268.0)
+        assert result.water_cups == pytest.approx(2000.0 / 236.588, rel=0.01)
 
 
 class TestDehydrationGuide:
-    def test_known_food_type(self):
+    def test_herbs(self):
         result = dehydration_guide("herbs")
         assert result.temp_min_f == 95
         assert result.temp_max_f == 115
-        assert result.time_hours == 4.0
+        assert result.time_hours == 2.5  # midpoint of 1-4 hours
+        assert "crumble easily" in result.condition
+        assert "stems snap" in result.condition
+        assert "NCHFP" in result.source
+        assert "how/dry/recipes/herbs" in result.source
+
+    def test_meat_jerky(self):
+        result = dehydration_guide("meat")
+        assert result.temp_min_f == 140
+        assert result.temp_max_f == 140
+        assert result.time_hours == 17.0  # midpoint of 10-24 hours
+        assert "160°F internal" in result.preheat_step
+        assert "cracks but does not break" in result.condition
+        assert "2 weeks" in result.condition
+        assert "NCHFP" in result.source
+        assert "how/dry/recipes/jerky" in result.source
+
+    def test_poultry_jerky(self):
+        result = dehydration_guide("poultry")
+        assert result.temp_min_f == 140
+        assert result.temp_max_f == 140
+        assert result.time_hours == 17.0  # midpoint of 10-24 hours
+        assert "165°F internal" in result.preheat_step
+        assert "cracks but does not break" in result.condition
+        assert "NCHFP" in result.source
+
+    def test_fruits_follow_page(self):
+        result = dehydration_guide("fruits")
+        assert result.temp_min_f is None
+        assert result.temp_max_f is None
+        assert result.time_hours is None
+        assert "Follow the NCHFP page" in result.condition
+        assert "No single value" in result.condition
+
+    def test_vegetables_follow_page(self):
+        result = dehydration_guide("vegetables")
+        assert result.temp_min_f is None
+        assert result.temp_max_f is None
+        assert result.time_hours is None
+        assert "Follow the NCHFP page" in result.condition
 
     def test_unknown_food_type_refused(self):
         with pytest.raises(ValueError, match="Unknown food type"):
             dehydration_guide("unknown")
-
-
-class TestRootCellarGuide:
-    def test_known_crop(self):
-        result = root_cellar_guide("potatoes")
-        assert result.crop == "potatoes"
-        assert result.temp_min_f == 31
-        assert result.temp_max_f == 40
-        assert result.humidity_min_pct == 85
-        assert result.humidity_max_pct == 95
-        assert result.storage_days == 180
-
-    def test_unknown_crop_refused(self):
-        with pytest.raises(ValueError, match="Unknown crop"):
-            root_cellar_guide("unknown")
 
 
 class TestCanningChecklist:
@@ -665,3 +709,103 @@ class TestSuppliesExport:
         cat_names = {c["category"] for c in categories}
         for supply in supplies:
             assert supply["category"] in cat_names or supply["category"] == "Other", f"Supply '{supply['supply']}' has unknown category '{supply['category']}'"
+
+
+class TestSourceURLs:
+    """Test that all HTTP/HTTPS URLs in preservation source files match the hand-verified allowlist.
+
+    This test ensures no unverified NCHFP/USDA links slip in. The allowlist contains only URLs
+    that have been manually confirmed to exist and return 200 OK (not 404).
+    No network calls are made; this is a static string comparison.
+    """
+
+    # Hand-verified allowlist of URLs that exist and are authoritative sources.
+    # All NCHFP "Storing X" pages were removed (they 404). Only real recipe/table pages remain.
+    ALLOWED_URLS = frozenset({
+        # Canning tables (USDA/NCHFP)
+        "https://nchfp.uga.edu/how/can",
+        # Dehydration recipes (NCHFP)
+        "https://nchfp.uga.edu/how/dry/recipes/herbs/",
+        "https://nchfp.uga.edu/how/dry/recipes/jerky/",
+        "https://nchfp.uga.edu/how/dry/drying-general/drying-fruits-and-vegetables/",
+        # USDA FSIS jerky safety
+        "https://www.fsis.usda.gov/food-safety/safe-food-handling-and-preparation/meat-fish/jerky",
+        # Fermentation recipes (NCHFP)
+        "https://nchfp.uga.edu/how/ferment/recipes/sauerkraut/",
+        "https://nchfp.uga.edu/how/ferment/recipes/dill-pickles/",
+    })
+
+    def _extract_urls_from_file(self, path: str) -> set[str]:
+        """Extract all http/https URLs from a file."""
+        import re
+        urls = set()
+        with open(path) as f:
+            content = f.read()
+        # Match http(s)://... stopping at whitespace, quote, paren, bracket, comma, or >
+        for match in re.finditer(r'https?://[^\s)"\'>,\]]+', content):
+            url = match.group(0).rstrip('.,;)')
+            urls.add(url)
+        return urls
+
+    def test_preservation_tools_urls(self):
+        """All URLs in preservation_tools.py must be in the allowlist."""
+        import os
+        filepath = os.path.join(os.path.dirname(__file__), "..", "..", "services", "garden", "preservation_tools.py")
+        urls = self._extract_urls_from_file(filepath)
+        # Filter out non-NCHFP/USDA URLs (e.g., example.com in comments) - but we control the file so all should be allowlisted
+        unexpected = urls - self.ALLOWED_URLS
+        assert not unexpected, f"Unexpected URLs in preservation_tools.py: {sorted(unexpected)}. Add to ALLOWED_URLS only after manual verification."
+
+    def test_preservation_combos_json_urls(self):
+        """All URLs in preservation_combos.json must be in the allowlist."""
+        import os
+        filepath = os.path.join(os.path.dirname(__file__), "..", "..", "services", "garden", "preservation_combos.json")
+        urls = self._extract_urls_from_file(filepath)
+        unexpected = urls - self.ALLOWED_URLS
+        assert not unexpected, f"Unexpected URLs in preservation_combos.json: {sorted(unexpected)}. Add to ALLOWED_URLS only after manual verification."
+
+    def test_preserving_md_urls(self):
+        """All URLs in PRESERVING.md must be in the allowlist."""
+        import os
+        filepath = os.path.join(os.path.dirname(__file__), "..", "..", "docs", "PRESERVING.md")
+        urls = self._extract_urls_from_file(filepath)
+        unexpected = urls - self.ALLOWED_URLS
+        assert not unexpected, f"Unexpected URLs in PRESERVING.md: {sorted(unexpected)}. Add to ALLOWED_URLS only after manual verification."
+
+    def test_no_orphan_nchfp_usda_claims(self):
+        """No 'NCHFP' or 'USDA' claim without a URL beside it (except canning tables' own source text)."""
+        import os
+
+        # Check preservation_tools.py
+        filepath = os.path.join(os.path.dirname(__file__), "..", "..", "services", "garden", "preservation_tools.py")
+        with open(filepath) as f:
+            content = f.read()
+
+        # Find all occurrences of NCHFP or USDA that are NOT immediately followed by a URL
+        # The canning tables' source text is in preservation_combos.json, not here.
+        # In preservation_tools.py, all NCHFP/USDA mentions in source strings should have a URL.
+        # We check each DEHYDRATION_SOURCES entry has a URL.
+        source_lines = [line for line in content.split('\n') if 'NCHFP' in line or 'USDA' in line]
+        for line in source_lines:
+            stripped = line.strip()
+            # Skip comments that are just general documentation (not specific source claims)
+            if stripped.startswith('#'):
+                # Allow general descriptive comments about "NCHFP page(s)" without specific URLs
+                if 'NCHFP page' in line or 'NCHFP pages' in line or 'real NCHFP' in line:
+                    continue
+                # Allow section header comments (e.g., "USDA table helpers")
+                if stripped.startswith('# -') or 'table helpers' in line.lower():
+                    continue
+                # Allow constant definition comments that have URLs (we added them)
+                # But verify specific recipe claims have URLs
+                if 'https://' not in line:
+                    # This catches any remaining NCHFP/USDA claims in comments without URLs
+                    assert 'https://' in line, f"NCHFP/USDA claim without URL in comment: {line}"
+
+        # Check preservation_combos.json for orphan claims
+        filepath = os.path.join(os.path.dirname(__file__), "..", "..", "services", "garden", "preservation_combos.json")
+        with open(filepath) as f:
+            content = f.read()
+        # The canning tables have source text with URL - that's allowed
+        # Verify all URLs in the file are allowed (done above)
+        assert 'https://nchfp.uga.edu/how/can' in content

@@ -3823,10 +3823,6 @@ class DehydrationGuideIn(SQLModel):
     food_type: str
 
 
-class RootCellarGuideIn(SQLModel):
-    crop: str
-
-
 @app.post("/preservation/canning/altitude-adjusted")
 def preservation_canning_altitude_adjusted(
     body: CanningAltitudeAdjustedIn,
@@ -4213,29 +4209,6 @@ def preservation_dehydration_guide(
         "time_hours": result.time_hours,
         "condition": result.condition,
         "preheat_step": result.preheat_step,
-        "source": result.source,
-    }
-
-
-@app.post("/preservation/root-cellar")
-def preservation_root_cellar_guide(
-    body: RootCellarGuideIn,
-    request: Request,
-):
-    """Get root-cellar curing conditions for a crop.
-    Only returns values with named NCHFP sources.
-    """
-    _user(request)
-    result = preservation_tools.root_cellar_guide(
-        crop=body.crop,
-    )
-    return {
-        "crop": result.crop,
-        "temp_min_f": result.temp_min_f,
-        "temp_max_f": result.temp_max_f,
-        "humidity_min_pct": result.humidity_min_pct,
-        "humidity_max_pct": result.humidity_max_pct,
-        "storage_days": result.storage_days,
         "source": result.source,
     }
 

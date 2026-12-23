@@ -615,16 +615,6 @@ async function openGarden(page: Page, path = '/garden'): Promise<Run> {
         condition: 'Dry at 95-115°F until brittle or leathery',
       });
     }
-    if (p === '/api/garden/preservation/root-cellar' && method === 'POST') {
-      return json({
-        crop: 'potatoes',
-        temp_min_f: 31,
-        temp_max_f: 40,
-        humidity_min_pct: 85,
-        humidity_max_pct: 95,
-        storage_days: 180,
-      });
-    }
     if (p === '/api/garden/preservation/supplies') {
       return json([
         { category: 'Jars & lids', category_key: 'jars_and_lids', match_keywords: ['jar', 'lid'] },

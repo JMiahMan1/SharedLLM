@@ -3,7 +3,7 @@ import { useMutation } from '@tanstack/react-query';
 import { toast } from 'react-hot-toast';
 import {
   ChefHat, Droplets, FlaskConical, Leaf, Flame,
-  Snowflake, Sun, Waves, HelpCircle,
+  Sun, Waves, HelpCircle,
   Copy, RotateCw, Timer, Bell, ShoppingCart,
 } from 'lucide-react';
 import { api } from '../../services/api';
@@ -20,7 +20,6 @@ import type {
   MacerationCountdownIn, MacerationCountdownResult,
   BrineCalculatorIn, BrineCalculatorResult,
   DehydrationGuideIn, DehydrationGuideResult,
-  RootCellarGuideIn, RootCellarGuideResult,
 } from '../../types/api';
 
 const cardClass = 'rounded-xl border border-white/10 bg-white/5 p-4';
@@ -249,6 +248,7 @@ function RuleOfThumb() {
         Use only for high-acid-kind BW recipes NOT in the published tables (jam, jelly, fruit preserve, vinegar pickles).
         Sea-level time must be ≤ 20 min: add 1 min per 1000 ft above 1000, rounded up to the next whole 1000 ft.
         Result is labelled &quot;Rule of thumb, not a published time&quot;. Tomatoes and low-acid foods are refused.
+        Jar size and headspace: follow your recipe.
       </p>
       <form onSubmit={handleSubmit} className="space-y-3">
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -800,7 +800,6 @@ function GlyceriteRatio() {
 
 function InfusedOilRatio() {
   const [herb, setHerb] = useState('rosemary');
-  const [form, setForm] = useState<'dried' | 'fresh'>('dried');
   const [weight, setWeight] = useState(2);
   const [result, setResult] = useState<InfusedOilRatioResult | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -819,7 +818,7 @@ function InfusedOilRatio() {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    mutate.mutate({ herb, herb_form: form, herb_weight_oz: weight });
+    mutate.mutate({ herb, herb_form: 'dried', herb_weight_oz: weight });
   };
 
   return (
@@ -828,20 +827,13 @@ function InfusedOilRatio() {
         <Sun size={16} /> Infused Oil Ratio
       </h3>
       <p className="text-xs text-slate-400 mb-4">
-        Dried herb: 1 oz herb to 5 fl oz oil. For skin use such as salves.
+        Dried herb only: 1 oz herb to 5 fl oz oil. For skin use such as salves. Not for eating or canning (botulism risk with fresh herbs).
       </p>
       <form onSubmit={handleSubmit} className="space-y-3">
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <label className={labelClass} htmlFor="infused-herb">
             Herb
             <input id="infused-herb" className={inputClass} value={herb} onChange={(e) => setHerb(e.target.value)} placeholder="Rosemary" required />
-          </label>
-          <label className={labelClass} htmlFor="infused-form">
-            Form
-            <select id="infused-form" className={selectClass} value={form} onChange={(e) => setForm(e.target.value as 'dried' | 'fresh')}>
-              <option value="dried">Dried</option>
-              <option value="fresh">Fresh</option>
-            </select>
           </label>
           <label className={labelClass} htmlFor="infused-weight">
             Herb weight (oz)
@@ -860,14 +852,14 @@ function InfusedOilRatio() {
       {result && (
         <div className="mt-4 rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3">
           <div className="flex flex-wrap items-center gap-2 mb-2">
-            <span className="font-semibold text-white">{result.herb} ({result.herb_form})</span>
+            <span className="font-semibold text-white">{result.herb} (dried)</span>
             <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300">{result.note}</span>
           </div>
           <div className="text-lg font-bold text-white">
             Oil: <span className="text-emerald-300">{result.oil_fl_oz} fl oz</span>
           </div>
           <div className="mt-2 flex flex-wrap gap-2">
-            <button type="button" onClick={() => copyToClipboard(`${result.herb} (${result.herb_form}): ${result.herb_weight_oz} oz herb + ${result.oil_fl_oz} fl oz oil (${result.note})`)} className="text-xs px-2 py-1 bg-white/5 border border-white/10 rounded hover:bg-white/10">
+            <button type="button" onClick={() => copyToClipboard(`${result.herb} (dried): ${result.herb_weight_oz} oz herb + ${result.oil_fl_oz} fl oz oil (${result.note})`)} className="text-xs px-2 py-1 bg-white/5 border border-white/10 rounded hover:bg-white/10">
               <Copy size={12} className="inline" /> Copy
             </button>
           </div>
@@ -1016,7 +1008,7 @@ function BrineCalculator() {
   const [vegetable, setVegetable] = useState('cabbage');
   const [waterWeight, setWaterWeight] = useState(1000);
   const [vegWeight, setVegWeight] = useState(2270); // 5 lb cabbage for sauerkraut
-  const [strength, setStrength] = useState<'sauerkraut' | 'brined_vegetables'>('sauerkraut');
+  const [strength, setStrength] = useState<'sauerkraut' | 'dill_pickles'>('sauerkraut');
   const [result, setResult] = useState<BrineCalculatorResult | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -1038,7 +1030,7 @@ function BrineCalculator() {
       vegetable,
       water_weight_g: waterWeight,
       brine_strength: strength,
-      vegetable_weight_g: strength === 'sauerkraut' ? vegWeight : 0,
+      vegetable_weight_g: vegWeight,
     });
   };
 
@@ -1048,7 +1040,7 @@ function BrineCalculator() {
         <Waves size={16} /> Lacto-Fermentation Brine Calculator
       </h3>
       <p className="text-xs text-slate-400 mb-4">
-        Sauerkraut: 2.25–2.5% of CABBAGE weight (NCHFP: 3 tbsp canning salt per 5 lb). Brined vegetables: 5% of WATER weight. Use canning or pickling salt.
+        Sauerkraut: 2.25–2.5% of CABBAGE weight (NCHFP: 3 tbsp canning salt per 5 lb). Dill pickles: per 4 lb cucumbers, 1/2 cup salt, 1/4 cup vinegar (5%), 8 cups water (NCHFP). Use canning or pickling salt.
       </p>
       <form onSubmit={handleSubmit} className="space-y-3">
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -1062,18 +1054,16 @@ function BrineCalculator() {
           </label>
           <label className={labelClass} htmlFor="brine-strength">
             Method
-            <select id="brine-strength" className={selectClass} value={strength} onChange={(e) => setStrength(e.target.value as 'sauerkraut' | 'brined_vegetables')}>
+            <select id="brine-strength" className={selectClass} value={strength} onChange={(e) => setStrength(e.target.value as 'sauerkraut' | 'dill_pickles')}>
               <option value="sauerkraut">Sauerkraut (cabbage weight)</option>
-              <option value="brined_vegetables">Brined vegetables (water weight)</option>
+              <option value="dill_pickles">Dill pickles (cucumber weight)</option>
             </select>
           </label>
         </div>
-        {strength === 'sauerkraut' && (
-          <label className={labelClass} htmlFor="brine-veg-weight">
-            Cabbage weight (g)
-            <input id="brine-veg-weight" type="number" min="0" step="1" className={inputClass} value={vegWeight} onChange={(e) => setVegWeight(Number(e.target.value))} required />
-          </label>
-        )}
+        <label className={labelClass} htmlFor="brine-veg-weight">
+          {strength === 'sauerkraut' ? 'Cabbage weight (g)' : 'Cucumber weight (g)'}
+          <input id="brine-veg-weight" type="number" min="0" step="1" className={inputClass} value={vegWeight} onChange={(e) => setVegWeight(Number(e.target.value))} required />
+        </label>
         <button type="submit" disabled={mutate.isPending} className={`${buttonClass} !bg-emerald-600 !text-white`}>
           {mutate.isPending ? 'Calculating...' : 'Calculate'}
         </button>
@@ -1088,12 +1078,12 @@ function BrineCalculator() {
           <div className="flex flex-wrap items-center gap-2 mb-2">
             <span className="font-semibold text-white">{result.vegetable}</span>
             <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300">{result.brine_strength}</span>
-            <span className="text-[10px] px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300">{result.method === 'cabbage_weight' ? 'Cabbage weight' : 'Water weight'}</span>
+            <span className="text-[10px] px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300">{result.method === 'cabbage_weight' ? 'Cabbage weight' : 'Dill pickle recipe'}</span>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-sm">
             <div><span className="text-slate-400">Salt:</span> <span className="text-white ml-1">{result.salt_g.toFixed(1)} g ({result.salt_oz.toFixed(2)} oz)</span></div>
             <div><span className="text-slate-400">Water:</span> <span className="text-white ml-1">{result.water_weight_g.toFixed(0)} g</span></div>
-            {result.vegetable_weight_g != null && <div><span className="text-slate-400">Cabbage:</span> <span className="text-white ml-1">{result.vegetable_weight_g.toFixed(0)} g</span></div>}
+            {result.vegetable_weight_g != null && <div><span className="text-slate-400">{strength === 'sauerkraut' ? 'Cabbage' : 'Cucumbers'}:</span> <span className="text-white ml-1">{result.vegetable_weight_g.toFixed(0)} g</span></div>}
           </div>
           <div className="text-xs text-slate-400 mt-1">
             Source: {result.source}
@@ -1165,10 +1155,14 @@ function DehydrationGuide() {
             <span className="font-semibold text-white">{result.food_type.charAt(0).toUpperCase() + result.food_type.slice(1)}</span>
           </div>
           <div className="text-lg font-bold text-white">
-            Temperature: <span className="text-emerald-300">{result.temp_min_f}–{result.temp_max_f}°F</span>
+            Temperature: <span className="text-emerald-300">
+              {result.temp_min_f != null && result.temp_max_f != null
+                ? `${result.temp_min_f}–${result.temp_max_f}°F`
+                : 'Follow NCHFP page for specific food'}
+            </span>
           </div>
           <div className="text-sm text-slate-300 mt-1">
-            Time: ~{result.time_hours} hours | {result.condition}
+            {result.time_hours != null ? `Time: ~${result.time_hours} hours` : 'Time: follow the NCHFP page for specific food'} | {result.condition}
           </div>
           {result.preheat_step && (
             <div className="mt-2 p-2 rounded-lg border border-amber-500/40 bg-amber-500/10 text-amber-200 text-xs">
@@ -1179,81 +1173,7 @@ function DehydrationGuide() {
             Source: {result.source}
           </div>
           <div className="mt-2 flex flex-wrap gap-2">
-            <button type="button" onClick={() => copyToClipboard(`${result.food_type}: ${result.temp_min_f}-${result.temp_max_f}°F, ~${result.time_hours}h, ${result.condition}${result.preheat_step ? ` | ${result.preheat_step}` : ''} | ${result.source}`)} className="text-xs px-2 py-1 bg-white/5 border border-white/10 rounded hover:bg-white/10">
-              <Copy size={12} className="inline" /> Copy
-            </button>
-          </div>
-        </div>
-      )}
-    </section>
-  );
-}
-
-/* ------------------------------ Root Cellar Guide ------------------------------ */
-
-function RootCellarGuide() {
-  const [crop, setCrop] = useState('potatoes');
-  const [result, setResult] = useState<RootCellarGuideResult | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  const crops = ['potatoes', 'carrots', 'cabbage', 'onions', 'garlic', 'apples'];
-
-  const mutate = useMutation({
-    mutationFn: (body: RootCellarGuideIn) => api.gardenRootCellarGuide(body),
-    onSuccess: (data) => {
-      setResult(data);
-      setError(null);
-    },
-    onError: (err: ApiError) => {
-      setError(err?.response?.data?.detail || 'Failed to calculate');
-      setResult(null);
-    },
-  });
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    mutate.mutate({ crop });
-  };
-
-  return (
-    <section className={cardClass} aria-labelledby="root-cellar-heading">
-      <h3 id="root-cellar-heading" className="text-sm font-semibold text-slate-200 inline-flex items-center gap-2 mb-4">
-        <Snowflake size={16} /> Root Cellar / Curing Conditions
-      </h3>
-      <p className="text-xs text-slate-400 mb-4">
-        Only values with named NCHFP sources are shown.
-      </p>
-      <form onSubmit={handleSubmit} className="space-y-3">
-        <label className={labelClass} htmlFor="root-cellar-crop">
-          Crop
-          <select id="root-cellar-crop" className={selectClass} value={crop} onChange={(e) => setCrop(e.target.value)}>
-            {crops.map((c) => <option key={c} value={c}>{c.charAt(0).toUpperCase() + c.slice(1)}</option>)}
-          </select>
-        </label>
-        <button type="submit" disabled={mutate.isPending} className={`${buttonClass} !bg-emerald-600 !text-white`}>
-          {mutate.isPending ? 'Loading...' : 'Get Conditions'}
-        </button>
-      </form>
-      {error && (
-        <div className="mt-3 rounded-lg border border-rose-500/40 bg-rose-500/10 text-rose-200 p-2 text-xs">
-          <strong>Error:</strong> {error}
-        </div>
-      )}
-      {result && (
-        <div className="mt-4 rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3">
-          <div className="flex flex-wrap items-center gap-2 mb-2">
-            <span className="font-semibold text-white">{result.crop.charAt(0).toUpperCase() + result.crop.slice(1)}</span>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-sm">
-            <div><span className="text-slate-400">Temperature:</span> <span className="text-white ml-1">{result.temp_min_f}–{result.temp_max_f}°F</span></div>
-            <div><span className="text-slate-400">Humidity:</span> <span className="text-white ml-1">{result.humidity_min_pct}–{result.humidity_max_pct}%</span></div>
-            <div><span className="text-slate-400">Storage:</span> <span className="text-white ml-1">{result.storage_days} days</span></div>
-          </div>
-          <div className="text-xs text-slate-400 mt-1">
-            Source: {result.source}
-          </div>
-          <div className="mt-2 flex flex-wrap gap-2">
-            <button type="button" onClick={() => copyToClipboard(`${result.crop}: ${result.temp_min_f}-${result.temp_max_f}°F, ${result.humidity_min_pct}-${result.humidity_max_pct}% humidity, up to ${result.storage_days} days | ${result.source}`)} className="text-xs px-2 py-1 bg-white/5 border border-white/10 rounded hover:bg-white/10">
+            <button type="button" onClick={() => copyToClipboard(`${result.food_type}: ${result.temp_min_f != null && result.temp_max_f != null ? `${result.temp_min_f}-${result.temp_max_f}°F` : 'temp: follow page'}, ${result.time_hours != null ? `~${result.time_hours}h` : 'time: follow page'}, ${result.condition}${result.preheat_step ? ` | ${result.preheat_step}` : ''} | ${result.source}`)} className="text-xs px-2 py-1 bg-white/5 border border-white/10 rounded hover:bg-white/10">
               <Copy size={12} className="inline" /> Copy
             </button>
           </div>
@@ -1411,7 +1331,6 @@ export function PreservationToolsPanel({ onAddSupplies }: { onAddSupplies: (item
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           <BrineCalculator />
           <DehydrationGuide />
-          <RootCellarGuide />
         </div>
       </div>
 

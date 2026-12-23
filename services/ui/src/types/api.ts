@@ -6946,12 +6946,12 @@ export interface CanningRuleOfThumbIn {
 export interface CanningRuleOfThumbResult {
   method: string;
   food: string;
-  jar_size: string;
+  jar_size: string | null;
   altitude_ft: number;
   altitude_band: string;
   base_processing_min: number;
   adjusted_processing_min: number;
-  headspace_inches: number;
+  headspace_inches: number | null;
   source: string;
   rule_of_thumb: boolean;
   rule_of_thumb_note: string;
@@ -7052,7 +7052,7 @@ export interface GlyceriteRatioResult {
 
 export interface InfusedOilRatioIn {
   herb: string;
-  herb_form: 'dried' | 'fresh';
+  herb_form: 'dried';
   herb_weight_oz: number;
 }
 
@@ -7090,7 +7090,7 @@ export interface MacerationCountdownResult {
 export interface BrineCalculatorIn {
   vegetable: string;
   water_weight_g: number;
-  brine_strength?: 'sauerkraut' | 'brined_vegetables';
+  brine_strength?: 'sauerkraut' | 'dill_pickles';
   vegetable_weight_g?: number;
 }
 
@@ -7112,25 +7112,11 @@ export interface DehydrationGuideIn {
 
 export interface DehydrationGuideResult {
   food_type: string;
-  temp_min_f: number;
-  temp_max_f: number;
-  time_hours: number;
-  condition: string;
-  preheat_step?: string;
-  source: string;
-}
-
-export interface RootCellarGuideIn {
-  crop: string;
-}
-
-export interface RootCellarGuideResult {
-  crop: string;
   temp_min_f: number | null;
   temp_max_f: number | null;
-  humidity_min_pct: number | null;
-  humidity_max_pct: number | null;
-  storage_days: number | null;
+  time_hours: number | null;
+  condition: string;
+  preheat_step?: string;
   source: string;
 }
 

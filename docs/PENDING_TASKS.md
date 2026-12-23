@@ -475,8 +475,7 @@ Full design in [`docs/PLANT_CARE.md`](PLANT_CARE.md) (section 4.I & Phase 9 road
   checklist synced to Jarvis timers & 24h seal-check reminders, tincture /
   oxymel / glycerite / infused-oil / salve ratio calculators + maceration
   shake/strain countdowns, lacto-fermentation brine % calculator, dehydration
-  temp/conditioning & root-cellar curing guides, and supplies/tools export to
-  Shopping List. Owner: garden + gateway + execution + ui.
+  temperature/conditioning guide, and supplies/tools export to Shopping List. Owner: garden + gateway + execution + ui.
 
 ## P2 — platform & fun
 
