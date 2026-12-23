@@ -127,12 +127,12 @@ desktop sizes with the system font enlarged and with reduced motion on:
   it. The chosen reading theme fills the reading area instead of a grey box
   on a dark page, the line length is kept comfortable, and a thin progress
   line tracks the chapter. Tapping a verse brings up one small bar of
-  actions near it — highlight colours, note, share, memorise, listen — and
+  actions near it (highlight colours, note, share, memorise, listen), and
   the chapters turn by swipe as well as by button.
 - **Today.** The verse of the day is the hero: its text large, one Read
   action, and at most one streak message at a time. The old stacked
   "welcome back", milestone and grace-day cards could contradict each other
-  ("3 day streak" beside "Starting again..."); now only the true one shows —
+  ("3 day streak" beside "Starting again..."); now only the true one shows:
   welcome back when the streak is truly paused, the milestone card on a
   milestone day, the grace-day offer when a streak is at risk and not a
   milestone day. Press-and-hold (or right-click) on the verse still opens
@@ -142,7 +142,7 @@ desktop sizes with the system font enlarged and with reduced motion on:
 - **Memorize.** With nothing due, the tab offers something to do now
   (practise early, or add a verse) instead of a disabled button, and the
   memory-sets list has a real empty state that says what to do next.
-- **Studies.** Study books get covers, progress and a Continue action. A
+- **Studies.** Study books get covers and an Open action. A
   link that names a book (with or without a section and a paragraph
   anchor) opens the book itself, not just the list.
 - **Progress.** Leads with a calendar of days read and one encouraging

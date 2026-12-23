@@ -105,6 +105,11 @@ deployment and orchestrator pilot evaluation/expansion (slice 4 follow-up).
 The goal: Curator takes work from request to live without a person, asks only
 when a real decision is needed, and gets better from what it missed.
 
+- **One session per job** (first in line, requested 2026-12-23): when a model runs
+  out or fails, the next one goes on in the same session. A session that is too
+  long is compacted, not replaced. A new session is the last resort; it can read
+  the earlier ones and is reminded to, not only once. Every change of model is
+  counted as kept, compacted or new, with the aim of keeping well over 95 %.
 - **Work done tally** (being built, requested 2026-12-23): features finished and
   work done by hour, day and week. Done means: a finished feature counts once,
   however many rounds it took; sent-back work is shown as sent back; commits,
