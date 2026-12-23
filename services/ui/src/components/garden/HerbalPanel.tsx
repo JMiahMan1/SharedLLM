@@ -13,36 +13,10 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'react-hot-toast';
 import { api } from '../../services/api';
 import { invalidateGarden } from '../../lib/gardenInvalidate';
-import type { HerbalBatch, HerbalBatchIn, HerbalBatchPatch } from '../../types/api';
+import type {
+  HerbalBatch, HerbalBatchIn, HerbalBatchPatch, HerbalCatalogHerb, HerbalPreparation,
+} from '../../types/api';
 import { herbIllustrations, DefaultHerbIllustration } from '../../lib/herbIllustrations';
-
-interface HerbCatalogEntry {
-  key: string;
-  common_name: string;
-  scientific_name: string;
-  plant_part: string;
-  harvest_window?: {
-    peak_start_mmdd: string;
-    peak_end_mmdd: string;
-    description: string;
-  };
-  preparations?: HerbPreparation[];
-}
-
-interface HerbPreparation {
-  method: string;
-  label: string;
-  steps: string[];
-  traditional_uses: string;
-  safety: {
-    level: string;
-    notes: string;
-    contraindications: string;
-    source: string;
-  };
-  shelf_life_days: number;
-  storage: string;
-}
 
 interface UndoState {
   batchId: string;
@@ -111,12 +85,12 @@ function formatDateRangeHuman(startMmdd: string, endMmdd: string): string {
   return `${startStr} to ${endStr}`;
 }
 
-/** Format days left for humans: "Ready now", "23 days left" */
-function formatDaysLeftHuman(days: number | null | undefined): string {
+/** When the peak begins, for humans: "Ready now", "In 23 days" */
+function formatPeakIn(days: number | null | undefined): string {
   if (days === null || days === undefined) return '';
   if (days <= 0) return 'Ready now';
-  if (days === 1) return '1 day left';
-  return `${days} days left`;
+  if (days === 1) return 'Tomorrow';
+  return `In ${days} days`;
 }
 
 export function HerbalPanel({ canEdit }: { canEdit: boolean }) {
@@ -124,7 +98,7 @@ export function HerbalPanel({ canEdit }: { canEdit: boolean }) {
   // The herb the user picked, if any. The right column falls back to the first
   // ready herb so a desktop never opens onto an empty "select an herb" box;
   // closing the panel keeps it closed until something is picked again.
-  const [pickedHerb, setPickedHerb] = useState<HerbCatalogEntry | null>(null);
+  const [pickedHerb, setPickedHerb] = useState<HerbalCatalogHerb | null>(null);
   const [autoClosed, setAutoClosed] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [showMakeBatch, setShowMakeBatch] = useState<string | null>(null);
@@ -286,14 +260,8 @@ export function HerbalPanel({ canEdit }: { canEdit: boolean }) {
   // Filter herbs by search query
   const catalog = catalogQuery.data;
   const allHerbs = catalog?.herbs || {};
-  const seedSuggestions = (seedSuggestionsQuery.data || []) as Array<{
-    key: string; common_name: string; why: string; difficulty?: string; sowing_notes?: string;
-    container_friendly?: boolean; perennial?: boolean;
-  }>;
-  const remedySuggestions = (remediesQuery.data || []) as Array<{
-    herb_key: string; common_name: string; preparation: string; label: string; traditional_uses: string;
-    source?: string;
-  }>;
+  const seedSuggestions = seedSuggestionsQuery.data || [];
+  const remedySuggestions = remediesQuery.data || [];
   const seedByKey = new Map(seedSuggestions.map((s) => [s.key, s]));
   const remediesByHerb = new Map<string, typeof remedySuggestions>();
   for (const r of remedySuggestions) {
@@ -491,8 +459,8 @@ function HarvestSection({
     days_to_peak: number | null;
     status: string;
   }>;
-  allHerbs: Record<string, HerbCatalogEntry>;
-  onSelectHerb: (herb: HerbCatalogEntry) => void;
+  allHerbs: Record<string, HerbalCatalogHerb>;
+  onSelectHerb: (herb: HerbalCatalogHerb) => void;
 }) {
   return (
     <section aria-labelledby="ready-heading" className="space-y-4">
@@ -558,7 +526,7 @@ function HarvestSection({
                   {window.days_to_peak !== null && window.days_to_peak !== undefined && (
                     <div className="flex justify-end gap-2">
                       <span className="text-white font-medium">
-                        {formatDaysLeftHuman(window.days_to_peak)}
+                        {formatPeakIn(window.days_to_peak)}
                       </span>
                     </div>
                   )}
@@ -667,9 +635,9 @@ function LearnSection({
   catalogQuery,
   onSelectHerb,
 }: {
-  filteredHerbs: HerbCatalogEntry[];
+  filteredHerbs: HerbalCatalogHerb[];
   catalogQuery: ReturnType<typeof useQuery>;
-  onSelectHerb: (herb: HerbCatalogEntry) => void;
+  onSelectHerb: (herb: HerbalCatalogHerb) => void;
 }) {
   return (
     <section aria-labelledby="learn-heading" className="space-y-4">
@@ -687,7 +655,7 @@ function LearnSection({
         </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          {filteredHerbs.map((herb: HerbCatalogEntry) => (
+          {filteredHerbs.map((herb: HerbalCatalogHerb) => (
             <HerbGuideCard
               key={herb.key}
               herb={herb}
@@ -918,7 +886,7 @@ function HerbGuideCard({
   herb,
   onClick,
 }: {
-  herb: HerbCatalogEntry;
+  herb: HerbalCatalogHerb;
   onClick: () => void;
 }) {
   const Illustration = (herb.key && herbIllustrations[herb.key]) || DefaultHerbIllustration;
@@ -960,7 +928,7 @@ function HerbDetailPanel({
   seedSuggestion,
   remedies,
 }: {
-  herb: HerbCatalogEntry;
+  herb: HerbalCatalogHerb;
   onClose: () => void;
   reducedMotion: boolean;
   seedSuggestion?: { key: string; common_name: string; why: string; difficulty?: string; sowing_notes?: string; container_friendly?: boolean; perennial?: boolean };
@@ -1012,7 +980,7 @@ function HerbDetailPanel({
         )}
         <h4 className="text-base font-semibold text-slate-300 mb-3">Traditional Preparations</h4>
         <div className="space-y-4">
-          {herb.preparations?.map((prep: HerbPreparation, idx: number) => (
+          {herb.preparations?.map((prep: HerbalPreparation, idx: number) => (
             <div key={idx} className="p-4 bg-white/5 border border-white/10 rounded-lg">
               <div className="flex items-center justify-between mb-3">
                 <h5 className="font-medium text-white text-base capitalize">{prep.label || prep.method.replace('_', ' ')}</h5>
@@ -1108,7 +1076,7 @@ function HerbDetailModal({
   seedSuggestion,
   remedies,
 }: {
-  herb: HerbCatalogEntry;
+  herb: HerbalCatalogHerb;
   onClose: () => void;
   reducedMotion: boolean;
   seedSuggestion?: { key: string; common_name: string; why: string; difficulty?: string; sowing_notes?: string; container_friendly?: boolean; perennial?: boolean };
@@ -1161,7 +1129,7 @@ function HerbDetailModal({
           )}
           <h4 className="text-base font-semibold text-slate-300 mb-3">Traditional Preparations</h4>
           <div className="space-y-4">
-            {herb.preparations?.map((prep: HerbPreparation, idx: number) => (
+            {herb.preparations?.map((prep: HerbalPreparation, idx: number) => (
               <div key={idx} className="p-4 bg-white/5 border border-white/10 rounded-lg">
                 <div className="flex items-center justify-between mb-3">
                   <h5 className="font-medium text-white text-base capitalize">{prep.label || prep.method.replace('_', ' ')}</h5>
@@ -1260,7 +1228,7 @@ function HerbPicture({ herbKey }: { herbKey: string }) {
 }
 
 /** The note as its own sentence, then who should ask a doctor first. */
-function SafetyText({ safety }: { safety: HerbPreparation['safety'] | undefined }) {
+function SafetyText({ safety }: { safety: HerbalPreparation['safety'] | undefined }) {
   const note = safety?.notes?.trim();
   const caution = safety?.contraindications?.trim();
   const hasCaution = !!caution && !/^none\b/i.test(caution);
@@ -1294,7 +1262,7 @@ function AddHerbalBatchModal({
   preselectedHerbKey?: string | null;
   onHerbSelected?: () => void;
   reducedMotion: boolean;
-  allHerbs: Record<string, HerbCatalogEntry>;
+  allHerbs: Record<string, HerbalCatalogHerb>;
 }) {
   const preselectedHerb = preselectedHerbKey ? allHerbs[preselectedHerbKey] : undefined;
   const defaultPrep = preselectedHerb?.preparations?.[0];
@@ -1437,7 +1405,7 @@ function EditHerbalBatchModal({
   onSubmit: (body: HerbalBatchPatch) => Promise<void>;
   isPending: boolean;
   reducedMotion: boolean;
-  allHerbs: Record<string, HerbCatalogEntry>;
+  allHerbs: Record<string, HerbalCatalogHerb>;
 }) {
   const methods = ['tea', 'tincture', 'syrup', 'infused_oil', 'salve', 'oxymel', 'glycerite', 'dried'];
   const [label, setLabel] = useState(batch.label);
