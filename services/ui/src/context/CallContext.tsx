@@ -1996,6 +1996,7 @@ function CallOverlay({
           <div
             className="absolute inset-0 z-0 overflow-hidden bg-slate-900 lg:static lg:z-auto lg:mb-3 lg:rounded-2xl lg:border lg:aspect-video lg:min-h-[12rem]"
             data-testid="call-main-stage"
+            onClick={handleStageTap}
           >
             {pipSwapped ? (
               cameraOn && localStream ? (
