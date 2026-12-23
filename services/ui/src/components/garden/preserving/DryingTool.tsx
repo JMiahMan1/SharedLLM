@@ -53,7 +53,7 @@ export function DryingTool({ onBack }: { onBack: () => void }) {
         <h2 id="drying-heading" tabIndex={-1} className="text-lg font-semibold text-white inline-flex items-center gap-2">
           <Flame size={20} /> Drying
         </h2>
-        <button type="button" onClick={onBack} className={`${buttonClass} min-h-11 min-w-11 p-0`} aria-label="Back to preservation tools">
+        <button type="button" onClick={onBack} className={`${buttonClass} min-w-11 p-0`} aria-label="Back to preservation tools">
           <ArrowLeft size={18} />
         </button>
       </div>

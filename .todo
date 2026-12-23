@@ -1,0 +1,30 @@
+# Job 8cddf1efb5724f2d - Preserving tools: a screen people enjoy
+
+## Status: Resuming from stall at commit af0c918a8
+
+### Remaining items from brief:
+
+**P1 - Point 11: 44px minimum height controls**
+- Selects currently "now 42px" - need at least 44px
+- Copy buttons currently "now 26px" - need at least 44px
+- Change min-h-11 to min-h-14 in all preserving tool inputClass and buttonClass
+
+**P2 - Point 9: Plain words only UI**
+- Remove technical terms from screen: "BW", "high-acid-kind", "NOT in the table", 
+  "No interpolation", "tabulated", snake_case values
+- Safety warnings stay, short and calm, next to what they are about
+
+**P3 - Point 13: Playwright tests**
+- Run preservation tab tests with every tool
+- Verify screenshots on phone (390px), tablet (820px), desktop (1440px)
+
+**P4 - Finish section verification**
+- Run: tsc -b, eslint, ruff
+- Run: scripts/gen_docs_toc.py, ./doc_validator.sh
+- Run: tests/unit/test_preservation_tools.py, tests/unit/test_docs_toc.py
+
+### Done so far:
+- ✅ Point 7: PreservationToolsPanel with 5 cards and "What are you preserving today?"
+- ✅ Point 8: Hero answer with debounced updates, no Calculate button
+- ✅ Point 10: Altitude and units storage via usePreservationAltitude and usePreservationUnits
+- ✅ Point 12: File split into one file per tool with shared hooks
