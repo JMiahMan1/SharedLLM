@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { Activity, BatteryMedium, Footprints, X } from 'lucide-react';
@@ -292,7 +293,8 @@ export function DeviceDetailSheet({ device, onClose }: DeviceDetailSheetProps) {
     return () => document.removeEventListener('keydown', onKey);
   }, [onClose]);
 
-  return (
+  // On the page's body: inside a glass card, "fixed" would mean the card, not the screen.
+  return createPortal(
     <div
       className="fixed inset-0 z-50 flex items-end sm:items-center sm:justify-center"
       role="dialog"
@@ -416,6 +418,7 @@ export function DeviceDetailSheet({ device, onClose }: DeviceDetailSheetProps) {
           </Link>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
