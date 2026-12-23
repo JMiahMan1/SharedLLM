@@ -225,6 +225,9 @@ and its exact home spot**:
 1. **Ripening & harvest forecast:** uses `planted_date + days_to_maturity` (refined with Growing
    Degree Days from Open-Meteo weather data) to show a rolling 2-4 week **"Coming Ready Soon"**
    timeline alongside matching family recipes.
+
+   > **See also:** [Food Preservation Guide](PRESERVING.md) for detailed USDA/NCHFP tables, calculator reference, and safety notes.
+
 2. **Food Preservation Advisor:**
    - Recommends preservation methods for everything planted: **Water-bath canning**, **Pressure
      canning**, **Freezing** (with blanching times), **Dehydrating**, **Fermenting**,
@@ -442,6 +445,9 @@ year-over-year learning**:
    - **Seed-Plan Feedback:** suggests culinary/medicinal herbs to grow next season based on the
      teas, remedies, and preservation staples the family uses most.
 8. **Interactive Canning, Tincture & Long-Term Storage Tools (`services/garden/preservation_tools.py`):**
+   shipped on 2026-12-23 as the **Preserve** tab; [PRESERVING.md](PRESERVING.md) says what it does today.
+   Logging into the Put-Up Pantry, batch sizes, shelf-life dates, the blanching timer and the root-cellar
+   curing tracker (garlic, onions, winter squash, potatoes) are still to come.
    - **Canning Calculators & Guided Step Runner:**
      - **Altitude Adjustment Calculator** (auto-computes extra water-bath minutes or dial/weighted
        pressure PSI from household elevation).
@@ -459,13 +465,13 @@ year-over-year learning**:
      - Tracks active maceration jars with gentle shake reminders and a *"Ready to strain &
        bottle"* alert that logs finished amber dropper bottles into `herbal_batches` / Put-Up
        Pantry with shelf-life dates.
-   - **Dehydrating, Fermentation Brine & Root-Cellar Curing Tools:**
-     - **Lacto-fermentation brine % calculator** (exact grams of non-iodized salt for 2%-5% brine
-       by weight), **dehydration temp/time guide** (low temp for delicate herbs to preserve
-       essential oils + jar conditioning check), **freezing blanching timer**, **root-cellar
-       curing tracker** (garlic, onions, winter squash, potatoes), and one-tap **Supplies &
-       Tools -> Shopping List** export (jars, new lids, jar lifter, citric acid, amber dropper
-       bottles, cheesecloth, beeswax, carrier oils, pickling salt, mylar/oxygen absorbers).
+   - **Dehydrating & Fermentation Brine Tools:**
+     - **Lacto-fermentation brine calculator** (salt by cabbage weight, or by water weight for
+       brined vegetables), **dehydration temperature/time guide** (low temp for delicate herbs to
+       preserve essential oils + jar conditioning check), **freezing blanching timer**, and
+       one-tap **Supplies & Tools -> Shopping List** export (jars, new lids, jar lifter, citric
+       acid, amber dropper bottles, cheesecloth, beeswax, carrier oils, pickling salt, mylar/
+       oxygen absorbers).
 
 ## 4.9. Herb Tracker & Traditional Herbal Remedy Guide API
 

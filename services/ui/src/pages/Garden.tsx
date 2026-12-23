@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
   Plus, Sun, Droplets, Leaf, X, ChevronRight,
   ShieldAlert, RotateCw, Flower, User, Zap, Settings, Search,
-  Scissors, ShoppingCart, HeartPulse,
+  Scissors, ShoppingCart, HeartPulse, ChefHat,
 } from 'lucide-react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'react-hot-toast';
@@ -19,6 +19,7 @@ import {
 } from '../components/garden/PlannerPanels';
 import { PantryTab } from '../components/garden/PantryPanels';
 import { HerbalPanel } from '../components/garden/HerbalPanel';
+import { PreservationToolsPanel } from '../components/garden/preserving/PreservationToolsPanel';
 import { invalidateGarden } from '../lib/gardenInvalidate';
 import { PhotoInput, PhotoJournalPanel, PlantDoctorModal } from '../components/garden/PhotoJournalPanel';
 import { HomeHubBindingPanel } from '../components/garden/HomeHubBindingPanel';
@@ -33,7 +34,7 @@ export default function Garden() {
   const isParent = Boolean(user?.is_admin || user?.family_role === 'mother' || user?.family_role === 'father');
   // Adults and admins log and edit pantry batches; everyone may take one out.
   const isAdult = Boolean(user?.is_admin || ['mother', 'father', 'adult_child'].includes(user?.family_role ?? ''));
-  const [tab, setTab] = useState<'today' | 'plants' | 'planner' | 'pantry' | 'herbal'>('today');
+  const [tab, setTab] = useState<'today' | 'plants' | 'planner' | 'pantry' | 'preserve' | 'herbal'>('today');
   const [mineOnly, setMineOnly] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [digestOpen, setDigestOpen] = useState(false);
@@ -120,7 +121,7 @@ export default function Garden() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {tab !== 'planner' && tab !== 'pantry' && tab !== 'herbal' && (
+          {tab !== 'planner' && tab !== 'pantry' && tab !== 'preserve' && tab !== 'herbal' && (
             <div className="inline-flex items-center border border-white/10 rounded-lg overflow-hidden">
               <button
                 type="button"
@@ -146,7 +147,7 @@ export default function Garden() {
               </button>
             </div>
           )}
-          {isAdult && tab !== 'herbal' && (
+          {isAdult && tab !== 'preserve' && tab !== 'herbal' && (
             <button
               type="button"
               onClick={() => setAddOpen(true)}
@@ -158,7 +159,7 @@ export default function Garden() {
               <span className="sr-only">Add plant</span>
             </button>
           )}
-          {isParent && tab !== 'herbal' && (
+          {isParent && tab !== 'preserve' && tab !== 'herbal' && (
             <button
               type="button"
               onClick={() => setDigestOpen(true)}
@@ -172,14 +173,14 @@ export default function Garden() {
         </div>
       </div>
 
-      {/* Row 2: Tab list - 5 tabs, no overflow, single label each */}
+      {/* Row 2: Tab list - 6 tabs, no overflow, single label each */}
       <div className="flex gap-1" role="tablist" aria-label="Garden sections">
         <button
           type="button"
           role="tab"
           aria-selected={tab === 'today'}
           onClick={() => setTab('today')}
-          className={`flex flex-1 min-w-0 flex-col items-center gap-1 px-1 py-2 min-h-[60px] rounded-lg text-[11px] sm:text-xs font-medium transition-all ${
+          className={`flex flex-1 min-w-0 flex-col items-center gap-1 px-0.5 py-2 min-h-[60px] rounded-lg text-[11px] sm:text-xs font-medium transition-all ${
             tab === 'today'
               ? 'bg-purple-600 text-white shadow-lg shadow-purple-500/20'
               : 'bg-white/5 text-slate-300 hover:bg-white/10'
@@ -193,7 +194,7 @@ export default function Garden() {
           role="tab"
           aria-selected={tab === 'plants'}
           onClick={() => setTab('plants')}
-          className={`flex flex-1 min-w-0 flex-col items-center gap-1 px-1 py-2 min-h-[60px] rounded-lg text-[11px] sm:text-xs font-medium transition-all ${
+          className={`flex flex-1 min-w-0 flex-col items-center gap-1 px-0.5 py-2 min-h-[60px] rounded-lg text-[11px] sm:text-xs font-medium transition-all ${
             tab === 'plants'
               ? 'bg-purple-600 text-white shadow-lg shadow-purple-500/20'
               : 'bg-white/5 text-slate-300 hover:bg-white/10'
@@ -207,7 +208,7 @@ export default function Garden() {
           role="tab"
           aria-selected={tab === 'planner'}
           onClick={() => setTab('planner')}
-          className={`flex flex-1 min-w-0 flex-col items-center gap-1 px-1 py-2 min-h-[60px] rounded-lg text-[11px] sm:text-xs font-medium transition-all ${
+          className={`flex flex-1 min-w-0 flex-col items-center gap-1 px-0.5 py-2 min-h-[60px] rounded-lg text-[11px] sm:text-xs font-medium transition-all ${
             tab === 'planner'
               ? 'bg-purple-600 text-white shadow-lg shadow-purple-500/20'
               : 'bg-white/5 text-slate-300 hover:bg-white/10'
@@ -221,7 +222,7 @@ export default function Garden() {
           role="tab"
           aria-selected={tab === 'pantry'}
           onClick={() => setTab('pantry')}
-          className={`flex flex-1 min-w-0 flex-col items-center gap-1 px-1 py-2 min-h-[60px] rounded-lg text-[11px] sm:text-xs font-medium transition-all ${
+          className={`flex flex-1 min-w-0 flex-col items-center gap-1 px-0.5 py-2 min-h-[60px] rounded-lg text-[11px] sm:text-xs font-medium transition-all ${
             tab === 'pantry'
               ? 'bg-purple-600 text-white shadow-lg shadow-purple-500/20'
               : 'bg-white/5 text-slate-300 hover:bg-white/10'
@@ -233,9 +234,23 @@ export default function Garden() {
         <button
           type="button"
           role="tab"
+          aria-selected={tab === 'preserve'}
+          onClick={() => setTab('preserve')}
+          className={`flex flex-1 min-w-0 flex-col items-center gap-1 px-0.5 py-2 min-h-[60px] rounded-lg text-[11px] sm:text-xs font-medium transition-all ${
+            tab === 'preserve'
+              ? 'bg-purple-600 text-white shadow-lg shadow-purple-500/20'
+              : 'bg-white/5 text-slate-300 hover:bg-white/10'
+          }`}
+        >
+          <ChefHat size={20} />
+          <span>Preserve</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
           aria-selected={tab === 'herbal'}
           onClick={() => setTab('herbal')}
-          className={`flex flex-1 min-w-0 flex-col items-center gap-1 px-1 py-2 min-h-[60px] rounded-lg text-[11px] sm:text-xs font-medium transition-all ${
+          className={`flex flex-1 min-w-0 flex-col items-center gap-1 px-0.5 py-2 min-h-[60px] rounded-lg text-[11px] sm:text-xs font-medium transition-all ${
             tab === 'herbal'
               ? 'bg-purple-600 text-white shadow-lg shadow-purple-500/20'
               : 'bg-white/5 text-slate-300 hover:bg-white/10'
@@ -260,6 +275,8 @@ export default function Garden() {
           <PlantsTab plants={plants} locations={locations} mineOnly={mineOnly} currentUser={user?.username ?? ''} />
         ) : tab === 'planner' ? (
           <PlannerTab locations={locations} canEdit={isParent} />
+        ) : tab === 'preserve' ? (
+          <PreservationToolsPanel onAddSupplies={setPantrySupplies} />
         ) : tab === 'pantry' ? (
           <PantryTab
             canEdit={isAdult}

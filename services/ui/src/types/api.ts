@@ -6266,6 +6266,7 @@ export interface GardenProfile {
   family_size_override?: number | null;
   family_size_source?: 'override' | 'identity' | 'unavailable';
   family_size_detail?: string;
+  altitude_ft?: number | null;
   hardiness_zone: string | null;
   zone_source: string;
   last_spring_frost_mmdd: string | null;
@@ -7100,6 +7101,178 @@ export interface GardenTagScan {
 /* ---------- end Photo journal, Plant ID & Plant Doctor (Phase 7) ---------- */
 
 /* ---------- end Harvest forecast, preservation & Put-Up Pantry (Phase 6) ---------- */
+
+/* ---------- Preservation Tools (Phase 9) ---------- */
+
+export interface CanningRuleOfThumbIn {
+  kind: string;
+  sea_level_time_min: number;
+  altitude_ft: number;
+}
+
+export interface CanningRuleOfThumbResult {
+  method: string;
+  food: string;
+  jar_size: string | null;
+  altitude_ft: number;
+  altitude_band: string;
+  base_processing_min: number;
+  adjusted_processing_min: number;
+  headspace_inches: number | null;
+  source: string;
+  rule_of_thumb: boolean;
+  rule_of_thumb_note: string;
+  note: string;
+}
+
+export interface CanningChecklistIn {
+  method: 'water_bath_canning' | 'pressure_canning';
+  food: string;
+  jar_size: 'pint' | 'quart';
+  altitude_ft: number;
+  gauge_type?: 'dial' | 'weighted';
+}
+
+export interface ChecklistStepResult {
+  step_number: number;
+  instruction: string;
+  timer_minutes: number | null;
+  timer_title: string;
+  timer_button: string;
+  reminder_24h: boolean;
+}
+
+export interface CanningChecklistResult {
+  method: string;
+  food: string;
+  jar_size: string;
+  altitude_ft: number;
+  altitude_band: string;
+  processing_min: number;
+  headspace_inches: number;
+  pressure_psi: number | null;
+  gauge_type: string | null;
+  note: string;
+  acid_amount: string;
+  source: string;
+  steps: ChecklistStepResult[];
+}
+
+/** The household's stored altitude, or a suggestion from the weather location. */
+export interface CanningAltitude {
+  altitude_ft: number | null;
+  suggested_ft: number | null;
+}
+
+export interface TinctureRatioIn {
+  herb: string;
+  herb_form: 'dried' | 'fresh';
+  herb_weight_oz: number;
+  alcohol_type?: string;
+}
+
+export interface TinctureRatioResult {
+  herb: string;
+  herb_form: string;
+  herb_weight_oz: number;
+  alcohol_type: string;
+  alcohol_volume_fl_oz: number;
+  ratio_label: string;
+}
+
+export interface OxymelRatioIn {
+  herb: string;
+  honey_fl_oz: number;
+}
+
+export interface OxymelRatioResult {
+  herb: string;
+  honey_fl_oz: number;
+  vinegar_fl_oz: number;
+}
+
+export interface GlyceriteRatioIn {
+  herb: string;
+  herb_form: 'dried' | 'fresh';
+  herb_weight_oz: number;
+}
+
+export interface GlyceriteRatioResult {
+  herb: string;
+  herb_form: string;
+  herb_weight_oz: number;
+  glycerin_fl_oz: number;
+  water_fl_oz: number;
+  glycerin_pct: number;
+}
+
+export interface InfusedOilRatioIn {
+  herb: string;
+  herb_form: 'dried';
+  herb_weight_oz: number;
+}
+
+export interface InfusedOilRatioResult {
+  herb: string;
+  herb_form: string;
+  herb_weight_oz: number;
+  oil_fl_oz: number;
+  note: string;
+}
+
+export interface SalveRatioIn {
+  oil_fl_oz: number;
+}
+
+export interface SalveRatioResult {
+  oil_fl_oz: number;
+  beeswax_oz: number;
+  essential_oils_fl_oz: number;
+}
+
+export interface BrineCalculatorIn {
+  vegetable: string;
+  water_weight_g?: number;
+  brine_strength?: 'sauerkraut' | 'dill_pickles';
+  vegetable_weight_g?: number;
+}
+
+export interface BrineCalculatorResult {
+  vegetable: string;
+  vegetable_weight_g: number | null;
+  water_weight_g: number;
+  brine_strength: string;
+  salt_g: number;
+  salt_oz: number;
+  salt_cups: number | null;
+  salt_tbsp: number | null;
+  vinegar_cups: number | null;
+  water_cups: number;
+  method: string;
+  source: string;
+}
+
+export interface DehydrationGuideIn {
+  food_type: string;
+}
+
+export interface DehydrationGuideResult {
+  food_type: string;
+  temp_min_f: number | null;
+  temp_max_f: number | null;
+  time_min_hours: number | null;
+  time_max_hours: number | null;
+  condition: string;
+  preheat_step?: string;
+  source: string;
+}
+
+export interface PreservationSupplies {
+  categories: { category: string; category_key: string }[];
+  supplies: { supply: string; category: string; id: string }[];
+}
+
+/* ---------- end Preservation Tools (Phase 9) ---------- */
 
 
 /** Something a sign-in reset cannot re-key by itself: a person has to enrol it again. */
