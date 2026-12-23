@@ -6,7 +6,9 @@ flavor preferences, meal-plan frequency, and nutrition goals.
 """
 from __future__ import annotations
 
+import json
 import logging
+from collections.abc import Sequence
 from datetime import UTC, date, datetime
 from typing import Any
 
@@ -15,17 +17,16 @@ from sqlmodel import Session, select
 from services.garden.models import (
     GardenProfile,
     HarvestLog,
-    Location,
     Plant,
     SeedPacket,
     SeedStart,
 )
 from services.garden.planner import (
-    default_frost_dates,
     planting_milestones,
     zone_number,
 )
 from services.garden.plant_seed import PlantSeed
+from services.garden.seed_retailer import compute_viability_estimate
 
 log = logging.getLogger("garden.seed_advisor")
 
@@ -187,14 +188,14 @@ def _is_in_sowing_window(
     return start <= today <= end
 
 
-def get_owned_seed_packets(session: Session) -> list[SeedPacket]:
+def get_owned_seed_packets(session: Session) -> Sequence[SeedPacket]:
     """Get all non-wishlisted seed packets the household owns."""
     return session.exec(
         select(SeedPacket).where(SeedPacket.wishlisted == False)  # noqa: E712
     ).all()
 
 
-def get_active_seed_starts(session: Session) -> list[SeedStart]:
+def get_active_seed_starts(session: Session) -> Sequence[SeedStart]:
     """Get all seed starts that haven't been transplanted or failed."""
     return session.exec(
         select(SeedStart).where(SeedStart.stage.notin_(("transplanted", "failed")))  # type: ignore[attr-defined]
@@ -248,6 +249,12 @@ def get_sow_now_suggestions(
         in_window = _is_in_sowing_window(sow_start, sow_end, today)
 
         if in_window:
+            viability_pct, viability_status = compute_viability_estimate(
+                species_ref=packet.species_ref,
+                lot_year=packet.lot_year,
+                viability_test_pct=packet.viability_test_pct,
+                viability_tested_at=packet.viability_tested_at,
+            )
             suggestions.append({
                 "seed_packet_id": packet.id,
                 "cultivar_name": packet.cultivar_name,
@@ -262,8 +269,8 @@ def get_sow_now_suggestions(
                 "zone_fit_reasons": zone_fit["reasons"],
                 "days_to_maturity": species.get("days_to_maturity"),
                 "packet_seeds_remaining": packet.seeds_remaining,
-                "viability_estimate_pct": packet.viability_estimate_pct,
-                "viability_status": packet.viability_status,
+                "viability_estimate_pct": viability_pct,
+                "viability_status": viability_status,
                 "urgency": "now",
             })
 
@@ -287,9 +294,6 @@ def get_sow_next_suggestions(
         return []
 
     today = date.today()
-    cutoff = today.replace(day=1)  # rough monthly buckets; we'll use days
-    from datetime import timedelta
-    cutoff = today + timedelta(weeks=weeks_ahead)
 
     packets = get_owned_seed_packets(session)
     active_starts = get_active_seed_starts(session)
@@ -324,6 +328,12 @@ def get_sow_next_suggestions(
 
         days_until = (start_date - today).days
         if 0 < days_until <= weeks_ahead * 7:
+            viability_pct, viability_status = compute_viability_estimate(
+                species_ref=packet.species_ref,
+                lot_year=packet.lot_year,
+                viability_test_pct=packet.viability_test_pct,
+                viability_tested_at=packet.viability_tested_at,
+            )
             suggestions.append({
                 "seed_packet_id": packet.id,
                 "cultivar_name": packet.cultivar_name,
@@ -339,6 +349,8 @@ def get_sow_next_suggestions(
                 "zone_fit_reasons": zone_fit["reasons"],
                 "days_to_maturity": species.get("days_to_maturity"),
                 "packet_seeds_remaining": packet.seeds_remaining,
+                "viability_estimate_pct": viability_pct,
+                "viability_status": viability_status,
                 "urgency": "soon",
             })
 
@@ -378,10 +390,9 @@ def get_new_cultivar_recommendations(
                 grown_categories.add(species["category"])
 
     # Get flavor preferences from harvest taste ratings
-    from services.garden.models import HarvestLog
     harvests = session.exec(
         select(HarvestLog)
-        .where(HarvestLog.taste_rating.is_not(None))
+        .where(HarvestLog.taste_rating.is_not(None))  # type: ignore[attr-defined]
         .order_by(HarvestLog.harvested_at.desc())
         .limit(50)
     ).all()
@@ -395,7 +406,6 @@ def get_new_cultivar_recommendations(
                 if species:
                     flavor_json = species.get("flavor_profile_json")
                     if flavor_json:
-                        import json
                         try:
                             flavors = json.loads(flavor_json)
                             if isinstance(flavors, list):
@@ -441,7 +451,6 @@ def get_new_cultivar_recommendations(
                 # Flavor match
                 flavor_json = sp.get("flavor_profile_json")
                 if flavor_json:
-                    import json
                     try:
                         flavors = json.loads(flavor_json)
                         if isinstance(flavors, list):
@@ -572,9 +581,7 @@ def advance_seed_start_stage(session: Session, start_id: str, new_stage: str) ->
     row.stage = new_stage
 
     # Auto-stamp dates based on stage
-    if new_stage == "germinating" and not row.first_sprout_date:
-        row.first_sprout_date = today
-    elif new_stage == "sprouted" and not row.first_sprout_date:
+    if (new_stage == "germinating" and not row.first_sprout_date) or (new_stage == "sprouted" and not row.first_sprout_date):
         row.first_sprout_date = today
     elif new_stage == "potted_up" and not row.potted_up_date:
         row.potted_up_date = today

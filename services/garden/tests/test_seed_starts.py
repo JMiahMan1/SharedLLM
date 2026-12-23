@@ -1,24 +1,19 @@
 """Tests for seed_starts (planted seed/seedling batch tracker) and seed_advisor."""
 from __future__ import annotations
 
-import json
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlmodel import Session, SQLModel, create_engine, select
+from sqlmodel import Session, SQLModel
 
+from scripts.build_plants_seed import build_seed
 from services.config import INTERNAL_SECRET
 from services.garden.main import app
 from services.garden.models import (
     GardenProfile,
-    Location,
     Plant,
-    SeedPacket,
-    SeedStart,
-    utcnow,
 )
-from scripts.build_plants_seed import build_seed
 
 ADMIN_HEADERS = {
     "X-Internal-Secret": INTERNAL_SECRET,
@@ -48,7 +43,6 @@ def db_url(tmp_path):
 def client(tmp_seed_path, db_url, monkeypatch):
     """TestClient with the garden service pointed at temp DB and seed."""
     import services.garden.main as main_module
-    from sqlmodel import SQLModel
 
     main_module.app.state.engine = None
     main_module._SEED = None
@@ -473,6 +467,215 @@ def test_seed_start_promote_to_plant(client):
     assert resp.json()["seeds_remaining"] == 15  # 20 - 5
 
 
+def test_seed_start_promote_idempotent(client):
+    """Calling promote twice on the same seed start returns the same plant (idempotent)."""
+    resp = client.post(
+        "/seed-packets",
+        headers=ADMIN_HEADERS,
+        json={"cultivar_name": "Idempotent Tomato", "species_ref": "tomato_idem", "seeds_remaining": 20},
+    )
+    packet_id = resp.json()["id"]
+
+    resp = client.post(
+        "/locations",
+        headers=ADMIN_HEADERS,
+        json={"name": "Garden Bed", "kind": "raised_bed"},
+    )
+    bed_id = resp.json()["id"]
+
+    resp = client.post(
+        "/seed-starts",
+        headers=ADMIN_HEADERS,
+        json={
+            "seed_packet_id": packet_id,
+            "location_id": bed_id,
+            "sowed_date": (date.today() - timedelta(days=60)).isoformat(),
+            "method": "indoor_tray",
+            "seeds_sown": 5,
+        },
+    )
+    start_id = resp.json()["id"]
+
+    # Advance to transplanted
+    for stage in ["germinating", "sprouted", "true_leaves", "potted_up", "hardening_off", "transplanted"]:
+        client.post(
+            f"/seed-starts/{start_id}/advance-stage",
+            headers=ADMIN_HEADERS,
+            params={"stage": stage},
+        )
+
+    # First promote
+    resp1 = client.post(
+        f"/seed-starts/{start_id}/promote",
+        headers=ADMIN_HEADERS,
+        json={
+            "category": "vegetable",
+            "species_ref": "tomato_idem",
+            "location_id": bed_id,
+            "nickname": "Idempotent #1",
+            "quantity": 3,
+        },
+    )
+    assert resp1.status_code == 201
+    plant1_id = resp1.json()["plant"]["id"]
+
+    # Second promote - should return the same plant
+    resp2 = client.post(
+        f"/seed-starts/{start_id}/promote",
+        headers=ADMIN_HEADERS,
+        json={
+            "category": "vegetable",
+            "species_ref": "tomato_idem",
+            "location_id": bed_id,
+            "nickname": "Idempotent #2",  # Different nickname, should be ignored
+            "quantity": 5,
+        },
+    )
+    assert resp2.status_code == 201
+    plant2_id = resp2.json()["plant"]["id"]
+    assert plant2_id == plant1_id, "Second promote should return the same plant (idempotent)"
+    # Quantity should be from first promote
+    assert resp2.json()["plant"]["quantity"] == 3
+
+
+def test_seed_start_promote_zero_sprouted(client):
+    """Promote with zero sprouted seeds still creates a plant with correct quantity."""
+    resp = client.post(
+        "/seed-packets",
+        headers=ADMIN_HEADERS,
+        json={"cultivar_name": "Zero Sprout Tomato", "species_ref": "tomato_zero", "seeds_remaining": 20},
+    )
+    packet_id = resp.json()["id"]
+
+    resp = client.post(
+        "/locations",
+        headers=ADMIN_HEADERS,
+        json={"name": "Garden Bed", "kind": "raised_bed"},
+    )
+    bed_id = resp.json()["id"]
+
+    # Create seed start with 0 sprouted
+    resp = client.post(
+        "/seed-starts",
+        headers=ADMIN_HEADERS,
+        json={
+            "seed_packet_id": packet_id,
+            "location_id": bed_id,
+            "sowed_date": (date.today() - timedelta(days=60)).isoformat(),
+            "method": "indoor_tray",
+            "seeds_sown": 10,
+            "sprouted_count": 0,
+        },
+    )
+    start_id = resp.json()["id"]
+
+    # Advance to transplanted
+    for stage in ["germinating", "sprouted", "true_leaves", "potted_up", "hardening_off", "transplanted"]:
+        client.post(
+            f"/seed-starts/{start_id}/advance-stage",
+            headers=ADMIN_HEADERS,
+            params={"stage": stage},
+        )
+
+    # Promote with quantity=2
+    resp = client.post(
+        f"/seed-starts/{start_id}/promote",
+        headers=ADMIN_HEADERS,
+        json={
+            "category": "vegetable",
+            "species_ref": "tomato_zero",
+            "location_id": bed_id,
+            "nickname": "Zero Sprout",
+            "quantity": 2,
+        },
+    )
+    assert resp.status_code == 201
+    data = resp.json()
+    assert data["plant"]["quantity"] == 2
+    assert data["seed_start"]["sprouted_count"] == 0
+    assert data["seed_start"]["stage"] == "transplanted"
+
+
+def test_seed_start_promote_after_plant_delete(client):
+    """If the promoted plant was deleted, re-promoting creates a new plant."""
+    resp = client.post(
+        "/seed-packets",
+        headers=ADMIN_HEADERS,
+        json={"cultivar_name": "RePromote Tomato", "species_ref": "tomato_repromote", "seeds_remaining": 20},
+    )
+    packet_id = resp.json()["id"]
+
+    resp = client.post(
+        "/locations",
+        headers=ADMIN_HEADERS,
+        json={"name": "Garden Bed", "kind": "raised_bed"},
+    )
+    bed_id = resp.json()["id"]
+
+    resp = client.post(
+        "/seed-starts",
+        headers=ADMIN_HEADERS,
+        json={
+            "seed_packet_id": packet_id,
+            "location_id": bed_id,
+            "sowed_date": (date.today() - timedelta(days=60)).isoformat(),
+            "method": "indoor_tray",
+            "seeds_sown": 5,
+        },
+    )
+    start_id = resp.json()["id"]
+
+    # Advance to transplanted
+    for stage in ["germinating", "sprouted", "true_leaves", "potted_up", "hardening_off", "transplanted"]:
+        client.post(
+            f"/seed-starts/{start_id}/advance-stage",
+            headers=ADMIN_HEADERS,
+            params={"stage": stage},
+        )
+
+    # First promote
+    resp1 = client.post(
+        f"/seed-starts/{start_id}/promote",
+        headers=ADMIN_HEADERS,
+        json={
+            "category": "vegetable",
+            "species_ref": "tomato_repromote",
+            "location_id": bed_id,
+            "nickname": "RePromote #1",
+            "quantity": 3,
+        },
+    )
+    assert resp1.status_code == 201
+    plant1_id = resp1.json()["plant"]["id"]
+
+    # Delete the plant directly
+    from sqlmodel import Session
+    import services.garden.main as main_module
+    engine = main_module._engine()
+    with Session(engine) as session:
+        plant = session.get(Plant, plant1_id)
+        if plant:
+            session.delete(plant)
+            session.commit()
+
+    # Re-promote - should create a new plant since the old one was deleted
+    resp2 = client.post(
+        f"/seed-starts/{start_id}/promote",
+        headers=ADMIN_HEADERS,
+        json={
+            "category": "vegetable",
+            "species_ref": "tomato_repromote",
+            "location_id": bed_id,
+            "nickname": "RePromote #2",
+            "quantity": 2,
+        },
+    )
+    assert resp2.status_code == 201
+    plant2_id = resp2.json()["plant"]["id"]
+    assert plant2_id != plant1_id, "Should create a new plant after the old one was deleted"
+    assert resp2.json()["plant"]["quantity"] == 2
+
+
 def test_seed_start_delete(client):
     """Delete a seed start."""
     resp = client.post(
@@ -588,8 +791,9 @@ def test_seed_advisor_new_cultivars(client):
 
 def test_seed_advisor_without_zone(client, monkeypatch):
     """Advisor degrades gracefully without zone configured."""
-    import services.garden.main as main_module
     from sqlmodel import Session
+
+    import services.garden.main as main_module
 
     # Clear the profile zone
     engine = main_module._engine()
