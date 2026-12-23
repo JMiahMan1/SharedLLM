@@ -146,7 +146,7 @@ test('Curator review: disapprove asks for reason and confirmation', async ({ pag
   await page.getByRole('button', { name: 'Disapprove', exact: true }).click();
   await expect(page.getByLabel('Reason for disapproving')).toBeVisible();
   await page.getByLabel('Reason for disapproving').fill('Not safe to ship');
-  await page.getByRole('button', { name: 'Disapprove', exact: true }).click();
+  await page.getByRole('button', { name: 'Yes, disapprove' }).click();
   await expect(page.getByRole('button', { name: 'Yes, disapprove' })).toBeVisible();
   await check(page, info, run, 'curator review disapprove confirm');
   done(run);
