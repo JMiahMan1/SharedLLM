@@ -1368,7 +1368,7 @@ function PeerTile({ peer, large = false, onPin, pinned = false }: { peer: CallPe
   const name = person?.display_name || peer.name;
   return (
     <div
-      className={`relative overflow-hidden rounded-2xl border border-white/10 bg-slate-900 ${large ? 'aspect-[4/5] min-h-[16rem] sm:aspect-video' : 'aspect-square'}`}
+      className={`relative shrink-0 overflow-hidden rounded-2xl border border-white/10 bg-slate-900 ${large ? 'aspect-[4/5] min-h-[16rem] sm:aspect-video' : 'h-32 w-40 lg:aspect-square lg:h-auto lg:w-auto'}`}
       data-testid={`call-peer-${peer.id}`}
     >
       {peer.stream && (
@@ -1379,7 +1379,7 @@ function PeerTile({ peer, large = false, onPin, pinned = false }: { peer: CallPe
       )}
       {!peer.hasVideo && (
         <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-gradient-to-br from-slate-800 to-slate-950">
-          <UserAvatar username={person?.username || peer.username || name} avatar={person?.avatar} name={name} size={large ? 72 : 56} />
+          <UserAvatar username={person?.username || peer.username || name} avatar={person?.avatar} name={name} size={large ? 72 : 44} />
           <span className="max-w-full break-words px-3 text-center text-sm font-semibold text-slate-100">{name}</span>
           <span className="text-[11px] text-slate-400" data-testid={`call-peer-connection-${peer.id}`}>
             {peer.connection === 'connected' ? 'Connected | Audio' : peer.connection === 'failed' ? 'Reconnecting...' : 'Connecting...'}
@@ -1426,7 +1426,6 @@ function CallPipBody({
   onPipPointerDown,
   onPipClick,
   onSwapToggle,
-  variant,
 }: {
   pipMinimized: boolean;
   pipSwapped: boolean;
@@ -1436,16 +1435,69 @@ function CallPipBody({
   onPipPointerDown: (event: React.PointerEvent<HTMLButtonElement>) => void;
   onPipClick: (event: React.MouseEvent<HTMLButtonElement>) => void;
   onSwapToggle: (event: { stopPropagation: () => void }) => void;
-  /** Suffix for the data-testid attributes so tests can target the visible variant. */
-  variant: 'mobile' | 'desktop';
 }) {
+  // Exactly one media element per stream, even when minimized: the chip shows a
+  // tiny live thumbnail (or the avatar when the stream has no video).
+  const inner = pipMinimized ? (
+    pipSwapped && mainStagePeer ? (
+      mainStagePeer.hasVideo && mainStagePeer.stream ? (
+        <CallVideo stream={mainStagePeer.stream} className="h-full w-full object-cover" />
+      ) : (
+        <>
+          <UserAvatar username={mainStagePeer.username || mainStagePeer.name} name={mainStagePeer.name} size={18} />
+          <span className="sr-only">{mainStagePeer.name}</span>
+        </>
+      )
+    ) : (
+      localStream ? (
+        <CallVideo stream={localStream} muted className="h-full w-full object-cover" />
+      ) : (
+        <>
+          <Video size={18} aria-hidden />
+          <span className="sr-only">You</span>
+        </>
+      )
+    )
+  ) : pipSwapped && mainStagePeer ? (
+    <>
+      {mainStagePeer.stream && (
+        <CallVideo stream={mainStagePeer.stream} className={mainStagePeer.hasVideo ? 'h-full w-full object-cover' : 'pointer-events-none absolute h-px w-px opacity-0'} />
+      )}
+      {!mainStagePeer.hasVideo && (
+        <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-slate-800 to-slate-950">
+          <UserAvatar username={mainStagePeer.username || mainStagePeer.name} name={mainStagePeer.name} size={32} />
+        </div>
+      )}
+      <span className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-slate-950/80 to-transparent px-2 py-1.5 text-left text-[10px] font-semibold text-white">
+        {mainStagePeer.name}
+      </span>
+      {mainStagePeer.muted && (
+        <span className="absolute right-1.5 top-1.5 rounded-full bg-slate-950/80 p-1 text-rose-200" title={`${mainStagePeer.name} is muted`}>
+          <MicOff size={11} />
+        </span>
+      )}
+    </>
+  ) : (
+    <>
+      {localStream && <CallVideo stream={localStream} muted className="h-full w-full object-cover" />}
+      <span className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-slate-950/80 to-transparent px-2 py-1.5 text-left text-[10px] font-semibold text-white">
+        You
+      </span>
+      {muted && (
+        <span className="absolute right-1.5 top-1.5 rounded-full bg-slate-950/80 p-1 text-rose-200" title="You are muted">
+          <MicOff size={11} />
+        </span>
+      )}
+    </>
+  );
+
   return (
     <>
       <button
         type="button"
         onPointerDown={onPipPointerDown}
         onClick={onPipClick}
-        data-testid={`call-local-pip-${variant}`}
+        data-testid="call-local-pip"
         data-pip-minimized={pipMinimized ? 'true' : 'false'}
         data-pip-swapped={pipSwapped ? 'true' : 'false'}
         aria-label={pipSwapped ? 'Tap to swap back' : pipMinimized ? 'Expand self view' : 'Minimize self view'}
@@ -1454,58 +1506,13 @@ function CallPipBody({
           relative overflow-hidden rounded-2xl border border-white/20 bg-slate-900/95 shadow-2xl ring-1 ring-black/40
           focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400
           ${pipMinimized
-            ? 'flex h-11 min-h-11 w-11 min-w-11 items-center justify-center hover:bg-slate-800'
+            ? 'flex h-11 min-h-11 w-11 min-w-11 items-center justify-center overflow-hidden hover:bg-slate-800'
             : 'aspect-[4/3] min-h-16 min-w-16 w-28 hover:border-white/30'
           }
         `}
         style={{ touchAction: 'none' }}
       >
-        {pipMinimized ? (
-          pipSwapped && mainStagePeer ? (
-            <>
-              <UserAvatar username={mainStagePeer.username || mainStagePeer.name} name={mainStagePeer.name} size={18} />
-              <span className="sr-only">{mainStagePeer.name}</span>
-            </>
-          ) : (
-            <>
-              <Video size={18} aria-hidden />
-              <span className="sr-only">You</span>
-            </>
-          )
-        ) : (
-          pipSwapped && mainStagePeer ? (
-            <>
-              {mainStagePeer.stream && (
-                <CallVideo stream={mainStagePeer.stream} className={mainStagePeer.hasVideo ? 'h-full w-full object-cover' : 'pointer-events-none absolute h-px w-px opacity-0'} />
-              )}
-              {!mainStagePeer.hasVideo && (
-                <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-slate-800 to-slate-950">
-                  <UserAvatar username={mainStagePeer.username || mainStagePeer.name} name={mainStagePeer.name} size={32} />
-                </div>
-              )}
-              <span className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-slate-950/80 to-transparent px-2 py-1.5 text-left text-[10px] font-semibold text-white">
-                {mainStagePeer.name}
-              </span>
-              {mainStagePeer.muted && (
-                <span className="absolute right-1.5 top-1.5 rounded-full bg-slate-950/80 p-1 text-rose-200" title={`${mainStagePeer.name} is muted`}>
-                  <MicOff size={11} />
-                </span>
-              )}
-            </>
-          ) : (
-            <>
-              {localStream && <CallVideo stream={localStream} muted className="h-full w-full object-cover" />}
-              <span className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-slate-950/80 to-transparent px-2 py-1.5 text-left text-[10px] font-semibold text-white">
-                You
-              </span>
-              {muted && (
-                <span className="absolute right-1.5 top-1.5 rounded-full bg-slate-950/80 p-1 text-rose-200" title="You are muted">
-                  <MicOff size={11} />
-                </span>
-              )}
-            </>
-          )
-        )}
+        {inner}
       </button>
       {!pipMinimized && (
         <button
@@ -1522,7 +1529,7 @@ function CallPipBody({
               : 'bg-slate-950/60 text-slate-300 hover:bg-slate-950/80'
             }
           `}
-          data-testid={pipSwapped ? `call-swap-back-${variant}` : `call-swap-stage-${variant}`}
+          data-testid={pipSwapped ? 'call-swap-back' : 'call-swap-stage'}
         >
           {pipSwapped ? <PinOff size={16} /> : <Pin size={16} />}
         </button>
@@ -1532,11 +1539,9 @@ function CallPipBody({
 }
 
 /**
- * The corner PiP slot. Both breakpoint wrappers are rendered from this single
- * component so the phone and desktop variants cannot drift into half-copied
- * copies: they differ only in the positioning class and the default bottom
- * offset (the phone one additionally clears the safe area and the control
- * bar). The PiP body itself lives in CallPipBody and is written once.
+ * The corner PiP slot. One wrapper, one body — the PiP is rendered exactly
+ * once and lives inside the same section the drag math measures, so its
+ * coordinate space and the drag space cannot drift apart.
  */
 function CallPip({
   pipMinimized,
@@ -1546,6 +1551,7 @@ function CallPip({
   muted,
   pipPosition,
   controlsVisible,
+  controlsHeight,
   onPipPointerDown,
   onPipClick,
   onSwapToggle,
@@ -1557,41 +1563,32 @@ function CallPip({
   muted: boolean;
   pipPosition: { x: number; y: number } | null;
   controlsVisible: boolean;
+  /** Measured height of the floating control bar (px), so the default corner sits above it. */
+  controlsHeight: number;
   onPipPointerDown: (event: React.PointerEvent<HTMLButtonElement>) => void;
   onPipClick: (event: React.MouseEvent<HTMLButtonElement>) => void;
   onSwapToggle: (event: { stopPropagation: () => void }) => void;
 }) {
-  const renderBody = (variant: 'mobile' | 'desktop') => (
-    <CallPipBody
-      pipMinimized={pipMinimized}
-      pipSwapped={pipSwapped}
-      mainStagePeer={mainStagePeer}
-      localStream={localStream}
-      muted={muted}
-      onPipPointerDown={onPipPointerDown}
-      onPipClick={onPipClick}
-      onSwapToggle={onSwapToggle}
-      variant={variant}
-    />
-  );
   const dragged = pipPosition ? { left: pipPosition.x, top: pipPosition.y } : null;
   return (
-    <>
-      <div
-        className="absolute z-20 sm:hidden"
-        style={dragged ?? { right: '1rem', bottom: controlsVisible ? 'calc(1rem + 80px + var(--safe-bottom, 0px))' : 'calc(1rem + var(--safe-bottom, 0px))' }}
-      >
-        {renderBody('mobile')}
-      </div>
-      <div
-        className="hidden sm:absolute sm:z-20"
-        style={dragged ?? { right: '1rem', bottom: controlsVisible ? 'calc(1rem + 80px)' : '1rem' }}
-      >
-        {renderBody('desktop')}
-      </div>
-    </>
+    <div
+      className="absolute z-20"
+      style={dragged ?? { right: '1rem', bottom: controlsVisible ? controlsHeight + 16 : 16 }}
+    >
+      <CallPipBody
+        pipMinimized={pipMinimized}
+        pipSwapped={pipSwapped}
+        mainStagePeer={mainStagePeer}
+        localStream={localStream}
+        muted={muted}
+        onPipPointerDown={onPipPointerDown}
+        onPipClick={onPipClick}
+        onSwapToggle={onSwapToggle}
+      />
+    </div>
   );
 }
+
 
 function CallOverlay({
   call,
@@ -1690,6 +1687,10 @@ function CallOverlay({
   const [controlsDismissed, setControlsDismissed] = useState(false);
   const [pinnedPeerId, setPinnedPeerId] = useState<string | null>(null);
   const hideControlsTimerRef = useRef<number | null>(null);
+  // Measured height of the floating control bar (px), so the default PiP corner
+  // and the scroll container clear it instead of guessing a fixed number.
+  const controlsRef = useRef<HTMLDivElement>(null);
+  const [controlsHeight, setControlsHeight] = useState(136);
   const pipDragRef = useRef<{
     startX: number; startY: number; startLeft: number; startTop: number;
     width: number; height: number; moved: boolean; lastX: number; lastY: number;
@@ -1735,6 +1736,36 @@ function CallOverlay({
     return clearHideControlsTimer;
   }, [cameraOn, finished, clearHideControlsTimer, scheduleHideControls]);
 
+  // Measure the control bar so the default PiP corner and the scroll
+  // container clear it instead of guessing a fixed number. Falls back to the
+  // initial estimate when the element cannot be measured (test environments).
+  useEffect(() => {
+    const el = controlsRef.current;
+    if (!el) return undefined;
+    const measure = () => {
+      const height = Math.ceil(el.getBoundingClientRect().height);
+      if (height > 0) setControlsHeight(height);
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  // Detach any live PiP window listeners on unmount — a drag that outlives the
+  // overlay must never leave a stray pointer listener behind.
+  useEffect(() => {
+    return () => {
+      const live = pipDragRef.current;
+      if (live) {
+        window.removeEventListener('pointermove', live.pointerMove as unknown as EventListener);
+        window.removeEventListener('pointerup', live.pointerUp as unknown as EventListener);
+        window.removeEventListener('pointercancel', live.pointerCancel as unknown as EventListener);
+      }
+    };
+  }, []);
+
   const handleStageTap = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
     if (!cameraOn || finished) return;
     const target = event.target as HTMLElement | null;
@@ -1755,9 +1786,9 @@ function CallOverlay({
   // absolute positioning — one coordinate space, no drift.
   const clampPipToStage = useCallback((x: number, y: number, width: number, height: number, stageRect: DOMRect) => {
     const maxX = Math.max(8, stageRect.width - width - 8);
-    const maxY = Math.max(8, stageRect.height - height - 8 - (controlsVisible ? 80 : 0));
+    const maxY = Math.max(8, stageRect.height - height - 8 - (controlsVisible ? controlsHeight : 0));
     return { x: Math.max(8, Math.min(x, maxX)), y: Math.max(8, Math.min(y, maxY)) };
-  }, [controlsVisible]);
+  }, [controlsVisible, controlsHeight]);
 
   const handlePipPointerMove = useCallback((event: PointerEvent) => {
     const drag = pipDragRef.current;
@@ -1781,7 +1812,7 @@ function CallOverlay({
       try { btn?.releasePointerCapture?.(event.pointerId); } catch { /* ignore */ }
       window.removeEventListener('pointermove', drag.pointerMove as unknown as EventListener);
       window.removeEventListener('pointerup', drag.pointerUp as unknown as EventListener);
-      window.removeEventListener('pointercancel', drag.pointerUp as unknown as EventListener);
+      window.removeEventListener('pointercancel', drag.pointerCancel as unknown as EventListener);
     }
     const stage = stageRef.current;
     if (!drag || !stage || !drag.moved) return;
@@ -1789,7 +1820,7 @@ function CallOverlay({
     pipClickSuppressRef.current = true;
     const stageRect = stage.getBoundingClientRect();
     const maxX = Math.max(8, stageRect.width - drag.width - 8);
-    const maxY = Math.max(8, stageRect.height - drag.height - 8 - (controlsVisible ? 80 : 0));
+    const maxY = Math.max(8, stageRect.height - drag.height - 8 - (controlsVisible ? controlsHeight : 0));
     const corners = [
       { x: 8, y: 8 }, // top-left
       { x: maxX, y: 8 }, // top-right
@@ -1806,7 +1837,7 @@ function CallOverlay({
       }
     }
     setPipPosition(nearest);
-  }, [controlsVisible]);
+  }, [controlsVisible, controlsHeight]);
 
   const handlePipPointerCancel = useCallback((event: PointerEvent) => {
     // Treat cancel the same as up: release capture, remove listeners, no snap.
@@ -1817,7 +1848,7 @@ function CallOverlay({
       try { btn?.releasePointerCapture?.(event.pointerId); } catch { /* ignore */ }
       window.removeEventListener('pointermove', drag.pointerMove as unknown as EventListener);
       window.removeEventListener('pointerup', drag.pointerUp as unknown as EventListener);
-      window.removeEventListener('pointercancel', drag.pointerUp as unknown as EventListener);
+      window.removeEventListener('pointercancel', drag.pointerCancel as unknown as EventListener);
     }
   }, []);
 
@@ -1911,30 +1942,92 @@ function CallOverlay({
         aria-modal="true"
         aria-label={`${label} call`}
       >
-        {/* Full-bleed video layer (phone/tablet): fills the section, sits behind header/controls/PiP */}
+        {/* ONE main stage: full-bleed (phone+tablet, below lg) behind header/controls/PiP;
+            a bounded aspect-video card on lg+. Renders the self view when swapped, else the
+            main stage peer — the same content the grid uses, mounted exactly once. */}
         {!finished && !connecting && call.status === 'connected' && (
-          <div className="absolute inset-0 z-0 sm:hidden" data-testid="call-video-background">
+          <div
+            className="absolute inset-0 z-0 overflow-hidden bg-slate-900 lg:static lg:z-auto lg:mb-3 lg:rounded-2xl lg:border lg:aspect-video lg:min-h-[12rem]"
+            data-testid="call-main-stage"
+          >
             {pipSwapped ? (
               cameraOn && localStream ? (
-                <CallVideo stream={localStream} muted className="h-full w-full object-cover" />
+                <>
+                  <CallVideo stream={localStream} muted className="h-full w-full object-cover" />
+                  <div className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-slate-950/90 to-transparent px-3 py-2 flex items-center gap-2">
+                    {muted && (
+                      <span className="shrink-0 rounded-full bg-slate-950/80 p-1 text-rose-200" title="You are muted">
+                        <MicOff size={12} />
+                      </span>
+                    )}
+                    <span className="block truncate text-xs font-semibold text-white">You</span>
+                    <span className="shrink-0 text-[10px] text-slate-300">Self view</span>
+                  </div>
+                </>
               ) : (
-                <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-slate-800 to-slate-950">
+                <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-gradient-to-br from-slate-800 to-slate-950">
                   <span className="flex h-14 w-14 items-center justify-center rounded-full bg-white/10 text-lg font-bold text-white">You</span>
+                  <span className="text-xs text-slate-400">{muted ? 'Microphone off' : 'Microphone on'}</span>
                 </div>
               )
+            ) : mainStagePeer ? (
+              <>
+                {mainStagePeer.stream && (
+                  <CallVideo
+                    stream={mainStagePeer.stream}
+                    className={mainStagePeer.hasVideo ? 'h-full w-full object-cover' : 'pointer-events-none absolute h-px w-px opacity-0'}
+                  />
+                )}
+                {!mainStagePeer.hasVideo && (
+                  <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-gradient-to-br from-slate-800 to-slate-950">
+                    <UserAvatar username={mainStagePeer.username || mainStagePeer.name} name={mainStagePeer.name} size={72} />
+                    <span className="max-w-full break-words px-3 text-center text-sm font-semibold text-slate-100">{mainStagePeer.name}</span>
+                    <span className="text-[11px] text-slate-400" data-testid={`call-peer-connection-${mainStagePeer.id}`}>
+                      {mainStagePeer.connection === 'connected' ? 'Connected | Audio' : mainStagePeer.connection === 'failed' ? 'Reconnecting...' : 'Connecting...'}
+                    </span>
+                    {mainStagePeer.muted && (
+                      <span className="rounded-full bg-slate-950/80 p-1.5 text-slate-200" title={`${mainStagePeer.name} is muted`}>
+                        <MicOff size={13} />
+                      </span>
+                    )}
+                    {peers.length > 1 && (
+                      <PinToggleButton
+                        peerId={mainStagePeer.id}
+                        pinned={pinnedPeerId === mainStagePeer.id}
+                        onPin={(e) => handlePinPeer(e, mainStagePeer.id)}
+                        extraClass="mt-1"
+                      />
+                    )}
+                  </div>
+                )}
+                {mainStagePeer.hasVideo && mainStagePeer.stream && (
+                  <div className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-slate-950/90 to-transparent px-3 py-2 flex items-center gap-2">
+                    {peers.length > 1 && (
+                      <PinToggleButton
+                        peerId={mainStagePeer.id}
+                        pinned={pinnedPeerId === mainStagePeer.id}
+                        onPin={(e) => handlePinPeer(e, mainStagePeer.id)}
+                      />
+                    )}
+                    <span className="block min-w-0 truncate text-xs font-semibold text-white">{mainStagePeer.name}</span>
+                    {mainStagePeer.muted && (
+                      <span className="shrink-0 rounded-full bg-slate-950/80 p-1 text-rose-200" title={`${mainStagePeer.name} is muted`}>
+                        <MicOff size={12} />
+                      </span>
+                    )}
+                  </div>
+                )}
+                {mainStagePeer.connection !== 'connected' && (
+                  <div className="absolute inset-0 flex items-center justify-center bg-slate-950/50" data-testid={`call-peer-reconnecting-${mainStagePeer.id}`}>
+                    <span className="flex items-center gap-2 rounded-xl bg-slate-900/90 px-3 py-2 text-sm font-medium text-slate-200 backdrop-blur">
+                      <Loader2 size={16} className="animate-spin" aria-hidden />
+                      {mainStagePeer.connection === 'failed' ? 'Reconnecting...' : 'Connecting...'}
+                    </span>
+                  </div>
+                )}
+              </>
             ) : (
-              mainStagePeer && mainStagePeer.stream ? (
-                <CallVideo
-                  stream={mainStagePeer.stream}
-                  className={mainStagePeer.hasVideo ? 'h-full w-full object-cover' : 'pointer-events-none absolute h-px w-px opacity-0'}
-                />
-              ) : mainStagePeer ? (
-                <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-slate-800 to-slate-950">
-                  <UserAvatar username={mainStagePeer.username || mainStagePeer.name} name={mainStagePeer.name} size={72} />
-                </div>
-              ) : (
-                <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-slate-800 to-slate-950" />
-              )
+              <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-slate-800 to-slate-950" />
             )}
           </div>
         )}
@@ -1994,7 +2087,8 @@ function CallOverlay({
         )}
 
         <div
-          className={`relative min-h-0 flex-1 ${!finished && !connecting && call.status === 'connected' ? 'sm:overflow-y-auto sm:px-4 sm:pt-20' : 'overflow-y-auto px-4 pt-20'} ${controlsVisible ? 'sm:pb-44 sm:pb-40' : 'sm:pb-8 sm:pb-8'}`}
+          className="relative z-10 min-h-0 flex-1 overflow-y-auto px-4 pt-20"
+          style={{ paddingBottom: controlsVisible ? controlsHeight + 12 : 16 }}
           onClick={handleStageTap}
           data-testid="call-stage"
         >
@@ -2094,122 +2188,12 @@ function CallOverlay({
                 </span>
               </div>
 
-              {/* Desktop: main stage with aspect ratio, in the scrolling column */}
-              <div className="hidden sm:block mb-3 relative overflow-hidden rounded-2xl border border-white/10 bg-slate-900 aspect-video sm:aspect-[16/9] min-h-[12rem]" data-testid="call-main-stage">
-                {pipSwapped ? (
-                  <>
-                    {cameraOn && localStream ? (
-                      <CallVideo stream={localStream} muted className="h-full w-full object-cover" />
-                    ) : (
-                      <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-gradient-to-br from-slate-800 to-slate-950">
-                        <span className="flex h-14 w-14 items-center justify-center rounded-full bg-white/10 text-lg font-bold text-white">You</span>
-                        <span className="text-xs text-slate-400">{muted ? 'Microphone off' : 'Microphone on'}</span>
-                      </div>
-                    )}
-                    <div className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-slate-950/90 to-transparent px-3 py-2 flex items-center justify-between">
-                      <span className="block truncate text-xs font-semibold text-white">You</span>
-                      <span className="text-[10px] text-slate-300">Self view</span>
-                    </div>
-                    {muted && (
-                      <span className="absolute right-2 top-2 rounded-full bg-slate-950/80 p-1.5 text-slate-200" title="You are muted">
-                        <MicOff size={13} />
-                      </span>
-                    )}
-                  </>
-                ) : (
-                  <>
-                    {mainStagePeer && mainStagePeer.stream && (
-                      <CallVideo
-                        stream={mainStagePeer.stream}
-                        className={mainStagePeer.hasVideo ? 'h-full w-full object-cover' : 'pointer-events-none absolute h-px w-px opacity-0'}
-                      />
-                    )}
-                    {!mainStagePeer?.hasVideo && mainStagePeer && (
-                      <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-gradient-to-br from-slate-800 to-slate-950">
-                        <UserAvatar
-                          username={mainStagePeer.username || mainStagePeer.name}
-                          name={mainStagePeer.name}
-                          size={72}
-                        />
-                        <span className="max-w-full break-words px-3 text-center text-sm font-semibold text-slate-100">{mainStagePeer.name}</span>
-                        <span className="text-[11px] text-slate-400" data-testid={`call-peer-connection-${mainStagePeer.id}`}>
-                          {mainStagePeer.connection === 'connected' ? 'Connected | Audio' : mainStagePeer.connection === 'failed' ? 'Reconnecting...' : 'Connecting...'}
-                        </span>
-                        {peers.length > 1 && (
-                          <PinToggleButton
-                            peerId={mainStagePeer.id}
-                            pinned={pinnedPeerId === mainStagePeer.id}
-                            onPin={(e) => handlePinPeer(e, mainStagePeer.id)}
-                            extraClass="mt-1"
-                          />
-                        )}
-                      </div>
-                    )}
-                    {mainStagePeer?.hasVideo && mainStagePeer?.stream && (
-                      <div className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-slate-950/90 to-transparent px-3 py-2 flex items-center justify-between">
-                        <span className="block truncate text-xs font-semibold text-white">{mainStagePeer.name}</span>
-                        {peers.length > 1 && (
-                          <PinToggleButton
-                            peerId={mainStagePeer.id}
-                            pinned={pinnedPeerId === mainStagePeer.id}
-                            onPin={(e) => handlePinPeer(e, mainStagePeer.id)}
-                          />
-                        )}
-                      </div>
-                    )}
-                    {mainStagePeer && mainStagePeer.muted && (
-                      <span className="absolute right-2 top-2 rounded-full bg-slate-950/80 p-1.5 text-slate-200" title={`${mainStagePeer.name} is muted`}>
-                        <MicOff size={13} />
-                      </span>
-                    )}
-                    {mainStagePeer && mainStagePeer.connection !== 'connected' && (
-                      <div className="absolute inset-0 flex items-center justify-center bg-slate-950/50" data-testid={`call-peer-reconnecting-${mainStagePeer.id}`}>
-                        <span className="flex items-center gap-2 rounded-xl bg-slate-900/90 px-3 py-2 text-sm font-medium text-slate-200 backdrop-blur">
-                          <Loader2 size={16} className="animate-spin" aria-hidden />
-                          {mainStagePeer.connection === 'failed' ? 'Reconnecting...' : 'Connecting...'}
-                        </span>
-                      </div>
-                    )}
-                  </>
-                )}
-              </div>
-
-              {/* Other peers grid (everyone not on the main stage) — desktop only */}
-              <div className="hidden sm:grid sm:grid-cols-2 sm:gap-2 sm:mb-3" data-testid="call-other-peers">
+              {/* Other peers: compact horizontal strip on phones/tablets, 2-col grid on lg+ */}
+              <div className="mb-3 flex gap-2 overflow-x-auto lg:grid lg:grid-cols-2 lg:overflow-visible" data-testid="call-other-peers">
                 {otherPeers.map((peer) => (
                   <PeerTile key={peer.id} peer={peer} large={false} onPin={(e) => handlePinPeer(e, peer.id)} pinned={pinnedPeerId === peer.id} />
                 ))}
               </div>
-
-              {/* Local self-view placeholder when camera is off — desktop only */}
-              <div className={`hidden sm:block relative overflow-hidden rounded-2xl border border-emerald-400/25 bg-slate-900 ${mainStagePeer != null ? 'hidden' : peers.length === 1 ? 'aspect-[4/5] sm:aspect-square' : 'aspect-square'}`}>
-                <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-gradient-to-br from-slate-800 to-slate-950">
-                  <span className="flex h-14 w-14 items-center justify-center rounded-full bg-white/10 text-lg font-bold text-white">
-                    You
-                  </span>
-                  <span className="text-xs text-slate-400">{muted ? 'Microphone off' : 'Microphone on'}</span>
-                </div>
-                <span className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-slate-950/90 to-transparent px-3 py-2 text-xs font-semibold text-white">
-                  You
-                </span>
-              </div>
-
-              {/* Corner PiP: self view, or the main stage peer when swapped.
-                  CallPip renders both breakpoint wrappers from one shared body. */}
-              {((cameraOn && localStream && !pipSwapped) || (pipSwapped && mainStagePeer)) && (
-                <CallPip
-                  pipMinimized={pipMinimized}
-                  pipSwapped={pipSwapped}
-                  mainStagePeer={mainStagePeer}
-                  localStream={localStream}
-                  muted={muted}
-                  pipPosition={pipPosition}
-                  controlsVisible={controlsVisible}
-                  onPipPointerDown={handlePipPointerDown}
-                  onPipClick={handlePipClick}
-                  onSwapToggle={handleSwapToggle}
-                />
-              )}
 
               {call.private ? (
                 <p
@@ -2230,8 +2214,27 @@ function CallOverlay({
           )}
         </div>
 
+        {/* Corner PiP — a direct child of the section so the drag handlers,
+            the coordinate space and the absolute positioning all agree. */}
+        {((cameraOn && localStream && !pipSwapped) || (pipSwapped && mainStagePeer)) && (
+          <CallPip
+            pipMinimized={pipMinimized}
+            pipSwapped={pipSwapped}
+            mainStagePeer={mainStagePeer}
+            localStream={localStream}
+            muted={muted}
+            pipPosition={pipPosition}
+            controlsVisible={controlsVisible}
+            controlsHeight={controlsHeight}
+            onPipPointerDown={handlePipPointerDown}
+            onPipClick={handlePipClick}
+            onSwapToggle={handleSwapToggle}
+          />
+        )}
+
         {!finished && (
           <footer
+            ref={controlsRef}
             data-testid="call-controls"
             data-visible={controlsVisible ? 'true' : 'false'}
             aria-hidden={!controlsVisible}
