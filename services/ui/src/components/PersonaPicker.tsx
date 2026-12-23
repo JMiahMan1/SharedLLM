@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useRef } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Check, X } from 'lucide-react';
+import { Check } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { api } from '../services/api';
 import type { UserProfile, FamilyRecord } from '../types/api';
@@ -70,36 +70,56 @@ export default function PersonaPicker({
 
   const isBusy = choose.isPending || clear.isPending;
 
-  // Build the full list of options: Household default first, then all presets
+  // Build the full list of choices: Household default first, then all presets.
+  // No emoji badges: the avatar circle (or initials disc) is the picture.
   const options = [
-    { id: '', label: 'Household default', description: 'Use the family\'s shared assistant persona', emoji: '🏠', badge: '' },
-    ...AVATAR_PRESETS.map(p => ({ id: p.id, label: p.name, description: '', emoji: p.emoji, badge: p.badge })),
+    { id: '', label: 'Household default', description: 'Use the family\'s shared assistant persona' },
+    ...AVATAR_PRESETS.map(p => ({ id: p.id, label: p.name, description: '' })),
   ];
+
+  // Arrow keys move through the radio choices, wrapping at the ends.
+  const groupRef = useRef<HTMLDivElement | null>(null);
+  const onGroupKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+    e.preventDefault();
+    const radios = Array.from(groupRef.current?.querySelectorAll<HTMLButtonElement>('[role="radio"]:not(:disabled)') ?? []);
+    if (!radios.length) return;
+    const i = radios.indexOf(document.activeElement as HTMLButtonElement);
+    const next = e.key === 'ArrowDown' || e.key === 'ArrowRight'
+      ? radios[(i + 1 + radios.length) % radios.length]
+      : radios[(i - 1 + radios.length) % radios.length];
+    next.focus();
+  };
 
   return (
     <Modal isOpen={true} onClose={onClose} title="Assistant Persona" size="lg">
       <div className="flex flex-col h-full max-h-[90dvh]">
-        {/* Fixed header with avatar and title */}
-        <div className="flex-shrink-0 border-b border-white/5 bg-white/5 p-4 sm:p-6">
-          <div className="flex items-center gap-4">
-            <UserAvatar username={targetUsername} avatar={source.avatar} name={displayName} size={72} />
-            <div className="min-w-0 flex-1">
-              <h2 className="text-lg sm:text-xl font-bold text-white">Assistant Persona</h2>
-              <p className="text-xs text-slate-400 mt-1">
-                {isMinor && !isParentView
-                  ? 'Your parents choose your assistant character.'
-                  : isParentView
-                  ? `Choose ${displayName}'s assistant character.`
-                  : 'Pick a Bible character to shape how Jarvis talks to you.'}
-              </p>
-            </div>
+        {/* Who the choice is for. The window title above already says
+            "Assistant Persona"; this line only adds what the choice does. */}
+        <div className="flex items-center gap-4 pb-4">
+          <UserAvatar username={targetUsername} avatar={source.avatar} name={displayName} size={56} />
+          <div className="min-w-0 flex-1">
+            <p className="text-xs text-slate-400">
+              {isMinor && !isParentView
+                ? 'Your parents choose your assistant character.'
+                : isParentView
+                ? `Choose ${displayName}'s assistant character.`
+                : 'Pick a Bible character to shape how Jarvis talks to you.'}
+            </p>
           </div>
         </div>
 
-        {/* Scrollable options grid */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-6">
-          <div className="space-y-3" data-testid="persona-presets" role="radiogroup" aria-label="Assistant persona">
-            {options.map((option, index) => {
+        {/* Scrollable radio choices: one column, rows with a visible edge. */}
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+          <div
+            ref={groupRef}
+            className="space-y-3"
+            data-testid="persona-presets"
+            role="radiogroup"
+            aria-label="Assistant persona"
+            onKeyDown={onGroupKeyDown}
+          >
+            {options.map((option) => {
               const selected = current === option.id || (option.id === '' && current === null);
               const isDefault = option.id === '';
               return (
@@ -118,18 +138,15 @@ export default function PersonaPicker({
                     }
                   }}
                   data-testid={`persona-preset-${option.id || 'default'}`}
-                  className={`relative w-full flex items-center gap-4 rounded-2xl p-3 sm:p-4 text-left transition-all min-h-[72px] ${
+                  className={`relative w-full flex items-center gap-4 rounded-2xl p-3 sm:p-4 text-left transition-all min-h-[72px] border ${
                     selected
-                      ? 'bg-purple-500/20 ring-2 ring-purple-400'
-                      : 'bg-white/[0.02] hover:bg-white/5 border border-white/5'
+                      ? 'border-purple-400/60 bg-purple-500/15 ring-2 ring-purple-400'
+                      : 'border-white/10 bg-white/[0.02] hover:bg-white/5 hover:border-white/20'
                   } disabled:opacity-50 disabled:cursor-not-allowed`}
                 >
                   <UserAvatar username={targetUsername} avatar={isDefault ? undefined : `preset:${option.id}`} name={option.label} size={56} className="shrink-0" />
                   <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2">
-                      <span className="text-base font-semibold text-white truncate">{option.label}</span>
-                      {option.badge && <span className="text-lg" aria-hidden>{option.badge}</span>}
-                    </div>
+                    <span className="text-base font-semibold text-white truncate block">{option.label}</span>
                     {option.description && (
                       <p className="text-xs text-slate-400 mt-0.5 truncate">{option.description}</p>
                     )}
