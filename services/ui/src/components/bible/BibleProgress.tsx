@@ -4,12 +4,14 @@ import type { ReactNode } from 'react';
 import { Award, BookMarked, Brain, Flame, Trash2, Users, BookOpen, Target, Calendar, Heart } from 'lucide-react';
 import { api } from '../../services/api';
 import type { BibleMark } from '../../types/api';
-import { pickCurrentPlan } from './progressNumbers';
+import { chaptersThisWeek, pickCurrentPlan } from './progressNumbers';
 
 interface BibleProgressProps {
   marks: BibleMark[];
   onDeleteMark: (markId: number) => void;
   onOpenRef: (ref: string) => void;
+  /** Opens the reading plans (the Today tab), from the "No plan" card. */
+  onOpenPlans?: () => void;
 }
 
 /**
@@ -27,7 +29,7 @@ function localDay(date: Date): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 }
 
-export default function BibleProgress({ marks, onDeleteMark, onOpenRef }: BibleProgressProps) {
+export default function BibleProgress({ marks, onDeleteMark, onOpenRef, onOpenPlans }: BibleProgressProps) {
   const { data: stats } = useQuery({ queryKey: ['bible-stats'], queryFn: () => api.getBibleStats(365) });
   const { data: achievements } = useQuery({
     queryKey: ['bible-achievements'],
@@ -65,7 +67,9 @@ export default function BibleProgress({ marks, onDeleteMark, onOpenRef }: BibleP
 
   // Key stats for the summary row - only show if non-zero or meaningful
   const keyStats = useMemo(() => {
-    const s: Array<{ label: string; value: number; icon: typeof Flame; testId: string; note?: ReactNode }> = [];
+    const s: Array<{ label: string; value: ReactNode; unit?: string; icon: typeof Flame; testId: string; note?: ReactNode }> = [];
+    const week = chaptersThisWeek(chaptersWindow);
+    if (week > 0) s.push({ label: 'This week', value: week, unit: week === 1 ? 'chapter' : 'chapters', icon: BookOpen, testId: 'bible-progress-week' });
     const streak = stats?.read_streak_current ?? 0;
     if (streak > 0) s.push({ label: 'Streak', value: streak, icon: Flame, testId: 'bible-progress-streak' });
     const daysRead = stats?.days_read ?? 0;
@@ -73,14 +77,14 @@ export default function BibleProgress({ marks, onDeleteMark, onOpenRef }: BibleP
     const chapters = stats?.metrics?.chapters_total ?? 0;
     if (chapters > 0) s.push({ label: 'Chapters', value: chapters, icon: BookOpen, testId: 'bible-progress-chapters' });
     const memorized = stats?.metrics?.memory_mastered ?? 0;
-    if (memorized > 0) s.push({ label: 'Memorized', value: memorized, icon: Brain, testId: 'bible-progress-memorized' });
+    if (memorized > 0) s.push({ label: 'Memorized', value: memorized, unit: memorized === 1 ? 'verse' : 'verses', icon: Brain, testId: 'bible-progress-memorized' });
     const booksRead = stats?.metrics?.books_read ?? 0;
     if (booksRead > 0) s.push({ label: 'Books', value: booksRead, icon: Award, testId: 'bible-progress-books' });
-    // Always show plan progress if there's a plan
     if (currentPlan) {
       s.push({
         label: 'Plan',
         value: currentPlan.completed,
+        unit: `of ${currentPlan.days} days`,
         icon: Target,
         testId: 'bible-progress-plan',
         note: (
@@ -89,9 +93,26 @@ export default function BibleProgress({ marks, onDeleteMark, onOpenRef }: BibleP
           </p>
         ),
       });
+    } else if (plansData) {
+      s.push({
+        label: 'Plan',
+        value: 'No plan',
+        icon: Target,
+        testId: 'bible-progress-plan',
+        note: onOpenPlans && (
+          <button
+            type="button"
+            onClick={onOpenPlans}
+            className="min-h-11 text-left text-xs text-sky-300 underline underline-offset-2"
+            data-testid="bible-progress-start-plan"
+          >
+            Choose one in Today
+          </button>
+        ),
+      });
     }
     return s;
-  }, [stats, currentPlan]);
+  }, [stats, chaptersWindow, currentPlan, plansData, onOpenPlans]);
 
   // One encouraging line based on progress
   const encouragement = useMemo(() => {
@@ -154,13 +175,16 @@ export default function BibleProgress({ marks, onDeleteMark, onOpenRef }: BibleP
       {/* Key stats row - only non-zero/meaningful stats, smaller numbers */}
       {keyStats.length > 0 && (
         <section className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2" data-testid="bible-progress-stats">
-          {keyStats.map(({ label, value, icon: Icon, testId, note }) => (
+          {keyStats.map(({ label, value, unit, icon: Icon, testId, note }) => (
             <div key={label} className="glass-panel rounded-2xl p-3" data-testid={testId}>
               <div className="flex items-center gap-1.5 text-slate-500 mb-1">
                 <Icon size={12} />
                 <span className="text-[10px] uppercase tracking-wider truncate">{label}</span>
               </div>
-              <p className="text-xl font-bold text-white tabular-nums">{value}</p>
+              <p className="text-xl font-bold text-white tabular-nums">
+                {value}
+                {unit && <span className="text-xs font-normal text-slate-400"> {unit}</span>}
+              </p>
               {note}
             </div>
           ))}
