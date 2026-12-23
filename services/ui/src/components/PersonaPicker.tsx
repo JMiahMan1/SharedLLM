@@ -27,12 +27,10 @@ export default function PersonaPicker({
 }) {
   const queryClient = useQueryClient();
   const [busy, setBusy] = useState(false);
-  // When targetUser is given (parent viewing child), use ONLY the target's value.
-  // Do not fall back to the parent's persona.
+  // When targetUser is given (parent viewing the child), use ONLY the target's data.
   const current = targetUser ? targetUser.persona ?? null : user.persona ?? null;
-  const getFullName = (u: UserProfile | FamilyRecord | undefined): string | undefined => u && 'full_name' in u ? u.full_name : undefined;
-  const displayName = targetUser?.display_name ?? getFullName(targetUser) ?? targetUser?.username ?? user.display_name ?? getFullName(user) ?? user.username;
-  const targetUsername = targetUser?.username || user.username;
+  const displayName = (targetUser ?? user).display_name ?? (targetUser ?? user).username;
+  const targetUsername = (targetUser ?? user).username;
   const isMinor = targetUser?.is_minor ?? user.is_minor;
   const canChange = !isMinor || isParentView;
 
@@ -76,7 +74,7 @@ export default function PersonaPicker({
     <Modal isOpen={true} onClose={onClose} title="Assistant Persona" size="lg">
       <div className="space-y-5">
         <div className="flex items-center gap-4">
-          <UserAvatar username={targetUsername} avatar={targetUser?.avatar ?? user.avatar} name={displayName} size={72} />
+          <UserAvatar username={targetUsername} avatar={(targetUser ?? user).avatar} name={displayName} size={72} />
           <div className="min-w-0 flex-1">
             <h2 className="text-lg font-bold text-white">Assistant Persona</h2>
             <p className="text-xs text-slate-400">
