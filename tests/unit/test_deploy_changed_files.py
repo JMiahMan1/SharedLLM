@@ -223,6 +223,17 @@ def test_a_service_already_on_the_new_image_is_not_named(repo, fakebin):
     assert _result(out, "RESULT_CHANGED=") == "RESULT_CHANGED=", out.stdout + out.stderr
 
 
+def test_documents_and_tests_alone_are_not_named(repo, fakebin):
+    work = Path(repo["dir"])
+    for name in ("services/gateway/README.md", "services/gateway/tests/test_x.py"):
+        (work / name).parent.mkdir(parents=True, exist_ok=True)
+        (work / name).write_text("x\n")
+    _git(work, "add", ".")
+    _git(work, "commit", "-q", "-m", "c3")
+    out = _run_checks(repo, fakebin, "homehub caddy")
+    assert _result(out, "RESULT_CHANGED=") == "RESULT_CHANGED=", out.stdout + out.stderr
+
+
 def _resolve_branch(repo: dict[str, str], **env: str) -> subprocess.CompletedProcess:
     harness = (
         "set -euo pipefail\n" + _source("resolve_deploy_branch")
