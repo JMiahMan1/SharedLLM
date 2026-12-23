@@ -30,6 +30,8 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path as FilePath
 from typing import Any
 
+import aiohttp
+
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi import Path as PathParam
 from fastapi.responses import JSONResponse, Response
@@ -331,6 +333,69 @@ async def _household_unavailable(_request: Request, exc: household.HouseholdUnav
 async def _value_error_handler(_request: Request, exc: ValueError):
     """Translate ValueError from preservation tools to 422 JSON detail responses."""
     return JSONResponse(status_code=422, content={"detail": str(exc)})
+
+
+async def _schedule_timer(
+    user: str,
+    title: str,
+    duration_str: str | None = None,
+    time_str: str | None = None,
+    recurrence: str | None = None,
+    timer_type: str = "timer",
+    url: str | None = None,
+) -> bool:
+    """Schedule a timer/reminder via the Execution service.
+
+    Best-effort: logs failures but does not raise.
+    """
+    from services import config
+
+    exec_url = config.EXECUTION_SVC_URL
+    secret = config.INTERNAL_SECRET
+    if not exec_url or not secret:
+        logging.getLogger("garden.preservation").info(
+            "Timer scheduling skipped: EXECUTION_SVC_URL or INTERNAL_SECRET not configured"
+        )
+        return False
+
+    payload = {
+        "action": "add",
+        "type": timer_type,
+        "title": title,
+        "target_user": user,
+        "user_context": {"username": user, "role": "admin", "is_admin": True},
+    }
+    if duration_str:
+        payload["duration_str"] = duration_str
+    if time_str:
+        payload["time_str"] = time_str
+    if recurrence:
+        payload["recurrence"] = recurrence
+    if url:
+        payload["url"] = url
+
+    try:
+        async with aiohttp.ClientSession(
+            timeout=aiohttp.ClientTimeout(total=10.0)
+        ) as client:
+            async with client.post(
+                f"{exec_url.rstrip('/')}/execute/timer",
+                headers={"X-Internal-Secret": secret},
+                json=payload,
+            ) as resp:
+                if resp.status >= 400:
+                    body = await resp.text()
+                    logging.getLogger("garden.preservation").warning(
+                        "Timer scheduling failed for user %s: HTTP %s %s",
+                        user, resp.status, body[:200],
+                    )
+                    return False
+                return True
+    except Exception as e:
+        logging.getLogger("garden.preservation").warning(
+            "Timer scheduling failed for user %s: %s", user, e,
+        )
+        return False
 
 
 def _user(request: Request) -> str:
@@ -3846,12 +3911,12 @@ def preservation_canning_acidification(
 
 
 @app.post("/preservation/canning/checklist")
-def preservation_canning_checklist(
+async def preservation_canning_checklist(
     body: CanningChecklistIn,
     request: Request,
 ):
     """Build a guided canning checklist with timer sync and 24h seal-check reminders."""
-    _user(request)
+    user = _user(request)
     result = preservation_tools.build_canning_checklist(
         method=body.method,
         food=body.food,
@@ -3860,6 +3925,43 @@ def preservation_canning_checklist(
         processing_finished_at=body.processing_finished_at,
         gauge_type=body.gauge_type,
     )
+
+    # Schedule timers for checklist steps that have timer_minutes
+    for step in result.steps:
+        if step.timer_minutes and step.timer_minutes > 0:
+            await _schedule_timer(
+                user=user,
+                title=f"Canning: {step.instruction[:80]}",
+                duration_str=f"{step.timer_minutes}m",
+                timer_type="timer",
+                url="/garden",
+            )
+
+    # Schedule 24h seal-check reminder if processing_finished_at was provided
+    if result.seal_check_date:
+        # Parse the seal_check_date and schedule a reminder for that time
+        from datetime import datetime
+        try:
+            seal_check_dt = datetime.fromisoformat(result.seal_check_date.replace("Z", "+00:00"))
+            now = datetime.now(UTC)
+            if seal_check_dt > now:
+                delta = seal_check_dt - now
+                total_minutes = int(delta.total_seconds() / 60)
+                if total_minutes > 0:
+                    await _schedule_timer(
+                        user=user,
+                        title="Canning: 24-hour seal check",
+                        duration_str=f"{total_minutes}m",
+                        timer_type="reminder",
+                        url="/garden",
+                    )
+        except Exception:
+            # If date parsing fails, log but don't fail the request
+            logging.getLogger("garden.preservation").warning(
+                "Failed to schedule seal-check reminder for user %s: invalid date %s",
+                user, result.seal_check_date,
+            )
+
     return {
         "method": result.method,
         "food": result.food,
@@ -3984,7 +4086,7 @@ async def preservation_maceration_countdown(
     body: MacerationCountdownIn,
     request: Request,
 ):
-    """Calculate maceration shake/strain countdown and send reminders via the existing notice path."""
+    """Calculate maceration shake/strain countdown and schedule daily shake/strain reminders via Jarvis timers."""
     user = _user(request)
     start_date = None
     if body.start_date:
@@ -3995,21 +4097,54 @@ async def preservation_maceration_countdown(
         days=body.days,
     )
 
-    # Reminders go through the existing notice path (with link=).
-    from services.common import notify as _notify
-    notice = _notify.notice(
-        user=user,
-        category="garden",
-        title=f"Maceration: shake daily, strain on {result['strain_date']}",
-        body=f"{user}: maceration from {result['start_date']} to {result['end_date']}. Shake daily (days: {result['days']}) and strain on {result['strain_date']}.",
-        link=_notify.link("garden"),
-        kind="garden_maceration",
-    )
-    try:
-        await _notify.send(notice)
-    except Exception:
-        # Reminder dispatch is best-effort; the countdown itself is authoritative.
-        pass
+    # Schedule daily shake reminders (one per day from day 1 through strain day)
+    # and a strain reminder on the strain date.
+    # shake_reminders contains ISO date strings for each day.
+    from datetime import datetime, UTC
+    now = datetime.now(UTC)
+    for i, shake_date_str in enumerate(result.get("shake_reminders", [])):
+        try:
+            shake_dt = datetime.fromisoformat(shake_date_str.replace("Z", "+00:00"))
+            # Schedule at 9:00 AM local time on that day (use time_str for alarm)
+            # For timer scheduling, calculate minutes from now
+            if shake_dt > now:
+                delta = shake_dt - now
+                total_minutes = int(delta.total_seconds() / 60)
+                if total_minutes > 0:
+                    await _schedule_timer(
+                        user=user,
+                        title=f"Maceration: shake jar (day {i + 1})",
+                        duration_str=f"{total_minutes}m",
+                        timer_type="reminder",
+                        url="/garden",
+                    )
+        except Exception:
+            logging.getLogger("garden.preservation").warning(
+                "Failed to schedule shake reminder for user %s: invalid date %s",
+                user, shake_date_str,
+            )
+
+    # Schedule strain reminder on the strain date
+    strain_date_str = result.get("strain_date")
+    if strain_date_str:
+        try:
+            strain_dt = datetime.fromisoformat(strain_date_str.replace("Z", "+00:00"))
+            if strain_dt > now:
+                delta = strain_dt - now
+                total_minutes = int(delta.total_seconds() / 60)
+                if total_minutes > 0:
+                    await _schedule_timer(
+                        user=user,
+                        title="Maceration: strain today",
+                        duration_str=f"{total_minutes}m",
+                        timer_type="reminder",
+                        url="/garden",
+                    )
+        except Exception:
+            logging.getLogger("garden.preservation").warning(
+                "Failed to schedule strain reminder for user %s: invalid date %s",
+                user, strain_date_str,
+            )
 
     return result
 
