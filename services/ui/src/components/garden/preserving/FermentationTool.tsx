@@ -151,8 +151,8 @@ export function FermentationTool({ onBack }: { onBack: () => void }) {
         {result && (
           <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4" role="region" aria-live="polite" aria-label="Brine calculation result">
             <div className="flex flex-wrap items-center gap-2 mb-3">
-              <span className="font-semibold text-white">{result.vegetable}</span>
-              <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300">{result.brine_strength}</span>
+              <span className="font-semibold text-white capitalize">{result.vegetable}</span>
+              <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300">{result.brine_strength === 'dill_pickles' ? 'Dill pickles' : 'Sauerkraut'}</span>
               <span className="text-[10px] px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300">{result.method === 'cabbage_weight' ? 'Cabbage weight method' : 'Dill pickle recipe'}</span>
             </div>
 
@@ -205,7 +205,7 @@ export function FermentationTool({ onBack }: { onBack: () => void }) {
                 onClick={() => copyToClipboard(
                   `${result.vegetable} brine (${result.brine_strength}): ${result.salt_g.toFixed(1)} g salt` +
                   `${result.brine_strength === 'dill_pickles' && result.vinegar_cups ? `, ${formatKitchenMeasure(result.vinegar_cups, 'cup')} vinegar` : ''}` +
-                  `${result.brine_strength === 'dill_pickles' ? `, ${result.water_cups.toFixed(2)} cups water` : ''} [${result.method}] — ${result.source}`
+                  `${result.brine_strength === 'dill_pickles' ? `, ${result.water_cups.toFixed(2)} cups water` : ''} — ${result.source}`
                 )}
                 className={`${buttonClass} flex-1 min-w-[140px]`}
               >
