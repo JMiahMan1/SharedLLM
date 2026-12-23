@@ -132,7 +132,7 @@ export function DaysSection({
             </span>
             <span className="min-w-0 flex-1">
               <span className="block break-words font-semibold text-white">{day.name}</span>
-              <span className="block text-xs text-[#cdb8a8]">{countdownLabel(day.inDays)} | {dayLabel(day.date)}</span>
+              <span className="block text-xs text-[#cdb8a8]">{friendlyStamp(day.at)}</span>
             </span>
             <BelovedWeather day={day.date} compact />
             {day.recordId && (
