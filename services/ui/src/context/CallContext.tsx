@@ -2130,7 +2130,7 @@ function CallOverlay({
             never blocks the header buttons. One message only. */}
         {(anyReconnecting || call.status === 'connecting') && !finished && (
           <div
-            className="pointer-events-none absolute left-0 right-0 z-15 flex items-center justify-center px-4"
+            className="pointer-events-none absolute left-0 right-0 z-30 flex items-center justify-center px-4"
             style={{ top: 'max(5.5rem, calc(var(--safe-top) + 4.5rem))' }}
             data-testid="call-reconnecting-banner"
             role="status"
@@ -2138,7 +2138,7 @@ function CallOverlay({
           >
             <div className="flex items-center gap-2 rounded-full border border-amber-400/30 bg-amber-500/10 px-3 py-1.5 text-xs font-medium text-amber-200 backdrop-blur-sm shadow-lg">
               <Loader2 size={12} className="animate-spin" aria-hidden />
-              {call.status === 'connecting' ? 'Connecting...' : anyReconnectingFailed ? 'Reconnecting...' : 'Connecting...'}
+              {call.status === 'connecting' ? 'Connecting...' : 'Reconnecting...'}
             </div>
           </div>
         )}
