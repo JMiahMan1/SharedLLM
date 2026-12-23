@@ -77,7 +77,9 @@ def test_deploy_script_is_safe(path: Path):
     check(failures, f"{label}: never truncates the host .env", cat_env is None)
 
     # 3. compose up must be scoped to services.
-    up = re.search(r'docker compose up[^\n]*', code)
+    # Only match lines that are actual commands (start with whitespace followed by the command),
+    # not echo text that mentions the command for user guidance.
+    up = re.search(r'^\s*docker compose up[^\n]*', code, re.MULTILINE)
     has_services = up is not None and "$SERVICES" in up.group(0)
     check(failures, f"{label}: docker compose up is scoped to $SERVICES", has_services,
           up.group(0).strip() if up else "no compose up found")
