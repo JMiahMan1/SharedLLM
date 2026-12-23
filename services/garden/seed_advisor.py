@@ -18,6 +18,7 @@ from services.garden import clock
 from services.garden.models import (
     GardenProfile,
     HarvestLog,
+    Location,
     Plant,
     SeedPacket,
     SeedStart,
@@ -164,6 +165,25 @@ WINTER_SOW_START_WEEKS_BEFORE = 8
 WINTER_SOW_END_WEEKS_BEFORE = 4
 
 
+def _in_season(season_start: date, season_end: date, day: date) -> date | None:
+    """Place ``day`` (a year-agnostic MM-DD date) on the season's time line.
+
+    The season runs from the spring frost to the following fall frost, which
+    can cross the calendar year (southern hemisphere). Returns the day moved
+    into the season, or None when it lies outside the frost-free season.
+    """
+    # Try the season's start year first, then one year earlier (a window that
+    # began before the spring frost of the start year, e.g. over New Year).
+    for year in (season_start.year, season_start.year - 1):
+        try:
+            candidate = day.replace(year=year)
+        except ValueError:  # Feb 29 meeting a non-leap year
+            candidate = day.replace(year=year, day=28)
+        if season_start <= candidate <= season_end:
+            return candidate
+    return None
+
+
 def _compute_sowing_window(
     species: dict,
     spring_frost_mmdd: str | None,
@@ -215,27 +235,44 @@ def _compute_sowing_window(
     # For indoor_tray and direct_sow: window is start date + default window days
     window_end_mmdd = add_days(window_start_mmdd, DEFAULT_INDOOR_TRAY_WINDOW_DAYS if method == "indoor_tray" else DEFAULT_DIRECT_SOW_WINDOW_DAYS)
 
-    # Cap the end at fall_frost minus days_to_maturity when both are known
-    if fall_frost_mmdd:
+    # Cap the end at fall_frost minus days_to_maturity when both are known.
+    # The cap is compared on the season's own time line (spring frost -> the
+    # following fall frost), not the calendar year: a crop whose cap lands
+    # before the window start simply cannot ripen, so there is no window.
+    # This is also right for southern-hemisphere seasons and windows across
+    # the new year.
+    # Indoor starts keep their window (brief point 8): the indoor sowing window
+    # is based on when to start seeds before spring frost, not on fall frost.
+    if fall_frost_mmdd and method != "indoor_tray":
         try:
             dtm = int(species.get("days_to_maturity")) if species.get("days_to_maturity") is not None else None
         except (ValueError, TypeError):
             dtm = None
         if dtm is not None and dtm > 0:
-            cap_end_mmdd = add_days(fall_frost_mmdd, -dtm)
-            # Use the earlier of the two ends
-            # Compare by converting to dates in a reference year (2024)
+            season_year = 2024
+            season = _parse_mmdd(spring_frost_mmdd)
+            fall = _parse_mmdd(fall_frost_mmdd)
+            if season and fall and fall <= season:
+                fall = fall.replace(year=season_year + 1)  # southern hemisphere: fall frost is in the next calendar year
+            cap = add_days(fall_frost_mmdd, -dtm)
+            cap_date = _parse_mmdd(cap)
             start_ref = _parse_mmdd(window_start_mmdd)
             end_ref = _parse_mmdd(window_end_mmdd)
-            cap_ref = _parse_mmdd(cap_end_mmdd)
-            if start_ref and end_ref and cap_ref:
-                # Handle wrap: if cap_end is before start, it means the cap is in the next year
-                if cap_ref < start_ref:
-                    cap_ref = cap_ref.replace(year=2025)
-                if end_ref < start_ref:
-                    end_ref = end_ref.replace(year=2025)
-                if cap_ref < end_ref:
-                    window_end_mmdd = cap_end_mmdd
+            if season and fall and cap_date and start_ref and end_ref:
+                # Place every point on the season time line.
+                cap_date = _in_season(season, fall, cap_date)
+                start_in_season = _in_season(season, fall, start_ref)
+                end_in_season = _in_season(season, fall, end_ref)
+                if start_in_season is None:
+                    # The window start is outside the frost-free season.
+                    return None, None
+                if cap_date is None or cap_date <= start_in_season:
+                    # The crop cannot ripen before the first fall frost: no
+                    # window at all (the old code wrongly bumped the cap into
+                    # next year and offered the crop anyway).
+                    return None, None
+                if cap_date < end_in_season:
+                    window_end_mmdd = cap_date.strftime("%m-%d")
 
     return window_start_mmdd, window_end_mmdd
 
@@ -704,25 +741,31 @@ def promote_seed_start_to_plant(
 
     # Check if already promoted
     if start.plant_id:
-        # Already promoted - return the existing plant
+        # Already promoted - return the existing plant (idempotent)
         plant = session.get(Plant, start.plant_id)
         if plant:
             return plant, start
         # Orphaned plant_id - fall through to re-promote
 
-    if start.stage != "transplanted":
-        # Auto-advance to transplanted if not already
-        start = advance_seed_start_stage(session, start_id, "transplanted")
-        if not start:
-            raise ValueError("Failed to advance seed start")
+    if start.stage == "failed":
+        raise ValueError("This batch was marked failed and cannot be promoted to a plant.")
 
-    # Create the plant
+    if start.stage != "transplanted":
+        # Auto-advance to transplanted if not already. advance_seed_start_stage
+        # commits, but the whole promote must be one transaction: roll this
+        # stage change into the same commit as the plant below.
+        start.stage = "transplanted"
+        if not start.transplanted_date:
+            start.transplanted_date = _today_iso()
+        start.updated_at = datetime.now(UTC).isoformat()
+        session.add(start)
+
+    # Create the plant and link the batch in ONE commit: a crash between two
+    # commits used to leave a plant nobody pointed at, and a retry made a
+    # second plant.
     plant = Plant(**plant_data)
     session.add(plant)
-    session.commit()
-    session.refresh(plant)
 
-    # Link the seed start to the plant
     start.plant_id = plant.id
     start.stage = "transplanted"
     if not start.transplanted_date:
@@ -778,6 +821,18 @@ def compute_germination_stats(session: Session, start_id: str) -> dict[str, Any]
     return stats
 
 
+def _seed_species(session: Session, species_ref: str | None) -> dict | None:
+    """The catalog row for a species_ref, or None when there is none."""
+    if not species_ref:
+        return None
+    try:
+        from services.garden.main import _seed
+
+        return _seed().get(species_ref) if _seed().present else None
+    except Exception:  # no catalog in this environment; names stay None
+        return None
+
+
 def seed_start_to_out(start: SeedStart, session: Session | None = None) -> dict[str, Any]:
     """Convert a SeedStart row to the output format with computed fields."""
     data = {
@@ -788,6 +843,7 @@ def seed_start_to_out(start: SeedStart, session: Session | None = None) -> dict[
         "sowed_date": start.sowed_date,
         "method": start.method,
         "seeds_sown": start.seeds_sown,
+        "seeds_from_packet": start.seeds_from_packet,
         "medium": start.medium,
         "heat_mat": start.heat_mat,
         "grow_light": start.grow_light,
@@ -811,5 +867,35 @@ def seed_start_to_out(start: SeedStart, session: Session | None = None) -> dict[
     data["actual_germ_days"] = stats.get("actual_germ_days")
     data["expected_germ_days_min"] = stats.get("expected_germ_days_min")
     data["expected_germ_days_max"] = stats.get("expected_germ_days_max")
+
+    # Names for the screen, so cards say the cultivar and plant instead of an id
+    # (brief point 10). "Home-saved" stays a screen concern for batches with no packet.
+    if session:
+        location_name = None
+        if start.location_id:
+            loc = session.get(Location, start.location_id)
+            location_name = loc.name if loc else None
+        cultivar = None
+        plant_name = None
+        packet_species_ref = None
+        packet_category = None
+        packet = session.get(SeedPacket, start.seed_packet_id) if start.seed_packet_id else None
+        if packet:
+            cultivar = packet.cultivar_name
+            packet_species_ref = packet.species_ref
+        species = _seed_species(session, packet_species_ref or None)
+        if species:
+            packet_category = species.get("category")
+            plant_name = species.get("common_name") or species.get("name")
+        if cultivar and plant_name and cultivar != plant_name:
+            data["batch_title"] = f"{cultivar} {plant_name}"
+        elif cultivar or plant_name:
+            data["batch_title"] = cultivar or plant_name
+        else:
+            data["batch_title"] = None
+        data["cultivar_name"] = cultivar
+        data["plant_name"] = plant_name
+        data["packet_category"] = packet_category
+        data["location_name"] = location_name
 
     return data
