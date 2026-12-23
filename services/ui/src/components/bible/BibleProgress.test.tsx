@@ -145,11 +145,11 @@ describe('BibleProgress', () => {
     await waitFor(() => expect(planCard).toHaveTextContent('Made-up Psalms'));
   });
 
-  it('hides plan stat when no plan is under way', async () => {
+  it('says there is no plan when none is under way', async () => {
     vi.mocked(api.getBiblePlans).mockResolvedValue({ catalogue: [], mine: [] });
     renderProgress([]);
     const statsRow = await screen.findByTestId('bible-progress-stats');
-    expect(within(statsRow).queryByTestId('bible-progress-plan')).not.toBeInTheDocument();
+    expect(await within(statsRow).findByTestId('bible-progress-plan')).toHaveTextContent('No plan');
   });
 
   it('shows earned badges and progress toward next', async () => {
