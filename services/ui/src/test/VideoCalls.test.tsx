@@ -144,7 +144,7 @@ class FakeStream {
   getVideoTracks() { return this.tracks.filter((t) => t.kind === 'video'); }
 }
 
-let calls: ReturnType<typeof useCall> | null = null;
+let calls: ReturnType<typeof useCall> = {} as ReturnType<typeof useCall>;
 function Grab() {
   const current = useCall();
   // Hand the hook's value to the test from an effect: writing a module
