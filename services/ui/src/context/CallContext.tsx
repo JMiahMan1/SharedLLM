@@ -390,7 +390,7 @@ export class CallSession {
     await this.connect(url, connectTimeoutMs);
   }
 
-  close(): void {
+  close(notify = false): void {
     if (this.closed) return;
     this.closed = true;
 
@@ -422,6 +422,13 @@ export class CallSession {
     const ws = this.ws;
     this.ws = null;
     if (ws) {
+      if (notify && ws.readyState === WebSocket.OPEN) {
+        try {
+          ws.send(JSON.stringify({ type: 'leave' }));
+        } catch {
+          // Best effort: the socket is closing anyway.
+        }
+      }
       ws.onclose = null;
       ws.onerror = null;
       ws.onmessage = null;
@@ -2358,7 +2365,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
     const session = sessionRef.current;
     const room = callRef.current?.room;
     sessionRef.current = null;
-    session?.close();
+    session?.close(true);
     if (room) setDismissed((current) => current.includes(room) ? current : [...current, room]);
     setCall(null);
     setPeers([]);
