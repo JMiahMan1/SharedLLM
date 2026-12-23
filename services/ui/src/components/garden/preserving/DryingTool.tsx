@@ -27,12 +27,16 @@ export function DryingTool({ onBack }: { onBack: () => void }) {
 
   // Debounced calculation
   useEffect(() => {
+    setResult(null);
+    let cancelled = false;
     executeDebounced(dehydrationGuide, { food_type: foodType }).then((data) => {
+      if (cancelled) return;
       if (data) {
         setResult(data);
         setError(null);
       }
     });
+    return () => { cancelled = true; };
   }, [foodType, executeDebounced, dehydrationGuide]);
 
   const handleFoodTypeChange = (newType: typeof foodType) => {
@@ -53,7 +57,7 @@ export function DryingTool({ onBack }: { onBack: () => void }) {
       </div>
 
       <p className="text-xs text-slate-400 mb-4">
-        Meat and poultry must reach safe internal temperature before dehydrating (USDA FSIS). Herbs: 95–115°F.
+        Meat and poultry must reach a safe internal temperature before drying. Herbs dry at lower heat (95–115°F).
       </p>
 
       {error && (
@@ -85,59 +89,51 @@ export function DryingTool({ onBack }: { onBack: () => void }) {
         </div>
 
         {result && (
-          <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4" role="region" aria-live="polite" aria-label="Dehydration guide result">
-            <div className="flex flex-wrap items-center gap-2 mb-3">
-              <span className="font-semibold text-white">{result.food_type.charAt(0).toUpperCase() + result.food_type.slice(1)}</span>
-            </div>
-
-            {/* Hero: Temperature */}
-            <div className="text-center mb-4">
-              <div className="text-[10px] text-slate-400 uppercase tracking-wider mb-1">Temperature</div>
+          <div className="space-y-4" role="region" aria-live="polite" aria-label="Drying result">
+            <div className="rounded-xl border-2 border-purple-500/50 bg-purple-500/10 p-6 text-center">
+              <div className="text-[10px] text-slate-400 uppercase tracking-wider mb-1">Drying temperature</div>
               {result.temp_min_f != null && result.temp_max_f != null ? (
-                <div className="text-4xl sm:text-5xl font-bold text-emerald-300">
+                <div className="text-4xl sm:text-5xl font-bold text-white">
                   {result.temp_min_f === result.temp_max_f
                     ? `${result.temp_min_f}°F`
                     : `${result.temp_min_f}–${result.temp_max_f}°F`}
                 </div>
               ) : (
-                <div className="text-lg font-medium text-slate-300">Follow the NCHFP page for specific food</div>
+                <div className="text-lg font-medium text-slate-300">See the source link for the exact temperature</div>
               )}
+              <div className="text-sm text-slate-300 mt-2">
+                {result.time_min_hours != null && result.time_max_hours != null
+                  ? (result.time_min_hours === result.time_max_hours
+                      ? `${result.time_min_hours} hours`
+                      : `${result.time_min_hours}–${result.time_max_hours} hours`)
+                  : 'Time depends on the food — see the source link'}
+              </div>
             </div>
 
-            {/* Time range */}
-            <div className="text-center mb-4">
-              <div className="text-[10px] text-slate-400 uppercase tracking-wider mb-1">Time range</div>
-              {result.time_min_hours != null && result.time_max_hours != null ? (
-                <div className="text-2xl font-bold text-white">
-                  {result.time_min_hours === result.time_max_hours
-                    ? `${result.time_min_hours} hours`
-                    : `${result.time_min_hours}–${result.time_max_hours} hours`}
-                </div>
-              ) : (
-                <div className="text-lg font-medium text-slate-300">Follow the NCHFP page for specific food</div>
-              )}
-            </div>
-
-            {/* Condition / doneness test */}
-            <div className="rounded-lg border border-white/10 bg-white/5 p-3 mb-4">
-              <div className="text-[10px] text-slate-400 uppercase tracking-wider mb-1">How to tell when it's done</div>
-              <p className="text-sm text-slate-200">{result.condition}</p>
+            <div className="rounded-xl border border-white/10 bg-white/5 p-4">
+              <h4 className="text-sm font-semibold text-slate-200 mb-3">What to do</h4>
+              <ol className="space-y-2 text-sm text-slate-300">
+                <li>Prepare the {result.food_type}: wash, trim, and cut into even pieces.</li>
+                <li>Dry at {result.temp_min_f != null && result.temp_max_f != null
+                  ? (result.temp_min_f === result.temp_max_f ? `${result.temp_min_f}°F` : `${result.temp_min_f}–${result.temp_max_f}°F`)
+                  : 'the temperature shown in the source'} until done.</li>
+                <li>Check for doneness: {result.condition}</li>
+              </ol>
             </div>
 
             {/* Safety pre-heat step for meat/poultry */}
             {result.preheat_step && (
-              <div className="rounded-xl border-2 border-amber-500/50 bg-amber-500/10 p-4 mb-4" role="alert">
+              <div className="rounded-xl border-2 border-amber-500/50 bg-amber-500/10 p-4" role="alert">
                 <div className="flex items-start gap-2">
                   <AlertTriangle size={18} className="text-amber-400 shrink-0 mt-0.5" />
                   <div className="text-sm text-amber-200">
-                    <strong>Critical safety step:</strong> {result.preheat_step}
+                    <strong>Safety step before drying:</strong> {result.preheat_step}
                   </div>
                 </div>
               </div>
             )}
 
-            {/* Source */}
-            <div className="text-xs text-slate-400 mb-4">
+            <div className="text-[11px] text-slate-500">
               Source: {result.source}
             </div>
 

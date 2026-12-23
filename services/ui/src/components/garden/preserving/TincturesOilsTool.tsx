@@ -76,43 +76,52 @@ export function TincturesOilsTool({ onBack }: { onBack: () => void }) {
 
   // Debounced calculations
   useEffect(() => {
+    // Clear stale results when inputs change.
+    setTinctureResult(null);
+    setOxymelResult(null);
+    setGlyceriteResult(null);
+    setInfusedOilResult(null);
+    setSalveResult(null);
+
     if (!needsHerb || !herb.trim()) return;
     if (needsWeight && (!weightGrams || weightGrams <= 0)) return;
     if (needsHoney && (!honeyFlOz || honeyFlOz <= 0)) return;
     if (needsOil && (!oilFlOz || oilFlOz <= 0)) return;
 
+    let cancelled = false;
     const promises: Promise<unknown>[] = [];
 
     if (kind === 'tincture') {
       promises.push(
         executeDebounced(tinctureRatio, { herb, herb_form: form, herb_weight_oz: gramsToOz(weightGrams!), alcohol_type: alcohol })
-          .then(data => { if (data) setTinctureResult(data); })
+          .then(data => { if (!cancelled && data) setTinctureResult(data); })
       );
     } else if (kind === 'oxymel') {
       promises.push(
         executeDebounced(oxymelRatio, { herb, honey_fl_oz: honeyFlOz! })
-          .then(data => { if (data) setOxymelResult(data); })
+          .then(data => { if (!cancelled && data) setOxymelResult(data); })
       );
     } else if (kind === 'glycerite') {
       promises.push(
         executeDebounced(glyceriteRatio, { herb, herb_form: form, herb_weight_oz: gramsToOz(weightGrams!) })
-          .then(data => { if (data) setGlyceriteResult(data); })
+          .then(data => { if (!cancelled && data) setGlyceriteResult(data); })
       );
     } else if (kind === 'oil') {
       if (form === 'dried') {
         promises.push(
           executeDebounced(infusedOilRatio, { herb, herb_form: 'dried' as const, herb_weight_oz: gramsToOz(weightGrams!) })
-            .then(data => { if (data) setInfusedOilResult(data); })
+            .then(data => { if (!cancelled && data) setInfusedOilResult(data); })
         );
       }
     } else if (kind === 'salve') {
       promises.push(
         executeDebounced(salveRatio, { oil_fl_oz: oilFlOz! })
-          .then(data => { if (data) setSalveResult(data); })
+          .then(data => { if (!cancelled && data) setSalveResult(data); })
       );
     }
 
     Promise.all(promises).catch(() => {});
+    return () => { cancelled = true; };
   }, [
     kind, herb, form, weightGrams, alcohol, honeyFlOz, oilFlOz,
     needsHerb, needsWeight, needsHoney, needsOil,
@@ -121,9 +130,12 @@ export function TincturesOilsTool({ onBack }: { onBack: () => void }) {
 
   // Maceration countdown
   useEffect(() => {
-    if (!showMaceration) return;
+    if (!showMaceration) { setMacerationResult(null); return; }
+    setMacerationResult(null);
+    let cancelled = false;
     executeDebounced(macerationCountdown, { start_date: macerationStartDate, days: macerationDays })
-      .then(data => data && setMacerationResult(data));
+      .then(data => { if (!cancelled && data) setMacerationResult(data); });
+    return () => { cancelled = true; };
   }, [showMaceration, macerationStartDate, macerationDays, executeDebounced, macerationCountdown]);
 
   const handleHerbChange = (value: string) => {
@@ -137,6 +149,8 @@ export function TincturesOilsTool({ onBack }: { onBack: () => void }) {
     if (parsed !== null) {
       setWeightGrams(parsed);
       setError(null);
+    } else {
+      setWeightGrams(null);
     }
   };
 
