@@ -8,7 +8,7 @@ import type {
   InternetOutage, NetworkDevice, NetworkDeviceFields, NetworkStatus, NetworkUsage, OpenWrtPreviewResult, RouterLogLine,
 } from '../lib/network';
 import type { CameraInfo, CameraRecordings } from '../lib/cameras';
-import type { WindowsInstallerInfo, AppAction, AppPolicy, AppRating, AdminGuardianMetric, GuardianApps, GuardianInsights, GuardianLocks, HubDevice, HubVoiceSettings, NotifyLevel, TtsVoices, VoiceAdminOverview, VoiceCalibration, WhisperModeSettings } from '../types/api';
+import type { WindowsInstallerInfo, AppAction, AppPolicy, AppRating, AdminGuardianMetric, GuardianApps, GuardianInsights, GuardianLocks, HubDevice, HubVoiceSettings, NotifyLevel, TtsVoices, VoiceAdminOverview, VoiceCalibration, WhisperModeSettings, WeekSuggestion, WeekSuggestionsResult } from '../types/api';
 import type {
   SimConsolidateResponse,
   SimHarness,
@@ -114,6 +114,8 @@ import type {
   WorkspaceListResponse,
   UserProfileRaw,
   UserProfile,
+  PersonaResponse,
+  ReadingLevelResponse,
   SignInResetPreview,
   SignInResetResult,
   AccountAuditEvent,
@@ -429,6 +431,8 @@ export type {
   SearchResult,
   SmokeTestResult,
   UserProfile,
+  PersonaResponse,
+  ReadingLevelResponse,
   Workspace,
   DeviceAssignment,
   Role,
@@ -558,6 +562,9 @@ declare module 'axios' {
 
 function getBaseUrl(): string {
   if (Capacitor.isNativePlatform()) {
+    return 'http://localhost';
+  }
+  if (typeof window === 'undefined') {
     return 'http://localhost';
   }
   return window.location.origin;
@@ -1437,9 +1444,15 @@ export const api = {
   },
 
   /** Set another user's persona (parent managing child). */
-  async putPersona(username: string, persona: string): Promise<UserProfile> {
+  async putPersona(username: string, persona: string): Promise<PersonaResponse> {
     const resp = await apiClient.put(`/api/users/${username}/persona`, { persona });
-    return normalizeUser(resp.data);
+    return resp.data;
+  },
+
+  /** Set another user's reading level (parent managing child or self). Pass null to clear. */
+  async putReadingLevel(username: string, readingLevel: string | null): Promise<ReadingLevelResponse> {
+    const resp = await apiClient.put(`/api/users/${username}/reading-level`, { reading_level: readingLevel });
+    return resp.data;
   },
 
   // Admin > Network: the router monitor (docs/NETWORK.md).
@@ -4997,6 +5010,24 @@ export const api = {
     const resp = await apiClient.post('/api/recipes/cookbook/personal', {}, { timeout: 60_000 });
     const titles = (resp.data?.detail?.titles ?? []) as unknown[];
     return titles.filter((title): title is string => typeof title === 'string');
+  },
+
+  /**
+   * Weekly meal suggestions from the cookbook with optional per-serving nutrition
+   * targets. `as_user` is the page's "Send as" choice: it decides whether the
+   * caller's own week plan or the household account's plan is read.
+   */
+  async cookbookWeekSuggestions(payload: {
+    as_user?: 'admin';
+    calorie_target?: number;
+    protein_target?: number;
+  } = {}): Promise<WeekSuggestionsResult> {
+    const resp = await apiClient.post('/api/recipes/cookbook/week-suggestions', payload, { timeout: 60_000 });
+    const rows = (resp.data?.detail?.suggestions ?? []) as unknown[];
+    const suggestions = rows.filter(
+      (row): row is WeekSuggestion => Boolean(row) && typeof (row as WeekSuggestion).title === 'string',
+    );
+    return { suggestions, all_planned: resp.data?.detail?.all_planned === true };
   },
 
   async cookbookAdopt(): Promise<ExecutionResponse> {
