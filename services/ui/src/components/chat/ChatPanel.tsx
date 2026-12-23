@@ -797,7 +797,11 @@ export default function ChatPanel({ className = '', onOpenTab, fillContainer = f
 
   return (
     <div
-      className={`grid overflow-hidden rounded-3xl ${fillContainer ? 'h-full min-h-0' : 'max-lg:min-h-[20rem] max-lg:flex-[1_1_0px] max-lg:grid-cols-[minmax(0,1fr)] lg:min-h-[440px] lg:h-[680px]'} border border-white/5 bg-black/20 ${fillContainer ? 'flex-col' : 'lg:grid-cols-[320px_minmax(0,1fr)]'} ${className}`}
+      className={`grid rounded-3xl border border-white/5 bg-black/20 ${
+        fillContainer
+          ? 'max-lg:grid-cols-[minmax(0,1fr)] lg:h-[680px] lg:min-h-[440px] lg:grid-cols-[320px_minmax(0,1fr)] lg:overflow-hidden'
+          : 'overflow-hidden max-lg:min-h-[20rem] max-lg:flex-[1_1_0px] max-lg:grid-cols-[minmax(0,1fr)] lg:min-h-[440px] lg:h-[680px] lg:grid-cols-[320px_minmax(0,1fr)]'
+      } ${className}`}
       data-testid="chat-panel"
     >
       {/* Inbox */}
