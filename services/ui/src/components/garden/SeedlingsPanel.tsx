@@ -143,6 +143,8 @@ export function SeedlingsTab({ canEdit, locations }: SeedlingsTabProps) {
       api.gardenAdvanceSeedStartStage(id, stage),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['garden-seed-starts'] });
+      queryClient.invalidateQueries({ queryKey: ['garden-seed-packets'] });
+      queryClient.invalidateQueries({ queryKey: ['garden-seed-advisor-summary'] });
       toast.success('Stage advanced');
     },
     onError: (err) => toast.error(failureText(err)),
