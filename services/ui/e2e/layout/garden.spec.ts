@@ -747,7 +747,7 @@ test.describe('Garden UI on every form factor', () => {
 
     // Switch to Herbal tab (now a tab, not a button)
     await main.getByRole('tab', { name: 'Herbal' }).click();
-    await expect(main.getByText('Herbal')).toBeVisible();
+    await expect(main.getByRole('heading', { name: 'Herbal' })).toBeVisible();
     await expect(main.getByText('Track harvests, batches, and learn preparations.')).toBeVisible();
     await auditScreen(page, info, run, main, 'garden-herbal-with-batches');
 
@@ -772,16 +772,19 @@ test.describe('Garden UI on every form factor', () => {
     await expect(main.getByRole('button', { name: /Use half/ }).first()).toBeVisible();
     await expect(main.getByRole('button', { name: 'Use all' }).first()).toBeVisible();
 
-    // Click on an herb in Learn section to open detail
-    await main.getByText('Chamomile').first().click();
-    await expect(main.getByText('Matricaria chamomilla')).toBeVisible();
-    await expect(main.getByText('Traditional Preparations')).toBeVisible();
-    await expect(main.getByText('Good to know')).toBeVisible();
+    // Click on an herb in the Learn section to open the detail. Scope every
+    // assertion to the detail itself: the Learn card shows the same Latin name.
+    await main.getByTestId('herb-card').filter({ hasText: 'Chamomile' }).first().click();
+    const detail = main.getByTestId('herb-detail');
+    await expect(detail).toBeVisible();
+    await expect(detail.getByText('Matricaria chamomilla')).toBeVisible();
+    await expect(detail.getByRole('heading', { name: 'Traditional Preparations' })).toBeVisible();
+    await expect(detail.getByText('Good to know')).toBeVisible();
     await auditScreen(page, info, run, main, 'garden-herbal-herb-detail');
 
-    // Close herb detail (click backdrop or close button)
+    // Escape closes the detail — keyboard use, not only the close button.
     await page.keyboard.press('Escape');
-    await expect(main.getByText('Matricaria chamomilla')).not.toBeVisible();
+    await expect(detail).not.toBeVisible();
 
     // Now test empty shelf scenario by creating a new test with no batches
     // We'll mock empty batches in a separate test context
