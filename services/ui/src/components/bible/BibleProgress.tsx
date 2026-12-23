@@ -128,13 +128,13 @@ export default function BibleProgress({ marks, onDeleteMark, onOpenRef, onOpenPl
     const chapters = stats?.metrics?.chapters_total ?? 0;
     const memorized = stats?.metrics?.memory_mastered ?? 0;
 
-    if (streak >= 30) return `🔥 ${streak} day streak — you're building a habit that lasts!`;
-    if (streak >= 7) return `✨ ${streak} day streak — wonderful consistency!`;
-    if (streak >= 3) return `📖 ${streak} day streak — keep the momentum going!`;
-    if (daysRead > 0) return `💚 ${daysRead} day${daysRead === 1 ? '' : 's'} with Scripture — every day counts.`;
-    if (chapters > 0) return `📚 ${chapters} chapter${chapters === 1 ? '' : 's'} read — a beautiful start.`;
-    if (memorized > 0) return `🧠 ${memorized} verse${memorized === 1 ? '' : 's'} memorized — hiding His word in your heart.`;
-    return '🌱 Your journey begins with a single verse. Start today!';
+    if (streak >= 30) return `${streak} day streak - you're building a habit that lasts.`;
+    if (streak >= 7) return `${streak} day streak - wonderful consistency.`;
+    if (streak >= 3) return `${streak} day streak - keep the momentum going.`;
+    if (daysRead > 0) return `${daysRead} day${daysRead === 1 ? '' : 's'} with Scripture - every day counts.`;
+    if (chapters > 0) return `${chapters} chapter${chapters === 1 ? '' : 's'} read - a beautiful start.`;
+    if (memorized > 0) return `${memorized} verse${memorized === 1 ? '' : 's'} memorized - hiding His word in your heart.`;
+    return 'Your journey begins with a single verse. Start today.';
   }, [stats]);
 
   return (
@@ -313,32 +313,47 @@ export default function BibleProgress({ marks, onDeleteMark, onOpenRef, onOpenPl
         </section>
       )}
 
-      {/* Reading together - only show if there's data */}
-      {(!feedLoading && !feedFailure && feed?.entries?.length) && (
-        <section className="glass-panel rounded-2xl p-4 sm:p-5">
-          <div className="flex items-center gap-2 mb-3">
-            <Users size={16} className="text-emerald-300" />
-            <h2 className="text-sm font-bold text-white">Reading together</h2>
+      {/* Reading together - the empty state says how to get family activity, so it stays visible */}
+      <section className="glass-panel rounded-2xl p-4 sm:p-5" data-testid="bible-progress-family">
+        <div className="flex items-center gap-2 mb-3">
+          <Users size={16} className="text-emerald-300" aria-hidden />
+          <h2 className="text-sm font-bold text-white">Reading together</h2>
+        </div>
+        {feedLoading ? (
+          <div className="skeleton h-10 rounded-xl" />
+        ) : feedFailure ? (
+          <p className="text-xs text-amber-300/90">{feedFailure}</p>
+        ) : !feed?.entries.length ? (
+          <div className="space-y-2">
+            <p className="text-xs text-slate-500">
+              {feed?.note ?? 'Nobody has shared their reading yet. Share it in Settings > Share my activity.'}
+            </p>
+            <p className="text-[11px] text-slate-500/70 italic">
+              When you share, family members can encourage each other with a simple &ldquo;Dad read today&rdquo; notice.
+            </p>
           </div>
-          <ul className="space-y-2 mb-3">
-            {feed.entries.map((entry) => (
-              <li key={entry.username} className="flex items-center gap-3 rounded-xl bg-black/20 border border-white/5 px-3 py-2.5">
-                <span className="flex-1 min-w-0">
-                  <span className="block text-sm text-slate-200 truncate">{entry.username}</span>
-                  <span className="block text-[11px] text-slate-500">
-                    {entry.read_streak_current} day streak | {entry.days_read} days read
-                    {entry.achievements.length ? ` | ${entry.achievements.length} badges` : ''}
+        ) : (
+          <>
+            <ul className="space-y-2 mb-3">
+              {feed.entries.map((entry) => (
+                <li key={entry.username} className="flex items-center gap-3 rounded-xl bg-black/20 border border-white/5 px-3 py-2.5">
+                  <span className="flex-1 min-w-0">
+                    <span className="block text-sm text-slate-200 truncate">{entry.username}</span>
+                    <span className="block text-[11px] text-slate-500">
+                      {entry.read_streak_current} day streak | {entry.days_read} days read
+                      {entry.achievements.length ? ` | ${entry.achievements.length} badges` : ''}
+                    </span>
                   </span>
-                </span>
-                <span className="shrink-0 text-xs text-amber-300 tabular-nums">{entry.points} pts</span>
-              </li>
-            ))}
-          </ul>
-          <p className="text-[11px] text-slate-500/70 italic">
-            Encourage each other: a family member sees &ldquo;Dad read today&rdquo; when you finish a chapter (opt-in in Settings).
-          </p>
-        </section>
-      )}
+                  <span className="shrink-0 text-xs text-amber-300 tabular-nums">{entry.points} pts</span>
+                </li>
+              ))}
+            </ul>
+            <p className="text-[11px] text-slate-500/70 italic">
+              Encourage each other: a family member sees &ldquo;Dad read today&rdquo; when you finish a chapter (opt-in in Settings).
+            </p>
+          </>
+        )}
+      </section>
     </div>
   );
 }
