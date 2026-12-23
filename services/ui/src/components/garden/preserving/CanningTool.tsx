@@ -352,7 +352,7 @@ export function CanningTool({ onBack }: { onBack: () => void }) {
             <div className="flex items-start gap-2">
               <AlertTriangle size={18} className="text-amber-400 shrink-0 mt-0.5" />
               <div className="text-sm text-amber-200">
-                <strong>Estimate only, not a published time.</strong> This is for a high-acid recipe not in the USDA tables.
+                <strong>Estimate only, not a published time.</strong> This is for a recipe not listed here.
                 Use a tested recipe when possible. Follow your recipe for jar size and headspace.
               </div>
             </div>
@@ -468,17 +468,17 @@ export function CanningTool({ onBack }: { onBack: () => void }) {
             <label className={labelClass} htmlFor="canning-method-main">
               Canning method
               <select id="canning-method-main" className={selectClass} value={method} onChange={(e) => handleMethodChange(e.target.value as 'water_bath_canning' | 'pressure_canning')}>
-                <option value="water_bath_canning">Water-bath canning (high-acid foods)</option>
-                <option value="pressure_canning">Pressure canning (low-acid foods)</option>
+                <option value="water_bath_canning">Water-bath canning</option>
+                <option value="pressure_canning">Pressure canning</option>
               </select>
             </label>
           </div>
           <h3 className="text-sm font-medium text-slate-300 mb-3">What are you canning?</h3>
           {renderFoodCards()}
           <div className="mt-4 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3">
-            <p className="text-sm text-amber-200"><strong>Recipe not listed here?</strong> Use the rule of thumb for jam, jelly, fruit preserves, or vinegar pickles (sea-level time 20 minutes or less).</p>
+            <p className="text-sm text-amber-200"><strong>Recipe not listed here?</strong> Use an estimate for jam, jelly, fruit preserves, or vinegar pickles (sea-level time 20 minutes or less).</p>
             <button type="button" onClick={handleUseRuleOfThumb} className={`${buttonClass} mt-2 bg-amber-500/20 text-amber-200 hover:bg-amber-500/30`}>
-              Use rule of thumb instead
+              Use estimate instead
             </button>
           </div>
         </>
