@@ -116,7 +116,7 @@ public class DropInService extends Service {
             stopSelf();
             return START_NOT_STICKY;
         }
-        Notification notification = buildOngoing(this, room, name == null ? "Family call" : name);
+        Notification notification = buildConnecting(this, room, name == null ? "Family call" : name);
         boolean canRecord = Build.VERSION.SDK_INT < Build.VERSION_CODES.M
                 || checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
         if (!canRecord) {
@@ -191,6 +191,30 @@ public class DropInService extends Service {
                     .setSummaryText("Incoming call"));
         }
         return builder.build();
+    }
+
+    /** Connecting notification: shown while the drop-in is still joining. */
+    private static Notification buildConnecting(Context context, String room, String name) {
+        PendingIntent open = PendingIntent.getActivity(context, NOTIFICATION_ID,
+                DropInCall.openIntent(context, room),
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        PendingIntent hangup = PendingIntent.getService(context, NOTIFICATION_ID,
+                new Intent(context, DropInService.class).setAction(ACTION_HANGUP),
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        Person caller = new Person.Builder().setName(name).setImportant(true).build();
+        return new NotificationCompat.Builder(context, PushCategories.channelId("call", 4))
+                .setSmallIcon(PushCategories.icon("call", 4))
+                .setContentTitle(name)
+                .setContentText("Connecting to " + name)
+                .setStyle(NotificationCompat.CallStyle.forOngoingCall(caller, hangup))
+                .setCategory(NotificationCompat.CATEGORY_CALL)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .setContentIntent(open)
+                .setFullScreenIntent(open, true)
+                .build();
     }
 
     /** Ongoing call notification: shows "Drop In: you're live" with hangup action. */
