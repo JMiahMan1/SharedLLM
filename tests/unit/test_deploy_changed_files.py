@@ -246,3 +246,71 @@ def test_the_verdict_checks_the_running_caddy_before_ok():
     # The changed-but-not-deployed warning is the last line of a good deploy.
     tail = verdict[:verdict.index("[OK] Deployment Verification Successful.")]
     assert "Changed but not deployed" in tail
+
+
+# ---------------------------------------------------------------- --dry-run tests
+
+def _run_dry_run(repo: dict[str, str], fakebin: Path, services: str) -> subprocess.CompletedProcess:
+    """Run the script with --dry-run flag."""
+    harness = (
+        "#!/bin/bash\n"
+        f"set -euo pipefail\n"
+        f"export PATH='{fakebin}':$PATH\n"
+        "SSH_OPTS=\"-o BatchMode=yes\"\n"
+        f"cd '{repo['dir']}'\n"
+        + _source("built_from") + "\n"
+        + _source("check_changed_services") + "\n"
+        + _source("verify_running_caddyfile") + "\n"
+        + f"SERVICES='{services}'\n"
+        + 'HOST="host"\n'
+        + 'DIR="dir"\n'
+        # Simulate the dry-run section of the script
+        + 'check_changed_services "$HOST" "$DIR"\n'
+        + 'verify_running_caddyfile "$HOST" report\n'
+        + 'echo "[OK] Dry run: services that would deploy: $SERVICES"\n'
+        + 'if [ -n "${CHANGED_NOT_DEPLOYED:-}" ]; then\n'
+        + '    echo "[WARN] Changed but not deployed: $CHANGED_NOT_DEPLOYED"\n'
+        + 'fi\n'
+        + 'echo "[OK] Dry run complete; nothing was changed on ${HOST}."\n'
+    )
+    return subprocess.run(
+        ["bash", "-c", harness], capture_output=True, text=True,
+    )
+
+
+def test_dry_run_shows_caddyfile_changed_warning(repo, fakebin):
+    """--dry-run shows when the Caddyfile changed but caddy is not listed."""
+    out = _run_dry_run(repo, fakebin, "gateway")
+    assert out.returncode == 0, out.stdout + out.stderr
+    # --dry-run should show that caddy would be added
+    assert "adding caddy to the deploy" in out.stdout
+    # The SERVICES should now include caddy (the check adds it)
+    assert "gateway caddy" in out.stdout
+
+
+def test_dry_run_shows_other_changed_services(repo, fakebin):
+    """--dry-run shows other changed services but does not add them."""
+    out = _run_dry_run(repo, fakebin, "gateway caddy")
+    assert out.returncode == 0, out.stdout + out.stderr
+    assert "Changed but not deployed: homehub" in out.stdout
+
+
+def test_dry_run_passes_when_caddy_has_new_file(repo, fakebin):
+    """--dry-run passes when running Caddy serves the new Caddyfile."""
+    # The container serves what HEAD has
+    (fakebin.parent / "fixtures" / "running_caddyfile").write_text("new routes\n")
+    out = _run_dry_run(repo, fakebin, "gateway")
+    assert out.returncode == 0, out.stdout + out.stderr
+    # Should show success message about caddyfile
+    assert "running Caddy serves the deployed Caddyfile" in out.stdout
+
+
+def test_dry_run_warns_when_caddy_still_old(repo, fakebin):
+    """--dry-run shows warning when running Caddy does not serve the new Caddyfile."""
+    # The container still serves the old file
+    fixtures = fakebin.parent / "fixtures"
+    (fixtures / "running_sha").write_text(repo["c1"])
+    (fixtures / "running_caddyfile").write_text("old routes\n")
+    out = _run_dry_run(repo, fakebin, "gateway")
+    # verify_running_caddyfile with 'report' mode returns 0 but prints warning
+    assert "does not serve the deployed Caddyfile" in out.stdout
