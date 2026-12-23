@@ -19,6 +19,11 @@ Every item says what can actually be done, who owns it, and what it depends
 on. Point-in-time audit snapshots (`docs/_audit/`) fed this list; where they
 disagree with the code, the code wins.
 
+How requests get here: every request is written down in this file when it is
+made, with what "done" means and where it stands (planned, being built, in
+review). When it ships it moves to the [feature map](FEATURE_MAP.md) and to
+"Recently closed" below.
+
 ## P0 — safety & parity
 
 ### Media overhaul, phase 8: real-device checks (ui / Android)
@@ -94,6 +99,37 @@ Progress: Slices 1–3 (gateway `/api/curator-workspace/*` routes,
 Workspaces Curator runs panel) shipped and deployed (2026-12-21, `ef4524e78`).
 Remaining in this task: end-to-end validation against the live `alpaca-curator`
 deployment and orchestrator pilot evaluation/expansion (slice 4 follow-up).
+
+### Curator: runs on its own, shows its work, learns (alpaca-curator)
+
+The goal: Curator takes work from request to live without a person, asks only
+when a real decision is needed, and gets better from what it missed.
+
+- **Work done tally** (being built, requested 2026-12-23): features finished and
+  work done by hour, day and week. Done means: a finished feature counts once,
+  however many rounds it took; sent-back work is shown as sent back; commits,
+  lines, time and the models that did the work per period; a list of finished
+  features with how long each took; a short notice when a feature is finished
+  and a daily and weekly summary.
+- **Cost tracking** (in review): overall spend first, then by week, day, model,
+  provider and project. Free use is never counted as money spent.
+- **Review page and API** (being built): the difference and the changed files as
+  on a code host, with exactly four answers: approve, change the code by hand,
+  send back with suggestions, disapprove. Workspaces uses the same API.
+- **Maintenance mode** (being built): let running work finish or save it, stop
+  cleanly, pick up again after a restart; then backup and recovery.
+- **Knows its models** (being built): which free models are open right now, what
+  each is good at from its model card and its own results, and which one should
+  review which. The local model only works when every free one is used up.
+- **Never sends a prompt to a model it does not fit** (being built): also not as
+  a fallback reviewer, and a refused warm-up is not repeated.
+- **Working is not stuck** (in review): a worker that is quietly busy is not
+  stopped, and waiting for a free model is not reported as a problem.
+- **Runs a project's own screen tests** (being built) before a job counts as
+  finished, and gives the screenshots to the reviewer.
+- **Learns from misses** (being built): lessons from reviews go into later
+  briefs. Next: look back over merged work when idle and repair what was missed,
+  each repair proven by a test that failed before; share the lessons with Raven.
 
 ### Sound-event recognition → announcements (homehub + execution)
 
@@ -270,6 +306,10 @@ existing Nextcloud private calendars need migration.
 
 ### Faith & Biblical worldview (bible + execution + gateway)
 
+- **Bible pages that are a pleasure to read** (being built, requested
+  2026-12-22). Done means: calm reading on a phone first, checked from real
+  screenshots on phone, tablet and desktop, in light and dark.
+
 - Bible workspace export (study sessions out of Jarvis). Owner: bible.
 - Jarvis-authored quiz questions: **Shipped (2026-12-22):** added
   `services/bible/quiz_authoring.py`, `AuthoredQuestion` model, `"authored"`
@@ -304,6 +344,11 @@ existing Nextcloud private calendars need migration.
 
 ### Family collaboration (gateway + execution + ui)
 
+- **One library for chat, calls and drop-in** (being built, requested
+  2026-12-22): what is made for Beloved can be used in family chat. Done means:
+  the shared parts know nothing about either; Beloved and family keep separate
+  storage, keys and permissions, with tests that prove it. Chat first, then
+  voice, video and drop-in.
 - **Internal family chat to replace Nextcloud Talk** (`docs/FAMILY_CHAT_PLAN.md`,
   updated 2026-12-19): build the household-internal chat service modeled on the
   in-app chat architecture Beloved uses, then move the family chat off
@@ -385,6 +430,23 @@ existing Nextcloud private calendars need migration.
   (`GET/POST/DELETE /api/private-chat/chats/{token}/beloved/encouragement-queue`)
   delivered FIFO by the daily encouragement picker (`services/gateway/beloved.py`,
   `beloved_encouragements.py`).
+- **Gallery and slideshow** (being built, requested 2026-12-23). Done means:
+  before a slideshow starts the couple picks which pictures (all, favourites, an
+  album, selected ones, a range of dates), the order (oldest, newest, shuffled,
+  favourites or most viewed first), 2 to 30 seconds for each, the transition,
+  repeat and a sleep timer, and the choices are remembered; albums with sealed
+  names; "On this day"; jump to a month; collages of 2 to 9 pictures; two
+  pictures side by side. Works on phones first, then tablet and desktop.
+- **Living pictures** (being built, requested 2026-12-23): merge several photos
+  into one lifelike moving picture. Done means: made on the couple's own device
+  only, from what the camera saw (aligned, blended and moved, never invented
+  faces or movements); shots taken seconds apart flow like a short film, others
+  become a soft film; preview, length, order, shape and text; saved sealed in the
+  gallery.
+- **Chat, voice and video calls that are a joy to use** (planned; starts after
+  the shared library below): playful touches in chat and calls that fit the
+  couple. Done means: designed from real screenshots, and every part can be
+  switched on in family chat too.
 - Anniversary/milestone timelines: special-day reminders exist device-side;
   add a server-side timeline view. Owner: gateway + ui.
 

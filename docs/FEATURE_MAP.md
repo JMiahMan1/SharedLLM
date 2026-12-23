@@ -84,6 +84,7 @@ disagree with this map, this map wins.
 | Feature | Status | Owning service(s) | Code / docs | Limitations |
 |---|---|---|---|---|
 | Family Hub page (Chat/Calls/Announce/Games/Create) | Implemented | ui | `pages/Family.tsx`; `docs/FAMILY_HUB.md` | — |
+| Family pages: short header, chats higher up, SOS and Hang up that stay red in every theme | Implemented | ui | `pages/Family.tsx`; `lib/signalColours.ts`; `e2e/layout/every-page-family.spec.ts` | none known |
 | Family chat (text/voice/polls/reactions) | Implemented | execution, gateway | `handlers/talk.py`; `/api/communication/talk/*` | runs on Nextcloud Talk today; internal-chat replacement planned (`docs/FAMILY_CHAT_PLAN.md`) |
 | @Jarvis answers in chat | Implemented | execution, gateway | `talk.py` (Redis-claimed, room context) | — |
 | Typed chat envelope + post_card | Implemented | execution, ui | `_encode_envelope`, `EnvelopeBody.tsx` | — |
@@ -103,6 +104,7 @@ disagree with this map, this map wins.
 | Draw together + improve pass | Implemented | ui, gateway | `DrawCanvas.tsx`, `drawing.py`, `handlers/image_edit.py` | board state in memory, lost on gateway restart |
 | Make music (songs) | Implemented | gateway | `/api/music/songs`; `MakeMusic.tsx` | requires `ALPACA_AUDIO_URL` |
 | Calls (WebRTC drop-in, TURN) | Implemented | gateway, ui, Android | `calls.py`; `FamilyCalls.tsx`; `lib/callVerify.ts` | rooms in memory; TURN env required |
+| Video call screen: full screen on phones and tablets, Hang up never covered, clear Answer and Reconnecting | Implemented | ui | `CallContext.tsx`; `e2e/calls/video-call-layout.spec.ts` | draggable small window and quality badge open (`docs/PENDING_TASKS.md`) |
 | Achievements, points, goals, activity sharing | Implemented | geo, identity | `achievements.py` (19 badges); `docs/ACHIEVEMENTS.md` | "@Jarvis steps" chat command not built |
 | Bonus stars ledger + Skylight write-through | Implemented | geo, execution | `/api/geo/stars`; `skylight_chores.py` | `skylight_stars_path` has no default (fail fast); unofficial Skylight API |
 | Arcade games shelf (curated + Family Games collection) | Implemented | gateway | `/api/arcade/*`; `ArcadeGames.tsx`, `FamilyGames.tsx`; `docs/ARCADE_INTEGRATION.md` | requires `ALPACA_ARCADE_URL`/`PUBLIC_URL` |
@@ -117,6 +119,7 @@ disagree with this map, this map wins.
 | Feature | Status | Owning service(s) | Code / docs | Limitations |
 |---|---|---|---|---|
 | Beloved couples page (Us/Days/Today/Notes/Dates/Just us) | Implemented | gateway, ui | `beloved.py`; `BelovedPage.tsx`; `docs/BELOVED.md` | couple-only; 404 for everyone else by design; to become its own parents-only app and be removed from family chat |
+| Surprise us: a date idea picked for the couple | Implemented | ui | `components/chat/beloved/SurpriseUs.tsx` | none known |
 | Private couple chat (E2EE, sealed records) | Implemented | gateway | `private_chat*.py` | server sees metadata only; remains separate inside the Beloved app, not part of family chat |
 | Daily encouragements | Implemented | gateway | `beloved_encouragements.py` | once/day, quiet hours 22–07 |
 | Daily study (Calibre excerpt + Bible + local model) | Implemented | gateway | `beloved_studies.py`, `beloved_study_queue.py`, `beloved_catalog.py` | needs local model + Calibre; falls back to ordinary devotion |
