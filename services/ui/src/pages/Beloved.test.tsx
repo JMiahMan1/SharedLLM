@@ -1,4 +1,4 @@
-import { fireEvent, screen } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { http, HttpResponse } from 'msw';
 import { server } from '../test/setup';
@@ -46,7 +46,14 @@ vi.mock('../components/chat/PrivateChatThread', async (importActual) => {
   const actual = await importActual<typeof import('../components/chat/PrivateChatThread')>();
   return {
     ...actual,
-    default: (props: { conversation: { token: string } }) => <div data-testid="private-chat-thread" data-token={props.conversation.token} />,
+    default: (props: { conversation: { token: string; last_read?: number; last_common_read?: number } }) => (
+      <div
+        data-testid="private-chat-thread"
+        data-token={props.conversation.token}
+        data-last-read={props.conversation.last_read}
+        data-last-common-read={props.conversation.last_common_read}
+      />
+    ),
   };
 });
 
@@ -179,6 +186,20 @@ describe('Beloved page', () => {
     expect(screen.getByTestId('private-chat-thread').getAttribute('data-token')).toBe('roomcouple1');
     const chatContainer = screen.getByTestId('beloved-chat');
     expect(chatContainer).toHaveClass('flex', 'min-h-0', 'flex-1', 'flex-col', 'overflow-hidden');
+  });
+
+  it('hands the chat how far each of you has read, so a message can say Read', async () => {
+    vaultState.unlocked = true;
+    authUser.current = person();
+    mockPage([CHAT]);
+    server.use(http.get('/api/private-chat/chats/:token/messages', () =>
+      HttpResponse.json({ status: 'SUCCESS', detail: { messages: [], last_read: 9, last_common_read: 7 } })));
+    renderWithProviders(<Beloved />);
+
+    expect(await screen.findByTestId('beloved')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('beloved-tab-chat'));
+    await waitFor(() => expect(screen.getByTestId('private-chat-thread')).toHaveAttribute('data-last-common-read', '7'));
+    expect(screen.getByTestId('private-chat-thread')).toHaveAttribute('data-last-read', '9');
   });
 
   it('non-eligible users still see AccessRefused', async () => {
