@@ -60,7 +60,7 @@ export function ShoppingTool({ onBack, onAddSupplies }: { onBack: () => void; on
         <h2 id="shopping-heading" tabIndex={-1} className="text-lg font-semibold text-white inline-flex items-center gap-2">
           <ShoppingCart size={20} /> Shopping list
         </h2>
-        <button type="button" onClick={onBack} className={`${buttonClass} min-h-11 min-w-11 p-0`} aria-label="Back to preservation tools">
+        <button type="button" onClick={onBack} className={`${buttonClass} min-w-11 p-0`} aria-label="Back to preservation tools">
           <ArrowLeft size={18} />
         </button>
       </div>
@@ -86,7 +86,7 @@ export function ShoppingTool({ onBack, onAddSupplies }: { onBack: () => void; on
                   <label
                     key={item.id}
                     htmlFor={item.id}
-                    className={`flex items-center gap-3 min-h-11 px-2 rounded-lg hover:bg-white/5 text-sm text-slate-200 transition-colors ${
+                    className={`flex items-center gap-3 min-h-14 px-2 rounded-lg hover:bg-white/5 text-sm text-slate-200 transition-colors ${
                       chosen.includes(item.supply) ? 'bg-purple-500/10 border border-purple-500/20' : ''
                     }`}
                   >

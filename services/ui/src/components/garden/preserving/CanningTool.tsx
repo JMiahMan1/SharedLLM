@@ -447,7 +447,7 @@ export function CanningTool({ onBack }: { onBack: () => void }) {
         <h2 id="canning-heading" tabIndex={-1} className="text-lg font-semibold text-white inline-flex items-center gap-2">
           <ChefHat size={20} /> Canning
         </h2>
-        <button type="button" onClick={onBack} className={`${buttonClass} min-h-11 min-w-11 p-0`} aria-label="Back to preservation tools">
+        <button type="button" onClick={onBack} className={`${buttonClass} min-w-11 p-0`} aria-label="Back to preservation tools">
           <ArrowLeft size={18} />
         </button>
       </div>
@@ -477,7 +477,7 @@ export function CanningTool({ onBack }: { onBack: () => void }) {
           {renderFoodCards()}
           <div className="mt-4 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3">
             <p className="text-sm text-amber-200"><strong>Recipe not listed here?</strong> Use the rule of thumb for jam, jelly, fruit preserves, or vinegar pickles (sea-level time 20 minutes or less).</p>
-            <button type="button" onClick={handleUseRuleOfThumb} className="mt-2 inline-flex items-center gap-1.5 px-3 py-2 min-h-11 rounded-lg bg-amber-500/20 text-amber-200 hover:bg-amber-500/30 text-xs font-medium">
+            <button type="button" onClick={handleUseRuleOfThumb} className={`${buttonClass} mt-2 bg-amber-500/20 text-amber-200 hover:bg-amber-500/30`}>
               Use rule of thumb instead
             </button>
           </div>
