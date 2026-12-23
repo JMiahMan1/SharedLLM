@@ -63,7 +63,7 @@ export async function screenFindings(page: Page, scope: Locator, where: string, 
  *-than-screen scrollable dialog is judged on what is actually showing.
  */
 async function dialogCoverageFindings(page: Page, dialog: Locator, where: string): Promise<string[]> {
-  return dialog.evaluate((el) => {
+  return dialog.evaluate((el, where) => {
     const b = el.getBoundingClientRect();
     const vw = window.innerWidth;
     const vh = window.innerHeight;
@@ -90,7 +90,7 @@ async function dialogCoverageFindings(page: Page, dialog: Locator, where: string
       }
     }
     return out;
-  });
+  }, where);
 }
 
 
