@@ -29,8 +29,9 @@ export default function PersonaPicker({
   const [busy, setBusy] = useState(false);
   // When targetUser is given (parent viewing the child), use ONLY the target's data.
   const current = targetUser ? targetUser.persona ?? null : user.persona ?? null;
-  const displayName = (targetUser ?? user).display_name ?? (targetUser ?? user).username;
-  const targetUsername = (targetUser ?? user).username;
+  const source = targetUser ?? user;
+  const displayName = source.display_name ?? (source as UserProfile).full_name ?? source.username;
+  const targetUsername = source.username;
   const isMinor = targetUser?.is_minor ?? user.is_minor;
   const canChange = !isMinor || isParentView;
 
@@ -74,7 +75,7 @@ export default function PersonaPicker({
     <Modal isOpen={true} onClose={onClose} title="Assistant Persona" size="lg">
       <div className="space-y-5">
         <div className="flex items-center gap-4">
-          <UserAvatar username={targetUsername} avatar={(targetUser ?? user).avatar} name={displayName} size={72} />
+          <UserAvatar username={targetUsername} avatar={source.avatar} name={displayName} size={72} />
           <div className="min-w-0 flex-1">
             <h2 className="text-lg font-bold text-white">Assistant Persona</h2>
             <p className="text-xs text-slate-400">
@@ -87,18 +88,18 @@ export default function PersonaPicker({
           </div>
         </div>
 
-        <div className="flex flex-wrap gap-2">
+        <div className="mt-4 flex flex-wrap gap-2">
           <button
             type="button"
             disabled={busy || !canChange || !current}
-            onClick={() => { setBusy(true); clear.mutate(); }}
+            onClick={() => clear.mutate()}
             className="min-h-11 rounded-xl border border-white/10 px-4 text-sm text-slate-300 flex items-center gap-2 disabled:opacity-60"
           >
             <X size={14} /> Use household default
           </button>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3" data-testid="persona-presets">
+        <div className="mt-5 grid grid-cols-3 sm:grid-cols-5 gap-3" data-testid="persona-presets">
           {AVATAR_PRESETS.map((preset) => {
             const selected = current === preset.id;
             return (
@@ -110,13 +111,18 @@ export default function PersonaPicker({
                 aria-pressed={selected}
                 aria-label={preset.name}
                 data-testid={`persona-preset-${preset.id}`}
-                className={`relative flex flex-col items-center gap-1.5 rounded-2xl p-2 text-center transition min-h-[100px] min-w-[72px] ${
+                className={`relative flex flex-col items-center gap-1.5 rounded-2xl p-2 text-center transition ${
                   selected ? 'bg-purple-500/20 ring-2 ring-purple-400' : 'hover:bg-white/5 disabled:opacity-50'
                 }`}
               >
                 <UserAvatar username={targetUsername} avatar={`preset:${preset.id}`} size={64} />
                 <span className="text-[11px] leading-tight text-slate-300">{preset.name}</span>
                 {selected && <Check size={14} className="absolute right-2 top-2 text-purple-200" />}
+                {isMinor && !isParentView && (
+                  <span className="absolute bottom-1 left-1/2 -translate-x-1/2 text-[9px] text-amber-400">
+                    Parent sets this
+                  </span>
+                )}
               </button>
             );
           })}
