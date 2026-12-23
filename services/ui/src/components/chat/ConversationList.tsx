@@ -17,6 +17,8 @@ interface ConversationListProps {
   defaultToken?: string;
   /** Who is who, for the pictures on direct messages. */
   people: FamilyLookup;
+  /** Disable internal scroll - let parent handle scrolling. */
+  disableScroll?: boolean;
 }
 
 /**
@@ -33,6 +35,7 @@ export default function ConversationList({
   onNewChat,
   defaultToken,
   people,
+  disableScroll = false,
 }: ConversationListProps) {
   const [query, setQuery] = useState('');
 
@@ -74,7 +77,7 @@ export default function ConversationList({
         />
       </label>
 
-      <ul className="min-h-0 flex-1 overflow-y-auto overscroll-contain" aria-label="Conversations">
+      <ul className={`min-h-0 flex-1 overscroll-contain ${disableScroll ? '' : 'overflow-y-auto'}`} aria-label="Conversations">
         {visible.map((conversation) => {
           const unread = conversation.unread_messages ?? 0;
           const active = conversation.token === activeToken;

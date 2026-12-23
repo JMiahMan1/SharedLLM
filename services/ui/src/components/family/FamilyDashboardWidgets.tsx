@@ -277,13 +277,13 @@ export default function FamilyDashboardWidgets() {
       data-testid="family-dashboard-widgets"
       className="min-w-0 shrink-0"
     >
-      <div className="flex w-full min-w-0 snap-x gap-2 overflow-x-auto px-1 pb-1 [scrollbar-width:none] sm:grid sm:grid-cols-2 sm:overflow-visible sm:px-0 sm:pb-0 lg:grid-cols-5">
+      <div className="flex w-full min-w-0 snap-x gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:grid sm:grid-cols-2 sm:overflow-visible sm:px-0 sm:pb-0 lg:grid-cols-5">
         {cards.map(({ key, to, icon: Icon, label, primary, detail, color }) => (
           <Link
             key={key}
             to={to}
             data-testid={`family-widget-${key}`}
-            className="glass-panel group flex min-h-16 min-w-[9.5rem] flex-1 snap-start items-center gap-2.5 rounded-2xl border border-white/10 p-3 transition-all hover:border-purple-400/40 hover:bg-white/[0.04] sm:min-w-0"
+            className="glass-panel group flex min-h-16 min-w-[10rem] flex-1 snap-start snap-always items-center gap-2.5 rounded-2xl border border-white/10 p-3 transition-all hover:border-purple-400/40 hover:bg-white/[0.04] sm:min-w-0"
           >
             <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-slate-950/50 ${color}`}>
               <Icon size={17} />

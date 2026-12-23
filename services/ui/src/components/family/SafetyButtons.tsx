@@ -104,11 +104,15 @@ export default function SafetyButtons({ fill = false }: { fill?: boolean }) {
       >
         {busy === 'here' ? <Loader2 size={14} className="shrink-0 animate-spin" /> : <MapPinCheck size={14} className="shrink-0" />} Check in
       </button>
+      {/* SOS is the one emergency control on the page, so it does not look like
+          the everyday buttons beside it: solid red, a red outline, and a gap
+          wide enough that a thumb reaching for "Check in" cannot land on it. */}
       <button
         type="button"
         onClick={() => setConfirming(true)}
         disabled={busy !== null}
-        className="flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-full bg-rose-600 px-3 text-[13px] font-bold text-white hover:bg-rose-500 disabled:opacity-50"
+        aria-label="SOS"
+        className="ms-1.5 flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-full border-2 border-rose-400/70 bg-rose-600 px-3 text-[13px] font-bold text-white shadow-[0_0_0_3px_rgba(225,29,72,0.15)] hover:bg-rose-500 active:bg-rose-700 disabled:opacity-50"
       >
         <Siren size={14} className="shrink-0" /> SOS
       </button>

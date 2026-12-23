@@ -589,7 +589,7 @@ input[type="range"] {
 }
 
 .app-bar {
-  background-color: color-mix(in srgb, var(--color-bg-base) 92%, transparent);
+  background-color: color-mix(in srgb, var(--color-bg-base) 98%, transparent);
   border-color: var(--color-border-soft) !important;
 }
 

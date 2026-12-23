@@ -113,10 +113,7 @@ function DeviceCard({ device, latest }: { device: MemberDevice; latest?: number 
       </dl>
       {behind >= BEHIND_BUILDS && (
         <p className="rounded-xl border border-amber-400/30 bg-amber-500/10 p-2 text-xs text-amber-200" data-testid="member-device-behind">
-          This {noun} is {behind} builds behind (build {device.app_build}, latest {latest}) and is not updating itself.
-          {guard?.installUpdates === false
-            ? ` On the ${noun}, open Jarvis, then Settings, App update, tap Allow updates and turn on "Allow from this source".`
-            : ` On the ${noun}, open Jarvis, then Settings, App update, and tap Install once; after that it updates on its own.`}
+          This {noun} is {behind} builds behind — open Jarvis › Settings › App update and tap Install to enable auto-updates.
         </p>
       )}
       {esphome ? (
@@ -218,10 +215,10 @@ function TamperCard({ username, name, tamper }: { username: string; name: string
             type="button"
             onClick={() => void askClear()}
             disabled={clear.isPending}
-            className="glass-button min-h-11 rounded-xl px-3 text-xs font-semibold text-slate-200 disabled:opacity-50"
+            className="text-xs font-medium text-amber-300 hover:text-amber-200 disabled:opacity-50 underline underline-offset-1"
             data-testid="member-tamper-clear"
           >
-            Clear
+            Clear all
           </button>
         ) : null
       }

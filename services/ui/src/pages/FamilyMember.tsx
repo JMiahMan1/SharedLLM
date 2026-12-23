@@ -142,14 +142,12 @@ export default function FamilyMember() {
         <>
           <MemberStrip members={children} selected={child.username} />
           <ProfileHeader key={child.username} child={child} />
-          <div ref={contentTop} className="scroll-mt-4" aria-hidden />
-          {/* Sticks flush under the app header on a phone (the shell scrolls <main>, padded 1 rem there), so cards never
-              show through above it. Desktop has the rail instead. */}
+          <div ref={contentTop} className="scroll-mt-20" aria-hidden />
+          {/* Sticky section tabs: compact, sits under the header, content scrolls below it.
+              scroll-mt-20 on contentTop ensures the first card is not covered. */}
           <div
             ref={barRef}
-            className={`sticky -top-4 z-20 -mx-5 px-4 py-2 transition-colors sm:-mx-4 lg:hidden ${
-              stuck ? 'bg-slate-950/90 shadow-lg shadow-black/30 backdrop-blur' : 'bg-transparent'
-            }`}
+            className={`sticky top-0 z-20 -mx-1 px-2 py-1.5 sm:-mx-0 lg:hidden bg-slate-950/98 backdrop-blur border-b border-white/10`}
             data-stuck={stuck || undefined}
           >
             <nav aria-label="Sections" className="relative">
@@ -162,7 +160,7 @@ export default function FamilyMember() {
               >
                 {sections.map((s) => tab(s, false))}
               </div>
-              {/* Says there is more to the right (and left) when the tabs do not all fit. */}
+              {/* Fade edges when there is more to scroll. */}
               {edges.left && <span className="pointer-events-none absolute inset-y-px left-px w-8 rounded-l-2xl bg-gradient-to-r from-slate-900 to-transparent" aria-hidden />}
               {edges.right && <span className="pointer-events-none absolute inset-y-px right-px w-8 rounded-r-2xl bg-gradient-to-l from-slate-900 to-transparent" aria-hidden data-testid="member-tabs-more" />}
             </nav>
