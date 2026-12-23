@@ -168,6 +168,64 @@ public class UpdaterTests
     }
 
     [Fact]
+    public async Task DownloadAndApply_RestoresOriginal_WhenSecondMoveFails()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "jarvis-guard-test-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var exePath = Path.Combine(dir, "jarvis-guard.exe");
+            var originalBytes = Encoding.ASCII.GetBytes("MZ-original-binary");
+            await File.WriteAllBytesAsync(exePath, originalBytes);
+
+            var newBytes = Encoding.ASCII.GetBytes("MZ-new-binary-payload");
+            var expectedHash = Convert.ToHexString(SHA256.HashData(newBytes)).ToLowerInvariant();
+
+            var handler = new StubHandler(req =>
+            {
+                Assert.Equal("/api/app-updates/windows/agent/download", req.RequestUri!.AbsolutePath);
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new ByteArrayContent(newBytes)
+                };
+            });
+
+            var info = new UpdateInfo
+            {
+                Version = "0.3.0",
+                Sha256 = expectedHash,
+                Filename = "jarvis-guard.exe",
+                DownloadUrl = "api/app-updates/windows/agent/download",
+            };
+
+            // Hook to make the second move fail
+            var originalOverride = Updater.MoveFileOverride;
+            Updater.MoveFileOverride = (src, dst) => throw new IOException("Simulated move failure");
+            try
+            {
+                using var updater = new Updater("https://hub.test", exePath, "0.2.0", "key", requireCodeSignature: false, handler: handler);
+                var ok = await updater.DownloadAndApplyAsync(info);
+
+                Assert.False(ok);
+                // Original file should still be there with original content
+                Assert.Equal("MZ-original-binary", await File.ReadAllTextAsync(exePath));
+                // No .old file should be left behind
+                Assert.False(File.Exists(exePath + ".old"));
+                // No .new file should be left behind
+                Assert.False(File.Exists(exePath + ".new"));
+            }
+            finally
+            {
+                Updater.MoveFileOverride = originalOverride;
+            }
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
     public void Config_DefaultsAndParsesUpdateOptions()
     {
         var json = """{"hubUrl":"https://hub.test","username":"kid","agentKey":"key","deviceKey":"dev","version":"0.5.0","updateCheckHours":0,"autoUpdate":false,"requireSignedUpdates":true}""";
