@@ -11,7 +11,7 @@ chat is unlocked.
 
 Beloved wears a warm, candlelit look: deep plum and rose surfaces, gold for
 the warm highlights, cream text throughout (every step of text stays at least
-4.5 to 1 against what sits behind it), 46px-plus touch targets, and
+4.5 to 1 against what sits behind it), at least 44px touch targets, and
 system fonts scaled a little larger than the phone default. It is read as
 two phones sharing something calm, not as a dashboard.
 
