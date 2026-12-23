@@ -805,7 +805,7 @@ test.describe('Garden UI on every form factor', () => {
     const dialog = page.getByRole('dialog', { name: 'Make a batch' });
     await expect(dialog).toBeVisible();
     await expect(dialog.getByLabel('Label *')).not.toHaveValue('');
-    await expect(dialog.getByLabel('Herb Key (optional)')).toHaveValue('chamomile');
+    await expect(dialog.getByLabel('Herb (optional)')).toHaveValue('chamomile');
     await shot(page, info, 'garden-herbal-empty-shelf-make-batch-modal');
   });
 

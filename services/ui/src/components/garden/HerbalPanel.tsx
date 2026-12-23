@@ -463,6 +463,7 @@ export function HerbalPanel({ canEdit }: { canEdit: boolean }) {
       {/* Edit Batch Modal */}
       {editBatch && (
         <EditHerbalBatchModal
+          allHerbs={allHerbs}
           batch={editBatch}
           onClose={() => setEditBatch(null)}
           onSubmit={(body: HerbalBatchPatch) => patchMutation.mutateAsync({ batchId: editBatch.id, body })}
@@ -523,8 +524,8 @@ function HarvestSection({
               approaching: 'bg-amber-500/20 text-amber-300 border-amber-500/30',
             };
             const statusLabels: Record<string, string> = {
-              now: 'In Peak Window',
-              approaching: 'Approaching',
+              now: 'Ready now',
+              approaching: 'Almost ready',
             };
             return (
               <button
@@ -538,9 +539,12 @@ function HarvestSection({
                 className="text-left p-4 bg-white/5 border border-white/10 rounded-xl hover:border-purple-500/50 hover:bg-white/10 transition-colors min-h-[120px]"
               >
                 <div className="flex items-start justify-between gap-2 mb-2">
-                  <div>
-                    <h4 className="font-semibold text-white">{window.common_name}</h4>
-                    <p className="text-sm text-slate-400">{window.part}</p>
+                  <div className="flex items-center gap-3 min-w-0">
+                    <HerbPicture herbKey={window.herb_key} />
+                    <div className="min-w-0">
+                      <h4 className="font-semibold text-white">{window.common_name}</h4>
+                      <p className="text-sm text-slate-400">{window.part}</p>
+                    </div>
                   </div>
                   <span data-testid="peak-badge" className={`px-2 py-0.5 text-xs rounded border shrink-0 whitespace-nowrap ${statusColors[window.status] || ''}`}>
                     {statusLabels[window.status] || window.status}
@@ -772,7 +776,7 @@ function BatchJarCard({
         <div className="absolute top-[-3px] left-1/2 -translate-x-1/2 w-7 h-1.5 bg-slate-600 border border-slate-500 rounded-t" />
         {/* Herb illustration on jar label area */}
         {batch.herb_key && (
-          <div className="absolute bottom-2 left-1/2 -translate-x-1/2 w-6 h-6 opacity-60" style={{ color: prepColor }}>
+          <div className="absolute bottom-2 left-1/2 -translate-x-1/2 w-6 h-6 text-white">
             <Illustration size={24} />
           </div>
         )}
@@ -925,8 +929,8 @@ function HerbGuideCard({
       className="text-left p-4 bg-white/5 border border-white/10 rounded-xl hover:border-purple-500/50 hover:bg-white/10 transition-colors h-full min-h-[160px] relative"
     >
       <div className="flex items-start gap-3">
-        <div className="flex-shrink-0 w-16 h-16 text-slate-500">
-          <Illustration size={32} />
+        <div className="flex-shrink-0 w-12 h-12 text-emerald-300">
+          <Illustration size={44} />
         </div>
         <div className="flex-1 min-w-0">
           <div className="font-semibold text-white text-base">{herb.common_name}</div>
@@ -974,16 +978,6 @@ function HerbDetailPanel({
     return { name: source, url: null };
   };
   
-  // Helper to create human-readable safety text
-  const getSafetyText = (prep: HerbPreparation) => {
-    const parts: string[] = [];
-    if (prep.safety?.notes) parts.push(prep.safety.notes);
-    if (prep.safety?.contraindications && prep.safety.contraindications !== 'None' && prep.safety.contraindications !== 'None known') {
-      parts.push(`Ask your doctor first if: ${prep.safety.contraindications}.`);
-    }
-    return parts.join(' ');
-  };
-
   // Escape closes the detail view, the same way every other panel in the app does.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -998,7 +992,7 @@ function HerbDetailPanel({
       <div className="flex justify-between items-center mb-4 sticky top-0 bg-white/5 border-b border-white/10 px-4 py-2 z-10">
         <div className="flex items-center gap-3">
           <div className="w-14 h-14 rounded-lg bg-white/5 flex items-center justify-center">
-            <Illustration size={28} className="text-slate-400" />
+            <Illustration size={44} className="text-emerald-300" />
           </div>
           <h2 className="text-lg font-bold text-white truncate">{herb.common_name}</h2>
         </div>
@@ -1047,7 +1041,7 @@ function HerbDetailPanel({
                   <ShieldAlert size={14} /> Good to know
                 </summary>
                 <div className="mt-3 p-3 bg-amber-500/10 border border-amber-500/20 rounded text-sm text-amber-200 space-y-2">
-                  <p>{getSafetyText(prep) || 'Generally well tolerated.'}</p>
+                  <SafetyText safety={prep.safety} />
                   {(() => {
                     const src = formatSource(prep.safety?.source);
                     return src ? (
@@ -1132,16 +1126,6 @@ function HerbDetailModal({
     return { name: source, url: null };
   };
   
-  // Helper to create human-readable safety text
-  const getSafetyText = (prep: HerbPreparation) => {
-    const parts: string[] = [];
-    if (prep.safety?.notes) parts.push(prep.safety.notes);
-    if (prep.safety?.contraindications && prep.safety.contraindications !== 'None' && prep.safety.contraindications !== 'None known') {
-      parts.push(`Ask your doctor first if: ${prep.safety.contraindications}.`);
-    }
-    return parts.join(' ');
-  };
-
   // Escape closes the detail view, the same way every other panel in the app does.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -1157,7 +1141,7 @@ function HerbDetailModal({
         <div className="flex justify-between items-center mb-4">
           <div className="flex items-center gap-3 flex-1">
             <div className="w-12 h-12 rounded-lg bg-white/5 flex items-center justify-center flex-shrink-0">
-              <Illustration size={24} className="text-slate-400" />
+              <Illustration size={40} className="text-emerald-300" />
             </div>
             <h2 className="text-lg font-bold text-white truncate">{herb.common_name}</h2>
           </div>
@@ -1206,7 +1190,7 @@ function HerbDetailModal({
                     <ShieldAlert size={14} /> Good to know
                   </summary>
                   <div className="mt-3 p-3 bg-amber-500/10 border border-amber-500/20 rounded text-sm text-amber-200 space-y-2">
-                    <p>{getSafetyText(prep) || 'Generally well tolerated.'}</p>
+                    <SafetyText safety={prep.safety} />
                     {(() => {
                       const src = formatSource(prep.safety?.source);
                       return src ? (
@@ -1262,6 +1246,30 @@ function HerbDetailModal({
         </div>
       </div>
     </div>
+  );
+}
+
+const methodName = (method: string) => {
+  const words = method.replace(/_/g, ' ');
+  return words.charAt(0).toUpperCase() + words.slice(1);
+};
+
+function HerbPicture({ herbKey }: { herbKey: string }) {
+  const Illustration = herbIllustrations[herbKey] || DefaultHerbIllustration;
+  return <Illustration size={40} className="shrink-0 text-emerald-300" />;
+}
+
+/** The note as its own sentence, then who should ask a doctor first. */
+function SafetyText({ safety }: { safety: HerbPreparation['safety'] | undefined }) {
+  const note = safety?.notes?.trim();
+  const caution = safety?.contraindications?.trim();
+  const hasCaution = !!caution && !/^none\b/i.test(caution);
+  return (
+    <>
+      {note && <p>{note}</p>}
+      {hasCaution && <p><strong>Ask your doctor first:</strong> {caution}</p>}
+      {!note && !hasCaution && <p>No cautions are recorded for this preparation.</p>}
+    </>
   );
 }
 
@@ -1355,49 +1363,53 @@ function AddHerbalBatchModal({
         </div>
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label htmlFor="herbal-label" className="block text-xs text-slate-400 mb-1">Label <span className="text-red-400">*</span></label>
+            <label htmlFor="herbal-label" className="block text-sm text-slate-300 mb-1">Label <span className="text-red-400">*</span></label>
             <input id="herbal-label" value={label} onChange={(e) => setLabel(e.target.value)} className="w-full px-3 py-2 min-h-11 bg-white/5 border border-white/10 rounded-lg text-white" required />
           </div>
           <div>
-            <label htmlFor="herbal-method" className="block text-xs text-slate-400 mb-1">Method <span className="text-red-400">*</span></label>
+            <label htmlFor="herbal-method" className="block text-sm text-slate-300 mb-1">Method <span className="text-red-400">*</span></label>
             <select id="herbal-method" value={method} onChange={(e) => setMethod(e.target.value)} className="w-full px-3 py-2 min-h-11 bg-white/5 border border-white/10 rounded-lg text-white">
-              {methods.map((m) => <option key={m} value={m}>{m.replace('_', ' ')}</option>)}
+              {methods.map((m) => <option key={m} value={m}>{methodName(m)}</option>)}
             </select>
           </div>
           <div>
-            <label htmlFor="herbal-herb-key" className="block text-xs text-slate-400 mb-1">Herb Key (optional)</label>
-            <input id="herbal-herb-key" value={herbKey} onChange={(e) => setHerbKey(e.target.value)} className="w-full px-3 py-2 min-h-11 bg-white/5 border border-white/10 rounded-lg text-white" placeholder="e.g., chamomile, lavender" />
+            <label htmlFor="herbal-herb-key" className="block text-sm text-slate-300 mb-1">Herb (optional)</label>
+            <select id="herbal-herb-key" value={herbKey} onChange={(e) => setHerbKey(e.target.value)} className="w-full px-3 py-2 min-h-11 bg-white/5 border border-white/10 rounded-lg text-white">
+              <option value="">Another herb or a mix</option>
+              {herbKey && !allHerbs[herbKey] && <option value={herbKey}>{herbKey.replace(/_/g, ' ')}</option>}
+              {Object.values(allHerbs).map((h) => <option key={h.key} value={h.key}>{h.common_name}</option>)}
+            </select>
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label htmlFor="herbal-batch-date" className="block text-xs text-slate-400 mb-1">Batch Date</label>
+              <label htmlFor="herbal-batch-date" className="block text-sm text-slate-300 mb-1">Made on</label>
               <input id="herbal-batch-date" type="date" value={batchDate} onChange={(e) => setBatchDate(e.target.value)} className="w-full px-3 py-2 min-h-11 bg-white/5 border border-white/10 rounded-lg text-white" />
             </div>
             <div>
-              <label htmlFor="herbal-qty-initial" className="block text-xs text-slate-400 mb-1">Qty Initial <span className="text-red-400">*</span></label>
+              <label htmlFor="herbal-qty-initial" className="block text-sm text-slate-300 mb-1">Amount made <span className="text-red-400">*</span></label>
               <input id="herbal-qty-initial" type="number" step="0.01" min="0.01" value={qtyInitial} onChange={(e) => setQtyInitial(e.target.value)} className="w-full px-3 py-2 min-h-11 bg-white/5 border border-white/10 rounded-lg text-white" required />
             </div>
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label htmlFor="herbal-qty-remaining" className="block text-xs text-slate-400 mb-1">Qty Remaining (optional)</label>
+              <label htmlFor="herbal-qty-remaining" className="block text-sm text-slate-300 mb-1">Amount left (optional)</label>
               <input id="herbal-qty-remaining" type="number" step="0.01" min="0" value={qtyRemaining} onChange={(e) => setQtyRemaining(e.target.value)} className="w-full px-3 py-2 min-h-11 bg-white/5 border border-white/10 rounded-lg text-white" />
             </div>
             <div>
-              <label htmlFor="herbal-unit" className="block text-xs text-slate-400 mb-1">Unit <span className="text-red-400">*</span></label>
+              <label htmlFor="herbal-unit" className="block text-sm text-slate-300 mb-1">Unit <span className="text-red-400">*</span></label>
               <input id="herbal-unit" value={unit} onChange={(e) => setUnit(e.target.value)} className="w-full px-3 py-2 min-h-11 bg-white/5 border border-white/10 rounded-lg text-white" required placeholder="cups, ml, oz, jars" />
             </div>
           </div>
           <div>
-            <label htmlFor="herbal-storage" className="block text-xs text-slate-400 mb-1">Storage Location (optional)</label>
+            <label htmlFor="herbal-storage" className="block text-sm text-slate-300 mb-1">Where it is kept (optional)</label>
             <input id="herbal-storage" value={storageLocation} onChange={(e) => setStorageLocation(e.target.value)} className="w-full px-3 py-2 min-h-11 bg-white/5 border border-white/10 rounded-lg text-white" />
           </div>
           <div>
-            <label htmlFor="herbal-use-by" className="block text-xs text-slate-400 mb-1">Use By Date (optional)</label>
+            <label htmlFor="herbal-use-by" className="block text-sm text-slate-300 mb-1">Use by (optional)</label>
             <input id="herbal-use-by" type="date" value={useByDate} onChange={(e) => setUseByDate(e.target.value)} className="w-full px-3 py-2 min-h-11 bg-white/5 border border-white/10 rounded-lg text-white" />
           </div>
           <div>
-            <label htmlFor="herbal-notes" className="block text-xs text-slate-400 mb-1">Notes (optional)</label>
+            <label htmlFor="herbal-notes" className="block text-sm text-slate-300 mb-1">Notes (optional)</label>
             <textarea id="herbal-notes" rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} className="w-full px-3 py-2 bg-white/5 border border-white/10 rounded-lg text-white" />
           </div>
           <div className="flex gap-3">
@@ -1418,12 +1430,14 @@ function EditHerbalBatchModal({
   onSubmit,
   isPending,
   reducedMotion,
+  allHerbs,
 }: {
   batch: HerbalBatch;
   onClose: () => void;
   onSubmit: (body: HerbalBatchPatch) => Promise<void>;
   isPending: boolean;
   reducedMotion: boolean;
+  allHerbs: Record<string, HerbCatalogEntry>;
 }) {
   const methods = ['tea', 'tincture', 'syrup', 'infused_oil', 'salve', 'oxymel', 'glycerite', 'dried'];
   const [label, setLabel] = useState(batch.label);
@@ -1457,58 +1471,62 @@ function EditHerbalBatchModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4" onClick={onClose}>
-      <div role="dialog" aria-modal="true" aria-label="Edit Herbal Batch" className={`bg-slate-900 border border-white/20 rounded-2xl p-6 w-full max-w-md max-h-[90vh] overflow-y-auto ${reducedMotion ? '' : 'animate-fade-up'}`} onClick={(e) => e.stopPropagation()}>
+      <div role="dialog" aria-modal="true" aria-label="Edit batch" className={`bg-slate-900 border border-white/20 rounded-2xl p-6 w-full max-w-md max-h-[90vh] overflow-y-auto ${reducedMotion ? '' : 'animate-fade-up'}`} onClick={(e) => e.stopPropagation()}>
         <div className="flex justify-between items-center mb-4">
-          <h2 className="text-xl font-bold text-white">Edit Herbal Batch</h2>
+          <h2 className="text-xl font-bold text-white">Edit batch</h2>
           <button type="button" onClick={onClose} aria-label="Close" className="min-h-11 min-w-11 inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-white">
             <X size={18} />
           </button>
         </div>
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label htmlFor="herbal-edit-label" className="block text-xs text-slate-400 mb-1">Label <span className="text-red-400">*</span></label>
+            <label htmlFor="herbal-edit-label" className="block text-sm text-slate-300 mb-1">Label <span className="text-red-400">*</span></label>
             <input id="herbal-edit-label" value={label} onChange={(e) => setLabel(e.target.value)} className="w-full px-3 py-2 min-h-11 bg-white/5 border border-white/10 rounded-lg text-white" required />
           </div>
           <div>
-            <label htmlFor="herbal-edit-method" className="block text-xs text-slate-400 mb-1">Method <span className="text-red-400">*</span></label>
+            <label htmlFor="herbal-edit-method" className="block text-sm text-slate-300 mb-1">Method <span className="text-red-400">*</span></label>
             <select id="herbal-edit-method" value={method} onChange={(e) => setMethod(e.target.value)} className="w-full px-3 py-2 min-h-11 bg-white/5 border border-white/10 rounded-lg text-white">
-              {methods.map((m) => <option key={m} value={m}>{m.replace('_', ' ')}</option>)}
+              {methods.map((m) => <option key={m} value={m}>{methodName(m)}</option>)}
             </select>
           </div>
           <div>
-            <label htmlFor="herbal-edit-herb-key" className="block text-xs text-slate-400 mb-1">Herb Key (optional)</label>
-            <input id="herbal-edit-herb-key" value={herbKey} onChange={(e) => setHerbKey(e.target.value)} className="w-full px-3 py-2 min-h-11 bg-white/5 border border-white/10 rounded-lg text-white" placeholder="e.g., chamomile, lavender" />
+            <label htmlFor="herbal-edit-herb-key" className="block text-sm text-slate-300 mb-1">Herb (optional)</label>
+            <select id="herbal-edit-herb-key" value={herbKey} onChange={(e) => setHerbKey(e.target.value)} className="w-full px-3 py-2 min-h-11 bg-white/5 border border-white/10 rounded-lg text-white">
+              <option value="">Another herb or a mix</option>
+              {herbKey && !allHerbs[herbKey] && <option value={herbKey}>{herbKey.replace(/_/g, ' ')}</option>}
+              {Object.values(allHerbs).map((h) => <option key={h.key} value={h.key}>{h.common_name}</option>)}
+            </select>
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label htmlFor="herbal-edit-batch-date" className="block text-xs text-slate-400 mb-1">Batch Date</label>
+              <label htmlFor="herbal-edit-batch-date" className="block text-sm text-slate-300 mb-1">Made on</label>
               <input id="herbal-edit-batch-date" type="date" value={batchDate} onChange={(e) => setBatchDate(e.target.value)} className="w-full px-3 py-2 min-h-11 bg-white/5 border border-white/10 rounded-lg text-white" />
             </div>
             <div>
-              <label htmlFor="herbal-edit-qty-initial" className="block text-xs text-slate-400 mb-1">Qty Initial <span className="text-red-400">*</span></label>
+              <label htmlFor="herbal-edit-qty-initial" className="block text-sm text-slate-300 mb-1">Amount made <span className="text-red-400">*</span></label>
               <input id="herbal-edit-qty-initial" type="number" step="0.01" min="0.01" value={qtyInitial} onChange={(e) => setQtyInitial(e.target.value)} className="w-full px-3 py-2 min-h-11 bg-white/5 border border-white/10 rounded-lg text-white" required />
             </div>
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label htmlFor="herbal-edit-qty-remaining" className="block text-xs text-slate-400 mb-1">Qty Remaining (optional)</label>
+              <label htmlFor="herbal-edit-qty-remaining" className="block text-sm text-slate-300 mb-1">Amount left (optional)</label>
               <input id="herbal-edit-qty-remaining" type="number" step="0.01" min="0" value={qtyRemaining} onChange={(e) => setQtyRemaining(e.target.value)} className="w-full px-3 py-2 min-h-11 bg-white/5 border border-white/10 rounded-lg text-white" />
             </div>
             <div>
-              <label htmlFor="herbal-edit-unit" className="block text-xs text-slate-400 mb-1">Unit <span className="text-red-400">*</span></label>
+              <label htmlFor="herbal-edit-unit" className="block text-sm text-slate-300 mb-1">Unit <span className="text-red-400">*</span></label>
               <input id="herbal-edit-unit" value={unit} onChange={(e) => setUnit(e.target.value)} className="w-full px-3 py-2 min-h-11 bg-white/5 border border-white/10 rounded-lg text-white" required />
             </div>
           </div>
           <div>
-            <label htmlFor="herbal-edit-storage" className="block text-xs text-slate-400 mb-1">Storage Location (optional)</label>
+            <label htmlFor="herbal-edit-storage" className="block text-sm text-slate-300 mb-1">Where it is kept (optional)</label>
             <input id="herbal-edit-storage" value={storageLocation} onChange={(e) => setStorageLocation(e.target.value)} className="w-full px-3 py-2 min-h-11 bg-white/5 border border-white/10 rounded-lg text-white" />
           </div>
           <div>
-            <label htmlFor="herbal-edit-use-by" className="block text-xs text-slate-400 mb-1">Use By Date (optional)</label>
+            <label htmlFor="herbal-edit-use-by" className="block text-sm text-slate-300 mb-1">Use by (optional)</label>
             <input id="herbal-edit-use-by" type="date" value={useByDate} onChange={(e) => setUseByDate(e.target.value)} className="w-full px-3 py-2 min-h-11 bg-white/5 border border-white/10 rounded-lg text-white" />
           </div>
           <div>
-            <label htmlFor="herbal-edit-notes" className="block text-xs text-slate-400 mb-1">Notes (optional)</label>
+            <label htmlFor="herbal-edit-notes" className="block text-sm text-slate-300 mb-1">Notes (optional)</label>
             <textarea id="herbal-edit-notes" rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} className="w-full px-3 py-2 bg-white/5 border border-white/10 rounded-lg text-white" />
           </div>
           <div className="flex gap-3">
