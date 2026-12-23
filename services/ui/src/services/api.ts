@@ -20,7 +20,8 @@ import type {
   GardenTodaySummary, GardenCareLog, GardenCareRule,
   GardenAssignBody, GardenStreaks, GardenNoticeTest, GardenSkylightOptions,
   GardenCustomSpeciesIn,
-  HerbalBatch, HerbalBatchIn, HerbalBatchPatch,
+  HarvestWindowStatus, HerbalBatch, HerbalBatchIn, HerbalBatchPatch, HerbalCatalog, HerbalCatalogHerb,
+  HerbalPreparationMethod, HerbalSeedSuggestion, RemedySuggestion,
 } from '../types/api';
 import type {
   MyWeatherPrefs, WeatherAlert, WeatherCorrelations, WeatherEnergyReport, WeatherIntegrations, WeatherReminder, WeatherResponse,
@@ -3977,42 +3978,38 @@ export const api = {
   // --- Herbal Guide (Herbal Tracker) ---
 
   /** Get the full herbal remedy catalog (herbs, preparation methods, seed suggestions). */
-  async gardenGetHerbalCatalog(): Promise<{
-    herbs: Record<string, any>;
-    preparation_methods: Record<string, any>;
-    seed_suggestions: any[];
-  }> {
+  async gardenGetHerbalCatalog(): Promise<HerbalCatalog> {
     const resp = await apiClient.get('/api/garden/herbal/catalog');
     return resp.data;
   },
 
   /** Get a single herb's entry from the catalog. */
-  async gardenGetHerb(key: string): Promise<any> {
+  async gardenGetHerb(key: string): Promise<HerbalCatalogHerb> {
     const resp = await apiClient.get(`/api/garden/herbal/herbs/${encodeURIComponent(key)}`);
     return resp.data;
   },
 
   /** Get harvest window status for herbs. */
-  async gardenGetHarvestWindows(herbKeys?: string[]): Promise<any[]> {
+  async gardenGetHarvestWindows(herbKeys?: string[]): Promise<HarvestWindowStatus[]> {
     const params = herbKeys ? { herb_keys: herbKeys } : undefined;
     const resp = await apiClient.get('/api/garden/herbal/harvest-windows', { params });
     return resp.data;
   },
 
   /** Get herb seed suggestions from the catalog. */
-  async gardenGetSeedSuggestions(): Promise<any[]> {
+  async gardenGetSeedSuggestions(): Promise<HerbalSeedSuggestion[]> {
     const resp = await apiClient.get('/api/garden/herbal/seed-suggestions');
     return resp.data;
   },
 
   /** Get preparation method descriptions from the catalog. */
-  async gardenGetPreparationMethods(): Promise<Record<string, any>> {
+  async gardenGetPreparationMethods(): Promise<Record<string, HerbalPreparationMethod>> {
     const resp = await apiClient.get('/api/garden/herbal/preparation-methods');
     return resp.data;
   },
 
   /** Get remedy suggestions matched to household's growing/stored herbs. */
-  async gardenGetRemedySuggestions(params?: { max_results?: number; include_stored?: boolean }): Promise<any[]> {
+  async gardenGetRemedySuggestions(params?: { max_results?: number; include_stored?: boolean }): Promise<RemedySuggestion[]> {
     const resp = await apiClient.get('/api/garden/herbal/remedies/suggest', { params });
     return resp.data;
   },

@@ -6898,7 +6898,7 @@ export interface RemedySuggestion {
   label: string;
   steps: string[];
   traditional_uses: string;
-  safety: Record<string, any>;
+  safety: Partial<HerbalPreparation['safety']>;
   shelf_life_days: number | null;
   storage: string;
   harvest_window: HarvestWindowStatus;
