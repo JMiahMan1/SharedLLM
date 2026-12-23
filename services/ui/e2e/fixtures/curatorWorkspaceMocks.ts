@@ -182,98 +182,56 @@ const mockReviewsResponse = {
 };
 
 export async function mockCuratorWorkspace(page: Page): Promise<void> {
-  await page.route('**/api/curator-workspace/links*', async (route: Route) => {
-    const url = new URL(route.request().url());
-    const workspaceId = url.searchParams.get('workspace_id');
-    if (workspaceId === WS_ID) {
-      await route.fulfill({ json: { workspace_id: WS_ID, links: mockLinks } });
-    } else {
-      await route.fulfill({ status: 404, json: { error: 'workspace_not_found' } });
-    }
+  await page.route(/\/api\/curator-workspace\/links(\?.*)?$/, async (route: Route) => {
+    await route.fulfill({ json: { workspace_id: WS_ID, links: mockLinks } });
   });
 
-  await page.route('**/api/curator-workspace/artifacts*', async (route: Route) => {
-    const url = new URL(route.request().url());
-    const workspaceId = url.searchParams.get('workspace_id');
-    const jobId = url.searchParams.get('job_id');
-    if (workspaceId === WS_ID && jobId === JOB_ID) {
-      await route.fulfill({ json: { workspace_id: WS_ID, job_id: JOB_ID, artifacts: mockArtifacts } });
-    } else {
-      await route.fulfill({ status: 404, json: { error: 'artifacts_not_synced' } });
-    }
+  await page.route(/\/api\/curator-workspace\/artifacts(\?.*)?$/, async (route: Route) => {
+    await route.fulfill({ json: { workspace_id: WS_ID, job_id: JOB_ID, artifacts: mockArtifacts } });
   });
 
-  await page.route('**/api/curator-workspace/reviews*', async (route: Route) => {
-    const url = new URL(route.request().url());
-    const workspaceId = url.searchParams.get('workspace_id');
-    if (workspaceId === WS_ID) {
-      await route.fulfill({ json: mockReviewsResponse });
-    } else {
-      await route.fulfill({ json: { reviews: [], total: 0 } });
-    }
+  await page.route(/\/api\/curator-workspace\/reviews(\?.*)?$/, async (route: Route) => {
+    await route.fulfill({ json: mockReviewsResponse });
   });
 
-  await page.route(/\/api\/curator-workspace\/jobs\/.*\/diff\/file.*/, async (route: Route) => {
+  await page.route(/\/api\/curator-workspace\/jobs\/.*\/diff\/file(\?.*)?$/, async (route: Route) => {
     const url = new URL(route.request().url());
-    const workspaceId = url.searchParams.get('workspace_id');
     const path = url.searchParams.get('path') || mockFiles[0].path;
-    if (workspaceId === WS_ID) {
-      await route.fulfill({ json: fileDiffFor(path) });
+    await route.fulfill({ json: fileDiffFor(path) });
+  });
+
+  await page.route(/\/api\/curator-workspace\/jobs\/.*\/diff(\?.*)?$/, async (route: Route) => {
+    await route.fulfill({ json: mockDiffResponse });
+  });
+
+  await page.route(/\/api\/curator-workspace\/jobs\/.*\/comments(\?.*)?$/, async (route: Route) => {
+    if (route.request().method() === 'GET') {
+      await route.fulfill({ json: mockCommentsResponse });
     } else {
-      await route.fulfill({ status: 404, json: { error: 'file_not_found' } });
+      const body = route.request().postDataJSON() as Record<string, unknown>;
+      await route.fulfill({
+        status: 201,
+        json: {
+          id: `cmt_${Date.now()}`,
+          path: body.path || '',
+          side: body.side || 'new',
+          line: body.line ?? null,
+          start_line: body.start_line ?? null,
+          body: body.body || '',
+          author: 'testuser',
+          author_kind: 'person',
+          severity: null,
+          head_sha: body.head_sha || '',
+          outdated: false,
+          resolved: false,
+          created_at: new Date().toISOString(),
+          draft: true,
+        },
+      });
     }
   });
 
-  await page.route(/\/api\/curator-workspace\/jobs\/.*\/diff.*/, async (route: Route) => {
-    const url = new URL(route.request().url());
-    const workspaceId = url.searchParams.get('workspace_id');
-    if (workspaceId === WS_ID) {
-      await route.fulfill({ json: mockDiffResponse });
-    } else {
-      await route.fulfill({ status: 404, json: { error: 'diff_not_found' } });
-    }
-  });
-
-  await page.route(/\/api\/curator-workspace\/jobs\/.*\/comments.*/, async (route: Route) => {
-    const url = new URL(route.request().url());
-    const workspaceId = url.searchParams.get('workspace_id');
-    if (workspaceId === WS_ID) {
-      if (route.request().method() === 'GET') {
-        await route.fulfill({ json: mockCommentsResponse });
-      } else {
-        const body = route.request().postDataJSON() as Record<string, unknown>;
-        await route.fulfill({
-          status: 201,
-          json: {
-            id: `cmt_${Date.now()}`,
-            path: body.path || '',
-            side: body.side || 'new',
-            line: body.line ?? null,
-            start_line: body.start_line ?? null,
-            body: body.body || '',
-            author: 'testuser',
-            author_kind: 'person',
-            severity: null,
-            head_sha: body.head_sha || '',
-            outdated: false,
-            resolved: false,
-            created_at: new Date().toISOString(),
-            draft: true,
-          },
-        });
-      }
-    } else {
-      await route.fulfill({ status: 404, json: { error: 'comments_not_found' } });
-    }
-  });
-
-  await page.route(/\/api\/curator-workspace\/jobs\/.*\/verdict.*/, async (route: Route) => {
-    const url = new URL(route.request().url());
-    const workspaceId = url.searchParams.get('workspace_id');
-    if (workspaceId !== WS_ID) {
-      await route.fulfill({ status: 404, json: { error: 'job_not_found' } });
-      return;
-    }
+  await page.route(/\/api\/curator-workspace\/jobs\/.*\/verdict(\?.*)?$/, async (route: Route) => {
     const body = route.request().postDataJSON() as Record<string, unknown>;
     const verdict = body.verdict as string;
     const headSha = body.head_sha as string;
@@ -285,24 +243,13 @@ export async function mockCuratorWorkspace(page: Page): Promise<void> {
     await route.fulfill({ json: { decision: decisionMap[verdict] || 'unknown', job_id: JOB_ID, head_sha: headSha } });
   });
 
-  await page.route(/\/api\/curator-workspace\/jobs\/.*\/file.*/, async (route: Route) => {
+  await page.route(/\/api\/curator-workspace\/jobs\/.*\/file(\?.*)?$/, async (route: Route) => {
     const url = new URL(route.request().url());
-    const workspaceId = url.searchParams.get('workspace_id');
     const path = url.searchParams.get('path') || 'src/main.py';
-    if (workspaceId === WS_ID) {
-      await route.fulfill({ json: { path, content: "print('new greeting')\nreturn 0\n", blob_sha: 'blob123', head_sha: 'abc123def456', eol: 'lf', final_newline: true, size: 30 } });
-    } else {
-      await route.fulfill({ status: 404, json: { error: 'file_not_found' } });
-    }
+    await route.fulfill({ json: { path, content: "print('new greeting')\nreturn 0\n", blob_sha: 'blob123', head_sha: 'abc123def456', eol: 'lf', final_newline: true, size: 30 } });
   });
 
-  await page.route(/\/api\/curator-workspace\/jobs\/.*\/edits.*/, async (route: Route) => {
-    const url = new URL(route.request().url());
-    const workspaceId = url.searchParams.get('workspace_id');
-    if (workspaceId !== WS_ID) {
-      await route.fulfill({ status: 404, json: { error: 'job_not_found' } });
-      return;
-    }
+  await page.route(/\/api\/curator-workspace\/jobs\/.*\/edits(\?.*)?$/, async (route: Route) => {
     const body = route.request().postDataJSON() as Record<string, unknown>;
     if (body.head_sha !== 'abc123def456') {
       await route.fulfill({ status: 409, json: { error: 'stale', head_sha: 'abc123def456' } });
@@ -311,20 +258,14 @@ export async function mockCuratorWorkspace(page: Page): Promise<void> {
     await route.fulfill({ status: 201, json: { head_sha: 'newhead456', commit: 'newcommit789', files_changed: 1, warnings: [] } });
   });
 
-  await page.route(`**/api/curator-workspace/run*`, async (route: Route) => {
-    const url = new URL(route.request().url());
-    if (url.searchParams.get('workspace_id') === WS_ID) await route.fulfill({ json: { run: mockRun } });
-    else await route.fulfill({ status: 404, json: { error: 'not_found' } });
+  await page.route(/\/api\/curator-workspace\/run(\?.*)?$/, async (route: Route) => {
+    await route.fulfill({ json: { run: mockRun } });
   });
-  await page.route(`**/api/curator-workspace/todo*`, async (route: Route) => {
-    const url = new URL(route.request().url());
-    if (url.searchParams.get('workspace_id') === WS_ID) await route.fulfill({ json: { workspace_id: WS_ID, job_id: JOB_ID, path: mockArtifacts.paths.todo_md, content: mockTodo } });
-    else await route.fulfill({ status: 404, json: { error: 'not_found' } });
+  await page.route(/\/api\/curator-workspace\/todo(\?.*)?$/, async (route: Route) => {
+    await route.fulfill({ json: { workspace_id: WS_ID, job_id: JOB_ID, path: mockArtifacts.paths.todo_md, content: mockTodo } });
   });
-  await page.route(`**/api/curator-workspace/progress*`, async (route: Route) => {
-    const url = new URL(route.request().url());
-    if (url.searchParams.get('workspace_id') === WS_ID) await route.fulfill({ json: { workspace_id: WS_ID, job_id: JOB_ID, path: mockArtifacts.paths.progress_md, content: mockProgress } });
-    else await route.fulfill({ status: 404, json: { error: 'not_found' } });
+  await page.route(/\/api\/curator-workspace\/progress(\?.*)?$/, async (route: Route) => {
+    await route.fulfill({ json: { workspace_id: WS_ID, job_id: JOB_ID, path: mockArtifacts.paths.progress_md, content: mockProgress } });
   });
 
   await page.route('**/api/workspaces*', async (route: Route) => {

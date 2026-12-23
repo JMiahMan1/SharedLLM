@@ -28,7 +28,7 @@ export default function ReviewDecisionBar({
 
   if (!canAct) {
     return (
-      <div className="border-t border-white/10 bg-slate-950/95 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+      <div className="sticky bottom-0 z-50 border-t border-white/10 bg-slate-950/95 backdrop-blur px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_-8px_24px_rgba(0,0,0,0.35)]">
         <p className="text-sm text-slate-300 text-center">You can read this review, but you cannot make a decision on it.</p>
       </div>
     );
@@ -38,7 +38,7 @@ export default function ReviewDecisionBar({
 
   return (
     <div
-      className="border-t border-white/10 bg-slate-950/95 backdrop-blur px-3 sm:px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_-8px_24px_rgba(0,0,0,0.35)]"
+      className="sticky bottom-0 z-50 border-t border-white/10 bg-slate-950/95 backdrop-blur px-3 sm:px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_-8px_24px_rgba(0,0,0,0.35)]"
       aria-label="Review decision"
       data-testid="review-decision-bar"
     >
