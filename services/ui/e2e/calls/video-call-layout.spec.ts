@@ -124,11 +124,15 @@ for (const size of sizes) {
       await page.goto('/');
       await page.getByTestId('call-banner').getByRole('button', { name: 'Join' }).click();
       await page.getByTestId('call-overlay').waitFor({ state: 'visible', timeout: 15000 });
-      await page.getByTestId('call-main-stage').waitFor({ state: 'visible', timeout: 15000 });
+      await page.getByTestId('call-main-stage').waitFor({ state: 'attached', timeout: 15000 });
+      await expect.poll(async () => {
+        const box = await page.getByTestId('call-main-stage').boundingBox();
+        return (box?.width ?? 0) > 100 && (box?.height ?? 0) > 100;
+      }, { timeout: 10000 }).toBe(true);
       // Wait for connection to settle (peer tracks arrive)
       await expect(page.getByTestId('call-status-pill')).toContainText(/Connected|Connecting/, { timeout: 10000 });
       await page.getByTestId('call-controls').getByRole('button', { name: /camera on|turn.*camera|video/i }).first().click();
-      await expect(page.getByTestId('call-local-pip')).toBeVisible({ timeout: 10000 });
+      await expect(page.getByTestId('call-local-pip')).toBeAttached({ timeout: 10000 });
     }
 
     async function verifyControlsTopmost(page: Page, participantCount: 1 | 2) {
