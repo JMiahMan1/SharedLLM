@@ -108,7 +108,8 @@ when a real decision is needed, and gets better from what it missed.
 - **One session per job** (first in line, requested 2026-12-23): when a model runs
   out or fails, the next one goes on in the same session. A session that is too
   long is compacted, not replaced. A new session is the last resort; it can read
-  the earlier ones and is reminded to, not only once. Every change of model is
+  the earlier ones and is reminded to, not only once. The session has no size
+  limit: a smaller model gets a compacted copy. The same on OpenCode and PI. Every change of model is
   counted as kept, compacted or new, with the aim of keeping well over 95 %.
 - **Work done tally** (being built, requested 2026-12-23): features finished and
   work done by hour, day and week. Done means: a finished feature counts once,
@@ -126,6 +127,11 @@ when a real decision is needed, and gets better from what it missed.
 - **Knows its models** (being built): which free models are open right now, what
   each is good at from its model card and its own results, and which one should
   review which. The local model only works when every free one is used up.
+- **Stealth models** (being built, requested 2026-12-23): unreleased models that
+  providers offer free under a code name are found from the provider's own
+  description, tried soon, used for development work only, and tracked: first and
+  last seen, results, when they stop being free, and which model they turn out
+  to be.
 - **Never sends a prompt to a model it does not fit** (being built): also not as
   a fallback reviewer, and a refused warm-up is not repeated.
 - **Working is not stuck** (in review): a worker that is quietly busy is not
@@ -310,10 +316,6 @@ private calendars strictly owner-only incl. no parent/admin access; whether
 existing Nextcloud private calendars need migration.
 
 ### Faith & Biblical worldview (bible + execution + gateway)
-
-- **Bible pages that are a pleasure to read** (being built, requested
-  2026-12-22). Done means: calm reading on a phone first, checked from real
-  screenshots on phone, tablet and desktop, in light and dark.
 
 - Bible workspace export (study sessions out of Jarvis). Owner: bible.
 - Jarvis-authored quiz questions: **Shipped (2026-12-22):** added
