@@ -173,8 +173,9 @@ final class DropInCall {
 
     /** The app is in the Drop In (DropInPlugin.joined). */
     static void markJoined(Context context, String room, String name) {
-        if (room == null || !room.equals(answeringRoom)) return;
-        joinedRoom = room;
+        if (room == null) return;
+        joinedRoom = room; // every call counts as "in a call", also an ordinary one
+        if (!room.equals(answeringRoom)) return;
         cancelSafetyRing();
         if (name != null && !name.isEmpty()) {
             DropInService.postOngoingNotification(context.getApplicationContext(), room, name);
@@ -214,6 +215,7 @@ final class DropInCall {
     }
 
     private static void joinNow(Context context, String room, String name) {
+        if (!room.equals(answeringRoom)) return; // declined or ended during the alert
         if (PushNotifier.appVisible) {
             answerNow(context, room, name);
             return;
@@ -249,7 +251,8 @@ final class DropInCall {
      */
     private static void awaitForegroundThenAnswer(Context context, String room, String name, long waitedMs) {
         DropInForegroundRules.Action action = DropInForegroundRules.decide(
-                PushNotifier.appVisible, waitedMs, FOREGROUND_WAIT_MS);
+                room.equals(answeringRoom), PushNotifier.appVisible, waitedMs, FOREGROUND_WAIT_MS);
+        if (action == DropInForegroundRules.Action.STOP) return;
         if (action == DropInForegroundRules.Action.ANSWER_NOW) {
             answerNow(context, room, name);
             return;

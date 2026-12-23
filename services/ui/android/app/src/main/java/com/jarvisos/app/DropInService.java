@@ -167,7 +167,7 @@ public class DropInService extends Service {
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         Person caller = new Person.Builder().setName(name).setImportant(true).build();
 
-        NotificationCompat.Builder builder = new NotificationCompat.Builder(context, PushCategories.channelId("call", 4))
+        return new NotificationCompat.Builder(context, PushCategories.channelId("call", 4))
                 .setSmallIcon(PushCategories.icon("call", 4))
                 .setContentTitle(name)
                 .setContentText("is calling")
@@ -176,21 +176,9 @@ public class DropInService extends Service {
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setFullScreenIntent(open, true)
                 .setContentIntent(open)
-                .addAction(new NotificationCompat.Action.Builder(
-                        android.R.drawable.sym_action_call, "Answer", answer).build())
-                .addAction(new NotificationCompat.Action.Builder(
-                        android.R.drawable.ic_menu_close_clear_cancel, "Decline", decline).build());
-
-        // Use CallStyle.forIncomingCall on API 31+ for proper incoming call UI.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            builder.setStyle(NotificationCompat.CallStyle.forIncomingCall(caller, answer, decline));
-        } else {
-            // Fallback for older API: use a big picture style with the caller's name.
-            builder.setStyle(new NotificationCompat.BigTextStyle()
-                    .bigText(name + " is calling")
-                    .setSummaryText("Incoming call"));
-        }
-        return builder.build();
+                // Draws Answer and Decline itself, on every Android version.
+                .setStyle(NotificationCompat.CallStyle.forIncomingCall(caller, answer, decline))
+                .build();
     }
 
     /** Connecting notification: shown while the drop-in is still joining. */
