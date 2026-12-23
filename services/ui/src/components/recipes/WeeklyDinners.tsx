@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
-import { CalendarDays, Eraser, Loader2, Sparkles, Utensils, ChevronDown } from 'lucide-react';
-import RecipePhoto from './RecipePhoto';
+import { CalendarDays, Eraser, Loader2, Sparkles, Utensils, ChevronDown, X, Image } from 'lucide-react';
 import { api } from '../../services/api';
 import type { WeekSuggestion } from '../../types/api';
 import { PLAN_DAYS, type DayPlan, type PlanDay, type WeeklyPlan } from '../../lib/mealPlan';
@@ -185,10 +184,10 @@ function DayMenuPortal({
   );
 }
 
-function Tags({ suggestion }: { suggestion: WeekSuggestion }) {
+function Tags({ suggestion, className }: { suggestion: WeekSuggestion; className?: string }) {
   const tag = shortTag(suggestion.meal_type);
   return (
-    <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-medium ${tagColour(tag)}`}>{tag}</span>
+    <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-medium ${tagColour(tag)} ${className ?? ''}`}>{tag}</span>
   );
 }
 
@@ -420,10 +419,6 @@ export default function WeeklyDinners({
     >
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-100">
-            <CalendarDays size={15} className="text-purple-300" />
-            Weekly dinners
-          </h2>
           <p className="mt-0.5 text-xs text-slate-400">
             {hasTarget ? 'Dishes closest to your targets this week' : 'Dishes across the cookbook, light to heartier'}
           </p>
@@ -633,16 +628,25 @@ export default function WeeklyDinners({
                   className="relative aspect-[4/3] rounded-xl overflow-hidden border border-white/10 bg-black/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-purple-400"
                   aria-label={`View recipe: ${suggestion.title}`}
                 >
-                  <RecipePhoto
-                    path={suggestion.image ? suggestion.path : null}
-                    file={suggestion.image}
-                    meal={suggestion.meal_type.replace(' option', '').toLowerCase()}
-                    className="w-full h-full"
-                  />
+                  {suggestion.image ? (
+                    <img
+                      src={suggestion.image}
+                      alt=""
+                      className="w-full h-full object-cover"
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <>
+                      <div className="absolute inset-0 flex items-center justify-center bg-gradient-to-br from-purple-500/30 to-indigo-600/20">
+                        <Image size={32} className="text-white/30" aria-hidden />
+                      </div>
+                      <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-transparent" aria-hidden />
+                    </>
+                  )}
                   <div className="absolute inset-x-0 bottom-0 p-3">
                     <span className="line-clamp-2 text-sm font-semibold leading-tight text-white drop-shadow">{suggestion.title}</span>
                   </div>
-                  <Tags suggestion={suggestion} className="absolute left-2 top-2" />
+                  <Tags suggestion={suggestion} />
                 </button>
 
                 <div className="mt-2 flex items-baseline gap-1">
