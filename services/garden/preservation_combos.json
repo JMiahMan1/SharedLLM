@@ -176,6 +176,51 @@
         "tape",
         "olive oil"
       ]
+    },
+    {
+      "key": "vacuum_sealer",
+      "label": "Vacuum Sealer",
+      "match": [
+        "vacuum",
+        "sealer",
+        "jar sealer"
+      ]
+    },
+    {
+      "key": "pressure_canner_gauge",
+      "label": "Pressure Canner Gauge",
+      "match": [
+        "pressure canner",
+        "gauge",
+        "canner gauge"
+      ]
+    },
+    {
+      "key": "kitchen_scale",
+      "label": "Kitchen Scale",
+      "match": [
+        "kitchen scale",
+        "scale",
+        "food scale"
+      ]
+    },
+    {
+      "key": "food_thermometer",
+      "label": "Food Thermometer",
+      "match": [
+        "thermometer",
+        "food thermometer",
+        "temp"
+      ]
+    },
+    {
+      "key": "ice_cube_trays",
+      "label": "Ice Cube Trays",
+      "match": [
+        "ice cube",
+        "ice cube tray",
+        "ice cube molds"
+      ]
     }
   ],
   "combos": [
