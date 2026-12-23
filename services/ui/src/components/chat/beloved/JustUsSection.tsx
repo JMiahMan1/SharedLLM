@@ -29,8 +29,8 @@ function planTitle(idea: string | undefined): string | undefined {
 }
 
 const button = 'flex min-h-11 items-center justify-center gap-1.5 rounded-xl px-3 text-sm font-semibold disabled:opacity-50';
-const primary = `${button} bg-indigo-600 text-white`;
-const quiet = `${button} bg-white/[0.07] text-slate-100 hover:bg-white/[0.12]`;
+const primary = `${button} bg-[#8a3a5f] text-white`;
+const quiet = `${button} bg-white/[0.07] text-[#f2e7db] hover:bg-white/[0.12]`;
 const WEEKDAYS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 const LONG_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
@@ -173,13 +173,13 @@ export function JustUsSection({
         disabled={busy}
         onClick={() => void mark(todayKey)}
         data-testid="justus-today"
-        className="flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-indigo-600 to-rose-600 px-4 text-base font-semibold text-white disabled:opacity-60"
+        className="flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#b84563] to-[#8a3a5f] px-4 text-base font-semibold text-white disabled:opacity-60"
       >
         <Heart size={20} className="fill-white" aria-hidden />
         {marksToday ? 'Mark today again' : 'We were together'}
       </button>
       {marksToday > 0 && (
-        <p className="-mt-2 text-center text-xs text-slate-300" data-testid="justus-today-count">
+        <p className="-mt-2 text-center text-xs text-[#d4bcac]" data-testid="justus-today-count">
           Today is marked{marksToday > 1 ? ` ${marksToday} times` : ''}
         </p>
       )}
@@ -187,14 +187,14 @@ export function JustUsSection({
       <section aria-label="Our calendar" className="rounded-2xl border border-indigo-300/10 bg-white/[0.03] p-2" data-testid="justus-calendar">
         <div className="flex items-center gap-1">
           <button type="button" onClick={() => step(-1)} aria-label="Previous month" data-testid="justus-prev"
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-slate-200 hover:bg-white/10">
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-[#ead9ca] hover:bg-white/10">
             <ChevronLeft size={18} />
           </button>
-          <h3 className="min-w-0 flex-1 truncate text-center font-serif text-base font-semibold text-indigo-100" data-testid="justus-month">
+          <h3 className="min-w-0 flex-1 truncate text-center font-serif text-base font-semibold text-[#f2d7c9]" data-testid="justus-month">
             {LONG_MONTHS[month.m - 1]} {month.y}
           </h3>
           <button type="button" onClick={() => step(1)} aria-label="Next month" data-testid="justus-next"
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-slate-200 hover:bg-white/10">
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-[#ead9ca] hover:bg-white/10">
             <ChevronRight size={18} />
           </button>
         </div>
@@ -211,7 +211,7 @@ export function JustUsSection({
             step(end < start ? 1 : -1);
           }}
         >
-          <div className="grid grid-cols-7 text-center text-[11px] font-semibold text-slate-400" aria-hidden>
+          <div className="grid grid-cols-7 text-center text-[11px] font-semibold text-[#cdb8a8]" aria-hidden>
             {WEEKDAYS.map((d, i) => <span key={i}>{d}</span>)}
           </div>
           <div className="grid grid-cols-7 gap-0.5" role="grid">
@@ -229,8 +229,8 @@ export function JustUsSection({
                   data-marks={cell.marks || undefined}
                   data-planned={cell.planned || undefined}
                   className={`relative flex min-h-11 min-w-0 flex-col items-center justify-center rounded-lg text-sm tabular-nums ${
-                    selected === cell.key ? 'bg-indigo-500/30 text-white' : cell.today ? 'text-indigo-100 ring-1 ring-indigo-300/50' : 'text-slate-200 hover:bg-white/5'
-                  } ${cell.planned ? 'outline outline-1 -outline-offset-2 outline-rose-300/70' : ''}`}
+                    selected === cell.key ? 'bg-indigo-500/30 text-white' : cell.today ? 'text-[#f2d7c9] ring-1 ring-indigo-300/50' : 'text-[#ead9ca] hover:bg-white/5'
+                  } ${cell.planned ? 'outline outline-1 -outline-offset-2 outline-amber-200/70' : ''}`}
                 >
                   <span>{cell.day.d}</span>
                   <span className="mt-0.5 flex h-3 items-center gap-0.5" aria-hidden>
@@ -250,7 +250,7 @@ export function JustUsSection({
             )}
           </div>
         </div>
-        <p className="mt-2 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px] text-slate-400">
+        <p className="mt-2 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px] text-[#cdb8a8]">
           <span className="flex items-center gap-1"><Heart size={9} className="fill-rose-400 text-rose-400" aria-hidden /> marked</span>
           <span className="flex items-center gap-1"><span className="inline-block h-3 w-3 rounded-sm border border-rose-300/70" aria-hidden /> planned</span>
         </p>
@@ -258,17 +258,17 @@ export function JustUsSection({
 
       {selectedDay && (
         <Card testId="justus-selected">
-          <span className="text-xs font-semibold uppercase tracking-wide text-indigo-200/80">
+          <span className="text-xs font-semibold uppercase tracking-wide text-[#e6c99a]/90">
             {longDayLabel(selectedDay)}
             {onSelected.length > 1 && <span className="ml-1 normal-case text-rose-200" data-testid="justus-selected-count">| marked {onSelected.length} times</span>}
           </span>
           {dayNumber(selectedDay) >= dayNumber(today) && <BelovedWeather day={selectedDay} night />}
           <ul className="mt-1 space-y-1.5">
             {onSelected.map((t) => (
-              <li key={t.id} className="flex min-w-0 items-start gap-2 text-sm text-slate-100" data-testid="justus-entry">
+              <li key={t.id} className="flex min-w-0 items-start gap-2 text-sm text-[#f2e7db]" data-testid="justus-entry">
                 <Heart size={14} className="mt-1 shrink-0 fill-rose-400 text-rose-400" aria-hidden />
                 <span className="min-w-0 flex-1">
-                  <span className="block text-xs text-slate-400">{t.own ? 'You marked it' : `${t.byName} marked it`}</span>
+                  <span className="block text-xs text-[#cdb8a8]">{t.own ? 'You marked it' : `${t.byName} marked it`}</span>
                   {editing?.id === t.id ? (
                     <span className="mt-1 flex min-w-0 flex-wrap gap-2">
                       <input value={editing.text} onChange={(e) => setEditing({ id: t.id, text: e.target.value })} maxLength={1000}
@@ -289,12 +289,12 @@ export function JustUsSection({
                   <>
                     <button type="button" aria-label="Edit the note" disabled={busy} data-testid="justus-entry-edit"
                       onClick={() => setEditing({ id: t.id, text: t.record.note ?? '' })}
-                      className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-slate-400 hover:bg-white/10">
+                      className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-[#cdb8a8] hover:bg-white/10">
                       <Pencil size={15} />
                     </button>
                     <button type="button" aria-label="Remove this" disabled={busy} data-testid="justus-entry-delete"
                       onClick={() => void run(() => data.remove('together', t.id), 'Could not remove it')}
-                      className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-slate-400 hover:bg-white/10">
+                      className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-[#cdb8a8] hover:bg-white/10">
                       <Trash2 size={15} />
                     </button>
                   </>
@@ -305,7 +305,7 @@ export function JustUsSection({
               const title = planTitle(p.record.idea) ?? p.record.note ?? 'an evening for the two of you';
               return <li key={p.id} className="text-sm text-rose-100">Planned: {title}</li>;
             })}
-            {!onSelected.length && !plansOnSelected.length && <li className="text-sm text-slate-400">Nothing on this day.</li>}
+            {!onSelected.length && !plansOnSelected.length && <li className="text-sm text-[#cdb8a8]">Nothing on this day.</li>}
           </ul>
           {selectedPast ? (
             <div className="mt-3 space-y-2">
@@ -416,8 +416,8 @@ export function JustUsSection({
         )}
       </section>
 
-      <section className="rounded-2xl border border-white/10 bg-white/[0.03] p-3" data-testid="justus-reminder">
-        <label className="flex min-h-11 flex-wrap items-center gap-2 text-sm text-slate-200">
+      <section className="rounded-2xl border border-rose-300/10 bg-white/[0.03] p-3" data-testid="justus-reminder">
+        <label className="flex min-h-11 flex-wrap items-center gap-2 text-sm text-[#ead9ca]">
           <BellRing size={15} className="shrink-0" aria-hidden />
           <span className="min-w-0 flex-1">Remind me after</span>
           <select value={nudge} onChange={(e) => onNudge(Number(e.target.value))} data-testid="justus-nudge"
@@ -425,11 +425,11 @@ export function JustUsSection({
             {NUDGE_CHOICES.map((d) => <option key={d} value={d}>{d ? `${d} days` : 'Off'}</option>)}
           </select>
         </label>
-        <p className="mt-1 text-xs text-slate-400">
+        <p className="mt-1 text-xs text-[#cdb8a8]">
           On this phone only, counted from the last marked day. The reminder only says "{PRIVATE_REMINDER}"
         </p>
         {reminders !== 'on' && (
-          <p className="mt-1 text-xs text-slate-400" data-testid="justus-reminder-state">
+          <p className="mt-1 text-xs text-[#cdb8a8]" data-testid="justus-reminder-state">
             {reminders === 'unsupported' ? 'Update the Jarvis app to get reminders.' : 'Reminders come on the Jarvis Android app.'}
           </p>
         )}

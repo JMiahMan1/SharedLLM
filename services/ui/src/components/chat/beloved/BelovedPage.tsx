@@ -344,10 +344,10 @@ export default function BelovedPage({
 function Cover({ token, vault, cover }: { token: string; vault: PrivateVault; cover?: ProfileRecord['cover'] }) {
   if (!cover) {
     return (
-      <div className="flex h-36 items-center justify-center gap-4 rounded-3xl border border-rose-300/10 bg-gradient-to-br from-rose-500/20 via-fuchsia-500/10 to-amber-400/10 text-rose-200/70 sm:h-44">
-        <Lily size={34} />
-        <Pomegranate size={34} />
-        <Lily size={34} />
+      <div className="flex h-28 items-center justify-center gap-4 rounded-3xl border border-rose-300/10 bg-gradient-to-br from-[#6a2f45]/40 via-[#7a3a4a]/20 to-[#8a5a3a]/20 text-rose-200/70 sm:h-44">
+        <Lily size={30} />
+        <Pomegranate size={30} />
+        <Lily size={30} />
       </div>
     );
   }
@@ -357,7 +357,7 @@ function Cover({ token, vault, cover }: { token: string; vault: PrivateVault; co
 function CoverPhoto({ token, vault, blob, mime }: { token: string; vault: PrivateVault; blob: string; mime: string }) {
   const { url, failed } = usePrivatePicture(token, blob, mime, vault);
   return (
-    <div className="relative h-40 overflow-hidden rounded-3xl border border-rose-300/10 bg-black/30 sm:h-56">
+    <div className="relative h-32 overflow-hidden rounded-3xl border border-rose-300/10 bg-black/30 sm:h-56">
       {url ? (
         <img src={url} alt="Our cover photo" {...noSave} data-testid="beloved-cover"
           className="pointer-events-none h-full w-full select-none object-cover [-webkit-touch-callout:none]" />
@@ -366,7 +366,7 @@ function CoverPhoto({ token, vault, blob, mime }: { token: string; vault: Privat
           {failed ? 'The cover photo could not be opened.' : <Loader2 size={18} className="animate-spin" />}
         </span>
       )}
-      <span className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-slate-950/80 to-transparent" />
+      <span className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-[#1a0f14]/85 to-transparent" />
     </div>
   );
 }

@@ -23,7 +23,7 @@ import type { BelovedData } from './useBeloved';
 
 const button = 'flex min-h-11 items-center justify-center gap-1.5 rounded-xl px-3 text-sm font-semibold disabled:opacity-50';
 const primary = `${button} bg-rose-600 text-white`;
-const quiet = `${button} bg-white/[0.07] text-slate-100 hover:bg-white/[0.12]`;
+const quiet = `${button} bg-white/[0.07] text-[#f2e7db] hover:bg-white/[0.12]`;
 
 function useBusy(): [boolean, (job: () => Promise<void>, failure: string) => Promise<void>] {
   const [busy, setBusy] = useState(false);
@@ -41,7 +41,7 @@ function useBusy(): [boolean, (job: () => Promise<void>, failure: string) => Pro
 }
 
 function Heading({ children }: { children: ReactNode }) {
-  return <h3 className="mb-2 mt-1 font-serif text-base font-semibold text-rose-100">{children}</h3>;
+  return <h3 className="mb-2 mt-1 font-serif text-base font-semibold text-[#f2d7c9]">{children}</h3>;
 }
 
 // --- Special days -----------------------------------------------------------------
@@ -92,7 +92,7 @@ export function DaysSection({
               onClick={() => setView('days')}
               data-testid="beloved-days-subtab-days"
               className={`min-h-11 rounded-lg px-3 text-xs font-semibold transition-colors ${
-                view === 'days' ? 'bg-rose-500/25 text-rose-100' : 'text-slate-400 hover:text-slate-200'
+                view === 'days' ? 'bg-rose-500/25 text-rose-100' : 'text-[#cdb8a8] hover:text-[#ead9ca]'
               }`}
             >
               Special days
@@ -104,7 +104,7 @@ export function DaysSection({
               onClick={() => setView('milestones')}
               data-testid="beloved-days-subtab-milestones"
               className={`min-h-11 rounded-lg px-3 text-xs font-semibold transition-colors ${
-                view === 'milestones' ? 'bg-rose-500/25 text-rose-100' : 'text-slate-400 hover:text-slate-200'
+                view === 'milestones' ? 'bg-rose-500/25 text-rose-100' : 'text-[#cdb8a8] hover:text-[#ead9ca]'
               }`}
             >
               Timeline
@@ -132,7 +132,7 @@ export function DaysSection({
             </span>
             <span className="min-w-0 flex-1">
               <span className="block break-words font-semibold text-white">{day.name}</span>
-              <span className="block text-xs text-slate-400">{countdownLabel(day.inDays)} | {dayLabel(day.date)}</span>
+              <span className="block text-xs text-[#cdb8a8]">{countdownLabel(day.inDays)} | {dayLabel(day.date)}</span>
             </span>
             <BelovedWeather day={day.date} compact />
             {day.recordId && (
@@ -140,16 +140,16 @@ export function DaysSection({
                 type="button"
                 aria-label={`Remove ${day.name}`}
                 onClick={() => void run(() => data.remove('day', day.recordId as string), 'Could not remove it')}
-                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-slate-400 hover:bg-white/10"
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-[#cdb8a8] hover:bg-white/10"
               >
                 <Trash2 size={16} />
               </button>
             )}
           </li>
         ))}
-        {!days.length && <li className="py-6 text-center text-sm text-slate-400">No special days yet.</li>}
+        {!days.length && <li className="py-6 text-center text-sm text-[#cdb8a8]">No special days yet.</li>}
       </ul>
-      <form onSubmit={add} className="space-y-3 rounded-2xl border border-white/10 bg-white/[0.03] p-3" data-testid="beloved-day-form">
+      <form onSubmit={add} className="space-y-3 rounded-2xl border border-rose-300/10 bg-white/[0.03] p-3" data-testid="beloved-day-form">
         <p className="text-sm font-semibold text-rose-100">Add a day of your own</p>
         <Field label="Name">
           <input value={name} onChange={(e) => setName(e.target.value)} maxLength={120} placeholder="The day we got the keys" data-testid="beloved-day-name"
@@ -158,14 +158,14 @@ export function DaysSection({
         <Field label="Date">
           <input type="date" value={date} onChange={(e) => setDate(e.target.value)} data-testid="beloved-day-date" className="glass-input min-h-11 w-full text-base sm:text-sm" />
         </Field>
-        <label className="flex min-h-11 items-center gap-3 text-sm text-slate-200">
+        <label className="flex min-h-11 items-center gap-3 text-sm text-[#ead9ca]">
           <input type="checkbox" checked={yearly} onChange={(e) => setYearly(e.target.checked)} className="h-5 w-5" /> Every year
         </label>
         <button type="submit" disabled={busy || !name.trim() || !date} data-testid="beloved-day-add" className={`${primary} w-full`}>
           {busy ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />} Add day
         </button>
       </form>
-      <p className="flex items-start gap-2 text-xs text-slate-400">
+      <p className="flex items-start gap-2 text-xs text-[#cdb8a8]">
         <BellRing size={14} className="mt-0.5 shrink-0" aria-hidden />
         {reminders === 'on'
           ? 'This phone reminds you the evening before and the morning of each day.'
@@ -347,7 +347,7 @@ export function TodaySection({
           <span className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-amber-200/80">
             <BookOpen size={13} aria-hidden /> Book &amp; Bible study
           </span>
-          <p className="mt-1 text-sm leading-relaxed text-slate-200">
+          <p className="mt-1 text-sm leading-relaxed text-[#ead9ca]">
             Read a little from the book you chose, alongside Scripture, and talk it over together.
           </p>
           <button type="button" disabled={studyBusy} onClick={() => void generate()} data-testid="beloved-study-generate"
@@ -371,12 +371,12 @@ export function TodaySection({
           </div>
           <span className="mt-2 block text-xs font-semibold uppercase tracking-wide text-amber-200/80">{dayLabel(today)}</span>
           <h3 className="mt-1 font-serif text-xl font-semibold text-white" data-testid="beloved-study-title">{study.title}</h3>
-          <p className="mt-1 text-xs text-slate-400" data-testid="beloved-study-book">
+          <p className="mt-1 text-xs text-[#cdb8a8]" data-testid="beloved-study-book">
             From <span className="font-semibold text-rose-100">{study.book_title}</span>
             {study.book_author ? <> by {study.book_author}</> : null}
           </p>
           {study.related_books && study.related_books.length > 0 && (
-            <p className="mt-1 text-xs text-slate-400" data-testid="beloved-study-related-books">
+            <p className="mt-1 text-xs text-[#cdb8a8]" data-testid="beloved-study-related-books">
               Also drawing from:{' '}
               {study.related_books.map((rb, idx) => (
                 <span key={`${rb.book_id}-${idx}`}>
@@ -391,7 +391,7 @@ export function TodaySection({
             {verse.loading ? 'Loading...' : verse.failed ? 'The verse could not be loaded; open the Bible to read it.' : verse.text}
             <cite className="mt-1 block text-xs font-semibold not-italic text-rose-200" data-testid="beloved-study-ref">{study.scripture_ref}</cite>
           </blockquote>
-          <p className="mt-3 whitespace-pre-wrap text-sm leading-relaxed text-slate-200" data-testid="beloved-study-reflection">{study.reflection}</p>
+          <p className="mt-3 whitespace-pre-wrap text-sm leading-relaxed text-[#ead9ca]" data-testid="beloved-study-reflection">{study.reflection}</p>
           {study.related_scriptures && study.related_scriptures.length > 0 && (
             <div className="mt-3 rounded-xl bg-white/5 px-3 py-2.5" data-testid="beloved-study-related-scriptures">
               <span className="block text-[11px] font-semibold uppercase tracking-wide text-amber-200/80">
@@ -432,7 +432,7 @@ export function TodaySection({
             {verse.loading ? 'Loading...' : verse.failed ? 'The verse could not be loaded; open the Bible to read it.' : verse.text}
             <cite className="mt-1 block text-xs font-semibold not-italic text-rose-200">{content.devotion.ref}</cite>
           </blockquote>
-          <p className="mt-3 text-sm leading-relaxed text-slate-200" data-testid="beloved-reflection">{content.devotion.reflection}</p>
+          <p className="mt-3 text-sm leading-relaxed text-[#ead9ca]" data-testid="beloved-reflection">{content.devotion.reflection}</p>
           <p className="mt-3 text-sm italic text-rose-100">Pray together: {content.devotion.prayer}</p>
         </Card>
       )}
@@ -560,7 +560,7 @@ export function NotesSection({ data, onConfirm }: { data: BelovedData; onConfirm
         <ul className="mt-3 space-y-2">
           {data.view.notes.slice(0, 30).map((n) => (
             <li key={n.id} data-testid="beloved-note"
-              className={`min-w-0 rounded-2xl p-3 text-sm ${n.own ? 'ml-6 bg-gradient-to-br from-rose-600/40 to-fuchsia-600/30 text-white' : 'mr-6 border border-rose-300/15 bg-white/[0.04] text-slate-100'}`}>
+              className={`min-w-0 rounded-2xl p-3 text-sm ${n.own ? 'ml-6 bg-gradient-to-br from-rose-600/40 to-fuchsia-600/30 text-white' : 'mr-6 border border-rose-300/15 bg-white/[0.04] text-[#f2e7db]'}`}>
               {n.own ? (
                 <span className="block whitespace-pre-wrap break-words">{n.record.b === 'note' ? n.record.text : ''}</span>
               ) : (
@@ -568,19 +568,19 @@ export function NotesSection({ data, onConfirm }: { data: BelovedData; onConfirm
                   <span className="block whitespace-pre-wrap break-words">{n.record.b === 'note' ? n.record.text : ''}</span>
                 </ExpandableSpouseItem>
               )}
-              <span className="mt-1 flex items-center justify-between gap-2 text-[11px] text-slate-300">
+              <span className="mt-1 flex items-center justify-between gap-2 text-[11px] text-[#d4bcac]">
                 <span className="min-w-0 truncate">{n.own ? 'You' : n.byName} | {friendlyStamp(n.at)}</span>
                 {n.own && <ReadMarker read={hasRead(data.activity, 'note', n.at, spouseUsername)} />}
                 {n.own && (
                   <button type="button" aria-label="Delete note" onClick={() => void run(() => data.remove('note', n.id), 'Could not delete')}
-                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-slate-300 hover:bg-white/10">
+                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-[#d4bcac] hover:bg-white/10">
                     <Trash2 size={14} />
                   </button>
                 )}
               </span>
             </li>
           ))}
-          {!data.view.notes.length && <li className="py-3 text-center text-sm text-slate-400">No notes yet. Leave the first one.</li>}
+          {!data.view.notes.length && <li className="py-3 text-center text-sm text-[#cdb8a8]">No notes yet. Leave the first one.</li>}
         </ul>
       </section>
 
@@ -592,7 +592,7 @@ export function NotesSection({ data, onConfirm }: { data: BelovedData; onConfirm
           <textarea value={prayer} onChange={(e) => setPrayer(e.target.value)} rows={2} maxLength={4000} placeholder="What can we pray about?"
             aria-label="Prayer request" data-testid="beloved-prayer-input" className="glass-input w-full resize-y text-base sm:text-sm" />
           <div className="flex flex-wrap items-center gap-2">
-            <label className="flex min-h-11 min-w-0 flex-1 items-center gap-2 text-sm text-slate-300">
+            <label className="flex min-h-11 min-w-0 flex-1 items-center gap-2 text-sm text-[#d4bcac]">
               For
               <select value={prayerFor} onChange={(e) => setPrayerFor(e.target.value)} data-testid="beloved-prayer-for" className="glass-input min-h-11 min-w-0 flex-1 text-base sm:text-sm">
                 {data.couple.map((c) => (
@@ -610,13 +610,13 @@ export function NotesSection({ data, onConfirm }: { data: BelovedData; onConfirm
           {open.map((p) => (
             <li key={p.id} className="rounded-2xl border border-rose-300/10 bg-white/[0.04] p-3" data-testid="beloved-prayer">
               {p.own ? (
-                <span className="block whitespace-pre-wrap break-words text-sm text-slate-100">{p.record.text}</span>
+                <span className="block whitespace-pre-wrap break-words text-sm text-[#f2e7db]">{p.record.text}</span>
               ) : (
                 <ExpandableSpouseItem token={data.token} kind="prayer" recordId={p.id} testId="beloved-prayer-body">
-                  <span className="block whitespace-pre-wrap break-words text-sm text-slate-100">{p.record.text}</span>
+                  <span className="block whitespace-pre-wrap break-words text-sm text-[#f2e7db]">{p.record.text}</span>
                 </ExpandableSpouseItem>
               )}
-              <span className="mt-1 flex flex-wrap items-center gap-x-2 text-[11px] text-slate-400">
+              <span className="mt-1 flex flex-wrap items-center gap-x-2 text-[11px] text-[#cdb8a8]">
                 <span className="min-w-0 break-words">
                   {p.own ? 'You' : p.byName}{whoFor(p.record) ? ` | for ${whoFor(p.record)}` : ' | for both of you'}
                   {prayedCount(p.record) > 0 && ` | prayed ${prayedCount(p.record)} ${prayedCount(p.record) === 1 ? 'time' : 'times'}`}
@@ -642,7 +642,7 @@ export function NotesSection({ data, onConfirm }: { data: BelovedData; onConfirm
               )}
             </li>
           ))}
-          {!open.length && <li className="py-3 text-center text-sm text-slate-400">No open prayer requests.</li>}
+          {!open.length && <li className="py-3 text-center text-sm text-[#cdb8a8]">No open prayer requests.</li>}
         </ul>
         {answered.length > 0 && (
           <div className="mt-4" data-testid="beloved-answered">
@@ -651,10 +651,10 @@ export function NotesSection({ data, onConfirm }: { data: BelovedData; onConfirm
             </p>
             <ul className="space-y-2">
               {answered.map((p) => (
-                <li key={p.id} className="rounded-2xl border border-amber-300/15 bg-amber-400/[0.06] p-3 text-sm text-slate-100" data-testid="beloved-answered-prayer">
+                <li key={p.id} className="rounded-2xl border border-amber-300/15 bg-amber-400/[0.06] p-3 text-sm text-[#f2e7db]" data-testid="beloved-answered-prayer">
                   <span className="block whitespace-pre-wrap break-words">{p.record.text}</span>
                   {p.record.answer && <span className="mt-1 block whitespace-pre-wrap break-words text-amber-100">{p.record.answer}</span>}
-                  <span className="mt-1 block text-[11px] text-slate-400">Answered {friendlyStamp(p.record.answeredAt ?? p.at)}</span>
+                  <span className="mt-1 block text-[11px] text-[#cdb8a8]">Answered {friendlyStamp(p.record.answeredAt ?? p.at)}</span>
                 </li>
               ))}
             </ul>
@@ -716,15 +716,15 @@ export function DatesSection({ data, onConfirm }: { data: BelovedData; onConfirm
 
   const planForm = planning ? (
     <form onSubmit={planIt} className="mt-2 space-y-2 rounded-xl border border-indigo-300/15 bg-indigo-500/[0.07] p-3" data-testid="beloved-idea-plan-form">
-      <p className="text-xs font-semibold text-indigo-100">Plan "{planning.title}"</p>
+      <p className="text-xs font-semibold text-[#f2d7c9]">Plan "{planning.title}"</p>
       <div className="grid gap-2 sm:grid-cols-2">
         <label className="block">
-          <span className="mb-1 block text-[11px] font-semibold text-slate-300">Day</span>
+          <span className="mb-1 block text-[11px] font-semibold text-[#d4bcac]">Day</span>
           <input type="date" value={planDay} min={todayKey} onChange={(e) => setPlanDay(e.target.value)} data-testid="beloved-idea-plan-day"
             className="glass-input min-h-11 w-full text-base sm:text-sm" />
         </label>
         <label className="block">
-          <span className="mb-1 block text-[11px] font-semibold text-slate-300">Time (optional)</span>
+          <span className="mb-1 block text-[11px] font-semibold text-[#d4bcac]">Time (optional)</span>
           <input type="time" value={planTime} onChange={(e) => setPlanTime(e.target.value)} data-testid="beloved-idea-plan-time"
             className="glass-input min-h-11 w-full text-base sm:text-sm" />
         </label>
@@ -735,7 +735,7 @@ export function DatesSection({ data, onConfirm }: { data: BelovedData; onConfirm
         </button>
         <button type="button" onClick={() => setPlanning(null)} data-testid="beloved-idea-plan-cancel" className={quiet}>Cancel</button>
       </div>
-      <p className="text-[11px] text-slate-400">Added to Just us. {spouseName} gets a quiet notice and you both get a reminder.</p>
+      <p className="text-[11px] text-[#cdb8a8]">Added to Just us. {spouseName} gets a quiet notice and you both get a reminder.</p>
     </form>
   ) : null;
 
@@ -758,7 +758,7 @@ export function DatesSection({ data, onConfirm }: { data: BelovedData; onConfirm
                           <span className="block break-words font-semibold text-white">{ideaTitle}</span>
                         </ExpandableSpouseItem>
                       )}
-                      <span className="flex flex-wrap items-center gap-x-2 text-xs text-slate-300">
+                      <span className="flex flex-wrap items-center gap-x-2 text-xs text-[#d4bcac]">
                         <span className="min-w-0 break-words">{i.own ? 'You suggested it' : `${i.byName} suggested it`} | {friendlyStamp(i.at)}</span>
                         {i.own && <ReadMarker read={hasRead(data.activity, 'idea', i.at, spouseUsername)} />}
                       </span>
@@ -785,10 +785,10 @@ export function DatesSection({ data, onConfirm }: { data: BelovedData; onConfirm
         <Heading>Date night ideas</Heading>
         <ul className="grid gap-2 sm:grid-cols-2">
           {list.map((idea) => (
-            <li key={idea.id} className="flex min-w-0 flex-col rounded-2xl border border-white/10 bg-white/[0.04] p-3" data-testid="beloved-idea">
+            <li key={idea.id} className="flex min-w-0 flex-col rounded-2xl border border-rose-300/10 bg-white/[0.04] p-3" data-testid="beloved-idea">
               <span className="text-[11px] font-semibold uppercase tracking-wide text-amber-200/80">{KIND_LABEL[idea.kind]}</span>
               <span className="mt-0.5 break-words font-semibold text-white">{idea.title}</span>
-              <span className="mt-1 flex-1 break-words text-sm text-slate-300">{idea.detail}</span>
+              <span className="mt-1 flex-1 break-words text-sm text-[#d4bcac]">{idea.detail}</span>
               <div className="mt-2 flex flex-wrap gap-2">
                 <button type="button" disabled={busy} onClick={() => void suggest({ b: 'idea', idea: idea.id })} data-testid="beloved-idea-suggest" className={quiet}>
                   <Heart size={14} aria-hidden /> Suggest to {spouseName}
@@ -826,7 +826,7 @@ export function DatesSection({ data, onConfirm }: { data: BelovedData; onConfirm
           <Heading>Dates we have had ({done.length})</Heading>
           <ul className="space-y-1.5">
             {done.map((i) => (
-              <li key={i.id} className="flex items-center gap-2 text-sm text-slate-300" data-testid="beloved-idea-had">
+              <li key={i.id} className="flex items-center gap-2 text-sm text-[#d4bcac]" data-testid="beloved-idea-had">
                 <CheckCircle2 size={14} className="shrink-0 text-emerald-300" aria-hidden />
                 <span className="min-w-0 flex-1 truncate">{title(i.record)}</span>
                 <span className="shrink-0 text-xs text-slate-500">{friendlyStamp(i.record.doneAt ?? i.at)}</span>
@@ -848,14 +848,14 @@ export function SupportSection({ token, spouseName }: { token: string; spouseNam
   });
 
   if (isLoading) {
-    return <p className="flex items-center justify-center gap-2 py-10 text-sm text-slate-400"><Loader2 size={16} className="animate-spin" /> Loading...</p>;
+    return <p className="flex items-center justify-center gap-2 py-10 text-sm text-[#cdb8a8]"><Loader2 size={16} className="animate-spin" /> Loading...</p>;
   }
   if (error || !data?.available) {
     return (
       <section className="space-y-3" data-testid="beloved-support-unavailable">
         <Heading>Support</Heading>
         <Card>
-          <p className="text-sm text-slate-300">Cycle support is not available right now.</p>
+          <p className="text-sm text-[#d4bcac]">Cycle support is not available right now.</p>
           <p className="mt-1 text-xs text-slate-500">Your wife can turn this on from her Cycle settings when she wants to share it.</p>
         </Card>
       </section>
@@ -868,9 +868,9 @@ export function SupportSection({ token, spouseName }: { token: string; spouseNam
       <Card>
         <span className="text-xs font-semibold uppercase tracking-wide text-amber-200/80">Current phase</span>
         <p className="mt-1 text-lg font-semibold text-white">{data.phase_label}</p>
-        {data.gentle_reminder && <p className="mt-1 text-sm text-slate-300">{data.gentle_reminder}</p>}
+        {data.gentle_reminder && <p className="mt-1 text-sm text-[#d4bcac]">{data.gentle_reminder}</p>}
         {data.days_until_next_period != null && (
-          <p className="mt-1 text-xs text-slate-400">Next period estimate: {data.next_period_start ?? 'unknown'} ({data.days_until_next_period} days)</p>
+          <p className="mt-1 text-xs text-[#cdb8a8]">Next period estimate: {data.next_period_start ?? 'unknown'} ({data.days_until_next_period} days)</p>
         )}
         <p className="mt-2 text-[10px] text-slate-500">Confidence: {data.confidence}. {data.disclaimer}</p>
       </Card>
@@ -879,7 +879,7 @@ export function SupportSection({ token, spouseName }: { token: string; spouseNam
         <span className="text-xs font-semibold uppercase tracking-wide text-amber-200/80">{data.title || 'Ways to support'}</span>
         <ul className="mt-2 space-y-2">
           {(data.tips ?? []).map((tip, i) => (
-            <li key={i} className="text-sm text-slate-200">{tip}</li>
+            <li key={i} className="text-sm text-[#ead9ca]">{tip}</li>
           ))}
         </ul>
       </Card>
@@ -888,14 +888,14 @@ export function SupportSection({ token, spouseName }: { token: string; spouseNam
         <span className="text-xs font-semibold uppercase tracking-wide text-amber-200/80">Encouragement and care</span>
         <ul className="mt-2 space-y-2">
           {(data.encouragement ?? []).map((tip, i) => (
-            <li key={i} className="text-sm text-slate-200">{tip}</li>
+            <li key={i} className="text-sm text-[#ead9ca]">{tip}</li>
           ))}
         </ul>
       </Card>
 
       <Card>
         <span className="text-xs font-semibold uppercase tracking-wide text-amber-200/80">Meal or treat ideas</span>
-        <p className="mt-1 text-sm text-slate-300">A simple meal or treat can be a kind support.</p>
+        <p className="mt-1 text-sm text-[#d4bcac]">A simple meal or treat can be a kind support.</p>
         <div className="mt-2 flex flex-wrap gap-2">
           {(data.meal_ideas ?? []).map((link) => (
             <Link key={link.href} to={link.href} className="rounded-full border border-rose-300/20 bg-rose-500/10 px-3 py-1.5 text-xs font-semibold text-rose-100 hover:bg-rose-500/20">
