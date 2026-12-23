@@ -7,7 +7,7 @@ import type { Page } from '@playwright/test';
  */
 export async function mockBelovedShell(page: Page, token: string): Promise<void> {
   await page.route(new RegExp(`/api/private-chat/chats/${token}/beloved(/|\\?|$)`), (route) => {
-    const what = new URL(route.request().url()).pathname.split('/beloved')[1].replace(/^\//, '');
+    const what = new URL(route.request().url()).pathname.split('/beloved')[1].replace(/^[/]/, '');
     const answers: Record<string, unknown> = {
       '': { me: 'parent', records: [], children: [], couple: [
         { username: 'parent', display_name: 'Parent', avatar: null, family_role: 'father', me: true },
