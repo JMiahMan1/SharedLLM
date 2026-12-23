@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { BookOpen, Loader2 } from 'lucide-react';
+import { BookOpen, ChevronRight, Loader2 } from 'lucide-react';
 
 import { api } from '../../services/api';
 import type { BibleImportedBook, BiblePreferences } from '../../types/api';
@@ -133,37 +133,51 @@ export default function BibleStudyBooks({
   }
 
   return (
-    <section className="space-y-2" data-testid="bible-study-books">
-      <h2 className="flex items-center gap-2 text-sm font-bold text-white">
-        <BookOpen size={16} className="text-amber-300" />
+    <section className="space-y-3" data-testid="bible-study-books">
+      <h2 className="flex items-center gap-2 text-base font-bold text-white">
+        <BookOpen size={18} className="text-amber-300" />
         Study books
       </h2>
       {books.isLoading ? (
-        <p className="text-xs text-slate-500">Loading...</p>
+        <p className="text-sm text-slate-500">Loading...</p>
       ) : studyBooks.length === 0 ? (
-        <p className="text-xs text-slate-500">No study books yet. Import one in Admin &gt; Bible.</p>
+        <div className="glass-panel rounded-2xl p-6 border border-white/10 text-center">
+          <BookOpen size={32} className="mx-auto text-slate-500" aria-hidden />
+          <p className="mt-3 text-sm text-slate-300">No study books yet. Import one in Admin &gt; Bible.</p>
+          <p className="mt-1 text-xs text-slate-500">Each book keeps its place, so you can pick up where you left off.</p>
+        </div>
       ) : (
-        <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-          {studyBooks.map((item) => (
-            <li key={item.id}>
-              <button
-                type="button"
-                onClick={() => setBook(item)}
-                className="flex w-full items-center gap-3 rounded-xl border border-white/5 bg-white/[0.02] p-3 text-left transition-colors hover:border-amber-400/30 hover:bg-white/[0.04]"
-              >
-                <span className="flex h-11 w-9 shrink-0 items-center justify-center rounded-md border border-amber-400/20 bg-gradient-to-b from-amber-500/20 to-amber-900/10 text-amber-200">
-                  <BookOpen size={17} />
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-xs text-slate-200">{item.title}</span>
-                  <span className="block truncate text-[10px] text-slate-500">
-                    {item.author.trim() ? `${item.author.trim()} | ` : ''}
-                    {item.chapter_count} sections
+        <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3" data-testid="bible-study-books-shelf">
+          {studyBooks.map((item) => {
+            // Each book keeps its own cover colour. The site theme repaints named colours, so plain values.
+            const hue = (item.id * 47) % 360;
+            return (
+              <li key={item.id}>
+                <button
+                  type="button"
+                  onClick={() => setBook(item)}
+                  className="group flex h-full w-full items-stretch gap-4 rounded-2xl border border-white/10 bg-white/[0.03] p-3 text-left transition-colors hover:border-white/20 hover:bg-white/[0.06]"
+                >
+                  <span
+                    aria-hidden
+                    className="flex aspect-[2/3] w-20 shrink-0 flex-col justify-between rounded-r-lg rounded-l-sm border-l-4 border-black/30 p-2 shadow-lg"
+                    style={{ background: `linear-gradient(150deg, hsl(${hue} 45% 42%), hsl(${(hue + 25) % 360} 50% 20%))` }}
+                  >
+                    <span className="line-clamp-4 font-serif text-[11px] font-semibold leading-tight text-white">{item.title}</span>
+                    <BookOpen size={14} className="text-white/70" />
                   </span>
-                </span>
-              </button>
-            </li>
-          ))}
+                  <span className="flex min-w-0 flex-1 flex-col py-1">
+                    <span className="line-clamp-2 text-base font-semibold text-white">{item.title}</span>
+                    {item.author?.trim() && <span className="mt-0.5 line-clamp-1 text-sm text-slate-400">{item.author.trim()}</span>}
+                    <span className="mt-auto flex items-center justify-between gap-2 pt-3 text-sm">
+                      <span className="text-slate-400">{item.chapter_count} section{item.chapter_count === 1 ? '' : 's'}</span>
+                      <span className="flex items-center gap-1 font-medium text-amber-200">Open <ChevronRight size={15} aria-hidden /></span>
+                    </span>
+                  </span>
+                </button>
+              </li>
+            );
+          })}
         </ul>
       )}
     </section>

@@ -6,6 +6,7 @@ import {
   BookMarked,
   Brain,
   ExternalLink,
+  Headphones,
   Highlighter,
   ImageIcon,
   Languages,
@@ -25,6 +26,7 @@ import WordForWord, { WordForWordKey } from './WordForWord';
 import ShareToChatSheet from './ShareToChatSheet';
 import { api } from '../../services/api';
 import { useHaptics } from '../../hooks/useHaptics';
+import { useDialogFocus } from '../../lib/focusTrap';
 import { renderVerseImage } from '../../lib/verseImage';
 import { marksOnVerse } from './verseMarks';
 import type { BibleMark, BibleVerse } from '../../types/api';
@@ -49,14 +51,18 @@ interface VerseActionSheetProps {
   onShared?: (target: 'clipboard' | 'system' | 'chat') => void;
   /** Open a passage in the reader (from a reference Jarvis names). */
   onOpenRef?: (ref: string) => void;
+  /** Start reading aloud from this verse. */
+  onListen?: () => void;
 }
 
+// Plain values: the site theme repaints Tailwind's named colours, and four of these
+// five dots came out the same purple.
 const COLORS: Array<{ id: string; label: string; className: string }> = [
-  { id: 'yellow', label: 'Yellow', className: 'bg-amber-400' },
-  { id: 'green', label: 'Green', className: 'bg-emerald-400' },
-  { id: 'blue', label: 'Blue', className: 'bg-sky-400' },
-  { id: 'pink', label: 'Pink', className: 'bg-pink-400' },
-  { id: 'purple', label: 'Purple', className: 'bg-purple-400' },
+  { id: 'yellow', label: 'Yellow', className: 'bg-[#fbbf24]' },
+  { id: 'green', label: 'Green', className: 'bg-[#34d399]' },
+  { id: 'blue', label: 'Blue', className: 'bg-[#38bdf8]' },
+  { id: 'pink', label: 'Pink', className: 'bg-[#f472b6]' },
+  { id: 'purple', label: 'Purple', className: 'bg-[#c084fc]' },
 ];
 
 // Actions are tiles in a grid, like the Bible App's row of verse actions: an
@@ -90,6 +96,7 @@ export default function VerseActionSheet({
   onNoteSaved,
   onShared,
   onOpenRef,
+  onListen,
 }: VerseActionSheetProps) {
   const [color, setColor] = useState('yellow');
   const [status, setStatus] = useState<string | null>(null);
@@ -102,6 +109,13 @@ export default function VerseActionSheet({
   const [wordStudy, setWordStudy] = useState<string | null>(null);
   const [shareChatOpen, setShareChatOpen] = useState(false);
   const { trigger } = useHaptics();
+
+  // Escape closes the sheet, as every other dialog in the app does. While one
+  // of the sheet's own sub-panels is open, Escape belongs to that panel
+  // instead, so the sheet stays behind it.
+  const sheetRef = useDialogFocus<HTMLDivElement>(true, () => {
+    if (!studyOpen && !askOpen && !interlinearOpen && wordStudy === null && !shareChatOpen) onClose();
+  });
 
   // Fetched as the sheet opens so the links are real anchors the reader taps:
   // a window opened after an await is a popup without a gesture, which phone
@@ -273,7 +287,9 @@ export default function VerseActionSheet({
         data-testid="bible-sheet-scrim"
       />
       <div
-        className="relative w-full sm:mb-6 sm:max-w-xl bg-slate-950/97 backdrop-blur-xl border border-white/10 border-b-0 sm:border-b rounded-t-3xl sm:rounded-3xl shadow-2xl p-4 pb-[max(1rem,var(--safe-bottom))] max-h-[min(80dvh,40rem)] overflow-y-auto overscroll-contain"
+        ref={sheetRef}
+        tabIndex={-1}
+        className="relative w-full sm:mb-6 sm:max-w-xl bg-slate-950/97 backdrop-blur-xl border border-white/10 border-b-0 sm:border-b rounded-t-3xl sm:rounded-3xl shadow-2xl p-4 pb-[max(1rem,var(--safe-bottom))] max-h-[min(80dvh,40rem)] overflow-y-auto overscroll-contain focus:outline-none"
         data-testid="bible-verse-sheet"
       >
         <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-white/20 sm:hidden" aria-hidden />
@@ -387,6 +403,23 @@ export default function VerseActionSheet({
             <Brain size={18} className="text-fuchsia-300" />
             <span>Memorise this verse</span>
           </button>
+
+          {onListen && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                void trigger('light');
+                onListen();
+                onClose();
+              }}
+              className={ACTION_CLASS}
+              data-testid="bible-action-listen"
+            >
+              <Headphones size={18} className="text-sky-300" />
+              <span>Listen from here</span>
+            </button>
+          )}
 
           <button
             type="button"

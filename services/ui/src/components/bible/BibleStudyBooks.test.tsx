@@ -53,7 +53,7 @@ describe('study book shelf', () => {
 
     renderShelf();
 
-    expect(await screen.findByText('Walk With Jesus PDF - 1st Edition')).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Walk With Jesus PDF - 1st Edition/ })).toBeInTheDocument();
     expect(screen.getByText('122 sections')).toBeInTheDocument();
     expect(screen.queryByText('Unknown author')).not.toBeInTheDocument();
   });
