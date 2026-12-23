@@ -671,7 +671,10 @@ async function openGarden(page: Page, path = '/garden', opts?: { emptyHerbalShel
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => {
-    if (m.type() === 'error' && /React UI error|Uncaught/.test(m.text())) errors.push(m.text().slice(0, 300));
+    // A page that throws while drawing lands in PageErrorBoundary, which logs
+    // through console.error rather than as an uncaught error. Count that too,
+    // or a crashed tab passes unnoticed as long as some other text is visible.
+    if (m.type() === 'error' && /React UI error|Uncaught|PageErrorBoundary/.test(m.text())) errors.push(m.text().slice(0, 300));
   });
   await page.goto(path);
   return { home, errors, findings: [] };

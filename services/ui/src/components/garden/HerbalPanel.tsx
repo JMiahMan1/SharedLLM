@@ -729,6 +729,8 @@ function BatchJarCard({
         ? 'text-amber-400 font-medium'
         : 'text-slate-300';
   const prepColor = PREP_COLORS[batch.method] || '#34d399';
+  // A forwardRef component is an object, not callable: render it as JSX.
+  const Illustration = batch.herb_key ? getHerbIllustration(batch.herb_key) : DefaultHerbIllustration;
   const [showMore, setShowMore] = useState(false);
   const [showOwn, setShowOwn] = useState(false);
   const [ownQty, setOwnQty] = useState('');
@@ -775,7 +777,7 @@ function BatchJarCard({
         {/* Herb illustration on jar label area */}
         {batch.herb_key && (
           <div className="absolute bottom-2 left-1/2 -translate-x-1/2 w-6 h-6 opacity-60" style={{ color: prepColor }}>
-            {(getHerbIllustration(batch.herb_key) || DefaultHerbIllustration)({ size: 24 })}
+            <Illustration size={24} />
           </div>
         )}
       </div>
