@@ -149,8 +149,8 @@ function DayMenuPortal({
 
   useEffect(() => {
     if (!isOpen) return;
-    document.addEventListener('mousedown', handleOutsideClick);
-    return () => document.removeEventListener('mousedown', handleOutsideClick);
+    document.addEventListener('pointerdown', handleOutsideClick);
+    return () => document.removeEventListener('pointerdown', handleOutsideClick);
   }, [isOpen, handleOutsideClick]);
 
   if (!isOpen) return null;
@@ -289,6 +289,17 @@ export default function WeeklyDinners({
 
   /** The last plan the store accepted, used to put the screen back on a failed save. */
   const lastSavedRef = useRef(plan);
+
+  // A change made elsewhere (the This week tab, another device) becomes the base
+  // for the next save or undo, so it is never overwritten.
+  useEffect(() => {
+    lastSavedRef.current = initialPlan;
+    const current = planRef.current;
+    const same = PLAN_DAYS.every(
+      (day) => current[day].title === initialPlan[day].title && current[day].cooked === initialPlan[day].cooked,
+    );
+    if (!same) setPlan(initialPlan);
+  }, [initialPlan]);
 
   const save = useCallback(
     async (next: WeeklyPlan) => {
