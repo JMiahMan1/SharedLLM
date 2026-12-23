@@ -71,11 +71,14 @@ final class LocalTimerRules {
         final String scope;
         final String status;
         final long version;
+        /** Rings this phone like its own clock app, whether or not the server can be reached. */
+        final boolean ringsPhone;
+        final int snoozeMinutes;
 
         Record(String timerId, String type, String title, String expiresAt, long durationSec,
                String recurrence, String sound, String emoji, String targetDevice,
                List<String> targetDevices, String satellite, String scope, String status,
-               long version) {
+               long version, boolean ringsPhone, int snoozeMinutes) {
             this.timerId = timerId;
             this.type = type;
             this.title = title;
@@ -90,6 +93,8 @@ final class LocalTimerRules {
             this.scope = scope;
             this.status = status;
             this.version = version;
+            this.ringsPhone = ringsPhone;
+            this.snoozeMinutes = snoozeMinutes;
         }
 
         boolean isAlarm() {
@@ -190,7 +195,9 @@ final class LocalTimerRules {
                 emptyToNull(text(o, "satellite")),
                 orDefault(text(o, "scope"), "user"),
                 status,
-                version);
+                version,
+                o.optBoolean("rings_phone", false),
+                o.optInt("snooze_minutes", AlarmRings.DEFAULT_SNOOZE_MINUTES));
     }
 
     /**
@@ -219,14 +226,12 @@ final class LocalTimerRules {
 
     /**
      * Whether the device rings this record when its moment arrives: an
-     * {@code active} record rings only while the device cannot reach the
-     * server - online, the server's own firing notice rings the phone
-     * (alarms and phone-targeted timers) or notifies (everything else), and
-     * ringing twice would be a regression. Offline the device is the only
-     * voice left, so every active timer it holds rings until stopped.
+     * {@code active} alarm or phone-targeted timer always does, like the
+     * phone's own clock app. Any other timer is announced by the server, and
+     * rings here only while the server cannot be reached.
      */
     static boolean ringLocally(Record r, boolean online) {
-        return r != null && STATUS_ACTIVE.equals(r.status) && !online;
+        return r != null && STATUS_ACTIVE.equals(r.status) && (r.ringsPhone || !online);
     }
 
     /**
