@@ -3007,7 +3007,9 @@ async def profile_detect_zone(request: Request, session: Session = Depends(get_s
             "message": message,
         }
 
-    spring_mmdd, fall_mmdd = default_frost_dates(zone)
+    # The household's latitude decides the hemisphere: southern latitudes get
+    # the zone's frost dates shifted six months (see default_frost_dates).
+    spring_mmdd, fall_mmdd = default_frost_dates(zone, float(lat))
 
     # Auto-detect was explicitly requested by the user (tap on Auto-detect),
     # so persist the detected zone and the frost dates it implies.

@@ -14,6 +14,7 @@ from typing import Any
 
 from sqlmodel import Session, select
 
+from services.garden import clock
 from services.garden.models import (
     GardenProfile,
     HarvestLog,
@@ -56,7 +57,8 @@ ZONE_FIT_LABELS = {
 
 
 def _today_iso() -> str:
-    return date.today().isoformat()
+    # The household's day, not the server's UTC day (see services.garden.clock).
+    return clock.today_iso()
 
 
 def _parse_iso_date(value: str | None) -> date | None:
@@ -122,6 +124,12 @@ def _zone_fit_for_species(
     if dtm and spring_frost and fall_frost:
         spring = _parse_iso_date(f"2024-{spring_frost}")
         fall = _parse_iso_date(f"2024-{fall_frost}")
+        if fall and spring and fall < spring:
+            # Southern-hemisphere profiles store season-relative frost dates
+            # (spring frost ends in the second half of the calendar year), so
+            # fall can fall numerically before spring; measure the season
+            # across the year boundary instead of reporting a negative season.
+            fall = _parse_iso_date(f"2025-{fall_frost}")
         if spring and fall:
             season_days = (fall - spring).days
             if dtm > season_days:
@@ -176,7 +184,12 @@ def _is_in_sowing_window(
     sow_end_mmdd: str | None,
     today: date,
 ) -> bool:
-    """Check if today falls within the sowing window."""
+    """Check if today falls within the sowing window.
+
+    A window whose end falls before its start wraps the year boundary (zone
+    9-11 profiles, e.g. 12-15 → 01-15); today is then in the window when it
+    is on either side of the new year.
+    """
     if not sow_start_mmdd:
         return False
     start = _parse_iso_date(f"{today.year}-{sow_start_mmdd}")
@@ -185,6 +198,8 @@ def _is_in_sowing_window(
         return False
     if not end:
         end = start
+    if end < start:
+        return today >= start or today <= end
     return start <= today <= end
 
 
@@ -217,7 +232,7 @@ def get_sow_now_suggestions(
     if not household_zone or not spring_frost:
         return []
 
-    today = date.today()
+    today = clock.today()
     packets = get_owned_seed_packets(session)
     active_starts = get_active_seed_starts(session)
 
@@ -293,7 +308,7 @@ def get_sow_next_suggestions(
     if not household_zone or not spring_frost:
         return []
 
-    today = date.today()
+    today = clock.today()
 
     packets = get_owned_seed_packets(session)
     active_starts = get_active_seed_starts(session)
@@ -327,6 +342,14 @@ def get_sow_next_suggestions(
             continue
 
         days_until = (start_date - today).days
+        if days_until < 0:
+            # This year's window start has passed; the window belongs to next
+            # year's season (windows wrap the year boundary in zones 9-11).
+            try:
+                start_date = start_date.replace(year=today.year + 1)
+            except ValueError:  # Feb 29 meeting a non-leap year
+                start_date = start_date.replace(year=today.year + 1, day=28)
+            days_until = (start_date - today).days
         if 0 < days_until <= weeks_ahead * 7:
             viability_pct, viability_status = compute_viability_estimate(
                 species_ref=packet.species_ref,
