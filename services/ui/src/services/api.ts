@@ -20,6 +20,8 @@ import type {
   GardenTodaySummary, GardenCareLog, GardenCareRule,
   GardenAssignBody, GardenStreaks, GardenNoticeTest, GardenSkylightOptions,
   GardenCustomSpeciesIn,
+  HarvestWindowStatus, HerbalBatch, HerbalBatchIn, HerbalBatchPatch, HerbalCatalog, HerbalCatalogHerb,
+  HerbalPreparationMethod, HerbalSeedSuggestion, RemedySuggestion,
 } from '../types/api';
 import type {
   MyWeatherPrefs, WeatherAlert, WeatherCorrelations, WeatherEnergyReport, WeatherIntegrations, WeatherReminder, WeatherResponse,
@@ -534,12 +536,9 @@ import type {
   HarvestLogOut,
   HarvestReadyItem,
   RecipeMatch,
-  CanningAltitudeAdjustedIn,
-  CanningAltitudeAdjustedResult,
   CanningRuleOfThumbIn,
   CanningRuleOfThumbResult,
-  CanningAcidificationIn,
-  CanningAcidificationResult,
+  CanningAltitude,
   CanningChecklistIn,
   CanningChecklistResult,
   TinctureRatioIn,
@@ -552,13 +551,11 @@ import type {
   InfusedOilRatioResult,
   SalveRatioIn,
   SalveRatioResult,
-  MacerationCountdownIn,
-  MacerationCountdownResult,
   BrineCalculatorIn,
   BrineCalculatorResult,
   DehydrationGuideIn,
   DehydrationGuideResult,
-  PreservationSupply,
+  PreservationSupplies,
 } from '../types/api';
 
 declare module 'axios' {
@@ -3947,24 +3944,28 @@ export const api = {
   },
 
   // --- Preservation Tools (Phase 9) ----
-  async gardenCanningAltitudeAdjusted(body: CanningAltitudeAdjustedIn): Promise<CanningAltitudeAdjustedResult> {
-    const resp = await apiClient.post('/api/garden/preservation/canning/altitude-adjusted', body);
-    return resp.data;
-  },
-
   async gardenCanningRuleOfThumb(body: CanningRuleOfThumbIn): Promise<CanningRuleOfThumbResult> {
     const resp = await apiClient.post('/api/garden/preservation/canning/rule-of-thumb', body);
-    return resp.data;
-  },
-
-  async gardenCanningAcidification(body: CanningAcidificationIn): Promise<CanningAcidificationResult> {
-    const resp = await apiClient.post('/api/garden/preservation/canning/acidification', body);
     return resp.data;
   },
 
   async gardenCanningChecklist(body: CanningChecklistIn): Promise<CanningChecklistResult> {
     const resp = await apiClient.post('/api/garden/preservation/canning/checklist', body);
     return resp.data;
+  },
+
+  async gardenCanningAltitude(): Promise<CanningAltitude> {
+    return (await apiClient.get('/api/garden/preservation/altitude')).data;
+  },
+
+  /** Start the timer of one canning step. */
+  async gardenCanningStartTimer(body: CanningChecklistIn & { step_number: number }): Promise<{ scheduled: boolean; timer_minutes: number }> {
+    return (await apiClient.post('/api/garden/preservation/canning/checklist/start-timer', body)).data;
+  },
+
+  /** Remind me in 24 hours to check that the jars sealed. */
+  async gardenCanningSealCheck(): Promise<{ scheduled: boolean }> {
+    return (await apiClient.post('/api/garden/preservation/canning/seal-check', {})).data;
   },
 
   async gardenTinctureRatio(body: TinctureRatioIn): Promise<TinctureRatioResult> {
@@ -3992,9 +3993,9 @@ export const api = {
     return resp.data;
   },
 
-  async gardenMacerationCountdown(body: MacerationCountdownIn): Promise<MacerationCountdownResult> {
-    const resp = await apiClient.post('/api/garden/preservation/maceration', body);
-    return resp.data;
+  /** Remind me when a tincture or oil is ready to strain. */
+  async gardenStrainReminder(body: { name: string; days: number }): Promise<{ scheduled: boolean }> {
+    return (await apiClient.post('/api/garden/preservation/strain-reminder', body)).data;
   },
 
   async gardenBrineCalculator(body: BrineCalculatorIn): Promise<BrineCalculatorResult> {
@@ -4007,7 +4008,7 @@ export const api = {
     return resp.data;
   },
 
-  async gardenPreservationSupplies(): Promise<PreservationSupply[]> {
+  async gardenPreservationSupplies(): Promise<PreservationSupplies> {
     const resp = await apiClient.get('/api/garden/preservation/supplies');
     return resp.data;
   },
@@ -4035,6 +4036,72 @@ export const api = {
 
   async gardenDeletePantryBatch(batchId: string): Promise<void> {
     await apiClient.delete(`/api/garden/pantry-batches/${encodeURIComponent(batchId)}`);
+  },
+
+  // --- Herbal Batches ---
+
+  async gardenListHerbalBatches(params?: { herb_key?: string | null; include_empty?: boolean }): Promise<HerbalBatch[]> {
+    const resp = await apiClient.get('/api/garden/herbal-batches', { params });
+    return resp.data;
+  },
+
+  async gardenCreateHerbalBatch(body: HerbalBatchIn): Promise<HerbalBatch> {
+    const resp = await apiClient.post('/api/garden/herbal-batches', body);
+    return resp.data;
+  },
+
+  async gardenPatchHerbalBatch(batchId: string, body: HerbalBatchPatch): Promise<HerbalBatch> {
+    const resp = await apiClient.patch(`/api/garden/herbal-batches/${encodeURIComponent(batchId)}`, body);
+    return resp.data;
+  },
+
+  /** Use some of a herbal batch. Every family role may do this. */
+  async gardenUseHerbalBatch(batchId: string, qtyUsed = 1): Promise<HerbalBatch> {
+    const resp = await apiClient.post(`/api/garden/herbal-batches/${encodeURIComponent(batchId)}/use`, { qty_used: qtyUsed });
+    return resp.data;
+  },
+
+  async gardenDeleteHerbalBatch(batchId: string): Promise<void> {
+    await apiClient.delete(`/api/garden/herbal-batches/${encodeURIComponent(batchId)}`);
+  },
+
+  // --- Herbal Guide (Herbal Tracker) ---
+
+  /** Get the full herbal remedy catalog (herbs, preparation methods, seed suggestions). */
+  async gardenGetHerbalCatalog(): Promise<HerbalCatalog> {
+    const resp = await apiClient.get('/api/garden/herbal/catalog');
+    return resp.data;
+  },
+
+  /** Get a single herb's entry from the catalog. */
+  async gardenGetHerb(key: string): Promise<HerbalCatalogHerb> {
+    const resp = await apiClient.get(`/api/garden/herbal/herbs/${encodeURIComponent(key)}`);
+    return resp.data;
+  },
+
+  /** Get harvest window status for herbs. */
+  async gardenGetHarvestWindows(herbKeys?: string[]): Promise<HarvestWindowStatus[]> {
+    const params = herbKeys ? { herb_keys: herbKeys } : undefined;
+    const resp = await apiClient.get('/api/garden/herbal/harvest-windows', { params });
+    return resp.data;
+  },
+
+  /** Get herb seed suggestions from the catalog. */
+  async gardenGetSeedSuggestions(): Promise<HerbalSeedSuggestion[]> {
+    const resp = await apiClient.get('/api/garden/herbal/seed-suggestions');
+    return resp.data;
+  },
+
+  /** Get preparation method descriptions from the catalog. */
+  async gardenGetPreparationMethods(): Promise<Record<string, HerbalPreparationMethod>> {
+    const resp = await apiClient.get('/api/garden/herbal/preparation-methods');
+    return resp.data;
+  },
+
+  /** Get remedy suggestions matched to household's growing/stored herbs. */
+  async gardenGetRemedySuggestions(params?: { max_results?: number; include_stored?: boolean }): Promise<RemedySuggestion[]> {
+    const resp = await apiClient.get('/api/garden/herbal/remedies/suggest', { params });
+    return resp.data;
   },
 
   // --- Photos, Plant ID & Plant Doctor (Phase 7) ----------------

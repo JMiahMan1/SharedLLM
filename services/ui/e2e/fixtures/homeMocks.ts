@@ -574,30 +574,7 @@ export async function mockHome(page: Page, role: Role, options: HomeOptions = {}
         return json({ session_id: 'map-1', area_id: 'bedroom', tracker: 'sensor.robin_s_phone', ends_at: iso(1) });
       }
       // Garden Preservation Tools (Phase 9) - mock responses for hermetic tests
-      if (p === '/api/garden/preservation/canning/altitude-adjusted') {
-        console.log('[MOCK] garden/preservation/canning/altitude-adjusted called');
-        const body = request.postDataJSON() as { food: string; method: string; jar_size: string; altitude_ft: number; gauge_type?: 'dial' | 'weighted' };
-        console.log('[MOCK] body:', body);
-        if (body?.food === 'tomato_crushed' && body?.jar_size === 'pint') {
-          const base = body.altitude_ft <= 1000 ? 35 : body.altitude_ft <= 3000 ? 40 : body.altitude_ft <= 6000 ? 45 : 50;
-          return json({
-            method: 'water_bath_canning', food: 'tomato_crushed', jar_size: 'pint', altitude_ft: body.altitude_ft,
-            altitude_band: body.altitude_ft <= 1000 ? '0-1000' : body.altitude_ft <= 3000 ? '1001-3000' : body.altitude_ft <= 6000 ? '3001-6000' : '6001+',
-            base_processing_min: base, adjusted_processing_min: base, acidification_needed: true, acid_type: 'bottled lemon or lime juice',
-            acid_amount: '1 tbsp lemon juice', headspace_inches: 0.5, pressure_psi: null, gauge_type: null,
-            source: 'USDA Complete Guide to Home Canning (2015) / NCHFP (https://nchfp.uga.edu/how/can)',
-            rule_of_thumb: false, rule_of_thumb_note: '',
-          });
-        }
-        return json({ detail: 'No USDA/NCHFP tabulated processing time' }, 400);
-      }
       if (p === '/api/garden/preservation/canning/rule-of-thumb') {
-        return json({ detail: 'Not implemented in mock' }, 501);
-      }
-      if (p === '/api/garden/preservation/canning/acidification') {
-        return json({ detail: 'Not implemented in mock' }, 501);
-      }
-      if (p === '/api/garden/preservation/canning/checklist') {
         return json({ detail: 'Not implemented in mock' }, 501);
       }
       if (p === '/api/garden/preservation/tincture') {
@@ -620,17 +597,6 @@ export async function mockHome(page: Page, role: Role, options: HomeOptions = {}
       }
       if (p === '/api/garden/preservation/salve') {
         return json({ detail: 'Not implemented in mock' }, 501);
-      }
-      if (p === '/api/garden/preservation/maceration') {
-        const body = request.postDataJSON() as { start_date?: string; days?: number };
-        const start = body?.start_date ? new Date(body.start_date) : new Date();
-        const days = body?.days || 14;
-        const end = new Date(start.getTime() + days * 86400000);
-        const shakes = Array.from({ length: days }, (_, i) => {
-          const d = new Date(start.getTime() + (i + 1) * 86400000);
-          return d.toISOString().slice(0, 10);
-        });
-        return json({ start_date: start.toISOString().slice(0, 10), end_date: end.toISOString().slice(0, 10), days, shake_reminders: shakes, strain_date: end.toISOString().slice(0, 10) });
       }
       if (p === '/api/garden/preservation/brine') {
         const body = request.postDataJSON() as { vegetable: string; brine_strength?: string; vegetable_weight_g?: number; water_weight_g?: number };
@@ -1029,6 +995,48 @@ export async function mockHome(page: Page, role: Role, options: HomeOptions = {}
     if (/^\/api\/garden\/pantry-batches\/[^/]+\/use$/.test(p)) {
       return json({ id: p.split('/')[4], label: 'Jam', method: 'water_bath_canning', qty_initial: 1, qty_remaining: 0, unit: 'pints', used_by: 'parent', qty_used: 1 });
     }
+    // Herbal batches
+    if (p === '/api/garden/herbal-batches') {
+      if (method === 'POST') return json({ id: 'hb-new', herb_key: 'chamomile', label: 'Chamomile tea', method: 'tea', qty_initial: 1, qty_remaining: 1, unit: 'cups', batch_date: '2026-01-01' }, 201);
+      return json([]);
+    }
+    if (/^\/api\/garden\/herbal-batches\/[^/]+$/.test(p)) {
+      if (method === 'DELETE') return route.fulfill({ status: 204, body: '' });
+      return json({ id: p.split('/').pop(), herb_key: 'chamomile', label: 'Chamomile tea', method: 'tea', qty_initial: 1, qty_remaining: 1, unit: 'cups', batch_date: '2026-01-01' });
+    }
+    if (/^\/api\/garden\/herbal-batches\/[^/]+\/use$/.test(p)) {
+      return json({ id: p.split('/')[4], herb_key: 'chamomile', label: 'Chamomile tea', method: 'tea', qty_initial: 1, qty_remaining: 0, unit: 'cups', batch_date: '2026-01-01', used_by: 'parent', qty_used: 1 });
+    }
+    // Herbal Guide endpoints
+    if (p === '/api/garden/herbal/catalog') {
+      return json({
+        herbs: {
+          chamomile: { key: 'chamomile', common_name: 'Chamomile', preparations: [] },
+          lavender: { key: 'lavender', common_name: 'Lavender', preparations: [] },
+        },
+        preparation_methods: {
+          tea: { label: 'Tea', steps: ['Steep in hot water'] },
+          tincture: { label: 'Tincture', steps: ['Macerate in alcohol'] },
+        },
+        seed_suggestions: [{ key: 'chamomile', common_name: 'Chamomile', why: 'Easy from seed' }],
+      });
+    }
+    if (/^\/api\/garden\/herbal\/herbs\/[^/]+$/.test(p)) {
+      const key = p.split('/').pop();
+      return json({ key, common_name: key.charAt(0).toUpperCase() + key.slice(1), preparations: [] });
+    }
+    if (p === '/api/garden/herbal/harvest-windows') {
+      return json([{ herb_key: 'chamomile', common_name: 'Chamomile', status: 'now', part: 'flowers', peak_start: '06-15', peak_end: '08-15', description: 'Harvest fully open flowers', days_to_peak: 0 }]);
+    }
+    if (p === '/api/garden/herbal/seed-suggestions') {
+      return json([{ key: 'chamomile', common_name: 'Chamomile', why: 'Easy from seed', difficulty: 'easy', sowing_notes: 'Surface-sow', container_friendly: true, perennial: false }]);
+    }
+    if (p === '/api/garden/herbal/preparation-methods') {
+      return json({ tea: { label: 'Tea', steps: ['Steep in hot water'] }, tincture: { label: 'Tincture', steps: ['Macerate in alcohol'] } });
+    }
+    if (p === '/api/garden/herbal/remedies/suggest') {
+      return json([{ herb_key: 'chamomile', common_name: 'Chamomile', preparation: 'tea', label: 'Chamomile tea', steps: ['Steep'], traditional_uses: 'Calming', safety: {}, shelf_life_days: 365, storage: 'Airtight', harvest_window: { status: 'now' }, source: 'growing' }]);
+    }
     if (p === '/api/garden/plans') return json({ count: 0, plans: [] });
     // Phase 8: a house with no garden hardware -- the UI must show nothing.
     if (p === '/api/garden/hardware/discover') {
@@ -1086,7 +1094,18 @@ export async function mockHome(page: Page, role: Role, options: HomeOptions = {}
       return json({ category: null, usda_zone: null, count: 0, results: [], seed_present: true });
     }
     if (method === 'GET' && p === '/api/garden/preservation/supplies') {
-      return json({ categories: [], supplies: [] });
+      return json({
+        categories: [
+          { category: 'Jars & lids', category_key: 'jars_and_lids', match_keywords: ['jar', 'lid'] },
+          { category: 'Acid & safety', category_key: 'acid_and_safety', match_keywords: ['lemon'] },
+        ],
+        supplies: [
+          { supply: 'pint canning jars', category: 'Jars & lids', id: 'pint-canning-jars' },
+          { supply: 'new canning lids', category: 'Jars & lids', id: 'new-canning-lids' },
+          { supply: 'wide-mouth funnel for hot sauces and jams without spilling', category: 'Other', id: 'funnel' },
+          { supply: 'bottled lemon juice', category: 'Acid & safety', id: 'bottled-lemon-juice' },
+        ],
+      });
     }
     // Settings > Nearby & offline (and Guardian's card for a child): a child's are their parents' to set.
     const nearbyUser = p.match(/^\/api\/users\/([^/]+)\/nearby-settings$/)?.[1];

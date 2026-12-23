@@ -774,7 +774,7 @@ async def _household(request: Request) -> list[dict]:
             if resp.status != 200:
                 raise ValueError(f"Identity answered {resp.status}")
             members = await resp.json(content_type=None)
-    except Exception as exc:  # noqa: BLE001 - surfaced, never swallowed into a default
+    except Exception as exc:
         raise HTTPException(
             status_code=502,
             detail=f"Could not read the household from Identity ({exc}).",
@@ -796,7 +796,7 @@ async def _skylight_chart() -> list[dict] | None:
                 timeout=_SKYLIGHT_TIMEOUT,
             )
             data = await resp.json(content_type=None)
-    except Exception:  # noqa: BLE001 - a missing chart is a normal, reported state
+    except Exception:
         return None
     if not isinstance(data, dict) or data.get("status") != "SUCCESS":
         return None
@@ -920,7 +920,7 @@ async def garden_create_skylight_chore(plant_id: str, request: Request):
                 timeout=_SKYLIGHT_TIMEOUT,
             )
             created = await resp.json(content_type=None)
-    except Exception as exc:  # noqa: BLE001 - reported, never a fake success
+    except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Skylight did not answer ({exc}).") from exc
     if not isinstance(created, dict) or created.get("status") != "SUCCESS":
         message = (created or {}).get("message") if isinstance(created, dict) else None
@@ -1101,10 +1101,33 @@ async def garden_canning_acidification(request: Request):
 
 @router.post("/preservation/canning/checklist")
 async def garden_canning_checklist(request: Request):
-    """Build a guided canning checklist with timer sync and 24h seal-check reminders."""
+    """The canning steps for one food, jar and altitude."""
     headers = await _verified_headers(request)
     body = await _json_body(request)
     return await _call("POST", "/preservation/canning/checklist", json=body, headers=headers)
+
+
+@router.post("/preservation/canning/checklist/start-timer")
+async def garden_canning_start_timer(request: Request):
+    """Start the timer of one canning step; Garden looks the minutes up itself."""
+    headers = await _verified_headers(request)
+    body = await _json_body(request)
+    return await _call("POST", "/preservation/canning/checklist/start-timer", json=body, headers=headers)
+
+
+@router.post("/preservation/canning/seal-check")
+async def garden_canning_seal_check(request: Request):
+    """Remind the caller in 24 hours to check the jar seals."""
+    headers = await _verified_headers(request)
+    body = await _json_body(request)
+    return await _call("POST", "/preservation/canning/seal-check", json=body, headers=headers)
+
+
+@router.get("/preservation/altitude")
+async def garden_preservation_altitude(request: Request):
+    """The household's altitude, or a suggestion from the weather location."""
+    headers = await _verified_headers(request)
+    return await _call("GET", "/preservation/altitude", headers=headers)
 
 
 @router.post("/preservation/tincture")
@@ -1147,12 +1170,12 @@ async def garden_salve_ratio(request: Request):
     return await _call("POST", "/preservation/salve", json=body, headers=headers)
 
 
-@router.post("/preservation/maceration")
-async def garden_maceration_countdown(request: Request):
-    """Calculate maceration shake/strain countdown."""
+@router.post("/preservation/strain-reminder")
+async def garden_strain_reminder(request: Request):
+    """Remind the caller when a herb jar is ready to strain."""
     headers = await _verified_headers(request)
     body = await _json_body(request, required=False)
-    return await _call("POST", "/preservation/maceration", json=body, headers=headers)
+    return await _call("POST", "/preservation/strain-reminder", json=body, headers=headers)
 
 
 @router.post("/preservation/brine")
@@ -1215,6 +1238,99 @@ async def garden_use_pantry_batch(batch_id: str, request: Request):
 async def garden_delete_pantry_batch(batch_id: str, request: Request):
     headers = await _verified_headers(request)
     return await _call("DELETE", f"/pantry-batches/{seg(batch_id)}", headers=headers)
+
+
+# --------------------------------------------------------------------------- Herbal Batches
+
+
+@router.get("/herbal-batches")
+async def garden_list_herbal_batches(request: Request):
+    headers = await _verified_headers(request)
+    return await _call(
+        "GET",
+        "/herbal-batches",
+        params={k: v for k, v in request.query_params.items() if k in ("herb_key", "include_empty")},
+        headers=headers,
+    )
+
+
+@router.post("/herbal-batches")
+async def garden_create_herbal_batch(request: Request):
+    headers = await _verified_headers(request)
+    body = await _json_body(request)
+    return await _call("POST", "/herbal-batches", json=body, headers=headers)
+
+
+@router.patch("/herbal-batches/{batch_id}")
+async def garden_patch_herbal_batch(batch_id: str, request: Request):
+    headers = await _verified_headers(request)
+    body = await _json_body(request, required=False)
+    return await _call("PATCH", f"/herbal-batches/{seg(batch_id)}", json=body, headers=headers)
+
+
+@router.post("/herbal-batches/{batch_id}/use")
+async def garden_use_herbal_batch(batch_id: str, request: Request):
+    # Every family role may use a herbal batch, children included.
+    headers = await _verified_headers(request)
+    body = await _json_body(request, required=False)
+    return await _call("POST", f"/herbal-batches/{seg(batch_id)}/use", json=body, headers=headers)
+
+
+@router.delete("/herbal-batches/{batch_id}")
+async def garden_delete_herbal_batch(batch_id: str, request: Request):
+    headers = await _verified_headers(request)
+    return await _call("DELETE", f"/herbal-batches/{seg(batch_id)}", headers=headers)
+
+
+# --------------------------------------------------------------------------- Herbal Guide (catalog, harvest windows, remedy suggestions)
+
+
+@router.get("/herbal/catalog")
+async def garden_herbal_catalog(request: Request):
+    headers = await _verified_headers(request)
+    return await _call("GET", "/herbal/catalog", headers=headers)
+
+
+@router.get("/herbal/herbs/{key}")
+async def garden_herbal_herb_get(key: str, request: Request):
+    headers = await _verified_headers(request)
+    return await _call("GET", f"/herbal/herbs/{seg(key)}", headers=headers)
+
+
+@router.get("/herbal/harvest-windows")
+async def garden_herbal_harvest_windows(request: Request):
+    headers = await _verified_headers(request)
+    herb_keys = request.query_params.getlist("herb_keys")
+    params = {"herb_keys": herb_keys} if herb_keys else {}
+    return await _call(
+        "GET",
+        "/herbal/harvest-windows",
+        params=params,
+        headers=headers,
+    )
+
+
+@router.get("/herbal/seed-suggestions")
+async def garden_herbal_seed_suggestions(request: Request):
+    headers = await _verified_headers(request)
+    return await _call("GET", "/herbal/seed-suggestions", headers=headers)
+
+
+@router.get("/herbal/preparation-methods")
+async def garden_herbal_preparation_methods(request: Request):
+    headers = await _verified_headers(request)
+    return await _call("GET", "/herbal/preparation-methods", headers=headers)
+
+
+@router.get("/herbal/remedies/suggest")
+async def garden_herbal_remedies_suggest(request: Request):
+    headers = await _verified_headers(request)
+    return await _call(
+        "GET",
+        "/herbal/remedies/suggest",
+        params={k: v for k, v in request.query_params.items() if k in ("max_results", "include_stored")},
+        headers=headers,
+    )
 
 
 # --------------------------------------------------------------------------- assistant: one answer any surface can use (Phase 7)

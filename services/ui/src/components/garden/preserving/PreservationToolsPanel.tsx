@@ -1,5 +1,5 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
-import { ChefHat, Waves, Flame, FlaskConical, ShoppingCart, ArrowLeft } from 'lucide-react';
+import { ChefHat, Waves, Flame, FlaskConical, ShoppingCart } from 'lucide-react';
 import { CanningTool } from './CanningTool';
 import { FermentationTool } from './FermentationTool';
 import { DryingTool } from './DryingTool';
@@ -19,11 +19,11 @@ const TOOL_HEADING_ID: Record<ToolId, string> = {
 };
 
 const TOOL_CARDS: { id: ToolId; icon: typeof ChefHat; title: string; description: string }[] = [
-  { id: 'canning', icon: ChefHat, title: 'Can', description: 'Water-bath & pressure canning -- altitude-adjusted times, acidification, checklists' },
-  { id: 'fermentation', icon: Waves, title: 'Ferment', description: 'Sauerkraut & dill pickles -- brine calculator with kitchen measures' },
-  { id: 'drying', icon: Flame, title: 'Dry', description: 'Herbs, fruits, vegetables, jerky -- temperature & time guides with safety steps' },
-  { id: 'tinctures', icon: FlaskConical, title: 'Tinctures & oils', description: 'Tinctures, oxymels, glycerites, infused oils, salves -- ratios & maceration reminders' },
-  { id: 'shopping', icon: ShoppingCart, title: 'Shopping list', description: 'Preservation supplies organized by category -- add to your family list' },
+  { id: 'canning', icon: ChefHat, title: 'Can', description: 'The right time for your altitude, then every step with its timer' },
+  { id: 'fermentation', icon: Waves, title: 'Ferment', description: 'Salt and water for sauerkraut and dill pickles' },
+  { id: 'drying', icon: Flame, title: 'Dry', description: 'Heat and time for herbs and jerky, and how to tell they are done' },
+  { id: 'tinctures', icon: FlaskConical, title: 'Tinctures & oils', description: 'How much to use, and the day to strain' },
+  { id: 'shopping', icon: ShoppingCart, title: 'Shopping list', description: 'Jars, lids and more, straight to your family list' },
 ];
 
 export function PreservationToolsPanel({ onAddSupplies }: { onAddSupplies: (items: string[]) => void }) {
@@ -50,22 +50,19 @@ export function PreservationToolsPanel({ onAddSupplies }: { onAddSupplies: (item
 
   if (!activeTool) {
     return (
-      <div className="space-y-6" role="main" aria-label="Preservation tools">
-        <div className="text-center mb-8" ref={chooserRef}>
-          <h1 tabIndex={-1} className="text-2xl sm:text-3xl font-bold text-white mb-2 outline-none focus-visible:outline-none">What are you preserving today?</h1>
-          <p className="text-slate-400">Choose a tool to get started. Each one guides you step by step.</p>
+      <div className="space-y-6">
+        <div className="mb-4" ref={chooserRef}>
+          <h2 tabIndex={-1} className="text-2xl sm:text-3xl font-bold text-white mb-2 outline-none focus-visible:outline-none">What are you preserving today?</h2>
+          <p className="text-slate-400">Choose a tool to get started.</p>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4" role="listbox" aria-label="Choose a preservation tool">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {TOOL_CARDS.map((tool) => (
             <button
               key={tool.id}
               type="button"
-              role="option"
               onClick={() => handleToolSelect(tool.id)}
-              className={`relative p-5 rounded-xl border-2 text-left transition-all min-h-[140px] flex flex-col justify-between ${
-                'border-white/10 bg-white/5 hover:border-purple-500/50 hover:bg-white/10'
-              }`}
+              className="relative p-5 rounded-xl border-2 text-left transition-all min-h-[96px] border-white/10 bg-white/5 hover:border-purple-500/50 hover:bg-white/10"
             >
               <div>
                 <div className="flex items-center gap-2 mb-2">
@@ -73,10 +70,6 @@ export function PreservationToolsPanel({ onAddSupplies }: { onAddSupplies: (item
                   <span className="text-lg font-semibold text-white">{tool.title}</span>
                 </div>
                 <p className="text-sm text-slate-300">{tool.description}</p>
-              </div>
-              <div className="flex items-center gap-2 text-sm text-purple-400">
-                <span>Open tool</span>
-                <ArrowLeft size={14} className="-rotate-90" />
               </div>
             </button>
           ))}
@@ -104,7 +97,7 @@ export function PreservationToolsPanel({ onAddSupplies }: { onAddSupplies: (item
   };
 
   return (
-    <div className="space-y-4" role="main" aria-label="Preservation tool">
+    <div className="space-y-4">
       {renderTool()}
     </div>
   );

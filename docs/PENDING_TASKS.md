@@ -78,6 +78,59 @@ linked users yet. Remaining working questions are in the plan (Nextcloud
 private calendar migration, Azure app registration, shared/family mailboxes,
 provider defaults).
 
+- Mail setup that proves itself, and MailCow without typing (requested 2026-12-23):
+  1. Connection test in the add and edit account form, for each protocol by
+     itself (IMAP, SMTP, POP3, and CalDAV/CardDAV and ManageSieve when set):
+     name found, reached, certificate, sign-in, folder list, and for SMTP the
+     sender accepted; no mail is sent unless "Send me a test mail" is pressed.
+     The answer says in plain words what to change. Server name and ports are
+     suggested from the address.
+  2. MailCow connection for a parent or admin: address and either an admin
+     name with password or an API key, tested before it is saved, encrypted.
+  3. "Use my MailCow mailbox": a user picks their mailbox, enters its password
+     once, the sign-in is confirmed with MailCow, and all settings are imported.
+  4. MailCow overview for admins: mailbox and domain usage, last sign-ins,
+     mail queue, quarantine counts, services, disk, version, logs with
+     filter, and history charts; never the content of a mail. Follows 1 to 3.
+  Owner: mail + gateway + identity + ui + telemetry.
+- MailCow as one household integration, like the Audiobookshelf admin key
+  (requested 2026-12-23; follows the mail setup work above):
+  1. One default MailCow connection for the household, set up once by an admin.
+     Everything below uses it; nobody else sees or needs its key.
+  2. Each person imports their existing mailbox with its password, or creates
+     their own when an admin allows it. The admin decides per role or person
+     who may import and who may create, in which domain and with which size.
+     A new mailbox is linked at once and works in the mail client right away.
+  3. Everybody uses the mail client and settings for their own mailbox. An
+     admin has the same page for their own mailbox, kept apart from the
+     server management.
+  4. Admins manage MailCow and all mail users: list, create, edit, turn on and
+     off, reset a password, size, aliases and forwards, app passwords, delete
+     with a clear confirmation; link a mailbox to a person of the household.
+  5. Managing never opens somebody's mail. Every change is in the audit log.
+- Audiobookshelf admin integration, improved (requested 2026-12-23): the same
+  way of working as the MailCow integration, each with its own connection.
+  1. A page for the household's connection: address and admin key, tested before
+     it is saved, server version and state; the key is never shown again.
+  2. All accounts of the server beside the people of the household: who is
+     linked, who is not, who has no working access; link, create, turn on and
+     off, reset a password, choose libraries, one person at a time or all.
+  3. Each person links their own account with its password, or creates one when
+     an admin allows it, by role or person.
+  4. Setting up everybody shows what it will do first, never shares one
+     temporary password, and says for each person what worked and what did not,
+     with "try again" (Music Assistant included).
+  5. Usage: listening per library and person as far as that person allows,
+     sessions now, disk, server log with a filter; changes in the audit log.
+  6. One shared base for admin integrations (connection, test, linking people,
+     permissions, audit), used by both, so the next one is little work.
+- Faults found in the logs on 2026-12-23, being fixed: HomeHub's database stops
+  its event loop (job open); the control plane's own backup and key-rotation
+  checks can never work inside its container; chat notices time out when Talk
+  is slow; Matter and WiZ devices drop out many times a day; the offline
+  snapshot takes 8 to 26 seconds. `error_alerts.py` must tell admins about such
+  faults by itself.
+
 ### Curator page chat + Workspaces progress artifacts + model-agnostic orchestrator (alpaca-curator + gateway + workspace + ui)
 
 Approved design (`docs/CURATOR_UI_WORKSPACES_PLAN.md`, 2026-12-20):
@@ -547,20 +600,9 @@ Full design in [`docs/PLANT_CARE.md`](PLANT_CARE.md) (section 4.I & Phase 9 road
   weather & estimated soil-temp stamping, linked photos) plus year-over-year
   household learning summaries and opt-in `garden_journal` RAG recall. Owner:
   garden + gateway + rag + ui.
-- Herb tracker & traditional herbal remedy suggestions: track fresh herbs
-  (peak-oil harvest windows for leaves/flowers/roots) and stored herbal
-  preparations (`herbal_batches`: dried, teas, syrups, infused oils, salves,
-  oxymels, glycerites, tinctures) with `services/garden/herbal_guide.py` +
-  `herbal_remedies.json` suggesting multiple traditional preparations matched
-  to the household's growing/stored herbs with step-by-step instructions and
-  factual safety notes, plus herb seed suggestions. Owner: garden + gateway + ui.
-- Interactive canning, tincture & long-term storage tools: add
-  `services/garden/preservation_tools.py` with altitude-adjusted canning
-  processing & batch/acidification calculators, guided step-by-step canning
-  checklist synced to Jarvis timers & 24h seal-check reminders, tincture /
-  oxymel / glycerite / infused-oil / salve ratio calculators + maceration
-  shake/strain countdowns, lacto-fermentation brine % calculator, dehydration
-  temperature/conditioning guide, and supplies/tools export to Shopping List. Owner: garden + gateway + execution + ui.
+- Preserving tools, second part: log a finished batch into the Put-Up Pantry in
+  one tap, jars needed for a harvest weight, shelf-life dates, blanching timer,
+  and a root-cellar curing tracker. Owner: garden + ui.
 
 ## P2 — platform & fun
 

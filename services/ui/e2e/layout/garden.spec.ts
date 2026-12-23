@@ -1,5 +1,6 @@
 import { test, expect as baseExpect, type Locator, type Page, type TestInfo } from '@playwright/test';
 import { mockHome, type HomeMocks } from '../fixtures/homeMocks';
+import { readFileSync } from 'node:fs';
 import { openAllDetails, quietHotReload, screenFindings, settle, shot } from '../fixtures/pageAudit';
 
 /**
@@ -19,6 +20,9 @@ const TINY_JPEG = Buffer.from(
     'AAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AKp//2Q==',
   'base64',
 );
+
+/** Real answers of the canning guide; tests/unit/test_preservation_tools.py keeps them up to date. */
+const canning = JSON.parse(readFileSync(new URL('../fixtures/canning.json', import.meta.url), 'utf8')) as Record<string, unknown>;
 
 interface Run {
   home: HomeMocks;
@@ -183,9 +187,10 @@ async function overlappingControls(scope: Locator, where: string): Promise<strin
   }, where);
 }
 
-async function openGarden(page: Page, path = '/garden'): Promise<Run> {
+export async function openGarden(page: Page, path = '/garden', opts?: { emptyHerbalShelf?: boolean }): Promise<Run> {
   await quietHotReload(page);
   const home = await mockHome(page, 'admin');
+  let altitude: { altitude_ft: number | null; suggested_ft: number | null } = { altitude_ft: null, suggested_ft: 1100 };
   await page.route('**/api/garden/**', (route) => {
     const url = new URL(route.request().url());
     const p = url.pathname;
@@ -468,26 +473,6 @@ async function openGarden(page: Page, path = '/garden'): Promise<Run> {
       });
     }
     // Phase 9: preservation tools endpoints
-    if (p === '/api/garden/preservation/canning/altitude-adjusted' && method === 'POST') {
-      return json({
-        method: 'water_bath_canning',
-        food: 'tomato_crushed',
-        jar_size: 'pint',
-        altitude_ft: 2000,
-        altitude_band: '1001-3000',
-        base_processing_min: 40,
-        adjusted_processing_min: 40,
-        acidification_needed: true,
-        acid_type: 'bottled lemon or lime juice',
-        acid_amount: '1 tbsp lemon juice or 1/4 tsp citric acid',
-        headspace_inches: 0.5,
-        pressure_psi: null,
-        gauge_type: null,
-        source: 'USDA Complete Guide to Home Canning (2015) / NCHFP (https://nchfp.uga.edu/how/can)',
-        rule_of_thumb: false,
-        rule_of_thumb_note: '',
-      });
-    }
     if (p === '/api/garden/preservation/canning/rule-of-thumb' && method === 'POST') {
       return json({
         method: 'water_bath_canning',
@@ -504,46 +489,16 @@ async function openGarden(page: Page, path = '/garden'): Promise<Run> {
         note: 'Rule of thumb, not a published time',
       });
     }
-    if (p === '/api/garden/preservation/canning/acidification' && method === 'POST') {
-      return json({
-        method: 'water_bath_canning',
-        food: 'tomato_crushed',
-        jar_size: 'pint',
-        altitude_ft: 0,
-        base_processing_min: 0,
-        adjusted_processing_min: 0,
-        acidification_needed: true,
-        acid_type: 'bottled lemon or lime juice',
-        acid_amount: '12 x 1 tbsp lemon juice for 12 pint jar(s)',
-        source: 'USDA Complete Guide to Home Canning (2015) / NCHFP (https://nchfp.uga.edu/how/can)',
-      });
+    if (p === '/api/garden/preservation/altitude') return json(altitude);
+    if (p === '/api/garden/profile' && method === 'PUT') {
+      altitude = { altitude_ft: (route.request().postDataJSON() as { altitude_ft: number }).altitude_ft, suggested_ft: null };
+      return json({ user_id: 'household', ...altitude });
     }
-    if (p === '/api/garden/preservation/canning/checklist' && method === 'POST') {
-      return json({
-        method: 'water_bath_canning',
-        food: 'tomato_crushed',
-        jar_size: 'pint',
-        altitude_ft: 0,
-        altitude_band: '0-1000',
-        processing_min: 35,
-        headspace_inches: 0.5,
-        pressure_psi: null,
-        gauge_type: null,
-        note: 'Uses USDA/NCHFP tabulated values (USDA Complete Guide to Home Canning (2015) / NCHFP (https://nchfp.uga.edu/how/can)).',
-        steps: [
-          { step_number: 1, instruction: 'No jar sterilization needed (processing is 10 minutes or more).', timer_minutes: null, reminder_24h: false },
-          { step_number: 2, instruction: 'Prepare food: wash, peel, chop as recipe requires.', timer_minutes: null, reminder_24h: false },
-          { step_number: 3, instruction: 'Prepare filling: heat food to recommended temperature.', timer_minutes: 15, reminder_24h: false },
-          { step_number: 4, instruction: 'Fill jars, leaving 0.5 inch headspace.', timer_minutes: null, reminder_24h: false },
-          { step_number: 5, instruction: 'Add acid if required (see acidification calculator).', timer_minutes: null, reminder_24h: false },
-          { step_number: 6, instruction: 'Wipe rims, apply lids and bands (finger-tight).', timer_minutes: null, reminder_24h: false },
-          { step_number: 7, instruction: 'Process in water_bath_canning at 0 ft altitude (0-1000) for 35 minutes.', timer_minutes: 35, reminder_24h: false },
-          { step_number: 8, instruction: 'Remove jars, cool undisturbed for 12-24 hours. Set the 24 h seal-check reminder when the processing step is finished.', timer_minutes: null, reminder_24h: true },
-          { step_number: 9, instruction: 'Check seals: press center of lid - should not flex. Unsealed jar reprocessed within 24 h; refrigerate or freeze.', timer_minutes: null, reminder_24h: false },
-        ],
-        seal_check_date: null,
-      });
+    if (p === '/api/garden/preservation/canning/checklist') {
+      return json(canning[(route.request().postDataJSON() as { food: string }).food]);
     }
+    if (p === '/api/garden/preservation/canning/checklist/start-timer') return json({ scheduled: true, timer_minutes: 20 });
+    if (p === '/api/garden/preservation/canning/seal-check') return json({ scheduled: false });
     if (p === '/api/garden/preservation/tincture' && method === 'POST') {
       return json({
         herb: 'echinacea',
@@ -583,29 +538,13 @@ async function openGarden(page: Page, path = '/garden'): Promise<Run> {
         essential_oils_fl_oz: 0.4,
       });
     }
-    if (p === '/api/garden/preservation/maceration' && method === 'POST') {
+    if (p === '/api/garden/preservation/strain-reminder') return json({ scheduled: true });
+    if (p === '/api/garden/preservation/brine') {
+      expect(route.request().postDataJSON()).toMatchObject({ vegetable: 'cabbage', brine_strength: 'sauerkraut' });
       return json({
-        start_date: '2026-11-20',
-        end_date: '2026-12-04',
-        days: 14,
-        shake_reminders: ['2026-11-23', '2026-11-27', '2026-11-30'],
-        strain_date: '2026-12-04',
-      });
-    }
-    if (p === '/api/garden/preservation/brine' && method === 'POST') {
-      return json({
-        vegetable: 'cucumber',
-        vegetable_weight_g: 1814.37,
-        water_weight_g: 1893.0,
-        brine_strength: 'dill_pickles',
-        salt_g: 136.5,
-        salt_oz: 4.81,
-        salt_cups: 0.5,
-        salt_tbsp: null,
-        vinegar_cups: 0.25,
-        water_cups: 8.0,
-        method: 'dill_pickle_recipe',
-        source: 'NCHFP: Dill pickles - per 4 lb pickling cucumbers, 1/2 cup salt, 1/4 cup vinegar (5%), 8 cups water',
+        vegetable: 'cabbage', vegetable_weight_g: 2268, water_weight_g: 0, brine_strength: 'sauerkraut', salt_g: 53.9, salt_oz: 1.9,
+        salt_cups: 0.197, salt_tbsp: 3, vinegar_cups: null, water_cups: 0, method: 'cabbage_weight',
+        source: 'NCHFP: 3 tablespoons canning salt per 5 lb cabbage (2.25-2.5% of cabbage weight)',
       });
     }
     if (p === '/api/garden/preservation/dehydration' && method === 'POST') {
@@ -621,11 +560,18 @@ async function openGarden(page: Page, path = '/garden'): Promise<Run> {
       });
     }
     if (p === '/api/garden/preservation/supplies') {
-      return json([
-        { category: 'Jars & lids', category_key: 'jars_and_lids', match_keywords: ['jar', 'lid'] },
-        { category: 'Acid & safety', category_key: 'acid_and_safety', match_keywords: ['lemon', 'citric', 'acid'] },
-        { category: 'Freezer', category_key: 'freezer', match_keywords: ['freezer', 'bag'] },
-      ]);
+      return json({
+        categories: [
+          { category: 'Jars & lids', category_key: 'jars_and_lids', match_keywords: ['jar', 'lid'] },
+          { category: 'Acid & safety', category_key: 'acid_and_safety', match_keywords: ['lemon'] },
+        ],
+        supplies: [
+          { supply: 'pint canning jars', category: 'Jars & lids', id: 'pint-canning-jars' },
+          { supply: 'new canning lids', category: 'Jars & lids', id: 'new-canning-lids' },
+          { supply: 'wide-mouth funnel for hot sauces and jams without spilling', category: 'Other', id: 'funnel' },
+          { supply: 'bottled lemon juice', category: 'Acid & safety', id: 'bottled-lemon-juice' },
+        ],
+      });
     }
     if (p === '/api/garden/plans') return json({ count: 1, plans: [SAMPLE_PLAN] });
     if (p === '/api/garden/plans/plan-2027/beds/loc-bed-north/cells') {
@@ -755,13 +701,86 @@ async function openGarden(page: Page, path = '/garden'): Promise<Run> {
     if (method === 'POST' && p === '/api/garden/profile/detect-zone') {
       return json({ zone: '5b', zone_source: 'auto', last_spring_frost_mmdd: '05-15', first_fall_frost_mmdd: '10-15' });
     }
+    // Herbal endpoints
+    if (p === '/api/garden/herbal-batches') {
+      if (method === 'POST') {
+        return json({ id: 'hb-new', herb_key: 'chamomile', label: 'Chamomile tea', method: 'tea', qty_initial: 1, qty_remaining: 1, unit: 'cups', batch_date: '2026-01-01', created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z' }, 201);
+      }
+      if (opts?.emptyHerbalShelf) return json([]);
+      return json([
+        {
+          id: 'hb-1', herb_key: 'chamomile', label: 'Chamomile tea batch #1', method: 'tea',
+          batch_date: '2026-01-15', qty_initial: 10, qty_remaining: 7, unit: 'cups',
+          storage_location: 'Pantry shelf A', use_by_date: '2026-07-15',
+          notes: 'First batch of the year', created_at: '2026-01-15T00:00:00Z', updated_at: '2026-01-15T00:00:00Z',
+        },
+        {
+          id: 'hb-2', herb_key: 'lavender', label: 'Lavender tincture', method: 'tincture',
+          batch_date: '2026-02-01', qty_initial: 2, qty_remaining: 2, unit: 'bottles',
+          storage_location: 'Cabinet', use_by_date: '2028-02-01',
+          notes: null, created_at: '2026-02-01T00:00:00Z', updated_at: '2026-02-01T00:00:00Z',
+        },
+      ]);
+    }
+    if (p === '/api/garden/herbal/catalog') {
+      return json({
+        herbs: {
+          chamomile: {
+            key: 'chamomile', common_name: 'Chamomile', scientific_name: 'Matricaria chamomilla',
+            plant_part: 'flowers',
+            harvest_window: { part: 'flowers', peak_start_mmdd: '06-15', peak_end_mmdd: '08-15', description: 'Harvest fully open flowers' },
+            preparations: [
+              { method: 'tea', label: 'Chamomile tea', steps: ['Steep flowers'], traditional_uses: 'Calming', safety: { level: 'mild', notes: 'Safe', contraindications: 'Ragweed allergy', source: 'https://www.ema.europa.eu/en/medicines/herbal/matricariae-flos' }, shelf_life_days: 365, storage: 'Airtight jar' },
+            ],
+          },
+          lavender: {
+            key: 'lavender', common_name: 'Lavender', scientific_name: 'Lavandula angustifolia',
+            plant_part: 'flowers',
+            harvest_window: { part: 'flowers', peak_start_mmdd: '07-01', peak_end_mmdd: '08-15', description: 'Harvest when lower florets open' },
+            preparations: [
+              { method: 'tea', label: 'Lavender tea', steps: ['Steep flowers'], traditional_uses: 'Calming', safety: { level: 'mild', notes: 'Safe', contraindications: 'None', source: 'https://www.ema.europa.eu/en/medicines/herbal/lavandulae-flos' }, shelf_life_days: 365, storage: 'Airtight jar' },
+            ],
+          },
+        },
+        preparation_methods: {},
+        seed_suggestions: [],
+      });
+    }
+    if (p === '/api/garden/herbal/harvest-windows') {
+      return json([
+        { herb_key: 'chamomile', common_name: 'Chamomile', status: 'now', part: 'flowers', peak_start: '06-15', peak_end: '08-15', description: 'Harvest fully open flowers', days_to_peak: 0 },
+        { herb_key: 'lavender', common_name: 'Lavender', status: 'approaching', part: 'flowers', peak_start: '07-01', peak_end: '08-15', description: 'Harvest when lower florets open', days_to_peak: 10 },
+      ]);
+    }
+    if (p === '/api/garden/herbal/herbs/chamomile') {
+      return json({
+        key: 'chamomile', common_name: 'Chamomile', scientific_name: 'Matricaria chamomilla',
+        plant_part: 'flowers',
+        harvest_window: { part: 'flowers', peak_start_mmdd: '06-15', peak_end_mmdd: '08-15', description: 'Harvest fully open flowers' },
+        preparations: [
+          { method: 'tea', label: 'Chamomile tea', steps: ['Steep flowers'], traditional_uses: 'Calming', safety: { level: 'mild', notes: 'Safe', contraindications: 'Ragweed allergy', source: 'https://www.ema.europa.eu/en/medicines/herbal/matricariae-flos' }, shelf_life_days: 365, storage: 'Airtight jar' },
+        ],
+      });
+    }
+    if (p === '/api/garden/herbal/seed-suggestions') {
+      return json([{ key: 'chamomile', common_name: 'Chamomile', why: 'Easy from seed', difficulty: 'easy', sowing_notes: 'Surface sow', container_friendly: true, perennial: false }]);
+    }
+    if (p === '/api/garden/herbal/preparation-methods') {
+      return json({ tea: { label: 'Tea', best_for: 'Leaves, flowers', notes: 'Steep in hot water', safety_note: 'Cover while steeping' } });
+    }
+    if (p === '/api/garden/herbal/remedies/suggest') {
+      return json([{ herb_key: 'chamomile', common_name: 'Chamomile', preparation: 'tea', label: 'Chamomile tea', steps: ['Steep'], traditional_uses: 'Calming', safety: {}, shelf_life_days: 365, storage: 'Airtight', harvest_window: {}, source: 'growing' }]);
+    }
     return route.fallback();
   });
 
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => {
-    if (m.type() === 'error' && /React UI error|Uncaught/.test(m.text())) errors.push(m.text().slice(0, 300));
+    // A page that throws while drawing lands in PageErrorBoundary, which logs
+    // through console.error rather than as an uncaught error. Count that too,
+    // or a crashed tab passes unnoticed as long as some other text is visible.
+    if (m.type() === 'error' && /React UI error|Uncaught|PageErrorBoundary/.test(m.text())) errors.push(m.text().slice(0, 300));
   });
   await page.goto(path);
   return { home, errors, findings: [] };
@@ -795,13 +814,13 @@ test.describe('Garden UI on every form factor', () => {
     await auditScreen(page, info, run, (await modal.count()) ? modal : page.locator('body'), 'garden-add-modal');
     await page.getByRole('button', { name: 'Cancel' }).click();
 
-    // 3. Plants tab
-    await main.getByRole('button', { name: 'Plants' }).click();
+    // 3. Plants tab (tabs are role=tab now, not buttons)
+    await main.getByRole('tab', { name: 'Plants' }).click();
     await expect(main.getByText('Sir Basil').first()).toBeVisible();
     await auditScreen(page, info, run, main, 'garden-plants');
 
-    // 4. Planner tab (Zone, Sizing, Pantry Goals, Plans, Yard Map, Bed Grid, Timeline)
-    await main.getByRole('button', { name: 'Planner' }).click();
+    // 4. Planner tab
+    await main.getByRole('tab', { name: 'Plan', exact: true }).click();
     await expect(main.getByText('Household Climate')).toBeVisible();
     await auditScreen(page, info, run, main, 'garden-planner');
 
@@ -812,70 +831,68 @@ test.describe('Garden UI on every form factor', () => {
     await expect(main.getByText(/Square-foot grid/i)).toBeVisible();
     await auditScreen(page, info, run, main, 'garden-planner-bed-grid');
 
-    // 5. Pantry tab (Coming Ready Soon, USDA callouts, combos, goal progress, batches)
-    await main.getByRole('button', { name: 'Pantry', exact: true }).click();
+    // 5. Pantry tab
+    await main.getByRole('tab', { name: 'Pantry', exact: true }).click();
     await expect(main.getByRole('heading', { name: 'Coming Ready Soon' })).toBeVisible();
     await expect(main.getByText('Low-acid: Pressure Canner Required')).toBeVisible();
     await expect(main.getByText(/28 \/ 40 quarts put up \(70%\)/)).toBeVisible();
     await auditScreen(page, info, run, main, 'garden-pantry');
 
     // 6. Preservation tab
-    await page.getByRole('button', { name: 'Preservation' }).click();
+    await main.getByRole('tab', { name: 'Preserve', exact: true }).click();
     await expect(page.getByText('What are you preserving today?')).toBeVisible({ timeout: 30000 });
     await auditScreen(page, info, run, main, 'garden-preservation');
 
-    // 6a. Canning tool - do a real calculation
-    await main.getByRole('option', { name: /Can/ }).click();
-    await expect(main.getByRole('heading', { name: 'Canning', exact: true })).toBeVisible({ timeout: 15000 });
-    // Pick a food; the answer updates automatically (no Calculate button).
-    await main.getByRole('option', { name: /Tomato, crushed/ }).click();
-    await expect(main.getByText('Processing time').first()).toBeVisible({ timeout: 15000 });
-    await expect(main.getByText('40 minutes').first()).toBeVisible({ timeout: 15000 });
+    // 6a. Canning: no time before the height is known, then the whole guide.
+    await main.getByRole('button', { name: /^Can/ }).click();
+    await auditScreen(page, info, run, main, 'garden-preservation-canning-foods');
+    await main.getByRole('button', { name: 'Green beans' }).click();
+    await expect(main.getByLabel('How high up is your kitchen?')).toHaveValue('1100');
+    await expect(main.getByText(/^\d+ minutes$/)).toHaveCount(0);
+    await auditScreen(page, info, run, main, 'garden-preservation-canning-height');
+    await main.getByRole('button', { name: 'Use this height' }).click();
+    await expect(main.getByText('20 minutes', { exact: true })).toBeVisible();
+    await expect(main.getByText('at 11 psi in a pressure canner')).toBeVisible();
+    await main.getByRole('button', { name: 'Pressure is at 11 psi: start 20 minutes' }).click();
+    await expect(main.getByText('The 20 minute timer is running.')).toBeVisible();
+    await main.getByRole('button', { name: 'Remind me in 24 hours to check the seals' }).click();
+    await expect(main.getByText('The reminder could not be set.')).toBeVisible();
+    await main.getByRole('checkbox', { name: 'Step 1 done' }).click();
     await auditScreen(page, info, run, main, 'garden-preservation-canning');
+    await main.getByRole('button', { name: 'Choose another food' }).click();
+    await main.getByRole('button', { name: 'Crushed tomatoes' }).click();
+    await expect(main.getByText(/^Acid in each jar: 1 tbsp lemon juice/)).toBeVisible();
+    await main.getByRole('button', { name: 'Choose another food' }).click();
 
     // Go back to preservation tools
     await main.getByRole('button', { name: 'Back to preservation tools' }).click();
     await expect(main.getByText('What are you preserving today?')).toBeVisible({ timeout: 15000 });
 
-    // 6b. Fermentation tool
-    await main.getByRole('option', { name: /Ferment/ }).click();
-    await expect(main.getByRole('heading', { name: 'Fermentation', exact: true })).toBeVisible({ timeout: 15000 });
-    await main.getByLabel('Cabbage weight').fill('5 lb');
-    await expect(main.getByText('Salt:')).toBeVisible({ timeout: 15000 });
+    // 6b. Fermentation: the answer is there at once and stays.
+    await main.getByRole('button', { name: /^Ferment/ }).click();
+    await expect(main.getByText('3 tablespoons', { exact: true })).toBeVisible();
     await auditScreen(page, info, run, main, 'garden-preservation-fermentation');
-
-    // Go back to preservation tools
     await main.getByRole('button', { name: 'Back to preservation tools' }).click();
-    await expect(main.getByText('What are you preserving today?')).toBeVisible({ timeout: 15000 });
 
-    // 6c. Drying tool
-    await main.getByRole('option', { name: /Dry/ }).click();
-    await expect(main.getByRole('heading', { name: 'Drying', exact: true })).toBeVisible({ timeout: 15000 });
-    await main.getByRole('option', { name: 'Herbs' }).click();
-    await expect(main.getByText('Temperature').first()).toBeVisible({ timeout: 15000 });
+    // 6c. Drying
+    await main.getByRole('button', { name: /^Dry/ }).click();
+    await expect(main.getByText('95 to 115 °F')).toBeVisible();
     await auditScreen(page, info, run, main, 'garden-preservation-drying');
-
-    // Go back to preservation tools
     await main.getByRole('button', { name: 'Back to preservation tools' }).click();
-    await expect(main.getByText('What are you preserving today?')).toBeVisible({ timeout: 15000 });
 
-    // 6d. Tinctures & oils tool
-    await main.getByRole('option', { name: /Tinctures/ }).click();
-    await expect(main.getByRole('heading', { name: 'Tinctures & oils', exact: true })).toBeVisible({ timeout: 15000 });
-    await main.getByRole('option', { name: 'Tincture' }).click();
-    await main.getByLabel('Herb name').fill('Echinacea');
-    await main.getByLabel('Herb weight').fill('2 oz');
-    await main.getByLabel('Alcohol type').fill('Vodka');
-    await expect(main.getByText('Alcohol needed').first()).toBeVisible({ timeout: 15000 });
+    // 6d. Tinctures and oils: a real reminder for the day to strain
+    await main.getByRole('button', { name: /^Tinctures/ }).click();
+    await expect(main.getByText(/fl oz alcohol$/)).toBeVisible();
+    await main.getByLabel(/^Name of the herb/).fill('Echinacea');
+    await main.getByRole('button', { name: 'Remind me in 28 days to strain it' }).click();
+    await expect(main.getByText('You get a reminder in 28 days.')).toBeVisible();
     await auditScreen(page, info, run, main, 'garden-preservation-tinctures');
-
-    // Go back to preservation tools
     await main.getByRole('button', { name: 'Back to preservation tools' }).click();
-    await expect(main.getByText('What are you preserving today?')).toBeVisible({ timeout: 15000 });
 
-    // 6e. Shopping list tool
-    await main.getByRole('option', { name: /Shopping list/ }).click();
-    await expect(main.getByRole('heading', { name: 'Shopping list', exact: true })).toBeVisible({ timeout: 15000 });
+    // 6e. Shopping list
+    await main.getByRole('button', { name: /^Shopping list/ }).click();
+    await main.getByRole('button', { name: 'pint canning jars' }).click();
+    await expect(main.getByRole('button', { name: 'Add 1 to the shopping list' })).toBeVisible();
     await auditScreen(page, info, run, main, 'garden-preservation-shopping');
 
     // 7. Plant detail page
@@ -886,5 +903,150 @@ test.describe('Garden UI on every form factor', () => {
     expect(run.findings).toEqual([]);
     expect(run.home.unmocked).toEqual([]);
     expect(run.errors).toEqual([]);
+  });
+
+  test('Herbal tab: batches, empty shelf, open herb, use-some window', async ({ page }, info) => {
+    const run = await openGarden(page, '/garden');
+    const main = page.locator('main');
+
+    // Switch to Herbal tab (now a tab, not a button)
+    await main.getByRole('tab', { name: 'Herbal' }).click();
+    await expect(main.getByRole('heading', { name: 'Herbal' })).toBeVisible();
+    await expect(main.getByText('Track harvests, batches, and learn preparations.')).toBeVisible();
+    await auditScreen(page, info, run, main, 'garden-herbal-with-batches');
+
+    // Verify sections are present
+    await expect(main.getByRole('heading', { name: 'Ready to pick now' })).toBeVisible();
+    await expect(main.getByRole('heading', { name: 'On the shelf' })).toBeVisible();
+    await expect(main.getByRole('heading', { name: 'Learn' })).toBeVisible();
+
+    // Verify batches are shown
+    await expect(main.getByText('Chamomile tea batch #1')).toBeVisible();
+    await expect(main.getByText('Lavender tincture')).toBeVisible();
+
+    // Check jar level is clipped inside jar (point 1)
+    const jarCards = main.locator('.flex-shrink-0.w-16.h-24');
+    await expect(jarCards.first()).toBeVisible();
+    // The fill level should be inside the jar outline
+    const fillLevels = main.locator('.flex-shrink-0.w-16.h-24 .absolute.bottom-0');
+    await expect(fillLevels.first()).toBeVisible();
+
+    // Click on a batch to use some - should show quick amounts (1, half, all)
+    await expect(main.getByRole('button', { name: 'Use 1' }).first()).toBeVisible();
+    await expect(main.getByRole('button', { name: /Use half/ }).first()).toBeVisible();
+    await expect(main.getByRole('button', { name: 'Use all' }).first()).toBeVisible();
+
+    // Click on an herb in the Learn section to open the detail. Scope every
+    // assertion to the detail itself: the Learn card shows the same Latin name.
+    await main.getByTestId('herb-card').filter({ hasText: 'Chamomile' }).first().click();
+    const detail = main.getByTestId('herb-detail');
+    await expect(detail).toBeVisible();
+    await expect(detail.getByText('Matricaria chamomilla')).toBeVisible();
+    await expect(detail.getByRole('heading', { name: 'Traditional Preparations' })).toBeVisible();
+    await expect(detail.getByText('Good to know')).toBeVisible();
+    await auditScreen(page, info, run, main, 'garden-herbal-herb-detail');
+
+    // Escape closes the detail - keyboard use, not only the close button.
+    await page.keyboard.press('Escape');
+    await expect(detail).not.toBeVisible();
+
+    // Now test empty shelf scenario by creating a new test with no batches
+    // We'll mock empty batches in a separate test context
+  });
+
+  test('Herbal tab: empty shelf invites', async ({ page }, info) => {
+    const run = await openGarden(page, '/garden', { emptyHerbalShelf: true });
+    const main = page.locator('main');
+
+    await main.getByRole('tab', { name: 'Herbal' }).click();
+    await expect(main.getByText('Your shelf is empty')).toBeVisible();
+    await expect(main.getByRole('button', { name: 'Make your first batch' })).toBeVisible();
+    await expect(main.getByText('Ready to pick this month:')).toBeVisible();
+    await auditScreen(page, info, run, main, 'garden-herbal-empty-shelf');
+
+    // The CTA opens the batch modal prefilled from a ready-to-pick herb.
+    await main.getByRole('button', { name: 'Make your first batch' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Make a batch' });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByLabel('Label *')).not.toHaveValue('');
+    await expect(dialog.getByLabel('Herb (optional)')).toHaveValue('chamomile');
+    await shot(page, info, 'garden-herbal-empty-shelf-make-batch-modal');
+  });
+
+  test('Herbal tab: jar level clipped inside jar and no badge overlap', async ({ page }, info) => {
+    const run = await openGarden(page, '/garden');
+    const main = page.locator('main');
+
+    await main.getByRole('tab', { name: 'Herbal' }).click();
+    await expect(main.getByRole('heading', { name: 'On the shelf' })).toBeVisible();
+
+    // Check jar level is clipped inside jar (point 1) - use data-testid
+    const jarOutlines = main.locator('[data-testid="jar"]');
+    await expect(jarOutlines.first()).toBeVisible();
+    
+    const fillLevels = main.locator('[data-testid="jar-fill"]');
+    await expect(fillLevels.first()).toBeVisible();
+
+    // Geometric check: fill box lies inside jar box ±1px, fill height / jar height ≈ 0.6-0.8 for 70%
+    const firstJar = jarOutlines.first();
+    const firstFill = fillLevels.first();
+    const jarBox = await firstJar.boundingBox();
+    const fillBox = await firstFill.boundingBox();
+    expect(jarBox).toBeTruthy();
+    expect(fillBox).toBeTruthy();
+    if (jarBox && fillBox) {
+      // Fill should be inside jar (allowing 1px tolerance)
+      expect(fillBox.x).toBeGreaterThanOrEqual(jarBox.x - 1);
+      expect(fillBox.y).toBeGreaterThanOrEqual(jarBox.y - 1);
+      expect(fillBox.x + fillBox.width).toBeLessThanOrEqual(jarBox.x + jarBox.width + 1);
+      expect(fillBox.y + fillBox.height).toBeLessThanOrEqual(jarBox.y + jarBox.height + 1);
+      // Fill height ratio should be ~70% (0.6-0.8 tolerance)
+      const ratio = fillBox.height / jarBox.height;
+      expect(ratio).toBeGreaterThanOrEqual(0.6);
+      expect(ratio).toBeLessThanOrEqual(0.8);
+    }
+
+    // Verify no badge overlaps another card (point 7) - use data-testid
+    const shelfCards = main.locator('[data-testid="batch-card"]');
+    const cardCount = await shelfCards.count();
+    for (let i = 0; i < cardCount; i++) {
+      const card = shelfCards.nth(i);
+      const cardBox = await card.boundingBox();
+      if (cardBox) {
+        for (let j = i + 1; j < cardCount; j++) {
+          const otherCard = shelfCards.nth(j);
+          const otherBox = await otherCard.boundingBox();
+          if (otherBox) {
+            const ox = Math.min(cardBox.x + cardBox.width, otherBox.x + otherBox.width) - Math.max(cardBox.x, otherBox.x);
+            const oy = Math.min(cardBox.y + cardBox.height, otherBox.y + otherBox.height) - Math.max(cardBox.y, otherBox.y);
+            expect(ox <= 2 || oy <= 2).toBeTruthy();
+          }
+        }
+      }
+    }
+
+    // Also check harvest badges (peak-badge) don't overlap other cards
+    const herbCards = main.locator('[data-testid="herb-card"]');
+    const herbCardCount = await herbCards.count();
+    for (let i = 0; i < herbCardCount; i++) {
+      const card = herbCards.nth(i);
+      const cardBox = await card.boundingBox();
+      if (cardBox) {
+        for (let j = i + 1; j < herbCardCount; j++) {
+          const otherCard = herbCards.nth(j);
+          const otherBox = await otherCard.boundingBox();
+          if (otherBox) {
+            const ox = Math.min(cardBox.x + cardBox.width, otherBox.x + otherBox.width) - Math.max(cardBox.x, otherBox.x);
+            const oy = Math.min(cardBox.y + cardBox.height, otherBox.y + otherBox.height) - Math.max(cardBox.y, otherBox.y);
+            expect(ox <= 2 || oy <= 2).toBeTruthy();
+          }
+        }
+      }
+    }
+
+    // Assert 'Use 10' button is NOT offered (point 4 - bug fix)
+    await expect(main.getByRole('button', { name: 'Use 10' })).toHaveCount(0);
+
+    await auditScreen(page, info, run, main, 'garden-herbal-jar-level-check');
   });
 });

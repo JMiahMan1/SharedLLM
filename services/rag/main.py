@@ -4127,12 +4127,14 @@ def _rag_orphans(known: set[str]) -> dict[str, list[str]]:
 
 
 @app.post("/internal/users/{username}/purge", dependencies=[Depends(require_internal)])
-def internal_purge_user(username: str):
+async def internal_purge_user(username: str):
+    # async on purpose: the SQLite connection belongs to the event loop's thread,
+    # and a plain def route runs in a worker thread, where every call fails.
     return {"service": "rag", "username": username, "removed": purge_rag_user(username)}
 
 
 @app.post("/internal/orphans", dependencies=[Depends(require_internal)])
-def internal_orphans(body: OrphanRequest):
+async def internal_orphans(body: OrphanRequest):  # async: see internal_purge_user
     known = {name.strip().lower() for name in body.usernames if name and name.strip()}
     orphans = _rag_orphans(known)
     cleaned = 0

@@ -6266,6 +6266,7 @@ export interface GardenProfile {
   family_size_override?: number | null;
   family_size_source?: 'override' | 'identity' | 'unavailable';
   family_size_detail?: string;
+  altitude_ft?: number | null;
   hardiness_zone: string | null;
   zone_source: string;
   last_spring_frost_mmdd: string | null;
@@ -6778,6 +6779,133 @@ export interface PantryBatchIn {
   notes?: string | null;
 }
 
+/* ---------- Herbal Batches ---------- */
+
+export interface HerbalBatch {
+  id: string;
+  herb_key: string;
+  label: string;
+  method: string;
+  batch_date: string;
+  qty_initial: number;
+  qty_remaining: number;
+  unit: string;
+  storage_location: string | null;
+  use_by_date: string | null;
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface HerbalBatchIn {
+  herb_key?: string | null;
+  label: string;
+  method: string;
+  batch_date?: string | null;
+  qty_initial: number;
+  qty_remaining?: number | null;
+  unit: string;
+  storage_location?: string | null;
+  use_by_date?: string | null;
+  notes?: string | null;
+}
+
+export interface HerbalBatchPatch {
+  herb_key?: string | null;
+  label?: string | null;
+  method?: string | null;
+  batch_date?: string | null;
+  qty_initial?: number | null;
+  qty_remaining?: number | null;
+  unit?: string | null;
+  storage_location?: string | null;
+  use_by_date?: string | null;
+  notes?: string | null;
+}
+
+export interface HerbalBatchUseIn {
+  qty_used: number;
+}
+
+/* ---------- Herbal Guide (Herbal Tracker) ---------- */
+
+export interface HerbalCatalog {
+  herbs: Record<string, HerbalCatalogHerb>;
+  preparation_methods: Record<string, HerbalPreparationMethod>;
+  seed_suggestions: HerbalSeedSuggestion[];
+}
+
+export interface HerbalCatalogHerb {
+  key: string;
+  common_name: string;
+  scientific_name: string;
+  plant_part: string;
+  harvest_window: {
+    part: string;
+    peak_start_mmdd: string;
+    peak_end_mmdd: string;
+    description: string;
+  };
+  preparations: HerbalPreparation[];
+}
+
+export interface HerbalPreparation {
+  method: string;
+  label: string;
+  steps: string[];
+  traditional_uses: string;
+  safety: {
+    level: string;
+    notes: string;
+    contraindications: string;
+    source: string;
+  };
+  shelf_life_days: number;
+  storage: string;
+}
+
+export interface HerbalPreparationMethod {
+  label: string;
+  best_for: string;
+  notes: string;
+  safety_note: string;
+}
+
+export interface HerbalSeedSuggestion {
+  key: string;
+  common_name: string;
+  why: string;
+  difficulty: string;
+  sowing_notes: string;
+  container_friendly: boolean;
+  perennial: boolean;
+}
+
+export interface HarvestWindowStatus {
+  herb_key: string;
+  common_name: string;
+  status: 'now' | 'approaching' | 'passed' | 'future' | 'never';
+  part: string | null;
+  peak_start: string | null;
+  peak_end: string | null;
+  description: string | null;
+  days_to_peak: number | null;
+}
+
+export interface RemedySuggestion {
+  herb_key: string;
+  common_name: string;
+  preparation: string;
+  label: string;
+  steps: string[];
+  traditional_uses: string;
+  safety: Partial<HerbalPreparation['safety']>;
+  shelf_life_days: number | null;
+  storage: string;
+  harvest_window: HarvestWindowStatus;
+  source: 'growing' | 'stored' | 'matched';
+}
+
 /* ---------- Photo journal, Plant ID & Plant Doctor (Phase 7) ---------- */
 
 export interface GardenPlantPhoto {
@@ -6976,33 +7104,6 @@ export interface GardenTagScan {
 
 /* ---------- Preservation Tools (Phase 9) ---------- */
 
-export interface CanningAltitudeAdjustedIn {
-  food: string;
-  method: string;
-  jar_size: string;
-  altitude_ft: number;
-  gauge_type?: 'dial' | 'weighted';
-}
-
-export interface CanningAltitudeAdjustedResult {
-  method: string;
-  food: string;
-  jar_size: string;
-  altitude_ft: number;
-  altitude_band: string;
-  base_processing_min: number;
-  adjusted_processing_min: number;
-  acidification_needed: boolean;
-  acid_type: string;
-  acid_amount: string;
-  headspace_inches: number;
-  pressure_psi: number | null;
-  gauge_type: string | null;
-  source: string;
-  rule_of_thumb: boolean;
-  rule_of_thumb_note: string;
-}
-
 export interface CanningRuleOfThumbIn {
   kind: string;
   sea_level_time_min: number;
@@ -7024,31 +7125,11 @@ export interface CanningRuleOfThumbResult {
   note: string;
 }
 
-export interface CanningAcidificationIn {
-  food: string;
-  jar_size: string;
-  batch_jars: number;
-}
-
-export interface CanningAcidificationResult {
-  method: string;
-  food: string;
-  jar_size: string;
-  altitude_ft: number;
-  base_processing_min: number;
-  adjusted_processing_min: number;
-  acidification_needed: boolean;
-  acid_type: string;
-  acid_amount: string;
-  source: string;
-}
-
 export interface CanningChecklistIn {
-  method: string;
+  method: 'water_bath_canning' | 'pressure_canning';
   food: string;
-  jar_size: string;
+  jar_size: 'pint' | 'quart';
   altitude_ft: number;
-  processing_finished_at?: string | null;
   gauge_type?: 'dial' | 'weighted';
 }
 
@@ -7056,6 +7137,8 @@ export interface ChecklistStepResult {
   step_number: number;
   instruction: string;
   timer_minutes: number | null;
+  timer_title: string;
+  timer_button: string;
   reminder_24h: boolean;
 }
 
@@ -7070,8 +7153,15 @@ export interface CanningChecklistResult {
   pressure_psi: number | null;
   gauge_type: string | null;
   note: string;
+  acid_amount: string;
+  source: string;
   steps: ChecklistStepResult[];
-  seal_check_date: string | null;
+}
+
+/** The household's stored altitude, or a suggestion from the weather location. */
+export interface CanningAltitude {
+  altitude_ft: number | null;
+  suggested_ft: number | null;
 }
 
 export interface TinctureRatioIn {
@@ -7140,19 +7230,6 @@ export interface SalveRatioResult {
   essential_oils_fl_oz: number;
 }
 
-export interface MacerationCountdownIn {
-  start_date?: string | null;
-  days?: number;
-}
-
-export interface MacerationCountdownResult {
-  start_date: string;
-  end_date: string;
-  days: number;
-  shake_reminders: string[];
-  strain_date: string;
-}
-
 export interface BrineCalculatorIn {
   vegetable: string;
   water_weight_g?: number;
@@ -7190,13 +7267,9 @@ export interface DehydrationGuideResult {
   source: string;
 }
 
-export interface PreservationSupply {
-  category?: string;
-  category_key?: string;
-  match_keywords?: string[];
-  supply?: string;
-  method?: string;
-  label?: string;
+export interface PreservationSupplies {
+  categories: { category: string; category_key: string }[];
+  supplies: { supply: string; category: string; id: string }[];
 }
 
 /* ---------- end Preservation Tools (Phase 9) ---------- */
