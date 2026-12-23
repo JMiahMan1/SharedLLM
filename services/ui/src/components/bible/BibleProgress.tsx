@@ -79,8 +79,9 @@ export default function BibleProgress({ marks, onDeleteMark, onOpenRef, onOpenPl
   }
 
   // Calendar of days read - use the last 90 days for a compact view
+  const chaptersWindow = stats?.chapters_window;
   const calendarDays = useMemo(() => {
-    if (!stats?.chapters_window) return [];
+    if (!chaptersWindow) return [];
     const today = new Date();
     today.setHours(0, 0, 0, 0);
     const days = [];
@@ -88,10 +89,10 @@ export default function BibleProgress({ marks, onDeleteMark, onOpenRef, onOpenPl
       const d = new Date(today);
       d.setDate(d.getDate() - i);
       const key = d.toISOString().split('T')[0];
-      days.push({ date: d, read: (stats.chapters_window[key] ?? 0) > 0 });
+      days.push({ date: d, read: (chaptersWindow[key] ?? 0) > 0 });
     }
     return days;
-  }, [stats?.chapters_window]);
+  }, [chaptersWindow]);
 
   const weekCards: Array<{ label: string; value: ReactNode; icon: typeof Flame; note?: ReactNode; testId: string }> = [
     {
