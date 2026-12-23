@@ -85,16 +85,16 @@ export default function Family() {
       className={`mx-auto flex w-full min-w-0 max-w-6xl flex-col gap-1.5 px-1 pb-clear-bottom-bar sm:gap-3 sm:px-0`}
       data-testid="family-page"
     >
-      {/* Compact sticky header: title + quick actions on one row, tabs below.
+      {/* Compact sticky header: title + quick actions + tabs in two tight rows.
           The first chat stays visible on a phone because this header is short
           and the widget strip scrolls away. */}
-      <div className="sticky top-0 z-10 shrink-0 space-y-1.5 bg-slate-950/95 px-1 pb-1.5 pt-1 backdrop-blur sm:space-y-2 sm:pb-2">
+      <div className="sticky top-0 z-10 shrink-0 space-y-1 bg-slate-950/95 px-1 pb-1 pt-1 backdrop-blur sm:space-y-1.5 sm:pb-1.5">
         <div className="flex items-center justify-between gap-2">
           <h1 className="shrink-0 text-lg font-bold tracking-tight text-white sm:text-xl">{externalGamesOnly ? 'Games' : 'Family'}</h1>
           {!isExternal && <SafetyButtons compact />}
         </div>
         <div
-          className="grid w-full grid-cols-5 gap-1 rounded-2xl border border-white/10 bg-slate-900/80 p-1"
+          className="grid w-full grid-cols-5 gap-0.5 rounded-xl border border-white/10 bg-slate-900/80 p-0.5"
           role="tablist"
           aria-label="Family sections"
         >
@@ -108,11 +108,11 @@ export default function Family() {
                 aria-label={label}
                 title={label}
                 onClick={() => changeTab(id)}
-                className={`flex min-h-11 min-w-0 flex-col items-center justify-center gap-0.5 rounded-xl px-0.5 py-1.5 text-[10px] font-medium leading-tight transition sm:flex-row sm:gap-1.5 sm:rounded-full sm:px-2.5 sm:text-[12px] ${
+                className={`flex min-h-10 min-w-0 flex-col items-center justify-center gap-0.5 rounded-lg px-0.5 py-1 text-[10px] font-medium leading-tight transition sm:flex-row sm:gap-1 sm:rounded-full sm:px-2 sm:text-[11px] ${
                   effectiveTab === id ? 'bg-gradient-to-br from-purple-500 to-indigo-600 text-white shadow' : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
-                <Icon size={16} className="shrink-0" />
+                <Icon size={14} className="shrink-0" />
                 <span className="block w-full truncate text-center">{shortLabel}</span>
               </button>
             );

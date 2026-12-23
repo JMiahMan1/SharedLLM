@@ -116,7 +116,7 @@ export default function SafetyButtons({ fill = false, compact = false }: { fill?
         onClick={() => setConfirming(true)}
         disabled={busy !== null}
         aria-label="SOS"
-        className={`ms-2 flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-full border-2 border-rose-400/70 bg-rose-600 font-bold text-white shadow-[0_0_0_3px_rgba(225,29,72,0.18)] hover:bg-rose-500 active:bg-rose-700 disabled:opacity-50 ${compact ? 'px-2.5 text-[12px] sm:px-3 sm:text-[13px]' : 'px-3 text-[13px]'}`}
+        className={`ms-4 flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-full border-2 border-rose-400/70 bg-rose-600 font-bold text-white shadow-[0_0_0_3px_rgba(225,29,72,0.25),0_4px_12px_rgba(225,29,72,0.3)] hover:bg-rose-500 active:bg-rose-700 disabled:opacity-50 transition-shadow ${compact ? 'px-2.5 text-[12px] sm:px-3 sm:text-[13px]' : 'px-3 text-[13px]'}`}
       >
         <Siren size={14} className="shrink-0" /> SOS
       </button>
