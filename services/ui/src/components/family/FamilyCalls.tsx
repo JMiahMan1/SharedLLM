@@ -222,11 +222,7 @@ export default function FamilyCalls() {
           </span>
           <div className="min-w-0">
             <h2 className="font-semibold text-slate-100">Call family</h2>
-            <p className="mt-1 text-xs leading-relaxed text-slate-400">
-              Call the family group or one person. Devices with auto drop-in on answer by
-              themselves; everyone else gets a ringing call to answer. You can keep using the rest
-              of Jarvis while you talk.
-            </p>
+            <p className="mt-1 text-xs text-slate-400">Tap to call a person or the family group.</p>
           </div>
         </div>
       </div>
@@ -285,48 +281,65 @@ export default function FamilyCalls() {
                     : active
                       ? `${people || 'Someone'} in the call`
                       : conversation.can_start_call === false
-                        ? 'Not available to call right now'
+                        ? 'Not available to call'
                         : group
-                          ? 'Family group | audio and video'
-                          : 'Direct call | audio and video'}
+                          ? 'Family group · audio & video'
+                          : 'Direct call · audio & video'}
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => void start(conversation)}
-                disabled={busy || (!active && conversation.can_start_call === false)}
-                aria-label={
-                  inThisCall
-                    ? `Show the ${conversation.display_name} call`
-                    : active
-                      ? `Join the ${conversation.display_name} call`
-                      : `Call ${conversation.display_name}`
-                }
-                className={`flex min-h-11 shrink-0 items-center gap-2 rounded-xl px-3 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 ${
-                  active
-                    ? 'bg-emerald-500 text-emerald-950 hover:bg-emerald-400'
-                    : 'bg-white/[0.08] text-slate-100 hover:bg-white/[0.14]'
-                }`}
-              >
-                {busy ? <Loader2 size={15} className="animate-spin" /> : <Phone size={15} />}
-                {busy || inThisCall || active
-                  ? (busy ? 'Calling...' : inThisCall ? 'Open' : 'Join')
-                  // On the narrowest phones the icon alone, so the conversation's name keeps its room.
-                  : <span className="max-[379px]:sr-only">Call</span>}
-              </button>
-              {!active && !inThisCall && (
+              <div className="flex items-center gap-1.5 shrink-0">
                 <button
                   type="button"
-                  onClick={() => void start(conversation, true)}
-                  disabled={busy || conversation.can_start_call === false}
-                  aria-label={`Video call ${conversation.display_name}`}
-                  title="Video call"
-                  data-testid={`family-video-call-${conversation.token}`}
-                  className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xl bg-white/[0.08] text-slate-100 transition hover:bg-white/[0.14] disabled:cursor-not-allowed disabled:opacity-50"
+                  onClick={() => void start(conversation)}
+                  disabled={busy || (!active && conversation.can_start_call === false)}
+                  aria-label={
+                    inThisCall
+                      ? `Show the ${conversation.display_name} call`
+                      : active
+                        ? `Join the ${conversation.display_name} call`
+                        : `Call ${conversation.display_name}`
+                  }
+                  className={`flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xl px-3 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 ${
+                    active
+                      ? 'bg-emerald-500 text-emerald-950 hover:bg-emerald-400'
+                      : 'bg-white/[0.08] text-slate-100 hover:bg-white/[0.14]'
+                  }`}
                 >
-                  <Video size={16} />
+                  {busy ? <Loader2 size={15} className="animate-spin" /> : <Phone size={16} />}
+                  {!busy && !inThisCall && !active && <span className="hidden sm:inline">Call</span>}
                 </button>
-              )}
+                {!active && !inThisCall && (
+                  <button
+                    type="button"
+                    onClick={() => void start(conversation, true)}
+                    disabled={busy || conversation.can_start_call === false}
+                    aria-label={`Video call ${conversation.display_name}`}
+                    title="Video call"
+                    data-testid={`family-video-call-${conversation.token}`}
+                    className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xl bg-white/[0.08] text-slate-100 transition hover:bg-white/[0.14] disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <Video size={16} />
+                  </button>
+                )}
+                {inThisCall && (
+                  <button
+                    type="button"
+                    onClick={() => void start(conversation)}
+                    className="flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl bg-emerald-500/20 px-3 text-sm font-semibold text-emerald-200 hover:bg-emerald-500/30"
+                  >
+                    <Phone size={14} className="text-emerald-200" /> Open
+                  </button>
+                )}
+                {active && !inThisCall && (
+                  <button
+                    type="button"
+                    onClick={() => void start(conversation)}
+                    className="flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl bg-emerald-500/20 px-3 text-sm font-semibold text-emerald-200 hover:bg-emerald-500/30"
+                  >
+                    <Phone size={14} className="text-emerald-200" /> Join
+                  </button>
+                )}
+              </div>
             </div>
           );
         })}

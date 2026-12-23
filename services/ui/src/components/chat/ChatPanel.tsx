@@ -61,6 +61,8 @@ interface ChatPanelProps {
   className?: string;
   /** Open another part of the Family hub (the Games or Create tab). */
   onOpenTab?: (tab: 'games' | 'create') => void;
+  /** When true, remove fixed heights so the parent page controls scrolling. */
+  fillContainer?: boolean;
 }
 
 /**
@@ -76,7 +78,7 @@ interface ChatPanelProps {
  * the thread.
  */
 
-export default function ChatPanel({ className = '', onOpenTab }: ChatPanelProps) {
+export default function ChatPanel({ className = '', onOpenTab, fillContainer = false }: ChatPanelProps) {
   const queryClient = useQueryClient();
   const [selectedToken, setSelectedToken] = useState('');
   // 'auto' until the reader picks: a phone opens straight into the default
@@ -795,7 +797,7 @@ export default function ChatPanel({ className = '', onOpenTab }: ChatPanelProps)
 
   return (
     <div
-      className={`grid overflow-hidden rounded-3xl max-lg:min-h-[20rem] max-lg:flex-[1_1_0px] max-lg:grid-cols-[minmax(0,1fr)] lg:min-h-[440px] border border-white/5 bg-black/20 lg:h-[680px] lg:grid-cols-[320px_minmax(0,1fr)] ${className}`}
+      className={`grid overflow-hidden rounded-3xl ${fillContainer ? 'h-full min-h-0' : 'max-lg:min-h-[20rem] max-lg:flex-[1_1_0px] max-lg:grid-cols-[minmax(0,1fr)] lg:min-h-[440px] lg:h-[680px]'} border border-white/5 bg-black/20 ${fillContainer ? 'flex-col' : 'lg:grid-cols-[320px_minmax(0,1fr)]'} ${className}`}
       data-testid="chat-panel"
     >
       {/* Inbox */}
@@ -845,6 +847,7 @@ export default function ChatPanel({ className = '', onOpenTab }: ChatPanelProps)
             onNewChat={() => setNewChatOpen(true)}
             defaultToken={defaultToken}
             people={people}
+            disableScroll={fillContainer}
           />
         )}
       </aside>
