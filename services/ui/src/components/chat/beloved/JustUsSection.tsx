@@ -162,7 +162,7 @@ export function JustUsSection({
         </button>
         {showCounts && (
           <p id="justus-counts" className="mt-1 text-sm text-[#d4bcac]" data-testid="justus-counts">
-            This month: {countIn(data.view, today, today.y, today.m)} · This year: {countIn(data.view, today, today.y)}
+            This month: {countIn(data.view, today, today.y, today.m)} | This year: {countIn(data.view, today, today.y)}
           </p>
         )}
       </Card>
@@ -342,7 +342,7 @@ export function JustUsSection({
               <li key={p.id} className="rounded-2xl border border-rose-300/15 bg-rose-500/[0.07] p-3" data-testid="justus-plan">
                 <span className="block break-words font-semibold text-[#f7efe7]">{title}</span>
                 <span className="block text-xs text-[#d4bcac]">
-                  {dayLabel(day)}{p.record.time ? ` at ${p.record.time}` : ''} · {p.own ? 'You planned it' : `${p.byName} planned it`}
+                  {dayLabel(day)}{p.record.time ? ` at ${p.record.time}` : ''} | {p.own ? 'You planned it' : `${p.byName} planned it`}
                 </span>
                 <BelovedWeather day={day} night={wantsNightSky(p.record.time, p.record.idea)} />
                 {showNote && <span className="mt-1 block whitespace-pre-wrap break-words text-sm text-[#ead9ca]">{p.record.note}</span>}

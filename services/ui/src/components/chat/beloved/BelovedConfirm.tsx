@@ -3,32 +3,23 @@ import { Heart, Sparkles } from 'lucide-react';
 import type { BelovedConfirm } from './useBelovedConfirm';
 
 /**
- * Beloved's one confirmation strip. The app's corner toast stack covered the call
- * and settings buttons, and repeated sends piled up; here exactly one line is
- * shown at a time, just above the bottom bar, over nothing a person taps, and
- * the same words replace themselves instead of collecting.
+ * Beloved's one confirmation line. It has a place of its own at the end of the page, above the
+ * bottom bar: while it shows, the page gets that much shorter, so it never lies over anything.
  */
 export function BelovedConfirmStrip({ confirm }: { confirm: BelovedConfirm | null }) {
   const reduce = useReducedMotion();
   return (
-    <div
-      className="pointer-events-none absolute inset-x-0 bottom-16 z-[80] flex justify-center px-3 pb-[max(0.5rem,var(--safe-bottom))]"
-      aria-live="polite"
-      data-testid="beloved-confirm"
-    >
+    <div className="pointer-events-none shrink-0" aria-live="polite" data-testid="beloved-confirm">
       <AnimatePresence>
         {confirm && (
           <motion.p
             key={confirm.text}
             initial={reduce ? false : { opacity: 0, transform: 'translateY(8px)' }}
             animate={{ opacity: 1, transform: 'translateY(0px)' }}
-            exit={reduce ? undefined : { opacity: 0, transform: 'translateY(6px)' }}
             transition={{ duration: 0.22, ease: 'easeOut' }}
             role="status"
-            className={`flex min-w-0 max-w-full items-center gap-1.5 rounded-full border px-4 py-2.5 text-sm font-semibold shadow-lg ${
-              confirm.tone === 'quiet'
-                ? 'border-rose-300/25 bg-[#2c1c24]/95 text-[#f2e7db]'
-                : 'border-rose-400/40 bg-[#3a2029]/95 text-[#f7d9e0]'
+            className={`flex w-full min-w-0 items-center justify-center gap-2 border-t px-4 py-2.5 text-sm font-semibold ${
+              confirm.tone === 'quiet' ? 'border-rose-300/15 bg-[#2c1c24] text-[#f2e7db]' : 'border-rose-400/30 bg-[#3a2029] text-[#f7d9e0]'
             }`}
           >
             {confirm.tone === 'quiet' ? (
