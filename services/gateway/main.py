@@ -86,6 +86,7 @@ from services.gateway import (
     admin_orphans_routes,
     app_vetting_routes,
     automation_routes,
+    beloved_briefing,
     calls,
     camera_live_routes,
     camera_routes,
@@ -5348,6 +5349,10 @@ def _voice_context_note(ctx: dict) -> str:
         lines.append(f"You had just asked them: {ctx['asked']!r}. Their words answer that.")
     if ctx.get("whispered"):
         lines.append("The person whispered. Keep your reply short, calm, and quiet (whisper mode).")
+    # Language: person's preference (from Identity) or household default (from homehub).
+    lang = ctx.get("language")
+    if lang:
+        lines.append(f"Reply in {lang} (the person's preferred language).")
     if ctx.get("extra_system_prompt"):
         lines.append(ctx["extra_system_prompt"])
     return ("\n\n[Voice context]\n" + "\n".join(lines)) if lines else ""
@@ -6198,6 +6203,8 @@ async def _chat_handler_impl(request: Request, background_tasks=None):
                 voice_speaker_name if creds.identified_by == "voice" else None,
                 voice_context.get("satellite"),
             ))
+            # Attach language preference: per-person from Identity, else household from homehub, else default.
+            voice_context["language"] = (creds.language or voice_context.get("language") or "en")
     except HTTPException as he:
         if he.status_code == 401:
             msg = "Authentication failed. Please log in or provide a valid API key."
@@ -6534,6 +6541,28 @@ async def _chat_handler_impl(request: Request, background_tasks=None):
         if is_openai:
             return _make_openai_response(joke_answer, selected_model, "joke")
         return _make_ollama_response(joke_answer, selected_model, "joke")
+
+    # Beloved: the couple's private briefing, read aloud only for one of the two
+    # spouses (services/gateway/beloved_briefing.py). Deterministic, and built
+    # only from what the server may already know (today's devotion, the couple's
+    # own study cache, the encouragement queue) - never a sealed record. Runs
+    # ahead of the offline gate like the other fast paths. The speaker is who
+    # the voice signatures (or the session) resolved; anyone who is not one of
+    # the couple gets nothing here and the ask falls through, naming nothing.
+    if not grounded and beloved_briefing.parse(query) is not None:
+        try:
+            found = await _beloved_couple_for_user(user_id)
+            briefing_answer = await beloved_briefing.gather(*found, user_id) if found else None
+        except Exception as exc:
+            log.warning(f"[BelovedBriefing] briefing for {query!r} failed: {exc}")
+            briefing_answer = None
+        if briefing_answer is not None:
+            log.info("[FastPath] MATCHED: intent='beloved_briefing' (couple-only, no model)")
+            await update_history(user_id, "user", query)
+            await update_history(user_id, "assistant", briefing_answer)
+            if is_openai:
+                return _make_openai_response(briefing_answer, selected_model, "beloved_briefing")
+            return _make_ollama_response(briefing_answer, selected_model, "beloved_briefing")
 
     # "Is the hall lamp on?" is answered from the device's state whenever the device is
     # clearly named, whatever the classifier scored: a misheard word ("on" heard as "ons")
@@ -7279,6 +7308,7 @@ async def _chat_handler_impl(request: Request, background_tasks=None):
         "turn_note": (
             ("" if body.get("system") else storage_directive.strip())
             + (_voice_context_note(voice_context) if voice_context else "")
+            + (f"\n\n[Language] Reply in {creds.language}." if not voice_context and creds.language else "")
         ).strip(),
         "voice_context": voice_context,
         # The FastPath classifier's verdict routes the orchestrator's pre-fetch (context_router).
@@ -12032,6 +12062,56 @@ async def guardian_insights(request: Request, username: str, days: int = 14):
         request, "GET", f"/api/guardian/insights/{quote(username, safe='')}", params={"days": days}
     )
     return JSONResponse(status_code=code, content=body)
+
+
+@app.get("/api/parent/alerts")
+async def parent_alerts(request: Request, limit: int = 50):
+    """Parent-only surface: all alerts for this parent's children (SOS, screen-time
+    requests, unlock requests, chore checks, tamper reports, crash alerts, talk
+    requests). Only a parent (family_role father or mother) may call this."""
+    from services.common.http import get_client
+    from services.gateway.config import TELEMETRY_SVC
+
+    me = await _require_authenticated(request)
+    # Verify the caller is a parent
+    async with get_client().get(
+        f"{IDENTITY_SVC}/api/internal/family-role/{me}",
+        headers={"X-Internal-Secret": INTERNAL_SECRET},
+        timeout=aiohttp.ClientTimeout(total=10),
+    ) as resp:
+        if resp.status != 200:
+            raise HTTPException(status_code=503, detail="Could not verify family role")
+        info = await resp.json(content_type=None)
+    role = str((info or {}).get("family_role") or "other").lower()
+    if role not in ("father", "mother"):
+        raise HTTPException(status_code=403, detail="Only a parent can view this")
+
+    # Fetch this parent's telemetry notifications (which include parent-only alerts)
+    async with get_client().get(
+        f"{TELEMETRY_SVC}/api/telemetry/notifications/{me}",
+        params={"limit": max(1, min(limit, 200))},
+        headers={"X-Internal-Secret": INTERNAL_SECRET},
+        timeout=aiohttp.ClientTimeout(total=10),
+    ) as resp:
+        if resp.status != 200:
+            raise HTTPException(status_code=503, detail="Could not fetch notifications")
+        data = await resp.json(content_type=None)
+
+    notifications = (data or {}).get("notifications") or []
+    # Filter to parent-relevant categories/kinds
+    parent_kinds = {
+        "sos", "screen_time_request", "unlock_request", "chore_check",
+        "tamper", "crash", "talk", "screen_time_decision", "unlock_decision",
+        "screen_time_bonus", "family_safety"
+    }
+    parent_categories = {"family_safety", "guardian_apps"}
+    filtered = [
+        n for n in notifications
+        if n.get("kind") in parent_kinds or n.get("category") in parent_categories
+    ]
+    # Sort newest first
+    filtered.sort(key=lambda n: n.get("created_at") or "", reverse=True)
+    return {"status": "SUCCESS", "alerts": filtered[:limit]}
 
 
 @app.get("/api/admin/guardian/metrics")
@@ -21527,6 +21607,32 @@ async def proxy_bible_admin_doctrine_import(request: Request):
     )
 
 
+@app.get("/api/bible/admin/quiz/bank")
+async def proxy_bible_admin_quiz_bank(request: Request, version: str | None = None):
+    """Summary of Jarvis-authored verified Bible quiz questions. Admin only."""
+    await _require_admin(request)
+    params = {"version": version} if version else None
+    return await _bible_json(
+        "GET",
+        "/admin/quiz/bank",
+        params=params,
+        label="Bible quiz bank unavailable",
+    )
+
+
+@app.post("/api/bible/admin/quiz/author")
+async def proxy_bible_admin_quiz_author(request: Request):
+    """Have Jarvis draft and corpus-verify new Bible quiz questions. Admin only."""
+    await _require_admin(request)
+    return await _bible_json(
+        "POST",
+        "/admin/quiz/author",
+        label="Bible quiz authoring unavailable",
+        json=await request.json(),
+        timeout=aiohttp.ClientTimeout(total=180.0),
+    )
+
+
 @app.get("/api/bible/sermon-notes")
 async def proxy_bible_sermon_notes(request: Request):
     """The caller's own sermon notes, newest first."""
@@ -21660,6 +21766,109 @@ async def proxy_bible_narration_chunk(
         label="Failed to narrate this part of the passage",
         params={"ref": ref, "index": index, "version": version, "voice": voice or None},
         timeout=_BIBLE_NARRATION_TIMEOUT,
+    )
+
+
+# --- Parent-approved stories & homework helper -------------------------------
+
+
+@app.post("/api/bible/story-sources")
+async def proxy_bible_create_story_source(request: Request):
+    """Create a parent-approved story source for a child. Parent only."""
+    username = await _bible_caller(request)
+    return await _bible_json(
+        "POST",
+        "/story-sources",
+        label="Failed to create story source",
+        params={"username": username},
+        json=await request.json(),
+    )
+
+
+@app.get("/api/bible/story-sources")
+async def proxy_bible_list_story_sources(request: Request, child_username: str, active_only: bool = True):
+    """List story sources for a child. Parents see all; child sees only active."""
+    username = await _bible_caller(request)
+    return await _bible_json(
+        "GET",
+        "/story-sources",
+        label="Failed to list story sources",
+        params={"username": username, "child_username": child_username, "active_only": str(active_only).lower()},
+    )
+
+
+@app.get("/api/bible/story-sources/{source_id}")
+async def proxy_bible_get_story_source(request: Request, source_id: int):
+    """Get a story source. Parents or the child can view."""
+    username = await _bible_caller(request)
+    return await _bible_json(
+        "GET",
+        f"/story-sources/{source_id}",
+        label="Failed to get story source",
+        params={"username": username},
+    )
+
+
+@app.put("/api/bible/story-sources/{source_id}")
+async def proxy_bible_update_story_source(request: Request, source_id: int):
+    """Update a story source. Parent only."""
+    username = await _bible_caller(request)
+    return await _bible_json(
+        "PUT",
+        f"/story-sources/{source_id}",
+        label="Failed to update story source",
+        params={"username": username},
+        json=await request.json(),
+    )
+
+
+@app.delete("/api/bible/story-sources/{source_id}")
+async def proxy_bible_delete_story_source(request: Request, source_id: int):
+    """Delete a story source. Parent only."""
+    username = await _bible_caller(request)
+    return await _bible_json(
+        "DELETE",
+        f"/story-sources/{source_id}",
+        label="Failed to delete story source",
+        params={"username": username},
+    )
+
+
+@app.get("/api/bible/stories/{source_id}/content")
+async def proxy_bible_story_content(request: Request, source_id: int):
+    """Get the text content of an approved story for reading. Child or parent."""
+    username = await _bible_caller(request)
+    return await _bible_json(
+        "GET",
+        f"/stories/{source_id}/content",
+        label="Failed to get story content",
+        params={"username": username},
+    )
+
+
+@app.post("/api/bible/homework/ask")
+async def proxy_bible_homework_ask(request: Request):
+    """Homework help for a child on an approved story."""
+    username = await _bible_caller(request)
+    return await _bible_json(
+        "POST",
+        "/homework/ask",
+        label="Homework help unavailable",
+        params={"username": username},
+        json=await request.json(),
+        timeout=_BIBLE_STUDY_TIMEOUT,
+    )
+
+
+@app.get("/api/bible/story-sessions")
+async def proxy_bible_story_sessions(request: Request, child_username: str):
+    """List a child's story sessions (reading, listening, homework). Parents only."""
+    username = await _bible_caller(request)
+    return await _bible_json(
+        "GET",
+        "/story-sessions",
+        label="Failed to list story sessions",
+        params={"username": username, "child_username": child_username},
     )
 
 

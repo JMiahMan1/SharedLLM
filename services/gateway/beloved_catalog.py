@@ -136,3 +136,26 @@ def conflict_repair_prompt_for_day(day: date, path: str | Path | None = None) ->
     if not prompts:
         return None
     return prompts[day_number(day) % len(prompts)]
+
+
+def prayer_pair_prompts(path: str | Path | None = None) -> list[dict[str, str]]:
+    """Curated prayer pair prompts for the couple (generic, never personal data)."""
+    raw = _catalog(path).get("prayer_pair_prompts") or []
+    out: list[dict[str, str]] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        prompt = str(item.get("prompt") or "").strip()
+        if not prompt:
+            continue
+        out.append({
+            "id": str(item.get("id") or "").strip(),
+            "title": str(item.get("title") or "").strip(),
+            "prompt": prompt,
+        })
+    return out
+
+
+def milestone_types(path: str | Path | None = None) -> dict[str, str]:
+    """Human-readable labels for milestone types."""
+    return {str(k): str(v) for k, v in _catalog(path).get("milestone_types", {}).items()}

@@ -5,7 +5,7 @@ import type { CollectorHealth } from '../lib/collectorHealth';
 import type { ProfileStats, SharingState, ShareArea } from '../lib/profileStats';
 import type { AdminPersonStats } from '../lib/adminPeople';
 import type {
-  InternetOutage, NetworkDevice, NetworkDeviceFields, NetworkStatus, NetworkUsage, RouterLogLine,
+  InternetOutage, NetworkDevice, NetworkDeviceFields, NetworkStatus, NetworkUsage, OpenWrtPreviewResult, RouterLogLine,
 } from '../lib/network';
 import type { CameraInfo, CameraRecordings } from '../lib/cameras';
 import type { WindowsInstallerInfo, AppAction, AppPolicy, AppRating, AdminGuardianMetric, GuardianApps, GuardianInsights, GuardianLocks, HubDevice, HubVoiceSettings, NotifyLevel, TtsVoices, VoiceAdminOverview, VoiceCalibration, WhisperModeSettings } from '../types/api';
@@ -42,6 +42,10 @@ import type {
   BelovedStudySourcesUpdate,
   BelovedTodayStudy,
   CalibreBooksResponse,
+  BelovedMilestone,
+  BelovedMilestonesResponse,
+  BelovedMilestoneCreate,
+  BelovedMilestoneUpdate,
 } from '../lib/beloved/studies';
 import type {
   BelovedActivityEntry,
@@ -1467,6 +1471,14 @@ export const api = {
   },
   async forgetNetworkDevice(mac: string): Promise<{ status: string }> {
     return (await apiClient.delete(`/api/network/devices/${encodeURIComponent(mac)}`)).data;
+  },
+  /** Admin > Network: dry-run a proposed OpenWrt config (diff + safety guard; nothing is applied). */
+  async previewOpenWrtChanges(body: {
+    router?: string;
+    current?: Record<string, string>;
+    proposed: Record<string, string>;
+  }): Promise<OpenWrtPreviewResult> {
+    return (await apiClient.post('/api/network/openwrt/preview', body)).data;
   },
   async getUserTheme(): Promise<{ theme_id: string; packs: unknown[] }> {
     // Runs before/independently of auth, so a 401 must not log the user out.
@@ -4627,11 +4639,14 @@ export const api = {
     return resp.data;
   },
 
-  /** Events in `range` (ISO dates, end exclusive; the server caps it at 120 days), or the next week. */
-  async getCalendarEvents(calendar_name?: string, integration?: string, range?: { start: string; end: string }): Promise<ExecutionResponse> {
+  /** Events in `range` (ISO dates, end exclusive; the server caps it at 120 days), or the next week.
+   *  `scope: 'shared'` (Daily Brief / dashboard widget) excludes all private
+   *  calendars server-side; unset or 'personal' includes the caller's own. */
+  async getCalendarEvents(calendar_name?: string, integration?: string, range?: { start: string; end: string }, scope?: 'shared' | 'personal'): Promise<ExecutionResponse> {
     const params: Record<string, string> = {};
     if (calendar_name) params.calendar_name = calendar_name;
     if (integration) params.integration = integration;
+    if (scope) params.scope = scope;
     if (range) {
       params.start = range.start;
       params.end = range.end;
@@ -4660,7 +4675,22 @@ export const api = {
     return resp.data;
   },
 
-  async updateCalendarSettings(payload: { default?: string; disabled?: string[]; priority?: Record<string, number>; ical_urls?: string[]; people?: CalendarPerson[]; reminder_minutes?: number; timezone?: string }): Promise<ExecutionResponse> {
+  async updateCalendarSettings(payload: {
+    default?: string;
+    disabled?: string[];
+    priority?: Record<string, number>;
+    /** When collapsing cross-source duplicates, the highest-priority source wins. */
+    priority_wins?: boolean;
+    ical_urls?: string[];
+    /** Per-feed visibility: feed URL -> shown in the household agenda. */
+    ical_feed_visibility?: Record<string, boolean>;
+    people?: CalendarPerson[];
+    /** Owner-only private CalDAV connectors; passwords are encrypted at rest
+     *  and never returned (entries carry `has_password` instead). */
+    private_calendars?: Array<{ kind: string; base_url: string; username: string; password?: string; read_only?: boolean; label?: string; has_password?: boolean }>;
+    reminder_minutes?: number;
+    timezone?: string;
+  }): Promise<ExecutionResponse> {
     const resp = await apiClient.put('/api/calendar/settings', payload);
     return resp.data;
   },
@@ -5652,6 +5682,29 @@ export const api = {
   async setBelovedCycleSupportStatus(optedIn: boolean): Promise<{ available: boolean; role?: string; token?: string; opted_in?: boolean }> {
     const resp = await apiClient.put('/api/beloved/cycle-support-status', { opted_in: optedIn });
     return resp.data;
+  },
+
+  /** Get the couple's anniversary/special-day milestones (server-side timeline). */
+  async getBelovedMilestones(token: string): Promise<BelovedMilestonesResponse> {
+    const resp = await apiClient.get(`/api/private-chat/chats/${encodeURIComponent(token)}/beloved/milestones`);
+    return resp.data;
+  },
+
+  /** Add a new anniversary/special-day milestone. */
+  async addBelovedMilestone(token: string, body: BelovedMilestoneCreate): Promise<BelovedMilestone> {
+    const resp = await apiClient.post(`/api/private-chat/chats/${encodeURIComponent(token)}/beloved/milestones`, body);
+    return resp.data;
+  },
+
+  /** Update a milestone. */
+  async updateBelovedMilestone(token: string, id: string, body: BelovedMilestoneUpdate): Promise<BelovedMilestone> {
+    const resp = await apiClient.put(`/api/private-chat/chats/${encodeURIComponent(token)}/beloved/milestones/${encodeURIComponent(id)}`, body);
+    return resp.data;
+  },
+
+  /** Delete a milestone. */
+  async deleteBelovedMilestone(token: string, id: string): Promise<void> {
+    await apiClient.delete(`/api/private-chat/chats/${encodeURIComponent(token)}/beloved/milestones/${encodeURIComponent(id)}`);
   },
 
   /** A chat attachment's bytes (or its thumbnail), fetched as the caller. */
@@ -7023,6 +7076,12 @@ export const api = {
   /** A notice's callback or reply button, answered as this person (gateway `POST /api/push/action`). */
   async pushAction(callback: string, params: Record<string, unknown>, reply?: string): Promise<{ status?: string; message?: string }> {
     const resp = await apiClient.post('/api/push/action', reply === undefined ? { callback, params } : { callback, params, reply });
+    return resp.data;
+  },
+
+  /** Parent-only alerts surface (SOS, screen-time requests, unlock requests, etc.). */
+  async getParentAlerts(limit = 50): Promise<{ status: string; alerts: Array<TelemetryNotification & { category?: string }> }> {
+    const resp = await apiClient.get('/api/parent/alerts', { params: { limit } });
     return resp.data;
   },
 

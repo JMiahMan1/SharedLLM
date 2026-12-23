@@ -137,3 +137,80 @@ describe('CalendarApp', () => {
     expect(saved[0]).toEqual({ reminder_minutes: 10, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone });
   });
 });
+
+describe('CalendarApp sources: private calendars, feed visibility, duplicates', () => {
+  const feedUrl = 'https://feeds.example.test/school.ics';
+  let saved: Array<Record<string, unknown>>;
+
+  beforeEach(() => {
+    saved = [];
+    server.use(
+      http.get('/api/calendar/settings', () =>
+        HttpResponse.json({
+          status: 'SUCCESS',
+          settings: {
+            ical_urls: [feedUrl],
+            ical_feed_visibility: {},
+            private_calendars: [],
+            priority_wins: false,
+          },
+        })),
+      http.put('/api/calendar/settings', async ({ request }) => {
+        saved.push((await request.json()) as Record<string, unknown>);
+        return HttpResponse.json({ status: 'SUCCESS', settings: saved[saved.length - 1] });
+      }),
+    );
+  });
+
+  it('adds an owner-only private CalDAV connector with its password', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<CalendarApp />);
+
+    await user.click(await screen.findByRole('button', { name: /sources/i }));
+    await user.selectOptions(screen.getByLabelText('Private calendar provider'), 'mailcow');
+    await user.type(screen.getByLabelText('Private calendar host'), 'https://mail.example.test');
+    await user.type(screen.getByLabelText('Private calendar username'), 'someone@example.test');
+    await user.type(screen.getByLabelText('Private calendar password'), 'app-password');
+    await user.click(screen.getByRole('button', { name: /add private calendar/i }));
+
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toEqual({
+      private_calendars: [
+        { kind: 'mailcow', base_url: 'https://mail.example.test', username: 'someone@example.test', read_only: false, password: 'app-password' },
+      ],
+    });
+  });
+
+  it('refuses to add a private connector without host, username and password', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<CalendarApp />);
+
+    await user.click(await screen.findByRole('button', { name: /sources/i }));
+    await user.type(screen.getByLabelText('Private calendar host'), 'https://mail.example.test');
+    await user.click(screen.getByRole('button', { name: /add private calendar/i }));
+
+    await waitFor(() => expect(saved).toHaveLength(0));
+  });
+
+  it('hides an external feed from the household agenda', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<CalendarApp />);
+
+    await user.click(await screen.findByRole('button', { name: /sources/i }));
+    await user.click(await screen.findByLabelText(`Hide ${feedUrl}`));
+
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toEqual({ ical_feed_visibility: { [feedUrl]: false } });
+  });
+
+  it('toggles highest-priority-wins duplicate collapsing', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<CalendarApp />);
+
+    await user.click(await screen.findByRole('button', { name: /sources/i }));
+    await user.click(await screen.findByLabelText('Highest-priority source wins duplicate events'));
+
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toEqual({ priority_wins: true });
+  });
+});

@@ -75,6 +75,8 @@ def test_every_answer_is_in_the_text_or_the_book_list(game_client: TestClient):
         for mode in games.MODES:
             if mode == "scripture_memory":
                 continue  # requires set_id, tested separately
+            if mode == "authored":
+                continue  # requires a verified bank, tested in test_bible_quiz_authoring.py
             for q in games.build(session, mode, "check-1", "kjv"):
                 assert q.answer in q.options or q.answer.lower() in {o.lower() for o in q.options}
                 if q.kind == "fill_blank":

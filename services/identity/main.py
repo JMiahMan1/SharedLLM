@@ -293,6 +293,7 @@ SCHEMA_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("user", "router_cert_sha256", "ALTER TABLE user ADD COLUMN router_cert_sha256 VARCHAR"),
     ("user", "voice_fingerprint", "ALTER TABLE user ADD COLUMN voice_fingerprint VARCHAR"),
     ("user", "preferred_tts_voice", "ALTER TABLE user ADD COLUMN preferred_tts_voice VARCHAR"),
+    ("user", "language", "ALTER TABLE user ADD COLUMN language VARCHAR"),
     ("user", "malwarebazaar_key_enc", "ALTER TABLE user ADD COLUMN malwarebazaar_key_enc VARCHAR"),
     ("user", "google_books_key_enc", "ALTER TABLE user ADD COLUMN google_books_key_enc VARCHAR"),
     ("user", "book_metadata", "ALTER TABLE user ADD COLUMN book_metadata VARCHAR"),
@@ -1637,6 +1638,7 @@ def resolve_identity(req: ResolveRequest, session: Session = Depends(get_session
         skylight_enabled=user.skylight_enabled,
         # None is Jarvis's own voice; the household has none of its own.
         preferred_tts_voice=None if household else (user.preferred_tts_voice or None),
+        language=None if household else (user.language or None),
         persona=None if household else (user.persona or None),
         calendar_settings={} if household else _load_calendar_settings(session, user.username),
         credential_sources=credential_sources,
@@ -1650,10 +1652,148 @@ def _load_calendar_settings(session: Session, username: str) -> dict:
     ).first()
     if row and row.data:
         try:
-            return json.loads(row.data)
+            data = json.loads(row.data)
         except (ValueError, TypeError):
             return {}
+        return _runtime_calendar_settings(data)
     return {}
+
+
+#: Private-calendar connector kinds the execution calendar service understands.
+#: Mirrors CALDAV_PRESETS in services/execution/calendar_connectors.py; kept
+#: here as a plain list so Identity does not import the execution package.
+#: (Outlook/Graph is an optional follow-up provider, not yet a connector kind.)
+CALENDAR_CONNECTOR_KINDS = ("nextcloud", "mailcow", "sogo", "caldav")
+
+
+def _runtime_calendar_settings(data: dict) -> dict:
+    """The stored calendar settings with private-connector passwords decrypted.
+
+    This is the runtime shape handed to the execution service: each
+    ``private_calendars`` entry carries its plaintext ``password`` again (the
+    stored form keeps only the encrypted ``password_enc``). Anything else is
+    passed through untouched.
+    """
+    out = dict(data or {})
+    entries = out.get("private_calendars")
+    if isinstance(entries, list):
+        runtime: list = []
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            rt = {k: v for k, v in entry.items() if k != "password_enc"}
+            password = decrypt(entry.get("password_enc"))
+            if password:
+                rt["password"] = password
+            runtime.append(rt)
+        out["private_calendars"] = runtime
+    return out
+
+
+def _public_calendar_settings(data: dict) -> dict:
+    """The stored calendar settings for the owner's own UI: never a password.
+
+    ``private_calendars`` entries expose ``has_password`` instead of the
+    encrypted blob (and any legacy plaintext ``password`` is stripped), so the
+    settings page can round-trip an entry without re-sending its secret.
+    """
+    out = dict(data or {})
+    entries = out.get("private_calendars")
+    if isinstance(entries, list):
+        public: list = []
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            pub = {k: v for k, v in entry.items() if k not in ("password_enc", "password")}
+            pub["has_password"] = bool(entry.get("password_enc") or entry.get("password"))
+            public.append(pub)
+        out["private_calendars"] = public
+    return out
+
+
+def _seal_private_calendars(value, existing: list) -> list:
+    """Validate incoming ``private_calendars`` and seal passwords for storage.
+
+    Each entry is ``{kind, base_url, username, password?, read_only?, label?}``.
+    The password is encrypted into ``password_enc`` and the plaintext is never
+    stored. An entry that omits ``password`` keeps the stored secret of the
+    existing entry with the same kind/base_url/username; a brand-new entry
+    without a password is refused (fail fast, no silent placeholder).
+    """
+    if not isinstance(value, list):
+        raise HTTPException(
+            status_code=422,
+            detail="private_calendars must be a list of {kind, base_url, username, password, read_only} entries",
+        )
+    existing_by_key = {}
+    for old in existing:
+        if isinstance(old, dict):
+            key = (
+                str(old.get("kind") or "").strip().lower(),
+                str(old.get("base_url") or "").strip().rstrip("/"),
+                str(old.get("username") or "").strip().lower(),
+            )
+            existing_by_key[key] = old
+    out: list = []
+    for idx, entry in enumerate(value):
+        if not isinstance(entry, dict):
+            raise HTTPException(status_code=422, detail=f"private_calendars[{idx}] must be an object")
+        kind = str(entry.get("kind") or "").strip().lower() or "caldav"
+        if kind not in CALENDAR_CONNECTOR_KINDS:
+            raise HTTPException(
+                status_code=422,
+                detail=f"private_calendars[{idx}].kind must be one of {', '.join(CALENDAR_CONNECTOR_KINDS)}",
+            )
+        base_url = str(entry.get("base_url") or "").strip()
+        username = str(entry.get("username") or "").strip()
+        if not (base_url and username):
+            raise HTTPException(
+                status_code=422,
+                detail=f"private_calendars[{idx}] needs base_url and username (the calendar host and account are configured per user, never assumed)",
+            )
+        if not base_url.lower().startswith(("http://", "https://")):
+            raise HTTPException(
+                status_code=422,
+                detail=f"private_calendars[{idx}].base_url must start with http:// or https://",
+            )
+        read_only = entry.get("read_only", False)
+        if not isinstance(read_only, bool):
+            raise HTTPException(status_code=422, detail=f"private_calendars[{idx}].read_only must be true or false")
+        stored: dict = {"kind": kind, "base_url": base_url, "username": username, "read_only": read_only}
+        label = str(entry.get("label") or "").strip()
+        if label:
+            stored["label"] = label[:80]
+        password = entry.get("password")
+        if isinstance(password, str) and password.strip():
+            stored["password_enc"] = encrypt(password.strip())
+        else:
+            # Round-trip from the settings page: an entry that omits its
+            # password keeps the secret already stored for that account.
+            key = (kind, base_url.rstrip("/"), username.lower())
+            old = existing_by_key.get(key) or {}
+            plaintext = decrypt(old.get("password_enc")) if old.get("password_enc") else (
+                str(old["password"]) if old.get("password") else None
+            )
+            if not plaintext:
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"private_calendars[{idx}] needs a password (none stored for that account)",
+                )
+            stored["password_enc"] = encrypt(plaintext)
+        out.append(stored)
+    return out
+
+
+def _validate_ical_feed_visibility(value) -> dict:
+    """Per-feed visibility map: feed URL (or index as a string) -> bool."""
+    if not isinstance(value, dict):
+        raise HTTPException(status_code=422, detail="ical_feed_visibility must be an object mapping feed URL to true/false")
+    out: dict = {}
+    for key, val in value.items():
+        if not isinstance(val, bool):
+            raise HTTPException(status_code=422, detail=f"ical_feed_visibility[{key!r}] must be true or false")
+        out[str(key)] = val
+    return out
 
 
 def normalize_abs_url(value: str | None) -> str | None:
@@ -7337,12 +7477,16 @@ def get_calendar_settings(
     session: Session = Depends(get_session),
     user: User = Depends(require_api_key),
 ):
-    """Get the current user's calendar integration preferences."""
+    """Get the current user's calendar integration preferences.
+
+    Private-calendar entries never carry their password (encrypted or plain);
+    they expose ``has_password`` so the settings page can round-trip them.
+    """
     row = session.exec(
         select(UserCalendarSetting).where(UserCalendarSetting.username == user.username)
     ).first()
     data = json.loads(row.data) if row and row.data else {}
-    return {"status": "SUCCESS", "settings": data}
+    return {"status": "SUCCESS", "settings": _public_calendar_settings(data)}
 
 
 @app.put("/api/calendar/settings")
@@ -7354,12 +7498,17 @@ def update_calendar_settings(
     """Update the current user's calendar integration preferences.
 
     Accepted keys: default (integration name), disabled (list[str]),
-    priority (dict[name->int]), ical_urls (list[str]), people (list of
+    priority (dict[name->int]), priority_wins (bool: when collapsing
+    cross-source duplicates, the highest-priority source wins), ical_urls
+    (list[str]), ical_feed_visibility (dict: feed URL/index -> bool, external
+    feeds hidden from the household when false), people (list of
     calendar-owner person records: {id, name, color, accounts}),
-    reminder_minutes (int, minutes before an event its phone reminder goes
-    out; 0 = off, unset = 30) and timezone (IANA name the reminders use;
-    unset = the household's). Unknown keys are ignored; missing keys are
-    preserved.
+    private_calendars (list of owner-only CalDAV connector entries
+    {kind, base_url, username, password?, read_only?, label?}; passwords are
+    encrypted at rest and never returned), reminder_minutes (int, minutes
+    before an event its phone reminder goes out; 0 = off, unset = 30) and
+    timezone (IANA name the reminders use; unset = the household's).
+    Unknown keys are ignored; missing keys are preserved.
     """
     row = session.exec(
         select(UserCalendarSetting).where(UserCalendarSetting.username == user.username)
@@ -7369,7 +7518,11 @@ def update_calendar_settings(
         session.add(row)
 
     data = json.loads(row.data) if (row and row.data) else {}
-    allowed = {"default", "disabled", "priority", "ical_urls", "people", "reminder_minutes", "timezone"}
+    allowed = {
+        "default", "disabled", "priority", "priority_wins", "ical_urls",
+        "ical_feed_visibility", "people", "private_calendars",
+        "reminder_minutes", "timezone",
+    }
     if "reminder_minutes" in (body or {}):
         minutes = body["reminder_minutes"]
         if isinstance(minutes, bool) or not isinstance(minutes, int) or not 0 <= minutes <= 1440:
@@ -7379,13 +7532,20 @@ def update_calendar_settings(
             ZoneInfo(str(body["timezone"]))
         except (ZoneInfoNotFoundError, ValueError):
             raise HTTPException(status_code=422, detail=f"Unknown timezone: {body['timezone']}") from None
+    if "priority_wins" in (body or {}) and not isinstance(body["priority_wins"], bool):
+        raise HTTPException(status_code=422, detail="priority_wins must be true or false")
+    if "ical_feed_visibility" in (body or {}):
+        data["ical_feed_visibility"] = _validate_ical_feed_visibility(body["ical_feed_visibility"])
+    if "private_calendars" in (body or {}):
+        existing = data.get("private_calendars") if isinstance(data.get("private_calendars"), list) else []
+        data["private_calendars"] = _seal_private_calendars(body["private_calendars"], existing)
     for key, value in (body or {}).items():
-        if key in allowed:
+        if key in allowed and key not in ("ical_feed_visibility", "private_calendars"):
             data[key] = value
     row.data = json.dumps(data)
     session.add(row)
     session.commit()
-    return {"status": "SUCCESS", "settings": data}
+    return {"status": "SUCCESS", "settings": _public_calendar_settings(data)}
 
 
 # Where each user left off in a workspace (private, per user + workspace)
@@ -8344,6 +8504,12 @@ def _clean_screen_rules(body: dict) -> dict:
                 if not isinstance(wf[key], bool):
                     raise HTTPException(status_code=422, detail=f"web_filter.{key} must be true or false")
                 clean[key] = wf[key]
+        # P4: Web filter mode for Windows Guard (off/report/enforce)
+        if wf.get("mode") is not None:
+            mode = wf["mode"]
+            if not isinstance(mode, str) or mode not in ("off", "report", "enforce"):
+                raise HTTPException(status_code=422, detail="web_filter.mode must be off, report, or enforce")
+            clean["mode"] = mode
         for key in ("block", "allow"):
             if wf.get(key) is not None:
                 domains = wf[key]

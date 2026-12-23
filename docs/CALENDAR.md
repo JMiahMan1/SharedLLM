@@ -5,13 +5,17 @@ subscriptions. Route `/calendar` (`services/ui/src/pages/Calendar.tsx` →
 `components/calendar/CalendarApp.tsx`); the dashboard `UpcomingEventsWidget`
 reads the same endpoint.
 
-## Jarvis OS calendar model and access policy (Track A, planned)
+## Jarvis OS calendar model and access policy (Track A)
 
 Jarvis OS treats calendars as a mix of shared family views and owner-only
-private calendars, enforced server-side and mapped to Identity users. This
-model is the target contract for Daily Brief and calendar work; the current
-code below implements reads/writes across Nextcloud, Skylight, and iCal but
-does not yet enforce all of these permissions or dedupe across feeds.
+private calendars, enforced server-side and mapped to Identity users. This is
+the contract for Daily Brief and calendar work. It is implemented: capability
+metadata and write enforcement live in
+`services/execution/handlers/calendar.py`, private calendars in
+`services/execution/calendar_connectors.py`, and the per-user configuration
+(including encrypted private-connector credentials) in Identity's
+`UserCalendarSetting`. Outlook/Graph remains an optional follow-up provider
+next to the CalDAV presets.
 
 ### Sources and aggregation
 
@@ -92,11 +96,23 @@ capability metadata as every other source.
 
 Private calendars are backed by a CalDAV connector abstraction
 (`services/execution/calendar_connectors.py`) with runtime-derived presets for
-Nextcloud CalDAV and MailCow/SOGo CalDAV (Outlook/Graph optional). A connector
-is scoped to one Identity owner -- credentials and host come from per-user
-settings (Identity encrypted credential fields / secret store), never hardcoded
-here -- and every read/write is owner-only. Supported operations: calendar
-list/sync/read and writes where the provider supports them.
+Nextcloud CalDAV and MailCow/SOGo CalDAV (Outlook/Graph optional follow-up). A
+connector is scoped to one Identity owner -- credentials and host come from
+per-user settings, never hardcoded here -- and every read/write is owner-only.
+Supported operations: calendar list/sync/read and writes where the provider
+supports them.
+
+The configuration lives in Identity's per-user `UserCalendarSetting` under
+`private_calendars`: a list of `{kind, base_url, username, password,
+read_only?, label?}` entries (`kind` is `nextcloud`, `mailcow`, `sogo` or
+generic `caldav`; unknown kinds are refused). Passwords are encrypted at rest
+(`password_enc`, Fernet) and never leave Identity: `GET /api/calendar/settings`
+returns `has_password` instead of the secret, an update that omits a password
+keeps the stored one for the same kind/host/account, and only the runtime
+settings handed to execution carry the decrypted password. The calendar page's
+Sources panel manages these entries (add/remove, read-only flag), the
+per-feed visibility of iCal subscriptions (`ical_feed_visibility`), and the
+duplicate-collapsing switch (`priority_wins`).
 
 #### Multi-source aggregation and dedupe
 
@@ -118,7 +134,7 @@ calendar only in the owner's private scope.
 |---|---|
 | Events | `GET/POST/PUT/DELETE /api/communication/calendar/events` (gateway) → `POST /execute/calendar` |
 | Handler | `services/execution/handlers/calendar.py` |
-| Settings (default, disabled sources, iCal URLs, people) | `GET/PUT /api/calendar/settings` → identity |
+| Settings (default, disabled sources, iCal URLs + per-feed visibility, people, priority/priority_wins, private CalDAV connectors) | `GET/PUT /api/calendar/settings` → identity |
 
 ## Reading
 
@@ -155,9 +171,12 @@ forecast look as before. See docs/WEATHER.md, Calendar.
   not sent (re-saving it turned all-day events into midnight appointments).
   A repeating Nextcloud event is edited or deleted as a whole series, and the
   dialog says so. iCal events open read-only.
-- Sources: enable/disable, add or remove iCal feeds, map calendar accounts to
-  people (colours and names), and phone reminders (off or 10 to 120 minutes
-  before; saving also records this device's time zone).
+- Sources: enable/disable, add or remove iCal feeds (each feed can be hidden
+  from the household agenda individually), map calendar accounts to people
+  (colours and names), choose whether the highest-priority source wins
+  duplicate events, manage owner-only private CalDAV connectors (host,
+  username, encrypted password, read-only), and phone reminders (off or 10 to
+  120 minutes before; saving also records this device's time zone).
 
 ## Background
 
@@ -189,10 +208,19 @@ reminder from repeating across rounds and restarts.
 - `services/execution/tests/test_calendar_handlers.py`,
   `test_calendar_window_and_uid.py`: merge, failures, noise calendars,
   window, recurrence, EXDATE, local time, edit/delete by UID, read-only iCal
+- `services/execution/tests/test_calendar_access.py`: the access model
+  (family/member/external/private), capability metadata, write enforcement,
+  dynamic member mapping, connector behavior, dedupe/priority, shared-scope
+  exclusion of private calendars (Daily Brief/widget)
 - `services/execution/tests/test_calendar_reminders.py`: lead, off, all-day
   mornings, per-person zone
 - `services/identity/tests/test_calendar_reminder_settings.py`: the reminder
   keys are stored and validated
-- `services/gateway/tests/test_calendar_proxy.py`: window forwarding
+- `services/identity/tests/test_calendar_private_settings.py`: private
+  connectors are stored encrypted and never returned, round-trip keeps the
+  secret, runtime load decrypts, nonsense is refused
+- `services/gateway/tests/test_calendar_proxy.py`: window and scope
+  forwarding
 - `services/ui/src/components/calendar/CalendarApp.test.tsx`: range per
-  view, edit by id, read-only events, reminder setting
+  view, edit by id, read-only events, reminder setting, private-calendar
+  management, feed visibility, duplicate collapsing

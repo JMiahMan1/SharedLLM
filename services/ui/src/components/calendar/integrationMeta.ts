@@ -1,4 +1,4 @@
-export type IntegrationType = 'nextcloud' | 'skylight' | 'ical';
+export type IntegrationType = 'nextcloud' | 'skylight' | 'ical' | 'private_calendars';
 
 interface IntegrationMeta {
   label: string;
@@ -22,6 +22,11 @@ export const INTEGRATION_META: Record<IntegrationType, IntegrationMeta> = {
     label: 'iCal',
     color: '#caa15a',
     chip: 'border-amber-400/40 bg-amber-100 text-amber-700',
+  },
+  private_calendars: {
+    label: 'Private',
+    color: '#7c8a99',
+    chip: 'border-stone-400/40 bg-stone-200 text-stone-700',
   },
 };
 

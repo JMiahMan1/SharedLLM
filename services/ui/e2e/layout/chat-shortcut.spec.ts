@@ -165,11 +165,45 @@ test.describe('chat home-screen shortcuts on every form factor', () => {
   test('a legacy beloved link on /family redirects to the standalone Beloved app', async ({ page }) => {
     await nativeStandIn(page);
     const run = await open(page, true, true);
-    // An old Beloved shortcut/notice opened /family?beloved=notes (and sometimes
-    // also carried chat/private params). Family Chat must redirect to /beloved.
     await page.goto(`/family?chat=${PRIVATE}&beloved=notes&private=1`);
     await expect(page).toHaveURL(/\/beloved\?section=notes/);
+    done(run);
+  });
+
+  test("in the app: a legacy private-chat link in /family redirects to Beloved's lock screen", async ({ page }) => {
+    await nativeStandIn(page);
+    const PASSWORD = 'a long shared sentence';
+    // A beloved private chat exists so /beloved can show its lock screen.
+    const secrets = await newChatSecrets(PASSWORD);
+    const run = await open(page, true, true);
+    const chat = { token: PRIVATE, members: ['parent', 'robin'], partner: 'robin', partner_name: 'Robin', created_by: 'robin',
+      created_at: SEC - 86400, version: 2, kdf: secrets.kdf, wrapped_key: secrets.wrapped_key, verifier: secrets.verifier, beloved: true };
+    await page.route('**/api/private-chat/status', async (route: Route) => {
+      return route.fulfill({ json: { eligible: true, reason: null, min_iterations: 600000, partners: [{ username: 'robin', display_name: 'Robin' }], chats: [chat] } });
+    });
+    await page.route(new RegExp(`/api/private-chat/chats/${PRIVATE}(?:/|$|\\?)`), async (route: Route) => {
+      const req = route.request();
+      const p = new URL(req.url()).pathname;
+      if (p === `/api/private-chat/chats/${PRIVATE}` && req.method() === 'GET') return route.fulfill({ json: chat });
+      if (p.endsWith('/seen')) return route.fulfill({ json: { shared: false, notified: false } });
+      if (p.endsWith('/activity')) return route.fulfill({ json: { me: 'parent', activity: [] } });
+      if (p.endsWith('/prefs')) return route.fulfill({ json: { share_activity: true, encouragements: true, encourage_hour: 19, devotion_reminders: true, devotion_hour: 8, feature_reminders: true, cycle_support: false } });
+      if (p.endsWith('/cycle-support')) return route.fulfill({ json: { available: false } });
+      if (p.endsWith('/study-sources')) return route.fulfill({ json: { enabled: false, books: [], chapter_index: 0, updated_at: SEC } });
+      if (p.endsWith('/calibre-books')) return route.fulfill({ json: { available: false, books: [], reason: 'Calibre is not available right now.' } });
+      if (p.endsWith('/study/today')) return route.fulfill({ json: { study: null, enabled: false, books_count: 0 } });
+      if (req.method() === 'GET') return route.fulfill({ json: { me: 'parent', records: [], children: [], couple: [
+        { username: 'parent', display_name: 'Parent', avatar: null, family_role: 'father', me: true },
+        { username: 'robin', display_name: 'Robin', avatar: null, family_role: 'mother', me: false },
+      ] } });
+      return route.fulfill({ json: {} });
+    });
+    // A legacy private-chat link opened inside /family must redirect to Beloved,
+    // never rendering the private chat inside Family Chat.
+    await page.goto(`/family?chat=${PRIVATE}&private=1`);
+    await expect(page).toHaveURL(/\/beloved\?section=chat/);
     await expect(page.getByTestId('private-lock')).toBeVisible();
+    await expect(page.getByTestId('private-feed')).toHaveCount(0);
     done(run);
   });
 

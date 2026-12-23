@@ -1282,6 +1282,38 @@ class RavenWorker:
                         display_raw = str(msg.get("actor_display_name") or "").strip()
                         speaker_name = actor_raw or display_raw
                         speaker_creds = await _resolve_talk_speaker_creds(actor_raw, display_raw, creds)
+
+                        # Fast path: built-in chat commands (no LLM). "@Jarvis steps"
+                        # reports health steps from geo for the caller/target.
+                        try:
+                            from services.execution.handlers.talk import _assistant_post, handle_steps_command
+                            steps_reply = await handle_steps_command(
+                                query, actor_user_id=str(speaker_creds.get("user") or "")
+                            )
+                        except Exception as _steps_err:
+                            log.warning(f"[TalkMonitor] steps command failed: {_steps_err}")
+                            steps_reply = None
+                        if steps_reply is not None:
+                            claimed = await r.set(
+                                JARVIS_TALK_CLAIM_KEY.format(token=token, message_id=msg_id),
+                                "1",
+                                ex=86400,
+                                nx=True,
+                            )
+                            if claimed:
+                                await client.post(
+                                    url,
+                                    json={
+                                        "user_context": creds,
+                                        "action": "send",
+                                        "token": token,
+                                        "message": _assistant_post(steps_reply),
+                                        "reply_to": int(msg_id),
+                                    },
+                                    headers={"X-Internal-Secret": INTERNAL_SECRET},
+                                )
+                            continue
+
                         log.info(
                             f"[TalkMonitor] Detected @jarvis mention in room {token} from "
                             f"{speaker_creds.get('user')} (admin={speaker_creds.get('is_admin')}): {query}"

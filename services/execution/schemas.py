@@ -734,6 +734,9 @@ class TimerRequest(BaseRequest):
     # add: this alarm's snooze override in minutes (1-120). When unset, snoozing uses the user's
     # default_snooze_minutes from their Identity alarm settings (Identity /api/alarm/settings).
     snooze_minutes: int | None = None
+    # stop/snooze: the occurrence (expires_at ISO-8601 UTC) of the ring to stop/snooze.
+    # Required for recurring alarms so the next occurrence still fires.
+    occurrence: str | None = None
 
 
 class TalkFileRequest(BaseModel):
@@ -774,7 +777,7 @@ class TalkRequest(BaseRequest):
     card_stars: int | None = None
     card_stats: list[dict] | None = Field(None, description="[{label, value}] tiles on the card")
     game_command: str | None = Field(None, description="start | answer | flip | stop | peek")
-    game_kind: str | None = Field(None, description="trivia | memory | bible | draw")
+    game_kind: str | None = Field(None, description="trivia | memory | bible | draw | story")
     game_words: str | None = None
     participants: list[str] | None = Field(None, description="create_group: Nextcloud user ids to invite")
     attendee_id: int | None = Field(None, description="remove_participant: the attendee to remove")

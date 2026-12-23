@@ -91,3 +91,65 @@ export interface BelovedStudyQueued {
   day: string;
   message: string;
 }
+
+/** Milestone types matching the server (services/gateway/beloved_studies.py _MILESTONE_TYPES). */
+export type MilestoneType =
+  | 'anniversary'
+  | 'engagement'
+  | 'first_date'
+  | 'first_kiss'
+  | 'wedding'
+  | 'birth'
+  | 'adoption'
+  | 'baptism'
+  | 'dedication'
+  | 'home_purchase'
+  | 'move'
+  | 'job_change'
+  | 'graduation'
+  | 'recovery'
+  | 'other';
+
+/** One anniversary/special-day milestone from the server-side timeline. */
+export interface BelovedMilestone {
+  id: string;
+  title: string;
+  date: string; // YYYY-MM-DD
+  type: MilestoneType;
+  years?: number | null;
+  description?: string;
+  created_at: number;
+  celebrated: boolean;
+  /** Added by the GET /milestones endpoint: whether the milestone date has passed. */
+  is_past?: boolean;
+  /** Added by the GET /milestones endpoint: whether the milestone is today. */
+  is_today?: boolean;
+  /** Added by the GET /milestones endpoint: days until the milestone (negative if past). */
+  days_until?: number;
+}
+
+/** Response from GET /milestones. */
+export interface BelovedMilestonesResponse {
+  me: string;
+  milestones: BelovedMilestone[];
+  updated_at: number;
+}
+
+/** Request body for POST /milestones. */
+export interface BelovedMilestoneCreate {
+  title: string;
+  date: string; // YYYY-MM-DD
+  type?: MilestoneType;
+  years?: number | null;
+  description?: string;
+}
+
+/** Request body for PUT /milestones/{id}. */
+export interface BelovedMilestoneUpdate {
+  title?: string;
+  date?: string;
+  type?: MilestoneType;
+  years?: number | null;
+  description?: string;
+  celebrated?: boolean;
+}

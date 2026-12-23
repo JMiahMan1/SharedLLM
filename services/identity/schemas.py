@@ -110,6 +110,7 @@ class ResolvedCredentials(BaseModel):
     skylight_pass: str | None = None
     skylight_enabled: bool = True
     preferred_tts_voice: str | None = None
+    language: str | None = None
     persona: str | None = None
     calendar_settings: dict = {}  # per-user calendar integration prefs (default/disabled/priority/ical_urls)
     # Where each shared-able service's credentials came from:
@@ -185,6 +186,7 @@ class UserCreate(BaseModel):
     skylight_pass: str | None = None
     skylight_enabled: bool = True
     preferred_tts_voice: str | None = None
+    language: str | None = None
     calendar_settings: dict = {}  # per-user calendar integration prefs (default/disabled/priority/ical_urls)
 
 
@@ -239,6 +241,7 @@ class UserUpdate(BaseModel):
     #: The family chat conversation to open on launch (clear with clear_fields).
     chat_default_token: str | None = None
     preferred_tts_voice: str | None = None
+    language: str | None = None
     #: The member's own mobile number; a parent's is what their locked child
     #: may still call. Normalised on save, refused when it is not a number.
     phone_number: str | None = None
@@ -425,6 +428,7 @@ class UserRead(BaseModel):
     book_metadata_status: dict | None = None
     voice_fingerprint: str | None = None
     preferred_tts_voice: str | None = None
+    language: str | None = None
     phone_number: str | None = None
     calendar_settings: dict = {}  # per-user calendar integration prefs (default/disabled/priority/ical_urls)
     api_key: str | None = None
