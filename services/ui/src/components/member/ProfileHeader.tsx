@@ -88,11 +88,6 @@ export default function ProfileHeader({ child }: { child: FamilyRecord }) {
           ? `Last on the ${device} ${relativeTime(today.last_use)}`
           : `No ${device} use reported today.`;
 
-  // Can the viewer manage this child's reading level / persona?
-  // The server's can_manage flag (from screen time) is used as a proxy for
-  // parent-of-minor access. A minor's parents are the only ones who can manage.
-  const canManage = Boolean(status?.can_manage);
-
   return (
     <header className="glass-panel space-y-3 rounded-2xl border border-white/10 p-3.5 sm:p-5 [@media(max-height:760px)]:space-y-2.5 [@media(max-height:760px)]:p-3" data-testid="member-header">
       <div className="flex items-center gap-3">
@@ -134,7 +129,7 @@ export default function ProfileHeader({ child }: { child: FamilyRecord }) {
         </div>
       </dl>
 
-      {canManage && status && (
+      {status?.can_manage && (
         <div className="space-y-2">
           <div className="grid grid-cols-4 gap-1.5 sm:flex sm:flex-wrap sm:gap-2" role="group" aria-label={`Quick actions for ${name}`}>
             <button

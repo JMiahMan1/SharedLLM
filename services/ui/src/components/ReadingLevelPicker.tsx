@@ -25,12 +25,10 @@ export default function ReadingLevelPicker({
 }) {
   const queryClient = useQueryClient();
   const [busy, setBusy] = useState(false);
-  // When targetUser is given (parent viewing child), use ONLY the target's value.
-  // Do not fall back to the parent's level.
+  // When targetUser is given (parent viewing the child), use ONLY the target's data.
   const current = targetUser ? targetUser.reading_level ?? null : user.reading_level ?? null;
-  const getFullName = (u: UserProfile | FamilyRecord | undefined): string | undefined => u && 'full_name' in u ? u.full_name : undefined;
-  const displayName = targetUser?.display_name ?? getFullName(targetUser) ?? targetUser?.username ?? user.display_name ?? getFullName(user) ?? user.username;
-  const targetUsername = targetUser?.username || user.username;
+  const displayName = (targetUser ?? user).display_name ?? (targetUser ?? user).username;
+  const targetUsername = (targetUser ?? user).username;
   const isMinor = targetUser?.is_minor ?? user.is_minor;
   const canChange = !isMinor || isParentView;
 
