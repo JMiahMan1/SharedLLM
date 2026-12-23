@@ -22,6 +22,7 @@ import base64
 import binascii
 import json
 import logging
+import math
 import os
 import re
 from collections.abc import Iterator
@@ -41,7 +42,7 @@ from services.common import weather_client as weather
 from services.common.secrets import secret_matches
 from services.common.sqlite import add_missing_columns, apply_sqlite_pragmas
 from services.config import INTERNAL_SECRET
-from services.garden import clock, flavor_health, household, plant_seed, seed_price_checks, seed_retailer, seed_reviews, weather_care
+from services.garden import clock, flavor_health, herbal_guide, household, plant_seed, seed_price_checks, seed_retailer, seed_reviews, weather_care
 from services.garden import homehub_hardware as hardware
 from services.garden import hub_rooms as rooms_hub
 from services.garden import preservation as pantry
@@ -3683,6 +3684,315 @@ def delete_pantry_batch(
     session.commit()
     return JSONResponse(status_code=204, content=None)
 
+
+# --------------------------------------------------------------------------- Herbal Batches
+
+
+@app.get("/herbal-batches")
+def list_herbal_batches(
+    request: Request,
+    herb_key: str | None = Query(None, description="Filter by herb key"),
+    include_empty: bool = Query(False, description="Include batches with nothing left"),
+    session: Session = Depends(get_session),
+):
+    """List stored herbal preparation batches."""
+    _user(request)
+
+    statement = select(herbal_guide.HerbalBatch)
+    if herb_key:
+        statement = statement.where(herbal_guide.HerbalBatch.herb_key == herb_key)
+    if not include_empty:
+        statement = statement.where(herbal_guide.HerbalBatch.qty_remaining > 0)
+    batches = session.exec(statement).all()
+    return [herbal_guide.HerbalBatchOut.model_validate(b).model_dump() for b in batches]
+
+
+VALID_HERBAL_METHODS = frozenset({"tea", "tincture", "syrup", "infused_oil", "salve", "oxymel", "glycerite", "dried"})
+
+MAX_QTY = 1_000_000.0
+
+
+def _validate_herbal_batch_in(body: herbal_guide.HerbalBatchIn, is_patch: bool = False) -> None:
+    """Validate herbal batch input, raising HTTPException(400) with a clear message."""
+    if not is_patch:
+        if not body.label or not body.label.strip():
+            raise HTTPException(status_code=400, detail="Label is required")
+        if not body.unit or not body.unit.strip():
+            raise HTTPException(status_code=400, detail="Unit is required")
+        if body.method not in VALID_HERBAL_METHODS:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Invalid method '{body.method}'. Must be one of: {', '.join(sorted(VALID_HERBAL_METHODS))}",
+            )
+    else:
+        # For PATCH, only validate fields that were explicitly provided in the request
+        provided = body.model_fields_set
+
+        if "method" in provided:
+            if body.method is None:
+                raise HTTPException(status_code=400, detail="method is required and cannot be null")
+            if body.method not in VALID_HERBAL_METHODS:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Invalid method '{body.method}'. Must be one of: {', '.join(sorted(VALID_HERBAL_METHODS))}",
+                )
+
+        # For PATCH, reject explicit null for required fields (NOT NULL columns)
+        # These fields cannot be cleared to None when explicitly provided
+        required_patch_fields = {
+            "label": body.label,
+            "method": body.method,
+            "batch_date": body.batch_date,
+            "qty_initial": body.qty_initial,
+            "unit": body.unit,
+        }
+        for field_name, value in required_patch_fields.items():
+            if field_name in provided and value is None:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"{field_name} is required and cannot be null",
+                )
+        # Also reject blank strings for required string fields when explicitly provided
+        if "label" in provided and body.label is not None and not body.label.strip():
+            raise HTTPException(status_code=400, detail="Label cannot be blank")
+        if "unit" in provided and body.unit is not None and not body.unit.strip():
+            raise HTTPException(status_code=400, detail="Unit cannot be blank")
+        if "batch_date" in provided and body.batch_date is not None and not body.batch_date.strip():
+            raise HTTPException(status_code=400, detail="Batch date cannot be blank")
+        if "herb_key" in provided and body.herb_key is not None and not body.herb_key.strip():
+            raise HTTPException(status_code=400, detail="Herb key cannot be blank")
+
+    # Validate quantities
+    for field_name, value in [
+        ("qty_initial", body.qty_initial),
+        ("qty_remaining", body.qty_remaining),
+    ]:
+        if value is None:
+            continue
+        if not isinstance(value, (int, float)):
+            raise HTTPException(status_code=400, detail=f"{field_name} must be a number")
+        if math.isnan(value) or math.isinf(value):
+            raise HTTPException(status_code=400, detail=f"{field_name} must be a finite number")
+        if value < 0:
+            raise HTTPException(status_code=400, detail=f"{field_name} must be non-negative")
+        if value > MAX_QTY:
+            raise HTTPException(status_code=400, detail=f"{field_name} exceeds maximum allowed ({MAX_QTY})")
+
+    # For create, qty_initial must be positive
+    if not is_patch and body.qty_initial <= 0:
+        raise HTTPException(status_code=400, detail="qty_initial must be positive")
+
+    # Validate string lengths (beyond model max_length for clearer messages)
+    if body.label is not None and len(body.label) > 120:
+        raise HTTPException(status_code=400, detail="Label must be at most 120 characters")
+    if body.unit is not None and len(body.unit) > 32:
+        raise HTTPException(status_code=400, detail="Unit must be at most 32 characters")
+    if body.storage_location is not None and len(body.storage_location) > 120:
+        raise HTTPException(status_code=400, detail="Storage location must be at most 120 characters")
+    if body.notes is not None and len(body.notes) > 1000:
+        raise HTTPException(status_code=400, detail="Notes must be at most 1000 characters")
+    if body.herb_key is not None and len(body.herb_key) > 120:
+        raise HTTPException(status_code=400, detail="Herb key must be at most 120 characters")
+
+
+@app.post("/herbal-batches", status_code=201)
+def create_herbal_batch(
+    body: herbal_guide.HerbalBatchIn,
+    request: Request,
+    session: Session = Depends(get_session),
+):
+    """Log a herbal preparation batch (adults and admins)."""
+    _user(request)
+    _require_admin_or_adult(request)
+
+    _validate_herbal_batch_in(body, is_patch=False)
+
+    batch_date = body.batch_date or _today_iso()
+    _validate_iso_date("batch_date", batch_date)
+    use_by = body.use_by_date
+    if use_by:
+        _validate_iso_date("use_by_date", use_by)
+    qty_remaining = body.qty_initial if body.qty_remaining is None else body.qty_remaining
+    row = herbal_guide.HerbalBatch(
+        herb_key=body.herb_key or "",
+        label=body.label.strip(),
+        method=body.method,
+        batch_date=batch_date,
+        qty_initial=body.qty_initial,
+        qty_remaining=qty_remaining,
+        unit=body.unit.strip(),
+        storage_location=body.storage_location.strip() if body.storage_location else None,
+        use_by_date=use_by,
+        notes=body.notes.strip() if body.notes else None,
+    )
+    session.add(row)
+    session.commit()
+    session.refresh(row)
+    return herbal_guide.HerbalBatchOut.model_validate(row).model_dump()
+
+
+@app.patch("/herbal-batches/{batch_id}")
+def patch_herbal_batch(
+    batch_id: str,
+    body: herbal_guide.HerbalBatchPatch,
+    request: Request,
+    session: Session = Depends(get_session),
+):
+    """Edit a herbal batch (adults and admins)."""
+    _user(request)
+    _require_admin_or_adult(request)
+
+    _validate_herbal_batch_in(body, is_patch=True)
+
+    row = session.get(herbal_guide.HerbalBatch, batch_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Herbal batch not found")
+    fields = body.model_dump(exclude_unset=True)
+    if fields.get("batch_date"):
+        _validate_iso_date("batch_date", fields["batch_date"])
+    if fields.get("use_by_date"):
+        _validate_iso_date("use_by_date", fields["use_by_date"])
+    for key, value in fields.items():
+        if key == "qty_remaining" and value is None:
+            continue
+        if isinstance(value, str):
+            stripped = value.strip()
+            # Only nullable fields can be cleared to None; required fields were validated as non-blank
+            if stripped == "":
+                # Nullable fields: storage_location, use_by_date, notes
+                if key in ("storage_location", "use_by_date", "notes"):
+                    value = None
+                else:
+                    # Required field - validation already caught this, but keep existing value as safety
+                    continue
+            else:
+                value = stripped
+        setattr(row, key, value)
+    if row.qty_remaining > row.qty_initial:
+        row.qty_initial = row.qty_remaining
+    row.updated_at = utcnow()
+    session.commit()
+    session.refresh(row)
+    return herbal_guide.HerbalBatchOut.model_validate(row).model_dump()
+
+
+@app.post("/herbal-batches/{batch_id}/use")
+def use_herbal_batch(
+    batch_id: str,
+    request: Request,
+    body: herbal_guide.HerbalBatchUseIn | None = None,
+    session: Session = Depends(get_session),
+):
+    """Use some of a herbal batch (every family role, children included)."""
+    _user(request)
+
+    row = session.get(herbal_guide.HerbalBatch, batch_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Herbal batch not found")
+    used = body.qty_used if body is not None else 1.0
+    if not isinstance(used, (int, float)) or math.isnan(used) or math.isinf(used):
+        raise HTTPException(status_code=400, detail="qty_used must be a finite number")
+    if used < 0:
+        raise HTTPException(status_code=400, detail="qty_used must be non-negative")
+    if used > MAX_QTY:
+        raise HTTPException(status_code=400, detail=f"qty_used exceeds maximum allowed ({MAX_QTY})")
+    if used == 0:
+        # Allow but don't change anything
+        data = herbal_guide.HerbalBatchOut.model_validate(row).model_dump()
+        data["used_by"] = _user(request)
+        data["qty_used"] = 0
+        return data
+    row.qty_remaining = max(0.0, round(row.qty_remaining - used, 3))
+    row.updated_at = utcnow()
+    session.commit()
+    session.refresh(row)
+    data = herbal_guide.HerbalBatchOut.model_validate(row).model_dump()
+    data["used_by"] = _user(request)
+    data["qty_used"] = used
+    return data
+
+
+@app.delete("/herbal-batches/{batch_id}", status_code=204)
+def delete_herbal_batch(
+    batch_id: str,
+    request: Request,
+    session: Session = Depends(get_session),
+):
+    """Delete a herbal batch (adults and admins)."""
+    _user(request)
+    _require_admin_or_adult(request)
+
+    row = session.get(herbal_guide.HerbalBatch, batch_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Herbal batch not found")
+    session.delete(row)
+    session.commit()
+    return JSONResponse(status_code=204, content=None)
+
+
+# --------------------------------------------------------------------------- Herbal Guide (catalog, harvest windows, remedy suggestions)
+
+
+@app.get("/herbal/catalog")
+def herbal_catalog(
+    request: Request,
+):
+    """Full herbal remedy catalog."""
+    _user(request)
+    return herbal_guide.catalog()
+
+
+@app.get("/herbal/herbs/{key}")
+def herbal_herb_get(
+    key: str,
+    request: Request,
+):
+    """One herb's entry from the catalog."""
+    _user(request)
+    herb = herbal_guide.herb_info(key)
+    if herb is None:
+        raise HTTPException(status_code=404, detail="Herb not found")
+    return herb
+
+
+@app.get("/herbal/harvest-windows")
+def herbal_harvest_windows(
+    request: Request,
+    herb_keys: list[str] = Query(None, description="Specific herb keys; omit for all"),
+):
+    """Harvest-window status for one or more herbs."""
+    _user(request)
+    return herbal_guide.harvest_windows_for_herbs(herb_keys)
+
+
+@app.get("/herbal/seed-suggestions")
+def herbal_seed_suggestions(
+    request: Request,
+):
+    """Herb seed suggestions from the catalog."""
+    _user(request)
+    return herbal_guide.seed_suggestions()
+
+
+@app.get("/herbal/preparation-methods")
+def herbal_preparation_methods(
+    request: Request,
+):
+    """Preparation method descriptions from the catalog."""
+    _user(request)
+    return herbal_guide.preparation_methods()
+
+
+@app.get("/herbal/remedies/suggest")
+def herbal_remedies_suggest(
+    request: Request,
+    max_results: int = Query(10, ge=1, le=50),
+    include_stored: bool = Query(True),
+    session: Session = Depends(get_session),
+):
+    """Suggest remedies the household can make with what they have."""
+    _user(request)
+    return herbal_guide.suggest_remedies(session, max_results=max_results, include_stored=include_stored)
 
 
 # --------------------------------------------------------------------------- Phase 7: photos, journal & name resolution
