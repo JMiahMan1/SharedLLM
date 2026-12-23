@@ -10,6 +10,23 @@ const LUMA_R = 0.2126;
 const LUMA_G = 0.7152;
 const LUMA_B = 0.0722;
 
+/** An RGBA plane of floats in 0..1, four values per pixel. */
+export interface RgbaPlane {
+  width: number;
+  height: number;
+  data: Float32Array;
+}
+
+/** Luma of an RGBA plane as a grayscale plane, for flow estimation. */
+export function rgbaToGray(p: RgbaPlane): ImageDataGray {
+  const data = new Float32Array(p.width * p.height);
+  for (let i = 0; i < data.length; i++) {
+    const o = i * 4;
+    data[i] = LUMA_R * p.data[o] + LUMA_G * p.data[o + 1] + LUMA_B * p.data[o + 2];
+  }
+  return { width: p.width, height: p.height, data };
+}
+
 /**
  * Convert an ImageBitmap or OffscreenCanvas to normalized grayscale Float32Array.
  * @param source - Source image
