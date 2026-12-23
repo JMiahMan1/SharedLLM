@@ -1695,9 +1695,6 @@ function CallOverlay({
 
   // Reconnecting banner: show when any peer is not yet connected.
   const anyReconnecting = peers.some((peer) => peer.connection !== 'connected');
-  const anyReconnectingFailed = peers.some(
-    (peer) => peer.connection === 'failed' || peer.connection === 'disconnected' || peer.connection === 'closed',
-  );
 
   // PiP state: null position means the default bottom-right corner (via right/bottom CSS).
   const [pipPosition, setPipPosition] = useState<{ x: number; y: number } | null>(null);
