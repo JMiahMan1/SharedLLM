@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowRight, BellRing, BookOpen, CalendarHeart, Check, CheckCircle2, HandHeart, Heart, Loader2, Plus, RefreshCw, Send, Trash2 } from 'lucide-react';
@@ -10,7 +10,7 @@ import type { BelovedStudyQueued, BelovedTodayStudy } from '../../../lib/beloved
 import type { SpecialDay } from '../../../lib/beloved/days';
 import { markPrayed, prayedCount, type DevotionRecord, type IdeaRecord, type Opened, type PrayerRecord } from '../../../lib/beloved/records';
 import type { ReminderState } from '../../../plugins/belovedReminders';
-import { stampLabel } from '../privateGalleryModel';
+import { friendlyStamp } from '../../../lib/beloved/dates';
 import { errorText } from '../privateChatModel';
 import { hasRead } from '../../../lib/beloved/activity';
 import { Pomegranate, Vine } from './BelovedArt';
@@ -52,12 +52,14 @@ export function DaysSection({
   reminders,
   token,
   initialView = 'days',
+  onConfirm,
 }: {
   data: BelovedData;
   days: SpecialDay[];
   reminders: ReminderState | null;
   token?: string;
   initialView?: 'days' | 'milestones';
+  onConfirm?: (c: { text: string; tone?: 'love' | 'quiet' }) => void;
 }) {
   const [view, setView] = useState<'days' | 'milestones'>(initialView);
   const [name, setName] = useState('');
@@ -73,7 +75,7 @@ export function DaysSection({
       await data.save('day', { b: 'day', name: name.trim().slice(0, 120), date, yearly }, { notify: true });
       setName('');
       setDate('');
-      toast.success('Added');
+      onConfirm?.({ text: 'Added', tone: 'quiet' });
     }, 'Could not add the day');
   };
 
@@ -177,7 +179,15 @@ export function DaysSection({
 
 // --- Today: verse, devotion, question ----------------------------------------------
 
-export function TodaySection({ data, today }: { data: BelovedData; today: Ymd }) {
+export function TodaySection({
+  data,
+  today,
+  onConfirm,
+}: {
+  data: BelovedData;
+  today: Ymd;
+  onConfirm?: (c: { text: string; tone?: 'love' | 'quiet' }) => void;
+}) {
   const content = dailyContent(today);
   const [studyView, setStudyView] = useState<{ day: string; study: BelovedTodayStudy | null }>({ day: content.day, study: null });
   const studyState = studyView.day === content.day ? studyView.study : null;
@@ -195,6 +205,10 @@ export function TodaySection({ data, today }: { data: BelovedData; today: Ymd })
   const theirs = data.view.devotions.find((d) => !d.own && d.record.day === content.day) as Opened<DevotionRecord> | undefined;
   const [answer, setAnswer] = useState(mine?.record.answer ?? '');
   const [busy, run] = useBusy();
+  const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'offline'>('idle');
+  const lastSaved = useRef(mine?.record.answer ?? '');
+  const answerRef = useRef(answer);
+  useEffect(() => { answerRef.current = answer; }, [answer]);
 
   useEffect(() => {
     let live = true;
@@ -279,18 +293,41 @@ export function TodaySection({ data, today }: { data: BelovedData; today: Ymd })
   const store = (next: DevotionRecord) =>
     run(async () => {
       await data.save('devotion', next, mine ? { id: mine.id, notify: true } : { notify: true });
+      lastSaved.current = next.answer ?? '';
+      setSaveState('saved');
+      onConfirm?.({ text: 'Saved', tone: 'quiet' });
     }, 'Could not save');
+
+  // Autosave the answer quietly after a pause (fault 9).
+  useEffect(() => {
+    const trimmed = answer.trim();
+    if (trimmed === (lastSaved.current ?? '').trim()) return;
+    if (!trimmed) return;
+    const t = window.setTimeout(() => {
+      void (async () => {
+        try {
+          const current = answerRef.current.trim();
+          if (!current || current === (lastSaved.current ?? '').trim()) return;
+          await data.save('devotion', { b: 'devotion', day: content.day, done: mine?.record.done ?? false, answer: current }, mine ? { id: mine.id, notify: true } : { notify: true });
+          lastSaved.current = current;
+          setSaveState('saved');
+        } catch {
+          // Keep the text in place; it will try again on the next edit.
+          setSaveState('offline');
+        }
+      })();
+    }, 1200);
+    return () => window.clearTimeout(t);
+  }, [answer, content.day, data, mine]);
 
   const readyToGenerate = !studyLoading && Boolean(studyState?.enabled) && (studyState?.books_count ?? 0) > 0 && !studyState?.study;
   let fallbackNotice: string | null = null;
   if (!study && !preferCatalog) {
     if (studyProblem?.day === content.day) {
+      // A quiet fallback: the regular devotion is still ready below.
       fallbackNotice = studyProblem.message;
-    } else if (studyState && !studyState.enabled) {
-      fallbackNotice = 'Calibre book studies are off. The regular daily devotion is shown below; you can turn book studies on in Settings.';
-    } else if (studyState?.enabled && studyState.books_count === 0) {
-      fallbackNotice = 'Choose at least one Calibre book in Settings. Until then, the regular daily devotion is shown below.';
     }
+    // Book-study setup lives in Settings, not on this page (fault 8).
   }
 
   return (
@@ -416,27 +453,44 @@ export function TodaySection({ data, today }: { data: BelovedData; today: Ymd })
           <p className="mt-1 break-words text-base font-semibold text-white" data-testid="beloved-question">{content.question}</p>
         )}
         <Field label="Your answer (only the two of you see it)">
-          <textarea value={answer} onChange={(e) => setAnswer(e.target.value)} rows={3} maxLength={4000} data-testid="beloved-answer"
+          <textarea value={answer} onChange={(e) => { setAnswer(e.target.value); setSaveState('idle'); }} rows={3} maxLength={4000} data-testid="beloved-answer"
             className="glass-input mt-2 w-full resize-y text-base sm:text-sm" />
         </Field>
-        <div className="mt-2 flex flex-wrap gap-2">
+        <div className="mt-2 flex flex-wrap items-center gap-2">
           <button type="button" disabled={busy} data-testid="beloved-devotion-done" className={mine?.record.done ? quiet : primary}
             onClick={() => void store({ b: 'devotion', day: content.day, done: !mine?.record.done, ...(answer.trim() ? { answer: answer.trim() } : {}) })}>
-            {mine?.record.done ? <><CheckCircle2 size={15} aria-hidden /> Done today</> : <><Check size={15} aria-hidden /> Mark done</>}
+            {mine?.record.done ? <><CheckCircle2 size={15} aria-hidden /> Done today</> : <><Check size={15} aria-hidden /> Done today</>}
           </button>
-          <button type="button" disabled={busy || !answer.trim()} data-testid="beloved-answer-save" className={quiet}
+          <span className="min-h-11 inline-flex items-center px-1 text-xs text-[#cdb8a8]" aria-live="polite" data-testid="beloved-answer-status">
+            {saveState === 'saving' ? 'Saving…' : saveState === 'saved' ? 'Saved' : saveState === 'offline' ? 'Saved on this device for now' : ''}
+          </span>
+          <button type="button" disabled={busy || !answer.trim()} data-testid="beloved-answer-save" className="min-h-11 rounded-xl px-2 text-xs font-medium text-[#cdb8a8] underline decoration-rose-300/30 underline-offset-2 hover:text-[#ead9ca] disabled:opacity-50"
             onClick={() => void store({ b: 'devotion', day: content.day, done: mine?.record.done ?? false, answer: answer.trim() })}>
-            Save answer
+            Save now
           </button>
         </div>
-        {theirs && (
+        {mine?.record.answer && theirs?.record.answer ? (
+          <div className="mt-3 rounded-2xl border border-rose-300/20 bg-rose-500/10 p-3" data-testid="beloved-their-answer">
+            <p className="text-xs font-semibold uppercase tracking-wide text-[#e6c99a]">You both answered</p>
+            <div className="mt-2 space-y-2 text-sm text-[#f2e7db]">
+              <div>
+                <span className="block text-xs font-semibold text-rose-200">You</span>
+                <span className="mt-0.5 block whitespace-pre-wrap break-words">{mine.record.answer}</span>
+              </div>
+              <div>
+                <span className="block text-xs font-semibold text-rose-200">{theirs.byName}</span>
+                <span className="mt-0.5 block whitespace-pre-wrap break-words">{theirs.record.answer}</span>
+              </div>
+            </div>
+          </div>
+        ) : theirs ? (
           <div className="mt-3 rounded-xl bg-rose-500/10 p-3 text-sm text-rose-50" data-testid="beloved-their-answer">
             <span className="block text-xs font-semibold text-rose-200">
-              {theirs.byName}{theirs.record.done ? ' did today\'s devotion' : ''}
+              {theirs.byName}{theirs.record.done ? " finished today's devotion" : ''}
             </span>
             {theirs.record.answer && <span className="mt-1 block whitespace-pre-wrap break-words">{theirs.record.answer}</span>}
           </div>
-        )}
+        ) : null}
       </Card>
     </div>
   );
@@ -444,7 +498,7 @@ export function TodaySection({ data, today }: { data: BelovedData; today: Ymd })
 
 // --- Love notes and prayer -----------------------------------------------------------
 
-export function NotesSection({ data }: { data: BelovedData }) {
+export function NotesSection({ data, onConfirm }: { data: BelovedData; onConfirm?: (c: { text: string; tone?: 'love' | 'quiet' }) => void }) {
   const [note, setNote] = useState('');
   const [prayer, setPrayer] = useState('');
   const [prayerFor, setPrayerFor] = useState(data.me);
@@ -462,7 +516,7 @@ export function NotesSection({ data }: { data: BelovedData }) {
     void run(async () => {
       await data.save('note', { b: 'note', text: note.trim().slice(0, 4000) }, { notify: true });
       setNote('');
-      toast.success(`Sent to ${spouseName}`);
+      onConfirm?.({ text: `Sent to ${spouseName}`, tone: 'love' });
     }, 'Could not send the note');
   };
 
@@ -472,13 +526,14 @@ export function NotesSection({ data }: { data: BelovedData }) {
     void run(async () => {
       await data.save('prayer', { b: 'prayer', text: prayer.trim().slice(0, 4000), ...(prayerFor ? { for: prayerFor } : {}) }, { notify: true });
       setPrayer('');
+      onConfirm?.({ text: 'Shared', tone: 'quiet' });
     }, 'Could not share the prayer request');
   };
 
   const prayed = (p: Opened<PrayerRecord>) =>
     run(async () => {
       await data.save('prayer', markPrayed(p.record, data.me, Date.now() / 1000), { id: p.id });
-      toast.success('Prayed');
+      onConfirm?.({ text: 'Prayed', tone: 'quiet' });
     }, 'Could not save');
 
   const markAnswered = (p: Opened<PrayerRecord>) =>
@@ -486,7 +541,7 @@ export function NotesSection({ data }: { data: BelovedData }) {
       await data.save('prayer', { ...p.record, answeredAt: Math.floor(Date.now() / 1000), ...(answerText.trim() ? { answer: answerText.trim() } : {}) }, { id: p.id, notify: true });
       setAnswering(null);
       setAnswerText('');
-      toast.success('Praise God!');
+      onConfirm?.({ text: 'Praise God!', tone: 'love' });
     }, 'Could not save');
 
   const whoFor = (p: PrayerRecord) => data.couple.find((c) => c.username === p.for)?.display_name;
@@ -514,7 +569,7 @@ export function NotesSection({ data }: { data: BelovedData }) {
                 </ExpandableSpouseItem>
               )}
               <span className="mt-1 flex items-center justify-between gap-2 text-[11px] text-slate-300">
-                <span className="min-w-0 truncate">{n.own ? 'You' : n.byName} | {stampLabel(n.at)}</span>
+                <span className="min-w-0 truncate">{n.own ? 'You' : n.byName} | {friendlyStamp(n.at)}</span>
                 {n.own && <ReadMarker read={hasRead(data.activity, 'note', n.at, spouseUsername)} />}
                 {n.own && (
                   <button type="button" aria-label="Delete note" onClick={() => void run(() => data.remove('note', n.id), 'Could not delete')}
@@ -599,7 +654,7 @@ export function NotesSection({ data }: { data: BelovedData }) {
                 <li key={p.id} className="rounded-2xl border border-amber-300/15 bg-amber-400/[0.06] p-3 text-sm text-slate-100" data-testid="beloved-answered-prayer">
                   <span className="block whitespace-pre-wrap break-words">{p.record.text}</span>
                   {p.record.answer && <span className="mt-1 block whitespace-pre-wrap break-words text-amber-100">{p.record.answer}</span>}
-                  <span className="mt-1 block text-[11px] text-slate-400">Answered {stampLabel(p.record.answeredAt ?? p.at)}</span>
+                  <span className="mt-1 block text-[11px] text-slate-400">Answered {friendlyStamp(p.record.answeredAt ?? p.at)}</span>
                 </li>
               ))}
             </ul>
@@ -614,7 +669,7 @@ export function NotesSection({ data }: { data: BelovedData }) {
 
 const KIND_LABEL: Record<string, string> = { home: 'At home', out: 'Out', outdoors: 'Outdoors', serve: 'Serve together', faith: 'Faith' };
 
-export function DatesSection({ data }: { data: BelovedData }) {
+export function DatesSection({ data, onConfirm }: { data: BelovedData; onConfirm?: (c: { text: string; tone?: 'love' | 'quiet' }) => void }) {
   const [busy, run] = useBusy();
   const [custom, setCustom] = useState('');
   const [showAll, setShowAll] = useState(false);
@@ -635,7 +690,7 @@ export function DatesSection({ data }: { data: BelovedData }) {
   const suggest = (record: IdeaRecord) =>
     run(async () => {
       await data.save('idea', record, { notify: true });
-      toast.success(`Suggested to ${spouseName}`);
+      onConfirm?.({ text: `Suggested to ${spouseName}`, tone: 'love' });
     }, 'Could not suggest it');
 
   const title = (r: IdeaRecord) => (r.idea ? dateIdea(r.idea)?.title : undefined) ?? r.custom ?? 'A date';
@@ -655,7 +710,7 @@ export function DatesSection({ data }: { data: BelovedData }) {
       setPlanning(null);
       setPlanDay('');
       setPlanTime('');
-      toast.success(`Planned. ${spouseName} will get a reminder.`);
+      onConfirm?.({ text: `Planned. ${spouseName} will get a reminder.`, tone: 'love' });
     }, 'Could not plan it');
   };
 
@@ -704,7 +759,7 @@ export function DatesSection({ data }: { data: BelovedData }) {
                         </ExpandableSpouseItem>
                       )}
                       <span className="flex flex-wrap items-center gap-x-2 text-xs text-slate-300">
-                        <span className="min-w-0 break-words">{i.own ? 'You suggested it' : `${i.byName} suggested it`} | {stampLabel(i.at)}</span>
+                        <span className="min-w-0 break-words">{i.own ? 'You suggested it' : `${i.byName} suggested it`} | {friendlyStamp(i.at)}</span>
                         {i.own && <ReadMarker read={hasRead(data.activity, 'idea', i.at, spouseUsername)} />}
                       </span>
                     </span>
@@ -774,7 +829,7 @@ export function DatesSection({ data }: { data: BelovedData }) {
               <li key={i.id} className="flex items-center gap-2 text-sm text-slate-300" data-testid="beloved-idea-had">
                 <CheckCircle2 size={14} className="shrink-0 text-emerald-300" aria-hidden />
                 <span className="min-w-0 flex-1 truncate">{title(i.record)}</span>
-                <span className="shrink-0 text-xs text-slate-500">{stampLabel(i.record.doneAt ?? i.at)}</span>
+                <span className="shrink-0 text-xs text-slate-500">{friendlyStamp(i.record.doneAt ?? i.at)}</span>
               </li>
             ))}
           </ul>
