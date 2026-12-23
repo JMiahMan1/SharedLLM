@@ -66,8 +66,8 @@ describe('a device that is not updating', () => {
   it('is flagged when it is several builds behind, with how to fix it', async () => {
     withDevice({ device_key: 'kid-tablet-000000001', kind: 'tablet', app_build: '690', capabilities: { guard: { installUpdates: false } } });
     const note = await screen.findByTestId('member-device-behind');
-    expect(note).toHaveTextContent('10 builds behind (build 690, latest 700)');
-    expect(note).toHaveTextContent('Allow from this source');
+    expect(note).toHaveTextContent('needs an update');
+    expect(note).toHaveTextContent('Update it in the Jarvis app');
   });
 
   it('is not flagged when it is nearly current', async () => {
@@ -116,7 +116,8 @@ describe('offline unlock codes', () => {
   it('says plainly when no parent has set one', async () => {
     withCodes({ 'parent-a': false, 'parent-b': false });
     const card = await screen.findByTestId('member-offline-codes');
-    expect(within(card).getByTestId('member-offline-codes-none')).toHaveTextContent('No parent has set an offline code yet');
+    expect(within(card).getByTestId('member-offline-codes-none')).toHaveTextContent('No offline unlock code set');
+    expect(within(card).getByTestId('member-offline-codes-none')).toHaveTextContent('Set one in Time');
     expect(within(card).getAllByText('not set')).toHaveLength(2);
     expect(within(card).queryByTestId('member-offline-codes-note')).toBeNull();
   });
@@ -124,7 +125,7 @@ describe('offline unlock codes', () => {
   it('says devices pick a code up when online once one is set', async () => {
     withCodes({ 'parent-a': true, 'parent-b': false });
     const card = await screen.findByTestId('member-offline-codes');
-    expect(within(card).getByTestId('member-offline-codes-note')).toHaveTextContent('the next time they are online');
+    expect(within(card).getByTestId('member-offline-codes-note')).toHaveTextContent('New codes sync the next time a device is online');
     expect(within(card).queryByTestId('member-offline-codes-none')).toBeNull();
   });
 });

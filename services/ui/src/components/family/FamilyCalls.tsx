@@ -1,7 +1,7 @@
 import { useEffect, useState, useMemo, useRef } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, Loader2, Mic, MicOff, Phone, RefreshCw, Users, Video } from 'lucide-react';
+import { AlertTriangle, Loader2, Mic, MicOff, Phone, RefreshCw, Video } from 'lucide-react';
 import { api } from '../../services/api';
 import { EchoDropInClient } from '../../lib/echoDropInClient';
 import { playDropInAlert } from '../../lib/callSounds';
@@ -9,6 +9,8 @@ import { extractEchoFleet, type EchoDeviceSummary } from '../../lib/esphomeDevic
 import type { ExecutionResponse, TalkConversation } from '../../types/api';
 import { useCall } from '../../context/CallContext';
 import { detailList } from '../chat/chatModel';
+import { useFamilyDirectory } from '../chat/familyDirectory';
+import ConversationAvatar from '../chat/ConversationAvatar';
 
 /** How often the room list refreshes so new conversations appear. */
 const REFRESH_MS = 15_000;
@@ -66,6 +68,7 @@ export default function FamilyCalls() {
     select: (response) => detailList<TalkConversation>(response, 'conversations').filter((c) => c.token && c.type !== 6),
   });
 
+  const people = useFamilyDirectory();
   const activeByToken = new Map(activeCalls.map((active) => [active.token, active]));
   const sorted = [...conversations].sort((a, b) => {
     const activeA = activeByToken.has(a.token);
@@ -224,11 +227,7 @@ export default function FamilyCalls() {
           </span>
           <div className="min-w-0">
             <h2 className="font-semibold text-slate-100">Call family</h2>
-            <p className="mt-1 text-xs leading-relaxed text-slate-400">
-              Call the family group or one person. Devices with auto drop-in on answer by
-              themselves; everyone else gets a ringing call to answer. You can keep using the rest
-              of Jarvis while you talk.
-            </p>
+            <p className="mt-1 text-xs text-slate-400">Tap a name to call.</p>
           </div>
         </div>
       </div>
@@ -257,78 +256,104 @@ export default function FamilyCalls() {
       )}
 
       {!isLoading && !isError && sorted.length === 0 && (
-        <p className="px-1 text-sm text-slate-400" data-testid="family-calls-empty">
-          No family conversations yet. Create one in Chat to start calling.
-        </p>
+        <div className="flex flex-col items-center justify-center rounded-2xl border border-white/10 bg-slate-900/40 px-6 py-10 text-center" data-testid="family-calls-empty">
+          <svg width="88" height="88" viewBox="0 0 88 88" fill="none" aria-hidden="true" className="mb-4 text-emerald-300/80">
+            <circle cx="44" cy="44" r="40" stroke="currentColor" strokeWidth="2" opacity="0.25" />
+            <circle cx="44" cy="44" r="30" fill="currentColor" fillOpacity="0.06" />
+            <path d="M34 30c-2.5 0-4.5 2-4.5 4.5 0 10.5 10.5 21 21 21 2.5 0 4.5-2 4.5-4.5 0-1-.3-1.8-1-2.4l-3.2-2.4c-.8-.6-1.9-.5-2.6.2l-1.3 1.3c-2.7-1.4-5.1-3.8-6.5-6.5l1.3-1.3c.7-.7.8-1.8.2-2.6L39.5 34c-.6-.7-1.4-1-2.4-1H34Z" fill="currentColor" fillOpacity="0.9" />
+            <path d="M50 30c4 1.5 7 4.5 8.5 8.5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+            <path d="M50 36c1.8.8 3.2 2.2 4 4" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+            <circle cx="58" cy="58" r="10" fill="#0f172a" stroke="currentColor" strokeWidth="1.5" opacity="0.9" />
+            <path d="M54.5 58.5c1.5 2 5.5 2 7 0" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+            <circle cx="55.2" cy="55.5" r="1" fill="currentColor" />
+            <circle cx="60.8" cy="55.5" r="1" fill="currentColor" />
+          </svg>
+          <p className="text-sm font-medium text-slate-200">No calls yet</p>
+          <p className="mt-1 max-w-xs text-sm text-slate-400">When your family starts a conversation in Chat, you can call them from here.</p>
+        </div>
       )}
 
       <div className="grid w-full min-w-0 grid-cols-1 gap-2 sm:grid-cols-2">
         {sorted.map((conversation) => {
           const group = conversation.type !== 1;
-          const Icon = group ? Users : Phone;
           const active = activeByToken.get(conversation.token);
           const inThisCall = call?.room === conversation.token;
           const busy = starting === conversation.token;
-          const people = active?.participants.map((person) => person.name).join(', ');
+          const participants = active?.participants.map((person) => person.name).join(', ');
+          const around = Boolean(active && !group); // Show online indicator for active direct calls
           return (
             <div
               key={conversation.token}
               className="flex min-w-0 max-w-full items-center gap-3 overflow-hidden rounded-2xl border border-white/5 bg-slate-900/60 p-3"
               data-testid={`family-call-${conversation.token}`}
             >
-              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white/[0.07] text-slate-200">
-                <Icon size={18} />
-              </span>
+              <ConversationAvatar conversation={conversation} people={people} size={44} around={around} />
               <div className="min-w-0 flex-1">
                 <p className="truncate font-semibold text-slate-100">{conversation.display_name}</p>
                 <p className={`truncate text-xs ${active ? 'text-emerald-300' : 'text-slate-400'}`}>
                   {inThisCall
                     ? 'You are in this call'
                     : active
-                      ? `${people || 'Someone'} in the call`
+                      ? `${participants || 'Someone'} in the call`
                       : conversation.can_start_call === false
-                        ? 'Not available to call right now'
+                        ? 'Not available'
                         : group
-                          ? 'Family group | audio and video'
-                          : 'Direct call | audio and video'}
+                          ? 'Group'
+                          : 'Direct call'}
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => void start(conversation)}
-                disabled={busy || (!active && conversation.can_start_call === false)}
-                aria-label={
-                  inThisCall
-                    ? `Show the ${conversation.display_name} call`
-                    : active
-                      ? `Join the ${conversation.display_name} call`
-                      : `Call ${conversation.display_name}`
-                }
-                className={`flex min-h-11 shrink-0 items-center gap-2 rounded-xl px-3 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 ${
-                  active
-                    ? 'bg-emerald-500 text-emerald-950 hover:bg-emerald-400'
-                    : 'bg-white/[0.08] text-slate-100 hover:bg-white/[0.14]'
-                }`}
-              >
-                {busy ? <Loader2 size={15} className="animate-spin" /> : <Phone size={15} />}
-                {busy || inThisCall || active
-                  ? (busy ? 'Calling...' : inThisCall ? 'Open' : 'Join')
-                  // On the narrowest phones the icon alone, so the conversation's name keeps its room.
-                  : <span className="max-[379px]:sr-only">Call</span>}
-              </button>
-              {!active && !inThisCall && (
+              <div className="flex items-center gap-1.5 shrink-0">
                 <button
                   type="button"
-                  onClick={() => void start(conversation, true)}
-                  disabled={busy || conversation.can_start_call === false}
-                  aria-label={`Video call ${conversation.display_name}`}
-                  title="Video call"
-                  data-testid={`family-video-call-${conversation.token}`}
-                  className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xl bg-white/[0.08] text-slate-100 transition hover:bg-white/[0.14] disabled:cursor-not-allowed disabled:opacity-50"
+                  onClick={() => void start(conversation)}
+                  disabled={busy || (!active && conversation.can_start_call === false)}
+                  aria-label={
+                    inThisCall
+                      ? `Show the ${conversation.display_name} call`
+                      : active
+                        ? `Join the ${conversation.display_name} call`
+                        : `Call ${conversation.display_name}`
+                  }
+                  className={`flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xl text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 ${
+                    active
+                      ? 'bg-emerald-500 text-emerald-950 hover:bg-emerald-400'
+                      : 'bg-white/[0.08] text-slate-100 hover:bg-white/[0.14]'
+                  }`}
                 >
-                  <Video size={16} />
+                  {busy ? <Loader2 size={15} className="animate-spin" /> : <Phone size={16} />}
                 </button>
-              )}
+                {!active && !inThisCall && (
+                  <button
+                    type="button"
+                    onClick={() => void start(conversation, true)}
+                    disabled={busy || conversation.can_start_call === false}
+                    aria-label={`Video call ${conversation.display_name}`}
+                    title="Video call"
+                    data-testid={`family-video-call-${conversation.token}`}
+                    className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xl bg-white/[0.08] text-slate-100 transition hover:bg-white/[0.14] disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <Video size={16} />
+                  </button>
+                )}
+                {inThisCall && (
+                  <button
+                    type="button"
+                    onClick={() => void start(conversation)}
+                    className="flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl bg-emerald-500/20 px-3 text-sm font-semibold text-emerald-200 hover:bg-emerald-500/30"
+                  >
+                    <Phone size={14} className="text-emerald-200" /> Open
+                  </button>
+                )}
+                {active && !inThisCall && (
+                  <button
+                    type="button"
+                    onClick={() => void start(conversation)}
+                    className="flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl bg-emerald-500/20 px-3 text-sm font-semibold text-emerald-200 hover:bg-emerald-500/30"
+                  >
+                    <Phone size={14} className="text-emerald-200" /> Join
+                  </button>
+                )}
+              </div>
             </div>
           );
         })}
