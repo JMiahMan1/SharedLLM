@@ -376,6 +376,19 @@ public final class PushNotifier {
         return Uri.parse("android.resource://" + context.getPackageName() + "/" + R.raw.jarvis_call_ring);
     }
 
+    /** Tell the server this device declined a ringing call (best effort). */
+    static void declineCall(Context context, String room) {
+        if (room == null || room.isEmpty()) return;
+        final Context app = context.getApplicationContext();
+        new Thread(() -> {
+            try {
+                PushGateway.post(app, "/api/communication/calls/" + Uri.encode(room) + "/decline", new org.json.JSONObject());
+            } catch (Exception e) {
+                android.util.Log.w("PushNotifier", "call decline failed: " + e.getMessage());
+            }
+        }, "call-decline").start();
+    }
+
     private static int importance(int level) {
         if (level >= PushCategories.POP_UP) return NotificationManager.IMPORTANCE_HIGH;
         if (level <= PushCategories.QUIET) return NotificationManager.IMPORTANCE_LOW;
