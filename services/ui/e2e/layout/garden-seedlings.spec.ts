@@ -121,7 +121,7 @@ test('seedlings: flows, dialogs fit, no sideways scroll @layout', async ({ page 
     makeStart({ id: 's-nopacket', stage: 'transplanted', seed_packet_id: null, cultivar_name: null, plant_name: null, packet_category: null, batch_title: null, sprouted_count: 2, seeds_sown: 3, seeds_from_packet: 0 }),
   ];
   let nextId = 100;
-  const promoteBodies: any[] = [];
+  const promoteBodies: Array<Record<string, unknown>> = [];
 
   await mockHome(page, 'admin');
   await page.route('**/api/garden/locations**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ locations, count: locations.length }) }));
