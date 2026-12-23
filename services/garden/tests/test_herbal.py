@@ -317,7 +317,21 @@ def test_herbal_harvest_windows_all(client):
         assert "herb_key" in window
         assert "common_name" in window
         assert "status" in window
-        assert window["status"] in ("now", "approaching", "passed", "never")
+        assert window["status"] in ("now", "approaching", "passed", "future", "never")
+
+
+def test_herbal_harvest_windows_future_status(client):
+    """Test that herbs with upcoming windows in the next ~10 months return 'future' status."""
+    resp = client.get("/herbal/harvest-windows", headers=ADMIN_HEADERS)
+    assert resp.status_code == 200
+    data = resp.json()
+    # On Dec 22, all herbs should be 'future' (next window within 300 days)
+    future_windows = [w for w in data if w["status"] == "future"]
+    assert len(future_windows) > 0, "Expected at least one 'future' status window"
+    for window in future_windows:
+        assert window["days_to_peak"] is not None
+        assert window["days_to_peak"] > 0
+        assert window["days_to_peak"] <= 300
 
 
 def test_herbal_harvest_windows_filtered(client):

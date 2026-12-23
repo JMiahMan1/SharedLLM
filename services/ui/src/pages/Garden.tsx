@@ -3312,12 +3312,14 @@ function HerbalTab({ canEdit }: { canEdit: boolean }) {
               now: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30',
               approaching: 'bg-amber-500/20 text-amber-300 border-amber-500/30',
               passed: 'bg-slate-500/20 text-slate-300 border-slate-500/30',
+              future: 'bg-sky-500/20 text-sky-300 border-sky-500/30',
               never: 'bg-purple-500/20 text-purple-300 border-purple-500/30',
             };
             const statusLabels: Record<string, string> = {
               now: 'In Peak Window',
               approaching: 'Approaching',
               passed: 'Past Peak',
+              future: 'Upcoming',
               never: 'No Specific Window',
             };
             return (
