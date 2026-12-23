@@ -9,6 +9,22 @@ import { confirmDialog } from '../components/ui/confirmDialog';
 
 vi.mock('../components/ui/confirmDialog', () => ({ confirmDialog: vi.fn(async () => true) }));
 
+// Mock localStorage to isolate tests
+const localStorageMock = (() => {
+  let store: Record<string, string> = {};
+  return {
+    getItem: (key: string) => store[key] || null,
+    setItem: (key: string, value: string) => { store[key] = value; },
+    removeItem: (key: string) => { delete store[key]; },
+    clear: () => { store = {}; },
+  };
+})();
+
+Object.defineProperty(window, 'localStorage', {
+  value: localStorageMock,
+  writable: true,
+});
+
 vi.mock('../services/api', async (importOriginal) => {
   const actual = (await importOriginal()) as Record<string, unknown>;
   return {
@@ -123,6 +139,7 @@ const stat = (over: Record<string, unknown> = {}) => ({ recipe: CHILI.path, rati
 
 beforeEach(() => {
   vi.clearAllMocks();
+  localStorage.clear();
   m.getMe.mockResolvedValue({ username: 'mom', is_admin: false } as never);
   m.getHealthProfile.mockResolvedValue({ kid_mode: false } as never);
   m.recipeCatalog.mockResolvedValue({ recipes: [CHILI, COOKIES, ROAST], me: 'mom', is_admin: false });
@@ -377,6 +394,8 @@ describe('weekly meal suggestions', () => {
     m.cookbookWeekSuggestions.mockResolvedValue({ suggestions: [], all_planned: false });
     renderAt();
     fireEvent.click(await screen.findByTestId('recipe-weekly-suggestions-toggle'));
+    // Expand targets
+    fireEvent.click(await screen.findByTestId('recipe-weekly-targets-collapsed'));
     const calorieInput = screen.getByTestId('recipe-weekly-calorie-target');
 
     // Initial call happens when panel opens (with undefined targets)
@@ -400,6 +419,8 @@ describe('weekly meal suggestions', () => {
     renderAt();
     fireEvent.click(await screen.findByTestId('recipe-weekly-suggestions-toggle'));
 
+    // Expand targets
+    fireEvent.click(await screen.findByTestId('recipe-weekly-targets-collapsed'));
     const calorieInput = screen.getByTestId('recipe-weekly-calorie-target');
     const proteinInput = screen.getByTestId('recipe-weekly-protein-target');
 
@@ -413,18 +434,28 @@ describe('weekly meal suggestions', () => {
     await waitFor(() => expect(screen.queryByTestId('recipe-weekly-suggestions')).not.toBeInTheDocument());
 
     fireEvent.click(await screen.findByTestId('recipe-weekly-suggestions-toggle'));
+    // Wait for panel to be visible
+    await screen.findByTestId('recipe-weekly-suggestions');
 
-    // Inputs should have the saved values
-    expect(screen.getByTestId('recipe-weekly-calorie-target')).toHaveValue('450');
-    expect(screen.getByTestId('recipe-weekly-protein-target')).toHaveValue('30');
+    // Targets should be visible with saved values (hasTarget is true)
+    const calorieInput2 = screen.getByTestId('recipe-weekly-calorie-target');
+    const proteinInput2 = screen.getByTestId('recipe-weekly-protein-target');
+    expect(calorieInput2).toHaveValue('450');
+    expect(proteinInput2).toHaveValue('30');
     expect(screen.getByTestId('recipe-weekly-clear-targets')).toBeInTheDocument();
 
     // Click Clear
     fireEvent.click(screen.getByTestId('recipe-weekly-clear-targets'));
 
-    // Inputs should be empty
-    expect(screen.getByTestId('recipe-weekly-calorie-target')).toHaveValue('');
-    expect(screen.getByTestId('recipe-weekly-protein-target')).toHaveValue('');
+    // After clearing, targets are empty so the collapsed "Targets" button appears.
+    // Click it to expand and verify inputs are empty.
+    await waitFor(() => expect(screen.getByTestId('recipe-weekly-targets-collapsed')).toBeInTheDocument());
+    fireEvent.click(screen.getByTestId('recipe-weekly-targets-collapsed'));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('recipe-weekly-calorie-target')).toHaveValue('');
+      expect(screen.getByTestId('recipe-weekly-protein-target')).toHaveValue('');
+    });
   });
 
   it('plans a meal and offers Undo that restores the old dinner', async () => {

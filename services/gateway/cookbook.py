@@ -637,6 +637,7 @@ async def week_suggestions(
                     "protein_g": cached_nutrition.get("protein_g"),
                     "carbs_g": cached_nutrition.get("carbs_g"),
                     "fat_g": cached_nutrition.get("fat_g"),
+                    "image": cached_nutrition.get("image"),
                 }
             if cached_nutrition is None:
                 return None
@@ -647,9 +648,11 @@ async def week_suggestions(
                 return None
             body = strip_stored_header(text)
             nutrition = _extract_nutrition(body)
+            image = recipe_image(body)
             # Store in cache only if listing had etag
             if use_cache and cache_key:
-                _NUTRITION_CACHE[cache_key] = (listing_etag, nutrition)
+                cached = {**nutrition, "image": image} if nutrition else None
+                _NUTRITION_CACHE[cache_key] = (listing_etag, cached)
                 # Bound the cache
                 if len(_NUTRITION_CACHE) > _NUTRITION_CACHE_MAX:
                     # Remove oldest entries (first items)
@@ -665,6 +668,7 @@ async def week_suggestions(
                 "protein_g": nutrition.get("protein_g"),
                 "carbs_g": nutrition.get("carbs_g"),
                 "fat_g": nutrition.get("fat_g"),
+                "image": image,
             }
 
     scored: list[dict] = []
@@ -762,6 +766,7 @@ async def week_suggestions(
             "carbs_g": recipe["carbs_g"],
             "fat_g": recipe["fat_g"],
             "meal_type": meal_type,
+            "image": recipe.get("image"),
         })
 
     return _ok(
