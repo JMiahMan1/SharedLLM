@@ -162,9 +162,12 @@ final class DropInCall {
     }
 
     /** The app is in the Drop In (DropInPlugin.joined). */
-    static void markJoined(String room) {
+    static void markJoined(Context context, String room, String name) {
         joinedRoom = room;
         cancelSafetyRing();
+        if (name != null && !name.isEmpty()) {
+            DropInService.postOngoingNotification(context.getApplicationContext(), room, name);
+        }
     }
 
     private static boolean isLocked(Context context) {
@@ -230,8 +233,9 @@ final class DropInCall {
      * Android 14+/target 36 (the SecurityException reported as microphone_refused),
      * so we only start capture once the Activity is actually in front. If the page
      * never comes up (e.g. "Display over other apps" not granted on an unlocked
-     * device), we do NOT start the FGS in the background: the safety net will ring
-     * the call instead so the user can answer manually.
+     * device), we do NOT start the FGS in the background: we end the drop-in (which
+     * clears the incoming notification) and the safety net will ring the call instead
+     * so the user can answer manually.
      */
     private static void awaitForegroundThenAnswer(Context context, String room, String name, long waitedMs) {
         if (PushNotifier.appVisible) {
@@ -241,10 +245,13 @@ final class DropInCall {
         if (waitedMs >= FOREGROUND_WAIT_MS) {
             // Foreground never arrived; starting a mic/phone-call FGS here would be
             // refused by Android and strand the call until the safety-net timeout.
-            Log.w(TAG, "call page did not reach foreground for " + room + "; not starting FGS in background");
+            // End the drop-in now to clear the incoming notification; the safety net
+            // will ring the call so the user can answer/decline from the notification.
+            Log.w(TAG, "call page did not reach foreground for " + room + "; ending drop-in, safety net will ring");
             DropInReport.send(context, room, "foreground_not_reached",
                     "call page did not reach foreground within " + FOREGROUND_WAIT_MS
-                            + " ms; refusing to start call FGS in background");
+                            + " ms; ending drop-in, safety net will ring");
+            end(context);
             return;
         }
         new Handler(Looper.getMainLooper()).postDelayed(

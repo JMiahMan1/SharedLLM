@@ -27,6 +27,8 @@ public class DropInService extends Service {
     private static final String TAG = "DropInService";
     private static final int NOTIFICATION_ID = 0x0D1C;
     private static final String ACTION_HANGUP = "hangup";
+    private static final String ACTION_ANSWER = "answer";
+    private static final String ACTION_DECLINE = "decline";
 
     static void start(Context context, String room, String name) {
         Intent intent = new Intent(context, DropInService.class)
@@ -70,6 +72,20 @@ public class DropInService extends Service {
         }
     }
 
+    /**
+     * Updates the notification to the ongoing call style once the call is connected
+     * (microphone is live). Called from the web app when the call connects.
+     */
+    static void postOngoingNotification(Context context, String room, String name) {
+        try {
+            NotificationManager nm = context.getSystemService(NotificationManager.class);
+            if (nm == null) return;
+            nm.notify(NOTIFICATION_ID, buildOngoing(context, room, name == null ? "Family call" : name));
+        } catch (Exception e) {
+            Log.w(TAG, "could not post ongoing call notification: " + e.getMessage());
+        }
+    }
+
     static void stop(Context context) {
         try {
             context.stopService(new Intent(context, DropInService.class));
@@ -85,13 +101,43 @@ public class DropInService extends Service {
             stopSelf();
             return START_NOT_STICKY;
         }
+        if (intent != null && ACTION_ANSWER.equals(intent.getAction())) {
+            // Answer action from notification: start the FGS and let the web app join.
+            String room = intent.getStringExtra(DropInCall.EXTRA_ROOM);
+            String name = intent.getStringExtra(DropInCall.EXTRA_NAME);
+            if (room != null) {
+                Intent serviceIntent = new Intent(this, DropInService.class)
+                        .putExtra(DropInCall.EXTRA_ROOM, room)
+                        .putExtra(DropInCall.EXTRA_NAME, name);
+                try {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        startForegroundService(serviceIntent);
+                    } else {
+                        startService(serviceIntent);
+                    }
+                } catch (Exception e) {
+                    Log.w(TAG, "could not start FGS from answer action: " + e.getMessage());
+                }
+            }
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+        if (intent != null && ACTION_DECLINE.equals(intent.getAction())) {
+            String room = intent.getStringExtra(DropInCall.EXTRA_ROOM);
+            if (room != null) {
+                DropInCall.end(this);
+                DropInReport.send(this, room, "declined", "declined from notification");
+            }
+            stopSelf();
+            return START_NOT_STICKY;
+        }
         String room = intent == null ? null : intent.getStringExtra(DropInCall.EXTRA_ROOM);
         String name = intent == null ? null : intent.getStringExtra(DropInCall.EXTRA_NAME);
         if (room == null) {
             stopSelf();
             return START_NOT_STICKY;
         }
-        Notification notification = build(room, name == null ? "Family call" : name);
+        Notification notification = buildOngoing(this, name == null ? "Family call" : name);
         boolean canRecord = Build.VERSION.SDK_INT < Build.VERSION_CODES.M
                 || checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
         if (!canRecord) {
@@ -126,11 +172,52 @@ public class DropInService extends Service {
         return START_NOT_STICKY;
     }
 
-    private Notification build(String room, String name) {
-        return buildIncoming(this, room, name);
+    /** Incoming call notification: shows "X is calling" with answer/decline actions. */
+    private static Notification buildIncoming(Context context, String room, String name) {
+        PendingIntent open = PendingIntent.getActivity(context, NOTIFICATION_ID,
+                DropInCall.openIntent(context, room),
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        PendingIntent answer = PendingIntent.getService(context, NOTIFICATION_ID,
+                new Intent(context, DropInService.class)
+                        .setAction(ACTION_ANSWER)
+                        .putExtra(DropInCall.EXTRA_ROOM, room)
+                        .putExtra(DropInCall.EXTRA_NAME, name),
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        PendingIntent decline = PendingIntent.getService(context, NOTIFICATION_ID,
+                new Intent(context, DropInService.class)
+                        .setAction(ACTION_DECLINE)
+                        .putExtra(DropInCall.EXTRA_ROOM, room),
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        Person caller = new Person.Builder().setName(name).setImportant(true).build();
+
+        NotificationCompat.Builder builder = new NotificationCompat.Builder(context, PushCategories.channelId("call", 4))
+                .setSmallIcon(PushCategories.icon("call", 4))
+                .setContentTitle(name)
+                .setContentText("is calling")
+                .setCategory(NotificationCompat.CATEGORY_CALL)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setFullScreenIntent(open, true)
+                .setContentIntent(open)
+                .addAction(new NotificationCompat.Action.Builder(
+                        android.R.drawable.sym_action_call, "Answer", answer).build())
+                .addAction(new NotificationCompat.Action.Builder(
+                        android.R.drawable.sym_action_end_call, "Decline", decline).build());
+
+        // Use CallStyle.forIncomingCall on API 31+ for proper incoming call UI.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            builder.setStyle(NotificationCompat.CallStyle.forIncomingCall(caller, answer, decline));
+        } else {
+            // Fallback for older API: use a big picture style with the caller's name.
+            builder.setStyle(new NotificationCompat.BigTextStyle()
+                    .bigText(name + " is calling")
+                    .setSummaryText("Incoming call"));
+        }
+        return builder.build();
     }
 
-    private static Notification buildIncoming(Context context, String room, String name) {
+    /** Ongoing call notification: shows "Drop In: you're live" with hangup action. */
+    private static Notification buildOngoing(Context context, String room, String name) {
         PendingIntent open = PendingIntent.getActivity(context, NOTIFICATION_ID,
                 DropInCall.openIntent(context, room),
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
