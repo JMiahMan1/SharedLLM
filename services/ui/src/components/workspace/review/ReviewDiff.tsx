@@ -154,7 +154,12 @@ function tokenTypeFromRegex(regex: RegExp): string {
   return 'text';
 }
 
-function tokenClass(type: string): string {
+function tokenClass(type: string, isDiff: boolean = false): string {
+  if (isDiff) {
+    // Diff colors use CSS variables defined in index.css -- they are not
+    // remapped by theme-remap.css because those only target [data-site-theme-active].
+    return 'self-normal';
+  }
   switch (type) {
     case 'comment': return 'text-slate-500 italic';
     case 'string': return 'text-emerald-300';
@@ -467,17 +472,17 @@ export default function ReviewDiff({
                 const lineComments = commentsForLine(file.path, side, lineNo);
                 const lineDrafts = draftsForLine(file.path, side, lineNo);
                 const rowBg = line.type === 'add'
-                  ? 'bg-emerald-950/60'
+                  ? 'bg-[var(--diff-add-bg)]'
                   : line.type === 'del'
-                    ? 'bg-rose-950/60'
+                    ? 'bg-[var(--diff-del-bg)]'
                     : '';
                 const textColor = line.type === 'add'
-                  ? 'text-emerald-100'
+                  ? 'text-[var(--diff-add-fg)]'
                   : line.type === 'del'
-                    ? 'text-rose-100'
+                    ? 'text-[var(--diff-del-fg)]'
                     : 'text-slate-100';
                 const sign = line.type === 'add' ? '+' : line.type === 'del' ? '−' : ' ';
-                const signColor = line.type === 'add' ? 'text-emerald-300' : line.type === 'del' ? 'text-rose-300' : 'text-slate-500';
+                const signColor = line.type === 'add' ? 'text-[var(--diff-add-fg)]' : line.type === 'del' ? 'text-[var(--diff-del-fg)]' : 'text-slate-500';
                 const codeContent = line.type === 'context' || other === undefined
                   ? <span>{line.text || ' '}</span>
                   : (
@@ -496,8 +501,8 @@ export default function ReviewDiff({
                             {mid ? (
                               <mark
                                 className={line.type === 'add'
-                                  ? 'bg-emerald-400/40 text-emerald-50 rounded-[2px] px-0.5 font-semibold'
-                                  : 'bg-rose-400/40 text-rose-50 rounded-[2px] px-0.5 font-semibold'}
+                                  ? 'bg-[var(--diff-add-bg)] text-[var(--diff-add-fg)] rounded-[2px] px-0.5 font-semibold'
+                                  : 'bg-[var(--diff-del-bg)] text-[var(--diff-del-fg)] rounded-[2px] px-0.5 font-semibold'}
                               >
                                 {highlightCode(mid, lang)}
                               </mark>
@@ -627,10 +632,10 @@ export default function ReviewDiff({
                 </tr>
               );
             }
-            const leftBg = row.left.type === 'del' ? 'bg-rose-950/60' : row.left.type === 'context' ? '' : 'bg-black/10';
-            const rightBg = row.right.type === 'add' ? 'bg-emerald-950/60' : row.right.type === 'context' ? '' : 'bg-black/10';
-            const leftText = row.left.type === 'del' ? 'text-rose-100' : 'text-slate-100';
-            const rightText = row.right.type === 'add' ? 'text-emerald-100' : 'text-slate-100';
+            const leftBg = row.left.type === 'del' ? 'bg-[var(--diff-del-bg)]' : row.left.type === 'context' ? '' : 'bg-black/10';
+            const rightBg = row.right.type === 'add' ? 'bg-[var(--diff-add-bg)]' : row.right.type === 'context' ? '' : 'bg-black/10';
+            const leftText = row.left.type === 'del' ? 'text-[var(--diff-del-fg)]' : 'text-slate-100';
+            const rightText = row.right.type === 'add' ? 'text-[var(--diff-add-fg)]' : 'text-slate-100';
             const leftComments = commentsForLine(file.path, 'old', row.left.n);
             const leftDrafts = draftsForLine(file.path, 'old', row.left.n);
             const rightComments = commentsForLine(file.path, 'new', row.right.n);
@@ -641,12 +646,12 @@ export default function ReviewDiff({
                 <tr className="hover:brightness-110">
                   <td className={`align-top border-r border-white/5 select-none text-xs p-0 ${leftBg}`}>{renderLineButton('old', row.left.n, row.left.text)}</td>
                   <td className={`align-top px-3 py-0.5 whitespace-pre ${leftBg} ${leftText}`}>
-                    {row.left.type === 'del' ? <span className="inline-block w-4 select-none text-rose-300" aria-hidden="true">−</span> : row.left.type === 'context' ? <span className="inline-block w-4 select-none text-slate-600" aria-hidden="true"> </span> : null}
+                    {row.left.type === 'del' ? <span className="inline-block w-4 select-none text-[var(--diff-del-fg)]" aria-hidden="true">−</span> : row.left.type === 'context' ? <span className="inline-block w-4 select-none text-slate-600" aria-hidden="true"> </span> : null}
                     {row.left.type !== 'empty' ? renderCode(row.left.text, row.left.other, row.left.type === 'del' ? 'del' : 'context') : null}
                   </td>
                   <td className={`align-top border-r border-l border-white/5 select-none text-xs p-0 ${rightBg}`}>{renderLineButton('new', row.right.n, row.right.text)}</td>
                   <td className={`align-top px-3 py-0.5 whitespace-pre ${rightBg} ${rightText}`}>
-                    {row.right.type === 'add' ? <span className="inline-block w-4 select-none text-emerald-300" aria-hidden="true">+</span> : row.right.type === 'context' ? <span className="inline-block w-4 select-none text-slate-600" aria-hidden="true"> </span> : null}
+                    {row.right.type === 'add' ? <span className="inline-block w-4 select-none text-[var(--diff-add-fg)]" aria-hidden="true">+</span> : row.right.type === 'context' ? <span className="inline-block w-4 select-none text-slate-600" aria-hidden="true"> </span> : null}
                     {row.right.type !== 'empty' ? renderCode(row.right.text, row.right.other, row.right.type === 'add' ? 'add' : 'context') : null}
                   </td>
                 </tr>

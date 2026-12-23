@@ -29,8 +29,8 @@ function ChangeBar({ additions, deletions }: { additions: number; deletions: num
   const delPct = (deletions / total) * 100;
   return (
     <div className="mt-1 flex h-1.5 w-full overflow-hidden rounded-full bg-white/10" aria-hidden="true">
-      <div className="bg-emerald-400" style={{ width: `${addPct}%` }} />
-      <div className="bg-rose-400" style={{ width: `${delPct}%` }} />
+      <div className="bg-[var(--diff-add-bg)]" style={{ width: `${addPct}%` }} />
+      <div className="bg-[var(--diff-del-bg)]" style={{ width: `${delPct}%` }} />
     </div>
   );
 }
