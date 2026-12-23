@@ -138,6 +138,7 @@ disagree with this map, this map wins.
 | Feature | Status | Owning service(s) | Code / docs | Limitations |
 |---|---|---|---|---|
 | Bible reader (66 books, offline, focus mode, read-aloud) | Implemented | bible | `services/bible/main.py`; `ChapterReader.tsx`, `FocusReader.tsx`; `docs/BIBLE_STUDY.md` | — |
+| Bible pages redesigned for every screen size | Implemented | ui | `pages/Bible.tsx`; `components/bible/`; `e2e/layout/every-page-bible.spec.ts` | the medal and streak icons on Progress still need polish |
 | Reading plans (12) + reminders + streak freeze route | Implemented | bible | `plans.py`, `games/plans.json`, `reminders.py` | reminder quiet hours + sticky dismissal open |
 | Reading-along plan groups | Implemented | bible, gateway | `models.py` (`PlanGroup`), plan-group routes, `test_bible_groups.py` | — |
 | Jarvis study help (streaming ask, chips, child/teen/adult depths) | Implemented | bible | `study_ask.py`; `JarvisStudyThread.tsx` | workspace export still planned; study-aid generation + topic quizzes not built |

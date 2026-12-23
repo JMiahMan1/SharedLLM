@@ -162,13 +162,7 @@ export default function FocusReader({
         {/* Room under the last verse, so the floating control never covers it. */}
         <div aria-hidden className="h-14" />
       </div>
-      {/* Auto-scroll as a compact icon in the content area, clear of the text via the bottom spacer. */}
-      <AutoScrollControl
-        target={() => rootRef.current}
-        paused={autoScrollPaused}
-        placement="compact"
-        testId="bible-focus-auto-scroll"
-      />
+      <AutoScrollControl target={() => rootRef.current} paused={autoScrollPaused} testId="bible-focus-auto-scroll" />
     </div>
   );
 }
