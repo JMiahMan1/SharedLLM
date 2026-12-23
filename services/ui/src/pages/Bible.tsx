@@ -660,14 +660,11 @@ function BibleReaderPane({
               >
                 {shownChapter ? `${shownChapter.book_name} ${shownChapter.chapter_start}` : 'Reading'}
               </h2>
-              <p className="mt-1.5 text-[11px] uppercase tracking-[0.18em] text-[var(--page-muted)]">
-                {passage?.version}
-                {passage?.offline && (
-                  <span data-testid="bible-offline-copy" title="The server could not be reached; this is the copy saved on this device.">
-                    {' '}| Offline copy
-                  </span>
-                )}
-              </p>
+              {passage?.version && (
+                <p className="mt-1 text-sm text-[var(--page-muted)]">
+                  {passage.version}
+                </p>
+              )}
             </header>
             {/* Progress line: thin bar showing scroll progress through the chapter */}
             <div
