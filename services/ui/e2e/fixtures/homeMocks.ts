@@ -990,6 +990,202 @@ export async function mockHome(page: Page, role: Role, options: HomeOptions = {}
     if (p === '/api/garden/species') {
       return json({ category: null, usda_zone: null, count: 0, results: [], seed_present: true });
     }
+    // Phase 9: Seed Starts / Seedlings
+    if (p === '/api/garden/seed-starts') {
+      if (method === 'POST') {
+        return json({
+          id: 'seed-start-new',
+          seed_packet_id: null,
+          plant_id: null,
+          location_id: null,
+          sowed_date: '2026-01-01',
+          method: 'indoor_tray',
+          seeds_sown: 10,
+          medium: null,
+          heat_mat: false,
+          grow_light: false,
+          humidity_dome: false,
+          expected_germ_start: null,
+          expected_germ_end: null,
+          first_sprout_date: null,
+          sprouted_count: 0,
+          potted_up_date: null,
+          harden_off_start: null,
+          transplanted_date: null,
+          stage: 'sown',
+          notes: null,
+          created_at: '2026-01-01T00:00:00Z',
+          updated_at: '2026-01-01T00:00:00Z',
+          germination_rate_pct: null,
+          actual_germ_days: null,
+          expected_germ_days_min: null,
+          expected_germ_days_max: null,
+        }, 201);
+      }
+      return json({ seed_starts: [], count: 0 });
+    }
+    if (/^\/api\/garden\/seed-starts\/[^/]+$/.test(p)) {
+      if (method === 'DELETE') return route.fulfill({ status: 204, body: '' });
+      if (method === 'PATCH') {
+        return json({
+          id: p.split('/').pop(),
+          seed_packet_id: null,
+          plant_id: null,
+          location_id: null,
+          sowed_date: '2026-01-01',
+          method: 'indoor_tray',
+          seeds_sown: 10,
+          medium: null,
+          heat_mat: false,
+          grow_light: false,
+          humidity_dome: false,
+          expected_germ_start: null,
+          expected_germ_end: null,
+          first_sprout_date: null,
+          sprouted_count: 0,
+          potted_up_date: null,
+          harden_off_start: null,
+          transplanted_date: null,
+          stage: 'sown',
+          notes: null,
+          created_at: '2026-01-01T00:00:00Z',
+          updated_at: '2026-01-01T00:00:00Z',
+          germination_rate_pct: null,
+          actual_germ_days: null,
+          expected_germ_days_min: null,
+          expected_germ_days_max: null,
+        });
+      }
+      return json({
+        id: p.split('/').pop(),
+        seed_packet_id: null,
+        plant_id: null,
+        location_id: null,
+        sowed_date: '2026-01-01',
+        method: 'indoor_tray',
+        seeds_sown: 10,
+        medium: null,
+        heat_mat: false,
+        grow_light: false,
+        humidity_dome: false,
+        expected_germ_start: null,
+        expected_germ_end: null,
+        first_sprout_date: null,
+        sprouted_count: 0,
+        potted_up_date: null,
+        harden_off_start: null,
+        transplanted_date: null,
+        stage: 'sown',
+        notes: null,
+        created_at: '2026-01-01T00:00:00Z',
+        updated_at: '2026-01-01T00:00:00Z',
+        germination_rate_pct: null,
+        actual_germ_days: null,
+        expected_germ_days_min: null,
+        expected_germ_days_max: null,
+      });
+    }
+    if (/^\/api\/garden\/seed-starts\/[^/]+\/advance-stage$/.test(p)) {
+      return json({
+        id: p.split('/')[4],
+        seed_packet_id: null,
+        plant_id: null,
+        location_id: null,
+        sowed_date: '2026-01-01',
+        method: 'indoor_tray',
+        seeds_sown: 10,
+        medium: null,
+        heat_mat: false,
+        grow_light: false,
+        humidity_dome: false,
+        expected_germ_start: null,
+        expected_germ_end: null,
+        first_sprout_date: '2026-01-10',
+        sprouted_count: 5,
+        potted_up_date: null,
+        harden_off_start: null,
+        transplanted_date: null,
+        stage: 'sprouted',
+        notes: null,
+        created_at: '2026-01-01T00:00:00Z',
+        updated_at: '2026-01-01T00:00:00Z',
+        germination_rate_pct: 50.0,
+        actual_germ_days: 9,
+        expected_germ_days_min: null,
+        expected_germ_days_max: null,
+      });
+    }
+    if (/^\/api\/garden\/seed-starts\/[^/]+\/promote$/.test(p)) {
+      return json({
+        plant: {
+          id: 'plant-new',
+          category: 'vegetable',
+          species_ref: 'tomato_roma',
+          location_id: 'loc-bed-north',
+          nickname: 'Tomato #1',
+          status: 'active',
+          assigned_to: 'parent',
+          skylight_sync_enabled: false,
+          created_at: '2026-01-01T00:00:00Z',
+          updated_at: '2026-01-01T00:00:00Z',
+          common_name: 'Roma Tomato',
+          scientific_name: 'Solanum lycopersicum',
+          watering_interval_days: 3,
+          winter_multiplier: 1.0,
+        },
+        seed_start: {
+          id: p.split('/')[4],
+          seed_packet_id: null,
+          plant_id: 'plant-new',
+          location_id: null,
+          sowed_date: '2026-01-01',
+          method: 'indoor_tray',
+          seeds_sown: 10,
+          medium: null,
+          heat_mat: false,
+          grow_light: false,
+          humidity_dome: false,
+          expected_germ_start: null,
+          expected_germ_end: null,
+          first_sprout_date: '2026-01-10',
+          sprouted_count: 5,
+          potted_up_date: '2026-01-20',
+          harden_off_start: '2026-01-25',
+          transplanted_date: '2026-02-01',
+          stage: 'transplanted',
+          notes: null,
+          created_at: '2026-01-01T00:00:00Z',
+          updated_at: '2026-01-01T00:00:00Z',
+          germination_rate_pct: 50.0,
+          actual_germ_days: 9,
+          expected_germ_days_min: null,
+          expected_germ_days_max: null,
+        },
+      }, 201);
+    }
+    if (p === '/api/garden/seed-advisor/summary') {
+      return json({
+        household_zone: '6b',
+        last_spring_frost_mmdd: '04-15',
+        first_fall_frost_mmdd: '10-15',
+        sow_now: [],
+        sow_next: [],
+        new_cultivar_recommendations: [],
+        active_starts_by_stage: {},
+        total_active_starts: 0,
+        zone_configured: true,
+        frost_dates_configured: true,
+      });
+    }
+    if (p === '/api/garden/seed-advisor/sow-now') {
+      return json({ suggestions: [] });
+    }
+    if (p === '/api/garden/seed-advisor/sow-next') {
+      return json({ suggestions: [] });
+    }
+    if (p === '/api/garden/seed-advisor/new-cultivars') {
+      return json({ recommendations: [] });
+    }
     // Settings > Nearby & offline (and Guardian's card for a child): a child's are their parents' to set.
     const nearbyUser = p.match(/^\/api\/users\/([^/]+)\/nearby-settings$/)?.[1];
     if (nearbyUser) {
