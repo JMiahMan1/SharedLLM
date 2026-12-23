@@ -1379,7 +1379,7 @@ function PeerTile({ peer, large = false, onPin, pinned = false }: { peer: CallPe
   const name = person?.display_name || peer.name;
   return (
     <div
-      className={`relative shrink-0 overflow-hidden rounded-2xl border border-white/10 bg-slate-900 ${large ? 'aspect-[4/5] min-h-[16rem] sm:aspect-video' : 'h-32 w-40 lg:aspect-square lg:h-auto lg:w-auto'}`}
+      className={`relative shrink-0 overflow-hidden rounded-2xl border border-white/10 bg-slate-900 ${large ? 'aspect-[4/5] min-h-[16rem] sm:aspect-video' : 'h-32 w-40 xl:aspect-square xl:h-auto xl:w-auto'}`}
       data-testid={`call-peer-${peer.id}`}
     >
       {peer.stream && (
@@ -1392,9 +1392,11 @@ function PeerTile({ peer, large = false, onPin, pinned = false }: { peer: CallPe
         <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-gradient-to-br from-slate-800 to-slate-950">
           <UserAvatar username={person?.username || peer.username || name} avatar={person?.avatar} name={name} size={large ? 72 : 44} />
           <span className="max-w-full break-words px-3 text-center text-sm font-semibold text-slate-100">{name}</span>
-          <span className="text-[11px] text-slate-400" data-testid={`call-peer-connection-${peer.id}`}>
-            {peer.connection === 'connected' ? 'Connected | Audio' : peer.connection === 'failed' ? 'Reconnecting...' : 'Connecting...'}
-          </span>
+          {peer.connection === 'connected' && (
+            <span className="text-[11px] text-slate-400" data-testid={`call-peer-connection-${peer.id}`}>
+              Connected | Audio
+            </span>
+          )}
           {onPin && <PinToggleButton peerId={peer.id} pinned={pinned} onPin={onPin} extraClass="mt-1" />}
         </div>
       )}
@@ -1411,9 +1413,8 @@ function PeerTile({ peer, large = false, onPin, pinned = false }: { peer: CallPe
       )}
       {peer.connection !== 'connected' && (
         <div className="absolute inset-0 flex items-center justify-center bg-slate-950/50" data-testid={`call-peer-reconnecting-${peer.id}`}>
-          <span className="flex items-center gap-2 rounded-xl bg-slate-900/90 px-3 py-2 text-sm font-medium text-slate-200 backdrop-blur">
+          <span className="flex items-center rounded-xl bg-slate-900/90 p-2 text-slate-200 backdrop-blur">
             <Loader2 size={16} className="animate-spin" aria-hidden />
-            {peer.connection === 'failed' ? 'Reconnecting...' : 'Connecting...'}
           </span>
         </div>
       )}
@@ -1980,21 +1981,21 @@ function CallOverlay({
   }, [peers, mainStagePeer]);
 
   return (
-    <div className="fixed inset-0 z-[120] flex h-[100dvh] w-full items-stretch justify-center bg-slate-950/80 lg:pointer-events-none lg:h-auto lg:items-end lg:justify-end lg:bg-transparent lg:p-5">
+    <div className="fixed inset-0 z-[120] flex h-[100dvh] w-full items-stretch justify-center bg-slate-950/80 xl:pointer-events-none xl:h-auto xl:items-end xl:justify-end xl:bg-transparent xl:p-5">
       <section
         ref={stageRef}
-        className="relative flex h-full max-h-[100dvh] w-full flex-col overflow-hidden border-white/10 bg-slate-950 shadow-2xl lg:pointer-events-auto lg:h-auto lg:max-h-[calc(100dvh-2.5rem)] lg:rounded-3xl lg:border lg:w-[min(520px,calc(100vw-2.5rem))]"
+        className="relative flex h-full max-h-[100dvh] w-full flex-col overflow-hidden border-white/10 bg-slate-950 shadow-2xl xl:pointer-events-auto xl:h-auto xl:max-h-[calc(100dvh-2.5rem)] xl:rounded-3xl xl:border xl:w-[min(520px,calc(100vw-2.5rem))]"
         data-testid="call-overlay"
         role="dialog"
         aria-modal="true"
         aria-label={`${label} call`}
       >
-        {/* ONE main stage: full-bleed (phone+tablet, below lg) behind header/controls/PiP;
-            a bounded aspect-video card on lg+. Renders the self view when swapped, else the
+        {/* ONE main stage: full-bleed (phone+tablet, below xl) behind header/controls/PiP;
+            a bounded aspect-video card on xl+. Renders the self view when swapped, else the
             main stage peer — the same content the grid uses, mounted exactly once. */}
         {!finished && !connecting && call.status === 'connected' && (
           <div
-            className="absolute inset-0 z-0 overflow-hidden bg-slate-900 lg:static lg:z-auto lg:mb-3 lg:rounded-2xl lg:border lg:aspect-video lg:min-h-[12rem]"
+            className="absolute inset-0 z-0 overflow-hidden bg-slate-900 xl:static xl:z-auto xl:mb-3 xl:rounded-2xl xl:border xl:aspect-video xl:min-h-[12rem]"
             data-testid="call-main-stage"
             onClick={handleStageTap}
           >
@@ -2120,7 +2121,9 @@ function CallOverlay({
         </header>
 
         {/* Reconnecting/connecting banner — shows during first connect and when peers reconnect.
-            Sits below the header (z-15, between header z-20 and call-stage z-10) so it's fully visible. */}
+            Placed below the header (top offset clears the header pill) and above it in z-order
+            (z-30 > header z-20) so it is never hidden behind the pill. pointer-events-none so it
+            never blocks the header buttons. One message only. */}
         {(anyReconnecting || call.status === 'connecting') && !finished && (
           <div
             className="pointer-events-none absolute left-0 right-0 z-15 flex items-center justify-center px-4"
@@ -2238,8 +2241,8 @@ function CallOverlay({
                 </span>
               </div>
 
-              {/* Other peers: compact horizontal strip on phones/tablets, 2-col grid on lg+ */}
-              <div className="mb-3 flex gap-2 overflow-x-auto lg:grid lg:grid-cols-2 lg:overflow-visible" data-testid="call-other-peers">
+              {/* Other peers: compact horizontal strip on phones/tablets, 2-col grid on xl+ */}
+              <div className="mb-3 flex gap-2 overflow-x-auto xl:grid xl:grid-cols-2 xl:overflow-visible" data-testid="call-other-peers">
                 {otherPeers.map((peer) => (
                   <PeerTile key={peer.id} peer={peer} large={false} onPin={(e) => handlePinPeer(e, peer.id)} pinned={pinnedPeerId === peer.id} />
                 ))}
