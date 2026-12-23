@@ -351,7 +351,7 @@ export const curatorWorkspaceHandlers = [
   }),
 
   // Delete comment
-  http.delete('/api/curator-workspace/comments/:commentId', ({ params }) => {
+  http.delete('/api/curator-workspace/comments/:commentId', () => {
     return HttpResponse.json({ deleted: true });
   }),
 

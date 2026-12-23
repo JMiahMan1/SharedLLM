@@ -219,9 +219,7 @@ export default function WorkspaceCuratorPanel({
   const [editingFileContent, setEditingFileContent] = useState('');
   /** Content the file had when it was opened — the base of "your changes". */
   const [editingFileOriginal, setEditingFileOriginal] = useState('');
-  /** Blob sha of the currently open file in the editor. */
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const [editingFileBlobSha, setEditingFileBlobSha] = useState<string>('');
+  const [, setEditingFileBlobSha] = useState<string>('');
   /** Per-file blob shas captured on open; edits commit all pending files. */
   const [fileBlobShas, setFileBlobShas] = useState<Record<string, string>>(() => {
     if (effectiveJobId) {
@@ -230,8 +228,6 @@ export default function WorkspaceCuratorPanel({
     }
     return {};
   });
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const [showOwnDiff, setShowOwnDiff] = useState(false);
   const [editorError, setEditorError] = useState<string>('');
   const [staleConflict, setStaleConflict] = useState<{
     serverHeadSha: string;
@@ -386,7 +382,6 @@ export default function WorkspaceCuratorPanel({
       setEditingFileOriginal(data.content);
       setEditingFileBlobSha(data.blob_sha);
       setFileBlobShas((prev) => ({ ...prev, [data.path]: data.blob_sha }));
-      setShowOwnDiff(false);
       setShowEditor(true);
       setEditorError('');
     },
@@ -424,7 +419,6 @@ export default function WorkspaceCuratorPanel({
       setEditingFileContent('');
       setEditingFileOriginal('');
       setEditingFileBlobSha('');
-      setShowOwnDiff(false);
       setStaleConflict(null);
       // "Save as commit" commits every pending file at once, so all drafts
       // and captured blob shas are spent — clear them together.
@@ -818,6 +812,10 @@ export default function WorkspaceCuratorPanel({
           editingFileContent={editingFileContent}
           setEditingFileContent={setEditingFileContent}
           editingFileOriginal={editingFileOriginal}
+          setEditingFileOriginal={setEditingFileOriginal}
+          setEditingFileBlobSha={setEditingFileBlobSha}
+          fileBlobShas={fileBlobShas}
+          setFileBlobShas={setFileBlobShas}
           editorError={editorError}
           setEditorError={setEditorError}
           staleConflict={staleConflict}
@@ -870,6 +868,10 @@ function ReviewView({
   editingFileContent,
   setEditingFileContent,
   editingFileOriginal,
+  setEditingFileOriginal,
+  setEditingFileBlobSha,
+  fileBlobShas,
+  setFileBlobShas,
   editorError,
   setEditorError,
   staleConflict,
@@ -907,6 +909,10 @@ function ReviewView({
   editingFileContent: string;
   setEditingFileContent: React.Dispatch<React.SetStateAction<string>>;
   editingFileOriginal: string;
+  setEditingFileOriginal: (content: string) => void;
+  setEditingFileBlobSha: (sha: string) => void;
+  fileBlobShas: Record<string, string>;
+  setFileBlobShas: React.Dispatch<React.SetStateAction<Record<string, string>>>;
   editorError: string;
   setEditorError: React.Dispatch<React.SetStateAction<string>>;
   staleConflict: {
@@ -953,6 +959,7 @@ function ReviewView({
   reviewsQuery: UseQueryResult<CuratorReviewsResponse>;
   busyAction: string;
 }) {
+  const [showOwnDiff, setShowOwnDiff] = useState(false);
   const fileListRef = useRef<HTMLDivElement>(null);
   const [showFileList, setShowFileList] = useState(true);
   // Head SHA of the review as loaded; a verdict must name exactly this commit.

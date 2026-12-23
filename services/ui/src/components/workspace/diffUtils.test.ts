@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { computeLineDiff, type DiffRow } from './diffUtils';
+import { computeLineDiff } from './diffUtils';
 
 describe('computeLineDiff', () => {
   it('computes basic diff correctly', () => {
