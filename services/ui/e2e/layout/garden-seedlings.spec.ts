@@ -198,7 +198,7 @@ test('seedlings: flows, dialogs fit, no sideways scroll @layout', async ({ page 
 
   await page.goto('/garden');
   await settle(page);
-  await page.getByRole('button', { name: 'Seedlings' }).click();
+  await page.getByRole('tab', { name: 'Seeds' }).click();
   await expect(page.getByText('Brandywine Tomato').first()).toBeVisible();
   await assertNoSidewaysScroll(page);
   await shot(page, testInfo, 'seedlings-list');
