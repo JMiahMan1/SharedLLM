@@ -144,7 +144,7 @@ class FakeStream {
   getVideoTracks() { return this.tracks.filter((t) => t.kind === 'video'); }
 }
 
-let calls: ReturnType<typeof useCall> = {} as ReturnType<typeof useCall>;
+let calls: ReturnType<typeof useCall> = {} as unknown as ReturnType<typeof useCall>;
 function Grab() {
   const current = useCall();
   // Hand the hook's value to the test from an effect: writing a module
@@ -176,7 +176,7 @@ describe('video calls', () => {
     FakeSocket.welcomePeers = [{ id: 'dad-1', username: 'dad', name: 'Dad', muted: false, camera: true }];
     FakePeerConnection.instances = [];
     FakePeerConnection.stats = [];
-    calls = null;
+    calls = {} as unknown as ReturnType<typeof useCall>;
     asked.length = 0;
     localStorage.setItem('jarvis_api_key', 'test-key');
     localStorage.setItem('jarvis_user', JSON.stringify({ username: 'mom', is_admin: true }));
