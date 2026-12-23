@@ -662,15 +662,18 @@ def advance_seed_start_stage(session: Session, start_id: str, new_stage: str) ->
 
     row.stage = new_stage
 
-    # Auto-stamp dates based on stage
-    # first_sprout_date is only stamped on 'sprouted' or later growing stages (not 'failed')
-    if new_stage in ("sprouted", "true_leaves", "potted_up", "hardening_off", "transplanted") and not row.first_sprout_date:
+    # Auto-stamp dates based on stage. Each column is owned by its own stage, so
+    # they are stamped independently: a jump straight to potted_up still records
+    # the pot-up date. first_sprout_date is only stamped when the batch really
+    # reaches 'sprouted' -- inventing it for a jump past that stage would make
+    # the germination days wrong.
+    if new_stage == "sprouted" and not row.first_sprout_date:
         row.first_sprout_date = today
-    elif new_stage == "potted_up" and not row.potted_up_date:
+    if new_stage == "potted_up" and not row.potted_up_date:
         row.potted_up_date = today
-    elif new_stage == "hardening_off" and not row.harden_off_start:
+    if new_stage == "hardening_off" and not row.harden_off_start:
         row.harden_off_start = today
-    elif new_stage == "transplanted" and not row.transplanted_date:
+    if new_stage == "transplanted" and not row.transplanted_date:
         row.transplanted_date = today
 
     row.updated_at = datetime.now(UTC).isoformat()
