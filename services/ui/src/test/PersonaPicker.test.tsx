@@ -1,7 +1,8 @@
 /**
  * PersonaPicker tests:
- * - A child without a persona shows none selected even when the parent has one
+ * - A child without a persona shows "Household default" selected even when the parent has one
  * - Saving sends the username of the target user (not the parent user)
+ * - The choices are a real radio group: aria-checked, arrow keys move between them
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
@@ -66,7 +67,7 @@ beforeEach(() => {
 });
 
 describe('PersonaPicker', () => {
-  it('shows no option selected when child has no persona, even though parent has one', async () => {
+  it('shows Household default selected when child has no persona, even though parent has one', async () => {
     const onClose = vi.fn();
     renderPicker({ user: PARENT, targetUser: CHILD, onClose, isParentView: true });
 
@@ -74,14 +75,13 @@ describe('PersonaPicker', () => {
     const dialog = await screen.findByRole('dialog');
     expect(dialog).toBeInTheDocument();
 
-    // No option should be selected (aria-pressed="true")
-    const options = within(dialog).getAllByTestId(/persona-preset-/);
-    const selectedOptions = options.filter((opt) => opt.getAttribute('aria-pressed') === 'true');
-    expect(selectedOptions).toHaveLength(0);
+    // The "Household default" first choice is selected when nothing is set
+    const defaultRow = within(dialog).getByTestId('persona-preset-default');
+    expect(defaultRow).toHaveAttribute('aria-checked', 'true');
 
-    // The "Use household default" button should be disabled because child has no current persona
-    const clearBtn = within(dialog).getByRole('button', { name: /use household default/i });
-    expect(clearBtn).toBeDisabled();
+    // No preset is selected
+    const balaamRow = within(dialog).getByTestId('persona-preset-balaams-donkey');
+    expect(balaamRow).toHaveAttribute('aria-checked', 'false');
   });
 
   it('saves with the child\'s username when parent picks a persona for the child', async () => {
@@ -92,8 +92,8 @@ describe('PersonaPicker', () => {
     const user = userEvent.setup();
 
     // Click on "Balaam's Donkey" option using data-testid
-    const balaamOption = within(dialog).getByTestId('persona-preset-balaams-donkey');
-    await user.click(balaamOption);
+    const balaamRow = within(dialog).getByTestId('persona-preset-balaams-donkey');
+    await user.click(balaamRow);
 
     // Verify the API was called with child's username
     await waitFor(() => {
@@ -110,15 +110,15 @@ describe('PersonaPicker', () => {
     renderPicker({ user: PARENT, targetUser: childWithPersona, onClose, isParentView: true });
 
     const dialog = await screen.findByRole('dialog');
-    const jonahOption = within(dialog).getByTestId('persona-preset-jonahs-whale');
-    expect(jonahOption).toHaveAttribute('aria-pressed', 'true');
+    const jonahRow = within(dialog).getByTestId('persona-preset-jonahs-whale');
+    expect(jonahRow).toHaveAttribute('aria-checked', 'true');
 
     // The "Balaam's Donkey" option should not be selected
-    const balaamOption = within(dialog).getByTestId('persona-preset-balaams-donkey');
-    expect(balaamOption).toHaveAttribute('aria-pressed', 'false');
+    const balaamRow = within(dialog).getByTestId('persona-preset-balaams-donkey');
+    expect(balaamRow).toHaveAttribute('aria-checked', 'false');
   });
 
-  it('allows clearing the child\'s persona', async () => {
+  it('clears to Household default: the first choice of the same radio group', async () => {
     const childWithPersona: FamilyRecord = { ...CHILD, persona: 'jonahs-whale' };
     putPersona.mockResolvedValue({ username: 'kid', persona: '', managed_by_parent: true, can_change: true });
     const onClose = vi.fn();
@@ -127,12 +127,37 @@ describe('PersonaPicker', () => {
     const dialog = await screen.findByRole('dialog');
     const user = userEvent.setup();
 
-    // Click the "Use household default" button
-    const clearBtn = within(dialog).getByRole('button', { name: /use household default/i });
-    await user.click(clearBtn);
+    // Click the "Household default" radio row
+    const defaultRow = within(dialog).getByTestId('persona-preset-default');
+    await user.click(defaultRow);
 
     await waitFor(() => {
       expect(putPersona).toHaveBeenCalledWith('kid', '');
+    });
+  });
+
+  it('moves between choices with the arrow keys and selects with Enter', async () => {
+    const onClose = vi.fn();
+    renderPicker({ user: PARENT, targetUser: CHILD, onClose, isParentView: true });
+
+    const dialog = await screen.findByRole('dialog');
+    const user = userEvent.setup();
+
+    const defaultRow = within(dialog).getByTestId('persona-preset-default');
+    const balaamRow = within(dialog).getByTestId('persona-preset-balaams-donkey');
+    const jonahRow = within(dialog).getByTestId('persona-preset-jonahs-whale');
+
+    defaultRow.focus();
+    await user.keyboard('{ArrowDown}');
+    expect(balaamRow).toHaveFocus();
+    await user.keyboard('{ArrowDown}');
+    expect(jonahRow).toHaveFocus();
+    await user.keyboard('{ArrowUp}');
+    expect(balaamRow).toHaveFocus();
+
+    await user.keyboard('{Enter}');
+    await waitFor(() => {
+      expect(putPersona).toHaveBeenCalledWith('kid', 'balaams-donkey');
     });
   });
 

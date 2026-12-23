@@ -1,7 +1,8 @@
 /**
  * ReadingLevelPicker tests:
- * - A child without a reading level shows none selected even when the parent has one
+ * - A child without a reading level shows "Household default" selected even when the parent has one
  * - Saving sends the username of the target user (not the parent user)
+ * - The choices are a real radio group: aria-checked, arrow keys move between them
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
@@ -66,7 +67,7 @@ beforeEach(() => {
 });
 
 describe('ReadingLevelPicker', () => {
-  it('shows no option selected when child has no reading level, even though parent has one', async () => {
+  it('shows Household default selected when child has no reading level, even though parent has one', async () => {
     const onClose = vi.fn();
     renderPicker({ user: PARENT, targetUser: CHILD, onClose, isParentView: true });
 
@@ -74,14 +75,17 @@ describe('ReadingLevelPicker', () => {
     const dialog = await screen.findByRole('dialog');
     expect(dialog).toBeInTheDocument();
 
-    // No option should be selected (aria-pressed="true")
-    const options = within(dialog).getAllByRole('button', { name: /simple words|clear language|full vocabulary/i });
-    const selectedOptions = options.filter((opt) => opt.getAttribute('aria-pressed') === 'true');
-    expect(selectedOptions).toHaveLength(0);
+    // The "Household default" first choice is selected when nothing is set
+    const defaultOption = within(dialog).getByTestId('reading-level-default');
+    expect(defaultOption).toHaveAttribute('aria-checked', 'true');
 
-    // The "No instruction" button should be disabled because child has no current level
-    const clearBtn = within(dialog).getByRole('button', { name: /no instruction/i });
-    expect(clearBtn).toBeDisabled();
+    // No level option is selected
+    const childOption = within(dialog).getByTestId('reading-level-child');
+    expect(childOption).toHaveAttribute('aria-checked', 'false');
+    const teenOption = within(dialog).getByTestId('reading-level-teen');
+    expect(teenOption).toHaveAttribute('aria-checked', 'false');
+    const adultOption = within(dialog).getByTestId('reading-level-adult');
+    expect(adultOption).toHaveAttribute('aria-checked', 'false');
   });
 
   it('saves with the child\'s username when parent picks a level for the child', async () => {
@@ -92,7 +96,7 @@ describe('ReadingLevelPicker', () => {
     const user = userEvent.setup();
 
     // Click on "Child" option
-    const childOption = within(dialog).getByRole('button', { name: /simple words/i });
+    const childOption = within(dialog).getByTestId('reading-level-child');
     await user.click(childOption);
 
     // Verify the API was called with child's username
@@ -110,15 +114,15 @@ describe('ReadingLevelPicker', () => {
     renderPicker({ user: PARENT, targetUser: childWithLevel, onClose, isParentView: true });
 
     const dialog = await screen.findByRole('dialog');
-    const teenOption = within(dialog).getByRole('button', { name: /clear language/i });
-    expect(teenOption).toHaveAttribute('aria-pressed', 'true');
+    const teenOption = within(dialog).getByTestId('reading-level-teen');
+    expect(teenOption).toHaveAttribute('aria-checked', 'true');
 
     // The "Child" option should not be selected
-    const childOption = within(dialog).getByRole('button', { name: /simple words/i });
-    expect(childOption).toHaveAttribute('aria-pressed', 'false');
+    const childOption = within(dialog).getByTestId('reading-level-child');
+    expect(childOption).toHaveAttribute('aria-checked', 'false');
   });
 
-  it('allows clearing the child\'s reading level', async () => {
+  it('clears to Household default: the first choice of the same radio group', async () => {
     const childWithLevel: FamilyRecord = { ...CHILD, reading_level: 'teen' };
     putReadingLevel.mockResolvedValue({ username: 'kid', reading_level: null });
     const onClose = vi.fn();
@@ -127,12 +131,50 @@ describe('ReadingLevelPicker', () => {
     const dialog = await screen.findByRole('dialog');
     const user = userEvent.setup();
 
-    // Click the "No instruction" button
-    const clearBtn = within(dialog).getByRole('button', { name: /no instruction/i });
-    await user.click(clearBtn);
+    // Click the "Household default" radio row
+    const defaultRow = within(dialog).getByTestId('reading-level-default');
+    await user.click(defaultRow);
 
     await waitFor(() => {
       expect(putReadingLevel).toHaveBeenCalledWith('kid', null);
+    });
+  });
+
+  it('shows a sample sentence for each level so a level shows how it sounds', async () => {
+    const onClose = vi.fn();
+    renderPicker({ user: PARENT, targetUser: CHILD, onClose, isParentView: true });
+
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(/God kept Noah safe/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/God protected Noah/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/providence preserved Noah/)).toBeInTheDocument();
+  });
+
+  it('moves between choices with the arrow keys and selects with Enter', async () => {
+    const onClose = vi.fn();
+    renderPicker({ user: PARENT, targetUser: CHILD, onClose, isParentView: true });
+
+    const dialog = await screen.findByRole('dialog');
+    const user = userEvent.setup();
+
+    const defaultRow = within(dialog).getByTestId('reading-level-default');
+    const childRow = within(dialog).getByTestId('reading-level-child');
+    const teenRow = within(dialog).getByTestId('reading-level-teen');
+
+    defaultRow.focus();
+    await user.keyboard('{ArrowDown}');
+    expect(childRow).toHaveFocus();
+    await user.keyboard('{ArrowDown}');
+    expect(teenRow).toHaveFocus();
+    await user.keyboard('{ArrowUp}');
+    expect(childRow).toHaveFocus();
+    await user.keyboard('{ArrowRight}');
+    expect(teenRow).toHaveFocus();
+
+    // Enter or Space activates the focused radio row (native button behaviour)
+    await user.keyboard('{Enter}');
+    await waitFor(() => {
+      expect(putReadingLevel).toHaveBeenCalledWith('kid', 'teen');
     });
   });
 
@@ -153,8 +195,10 @@ describe('ReadingLevelPicker', () => {
     const dialog = await screen.findByRole('dialog');
     const user = userEvent.setup();
 
-    // Click the backdrop (the overlay behind the modal)
-    const backdrop = document.querySelector('[role="dialog"]')?.parentElement?.firstElementChild as HTMLElement;
+    // The portal puts the modal at document.body: the overlay div next to the
+    // dialog panel inside the fixed wrapper.
+    const wrapper = document.body.querySelector(':scope > div');
+    const backdrop = wrapper?.querySelector('[role="dialog"]')?.parentElement?.firstElementChild as HTMLElement | null;
     if (backdrop && backdrop !== dialog) {
       await user.click(backdrop);
       expect(onClose).toHaveBeenCalledTimes(1);
@@ -166,6 +210,6 @@ describe('ReadingLevelPicker', () => {
     renderPicker({ user: PARENT, targetUser: CHILD, onClose, isParentView: true });
 
     const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByText(/choose kid's reading level/i)).toBeInTheDocument();
+    expect(within(dialog).getByText(/choose how jarvis talks with kid/i)).toBeInTheDocument();
   });
 });
