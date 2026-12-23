@@ -754,8 +754,11 @@ async def apply_plan(runtime: Any, *, plan_id: str, cutoff: float, drop_history:
 
         if drop_history and removed_entities:
             keys = sorted(set(removed_entities))
-            result["history_rows_deleted"] = _delete_rows(
-                runtime.store._exec, "DELETE FROM history WHERE entity_id IN ({marks})", keys)
+            rec = getattr(runtime, "recorder", None)
+            # The recorder's own writer, in small steps: never one long delete on the event loop.
+            result["history_rows_deleted"] = await (
+                rec.purge_entities(set(keys).__contains__) if rec is not None
+                else asyncio.to_thread(runtime.store.purge_entities, set(keys).__contains__))
             stats = getattr(runtime, "statistics", None)
             if stats is not None:
                 n = 0
