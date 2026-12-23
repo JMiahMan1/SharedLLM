@@ -2,10 +2,12 @@
  * Helpers for building deterministic test pictures. Not used by the app.
  */
 
-import type { ImageDataGray, RgbaPlane } from './image';
+import type { ImageDataGray } from './types';
+import type { RgbaPlane } from './image';
+import { rgbaToGray } from './image';
 
 export type { RgbaPlane };
-export { rgbaToGray } from './image';
+export { rgbaToGray };
 
 /** Small deterministic PRNG (mulberry32). */
 export function mulberry32(seed: number): () => number {
