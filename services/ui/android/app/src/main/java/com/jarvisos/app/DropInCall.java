@@ -88,6 +88,13 @@ final class DropInCall {
         if (pending != null) MAIN.removeCallbacks(pending);
     }
 
+    /** Runs the pending safety-ring task now (rings the call) if one exists. */
+    private static void runSafetyRingNow() {
+        Runnable task = pendingSafetyRing;
+        cancelSafetyRing();
+        if (task != null) task.run();
+    }
+
     /**
      * Take a Drop In by itself, or ring it - never neither.
      *
@@ -233,25 +240,25 @@ final class DropInCall {
      * Android 14+/target 36 (the SecurityException reported as microphone_refused),
      * so we only start capture once the Activity is actually in front. If the page
      * never comes up (e.g. "Display over other apps" not granted on an unlocked
-     * device), we do NOT start the FGS in the background: we end the drop-in (which
-     * clears the incoming notification) and the safety net will ring the call instead
-     * so the user can answer manually.
+     * device), we do NOT start the FGS in the background: run the safety net now so
+     * the call rings as an ordinary call and the incoming notification is cleared.
      */
     private static void awaitForegroundThenAnswer(Context context, String room, String name, long waitedMs) {
-        if (PushNotifier.appVisible) {
+        DropInForegroundRules.Action action = DropInForegroundRules.decide(
+                PushNotifier.appVisible, waitedMs, FOREGROUND_WAIT_MS);
+        if (action == DropInForegroundRules.Action.ANSWER_NOW) {
             answerNow(context, room, name);
             return;
         }
-        if (waitedMs >= FOREGROUND_WAIT_MS) {
+        if (action == DropInForegroundRules.Action.RING_NOW) {
             // Foreground never arrived; starting a mic/phone-call FGS here would be
-            // refused by Android and strand the call until the safety-net timeout.
-            // End the drop-in now to clear the incoming notification; the safety net
-            // will ring the call so the user can answer/decline from the notification.
-            Log.w(TAG, "call page did not reach foreground for " + room + "; ending drop-in, safety net will ring");
+            // refused by Android. Run the safety net now so the call rings as an
+            // ordinary call (and its notification is cleared) instead of stranding it.
+            Log.w(TAG, "call page did not reach foreground for " + room + "; ringing now");
             DropInReport.send(context, room, "foreground_not_reached",
                     "call page did not reach foreground within " + FOREGROUND_WAIT_MS
-                            + " ms; ending drop-in, safety net will ring");
-            end(context);
+                            + " ms; ringing the call instead");
+            runSafetyRingNow();
             return;
         }
         new Handler(Looper.getMainLooper()).postDelayed(
