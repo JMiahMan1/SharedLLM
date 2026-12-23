@@ -38,7 +38,7 @@ export default function PollStrip({ polls, onVote }: { polls: TalkPoll[]; onVote
         <span className="min-w-0 flex-1 truncate">
           {polls.length === 1 ? shown[0].question : `${polls.length} open polls | ${shown[0].question}`}
         </span>
-        <span className="shrink-0 rounded-full bg-fuchsia-500/20 px-2 py-0.5 text-[11px] text-fuchsia-200">{open ? 'Hide' : 'Vote'}</span>
+        <span className="shrink-0 rounded-full bg-fuchsia-500/20 px-2 py-0.5 text-xs text-fuchsia-200">{open ? 'Hide' : 'Vote'}</span>
         <span className="text-slate-500">{open ? <ChevronUp size={14} /> : <ChevronDown size={14} />}</span>
       </button>
       {open && (
@@ -72,7 +72,7 @@ export default function PollStrip({ polls, onVote }: { polls: TalkPoll[]; onVote
                     );
                   })}
                 </div>
-                <p className="mt-1.5 text-[11px] text-slate-500">
+                <p className="mt-1.5 text-xs text-slate-500">
                   {total} vote{total === 1 ? '' : 's'}
                 </p>
               </div>

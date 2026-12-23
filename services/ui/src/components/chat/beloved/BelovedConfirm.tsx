@@ -27,7 +27,7 @@ export function BelovedConfirmStrip({ confirm }: { confirm: BelovedConfirm | nul
             ) : (
               <Heart size={14} className="shrink-0 fill-current text-rose-300" aria-hidden />
             )}
-            <span className="min-w-0 truncate">{confirm.text}</span>
+            <span className="min-w-0 break-words">{confirm.text}</span>
           </motion.p>
         )}
       </AnimatePresence>

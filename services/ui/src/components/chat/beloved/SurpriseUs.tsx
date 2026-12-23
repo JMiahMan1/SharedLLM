@@ -67,8 +67,8 @@ export function SurpriseUs({ ideas, spouseName, busy, onSuggest, onPlan, planFor
             <h3 className="break-words font-serif text-2xl font-semibold text-[var(--site-text)]" data-testid="beloved-surprise-title">{picked.title}</h3>
             <p className="mx-auto mt-1.5 max-w-md break-words text-sm leading-relaxed text-[var(--site-text)]">{picked.detail}</p>
             <div className="mt-4 flex flex-wrap justify-center gap-2">
-              <button type="button" disabled={busy} onClick={() => onSuggest(picked)} data-testid="beloved-surprise-suggest" className={action}>
-                <Heart size={14} aria-hidden /> Suggest to {spouseName}
+              <button type="button" disabled={busy} onClick={() => onSuggest(picked)} aria-label={`Suggest it to ${spouseName}`} data-testid="beloved-surprise-suggest" className={action}>
+                <Heart size={14} aria-hidden /> Suggest it
               </button>
               <button type="button" disabled={busy} onClick={() => onPlan(picked)} data-testid="beloved-surprise-plan" className={action}>
                 <CalendarHeart size={14} aria-hidden /> Plan it

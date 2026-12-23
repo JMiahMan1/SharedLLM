@@ -316,13 +316,13 @@ export function MilestonesSection({ token }: { token: string }) {
             >
               <span className="flex h-12 w-14 shrink-0 flex-col items-center justify-center rounded-xl bg-rose-500/15 px-1 text-center leading-tight text-rose-100">
                 <span className="text-sm font-bold tabular-nums">{badge.value}</span>
-                {badge.unit && <span className="text-[10px]">{badge.unit}</span>}
+                {badge.unit && <span className="text-xs">{badge.unit}</span>}
               </span>
               <span className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span className="break-words font-semibold text-white">{ms.title}</span>
                   {ms.years != null && ms.years > 0 && (
-                    <span className="text-xs text-[var(--site-accent-text)]">({ms.years} {ms.years === 1 ? 'year' : 'years'})</span>
+                    <span className="text-xs text-[var(--site-text-muted)]">({ms.years} {ms.years === 1 ? 'year' : 'years'})</span>
                   )}
                   {typeIcon(ms.type)}
                 </div>

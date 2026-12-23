@@ -38,7 +38,7 @@ export default function SendAsSelector({
           onClick={() => {
             if (!disabled) onChange(id);
           }}
-          className={`relative min-h-8 px-2.5 rounded-full text-[11px] inline-flex items-center gap-1 before:absolute before:inset-x-0 before:-inset-y-1.5 before:content-[''] disabled:opacity-50 disabled:cursor-not-allowed ${
+          className={`relative min-h-8 px-2.5 rounded-full text-xs inline-flex items-center gap-1 before:absolute before:inset-x-0 before:-inset-y-1.5 before:content-[''] disabled:opacity-50 disabled:cursor-not-allowed ${
             value === id
               ? id === 'admin'
                 ? 'bg-amber-400/20 text-amber-100'

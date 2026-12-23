@@ -29,6 +29,7 @@ vi.mock('@capacitor/core', async (importOriginal) => {
 vi.mock('../lib/appUpdater', async (importOriginal) => ({
   // The real label formatter: Settings renders the running build through it.
   buildLabel: (await importOriginal<typeof import('../lib/appUpdater')>()).buildLabel,
+  getAppFlavor: async () => 'web',
   checkApkUpdate: mocks.checkApkUpdate,
   checkForAppUpdates: mocks.checkForAppUpdates,
   downloadAndInstallApk: mocks.downloadAndInstallApk,

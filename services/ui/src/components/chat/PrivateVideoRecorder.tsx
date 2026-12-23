@@ -261,7 +261,7 @@ export default function PrivateVideoRecorder({
         <button type="button" onClick={onClose} aria-label="Close the recorder" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white/10 text-white">
           <X size={20} />
         </button>
-        <p className="min-w-0 flex-1 truncate text-center text-sm text-slate-200">Encrypted, never saved to the phone</p>
+        <p className="min-w-0 flex-1 text-balance text-center text-sm text-slate-200">Encrypted, never saved to the phone</p>
         <span className="h-11 w-11 shrink-0" aria-hidden />
       </div>
       <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden">
