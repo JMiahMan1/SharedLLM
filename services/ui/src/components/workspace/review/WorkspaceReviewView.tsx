@@ -446,17 +446,17 @@ export default function WorkspaceReviewView({
   const canAct = isAdmin && !readOnlyReason && review !== null;
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col bg-slate-950" data-testid="workspace-review-view">
+    <main className="h-dvh flex flex-col bg-slate-950" data-testid="workspace-review-view">
       <ReviewHeader jobId={jobId} title={title} why={why} question={question} diff={diff} />
 
       {review === null ? (
-        <div className="mx-4 mt-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-100" role="status">
+        <div className="mx-4 mt-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-100 shrink-0" role="status">
           This job does not have a review record. Title, reason and question are shown from the change itself.
         </div>
       ) : null}
 
       {staleHead ? (
-        <div className="mx-4 mt-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 flex flex-col sm:flex-row sm:items-center gap-3 justify-between" role="status" aria-live="polite">
+        <div className="mx-4 mt-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 flex flex-col sm:flex-row sm:items-center gap-3 justify-between shrink-0" role="status" aria-live="polite">
           <div className="flex items-start gap-2 text-amber-100">
             <AlertTriangle size={16} className="mt-0.5 shrink-0" />
             <p className="text-sm">The code changed while you read it. Show the new changes.</p>
@@ -472,13 +472,13 @@ export default function WorkspaceReviewView({
       ) : null}
 
       {readOnlyReason ? (
-        <div className="mx-4 mt-3 rounded-xl border border-slate-500/30 bg-white/[0.03] px-4 py-3 text-sm text-slate-300">
+        <div className="mx-4 mt-3 rounded-xl border border-slate-500/30 bg-white/[0.03] px-4 py-3 text-sm text-slate-300 shrink-0">
           {readOnlyReason}
         </div>
       ) : null}
 
       {/* Toolbar */}
-      <div className="px-4 py-2 border-b border-white/10 flex items-center justify-between gap-3 bg-black/20">
+      <div className="px-4 py-2 border-b border-white/10 flex items-center justify-between gap-3 bg-black/20 shrink-0">
         <div className="flex items-center gap-2 min-w-0">
           <button
             type="button"
@@ -535,13 +535,13 @@ export default function WorkspaceReviewView({
       </div>
 
       {showShortcuts ? (
-        <div className="mx-4 mt-2 rounded-xl border border-white/10 bg-black/30 px-4 py-3 text-xs text-slate-300">
+        <div className="mx-4 mt-2 rounded-xl border border-white/10 bg-black/30 px-4 py-3 text-xs text-slate-300 shrink-0">
           <p className="font-semibold text-slate-200 mb-1">Keyboard shortcuts</p>
           <p><span className="font-mono text-slate-100">j</span> next file · <span className="font-mono text-slate-100">k</span> previous file · <span className="font-mono text-slate-100">c</span> comment · <span className="font-mono text-slate-100">?</span> show this help</p>
         </div>
       ) : null}
 
-      {/* Main area */}
+      {/* Main content area - file list and diff */}
       <div className="flex-1 min-h-0 flex overflow-hidden" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
         {showFileListDesktop ? (
           <aside className="hidden md:flex md:w-72 lg:w-80 xl:w-[22rem] shrink-0 border-r border-white/10 bg-black/20 min-h-0 flex-col">
@@ -556,7 +556,7 @@ export default function WorkspaceReviewView({
           </aside>
         ) : null}
 
-        <main ref={mainRef} className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden">
+        <section ref={mainRef} className="flex-1 min-w-0 min-h-0 flex flex-col">
           <ReviewDiff
             file={selectedFile ? { path: selectedFile.path, status: selectedFile.status } : null}
             fileDiff={fileDiffQuery.data}
@@ -574,7 +574,7 @@ export default function WorkspaceReviewView({
             fileIndex={selectedIndex}
             fileCount={files.length}
           />
-        </main>
+        </section>
       </div>
 
       {/* Mobile file list sheet */}
@@ -587,13 +587,13 @@ export default function WorkspaceReviewView({
             onClick={() => setShowFileListMobile(false)}
           />
           <div className="absolute inset-x-0 bottom-0 max-h-[75vh] rounded-t-2xl border-t border-white/10 bg-slate-950 shadow-2xl flex flex-col min-h-0">
-            <div className="flex items-center justify-between px-4 py-3 border-b border-white/10">
+            <div className="flex items-center justify-between px-4 py-3 border-b border-white/10 shrink-0">
               <p className="text-sm font-semibold text-white">Files in this change</p>
               <button type="button" onClick={() => setShowFileListMobile(false)} className="p-2 rounded-lg hover:bg-white/10 text-slate-300 pointer-coarse:min-h-11 pointer-coarse:min-w-11 inline-flex items-center justify-center" aria-label="Close file list">
                 <X size={16} />
               </button>
             </div>
-            <div className="min-h-0 overflow-y-auto">
+            <div className="min-h-0 overflow-y-auto flex-1">
               <ReviewFileList
                 files={files}
                 selectedPath={selectedFile?.path ?? ''}
