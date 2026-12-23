@@ -220,17 +220,18 @@ export default function BibleToday({
 
   return (
     <div className="space-y-4" data-testid="bible-today">
-      {/* Verse of the Day: the hero of the tab, on the reader's own paper, with the one Read action. */}
+      {/* Verse of the Day: the hero of the tab, on the reader's own paper, with the one Read action.
+          Streak is shown here only when no milestone/welcome-back/grace-day card will appear below. */}
       <section className="relative overflow-hidden rounded-3xl p-5 sm:p-8" style={pageStyle(page)} data-testid="bible-votd-hero">
         <div className="absolute inset-0 bg-gradient-to-br from-amber-500/10 via-transparent to-purple-500/10" aria-hidden />
         <div className="relative z-10 space-y-4">
           <div className="flex items-center gap-2">
             <BookOpen size={18} className="text-amber-300" aria-hidden />
             <h2 className="text-base font-bold text-white sm:text-lg">Verse of the Day</h2>
-            {streaks && streaks.read_streak_current > 0 && (
+            {streaks && streaks.read_streak_current > 0 && !hitMilestone && !showWelcomeBack && !graceDayAvailable && (
               <span className="ml-auto inline-flex items-center gap-1.5 text-xs text-slate-400">
                 <Flame size={13} className="text-orange-400" aria-hidden />
-                {streaks.read_streak_current} day streak
+                {streaks.read_streak_current}-day streak
               </span>
             )}
           </div>
