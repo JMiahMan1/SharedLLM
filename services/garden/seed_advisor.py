@@ -172,9 +172,10 @@ def _in_season(season_start: date, season_end: date, day: date) -> date | None:
     can cross the calendar year (southern hemisphere). Returns the day moved
     into the season, or None when it lies outside the frost-free season.
     """
-    # Try the season's start year first, then one year earlier (a window that
-    # began before the spring frost of the start year, e.g. over New Year).
-    for year in (season_start.year, season_start.year - 1):
+    # Try years around the season: the day may fall in the start year, the
+    # end year (southern hemisphere / cross-new-year seasons), or one year
+    # earlier (a window that began before the spring frost).
+    for year in (season_start.year, season_end.year, season_start.year - 1, season_start.year + 1):
         try:
             candidate = day.replace(year=year)
         except ValueError:  # Feb 29 meeting a non-leap year
@@ -259,20 +260,39 @@ def _compute_sowing_window(
             start_ref = _parse_mmdd(window_start_mmdd)
             end_ref = _parse_mmdd(window_end_mmdd)
             if season and fall and cap_date and start_ref and end_ref:
-                # Place every point on the season time line.
-                cap_date = _in_season(season, fall, cap_date)
+                # Place the cap on the season time line (spring frost -> fall frost).
+                cap_in_season = _in_season(season, fall, cap_date)
                 start_in_season = _in_season(season, fall, start_ref)
                 end_in_season = _in_season(season, fall, end_ref)
+                # The window start may be before the spring frost (normal for
+                # direct-sow starts relative to last frost). Place it on the
+                # closest year around the season for comparison.
                 if start_in_season is None:
-                    # The window start is outside the frost-free season.
-                    return None, None
-                if cap_date is None or cap_date <= start_in_season:
-                    # The crop cannot ripen before the first fall frost: no
-                    # window at all (the old code wrongly bumped the cap into
-                    # next year and offered the crop anyway).
-                    return None, None
-                if cap_date < end_in_season:
-                    window_end_mmdd = cap_date.strftime("%m-%d")
+                    for year in (season.year, fall.year, season.year - 1):
+                        try:
+                            cand = start_ref.replace(year=year)
+                        except ValueError:
+                            cand = start_ref.replace(year=year, day=28)
+                        if (fall - cand).days >= 0 and (fall - cand).days <= 270:
+                            start_in_season = cand
+                            break
+                if end_in_season is None and start_in_season is not None:
+                    for year in (season.year, fall.year, season.year - 1):
+                        try:
+                            cand = end_ref.replace(year=year)
+                        except ValueError:
+                            cand = end_ref.replace(year=year, day=28)
+                        if cand >= start_in_season and (fall - cand).days >= -30:
+                            end_in_season = cand
+                            break
+                if start_in_season is not None:
+                    if cap_in_season is None or cap_in_season <= start_in_season:
+                        # The crop cannot ripen before the first fall frost: no
+                        # window at all (the old code wrongly bumped the cap into
+                        # next year and offered the crop anyway).
+                        return None, None
+                    if end_in_season is not None and cap_in_season < end_in_season:
+                        window_end_mmdd = cap_in_season.strftime("%m-%d")
 
     return window_start_mmdd, window_end_mmdd
 
@@ -673,8 +693,9 @@ def create_seed_start(
         if packet:
             # Record what was really taken: the packet is clamped at 0, so the
             # remaining count alone cannot say how much to give back later.
-            row.seeds_from_packet = seeds_sown
-            packet.seeds_remaining = max(0, packet.seeds_remaining - seeds_sown)
+            actual = min(seeds_sown, max(0, packet.seeds_remaining))
+            row.seeds_from_packet = actual
+            packet.seeds_remaining = max(0, packet.seeds_remaining - actual)
             packet.updated_at = datetime.now(UTC).isoformat()
             session.add(packet)
             session.add(row)

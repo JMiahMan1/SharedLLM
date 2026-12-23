@@ -5088,47 +5088,60 @@ def patch_seed_start(
 
     # Track seeds_sown change for packet adjustment. seeds_from_packet records
     # what the batch really took (the packet is clamped at 0, so its remaining
-    # count cannot say how much to give back).
+    # count alone cannot say how much to give back).
     old_seeds_sown = row.seeds_sown
     new_seeds_sown = fields.get("seeds_sown", old_seeds_sown)
 
     # Moving the batch to another packet gives the seeds back to the old one
     # and takes from the new one, in this same commit.
-    if fields.get("seed_packet_id"):
-        if session.get(SeedPacket, fields["seed_packet_id"]) is None:
+    packet_changed = False
+    if "seed_packet_id" in fields and fields["seed_packet_id"]:
+        new_packet_id = fields["seed_packet_id"]
+        if session.get(SeedPacket, new_packet_id) is None:
             raise HTTPException(status_code=422, detail="seed_packet_id does not exist")
-        if fields["seed_packet_id"] != row.seed_packet_id:
+        if new_packet_id != row.seed_packet_id:
+            packet_changed = True
             old_packet = session.get(SeedPacket, row.seed_packet_id) if row.seed_packet_id else None
-            taken = row.seeds_from_packet or old_seeds_sown
+            taken = row.seeds_from_packet if row.seeds_from_packet is not None else old_seeds_sown
             if old_packet:
                 old_packet.seeds_remaining = old_packet.seeds_remaining + taken
                 old_packet.updated_at = datetime.now(UTC).isoformat()
                 session.add(old_packet)
-            new_packet = session.get(SeedPacket, fields["seed_packet_id"])
+            new_packet = session.get(SeedPacket, new_packet_id)
             if new_packet:
-                new_packet.seeds_remaining = max(0, new_packet.seeds_remaining - new_seeds_sown)
+                actual = min(new_seeds_sown, max(0, new_packet.seeds_remaining))
+                new_packet.seeds_remaining = max(0, new_packet.seeds_remaining - actual)
                 new_packet.updated_at = datetime.now(UTC).isoformat()
                 session.add(new_packet)
-            row.seeds_from_packet = new_seeds_sown
+                row.seeds_from_packet = actual
+            else:
+                row.seeds_from_packet = 0
     elif "seed_packet_id" in fields and fields["seed_packet_id"] is None:
         # Detaching the packet gives its seeds back.
+        packet_changed = True
         old_packet = session.get(SeedPacket, row.seed_packet_id) if row.seed_packet_id else None
         if old_packet:
-            taken = row.seeds_from_packet or old_seeds_sown
+            taken = row.seeds_from_packet if row.seeds_from_packet is not None else old_seeds_sown
             old_packet.seeds_remaining = old_packet.seeds_remaining + taken
             old_packet.updated_at = datetime.now(UTC).isoformat()
             session.add(old_packet)
         row.seeds_from_packet = 0
 
     # Growing or shrinking the batch adjusts the packet it currently belongs to.
-    if row.seed_packet_id and new_seeds_sown != old_seeds_sown:
+    # Skip when the packet was just changed above (that branch already handled it).
+    if not packet_changed and row.seed_packet_id and new_seeds_sown != old_seeds_sown:
         packet = session.get(SeedPacket, row.seed_packet_id)
         if packet:
-            diff = new_seeds_sown - old_seeds_sown
-            packet.seeds_remaining = max(0, packet.seeds_remaining - diff)
+            taken = row.seeds_from_packet if row.seeds_from_packet is not None else old_seeds_sown
+            # Give back only what was actually taken, then take what the new size needs.
+            packet.seeds_remaining = packet.seeds_remaining + taken
+            actual = min(new_seeds_sown, max(0, packet.seeds_remaining))
+            packet.seeds_remaining = max(0, packet.seeds_remaining - actual)
             packet.updated_at = datetime.now(UTC).isoformat()
             session.add(packet)
-        row.seeds_from_packet = new_seeds_sown
+            row.seeds_from_packet = actual
+        else:
+            row.seeds_from_packet = 0
 
     # Apply other field updates
     if fields:
