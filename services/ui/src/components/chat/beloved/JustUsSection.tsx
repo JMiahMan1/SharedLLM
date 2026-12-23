@@ -252,7 +252,7 @@ export function JustUsSection({
         </div>
         <p className="mt-2 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px] text-[#cdb8a8]">
           <span className="flex items-center gap-1"><Heart size={9} className="fill-rose-400 text-rose-400" aria-hidden /> marked</span>
-          <span className="flex items-center gap-1"><span className="inline-block h-3 w-3 rounded-sm border border-rose-300/70" aria-hidden /> planned</span>
+          <span className="flex items-center gap-1"><span className="inline-block h-3 w-3 rounded-sm border border-amber-200/70" aria-hidden /><span className="inline-block h-1.5 w-1.5 rounded-full bg-amber-200" aria-hidden /> planned</span>
         </p>
       </section>
 

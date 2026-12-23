@@ -813,7 +813,7 @@ export function DatesSection({ data, onConfirm }: { data: BelovedData; onConfirm
                   <div className="flex flex-wrap items-center justify-center gap-2 mt-2">
                     <label className="flex items-center gap-2 text-xs text-[#d4bcac]">
                       <span>Mood:</span>
-                      <select value={surpriseMood} onChange={(e) => setSurpriseMood(e.target.value as typeof surpriseMood)} className="glass-input min-h-9 text-xs sm:text-sm bg-white/[0.07]">
+                      <select value={surpriseMood} onChange={(e) => setSurpriseMood(e.target.value as typeof surpriseMood)} className="glass-input min-h-11 text-xs sm:text-sm bg-white/[0.07]">
                         <option value="all">All moods</option>
                         <option value="home">At home</option>
                         <option value="out">Out</option>
@@ -828,7 +828,7 @@ export function DatesSection({ data, onConfirm }: { data: BelovedData; onConfirm
                     disabled={busy || !ideasForSurprise.length}
                     onClick={shuffleSurprise}
                     data-testid="beloved-surprise-shuffle"
-                    className="mt-3 inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#b84563] to-[#8a3a5f] px-4 py-2 text-sm font-semibold text-[#fff7f2] disabled:opacity-50"
+                    className="mt-3 inline-flex min-h-11 items-center gap-2 rounded-xl bg-gradient-to-r from-[#b84563] to-[#8a3a5f] px-4 py-2 text-sm font-semibold text-[#fff7f2] disabled:opacity-50"
                   >
                     <Shuffle size={16} aria-hidden /> Shuffle
                   </button>
