@@ -113,7 +113,7 @@ export default function PersonaPicker({
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
           <div
             ref={groupRef}
-            className="space-y-3"
+            className="space-y-3 p-1"
             data-testid="persona-presets"
             role="radiogroup"
             aria-label="Assistant persona"
@@ -148,7 +148,7 @@ export default function PersonaPicker({
                   <div className="min-w-0 flex-1">
                     <span className="text-base font-semibold text-white truncate block">{option.label}</span>
                     {option.description && (
-                      <p className="text-xs text-slate-400 mt-0.5 truncate">{option.description}</p>
+                      <p className="mt-0.5 text-xs text-slate-400">{option.description}</p>
                     )}
                   </div>
                   {selected && (
