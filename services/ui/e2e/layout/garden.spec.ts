@@ -183,7 +183,7 @@ async function overlappingControls(scope: Locator, where: string): Promise<strin
   }, where);
 }
 
-async function openGarden(page: Page, path = '/garden'): Promise<Run> {
+async function openGarden(page: Page, path = '/garden', opts?: { emptyHerbalShelf?: boolean }): Promise<Run> {
   await quietHotReload(page);
   const home = await mockHome(page, 'admin');
   await page.route('**/api/garden/**', (route) => {
@@ -600,6 +600,7 @@ async function openGarden(page: Page, path = '/garden'): Promise<Run> {
       if (method === 'POST') {
         return json({ id: 'hb-new', herb_key: 'chamomile', label: 'Chamomile tea', method: 'tea', qty_initial: 1, qty_remaining: 1, unit: 'cups', batch_date: '2026-01-01', created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z' }, 201);
       }
+      if (opts?.emptyHerbalShelf) return json([]);
       return json([
         {
           id: 'hb-1', herb_key: 'chamomile', label: 'Chamomile tea batch #1', method: 'tea',
@@ -775,12 +776,21 @@ test.describe('Garden UI on every form factor', () => {
   });
 
   test('Herbal tab: empty shelf invites', async ({ page }, info) => {
-    // This test would need a separate mock setup for empty batches
-    // For now, we verify the empty shelf UI works by checking the component
-    const run = await openGarden(page, '/garden');
+    const run = await openGarden(page, '/garden', { emptyHerbalShelf: true });
     const main = page.locator('main');
 
     await main.getByRole('button', { name: 'Herbal' }).click();
+    await expect(main.getByText('Your shelf is empty')).toBeVisible();
+    await expect(main.getByRole('button', { name: 'Make your first batch' })).toBeVisible();
+    await expect(main.getByText('Ready to pick this month:')).toBeVisible();
     await auditScreen(page, info, run, main, 'garden-herbal-empty-shelf');
+
+    // The CTA opens the batch modal prefilled from a ready-to-pick herb.
+    await main.getByRole('button', { name: 'Make your first batch' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Add Herbal Batch' });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByLabel('Label *')).not.toHaveValue('');
+    await expect(dialog.getByLabel('Herb Key (optional)')).toHaveValue('chamomile');
+    await shot(page, info, 'garden-herbal-empty-shelf-make-batch-modal');
   });
 });
