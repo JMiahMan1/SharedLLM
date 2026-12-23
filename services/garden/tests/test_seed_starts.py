@@ -653,6 +653,7 @@ def test_seed_start_promote_after_plant_delete(client):
 
     # Delete the plant directly
     from sqlmodel import Session
+
     import services.garden.main as main_module
     engine = main_module._engine()
     with Session(engine) as session:
