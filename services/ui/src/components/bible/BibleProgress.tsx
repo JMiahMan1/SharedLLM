@@ -4,14 +4,12 @@ import type { ReactNode } from 'react';
 import { Award, BookMarked, Brain, Flame, Trash2, Users, BookOpen, Target, Calendar, Heart } from 'lucide-react';
 import { api } from '../../services/api';
 import type { BibleMark } from '../../types/api';
-import { chaptersThisWeek, pickCurrentPlan } from './progressNumbers';
+import { pickCurrentPlan } from './progressNumbers';
 
 interface BibleProgressProps {
   marks: BibleMark[];
   onDeleteMark: (markId: number) => void;
   onOpenRef: (ref: string) => void;
-  /** Opens the reading plans (the Today tab), from the "No plan" hint. */
-  onOpenPlans?: () => void;
 }
 
 /**
@@ -21,14 +19,13 @@ interface BibleProgressProps {
  * Bible activity is simply not in the feed, and asking for one who has not
  * shared is a 404 that reads as "not shared" rather than as a failure.
  */
-export default function BibleProgress({ marks, onDeleteMark, onOpenRef, onOpenPlans }: BibleProgressProps) {
+export default function BibleProgress({ marks, onDeleteMark, onOpenRef }: BibleProgressProps) {
   const { data: stats } = useQuery({ queryKey: ['bible-stats'], queryFn: () => api.getBibleStats(365) });
   const { data: achievements } = useQuery({
     queryKey: ['bible-achievements'],
     queryFn: () => api.getBibleAchievements(),
   });
-  // Shares its cache with the plans list on the Today tab.
-  const { data: plansData, isError: plansFailed } = useQuery({
+  const { data: plansData } = useQuery({
     queryKey: ['bible-plans'],
     queryFn: () => api.getBiblePlans(),
   });
@@ -40,43 +37,7 @@ export default function BibleProgress({ marks, onDeleteMark, onOpenRef, onOpenPl
 
   const feedFailure = feedError instanceof Error ? feedError.message : null;
 
-  const thisWeekChapters = chaptersThisWeek(stats?.chapters_window);
   const currentPlan = pickCurrentPlan(plansData?.mine, stats?.last_plan_id);
-
-  let planValue: ReactNode;
-  if (plansData === undefined) {
-    planValue = plansFailed ? <span className="text-base text-slate-400">Unavailable</span> : '-';
-  } else if (currentPlan) {
-    planValue = (
-      <>
-        {currentPlan.completed}
-        <span className="text-xs font-normal text-slate-400"> of {currentPlan.days} days</span>
-      </>
-    );
-  } else {
-    planValue = <span className="text-base">No plan</span>;
-  }
-  let planNote: ReactNode = null;
-  if (currentPlan) {
-    planNote = (
-      <p className="mt-0.5 text-[11px] text-slate-400 truncate" title={currentPlan.name}>
-        {currentPlan.finished ? `Finished: ${currentPlan.name}` : currentPlan.name}
-      </p>
-    );
-  } else if (plansData !== undefined) {
-    planNote = onOpenPlans ? (
-      <button
-        type="button"
-        onClick={onOpenPlans}
-        className="mt-0.5 min-h-11 text-left text-[11px] text-sky-300 underline underline-offset-2"
-        data-testid="bible-progress-start-plan"
-      >
-        Start one in Today
-      </button>
-    ) : (
-      <p className="mt-0.5 text-[11px] text-slate-400">Start one in Today</p>
-    );
-  }
 
   // Calendar of days read - use the last 90 days for a compact view
   const chaptersWindow = stats?.chapters_window;
@@ -94,32 +55,35 @@ export default function BibleProgress({ marks, onDeleteMark, onOpenRef, onOpenPl
     return days;
   }, [chaptersWindow]);
 
-  const weekCards: Array<{ label: string; value: ReactNode; icon: typeof Flame; note?: ReactNode; testId: string }> = [
-    {
-      label: 'This week',
-      value: (
-        <>
-          {thisWeekChapters}
-          <span className="text-xs font-normal text-slate-400"> {thisWeekChapters === 1 ? 'chapter' : 'chapters'}</span>
-        </>
-      ),
-      icon: BookOpen,
-      testId: 'bible-progress-week',
-    },
-    { label: 'Plan progress', value: planValue, icon: Target, note: planNote, testId: 'bible-progress-plan' },
-    {
-      label: 'Memorized',
-      value: (
-        <>
-          {stats?.metrics?.memory_mastered ?? 0}
-          <span className="text-xs font-normal text-slate-400"> {stats?.metrics?.memory_mastered === 1 ? 'verse' : 'verses'}</span>
-        </>
-      ),
-      icon: Brain,
-      testId: 'bible-progress-memorized',
-    },
-    { label: 'Books finished', value: stats?.metrics?.books_read ?? 0, icon: Award, testId: 'bible-progress-books' },
-  ];
+  // Key stats for the summary row - only show if non-zero or meaningful
+  const keyStats = useMemo(() => {
+    const s: Array<{ label: string; value: number; icon: typeof Flame; testId: string; note?: ReactNode }> = [];
+    const streak = stats?.read_streak_current ?? 0;
+    if (streak > 0) s.push({ label: 'Streak', value: streak, icon: Flame, testId: 'bible-progress-streak' });
+    const daysRead = stats?.days_read ?? 0;
+    if (daysRead > 0) s.push({ label: 'Days read', value: daysRead, icon: BookMarked, testId: 'bible-progress-days' });
+    const chapters = stats?.metrics?.chapters_total ?? 0;
+    if (chapters > 0) s.push({ label: 'Chapters', value: chapters, icon: BookOpen, testId: 'bible-progress-chapters' });
+    const memorized = stats?.metrics?.memory_mastered ?? 0;
+    if (memorized > 0) s.push({ label: 'Memorized', value: memorized, icon: Brain, testId: 'bible-progress-memorized' });
+    const booksRead = stats?.metrics?.books_read ?? 0;
+    if (booksRead > 0) s.push({ label: 'Books', value: booksRead, icon: Award, testId: 'bible-progress-books' });
+    // Always show plan progress if there's a plan
+    if (currentPlan) {
+      s.push({
+        label: 'Plan',
+        value: currentPlan.completed,
+        icon: Target,
+        testId: 'bible-progress-plan',
+        note: (
+          <p className="mt-0.5 text-[11px] text-slate-400 truncate" title={currentPlan.name}>
+            {currentPlan.finished ? `Finished: ${currentPlan.name}` : currentPlan.name}
+          </p>
+        ),
+      });
+    }
+    return s;
+  }, [stats, currentPlan]);
 
   // One encouraging line based on progress
   const encouragement = useMemo(() => {
@@ -139,33 +103,7 @@ export default function BibleProgress({ marks, onDeleteMark, onOpenRef, onOpenPl
 
   return (
     <div className="space-y-4" data-testid="bible-progress">
-      {/* Top stats row with small numbers */}
-      <section className="grid grid-cols-2 sm:grid-cols-4 gap-2" data-testid="bible-progress-stats">
-        {[
-          { label: 'Read streak', value: stats?.read_streak_current ?? 0, icon: Flame },
-          { label: 'Best streak', value: stats?.read_streak_longest ?? 0, icon: Flame },
-          { label: 'Days read', value: stats?.days_read ?? 0, icon: BookMarked },
-          { label: 'Chapters', value: stats?.metrics?.chapters_total ?? 0, icon: BookMarked },
-        ].map(({ label, value, icon: Icon }) => (
-          <div key={label} className="glass-panel rounded-2xl p-3">
-            <div className="flex items-center gap-1.5 text-slate-500">
-              <Icon size={12} />
-              <span className="text-[10px] uppercase tracking-wider truncate">{label}</span>
-            </div>
-            <p className="mt-1.5 text-xl font-bold text-white tabular-nums">{value}</p>
-          </div>
-        ))}
-      </section>
-
-      {/* Encouraging line */}
-      <section className="glass-panel rounded-2xl p-4 border border-amber-400/20 bg-amber-500/10" data-testid="bible-progress-encouragement">
-        <p className="text-sm text-amber-100 leading-relaxed flex items-center gap-2">
-          <Heart size={16} className="fill-amber-300 text-amber-300 shrink-0" aria-hidden />
-          {encouragement}
-        </p>
-      </section>
-
-      {/* Calendar of days read (last 90 days) */}
+      {/* Calendar of days read (last 90 days) - lead with this */}
       {calendarDays.length > 0 && (
         <section className="glass-panel rounded-2xl p-4 border border-white/10" data-testid="bible-progress-calendar">
           <div className="flex items-center justify-between mb-3">
@@ -201,19 +139,29 @@ export default function BibleProgress({ marks, onDeleteMark, onOpenRef, onOpenPl
         </section>
       )}
 
-      {/* This week's progress */}
-      <section className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-        {weekCards.map(({ label, value, icon: Icon, note, testId }) => (
-          <div key={label} className="glass-panel rounded-2xl p-3 min-w-0" data-testid={testId}>
-            <div className="flex items-center gap-1.5 text-slate-500">
-              <Icon size={12} />
-              <span className="text-[10px] uppercase tracking-wider truncate">{label}</span>
-            </div>
-            <p className="mt-1.5 text-xl font-bold text-white tabular-nums">{value}</p>
-            {note}
-          </div>
-        ))}
+      {/* Encouraging line */}
+      <section className="glass-panel rounded-2xl p-4 border border-amber-400/20 bg-amber-500/10" data-testid="bible-progress-encouragement">
+        <p className="text-sm text-amber-100 leading-relaxed flex items-center gap-2">
+          <Heart size={16} className="fill-amber-300 text-amber-300 shrink-0" aria-hidden />
+          {encouragement}
+        </p>
       </section>
+
+      {/* Key stats row - only non-zero/meaningful stats, smaller numbers */}
+      {keyStats.length > 0 && (
+        <section className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2" data-testid="bible-progress-stats">
+          {keyStats.map(({ label, value, icon: Icon, testId, note }) => (
+            <div key={label} className="glass-panel rounded-2xl p-3" data-testid={testId}>
+              <div className="flex items-center gap-1.5 text-slate-500 mb-1">
+                <Icon size={12} />
+                <span className="text-[10px] uppercase tracking-wider truncate">{label}</span>
+              </div>
+              <p className="text-xl font-bold text-white tabular-nums">{value}</p>
+              {note}
+            </div>
+          ))}
+        </section>
+      )}
 
       {/* Badges - only show if there are any */}
       {achievements && (achievements.earned.length > 0 || achievements.newly_earned.length > 0 || achievements.next_up.length > 0) && (
