@@ -3338,7 +3338,7 @@ export const api = {
   },
 
   async addFood(
-    body: Partial<FoodEntry> & { day: string; name: string; meal: FoodEntry['meal'] },
+    body: Partial<FoodEntry> & { day: string; name: string; meal: FoodEntry['meal']; seed_key?: string },
   ): Promise<FoodEntry & { duplicate: boolean }> {
     const resp = await apiClient.post('/api/health/food', body);
     return resp.data;
