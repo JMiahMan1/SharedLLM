@@ -1016,6 +1016,7 @@ def build_canning_checklist(
 
     processing_min, altitude_band, source = pt
     headspace = _get_headspace(food, method)
+    method_label = "water-bath canner" if method != "pressure_canning" else "pressure canner"
 
     pressure_psi: int | None = None
     if method == "pressure_canning":
@@ -1080,9 +1081,9 @@ def build_canning_checklist(
         ),
         ChecklistStep(
             step_number=7,
-            instruction=(f"Process in {method} at {altitude_ft:.0f} ft altitude ({altitude_band}) for {processing_min} minutes."
+            instruction=(f"Process in a {method_label} at {altitude_ft:.0f} ft altitude ({altitude_band}) for {processing_min} minutes."
                         if method != "pressure_canning"
-                        else f"Process in {method} at {altitude_ft:.0f} ft altitude ({altitude_band}) for {processing_min} minutes at {pressure_psi} psi."),
+                        else f"Process in a {method_label} at {altitude_ft:.0f} ft altitude ({altitude_band}) for {processing_min} minutes at {pressure_psi} psi."),
             timer_minutes=processing_min,
             reminder_24h=False,
         ),
