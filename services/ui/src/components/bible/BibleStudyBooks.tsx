@@ -134,12 +134,12 @@ export default function BibleStudyBooks({
 
   return (
     <section className="space-y-3" data-testid="bible-study-books">
-      <h2 className="flex items-center gap-2 text-sm font-bold text-white">
-        <BookOpen size={16} className="text-amber-300" />
+      <h2 className="flex items-center gap-2 text-base font-bold text-white">
+        <BookOpen size={18} className="text-amber-300" />
         Study books
       </h2>
       {books.isLoading ? (
-        <p className="text-xs text-slate-500">Loading...</p>
+        <p className="text-sm text-slate-500">Loading...</p>
       ) : studyBooks.length === 0 ? (
         <div className="glass-panel rounded-2xl p-6 border border-white/10 text-center">
           <BookOpen size={32} className="mx-auto text-slate-500" aria-hidden />
@@ -148,37 +148,45 @@ export default function BibleStudyBooks({
         </div>
       ) : (
         <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3" data-testid="bible-study-books-shelf">
-          {studyBooks.map((item) => (
-            <li key={item.id}>
-              <button
-                type="button"
-                onClick={() => setBook(item)}
-                className="group flex flex-col h-full overflow-hidden rounded-2xl border border-white/5 bg-white/[0.02] transition-colors hover:border-amber-400/30 hover:bg-white/[0.04]"
-              >
-                {/* Cover art area */}
-                <div className="relative aspect-[2/3] overflow-hidden bg-gradient-to-br from-amber-900/30 via-amber-800/10 to-slate-900">
-                  <div className="flex h-full w-full items-center justify-center">
-                    <BookOpen size={32} className="text-amber-400/40" />
+          {studyBooks.map((item) => {
+            // Generate a consistent gradient per book based on ID for visual variety
+            const hue = (item.id * 37) % 360;
+            const coverGradient = `from-[hsl(${hue},60%,25%)] via-[hsl(${hue},50%,15%)] to-slate-900`;
+            return (
+              <li key={item.id}>
+                <button
+                  type="button"
+                  onClick={() => setBook(item)}
+                  className="group flex flex-col h-full overflow-hidden rounded-2xl border border-white/5 bg-white/[0.02] transition-colors hover:border-amber-400/30 hover:bg-white/[0.04]"
+                >
+                  {/* Cover art area with unique gradient per book */}
+                  <div className="relative aspect-[2/3] overflow-hidden bg-gradient-to-br" style={{ background: coverGradient }}>
+                    <div className="flex h-full w-full items-center justify-center">
+                      <BookOpen size={36} className="text-white/60 group-hover:text-white/80 transition-colors" />
+                    </div>
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-transparent" aria-hidden />
                   </div>
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent" aria-hidden />
-                </div>
-                <div className="flex flex-1 flex-col p-3">
-                  <h3 className="font-semibold text-white line-clamp-1">{item.title}</h3>
-                  {item.author && item.author.trim() && (
-                    <p className="mt-0.5 text-sm text-slate-500 line-clamp-1">{item.author.trim()}</p>
-                  )}
-                  <div className="mt-auto flex items-center justify-between pt-2">
-                    <span className="text-xs text-slate-500">
-                      {item.chapter_count} section{item.chapter_count === 1 ? '' : 's'}
-                    </span>
-                    <span className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500/15 px-3 py-1 text-xs font-medium text-amber-200">
-                      <Play size={12} /> Continue
-                    </span>
+                  <div className="flex flex-1 flex-col p-4">
+                    <h3 className="font-semibold text-white line-clamp-1 text-base">{item.title}</h3>
+                    {item.author && item.author.trim() && (
+                      <p className="mt-1 text-sm text-slate-400 line-clamp-1">{item.author.trim()}</p>
+                    )}
+                    <div className="mt-auto pt-3 border-t border-white/5">
+                      <div className="flex items-center justify-between mb-2">
+                        <span className="text-sm text-slate-400">{item.chapter_count} section{item.chapter_count === 1 ? '' : 's'}</span>
+                        <span className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500/15 px-3 py-1.5 text-sm font-medium text-amber-200">
+                          <Play size={13} /> Continue
+                        </span>
+                      </div>
+                      <div className="h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
+                        <div className="h-full bg-amber-400/50" style={{ width: `${item.progress ?? 0}%` }} />
+                      </div>
+                    </div>
                   </div>
-                </div>
-              </button>
-            </li>
-          ))}
+                </button>
+              </li>
+            );
+          })}
         </ul>
       )}
     </section>
