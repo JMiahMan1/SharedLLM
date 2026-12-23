@@ -988,8 +988,17 @@ function HerbDetailPanel({
     return parts.join(' ');
   };
 
+  // Escape closes the detail view, the same way every other panel in the app does.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
   return (
-    <div className="h-full bg-white/5 border border-white/10 rounded-xl p-4 overflow-y-auto">
+    <div data-testid="herb-detail" className="h-full bg-white/5 border border-white/10 rounded-xl p-4 overflow-y-auto">
       <div className="flex justify-between items-center mb-4 sticky top-0 bg-white/5 border-b border-white/10 px-4 py-2 z-10">
         <div className="flex items-center gap-3">
           <div className="w-14 h-14 rounded-lg bg-white/5 flex items-center justify-center">
@@ -1137,8 +1146,17 @@ function HerbDetailModal({
     return parts.join(' ');
   };
 
+  // Escape closes the detail view, the same way every other panel in the app does.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4" onClick={onClose}>
+    <div data-testid="herb-detail" className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4" onClick={onClose}>
       <div role="dialog" aria-modal="true" aria-label={herb.common_name} className="bg-slate-900 border border-white/20 rounded-2xl p-6 w-full max-w-2xl max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
         <div className="flex justify-between items-center mb-4">
           <div className="flex items-center gap-3 flex-1">
