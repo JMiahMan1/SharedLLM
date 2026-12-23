@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Plus, Search, X, Sprout, AlertCircle } from 'lucide-react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useNavigate } from 'react-router-dom';
 import { toast } from 'react-hot-toast';
 import { api } from '../../services/api';
 import { failureText } from '../../lib/discoveredDevices';
@@ -536,6 +537,7 @@ function SeedlingCard({
   onPromote: () => void;
   onDelete: () => void;
 }) {
+  const navigate = useNavigate();
   // Use API-provided display fields (point 10)
   const displayTitle = start.batch_title || start.cultivar_name || start.plant_name || (start.seed_packet_id ? `Packet ${start.seed_packet_id.slice(0, 8)}` : 'Home-saved');
   const locationName = start.location_name || 'Unplaced';
@@ -599,13 +601,22 @@ function SeedlingCard({
                 Next Stage
               </button>
             )}
-            {start.stage === 'transplanted' && (
+            {start.stage === 'transplanted' && !start.plant_id && (
               <button
                 type="button"
                 onClick={onPromote}
                 className="inline-flex items-center gap-1 px-3 py-1.5 min-h-11 bg-blue-500/10 text-blue-400 rounded-lg hover:bg-blue-500/20 border border-blue-500/20 text-xs font-medium transition-colors"
               >
                 Promote
+              </button>
+            )}
+            {start.plant_id && (
+              <button
+                type="button"
+                onClick={() => navigate(`/garden/plants/${start.plant_id}`)}
+                className="inline-flex items-center gap-1 px-3 py-1.5 min-h-11 bg-blue-500/10 text-blue-400 rounded-lg hover:bg-blue-500/20 border border-blue-500/20 text-xs font-medium transition-colors"
+              >
+                View plant
               </button>
             )}
             <button
@@ -973,15 +984,6 @@ function PromoteModal({
   const results = searchQueryObj.data?.results ?? [];
 
   if (!open || !start) return null;
-
-  // Default quantity from sprouted_count
-  if (quantity === 1 && start.sprouted_count > 0) {
-    setQuantity(start.sprouted_count);
-  }
-  // Default location from start
-  if (!locationId && start.location_id) {
-    setLocationId(start.location_id);
-  }
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4" onClick={onClose}>
