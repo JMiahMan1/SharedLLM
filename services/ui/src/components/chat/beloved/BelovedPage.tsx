@@ -269,7 +269,7 @@ export default function BelovedPage({
 
       <div className="flex min-h-0 flex-1 overflow-hidden">
         <nav
-          className="hidden shrink-0 border-r border-rose-300/10 bg-[#1a1016]/70 px-2 py-3 lg:flex lg:w-56 lg:flex-col lg:gap-1"
+          className="hidden shrink-0 border-r border-rose-300/10 bg-[#1a1016]/70 px-2 py-3 md:flex md:w-56 md:flex-col md:gap-1 lg:flex lg:w-56 lg:flex-col lg:gap-1"
           aria-label="Beloved sections"
           data-testid="beloved-rail"
         >
@@ -315,7 +315,7 @@ export default function BelovedPage({
       {editing && <ProfileSheet data={data} token={token} vault={vault} reminders={reminders} scheduledCount={scheduledCount} onClose={() => setEditing(false)} />}
 
       <nav
-        className={`grid shrink-0 ${tabs.length === 8 ? "grid-cols-8" : "grid-cols-7"} gap-1.5 border-t border-rose-300/10 bg-slate-950/70 px-1.5 pt-1.5 pb-[max(0.375rem,var(--safe-bottom))] backdrop-blur lg:hidden`}
+        className={`grid shrink-0 ${tabs.length === 8 ? "grid-cols-8" : "grid-cols-7"} gap-1.5 border-t border-rose-300/10 bg-slate-950/70 px-1.5 pt-1.5 pb-[max(0.375rem,var(--safe-bottom))] backdrop-blur md:hidden lg:hidden`}
         aria-label="Beloved sections"
       >
         {tabs.map(({ id, label, icon: Icon }) => {
@@ -458,7 +458,7 @@ function HoldHeartButton({
         }}
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') {
-            // let the button's native click handle it for keyboard
+            trigger();
           }
         }}
         disabled={sending}

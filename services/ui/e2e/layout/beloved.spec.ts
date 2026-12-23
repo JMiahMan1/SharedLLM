@@ -426,10 +426,11 @@ test.describe('Beloved on every form factor', () => {
     // The home page previews nothing from the tab.
     for (const text of ['A made-up note', 'days since', 'Last time', 'Planned', 'A night away']) await expect(home.getByText(text)).toHaveCount(0);
 
-    await beloved.getByTestId('beloved-tab-justus').click();
+    await goBelovedTab(page, beloved, 'justus');
     await expect(beloved.getByTestId('beloved-tab-justus')).toHaveText('Just us');
     const tab = beloved.getByTestId('beloved-justus');
     await expect(tab.getByTestId('justus-since-days')).toContainText('3 days since you last marked');
+    await tab.getByTestId('justus-counts-toggle').click();
     await expect(tab.getByTestId('justus-counts')).toContainText('This year:');
     const calendar = tab.getByTestId('justus-calendar');
     // Today has Robin's plan; the marked day three days ago may be last month.
