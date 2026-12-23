@@ -756,6 +756,7 @@
 [data-theme-scheme="dark"] .to-slate-950\/85 { --tw-gradient-to: color-mix(in srgb, var(--ht-surface) 85%, transparent); }
 [data-theme-scheme="dark"] .to-slate-950\/95 { --tw-gradient-to: color-mix(in srgb, var(--ht-surface) 95%, transparent); }
 [data-theme-scheme="dark"] .via-black\/10 { --tw-gradient-via: color-mix(in srgb, var(--ht-surface) 60%, transparent); }
+[data-theme-scheme="dark"] .via-black\/20 { --tw-gradient-via: color-mix(in srgb, var(--ht-surface) 60%, transparent); }
 [data-theme-scheme="dark"] .via-black\/25 { --tw-gradient-via: color-mix(in srgb, var(--ht-surface) 60%, transparent); }
 [data-theme-scheme="dark"] .via-black\/40 { --tw-gradient-via: color-mix(in srgb, var(--ht-surface) 60%, transparent); }
 [data-theme-scheme="dark"] .via-slate-800\/75 { --tw-gradient-via: color-mix(in srgb, var(--ht-surface) 75%, transparent); }
@@ -1050,6 +1051,7 @@
 [data-theme-scheme="light"] .to-slate-950\/95 { --tw-gradient-to: color-mix(in srgb, var(--ht-surface) 95%, transparent); }
 [data-theme-scheme="light"] .via-amber-950\/55 { --tw-gradient-via: color-mix(in srgb, oklch(96.2% 0.059 95.617) 60%, transparent); }
 [data-theme-scheme="light"] .via-black\/10 { --tw-gradient-via: color-mix(in srgb, var(--ht-surface) 60%, transparent); }
+[data-theme-scheme="light"] .via-black\/20 { --tw-gradient-via: color-mix(in srgb, var(--ht-surface) 60%, transparent); }
 [data-theme-scheme="light"] .via-black\/25 { --tw-gradient-via: color-mix(in srgb, var(--ht-surface) 60%, transparent); }
 [data-theme-scheme="light"] .via-black\/40 { --tw-gradient-via: color-mix(in srgb, var(--ht-surface) 60%, transparent); }
 [data-theme-scheme="light"] .via-slate-800\/75 { --tw-gradient-via: color-mix(in srgb, var(--ht-surface) 75%, transparent); }
