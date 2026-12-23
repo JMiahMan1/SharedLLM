@@ -118,7 +118,6 @@ export default function WorkspaceReviewView({
   const viewed = useViewedFiles(selectedFile?.path ?? '');
 
   // When review is null, the job is not in the list — show message, hide choices.
-  const reviewNull = review === null;
 
   const selectedIndex = useMemo(() => {
     if (!selectedFile) return 0;
