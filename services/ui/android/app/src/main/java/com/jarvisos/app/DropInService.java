@@ -137,7 +137,7 @@ public class DropInService extends Service {
             stopSelf();
             return START_NOT_STICKY;
         }
-        Notification notification = buildOngoing(this, name == null ? "Family call" : name);
+        Notification notification = buildOngoing(this, room, name == null ? "Family call" : name);
         boolean canRecord = Build.VERSION.SDK_INT < Build.VERSION_CODES.M
                 || checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
         if (!canRecord) {
