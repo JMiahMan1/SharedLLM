@@ -19,13 +19,11 @@ never be offered boiling-water processing.
 """
 from __future__ import annotations
 
-import json
 import math
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from typing import Any
 
 from services.garden.preservation import catalog as _preservation_catalog
 
@@ -67,7 +65,7 @@ DEHYDRATION_TEMPS = {
 DEHYDRATION_TIMES = {"herbs": 4.0, "fruits": 8.0, "vegetables": 6.0, "meats": 12.0}
 
 # Root cellar conditions by crop type.
-ROOT_CELLAR_CONDITIONS = {
+ROOT_CELLAR_CONDITIONS: dict[str, dict[str, tuple[int, int] | int]] = {
     "potatoes": {"temp_f": (31, 40), "humidity_pct": (85, 95), "days": 180},
     "carrots": {"temp_f": (32, 40), "humidity_pct": (90, 95), "days": 150},
     "cabbage": {"temp_f": (32, 40), "humidity_pct": (90, 95), "days": 180},
@@ -76,10 +74,31 @@ ROOT_CELLAR_CONDITIONS = {
     "apples": {"temp_f": (30, 36), "humidity_pct": (90, 95), "days": 210},
 }
 
+# Type alias for the nested dict to help mypy
+_RootCellarCondition = dict[str, tuple[int, int] | int]
+
 # Rule of thumb (brief rule 2): high-acid-kind BW recipe NOT in the table.
 RULE_OF_THUMB_LABEL = "Rule of thumb, not a published time"
 RULE_OF_THUMB_MAX_SEA_LEVEL_MIN = 20
 RULE_OF_THUMB_MAX_ALT_FT = 8000  # 1 min per 1000 ft above 1000, capped by table band ceiling
+
+# Explicit safe high-acid allowlist for rule-of-thumb calculations.
+# Only these recipe kinds are permitted for the rule-of-thumb path.
+# Any food not in this list (including unknown, low-acid, or tomato variants) is refused.
+RULE_OF_THUMB_HIGH_ACID_ALLOWLIST = frozenset({
+    "jam",
+    "jelly",
+    "fruit_preserve",
+    "fruit_preserves",
+    "marmalade",
+    "vinegar_pickles",
+    "pickles",
+    "pickled_vegetables",
+    "relish",
+    "chutney",
+    "fruit_butter",
+    "conserve",
+})
 
 # Input guards: huge inputs are refused with a clear error.
 MAX_WEIGHT_OZ = 100.0
@@ -420,10 +439,7 @@ def _validate_canning_inputs(food: str, method: str, jar_size: str, altitude_ft:
         raise ValueError(f"Food '{food}' is low-acid (per USDA). Water-bath canning is NOT safe for low-acid foods: botulism risk. Use pressure_canning instead.")
 
     # Check food/method combination exists in tables
-    if method == "water_bath_canning":
-        pt = _get_bw_processing_time(food, jar_size, altitude_ft)
-    else:
-        pt = _get_pressure_processing_time(food, jar_size)
+    pt = _get_bw_processing_time(food, jar_size, altitude_ft) if method == "water_bath_canning" else _get_pressure_processing_time(food, jar_size)
 
     if pt is None:
         raise ValueError(f"No USDA/NCHFP tabulated processing time for food='{food}', method='{method}', jar_size='{jar_size}', altitude={altitude_ft:.0f} ft. Refusing to estimate.")
@@ -459,7 +475,11 @@ def altitude_adjusted_processing(
     if method == "pressure_canning":
         if gauge_type not in ("dial", "weighted"):
             raise ValueError(f"Unknown pressure gauge type '{gauge_type}'. Must be 'dial' or 'weighted'.")
-        altitude_band = _get_pressure_dial_band(altitude_ft) if gauge_type == "dial" else _get_pressure_weighted_band(altitude_ft)
+        band_fn = _get_pressure_dial_band if gauge_type == "dial" else _get_pressure_weighted_band
+        pressure_band = band_fn(altitude_ft)
+        if pressure_band is None:
+            raise ValueError(f"No USDA pressure-gauge altitude band for {altitude_ft:.0f} ft.")
+        altitude_band = pressure_band
         pressure_psi = _get_pressure_psi(altitude_ft, gauge_type)
         if pressure_psi is None:
             raise ValueError(f"No USDA tabulated {gauge_type}-gauge PSI for altitude {altitude_ft:.0f} ft. Refusing to guess.")
@@ -504,22 +524,28 @@ def rule_of_thumb_processing(
     Brief rule 2: high-acid-kind BW recipe (jam, jelly, fruit preserve, vinegar pickles)
     NOT in the published tables. Person enters the recipe's own sea-level time (<=20 min);
     the tool adds 1 min per 1000 ft above 1000, rounded UP to the next whole 1000 ft.
-    Refuses, with a clear error, for: >20 min, in-table food, tomatoes, any low-acid food.
+    Refuses, with a clear error, for: >20 min, in-table food, tomatoes, any low-acid food,
+    unknown foods not in the explicit high-acid allowlist, and altitudes above 8000 ft.
     The result is labeled 'Rule of thumb, not a published time'.
     """
-    tables = _load_usda_tables()
+    _load_usda_tables()
     kind_norm = re.sub(r"[^a-z0-9_]+", "_", (kind or "").strip().lower()).strip("_")
     if not kind_norm:
         raise ValueError("Recipe kind is required (e.g. 'jam', 'jelly', 'fruit preserve', 'vinegar pickles').")
 
-    if _is_low_acid_food(kind_norm):
-        raise ValueError(f"'{kind}' is a low-acid food (per USDA). The rule of thumb is for high-acid foods only.")
+    # Check against explicit high-acid allowlist (not just "not low-acid")
+    if kind_norm not in RULE_OF_THUMB_HIGH_ACID_ALLOWLIST:
+        raise ValueError(
+            f"'{kind}' is not a recognized high-acid recipe kind for the rule of thumb. "
+            f"Allowed kinds: {', '.join(sorted(RULE_OF_THUMB_HIGH_ACID_ALLOWLIST))}. "
+            f"Use altitude_adjusted_processing for tabulated foods."
+        )
 
     if kind_norm.startswith("tomato"):
         raise ValueError(f"'{kind}' is a tomato: tomatoes are in the published tables. Use altitude_adjusted_processing instead.")
 
     if _in_any_table(kind_norm):
-        raise ValueError(f"'{kind}' is in the published tables. Use altitude_adjusted_processing except.")
+        raise ValueError(f"'{kind}' is in the published tables. Use altitude_adjusted_processing instead.")
 
     if not math.isfinite(sea_level_time_min) or sea_level_time_min <= 0:
         raise ValueError(f"Sea-level time {sea_level_time_min!s} min is not a finite positive number.")
@@ -528,12 +554,14 @@ def rule_of_thumb_processing(
 
     if not math.isfinite(altitude_ft) or altitude_ft < 0:
         raise ValueError(f"Altitude {altitude_ft!s} ft is not a valid non-negative altitude.")
+    if altitude_ft > RULE_OF_THUMB_MAX_ALT_FT:
+        raise ValueError(f"Rule of thumb only applies up to {RULE_OF_THUMB_MAX_ALT_FT} ft altitude; got {altitude_ft:.0f} ft. Use a tested recipe instead.")
 
     # 1 min per 1000 ft above 1000, rounded UP to the next whole 1000 ft.
     blocks_above_1000 = 0
     if altitude_ft > 1000:
         blocks_above_1000 = math.ceil((altitude_ft - 1000) / 1000.0)
-    adjusted = sea_level_time_min + blocks_above_1000
+    adjusted = int(sea_level_time_min + blocks_above_1000)
 
     source = "Rule of thumb (not a published USDA/NCHFP time). Label: 'Rule of thumb, not a published time'."
     band = _get_bw_altitude_band(altitude_ft) or "unknown"
@@ -568,6 +596,7 @@ def batch_acidification(
 
     Looks up acidification from USDA tables per food type and jar size.
     Refuses unknown foods.
+    Each acid option is multiplied by the batch size independently.
     """
     tables = _load_usda_tables()
     valid_jar_sizes = tables.get("jar_sizes", ["pint", "quart"])
@@ -582,7 +611,11 @@ def batch_acidification(
         raise ValueError(f"No USDA tabulated acidification amount for food='{food}', jar_size='{jar_size}'. Refusing to estimate.")
 
     acidification_needed, acid_type, acid_per_jar = acid_info
-    total_acid = f"{batch_jars} x {acid_per_jar}"
+
+    # Split the per-jar acid options and multiply each by batch_jars independently
+    acid_options = [opt.strip() for opt in acid_per_jar.split(" or ")]
+    multiplied_options = [f"{batch_jars} x {opt}" for opt in acid_options]
+    total_acid = " OR ".join(multiplied_options)
 
     source = tables.get("acidification", {}).get("source", "USDA Complete Guide to Home Canning (2015) / NCHFP")
 
@@ -835,13 +868,19 @@ def root_cellar_guide(crop: str) -> RootCellarResult:
     if crop not in ROOT_CELLAR_CONDITIONS:
         raise ValueError(f"Unknown crop '{crop}'. Must be one of: {', '.join(sorted(ROOT_CELLAR_CONDITIONS))}.")
     conditions = ROOT_CELLAR_CONDITIONS[crop]
+    temp_f = conditions["temp_f"]
+    humidity_pct = conditions["humidity_pct"]
+    days = conditions["days"]
+    assert isinstance(temp_f, tuple) and len(temp_f) == 2
+    assert isinstance(humidity_pct, tuple) and len(humidity_pct) == 2
+    assert isinstance(days, int)
     return RootCellarResult(
         crop=crop,
-        temp_min_f=conditions["temp_f"][0],
-        temp_max_f=conditions["temp_f"][1],
-        humidity_min_pct=conditions["humidity_pct"][0],
-        humidity_max_pct=conditions["humidity_pct"][1],
-        storage_days=conditions["days"],
+        temp_min_f=temp_f[0],
+        temp_max_f=temp_f[1],
+        humidity_min_pct=humidity_pct[0],
+        humidity_max_pct=humidity_pct[1],
+        storage_days=days,
     )
 
 # --------------------------------------------------------------------------- canning checklist
@@ -861,7 +900,7 @@ def _parse_finished_at(value: str | datetime | None) -> datetime | None:
         try:
             return datetime.combine(date.fromisoformat(text), datetime.min.time())
         except ValueError:
-            raise ValueError(f"Processing-finished-at is not a valid date/time: '{text}'.")
+            raise ValueError(f"Processing-finished-at is not a valid date/time: '{text}'.") from None
 
 
 def build_canning_checklist(
@@ -1000,61 +1039,90 @@ def build_canning_checklist(
 def supplies_export() -> list[dict]:
     """Export supplies and tools from the preservation catalog.
 
-    Groups supplies by category from preservation_combos.json.
+    Returns deduplicated concrete supplies with category metadata.
+    Categories are separate from supplies to avoid duplicate keys/ids in the UI.
     """
     data = _preservation_catalog()
     categories = data.get("supply_categories", [])
-    all_supplies: list[dict] = []
+    methods = data.get("methods", {})
 
+    # Collect all unique supplies from methods
+    supply_set: set[str] = set()
+    for method_key, method_info in methods.items():
+        supplies = method_info.get("supplies", [])
+        for supply in supplies:
+            supply_set.add(supply.strip())
+
+    # Also collect from combos
+    combos = data.get("combos", [])
+    for combo in combos:
+        supplies = combo.get("supplies", [])
+        for supply in supplies:
+            supply_set.add(supply.strip())
+
+    # Build category metadata
+    category_list = []
     for cat in categories:
         cat_key = cat.get("key", "")
         cat_label = cat.get("label", "")
         match_words = cat.get("match", [])
-        all_supplies.append({
+        category_list.append({
             "category": cat_label,
             "category_key": cat_key,
             "match_keywords": match_words,
         })
 
-    # Also collect supplies from methods
-    methods = data.get("methods", {})
-    for method_key, method_info in methods.items():
-        supplies = method_info.get("supplies", [])
-        for supply in supplies:
-            all_supplies.append({
-                "supply": supply,
-                "method": method_key,
-                "label": method_info.get("label", method_key),
-            })
+    # Build deduplicated supply entries with category assignment
+    supply_list = []
+    for supply in sorted(supply_set):
+        # Determine category by matching keywords
+        assigned_category = "Other"
+        for cat in categories:
+            match_words = cat.get("match", [])
+            for kw in match_words:
+                if kw.lower() in supply.lower():
+                    assigned_category = cat.get("label", "Other")
+                    break
+            if assigned_category != "Other":
+                break
 
-    return all_supplies
+        supply_list.append({
+            "supply": supply,
+            "category": assigned_category,
+            "id": supply.lower().replace(" ", "-").replace("/", "-").replace(".", ""),
+        })
+
+    return {
+        "categories": category_list,
+        "supplies": supply_list,
+    }
 
 # --------------------------------------------------------------------------- public API
 
 __all__ = [
-    "altitude_adjusted_processing",
-    "rule_of_thumb_processing",
-    "batch_acidification",
-    "tincture_ratio",
-    "oxymel_ratio",
-    "glycerite_ratio",
-    "infused_oil_ratio",
-    "salve_ratio",
-    "maceration_countdown",
-    "brine_calculator",
-    "dehydration_guide",
-    "root_cellar_guide",
-    "build_canning_checklist",
-    "supplies_export",
+    "BrineResult",
+    "CanningChecklist",
     "CanningResult",
-    "TinctureResult",
-    "OxymelResult",
+    "ChecklistStep",
+    "DehydrationResult",
     "GlyceriteResult",
     "InfusedOilResult",
-    "SalveResult",
-    "BrineResult",
-    "DehydrationResult",
+    "OxymelResult",
     "RootCellarResult",
-    "ChecklistStep",
-    "CanningChecklist",
+    "SalveResult",
+    "TinctureResult",
+    "altitude_adjusted_processing",
+    "batch_acidification",
+    "brine_calculator",
+    "build_canning_checklist",
+    "dehydration_guide",
+    "glycerite_ratio",
+    "infused_oil_ratio",
+    "maceration_countdown",
+    "oxymel_ratio",
+    "root_cellar_guide",
+    "rule_of_thumb_processing",
+    "salve_ratio",
+    "supplies_export",
+    "tincture_ratio",
 ]

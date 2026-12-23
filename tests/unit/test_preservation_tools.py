@@ -240,8 +240,12 @@ class TestRuleOfThumb:
         assert result.adjusted_processing_min == 11
 
     def test_jam_10_min_8001_ft(self):
-        result = rule_of_thumb_processing("jam", 10, 8001)
-        assert result.adjusted_processing_min == 10 + math.ceil(7001 / 1000)
+        with pytest.raises(ValueError, match="Rule of thumb only applies up to 8000 ft"):
+            rule_of_thumb_processing("jam", 10, 8001)
+
+    def test_jam_10_min_8000_ft(self):
+        result = rule_of_thumb_processing("jam", 10, 8000)
+        assert result.adjusted_processing_min == 10 + math.ceil(7000 / 1000)
 
     def test_label_is_not_published(self):
         result = rule_of_thumb_processing("vinegar pickles", 15, 0)
@@ -253,7 +257,7 @@ class TestRuleOfThumb:
             rule_of_thumb_processing("jam", 21, 0)
 
     def test_in_table_food_refused(self):
-        with pytest.raises(ValueError, match="published tables"):
+        with pytest.raises(ValueError, match="not a recognized high-acid recipe kind"):
             rule_of_thumb_processing("tomato_crushed", 10, 0)
 
     def test_tomato_refused(self):
@@ -580,17 +584,49 @@ class TestCanningChecklist:
 
 
 class TestSuppliesExport:
-    def test_returns_list(self):
+    def test_returns_dict_with_categories_and_supplies(self):
         result = supplies_export()
-        assert isinstance(result, list)
-        assert len(result) > 0
+        assert isinstance(result, dict)
+        assert "categories" in result
+        assert "supplies" in result
+        assert len(result["categories"]) > 0
+        assert len(result["supplies"]) > 0
 
-    def test_contains_categories(self):
+    def test_categories_structure(self):
         result = supplies_export()
-        keys = [item.get("category") for item in result if "category" in item]
-        assert "Jars & lids" in keys
+        categories = result["categories"]
+        cat_names = [c["category"] for c in categories]
+        assert "Jars & lids" in cat_names
+        assert "Acid & safety" in cat_names
+        assert "Freezer" in cat_names
+        assert "Dehydrating" in cat_names
+        assert "Fermenting" in cat_names
+        assert "Tools" in cat_names
+        for cat in categories:
+            assert "category" in cat
+            assert "category_key" in cat
+            assert "match_keywords" in cat
 
-    def test_contains_supplies(self):
+    def test_supplies_structure(self):
         result = supplies_export()
-        supplies = [item.get("supply") for item in result if "supply" in item]
-        assert any(isinstance(s, str) and s for s in supplies)
+        supplies = result["supplies"]
+        assert len(supplies) > 0
+        for supply in supplies:
+            assert "supply" in supply
+            assert "category" in supply
+            assert "id" in supply
+            assert isinstance(supply["supply"], str) and supply["supply"]
+
+    def test_no_duplicate_supplies(self):
+        result = supplies_export()
+        supplies = result["supplies"]
+        supply_names = [s["supply"] for s in supplies]
+        assert len(supply_names) == len(set(supply_names)), "Duplicate supplies found"
+
+    def test_supplies_have_categories(self):
+        result = supplies_export()
+        supplies = result["supplies"]
+        categories = result["categories"]
+        cat_names = {c["category"] for c in categories}
+        for supply in supplies:
+            assert supply["category"] in cat_names or supply["category"] == "Other", f"Supply '{supply['supply']}' has unknown category '{supply['category']}'"

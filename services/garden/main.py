@@ -327,6 +327,12 @@ async def _household_unavailable(_request: Request, exc: household.HouseholdUnav
     return JSONResponse(status_code=503, content={"detail": str(exc)})
 
 
+@app.exception_handler(ValueError)
+async def _value_error_handler(_request: Request, exc: ValueError):
+    """Translate ValueError from preservation tools to 422 JSON detail responses."""
+    return JSONResponse(status_code=422, content={"detail": str(exc)})
+
+
 def _user(request: Request) -> str:
     """The acting username, forwarded by the gateway after authentication."""
     user = (request.headers.get("X-User-Id") or "").strip().lower()
