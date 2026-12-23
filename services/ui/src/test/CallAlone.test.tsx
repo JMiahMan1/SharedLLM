@@ -9,6 +9,10 @@ import { CallProvider } from '../context/CallContext';
  * A phone that joined someone else's call never stays in an empty room with its microphone open:
  * a Drop In whose caller has gone leaves at once (and rings nobody), and once everyone else has left
  * a call the phone hangs up after a short wait.
+ *
+ * After an explicit hangup (peer sent "leave"), the app ends the call ~1.5 s later.
+ * After a lost connection (peer dropped without "leave"), the app waits 15 s showing
+ * "Reconnecting to <name>", so a brief network change (Wi-Fi to mobile) can recover.
  */
 
 const native = vi.hoisted(() => ({
@@ -136,7 +140,7 @@ describe('a phone never stays alone in a call it did not start', () => {
     expect(rang.calls).toEqual([]);
   });
 
-  it('hangs up shortly after everyone else has left', async () => {
+  it('ends promptly (~1.5 s) after the other party explicitly hangs up (reason=hangup)', async () => {
     FakeSocket.welcomePeers = [{ id: 'dad-1', username: 'dad', name: 'Dad', muted: false, camera: false }];
     renderCalls();
     await waitFor(() => expect(native.onJoin).toBeTypeOf('function'));
@@ -145,12 +149,76 @@ describe('a phone never stays alone in a call it did not start', () => {
     act(() => native.onJoin?.('room-1', 'Dad'));
     await waitFor(() => expect(FakeSocket.last?.sent.length).toBeGreaterThan(0));
     vi.useFakeTimers();
-    act(() => FakeSocket.last?.receive({ type: 'peer-left', from: 'dad-1', id: 'dad-1' }));
+    // Peer explicitly hung up: sent "leave" before closing, so reason="hangup"
+    act(() => FakeSocket.last?.receive({ type: 'peer-left', from: 'dad-1', id: 'dad-1', reason: 'hangup' }));
     expect(FakeSocket.last?.closed).toBe(false);
-    // Small grace period for transient reconnect races, then end the dead call.
+    // After ~1.5 s the call should end
+    await act(async () => { vi.advanceTimersByTime(1_500); });
+    expect(FakeSocket.last?.closed).toBe(true);
+  });
+
+  it('waits 15 s showing "Reconnecting" after the other party loses connection (reason=lost)', async () => {
+    FakeSocket.welcomePeers = [{ id: 'dad-1', username: 'dad', name: 'Dad', muted: false, camera: false }];
+    renderCalls();
+    await waitFor(() => expect(native.onJoin).toBeTypeOf('function'));
+    await waitFor(() => expect(rang.signedIn).toBe(true));
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    act(() => native.onJoin?.('room-1', 'Dad'));
+    await waitFor(() => expect(FakeSocket.last?.sent.length).toBeGreaterThan(0));
+    vi.useFakeTimers();
+    // Peer lost connection: no "leave" sent, so reason="lost"
+    act(() => FakeSocket.last?.receive({ type: 'peer-left', from: 'dad-1', id: 'dad-1', reason: 'lost' }));
+    expect(FakeSocket.last?.closed).toBe(false);
+    // After 1.5 s the call should still be open (reconnecting)
     await act(async () => { vi.advanceTimersByTime(1_500); });
     expect(FakeSocket.last?.closed).toBe(false);
-    await act(async () => { vi.advanceTimersByTime(1_000); });
+    // After 10 s still open
+    await act(async () => { vi.advanceTimersByTime(10_000); });
+    expect(FakeSocket.last?.closed).toBe(false);
+    // After 15 s total, the call ends
+    await act(async () => { vi.advanceTimersByTime(3_500); });
     expect(FakeSocket.last?.closed).toBe(true);
+  });
+
+  it('treats older clients that send no reason as lost (15 s wait)', async () => {
+    FakeSocket.welcomePeers = [{ id: 'dad-1', username: 'dad', name: 'Dad', muted: false, camera: false }];
+    renderCalls();
+    await waitFor(() => expect(native.onJoin).toBeTypeOf('function'));
+    await waitFor(() => expect(rang.signedIn).toBe(true));
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    act(() => native.onJoin?.('room-1', 'Dad'));
+    await waitFor(() => expect(FakeSocket.last?.sent.length).toBeGreaterThan(0));
+    vi.useFakeTimers();
+    // Older client: no reason field at all
+    act(() => FakeSocket.last?.receive({ type: 'peer-left', from: 'dad-1', id: 'dad-1' }));
+    expect(FakeSocket.last?.closed).toBe(false);
+    await act(async () => { vi.advanceTimersByTime(1_500); });
+    expect(FakeSocket.last?.closed).toBe(false);
+    await act(async () => { vi.advanceTimersByTime(13_500); });
+    expect(FakeSocket.last?.closed).toBe(true);
+  });
+
+  it('does not end the call if the peer reconnects within 6 s (comes back after lost)', async () => {
+    FakeSocket.welcomePeers = [{ id: 'dad-1', username: 'dad', name: 'Dad', muted: false, camera: false }];
+    renderCalls();
+    await waitFor(() => expect(native.onJoin).toBeTypeOf('function'));
+    await waitFor(() => expect(rang.signedIn).toBe(true));
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    act(() => native.onJoin?.('room-1', 'Dad'));
+    await waitFor(() => expect(FakeSocket.last?.sent.length).toBeGreaterThan(0));
+    vi.useFakeTimers();
+    // Peer lost connection
+    act(() => FakeSocket.last?.receive({ type: 'peer-left', from: 'dad-1', id: 'dad-1', reason: 'lost' }));
+    expect(FakeSocket.last?.closed).toBe(false);
+    // Wait 6 s (peer comes back)
+    await act(async () => { vi.advanceTimersByTime(6_000); });
+    expect(FakeSocket.last?.closed).toBe(false);
+    // Simulate peer rejoining (new peer-joined message)
+    act(() => FakeSocket.last?.receive({ type: 'peer-joined', from: 'dad-2', id: 'dad-2', peer: { id: 'dad-2', username: 'dad', name: 'Dad', muted: false, camera: false } }));
+    // Call should still be alive
+    expect(FakeSocket.last?.closed).toBe(false);
+    // Advance past the 15 s mark - call should still be alive because peer rejoined
+    await act(async () => { vi.advanceTimersByTime(10_000); });
+    expect(FakeSocket.last?.closed).toBe(false);
   });
 });

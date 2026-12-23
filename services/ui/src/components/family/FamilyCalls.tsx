@@ -41,7 +41,7 @@ export default function FamilyCalls() {
     params.delete('video');
     setSearchParams(params, { replace: true });
     const ringing = activeCalls.find((active) => active.token === answer);
-    const fallback = ringing?.private ? 'Beloved call' : 'Family call';
+    const fallback = ringing?.private ? 'Call' : 'Family call';
     void startCall(answer, ringing?.name || fallback, { video: answerVideo || Boolean(ringing?.video), private: ringing?.private });
   }, [answer, answerVideo, activeCalls, searchParams, setSearchParams, startCall]);
   const {
