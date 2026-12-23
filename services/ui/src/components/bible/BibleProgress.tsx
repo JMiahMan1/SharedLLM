@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
+import { useMemo } from 'react';
 import type { ReactNode } from 'react';
-import { Award, BookMarked, Brain, Flame, Trash2, Users, BookOpen, Target } from 'lucide-react';
+import { Award, BookMarked, Brain, Flame, Trash2, Users, BookOpen, Target, Calendar, Heart } from 'lucide-react';
 import { api } from '../../services/api';
 import type { BibleMark } from '../../types/api';
 import { chaptersThisWeek, pickCurrentPlan } from './progressNumbers';
@@ -21,7 +22,7 @@ interface BibleProgressProps {
  * shared is a 404 that reads as "not shared" rather than as a failure.
  */
 export default function BibleProgress({ marks, onDeleteMark, onOpenRef, onOpenPlans }: BibleProgressProps) {
-  const { data: stats } = useQuery({ queryKey: ['bible-stats'], queryFn: () => api.getBibleStats(30) });
+  const { data: stats } = useQuery({ queryKey: ['bible-stats'], queryFn: () => api.getBibleStats(365) });
   const { data: achievements } = useQuery({
     queryKey: ['bible-achievements'],
     queryFn: () => api.getBibleAchievements(),
@@ -77,6 +78,21 @@ export default function BibleProgress({ marks, onDeleteMark, onOpenRef, onOpenPl
     );
   }
 
+  // Calendar of days read - use the last 90 days for a compact view
+  const calendarDays = useMemo(() => {
+    if (!stats?.chapters_window) return [];
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const days = [];
+    for (let i = 89; i >= 0; i--) {
+      const d = new Date(today);
+      d.setDate(d.getDate() - i);
+      const key = d.toISOString().split('T')[0];
+      days.push({ date: d, read: (stats.chapters_window[key] ?? 0) > 0 });
+    }
+    return days;
+  }, [stats?.chapters_window]);
+
   const weekCards: Array<{ label: string; value: ReactNode; icon: typeof Flame; note?: ReactNode; testId: string }> = [
     {
       label: 'This week',
@@ -104,9 +120,26 @@ export default function BibleProgress({ marks, onDeleteMark, onOpenRef, onOpenPl
     { label: 'Books finished', value: stats?.metrics?.books_read ?? 0, icon: Award, testId: 'bible-progress-books' },
   ];
 
+  // One encouraging line based on progress
+  const encouragement = useMemo(() => {
+    const streak = stats?.read_streak_current ?? 0;
+    const daysRead = stats?.days_read ?? 0;
+    const chapters = stats?.metrics?.chapters_total ?? 0;
+    const memorized = stats?.metrics?.memory_mastered ?? 0;
+
+    if (streak >= 30) return `🔥 ${streak} day streak — you're building a habit that lasts!`;
+    if (streak >= 7) return `✨ ${streak} day streak — wonderful consistency!`;
+    if (streak >= 3) return `📖 ${streak} day streak — keep the momentum going!`;
+    if (daysRead > 0) return `💚 ${daysRead} day${daysRead === 1 ? '' : 's'} with Scripture — every day counts.`;
+    if (chapters > 0) return `📚 ${chapters} chapter${chapters === 1 ? '' : 's'} read — a beautiful start.`;
+    if (memorized > 0) return `🧠 ${memorized} verse${memorized === 1 ? '' : 's'} memorized — hiding His word in your heart.`;
+    return '🌱 Your journey begins with a single verse. Start today!';
+  }, [stats]);
+
   return (
     <div className="space-y-4" data-testid="bible-progress">
-      <section className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+      {/* Top stats row with small numbers */}
+      <section className="grid grid-cols-2 sm:grid-cols-4 gap-2" data-testid="bible-progress-stats">
         {[
           { label: 'Read streak', value: stats?.read_streak_current ?? 0, icon: Flame },
           { label: 'Best streak', value: stats?.read_streak_longest ?? 0, icon: Flame },
@@ -118,10 +151,54 @@ export default function BibleProgress({ marks, onDeleteMark, onOpenRef, onOpenPl
               <Icon size={12} />
               <span className="text-[10px] uppercase tracking-wider truncate">{label}</span>
             </div>
-            <p className="mt-1.5 text-2xl font-bold text-white tabular-nums">{value}</p>
+            <p className="mt-1.5 text-xl font-bold text-white tabular-nums">{value}</p>
           </div>
         ))}
       </section>
+
+      {/* Encouraging line */}
+      <section className="glass-panel rounded-2xl p-4 border border-amber-400/20 bg-amber-500/10" data-testid="bible-progress-encouragement">
+        <p className="text-sm text-amber-100 leading-relaxed flex items-center gap-2">
+          <Heart size={16} className="fill-amber-300 text-amber-300 shrink-0" aria-hidden />
+          {encouragement}
+        </p>
+      </section>
+
+      {/* Calendar of days read (last 90 days) */}
+      {calendarDays.length > 0 && (
+        <section className="glass-panel rounded-2xl p-4 border border-white/10" data-testid="bible-progress-calendar">
+          <div className="flex items-center justify-between mb-3">
+            <div className="flex items-center gap-2">
+              <Calendar size={16} className="text-sky-300" />
+              <h2 className="text-sm font-bold text-white">Reading calendar</h2>
+            </div>
+            <span className="text-xs text-slate-500">Last 90 days</span>
+          </div>
+          <div className="grid grid-cols-15 gap-1" role="grid" aria-label="Reading activity calendar">
+            {calendarDays.map((day: { date: Date; read: boolean }) => {
+              const dayClass = `aspect-square rounded ${day.read ? 'bg-emerald-400/80' : 'bg-white/5'} hover:scale-110 transition-transform ${day.read ? 'ring-2 ring-emerald-400/50' : ''}`;
+              return (
+                <button
+                  key={day.date.toISOString()}
+                  type="button"
+                  disabled
+                  aria-label={`${day.date.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}: ${day.read ? 'Read' : 'No reading'}`}
+                  className={dayClass}
+                  data-read={day.read}
+                  data-date={day.date.toISOString().split('T')[0]}
+                  style={{ fontSize: '6px' }}
+                >
+                  <span className="sr-only">{day.date.getDate()}</span>
+                </button>
+              );
+            })}
+          </div>
+          <div className="mt-3 flex items-center gap-4 text-[11px] text-slate-500">
+            <span className="flex items-center gap-1"><span className="w-3 h-3 rounded bg-white/5 border border-white/10" /> No reading</span>
+            <span className="flex items-center gap-1"><span className="w-3 h-3 rounded bg-emerald-400/80" /> Read</span>
+          </div>
+        </section>
+      )}
 
       {/* This week's progress */}
       <section className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -131,81 +208,77 @@ export default function BibleProgress({ marks, onDeleteMark, onOpenRef, onOpenPl
               <Icon size={12} />
               <span className="text-[10px] uppercase tracking-wider truncate">{label}</span>
             </div>
-            <p className="mt-1.5 text-2xl font-bold text-white tabular-nums">{value}</p>
+            <p className="mt-1.5 text-xl font-bold text-white tabular-nums">{value}</p>
             {note}
           </div>
         ))}
       </section>
 
-      <section className="glass-panel rounded-2xl p-4 sm:p-5">
-        <div className="flex items-center gap-2 mb-3">
-          <Award size={16} className="text-amber-300" />
-          <h2 className="text-sm font-bold text-white">Badges</h2>
-          {achievements && (
+      {/* Badges - only show if there are any */}
+      {achievements && (achievements.earned.length > 0 || achievements.newly_earned.length > 0 || achievements.next_up.length > 0) && (
+        <section className="glass-panel rounded-2xl p-4 sm:p-5">
+          <div className="flex items-center gap-2 mb-3">
+            <Award size={16} className="text-amber-300" />
+            <h2 className="text-sm font-bold text-white">Badges</h2>
             <span className="ml-auto text-xs text-slate-400">
               {achievements.points} point{achievements.points === 1 ? '' : 's'}
             </span>
+          </div>
+
+          {achievements.newly_earned.length > 0 && (
+            <div className="mb-3 rounded-xl bg-amber-400/10 border border-amber-300/30 p-3" data-testid="bible-new-badge">
+              <p className="text-xs font-semibold text-amber-200">
+                Unlocked: {achievements.newly_earned.map((a) => a.name).join(', ')}
+              </p>
+              <p className="text-[11px] text-amber-200/70 mt-1">{achievements.stars.status}</p>
+            </div>
           )}
-        </div>
 
-        {achievements?.newly_earned.length ? (
-          <div className="mb-3 rounded-xl bg-amber-400/10 border border-amber-300/30 p-3" data-testid="bible-new-badge">
-            <p className="text-xs font-semibold text-amber-200">
-              Unlocked: {achievements.newly_earned.map((a) => a.name).join(', ')}
-            </p>
-            <p className="text-[11px] text-amber-200/70 mt-1">{achievements.stars.status}</p>
-          </div>
-        ) : null}
+          {achievements.earned.length > 0 && (
+            <ul className="flex flex-wrap gap-2 mb-3">
+              {achievements.earned.map((badge) => (
+                <li
+                  key={badge.id}
+                  className="px-2.5 py-1.5 rounded-lg bg-amber-400/10 border border-amber-300/25 text-xs text-amber-200"
+                  title={badge.description}
+                >
+                  {badge.name}
+                </li>
+              ))}
+            </ul>
+          )}
 
-        {achievements && achievements.earned.length > 0 && (
-          <ul className="flex flex-wrap gap-2 mb-3">
-            {achievements.earned.map((badge) => (
-              <li
-                key={badge.id}
-                className="px-2.5 py-1.5 rounded-lg bg-amber-400/10 border border-amber-300/25 text-xs text-amber-200"
-                title={badge.description}
-              >
-                {badge.name}
-              </li>
-            ))}
-          </ul>
-        )}
-
-        {achievements?.next_up.length ? (
-          <div className="space-y-2">
-            {achievements.next_up.slice(0, 3).map((next) => (
-              <div key={next.id} className="space-y-1">
-                <div className="flex items-baseline justify-between gap-2">
-                  <span className="text-xs text-slate-300 truncate">{next.name}</span>
-                  <span className="text-[11px] text-slate-500 tabular-nums shrink-0">
-                    {next.current}/{next.target}
-                  </span>
+          {achievements.next_up.length > 0 && (
+            <div className="space-y-2">
+              {achievements.next_up.slice(0, 3).map((next) => (
+                <div key={next.id} className="space-y-1">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span className="text-xs text-slate-300 truncate">{next.name}</span>
+                    <span className="text-[11px] text-slate-500 tabular-nums shrink-0">
+                      {next.current}/{next.target}
+                    </span>
+                  </div>
+                  <div className="h-1.5 rounded-full bg-white/5 overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-purple-400/70"
+                      style={{ width: `${Math.min(100, Math.max(0, next.percent))}%` }}
+                    />
+                  </div>
                 </div>
-                <div className="h-1.5 rounded-full bg-white/5 overflow-hidden">
-                  <div
-                    className="h-full rounded-full bg-purple-400/70"
-                    style={{ width: `${Math.min(100, Math.max(0, next.percent))}%` }}
-                  />
-                </div>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <p className="text-xs text-slate-500">Read a chapter to earn the first badge.</p>
-        )}
-      </section>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
 
-      <section className="glass-panel rounded-2xl p-4 sm:p-5">
-        <div className="flex items-center gap-2 mb-3">
-          <BookMarked size={16} className="text-sky-300" />
-          <h2 className="text-sm font-bold text-white">Saved verses</h2>
-          <span className="ml-auto text-xs text-slate-500">{marks.length}</span>
-        </div>
-        {marks.length === 0 ? (
-          <p className="text-xs text-slate-500">
-            Tap any verse while reading to highlight it or bookmark it. Saved verses sync to every device you sign in on.
-          </p>
-        ) : (
+      {/* Saved verses - only show if there are any */}
+      {marks.length > 0 && (
+        <section className="glass-panel rounded-2xl p-4 sm:p-5">
+          <div className="flex items-center gap-2 mb-3">
+            <BookMarked size={16} className="text-sky-300" />
+            <h2 className="text-sm font-bold text-white">Saved verses</h2>
+            <span className="ml-auto text-xs text-slate-500">{marks.length}</span>
+          </div>
           <ul className="space-y-2">
             {marks.map((mark) => (
               <li
@@ -236,49 +309,35 @@ export default function BibleProgress({ marks, onDeleteMark, onOpenRef, onOpenPl
               </li>
             ))}
           </ul>
-        )}
-      </section>
+        </section>
+      )}
 
-      <section className="glass-panel rounded-2xl p-4 sm:p-5">
-        <div className="flex items-center gap-2 mb-3">
-          <Users size={16} className="text-emerald-300" />
-          <h2 className="text-sm font-bold text-white">Reading together</h2>
-        </div>
-        {feedLoading ? (
-          <div className="skeleton h-10 rounded-xl" />
-        ) : feedFailure ? (
-          <p className="text-xs text-amber-300/90">{feedFailure}</p>
-        ) : !feed?.entries.length ? (
-          <div className="space-y-2">
-            <p className="text-xs text-slate-500">
-              {feed?.note ?? 'Nobody has shared their reading yet. Share it in Settings > Share my activity.'}
-            </p>
-            <p className="text-[11px] text-slate-500/70 italic">
-              When you share, family members can encourage each other with a simple &ldquo;Dad read today&rdquo; notice.
-            </p>
+      {/* Reading together - only show if there's data */}
+      {(!feedLoading && !feedFailure && feed?.entries?.length) && (
+        <section className="glass-panel rounded-2xl p-4 sm:p-5">
+          <div className="flex items-center gap-2 mb-3">
+            <Users size={16} className="text-emerald-300" />
+            <h2 className="text-sm font-bold text-white">Reading together</h2>
           </div>
-        ) : (
-          <>
-            <ul className="space-y-2 mb-3">
-              {feed.entries.map((entry) => (
-                <li key={entry.username} className="flex items-center gap-3 rounded-xl bg-black/20 border border-white/5 px-3 py-2.5">
-                  <span className="flex-1 min-w-0">
-                    <span className="block text-sm text-slate-200 truncate">{entry.username}</span>
-                    <span className="block text-[11px] text-slate-500">
-                      {entry.read_streak_current} day streak | {entry.days_read} days read
-                      {entry.achievements.length ? ` | ${entry.achievements.length} badges` : ''}
-                    </span>
+          <ul className="space-y-2 mb-3">
+            {feed.entries.map((entry) => (
+              <li key={entry.username} className="flex items-center gap-3 rounded-xl bg-black/20 border border-white/5 px-3 py-2.5">
+                <span className="flex-1 min-w-0">
+                  <span className="block text-sm text-slate-200 truncate">{entry.username}</span>
+                  <span className="block text-[11px] text-slate-500">
+                    {entry.read_streak_current} day streak | {entry.days_read} days read
+                    {entry.achievements.length ? ` | ${entry.achievements.length} badges` : ''}
                   </span>
-                  <span className="shrink-0 text-xs text-amber-300 tabular-nums">{entry.points} pts</span>
-                </li>
-              ))}
-            </ul>
-            <p className="text-[11px] text-slate-500/70 italic">
-              Encourage each other: a family member sees &ldquo;Dad read today&rdquo; when you finish a chapter (opt-in in Settings).
-            </p>
-          </>
-        )}
-      </section>
+                </span>
+                <span className="shrink-0 text-xs text-amber-300 tabular-nums">{entry.points} pts</span>
+              </li>
+            ))}
+          </ul>
+          <p className="text-[11px] text-slate-500/70 italic">
+            Encourage each other: a family member sees &ldquo;Dad read today&rdquo; when you finish a chapter (opt-in in Settings).
+          </p>
+        </section>
+      )}
     </div>
   );
 }

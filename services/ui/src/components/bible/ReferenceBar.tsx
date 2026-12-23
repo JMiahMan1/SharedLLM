@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  AlignLeft, ChevronDown, ChevronsDown, Columns2, Headphones, List, Maximize2, Minus, Plus, Rows2, Search, Star, Type, X,
+  AlignLeft, ChevronDown, Columns2, Headphones, List, Maximize2, Minus, Plus, Rows2, Search, Star, Type, X,
 } from 'lucide-react';
 import { useHaptics } from '../../hooks/useHaptics';
 import { PHONE_QUERY, useMediaQuery } from '../../hooks/useMediaQuery';
@@ -14,6 +14,7 @@ import type {
   BiblePreferences,
   BiblePosition,
   BibleVersionInfo,
+  BibleVerse,
 } from '../../types/api';
 
 interface ReferenceBarProps {
@@ -43,6 +44,10 @@ interface ReferenceBarProps {
   onRecentSearch?: (term: string) => void;
   /** The scrolling surface for auto-scroll (phone compact mode). */
   scrollTarget?: () => HTMLElement | null;
+  /** Whether we're on a phone (for compact auto-scroll). */
+  isPhone?: boolean;
+  /** Whether a verse action sheet is open (pauses auto-scroll). */
+  activeVerse?: BibleVerse | null;
 }
 
 type Panel = 'passage' | 'version' | 'compare' | 'display';
@@ -102,9 +107,12 @@ export default function ReferenceBar({
   onListen,
   readingVersion = '',
   onRecentSearch,
+  scrollTarget,
+  isPhone: isPhoneProp,
+  activeVerse = null,
 }: ReferenceBarProps) {
   const { trigger } = useHaptics();
-  const isPhone = useMediaQuery(PHONE_QUERY);
+  const isPhone = isPhoneProp ?? useMediaQuery(PHONE_QUERY);
   const [panel, setPanel] = useState<Panel | null>(null);
   // Read when the passage panel opens, so a search made a moment ago is listed.
   const [recent, setRecent] = useState<string[]>(recentSearches);
@@ -736,6 +744,14 @@ export default function ReferenceBar({
             <button type="button" onClick={onFocus} aria-label="Read this chapter without the controls" data-testid="bible-focus-open" className={`${ICON} hidden sm:inline-flex`}>
               <Maximize2 size={16} />
             </button>
+          )}
+          {scrollTarget && isPhone && (
+            <AutoScrollControl
+              target={scrollTarget}
+              paused={Boolean(activeVerse)}
+              placement="compact"
+              testId="bible-auto-scroll-compact"
+            />
           )}
         </div>
       </div>
