@@ -7,14 +7,12 @@ import { useHaptics } from '../../hooks/useHaptics';
 import { PHONE_QUERY, useMediaQuery } from '../../hooks/useMediaQuery';
 import { PAGE_TONES, PAGE_TONE_ORDER, TEXT_STEPS, toneOf } from './readingPage';
 import { forgetSearches, recentSearches } from './recentSearches';
-import AutoScrollControl from '../reading/AutoScrollControl';
 import type {
   BibleBookInfo,
   BibleEditionInfo,
   BiblePreferences,
   BiblePosition,
   BibleVersionInfo,
-  BibleVerse,
 } from '../../types/api';
 
 interface ReferenceBarProps {
@@ -42,12 +40,8 @@ interface ReferenceBarProps {
   readingVersion?: string;
   /** Search again for one of the reader's recent searches. */
   onRecentSearch?: (term: string) => void;
-  /** The scrolling surface for auto-scroll (phone compact mode). */
-  scrollTarget?: () => HTMLElement | null;
   /** Whether we're on a phone (for compact auto-scroll). */
   isPhone?: boolean;
-  /** Whether a verse action sheet is open (pauses auto-scroll). */
-  activeVerse?: BibleVerse | null;
 }
 
 type Panel = 'passage' | 'version' | 'compare' | 'display';
@@ -107,9 +101,7 @@ export default function ReferenceBar({
   onListen,
   readingVersion = '',
   onRecentSearch,
-  scrollTarget,
   isPhone: isPhoneProp,
-  activeVerse = null,
 }: ReferenceBarProps) {
   const { trigger } = useHaptics();
   const phoneFromMedia = useMediaQuery(PHONE_QUERY);
@@ -747,14 +739,6 @@ export default function ReferenceBar({
             <button type="button" onClick={onFocus} aria-label="Read this chapter without the controls" data-testid="bible-focus-open" className={`${ICON} hidden sm:inline-flex`}>
               <Maximize2 size={16} />
             </button>
-          )}
-          {scrollTarget && isPhone && (
-            <AutoScrollControl
-              target={scrollTarget}
-              paused={Boolean(activeVerse)}
-              placement="compact"
-              testId="bible-auto-scroll-compact"
-            />
           )}
         </div>
       </div>
