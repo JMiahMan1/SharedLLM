@@ -412,7 +412,7 @@ export default function WeeklyDinners({
                   </span>
                   <span className="flex items-baseline gap-1">
                     <span className="text-2xl font-semibold tabular-nums text-slate-50">{suggestion.calories}</span>
-                    <span className="text-[11px] text-slate-500">kcal</span>
+                    <span className="text-[11px] text-slate-500"> kcal</span>
                   </span>
                   <span className="flex items-center divide-x divide-white/5 rounded-lg bg-white/[0.03] py-1.5">
                     <Macro label="Protein" value={suggestion.protein_g} />
