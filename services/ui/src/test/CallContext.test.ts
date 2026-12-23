@@ -37,7 +37,8 @@ describe('CallSession.leave', () => {
     onmessage: ((e: { data: string }) => void) | null = null;
     onerror: (() => void) | null = null;
     onclose: (() => void) | null = null;
-    constructor(_url: string) {
+    constructor(url: string) {
+      void url;
       FakeSocket.last = this;
       setTimeout(() => {
         this.readyState = 1;
