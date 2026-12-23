@@ -149,14 +149,24 @@ export default function BibleMemorize({ page }: { page?: string }) {
                 ? 'Nothing due today — your verses come back on their own schedule.'
                 : 'Your list is empty. Hide a first verse to begin.'}
             </p>
-            <button
-              type="button"
-              onClick={() => addInputRef.current?.focus()}
-              data-testid="bible-memory-add-now"
-              className="shrink-0 min-h-11 rounded-xl bg-white/10 px-4 text-sm font-medium text-white hover:bg-white/20 transition-colors"
-            >
-              Add a verse
-            </button>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => void startPractice()}
+                data-testid="bible-memory-practise-anyway"
+                className="shrink-0 min-h-11 rounded-xl bg-white/10 px-4 text-sm font-medium text-white hover:bg-white/20 transition-colors"
+              >
+                Practise
+              </button>
+              <button
+                type="button"
+                onClick={() => addInputRef.current?.focus()}
+                data-testid="bible-memory-add-now"
+                className="shrink-0 min-h-11 rounded-xl bg-white/10 px-4 text-sm font-medium text-white hover:bg-white/20 transition-colors"
+              >
+                Add a verse
+              </button>
+            </div>
           </div>
         )}
       </section>
@@ -260,11 +270,11 @@ export default function BibleMemorize({ page }: { page?: string }) {
             })}
           </div>
         ) : (
-          // Real empty state for memory sets
+          // Empty state for memory sets: suggest adding a verse instead
           <div className="glass-panel rounded-2xl p-6 border border-white/10 text-center">
             <BookOpen size={32} className="mx-auto text-slate-500" />
-            <h3 className="mt-3 text-lg font-semibold text-white">No memory sets available</h3>
-            <p className="mt-1 text-sm text-slate-400">An administrator can import memory sets in Admin &gt; Bible.</p>
+            <h3 className="mt-3 text-lg font-semibold text-white">No memory sets yet</h3>
+            <p className="mt-1 text-sm text-slate-400">Add a verse above to start your own collection, or ask an administrator to import a set.</p>
           </div>
         )}
       </section>
