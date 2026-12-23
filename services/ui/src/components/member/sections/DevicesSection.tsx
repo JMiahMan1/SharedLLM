@@ -112,8 +112,9 @@ function DeviceCard({ device, latest }: { device: MemberDevice; latest?: number 
         ))}
       </dl>
       {behind >= BEHIND_BUILDS && (
-        <p className="rounded-xl border border-amber-400/30 bg-amber-500/10 p-2 text-xs text-amber-200" data-testid="member-device-behind">
-          This {noun} is {behind} builds behind — open Jarvis › Settings › App update and tap Install to enable auto-updates.
+        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-amber-400/30 bg-amber-500/10 px-2.5 py-2 text-xs text-amber-200" data-testid="member-device-behind">
+          <span className="min-w-0 flex-1">This {noun} needs an update.</span>
+          <span className="font-medium text-amber-100">Update it in the Jarvis app.</span>
         </p>
       )}
       {esphome ? (
