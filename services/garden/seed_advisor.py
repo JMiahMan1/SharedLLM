@@ -54,9 +54,9 @@ STAGE_ORDER = (
 ZONE_FIT_LABELS = {
     "ideal": "Ideal for your zone",
     "needs_indoor_start": "Needs indoor start in your zone",
-    "short_season_risk": "Short season risk — start early",
-    "heat_risk": "Heat risk — provide shade/cooling",
-    "zone_stretch": "Zone stretch — may need extra care",
+    "short_season_risk": "Short season risk -- start early",
+    "heat_risk": "Heat risk -- provide shade/cooling",
+    "zone_stretch": "Zone stretch -- may need extra care",
 }
 
 
@@ -145,7 +145,7 @@ def _zone_fit_for_species(
     if frost_tol == "tender" and zone_num <= 5:
         if fit == "ideal":
             fit = "needs_indoor_start"
-        reasons.append("Tender crop — needs indoor start or season extension in this zone")
+        reasons.append("Tender crop -- needs indoor start or season extension in this zone")
 
     return {
         "fit": fit,
@@ -285,7 +285,7 @@ def _is_in_sowing_window(
     """Check if today falls within the sowing window.
 
     A window whose end falls before its start wraps the year boundary (zone
-    9-11 profiles, e.g. 12-15 → 01-15); today is then in the window when it
+    9-11 profiles, e.g. 12-15 -> 01-15); today is then in the window when it
     is on either side of the new year.
     """
     if not sow_start_mmdd:
@@ -401,7 +401,7 @@ def get_sow_next_suggestions(
     weeks_ahead: int = 4,
     limit: int = 10,
 ) -> list[dict[str, Any]]:
-    """Get 'Sow Next' suggestions — packets coming into their window soon."""
+    """Get 'Sow Next' suggestions -- packets coming into their window soon."""
     household_zone, spring_frost, fall_frost = _profile_zone_and_frost(session)
     if not household_zone or not spring_frost:
         return []

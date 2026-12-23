@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { Plus, Search, X, Sprout } from 'lucide-react';
+import { Plus, Search, X, Sprout, AlertCircle } from 'lucide-react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'react-hot-toast';
 import { api } from '../../services/api';
 import { failureText } from '../../lib/discoveredDevices';
-import type { GardenLocation, GardenSeedStart, GardenSowNowSuggestion, GardenSowNextSuggestion, GardenNewCultivarRecommendation } from '../../types/api';
+import { formatLocalDate } from '../../lib/utils';
+import type { GardenLocation, GardenSeedStart, GardenSowNowSuggestion, GardenSowNextSuggestion, GardenNewCultivarRecommendation, GardenSpeciesSearchResult } from '../../types/api';
 
 const STAGE_ORDER = [
   'sown',
@@ -16,6 +17,17 @@ const STAGE_ORDER = [
   'transplanted',
   'failed',
 ] as const;
+
+/** Words, not codes: cards and the advisor show these, never indoor_tray. */
+const METHOD_LABELS: Record<string, string> = {
+  indoor_tray: 'Indoor Tray',
+  winter_sow: 'Winter Sow',
+  direct_sow: 'Direct Sow',
+};
+
+function getMethodLabel(method: string): string {
+  return METHOD_LABELS[method] ?? method;
+}
 
 function getStageLabel(stage: string): string {
   switch (stage) {
@@ -64,6 +76,14 @@ export function SeedlingsTab({ canEdit, locations }: SeedlingsTabProps) {
     staleTime: 60_000,
   });
 
+  // All batches, for the counts on the filter buttons: they must not vanish
+  // when one filter is chosen.
+  const allStartsQuery = useQuery({
+    queryKey: ['garden-seed-starts', 'all-counts'],
+    queryFn: () => api.gardenListSeedStarts(),
+    staleTime: 60_000,
+  });
+
   // Fetch seed packets for adding new batch
   const packetsQuery = useQuery({
     queryKey: ['garden-seed-packets', 'owned'],
@@ -96,6 +116,8 @@ export function SeedlingsTab({ canEdit, locations }: SeedlingsTabProps) {
     }) => api.gardenCreateSeedStart(body),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['garden-seed-starts'] });
+      queryClient.invalidateQueries({ queryKey: ['garden-seed-packets'] });
+      queryClient.invalidateQueries({ queryKey: ['garden-seed-advisor-summary'] });
       toast.success('Seed batch created');
       setAddOpen(false);
     },
@@ -107,6 +129,8 @@ export function SeedlingsTab({ canEdit, locations }: SeedlingsTabProps) {
       api.gardenPatchSeedStart(id, body),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['garden-seed-starts'] });
+      queryClient.invalidateQueries({ queryKey: ['garden-seed-packets'] });
+      queryClient.invalidateQueries({ queryKey: ['garden-seed-advisor-summary'] });
       toast.success('Seed batch updated');
       setEditStart(null);
     },
@@ -133,8 +157,11 @@ export function SeedlingsTab({ canEdit, locations }: SeedlingsTabProps) {
     } }) => api.gardenPromoteSeedStart(id, body),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['garden-seed-starts'] });
+      queryClient.invalidateQueries({ queryKey: ['garden-seed-packets'] });
+      queryClient.invalidateQueries({ queryKey: ['garden-seed-advisor-summary'] });
       queryClient.invalidateQueries({ queryKey: ['garden-plants'] });
       toast.success('Promoted to plant');
+      setPromoteStart(null);
     },
     onError: (err) => toast.error(failureText(err)),
   });
@@ -143,7 +170,10 @@ export function SeedlingsTab({ canEdit, locations }: SeedlingsTabProps) {
     mutationFn: (id: string) => api.gardenDeleteSeedStart(id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['garden-seed-starts'] });
+      queryClient.invalidateQueries({ queryKey: ['garden-seed-packets'] });
+      queryClient.invalidateQueries({ queryKey: ['garden-seed-advisor-summary'] });
       toast.success('Seed batch deleted');
+      setDeletingStart(null);
     },
     onError: (err) => toast.error(failureText(err)),
   });
@@ -159,6 +189,64 @@ export function SeedlingsTab({ canEdit, locations }: SeedlingsTabProps) {
     if (!byStage[stage]) byStage[stage] = [];
     byStage[stage].push(start);
   }
+
+  // Counts on the filter buttons are over ALL batches, so choosing a filter
+  // does not empty the other buttons' numbers.
+  const allStarts = allStartsQuery.data?.seed_starts ?? [];
+  const countsByStage: Record<string, number> = {};
+  for (const start of allStarts) {
+    const stage = start.stage || 'sown';
+    countsByStage[stage] = (countsByStage[stage] ?? 0) + 1;
+  }
+  const totalCount = allStarts.length;
+
+  // The batch waiting to be told which plant it is (promote without a packet).
+  const [promoteStart, setPromoteStart] = useState<GardenSeedStart | null>(null);
+  // Promote form state for batches without a packet
+  const [promoteSpecies, setPromoteSpecies] = useState<GardenSpeciesSearchResult | null>(null);
+  const [promoteQuantity, setPromoteQuantity] = useState(1);
+  const [promoteLocationId, setPromoteLocationId] = useState('');
+  // One-tap delete asks first, like the Garden page does.
+  const [deletingStart, setDeletingStart] = useState<GardenSeedStart | null>(null);
+
+  const handlePromote = (start: GardenSeedStart) => {
+    if (start.seed_packet_id) {
+      // Batch has a packet - use its species and category
+      const packet = packets.find(p => p.id === start.seed_packet_id);
+      if (packet) {
+        promoteMutation.mutate({
+          id: start.id,
+          body: {
+            category: packet.category || 'vegetable',
+            species_ref: packet.species_ref,
+            location_id: start.location_id,
+            quantity: start.sprouted_count || 1,
+          }
+        });
+      } else {
+        toast.error('Seed packet not found');
+      }
+    } else {
+      // No packet - open form to choose plant
+      setPromoteStart(start);
+      setPromoteQuantity(start.sprouted_count || 1);
+      setPromoteLocationId(start.location_id || '');
+      setPromoteSpecies(null);
+    }
+  };
+
+  const handlePromoteConfirm = () => {
+    if (!promoteStart || !promoteSpecies) return;
+    promoteMutation.mutate({
+      id: promoteStart.id,
+      body: {
+        category: promoteSpecies.category,
+        species_ref: promoteSpecies.species_ref || promoteSpecies.key,
+        location_id: promoteLocationId || null,
+        quantity: promoteQuantity,
+      }
+    });
+  };
 
   return (
     <div className="space-y-6">
@@ -177,13 +265,17 @@ export function SeedlingsTab({ canEdit, locations }: SeedlingsTabProps) {
               }`}
             >
               {stage === 'all' ? 'All' : getStageLabel(stage)}
-              {byStage[stage] && (
-                <span className={`ml-2 px-1.5 py-0.5 rounded-full text-[10px] font-medium ${
-                  stageFilter === stage ? 'bg-white/20 text-white' : 'bg-white/10 text-slate-400'
-                }`}>
-                  {byStage[stage].length}
-                </span>
-              )}
+              {(() => {
+                const count = stage === 'all' ? totalCount : (countsByStage[stage] ?? 0);
+                if (count === 0) return null;
+                return (
+                  <span className={`ml-2 px-1.5 py-0.5 rounded-full text-[10px] font-medium ${
+                    stageFilter === stage ? 'bg-white/20 text-white' : 'bg-white/10 text-slate-400'
+                  }`}>
+                    {count}
+                  </span>
+                );
+              })()}
             </button>
           ))}
         </div>
@@ -212,7 +304,7 @@ export function SeedlingsTab({ canEdit, locations }: SeedlingsTabProps) {
       </div>
 
       {/* Sow Advisor Panel */}
-      {advisorOpen && advisor && (
+      {advisorOpen && (
         <div className="mb-6 rounded-xl border border-purple-500/30 bg-purple-500/5 p-4">
           <div className="flex items-center justify-between mb-3">
             <h2 className="text-sm font-semibold text-white uppercase tracking-wider flex items-center gap-2">
@@ -222,11 +314,22 @@ export function SeedlingsTab({ canEdit, locations }: SeedlingsTabProps) {
             <button
               type="button"
               onClick={() => setAdvisorOpen(false)}
+              aria-label="Close advisor"
               className="min-h-11 min-w-11 inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-white"
             >
               <X size={18} />
             </button>
           </div>
+          {advisorQuery.isLoading ? (
+            <div className="flex items-center gap-2 py-6 text-sm text-slate-400">
+              <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-purple-500" />
+              Checking your packets against the season...
+            </div>
+          ) : advisorQuery.isError ? (
+            <div className="py-6 text-sm text-amber-300">
+              The advisor could not be loaded. Try closing and opening it again.
+            </div>
+          ) : advisor && (
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             {/* Sow Now */}
             <div className="bg-white/5 border border-white/10 rounded-lg p-4">
@@ -236,9 +339,14 @@ export function SeedlingsTab({ canEdit, locations }: SeedlingsTabProps) {
               ) : (
                 <ul className="space-y-2">
                   {advisor.sow_now.slice(0, 5).map((s: GardenSowNowSuggestion) => (
-                    <li key={s.seed_packet_id} className="text-xs text-slate-300 flex items-center justify-between">
-                      <span>{s.cultivar_name}</span>
-                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-400">{s.recommended_method}</span>
+                    <li key={s.seed_packet_id} className="text-xs text-slate-300 flex items-center justify-between gap-2">
+                      <span className="truncate">{s.cultivar_name}</span>
+                      <span className="text-right shrink-0">
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-400">{getMethodLabel(s.recommended_method)}</span>
+                        {s.sow_window_end_mmdd && (
+                          <span className="block text-[10px] text-slate-500 mt-0.5">until {s.sow_window_end_mmdd}</span>
+                        )}
+                      </span>
                     </li>
                   ))}
                 </ul>
@@ -252,9 +360,9 @@ export function SeedlingsTab({ canEdit, locations }: SeedlingsTabProps) {
               ) : (
                 <ul className="space-y-2">
                   {advisor.sow_next.slice(0, 5).map((s: GardenSowNextSuggestion) => (
-                    <li key={s.seed_packet_id} className="text-xs text-slate-300 flex items-center justify-between">
-                      <span>{s.cultivar_name}</span>
-                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-400">in {s.days_until_window}d</span>
+                    <li key={s.seed_packet_id} className="text-xs text-slate-300 flex items-center justify-between gap-2">
+                      <span className="truncate">{s.cultivar_name}</span>
+                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-400 shrink-0">in {s.days_until_window}d</span>
                     </li>
                   ))}
                 </ul>
@@ -268,15 +376,16 @@ export function SeedlingsTab({ canEdit, locations }: SeedlingsTabProps) {
               ) : (
                 <ul className="space-y-2">
                   {advisor.new_cultivar_recommendations.slice(0, 5).map((r: GardenNewCultivarRecommendation) => (
-                    <li key={r.species_ref} className="text-xs text-slate-300 flex items-center justify-between">
-                      <span>{r.common_name || r.species_ref}</span>
-                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-purple-500/10 text-purple-400">{r.zone_fit_label}</span>
+                    <li key={r.species_ref} className="text-xs text-slate-300 flex items-center justify-between gap-2">
+                      <span className="truncate">{r.common_name || r.species_ref}</span>
+                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-purple-500/10 text-purple-400 shrink-0 text-right">{r.zone_fit_label}</span>
                     </li>
                   ))}
                 </ul>
               )}
             </div>
           </div>
+          )}
         </div>
       )}
 
@@ -287,6 +396,22 @@ export function SeedlingsTab({ canEdit, locations }: SeedlingsTabProps) {
           <p className="mt-3 text-sm">Loading seedlings...</p>
         </div>
       ) : seedStarts.length === 0 ? (
+        stageFilter !== 'all' ? (
+          <div className="flex flex-col items-center justify-center py-16 text-slate-400">
+            <Sprout size={48} className="mb-4 opacity-50" />
+            <h3 className="text-lg font-medium text-slate-300">No batches in this stage</h3>
+            <p className="text-sm text-slate-500 mt-1">
+              Nothing is {getStageLabel(stageFilter).toLowerCase()} right now. Choose another stage or All.
+            </p>
+            <button
+              type="button"
+              onClick={() => setStageFilter('all')}
+              className="mt-4 inline-flex items-center gap-2 px-4 py-2 min-h-11 rounded-lg bg-white/5 text-slate-300 border border-white/10 hover:bg-white/10 text-sm font-medium"
+            >
+              Show all batches
+            </button>
+          </div>
+        ) : (
         <div className="flex flex-col items-center justify-center py-16 text-slate-400">
           <Sprout size={48} className="mb-4 opacity-50" />
           <h3 className="text-lg font-medium text-slate-300">No seed batches yet</h3>
@@ -301,6 +426,7 @@ export function SeedlingsTab({ canEdit, locations }: SeedlingsTabProps) {
             </button>
           )}
         </div>
+        )
       ) : (
         <div className="space-y-6">
           {STAGE_ORDER.map((stage) => {
@@ -324,21 +450,11 @@ export function SeedlingsTab({ canEdit, locations }: SeedlingsTabProps) {
                     <SeedlingCard
                       key={start.id}
                       start={start}
-                      locations={locations}
                       canEdit={canEdit}
                       onEdit={setEditStart}
                       onAdvance={(stage) => advanceMutation.mutate({ id: start.id, stage })}
-                      onPromote={() => promoteMutation.mutate({
-                        id: start.id,
-                        body: {
-                          category: 'vegetable',
-                          species_ref: start.seed_packet_id ? '' : '',
-                          location_id: start.location_id,
-                          nickname: undefined,
-                          quantity: 1,
-                        }
-                      })}
-                      onDelete={() => deleteMutation.mutate(start.id)}
+                      onPromote={() => handlePromote(start)}
+                      onDelete={() => setDeletingStart(start)}
                     />
                   ))}
                 </div>
@@ -370,6 +486,36 @@ export function SeedlingsTab({ canEdit, locations }: SeedlingsTabProps) {
           locations={locations}
         />
       )}
+
+      {/* Promote Modal (for batches without a packet) */}
+      {promoteStart && (
+        <PromoteModal
+          open={!!promoteStart}
+          onClose={() => {
+            setPromoteStart(null);
+            setPromoteSpecies(null);
+            setPromoteQuantity(1);
+            setPromoteLocationId('');
+          }}
+          start={promoteStart}
+          onConfirm={handlePromoteConfirm}
+          isPending={promoteMutation.isPending}
+          locations={locations}
+        />
+      )}
+
+      {/* Delete Confirmation Dialog */}
+      {deletingStart && (
+        <DeleteConfirmDialog
+          open={!!deletingStart}
+          onClose={() => setDeletingStart(null)}
+          onConfirm={() => {
+            deleteMutation.mutate(deletingStart!.id);
+          }}
+          start={deletingStart}
+          isPending={deleteMutation.isPending}
+        />
+      )}
     </div>
   );
 }
@@ -377,7 +523,6 @@ export function SeedlingsTab({ canEdit, locations }: SeedlingsTabProps) {
 /* Seedling Card Component */
 function SeedlingCard({
   start,
-  locations,
   canEdit,
   onEdit,
   onAdvance,
@@ -385,15 +530,15 @@ function SeedlingCard({
   onDelete,
 }: {
   start: GardenSeedStart;
-  locations: GardenLocation[];
   canEdit: boolean;
   onEdit: (start: GardenSeedStart) => void;
   onAdvance: (stage: string) => void;
   onPromote: () => void;
   onDelete: () => void;
 }) {
-  const location = locations.find((l) => l.id === start.location_id);
-  const locationName = location?.name || 'Unplaced';
+  // Use API-provided display fields (point 10)
+  const displayTitle = start.batch_title || start.cultivar_name || start.plant_name || (start.seed_packet_id ? `Packet ${start.seed_packet_id.slice(0, 8)}` : 'Home-saved');
+  const locationName = start.location_name || 'Unplaced';
   const germinationRate = start.germination_rate_pct;
 
   return (
@@ -402,14 +547,14 @@ function SeedlingCard({
         <div className="flex items-center gap-2">
           <Sprout size={18} className="text-slate-400 shrink-0" />
           <h3 className="font-semibold text-white truncate max-w-[200px]">
-            {start.seed_packet_id ? `Packet ${start.seed_packet_id.slice(0, 8)}` : 'Home-saved'}
+            {displayTitle}
           </h3>
         </div>
         <span className={`text-[10px] px-2 py-0.5 rounded ${getStageColor(start.stage)} border`}>
           {getStageLabel(start.stage)}
         </span>
       </div>
-      <p className="text-xs text-slate-400 mb-3 truncate">Sowed: {start.sowed_date} | Method: {start.method}</p>
+      <p className="text-xs text-slate-400 mb-3 truncate">Sowed: {start.sowed_date} | Method: {getMethodLabel(start.method)}</p>
       <div className="flex items-center justify-between text-xs text-slate-500 mb-3">
         <span>{locationName}</span>
         <span>{start.seeds_sown} seeds sown</span>
@@ -427,7 +572,7 @@ function SeedlingCard({
       {start.expected_germ_start && (
         <div className="text-xs text-slate-500 mb-2">
           Expected germination: {start.expected_germ_start}
-          {start.expected_germ_end && ` – ${start.expected_germ_end}`}
+          {start.expected_germ_end && ` - ${start.expected_germ_end}`}
         </div>
       )}
       <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-white/5">
@@ -436,7 +581,7 @@ function SeedlingCard({
             <button
               type="button"
               onClick={() => onEdit(start)}
-              className="inline-flex items-center gap-1 px-3 py-1.5 min-h-10 bg-white/5 text-slate-300 rounded-lg hover:bg-white/10 border border-white/10 text-xs font-medium transition-colors"
+              className="inline-flex items-center gap-1 px-3 py-1.5 min-h-11 bg-white/5 text-slate-300 rounded-lg hover:bg-white/10 border border-white/10 text-xs font-medium transition-colors"
             >
               Edit
             </button>
@@ -449,7 +594,7 @@ function SeedlingCard({
                     onAdvance(STAGE_ORDER[currentIdx + 1]);
                   }
                 }}
-                className="inline-flex items-center gap-1 px-3 py-1.5 min-h-10 bg-emerald-500/10 text-emerald-400 rounded-lg hover:bg-emerald-500/20 border border-emerald-500/20 text-xs font-medium transition-colors"
+                className="inline-flex items-center gap-1 px-3 py-1.5 min-h-11 bg-emerald-500/10 text-emerald-400 rounded-lg hover:bg-emerald-500/20 border border-emerald-500/20 text-xs font-medium transition-colors"
               >
                 Next Stage
               </button>
@@ -458,7 +603,7 @@ function SeedlingCard({
               <button
                 type="button"
                 onClick={onPromote}
-                className="inline-flex items-center gap-1 px-3 py-1.5 min-h-10 bg-blue-500/10 text-blue-400 rounded-lg hover:bg-blue-500/20 border border-blue-500/20 text-xs font-medium transition-colors"
+                className="inline-flex items-center gap-1 px-3 py-1.5 min-h-11 bg-blue-500/10 text-blue-400 rounded-lg hover:bg-blue-500/20 border border-blue-500/20 text-xs font-medium transition-colors"
               >
                 Promote
               </button>
@@ -466,7 +611,7 @@ function SeedlingCard({
             <button
               type="button"
               onClick={onDelete}
-              className="ml-auto inline-flex items-center gap-1 px-3 py-1.5 min-h-10 bg-red-500/10 text-red-400 rounded-lg hover:bg-red-500/20 border border-red-500/20 text-xs font-medium transition-colors"
+              className="ml-auto inline-flex items-center gap-1 px-3 py-1.5 min-h-11 bg-red-500/10 text-red-400 rounded-lg hover:bg-red-500/20 border border-red-500/20 text-xs font-medium transition-colors"
             >
               Delete
             </button>
@@ -508,7 +653,7 @@ function AddSeedStartModal({
 }) {
   const [selectedPacket, setSelectedPacket] = useState<string | null>(null);
   const [locationId, setLocationId] = useState<string>('');
-  const [sowedDate, setSowedDate] = useState(new Date().toISOString().split('T')[0]);
+  const [sowedDate, setSowedDate] = useState(() => formatLocalDate(new Date()));
   const [method, setMethod] = useState<'indoor_tray' | 'winter_sow' | 'direct_sow'>('indoor_tray');
   const [seedsSown, setSeedsSown] = useState(10);
   const [medium, setMedium] = useState('');
@@ -791,6 +936,210 @@ function EditSeedStartModal({
             </button>
           </div>
         </form>
+      </div>
+    </div>
+  );
+}
+
+/* Promote Modal (for batches without a seed packet) */
+function PromoteModal({
+  open,
+  onClose,
+  start,
+  onConfirm,
+  isPending,
+  locations,
+}: {
+  open: boolean;
+  onClose: () => void;
+  start: GardenSeedStart | null;
+  onConfirm: () => void;
+  isPending: boolean;
+  locations: GardenLocation[];
+}) {
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedSpecies, setSelectedSpecies] = useState<GardenSpeciesSearchResult | null>(null);
+  const [quantity, setQuantity] = useState(1);
+  const [locationId, setLocationId] = useState('');
+
+  // Search for species using the same API as the Garden page
+  const searchQueryObj = useQuery({
+    queryKey: ['garden-species-search', searchQuery],
+    queryFn: () => api.gardenSearchSpecies({ q: searchQuery, limit: 10 }),
+    enabled: searchQuery.length >= 2,
+    staleTime: 60_000,
+  });
+
+  const results = searchQueryObj.data?.results ?? [];
+
+  if (!open || !start) return null;
+
+  // Default quantity from sprouted_count
+  if (quantity === 1 && start.sprouted_count > 0) {
+    setQuantity(start.sprouted_count);
+  }
+  // Default location from start
+  if (!locationId && start.location_id) {
+    setLocationId(start.location_id);
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4" onClick={onClose}>
+      <div role="dialog" aria-modal="true" aria-label="Promote to Plant"
+        className="bg-slate-900 border border-white/20 rounded-2xl p-6 w-full max-w-md max-h-[90vh] overflow-y-auto"
+        onClick={(e) => e.stopPropagation()}>
+        <div className="flex justify-between items-center mb-4">
+          <h2 className="text-xl font-bold text-white">Promote to Plant</h2>
+          <button type="button" onClick={onClose} aria-label="Close" className="min-h-11 min-w-11 inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-white">
+            <X size={18} />
+          </button>
+        </div>
+        <p className="text-sm text-slate-400 mb-4">
+          This batch has no seed packet. Choose which plant it is.
+        </p>
+
+        {/* Species search */}
+        <div className="mb-4">
+          <label htmlFor="promote-species-search" className="block text-xs text-slate-400 mb-1">Plant Species</label>
+          <input
+            id="promote-species-search"
+            type="text"
+            value={searchQuery}
+            onChange={(e) => {
+              setSearchQuery(e.target.value);
+              setSelectedSpecies(null);
+            }}
+            placeholder="Search for a plant (e.g., tomato, basil)..."
+            className="w-full px-3 py-2 min-h-11 bg-white/5 border border-white/10 rounded-lg text-white"
+            autoFocus
+          />
+          {searchQueryObj.isLoading && (
+            <div className="flex items-center gap-2 mt-2 text-xs text-slate-400">
+              <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-purple-500" />
+              Searching...
+            </div>
+          )}
+          {results.length > 0 && (
+            <ul className="mt-2 max-h-48 overflow-y-auto bg-slate-800/50 border border-white/10 rounded-lg">
+              {results.map((species) => (
+                <li key={species.key}>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedSpecies(species)}
+                    className={`w-full text-left px-3 py-2 text-sm flex items-center justify-between gap-2 ${
+                      selectedSpecies?.key === species.key
+                        ? 'bg-purple-500/20 text-white'
+                        : 'text-slate-300 hover:bg-white/5'
+                    }`}
+                  >
+                    <span className="truncate">
+                      {species.common_name || species.scientific_name || species.key}
+                      {species.category && <span className="ml-2 text-[10px] px-1.5 py-0.5 rounded bg-white/10 text-slate-400">{species.category}</span>}
+                    </span>
+                    {selectedSpecies?.key === species.key && <span className="text-purple-400">✓</span>}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {searchQuery.length >= 2 && !searchQueryObj.isLoading && results.length === 0 && (
+            <p className="mt-2 text-xs text-slate-500">No species found. Try a different search.</p>
+          )}
+        </div>
+
+        {/* Quantity */}
+        <div className="mb-4">
+          <label htmlFor="promote-quantity" className="block text-xs text-slate-400 mb-1">Number of Plants</label>
+          <input
+            id="promote-quantity"
+            type="number"
+            min="1"
+            max={start.seeds_sown}
+            value={quantity}
+            onChange={(e) => setQuantity(Math.max(1, Number(e.target.value) || 1))}
+            className="w-full px-3 py-2 min-h-11 bg-white/5 border border-white/10 rounded-lg text-white"
+          />
+          <p className="mt-1 text-xs text-slate-500">Default: {start.sprouted_count} sprouted / {start.seeds_sown} sown</p>
+        </div>
+
+        {/* Location */}
+        <div className="mb-4">
+          <label htmlFor="promote-location" className="block text-xs text-slate-400 mb-1">Location</label>
+          <select
+            id="promote-location"
+            value={locationId}
+            onChange={(e) => setLocationId(e.target.value)}
+            className="w-full px-3 py-2 min-h-11 bg-white/5 border border-white/10 rounded-lg text-white"
+          >
+            <option value="">Unplaced</option>
+            {locations.map((l) => (
+              <option key={l.id} value={l.id}>{l.name}</option>
+            ))}
+          </select>
+        </div>
+
+        <div className="flex gap-3">
+          <button type="button" onClick={onClose}
+            className="flex-1 px-4 py-2.5 min-h-11 rounded-lg bg-white/5 text-slate-300 hover:bg-white/10 border border-white/10 disabled:opacity-50"
+            disabled={isPending}>
+            Cancel
+          </button>
+          <button type="button" onClick={onConfirm} disabled={isPending || !selectedSpecies}
+            className="flex-1 px-4 py-2.5 min-h-11 rounded-lg bg-blue-600 text-white hover:bg-blue-500 disabled:opacity-50">
+            {isPending ? 'Promoting...' : 'Promote'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* Delete Confirmation Dialog */
+function DeleteConfirmDialog({
+  open,
+  onClose,
+  onConfirm,
+  start,
+  isPending,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onConfirm: () => void;
+  start: GardenSeedStart | null;
+  isPending: boolean;
+}) {
+  if (!open || !start) return null;
+
+  const displayTitle = start.batch_title || start.cultivar_name || start.plant_name || (start.seed_packet_id ? `Packet ${start.seed_packet_id.slice(0, 8)}` : 'Home-saved');
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4" onClick={onClose}>
+      <div role="alertdialog" aria-modal="true" aria-labelledby="delete-confirm-title"
+        className="bg-slate-900 border border-red-500/30 rounded-2xl p-6 w-full max-w-md"
+        onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center gap-3 mb-4">
+          <div className="flex-shrink-0 w-10 h-10 rounded-full bg-red-500/20 flex items-center justify-center">
+            <AlertCircle size={20} className="text-red-400" />
+          </div>
+          <h2 id="delete-confirm-title" className="text-lg font-semibold text-white">Delete Seed Batch?</h2>
+        </div>
+        <p className="text-sm text-slate-300 mb-2">
+          Are you sure you want to delete <strong className="text-white">{displayTitle}</strong>?
+        </p>
+        <p className="text-xs text-slate-500 mb-6">
+          This action cannot be undone. Any germination progress and notes will be lost.
+        </p>
+        <div className="flex gap-3">
+          <button type="button" onClick={onClose}
+            className="flex-1 px-4 py-2.5 min-h-11 rounded-lg bg-white/5 text-slate-300 hover:bg-white/10 border border-white/10 disabled:opacity-50"
+            disabled={isPending}>
+            Cancel
+          </button>
+          <button type="button" onClick={onConfirm}
+            className="flex-1 px-4 py-2.5 min-h-11 rounded-lg bg-red-600 text-white hover:bg-red-500 disabled:opacity-50">
+            {isPending ? 'Deleting...' : 'Delete'}
+          </button>
+        </div>
       </div>
     </div>
   );

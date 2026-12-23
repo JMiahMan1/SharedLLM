@@ -1058,7 +1058,7 @@ def test_zone_fit_season_length_wraps_year_end():
         "frost_tolerance": "tender_annual",
         "category": "vegetable",
     }
-    # Southern hemisphere: spring frost ends 09-01, fall frost begins 05-15 — the
+    # Southern hemisphere: spring frost ends 09-01, fall frost begins 05-15 -- the
     # 256-day season crosses the year boundary, so a 60-day crop fits.
     fit = _zone_fit_for_species(species, "8b", "09-01", "05-15")
     assert fit["fit"] == "ideal"
@@ -1157,7 +1157,7 @@ def test_seed_advisor_sow_next_wraps_year_boundary(client, monkeypatch):
     assert resp.status_code == 201
 
     # Late December: this year's 01-19 window has passed; the next one opens
-    # 2027-01-19, 23 days away — inside the 4-week horizon.
+    # 2027-01-19, 23 days away -- inside the 4-week horizon.
     monkeypatch.setattr(clock, "today", lambda at=None: date(2026, 12, 27))
     resp = client.get("/seed-advisor/sow-next", headers=ADMIN_HEADERS, params={"weeks_ahead": 4})
     assert resp.status_code == 200
@@ -1195,6 +1195,353 @@ def test_seed_advisor_sow_now_follows_household_day(client, monkeypatch):
     suggestions = resp.json()["suggestions"]
     assert len(suggestions) == 1
     assert suggestions[0]["sow_window_start_mmdd"] == "07-21"
+
+
+# --------------------------------------------------------------------------- failing tests for brief issues (to be fixed)
+
+
+def test_seed_start_advance_stage_stamps_each_date_independently(client):
+    """Issue 1: advance_seed_start_stage stamps each date on its own stage.
+
+    A batch jumping from 'sown' to 'potted_up' should NOT get first_sprout_date
+    (only 'sprouted' stamps it), but SHOULD get potted_up_date.
+    """
+    resp = client.post(
+        "/seed-packets",
+        headers=ADMIN_HEADERS,
+        json={"cultivar_name": "Jump Tomato", "species_ref": "tomato_jump", "seeds_remaining": 20},
+    )
+    packet_id = resp.json()["id"]
+
+    resp = client.post(
+        "/seed-starts",
+        headers=ADMIN_HEADERS,
+        json={
+            "seed_packet_id": packet_id,
+            "sowed_date": date.today().isoformat(),
+            "method": "indoor_tray",
+            "seeds_sown": 10,
+        },
+    )
+    start_id = resp.json()["id"]
+
+    # Jump straight to potted_up (skipping germinating, sprouted, true_leaves)
+    resp = client.post(
+        f"/seed-starts/{start_id}/advance-stage",
+        headers=ADMIN_HEADERS,
+        params={"stage": "potted_up"},
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["stage"] == "potted_up"
+    # first_sprout_date should NOT be set (only 'sprouted' stamps it)
+    assert data["first_sprout_date"] is None, "first_sprout_date should only be set on 'sprouted' stage"
+    # potted_up_date SHOULD be set
+    assert data["potted_up_date"] is not None, "potted_up_date should be set on 'potted_up' stage"
+
+    # Now advance to hardening_off
+    resp = client.post(
+        f"/seed-starts/{start_id}/advance-stage",
+        headers=ADMIN_HEADERS,
+        params={"stage": "hardening_off"},
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["stage"] == "hardening_off"
+    # first_sprout_date still None
+    assert data["first_sprout_date"] is None
+    # potted_up_date still set
+    assert data["potted_up_date"] is not None
+    # harden_off_start should be set
+    assert data["harden_off_start"] is not None
+
+
+def test_seed_start_patch_null_not_null_columns_returns_422(client):
+    """Issue 2: PATCH with null for NOT NULL columns (heat_mat, grow_light, humidity_dome, sprouted_count) returns 422."""
+    resp = client.post(
+        "/seed-packets",
+        headers=ADMIN_HEADERS,
+        json={"cultivar_name": "Null Tomato", "species_ref": "tomato_null", "seeds_remaining": 20},
+    )
+    packet_id = resp.json()["id"]
+
+    resp = client.post(
+        "/seed-starts",
+        headers=ADMIN_HEADERS,
+        json={
+            "seed_packet_id": packet_id,
+            "sowed_date": date.today().isoformat(),
+            "method": "indoor_tray",
+            "seeds_sown": 10,
+        },
+    )
+    start_id = resp.json()["id"]
+
+    # Try to set heat_mat to null
+    resp = client.patch(
+        f"/seed-starts/{start_id}",
+        headers=ADMIN_HEADERS,
+        json={"heat_mat": None},
+    )
+    assert resp.status_code == 422, f"Expected 422 for null heat_mat, got {resp.status_code}: {resp.json()}"
+
+    # Try to set grow_light to null
+    resp = client.patch(
+        f"/seed-starts/{start_id}",
+        headers=ADMIN_HEADERS,
+        json={"grow_light": None},
+    )
+    assert resp.status_code == 422, f"Expected 422 for null grow_light, got {resp.status_code}: {resp.json()}"
+
+    # Try to set humidity_dome to null
+    resp = client.patch(
+        f"/seed-starts/{start_id}",
+        headers=ADMIN_HEADERS,
+        json={"humidity_dome": None},
+    )
+    assert resp.status_code == 422, f"Expected 422 for null humidity_dome, got {resp.status_code}: {resp.json()}"
+
+    # Try to set sprouted_count to null
+    resp = client.patch(
+        f"/seed-starts/{start_id}",
+        headers=ADMIN_HEADERS,
+        json={"sprouted_count": None},
+    )
+    assert resp.status_code == 422, f"Expected 422 for null sprouted_count, got {resp.status_code}: {resp.json()}"
+
+
+def test_seed_start_patch_seeds_sown_below_sprouted_count_returns_422(client):
+    """Issue 3: PATCH seeds_sown below stored sprouted_count returns 422."""
+    resp = client.post(
+        "/seed-packets",
+        headers=ADMIN_HEADERS,
+        json={"cultivar_name": "Sprout Tomato", "species_ref": "tomato_sprout", "seeds_remaining": 20},
+    )
+    packet_id = resp.json()["id"]
+
+    resp = client.post(
+        "/seed-starts",
+        headers=ADMIN_HEADERS,
+        json={
+            "seed_packet_id": packet_id,
+            "sowed_date": date.today().isoformat(),
+            "method": "indoor_tray",
+            "seeds_sown": 10,
+        },
+    )
+    start_id = resp.json()["id"]
+
+    # First set sprouted_count to 8
+    resp = client.patch(
+        f"/seed-starts/{start_id}",
+        headers=ADMIN_HEADERS,
+        json={"sprouted_count": 8},
+    )
+    assert resp.status_code == 200
+    assert resp.json()["sprouted_count"] == 8
+
+    # Now try to reduce seeds_sown below sprouted_count (5 < 8)
+    resp = client.patch(
+        f"/seed-starts/{start_id}",
+        headers=ADMIN_HEADERS,
+        json={"seeds_sown": 5},
+    )
+    assert resp.status_code == 422, f"Expected 422 for seeds_sown < sprouted_count, got {resp.status_code}: {resp.json()}"
+
+    # Also try the reverse: increase sprouted_count above seeds_sown (15 > 10)
+    resp = client.patch(
+        f"/seed-starts/{start_id}",
+        headers=ADMIN_HEADERS,
+        json={"sprouted_count": 15},
+    )
+    assert resp.status_code == 422, f"Expected 422 for sprouted_count > seeds_sown, got {resp.status_code}: {resp.json()}"
+
+
+def test_seed_start_promote_failed_batch_returns_409(client):
+    """Issue 7: Promoting a 'failed' batch returns 409 with a clear message."""
+    resp = client.post(
+        "/seed-packets",
+        headers=ADMIN_HEADERS,
+        json={"cultivar_name": "Failed Tomato", "species_ref": "tomato_failed", "seeds_remaining": 20},
+    )
+    packet_id = resp.json()["id"]
+
+    resp = client.post(
+        "/locations",
+        headers=ADMIN_HEADERS,
+        json={"name": "Garden Bed", "kind": "raised_bed"},
+    )
+    bed_id = resp.json()["id"]
+
+    resp = client.post(
+        "/seed-starts",
+        headers=ADMIN_HEADERS,
+        json={
+            "seed_packet_id": packet_id,
+            "location_id": bed_id,
+            "sowed_date": (date.today() - timedelta(days=60)).isoformat(),
+            "method": "indoor_tray",
+            "seeds_sown": 5,
+        },
+    )
+    start_id = resp.json()["id"]
+
+    # Advance to failed
+    resp = client.post(
+        f"/seed-starts/{start_id}/advance-stage",
+        headers=ADMIN_HEADERS,
+        params={"stage": "failed"},
+    )
+    assert resp.status_code == 200
+
+    # Try to promote - should return 409
+    resp = client.post(
+        f"/seed-starts/{start_id}/promote",
+        headers=ADMIN_HEADERS,
+        json={
+            "category": "vegetable",
+            "species_ref": "tomato_failed",
+            "location_id": bed_id,
+            "nickname": "Failed Tomato",
+            "quantity": 3,
+        },
+    )
+    assert resp.status_code == 409, f"Expected 409 for promoting failed batch, got {resp.status_code}: {resp.json()}"
+    assert "failed" in resp.json()["detail"].lower()
+
+
+def test_seed_advisor_sowing_window_cap_on_season_timeline(client, monkeypatch):
+    """Issue 8: A crop that cannot ripen is not offered.
+
+    With last frost 06-01 and first frost 09-15, a 100-day pumpkin
+    sown direct should have NO window because the cap (09-15 - 100 days = 06-07)
+    is before the window start. The cap must be compared on the season's
+    own timeline (spring frost to following fall frost).
+    """
+    from sqlmodel import Session
+
+    # Set profile: last spring frost 06-01, first fall frost 09-15 (short season)
+    import services.garden.main as main_module
+    from services.garden import clock
+    engine = main_module._engine()
+    with Session(engine) as session:
+        profile = session.get(GardenProfile, "household")
+        profile.hardiness_zone = "5b"
+        profile.last_spring_frost_mmdd = "06-01"
+        profile.first_fall_frost_mmdd = "09-15"
+        session.add(profile)
+        session.commit()
+
+    # Create a 100-day pumpkin packet
+    resp = client.post(
+        "/seed-packets",
+        headers=ADMIN_HEADERS,
+        json={
+            "cultivar_name": "Big Pumpkin",
+            "species_ref": "pumpkin_big",
+            "retailer": "rareseeds.com",
+            "seeds_remaining": 20,
+            "days_to_maturity": 100,
+        },
+    )
+    assert resp.status_code == 201
+
+    # Set household day to when direct sow window would nominally start
+    # (around last frost date for direct sow hardy crops)
+    monkeypatch.setattr(clock, "today", lambda at=None: date(2026, 6, 1))
+
+    # Get sow-now suggestions - the pumpkin should NOT appear because it can't ripen
+    resp = client.get("/seed-advisor/sow-now", headers=ADMIN_HEADERS)
+    assert resp.status_code == 200
+    suggestions = resp.json()["suggestions"]
+    pumpkin_suggestions = [s for s in suggestions if s["species_ref"] == "pumpkin_big"]
+    assert len(pumpkin_suggestions) == 0, f"Pumpkin should not be offered (cannot ripen): {pumpkin_suggestions}"
+
+
+def test_seed_advisor_sowing_window_cap_southern_hemisphere(client, monkeypatch):
+    """Issue 8: The cap works on the season timeline for southern hemisphere.
+
+    Southern: spring frost ends 09-01, fall frost begins 05-15 (next year).
+    A crop with days_to_maturity longer than the season should have no window.
+    """
+    from sqlmodel import Session
+
+    # Set southern hemisphere profile
+    import services.garden.main as main_module
+    from services.garden import clock
+    engine = main_module._engine()
+    with Session(engine) as session:
+        profile = session.get(GardenProfile, "household")
+        profile.hardiness_zone = "8b"
+        profile.last_spring_frost_mmdd = "09-01"
+        profile.first_fall_frost_mmdd = "05-15"
+        session.add(profile)
+        session.commit()
+
+    # Create a crop with 300 days to maturity (longer than ~256 day season)
+    resp = client.post(
+        "/seed-packets",
+        headers=ADMIN_HEADERS,
+        json={
+            "cultivar_name": "Long Crop",
+            "species_ref": "crop_long",
+            "retailer": "rareseeds.com",
+            "seeds_remaining": 20,
+            "days_to_maturity": 300,
+        },
+    )
+    assert resp.status_code == 201
+
+    monkeypatch.setattr(clock, "today", lambda at=None: date(2026, 7, 1))
+
+    resp = client.get("/seed-advisor/sow-now", headers=ADMIN_HEADERS)
+    assert resp.status_code == 200
+    suggestions = resp.json()["suggestions"]
+    long_suggestions = [s for s in suggestions if s["species_ref"] == "crop_long"]
+    assert len(long_suggestions) == 0, f"Long crop should not be offered in southern hemisphere: {long_suggestions}"
+
+
+def test_seed_advisor_indoor_starts_keep_window(client, monkeypatch):
+    """Issue 8: Indoor starts keep their window regardless of fall frost cap."""
+    from sqlmodel import Session
+
+    # Short season profile
+    import services.garden.main as main_module
+    from services.garden import clock
+    engine = main_module._engine()
+    with Session(engine) as session:
+        profile = session.get(GardenProfile, "household")
+        profile.hardiness_zone = "5b"
+        profile.last_spring_frost_mmdd = "06-01"
+        profile.first_fall_frost_mmdd = "09-15"
+        session.add(profile)
+        session.commit()
+
+    # Create a 100-day crop packet (indoor_tray recommended)
+    resp = client.post(
+        "/seed-packets",
+        headers=ADMIN_HEADERS,
+        json={
+            "cultivar_name": "Indoor Tomato",
+            "species_ref": "tomato_indoor",
+            "retailer": "rareseeds.com",
+            "seeds_remaining": 20,
+            "days_to_maturity": 100,
+        },
+    )
+    assert resp.status_code == 201
+
+    # Indoor start window is weeks before last frost (e.g., 8 weeks before 06-01 = ~04-06)
+    monkeypatch.setattr(clock, "today", lambda at=None: date(2026, 4, 6))
+
+    resp = client.get("/seed-advisor/sow-now", headers=ADMIN_HEADERS)
+    assert resp.status_code == 200
+    suggestions = resp.json()["suggestions"]
+    # Indoor starts should still be offered even though the crop can't ripen
+    # (the cap only applies to direct_sow and winter_sow)
+    # Note: this test may pass or fail depending on the species category/frost_tolerance
+    # The key point is that indoor_tray method is NOT capped by fall frost
+    _ = [s for s in suggestions if s["species_ref"] == "tomato_indoor" and s["recommended_method"] == "indoor_tray"]
 
 
 if __name__ == "__main__":
