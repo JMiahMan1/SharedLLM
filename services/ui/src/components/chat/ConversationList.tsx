@@ -1,8 +1,11 @@
 import { useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { Lock, PenSquare, Pin, Search } from 'lucide-react';
 import { listTimeLabel, previewLine, type TalkConversation } from './chatModel';
 import ConversationAvatar from './ConversationAvatar';
-import type { FamilyLookup } from './familyDirectory';
+import { findFamilyMember, type FamilyLookup } from './familyDirectory';
+import { fixTimeSeconds } from '../geo/liveLocations';
+import { userLocationsQuery } from '../../lib/wanderQueries';
 
 interface ConversationListProps {
   conversations: TalkConversation[];
@@ -38,6 +41,22 @@ export default function ConversationList({
   disableScroll = false,
 }: ConversationListProps) {
   const [query, setQuery] = useState('');
+  const { data: locations } = useQuery({ ...userLocationsQuery, staleTime: 30_000 });
+  const around = useMemo(() => {
+    const ids = new Set<string>();
+    const entries = Object.entries(locations || {});
+    let newest = 0;
+    for (const [, loc] of entries) {
+      const seen = fixTimeSeconds(loc);
+      if (seen > newest) newest = seen;
+    }
+    // "Around" = shared a location recently (within 15 min of the latest family update).
+    for (const [username, loc] of entries) {
+      const seen = fixTimeSeconds(loc);
+      if (loc && !loc.paused && seen > 0 && newest - seen < 15 * 60) ids.add(username.toLowerCase());
+    }
+    return ids;
+  }, [locations]);
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -83,6 +102,8 @@ export default function ConversationList({
           const active = conversation.token === activeToken;
           const name = conversation.display_name || conversation.token;
           const showBadge = unread > 0 && !active;
+          const person = conversation.type === 1 ? findFamilyMember(people, conversation.name, conversation.display_name) : undefined;
+          const isAround = person ? around.has(person.username.toLowerCase()) : false;
           return (
             <li key={conversation.token}>
               <button
@@ -90,10 +111,10 @@ export default function ConversationList({
                 onClick={() => onSelect(conversation.token)}
                 aria-current={active ? 'true' : undefined}
                 className={`flex w-full items-center gap-3 rounded-2xl px-2 py-2.5 text-left transition min-h-16 ${
-                  active ? 'bg-purple-500/15' : 'hover:bg-white/5'
+                  active ? 'bg-purple-500/15' : showBadge ? 'bg-white/[0.03] hover:bg-white/[0.06]' : 'hover:bg-white/5'
                 }`}
               >
-                <ConversationAvatar conversation={conversation} people={people} size={52} />
+                <ConversationAvatar conversation={conversation} people={people} size={52} around={isAround} />
                 <span className="min-w-0 flex-1">
                   <span className="flex items-baseline gap-2">
                     <span className={`truncate text-[15px] ${showBadge ? 'font-bold text-white' : 'font-semibold text-slate-100'}`}>
@@ -105,21 +126,21 @@ export default function ConversationList({
                     {conversation.token === defaultToken && (
                       <Pin size={12} className="shrink-0 text-purple-300" aria-label="Opens on launch" />
                     )}
-                    <span className={`ml-auto shrink-0 text-[11px] ${showBadge ? 'text-purple-300' : 'text-slate-500'}`}>
+                    <span className={`ml-auto shrink-0 text-[11px] ${showBadge ? 'font-semibold text-purple-300' : 'text-slate-500'}`}>
                       {listTimeLabel(conversation.last_message_timestamp ?? conversation.last_activity)}
                     </span>
                   </span>
                   <span className="mt-0.5 flex items-center gap-2">
-                    <span className={`truncate text-[13px] ${showBadge ? 'text-slate-200' : 'text-slate-400'}`}>
+                    <span className={`truncate text-[13px] ${showBadge ? 'font-medium text-slate-200' : 'text-slate-400'}`}>
                       {previewLine(conversation, myActorIds)}
                     </span>
                     {showBadge && (
                       <span
                         data-testid={`unread-badge-${conversation.token}`}
                         aria-label={`${unread} unread`}
-                        className="ml-auto flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-purple-500 px-1.5 text-[11px] font-bold text-white"
+                        className="ml-auto flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-purple-500 px-1.5 text-[11px] font-bold text-white shadow-[0_0_0_2px_rgba(168,85,247,0.18)]"
                       >
-                        {conversation.unread_mention ? '@' : unread}
+                        {conversation.unread_mention ? '@' : unread > 99 ? '99+' : unread}
                       </span>
                     )}
                   </span>
