@@ -37,7 +37,7 @@ describe('ringingAlarms', () => {
     expect(listRingingAlarms()).toHaveLength(1);
     expect(isRinging('a1')).toBe(true);
     expect(startMock).toHaveBeenCalledTimes(1);
-    expect(startMock).toHaveBeenCalledWith(undefined, '⏰', 'Wake up');
+    expect(startMock).toHaveBeenCalledWith(undefined, '⏰', 'Wake up', { id: 'a1', occurrence: undefined });
   });
 
   it('stops the audible loop only when nothing rings any more', async () => {

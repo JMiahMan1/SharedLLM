@@ -3298,6 +3298,22 @@ def _assistant_persona(user_persona: str | None = None) -> str:
         return ""
 
 
+def _reading_level_instruction(reading_level: str | None) -> str:
+    """Return a short style instruction for vocabulary and sentence complexity based on reading level.
+
+    Only used when a parent has explicitly set a reading level for a child/teen.
+    Never tells the model to refuse, restrict, warn about, or redirect any topic.
+    """
+    if not reading_level:
+        return ""
+    instructions = {
+        "child": "Use simple words and short sentences. Keep explanations brief and concrete.",
+        "teen": "Use clear, accessible language. Favor shorter sentences and everyday vocabulary.",
+        "adult": "Use full adult vocabulary and sentence complexity.",
+    }
+    return instructions.get(reading_level, "")
+
+
 def _wrap_streaming_sanitizer(chunk_callback: Any):
     """Wrap an async chunk callback with StreamingProseSanitizer.
 
@@ -3458,6 +3474,13 @@ async def _single_turn_inference(query: str, model: str, system_prompt: str, rag
         persona_text = _assistant_persona(user_persona)
         if persona_text:
             system += f"\n\n{persona_text}"
+        # Reading level style instruction (vocabulary and sentence complexity only).
+        # Added when a parent has explicitly set a reading level for a child/teen.
+        # Never tells the model to refuse, restrict, warn about, or redirect any topic.
+        reading_level = getattr(creds, "reading_level", None)
+        rl_text = _reading_level_instruction(reading_level)
+        if rl_text:
+            system += f"\n\n{rl_text}"
     from services.gateway.capability_policy import build_capability_context, infer_surface
     resolved_surface = surface or infer_surface(
         None,

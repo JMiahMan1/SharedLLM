@@ -133,10 +133,14 @@ export default function BelovedPage({
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !editing) onClose();
+      if (event.key !== 'Escape' || editing) return;
+      // Escape closes what is on top (the gallery, a slideshow, a message's sheet), not the page under it.
+      if (document.querySelectorAll('[role="dialog"]').length > 1) return;
+      onClose();
     };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
+    // Heard first, while whatever is on top is still there to be counted.
+    document.addEventListener('keydown', onKey, true);
+    return () => document.removeEventListener('keydown', onKey, true);
   }, [editing, onClose]);
 
   const notFound = (data.error as { response?: { status?: number } } | null)?.response?.status === 404;
@@ -285,7 +289,8 @@ export default function BelovedPage({
             <button
               key={id}
               type="button"
-              onClick={() => setTab(id)}
+              // Opened on top of the chat, there is no Chat tab to show: the chat is underneath.
+              onClick={() => (id === 'chat' && !renderChat ? onClose() : setTab(id))}
               aria-current={on ? 'page' : undefined}
               data-testid={`beloved-tab-${id}`}
               className={`flex min-h-12 min-w-0 flex-col items-center justify-center gap-1 rounded-2xl px-1 py-1 text-xs font-semibold transition-colors ${

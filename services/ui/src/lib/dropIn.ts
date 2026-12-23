@@ -15,7 +15,7 @@ import type { PluginListenerHandle } from '@capacitor/core';
 interface DropInPlugin {
   ended(): Promise<void>;
   /** Newer APKs: the app is in the call, so the device's safety net (ring after 15 s) stands down. */
-  joined(options: { room: string }): Promise<void>;
+  joined(options: { room: string; name?: string }): Promise<void>;
   /** ``overOtherApps`` only from APKs that also ding by themselves. */
   status(): Promise<{ active: boolean; overOtherApps?: boolean; microphone?: boolean }>;
   openOverlaySettings(): Promise<void>;
@@ -63,10 +63,10 @@ export function reportDropInEnded(): void {
 }
 
 /** The app joined a call: tell the device, so a Drop In it answered is not rung again after 15 s. */
-export function reportDropInJoined(room: string): void {
+export function reportDropInJoined(room: string, name?: string): void {
   const native = dropIn();
   if (!native) return;
-  void native.joined({ room }).catch(() => {
+  void native.joined({ room, name }).catch(() => {
     // An older APK has no safety net to stand down.
   });
 }

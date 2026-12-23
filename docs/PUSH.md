@@ -516,20 +516,32 @@ All in `services/ui/android/app/src/main/java/com/jarvisos/app/`.
   older answer is dropped), and `LocalTimerAlarms` arms AlarmManager for every
   active timer that has not fired yet (exact when the permission allows,
   inexact otherwise; re-armed at boot, app update and time/timezone changes,
-  and whenever a sync lands). When a timer comes due and the server cannot be
-  reached - the push stream or outbox has not answered for five minutes -
-  `LocalAlarmRingService` wakes the screen and rings on the alarm stream, with
-  vibration, until the person answers: Stop, Snooze 5 min or +1 min. Those
-  update the local copy and queue the server callback (`timer_stop`,
-  `timer_snooze`, `timer_add_minute`, the same names the firing notice's
-  buttons use), sent on the next re-arm once the device is online again; a
-  queued callback survives a reboot and is never dropped silently. While the
-  server is reachable the server's own firing notice still does the ringing,
-  so a timer never rings twice. Limits, by design: recurring alarms are
-  re-armed by the server (the device rings its local copy once and marks it
-  fired); a timer missed by more than five minutes is logged as missed rather
-  than ringing late; the sync record carries no `url`/`esphome_script`, so a
-  snooze from the device does not repeat those fields.
+  and whenever a sync lands). An alarm, or a
+  timer set for this phone (`rings_phone` in the record), rings at its moment
+  like the phone's own clock app: `AlarmManager.setAlarmClock`, the alarm
+  stream at the person's own volume, vibration, and `AlarmRingActivity` over
+  the lock screen with Stop, Snooze and +1 min, none of which need the phone
+  unlocked. It does so with or without the server. Any other timer rings here
+  only when the push stream or outbox has not answered for five minutes.
+- What rings is one saved list, `AlarmRings`. A ring is a timer at one moment
+  (`timer_id` and `occurrence`, the record's `expires_at`), so the phone's own
+  alarm, the server's notice and the open page start one ring together, a
+  notice that arrives after Stop stays quiet, and Stop on a repeating alarm
+  leaves the next one scheduled. Two alarms at once ring one after the other.
+  `LocalAlarmRingService` only sounds the first entry; if Android refuses to
+  start it, a notification with its own repeating sound rings instead.
+- An answer ends the ring on the phone at once and is queued as `timer_stop`,
+  `timer_snooze` or `timer_add_minute` with the ring's `occurrence`; the queue
+  survives a reboot and is sent when the server can be reached. A snooze also
+  keeps a local copy that rings again without a connection, until the server's
+  own new timer replaces it. A snooze sent late asks only for the time left.
+- When a ring is answered on any device, everybody it rang for gets the
+  data-only signal `timer_ring_ended` (`data.timer_id`, `data.occurrence`), and
+  the phone, the open page and the browser end that ring and no other.
+- Limits, by design: repeating alarms are re-armed by the server, so a phone
+  that stays offline past the next occurrence does not ring the one after it;
+  a timer missed by more than five minutes is logged as missed rather than
+  ringing late.
 - UnifiedPush: `UnifiedPushReceiver` (REGISTER, UNREGISTER, MESSAGE_ACK) and
   `UnifiedPushLinkActivity` (`unifiedpush://link`, returns an immutable `pi`)
   are disabled in the manifest and enabled only while someone is signed in.
