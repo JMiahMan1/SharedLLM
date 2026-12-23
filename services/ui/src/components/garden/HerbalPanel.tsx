@@ -162,6 +162,18 @@ export function HerbalPanel({ canEdit }: { canEdit: boolean }) {
     staleTime: 60_000,
   });
 
+  const seedSuggestionsQuery = useQuery({
+    queryKey: ['garden-herbal-seed-suggestions'],
+    queryFn: () => api.gardenGetSeedSuggestions(),
+    staleTime: 300_000,
+  });
+
+  const remediesQuery = useQuery({
+    queryKey: ['garden-herbal-remedies'],
+    queryFn: () => api.gardenGetRemedySuggestions({ max_results: 50 }),
+    staleTime: 60_000,
+  });
+
   const batches = batchesQuery.data ?? [];
   const [addOpen, setAddOpen] = useState(false);
   const [editBatch, setEditBatch] = useState<HerbalBatch | null>(null);
@@ -228,11 +240,35 @@ export function HerbalPanel({ canEdit }: { canEdit: boolean }) {
   // Filter herbs by search query
   const catalog = catalogQuery.data;
   const allHerbs = catalog?.herbs || {};
-  const filteredHerbs = Object.values(allHerbs).filter(herb =>
-    herb.common_name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    herb.key.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    herb.scientific_name.toLowerCase().includes(searchQuery.toLowerCase())
-  );
+  const seedSuggestions = (seedSuggestionsQuery.data || []) as Array<{
+    key: string; common_name: string; why: string; difficulty?: string; sowing_notes?: string;
+    container_friendly?: boolean; perennial?: boolean;
+  }>;
+  const remedySuggestions = (remediesQuery.data || []) as Array<{
+    herb_key: string; common_name: string; preparation: string; label: string; traditional_uses: string;
+    source?: string;
+  }>;
+  const seedByKey = new Map(seedSuggestions.map((s) => [s.key, s]));
+  const remediesByHerb = new Map<string, typeof remedySuggestions>();
+  for (const r of remedySuggestions) {
+    const arr = remediesByHerb.get(r.herb_key) || [];
+    arr.push(r);
+    remediesByHerb.set(r.herb_key, arr);
+  }
+  const q = searchQuery.toLowerCase().trim();
+  const filteredHerbs = Object.values(allHerbs).filter((herb) => {
+    if (!q) return true;
+    const seed = seedByKey.get(herb.key);
+    const remedies = remediesByHerb.get(herb.key) || [];
+    return (
+      herb.common_name.toLowerCase().includes(q) ||
+      herb.key.toLowerCase().includes(q) ||
+      herb.scientific_name.toLowerCase().includes(q) ||
+      (seed?.why || '').toLowerCase().includes(q) ||
+      (seed?.sowing_notes || '').toLowerCase().includes(q) ||
+      remedies.some((r) => (r.label || '').toLowerCase().includes(q) || (r.traditional_uses || '').toLowerCase().includes(q) || (r.preparation || '').toLowerCase().includes(q))
+    );
+  });
 
   // Loading state for initial batches query
   if (batchesQuery.isLoading) {
@@ -268,7 +304,7 @@ export function HerbalPanel({ canEdit }: { canEdit: boolean }) {
           <button
             type="button"
             onClick={handleUndo}
-            className="px-3 py-1.5 min-h-10 text-sm font-medium rounded-lg bg-amber-500 text-slate-950 hover:bg-amber-400 transition-colors"
+            className="px-3 py-1.5 min-h-11 text-sm font-medium rounded-lg bg-amber-500 text-slate-950 hover:bg-amber-400 transition-colors"
             style={{ fontSize: '1.3rem' }}
           >
             <RotateCcw size={14} className="inline-block mr-1" /> Undo
@@ -294,8 +330,8 @@ export function HerbalPanel({ canEdit }: { canEdit: boolean }) {
               onUse={handleUse}
               onEdit={setEditBatch}
               onDelete={handleDelete}
-              onMakeBatch={setShowMakeBatch}
-              onAddBatch={() => setAddOpen(true)}
+              onMakeBatch={(herbKey) => { setShowMakeBatch(herbKey); setAddOpen(true); }}
+              onAddBatch={() => { setShowMakeBatch(null); setAddOpen(true); }}
             />
             <LearnSection
               filteredHerbs={filteredHerbs}
@@ -310,6 +346,8 @@ export function HerbalPanel({ canEdit }: { canEdit: boolean }) {
                 herb={selectedHerb}
                 onClose={() => setSelectedHerb(null)}
                 reducedMotion={reducedMotion}
+                seedSuggestion={seedByKey.get(selectedHerb.key)}
+                remedies={remediesByHerb.get(selectedHerb.key) || []}
               />
             ) : (
               <div className="h-full min-h-[400px] flex flex-col items-center justify-center bg-white/5 border border-white/10 rounded-xl p-6 text-center">
@@ -335,8 +373,8 @@ export function HerbalPanel({ canEdit }: { canEdit: boolean }) {
             onUse={handleUse}
             onEdit={setEditBatch}
             onDelete={handleDelete}
-            onMakeBatch={setShowMakeBatch}
-            onAddBatch={() => setAddOpen(true)}
+            onMakeBatch={(herbKey) => { setShowMakeBatch(herbKey); setAddOpen(true); }}
+            onAddBatch={() => { setShowMakeBatch(null); setAddOpen(true); }}
           />
           <LearnSection
             filteredHerbs={filteredHerbs}
@@ -345,7 +383,13 @@ export function HerbalPanel({ canEdit }: { canEdit: boolean }) {
           />
           {/* Selected Herb Detail Modal (phone only) */}
           {selectedHerb && (
-            <HerbDetailModal herb={selectedHerb} onClose={() => setSelectedHerb(null)} reducedMotion={reducedMotion} />
+            <HerbDetailModal
+              herb={selectedHerb}
+              onClose={() => setSelectedHerb(null)}
+              reducedMotion={reducedMotion}
+              seedSuggestion={seedByKey.get(selectedHerb.key)}
+              remedies={remediesByHerb.get(selectedHerb.key) || []}
+            />
           )}
         </div>
       )}
@@ -354,13 +398,14 @@ export function HerbalPanel({ canEdit }: { canEdit: boolean }) {
       {addOpen && (
         <AddHerbalBatchModal
           open={addOpen}
-          onClose={() => setAddOpen(false)}
+          onClose={() => { setAddOpen(false); setShowMakeBatch(null); }}
           methods={methods}
           onSubmit={createMutation.mutateAsync as (body: HerbalBatchIn) => Promise<void>}
           isPending={createMutation.isPending}
           preselectedHerbKey={showMakeBatch}
           onHerbSelected={() => setShowMakeBatch(null)}
           reducedMotion={reducedMotion}
+          allHerbs={allHerbs}
         />
       )}
 
@@ -503,7 +548,7 @@ function ShelfSection({
           <button
             type="button"
             onClick={onAddBatch}
-            className="inline-flex items-center gap-2 px-3 py-2 min-h-10 bg-purple-600 hover:bg-purple-500 text-white rounded-xl text-sm font-medium transition-colors"
+            className="inline-flex items-center gap-2 px-3 py-2 min-h-11 bg-purple-600 hover:bg-purple-500 text-white rounded-xl text-sm font-medium transition-colors"
             style={{ fontSize: '1.3rem' }}
           >
             <Plus size={14} /> Add Batch
@@ -512,14 +557,24 @@ function ShelfSection({
       </div>
 
       {activeBatches.length === 0 ? (
-        <div className="text-center py-12 bg-white/5 border border-white/10 rounded-xl">
+        <div className="text-center py-10 px-4 bg-white/5 border border-white/10 rounded-xl">
           <Leaf size={48} className="mx-auto text-slate-500 mb-4" />
-          <p className="text-slate-400">Your shelf is empty</p>
-          <p className="text-xs text-slate-500 mt-1 mb-4">
-            Make your first batch from something ready to pick, or browse the guide below.
+          <p className="text-slate-200 text-lg font-medium">Your shelf is empty</p>
+          <p className="text-sm text-slate-400 mt-1 mb-5 max-w-md mx-auto">
+            Pick something ready now and make your first batch. We’ll fill in the details so you can save it quickly.
           </p>
-          {readyToPick.length > 0 && canEdit && (
-            <div className="space-y-2">
+          {canEdit && (
+            <button
+              type="button"
+              onClick={() => onMakeBatch(readyToPick[0]?.herb_key || '')}
+              className="inline-flex items-center gap-2 px-4 py-2.5 min-h-11 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-sm font-semibold transition-colors mb-4"
+              style={{ fontSize: '1.1rem' }}
+            >
+              <Plus size={16} /> Make your first batch
+            </button>
+          )}
+          {readyToPick.length > 0 && (
+            <div className="space-y-2 mt-2">
               <p className="text-xs text-slate-400">Ready to pick this month:</p>
               <div className="flex flex-wrap gap-2 justify-center">
                 {readyToPick.map((window) => (
@@ -527,8 +582,8 @@ function ShelfSection({
                     key={window.herb_key}
                     type="button"
                     onClick={() => onMakeBatch(window.herb_key)}
-                    className="px-3 py-1.5 text-xs font-medium rounded-lg bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30 border border-emerald-500/30 min-h-[44px]"
-                    style={{ fontSize: '1.3rem' }}
+                    className="px-3 py-2 text-sm font-medium rounded-lg bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25 border border-emerald-500/30 min-h-11"
+                    style={{ fontSize: '1rem' }}
                   >
                     {window.common_name}
                   </button>
@@ -664,7 +719,7 @@ function BatchJarCard({
             <button
               type="button"
               onClick={() => onUse(batch.id, 1)}
-              className="px-3 py-1.5 min-h-10 text-xs font-medium rounded-lg bg-green-600/20 text-green-300 hover:bg-green-600/30 border border-green-600/30 min-w-[80px]"
+              className="px-3 py-1.5 min-h-11 text-xs font-medium rounded-lg bg-green-600/20 text-green-300 hover:bg-green-600/30 border border-green-600/30 min-w-[80px]"
               aria-label={`Use 1 ${batch.unit}`}
               style={{ fontSize: '1.3rem' }}
             >
@@ -675,7 +730,7 @@ function BatchJarCard({
             <button
               type="button"
               onClick={() => onUse(batch.id, 5)}
-              className="px-3 py-1.5 min-h-10 text-xs font-medium rounded-lg bg-green-600/20 text-green-300 hover:bg-green-600/30 border border-green-600/30 min-w-[80px]"
+              className="px-3 py-1.5 min-h-11 text-xs font-medium rounded-lg bg-green-600/20 text-green-300 hover:bg-green-600/30 border border-green-600/30 min-w-[80px]"
               aria-label={`Use 5 ${batch.unit}`}
               style={{ fontSize: '1.3rem' }}
             >
@@ -686,7 +741,7 @@ function BatchJarCard({
             <button
               type="button"
               onClick={() => onUse(batch.id, Math.min(10, batch.qty_remaining))}
-              className="px-3 py-1.5 min-h-10 text-xs font-medium rounded-lg bg-green-600/20 text-green-300 hover:bg-green-600/30 border border-green-600/30 min-w-[80px]"
+              className="px-3 py-1.5 min-h-11 text-xs font-medium rounded-lg bg-green-600/20 text-green-300 hover:bg-green-600/30 border border-green-600/30 min-w-[80px]"
               aria-label={`Use 10 ${batch.unit}`}
               style={{ fontSize: '1.3rem' }}
             >
@@ -703,7 +758,7 @@ function BatchJarCard({
             <button
               type="button"
               onClick={() => onEdit(batch)}
-              className="px-3 py-1.5 min-h-10 text-xs font-medium rounded-lg bg-white/5 text-slate-300 hover:bg-white/10 border border-white/10 min-w-[80px]"
+              className="px-3 py-1.5 min-h-11 text-xs font-medium rounded-lg bg-white/5 text-slate-300 hover:bg-white/10 border border-white/10 min-w-[80px]"
               aria-label={`Edit ${batch.label}`}
               style={{ fontSize: '1.3rem' }}
             >
@@ -712,7 +767,7 @@ function BatchJarCard({
             <button
               type="button"
               onClick={() => onDelete(batch.id)}
-              className="px-3 py-1.5 min-h-10 text-xs font-medium rounded-lg bg-red-600/20 text-red-300 hover:bg-red-600/30 border border-red-600/30 min-w-[80px]"
+              className="px-3 py-1.5 min-h-11 text-xs font-medium rounded-lg bg-red-600/20 text-red-300 hover:bg-red-600/30 border border-red-600/30 min-w-[80px]"
               aria-label={`Delete ${batch.label}`}
               style={{ fontSize: '1.3rem' }}
             >
@@ -724,7 +779,7 @@ function BatchJarCard({
           <button
             type="button"
             onClick={() => onUse(batch.id, 1)}
-            className="px-3 py-1.5 min-h-10 text-xs font-medium rounded-lg bg-green-600/20 text-green-300 hover:bg-green-600/30 border border-green-600/30 min-w-[80px]"
+            className="px-3 py-1.5 min-h-11 text-xs font-medium rounded-lg bg-green-600/20 text-green-300 hover:bg-green-600/30 border border-green-600/30 min-w-[80px]"
             aria-label={`Use 1 ${batch.unit}`}
             style={{ fontSize: '1.3rem' }}
           >
@@ -774,10 +829,14 @@ function HerbDetailPanel({
   herb,
   onClose,
   reducedMotion,
+  seedSuggestion,
+  remedies,
 }: {
   herb: HerbCatalogEntry;
   onClose: () => void;
   reducedMotion: boolean;
+  seedSuggestion?: { key: string; common_name: string; why: string; difficulty?: string; sowing_notes?: string; container_friendly?: boolean; perennial?: boolean };
+  remedies: Array<{ herb_key: string; common_name: string; preparation: string; label: string; traditional_uses: string; source?: string }>;
 }) {
   return (
     <div className="h-full bg-white/5 border border-white/10 rounded-xl p-4 overflow-y-auto" style={{ fontSize: '1.3rem' }}>
@@ -826,7 +885,9 @@ function HerbDetailPanel({
                   <p><strong>Level:</strong> {prep.safety?.level}</p>
                   <p><strong>Notes:</strong> {prep.safety?.notes}</p>
                   <p><strong>Contraindications:</strong> {prep.safety?.contraindications}</p>
-                  <p><strong>Source:</strong> {prep.safety?.source}</p>
+                  <p><strong>Source:</strong> {prep.safety?.source?.startsWith('http') ? (
+                    <a href={prep.safety.source} target="_blank" rel="noreferrer" className="text-sky-300 underline underline-offset-2 break-words">{prep.safety.source}</a>
+                  ) : (prep.safety?.source || 'Traditional use, no published source')}</p>
                 </div>
               </details>
               <div className="mt-2 grid grid-cols-2 gap-2 text-xs text-slate-400" style={{ fontSize: '1.3rem' }}>
@@ -836,6 +897,37 @@ function HerbDetailPanel({
             </div>
           ))}
         </div>
+
+        {(seedSuggestion || remedies.length > 0) && (
+          <div className="space-y-3 pt-2 border-t border-white/10">
+            {seedSuggestion && (
+              <div className="p-3 bg-emerald-500/10 border border-emerald-500/20 rounded-lg">
+                <h4 className="text-sm font-semibold text-emerald-300 mb-1">Seed suggestion</h4>
+                <p className="text-xs text-slate-200">{seedSuggestion.why}</p>
+                {seedSuggestion.sowing_notes && <p className="text-xs text-slate-400 mt-1"><strong>Sowing:</strong> {seedSuggestion.sowing_notes}</p>}
+                <div className="flex flex-wrap gap-2 mt-2 text-[11px] text-slate-300">
+                  {seedSuggestion.difficulty && <span className="px-2 py-0.5 rounded bg-white/5 border border-white/10">Difficulty: {seedSuggestion.difficulty}</span>}
+                  {typeof seedSuggestion.container_friendly === 'boolean' && <span className="px-2 py-0.5 rounded bg-white/5 border border-white/10">{seedSuggestion.container_friendly ? 'Container friendly' : 'Needs garden space'}</span>}
+                  {typeof seedSuggestion.perennial === 'boolean' && <span className="px-2 py-0.5 rounded bg-white/5 border border-white/10">{seedSuggestion.perennial ? 'Perennial' : 'Annual/biennial'}</span>}
+                </div>
+              </div>
+            )}
+            {remedies.length > 0 && (
+              <div className="p-3 bg-sky-500/10 border border-sky-500/20 rounded-lg">
+                <h4 className="text-sm font-semibold text-sky-300 mb-2">Remedy ideas for this herb</h4>
+                <div className="space-y-2">
+                  {remedies.slice(0, 4).map((r, i) => (
+                    <div key={`${r.herb_key}-${r.preparation}-${i}`} className="text-xs text-slate-200">
+                      <span className="font-medium text-white">{r.label}</span>
+                      <span className="text-slate-400"> · {r.preparation.replace('_', ' ')}</span>
+                      {r.traditional_uses && <p className="text-slate-400 mt-0.5">{r.traditional_uses}</p>}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );
@@ -847,10 +939,14 @@ function HerbDetailModal({
   herb,
   onClose,
   reducedMotion,
+  seedSuggestion,
+  remedies,
 }: {
   herb: HerbCatalogEntry;
   onClose: () => void;
   reducedMotion: boolean;
+  seedSuggestion?: { key: string; common_name: string; why: string; difficulty?: string; sowing_notes?: string; container_friendly?: boolean; perennial?: boolean };
+  remedies: Array<{ herb_key: string; common_name: string; preparation: string; label: string; traditional_uses: string; source?: string }>;
 }) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4" onClick={onClose}>
@@ -900,7 +996,9 @@ function HerbDetailModal({
                     <p><strong>Level:</strong> {prep.safety?.level}</p>
                     <p><strong>Notes:</strong> {prep.safety?.notes}</p>
                     <p><strong>Contraindications:</strong> {prep.safety?.contraindications}</p>
-                    <p><strong>Source:</strong> {prep.safety?.source}</p>
+                    <p><strong>Source:</strong> {prep.safety?.source?.startsWith('http') ? (
+                    <a href={prep.safety.source} target="_blank" rel="noreferrer" className="text-sky-300 underline underline-offset-2 break-words">{prep.safety.source}</a>
+                  ) : (prep.safety?.source || 'Traditional use, no published source')}</p>
                   </div>
                 </details>
                 <div className="mt-2 grid grid-cols-2 gap-2 text-xs text-slate-400" style={{ fontSize: '1.3rem' }}>
@@ -910,6 +1008,37 @@ function HerbDetailModal({
               </div>
             ))}
           </div>
+
+          {(seedSuggestion || remedies.length > 0) && (
+            <div className="space-y-3 pt-2 border-t border-white/10">
+              {seedSuggestion && (
+                <div className="p-3 bg-emerald-500/10 border border-emerald-500/20 rounded-lg">
+                  <h4 className="text-sm font-semibold text-emerald-300 mb-1">Seed suggestion</h4>
+                  <p className="text-xs text-slate-200">{seedSuggestion.why}</p>
+                  {seedSuggestion.sowing_notes && <p className="text-xs text-slate-400 mt-1"><strong>Sowing:</strong> {seedSuggestion.sowing_notes}</p>}
+                  <div className="flex flex-wrap gap-2 mt-2 text-[11px] text-slate-300">
+                    {seedSuggestion.difficulty && <span className="px-2 py-0.5 rounded bg-white/5 border border-white/10">Difficulty: {seedSuggestion.difficulty}</span>}
+                    {typeof seedSuggestion.container_friendly === 'boolean' && <span className="px-2 py-0.5 rounded bg-white/5 border border-white/10">{seedSuggestion.container_friendly ? 'Container friendly' : 'Needs garden space'}</span>}
+                    {typeof seedSuggestion.perennial === 'boolean' && <span className="px-2 py-0.5 rounded bg-white/5 border border-white/10">{seedSuggestion.perennial ? 'Perennial' : 'Annual/biennial'}</span>}
+                  </div>
+                </div>
+              )}
+              {remedies.length > 0 && (
+                <div className="p-3 bg-sky-500/10 border border-sky-500/20 rounded-lg">
+                  <h4 className="text-sm font-semibold text-sky-300 mb-2">Remedy ideas for this herb</h4>
+                  <div className="space-y-2">
+                    {remedies.slice(0, 4).map((r, i) => (
+                      <div key={`${r.herb_key}-${r.preparation}-${i}`} className="text-xs text-slate-200">
+                        <span className="font-medium text-white">{r.label}</span>
+                        <span className="text-slate-400"> · {r.preparation.replace('_', ' ')}</span>
+                        {r.traditional_uses && <p className="text-slate-400 mt-0.5">{r.traditional_uses}</p>}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </div>
     </div>
@@ -927,6 +1056,7 @@ function AddHerbalBatchModal({
   preselectedHerbKey,
   onHerbSelected,
   reducedMotion,
+  allHerbs,
 }: {
   open: boolean;
   onClose: () => void;
@@ -936,15 +1066,41 @@ function AddHerbalBatchModal({
   preselectedHerbKey?: string | null;
   onHerbSelected?: () => void;
   reducedMotion: boolean;
+  allHerbs: Record<string, HerbCatalogEntry>;
 }) {
-  const [label, setLabel] = useState('');
-  const [method, setMethod] = useState(methods[0]);
+  const preselectedHerb = preselectedHerbKey ? allHerbs[preselectedHerbKey] : undefined;
+  const defaultPrep = preselectedHerb?.preparations?.[0];
+  const defaultMethod = defaultPrep?.method && methods.includes(defaultPrep.method) ? defaultPrep.method : methods[0];
+  const prepLabel = defaultPrep?.label || defaultPrep?.method.replace(/_/g, ' ') || '';
+  const defaultLabel = preselectedHerb
+    ? (prepLabel.toLowerCase().includes(preselectedHerb.common_name.toLowerCase()) ? prepLabel : `${preselectedHerb.common_name} ${prepLabel}`.trim())
+    : '';
+  const defaultUnit = defaultMethod === 'tea' ? 'cups'
+    : defaultMethod === 'tincture' ? 'bottles'
+    : defaultMethod === 'syrup' ? 'jars'
+    : defaultMethod === 'infused_oil' ? 'jars'
+    : defaultMethod === 'salve' ? 'tins'
+    : defaultMethod === 'oxymel' ? 'jars'
+    : defaultMethod === 'glycerite' ? 'bottles'
+    : defaultMethod === 'dried' ? 'grams'
+    : 'jars';
+  const defaultQty = defaultMethod === 'dried' ? '50' : '1';
+  const defaultUseBy = (() => {
+    const days = defaultPrep?.shelf_life_days;
+    if (!days) return '';
+    const d = new Date();
+    d.setDate(d.getDate() + days);
+    return d.toISOString().split('T')[0];
+  })();
+
+  const [label, setLabel] = useState(defaultLabel);
+  const [method, setMethod] = useState(defaultMethod);
   const [batchDate, setBatchDate] = useState(new Date().toISOString().split('T')[0]);
-  const [qtyInitial, setQtyInitial] = useState('');
+  const [qtyInitial, setQtyInitial] = useState(defaultQty);
   const [qtyRemaining, setQtyRemaining] = useState('');
-  const [unit, setUnit] = useState('');
-  const [storageLocation, setStorageLocation] = useState('');
-  const [useByDate, setUseByDate] = useState('');
+  const [unit, setUnit] = useState(defaultUnit);
+  const [storageLocation, setStorageLocation] = useState(defaultPrep?.storage || '');
+  const [useByDate, setUseByDate] = useState(defaultUseBy);
   const [notes, setNotes] = useState('');
   const [herbKey, setHerbKey] = useState(preselectedHerbKey || '');
 

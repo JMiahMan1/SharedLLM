@@ -214,18 +214,23 @@ export default function Garden() {
               <button
                 type="button"
                 onClick={() => setAddOpen(true)}
-                className="inline-flex items-center gap-2 px-5 py-2.5 min-h-11 bg-purple-600 hover:bg-purple-500 text-white rounded-xl text-sm font-medium transition-colors shadow-lg shadow-purple-500/25 shrink-0"
+                aria-label="Add plant"
+                title="Add plant"
+                className="inline-flex items-center justify-center p-2 min-h-11 min-w-11 bg-purple-600 hover:bg-purple-500 text-white rounded-xl transition-colors shadow-lg shadow-purple-500/25 shrink-0"
               >
-                <Plus size={16} /> Add Plant
+                <Plus size={18} />
+                <span className="sr-only">Add plant</span>
               </button>
             )}
             {isParent && tab !== 'herbal' && (
               <button
                 type="button"
                 onClick={() => setDigestOpen(true)}
-                className="inline-flex items-center gap-2 px-5 py-2.5 min-h-11 bg-white/10 hover:bg-white/20 text-slate-300 rounded-xl text-sm font-medium transition-colors border border-white/10 shrink-0"
+                aria-label="Digest settings"
+                title="Digest settings"
+                className="inline-flex items-center justify-center px-3 py-2 min-h-11 min-w-11 bg-white/10 hover:bg-white/20 text-slate-300 rounded-xl transition-colors border border-white/10 shrink-0"
               >
-                <Settings size={16} /> Digest Settings
+                <Settings size={18} />
               </button>
             )}
           </div>
