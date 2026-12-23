@@ -79,6 +79,8 @@ final class DropInCall {
     private static final long FOREGROUND_POLL_MS = 250;
     /** The room the app said it is in (DropInPlugin.joined); null when none. */
     static volatile String joinedRoom;
+    /** The room this device is answering as a Drop In (safety net target). */
+    static volatile String answeringRoom;
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static Runnable pendingSafetyRing;
 
@@ -139,6 +141,7 @@ final class DropInCall {
             end(context);
         }
         joinedRoom = null;
+        answeringRoom = room;
         String name = notice.title == null ? "Family call" : notice.title;
         String how = "sharedllm";
         join(context, room, name);
@@ -170,6 +173,7 @@ final class DropInCall {
 
     /** The app is in the Drop In (DropInPlugin.joined). */
     static void markJoined(Context context, String room, String name) {
+        if (room == null || !room.equals(answeringRoom)) return;
         joinedRoom = room;
         cancelSafetyRing();
         if (name != null && !name.isEmpty()) {
@@ -357,6 +361,7 @@ final class DropInCall {
     /** The call is over (hung up here, in the app, or from the notification). */
     static void end(Context context) {
         joinedRoom = null;
+        answeringRoom = null;
         cancelSafetyRing();
         DropInService.stop(context);
         // Also clears the incoming-call full-screen notification if it was posted
