@@ -662,9 +662,9 @@ export default function ReviewDiff({
 
   return (
     <div className="flex-1 min-w-0 flex flex-col min-h-0" data-testid="review-diff">
-      <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-white/10 bg-black/20">
-        <div className="min-w-0">
-          <p className="text-xs text-slate-500">File {fileIndex + 1} of {fileCount}</p>
+      <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-white/10 bg-black/20 flex-wrap">
+        <div className="min-w-0 flex-1">
+          <p className="text-xs text-slate-500 hidden sm:block">File {fileIndex + 1} of {fileCount}</p>
           <h2 className="text-sm sm:text-base font-semibold text-white truncate font-mono" title={file.path}>
             {file.path}
           </h2>
@@ -679,6 +679,7 @@ export default function ReviewDiff({
           >
             <ChevronLeft size={16} />
           </button>
+          <span className="text-xs text-slate-500 hidden sm:inline px-2">{fileIndex + 1} / {fileCount}</span>
           <button
             type="button"
             onClick={onNextFile}

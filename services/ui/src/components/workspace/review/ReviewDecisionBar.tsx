@@ -136,38 +136,42 @@ export default function ReviewDecisionBar({
       ) : (
         <div className="flex flex-col gap-2">
           <p className="text-[11px] text-slate-500 hidden sm:block">Choose what should happen to this change.</p>
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
+          <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
               disabled={busy}
               onClick={onApprove}
-              className="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold shadow-lg shadow-emerald-900/20 disabled:opacity-50 pointer-coarse:min-h-11"
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold shadow-lg shadow-emerald-900/20 disabled:opacity-50 pointer-coarse:min-h-11 min-h-[44px] text-sm"
             >
-              <CheckCircle2 size={18} /> Approve
+              <CheckCircle2 size={16} />
+              <span className="hidden sm:inline">Approve</span>
             </button>
             <button
               type="button"
               disabled={busy}
               onClick={onChangeCode}
-              className="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-sky-600/15 border border-sky-500/30 text-sky-100 font-semibold hover:bg-sky-600/25 disabled:opacity-50 pointer-coarse:min-h-11"
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-sky-600/15 border border-sky-500/30 text-sky-100 font-semibold hover:bg-sky-600/25 disabled:opacity-50 pointer-coarse:min-h-11 min-h-[44px] text-sm"
             >
-              <Pencil size={16} /> Change the code myself
+              <Pencil size={14} />
+              <span className="hidden sm:inline">Change code</span>
             </button>
             <button
               type="button"
               disabled={busy}
               onClick={() => setMode('send_back')}
-              className="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-100 font-semibold hover:bg-amber-500/20 disabled:opacity-50 pointer-coarse:min-h-11"
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-100 font-semibold hover:bg-amber-500/20 disabled:opacity-50 pointer-coarse:min-h-11 min-h-[44px] text-sm"
             >
-              <MessageSquare size={16} /> Send back to AI
+              <MessageSquare size={14} />
+              <span className="hidden sm:inline">Send back</span>
             </button>
             <button
               type="button"
               disabled={busy}
               onClick={() => setMode('disapprove')}
-              className="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-100 font-semibold hover:bg-rose-500/20 disabled:opacity-50 pointer-coarse:min-h-11"
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-100 font-semibold hover:bg-rose-500/20 disabled:opacity-50 pointer-coarse:min-h-11 min-h-[44px] text-sm"
             >
-              <XCircle size={16} /> Disapprove
+              <XCircle size={14} />
+              <span className="hidden sm:inline">Disapprove</span>
             </button>
           </div>
         </div>
