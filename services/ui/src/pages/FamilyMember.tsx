@@ -69,7 +69,10 @@ export default function FamilyMember() {
   useEffect(() => {
     if (firstRender.current) { firstRender.current = false; return; }
     const el = contentTop.current;
-    if (el && el.getBoundingClientRect().top < 0) el.scrollIntoView({ block: 'start' });
+    if (!el) return;
+    const top = el.getBoundingClientRect().top;
+    // Only nudge back when the section heading is hidden above the sticky tabs.
+    if (top < 72) el.scrollIntoView({ block: 'start' });
   }, [section, child?.username]);
   // The phone's tab bar scrolls sideways: keep the chosen tab in view (a deep link to Health opens on Health, visibly).
   const tabsRef = useRef<HTMLDivElement>(null);
@@ -125,7 +128,7 @@ export default function FamilyMember() {
   );
 
   return (
-    <div className="mx-auto w-full min-w-0 max-w-6xl space-y-3 px-1 pb-28 sm:space-y-4 sm:px-0" data-testid="family-member-page">
+    <div className="mx-auto w-full min-w-0 max-w-6xl space-y-3 px-1 pb-clear-bottom-bar sm:space-y-4 sm:px-0" data-testid="family-member-page">
       {isLoading ? (
         <div className="h-40 skeleton rounded-2xl" aria-hidden />
       ) : isAxiosError(error) && error.response?.status === 403 ? (
@@ -142,12 +145,12 @@ export default function FamilyMember() {
         <>
           <MemberStrip members={children} selected={child.username} />
           <ProfileHeader key={child.username} child={child} />
-          <div ref={contentTop} className="scroll-mt-20" aria-hidden />
+          <div ref={contentTop} className="scroll-mt-28" aria-hidden />
           {/* Sticky section tabs: compact, sits under the header, content scrolls below it.
-              scroll-mt-20 on contentTop ensures the first card is not covered. */}
+              scroll-mt on the anchor/panel keeps the first card below the sticky row. */}
           <div
             ref={barRef}
-            className={`sticky top-0 z-20 -mx-1 px-2 py-1.5 sm:-mx-0 lg:hidden bg-slate-950/98 backdrop-blur border-b border-white/10`}
+            className={`sticky top-0 z-20 -mx-1 px-2 py-1.5 sm:-mx-0 lg:hidden bg-slate-950/95 backdrop-blur border-b border-white/10`}
             data-stuck={stuck || undefined}
           >
             <nav aria-label="Sections" className="relative">
@@ -174,10 +177,10 @@ export default function FamilyMember() {
             <div
               key={`${child.username}-${section}`}
               className={
-                section === 'overview'
+                (section === 'overview'
                   ? // Cards of very different heights: two columns that stack them without the gaps a grid row leaves.
                     'min-w-0 space-y-3 sm:space-y-4 lg:columns-2 lg:gap-4 lg:space-y-0 [&>*]:break-inside-avoid lg:[&>*]:mb-4'
-                  : 'grid min-w-0 grid-cols-1 content-start items-start gap-3 sm:gap-4 lg:grid-cols-2'
+                  : 'grid min-w-0 grid-cols-1 content-start items-start gap-3 sm:gap-4 lg:grid-cols-2') + ' scroll-mt-28'
               }
               role="tabpanel"
               id="member-section-panel"

@@ -215,7 +215,7 @@ function TamperCard({ username, name, tamper }: { username: string; name: string
             type="button"
             onClick={() => void askClear()}
             disabled={clear.isPending}
-            className="text-xs font-medium text-amber-300 hover:text-amber-200 disabled:opacity-50 underline underline-offset-1"
+            className="rounded-lg border border-amber-400/25 px-2.5 py-1.5 text-xs font-medium text-amber-300 hover:bg-amber-400/10 disabled:opacity-50"
             data-testid="member-tamper-clear"
           >
             Clear all
@@ -291,11 +291,11 @@ export default function DevicesSection({ username, name }: { username: string; n
         </ul>
         {anyCode ? (
           <p className="mt-2 text-[11px] text-slate-400" data-testid="member-offline-codes-note">
-            {name}&apos;s devices pick up a new or changed code the next time they are online.
+            New codes sync the next time a device is online.
           </p>
         ) : (
           <p className="mt-2 text-[11px] text-amber-300" data-testid="member-offline-codes-none">
-            No parent has set an offline code yet, so {name}&apos;s devices cannot be unlocked without a connection. Set yours under Your offline unlock code in the Time section; each device picks it up the next time it is online.
+            No offline unlock code set. <span className="text-slate-300">Set one in Time.</span>
           </p>
         )}
       </MemberCard>
