@@ -20,11 +20,11 @@ const selectClass = inputClass;
 type PreparationKind = 'tincture' | 'oxymel' | 'glycerite' | 'oil' | 'salve';
 
 const KINDS: { key: PreparationKind; label: string; icon: typeof FlaskConical; description: string }[] = [
-  { key: 'tincture', label: 'Tincture', icon: FlaskConical, description: 'Alcohol extract — 1:5 dried, 1:2 fresh' },
-  { key: 'oxymel', label: 'Oxymel', icon: Droplets, description: 'Honey + vinegar — 1:1 by volume' },
-  { key: 'glycerite', label: 'Glycerite', icon: Leaf, description: 'Glycerin extract — 1:5 dried (75% glycerin), 1:2 fresh (100% glycerin)' },
-  { key: 'oil', label: 'Infused oil', icon: Sun, description: 'Oil infusion — 1:5 dried, for skin use only' },
-  { key: 'salve', label: 'Salve', icon: Flame, description: 'Infused oil + beeswax — 4:1 oil to beeswax, +5% essential oils' },
+  { key: 'tincture', label: 'Tincture', icon: FlaskConical, description: 'Alcohol extract -- 1:5 dried, 1:2 fresh' },
+  { key: 'oxymel', label: 'Oxymel', icon: Droplets, description: 'Honey + vinegar -- 1:1 by volume' },
+  { key: 'glycerite', label: 'Glycerite', icon: Leaf, description: 'Glycerin extract -- 1:5 dried (75% glycerin), 1:2 fresh (100% glycerin)' },
+  { key: 'oil', label: 'Infused oil', icon: Sun, description: 'Oil infusion -- 1:5 dried, for skin use only' },
+  { key: 'salve', label: 'Salve', icon: Flame, description: 'Infused oil + beeswax -- 4:1 oil to beeswax, +5% essential oils' },
 ];
 
 function copyToClipboard(text: string) {
@@ -209,7 +209,7 @@ export function TincturesOilsTool({ onBack }: { onBack: () => void }) {
             <div className="text-sm text-slate-300">{tincture.alcohol_type}</div>
           </div>
           <div className="text-xs text-slate-400 mb-3">
-            Ratio: {tincture.ratio_label} · Herb weight: {tincture.herb_weight_oz.toFixed(1)} oz
+            Ratio: {tincture.ratio_label}  -  Herb weight: {tincture.herb_weight_oz.toFixed(1)} oz
           </div>
           <div className="flex flex-wrap gap-2">
             <button
@@ -242,7 +242,7 @@ export function TincturesOilsTool({ onBack }: { onBack: () => void }) {
             </div>
           </div>
           <div className="text-xs text-slate-400 mb-3">
-            Herb: {oxymel.herb} · Honey: {oxymel.honey_fl_oz.toFixed(1)} fl oz · Vinegar: {oxymel.vinegar_fl_oz.toFixed(1)} fl oz
+            Herb: {oxymel.herb}  -  Honey: {oxymel.honey_fl_oz.toFixed(1)} fl oz  -  Vinegar: {oxymel.vinegar_fl_oz.toFixed(1)} fl oz
           </div>
           <div className="flex flex-wrap gap-2">
             <button
@@ -283,7 +283,7 @@ export function TincturesOilsTool({ onBack }: { onBack: () => void }) {
             </div>
           </div>
           <div className="text-xs text-slate-400 mb-3">
-            Herb: {glycerite.herb} ({glycerite.herb_form}) {glycerite.herb_weight_oz.toFixed(1)} oz · Ratio 1:{glycerite.herb_form === 'dried' ? 5 : 2}
+            Herb: {glycerite.herb} ({glycerite.herb_form}) {glycerite.herb_weight_oz.toFixed(1)} oz  -  Ratio 1:{glycerite.herb_form === 'dried' ? 5 : 2}
           </div>
           <div className="flex flex-wrap gap-2">
             <button
@@ -320,7 +320,7 @@ export function TincturesOilsTool({ onBack }: { onBack: () => void }) {
             </div>
           </div>
           <div className="text-xs text-slate-400 mb-3">
-            Herb: {infusedOil.herb} {infusedOil.herb_weight_oz.toFixed(1)} oz · Ratio 1:5 (dried only)
+            Herb: {infusedOil.herb} {infusedOil.herb_weight_oz.toFixed(1)} oz  -  Ratio 1:5 (dried only)
           </div>
           <div className="flex flex-wrap gap-2">
             <button

@@ -19,11 +19,11 @@ const TOOL_HEADING_ID: Record<ToolId, string> = {
 };
 
 const TOOL_CARDS: { id: ToolId; icon: typeof ChefHat; title: string; description: string }[] = [
-  { id: 'canning', icon: ChefHat, title: 'Can', description: 'Water-bath & pressure canning — altitude-adjusted times, acidification, checklists' },
-  { id: 'fermentation', icon: Waves, title: 'Ferment', description: 'Sauerkraut & dill pickles — brine calculator with kitchen measures' },
-  { id: 'drying', icon: Flame, title: 'Dry', description: 'Herbs, fruits, vegetables, jerky — temperature & time guides with safety steps' },
-  { id: 'tinctures', icon: FlaskConical, title: 'Tinctures & oils', description: 'Tinctures, oxymels, glycerites, infused oils, salves — ratios & maceration reminders' },
-  { id: 'shopping', icon: ShoppingCart, title: 'Shopping list', description: 'Preservation supplies organized by category — add to your family list' },
+  { id: 'canning', icon: ChefHat, title: 'Can', description: 'Water-bath & pressure canning -- altitude-adjusted times, acidification, checklists' },
+  { id: 'fermentation', icon: Waves, title: 'Ferment', description: 'Sauerkraut & dill pickles -- brine calculator with kitchen measures' },
+  { id: 'drying', icon: Flame, title: 'Dry', description: 'Herbs, fruits, vegetables, jerky -- temperature & time guides with safety steps' },
+  { id: 'tinctures', icon: FlaskConical, title: 'Tinctures & oils', description: 'Tinctures, oxymels, glycerites, infused oils, salves -- ratios & maceration reminders' },
+  { id: 'shopping', icon: ShoppingCart, title: 'Shopping list', description: 'Preservation supplies organized by category -- add to your family list' },
 ];
 
 export function PreservationToolsPanel({ onAddSupplies }: { onAddSupplies: (items: string[]) => void }) {

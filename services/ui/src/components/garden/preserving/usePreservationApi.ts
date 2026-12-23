@@ -113,7 +113,7 @@ export function usePreservationApi() {
     onError: () => cancel(),
   });
 
-  /** Debounced mutation executor — prevents stale results from showing for new inputs. */
+  /** Debounced mutation executor -- prevents stale results from showing for new inputs. */
   const executeDebounced = useCallback(
     <TData, TVariables>(
       mutation: ReturnType<typeof useMutation<TData, Error, TVariables, unknown>>,

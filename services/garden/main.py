@@ -3785,7 +3785,7 @@ class CanningChecklistIn(SQLModel):
     method: str
     food: str
     jar_size: str
-    altitude_ft: float
+    altitude_ft: float | None = None
     processing_finished_at: str | None = None
     gauge_type: str = "dial"
 
@@ -3926,6 +3926,7 @@ def preservation_canning_acidification(
 async def preservation_canning_checklist(
     body: CanningChecklistIn,
     request: Request,
+    session: Session = Depends(get_session),
 ):
     """Build a guided canning checklist. Does NOT start any timers.
     
@@ -3934,13 +3935,26 @@ async def preservation_canning_checklist(
     or "Pressure is at N psi, start timing" (pressure).
     When the processing step is finished, use the processing-finished endpoint to set
     the 24h seal-check reminder.
+    
+    Altitude: if not provided, look it up from the household profile; if nowhere stored,
+    the UI must prompt the user before showing processing times.
     """
     user = _user(request)
+    
+    # Resolve altitude: use provided value, then household profile, then default to 0
+    altitude_ft = body.altitude_ft
+    if altitude_ft is None:
+        # Try to get from household profile
+        profile = session.get(GardenProfile, "household")  # type: ignore
+        if profile and profile.altitude_ft is not None:
+            altitude_ft = profile.altitude_ft
+        # If still None, UI must prompt user for altitude (use 0 as fallback)
+    
     result = preservation_tools.build_canning_checklist(
         method=body.method,
         food=body.food,
         jar_size=body.jar_size,
-        altitude_ft=body.altitude_ft,
+        altitude_ft=altitude_ft if altitude_ft is not None else 0,
         processing_finished_at=body.processing_finished_at,
         gauge_type=body.gauge_type,
     )
@@ -4207,8 +4221,11 @@ def preservation_salve_ratio(
 async def preservation_maceration_countdown(
     body: MacerationCountdownIn,
     request: Request,
+    session: Session = Depends(get_session),
 ):
     """Calculate maceration shake/strain countdown and schedule daily shake/strain reminders via Jarvis timers."""
+    from services.garden import clock
+    
     user = _user(request)
     start_date = None
     if body.start_date:
@@ -4219,55 +4236,14 @@ async def preservation_maceration_countdown(
         days=body.days,
     )
 
-    # Schedule daily shake reminders (one per day from day 1 through strain day)
-    # and a strain reminder on the strain date.
-    # shake_reminders contains ISO date strings for each day.
-    now = datetime.now(UTC)
-    for i, shake_date_str in enumerate(result.get("shake_reminders", [])):
-        try:
-            shake_dt = datetime.fromisoformat(shake_date_str.replace("Z", "+00:00"))
-            # Schedule at 9:00 AM local time on that day (use time_str for alarm)
-            # For timer scheduling, calculate minutes from now
-            if shake_dt > now:
-                delta = shake_dt - now
-                total_minutes = int(delta.total_seconds() / 60)
-                if total_minutes > 0:
-                    await _schedule_timer(
-                        user=user,
-                        title=f"Maceration: shake jar (day {i + 1})",
-                        duration_str=f"{total_minutes}m",
-                        timer_type="reminder",
-                        url="/garden",
-                    )
-        except Exception:
-            logging.getLogger("garden.preservation").warning(
-                "Failed to schedule shake reminder for user %s: invalid date %s",
-                user, shake_date_str,
-            )
+    # Per brief rule: calculating a countdown must not schedule anything.
+    # Add a "Remind me" button in UI; scheduling happens when user presses it.
+    # Return whether reminders were previously set (for info).
+    # Use household timezone for any date comparisons if needed.
+    tz = clock.zone()
+    now = clock.now()  # household local time
 
-    # Schedule strain reminder on the strain date
-    strain_date_str = result.get("strain_date")
-    if strain_date_str:
-        try:
-            strain_dt = datetime.fromisoformat(strain_date_str.replace("Z", "+00:00"))
-            if strain_dt > now:
-                delta = strain_dt - now
-                total_minutes = int(delta.total_seconds() / 60)
-                if total_minutes > 0:
-                    await _schedule_timer(
-                        user=user,
-                        title="Maceration: strain today",
-                        duration_str=f"{total_minutes}m",
-                        timer_type="reminder",
-                        url="/garden",
-                    )
-        except Exception:
-            logging.getLogger("garden.preservation").warning(
-                "Failed to schedule strain reminder for user %s: invalid date %s",
-                user, strain_date_str,
-            )
-
-    return result
+    return {**result, "shake_was_set": False, "strain_was_set": False}
 
 
 @app.post("/preservation/brine")

@@ -595,7 +595,11 @@
     "pressure_canning": {
       "note": "Pressure canning required for ALL low-acid foods (vegetables, meats, poultry, seafood, soups, mixed vegetables). Dial-gauge and weighted-gauge pressures differ by altitude. Time does not change with altitude; pressure does.",
       "source": "USDA Complete Guide to Home Canning (2015) / NCHFP (https://nchfp.uga.edu/how/can)",
-      "headspace_inches": 1.0,
+      "headspace_inches": {
+        "default": 1.0,
+        "poultry": 1.25,
+        "rabbit": 1.25
+      },
       "dial_gauge_psi": {
         "0-2000": 11,
         "2001-4000": 12,

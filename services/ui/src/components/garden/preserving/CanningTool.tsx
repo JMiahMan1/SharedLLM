@@ -319,8 +319,8 @@ export function CanningTool({ onBack }: { onBack: () => void }) {
             {result.adjusted_processing_min} minutes
           </div>
           <div className="text-sm text-slate-300 mt-2">
-            {foodLabel} · {result.jar_size || 'jar size not specified'} · {result.altitude_ft} ft
-            {!isRuleOfThumb && displayAltitudeResult?.pressure_psi && <span> · {displayAltitudeResult?.pressure_psi} psi ({displayAltitudeResult?.gauge_type} gauge)</span>}
+            {foodLabel}  -  {result.jar_size || 'jar size not specified'}  -  {result.altitude_ft} ft
+            {!isRuleOfThumb && displayAltitudeResult?.pressure_psi && <span>  -  {displayAltitudeResult?.pressure_psi} psi ({displayAltitudeResult?.gauge_type} gauge)</span>}
           </div>
         </div>
 
@@ -335,14 +335,14 @@ export function CanningTool({ onBack }: { onBack: () => void }) {
             <li>Heat the food to the temperature your recipe specifies.</li>
             <li>Fill jars, leaving {headspace} inch headspace.</li>
             {!isRuleOfThumb && displayAltitudeResult?.acidification_needed && (
-              <li>Add acid: {displayAltitudeResult?.acid_type ?? ''} — {displayAltitudeResult?.acid_amount ?? ''}.</li>
+              <li>Add acid: {displayAltitudeResult?.acid_type ?? ''} -- {displayAltitudeResult?.acid_amount ?? ''}.</li>
             )}
             <li>Wipe rims, apply lids and bands (finger-tight).</li>
             <li>
               Process in {methodLabel(result.method)} at {result.altitude_ft} ft altitude
               {!isRuleOfThumb && displayAltitudeResult?.pressure_psi ? ` at ${displayAltitudeResult?.pressure_psi} psi` : ''} for {result.adjusted_processing_min} minutes.
             </li>
-            <li>Remove jars, cool undisturbed 12–24 hours. Check seals: press center of lid — should not flex.</li>
+            <li>Remove jars, cool undisturbed 12-24 hours. Check seals: press center of lid -- should not flex.</li>
           </ol>
         </div>
 
@@ -364,7 +364,7 @@ export function CanningTool({ onBack }: { onBack: () => void }) {
             <div className="flex items-start gap-2">
               <AlertTriangle size={18} className="text-amber-400 shrink-0 mt-0.5" />
               <div className="text-sm text-amber-200">
-                <strong>Acidification required:</strong> {displayAltitudeResult?.acid_type ?? ''} — {displayAltitudeResult?.acid_amount ?? ''}.
+                <strong>Acidification required:</strong> {displayAltitudeResult?.acid_type ?? ''} -- {displayAltitudeResult?.acid_amount ?? ''}.
                 This food must be acidified for water-bath canning safety.
               </div>
             </div>

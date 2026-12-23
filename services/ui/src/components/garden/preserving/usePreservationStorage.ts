@@ -11,7 +11,7 @@ export type UnitSystem = 'imperial' | 'metric';
 
 /**
  * Safely read a stored value, returning a default if storage is blocked/unavailable.
- * Never throws — failures are logged and the default is returned.
+ * Never throws -- failures are logged and the default is returned.
  */
 async function safeGet(key: string, defaultValue: string): Promise<string> {
   try {
