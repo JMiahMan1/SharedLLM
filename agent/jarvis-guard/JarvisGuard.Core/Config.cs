@@ -160,6 +160,16 @@ public sealed class GuardConfig
     public string AgentKey { get; set; } = "";
     public string DeviceKey { get; set; } = "";
     public string Version { get; set; } = "0.1.0";
+    /// <summary>How often to check for updates (hours). Default 4. Set to 0 to disable.</summary>
+    public int UpdateCheckHours { get; set; } = 4;
+    /// <summary>Whether to automatically download and apply updates. Default true.</summary>
+    public bool AutoUpdate { get; set; } = true;
+    /// <summary>
+    /// Require a valid Authenticode signature on downloaded updates.
+    /// Defaults to false while CI builds are unsigned (SHA-256 over HTTPS is
+    /// still enforced, and any present signature is always validated).
+    /// </summary>
+    public bool RequireSignedUpdates { get; set; } = false;
 }
 
 /// <summary>Everything the tray and the lock surface need, and nothing they do not.</summary>
@@ -203,6 +213,8 @@ public sealed class GuardState
     public bool UsageUnknown { get; set; }
     /// <summary>When the parents' current pause was set (ISO), from the rules' paused_at; null with none.</summary>
     public string? PausedAt { get; set; }
+    /// <summary>P4: The web filter mode this PC reports: "off", "report", or "enforce".</summary>
+    public string? WebFilterMode { get; set; }
     public string HubUrl { get; set; } = "";
     public string Username { get; set; } = "";
 }

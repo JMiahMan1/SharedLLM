@@ -32,6 +32,12 @@ ROUTES = [
     ("get", "/api/bible/verse-of-day"),
     ("get", "/api/bible/devotional"),
     ("get", "/api/bible/devotional/sources"),
+    ("get", "/api/bible/season?day=2025-03-01"),
+    ("get", "/api/bible/season/plan?day=2025-03-05"),
+    ("get", "/api/bible/lords-day?day=2025-06-15"),
+    ("get", "/api/bible/calendar?day=2025-03-01&days=30&limit=5"),
+    ("get", "/api/bible/referrals?q=pastor&category=pastoral_care"),
+    ("get", "/api/bible/referrals/local-pastor"),
     ("get", "/api/bible/daily"),
     ("get", "/api/bible/study/notes?ref=John+3:16"),
     ("get", "/api/bible/editions"),
@@ -60,6 +66,15 @@ ROUTES = [
     ("post", "/api/bible/admin/books/7/reformat/apply"),
     ("post", "/api/bible/study/ask"),
     ("post", "/api/bible/study/ask/stream"),
+    ("get", "/api/bible/doctrine/docs"),
+    ("post", "/api/bible/doctrine/ask"),
+    ("post", "/api/bible/admin/doctrine/import"),
+    ("get", "/api/bible/sermon-notes"),
+    ("post", "/api/bible/sermon-notes"),
+    ("get", "/api/bible/sermon-notes/3"),
+    ("put", "/api/bible/sermon-notes/3"),
+    ("delete", "/api/bible/sermon-notes/3"),
+    ("post", "/api/bible/sermon-notes/3/outline"),
     ("post", "/api/bible/verse-of-day/context"),
     ("get", "/api/bible/admin/imports"),
     ("get", "/api/bible/admin/providers/api.bible/estimate?translation_id=niv"),
@@ -253,6 +268,45 @@ def test_reads_are_scoped_to_the_caller(make_client, monkeypatch, path):
     captured = _patch_bible(monkeypatch, payload={})
     make_client(user="sam").get(path)
     assert captured["calls"][-1]["params"]["username"] == "sam"
+
+
+@pytest.mark.parametrize(
+    "method,path",
+    [
+        ("get", "/api/bible/sermon-notes"),
+        ("post", "/api/bible/sermon-notes"),
+        ("get", "/api/bible/sermon-notes/3"),
+        ("put", "/api/bible/sermon-notes/3"),
+        ("delete", "/api/bible/sermon-notes/3"),
+        ("post", "/api/bible/sermon-notes/3/outline"),
+    ],
+)
+def test_sermon_note_routes_are_scoped_to_the_caller(make_client, monkeypatch, method, path):
+    """The note owner is the token's user, never a username from the request."""
+    captured = _patch_bible(monkeypatch, payload={})
+    client = make_client(user="sam")
+    if method == "get":
+        resp = client.get(path)
+    elif method in ("put", "post"):
+        resp = getattr(client, method)(path, json={})
+    else:
+        resp = getattr(client, method)(path)
+    assert resp.status_code == 200
+    assert captured["calls"][-1]["params"]["username"] == "sam"
+
+
+def test_the_doctrine_answer_goes_out_with_the_caller_not_a_body_username(
+    make_client, monkeypatch
+):
+    captured = _patch_bible(monkeypatch, payload={})
+    make_client(user="sam").post(
+        "/api/bible/doctrine/ask", json={"question": "What is the Trinity?", "username": "someone-else"}
+    )
+    call = captured["calls"][-1]
+    assert call["params"]["username"] == "sam"
+    assert call["url"].endswith("/doctrine/ask")
+    assert "username" not in call["json"]
+    assert call["json"]["depth"] == "adult"
 
 
 def test_a_query_supplied_user_id_cannot_reach_another_readers_totals(make_client, monkeypatch):

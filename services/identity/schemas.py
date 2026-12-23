@@ -110,6 +110,8 @@ class ResolvedCredentials(BaseModel):
     skylight_pass: str | None = None
     skylight_enabled: bool = True
     preferred_tts_voice: str | None = None
+    language: str | None = None
+    persona: str | None = None
     calendar_settings: dict = {}  # per-user calendar integration prefs (default/disabled/priority/ical_urls)
     # Where each shared-able service's credentials came from:
     #   "own"     -> this user's own entry
@@ -184,6 +186,7 @@ class UserCreate(BaseModel):
     skylight_pass: str | None = None
     skylight_enabled: bool = True
     preferred_tts_voice: str | None = None
+    language: str | None = None
     calendar_settings: dict = {}  # per-user calendar integration prefs (default/disabled/priority/ical_urls)
 
 
@@ -238,6 +241,7 @@ class UserUpdate(BaseModel):
     #: The family chat conversation to open on launch (clear with clear_fields).
     chat_default_token: str | None = None
     preferred_tts_voice: str | None = None
+    language: str | None = None
     #: The member's own mobile number; a parent's is what their locked child
     #: may still call. Normalised on save, refused when it is not a number.
     phone_number: str | None = None
@@ -410,6 +414,7 @@ class UserRead(BaseModel):
     skylight_email: str | None = None
     skylight_enabled: bool = True
     avatar: str | None = None
+    persona: str | None = None
     chat_default_token: str | None = None
     #: Skylight for this user: "connected" (the household account is set up
     #: and they have it on), "off" (they turned it off) or "not_set_up".
@@ -423,6 +428,7 @@ class UserRead(BaseModel):
     book_metadata_status: dict | None = None
     voice_fingerprint: str | None = None
     preferred_tts_voice: str | None = None
+    language: str | None = None
     phone_number: str | None = None
     calendar_settings: dict = {}  # per-user calendar integration prefs (default/disabled/priority/ical_urls)
     api_key: str | None = None
@@ -515,6 +521,7 @@ class FamilyMemberRead(BaseModel):
     sharing_locked: bool = False
     is_admin: bool = False
     avatar: str | None = None
+    persona: str | None = None
 
 
 class EntityProtectionUpdate(BaseModel):
@@ -794,6 +801,13 @@ class DeviceSelfRegister(BaseModel):
     os_build: str | None = None
     app_version: str | None = None
     app_build: str | None = None
+    #: Managed PC suite metadata (docs/WINDOWS_CLIENT_PLAN.md R17): only a
+    #: ``kind="windows-pc"`` registration may send these, and the server
+    #: refuses a profile SID another PC already claims.
+    guard_version: str | None = None
+    desktop_client_version: str | None = None
+    windows_profile_user: str | None = None
+    windows_profile_sid: str | None = None
 
 
 class DeviceAdminCreate(BaseModel):
@@ -863,6 +877,12 @@ class DeviceRead(BaseModel):
     hardware: str | None = None
     #: ``mac:...`` when the device's own network identity is known (best effort).
     hardware_id: str | None = None
+    #: Managed PC suite (docs/WINDOWS_CLIENT_PLAN.md R17): both halves' builds
+    #: and the Windows profile the client is bound to; None/empty on other kinds.
+    guard_version: str | None = None
+    desktop_client_version: str | None = None
+    windows_profile_user: str | None = None
+    windows_profile_sid: str | None = None
     hub_device_id: str | None = None
     #: Home Assistant entities this device was assigned (hub_devices.py).
     entity_ids: list[str] = Field(default_factory=list)

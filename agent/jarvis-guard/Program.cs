@@ -55,10 +55,11 @@ internal static class Program
         }
         var config = loaded.Config;
 
-        Console.WriteLine($"Jarvis Guard agent {config.Version} starting for '{config.Username}' (hub {config.HubUrl}).");
+        var version = typeof(Program).Assembly.GetName().Version?.ToString(3) ?? config.Version;
+        Console.WriteLine($"Jarvis Guard agent {version} starting for '{config.Username}' (hub {config.HubUrl}).");
         Directory.CreateDirectory(Config.Root);
 
-        var service = new GuardService(config);
+        using var service = new GuardService(config);
         try
         {
             await service.RunAsync();

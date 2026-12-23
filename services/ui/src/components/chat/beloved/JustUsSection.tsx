@@ -16,6 +16,7 @@ import {
   sinceLabel,
   togetherFromPlan,
 } from '../../../lib/beloved/justus';
+import { dateIdea } from '../../../lib/beloved/content';
 import type { Opened, PlanRecord, TogetherRecord } from '../../../lib/beloved/records';
 import type { ReminderState } from '../../../plugins/belovedReminders';
 import { errorText } from '../privateChatModel';
@@ -23,6 +24,10 @@ import { wantsNightSky } from '../../../lib/beloved/sky';
 import { Card, Field } from './BelovedUi';
 import { BelovedWeather } from './BelovedWeather';
 import type { BelovedData } from './useBeloved';
+
+function planTitle(idea: string | undefined): string | undefined {
+  return eveningIdea(idea)?.title ?? dateIdea(idea ?? '')?.title;
+}
 
 const button = 'flex min-h-11 items-center justify-center gap-1.5 rounded-xl px-3 text-sm font-semibold disabled:opacity-50';
 const primary = `${button} bg-indigo-600 text-white`;
@@ -274,9 +279,10 @@ export function JustUsSection({
                 )}
               </li>
             ))}
-            {plansOnSelected.map((p) => (
-              <li key={p.id} className="text-sm text-rose-100">Planned: {eveningIdea(p.record.idea)?.title ?? 'an evening for the two of you'}</li>
-            ))}
+            {plansOnSelected.map((p) => {
+              const title = planTitle(p.record.idea) ?? p.record.note ?? 'an evening for the two of you';
+              return <li key={p.id} className="text-sm text-rose-100">Planned: {title}</li>;
+            })}
             {!onSelected.length && !plansOnSelected.length && <li className="text-sm text-slate-400">Nothing on this day.</li>}
           </ul>
           {selectedPast ? (
@@ -301,14 +307,16 @@ export function JustUsSection({
           {plans.map((p) => {
             const day = parseDay(p.record.day) as Ymd;
             const due = dayNumber(day) <= dayNumber(today);
+            const title = planTitle(p.record.idea) ?? p.record.note ?? 'An evening for the two of you';
+            const showNote = p.record.note && title !== p.record.note;
             return (
               <li key={p.id} className="rounded-2xl border border-rose-300/15 bg-rose-500/[0.07] p-3" data-testid="justus-plan">
-                <span className="block break-words font-semibold text-white">{eveningIdea(p.record.idea)?.title ?? 'An evening for the two of you'}</span>
+                <span className="block break-words font-semibold text-white">{title}</span>
                 <span className="block text-xs text-slate-300">
                   {dayLabel(day)}{p.record.time ? ` at ${p.record.time}` : ''} | {p.own ? 'You planned it' : `${p.byName} planned it`}
                 </span>
                 <BelovedWeather day={day} night={wantsNightSky(p.record.time, p.record.idea)} />
-                {p.record.note && <span className="mt-1 block whitespace-pre-wrap break-words text-sm text-slate-100">{p.record.note}</span>}
+                {showNote && <span className="mt-1 block whitespace-pre-wrap break-words text-sm text-slate-100">{p.record.note}</span>}
                 <div className="mt-2 flex flex-wrap gap-2">
                   <button type="button" disabled={busy || !due} onClick={() => void finish(p)} data-testid="justus-plan-done" className={quiet}>
                     <Check size={14} aria-hidden /> Done

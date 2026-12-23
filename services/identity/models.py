@@ -81,6 +81,9 @@ class User(SQLModel, table=True):  # type: ignore
     # "preset:<id>" for a built-in picture, "upload:<version>" for a photo kept
     # in UserAvatarImage, or empty for initials.
     avatar: str | None = None
+    # Selected assistant persona/character mode (e.g. "jarvis", "balaams-donkey", "jonahs-whale").
+    # None or empty means the default household persona (assistant_persona setting).
+    persona: str | None = None
     # The family chat conversation (Talk token) opened on launch.
     chat_default_token: str | None = None
     # The ntfy topic this person's Jarvis notices go to (docs/PUSH.md):
@@ -126,6 +129,8 @@ class User(SQLModel, table=True):  # type: ignore
     voice_fingerprint: str | None = None
     # The voice Jarvis speaks to this person with; None is Jarvis's own (Settings).
     preferred_tts_voice: str | None = Field(default=None)
+    # Preferred language for this person (e.g. "en", "es", "fr"). Empty means use household default.
+    language: str | None = Field(default=None)
 
     # Relationships
     devices: list["DeviceAssignment"] = Relationship(back_populates="user")
@@ -579,6 +584,17 @@ class Device(SQLModel, table=True):  # type: ignore
     agent_key_hash: str = Field(default="")
     agent_key_created_at: str | None = None
 
+    # Managed PC suite metadata (docs/WINDOWS_CLIENT_PLAN.md R17): one
+    # ``windows-pc`` record carries both halves of the suite and the Windows
+    # profile the client is bound to. A phone or tablet never fills these in.
+    guard_version: str | None = None  # e.g. "0.2.0" (the Guard service build)
+    desktop_client_version: str | None = None  # e.g. "0.3.0" (the desktop client)
+    #: The child's Windows standard-user profile the suite was enrolled under:
+    #: the account name and its SID, so a parent can see what the PC is bound
+    #: to and a copied/cloned install cannot silently claim the same profile.
+    windows_profile_user: str | None = None
+    windows_profile_sid: str | None = None
+
     # Collected without opt-in.
     last_ip_address: str | None = None
     last_seen_at: str | None = None
@@ -857,6 +873,7 @@ DEFAULT_GLOBAL_SETTINGS = [
     {"key": "speech_server_url", "value": "", "description": "alpaca's audio server (http://<gpu-host>:8082) that speaks every voice Jarvis uses, Kokoro and Piper; empty uses KOKORO_GPU_URL from .env. Edit in Admin > Raven > Spoken replies."},
 
     # --- VOICE SATELLITES ---
+    {"key": "household_language", "value": "en", "description": "Default language for the household (ISO 639-1 code, e.g. en, es, fr). Used as fallback when a person has no language preference set."},
     {"key": "voice_satellite_playback", "value": "this_device", "description": "Where media asked for at a voice satellite plays when no device is named: this_device (the satellite's own speaker) or last_used (the last player the household used). A device named in the request always wins."},
     {"key": "video_safe_search", "value": "strict", "description": "Safe search for every web video Jarvis searches for or plays (voice and assistant): strict (the default), moderate or off. Only an admin can change it, and it is always strict for a child or teen and for a speaker Jarvis did not recognise. Videos rated 13+ never play on a shared screen, 18+ never."},
     {"key": "video_blocklist", "value": "", "description": "Words or phrases, comma separated or one per line, that keep a web video from playing when its title or channel contains them. Empty by default."},
@@ -1170,6 +1187,12 @@ class ScreenRules(SQLModel, table=True):  # type: ignore
         the safety categories (``family_safety``) can never be allowed
       - notification_disabled: list of notice categories a parent has disabled
         (switched off) for the minor; safety categories can never be disabled
+      - voice_features: {enabled: bool, allowed: list[str], blocked: list[str]}
+        Voice feature gates for the child's assigned satellite. When enabled is
+        false, all voice features are disabled on the satellite. allowed/blocked
+        are lists of feature names (e.g. "commands", "drop_in", "announcements",
+        "music", "home_control") that refine the gate. Absent means voice
+        features follow the household default (enabled).
     The evaluation lives in services/common/screen_time.py.
     """
     __table_args__ = {"extend_existing": True}

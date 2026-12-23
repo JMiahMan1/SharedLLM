@@ -168,6 +168,7 @@ const NOUNS: Record<string, string> = {
   report: 'report',
   section: 'section',
   voice: 'set of recordings',
+  video: 'video',
 };
 
 /** What the focused item is called, for "That message is no longer here." */

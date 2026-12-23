@@ -119,6 +119,26 @@ public class MediaPlaybackService extends Service {
             if (nativePlayer == null) stop(context);
             return;
         }
+        MediaPlaybackService s = instance;
+        if (s != null) {
+            // The service is already running (foreground while playing). Dispatch
+            // directly so the hand-off does not depend on a background
+            // startForegroundService()/startService() call, which Android 8+/12+
+            // can block when the app is being swiped away. This is the same
+            // in-process path onTaskRemoved uses as its backstop.
+            s.main.post(() -> {
+                // The service may have been destroyed between the check above
+                // and this runnable: starting a player on a dead service would
+                // hold the wake/Wi-Fi locks with nothing to release them.
+                if (instance != s) return;
+                if (nativePlayer == null && lastPlaying && lastPlayerId != null) {
+                    // The start intent carries no kioskMode, which clears it; do the same here.
+                    kioskMode = false;
+                    s.startNativeHandOff();
+                }
+            });
+            return;
+        }
         Intent intent = new Intent(context, MediaPlaybackService.class)
                 .setAction("native")
                 .putExtra("playerId", lastPlayerId)
@@ -230,9 +250,7 @@ public class MediaPlaybackService extends Service {
             if (name != null && !name.isEmpty()) lastPlayerName = name;
             lastVolume = intent.getIntExtra("volume", lastVolume);
             kioskMode = intent.getBooleanExtra("kioskMode", false);
-            reconnectAttempts = 0;
-            startNative();
-            publish();
+            startNativeHandOff();
             return START_NOT_STICKY;
         }
         if (intent != null && "update".equals(action)) {
@@ -243,6 +261,19 @@ public class MediaPlaybackService extends Service {
         publish();
         // Not sticky: after the process dies there is no web player to resume.
         return START_NOT_STICKY;
+    }
+
+    /**
+     * Start the native player as the hand-off target: the same initialization
+     * the {"native"} start intent performs, whether the hand-off arrives as an
+     * intent (fresh process) or in-process through {@link #handOff} while the
+     * service is already running. Resets the kiosk reconnect state so a
+     * hand-off after kiosk mode cannot inherit stale backoff reconnects.
+     */
+    private void startNativeHandOff() {
+        reconnectAttempts = 0;
+        startNative();
+        publish();
     }
 
     /** Become the phone's Music Assistant player, as the web player was. */
@@ -356,8 +387,7 @@ public class MediaPlaybackService extends Service {
         // The app was swiped away; the plugin's onDestroy usually handed off
         // already, but Android does not promise that callback.
         if (lastPlaying && nativePlayer == null) {
-            startNative();
-            publish();
+            startNativeHandOff();
         }
         super.onTaskRemoved(rootIntent);
     }

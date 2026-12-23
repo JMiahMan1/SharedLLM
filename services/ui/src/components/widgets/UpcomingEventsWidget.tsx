@@ -91,7 +91,9 @@ const formatTime = (hour: number, minute: number): string => {
     });
     const people = (settingsData?.settings as { people?: CalendarPerson[] } | undefined)?.people ?? [];
   const fetchEvents = async () => {
-    const result = await api.getCalendarEvents() as { status: string; message?: string; events?: CalendarEvent[] };
+    // Shared scope: the dashboard widget is a household surface, so private
+    // calendars are excluded server-side (docs/CALENDAR.md, Track A).
+    const result = await api.getCalendarEvents(undefined, undefined, undefined, 'shared') as { status: string; message?: string; events?: CalendarEvent[] };
     if (result.status !== 'SUCCESS') {
       throw new Error(result.message || 'Failed to fetch events');
     }

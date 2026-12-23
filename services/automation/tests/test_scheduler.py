@@ -145,6 +145,32 @@ def test_target_rejects_unknown_service():
         automation._resolve_dispatch(t)
 
 
+def test_health_service_is_allowlisted_for_the_coach_tick():
+    t = {"target": {"service": "health", "path": "/coaching/tick", "method": "POST"}}
+    method, url, payload = automation._resolve_dispatch(t)
+    assert method == "POST"
+    assert url == f"{automation.DISPATCH_TARGETS['health']}/coaching/tick"
+    assert payload["timer"] == t
+
+
+def test_the_coaching_tick_timer_health_writes_resolves_and_fires():
+    """The timer Health's keep-alive writes onto the bus dispatches cleanly."""
+    from services.health import coaching
+
+    record = coaching._tick_timer_record(datetime.now(UTC))
+    method, url, payload = automation._resolve_dispatch(record)
+    assert method == "POST"
+    assert url == f"{automation.DISPATCH_TARGETS['health']}/coaching/tick"
+    assert payload["timer"]["id"] == coaching.TICK_TIMER_ID
+    # Its recurrence is one the bus can reschedule after each fire.
+    from services.automation import main as automation_main
+
+    nxt = automation_main._next_recurrence(
+        max(datetime.now(UTC), datetime.now(UTC)), record["recurrence"]
+    )
+    assert nxt > datetime.now(UTC)
+
+
 def test_target_rejects_absolute_url_path():
     t = {"target": {"service": "execution", "path": "http://attacker.example/x"}}
     with pytest.raises(ValueError, match="relative absolute path"):

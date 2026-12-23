@@ -15,6 +15,7 @@ import os
 from services import config as _cfg
 from services.config import (
     BIBLE_SVC_URL,
+    CHAT_SVC_URL,
     CONTROL_PLANE_URL,
     EXECUTION_SVC_URL,
     GARDEN_SVC_URL,
@@ -52,6 +53,7 @@ BIBLE_SVC = BIBLE_SVC_URL
 HEALTH_SVC = HEALTH_SVC_URL
 GARDEN_SVC = GARDEN_SVC_URL
 MAIL_SVC = MAIL_SVC_URL
+CHAT_SVC = CHAT_SVC_URL
 RAG_SVC = RAG_SVC_URL
 STORAGE_SVC = STORAGE_SVC_URL
 LOGGING_SVC = LOGGING_SVC_URL
@@ -147,6 +149,10 @@ RAVEN_PREEMPTION_WAIT_CAP_SECONDS = _safe_int("RAVEN_PREEMPTION_WAIT_CAP_SECONDS
 RAVEN_ITERATION_TIMEOUT = _safe_int("RAVEN_ITERATION_TIMEOUT", 600)
 RAVEN_HEARTBEAT_INTERVAL = _safe_int("RAVEN_HEARTBEAT_INTERVAL", 30)
 RAVEN_HUNG_THRESHOLD = _safe_int("RAVEN_HUNG_THRESHOLD", 600)
+# Hard wall-clock cap for a single inference call. A wedged local-model stream
+# can block forever (the heartbeat only warns); on timeout the call is cancelled
+# and retried. Default aligns with RAVEN_HUNG_THRESHOLD.
+RAVEN_HUNG_INFERENCE_TIMEOUT_S = _safe_int("RAVEN_HUNG_INFERENCE_TIMEOUT_S", RAVEN_HUNG_THRESHOLD)
 RAVEN_CHECK_INTERVAL = _safe_int("RAVEN_CHECK_INTERVAL", 300)
 RAVEN_ERROR_THRESHOLD = _safe_int("RAVEN_ERROR_THRESHOLD", 5)
 
@@ -218,7 +224,7 @@ CONFIG = {
 
 def sync_runtime_config() -> None:
     """Refresh gateway.config bindings after ``services.config.resolve_runtime_config()``."""
-    global IDENTITY_SVC, EXECUTION_SVC, GEO_SVC, BIBLE_SVC, HEALTH_SVC, GARDEN_SVC
+    global IDENTITY_SVC, EXECUTION_SVC, GEO_SVC, BIBLE_SVC, HEALTH_SVC, GARDEN_SVC, CHAT_SVC
     global RAG_SVC, STORAGE_SVC, LOGGING_SVC, WORKSPACE_RUNTIME_SVC, TELEMETRY_SVC
     global CONTROL_PLANE_URL, LLM_URL, OLLAMA_TIMEOUT, SEARXNG_URL
     global ALPACA_ARCADE_URL, ALPACA_ARCADE_PUBLIC_URL, ARCADE_ADMIN_TOKEN
@@ -231,6 +237,7 @@ def sync_runtime_config() -> None:
     BIBLE_SVC = _cfg.BIBLE_SVC_URL
     HEALTH_SVC = _cfg.HEALTH_SVC_URL
     GARDEN_SVC = _cfg.GARDEN_SVC_URL
+    CHAT_SVC = _cfg.CHAT_SVC_URL
     RAG_SVC = _cfg.RAG_SVC_URL
     STORAGE_SVC = _cfg.STORAGE_SVC_URL
     LOGGING_SVC = _cfg.LOGGING_SVC_URL

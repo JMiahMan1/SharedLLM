@@ -388,6 +388,12 @@ def safety_client(sent, monkeypatch):
     monkeypatch.setattr(main, "_resolve_identity_from_request", identity)
     monkeypatch.setattr(notices, "_redis", shared_redis)
     monkeypatch.setattr(family_safety, "get_client", lambda: Client())
+    # Mock _my_parents to return alex as the parent of leo
+    async def mock_my_parents(user: str) -> tuple[list[str], str]:
+        if user == "leo":
+            return (["alex"], "Leo")
+        return ([], user)
+    monkeypatch.setattr(main, "_my_parents", mock_my_parents)
     answers["who"] = who
     # Everyone carries a phone unless a test says otherwise (identity's owned-devices).
     answers["/owned-devices/"] = {"details": [{"kind": "phone"}, {"kind": "tablet", "revoked": True}]}
@@ -422,12 +428,14 @@ def test_sos_is_urgent_and_carries_the_last_position(safety_client, sent):
     client, answers = safety_client
     answers["/location"] = {"latitude": 40.0484, "longitude": -105.574, "timestamp": time.time() - 120}
     body = client.post("/api/family/sos", json={"confirm": True}).json()
-    assert body == {"status": "SUCCESS", "sent": 2, "family": 2, "located": True}
+    assert body == {"status": "SUCCESS", "sent": 1, "parents": 1, "located": True}
     notice = sent[0]
     assert notice["priority"] == 5 and notice["category"] == "family_safety"
     assert notice["title"] == "SOS from Leo"
     assert "Last seen 2 min ago at 40.04840, -105.57400" in notice["body"]
     assert notice["actions"][1]["url"].startswith("https://www.openstreetmap.org/?mlat=40.04840")
+    assert notice["audience"] == "parents"
+    assert notice["user"] == "alex"
 
 
 def test_sos_text_without_a_position_or_with_an_old_one():
@@ -543,7 +551,8 @@ def test_sos_and_on_my_way_wait_between_sends(safety_client, sent):
     assert way.status_code == 429
     assert way.json()["detail"] == ("Your family was already told you are on the way. "
                                     "You can send it again in 5 min.")
-    assert len(sent) == 4  # two people each, once
+    # SOS now only goes to parents (1 parent), on-my-way goes to all family (2 others)
+    assert len(sent) == 3  # 1 parent for SOS + 2 family for on-my-way
     assert family_safety._wait_text(45) == "45 s" and family_safety._wait_text(61) == "2 min"
 
 
@@ -570,7 +579,8 @@ def test_an_sos_still_goes_out_when_redis_is_down(safety_client, sent, monkeypat
     client, _ = safety_client
     for _ in range(2):
         assert client.post("/api/family/sos", json={"confirm": True}).status_code == 200
-    assert len(sent) == 4
+    # 2 SOS calls, each goes to 1 parent
+    assert len(sent) == 2
 
 
 def test_marking_a_place_important_goes_to_homehub(safety_client, monkeypatch):
@@ -678,8 +688,10 @@ def test_sos_uses_the_position_the_phone_just_took(safety_client, sent):
     answers["/location"] = {"latitude": 1.0, "longitude": 1.0, "timestamp": time.time() - 3 * 3600}  # stale
     now_ms = time.time() * 1000
     body = client.post("/api/family/sos", json={"confirm": True, "position": {"lat": 40.1, "lon": -105.6, "at": now_ms}}).json()
-    assert body["located"] is True
+    assert body == {"status": "SUCCESS", "sent": 1, "parents": 1, "located": True}
     assert "Last seen just now at 40.10000, -105.60000" in sent[0]["body"]
+    assert sent[0]["audience"] == "parents"
+    assert sent[0]["user"] == "alex"
 
 
 def test_a_stale_or_bad_position_is_ignored():

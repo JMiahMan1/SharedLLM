@@ -28,7 +28,8 @@ import { controlKind, usedSiblings } from '../../lib/deviceControls';
 import {
   entitySection, isOffline, plainName, primaryEntity, readingText, stateLine, tileKind, type EntitySection,
 } from '../../lib/deviceTiles';
-import { LABELS_KEY, getLabels, type Label } from '../../lib/homeSetup';
+import { LABELS_KEY, getBreakerGroups, getLabels, type Label } from '../../lib/homeSetup';
+import { CONNECTIVITY_PROFILES, CONNECTIVITY_PROFILE_LABEL, listText, parseList } from '../../lib/subCategories';
 import { reportNotKept } from '../../lib/settingsReadback';
 import { wakeWordEntityIds } from '../../lib/wakeWord';
 import { isHassmicEcho } from '../../lib/hassmicHealth';
@@ -354,6 +355,104 @@ function UsageSection({ deviceId }: { deviceId: string }) {
   );
 }
 
+/** Sub-categories, breaker groups and nomadic connectivity: the hub's plain lists for this device. */
+function GroupingsEditor({ device }: { device: HardwareDetail }) {
+  const queryClient = useQueryClient();
+  const groups = useQuery({ queryKey: ['breaker-groups'], queryFn: getBreakerGroups, retry: false });
+  const [subText, setSubText] = useState(listText(device.sub_categories));
+  const [picked, setPicked] = useState<string[]>(device.breaker_groups ?? []);
+  const [nomadic, setNomadic] = useState(Boolean(device.nomadic));
+  const [allowed, setAllowed] = useState<string[]>(device.connectivity_profiles ?? []);
+  const [current, setCurrent] = useState(device.connectivity_profile ?? '');
+
+  const groupsList = groups.data ?? [];
+  const title = device.name_by_user || device.name;
+  const togglePick = (id: string) => setPicked((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  const toggleAllowed = (p: string) => {
+    setAllowed((prev) => {
+      const next = prev.includes(p) ? prev.filter((x) => x !== p) : [...prev, p];
+      if (!next.includes(current)) setCurrent('');
+      return next;
+    });
+  };
+  const dirty = subText.trim() !== listText(device.sub_categories) || picked.slice().sort().join(' ') !== (device.breaker_groups ?? []).slice().sort().join(' ')
+    || nomadic !== Boolean(device.nomadic) || allowed.slice().sort().join(' ') !== (device.connectivity_profiles ?? []).slice().sort().join(' ')
+    || current !== (device.connectivity_profile ?? '');
+  const save = useMutation({
+    mutationFn: () => updateHubDevice(device.id, {
+      sub_categories: parseList(subText),
+      breaker_groups: picked,
+      nomadic,
+      connectivity_profiles: allowed,
+      connectivity_profile: nomadic ? (current || null) : null,
+    }),
+    onSuccess: (answer) => {
+      reportNotKept(answer);
+      toast.success(`${title}'s groupings saved.`);
+      void queryClient.invalidateQueries({ queryKey: ['homehub-hardware', device.id] });
+      void queryClient.invalidateQueries({ queryKey: ['homehub-hardware'] });
+    },
+    onError: (err) => toast.error(failureText(err)),
+  });
+  return (
+    <div className="space-y-3 border-t border-white/5 pt-3" data-testid="groupings-editor">
+      <p className="text-xs font-medium text-slate-400">Sub-categories &amp; breaker groups</p>
+      <label className="block text-xs font-medium text-slate-400">
+        Sub-categories (comma separated)
+        <input className={`mt-1 ${INPUT}`} value={subText} placeholder="lighting, recessed" aria-label={`Sub-categories of ${title}`}
+          onChange={(e) => setSubText(e.target.value)} />
+      </label>
+      <fieldset className="text-xs font-medium text-slate-400">
+        <legend className="mb-1">Breaker groups</legend>
+        {groups.isError ? <p className="text-xs text-amber-300/90">{failureText(groups.error)}</p>
+          : groupsList.length === 0
+            ? <p className="text-[11px] text-slate-500">No breaker groups yet. Add one under Devices &gt; Rooms &amp; floors.</p>
+            : <div className="flex flex-wrap gap-2">
+              {groupsList.map((g) => (
+                <label key={g.group_id} className="flex items-center gap-1.5 rounded-lg border border-white/10 px-2 py-1 text-[11px] font-normal text-slate-300">
+                  <input type="checkbox" checked={picked.includes(g.group_id)} aria-label={`${title} in ${g.name}`}
+                    onChange={() => togglePick(g.group_id)} />
+                  {g.name}
+                </label>
+              ))}
+            </div>}
+      </fieldset>
+      <label className="flex min-h-11 items-center gap-2 text-xs font-medium text-slate-400">
+        <input type="checkbox" checked={nomadic} aria-label={`Nomadic (RV/portable) for ${title}`}
+          onChange={(e) => { setNomadic(e.target.checked); if (!e.target.checked) { setCurrent(''); } }} />
+        Nomadic (RV / portable hardware)
+      </label>
+      {nomadic && (
+        <div className="space-y-2 rounded-xl border border-white/10 bg-black/20 p-2">
+          <p className="text-xs font-medium text-slate-400">Allowed connectivity profiles</p>
+          <div className="flex flex-wrap gap-2">
+            {CONNECTIVITY_PROFILES.map((p) => (
+              <label key={p} className="flex min-h-11 items-center gap-1.5 rounded-lg border border-white/10 px-2 text-[11px] font-normal text-slate-300">
+                <input type="checkbox" checked={allowed.includes(p)} aria-label={`Allow ${CONNECTIVITY_PROFILE_LABEL[p]} for ${title}`}
+                  onChange={() => toggleAllowed(p)} />
+                {CONNECTIVITY_PROFILE_LABEL[p]}
+              </label>
+            ))}
+          </div>
+          <label className="block text-xs font-medium text-slate-400">
+            Current profile
+            <select className={`mt-1 ${INPUT}`} value={current} aria-label={`Current connectivity profile of ${title}`}
+              onChange={(e) => setCurrent(e.target.value)}>
+              <option value="">Not set</option>
+              {allowed.map((p) => <option key={p} value={p}>{CONNECTIVITY_PROFILE_LABEL[p]}</option>)}
+            </select>
+          </label>
+        </div>
+      )}
+      <div className="flex gap-2">
+        <button type="button" className={BTN} disabled={save.isPending || !dirty} onClick={() => save.mutate()}>
+          {save.isPending ? <Loader2 size={14} className="animate-spin" aria-hidden /> : null} Save groupings
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function Body({ device, kind, areas, onChanged, onRemoved }: {
   device: HardwareDetail; kind: HardwareDevice['kind']; areas: { area_id: string; name: string }[];
   onChanged: () => void; onRemoved: () => void;
@@ -482,7 +581,7 @@ function Body({ device, kind, areas, onChanged, onRemoved }: {
               <input id={`name-${device.id}`} className={INPUT} value={name} placeholder={device.original_name || device.name}
                 onChange={(e) => setName(e.target.value)} />
               <button type="submit" className={BTN} disabled={rename.isPending || name.trim() === (device.name_by_user || device.name)}>
-                {rename.isPending ? <Loader2 size={14} className="animate-spin" aria-hidden /> : null} Save
+                {rename.isPending ? <Loader2 size={14} className="animate-spin" aria-hidden /> : null} Save name
               </button>
             </div>
           </form>
@@ -501,6 +600,7 @@ function Body({ device, kind, areas, onChanged, onRemoved }: {
                 onChange={(next) => label.mutate(next)} />
             )}
           </div>
+          <GroupingsEditor key={device.id} device={device} />
           {device.entry && <ConnectionSettings key={device.entry.entry_id} entry={device.entry} onChanged={onChanged} />}
           <div className="flex flex-wrap gap-2 border-t border-white/5 pt-3">
             <button type="button" className={BTN} disabled={disable.isPending} onClick={() => disable.mutate()}>

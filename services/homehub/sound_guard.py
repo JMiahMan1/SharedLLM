@@ -158,12 +158,46 @@ def _state_value(state: Any) -> Any:
     return state
 
 
+#: Binary-sensor device classes that map unambiguously to a classified sound.
+#: These come from real household sensors (Nest Protect, leak detectors, etc.),
+#: not from Echo sound-event entities. Only these unambiguous classes are
+#: mapped automatically; glass-break sensors are matched by name below.
+BINARY_SENSOR_DEVICE_CLASS_EVENTS: dict[str, str] = {
+    "smoke": "smoke_or_co_alarm",
+    "carbon_monoxide": "smoke_or_co_alarm",
+    "co": "smoke_or_co_alarm",
+    "moisture": "water_leak",
+}
+
+#: Binary-sensor name/id hints that indicate a glass-break sensor. Glass break
+#: has no single standard HA device_class, so we only map it when the entity's
+#: name makes the intent explicit.
+_GLASS_BREAK_NAME_HINTS = ("glass_break", "glassbreak", "glass break")
+
+
+def _normalize_sound_name(value: str) -> str | None:
+    """Normalize a raw sound/event name to a canonical classified name, or None."""
+    low = value.lower().strip()
+    if low in ("", "unavailable", "unknown", "none", "off", "on", "idle"):
+        return None
+    if value in ALL_SOUND_EVENTS:
+        return value
+    normalized = low.replace(" ", "_")
+    canonical = EVENT_ALIASES.get(low) or EVENT_ALIASES.get(normalized)
+    if canonical is None and normalized in ALL_SOUND_EVENTS:
+        canonical = normalized
+    return canonical
+
+
 def extract_sound_event(entity_id: str, state: Any) -> str | None:
-    if not isinstance(entity_id, str):
-        return None
-    if not entity_id.startswith("event."):
-        return None
-    if "_sound" not in entity_id:
+    """Return the canonical sound event name for an event.* sound entity, else None.
+
+    Accepts Echo-style ``event.*_sound`` entities and also other ``event.*``
+    entities whose reported event type is a recognized/aliased sound (real
+    household sensors may expose smoke/CO/glass-break as event entities with
+    different naming).
+    """
+    if not isinstance(entity_id, str) or not entity_id.startswith("event."):
         return None
     value = _state_value(state)
     if value is None:
@@ -171,20 +205,93 @@ def extract_sound_event(entity_id: str, state: Any) -> str | None:
     value = str(value).strip()
     if value == "":
         return None
-    low = value.lower()
-    if low in ("unavailable", "unknown", "none", "off", "on", "idle"):
+    canonical = _normalize_sound_name(value)
+    if canonical is None:
         return None
-    if value not in ALL_SOUND_EVENTS:
-        # Satellites name the same sound differently: normalize the aliases to
-        # the canonical name the classification table knows.
-        normalized = low.replace(" ", "_")
-        canonical = EVENT_ALIASES.get(low) or EVENT_ALIASES.get(normalized)
-        if canonical is None and normalized in ALL_SOUND_EVENTS:
-            canonical = normalized
-        if canonical is None:
-            return None
+    # Prefer the established ``*_sound`` convention, but also accept any event
+    # entity whose event type is already a known classified sound/alias so real
+    # household sensor events are not dropped just because of naming.
+    if "_sound" in entity_id:
         return canonical
-    return value
+    # For non-"_sound" event entities, only accept event types that map into our
+    # classification (including aliases that normalize to it).
+    low = value.lower().strip()
+    normalized = low.replace(" ", "_")
+    if value in ALL_SOUND_EVENTS or low in EVENT_ALIASES or normalized in EVENT_ALIASES or normalized in ALL_SOUND_EVENTS:
+        return canonical
+    return None
+
+
+def _state_device_class(state: Any) -> str | None:
+    attrs = None
+    if hasattr(state, "attributes"):
+        attrs = getattr(state, "attributes", None)
+    elif isinstance(state, dict):
+        attrs = state.get("attributes")
+    if isinstance(attrs, dict):
+        dc = attrs.get("device_class")
+        if isinstance(dc, str) and dc.strip():
+            return dc.strip().lower()
+    return None
+
+
+def _state_is_on(state: Any) -> bool:
+    if hasattr(state, "state"):
+        raw = state.state
+    elif isinstance(state, dict):
+        raw = state.get("state")
+    else:
+        raw = state
+    return str(raw).strip().lower() == "on"
+
+
+def extract_sensor_sound_event(entity_id: str, state: Any, *, device_class: str | None = None,
+                               name: str | None = None) -> str | None:
+    """Map a real household binary_sensor/sensor entity to a classified sound.
+
+    Only active (state ``on``) binary sensors with an unambiguous safety
+    device_class (smoke, carbon_monoxide, moisture) or an explicit glass-break
+    name are mapped. This lets actual household sensors (Nest Protect, leak
+    detectors, glass-break sensors) drive the same announcement/push path as
+    Echo sound events, without guessing at generic sensors.
+    """
+    if not isinstance(entity_id, str):
+        return None
+    domain = entity_id.split(".", 1)[0]
+    if domain not in ("binary_sensor", "sensor"):
+        return None
+    if not _state_is_on(state):
+        return None
+    dc = (device_class or _state_device_class(state) or "").strip().lower() or None
+
+    # Unambiguous safety device classes.
+    if dc and dc in BINARY_SENSOR_DEVICE_CLASS_EVENTS:
+        return BINARY_SENSOR_DEVICE_CLASS_EVENTS[dc]
+
+    # Glass break: no single standard device class; require an explicit name/id hint.
+    haystack = " ".join(part for part in (entity_id, name or "") if part).lower()
+    if (
+        any(hint in haystack for hint in _GLASS_BREAK_NAME_HINTS)
+        and dc in (None, "", "sound", "vibration", "safety", "tamper", "problem", "opening", "window")
+    ):
+        # Accept common glass-break carriers (binary_sensor/sensor) when named explicitly.
+        # If a device_class is present, don't map clearly unrelated classes like battery/plug.
+        return "glass_break"
+
+    # A sensor whose reported state itself is a recognized sound name (some
+    # integrations expose the detected sound as the sensor state).
+    value = _state_value(state)
+    if isinstance(value, str):
+        canonical = _normalize_sound_name(value)
+        if (
+            canonical is not None
+            and (domain == "sensor" or "_sound" in entity_id.lower())
+            and canonical in CLASSIFICATION
+        ):
+            # Only accept for sensor-domain or explicitly sound-named entities to
+            # avoid mis-mapping arbitrary sensor values.
+            return canonical
+    return None
 
 
 def extract_sound_confidence(state: Any) -> float | None:
@@ -230,7 +337,7 @@ class SoundGuard:
 
     def evaluate(self, *, device_id: str, entity_id: str, room: str | None,
                 event_type: str, now: float, nobody_home: bool = False,
-                confidence: float | None = None) -> SoundAlert | None:
+                confidence: float | None = None, trusted_source: bool = False) -> SoundAlert | None:
         cls = CLASSIFICATION.get(event_type)
         if cls is None:
             # Not classified (snoring, cough, water, or unknown): never alerted.
@@ -255,7 +362,8 @@ class SoundGuard:
 
         if is_emergency:
             return self._evaluate_emergency(event_type, cls, device_id, room, now, nobody_home,
-                                            frame_confidence, cooldown_key)
+                                            frame_confidence, cooldown_key,
+                                            trusted_source=trusted_source)
 
         if is_monitor or is_chime:
             # Routine sounds and chimes alert on the first frame heard.
@@ -278,7 +386,8 @@ class SoundGuard:
 
     def _evaluate_emergency(self, event_type: str, cls: SoundClass, device_id: str,
                             room: str | None, now: float, nobody_home: bool,
-                            frame_confidence: float, cooldown_key: tuple[str, str]) -> SoundAlert | None:
+                            frame_confidence: float, cooldown_key: tuple[str, str],
+                            *, trusted_source: bool = False) -> SoundAlert | None:
         cfg = self.config
         # record observation
         self._prune(event_type, now)
@@ -306,9 +415,11 @@ class SoundGuard:
 
         # determine escalation
         escalate = False
-        corroborated = len(devices) >= 2
+        corroborated = len(devices) >= 2 or trusted_source
         needs_corroboration = cfg.require_corroboration_when_home and cls.corroborate
-        if nobody_home or not needs_corroboration or len(devices) >= 2:
+        # A trusted sensor source (a dedicated smoke/CO/leak/glass sensor) is a
+        # definitive signal, not an acoustic guess, so it escalates immediately.
+        if trusted_source or nobody_home or not needs_corroboration or len(devices) >= 2:
             escalate = True
         # if require_corroboration_when_home and not nobody_home and len<2 and not cls.corroborate: not escalate
 
@@ -412,9 +523,19 @@ def attach_to_hub(
         entity_id = str((data or {}).get("entity_id") or "")
         new_state = (data or {}).get("new_state")
         sound_type = extract_sound_event(entity_id, new_state)
+        from_sensor = False
+        entry = hub.entities.get(entity_id)
+        if sound_type is None:
+            device_class = None
+            entry_name = None
+            if entry is not None:
+                device_class = entry.original_device_class or entry.device_class
+                entry_name = entry.original_name or entry.name
+            sound_type = extract_sensor_sound_event(
+                entity_id, new_state, device_class=device_class, name=entry_name)
+            from_sensor = sound_type is not None
         if sound_type is None:
             return
-        entry = hub.entities.get(entity_id)
         device_id = (entry.device_id if entry is not None and entry.device_id else None) or entity_id
         room = hub.area_name(entity_id)
         persons = hub.states.all("person")
@@ -428,6 +549,8 @@ def attach_to_hub(
             event_type=sound_type,
             now=clock(),
             nobody_home=nobody_home,
+            confidence=extract_sound_confidence(new_state),
+            trusted_source=from_sensor,
         )
         if alert is None:
             return

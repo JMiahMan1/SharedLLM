@@ -90,10 +90,14 @@ What is built:
 - **Reactions** on cards and messages use Talk's own reactions API, so no
   separate reaction message type was needed.
 - `@Jarvis` questions in chat are answered by the general assistant.
+- **`@Jarvis steps` command.** `@Jarvis steps` (or `@Jarvis steps @sam`) answers
+  from the caller's own activity summary, or from a named user's summary only
+  when that user has opted into sharing with the viewer. Handled as a fast path
+  in the execution Talk handler (`run_jarvis_orchestration`) and the gateway
+  Talk monitor.
 
-Not built: a dedicated `@Jarvis steps` / `@Jarvis steps @sam` command that
-answers from the caller's (or a consenting user's) activity summary, and
-encouragements that reference a card id so Jarvis can summarise them.
+Not built: encouragements that reference a card id so Jarvis can summarise
+them.
 
 ## Skylight bonuses
 
@@ -134,8 +138,10 @@ built.
   card (`components/health/FamilyActivityCard.tsx`) shows the running totals
   and the feed.
 - **Phase 4, chat: PARTLY SHIPPED.** Typed envelope and achievement cards
-  (`announce_awards`, `docs/FAMILY_HUB.md`); the `@Jarvis steps` command is not
-  built (see above).
+  (`announce_awards`, `docs/FAMILY_HUB.md`) and the `@Jarvis steps` /
+  `@Jarvis steps @sam` chat command (steps summary from geo, consent-gated for
+  other users) are built. Encouragements that reference a card id are not
+  built.
 - **Phase 5, stars: SHIPPED** (below).
 
 Awards are banked on first read into `geo:points:{user}`, so a badge keeps the

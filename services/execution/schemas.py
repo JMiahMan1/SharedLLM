@@ -530,12 +530,13 @@ class GameNightRequest(BaseRequest):
 
     ``action`` drives it: ``create`` (a night from the organiser), ``list``
     (the nights on the household calendar), ``rsvp`` (Join / Can't make it on
-    one), ``cancel`` (the organiser ends it).
+    one), ``cancel`` (the organiser ends it), ``score`` (add points to a quiz
+    night's team) and ``leaderboard`` (the standings card).
     """
 
     user_context: UserContext
-    action: Literal["create", "list", "rsvp", "cancel"] = "create"
-    night_id: str | None = None  # rsvp / cancel: which night
+    action: Literal["create", "list", "rsvp", "cancel", "score", "leaderboard"] = "create"
+    night_id: str | None = None  # rsvp / cancel / score / leaderboard: which night
     game_slug: str | None = None  # create: the game the night is for
     title: str | None = None  # create: the event summary (else "<game> game night")
     start_time: str | None = None  # create: ISO date/datetime of the start
@@ -545,6 +546,40 @@ class GameNightRequest(BaseRequest):
     rsvp: str | None = None  # rsvp: join | decline
     description: str | None = None  # create: the calendar event's body text
     room_code: str | None = None  # create: a party room already open, linked from the tap-to-join notices
+    integration: str | None = None  # create: which calendar the event lands on (default: the household's)
+    set_id: str | None = None  # create: memory set ID for scripture_memory game
+    mode: str | None = None  # create: "quiz" schedules a trivia night played in teams
+    # create: the quiz-night teams, either plain names ("Red", "Blue") or a
+    # name -> member usernames map for teams the organiser picked in advance.
+    teams: list[str] | dict[str, list[str]] | None = None
+    team: str | None = None  # score: which team earns the points
+    points: int = 1  # score: how many points (negative takes them back)
+
+
+class HouseholdMeetingRequest(BaseRequest):
+    """A household meeting: an agenda item the family gathers around.
+
+    ``action`` drives it: ``create`` (the organiser schedules it: title,
+    agenda, when it starts, how long, who is invited), ``list`` (the upcoming
+    meetings), ``rsvp`` (Join / Can't make it on one), ``cancel`` (the
+    organiser ends it). A meeting writes its agenda to the shared notes
+    service, posts an agenda card into a Talk room when a conversation token
+    is given, and each invitee is told through the notices.
+    """
+
+    user_context: UserContext
+    action: Literal["create", "list", "rsvp", "cancel"] = "create"
+    meeting_id: str | None = None  # rsvp / cancel: which meeting
+    title: str | None = None  # create: the meeting title
+    agenda: str | None = None  # create: what the meeting is about
+    start_time: str | None = None  # create: ISO date/datetime of the start
+    duration_minutes: int = 60  # create: how long the meeting runs
+    repeat_weekly_on: str | None = None  # create: weekday name (monday..sunday) to repeat on
+    invitees: list[str] | None = None  # create: family members to invite
+    rsvp: str | None = None  # rsvp: join | decline
+    notes: str | None = None  # create: agenda body written to the shared notes service
+    decision: str | None = None  # create: the decision, posted as a Talk card
+    conversation_token: str | None = None  # create: Talk room token the agenda card lands in
     integration: str | None = None  # create: which calendar the event lands on (default: the household's)
 
 
@@ -699,6 +734,9 @@ class TimerRequest(BaseRequest):
     # add: this alarm's snooze override in minutes (1-120). When unset, snoozing uses the user's
     # default_snooze_minutes from their Identity alarm settings (Identity /api/alarm/settings).
     snooze_minutes: int | None = None
+    # stop/snooze: the occurrence (expires_at ISO-8601 UTC) of the ring to stop/snooze.
+    # Required for recurring alarms so the next occurrence still fires.
+    occurrence: str | None = None
 
 
 class TalkFileRequest(BaseModel):
@@ -738,8 +776,8 @@ class TalkRequest(BaseRequest):
     card_detail: str | None = None
     card_stars: int | None = None
     card_stats: list[dict] | None = Field(None, description="[{label, value}] tiles on the card")
-    game_command: str | None = Field(None, description="start | answer | flip | stop")
-    game_kind: str | None = Field(None, description="trivia | memory")
+    game_command: str | None = Field(None, description="start | answer | flip | stop | peek")
+    game_kind: str | None = Field(None, description="trivia | memory | bible | draw | story")
     game_words: str | None = None
     participants: list[str] | None = Field(None, description="create_group: Nextcloud user ids to invite")
     attendee_id: int | None = Field(None, description="remove_participant: the attendee to remove")

@@ -47,6 +47,14 @@ INVITE_LEAD_MIN = 15
 #: ``once`` keys mean nobody is told twice).
 NOTICE_WINDOW_MIN = 60
 
+#: A quiz night plays in teams: at least two of them, at most this many.
+QUIZ_MIN_TEAMS = 2
+QUIZ_MAX_TEAMS = 8
+QUIZ_MAX_TEAM_NAME = 24
+QUIZ_MAX_TEAM_MEMBERS = 12
+#: One score call moves a team by at most this much (a correction is negative).
+QUIZ_MAX_POINTS = 100
+
 
 # ------------------------------------------------------------------ storage
 
@@ -134,6 +142,74 @@ def _repeat_weekday(night: dict) -> int | None:
     return None
 
 
+def _quiz_teams(teams: list[str] | dict[str, list[str]] | None) -> dict[str, dict] | None:
+    """The night's quiz teams as ``{name: {"members": [...], "points": 0}}``.
+
+    Both accepted forms normalize to one record: ``["Red", "Blue"]`` for teams
+    the family names on the fly, and ``{"Red": ["kate", "sam"]}`` when the
+    organiser picked the rosters in advance. Names are unique (the first
+    spelling wins), members are lowercase usernames, and anything malformed is
+    skipped rather than breaking the night. ``None`` when nothing came in.
+    """
+    if not teams:
+        return None
+    if isinstance(teams, dict):
+        items = [(str(name), members) for name, members in teams.items()]
+    elif isinstance(teams, list):
+        items = [(str(name), []) for name in teams]
+    else:
+        return None
+
+    out: dict[str, dict] = {}
+    seen: dict[str, str] = {}  # lowercase name -> stored name
+    for raw_name, members in items:
+        name = re.sub(r"\s+", " ", str(raw_name or "")).strip()[:QUIZ_MAX_TEAM_NAME]
+        if not name:
+            continue
+        lowered = name.lower()
+        if lowered in seen:  # "Red" and "red" are one team
+            name = seen[lowered]
+            record = out[name]
+        else:
+            if len(out) >= QUIZ_MAX_TEAMS:
+                break
+            record = {"members": [], "points": 0}
+            out[name] = record
+            seen[lowered] = name
+        for member in members or []:
+            who = str(member or "").strip().lower()
+            if who and who not in record["members"] and len(record["members"]) < QUIZ_MAX_TEAM_MEMBERS:
+                record["members"].append(who)
+    return out or None
+
+
+def _quiz_names(teams: dict[str, dict] | None) -> list[str]:
+    """The team names in their stored (roster) order."""
+    return list((teams or {}).keys())
+
+
+def _quiz_team_line(teams: dict[str, dict] | None) -> str | None:
+    """``Teams: Red vs Blue`` -- what an invite or a calendar body reads."""
+    names = _quiz_names(teams)
+    if not names:
+        return None
+    shown = " vs ".join(names[:3])
+    if len(names) > 3:
+        shown += f" +{len(names) - 3} more"
+    return f"Teams: {shown}"
+
+
+def _quiz_standings(teams: dict[str, dict] | None) -> list[tuple[str, str]]:
+    """The teams as ``(label, value)`` rows: best first, roster order on ties."""
+    rows: list[tuple[str, str]] = []
+    for name, info in sorted((teams or {}).items(), key=lambda kv: -int(kv[1].get("points") or 0)):
+        members = [str(m) for m in (info.get("members") or [])]
+        label = f"{name} ({', '.join(members)})" if members else str(name)
+        points = int(info.get("points") or 0)
+        rows.append((label[:60], f"{points} pt" if abs(points) == 1 else f"{points} pts"))
+    return rows
+
+
 def occurrences(night: dict, lo: datetime | None = None, hi: datetime | None = None) -> list[datetime]:
     """The starts of this night from ``lo`` (inclusive) to ``hi`` (inclusive).
 
@@ -180,6 +256,8 @@ def _game_night_link(night: dict, room_code: str | None = None) -> dict:
     params: dict[str, Any] = {"tab": "games"}
     if night.get("game_slug"):
         params["play"] = str(night["game_slug"])
+    if night.get("game_slug") == "scripture_memory" and night.get("set_id"):
+        params["set_id"] = str(night["set_id"])
     if room_code:
         params["room"] = str(room_code)
     return notify.link("family", **params)
@@ -203,11 +281,13 @@ def game_night_invite(user: str, night: dict) -> dict:
     title = f"Game night: {night.get('title') or slug or 'the family'}"
     recurring = _repeat_weekday(night) is not None
     weekday = WEEKDAYS[_repeat_weekday(night) or 0].title() if recurring else ""
+    team_line = _quiz_team_line(night.get("teams"))
     body = (
         f"{night.get('title') or (slug or 'Family game time')}"
         + (f" - {_when(start)}" if start else "")
         + f" | {int(night.get('duration_minutes') or 60)} min"
         + (f" | every {weekday}" if recurring else "")
+        + (f" | {team_line}" if team_line else "")
         + ". Join in or can't make it."
     )
     return notify.notice(
@@ -238,6 +318,9 @@ def game_night_due(user: str, night: dict, occurrence: datetime, now_utc: dateti
     url = link["href"]
     key = f"game_night:{night.get('id')}:{occurrence.astimezone(UTC).isoformat()}:{user}"
     minutes_to_start = (occurrence - now_utc).total_seconds() / 60
+    data: dict[str, Any] = {"start_time": night.get("start_time"), "game_slug": slug}
+    if slug == "scripture_memory" and night.get("set_id"):
+        data["set_id"] = night["set_id"]
     if 0 < minutes_to_start <= INVITE_LEAD_MIN:
         mins = max(1, round(minutes_to_start))
         return notify.notice(
@@ -246,7 +329,7 @@ def game_night_due(user: str, night: dict, occurrence: datetime, now_utc: dateti
             f"Game time in {mins} min"[:120],
             f"{name} - {_when(occurrence)}."[:200],
             link=link,
-            data={"start_time": night.get("start_time"), "game_slug": slug},
+            data=data,
             priority=3,
             once=f"{key}:remind"[:200],
             actions=[notify.view_action(url)],
@@ -258,7 +341,7 @@ def game_night_due(user: str, night: dict, occurrence: datetime, now_utc: dateti
             f"It's starting: {name}"[:120],
             f"{int(_night_duration(night).total_seconds() // 60)} min, jump in."[:200],
             link=link,
-            data={"start_time": night.get("start_time"), "game_slug": slug},
+            data=data,
             priority=3,
             once=f"{key}:start"[:200],
             actions=[notify.view_action(url)],
@@ -280,6 +363,10 @@ async def handle_game_nights(req: GameNightRequest) -> ExecutionResult:
         return await _rsvp(req)
     if action == "cancel":
         return await _cancel(req)
+    if action == "score":
+        return await _score(req)
+    if action == "leaderboard":
+        return await _leaderboard(req)
     return ExecutionResult(status="FAILURE", message=f"Unknown game night action: {action}", service="game_nights")
 
 
@@ -303,7 +390,25 @@ async def _create(req: GameNightRequest) -> ExecutionResult:
     if start < datetime.now(UTC) - timedelta(minutes=2):
         return ExecutionResult(status="FAILURE", message="That time already happened; pick a time ahead.", service="game_nights")
     duration = timedelta(minutes=max(15, int(req.duration_minutes or 60)))
-    title = (req.title or "").strip() or (f"{req.game_slug} game night" if req.game_slug else "Family game time")
+
+    # A quiz night plays in teams: naming any team makes the night one, an
+    # explicit unknown mode is refused, and a quiz needs its teams.
+    mode = str(req.mode or "").strip().lower()
+    if mode and mode != "quiz":
+        return ExecutionResult(status="FAILURE", message=f"Unknown game night mode: {req.mode}. Use 'quiz'.", service="game_nights")
+    teams = _quiz_teams(req.teams)
+    is_quiz = mode == "quiz" or teams is not None
+    if is_quiz and (teams is None or len(teams) < QUIZ_MIN_TEAMS):
+        return ExecutionResult(
+            status="FAILURE",
+            message=f"A quiz night needs at least {QUIZ_MIN_TEAMS} teams, e.g. ['Red', 'Blue'].",
+            service="game_nights",
+        )
+
+    if is_quiz:
+        title = (req.title or "").strip() or (f"{req.game_slug} quiz night" if req.game_slug else "Family quiz night")
+    else:
+        title = (req.title or "").strip() or (f"{req.game_slug} game night" if req.game_slug else "Family game time")
 
     # Who is invited: family member usernames, presentable and real. Unknown
     # names are dropped when Identity can tell; the family list may be offline
@@ -333,7 +438,20 @@ async def _create(req: GameNightRequest) -> ExecutionResult:
         "description": (req.description or "").strip() or None,
         "room_code": (req.room_code or "").strip().upper() or None,
         "created_at": time.time(),
+        "mode": "quiz" if is_quiz else None,
+        "teams": teams,
     }
+
+    # A quiz night's teams belong on the calendar body too, so the family walks
+    # in knowing who plays for which team (the organiser's text always wins).
+    if is_quiz and not night["description"]:
+        night["description"] = _quiz_team_line(teams)
+
+    # For scripture_memory game nights, store the memory set ID
+    if night["game_slug"] == "scripture_memory":
+        if not req.set_id:
+            return ExecutionResult(status="FAILURE", message="scripture_memory game nights require a set_id (memory set).", service="game_nights")
+        night["set_id"] = req.set_id.strip().lower()
 
     # The night is a calendar event too: the same add path the calendar UI
     # uses, so end time, description, attendees and weekly recurrence apply.
@@ -390,8 +508,9 @@ def organiser_of(night: dict) -> str:
 def game_night_leaderboard_card(night: dict) -> dict[str, Any]:
     """A Talk leaderboard/standings card for a scheduled game night.
 
-    The standings show the organiser and invited family members with their
-    RSVP status so a game night can be posted into Talk as a card.
+    A quiz night's standings are its teams and their points (best first); a
+    plain night's are the organiser and invited family members with their RSVP
+    status. Either way the card can be posted into Talk as a card.
     """
     from services.execution.handlers.family_games import leaderboard_card
 
@@ -408,6 +527,9 @@ def game_night_leaderboard_card(night: dict) -> dict[str, Any]:
     slug = str(night.get("game_slug") or "").strip()
     if slug:
         detail_parts.append(slug)
+    team_line = _quiz_team_line(night.get("teams"))
+    if night.get("mode") == "quiz" and team_line:
+        detail_parts.append(team_line)
 
     rsvp = night.get("rsvp") or {}
     standings: list[tuple[str, str]] = []
@@ -427,6 +549,11 @@ def game_night_leaderboard_card(night: dict) -> dict[str, Any]:
         else:
             label = "Invited"
         standings.append((name, label))
+
+    # A quiz night's teams are the standings; without them (a record made
+    # before the teams survived) the RSVP rows still show.
+    if night.get("mode") == "quiz" and night.get("teams"):
+        standings = _quiz_standings(night.get("teams"))
 
     return leaderboard_card(title, detail=" - ".join(detail_parts), standings=standings)
 
@@ -505,6 +632,75 @@ async def _cancel(req: GameNightRequest) -> ExecutionResult:
         status="SUCCESS",
         message=f"Cancelled {night.get('title') or 'the game night'}." + calendar_note,
         service="game_nights",
+    )
+
+
+async def _score(req: GameNightRequest) -> ExecutionResult:
+    """Add (or take back) a quiz night's team points, collaboratively.
+
+    Any player on the night (the organiser or an invitee) scores a team -- the
+    room calls out a right answer, anyone taps it onto that team's sheet. A
+    negative score corrects a slip; zero moves nothing and is refused.
+    """
+    night = await _load(str(req.night_id or ""))
+    if not night:
+        return ExecutionResult(status="FAILURE", message="That game night no longer exists.", service="game_nights")
+    if night.get("mode") != "quiz":
+        return ExecutionResult(status="FAILURE", message="Only a quiz night keeps team scores.", service="game_nights")
+    user_lower = str(req.user_context.user or "").strip().lower()
+    organiser_lower = str(night.get("organiser") or "").strip().lower()
+    invitees_lower = {str(m or "").strip().lower() for m in (night.get("invitees") or [])}
+    if user_lower != organiser_lower and user_lower not in invitees_lower:
+        return ExecutionResult(status="FAILURE", message="Only the quiz-night players can score a team.", service="game_nights")
+
+    asked = str(req.team or "").strip()
+    teams = night.get("teams") or {}
+    stored = None
+    if asked:
+        for name in teams:
+            if name.lower() == asked.lower():
+                stored = name
+                break
+    if not stored:
+        return ExecutionResult(
+            status="FAILURE",
+            message=f"Pick a team that is playing: {', '.join(_quiz_names(teams)) or 'none are set'}.",
+            service="game_nights",
+        )
+
+    try:
+        points = int(req.points)
+    except (TypeError, ValueError):
+        points = 0
+    if points == 0 or abs(points) > QUIZ_MAX_POINTS:
+        return ExecutionResult(
+            status="FAILURE",
+            message=f"points must be a whole number between -{QUIZ_MAX_POINTS} and {QUIZ_MAX_POINTS}, but not zero.",
+            service="game_nights",
+        )
+
+    teams[stored]["points"] = int(teams[stored].get("points") or 0) + points
+    await _save(night)
+    total = int(teams[stored]["points"])
+    direction = "now on" if points > 0 else "back to"
+    return ExecutionResult(
+        status="SUCCESS",
+        message=f"{stored} {direction} {total} point{'s' if abs(total) != 1 else ''}.",
+        service="game_nights",
+        detail={"night_id": night.get("id"), "team": stored, "points": total, "card": game_night_leaderboard_card(night)},
+    )
+
+
+async def _leaderboard(req: GameNightRequest) -> ExecutionResult:
+    """The night's standings card: a quiz night's teams, else the RSVPs."""
+    night = await _load(str(req.night_id or ""))
+    if not night:
+        return ExecutionResult(status="FAILURE", message="That game night no longer exists.", service="game_nights")
+    return ExecutionResult(
+        status="SUCCESS",
+        message=f"Standings for {night.get('title') or 'the game night'}.",
+        service="game_nights",
+        detail={"night_id": night.get("id"), "card": game_night_leaderboard_card(night)},
     )
 
 

@@ -1,6 +1,6 @@
 # Jarvis Garden: Plant, Herb & Garden Care
 
-Status: **Phases 0-8 complete** — Phases 1-3 landed 2026-11-19 (service skeleton, family assignments, push digests, streaks & Skylight mirror, weather-smart care, unknown-species lookup); Phases 4-8 landed 2026-11-20 (harvest log & recipes bridge, outdoor garden planner, harvest forecast & preservation pantry, voice/chat/vision bridge, Home Hub sensors, valves & tags). See the roadmap table below for per-phase detail.
+Status: **Phases 0-8 complete; Phase 9 planned (2026-12-21)** — Phases 1-3 landed 2026-11-19 (service skeleton, family assignments, push digests, streaks & Skylight mirror, weather-smart care, unknown-species lookup); Phases 4-8 landed 2026-11-20 (harvest log & recipes bridge, outdoor garden planner, harvest forecast & preservation pantry, voice/chat/vision bridge, Home Hub sensors, valves & tags); Phase 9 adds seed/seedling vault & retailer imports (`rareseeds.com` and other seed catalogs), germination tracking, cultivar flavor profiles, Health Hub & meal-plan integration, plant experiments, and a structured learning journal. See the roadmap table below for per-phase detail.
 Companion docs: [HEALTH_HUB.md](HEALTH_HUB.md) (sibling domain microservice and progressive-disclosure pattern),
 [RECIPES.md](RECIPES.md) (shared cookbook, meal planning and shopping list),
 [WEATHER.md](WEATHER.md) (Open-Meteo forecasts and `weather:events` bus),
@@ -124,6 +124,13 @@ indexed with FTS5. User-approved live/AI-drafted species share the exact same sc
 | `garden_plans` & `plan_cells` | Seasonal bed plans (e.g., *Spring/Summer 2027*, *Fall 2027*) storing square-foot cell assignments `(bed_id, col, row, plant_id/species_ref)`, target family size, fresh vs preserving mode, and historical crop families per bed for multi-year rotation checks. |
 | `homehub_bindings` | Phase 8: sensor/valve/tag bindings store only Home Hub **entity ids** (`soil_moisture_entity`, `temp_entity`, `humidity_entity`, `light_entity`, `valve_entity`, `grow_light_entity`, `nfc_tag_id`) plus Garden's own thresholds and strictly opt-in automation flags (`valve_mode`: `notify_only`, `confirm`, `auto`; `max_run_minutes`, `daily_max_runs`, `rain_interlock: true`). Entity names and areas are Home Hub's and are never copied here. |
 | `plant_photos` | Photo journal metadata (`plant_id`, `nextcloud_path`, `thumb_path`, `taken_at`, `taken_by`, `kind`: `progress`, `id`, `diagnosis`, `ai_summary_json`). |
+| `seed_packets` | Phase 9: household seed vault (`cultivar_name`, `species_ref`, `retailer` e.g. `rareseeds.com` / Baker Creek / Johnny's / Botanical Interests / Seed Savers / MIgardener / Territorial / High Mowing / Southern Exposure / Fedco / Adaptive Seeds / Kitazawa / Burpee / Park Seed / True Leaf Market / `Home Saved`, `product_url`, `lot_year`, `packet_count`, `seeds_per_packet`, `seeds_remaining`, `price_cents`, `organic`, `heirloom`, `open_pollinated`, `parent_plant_id`, `generation`, `isolation_notes`, `viability_test_pct`, `viability_tested_at`, `germ_days_min`, `germ_days_max`, `germ_temp_min_f`, `germ_temp_max_f`, `sowing_depth_in`, `seed_spacing_in`, `days_to_maturity`, `sun_requirement`, `usda_zone_min`, `usda_zone_max`, `care_tips`, `harvest_tips`, `flavor_profile_json`, `culinary_uses_json`, `nutrition_highlights_json`, `retailer_notes`, `photo_url`, `wishlisted`, `watch_stock_price`, `source`: `manual`, `retailer_import`, `packet_photo`, `home_saved`). |
+| `seed_price_checks` | Phase 9: multi-retailer price, stock, and value snapshots per cultivar (`seed_packet_id` or `cultivar_key`, `retailer`, `product_url`, `price_cents`, `seed_count`, `weight_grams`, `cost_per_seed_cents`, `in_stock`, `organic`, `heirloom`, `free_shipping_threshold_cents`, `estimated_shipping_cents`, `checked_at`, `source_status`). Feeds the **Total Landed Cost Optimizer** and pre-season back-in-stock / price-drop watcher alerts. |
+| `seed_reviews_cache` | Phase 9: grower reviews & ratings extracted from retailer pages (`seed_packet_id` or `cultivar_key`, `retailer`, `product_url`, `rating_avg`, `review_count`, `summary_json` grouped into germination reliability, flavor reality check, climate/zone/disease notes, and true yield/habit, `fetched_at`). Always displayed separately from the family's own journal & taste ratings. |
+| `seed_starts` | Phase 9: planted seed/seedling batches (`seed_packet_id`, `plant_id` once transplanted/promoted, `location_id`, `sowed_date`, `method`: `indoor_tray`, `winter_sow`, `direct_sow`, `seeds_sown`, `medium`, `heat_mat`, `grow_light`, `humidity_dome`, `expected_germ_start`, `expected_germ_end`, `first_sprout_date`, `sprouted_count`, `potted_up_date`, `harden_off_start`, `transplanted_date`, `stage`: `sown`, `germinating`, `sprouted`, `true_leaves`, `potted_up`, `hardening_off`, `transplanted`, `failed`, `notes`). Computes actual germination rate (%) and actual days-to-germination vs packet estimates. |
+| `plant_experiments` | Phase 9: deliberate trials for trying new cultivars, sowing dates, microclimates, soil mixes, or companion pairings (`title`, `experiment_type`: `new_cultivar`, `timing`, `soil_amendment`, `microclimate`, `companion`, `propagation`, `hypothesis`, `status`: `planned`, `active`, `concluded`, `zone_stretch`, `seed_start_id`, `plant_id`, `control_plant_id`, `outcome`: `thrived`, `mixed`, `failed`, `grow_again`, `skip_next_year`, `lessons_learned`, `started_at`, `concluded_at`). |
+| `plant_journal_entries` | Phase 9: structured, learnable plant/seed/experiment journal (`plant_id`, `seed_start_id`, `experiment_id`, `entry_date`, `entry_type`: `sowing`, `germination`, `milestone`, `observation`, `pest_disease`, `weather_event`, `taste_test`, `harvest_review`, `experiment_note`, `season_wrap`, `title`, `body`, `metrics_json` e.g. germination count, height, soil temp, taste rating 1-5, yield quality, `tags_json`, `photo_id`, `weather_snapshot_json`, `logged_by`). |
+| `herbal_batches` | Phase 9: herb apothecary & long-term preservation tracker (`label`, `prep_type`: `dried_herb`, `tincture`, `glycerite`, `oxymel`, `infused_oil`, `salve`, `syrup`, `tea_blend`, `ferment`, `canned_water_bath`, `canned_pressure`, `dehydrated`, `cured_storage`, `herb_refs_json`, `plant_ids_json`, `menstruum` e.g. `80_proof_vodka`, `apple_cider_vinegar`, `vegetable_glycerin`, `olive_oil`, `ratio` e.g. `1:2_fresh`, `1:5_dry`, `brine_pct`, `started_at`, `ready_at`, `strained_at`, `shelf_life_months`, `use_by_date`, `qty_initial`, `qty_remaining`, `unit`, `storage_location`, `altitude_ft`, `notes`, `logged_by`). Tracks maceration/ferment/cure countdowns and connects directly to Put-Up Pantry & Jarvis timers/reminders. |
 
 ## 4. Feature Specification
 
@@ -320,6 +327,146 @@ Built directly on **Home Hub** (`services/homehub`, port `8123`):
   - *NFC/QR pot & bed tags (`tags` registry):* scan a tag on a pot or raised bed to open that
     plant or log *"Watered"* in one tap.
 
+### I. Seed Planning, Retailer Imports, Flavor/Health/Meal Integration, Experiments & Learning Journal (Phase 9)
+
+Extends Jarvis Garden from species-level care into **cultivar-level seed-to-table planning and
+year-over-year learning**:
+
+1. **Seed Vault, Retailer Importer, Grower Reviews & Multi-Site Price Check (`rareseeds.com` & other seed retailers):**
+   - **Seed Packet Vault (`seed_packets`):** store every packet owned, wishlisted, or **home-saved**
+     with cultivar details (e.g., *Black Krim Tomato*, *Jimmy Nardello Pepper*, *Dragon Tongue
+     Bean*), retailer provenance, lot year, remaining seed count, organic/heirloom/open-pollinated
+     flags, germination window (`germ_days_min..max` and `germ_temp_min_f..max_f`), sowing depth,
+     spacing, days to maturity, care tips, harvest tips, and USDA zone range.
+   - **Seed Viability Clock & Paper-Towel Germination Tests:** combines `lot_year` with
+     species-specific seed shelf life (e.g., parsnips/onions ~1 yr, peppers/corn ~2 yrs,
+     tomatoes/brassicas/cucurbits ~4-6 yrs) to flag aging packets (*"2023 onion seeds — run a
+     paper-towel germination test or oversow 2x"*) and record live germination test percentages
+     (e.g., `7/10 sprouted -> 70%`).
+   - **Home-Saved Seed Lineage Tracking:** turn your best open-pollinated / heirloom harvests into
+     new `Home Saved` seed packets (`parent_plant_id`, `generation`, `harvest_year`, isolation
+     notes) so locally adapted family strains enter the same vault, viability clock, and learning
+     loop.
+   - **SSRF-safe Retailer URL Importer & Grower Reviews (`services/garden/seed_retailer.py`):**
+     - Reuses `species_lookup.py`'s public-HTTPS-only, redirect-checked HTTP client (strict
+       timeout, polite rate limiting, never bypasses anti-bot/CAPTCHA).
+     - Configurable retailer registry starting with **Baker Creek (`rareseeds.com`)**, Johnny's
+       Selected Seeds, Botanical Interests, Seed Savers Exchange, MIgardener, Territorial Seed,
+       High Mowing Organic, True Leaf Market, regional/specialty growers (Southern Exposure,
+       Fedco, Adaptive Seeds, Kitazawa), and mainstream catalogs (Burpee, Park Seed), plus a
+       generic JSON-LD (`schema.org/Product` + `AggregateRating`) / HTML + optional Jarvis LLM
+       structured parser for **any custom retailer URL**.
+     - **Grower Reviews Summary (`seed_reviews_cache`):** extracts public grower ratings and
+       summarizes practical takeaways grouped by *germination reliability*, *flavor reality*,
+       *climate/zone/disease notes*, and *true yield/growth habit* — kept clearly separate from
+       the family's own journal ratings (and highlighting where your yard beats or contradicts
+       online reviews).
+     - Always supports **paste-description text** and **Snap Seed Packet photo** (Alpaca Vision)
+       as zero-friction fallbacks, and always returns a **reviewable draft** (`draft: true`)
+       before saving.
+   - **Multi-Site Price Check, Total Landed Cost Optimizer & Pre-Season Watcher (`seed_price_checks`):**
+     - Compares the same cultivar across configured retailers, normalizing **cost per seed** (or
+       per gram), in-stock status, organic/heirloom parity, and each retailer's **free-shipping
+       threshold**.
+     - **Total Landed Cost Optimizer:** for a full planned/wishlisted seed order, calculates the
+       lowest total landed cost (seeds + shipping) across 1-2 retailers instead of splitting small
+       orders across many shipping fees.
+     - **Cadence & Alerts:** runs **on-demand** when tapping *Compare prices / Import*, supports
+       optional polite **weekly refresh** for wishlisted/planned seeds, and includes a scheduled
+       **pre-season watcher** that sends a Garden notification via Telemetry when a wishlisted
+       cultivar comes back in stock or drops in price.
+2. **Planted Seed & Seedling Batch Tracker (`seed_starts`):**
+   - Log every sowing batch (`indoor_tray`, `winter_sow`, `direct_sow`) with seed count, medium,
+     heat mat / grow light / dome flags, and auto-calculated expected germination window +
+     harden-off / transplant target dates derived from household frost dates.
+   - Record first sprout date, total sprouted count, potting-up, hardening-off, and transplant
+     dates; automatically calculates **actual germination rate (%)** and **actual days to
+     germination** vs the packet estimate, and promotes a transplanted batch directly into a
+     tracked `plants` entry (carrying its cultivar, flavor profile, and journal history forward).
+3. **Zone Awareness & Proactive Planting Suggestions (`services/garden/seed_advisor.py`):**
+   - Evaluates every seed packet and candidate cultivar against the household's `hardiness_zone`,
+     `last_spring_frost_mmdd`, `first_fall_frost_mmdd`, frost-free season length, and bed sun
+     exposure — flagging zone fit (`ideal`, `needs_indoor_start`, `short_season_risk`,
+     `heat_risk`, `zone_stretch`) with concrete care/timing workarounds.
+   - Surfaces **"Start Now / Sow Next"** suggestions from owned seed packets and recommends new
+     cultivars to try based on zone suitability, flavor preferences, meal-plan frequency, and
+     nutrition goals.
+4. **Flavor Profiles + Health Hub & Meal Plan Integration:**
+   - **Flavor profiles & culinary tags:** structured flavor notes (`sweet`, `tangy`, `smoky`,
+     `earthy`, `spicy`, `mild`, `herbaceous`, `citrusy`, `crisp`, `floral`, `umami`), culinary
+     uses (`fresh_eating`, `sauce`, `salsa`, `roasting`, `pickling`, `fermenting`, `tea`), and
+     family taste ratings (`1-5` stars) captured from harvests.
+   - **Health Hub integration (`services/health` bridge):** maps cultivars/species to nutrient &
+     phytonutrient highlights (e.g., vitamin C, lycopene, iron, folate, fiber, potassium) using
+     Health Hub's USDA seed (`fdc-seed.db`) and connects garden harvests & planned crops with
+     Health Hub's nutrition meal-loop (`POST /nutrition/meal-loop`) and weekly `veg_servings` /
+     `cook_nights` challenges.
+   - **Meal-plan & recipe loop (`garden_recipes.py`):** flavor-aware recipe matching & surplus
+     suggestions (*"Black Krim tomatoes: smoky-sweet — great for Caprese, roasted tomato soup,
+     or BLTs"*) plus reverse demand insights (*"Your meal plan uses Roma tomatoes, basil, and
+     peppers most — suggest these seeds for next season"*).
+5. **Plant Experiments & Trials (`plant_experiments`):**
+   - First-class **Experiment / Trial** workflow for testing new/unfamiliar plants, zone-stretch
+     cultivars, sowing windows, soil amendments, microclimates, or companion pairings.
+   - Tracks hypothesis, optional side-by-side control planting, observations, final verdict
+     (`thrived`, `mixed`, `failed`, `grow_again`, `skip_next_year`), and lessons learned so the
+     family can experiment boldly without losing track of what worked.
+6. **Structured Plant Journal & Actionable Learning Memory (`plant_journal_entries` + RAG):**
+   - Unified chronological **Plant Journal** tied to a seed batch, plant, bed, or experiment
+     (text notes, structured metrics like germination count / soil temp / height / taste rating /
+     yield quality, linked photos from `plant_photos`, and **automatic 7-day Open-Meteo weather
+     & estimated soil-temp stamping** on every entry so next year's review shows the exact
+     conditions behind fast germination, bolting, or peak harvests without manual logging).
+   - **Household Learning Engine:** aggregates real local outcomes year-over-year by cultivar,
+     species, bed, and season (e.g., actual vs packet germination days & rate, real days to first
+     harvest in the household's microclimate, bed-by-bed yield comparisons, pest timing, and top
+     family taste ratings) and feeds those learned adjustments back into future seed-start
+     reminders, zone suggestions, and "Grow Again / Skip" lists.
+   - **Journal Recall via RAG (`garden_journal` collection):** opt-in ingest of journal entries
+     and season-wrap summaries so Jarvis chat and planner tools can answer *"What tomatoes did
+     best in Bed 2 last year?"* or *"How long did our Baker Creek peppers take to germinate?"*
+     directly from the family's own history.
+7. **Herb Tracker & Traditional Herbal Wellness Suggestions (`services/garden/herbal_guide.py` + `herbal_remedies.json`):**
+   - **Fresh & Stored Herb Tracker:** tracks culinary and medicinal herbs from planting through
+     peak-oil harvest windows (e.g., snip leafy herbs before bloom, harvest flowers like
+     chamomile/calendula when fully open, dig roots like echinacea/dandelion in fall) into
+     dried jars, frozen cubes, teas, syrups, salves, infused oils, oxymels, glycerites, and
+     tinctures (`herbal_batches`).
+   - **Multiple Suggestions Matched to Your Garden & Pantry:** surfaces traditional herbal
+     preparations using herbs the household is actively growing or has stored (e.g., chamomile +
+     lemon balm evening infusion; peppermint + ginger digestive tea; thyme + honey/elderberry
+     winter syrup; calendula/plantain topical oil & salve; rosemary/lavender steam or bath
+     infusion), complete with clear step-by-step recipes (water temp, infusion vs. decoction,
+     covered steeping for volatile oils, beeswax salve ratios) and factual reference notes
+     (e.g., topical-only herbs, no honey under age 1, pet toxicity).
+   - **Seed-Plan Feedback:** suggests culinary/medicinal herbs to grow next season based on the
+     teas, remedies, and preservation staples the family uses most.
+8. **Interactive Canning, Tincture & Long-Term Storage Tools (`services/garden/preservation_tools.py`):**
+   - **Canning Calculators & Guided Step Runner:**
+     - **Altitude Adjustment Calculator** (auto-computes extra water-bath minutes or dial/weighted
+       pressure PSI from household elevation).
+     - **Batch & Acidification Scaler** (raw lbs harvested -> jars needed, bottled lemon juice /
+       citric acid amounts for tomatoes, headspace, and USDA high-acid vs. low-acid water-bath /
+       pressure-canner processing times).
+     - **Step-by-Step Canning Checklist & Built-In Timers:** walks through jar prep, acidification,
+       headspace, debubbling, rim-wiping, venting/processing countdown (synced to Jarvis timers
+       & announcements), 5-min rest, 12-24 hr seal check reminder, and one-tap logging into
+       Put-Up Pantry.
+   - **Tincture, Oxymel, Glycerite, Infused Oil & Salve Calculators + Maceration Trackers:**
+     - Weight-to-volume (`1:2` fresh, `1:5` dry) and folk-method calculators, alcohol ABV/proof
+       guidance (leafy vs. root vs. resinous herbs) plus alcohol-free ACV oxymel and vegetable
+       glycerin options.
+     - Tracks active maceration jars with gentle shake reminders and a *"Ready to strain &
+       bottle"* alert that logs finished amber dropper bottles into `herbal_batches` / Put-Up
+       Pantry with shelf-life dates.
+   - **Dehydrating, Fermentation Brine & Root-Cellar Curing Tools:**
+     - **Lacto-fermentation brine % calculator** (exact grams of non-iodized salt for 2%-5% brine
+       by weight), **dehydration temp/time guide** (low temp for delicate herbs to preserve
+       essential oils + jar conditioning check), **freezing blanching timer**, **root-cellar
+       curing tracker** (garlic, onions, winter squash, potatoes), and one-tap **Supplies &
+       Tools -> Shopping List** export (jars, new lids, jar lifter, citric acid, amber dropper
+       bottles, cheesecloth, beeswax, carrier oils, pickling salt, mylar/oxygen absorbers).
+
 ## 5. Mobile-First UI Design (`/garden`)
 
 Follows Jarvis's **Glance -> Focus -> Explore** mobile layout (44 px minimum touch targets):
@@ -356,3 +503,4 @@ Follows Jarvis's **Glance -> Focus -> Explore** mobile layout (44 px minimum tou
 | **Phase 6** | **Harvest Forecast, Food Preservation & Put-Up Pantry** | Maturity & GDD harvest forecasting, Preservation Advisor (methods, combo ideas, USDA safety callouts, Shopping List prep checklists), and Put-Up Pantry batch tracker with goal progress & use-first reminders. [DONE 2026-11-20: `services/garden/models.py` (`PantryBatch` table + `PantryBatchIn`/`PantryBatchOut`/`PantryBatchPatch`/`PantryBatchUseIn` schemas, auto-migrated by `add_missing_columns`); `services/garden/preservation_combos.json` (data-driven methods, USDA safety copy, method aliases, supply categories, 10 combos); `services/garden/preservation.py` (`gdd_base_f` 50/40 °F by frost tolerance, `estimate_ready_date` self-consistent GDD model that degrades to `planted_date` + `days_to_maturity` with `gdd_adjusted: false`, `compute_harvest_forecast`, `method_key`, `build_preservation_advice`, `match_combos`, `build_prep_checklist`, `convert_qty`, `suggest_use_by`, `batch_flags`, `goal_progress`, `build_pantry_view`); `services/garden/main.py` (7 Phase 6 routes: `GET /harvest/forecast`, `GET /preservation/advice`, `GET/POST /pantry-batches`, `PATCH` and `DELETE /pantry-batches/{id}`, `POST /pantry-batches/{id}/use` open to every role); `services/gateway/garden_routes.py` (7 proxy routes); `services/garden/tests/test_phase6.py` (39 tests) + 9 Phase 6 proxy tests; `services/ui/src/components/garden/PantryPanels.tsx` + `Garden.tsx` Pantry tab (Coming Ready Soon, USDA callouts, combo cards, goal progress bars, use-first strip, log/edit batch modal, -1 Used for all roles, prep-supplies picker); `e2e/layout/garden.spec.ts` audits the tab on all five chromium form factors; 39 backend Phase 6 tests pass, 54 gateway proxy tests pass, tsc 0 errors, vitest 46/46 in `Garden.test.tsx`.] |
 | **Phase 7** | **Jarvis Voice, Chat & Alpaca Vision** | Tier 1 FastPath watering/harvest commands (by personal name, species, or room), Tier 2 Librarian garden tools, camera Plant ID (snap-to-add), Plant Doctor sick-leaf diagnosis, Nextcloud `Garden/Photos/` storage + local thumbnails for growth journal. [DONE 2026-11-20: `services/garden/models.py` (`PlantPhoto` + `PlantPhotoIn`/`PlantPhotoOut`); `services/garden/main.py` (`GET /plants/resolve` declared before `/plants/{...}` with personal-name > species > room ranking, plurals and room phrases, and `ambiguous` instead of a guess; photo list/create/thumb/delete — everyone may add, the photographer or an adult may delete, thumbnails under `/data/thumbs/`); `services/execution/schemas.py` (`OcrRequest.context`, `PhotoUploadRequest`), `handlers/vision_ocr.py` (`plant_identify` + `plant_diagnose` tasks with their JSON prompts, structured pass-through, context), `handlers/storage.py` + `main.py` (`/execute/photo_upload`: Nextcloud folder + Pillow thumbnail, so Garden never holds Nextcloud credentials); `services/gateway/garden_assist.py` (resolve, `log_care`, `log_harvest`, `summarize` — one implementation for voice, routes and tools); `services/gateway/fast_garden.py` (Tier 1: watered by name/species/room, snooze/still damp, today summary, spoken harvests, ambiguity asks); `services/gateway/garden_vision.py` (identify + diagnose on `/execute/ocr`, `VisionUnavailable` naming `vision_ocr_model`); `garden_routes.py` (4 assistant routes, `vision/identify`, `diagnose`, photo proxies); `tool_registry.py` (6 garden tools -> the gateway routes); `services/ui/` (`components/garden/PhotoJournalPanel.tsx`, snap-to-add in `AddPlantModal`, Plant Doctor + journal in `PlantDetail`, 7 vitest cases, e2e mocks and the journal audited on all five form factors); `services/garden/tests/test_phase7.py` (21), `services/gateway/tests/test_fast_garden.py` (17), `services/gateway/tests/test_garden_vision.py` (18).] |
 | **Phase 8** | **Progressive Home Hub Sensors, Valves & Tags** | Auto-hide hardware UI until entities exist in `services/homehub`; opt-in moisture/temp/humidity/lux sensor overrides, grow-light schedules, guarded irrigation valves (`notify_only` default, opt-in `auto` with hard safety caps & rain interlock), and Home Hub NFC/QR pot/bed tags. [DONE 2026-11-20: `services/garden/models.py` (`HomeHubBinding` on `garden_homehub_bindings` — entity ids and tag ids only, never a name or a state — plus `HomeHubBindingIn`/`Out` and `ValveRunIn`); `services/garden/homehub_hardware.py` (discovery over `/api/states` + `/hub/tags` with a 15 s cache and `has_any_hardware` as the one progressive-disclosure flag; per-reading snapshots that tolerate `unavailable`; the opt-in moisture verdict: dry forces due, `threshold + 15` holds off, an offline sensor falls back and says so; the guarded runner — caps re-checked, daily count read from `care_logs` with `source="homehub_valve"`, 409 rain interlock for an uncovered bed with a parent-only `override_rain`, one urgent parents-only Telemetry notice per stuck run; the failsafe watchdog and grow-light photoperiod loops, both disabled under pytest); `services/garden/main.py` (7 routes: `hardware/discover`, `bindings` GET/PUT/DELETE, `valve/run`, `valve/stop`, `tags/{tag_id}`; `_record_care` and `_water_location_plants` extracted so the care button, a room watering **and** a valve run share one implementation; `/today` + `_plant_out` carry `live_moisture_pct` and `held_by_moisture` with zero hub calls when nothing is bound); `weather_care.rain_state`/`is_outdoor_uncovered` (the interlock asks the same rain the plan does); `services/gateway/garden_routes.py` proxies all 7; `services/ui/` (`components/garden/HomeHubBindingPanel.tsx` — renders `null` with no hardware, read-only readings for everyone, valve/grow-light/tag editors and Run/Stop with the caps in view for parents; `TagScanCard.tsx` on `/garden?tag=`; `💧` pill on `PlantCard`; 5 vitest cases; hardware-present e2e mocks so the panel is audited on all five form factors); `services/garden/tests/test_phase8.py` (52), `services/gateway/tests/test_garden_librarian_tools.py` (17), 9 new proxy tests. Review fixes: one `garden_valve_runs` row per run (so a five-plant bed counts one run, and an empty bed still counts), the opt-in `auto` dry-soil trigger going through the same guarded runner and care bookkeeping, the bed's own hardware panel in the square-foot grid, unbind plus a deliberate parent `override_rain`, and `source=nfc_tag` on a tag watering. |
+| **Phase 9** | **Seed Vault, Retailer Imports, Reviews, Price Check, Herb Apothecary, Canning/Tincture Tools, Flavor/Health/Meal Integration, Experiments & Learning Journal** | **Planned (2026-12-21):** (1) Seed Packet Vault (`seed_packets`) with **viability clock & paper-towel germination tests**, **home-saved seed lineage tracking**, and SSRF-safe retailer importer (`seed_retailer.py`) for `rareseeds.com` (Baker Creek) + configurable seed retailers + generic JSON-LD/HTML/LLM parser + paste-text / packet-photo fallback (always reviewable draft); (2) **Grower reviews extractor/summary** (`seed_reviews_cache`, kept distinct from family ratings) + **multi-site price check & Total Landed Cost Optimizer** (`seed_price_checks`: cost-per-seed + shipping thresholds across 1-2 retailers, on-demand + optional weekly refresh + pre-season back-in-stock / price-drop watcher alerts); (3) Seed & Seedling Batch Tracker (`seed_starts`) with germination countdowns, actual germination % & days-to-germination, stage progression, and one-tap transplant promotion into `plants`; (4) Zone-aware planting suggestions (`seed_advisor.py`) + cultivar flavor profiles + Health Hub (`fdc-seed.db`, `meal_loop`, `veg_servings`/`cook_nights`) and Cookbook/Meal Plan integration; (5) **Herb Tracker & Traditional Herbal Remedy Guide** (`herbal_batches`, `herbal_guide.py`, `herbal_remedies.json`: fresh peak-oil harvest timing + stored dried/teas/salves/syrups/oxymels/tinctures matched to household herbs with step-by-step instructions); (6) **Interactive Canning, Tincture & Long-Term Storage Tools** (`preservation_tools.py`: altitude adjustment & batch/acidification calculators, guided canning step runner with Jarvis timers & 24h seal-check reminders, tincture/glycerite/oxymel/oil/salve ratio calculators & maceration strain timers, fermentation brine % calculator, dehydration/blanch/curing guides, supplies -> Shopping List); (7) Plant Experiments (`plant_experiments`) for trying new cultivars/microclimates/timings with hypothesis, control planting, and Grow Again / Skip verdicts; (8) Structured Plant Journal (`plant_journal_entries`) with **automatic weather & soil-temp stamping**, year-over-year household learning engine, opt-in `garden_journal` RAG recall, and mobile-first UI tabs/drawers in `/garden`. |

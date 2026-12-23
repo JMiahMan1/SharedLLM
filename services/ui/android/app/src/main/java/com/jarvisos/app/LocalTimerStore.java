@@ -1,7 +1,6 @@
 package com.jarvisos.app;
 
 import android.content.Context;
-import android.content.Intent;
 import android.content.SharedPreferences;
 import android.util.Log;
 import java.util.ArrayList;
@@ -38,13 +37,11 @@ import org.json.JSONObject;
 final class LocalTimerStore {
     private static final String TAG = "LocalTimerStore";
 
-    private static final String PREFS = "local_timers";
+    static final String PREFS = "local_timers";
     /** {timerId: record JSON}. */
     private static final String KEY_RECORDS = "timer_records";
     /** [{callback, params, queued_at, qid, source_timer_id?, source_version?}] callbacks waiting for a reachable server. */
     private static final String KEY_PENDING = "timer_pending_sync";
-    /** The timer id {@link LocalAlarmRingService} is ringing, or "". */
-    private static final String KEY_RINGING = "timer_ringing";
     /**
      * When the push stream last carried a message or a liveness
      * ({@link PushService}): fresh means the server can announce a firing, so
@@ -85,7 +82,6 @@ final class LocalTimerStore {
             Log.w(TAG, "ignoring a malformed timer_sync record");
             return false;
         }
-        boolean stopRinging = false;
         synchronized (LOCK) {
             SharedPreferences p = prefs(context);
             JSONObject all = records(p);
@@ -105,21 +101,8 @@ final class LocalTimerStore {
                 Log.w(TAG, "could not store timer " + r.timerId + ": " + e.getMessage());
                 return false;
             }
-            String ringingId = p.getString(KEY_RINGING, "");
-            stopRinging = r.timerId != null && r.timerId.equals(ringingId)
-                    && !LocalTimerRules.STATUS_ACTIVE.equals(r.status);
-            if (stopRinging) {
-                // Clear ringing marker now (inside lock) so no stale re-ring.
-                p.edit().putString(KEY_RINGING, "").apply();
-            }
         }
-        if (stopRinging) {
-            try {
-                LocalAlarmRingService.silenceForServerUpdate(context.getApplicationContext(), r.timerId);
-            } catch (Exception e) {
-                Log.w(TAG, "could not silence ringing timer " + r.timerId + ": " + e.getMessage());
-            }
-        }
+        if (!LocalTimerRules.STATUS_ACTIVE.equals(r.status)) AlarmRings.timerGone(context, r.timerId);
         return true;
     }
 
@@ -195,97 +178,81 @@ final class LocalTimerStore {
         setStatusOnly(context, timerId, LocalTimerRules.STATUS_FIRED);
     }
 
-    /**
-     * Stop ringing for good: the record is cancelled locally and a
-     * {@code timer_stop} callback is queued for the server. A recurring
-     * alarm's server-side schedule is untouched: the server's own Stop for a
-     * recurring alarm sends {@code timer_stop} with empty params and clears
-     * only this ring, so locally only this occurrence is marked fired and the
-     * next occurrence can still arrive and ring.
-     */
-    static void localStop(Context context, String timerId) {
-        if (timerId == null || timerId.isEmpty()) return;
-        synchronized (LOCK) {
-            LocalTimerRules.Record r = parseStored(get(context, timerId));
-            // Unknown, or already cancelled (another device stopped it): nothing
-            // to do and no second callback to queue.
-            if (r == null) return;
-            if (r.recurrence != null) {
-                if (!LocalTimerRules.STATUS_ACTIVE.equals(r.status)) return;
-                setStatusOnly(context, timerId, LocalTimerRules.STATUS_FIRED);
-                queueSyncLocked(context, "timer_stop", new JSONObject(), null, 0L);
-                return;
-            }
-            if (LocalTimerRules.STATUS_CANCELLED.equals(r.status)) return;
-            setStatusOnly(context, timerId, LocalTimerRules.STATUS_CANCELLED);
-            JSONObject params = new JSONObject();
-            try {
-                params.put("id", timerId);
-            } catch (Exception ignored) {
-            }
-            queueSyncLocked(context, "timer_stop", params, null, 0L);
-        }
+    /** The local record of a ring snoozed on this phone, until the server's own new timer replaces it. */
+    static String againId(String timerId) {
+        return timerId + "~again";
     }
 
     /**
-     * Snooze (or add minutes) locally: the record rings again at
-     * {@code now + minutes} and a {@code timer_snooze} /
-     * {@code timer_add_minute} callback is queued carrying the same fields
-     * the firing notice's snooze buttons send, so the server rebuilds the
-     * timer the same way when it can reach it. The callback also remembers
-     * the source timer id/version (outside the server params): the server
-     * creates a new timer id, and once the callback is delivered the old
-     * local record is retired so the two do not both ring.
+     * An answer given on this phone. Stop tells the server which ring ended; the server
+     * keeps a repeating alarm scheduled and drops a one-off. Snooze and +1 min also keep a
+     * local copy that rings at the new moment, so they work with no connection; once the
+     * server has the answer it makes a timer of its own and the copy is retired.
      */
-    static void snooze(Context context, String timerId, long minutes, String callback) {
-        if (timerId == null || timerId.isEmpty()) return;
+    static void ringAnswered(Context context, AlarmRings.Ring ring, String action) {
+        String againId = againId(ring.timerId);
         synchronized (LOCK) {
-            LocalTimerRules.Record r = parseStored(get(context, timerId));
-            // Only an active record snoozes: a cancelled one (stopped on another
-            // device, or by the server while this ring was sounding) stays down
-            // instead of being resurrected by a stale snooze press.
-            if (r == null || !LocalTimerRules.STATUS_ACTIVE.equals(r.status)) return;
             SharedPreferences p = prefs(context);
+            // A snooze of this same ring still waiting to be sent is overtaken by this answer.
+            JSONArray waiting = new JSONArray();
+            JSONArray pending = pending(p);
+            for (int i = 0; i < pending.length(); i++) {
+                JSONObject item = pending.optJSONObject(i);
+                if (item != null && !againId.equals(item.optString("source_timer_id"))) waiting.put(item);
+            }
             JSONObject all = records(p);
+            all.remove(againId);
             try {
-                JSONObject rec = new JSONObject(all.optString(timerId));
-                rec.put("expires_at", LocalTimerRules.snoozedIso(System.currentTimeMillis(), minutes));
-                rec.put("status", LocalTimerRules.STATUS_ACTIVE);
-                all.put(timerId, rec);
-                p.edit().putString(KEY_RECORDS, all.toString()).apply();
+                JSONObject params = new JSONObject();
+                JSONObject item = new JSONObject();
+                if (AlarmRings.STOP.equals(action)) {
+                    params.put("id", ring.timerId).put("occurrence", ring.occurrence);
+                } else {
+                    int minutes = AlarmRings.SNOOZE.equals(action) ? ring.snoozeMinutes : 1;
+                    String until = LocalTimerRules.snoozedIso(System.currentTimeMillis(), minutes);
+                    params = new JSONObject(ring.again.toString());
+                    params.put("type", ring.type).put("title", params.optString("title", ring.title));
+                    params.put("again_of", ring.timerId).put("occurrence", ring.occurrence);
+                    params.put("snooze_minutes", ring.snoozeMinutes);
+                    all.put(againId, new JSONObject()
+                            .put("timer_id", againId).put("type", ring.type).put("title", ring.title)
+                            .put("expires_at", until).put("status", LocalTimerRules.STATUS_ACTIVE).put("version", 0)
+                            // Whoever else knows of it, this phone was asked to ring again.
+                            .put("rings_phone", true).put("snooze_minutes", ring.snoozeMinutes)
+                            .put("ring_timer_id", ring.timerId).put("ring_occurrence", ring.occurrence)
+                            .put("again", ring.again));
+                    item.put("source_timer_id", againId).put("source_version", 0).put("until", until);
+                }
+                item.put("callback", action).put("params", params)
+                        .put("queued_at", System.currentTimeMillis()).put("qid", UUID.randomUUID().toString());
+                waiting.put(item);
             } catch (Exception e) {
-                Log.w(TAG, "could not snooze timer " + timerId + ": " + e.getMessage());
-                return;
+                Log.w(TAG, "could not record " + action + ": " + e.getMessage());
             }
-            JSONObject params = new JSONObject();
-            try {
-                // The server's _again(): a new timer with the same name, speakers,
-                // sound, emoji and scope; again_of lets a satellite stop its ring.
-                params.put("type", r.type);
-                params.put("title", r.title);
-                if (r.targetDevice != null) params.put("target_device", r.targetDevice);
-                if (!r.targetDevices.isEmpty()) params.put("target_devices", new JSONArray(r.targetDevices));
-                if (r.emoji != null) params.put("emoji", r.emoji);
-                if (r.sound != null) params.put("sound", r.sound);
-                if ("household".equals(r.scope)) params.put("scope", "household");
-                if (r.satellite != null) params.put("again_of", timerId);
-            } catch (Exception ignored) {
-            }
-            queueSyncLocked(context, callback, params, timerId, r.version);
+            p.edit().putString(KEY_RECORDS, all.toString()).putString(KEY_PENDING, waiting.toString()).apply();
         }
     }
 
-    /** The timer id being rung right now, or "". */
-    static String ringing(Context context) {
-        synchronized (LOCK) {
-            return prefs(context).getString(KEY_RINGING, "");
+    /**
+     * What a waiting answer should say now. A snooze that could not be sent for a while asks
+     * only for the time that is left; one whose moment has passed (this phone rings again
+     * already) only ends the first ring on the other devices.
+     */
+    static JSONObject dueNow(JSONObject item, long nowMs) throws org.json.JSONException {
+        long until = LocalTimerRules.dueMsFromIso(item.optString("until"));
+        if (until <= 0) return item;
+        JSONObject out = new JSONObject(item.toString());
+        JSONObject params = out.getJSONObject("params");
+        if (until <= nowMs) {
+            out.put("callback", AlarmRings.STOP);
+            out.put("params", new JSONObject().put("id", params.optString("again_of"))
+                    .put("occurrence", params.optString("occurrence")));
+            out.remove("source_timer_id");
+        } else if (AlarmRings.SNOOZE.equals(item.optString("callback"))) {
+            long left = (until - nowMs + 59_999L) / 60_000L;
+            if (left < params.optLong("snooze_minutes", left)) params.put("snooze_minutes", left);
         }
-    }
-
-    static void setRinging(Context context, String timerId) {
-        synchronized (LOCK) {
-            prefs(context).edit().putString(KEY_RINGING, timerId == null ? "" : timerId).apply();
-        }
+        return out;
     }
 
     /** Queue a push callback for the next time the server is reachable. */
@@ -347,9 +314,11 @@ final class LocalTimerStore {
                 JSONObject item = snapshot.optJSONObject(i);
                 if (item == null) continue;
                 String callback = item.optString("callback");
-                JSONObject params = item.optJSONObject("params");
                 boolean ok = false;
                 try {
+                    item = dueNow(item, System.currentTimeMillis());
+                    callback = item.optString("callback");
+                    JSONObject params = item.optJSONObject("params");
                     ok = sender.send(app, callback, params == null ? new JSONObject() : params);
                 } catch (Exception e) {
                     Log.i(TAG, "timer callback " + callback + " not sent yet: " + e.getMessage());
@@ -450,7 +419,6 @@ final class LocalTimerStore {
             prefs(app).edit()
                     .remove(KEY_RECORDS)
                     .remove(KEY_PENDING)
-                    .remove(KEY_RINGING)
                     .apply();
             TokenBridgePlugin.prefs(app).edit()
                     .remove(KEY_STREAM_HEALTHY_AT)
@@ -462,11 +430,7 @@ final class LocalTimerStore {
         } catch (Exception e) {
             Log.w(TAG, "could not cancel local timer alarms: " + e.getMessage());
         }
-        try {
-            app.stopService(new Intent(app, LocalAlarmRingService.class));
-        } catch (Exception ignored) {
-            // Not running, or stopping is refused; records are already gone.
-        }
+        AlarmRings.clear(app);
     }
 
     private static void setStatusOnly(Context context, String timerId, String status) {

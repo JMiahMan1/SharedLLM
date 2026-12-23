@@ -220,6 +220,10 @@ class FoodEntry(SQLModel, table=True):  # type: ignore
     Nutrition values are stored **per serving**; ``servings`` is the multiplier.
     That keeps a recipe's per-serving macros intact and lets a person log half
     a portion without the UI doing silent arithmetic.
+
+    ``category`` is the USDA food category (e.g., "Vegetables and Vegetable Products")
+    when the entry came from the USDA seed. It is used for the veg-servings challenge.
+    Other sources (OpenFoodFacts, manual, recipe) do not provide a reliable category.
     """
 
     __table_args__ = {"extend_existing": True}
@@ -243,6 +247,7 @@ class FoodEntry(SQLModel, table=True):  # type: ignore
     recipe_path: str | None = None
     source: str = Field(default="manual")
     external_id: str | None = None
+    category: str | None = None
     created_at: str = Field(default_factory=utcnow)
 
 
@@ -345,6 +350,26 @@ class HealthShare(SQLModel, table=True):  # type: ignore
     created_at: str = Field(default_factory=utcnow)
 
 
+class ClinicianConsent(SQLModel, table=True):
+    """A member's standing consent for a clinician export/print summary.
+
+    Off is the default and there is no export for anyone who has not turned it
+    on in their own Health settings: the summary is consent-gated, not a
+    background feature. ``include_cycle`` is a second, separate choice - cycle
+    data is the hub's most private scope, and only an adult may put it on a
+    printed page. Free-text notes are never part of an export either way.
+    """
+
+    __table_args__ = {"extend_existing": True}
+
+    user_id: str = Field(primary_key=True)
+    consented: bool = Field(default=False)
+    #: The instant consent was last given (not when it was revoked).
+    consented_at: str | None = None
+    include_cycle: bool = Field(default=False)
+    updated_at: str = Field(default_factory=utcnow)
+
+
 class OffProduct(SQLModel, table=True):  # type: ignore
     """Permanent cache of an OpenFoodFacts product read.
 
@@ -418,3 +443,39 @@ class RecipeMade(SQLModel, table=True):  # type: ignore
     recipe: str = Field(index=True)
     day: str
     created_at: str = Field(default_factory=utcnow)
+
+
+class CoachingRule(SQLModel, table=True):  # type: ignore
+    """One coaching nudge a person asked Health to keep up.
+
+    Hydration, sleep and movement (``coaching.KINDS``); at most one rule per
+    kind. A daily rule fires at a wall-clock time in the person's own time
+    zone; an interval rule fires every N minutes inside a waking window. The
+    tick on the automation bus (``coaching.tick_once``) consults the shared
+    quiet-hours helper and never sends -- and never catches up -- inside it.
+
+    ``last_sent_at`` is the last nudge that actually went out (UTC ISO), and
+    ``last_sent_local_day`` the person's local day it went out on; the tick
+    writes them only when a notice really left the building, so a restart or
+    a held send never eats a person's nudge.
+    """
+
+    __table_args__ = (UniqueConstraint("user_id", "kind", name="uq_coaching_rule_user_kind"), {"extend_existing": True})
+
+    id: int | None = Field(default=None, primary_key=True)
+    user_id: str = Field(index=True)
+    kind: str  # hydration | sleep | movement
+    cadence: str  # daily | interval
+    # Daily cadence: wall-clock time in the person's own time zone.
+    at_hour: int = Field(default=0)
+    at_minute: int = Field(default=0)
+    # Interval cadence: minutes between nudges (15..360) and the waking
+    # window they spread across (start hour 0..23, end hour 1..23, start < end).
+    interval_minutes: int = Field(default=0)
+    start_hour: int = Field(default=0)
+    end_hour: int = Field(default=0)
+    enabled: bool = Field(default=True)
+    last_sent_at: str | None = None
+    last_sent_local_day: str | None = None
+    created_at: str = Field(default_factory=utcnow)
+    updated_at: str = Field(default_factory=utcnow)

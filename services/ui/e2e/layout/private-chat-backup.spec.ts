@@ -5,6 +5,7 @@ import { test, expect as baseExpect, type Locator, type Page, type Route, type T
 import { mockHome, type HomeMocks } from '../fixtures/homeMocks';
 import { mockHealth } from '../fixtures/healthMocks';
 import { mockBible } from '../fixtures/bibleMocks';
+import { mockBelovedShell } from '../fixtures/belovedMocks';
 import { mockFamilyPages, CONVERSATIONS } from '../fixtures/familyPagesMocks';
 import { screenFindings, settle, shot, quietHotReload, type Allowed } from '../fixtures/pageAudit';
 import { PBKDF2_ITERATIONS, sealMessage, unlockKey, type ChatKeyInfo } from '../../src/lib/privateChatCrypto';
@@ -54,7 +55,7 @@ function chatInfo(): Record<string, unknown> {
   const v = VECTORS.v2_chat;
   return {
     token: TOKEN, members: ['parent', 'robin'], partner: 'robin', partner_name: 'Robin', created_by: 'robin', created_at: SEC - 86400,
-    beloved: false, storage: 'store', version: 2, kdf: { name: 'PBKDF2-SHA256', ...v.kdf }, wrapped_key: v.wrapped_key, verifier: v.verifier,
+    beloved: true, storage: 'store', version: 2, kdf: { name: 'PBKDF2-SHA256', ...v.kdf }, wrapped_key: v.wrapped_key, verifier: v.verifier,
     backup_key: { alg: 'X25519', public_key: (v.backup_key as { public_key: string }).public_key, key_id: 'vectorx', created_at: 1_700_000_000 },
   };
 }
@@ -144,13 +145,16 @@ async function open(page: Page, server: Server): Promise<Run> {
   await mockBible(page);
   await mockFamilyPages(page);
   await serve(page, server);
+  await mockBelovedShell(page, TOKEN);
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => {
     if (m.type() === 'error' && /React UI error|Uncaught|is not a function|Cannot read prop/.test(m.text())) errors.push(m.text().slice(0, 400));
   });
-  await page.goto('/family');
-  await expect(page.getByText('Camping trip planning').first()).toBeVisible();
+  // Private chat is now at /beloved (the couple's standalone page), not inside Family.
+  await page.goto('/beloved?section=chat');
+  // With no chat yet the page offers to make one, or to open a backup.
+  await expect(page.getByTestId(server.chats.length ? 'private-lock' : 'new-private-chat')).toBeVisible();
   return { mocks, errors, found: [] };
 }
 
@@ -167,7 +171,7 @@ function done(run: Run) {
 }
 
 async function unlockChat(page: Page): Promise<void> {
-  await page.getByRole('button', { name: /Private chat/ }).first().click();
+  // At /beloved, the lock screen is shown directly.
   await page.getByTestId('private-password').fill(PASSWORD);
   await page.getByTestId('private-unlock').click();
   await expect(page.getByTestId('private-feed').getByText('A message here now')).toBeVisible();
@@ -282,8 +286,6 @@ test.describe('private chat backups on every form factor', () => {
   test('a parent with no chat here restores it from the start screen', async ({ page }, info) => {
     const server = await newServer(false);
     const run = await open(page, server);
-    await page.getByTestId('chat-new').click();
-    await page.getByTestId('new-private-chat-open').click();
     await expect(page.getByTestId('new-private-chat')).toBeVisible();
     await page.getByTestId('private-open-backup').click();
     const sheet = page.getByTestId('private-backup-open');

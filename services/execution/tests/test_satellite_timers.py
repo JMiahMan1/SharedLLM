@@ -217,4 +217,5 @@ async def test_the_phone_notice_of_a_satellite_timer_snoozes_with_its_id(monkeyp
     assert actions["timer_snooze"]["again_of"] == "t5" and actions["timer_add_minute"]["again_of"] == "t5"
     sent.clear()
     await timer_mod.notify_timer_done("sam", {**FIRED, "satellite": None})
-    assert "again_of" not in {a["callback"]: a["params"] for a in sent[0]["actions"]}["timer_snooze"]
+    # Without a satellite too: the snooze ends this ring on every other device.
+    assert {a["callback"]: a["params"] for a in sent[0]["actions"]}["timer_snooze"]["again_of"] == "t5"

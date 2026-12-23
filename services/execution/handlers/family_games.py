@@ -289,6 +289,374 @@ MEMORY_WORDS = [
     "cupcake", "volcano", "penguin", "telescope", "blanket", "garden",
 ]
 
+# Draw & Guess words: concrete, drawable things a child knows, no abstract
+# terms that turn into an argument about whether a scribble "counts".
+DRAW_WORDS = [
+    "ladder", "rocket", "elephant", "spider", "castle", "teapot", "drum",
+    "umbrella", "octopus", "dragon", "pumpkin", "lighthouse", "cactus",
+    "penguin", "violin", "tractor", "snowman", "kettle", "giraffe",
+    "helicopter", "pizza", "backpack", "windmill", "turtle", "waffle",
+    "campfire", "parachute", "toaster", "hammock", "jellyfish", "milkshake",
+    "scarecrow", "spaceship", "sandwich", "treasure chest", "sloth",
+    "bicycle", "candle", "dolphin", "ferris wheel", "mailbox", "robot",
+]
+
+# How long one drawing lasts, and how many wrong guesses before an extra
+# letter of the word is revealed. Without the second rule one quiet artist can
+# leave the room guessing a word they have no way to narrow down.
+DRAW_ROUND_SECONDS = 90
+DRAW_HINT_EVERY = 3
+DRAW_MAX_ROUNDS = 6
+
+# Choose-your-own-adventure stories: bundled, deterministic passage graphs the
+# room reads aloud together, so the story never needs a model (or a network)
+# mid-game and can never wander off script. A passage has text and a list of
+# choices; a choice names where it leads ("goto") and what the room reads when
+# it gets there. A passage with no choices is an ending - the story is over
+# and the final board is posted. Warm, gentle, Biblical-worldview fare: light,
+# shepherds, gardens and second chances, and no passage that frightens a kid
+# for longer than it takes to read it.
+STORY_ADVENTURES: list[dict[str, Any]] = [
+    {
+        "title": "The Lantern and the Lost Lamb",
+        "start": "dusk",
+        "passages": {
+            "dusk": {
+                "text": (
+                    "Supper time on the farm, and Little Star the lamb is nowhere in the pen. The barn "
+                    "door hangs open, the wind smells of rain, and the hills are turning blue with dusk. "
+                    "What do you do first?"
+                ),
+                "choices": [
+                    {"text": "Take the old lantern from the barn hook and climb the hill", "goto": "lantern"},
+                    {"text": "Run to the village and wake the shepherd Eli", "goto": "village"},
+                ],
+            },
+            "lantern": {
+                "text": (
+                    "The lantern's small flame pushes the dark back a step. Halfway up the hill you hear "
+                    "the faintest bleat from behind the rocks."
+                ),
+                "choices": [
+                    {"text": "Climb the rocks toward the bleat", "goto": "rocks"},
+                    {"text": "Sing Little Star's favourite hymn so she can find your voice", "goto": "song"},
+                ],
+            },
+            "village": {
+                "text": (
+                    "Eli pulls on his boots and grabs a rope and a basket. \"Two of us are stronger than "
+                    "one.\" At the crossroads he points down two paths."
+                ),
+                "choices": [
+                    {"text": "Follow the stream past the old mill", "goto": "mill"},
+                    {"text": "Climb the north ridge where lambs like to nap", "goto": "ridge"},
+                ],
+            },
+            "rocks": {
+                "text": (
+                    "There in a stony crack is Little Star - frightened, but safe. As you reach for her "
+                    "the wind sneezes out the lantern."
+                ),
+                "choices": [
+                    {"text": "Feel your way down, one hand on the little woolly back", "goto": "starlight"},
+                    {"text": "Sit down and wait for the moon to rise", "goto": "moonwait"},
+                ],
+            },
+            "song": {
+                "text": (
+                    "Your song floats up the hillside. The bleating stops - then starts again, closer, "
+                    "following your voice the way a duckling follows a shepherd."
+                ),
+                "choices": [
+                    {"text": "Walk toward the sound, past the old oak", "goto": "oak"},
+                    {"text": "Stay put and let her come to you", "goto": "homer"},
+                ],
+            },
+            "mill": {
+                "text": (
+                    "The mill wheel turns slowly in the moonlight. Beside it, nibbling the long grass, is "
+                    "not Little Star but a deer family - and a tiny spotted fawn that looks just as lost."
+                ),
+                "choices": [
+                    {"text": "Share your bread with the fawn and win its trust", "goto": "meadow"},
+                    {"text": "Leave them be and hurry up the ridge", "goto": "ridge"},
+                ],
+            },
+            "ridge": {
+                "text": (
+                    "From the top of the ridge you see it: a small white dot under the great oak - and a "
+                    "flash of lantern light. Eli is coming up the other path."
+                ),
+                "choices": [
+                    {"text": "Wave your lantern so Eli can see you", "goto": "together"},
+                    {"text": "Slide down the ridge to the oak alone", "goto": "oak"},
+                ],
+            },
+            "oak": {
+                "text": (
+                    "Under the old oak is Little Star, chewing something she must have found. She looks up "
+                    "as if nothing happened. Behind the tree a path you have never seen leads toward the "
+                    "village lights."
+                ),
+                "choices": [
+                    {"text": "Walk home the new way, with Little Star", "goto": "newway"},
+                    {"text": "Climb back over the rocks the way you came", "goto": "longway"},
+                ],
+            },
+            "starlight": {
+                "text": (
+                    "Step by step you feel your way down, one hand on the little woolly back. When you "
+                    "reach the meadow the clouds part and the stars come out, as if the sky itself came to "
+                    "help. Little Star bleats once, happy, and you walk home under the biggest sky you "
+                    "have ever seen."
+                ),
+            },
+            "moonwait": {
+                "text": (
+                    "You sit on the cool rock and wait, with Little Star close beside you. Slowly the moon "
+                    "rises, round and silver, and fills the crack with light the way water fills a cup. "
+                    "You walk home in the moonlight, both of you safe."
+                ),
+            },
+            "homer": {
+                "text": (
+                    "You wait. Soon two pointed ears pop up over the grass - Little Star has found her own "
+                    "way, guided by your song. She trots up as if nothing happened, and you walk home "
+                    "under the first stars. Eli finds you at the gate, but the lantern was never needed "
+                    "after all. Some nights a song is enough."
+                ),
+            },
+            "meadow": {
+                "text": (
+                    "The fawn's mother watches from the trees, then nudges a shortcut through the fence - "
+                    "to the meadow where the farmer keeps lost lambs. A dozen lambs sleep in the "
+                    "haystacks. You leave Little Star with her new friends, your heart full, and decide "
+                    "that tomorrow you will check the latch twice."
+                ),
+            },
+            "together": {
+                "text": (
+                    "You wave the lantern and Eli waves back. He reaches the oak just as Little Star "
+                    "lifts her head. Together you walk her home, the three of you - you, Eli, and one "
+                    "very surprised lamb - and the supper you missed turns out to be the best kind of "
+                    "adventure."
+                ),
+            },
+            "newway": {
+                "text": (
+                    "The new path winds down through the singing grass, and Little Star skips beside you "
+                    "like she has walked it a hundred times. By the time you see the farmhouse lantern "
+                    "you have told her the whole story of the night, and she is already dreaming of the "
+                    "next one."
+                ),
+            },
+            "longway": {
+                "text": (
+                    "The way back is longer, but Little Star skips beside you and you tell her the whole "
+                    "story of the night by the time the farmhouse lantern shows between the hills. She "
+                    "falls asleep to the last word, and you carry the story - and the lamb - home."
+                ),
+            },
+        },
+    },
+    {
+        "title": "The Garden Gate",
+        "start": "gate",
+        "passages": {
+            "gate": {
+                "text": (
+                    "Saturday morning, and Grandma asks you to water the tomatoes. But the little garden "
+                    "gate with the rusty hinge is locked, and you have never seen its key. What do you do?"
+                ),
+                "choices": [
+                    {"text": "Look in the cookie tin where Grandma keeps her treasures", "goto": "tin"},
+                    {"text": "Knock on the shed and ask Grandpa for help", "goto": "shed"},
+                ],
+            },
+            "tin": {
+                "text": (
+                    "Inside the cookie tin (which holds no cookies) is a brass key with a daisy tied to "
+                    "it, and a note: \"For the one who waters the garden.\""
+                ),
+                "choices": [
+                    {"text": "Unlock the gate and step into the garden", "goto": "garden"},
+                    {"text": "Bring the key to Grandpa first - it might be his", "goto": "shed"},
+                ],
+            },
+            "shed": {
+                "text": (
+                    "Grandpa wipes his hands on his overalls and smiles. \"That gate opens the garden I "
+                    "planted for you. But first, will you help me carry these seedlings?\""
+                ),
+                "choices": [
+                    {"text": "Help Grandpa carry the seedlings, then open the gate together", "goto": "open_together"},
+                    {"text": "Take the key and open the gate by yourself", "goto": "garden"},
+                ],
+            },
+            "garden": {
+                "text": (
+                    "The gate creaks open. Rows of tomatoes wait in the morning sun - and in the middle is "
+                    "a small plot with a wooden sign: \"Mia's plot. She visits on Sundays.\" Mia is the new "
+                    "kid at school who sits alone at lunch."
+                ),
+                "choices": [
+                    {"text": "Water Mia's plot too, and leave a note: \"See you Sunday\"", "goto": "mia_note"},
+                    {"text": "Ask Grandpa who Mia is", "goto": "ask_grandpa"},
+                ],
+            },
+            "ask_grandpa": {
+                "text": (
+                    "Grandpa kneels beside you in the soil. \"Mia's dad works nights. She waters this "
+                    "plot for him on Sundays - it is her job, her pride, and her hello to the garden.\""
+                ),
+                "choices": [
+                    {"text": "Offer to water Mia's plot on Sundays too", "goto": "share_sundays"},
+                    {"text": "Ask Grandpa about the first seed he ever planted", "goto": "first_seed"},
+                ],
+            },
+            "first_seed": {
+                "text": (
+                    "\"I was your size,\" he says, \"and I planted a bean in a tin can. It died. I planted "
+                    "another. It died too. The third one...\""
+                ),
+                "choices": [
+                    {"text": "Ask what happened the third time", "goto": "keep_going"},
+                    {"text": "Ask to plant a bean of your own this year", "goto": "plant_bean"},
+                ],
+            },
+            "open_together": {
+                "text": (
+                    "You carry the seedlings two at a time while Grandpa holds the gate. Together you "
+                    "plant the row, water it, and hang your own little sign on the fence: \"Watered by "
+                    "both of us.\" Grandma finds you at supper with soil on your knees and calls it the "
+                    "best morning's work the garden has ever had."
+                ),
+            },
+            "mia_note": {
+                "text": (
+                    "You water Mia's plot slowly, like a secret, and tuck the note between the stakes. "
+                    "On Sunday you are both there at the same time - two gardeners with a promise - and "
+                    "Mia saves you a tomato the size of your fist."
+                ),
+            },
+            "share_sundays": {
+                "text": (
+                    "\"Two gardeners are better than one,\" says Grandpa, which is exactly what the "
+                    "shepherd Eli said on the hill that time. From then on Sunday mornings belong to you "
+                    "and Mia and the little gate with the rusty hinge, which stops being rusty because "
+                    "you oil it every week."
+                ),
+            },
+            "keep_going": {
+                "text": (
+                    "\"The third one grew so high I could not see the top of it,\" Grandpa says. \"Keeping "
+                    "going is the whole secret. Seeds, stars, friends - everything good takes a second "
+                    "try.\" You decide that this summer you will be the kind of gardener who keeps going."
+                ),
+            },
+            "plant_bean": {
+                "text": (
+                    "Grandpa digs a small hole for you and shows you how deep a bean likes to be tucked "
+                    "in. You pat the soil down twice. \"Now we wait together,\" he says, and for the rest "
+                    "of the morning the two of you check on the tin can from the year he was your size, "
+                    "just in case."
+                ),
+            },
+        },
+    },
+    {
+        "title": "The Kite on the Elm",
+        "start": "hill",
+        "passages": {
+            "hill": {
+                "text": (
+                    "A blustery Saturday, and your new kite Skyhopper catches the wind - then tangles "
+                    "itself in the great elm at the top of the hill. Its string is wound around a branch, "
+                    "high above the ground. What do you do?"
+                ),
+                "choices": [
+                    {"text": "Climb the elm yourself", "goto": "climb"},
+                    {"text": "Run home for the ladder and get Dad", "goto": "dad"},
+                ],
+            },
+            "climb": {
+                "text": (
+                    "Three branches up, the bark scratches your hands, and there is Skyhopper - right "
+                    "there. But so is a bird's nest with three eggs in it, and the mother bird is "
+                    "circling you, chirping warnings."
+                ),
+                "choices": [
+                    {"text": "Carefully reach past the nest for the kite", "goto": "nest"},
+                    {"text": "Climb down and leave the nest alone", "goto": "careful_down"},
+                ],
+            },
+            "careful_down": {
+                "text": (
+                    "You climb down one careful step at a time. At the bottom you see the kite's string "
+                    "swaying - and your friend Mia, walking her dog, saw the whole thing."
+                ),
+                "choices": [
+                    {"text": "Ask Mia to hold the ladder while you fetch it from the shed", "goto": "mia_ladder"},
+                    {"text": "Shake the trunk and see if the wind will free the kite", "goto": "shake"},
+                ],
+            },
+            "dad": {
+                "text": (
+                    "Dad carries the ladder, but after the rain the ground is soft. Your neighbour Mia "
+                    "offers to stand by and steady the ladder's feet."
+                ),
+                "choices": [
+                    {"text": "Let Mia steady the ladder while Dad climbs", "goto": "mia_steady"},
+                    {"text": "Wait for a calm moment when the wind dies, then shake the tree", "goto": "shake"},
+                ],
+            },
+            "shake": {
+                "text": (
+                    "You push and shake the trunk until your arms ache. The kite wobbles, slides... and "
+                    "tangles deeper. Sometimes the gentle way is also the smarter way."
+                ),
+                "choices": [
+                    {"text": "Admit it and go get the ladder with Dad", "goto": "dad"},
+                    {"text": "Let the kite rest in the tree until calmer weather", "goto": "rest"},
+                ],
+            },
+            "nest": {
+                "text": (
+                    "The mother bird dives and nudges your hat, and you hold very still. From this close "
+                    "the eggs are speckled like the pictures in your book. You whisper \"sorry\" to her "
+                    "and climb down carefully: the kite can wait, the eggs cannot. Skyhopper will spend "
+                    "the night in the elm, and you will spend it planning a better day to bring the ladder."
+                ),
+            },
+            "mia_ladder": {
+                "text": (
+                    "Mia holds the ladder steady the way only a friend who saw the whole thing can. You "
+                    "climb up and unwind the string one loop at a time while she counts down from the "
+                    "ground. \"Three more loops... two...\" The kite pops free - into your hands, not "
+                    "the grass. Skyhopper flies again that afternoon, higher than ever, and you learned "
+                    "two things: never climb past a nest, and always ask a friend to hold the ladder."
+                ),
+            },
+            "mia_steady": {
+                "text": (
+                    "Mia plants her feet at the ladder's base. \"I've got you,\" she says, the way you "
+                    "say a thing you mean. Dad frees the kite on the first try. Skyhopper rises above the "
+                    "elm, above the church steeple, above the rooftops - so high it looks like a star "
+                    "that got loose. Mia says it looks like the star over Bethlehem. You agree: some "
+                    "kites are just stars with string."
+                ),
+            },
+            "rest": {
+                "text": (
+                    "You leave Skyhopper in the elm like a bird's neighbour, and the two of you go home "
+                    "to hot cocoa. Some things are better waited for. The wind will calm, the ladder will "
+                    "come, and the kite will not mind the view - it has the best seat on the hill."
+                ),
+            },
+        },
+    },
+]
+
 
 def normalize(text: str) -> str:
     return re.sub(r"[^a-z0-9 ]+", "", str(text or "").lower()).strip()
@@ -377,6 +745,18 @@ class GameState:
     # display name (empty roster = an open room).
     pool: list[dict[str, Any]] = field(default_factory=list)
     served: list[str] = field(default_factory=list)
+
+    # Draw & guess state: the session's words (one per round, drawn in order),
+    # the secret word, who is drawing it (canonical key), the rotation of
+    # drawers for a multi-round session, and how many wrong guesses have come
+    # in for the current word (they unlock hints).
+    words: list[str] = field(default_factory=list)
+    secret: str = ""
+    drawer: str = ""
+    drawers: list[str] = field(default_factory=list)
+    wrong_guesses: int = 0
+    hints_shown: int = 0
+    draw_started_at: float = 0.0
     dial: int = 1
     session_len: int = 0
     question_number: int = 0
@@ -387,6 +767,11 @@ class GameState:
     correct_count: int = 0
     question_started_at: float = 0.0
     previous_answers: list[str] = field(default_factory=list)
+
+    # Story adventure state: the branching story being read aloud (a bundled
+    # passage graph) and the id of the passage the room is currently on.
+    story: dict[str, Any] | None = None
+    passage: str = ""
 
     def player(self, name: str) -> Player:
         key = normalize(name) or "anon"
@@ -529,6 +914,78 @@ class GameRegistry:
             # never be matched (a flip takes two face-down cards), so the game
             # could not finish.
             revealed=[],
+        )
+        self._games[token] = state
+        return state
+
+    def start_draw(
+        self,
+        token: str,
+        roster: dict[str, str] | None = None,
+        roster_names: dict[str, str] | None = None,
+        rounds: int | None = None,
+        word: str | None = None,
+        starter: str | None = None,
+    ) -> GameState:
+        """Start a Draw & Guess session: one drawing per round, the drawer
+        rotating through the roster in order. `starter` draws first; `word`
+        pins the first secret (unit tests). Without a roster the room stays
+        open and the starter draws every round."""
+        total = max(1, min(int(rounds or DRAW_MAX_ROUNDS), DRAW_MAX_ROUNDS))
+        words = [word] if word else []
+        filler = random.sample([w for w in DRAW_WORDS if w not in words], total - len(words))
+        words = (words + filler)[:total]
+        rotation: list[str] = []
+        for key in (roster or {}).values():
+            if key not in rotation:
+                rotation.append(key)
+        starter_key = ""
+        if starter:
+            starter_key = (roster or {}).get(normalize(starter)) or normalize(starter) or "anon"
+            if starter_key in rotation:
+                # Whoever started the game draws first, then the rotation.
+                rotation.remove(starter_key)
+                rotation.insert(0, starter_key)
+        if not rotation:
+            rotation = [starter_key or "anon"]
+        state = GameState(
+            kind="draw",
+            token=token,
+            roster=dict(roster or {}),
+            roster_names=dict(roster_names or {}),
+            words=words,
+            drawers=rotation,
+            secret=words[0],
+            drawer=rotation[0],
+            round=1,
+            session_len=len(words),
+            draw_started_at=time.time(),
+        )
+        if starter:
+            state.session_player(starter_key or "anon", fallback=starter)
+        self._games[token] = state
+        return state
+
+    def start_story(
+        self,
+        token: str,
+        story: dict[str, Any] | None = None,
+        roster: dict[str, str] | None = None,
+        roster_names: dict[str, str] | None = None,
+    ) -> GameState:
+        """Start a choose-your-own-adventure session. `story` pins the adventure
+        (unit tests); without one the room gets a random bundled story. Without
+        a roster the room stays open and anyone who picks joins."""
+        adventure = story or random.choice(STORY_ADVENTURES)
+        passages = adventure.get("passages") or {}
+        start = str(adventure.get("start") or "")
+        state = GameState(
+            kind="story",
+            token=token,
+            story=adventure,
+            passage=start if start in passages else next(iter(passages), ""),
+            roster=dict(roster or {}),
+            roster_names=dict(roster_names or {}),
         )
         self._games[token] = state
         return state
@@ -748,6 +1205,244 @@ def apply_memory_flip(state: GameState, who: str, words: list[str]) -> dict[str,
         "stars": player.stars,
         "message": f"Not a pair: {flipped_words[0]} and {flipped_words[1]} flip back.",
     }
+
+
+def draw_mask(secret: str, hints_shown: int = 0) -> str:
+    """The secret as the room sees it: every letter hidden, the last ones
+    revealed as hints unlock. Spaces stay, so a two-word secret keeps its
+    shape ("tr______ chest")."""
+    letters = [i for i, ch in enumerate(secret) if ch != " "]
+    revealed = set(letters[-hints_shown:]) if hints_shown else set()
+    return "".join(ch if ch == " " or i in revealed else "_" for i, ch in enumerate(secret))
+
+
+def draw_prompt(state: GameState) -> str:
+    """What the room sees when a round starts. Never the secret itself."""
+    drawer = state.roster_names.get(state.drawer) or state.drawer
+    letters = sum(1 for ch in state.secret if ch != " ")
+    return "\n".join(
+        [
+            f"🎨 Draw & Guess - round {state.round} of {state.session_len}",
+            f"{drawer} is drawing. Paper and pencil, go!",
+            f"Word: {draw_mask(state.secret, state.hints_shown)} ({letters} letters)",
+            f"Type your guess in chat - {DRAW_ROUND_SECONDS} seconds a round.",
+        ]
+    )
+
+
+def _advance_draw(state: GameState) -> dict[str, Any]:
+    """Close the finished round and set up the next one: the next drawer in
+    the rotation draws the next word. The last round ends the session."""
+    if state.round >= state.session_len:
+        state.over = True
+        return {"finished": True, "leaderboard": [(p.name, p.stars) for p in state.leaderboard]}
+    state.round += 1
+    if state.drawers:
+        try:
+            current = state.drawers.index(state.drawer)
+        except ValueError:
+            current = -1
+        state.drawer = state.drawers[(current + 1) % len(state.drawers)]
+    if state.round - 1 < len(state.words):
+        state.secret = state.words[state.round - 1]
+    state.wrong_guesses = 0
+    state.hints_shown = 0
+    state.draw_started_at = time.time()
+    return {
+        "finished": False,
+        "drawer": state.drawer,
+        "round": state.round,
+        "leaderboard": [(p.name, p.stars) for p in state.leaderboard],
+    }
+
+
+def apply_draw_guess(state: GameState, who: str, guess: str) -> dict[str, Any]:
+    """Score one typed guess. The artist never guesses their own word; a
+    correct guess scores the guesser and the artist and moves to the next
+    round; wrong guesses unlock a letter of the word every DRAW_HINT_EVERY
+    tries; a round left open past DRAW_ROUND_SECONDS closes on the clock with
+    the word revealed."""
+    board = [(p.name, p.stars) for p in state.leaderboard]
+    if state.over:
+        return {
+            "ignored": True,
+            "correct": False,
+            "player": None,
+            "stars": None,
+            "round_complete": None,
+            "leaderboard": board,
+        }
+    key = state.canonical(who)
+    if key is None:
+        # Not in the roster that started this session: ignore silently.
+        return {
+            "ignored": True,
+            "correct": False,
+            "player": None,
+            "stars": None,
+            "round_complete": None,
+            "leaderboard": board,
+        }
+    drawer_key = state.drawer
+    drawer_name = state.roster_names.get(drawer_key) or drawer_key
+    if key == drawer_key:
+        # The artist is drawing, not guessing.
+        player = state.session_player(key, fallback=who)
+        return {
+            "ignored": True,
+            "artist": True,
+            "correct": False,
+            "player": player.name,
+            "stars": player.stars,
+            "round_complete": None,
+            "leaderboard": board,
+        }
+    player = state.session_player(key, fallback=who)
+    secret = state.secret  # read before the round advances and replaces it
+    if is_correct(guess, [secret]):
+        player.correct += 1
+        player.stars += 1
+        # The artist earns a star too: their drawing got it guessed.
+        state.session_player(drawer_key, fallback=drawer_key).stars += 1
+        advanced = _advance_draw(state)
+        return {
+            "correct": True,
+            "player": player.name,
+            "stars": player.stars,
+            "secret": secret,
+            "drawer": drawer_name,
+            "drawer_key": drawer_key,
+            "round_complete": "correct",
+            **advanced,
+        }
+    player.attempts += 1
+    state.wrong_guesses += 1
+    hint = False
+    letters = sum(1 for ch in secret if ch != " ")
+    if state.wrong_guesses % DRAW_HINT_EVERY == 0 and state.hints_shown < letters:
+        state.hints_shown += 1
+        hint = True
+    complete: str | None = None
+    if state.draw_started_at and time.time() - state.draw_started_at > DRAW_ROUND_SECONDS:
+        complete = "timeout"
+    result: dict[str, Any] = {
+        "correct": False,
+        "player": player.name,
+        "stars": player.stars,
+        "secret": secret,
+        "drawer": drawer_name,
+        "drawer_key": drawer_key,
+        "hint": hint,
+        "mask": draw_mask(secret, state.hints_shown),
+        "round_complete": complete,
+        "leaderboard": [(p.name, p.stars) for p in state.leaderboard],
+    }
+    if complete == "timeout":
+        result.update(_advance_draw(state))
+    return result
+
+
+# Words a reply may wrap around its real choice: "choice 2", "go with the
+# lantern", "I pick number two". Stripped before the number or the choice's own
+# words are read, so the polite wrapper never decides the story.
+_STORY_ORDER_WORDS = frozenset({
+    "choice", "choices", "option", "options", "number", "pick", "choose", "go", "with",
+    "please", "let", "me", "my", "i", "want", "would", "like", "take",
+})
+
+_DIGIT_WORDS = {
+    "one": 1, "two": 2, "three": 3, "four": 4, "five": 5,
+    "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,
+}
+
+
+def _story_choice_index(choices: list[dict[str, Any]], text: str) -> int | None:
+    """Which choice a reply means: a number ("2", "choice two") or the words of
+    the choice itself. Returns a 0-based index, or None when the reply picks
+    nothing. A number wins; a worded reply must have every word it said appear
+    in one choice (a single distinctive word takes the first choice holding
+    it), so "follow the stream" moves the story and "banana" does not."""
+    words = [w for w in normalize(text).split() if w not in _FILLER_WORDS and w not in _STORY_ORDER_WORDS]
+    if not words:
+        return None
+    lead = words[0]
+    number = int(lead) if lead.isdigit() else _DIGIT_WORDS.get(lead, 0)
+    if number:
+        return number - 1 if 1 <= number <= len(choices) else None
+    given = [w[:-1] if len(w) > 3 and w.endswith("s") else w for w in words]
+    if not given:
+        return None
+    for i, choice in enumerate(choices):
+        wanted = _answer_words(str(choice.get("text", "")))
+        if len(given) == 1:
+            if any(_same_word(given[0], w) for w in wanted):
+                return i
+        elif all(any(_same_word(g, w) for w in wanted) for g in given):
+            return i
+    return None
+
+
+def story_prompt(state: GameState) -> str:
+    """What the room sees: the current passage and its numbered choices. An
+    ending passage renders as its final text alone."""
+    story = state.story or {}
+    passages = story.get("passages") or {}
+    passage = passages.get(state.passage) or {}
+    lines = [f"📖 Story adventure - {story.get('title') or 'the story'}", str(passage.get("text") or "")]
+    choices = list(passage.get("choices") or [])
+    if choices:
+        lines.append("")
+        lines.append("What happens next?")
+        lines.extend(f"{i + 1}. {choice.get('text')}" for i, choice in enumerate(choices))
+        lines.append("")
+        lines.append("Reply with a number to choose - anyone in the room can pick.")
+    return "\n".join(lines)
+
+
+def apply_story_choice(state: GameState, who: str, choice: str) -> dict[str, Any]:
+    """Move the story one passage on the strength of one reply.
+
+    A reply is a choice when it is a number ("2", "choice two") or the words of
+    one of the passage's choices. A valid choice scores the chooser a star and
+    moves the whole room on; the passage with no choices left is the ending.
+    Anything else is quietly ignored, exactly like a wrong trivia answer: the
+    story waits and the chat stays clean."""
+    board = [(p.name, p.stars) for p in state.leaderboard]
+    if state.over or not state.story:
+        return {"ignored": True, "valid": False, "player": None, "stars": None, "leaderboard": board}
+    key = state.canonical(who)
+    if key is None:
+        # Not in the roster that started this story: ignore silently.
+        return {"ignored": True, "valid": False, "player": None, "stars": None, "leaderboard": board}
+    story: dict[str, Any] = state.story
+    passages: dict[str, Any] = story.get("passages") or {}
+    passage = passages.get(state.passage) or {}
+    choices = list(passage.get("choices") or [])
+    index = _story_choice_index(choices, choice)
+    player = state.session_player(key, fallback=who)
+    if index is None:
+        return {"ignored": False, "valid": False, "player": player.name, "stars": player.stars, "leaderboard": board}
+    goto = str(choices[index].get("goto") or "")
+    next_passage = passages.get(goto)
+    if next_passage is None:
+        # A broken graph never strands the room: treat it as no choice.
+        return {"ignored": False, "valid": False, "player": player.name, "stars": player.stars, "leaderboard": board}
+    state.passage = goto
+    player.stars += 1
+    player.correct += 1
+    result: dict[str, Any] = {
+        "valid": True,
+        "ending": False,
+        "player": player.name,
+        "stars": player.stars,
+        "passage": str(next_passage.get("text") or ""),
+        "title": str(story.get("title") or "the story"),
+        "leaderboard": [(p.name, p.stars) for p in state.leaderboard],
+    }
+    if not next_passage.get("choices"):
+        state.over = True
+        result["ending"] = True
+    return result
 
 
 def game_card(state: GameState, headline: str, detail: str | None = None) -> dict[str, Any]:

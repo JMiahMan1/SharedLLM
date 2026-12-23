@@ -453,6 +453,151 @@ async def git_fetch(req: GitFetchRequest, x_internal_secret: str | None = Header
     }
 
 
+class GitWaypointCreateRequest(WorkspaceRef):
+    name: str = ""
+    reason: str = ""
+
+
+class GitWaypointRollbackRequest(WorkspaceRef):
+    waypoint_ref: str = ""
+    name: str = ""
+
+
+def _sanitize_waypoint_name(name: str) -> str:
+    cleaned = "".join(ch if (ch.isalnum() or ch in "-_.") else "-" for ch in (name or "").strip())
+    cleaned = cleaned.strip("-._")
+    return cleaned[:80] or "waypoint"
+
+
+@git_router.post("/git/waypoint/create")
+async def git_waypoint_create(req: GitWaypointCreateRequest, x_internal_secret: str | None = Header(default=None)):
+    _require_internal_secret(x_internal_secret)
+    workspace = await asyncio.to_thread(_resolve_workspace, req, check_recovery=True)
+    _require_workspace_capability(workspace, "git_write")
+    workspace_path = Path(workspace["resolved_path"])
+    ws_id = workspace["id"]
+    if not _git_repo_present(workspace_path):
+        raise HTTPException(status_code=400, detail="Workspace is not a git repository")
+
+    head = await run_git(ws_id, workspace_path, ["git", "rev-parse", "HEAD"])
+    if head["returncode"] != 0:
+        raise HTTPException(status_code=400, detail=head["stderr"].strip() or "Unable to resolve HEAD")
+    head_sha = head["stdout"].strip()
+
+    status = await run_git(ws_id, workspace_path, ["git", "status", "--porcelain"])
+    if status["returncode"] != 0:
+        raise HTTPException(status_code=400, detail=status["stderr"].strip() or "Unable to read git status")
+    dirty = bool(status["stdout"].strip())
+
+    name = _sanitize_waypoint_name(req.name or f"wp-{datetime.datetime.now(datetime.UTC).strftime('%Y%m%d%H%M%S')}")
+    ref = f"refs/raven/waypoints/{name}"
+    # Capture the full working tree (including untracked files) as a stash
+    # object without disturbing the working state. `git stash create` makes a
+    # commit object but does not touch the worktree; we only need to stage
+    # everything so untracked files are included, then restore the index.
+    stash_sha = None
+    if dirty:
+        add = await run_git(ws_id, workspace_path, ["git", "add", "-A"])
+        if add["returncode"] != 0:
+            raise HTTPException(status_code=400, detail=add["stderr"].strip() or "Unable to stage workspace for waypoint")
+        stash = await run_git(ws_id, workspace_path, ["git", "stash", "create"])
+        if stash["returncode"] != 0:
+            await run_git(ws_id, workspace_path, ["git", "reset", "HEAD"])
+            raise HTTPException(status_code=400, detail=stash["stderr"].strip() or "Unable to create waypoint snapshot")
+        stash_sha = stash["stdout"].strip() or None
+        # Restore index to HEAD; keep working tree unchanged.
+        await run_git(ws_id, workspace_path, ["git", "reset", "HEAD"])
+
+    # Record a stable ref pointing at HEAD (the rollback base). The stash object
+    # (when present) carries the dirty working tree state.
+    update = await run_git(ws_id, workspace_path, ["git", "update-ref", ref, head_sha])
+    if update["returncode"] != 0:
+        raise HTTPException(status_code=400, detail=update["stderr"].strip() or "Unable to record waypoint ref")
+    if stash_sha:
+        stash_ref = ref + ".stash"
+        upd_stash = await run_git(ws_id, workspace_path, ["git", "update-ref", stash_ref, stash_sha])
+        if upd_stash["returncode"] != 0:
+            raise HTTPException(status_code=400, detail=upd_stash["stderr"].strip() or "Unable to record waypoint stash ref")
+
+    return {
+        "status": "SUCCESS",
+        "workspace": workspace,
+        "waypoint": {
+            "name": name,
+            "ref": ref,
+            "head_sha": head_sha,
+            "stash_sha": stash_sha,
+            "dirty": dirty,
+            "reason": req.reason,
+        },
+    }
+
+
+@git_router.post("/git/waypoint/rollback")
+async def git_waypoint_rollback(req: GitWaypointRollbackRequest, x_internal_secret: str | None = Header(default=None)):
+    _require_internal_secret(x_internal_secret)
+    workspace = await asyncio.to_thread(_resolve_workspace, req, check_recovery=True)
+    _require_workspace_capability(workspace, "git_write")
+    workspace_path = Path(workspace["resolved_path"])
+    ws_id = workspace["id"]
+    if not _git_repo_present(workspace_path):
+        raise HTTPException(status_code=400, detail="Workspace is not a git repository")
+
+    name = _sanitize_waypoint_name(req.name or "")
+    ref = (req.waypoint_ref or "").strip()
+    if not ref and name and name != "waypoint":
+        ref = f"refs/raven/waypoints/{name}"
+    if not ref:
+        raise HTTPException(status_code=400, detail="waypoint_ref or name is required")
+    if (
+        not ref.startswith("refs/raven/waypoints/")
+        or ".." in ref
+        or any(ch.isspace() for ch in ref)
+        or ref.startswith("-")
+    ):
+        raise HTTPException(status_code=400, detail="waypoint_ref must be under refs/raven/waypoints/")
+
+    # Resolve the waypoint base SHA.
+    head = await run_git(ws_id, workspace_path, ["git", "rev-parse", "--verify", ref])
+    if head["returncode"] != 0:
+        raise HTTPException(status_code=404, detail=head["stderr"].strip() or f"Waypoint not found: {ref}")
+    head_sha = head["stdout"].strip()
+
+    reset = await run_git(ws_id, workspace_path, ["git", "reset", "--hard", head_sha])
+    if reset["returncode"] != 0:
+        raise HTTPException(status_code=400, detail=reset["stderr"].strip() or "Unable to reset workspace to waypoint")
+
+    clean = await run_git(ws_id, workspace_path, ["git", "clean", "-fd"])
+    if clean["returncode"] != 0:
+        raise HTTPException(status_code=400, detail=clean["stderr"].strip() or "Unable to clean workspace after rollback")
+
+    # If a stash snapshot was recorded for this waypoint, reapply it.
+    stash_ref = ref + ".stash"
+    stash_lookup = await run_git(ws_id, workspace_path, ["git", "rev-parse", "--verify", stash_ref])
+    stash_sha = stash_lookup["stdout"].strip() if stash_lookup["returncode"] == 0 else ""
+    restored_dirty = False
+    if stash_sha:
+        apply = await run_git(ws_id, workspace_path, ["git", "stash", "apply", "--index", stash_sha])
+        restored_dirty = apply["returncode"] == 0
+        if apply["returncode"] != 0:
+            # Fallback without --index
+            fallback = await run_git(ws_id, workspace_path, ["git", "stash", "apply", stash_sha])
+            restored_dirty = fallback["returncode"] == 0
+
+    return {
+        "status": "SUCCESS",
+        "workspace": workspace,
+        "rolled_back_to": {
+            "ref": ref,
+            "head_sha": head_sha,
+            "stash_sha": stash_sha or None,
+            "restored_dirty": restored_dirty,
+        },
+        "stdout": reset["stdout"],
+        "stderr": reset["stderr"],
+    }
+
+
 @git_router.post("/git/pull")
 async def git_pull(req: GitPullRequest, background_tasks: BackgroundTasks, x_internal_secret: str | None = Header(default=None)):
     _require_internal_secret(x_internal_secret)

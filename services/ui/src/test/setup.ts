@@ -446,6 +446,27 @@ export const server = setupServer(
   http.get('/api/telemetry/notifications', () =>
     HttpResponse.json({ status: 'SUCCESS', notifications: telemetryNotifications })
   ),
+  // Family hub dashboard widgets.
+  http.get('/api/geo/stars', () =>
+    HttpResponse.json({ user_id: 'default', stars: 4, grants: [] })
+  ),
+  http.get('/api/geo/awards', () =>
+    HttpResponse.json({ user_id: 'default', stars: 4, awards: [] })
+  ),
+  http.get('/api/geo/allowances', () =>
+    HttpResponse.json({ rules: [], today: '2026-05-06' })
+  ),
+  http.get('/api/integrations/skylight/chores', () =>
+    HttpResponse.json({ status: 'SUCCESS', chores: [] })
+  ),
+  http.get('/api/bible/daily', () =>
+    HttpResponse.json({
+      day: '2026-05-06',
+      verse_of_day: { reference: 'Psalm 23:1', text: 'The LORD is my shepherd; I shall not want.' },
+      devotional: { entry: null },
+      sources: [],
+    })
+  ),
   http.get('/api/geo/achievements', () =>
     HttpResponse.json({
       user_id: 'default',
@@ -1061,6 +1082,7 @@ export const server = setupServer(
 
   // Media groups / light groups / light patterns
   http.get('/api/homehub/light_groups', () => HttpResponse.json({ groups: [], lights: [], areas: [] })),
+  http.get('/api/homehub/breaker_groups', () => HttpResponse.json({ breaker_groups: [] })),
   http.get('/api/groups/patterns', () => HttpResponse.json({ patterns: [] })),
   http.post('/api/groups/patterns', () => HttpResponse.json({ status: 'SUCCESS', message: 'Pattern created' })),
   http.delete('/api/groups/patterns/:name', () => HttpResponse.json({ status: 'SUCCESS', message: 'Pattern deleted' })),

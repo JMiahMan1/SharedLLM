@@ -5,7 +5,7 @@ import type { CollectorHealth } from '../lib/collectorHealth';
 import type { ProfileStats, SharingState, ShareArea } from '../lib/profileStats';
 import type { AdminPersonStats } from '../lib/adminPeople';
 import type {
-  InternetOutage, NetworkDevice, NetworkDeviceFields, NetworkStatus, NetworkUsage, RouterLogLine,
+  InternetOutage, NetworkDevice, NetworkDeviceFields, NetworkStatus, NetworkUsage, OpenWrtPreviewResult, RouterLogLine,
 } from '../lib/network';
 import type { CameraInfo, CameraRecordings } from '../lib/cameras';
 import type { WindowsInstallerInfo, AppAction, AppPolicy, AppRating, AdminGuardianMetric, GuardianApps, GuardianInsights, GuardianLocks, HubDevice, HubVoiceSettings, NotifyLevel, TtsVoices, VoiceAdminOverview, VoiceCalibration, WhisperModeSettings } from '../types/api';
@@ -42,6 +42,10 @@ import type {
   BelovedStudySourcesUpdate,
   BelovedTodayStudy,
   CalibreBooksResponse,
+  BelovedMilestone,
+  BelovedMilestonesResponse,
+  BelovedMilestoneCreate,
+  BelovedMilestoneUpdate,
 } from '../lib/beloved/studies';
 import type {
   BelovedActivityEntry,
@@ -105,6 +109,7 @@ import type {
   HealthStatus,
   ServiceInfo,
   LogEntry,
+  HealthOverview,
   Workspace,
   WorkspaceListResponse,
   UserProfileRaw,
@@ -153,6 +158,7 @@ import type {
   ArcadeCollection,
   FamilyGamesResponse,
   FamilyGameNightsResponse,
+  FamilyHouseholdMeetingsResponse,
   FamilyGameState,
   TimerRecord,
   TimerDevicesResponse,
@@ -307,8 +313,10 @@ import type {
   HealthCyclePeriod,
   HealthCycleLog,
   StarsResponse,
+  AwardsResponse,
   StarGrant,
   AdminStarGrantResponse,
+  AllowancesResponse,
   TelemetryNotification,
   TelemetryReport,
   TelemetryReportPeriod,
@@ -411,6 +419,11 @@ export type {
   PairDeviceRequest,
   DiscoveredDevice,
   LogEntry,
+  ReadinessBoard,
+  FailedAnnouncement,
+  ParkedTimer,
+  BreakerSnapshot,
+  HealthOverview,
   RavenMission,
   RavenConfig,
   SearchResult,
@@ -1422,6 +1435,13 @@ export const api = {
     });
     return resp.data;
   },
+
+  /** Set another user's persona (parent managing child). */
+  async putPersona(username: string, persona: string): Promise<UserProfile> {
+    const resp = await apiClient.put(`/api/users/${username}/persona`, { persona });
+    return normalizeUser(resp.data);
+  },
+
   // Admin > Network: the router monitor (docs/NETWORK.md).
   async getNetworkStatus(): Promise<NetworkStatus> {
     return (await apiClient.get('/api/network/status')).data;
@@ -1451,6 +1471,14 @@ export const api = {
   },
   async forgetNetworkDevice(mac: string): Promise<{ status: string }> {
     return (await apiClient.delete(`/api/network/devices/${encodeURIComponent(mac)}`)).data;
+  },
+  /** Admin > Network: dry-run a proposed OpenWrt config (diff + safety guard; nothing is applied). */
+  async previewOpenWrtChanges(body: {
+    router?: string;
+    current?: Record<string, string>;
+    proposed: Record<string, string>;
+  }): Promise<OpenWrtPreviewResult> {
+    return (await apiClient.post('/api/network/openwrt/preview', body)).data;
   },
   async getUserTheme(): Promise<{ theme_id: string; packs: unknown[] }> {
     // Runs before/independently of auth, so a 401 must not log the user out.
@@ -2387,6 +2415,15 @@ export const api = {
     // Always a list: the header and dashboard call .filter on it, and an
     // error body ({detail: ...}) used to take the whole app down.
     return Array.isArray(resp.data) ? resp.data : [];
+  },
+
+  async getHealthOverview(): Promise<HealthOverview> {
+    // Admin only: the combined audit/health view (readiness board, failed
+    // announcements, parked timers, breaker states, recent audit events).
+    // Every section degrades to an `errors` entry server-side, so a partial
+    // answer is normal and worth showing rather than retrying.
+    const resp = await apiClient.get('/api/admin/health-overview');
+    return resp.data as HealthOverview;
   },
 
   getLogWebSocketUrl(): string {
@@ -4242,6 +4279,20 @@ export const api = {
     return resp.data;
   },
 
+  async getAllowances(userId?: string): Promise<AllowancesResponse> {
+    const query = new URLSearchParams();
+    withUserParam(query, userId);
+    const resp = await apiClient.get(`/api/geo/allowances?${query.toString()}`);
+    return resp.data;
+  },
+
+  async getAwards(userId?: string): Promise<AwardsResponse> {
+    const query = new URLSearchParams();
+    withUserParam(query, userId);
+    const resp = await apiClient.get(`/api/geo/awards?${query.toString()}`);
+    return resp.data;
+  },
+
   async grantStars(payload: {
     user_id: string;
     stars: number;
@@ -4588,11 +4639,14 @@ export const api = {
     return resp.data;
   },
 
-  /** Events in `range` (ISO dates, end exclusive; the server caps it at 120 days), or the next week. */
-  async getCalendarEvents(calendar_name?: string, integration?: string, range?: { start: string; end: string }): Promise<ExecutionResponse> {
+  /** Events in `range` (ISO dates, end exclusive; the server caps it at 120 days), or the next week.
+   *  `scope: 'shared'` (Daily Brief / dashboard widget) excludes all private
+   *  calendars server-side; unset or 'personal' includes the caller's own. */
+  async getCalendarEvents(calendar_name?: string, integration?: string, range?: { start: string; end: string }, scope?: 'shared' | 'personal'): Promise<ExecutionResponse> {
     const params: Record<string, string> = {};
     if (calendar_name) params.calendar_name = calendar_name;
     if (integration) params.integration = integration;
+    if (scope) params.scope = scope;
     if (range) {
       params.start = range.start;
       params.end = range.end;
@@ -4621,7 +4675,22 @@ export const api = {
     return resp.data;
   },
 
-  async updateCalendarSettings(payload: { default?: string; disabled?: string[]; priority?: Record<string, number>; ical_urls?: string[]; people?: CalendarPerson[]; reminder_minutes?: number; timezone?: string }): Promise<ExecutionResponse> {
+  async updateCalendarSettings(payload: {
+    default?: string;
+    disabled?: string[];
+    priority?: Record<string, number>;
+    /** When collapsing cross-source duplicates, the highest-priority source wins. */
+    priority_wins?: boolean;
+    ical_urls?: string[];
+    /** Per-feed visibility: feed URL -> shown in the household agenda. */
+    ical_feed_visibility?: Record<string, boolean>;
+    people?: CalendarPerson[];
+    /** Owner-only private CalDAV connectors; passwords are encrypted at rest
+     *  and never returned (entries carry `has_password` instead). */
+    private_calendars?: Array<{ kind: string; base_url: string; username: string; password?: string; read_only?: boolean; label?: string; has_password?: boolean }>;
+    reminder_minutes?: number;
+    timezone?: string;
+  }): Promise<ExecutionResponse> {
     const resp = await apiClient.put('/api/calendar/settings', payload);
     return resp.data;
   },
@@ -5021,13 +5090,19 @@ export const api = {
     return resp.data;
   },
 
-  /** Start a family game in a room: trivia, memory, or the Bible quiz. */
-  async startTalkGame(token: string, kind: 'trivia' | 'memory' | 'bible'): Promise<ExecutionResponse> {
+  /** Start a family game in a room: trivia, memory, the Bible quiz, or Draw & Guess. */
+  async startTalkGame(token: string, kind: 'trivia' | 'memory' | 'bible' | 'draw'): Promise<ExecutionResponse> {
     const resp = await apiClient.post('/api/communication/talk/game', {
       token,
       game_command: 'start',
       game_kind: kind,
     });
+    return resp.data;
+  },
+
+  /** Privately fetch the current Draw & Guess secret word for the active artist. */
+  async peekTalkDrawWord(token: string): Promise<ExecutionResponse> {
+    const resp = await apiClient.post('/api/communication/talk/game', { token, game_command: 'peek' });
     return resp.data;
   },
 
@@ -5609,6 +5684,29 @@ export const api = {
     return resp.data;
   },
 
+  /** Get the couple's anniversary/special-day milestones (server-side timeline). */
+  async getBelovedMilestones(token: string): Promise<BelovedMilestonesResponse> {
+    const resp = await apiClient.get(`/api/private-chat/chats/${encodeURIComponent(token)}/beloved/milestones`);
+    return resp.data;
+  },
+
+  /** Add a new anniversary/special-day milestone. */
+  async addBelovedMilestone(token: string, body: BelovedMilestoneCreate): Promise<BelovedMilestone> {
+    const resp = await apiClient.post(`/api/private-chat/chats/${encodeURIComponent(token)}/beloved/milestones`, body);
+    return resp.data;
+  },
+
+  /** Update a milestone. */
+  async updateBelovedMilestone(token: string, id: string, body: BelovedMilestoneUpdate): Promise<BelovedMilestone> {
+    const resp = await apiClient.put(`/api/private-chat/chats/${encodeURIComponent(token)}/beloved/milestones/${encodeURIComponent(id)}`, body);
+    return resp.data;
+  },
+
+  /** Delete a milestone. */
+  async deleteBelovedMilestone(token: string, id: string): Promise<void> {
+    await apiClient.delete(`/api/private-chat/chats/${encodeURIComponent(token)}/beloved/milestones/${encodeURIComponent(id)}`);
+  },
+
   /** A chat attachment's bytes (or its thumbnail), fetched as the caller. */
   async getTalkFileBlob(params: { path?: string; file_id?: string | number; preview?: boolean; size?: number }): Promise<Blob> {
     const query = new URLSearchParams();
@@ -5698,6 +5796,10 @@ export const api = {
     repeat_weekly_on?: string;
     invitees?: string[];
     room_code?: string;
+    /** "quiz" schedules a trivia night played in teams; naming teams implies it too. */
+    mode?: string;
+    /** The quiz-night teams, plain names or a name -> member usernames map. */
+    teams?: string[] | Record<string, string[]>;
   }): Promise<ExecutionResponse> {
     const resp = await apiClient.post('/api/family/game-nights', body);
     return resp.data;
@@ -5710,6 +5812,49 @@ export const api = {
 
   async cancelFamilyGameNight(nightId: string): Promise<ExecutionResponse> {
     const resp = await apiClient.post(`/api/family/game-nights/${encodeURIComponent(nightId)}/cancel`, {});
+    return resp.data;
+  },
+
+  /** The household's upcoming household meetings (create/list/RSVP/cancel). */
+  async getFamilyHouseholdMeetings(): Promise<FamilyHouseholdMeetingsResponse> {
+    const resp = await apiClient.post('/api/family/household-meetings/list', {});
+    return resp.data;
+  },
+
+  async createFamilyHouseholdMeeting(body: {
+    title?: string;
+    agenda?: string;
+    start_time?: string;
+    duration_minutes?: number;
+    repeat_weekly_on?: string;
+    invitees?: string[];
+    notes?: string;
+    decision?: string;
+    conversation_token?: string;
+  }): Promise<ExecutionResponse> {
+    const resp = await apiClient.post('/api/family/household-meetings', body);
+    return resp.data;
+  },
+
+  async rsvpFamilyHouseholdMeeting(meetingId: string, response: 'join' | 'decline'): Promise<ExecutionResponse> {
+    const resp = await apiClient.post(`/api/family/household-meetings/${encodeURIComponent(meetingId)}/rsvp`, { response });
+    return resp.data;
+  },
+
+  async cancelFamilyHouseholdMeeting(meetingId: string): Promise<ExecutionResponse> {
+    const resp = await apiClient.post(`/api/family/household-meetings/${encodeURIComponent(meetingId)}/cancel`, {});
+    return resp.data;
+  },
+
+  /** Adds a quiz night's team points as the signed-in player (negative corrects). */
+  async scoreFamilyGameNightTeam(nightId: string, team: string, points: number): Promise<ExecutionResponse> {
+    const resp = await apiClient.post(`/api/family/game-nights/${encodeURIComponent(nightId)}/score`, { team, points });
+    return resp.data;
+  },
+
+  /** The night's leaderboard card (a quiz night's team standings). */
+  async getFamilyGameNightLeaderboard(nightId: string): Promise<ExecutionResponse> {
+    const resp = await apiClient.post(`/api/family/game-nights/${encodeURIComponent(nightId)}/leaderboard`, {});
     return resp.data;
   },
 
@@ -6931,6 +7076,12 @@ export const api = {
   /** A notice's callback or reply button, answered as this person (gateway `POST /api/push/action`). */
   async pushAction(callback: string, params: Record<string, unknown>, reply?: string): Promise<{ status?: string; message?: string }> {
     const resp = await apiClient.post('/api/push/action', reply === undefined ? { callback, params } : { callback, params, reply });
+    return resp.data;
+  },
+
+  /** Parent-only alerts surface (SOS, screen-time requests, unlock requests, etc.). */
+  async getParentAlerts(limit = 50): Promise<{ status: string; alerts: Array<TelemetryNotification & { category?: string }> }> {
+    const resp = await apiClient.get('/api/parent/alerts', { params: { limit } });
     return resp.data;
   },
 

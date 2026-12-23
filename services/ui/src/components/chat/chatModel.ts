@@ -101,8 +101,20 @@ export function gameRunning(messages: TalkMessage[]): boolean {
   for (let i = ordered.length - 1; i >= 0; i--) {
     const text = ordered[i]?.message || '';
     if (text.includes('Game over') || text.includes('All pairs found')) return false;
-    if (text.includes('🧠 Trivia') || text.includes('🃏 Memory: find the pairs')) return true;
+    if (text.includes('🧠 Trivia') || text.includes('🃏 Memory: find the pairs') || text.includes('🎨 Draw & Guess')) return true;
     if (decodeEnvelope(text).envelope?.kind === 'game') return true;
+  }
+  return false;
+}
+
+/** Whether the active game in the room is specifically Draw & Guess. */
+export function drawGameRunning(messages: TalkMessage[]): boolean {
+  const ordered = sortMessages(messages);
+  for (let i = ordered.length - 1; i >= 0; i--) {
+    const text = ordered[i]?.message || '';
+    if (text.includes('Game over') || text.includes('All pairs found')) return false;
+    if (text.includes('🎨 Draw & Guess')) return true;
+    if (text.includes('🧠 Trivia') || text.includes('🃏 Memory: find the pairs')) return false;
   }
   return false;
 }

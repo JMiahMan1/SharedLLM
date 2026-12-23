@@ -115,6 +115,13 @@ describe('finding your way around Beloved', () => {
     expect(screen.getByTestId('beloved-tab-notes').getAttribute('aria-current')).toBe('page');
   });
 
+  it('opened on top of the chat, its Chat tab goes back to the chat underneath', () => {
+    const { onClose } = open();
+    fireEvent.click(screen.getByTestId('beloved-tab-chat'));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('beloved-justus')).toBeNull();
+  });
+
   it('moves an already open page to the section a second notice names', async () => {
     const { rerender } = render(
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -152,10 +159,11 @@ describe('finding your way around Beloved', () => {
     expect(screen.getByTestId('beloved-tab-notes').getAttribute('aria-current')).toBe('page');
   });
 
-  it('has a way back to the chat that says what it does', () => {
+  it('has a back button that says what it does', () => {
     const { onClose } = open();
     const back = screen.getByTestId('beloved-back');
-    expect(back.getAttribute('aria-label')).toBe('Back to Private Chat');
+    expect(back.getAttribute('aria-label')).toBe('Back');
+    expect(back.textContent).toContain('Back');
     fireEvent.click(back);
     expect(onClose).toHaveBeenCalled();
   });

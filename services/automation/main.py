@@ -15,6 +15,7 @@ from services.common.secrets import secret_matches
 from services.config import (
     EXECUTION_SVC_URL,
     GEO_SVC_URL,
+    HEALTH_SVC_URL,
     IDENTITY_SVC_URL,
     INTERNAL_SECRET,
     RAG_SVC_URL,
@@ -56,6 +57,7 @@ DISPATCH_TARGETS: dict[str, str] = {
     "identity": (IDENTITY_SVC_URL or "").rstrip("/"),
     "geo": (GEO_SVC_URL or "").rstrip("/"),
     "rag": (RAG_SVC_URL or "").rstrip("/"),
+    "health": (HEALTH_SVC_URL or "").rstrip("/"),
 }
 DISPATCH_TARGETS = {k: v for k, v in DISPATCH_TARGETS.items() if v}
 
@@ -280,6 +282,9 @@ async def _handle_failure(
     log.warning(f"Timer {t.get('id')} dispatch failed ({error}); retry {attempts}/{max_attempts} in {delay}s")
 
 
+_sync_tasks: set[asyncio.Task] = set()
+
+
 async def _advance_recurring(rc, key: str, t: dict, fired_at: datetime) -> None:
     """Push a fired recurring timer's expiry past ``fired_at`` so it refires
     at its interval instead of matching due on every poll (~1 Hz forever)."""
@@ -290,6 +295,29 @@ async def _advance_recurring(rc, key: str, t: dict, fired_at: datetime) -> None:
         t["expires_at"] = nxt.isoformat()
         await rc.set(key, json.dumps(t))
         log.info(f"Recurring timer {t.get('id')} rescheduled for {t['expires_at']}")
+
+        # Send timer_sync so devices update their local schedule for the next occurrence
+        # This is best-effort: a failure here must never break or delay firing.
+        # Run as a background task to never delay the ring.
+        timer_type = str(t.get("type") or "timer").lower()
+        if timer_type in ("timer", "alarm", "reminder"):
+            async def _bg_sync():
+                try:
+                    client = _get_client(timeout=5.0)
+                    occurrence = nxt.isoformat()
+                    resp = await client.post(
+                        f"{EXECUTION_SVC}/execute/timer/sync",
+                        json={"timer": t, "occurrence": occurrence},
+                        headers={"X-Internal-Secret": INTERNAL_SECRET},
+                    )
+                    if resp.status >= 400:
+                        log.warning(f"Timer sync failed for {t.get('id')} (status {resp.status}): {await resp.text()}")
+                except Exception as sync_err:
+                    log.warning(f"Timer sync call failed for {t.get('id')}: {sync_err}")
+            # The event loop holds only a weak reference to a task: keep one until it is done.
+            task = asyncio.create_task(_bg_sync())
+            _sync_tasks.add(task)
+            task.add_done_callback(_sync_tasks.discard)
     except Exception as e:
         log.error(f"Failed to advance recurring timer {t.get('id')}: {e}")
 

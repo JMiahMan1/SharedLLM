@@ -230,3 +230,104 @@ def test_a_user_cannot_set_up_another_users_account(client, session: Session):
         json={"service": "home_assistant", "password": "x"},
     )
     assert resp.status_code == 403
+
+
+# -- Music Assistant: the hub's admin connection makes the account and mints its
+# -- token, so the exchange needs no password and never lands on the household
+# -- default login.
+
+
+def _fake_ma_provision(monkeypatch, calls: list, result: dict | Exception):
+    def fake_provision(username, display_name=None):
+        calls.append((username, display_name))
+        if isinstance(result, Exception):
+            raise result
+        return result
+
+    monkeypatch.setattr(main.music_assistant, "provision_account", fake_provision)
+
+
+def test_music_assistant_exchange_stores_own_token(client, monkeypatch, session: Session):
+    session.add(User(username="mom"))
+    session.commit()
+
+    provision_calls: list = []
+    sync_calls: list = []
+    _fake_ma_provision(
+        monkeypatch, provision_calls,
+        {"username": "mom", "user_id": "u-mom", "created": True, "token": "ma-token"},
+    )
+    monkeypatch.setattr(
+        main.music_assistant, "sync_audiobookshelf_provider",
+        lambda **kwargs: (sync_calls.append(kwargs), {"abs_instance_id": None, "user_id": f"u-{kwargs['username']}"})[1],
+    )
+
+    resp = client.post("/api/users/mom/service-token", json={"service": "music_assistant"})
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["success"] is True
+    assert body["service"] == "music_assistant"
+    assert "Music Assistant" in body["message"]
+
+    mom = session.exec(select(User).where(User.username == "mom")).first()
+    assert decrypt(mom.mass_token_enc) == "ma-token"
+    assert mom.mass_user_id == "u-mom"
+    # An empty mass_url means "the household server": the exchange must not pin one.
+    assert mom.mass_url is None
+    assert provision_calls == [("mom", "")]  # display_name defaults to ""
+    # The fresh account's Audiobookshelf provider is scoped right away, as in onboarding.
+    assert len(sync_calls) == 1
+    assert sync_calls[0]["username"] == "mom"
+
+
+def test_music_assistant_exchange_fails_loudly_without_household_ma(client, monkeypatch, session: Session):
+    """No household server means a loud failure -- never a silent household-default fallback."""
+    session.add(User(username="mom"))
+    session.commit()
+
+    _fake_ma_provision(monkeypatch, [], main.music_assistant.HubUnavailable("HomeHub is not set up (homehub_url)"))
+
+    resp = client.post("/api/users/mom/service-token", json={"service": "music_assistant"})
+    assert resp.status_code == 502, resp.text
+    assert "provisioning failed" in resp.json()["detail"]
+
+    mom = session.exec(select(User).where(User.username == "mom")).first()
+    assert mom.mass_token_enc is None
+
+
+def test_music_assistant_exchange_rejected_for_own_server_user(client, monkeypatch, session: Session):
+    """The household hub can only issue tokens for the household server."""
+    session.add(User(username="mom", mass_url="http://mine.test:8095"))
+    session.commit()
+
+    calls: list = []
+    _fake_ma_provision(monkeypatch, calls, AssertionError("provisioning must not run for a user with their own server"))
+
+    resp = client.post("/api/users/mom/service-token", json={"service": "music_assistant"})
+    assert resp.status_code == 422, resp.text
+    assert "own Music Assistant server" in resp.json()["detail"]
+    assert calls == []
+
+
+def test_music_assistant_exchange_rejected_for_household_account(client, monkeypatch, session: Session):
+    """The household (default) account uses the household login; it gets no account of its own."""
+    calls: list = []
+    _fake_ma_provision(monkeypatch, calls, AssertionError("provisioning must not run for the household account"))
+
+    resp = client.post("/api/users/default/service-token", json={"service": "music_assistant"})
+    assert resp.status_code == 422, resp.text
+    assert "household" in resp.json()["detail"].lower()
+    assert calls == []
+
+
+def test_music_assistant_exchange_rejected_for_test_account(client, monkeypatch, session: Session):
+    session.add(User(username="e2ebot", is_test_account=True))
+    session.commit()
+
+    calls: list = []
+    _fake_ma_provision(monkeypatch, calls, AssertionError("provisioning must not run for a test account"))
+
+    resp = client.post("/api/users/e2ebot/service-token", json={"service": "music_assistant"})
+    assert resp.status_code == 422, resp.text
+    assert "Test accounts" in resp.json()["detail"]
+    assert calls == []

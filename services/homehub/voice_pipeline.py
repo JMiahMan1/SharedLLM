@@ -324,7 +324,7 @@ class VoiceSettings:
         return cls(
             stt=(_runtime_setting("HOMEHUB_VOICE_STT") or "").strip(),
             jarvis_url=(_runtime_setting("HOMEHUB_VOICE_JARVIS_URL") or "").strip().rstrip("/"),
-            language=os.getenv("HOMEHUB_VOICE_LANGUAGE", "").strip() or "en",
+            language=_runtime_setting("HOMEHUB_VOICE_LANGUAGE") or "en",
             tts_voice=os.getenv("HOMEHUB_VOICE_TTS_VOICE", "").strip() or None,
             whisper_volume=_whisper_volume_env(),
             whisper_tts_voice=os.getenv("HOMEHUB_VOICE_WHISPER_TTS_VOICE", "").strip() or None,
@@ -2691,6 +2691,7 @@ class SatelliteVoice:
     def _context(self, run: Run, *, consume_pending: bool = True) -> dict[str, Any]:
         ent = self.satellite_entity()
         area_id, area = self.area()
+        settings = current_settings()
         ctx: dict[str, Any] = {
             "source": "homehub_satellite",
             "satellite": ent.entity_id if ent is not None else None,
@@ -2702,6 +2703,7 @@ class SatelliteVoice:
             # One run, one answer: the gateway joins a repeated request for this run to the job
             # already answering it, instead of running the model twice for the same turn.
             "run_id": run.id,
+            "language": settings.language,
         }
         # "Play music" with no device named plays here, on the satellite's own speaker (gateway fast path).
         player = self.own_media_player()

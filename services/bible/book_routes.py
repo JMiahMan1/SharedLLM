@@ -18,7 +18,7 @@ from fastapi import APIRouter, File, Form, HTTPException, Query, Response, Uploa
 from pydantic import BaseModel
 from sqlmodel import Session, select
 
-from services.bible import book_import, library, study_narration, study_reformat
+from services.bible import book_import, library, study_narration, study_reformat, workspace_export
 from services.bible.models import ImportedBook, ImportedBookAsset, StudySession, StudySessionTurn, utcnow
 
 
@@ -823,6 +823,57 @@ def add_study_turn(session_id: int, payload: StudyTurnCreate, username: str = Qu
         session.commit()
         session.refresh(turn)
         return {"turn": _session_dict(row, [turn])["turns"][0]}
+
+
+def _workspace_export_client() -> workspace_export.WorkspaceClient:
+    """The workspace runtime client used for study export.
+
+    The URL and secret come from config, not from the request, so a reader can
+    never aim the export at a workspace they did not opt into. A missing URL or
+    secret is reported by the client itself when a write is attempted.
+    """
+    from services.config import INTERNAL_SECRET, WORKSPACE_RUNTIME_SVC_URL
+
+    return workspace_export.WorkspaceClient(
+        workspace_url=WORKSPACE_RUNTIME_SVC_URL,
+        internal_secret=INTERNAL_SECRET,
+    )
+
+
+@router.post("/study/sessions/export")
+async def export_study_sessions(username: str = Query(...)):
+    """Write this reader's study material into their opt-in workspace.
+
+    A household that has not named a workspace gets ``enabled: false`` with the
+    setting to set, rather than an error: the export is opt-in, and the panel
+    shows the note. Once a workspace is named, the journal, memory sets, quiz
+    results and an index are written into it, where git versions them.
+    """
+    workspace_id = await workspace_export.configured_workspace(_live_settings)
+    if not workspace_id:
+        return {
+            "enabled": False,
+            "reason": (
+                "No workspace is configured for study export. Set "
+                f"{workspace_export.WORKSPACE_EXPORT_SETTING} in Settings to the "
+                "workspace that should hold your study material."
+            ),
+            "setting": workspace_export.WORKSPACE_EXPORT_SETTING,
+        }
+    client = _workspace_export_client()
+    with Session(_db()) as session:
+        try:
+            result = await workspace_export.export_study_material(
+                session,
+                username=username,
+                workspace_id=workspace_id,
+                client=client,
+            )
+        except workspace_export.WorkspaceUnavailable as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        except workspace_export.WorkspaceExportError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return result.as_dict()
 
 
 @router.delete("/study/sessions/{session_id}")

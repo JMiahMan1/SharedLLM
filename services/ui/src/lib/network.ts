@@ -112,6 +112,23 @@ export interface NetworkDevice {
   band: string | null;
 }
 
+/** One safety-guard violation on a proposed OpenWrt config (services/gateway/openwrt_config.py). */
+export interface OpenWrtGuardViolation {
+  rule: string;
+  message: string;
+  path: string;
+}
+
+/** The dry-run result for a proposed OpenWrt network config: what would change, and what must not happen. */
+export interface OpenWrtPreviewResult {
+  router: string;
+  /** Unified diff text, file by file, of current -> proposed. */
+  diff: string;
+  /** False when any guard violation was raised; the change is refused. */
+  ok: boolean;
+  violations: OpenWrtGuardViolation[];
+}
+
 /** Only the hand-set fields the registry will accept; '' clears one back to detection. */
 export interface NetworkDeviceFields {
   alias?: string | null;

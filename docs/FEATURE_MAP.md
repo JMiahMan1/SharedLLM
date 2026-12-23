@@ -22,7 +22,7 @@ disagree with this map, this map wins.
 |---|---|---|---|---|
 | Wake word on Echo satellites | Implemented | homehub | `services/homehub/hassmic.py` (sensitivity steps, model push `/api/wake_models/{token}/{filename}`); `docs/WAKE_WORD.md` | single voice language (`HOMEHUB_VOICE_LANGUAGE`, default `en`); per-model sensitivity floors |
 | Household wake-model store + LAN serving | Implemented | homehub, gateway | `HUB_WAKE_MODELS_DIR`; gateway `/api/homehub/wake-models*`; satellite `satellite_url` | LAN-only distribution |
-| Wake-voice training clips, opt-in turns, export | Implemented | gateway, identity | `services/gateway/wake_voice.py` (recordings, turns, `/export`), `services/identity/wake_voice.py` (opt-in) | capture only; negatives/training/evaluation/serving steps open (`docs/WAKE_WORD.md`) |
+| Wake-voice training clips, opt-in turns, export | Implemented | gateway, identity | `services/gateway/wake_voice.py` (recordings, turns, `/export`), `services/identity/wake_voice.py` (opt-in) | capture shipped; pipeline in `services/wake_word/` (prepare/train/evaluate/export, `--dry-run` CI mode); live GPU training + serving pending (`docs/WAKE_WORD.md`, `docs/WAKE_WORD_TRAINING.md`) |
 | Continuous on-device wake word (phone) | Implemented | ui (Android) | `MicroWakeWordDetector.java`, `WakeArbitrator.java` (UDP 2330 kiosk + signed HMA1 arbitration), `WakeMicRules.java`, `AssistService.startWakeChain` (commit `62b9afb43`) | model asset `assets/wake/hey_jarvis.tflite` must be provided at build time; graceful fallback when absent |
 | Speaker / voice recognition | Implemented | execution, identity, gateway | `services/execution/voiceprint.py`, identity `/api/voice/identify`, gateway `_recognised_speaker`; `docs/VOICE_RECOGNITION.md` | 2 s identify budget; audio never stored; thresholds household-calibrated (0.72–0.90) |
 | Voice enrollment + calibration | Implemented | identity | `/api/users/me/enroll`, `/api/admin/voice/calibrate`, candidate approve/reject flows | calibration needs candidate samples per voice |
@@ -99,6 +99,7 @@ disagree with this map, this map wins.
 | Family cookbook (shared shelf + suggestions) | Implemented | gateway | `cookbook.py` | — |
 | Family games in chat (trivia, memory, Bible trivia) | Implemented | execution | `handlers/family_games.py`, `bible_trivia_bank.py` | `FAMILY_GAMES_ENABLED` gate (default on); one game per room |
 | Family game nights (schedule/invite/RSVP) | Implemented | execution, gateway | `handlers/game_nights.py`; `/api/family/game-nights*` | — |
+| Quiz nights: scheduled game nights played in teams | Implemented | execution, gateway, ui | `handlers/game_nights.py` (`mode: "quiz"`, `teams`, `score`/`leaderboard` actions); `/api/family/game-nights/{id}/score` + `/leaderboard`; `FamilyGames.tsx` teams field + team standings | teams are the organiser's lists (no auto-roster); points are trust-based (+1 taps), no per-question scoring yet |
 | Draw together + improve pass | Implemented | ui, gateway | `DrawCanvas.tsx`, `drawing.py`, `handlers/image_edit.py` | board state in memory, lost on gateway restart |
 | Make music (songs) | Implemented | gateway | `/api/music/songs`; `MakeMusic.tsx` | requires `ALPACA_AUDIO_URL` |
 | Calls (WebRTC drop-in, TURN) | Implemented | gateway, ui, Android | `calls.py`; `FamilyCalls.tsx`; `lib/callVerify.ts` | rooms in memory; TURN env required |
@@ -289,7 +290,7 @@ disagree with this map, this map wins.
 | Arcade live multiplayer rooms + party TV stage | Implemented | gateway | `/api/arcade/live`, `/party/rooms`, `/tvs`, `/cast` | — |
 | Family trivia + Bible trivia (chat sessions) | Implemented | execution | `family_games.py`, `bible_trivia_bank.py` | one game per room |
 | Memory game | Implemented | execution | `family_games.py` | — |
-| Draw & Guess | Proposed | — | named in `docs/ARCADE_INTEGRATION.md`, no implementation in this repo | may live in the external arcade repo |
+| Draw & Guess | Implemented | execution | `family_games.py` | one game per room |
 | Make music | Implemented | gateway | `/api/music/songs` | needs `ALPACA_AUDIO_URL` |
 | Avatars (picker/cropper, family directory) | Implemented | ui | `AvatarPicker.tsx`, `AvatarCropper.tsx` | — |
 | Challenges / rewards (family health challenges, stars) | Implemented | health, geo | `challenges.py`; stars ledger | see §8 |

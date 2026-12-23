@@ -67,6 +67,7 @@ from services.identity import (
     new_voices,
     oauth,
     onboarding,
+    persona,
     profile_sharing,
     prompt_seed,
     push,
@@ -277,6 +278,7 @@ SCHEMA_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("user", "skylight_enabled", "ALTER TABLE user ADD COLUMN skylight_enabled BOOLEAN NOT NULL DEFAULT 1"),
     ("user", "skylight_url", "ALTER TABLE user ADD COLUMN skylight_url VARCHAR"),
     ("user", "avatar", "ALTER TABLE user ADD COLUMN avatar VARCHAR"),
+    ("user", "persona", "ALTER TABLE user ADD COLUMN persona VARCHAR"),
     ("user", "chat_default_token", "ALTER TABLE user ADD COLUMN chat_default_token VARCHAR"),
     ("user", "push_topic", "ALTER TABLE user ADD COLUMN push_topic VARCHAR"),
     ("user", "skylight_email", "ALTER TABLE user ADD COLUMN skylight_email VARCHAR"),
@@ -291,6 +293,7 @@ SCHEMA_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("user", "router_cert_sha256", "ALTER TABLE user ADD COLUMN router_cert_sha256 VARCHAR"),
     ("user", "voice_fingerprint", "ALTER TABLE user ADD COLUMN voice_fingerprint VARCHAR"),
     ("user", "preferred_tts_voice", "ALTER TABLE user ADD COLUMN preferred_tts_voice VARCHAR"),
+    ("user", "language", "ALTER TABLE user ADD COLUMN language VARCHAR"),
     ("user", "malwarebazaar_key_enc", "ALTER TABLE user ADD COLUMN malwarebazaar_key_enc VARCHAR"),
     ("user", "google_books_key_enc", "ALTER TABLE user ADD COLUMN google_books_key_enc VARCHAR"),
     ("user", "book_metadata", "ALTER TABLE user ADD COLUMN book_metadata VARCHAR"),
@@ -315,6 +318,10 @@ SCHEMA_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("device", "room", "ALTER TABLE device ADD COLUMN room VARCHAR"),
     ("device", "hub_area", "ALTER TABLE device ADD COLUMN hub_area VARCHAR"),
     ("device", "build_channel", "ALTER TABLE device ADD COLUMN build_channel VARCHAR NOT NULL DEFAULT 'stable'"),
+    ("device", "guard_version", "ALTER TABLE device ADD COLUMN guard_version VARCHAR"),
+    ("device", "desktop_client_version", "ALTER TABLE device ADD COLUMN desktop_client_version VARCHAR"),
+    ("device", "windows_profile_user", "ALTER TABLE device ADD COLUMN windows_profile_user VARCHAR"),
+    ("device", "windows_profile_sid", "ALTER TABLE device ADD COLUMN windows_profile_sid VARCHAR"),
     ("deviceevent", "client_id", "ALTER TABLE deviceevent ADD COLUMN client_id VARCHAR DEFAULT ''"),
     ("useravatarimage", "original", "ALTER TABLE useravatarimage ADD COLUMN original BLOB"),
     ("useravatarimage", "original_mime", "ALTER TABLE useravatarimage ADD COLUMN original_mime VARCHAR"),
@@ -1282,6 +1289,14 @@ app.include_router(wake_voice.build_router(
     lambda viewer, subject: _may_manage_screen_time(viewer, subject),
 ))
 
+# Assistant persona/character mode (a minor's set by their parents)
+app.include_router(persona.build_router(
+    get_session,
+    require_api_key,
+    require_internal,
+    lambda *args, **kwargs: _audit(*args, **kwargs),
+))
+
 # Settings > Alarms: default snooze length and default wake music (used by every alarm surface)
 app.include_router(alarm_settings.build_router(
     get_session,
@@ -1623,6 +1638,8 @@ def resolve_identity(req: ResolveRequest, session: Session = Depends(get_session
         skylight_enabled=user.skylight_enabled,
         # None is Jarvis's own voice; the household has none of its own.
         preferred_tts_voice=None if household else (user.preferred_tts_voice or None),
+        language=None if household else (user.language or None),
+        persona=None if household else (user.persona or None),
         calendar_settings={} if household else _load_calendar_settings(session, user.username),
         credential_sources=credential_sources,
         shared_credential_owner=user.username if household else shared_owner,
@@ -1635,10 +1652,148 @@ def _load_calendar_settings(session: Session, username: str) -> dict:
     ).first()
     if row and row.data:
         try:
-            return json.loads(row.data)
+            data = json.loads(row.data)
         except (ValueError, TypeError):
             return {}
+        return _runtime_calendar_settings(data)
     return {}
+
+
+#: Private-calendar connector kinds the execution calendar service understands.
+#: Mirrors CALDAV_PRESETS in services/execution/calendar_connectors.py; kept
+#: here as a plain list so Identity does not import the execution package.
+#: (Outlook/Graph is an optional follow-up provider, not yet a connector kind.)
+CALENDAR_CONNECTOR_KINDS = ("nextcloud", "mailcow", "sogo", "caldav")
+
+
+def _runtime_calendar_settings(data: dict) -> dict:
+    """The stored calendar settings with private-connector passwords decrypted.
+
+    This is the runtime shape handed to the execution service: each
+    ``private_calendars`` entry carries its plaintext ``password`` again (the
+    stored form keeps only the encrypted ``password_enc``). Anything else is
+    passed through untouched.
+    """
+    out = dict(data or {})
+    entries = out.get("private_calendars")
+    if isinstance(entries, list):
+        runtime: list = []
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            rt = {k: v for k, v in entry.items() if k != "password_enc"}
+            password = decrypt(entry.get("password_enc"))
+            if password:
+                rt["password"] = password
+            runtime.append(rt)
+        out["private_calendars"] = runtime
+    return out
+
+
+def _public_calendar_settings(data: dict) -> dict:
+    """The stored calendar settings for the owner's own UI: never a password.
+
+    ``private_calendars`` entries expose ``has_password`` instead of the
+    encrypted blob (and any legacy plaintext ``password`` is stripped), so the
+    settings page can round-trip an entry without re-sending its secret.
+    """
+    out = dict(data or {})
+    entries = out.get("private_calendars")
+    if isinstance(entries, list):
+        public: list = []
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            pub = {k: v for k, v in entry.items() if k not in ("password_enc", "password")}
+            pub["has_password"] = bool(entry.get("password_enc") or entry.get("password"))
+            public.append(pub)
+        out["private_calendars"] = public
+    return out
+
+
+def _seal_private_calendars(value, existing: list) -> list:
+    """Validate incoming ``private_calendars`` and seal passwords for storage.
+
+    Each entry is ``{kind, base_url, username, password?, read_only?, label?}``.
+    The password is encrypted into ``password_enc`` and the plaintext is never
+    stored. An entry that omits ``password`` keeps the stored secret of the
+    existing entry with the same kind/base_url/username; a brand-new entry
+    without a password is refused (fail fast, no silent placeholder).
+    """
+    if not isinstance(value, list):
+        raise HTTPException(
+            status_code=422,
+            detail="private_calendars must be a list of {kind, base_url, username, password, read_only} entries",
+        )
+    existing_by_key = {}
+    for old in existing:
+        if isinstance(old, dict):
+            key = (
+                str(old.get("kind") or "").strip().lower(),
+                str(old.get("base_url") or "").strip().rstrip("/"),
+                str(old.get("username") or "").strip().lower(),
+            )
+            existing_by_key[key] = old
+    out: list = []
+    for idx, entry in enumerate(value):
+        if not isinstance(entry, dict):
+            raise HTTPException(status_code=422, detail=f"private_calendars[{idx}] must be an object")
+        kind = str(entry.get("kind") or "").strip().lower() or "caldav"
+        if kind not in CALENDAR_CONNECTOR_KINDS:
+            raise HTTPException(
+                status_code=422,
+                detail=f"private_calendars[{idx}].kind must be one of {', '.join(CALENDAR_CONNECTOR_KINDS)}",
+            )
+        base_url = str(entry.get("base_url") or "").strip()
+        username = str(entry.get("username") or "").strip()
+        if not (base_url and username):
+            raise HTTPException(
+                status_code=422,
+                detail=f"private_calendars[{idx}] needs base_url and username (the calendar host and account are configured per user, never assumed)",
+            )
+        if not base_url.lower().startswith(("http://", "https://")):
+            raise HTTPException(
+                status_code=422,
+                detail=f"private_calendars[{idx}].base_url must start with http:// or https://",
+            )
+        read_only = entry.get("read_only", False)
+        if not isinstance(read_only, bool):
+            raise HTTPException(status_code=422, detail=f"private_calendars[{idx}].read_only must be true or false")
+        stored: dict = {"kind": kind, "base_url": base_url, "username": username, "read_only": read_only}
+        label = str(entry.get("label") or "").strip()
+        if label:
+            stored["label"] = label[:80]
+        password = entry.get("password")
+        if isinstance(password, str) and password.strip():
+            stored["password_enc"] = encrypt(password.strip())
+        else:
+            # Round-trip from the settings page: an entry that omits its
+            # password keeps the secret already stored for that account.
+            key = (kind, base_url.rstrip("/"), username.lower())
+            old = existing_by_key.get(key) or {}
+            plaintext = decrypt(old.get("password_enc")) if old.get("password_enc") else (
+                str(old["password"]) if old.get("password") else None
+            )
+            if not plaintext:
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"private_calendars[{idx}] needs a password (none stored for that account)",
+                )
+            stored["password_enc"] = encrypt(plaintext)
+        out.append(stored)
+    return out
+
+
+def _validate_ical_feed_visibility(value) -> dict:
+    """Per-feed visibility map: feed URL (or index as a string) -> bool."""
+    if not isinstance(value, dict):
+        raise HTTPException(status_code=422, detail="ical_feed_visibility must be an object mapping feed URL to true/false")
+    out: dict = {}
+    for key, val in value.items():
+        if not isinstance(val, bool):
+            raise HTTPException(status_code=422, detail=f"ical_feed_visibility[{key!r}] must be true or false")
+        out[str(key)] = val
+    return out
 
 
 def normalize_abs_url(value: str | None) -> str | None:
@@ -1788,6 +1943,16 @@ def skylight_status(session: Session, user: User) -> str:
 AVATAR_MAX_BYTES = 1_500_000
 #: The original a crop is cut from: shrunk on the device to at most 1600 px, so a few hundred kB.
 AVATAR_ORIGINAL_MAX_BYTES = 4_000_000
+# Valid avatar/persona IDs from avatarPresets.ts (must match frontend)
+_AVATAR_PRESET_IDS = {
+    "balaams-donkey", "jonahs-whale", "noahs-ark", "daniels-lion",
+    "davids-slingshot", "goliath", "zacchaeus", "burning-bush",
+    "samsons-hair", "josephs-coat", "loaves-fishes", "peters-rooster",
+    "lost-sheep", "frog-plague", "locusts", "jericho", "jacobs-ladder",
+    "elijahs-chariot", "manna", "mustard-seed", "red-sea",
+    "star-bethlehem", "water-wine", "walking-water", "gideons-fleece",
+    "ravens-delivery",
+}
 _AVATAR_PRESET = re.compile(r"^[a-z0-9-]{1,40}$")
 _IMAGE_MAGIC = {
     b"\x89PNG\r\n\x1a\n": "image/png",
@@ -1798,6 +1963,10 @@ _IMAGE_MAGIC = {
 
 class AvatarChoice(BaseModel):
     preset: str
+
+
+class PersonaChoice(BaseModel):
+    persona: str
 
 
 class AvatarCrop(BaseModel):
@@ -1912,6 +2081,24 @@ def remove_avatar(request: Request, user: User = Depends(require_api_key), sessi
     session.commit()
     session.refresh(user)
     _audit(request, session, "user.avatar", user.username, actor=user, note="removed")
+    return get_me(user, session)
+
+
+@app.put("/api/users/me/persona", response_model=UserRead)
+def choose_persona(
+    body: PersonaChoice,
+    request: Request,
+    user: User = Depends(require_api_key),
+    session: Session = Depends(get_session),
+):
+    """Pick an assistant persona/character mode. Empty string clears to default."""
+    if body.persona and body.persona not in _AVATAR_PRESET_IDS:
+        raise HTTPException(status_code=422, detail="Unknown persona.")
+    user.persona = body.persona if body.persona else None
+    session.add(user)
+    session.commit()
+    session.refresh(user)
+    _audit(request, session, "user.persona", user.username, actor=user, note=f"persona {body.persona or 'default'}")
     return get_me(user, session)
 
 
@@ -3774,8 +3961,8 @@ def service_defaults(session: Session = Depends(get_session), _caller: User = De
 @app.get("/api/users/family-directory")
 def family_directory(session: Session = Depends(get_session), _caller: User = Depends(require_api_key)):
     """Everyone in the household, as chat draws them: name, profile picture,
-    the Nextcloud account their Talk messages arrive from, and their family
-    role.
+    the Nextcloud account their Talk messages arrive from, their family
+    role, and their assistant persona.
 
     Profile pictures, names and the family role (mother/father/adult_child/
     child/teen/other) are meant to be seen by the family -- Garden uses it to
@@ -3789,6 +3976,7 @@ def family_directory(session: Session = Depends(get_session), _caller: User = De
             "nextcloud_user": u.nextcloud_user or None,
             "avatar": u.avatar or None,
             "family_role": u.family_role or None,
+            "persona": u.persona or None,
         }
         for u in session.exec(select(User)).all()
         if not u.is_test_account
@@ -6421,9 +6609,11 @@ async def discover_users(session: Session = Depends(get_session), admin: User = 
 
 # Onboarding: one-time password -> per-user token
 
-# Every exchange trades a password the user typed once for a long-lived token
-# that Jarvis can use afterwards. The password is never stored.
-_TOKEN_EXCHANGES = ("home_assistant", "nextcloud", "audiobookshelf")
+# The services the token flow can exchange for. home_assistant and audiobookshelf
+# trade a password the user typed once for a long-lived token (never stored);
+# nextcloud and music_assistant need no password -- an admin connection mints the
+# credential. Every exchange ends with a long-lived token Jarvis can use.
+_TOKEN_EXCHANGES = ("home_assistant", "nextcloud", "audiobookshelf", "music_assistant")
 
 HA_CLIENT_ID = "http://homeassistant.local/"
 HA_REDIRECT_URI = "homeassistant://auth-callback"
@@ -6525,6 +6715,21 @@ async def _create_nextcloud_app_password(admin: User, nc_username: str) -> str:
         return password
 
 
+def _exchange_music_assistant_token(username: str, display_name: str | None = None) -> dict[str, Any]:
+    """Give ``username`` their own Music Assistant account on the household server, with a fresh token.
+
+    Music Assistant has no password login an exchange could trade: the hub's admin
+    connection makes the account (with a random password nobody knows) and mints a
+    long-lived token for it, so -- like Nextcloud's app password -- no password is
+    needed. Unlike the resolve path this never falls back to the household default
+    login: the person gets an account of their own, or this fails loudly. It runs
+    under the same per-person lock the resolve path uses, so two requests cannot
+    each make a token at once.
+    """
+    with _ma_provision_lock(username):
+        return music_assistant.provision_account(username, display_name)
+
+
 @app.post("/api/users/{username}/service-token")
 async def create_service_token(
     username: str,
@@ -6535,10 +6740,13 @@ async def create_service_token(
 ):
     """Trade a one-time password for a long-lived per-user token.
 
-    `service` is home_assistant, nextcloud or audiobookshelf. The password is
-    used once inside the exchange and never persisted: only the resulting
-    token is stored (encrypted). Callers may be the user themselves or an
-    admin onboarding them.
+    `service` is home_assistant, nextcloud, audiobookshelf or music_assistant.
+    The password is used once inside the exchange and never persisted: only the
+    resulting token is stored (encrypted). home_assistant and audiobookshelf need
+    the typed password; nextcloud and music_assistant need none -- an admin
+    connection mints the credential. The music_assistant exchange gives the person
+    their own account on the household server instead of the household-default
+    fallback. Callers may be the user themselves or an admin onboarding them.
     """
     service = str(body.get("service") or "").strip()
     if service not in _TOKEN_EXCHANGES:
@@ -6570,6 +6778,36 @@ async def create_service_token(
         if not target.audiobookshelf_url:
             target.audiobookshelf_url = normalize_abs_url(abs_url)
         target.audiobookshelf_api_key_enc = encrypt(token)
+    elif service == "music_assistant":
+        # No password: Music Assistant keeps only a hash, so there is nothing to
+        # trade one for. The hub's admin connection makes the account and mints
+        # its token; the household-default login is never the outcome here.
+        if _is_system_default_user(target):
+            raise HTTPException(status_code=422, detail=(
+                "The household account uses the household Music Assistant login and does not "
+                "get an account of its own"))
+        if target.is_test_account:
+            raise HTTPException(status_code=422, detail="Test accounts do not get Music Assistant accounts")
+        if (target.mass_url or "").strip():
+            raise HTTPException(status_code=422, detail=(
+                f"{target.username} has their own Music Assistant server, and the household hub can "
+                "only issue tokens for the household server; add that server's token in Accounts & "
+                "Integrations"))
+        try:
+            made = await asyncio.to_thread(
+                _exchange_music_assistant_token,
+                target.username,
+                target.display_name,
+            )
+        except music_assistant.HubUnavailable as exc:
+            # Fail loudly rather than leaving the person on the household default.
+            raise HTTPException(status_code=502, detail=f"Music Assistant account provisioning failed: {exc}") from exc
+        if not made.get("token"):
+            raise HTTPException(status_code=502, detail="Music Assistant issued no token")
+        _MA_PROVISION_FAILED.pop(target.username, None)
+        target.mass_token_enc = encrypt(made["token"])
+        if made.get("user_id"):
+            target.mass_user_id = str(made["user_id"])
     else:  # nextcloud
         nc_username = body.get("source_username") or target.nextcloud_user or target.username
         app_password = await _create_nextcloud_app_password(admin, nc_username)
@@ -6580,7 +6818,9 @@ async def create_service_token(
     session.commit()
     _audit(request, session, "credential.service_token", target.username, actor=admin,
            changes=[{"field": f"{service}_token", "change": "set", "secret": True}])
-    if service == "audiobookshelf":
+    if service in ("audiobookshelf", "music_assistant"):
+        # A fresh Music Assistant account starts shared-providers-only; bind its
+        # Audiobookshelf provider (if the person has one) right away, as onboarding does.
         session.refresh(target)
         _sync_user_ma_audiobookshelf(session, target, best_effort=True)
 
@@ -6588,7 +6828,12 @@ async def create_service_token(
         "success": True,
         "username": target.username,
         "service": service,
-        "message": f"{service} token stored for {target.username}; the password was not saved",
+        "message": (
+            f"Music Assistant account ready for {target.username} on the household server; "
+            "their own token is stored (no password was involved)"
+            if service == "music_assistant"
+            else f"{service} token stored for {target.username}; the password was not saved"
+        ),
     }
 
 
@@ -7232,12 +7477,16 @@ def get_calendar_settings(
     session: Session = Depends(get_session),
     user: User = Depends(require_api_key),
 ):
-    """Get the current user's calendar integration preferences."""
+    """Get the current user's calendar integration preferences.
+
+    Private-calendar entries never carry their password (encrypted or plain);
+    they expose ``has_password`` so the settings page can round-trip them.
+    """
     row = session.exec(
         select(UserCalendarSetting).where(UserCalendarSetting.username == user.username)
     ).first()
     data = json.loads(row.data) if row and row.data else {}
-    return {"status": "SUCCESS", "settings": data}
+    return {"status": "SUCCESS", "settings": _public_calendar_settings(data)}
 
 
 @app.put("/api/calendar/settings")
@@ -7249,12 +7498,17 @@ def update_calendar_settings(
     """Update the current user's calendar integration preferences.
 
     Accepted keys: default (integration name), disabled (list[str]),
-    priority (dict[name->int]), ical_urls (list[str]), people (list of
+    priority (dict[name->int]), priority_wins (bool: when collapsing
+    cross-source duplicates, the highest-priority source wins), ical_urls
+    (list[str]), ical_feed_visibility (dict: feed URL/index -> bool, external
+    feeds hidden from the household when false), people (list of
     calendar-owner person records: {id, name, color, accounts}),
-    reminder_minutes (int, minutes before an event its phone reminder goes
-    out; 0 = off, unset = 30) and timezone (IANA name the reminders use;
-    unset = the household's). Unknown keys are ignored; missing keys are
-    preserved.
+    private_calendars (list of owner-only CalDAV connector entries
+    {kind, base_url, username, password?, read_only?, label?}; passwords are
+    encrypted at rest and never returned), reminder_minutes (int, minutes
+    before an event its phone reminder goes out; 0 = off, unset = 30) and
+    timezone (IANA name the reminders use; unset = the household's).
+    Unknown keys are ignored; missing keys are preserved.
     """
     row = session.exec(
         select(UserCalendarSetting).where(UserCalendarSetting.username == user.username)
@@ -7264,7 +7518,11 @@ def update_calendar_settings(
         session.add(row)
 
     data = json.loads(row.data) if (row and row.data) else {}
-    allowed = {"default", "disabled", "priority", "ical_urls", "people", "reminder_minutes", "timezone"}
+    allowed = {
+        "default", "disabled", "priority", "priority_wins", "ical_urls",
+        "ical_feed_visibility", "people", "private_calendars",
+        "reminder_minutes", "timezone",
+    }
     if "reminder_minutes" in (body or {}):
         minutes = body["reminder_minutes"]
         if isinstance(minutes, bool) or not isinstance(minutes, int) or not 0 <= minutes <= 1440:
@@ -7274,13 +7532,20 @@ def update_calendar_settings(
             ZoneInfo(str(body["timezone"]))
         except (ZoneInfoNotFoundError, ValueError):
             raise HTTPException(status_code=422, detail=f"Unknown timezone: {body['timezone']}") from None
+    if "priority_wins" in (body or {}) and not isinstance(body["priority_wins"], bool):
+        raise HTTPException(status_code=422, detail="priority_wins must be true or false")
+    if "ical_feed_visibility" in (body or {}):
+        data["ical_feed_visibility"] = _validate_ical_feed_visibility(body["ical_feed_visibility"])
+    if "private_calendars" in (body or {}):
+        existing = data.get("private_calendars") if isinstance(data.get("private_calendars"), list) else []
+        data["private_calendars"] = _seal_private_calendars(body["private_calendars"], existing)
     for key, value in (body or {}).items():
-        if key in allowed:
+        if key in allowed and key not in ("ical_feed_visibility", "private_calendars"):
             data[key] = value
     row.data = json.dumps(data)
     session.add(row)
     session.commit()
-    return {"status": "SUCCESS", "settings": data}
+    return {"status": "SUCCESS", "settings": _public_calendar_settings(data)}
 
 
 # Where each user left off in a workspace (private, per user + workspace)
@@ -8239,6 +8504,12 @@ def _clean_screen_rules(body: dict) -> dict:
                 if not isinstance(wf[key], bool):
                     raise HTTPException(status_code=422, detail=f"web_filter.{key} must be true or false")
                 clean[key] = wf[key]
+        # P4: Web filter mode for Windows Guard (off/report/enforce)
+        if wf.get("mode") is not None:
+            mode = wf["mode"]
+            if not isinstance(mode, str) or mode not in ("off", "report", "enforce"):
+                raise HTTPException(status_code=422, detail="web_filter.mode must be off, report, or enforce")
+            clean["mode"] = mode
         for key in ("block", "allow"):
             if wf.get(key) is not None:
                 domains = wf[key]
@@ -8408,6 +8679,44 @@ def _clean_screen_rules(body: dict) -> dict:
         if not isinstance(body["vpn_lockdown"], bool):
             raise HTTPException(status_code=422, detail="vpn_lockdown must be true or false")
         out["vpn_lockdown"] = body["vpn_lockdown"]
+    # Voice feature gates for a child's assigned satellite (Phase 11: kids voice controls).
+    # Allows parents to disable voice features entirely, or allow/block specific features.
+    # Features: "commands" (voice commands), "drop_in" (drop-in calls), "announcements",
+    # "music" (music playback), "home_control" (home assistant device control).
+    if "voice_features" in body:
+        vf = body["voice_features"]
+        # Explicit null clears the voice_features gate (reset to household default)
+        if vf is None:
+            out["voice_features"] = None
+        else:
+            if not isinstance(vf, dict):
+                raise HTTPException(status_code=422, detail="voice_features must be an object")
+            clean_vf: dict = {}
+            allowed_features = {"commands", "drop_in", "announcements", "music", "home_control"}
+            if vf.get("enabled") is not None:
+                if not isinstance(vf["enabled"], bool):
+                    raise HTTPException(status_code=422, detail="voice_features.enabled must be true or false")
+                clean_vf["enabled"] = vf["enabled"]
+            for key in ("allowed", "blocked"):
+                if vf.get(key) is not None:
+                    features = vf[key]
+                    if not isinstance(features, list) or any(
+                        not isinstance(f, str) or f not in allowed_features for f in features
+                    ):
+                        raise HTTPException(
+                            status_code=422,
+                            detail=f"voice_features.{key} must be among {', '.join(sorted(allowed_features))}",
+                        )
+                    clean_vf[key] = list(dict.fromkeys(features))
+            # Reject overlap between allowed and blocked
+            if "allowed" in clean_vf and "blocked" in clean_vf:
+                overlap = set(clean_vf["allowed"]) & set(clean_vf["blocked"])
+                if overlap:
+                    raise HTTPException(
+                        status_code=422,
+                        detail=f"voice_features.allowed and .blocked must not overlap: {', '.join(sorted(overlap))}",
+                    )
+            out["voice_features"] = clean_vf
     return out
 
 
@@ -12517,6 +12826,10 @@ def _device_to_read(d: Device) -> DeviceRead:
         esphome_version=d.esphome_version,
         hardware=d.hardware,
         hardware_id=d.hardware_id,
+        guard_version=d.guard_version,
+        desktop_client_version=d.desktop_client_version,
+        windows_profile_user=d.windows_profile_user,
+        windows_profile_sid=d.windows_profile_sid,
         hub_device_id=d.hub_device_id,
         entity_ids=[e for e in entity_ids if isinstance(e, str)] if isinstance(entity_ids, list) else [],
         room=d.room,
@@ -12709,6 +13022,19 @@ async def register_device(
     now = datetime.now().isoformat()
     if body.kind == "windows-pc" and body.form_factor:
         raise HTTPException(status_code=422, detail="Send either kind or form_factor, not both")
+    #: Suite/profile metadata is a managed PC's report (docs/WINDOWS_CLIENT_PLAN.md
+    #: R7/R17). A phone or tablet has no Windows profile and no suite builds, so
+    #: sending any of them is a client bug, not a field to store.
+    suite_fields = {
+        "guard_version": body.guard_version,
+        "desktop_client_version": body.desktop_client_version,
+        "windows_profile_user": body.windows_profile_user,
+        "windows_profile_sid": body.windows_profile_sid,
+    }
+    if body.kind != "windows-pc" and any(suite_fields.values()):
+        raise HTTPException(status_code=422, detail="Only a managed PC (kind=windows-pc) reports suite versions or a Windows profile")
+    if body.windows_profile_sid and not body.windows_profile_sid.startswith("S-1-"):
+        raise HTTPException(status_code=422, detail="windows_profile_sid must be a Windows SID (S-1-...)")
     device = session.exec(select(Device).where(Device.device_key == key)).first()
     if device is None:
         device = Device(
@@ -12756,6 +13082,30 @@ async def register_device(
     device.os_build = body.os_build or device.os_build
     device.app_version = body.app_version or device.app_version
     device.app_build = body.app_build or device.app_build
+    if body.kind == "windows-pc":
+        # One managed PC record per suite (R17): the versions and the bound
+        # Windows profile come from the installer/agent, and a profile SID
+        # binds at most one active PC - a second PC claiming the same SID is
+        # a copied image or a renamed key, not something to trust silently.
+        device.guard_version = body.guard_version or device.guard_version
+        device.desktop_client_version = body.desktop_client_version or device.desktop_client_version
+        device.windows_profile_user = body.windows_profile_user or device.windows_profile_user
+        device.windows_profile_sid = body.windows_profile_sid or device.windows_profile_sid
+        if device.windows_profile_sid:
+            claimed_rows = session.exec(
+                select(Device).where(
+                    Device.kind == "windows-pc",
+                    Device.windows_profile_sid == device.windows_profile_sid,
+                    Device.device_key != key,
+                    Device.revoked == False,  # noqa: E712 - a revoked PC's binding is free again
+                )
+            ).all()
+            claimed = next((row for row in claimed_rows if not row.archived_at), None)
+            if claimed is not None:
+                raise HTTPException(
+                    status_code=409,
+                    detail=f"This Windows profile is already enrolled on another managed PC ({claimed.device_key})",
+                )
     ip = _client_ip(request)
     device.last_ip_address = ip
     if not device.hardware_id:

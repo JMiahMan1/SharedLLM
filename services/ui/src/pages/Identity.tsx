@@ -50,6 +50,7 @@ import { HA_OFF_NOTICE } from '../lib/homehub';
 import { useIntegrations } from '../hooks/useIntegrations';
 import UserAvatar from '../components/UserAvatar';
 import AvatarPicker from '../components/AvatarPicker';
+import PersonaPicker from '../components/PersonaPicker';
 import Modal from '../components/ui/Modal';
 import { TestAccountBadge, UserSignInResetButton } from '../components/admin/SignInResetPanel';
 
@@ -753,6 +754,7 @@ const AlarmSettingsPanel = () => {
 
 const Identity = () => {
   const [pickingAvatar, setPickingAvatar] = useState(false);
+  const [pickingPersona, setPickingPersona] = useState(false);
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const integrations = useIntegrations();
@@ -1040,6 +1042,33 @@ const Identity = () => {
                 </div>
 
                 <div className="space-y-4 pt-4 border-t border-white/5">
+                   <div>
+                      <button
+                         type="button"
+                         onClick={() => setPickingPersona(true)}
+                         disabled={!fullUser}
+                         aria-label="Change assistant persona"
+                         data-testid="persona-open"
+                         className="w-24 h-24 rounded-full flex items-center justify-center relative group overflow-hidden mb-4"
+                      >
+                         {fullUser ? (
+                           <UserAvatar username={fullUser.username} avatar={`preset:${fullUser.persona || 'noahs-ark'}`} name={fullUser.full_name || fullUser.username} size={96} />
+                         ) : (
+                           <Plus size={32} className="text-slate-600" />
+                         )}
+                         <span className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 pointer-coarse:opacity-75 flex items-center justify-center transition-opacity rounded-full">
+                            <Edit3 size={20} className="text-white" />
+                         </span>
+                      </button>
+                      {pickingPersona && fullUser && <PersonaPicker user={fullUser} onClose={() => setPickingPersona(false)} />}
+                      <p className="text-[10px] text-slate-500 uppercase font-black tracking-widest mb-1">Tap to change your assistant persona</p>
+                      <p className="text-white font-bold">
+                        {fullUser?.persona
+                          ? `Persona: ${fullUser.persona.replace(/-/g, ' ').replace(/\b\w/g, l => l.toUpperCase())}`
+                          : 'Using household default persona'}
+                      </p>
+                   </div>
+
                    <div>
                       <label htmlFor="identity-display-name" className="text-[9px] text-slate-500 uppercase font-black block mb-2 tracking-widest">Display Name</label>
                       {/* Keyed on the loaded name: defaultValue is read once, so

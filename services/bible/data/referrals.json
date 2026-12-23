@@ -1,0 +1,177 @@
+{
+  "version": 1,
+  "updated": "2026-12-21",
+  "categories": [
+    {
+      "id": "crisis",
+      "name": "Crisis & Immediate Help",
+      "description": "Immediate help for danger, self-harm, or crisis situations. Contact local emergency services first when there is immediate danger."
+    },
+    {
+      "id": "pastoral_care",
+      "name": "Pastoral Care",
+      "description": "Pastoral support through a local church or trusted ministry leader."
+    },
+    {
+      "id": "counseling",
+      "name": "Christian Counseling",
+      "description": "Professional counseling directories and services with a Christian orientation."
+    },
+    {
+      "id": "marriage_family",
+      "name": "Marriage & Family",
+      "description": "Support resources for marriage, parenting, and family relationships."
+    },
+    {
+      "id": "addiction_recovery",
+      "name": "Addiction & Recovery",
+      "description": "Support and referral resources for addiction and recovery."
+    }
+  ],
+  "entries": [
+    {
+      "id": "emergency-local",
+      "name": "Local Emergency Services",
+      "category": "crisis",
+      "description": "If you or someone else is in immediate danger, call your local emergency number right now.",
+      "phone": "",
+      "url": "",
+      "email": "",
+      "notes": "Use the emergency number for your country or region (for example, 911 in the US, 112 in many parts of Europe). This directory cannot dispatch emergency help.",
+      "languages": [],
+      "hours": "24/7",
+      "areas": ["International"],
+      "tags": ["emergency", "danger", "immediate", "police", "fire", "medical"],
+      "is_crisis": true,
+      "privacy_note": "No personal data is collected by this directory when you view this entry."
+    },
+    {
+      "id": "988-lifeline",
+      "name": "988 Suicide & Crisis Lifeline (US)",
+      "category": "crisis",
+      "description": "Free, confidential support for people in distress, prevention and crisis resources in the United States.",
+      "phone": "988",
+      "url": "https://988lifeline.org/",
+      "email": "",
+      "notes": "Call or text 988, or use chat via the website. For people outside the US, use your local crisis line or emergency number.",
+      "languages": ["English", "Spanish"],
+      "hours": "24/7",
+      "areas": ["United States"],
+      "tags": ["suicide", "crisis", "mental health", "self-harm", "distress", "hotline"],
+      "is_crisis": true,
+      "privacy_note": "This is a public crisis resource. This directory does not track your use of it."
+    },
+    {
+      "id": "samhsa-helpline",
+      "name": "SAMHSA National Helpline (US)",
+      "category": "crisis",
+      "description": "Treatment referral and information service for mental health and substance use disorders in the United States.",
+      "phone": "1-800-662-4357",
+      "url": "https://www.samhsa.gov/find-help/helplines/national-helpline",
+      "email": "",
+      "notes": "Free, confidential, 24/7, 365-day-a-year treatment referral and information service (in English and Spanish).",
+      "languages": ["English", "Spanish"],
+      "hours": "24/7",
+      "areas": ["United States"],
+      "tags": ["substance use", "mental health", "treatment", "referral", "addiction"],
+      "is_crisis": true,
+      "privacy_note": "This is a public referral resource. This directory does not track your use of it."
+    },
+    {
+      "id": "findahelpline",
+      "name": "Find A Helpline (International)",
+      "category": "crisis",
+      "description": "International directory that helps you find local crisis helplines by country.",
+      "phone": "",
+      "url": "https://findahelpline.com/",
+      "email": "",
+      "notes": "Use this to locate a crisis line in your country or region.",
+      "languages": ["Multiple"],
+      "hours": "Varies by helpline",
+      "areas": ["International"],
+      "tags": ["international", "crisis", "helpline", "directory", "suicide", "self-harm"],
+      "is_crisis": true,
+      "privacy_note": "This is a public directory link. This directory does not track your use of it."
+    },
+    {
+      "id": "local-pastor",
+      "name": "Contact Your Local Pastor or Church",
+      "category": "pastoral_care",
+      "description": "Reach out to a trusted pastor, elder, or church care team in your local congregation for prayer, counsel, and support.",
+      "phone": "",
+      "url": "",
+      "email": "",
+      "notes": "If you are part of a church, your pastor or care team can often provide immediate pastoral support and local referrals. If you are not connected to a church, consider contacting a nearby church and asking for pastoral care.",
+      "languages": [],
+      "hours": "Varies",
+      "areas": ["Local"],
+      "tags": ["pastor", "church", "prayer", "pastoral care", "counsel", "local"],
+      "is_crisis": false,
+      "privacy_note": "No personal data is collected by this directory. When you contact a church directly, their own privacy practices apply."
+    },
+    {
+      "id": "aacc-counselor-directory",
+      "name": "AACC Christian Counselor Directory",
+      "category": "counseling",
+      "description": "Public directory for finding Christian counselors through the American Association of Christian Counselors.",
+      "phone": "",
+      "url": "https://www.aacc.net/counselor-directory/",
+      "email": "",
+      "notes": "Use the directory to search for counselors by location and specialty. Verify credentials and fit before beginning care.",
+      "languages": ["English"],
+      "hours": "Directory availability varies",
+      "areas": ["United States", "International (limited)"],
+      "tags": ["counselor", "therapist", "christian counseling", "directory", "mental health"],
+      "is_crisis": false,
+      "privacy_note": "This is a public directory link. This directory does not track your use of it."
+    },
+    {
+      "id": "focus-on-the-family-counseling",
+      "name": "Focus on the Family Counseling Consultation",
+      "category": "marriage_family",
+      "description": "Counseling consultation and referrals for family, marriage, and parenting concerns.",
+      "phone": "1-855-771-4357",
+      "url": "https://www.focusonthefamily.com/get-help/counseling-services-and-referrals/",
+      "email": "",
+      "notes": "A one-time complimentary consultation with licensed or pastoral counselors and referrals to Christian counselors in your area (availability may vary).",
+      "languages": ["English"],
+      "hours": "See website for current hours",
+      "areas": ["United States"],
+      "tags": ["marriage", "family", "parenting", "counseling", "referral", "christian"],
+      "is_crisis": false,
+      "privacy_note": "This is a public referral resource. This directory does not track your use of it."
+    },
+    {
+      "id": "nami-helpline",
+      "name": "NAMI HelpLine (US)",
+      "category": "counseling",
+      "description": "Information, resource referrals, and support for people affected by mental health conditions.",
+      "phone": "1-800-950-6264",
+      "url": "https://www.nami.org/help",
+      "email": "helpline@nami.org",
+      "notes": "Not a crisis line. For crisis support in the US, call or text 988.",
+      "languages": ["English", "Spanish"],
+      "hours": "Mon-Fri 10am-10pm ET (see website for current hours)",
+      "areas": ["United States"],
+      "tags": ["mental health", "support", "referral", "family", "education"],
+      "is_crisis": false,
+      "privacy_note": "This is a public resource. This directory does not track your use of it."
+    },
+    {
+      "id": "samhsa-treatment-locator",
+      "name": "SAMHSA Treatment Locator (US)",
+      "category": "addiction_recovery",
+      "description": "Public locator for mental health and substance use treatment facilities.",
+      "phone": "",
+      "url": "https://findtreatment.gov/",
+      "email": "",
+      "notes": "Search for treatment programs by location and service type.",
+      "languages": ["English", "Spanish"],
+      "hours": "Online directory",
+      "areas": ["United States"],
+      "tags": ["treatment", "addiction", "recovery", "substance use", "mental health", "locator"],
+      "is_crisis": false,
+      "privacy_note": "This is a public directory link. This directory does not track your use of it."
+    }
+  ]
+}

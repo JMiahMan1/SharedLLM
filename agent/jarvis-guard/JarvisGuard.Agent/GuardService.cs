@@ -1,6 +1,8 @@
+using System.Diagnostics;
 using System.IO.Pipes;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.Json;
 using JarvisGuard.Core;
 using Microsoft.Win32;
 
@@ -14,7 +16,7 @@ namespace JarvisGuard.Agent;
 /// clock: a parent's pause, bedtime, school hours and the day's limit, counted
 /// with this PC's own minutes (<see cref="OfflineLimit"/>).
 /// </summary>
-public sealed class GuardService
+public sealed class GuardService : IDisposable
 {
     [DllImport("wtsapi32.dll", SetLastError = true)]
     private static extern bool WTSEnumerateSessionsW(IntPtr server, uint reserved, uint version, out IntPtr ppSessionInfo, out uint count);
@@ -73,9 +75,15 @@ public sealed class GuardService
     private DateTimeOffset _lastCapability = DateTimeOffset.MinValue;
     /// <summary>How the last status poll went (<see cref="HubReach"/>), so a change is logged once.</summary>
     private string _hubSource = HubReach.Hub;
+    /// <summary>Updater for automatic agent updates.</summary>
+    private readonly Updater _updater;
+    private readonly string _currentVersion;
+    private DateTimeOffset _lastUpdateCheck = DateTimeOffset.MinValue;
     /// <summary>Whether a signed-in child session has no tray (minutes not counted), and whether the hub has been told of the latest change.</summary>
     private bool _trayMissing;
     private bool _trayChangeDue;
+    /// <summary>P4: The web filter mode this PC reports (off/report/enforce). Updated from hub rules.</summary>
+    private string _webFilterMode = "off";
     /// <summary>
     /// This PC's unlock request still waiting for a parent (null: none), when
     /// it expires, and what the hub last said about the latest request (for the
@@ -93,6 +101,10 @@ public sealed class GuardService
         _config = config;
         _meter.DeviceKey = config.DeviceKey;
         _api = new ApiClient(config);
+
+        var exePath = Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "jarvis-guard.exe");
+        _currentVersion = typeof(GuardService).Assembly.GetName().Version?.ToString(3) ?? config.Version;
+        _updater = new Updater(config.HubUrl, exePath, _currentVersion, config.AgentKey, config.RequireSignedUpdates);
     }
 
     public async Task RunAsync()
@@ -136,6 +148,11 @@ public sealed class GuardService
                 try { await PollOnceAsync(); }
                 catch (Exception ex) { Log($"poll: {ex}"); }
             }
+
+            // Check for updates (the method handles its own interval logic)
+            try { await CheckAndApplyUpdateAsync(); }
+            catch (Exception ex) { Log($"update check: {ex}"); }
+
             try { EnforceTick(); }
             catch (Exception ex) { Log($"enforce: {ex}"); }
             if (_trayChangeDue) await ReportTrayAsync();
@@ -177,9 +194,13 @@ public sealed class GuardService
     {
         try
         {
+            // Report capability capped to "off" until enforcement is implemented.
+            // The desired mode is tracked in _webFilterMode for future use.
             var resp = await _api.ReportCapabilitiesAsync(lockCapable: true, trayRunning: TrayRunning(), webFilterMode: "off");
             _lastCapability = DateTimeOffset.UtcNow;
-            Log($"capabilities: {(int)resp.StatusCode}");
+            string currentMode;
+            lock (_stateLock) currentMode = _webFilterMode;
+            Log($"capabilities: {(int)resp.StatusCode} (webFilterMode={currentMode}, reported=off)");
         }
         catch (Exception ex) { Log($"capabilities failed: {ex.Message}"); }
     }
@@ -244,6 +265,30 @@ public sealed class GuardService
             var now = DateTimeOffset.Now;
             var time = TimeBudget.Apply(hub, _meter.PendingMinutes, now);
             KeepLimitSnapshot(time);
+
+            // P4: Update web filter mode from hub rules (web_filter.mode: "off" | "report" | "enforce")
+            // The agent does not yet implement web filtering enforcement, so we only track the
+            // desired mode locally and cap the reported capability to "off" until enforcement exists.
+            // If the hub omits web_filter or its mode (or sends an unknown value), reset to "off".
+            if (hub.Rules is { } rules && rules.ValueKind == JsonValueKind.Object)
+            {
+                string nextMode = "off";
+                if (rules.TryGetProperty("web_filter", out var wf) && wf.ValueKind == JsonValueKind.Object
+                    && wf.TryGetProperty("mode", out var mode) && mode.ValueKind == JsonValueKind.String)
+                {
+                    var parsed = mode.GetString()?.ToLowerInvariant();
+                    if (parsed == "off" || parsed == "report" || parsed == "enforce")
+                        nextMode = parsed;
+                }
+                lock (_stateLock) _webFilterMode = nextMode;
+            }
+
+            // The reported capability is capped to "off" until the agent implements enforcement.
+            // The desired mode is tracked in _webFilterMode for future use.
+
+            string webFilterModeForState;
+            lock (_stateLock) webFilterModeForState = _webFilterMode;
+
             SetBase(new GuardState
             {
                 Locked = hub.Locked,
@@ -263,6 +308,7 @@ public sealed class GuardService
                 Source = HubReach.Hub,
                 HubUrl = _config.HubUrl.TrimEnd('/'),
                 Username = _config.Username,
+                WebFilterMode = webFilterModeForState,
             });
             if (DateTimeOffset.UtcNow - _lastCapability > TimeSpan.FromSeconds(CapabilitySeconds))
                 await ReportCapabilitiesAsync();
@@ -298,6 +344,10 @@ public sealed class GuardService
             }
         }
         var midnight = new DateTimeOffset(nowOffline.Date.AddDays(1), nowOffline.Offset);
+
+        string webFilterModeForStateOffline;
+        lock (_stateLock) webFilterModeForStateOffline = _webFilterMode;
+
         SetBase(new GuardState
         {
             Locked = offline.Locked,
@@ -318,6 +368,7 @@ public sealed class GuardService
             Problem = HubReach.Describe(source, statusCode),
             HubUrl = _config.HubUrl.TrimEnd('/'),
             Username = _config.Username,
+            WebFilterMode = webFilterModeForStateOffline,
         });
         if (_meter.DueForFlush) await FlushUsageAsync();
     }
@@ -1004,6 +1055,49 @@ public sealed class GuardService
         }
         catch (System.Text.Json.JsonException) { /* not JSON */ }
         return "Sent.";
+    }
+
+    private async Task CheckAndApplyUpdateAsync()
+    {
+        // Respect the auto-update config settings (UpdateCheckHours <= 0 disables checks).
+        if (!_config.AutoUpdate || _config.UpdateCheckHours <= 0)
+        {
+            return;
+        }
+
+        if (DateTimeOffset.UtcNow - _lastUpdateCheck < TimeSpan.FromHours(_config.UpdateCheckHours))
+        {
+            return;
+        }
+        _lastUpdateCheck = DateTimeOffset.UtcNow;
+
+        var info = await _updater.CheckForUpdateAsync();
+        if (info is null) return;
+
+        Log($"update: new version {info.Version} available (current {_currentVersion}), downloading...");
+
+        var success = await _updater.DownloadAndApplyAsync(info);
+        if (!success)
+        {
+            Log("update: download or verification failed, will retry later");
+            return;
+        }
+
+        Log($"update: applied version {info.Version}, restarting agent");
+
+        // Restart with the same arguments the service was started with
+        // Note: we need to preserve the original command line args. For the service,
+        // it's typically started with no args (defaults to --serve).
+        var args = Environment.GetCommandLineArgs().Skip(1).ToArray();
+        _updater.RestartProcess(args);
+    }
+
+    public void Dispose()
+    {
+        _updater?.Dispose();
+        _api?.Dispose();
+        _reporting?.Dispose();
+        _unlockGate?.Dispose();
     }
 
     /// <summary>The agent's log (guard.log beside the config); the console too when the file cannot be written.</summary>

@@ -48,6 +48,7 @@ os.environ.setdefault("INIT_DB", "false")
 os.environ.setdefault("WORKSPACE_DATABASE_URL", "sqlite:///:memory:")
 os.environ.setdefault("IDENTITY_DATABASE_URL", "sqlite:///:memory:")
 os.environ.setdefault("BIBLE_DATABASE_URL", "sqlite:///:memory:")
+os.environ.setdefault("CHAT_DATABASE_URL", "sqlite:///:memory:")
 os.environ.setdefault("BLB_BASE_URL", "https://bible.test")
 os.environ.setdefault("BIBLE_DEVOTIONAL_DIR", os.path.join(tempfile.gettempdir(), "bible_devotionals"))
 os.environ.setdefault("CALIBRE_LIBRARY_PATH", "")
@@ -276,6 +277,7 @@ _TEST_ENV_DEFAULTS = {
     "WORKSPACE_RUNTIME_FILE_READ_LIMIT": "5000",
     "WORKSPACE_RUNTIME_PYTEST_TIMEOUT_SECONDS": "90",
     "WORKSPACE_UPLOAD_MAX_BYTES": "1073741824",
+    "CHAT_SVC_URL": "http://localhost:8014",
 }
 
 # Load real env config (.env.test > .env) first, then pin on top of it.

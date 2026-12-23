@@ -90,12 +90,15 @@ an Echo that is not logged in or refuses is a 503, and a second test on one Echo
   sensitivity, model list or empty choice is refused before anything is written. A model missing from the Echo is
   installed by Apply (the calibration panel offers "Install missing models" for the wanted list).
 
-## Plan: a custom "Hey Jarvis" model that hears children (capture shipped, training not started)
+## Plan: a custom "Hey Jarvis" model that hears children (capture + pipeline shipped, live training pending)
 
 The setting above trades false accepts for children's recall. A model trained with children's voices moves the
 whole curve instead. On-device microWakeWord detection now runs on both the Echo satellites and the Android phone
 (see [VOICE_PHONE.md](VOICE_PHONE.md)), so a better household model improves both. The recording/export plumbing
-below has shipped; steps 2 to 5 (negatives, training, evaluation, serving) are still open. Plan:
+below has shipped, and the training pipeline ([`WAKE_WORD_TRAINING.md`](WAKE_WORD_TRAINING.md),
+`services/wake_word/`) implements the prepare → train → evaluate → export → publish stages; the live training
+run, honest evaluation on held-out real clips, and serving to satellites + phone are still pending real
+recordings and quiet-window GPU time. Plan:
 
 ### 1. Positives (about 30,000 to 50,000 clips)
 

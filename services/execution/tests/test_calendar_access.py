@@ -660,3 +660,91 @@ async def test_private_write_without_connector_fails_fast(monkeypatch):
     res = await handle_calendar(req)
     assert res.status == "FAILURE"
     assert "No private calendar" in res.message
+
+
+# ---------------------------------------------------------------------------
+# Shared scope (Daily Brief / widget): private calendars never leak in
+# ---------------------------------------------------------------------------
+
+def _mixed_private_events(now):
+    return [
+        {
+            "integration": "nextcloud",
+            "calendar_type": "private",
+            "owner": "sam",
+            "id": "uid-sam-1",
+            "summary": "Sam private",
+            "start_time": now.isoformat(),
+            "end_time": None,
+            "calendar": "Sam",
+        },
+        {
+            "integration": "nextcloud",
+            "calendar_type": "family",
+            "calendar": "Family",
+            "id": "uid-fam-1",
+            "summary": "Family dinner",
+            "start_time": now.isoformat(),
+            "end_time": None,
+        },
+    ]
+
+
+async def test_shared_scope_excludes_even_the_callers_own_private_calendar(monkeypatch):
+    from services.execution.handlers import calendar as cal
+    now = datetime.now(UTC)
+
+    async def fake_nextcloud(_req, _lo, _hi):
+        return _mixed_private_events(now)
+
+    monkeypatch.setattr(cal, "_resolve_calendar_integrations", _async_integrations(["nextcloud"]))
+    monkeypatch.setattr(cal, "_read_nextcloud", fake_nextcloud)
+    monkeypatch.setattr(cal, "_read_skylight", lambda *a, **k: [])
+    monkeypatch.setattr(cal, "_read_ical", lambda *a, **k: [])
+    # The owner reads with scope=shared (Daily Brief / widget): the shared
+    # output must be free of private calendars -- even the caller's own.
+    req = CalendarRequest(user_context=_ctx("sam", family_role="father"), action="read", scope="shared")
+    res = await handle_calendar(req)
+    assert res.status == "SUCCESS"
+    summaries = [e.get("summary") for e in (res.events or [])]
+    assert "Sam private" not in summaries
+    assert "Family dinner" in summaries
+
+
+async def test_personal_scope_keeps_the_callers_own_private_calendar(monkeypatch):
+    from services.execution.handlers import calendar as cal
+    now = datetime.now(UTC)
+
+    async def fake_nextcloud(_req, _lo, _hi):
+        return _mixed_private_events(now)
+
+    monkeypatch.setattr(cal, "_resolve_calendar_integrations", _async_integrations(["nextcloud"]))
+    monkeypatch.setattr(cal, "_read_nextcloud", fake_nextcloud)
+    monkeypatch.setattr(cal, "_read_skylight", lambda *a, **k: [])
+    monkeypatch.setattr(cal, "_read_ical", lambda *a, **k: [])
+    req = CalendarRequest(user_context=_ctx("sam"), action="read", scope="personal")
+    res = await handle_calendar(req)
+    assert res.status == "SUCCESS"
+    summaries = [e.get("summary") for e in (res.events or [])]
+    assert "Sam private" in summaries  # the owner sees their own private events
+    assert "Family dinner" in summaries
+
+
+async def test_shared_scope_excludes_another_users_private_calendar_too(monkeypatch):
+    from services.execution.handlers import calendar as cal
+    now = datetime.now(UTC)
+
+    async def fake_nextcloud(_req, _lo, _hi):
+        return _mixed_private_events(now)
+
+    monkeypatch.setattr(cal, "_resolve_calendar_integrations", _async_integrations(["nextcloud"]))
+    monkeypatch.setattr(cal, "_read_nextcloud", fake_nextcloud)
+    monkeypatch.setattr(cal, "_read_skylight", lambda *a, **k: [])
+    monkeypatch.setattr(cal, "_read_ical", lambda *a, **k: [])
+    # Even a parent/admin gets no private content in shared scope.
+    req = CalendarRequest(user_context=_ctx("bob", is_admin=True), action="read", scope="shared")
+    res = await handle_calendar(req)
+    assert res.status == "SUCCESS"
+    summaries = [e.get("summary") for e in (res.events or [])]
+    assert "Sam private" not in summaries
+    assert "Family dinner" in summaries

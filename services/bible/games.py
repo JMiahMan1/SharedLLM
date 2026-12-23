@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import random
 import re
 import secrets
@@ -28,8 +29,12 @@ from sqlmodel import Session
 from . import corpus
 from .books import BOOK_BY_OSIS
 from .models import BibleVerse
+from .refs import ReferenceError, parse_one
+
+log = logging.getLogger("bible.games")
 
 _VERSES_PATH = Path(__file__).parent / "games" / "verses.json"
+_SETS_PATH = Path(__file__).parent / "games" / "memory_sets.json"
 
 #: The games on offer. ``kinds`` cycle in order through the question list.
 MODES: dict[str, dict] = {
@@ -89,6 +94,20 @@ MODES: dict[str, dict] = {
         "kinds": ["book_after", "chapter_count"],
         "count": 8,
     },
+    "scripture_memory": {
+        "name": "Scripture Memory Quiz",
+        "blurb": "Questions drawn from a memory set. Each right answer earns a star.",
+        "kinds": ["which_book", "fill_blank", "guess_the_verse", "word_find", "true_false"],
+        "count": 10,
+        "daily": False,
+    },
+    "authored": {
+        "name": "New Questions",
+        "blurb": "Fresh questions written for this family and checked against the Bible on this server.",
+        "kinds": ["authored"],
+        "count": 8,
+        "daily": False,
+    },
 }
 
 BLANK = "_____"
@@ -140,6 +159,45 @@ def today() -> str:
     return date.today().isoformat()
 
 
+def _memory_set_verses(session: Session, version: str, set_id: str) -> list[dict]:
+    """Load verses from a memory set, with their text in this translation."""
+    sets = json.loads(_SETS_PATH.read_text(encoding="utf-8"))["sets"]
+    found = next((s for s in sets if s["id"] == set_id), None)
+    if found is None:
+        raise GameError(f"There is no memory set called {set_id!r}.")
+    out = []
+    for ref in found["refs"]:
+        try:
+            span = parse_one(ref)
+        except ReferenceError as exc:
+            log.warning(f"[games] memory set {set_id}: bad reference {ref!r}: {exc}")
+            continue
+        verses = corpus.fetch_span(session, version, span)
+        if not verses:
+            continue
+        text = " ".join(v["text"].strip() for v in verses)
+        if len(text) < 20:
+            continue
+        name = BOOK_BY_OSIS.get(span.book, {}).get("name", span.book)
+        display = f"{name} {span.chapter_start}:{span.verse_start}"
+        if span.verse_end and span.verse_end != span.verse_start:
+            display += f"-{span.verse_end}"
+        out.append(
+            {
+                "osis": span.book,
+                "chapter": span.chapter_start,
+                "verse": span.verse_start,
+                "verse_end": span.verse_end or span.verse_start,
+                "book_name": name,
+                "reference": display,
+                "text": text,
+            }
+        )
+    if not out:
+        raise GameError(f"Memory set {set_id!r} has no usable verses in {version!r}.")
+    return out
+
+
 def resolve_seed(mode: str, seed: str | None) -> str:
     """The daily quiz is keyed by the date; practice games by a fresh seed."""
     if mode not in MODES:
@@ -153,16 +211,29 @@ def resolve_seed(mode: str, seed: str | None) -> str:
     return seed
 
 
-def build(session: Session, mode: str, seed: str, version: str) -> list[Question]:
-    """The questions for one game. Same arguments, same questions, always."""
+def build(session: Session, mode: str, seed: str, version: str, set_id: str | None = None) -> list[Question]:
+    """The questions for one game. Same arguments, same questions, always.
+
+    For ``scripture_memory`` mode, ``set_id`` selects the memory set to draw from.
+    """
     spec = MODES.get(mode)
     if spec is None:
         raise GameError(f"Unknown game {mode!r}. Choose one of: {', '.join(MODES)}.")
-    digest = hashlib.sha256(f"{mode}|{seed}|{version}".encode()).digest()
+    digest = hashlib.sha256(f"{mode}|{seed}|{version}|{set_id or ''}".encode()).digest()
+    if mode == "authored":
+        return _authored_game(session, seed, version, spec, digest)
+    if mode == "scripture_memory":
+        if not set_id:
+            raise GameError("scripture_memory mode requires a set_id.")
+        verses = _memory_set_verses(session, version, set_id)
+        books = corpus.list_books(session, version)
+    else:
+        verses = _known_verses(session, version)
+        books = corpus.list_books(session, version)
     ctx = _Context(
         rng=random.Random(int.from_bytes(digest[:8], "big")),
-        verses=_known_verses(session, version),
-        books=corpus.list_books(session, version),
+        verses=verses,
+        books=books,
     )
     if "next_verse" in spec["kinds"]:
         ctx.followers = _followers(session, version, ctx.verses)
@@ -174,11 +245,91 @@ def build(session: Session, mode: str, seed: str, version: str) -> list[Question
         make = _GENERATORS[kinds[index % len(kinds)]]
         question = make(ctx, index)
         if question is None:
+            if mode == "scripture_memory":
+                raise GameError(
+                    f"Translation {version!r} does not hold enough verses for this game. "
+                    "Install a complete translation in Admin > Bible."
+                )
             raise GameError(
                 f"Translation {version!r} does not hold enough of the well-known verses this game "
                 "draws from. Install a complete translation in Admin > Bible."
             )
         questions.append(question)
+    return questions
+
+
+def _authored_game(session: Session, seed: str, version: str, spec: dict, digest: bytes) -> list[Question]:
+    """The game built from the verified authored bank for this translation.
+
+    The bank is the answer key: only questions the server checked against the
+    installed text are stored, and one whose verse has since disappeared is
+    skipped when the bank is loaded. The seed only decides which questions and
+    in what order, so an attempt can be reviewed later by rebuilding it.
+
+    A bank too small for a full game is an explicit refusal, not a short game:
+    a three-question "quiz" would silently look like a bug to the family.
+    """
+    from . import quiz_authoring
+
+    rows = quiz_authoring.load_bank(session, version)
+    if not rows:
+        raise GameError(
+            f"No new questions have been written for {version!r} yet. Ask Jarvis for a fresh "
+            "bank in Admin > Bible, or play one of the curated games meanwhile."
+        )
+    rng = random.Random(int.from_bytes(digest[:8], "big"))
+    pool = list(rows)
+    rng.shuffle(pool)
+    if len(pool) < spec["count"]:
+        raise GameError(
+            f"There are only {len(pool)} new questions for {version!r} and this game needs "
+            f"{spec['count']}. Ask Jarvis for more in Admin > Bible."
+        )
+    questions: list[Question] = []
+    for row in pool:
+        if len(questions) >= spec["count"]:
+            break
+        options = json.loads(row.options or "[]")
+        if len({o.casefold() for o in options}) < 4:
+            continue
+        # The verse text is not stored on the row (the Bible is the source of
+        # truth); read it now so the question can show it and the review can too.
+        verse = session.get(
+            BibleVerse,
+            {"version_code": version, "osis": row.osis, "chapter": row.chapter, "verse": row.verse},
+        )
+        text = verse.text.strip() if verse is not None else ""
+        if row.kind == "fill_blank":
+            # The answer word must not sit in the question text; blank it the
+            # same way the curated fill_blank game does. A word that has since
+            # left the verse (a re-imported corpus) makes the question
+            # unanswerable, so it is dropped like a lost option.
+            text, blanked = re.subn(
+                rf"(?<![A-Za-z']){re.escape(row.answer)}(?![A-Za-z'])", BLANK, text, count=1
+            )
+            if not blanked:
+                continue
+        # Stored options always start with the answer; shuffle so the position
+        # means nothing. The seed decides the order, so a review rebuilds the
+        # same game.
+        rng.shuffle(options)
+        questions.append(
+            Question(
+                id=len(questions),
+                kind=row.kind,
+                prompt=row.prompt,
+                options=options,
+                answer=row.answer,
+                text=text,
+                reference=row.reference,
+                show_reference=row.kind == "fill_blank",
+            )
+        )
+    if len(questions) < spec["count"]:
+        raise GameError(
+            f"The new questions for {version!r} are incomplete (a stored question lost its "
+            "options or its verse). Ask Jarvis for a fresh bank in Admin > Bible."
+        )
     return questions
 
 
