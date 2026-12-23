@@ -49,7 +49,7 @@ public class MediaHandOffTest {
         setStatic("lastPlaying", false);
         setStatic("nativePlayer", null);
         ShadowApplication shadow = Shadows.shadowOf(RuntimeEnvironment.getApplication());
-        shadow.clearNextStartedService();
+        shadow.clearStartedServices();
 
         MediaPlaybackService.handOff(context);
 
@@ -70,7 +70,7 @@ public class MediaHandOffTest {
         setStatic("lastPlayerName", "Alex's Web Player (Mobile)");
         setStatic("nativePlayer", null);
         ShadowApplication shadow = Shadows.shadowOf(RuntimeEnvironment.getApplication());
-        shadow.clearNextStartedService();
+        shadow.clearStartedServices();
         // The hand-off posts its work to the main looper; run it now.
         org.robolectric.shadows.ShadowLooper.idleMainLooper();
 
@@ -90,7 +90,7 @@ public class MediaHandOffTest {
         setStatic("lastPlayerName", "Alex's Web Player (Mobile)");
         setStatic("nativePlayer", null);
         ShadowApplication shadow = Shadows.shadowOf(RuntimeEnvironment.getApplication());
-        shadow.clearNextStartedService();
+        shadow.clearStartedServices();
 
         MediaPlaybackService.handOff(context);
 
