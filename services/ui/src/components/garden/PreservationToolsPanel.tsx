@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { toast } from 'react-hot-toast';
 import {
@@ -21,7 +21,6 @@ import type {
   BrineCalculatorIn, BrineCalculatorResult,
   DehydrationGuideIn, DehydrationGuideResult,
   RootCellarGuideIn, RootCellarGuideResult,
-  PreservationSupply,
 } from '../../types/api';
 
 const cardClass = 'rounded-xl border border-white/10 bg-white/5 p-4';
@@ -78,6 +77,15 @@ function CanningAltitudeAdjusted() {
 
   const filteredFoods = foods.filter(f => f.method === method);
 
+  // Reset food when method changes
+  const handleMethodChange = (newMethod: 'water_bath_canning' | 'pressure_canning') => {
+    setMethod(newMethod);
+    const newFiltered = foods.filter(f => f.method === newMethod);
+    if (newFiltered.length > 0) {
+      setFood(newFiltered[0].key);
+    }
+  };
+
   const mutate = useMutation({
     mutationFn: (body: CanningAltitudeAdjustedIn) => api.gardenCanningAltitudeAdjusted(body),
     onSuccess: (data) => {
@@ -127,7 +135,7 @@ function CanningAltitudeAdjusted() {
           </label>
           <label className={labelClass} htmlFor="canning-method">
             Method
-            <select id="canning-method" className={selectClass} value={method} onChange={(e) => setMethod(e.target.value as 'water_bath_canning' | 'pressure_canning')}>
+            <select id="canning-method" className={selectClass} value={method} onChange={(e) => handleMethodChange(e.target.value as 'water_bath_canning' | 'pressure_canning')}>
               <option value="water_bath_canning">Water-bath canning</option>
               <option value="pressure_canning">Pressure canning</option>
             </select>
@@ -423,6 +431,15 @@ function CanningChecklist() {
 
   const filteredFoods = foods.filter(f => f.method === method);
 
+  // Reset food when method changes
+  const handleMethodChange = (newMethod: 'water_bath_canning' | 'pressure_canning') => {
+    setMethod(newMethod);
+    const newFiltered = foods.filter(f => f.method === newMethod);
+    if (newFiltered.length > 0) {
+      setFood(newFiltered[0].key);
+    }
+  };
+
   const mutate = useMutation({
     mutationFn: (body: CanningChecklistIn) => api.gardenCanningChecklist(body),
     onSuccess: (data) => {
@@ -459,7 +476,7 @@ function CanningChecklist() {
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           <label className={labelClass} htmlFor="checklist-method">
             Method
-            <select id="checklist-method" className={selectClass} value={method} onChange={(e) => setMethod(e.target.value as 'water_bath_canning' | 'pressure_canning')}>
+            <select id="checklist-method" className={selectClass} value={method} onChange={(e) => handleMethodChange(e.target.value as 'water_bath_canning' | 'pressure_canning')}>
               <option value="water_bath_canning">Water-bath canning</option>
               <option value="pressure_canning">Pressure canning</option>
             </select>
@@ -521,18 +538,20 @@ function CanningChecklist() {
                   </span>
                   <div className="flex-1 min-w-0">
                     <p className="text-sm text-slate-200">{step.instruction}</p>
-                    {step.timer_minutes && (
-                      <div className="mt-1 flex items-center gap-2 text-xs">
-                        <Timer size={12} className="text-sky-400" />
-                        <span className="text-sky-300">Timer: {step.timer_minutes} min</span>
-                        {step.reminder_24h && (
-                          <>
-                            <Bell size={12} className="text-amber-400" />
-                            <span className="text-amber-300">24h seal-check reminder</span>
-                          </>
-                        )}
-                      </div>
-                    )}
+                    <div className="mt-1 flex items-center gap-2 text-xs">
+                      {step.timer_minutes && (
+                        <>
+                          <Timer size={12} className="text-sky-400" />
+                          <span className="text-sky-300">Timer: {step.timer_minutes} min</span>
+                        </>
+                      )}
+                      {step.reminder_24h && (
+                        <>
+                          <Bell size={12} className="text-amber-400" />
+                          <span className="text-amber-300">24h seal-check reminder</span>
+                        </>
+                      )}
+                    </div>
                   </div>
                 </div>
               ))}
@@ -561,10 +580,18 @@ function TinctureRatio() {
   const [weight, setWeight] = useState(2);
   const [alcohol, setAlcohol] = useState('vodka');
   const [result, setResult] = useState<TinctureRatioResult | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   const mutate = useMutation({
     mutationFn: (body: TinctureRatioIn) => api.gardenTinctureRatio(body),
-    onSuccess: setResult,
+    onSuccess: (data) => {
+      setResult(data);
+      setError(null);
+    },
+    onError: (err: ApiError) => {
+      setError(err?.response?.data?.detail || 'Failed to calculate');
+      setResult(null);
+    },
   });
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -581,7 +608,7 @@ function TinctureRatio() {
         <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
           <label className={labelClass} htmlFor="tincture-herb">
             Herb
-            <input id="tincture-herb" className={inputClass} value={herb} onChange={(e) => setHerb(e.target.value)} placeholder="Echinacea" />
+            <input id="tincture-herb" className={inputClass} value={herb} onChange={(e) => setHerb(e.target.value)} placeholder="Echinacea" required />
           </label>
           <label className={labelClass} htmlFor="tincture-form">
             Form
@@ -592,17 +619,22 @@ function TinctureRatio() {
           </label>
           <label className={labelClass} htmlFor="tincture-weight">
             Herb weight (oz)
-            <input id="tincture-weight" type="number" min="0" step="0.1" className={inputClass} value={weight} onChange={(e) => setWeight(Number(e.target.value))} />
+            <input id="tincture-weight" type="number" min="0" step="0.1" className={inputClass} value={weight} onChange={(e) => setWeight(Number(e.target.value))} required />
           </label>
           <label className={labelClass} htmlFor="tincture-alcohol">
             Alcohol
-            <input id="tincture-alcohol" className={inputClass} value={alcohol} onChange={(e) => setAlcohol(e.target.value)} placeholder="Vodka" />
+            <input id="tincture-alcohol" className={inputClass} value={alcohol} onChange={(e) => setAlcohol(e.target.value)} placeholder="Vodka" required />
           </label>
         </div>
         <button type="submit" disabled={mutate.isPending} className={`${buttonClass} !bg-emerald-600 !text-white`}>
           {mutate.isPending ? 'Calculating...' : 'Calculate'}
         </button>
       </form>
+      {error && (
+        <div className="mt-3 rounded-lg border border-rose-500/40 bg-rose-500/10 text-rose-200 p-2 text-xs">
+          <strong>Error:</strong> {error}
+        </div>
+      )}
       {result && (
         <div className="mt-4 rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3">
           <div className="flex flex-wrap items-center gap-2 mb-2">
@@ -627,10 +659,18 @@ function OxymelRatio() {
   const [herb, setHerb] = useState('elderflower');
   const [honey, setHoney] = useState(8);
   const [result, setResult] = useState<OxymelRatioResult | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   const mutate = useMutation({
     mutationFn: (body: OxymelRatioIn) => api.gardenOxymelRatio(body),
-    onSuccess: setResult,
+    onSuccess: (data) => {
+      setResult(data);
+      setError(null);
+    },
+    onError: (err: ApiError) => {
+      setError(err?.response?.data?.detail || 'Failed to calculate');
+      setResult(null);
+    },
   });
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -647,17 +687,22 @@ function OxymelRatio() {
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <label className={labelClass} htmlFor="oxymel-herb">
             Herb
-            <input id="oxymel-herb" className={inputClass} value={herb} onChange={(e) => setHerb(e.target.value)} placeholder="Elderflower" />
+            <input id="oxymel-herb" className={inputClass} value={herb} onChange={(e) => setHerb(e.target.value)} placeholder="Elderflower" required />
           </label>
           <label className={labelClass} htmlFor="oxymel-honey">
             Honey (fl oz)
-            <input id="oxymel-honey" type="number" min="0" step="0.1" className={inputClass} value={honey} onChange={(e) => setHoney(Number(e.target.value))} />
+            <input id="oxymel-honey" type="number" min="0" step="0.1" className={inputClass} value={honey} onChange={(e) => setHoney(Number(e.target.value))} required />
           </label>
         </div>
         <button type="submit" disabled={mutate.isPending} className={`${buttonClass} !bg-emerald-600 !text-white`}>
           {mutate.isPending ? 'Calculating...' : 'Calculate'}
         </button>
       </form>
+      {error && (
+        <div className="mt-3 rounded-lg border border-rose-500/40 bg-rose-500/10 text-rose-200 p-2 text-xs">
+          <strong>Error:</strong> {error}
+        </div>
+      )}
       {result && (
         <div className="mt-4 rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3">
           <div className="text-lg font-bold text-white">
@@ -678,10 +723,18 @@ function GlyceriteRatio() {
   const [herb, setHerb] = useState('chamomile');
   const [weight, setWeight] = useState(2);
   const [result, setResult] = useState<GlyceriteRatioResult | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   const mutate = useMutation({
     mutationFn: (body: GlyceriteRatioIn) => api.gardenGlyceriteRatio(body),
-    onSuccess: setResult,
+    onSuccess: (data) => {
+      setResult(data);
+      setError(null);
+    },
+    onError: (err: ApiError) => {
+      setError(err?.response?.data?.detail || 'Failed to calculate');
+      setResult(null);
+    },
   });
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -698,17 +751,22 @@ function GlyceriteRatio() {
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <label className={labelClass} htmlFor="glycerite-herb">
             Herb
-            <input id="glycerite-herb" className={inputClass} value={herb} onChange={(e) => setHerb(e.target.value)} placeholder="Chamomile" />
+            <input id="glycerite-herb" className={inputClass} value={herb} onChange={(e) => setHerb(e.target.value)} placeholder="Chamomile" required />
           </label>
           <label className={labelClass} htmlFor="glycerite-weight">
             Herb weight (oz)
-            <input id="glycerite-weight" type="number" min="0" step="0.1" className={inputClass} value={weight} onChange={(e) => setWeight(Number(e.target.value))} />
+            <input id="glycerite-weight" type="number" min="0" step="0.1" className={inputClass} value={weight} onChange={(e) => setWeight(Number(e.target.value))} required />
           </label>
         </div>
         <button type="submit" disabled={mutate.isPending} className={`${buttonClass} !bg-emerald-600 !text-white`}>
           {mutate.isPending ? 'Calculating...' : 'Calculate'}
         </button>
       </form>
+      {error && (
+        <div className="mt-3 rounded-lg border border-rose-500/40 bg-rose-500/10 text-rose-200 p-2 text-xs">
+          <strong>Error:</strong> {error}
+        </div>
+      )}
       {result && (
         <div className="mt-4 rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3">
           <div className="text-lg font-bold text-white">
@@ -729,10 +787,18 @@ function InfusedOilRatio() {
   const [herb, setHerb] = useState('rosemary');
   const [weight, setWeight] = useState(2);
   const [result, setResult] = useState<InfusedOilRatioResult | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   const mutate = useMutation({
     mutationFn: (body: InfusedOilRatioIn) => api.gardenInfusedOilRatio(body),
-    onSuccess: setResult,
+    onSuccess: (data) => {
+      setResult(data);
+      setError(null);
+    },
+    onError: (err: ApiError) => {
+      setError(err?.response?.data?.detail || 'Failed to calculate');
+      setResult(null);
+    },
   });
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -749,17 +815,22 @@ function InfusedOilRatio() {
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <label className={labelClass} htmlFor="infused-herb">
             Herb
-            <input id="infused-herb" className={inputClass} value={herb} onChange={(e) => setHerb(e.target.value)} placeholder="Rosemary" />
+            <input id="infused-herb" className={inputClass} value={herb} onChange={(e) => setHerb(e.target.value)} placeholder="Rosemary" required />
           </label>
           <label className={labelClass} htmlFor="infused-weight">
             Herb weight (oz)
-            <input id="infused-weight" type="number" min="0" step="0.1" className={inputClass} value={weight} onChange={(e) => setWeight(Number(e.target.value))} />
+            <input id="infused-weight" type="number" min="0" step="0.1" className={inputClass} value={weight} onChange={(e) => setWeight(Number(e.target.value))} required />
           </label>
         </div>
         <button type="submit" disabled={mutate.isPending} className={`${buttonClass} !bg-emerald-600 !text-white`}>
           {mutate.isPending ? 'Calculating...' : 'Calculate'}
         </button>
       </form>
+      {error && (
+        <div className="mt-3 rounded-lg border border-rose-500/40 bg-rose-500/10 text-rose-200 p-2 text-xs">
+          <strong>Error:</strong> {error}
+        </div>
+      )}
       {result && (
         <div className="mt-4 rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3">
           <div className="text-lg font-bold text-white">
@@ -779,10 +850,18 @@ function InfusedOilRatio() {
 function SalveRatio() {
   const [oil, setOil] = useState(8);
   const [result, setResult] = useState<SalveRatioResult | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   const mutate = useMutation({
     mutationFn: (body: SalveRatioIn) => api.gardenSalveRatio(body),
-    onSuccess: setResult,
+    onSuccess: (data) => {
+      setResult(data);
+      setError(null);
+    },
+    onError: (err: ApiError) => {
+      setError(err?.response?.data?.detail || 'Failed to calculate');
+      setResult(null);
+    },
   });
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -798,12 +877,17 @@ function SalveRatio() {
       <form onSubmit={handleSubmit} className="space-y-3">
         <label className={labelClass} htmlFor="salve-oil">
           Infused oil (fl oz)
-          <input id="salve-oil" type="number" min="0" step="0.1" className={inputClass} value={oil} onChange={(e) => setOil(Number(e.target.value))} />
+          <input id="salve-oil" type="number" min="0" step="0.1" className={inputClass} value={oil} onChange={(e) => setOil(Number(e.target.value))} required />
         </label>
         <button type="submit" disabled={mutate.isPending} className={`${buttonClass} !bg-emerald-600 !text-white`}>
           {mutate.isPending ? 'Calculating...' : 'Calculate'}
         </button>
       </form>
+      {error && (
+        <div className="mt-3 rounded-lg border border-rose-500/40 bg-rose-500/10 text-rose-200 p-2 text-xs">
+          <strong>Error:</strong> {error}
+        </div>
+      )}
       {result && (
         <div className="mt-4 rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3">
           <div className="text-lg font-bold text-white">
@@ -826,10 +910,18 @@ function MacerationCountdown() {
   const [startDate, setStartDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [days, setDays] = useState(14);
   const [result, setResult] = useState<MacerationCountdownResult | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   const mutate = useMutation({
     mutationFn: (body: MacerationCountdownIn) => api.gardenMacerationCountdown(body),
-    onSuccess: setResult,
+    onSuccess: (data) => {
+      setResult(data);
+      setError(null);
+    },
+    onError: (err: ApiError) => {
+      setError(err?.response?.data?.detail || 'Failed to calculate');
+      setResult(null);
+    },
   });
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -846,17 +938,22 @@ function MacerationCountdown() {
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <label className={labelClass} htmlFor="maceration-start">
             Start date
-            <input id="maceration-start" type="date" className={inputClass} value={startDate} onChange={(e) => setStartDate(e.target.value)} />
+            <input id="maceration-start" type="date" className={inputClass} value={startDate} onChange={(e) => setStartDate(e.target.value)} required />
           </label>
           <label className={labelClass} htmlFor="maceration-days">
             Days
-            <input id="maceration-days" type="number" min="1" max="90" step="1" className={inputClass} value={days} onChange={(e) => setDays(Number(e.target.value))} />
+            <input id="maceration-days" type="number" min="1" max="90" step="1" className={inputClass} value={days} onChange={(e) => setDays(Number(e.target.value))} required />
           </label>
         </div>
         <button type="submit" disabled={mutate.isPending} className={`${buttonClass} !bg-emerald-600 !text-white`}>
           {mutate.isPending ? 'Calculating...' : 'Calculate'}
         </button>
       </form>
+      {error && (
+        <div className="mt-3 rounded-lg border border-rose-500/40 bg-rose-500/10 text-rose-200 p-2 text-xs">
+          <strong>Error:</strong> {error}
+        </div>
+      )}
       {result && (
         <div className="mt-4 rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-sm">
@@ -892,10 +989,18 @@ function BrineCalculator() {
   const [includeVeg, setIncludeVeg] = useState(false);
   const [strength, setStrength] = useState<'low' | 'medium' | 'high'>('medium');
   const [result, setResult] = useState<BrineCalculatorResult | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   const mutate = useMutation({
     mutationFn: (body: BrineCalculatorIn) => api.gardenBrineCalculator(body),
-    onSuccess: setResult,
+    onSuccess: (data) => {
+      setResult(data);
+      setError(null);
+    },
+    onError: (err: ApiError) => {
+      setError(err?.response?.data?.detail || 'Failed to calculate');
+      setResult(null);
+    },
   });
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -921,11 +1026,11 @@ function BrineCalculator() {
         <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
           <label className={labelClass} htmlFor="brine-veg">
             Vegetable
-            <input id="brine-veg" className={inputClass} value={vegetable} onChange={(e) => setVegetable(e.target.value)} placeholder="Cucumber" />
+            <input id="brine-veg" className={inputClass} value={vegetable} onChange={(e) => setVegetable(e.target.value)} placeholder="Cucumber" required />
           </label>
           <label className={labelClass} htmlFor="brine-water">
             Water weight (g)
-            <input id="brine-water" type="number" min="0" step="1" className={inputClass} value={waterWeight} onChange={(e) => setWaterWeight(Number(e.target.value))} />
+            <input id="brine-water" type="number" min="0" step="1" className={inputClass} value={waterWeight} onChange={(e) => setWaterWeight(Number(e.target.value))} required />
           </label>
           <label className={labelClass} htmlFor="brine-strength">
             Strength
@@ -943,13 +1048,18 @@ function BrineCalculator() {
         {includeVeg && (
           <label className={labelClass} htmlFor="brine-veg-weight">
             Vegetable weight (g)
-            <input id="brine-veg-weight" type="number" min="0" step="1" className={inputClass} value={vegWeight} onChange={(e) => setVegWeight(Number(e.target.value))} />
+            <input id="brine-veg-weight" type="number" min="0" step="1" className={inputClass} value={vegWeight} onChange={(e) => setVegWeight(Number(e.target.value))} required />
           </label>
         )}
         <button type="submit" disabled={mutate.isPending} className={`${buttonClass} !bg-emerald-600 !text-white`}>
           {mutate.isPending ? 'Calculating...' : 'Calculate'}
         </button>
       </form>
+      {error && (
+        <div className="mt-3 rounded-lg border border-rose-500/40 bg-rose-500/10 text-rose-200 p-2 text-xs">
+          <strong>Error:</strong> {error}
+        </div>
+      )}
       {result && (
         <div className="mt-4 rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3">
           <div className="flex flex-wrap items-center gap-2 mb-2">
@@ -979,12 +1089,20 @@ function BrineCalculator() {
 function DehydrationGuide() {
   const [foodType, setFoodType] = useState('herbs');
   const [result, setResult] = useState<DehydrationGuideResult | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   const foodTypes = ['herbs', 'fruits', 'vegetables', 'meats'];
 
   const mutate = useMutation({
     mutationFn: (body: DehydrationGuideIn) => api.gardenDehydrationGuide(body),
-    onSuccess: setResult,
+    onSuccess: (data) => {
+      setResult(data);
+      setError(null);
+    },
+    onError: (err: ApiError) => {
+      setError(err?.response?.data?.detail || 'Failed to calculate');
+      setResult(null);
+    },
   });
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -1008,6 +1126,11 @@ function DehydrationGuide() {
           {mutate.isPending ? 'Loading...' : 'Get Guide'}
         </button>
       </form>
+      {error && (
+        <div className="mt-3 rounded-lg border border-rose-500/40 bg-rose-500/10 text-rose-200 p-2 text-xs">
+          <strong>Error:</strong> {error}
+        </div>
+      )}
       {result && (
         <div className="mt-4 rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3">
           <div className="flex flex-wrap items-center gap-2 mb-2">
@@ -1035,12 +1158,20 @@ function DehydrationGuide() {
 function RootCellarGuide() {
   const [crop, setCrop] = useState('potatoes');
   const [result, setResult] = useState<RootCellarGuideResult | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   const crops = ['potatoes', 'carrots', 'cabbage', 'onions', 'garlic', 'apples'];
 
   const mutate = useMutation({
     mutationFn: (body: RootCellarGuideIn) => api.gardenRootCellarGuide(body),
-    onSuccess: setResult,
+    onSuccess: (data) => {
+      setResult(data);
+      setError(null);
+    },
+    onError: (err: ApiError) => {
+      setError(err?.response?.data?.detail || 'Failed to calculate');
+      setResult(null);
+    },
   });
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -1064,6 +1195,11 @@ function RootCellarGuide() {
           {mutate.isPending ? 'Loading...' : 'Get Conditions'}
         </button>
       </form>
+      {error && (
+        <div className="mt-3 rounded-lg border border-rose-500/40 bg-rose-500/10 text-rose-200 p-2 text-xs">
+          <strong>Error:</strong> {error}
+        </div>
+      )}
       {result && (
         <div className="mt-4 rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3">
           <div className="flex flex-wrap items-center gap-2 mb-2">
@@ -1087,15 +1223,47 @@ function RootCellarGuide() {
 
 /* ------------------------------ Preservation Supplies ------------------------------ */
 
+interface PreservationSuppliesResponse {
+  categories: Array<{ category: string; category_key: string; match_keywords: string[] }>;
+  supplies: Array<{ supply: string; category: string; id: string }>;
+}
+
+interface LegacyPreservationSupply {
+  category?: string;
+  category_key?: string;
+  match_keywords?: string[];
+  supply?: string;
+  method?: string;
+  label?: string;
+}
+
 function PreservationSupplies({ onAddSupplies }: { onAddSupplies: (items: string[]) => void }) {
-  const [supplies, setSupplies] = useState<PreservationSupply[]>([]);
+  const [supplies, setSupplies] = useState<PreservationSuppliesResponse['supplies']>([]);
+  const [categories, setCategories] = useState<PreservationSuppliesResponse['categories']>([]);
   const [loading, setLoading] = useState(true);
   const [chosen, setChosen] = useState<string[]>([]);
 
   const fetchSupplies = useMutation({
-    mutationFn: () => api.gardenPreservationSupplies(),
+    mutationFn: () => api.gardenPreservationSupplies() as Promise<PreservationSuppliesResponse | LegacyPreservationSupply[]>,
     onSuccess: (data) => {
-      setSupplies(data);
+      if (data && !Array.isArray(data) && 'supplies' in data) {
+        setSupplies(data.supplies);
+        setCategories(data.categories || []);
+      } else if (Array.isArray(data)) {
+        // Backward compatibility with old format
+        const supplyItems = data.filter((item) => item.supply);
+        setSupplies(supplyItems.map((item) => ({
+          supply: item.supply || '',
+          category: item.category || 'Other',
+          id: (item.supply || '').toLowerCase().replace(/\s+/g, '-'),
+        })));
+        const categoryItems = data.filter((item) => item.category && !item.supply);
+        setCategories(categoryItems.map((item) => ({
+          category: item.category || '',
+          category_key: item.category_key || '',
+          match_keywords: item.match_keywords || [],
+        })));
+      }
       setLoading(false);
     },
     onError: () => {
@@ -1104,10 +1272,14 @@ function PreservationSupplies({ onAddSupplies }: { onAddSupplies: (items: string
     },
   });
 
-  // Fetch on mount
-  if (loading) {
-    fetchSupplies.mutate();
-  }
+  // Fetch on mount using useEffect
+  const fetchedRef = useRef(false);
+  useEffect(() => {
+    if (!fetchedRef.current && loading) {
+      fetchedRef.current = true;
+      fetchSupplies.mutate();
+    }
+  }, [loading, fetchSupplies]);
 
   const handleAdd = () => {
     if (chosen.length === 0) return;
@@ -1123,20 +1295,30 @@ function PreservationSupplies({ onAddSupplies }: { onAddSupplies: (items: string
         <p className="text-slate-400">Loading...</p>
       ) : (
         <div className="space-y-3">
-          {supplies.map((item) => {
-            const label = item.supply || item.category || item.label || 'Unknown';
-            const id = `supply-${label.replace(/\s+/g, '-').toLowerCase()}`;
-            const checked = chosen.includes(label);
-            return (
-              <label key={label} htmlFor={id} className="flex items-center gap-3 min-h-11 px-2 rounded-lg hover:bg-white/5 text-sm text-slate-200">
-                <input id={id} type="checkbox" checked={checked}
-                  onChange={(e) => setChosen((prev) => e.target.checked ? [...prev, label] : prev.filter((s) => s !== label))}
-                  className="rounded bg-slate-800 border-slate-600 text-purple-600 focus:ring-purple-500" />
-                {item.category && <span className="text-[10px] px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-300">{item.category}</span>}
-                {label}
-              </label>
-            );
-          })}
+          {categories.map((cat) => (
+            <div key={cat.category_key} className="space-y-1">
+              <h4 className="text-xs font-semibold text-purple-300 uppercase tracking-wider">{cat.category}</h4>
+              {supplies
+                .filter((s) => s.category === cat.category)
+                .map((item) => (
+                  <label key={item.id} htmlFor={item.id} className="flex items-center gap-3 min-h-11 px-2 rounded-lg hover:bg-white/5 text-sm text-slate-200">
+                    <input id={item.id} type="checkbox" checked={chosen.includes(item.supply)}
+                      onChange={(e) => setChosen((prev) => e.target.checked ? [...prev, item.supply] : prev.filter((s) => s !== item.supply))}
+                      className="rounded bg-slate-800 border-slate-600 text-purple-600 focus:ring-purple-500" />
+                    {item.supply}
+                  </label>
+                ))}
+            </div>
+          ))}
+          {/* Supplies without a matched category */}
+          {supplies.filter((s) => !categories.some((c) => c.category === s.category)).map((item) => (
+            <label key={item.id} htmlFor={item.id} className="flex items-center gap-3 min-h-11 px-2 rounded-lg hover:bg-white/5 text-sm text-slate-200">
+              <input id={item.id} type="checkbox" checked={chosen.includes(item.supply)}
+                onChange={(e) => setChosen((prev) => e.target.checked ? [...prev, item.supply] : prev.filter((s) => s !== item.supply))}
+                className="rounded bg-slate-800 border-slate-600 text-purple-600 focus:ring-purple-500" />
+              {item.supply}
+            </label>
+          ))}
           <div className="mt-3 flex gap-3">
             <button type="button" onClick={handleAdd} disabled={chosen.length === 0} className={`${buttonClass} flex-1 !bg-amber-500/20 !text-amber-200`}>
               <ShoppingCart size={13} /> Add {chosen.length} item{chosen.length === 1 ? '' : 's'} to shopping list
