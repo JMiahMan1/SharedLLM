@@ -195,25 +195,39 @@ function BibleReaderPane({
   // back on the first scroll up, as in the Bible App, so the text has the
   // whole screen.
   const isPhone = useMediaQuery(PHONE_QUERY);
-  const [scrolledDown, setScrolledDown] = useState(false);
+  const [toolbarVisible, setToolbarVisible] = useState(true);
   // The reading surface, so the verse under the top edge can be measured against
   // the page that actually scrolls it (the shell's `<main>`), and the verse last
   // written to the server, so a settled scroll is not saved twice.
   const surfaceRef = useRef<HTMLElement>(null);
   const lastSavedVerse = useRef<number | null>(null);
+  const lastScrollTop = useRef(0);
   useEffect(() => {
     if (!isPhone) return undefined;
-    let last = 0;
     const onScroll = (event: Event) => {
       const target = event.target;
       if (target instanceof Element && target.closest('[role="dialog"]')) return;
       const top = target instanceof HTMLElement ? target.scrollTop : window.scrollY;
-      if (Math.abs(top - last) < 8) return;
-      setScrolledDown(top > last && top > 160);
-      last = top;
+      if (Math.abs(top - lastScrollTop.current) < 8) return;
+      const scrollingDown = top > lastScrollTop.current;
+      // Hide toolbar when scrolling down past the first screen, show on scroll up or near top
+      if (scrollingDown && top > 160) {
+        setToolbarVisible(false);
+      } else if (!scrollingDown || top <= 160) {
+        setToolbarVisible(true);
+      }
+      lastScrollTop.current = top;
+    };
+    const onTouchStart = () => {
+      // Tap anywhere brings the toolbar back
+      setToolbarVisible(true);
     };
     document.addEventListener('scroll', onScroll, { capture: true, passive: true });
-    return () => document.removeEventListener('scroll', onScroll, { capture: true });
+    document.addEventListener('touchstart', onTouchStart, { passive: true } as AddEventListenerOptions);
+    return () => {
+      document.removeEventListener('scroll', onScroll, { capture: true });
+      document.removeEventListener('touchstart', onTouchStart, { passive: true } as EventListenerOptions);
+    };
   }, [isPhone]);
   // A new requested passage (a link, a search hit, a cross-reference, a turned
   // page) replaces the search and fills the passage box. Adjusted during render
@@ -560,13 +574,16 @@ function BibleReaderPane({
 
   return (
     <>
-      {/* Opaque rather than blurred: a backdrop filter would make the header the
-          containing block of its "fixed" click-outside layer. */}
+      {/* Solid toolbar: opaque background, hides on scroll down, shows on scroll up or tap */}
       <div
-        className="sticky top-2 z-30 rounded-full border border-white/10 bg-slate-950/95 px-1.5 py-1 shadow-lg transition-transform duration-200"
-        style={isPhone && scrolledDown && !activeVerse ? { transform: 'translateY(-160%)' } : undefined}
+        className="sticky top-2 z-30 rounded-full border border-white/10 bg-slate-950 px-1.5 py-1 shadow-lg transition-all duration-200"
+        style={
+          isPhone && !toolbarVisible && !activeVerse
+            ? { transform: 'translateY(-120%)', opacity: 0 }
+            : undefined
+        }
         data-testid="bible-reader-header"
-        data-hidden={(isPhone && scrolledDown && !activeVerse) || undefined}
+        data-hidden={(isPhone && !toolbarVisible && !activeVerse) || undefined}
       >
         <ReferenceBar
           books={books}
