@@ -66,7 +66,10 @@ export function CanningTool({ onBack }: { onBack: () => void }) {
   const [method, setMethod] = useState<'water_bath_canning' | 'pressure_canning'>('water_bath_canning');
   const [food, setFood] = useState<string>(WATER_BATH_FOODS[0].key);
   const [jarSize, setJarSize] = useState<'pint' | 'quart'>('pint');
-  const [altitude, setAltitude] = useState(storedAltitude);
+  // If the user hasn't set an altitude yet, start at 0 and show a prompt.
+  // The hook stores/retrieves from localStorage; we remember the user's entry
+  // so the next visit doesn't ask again.
+  const [altitude, setAltitude] = useState(storedAltitude === 0 ? 0 : storedAltitude);
   const [gaugeType, setGaugeType] = useState<'dial' | 'weighted'>('dial');
   const [ruleOfThumbKind, setRuleOfThumbKind] = useState('jam');
   const [ruleOfThumbSeaLevelTime, setRuleOfThumbSeaLevelTime] = useState(10);

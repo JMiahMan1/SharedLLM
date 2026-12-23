@@ -341,13 +341,25 @@ def _get_pressure_psi(altitude_ft: float, gauge_type: str = "dial") -> int | Non
     return None
 
 
-def _get_headspace(food: str, method: str) -> float:
-    """Get headspace in inches for a food/method combination (exact lookup, no default)."""
+class PreservationError(ValueError):
+    """Error raised by preservation tools that should return 422 to the client.
+
+    Only PreservationError is converted to 422; other ValueErrors bubble up.
+    """
+
+
+def _get_headspace(food: str, method: str) -> float | None:
+    """Get headspace in inches for a food/method combination (exact lookup, no default).
+       Uses tabulated headspace from the catalog. Falls back to the ``default`` entry
+    when the food is not explicitly listed for the given method. Raises
+    PreservationError when no headspace entry exists at all.
+    Never invents a headspace value: with no value, say to follow the recipe.
+    """
     tables = _load_usda_tables()
     if method == "water_bath_canning":
         headspace_map = tables.get("water_bath_canning", {}).get("headspace_inches", {})
         if food not in headspace_map:
-            raise ValueError(f"No tabulated headspace for food '{food}'. Refusing to guess.")
+            raise PreservationError(f"No tabulated headspace for food '{food}'. Refusing to guess.")
         return headspace_map[food]
     else:
         # Pressure canning: look up headspace per food type
@@ -357,8 +369,13 @@ def _get_headspace(food: str, method: str) -> float:
             return float(headspace_map)
         if food in headspace_map:
             return headspace_map[food]
-        # Default to 1.0 inch for any food not explicitly listed
-        return 1.0
+        # Fall back to the default headspace for pressure canning
+        default = headspace_map.get("default")
+        if default is not None:
+            return default
+        # No tabulated headspace at all: never invent one. Say to follow the recipe.
+        raise PreservationError(f"No tabulated headspace for food '{food}' in pressure canning. "
+                                f"Follow the recipe for headspace values.")
 
 
 def _get_processing_time(food: str, method: str, jar_size: str, altitude_ft: float) -> tuple[int, str, str] | None:
