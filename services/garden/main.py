@@ -3814,8 +3814,8 @@ class MacerationCountdownIn(SQLModel):
 
 class BrineCalculatorIn(SQLModel):
     vegetable: str
-    water_weight_g: float
-    brine_strength: str = "brined_vegetables"  # "sauerkraut" | "brined_vegetables"
+    water_weight_g: float = 0.0
+    brine_strength: str = "sauerkraut"  # "sauerkraut" | "dill_pickles"
     vegetable_weight_g: float = 0.0
 
 
@@ -4166,9 +4166,10 @@ def preservation_brine_calculator(
     body: BrineCalculatorIn,
     request: Request,
 ):
-    """Calculate lacto-fermentation brine amounts using published recipes.
+    """Calculate lacto-fermentation brine amounts using published NCHFP recipes.
     Sauerkraut: 2.25-2.5% of CABBAGE weight (NCHFP: 3 tbsp canning salt per 5 lb cabbage).
-    Brined vegetables: 5% of WATER weight. Salt: canning or pickling salt.
+    Dill pickles: per 4 lb pickling cucumbers, 1/2 cup salt, 1/4 cup vinegar (5%), 8 cups water (NCHFP).
+    Salt: canning or pickling salt. Water weight is optional for sauerkraut (used only for volume reporting).
     """
     _user(request)
     result = preservation_tools.brine_calculator(

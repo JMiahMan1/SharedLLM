@@ -156,7 +156,7 @@ The Garden page includes a **Preservation** tab with interactive calculators for
 - **Maceration Countdown**: Start date, days, shake reminders, strain date
 
 #### Fermentation & Storage
-- **Brine Calculator**: Lacto-fermentation salt amounts (sauerkraut 2.25-2.5% cabbage weight, brined vegetables 5% water weight)
+- **Brine Calculator**: Lacto-fermentation salt amounts (sauerkraut 2.25-2.5% cabbage weight; dill pickles per NCHFP recipe: 1/2 cup salt, 1/4 cup vinegar (5%), 8 cups water per 4 lb cucumbers)
 - **Dehydration Guide**: Temperature and time by food type (meat/poultry require pre-heat step)
 
 #### Supplies

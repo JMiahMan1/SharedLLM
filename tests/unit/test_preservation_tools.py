@@ -543,10 +543,14 @@ class TestBrineCalculator:
         with pytest.raises(ValueError, match="Cucumber weight"):
             brine_calculator("cucumber", 1000.0, "dill_pickles", vegetable_weight_g=0.0)
 
-    def test_sauerkraut_water_weight_still_required_for_volume(self):
-        # Water weight is still needed for volume reporting even for sauerkraut
+    def test_sauerkraut_water_weight_optional_for_volume(self):
+        # Water weight is optional for sauerkraut; if provided, used for volume reporting
         result = brine_calculator("cabbage", 2000.0, "sauerkraut", vegetable_weight_g=2268.0)
         assert result.water_cups == pytest.approx(2000.0 / 236.588, rel=0.01)
+        # Without water weight, water_cups should be 0
+        result_no_water = brine_calculator("cabbage", 0.0, "sauerkraut", vegetable_weight_g=2268.0)
+        assert result_no_water.water_cups == 0.0
+        assert result_no_water.water_weight_g == 0.0
 
 
 class TestDehydrationGuide:
@@ -771,6 +775,14 @@ class TestSourceURLs:
         urls = self._extract_urls_from_file(filepath)
         unexpected = urls - self.ALLOWED_URLS
         assert not unexpected, f"Unexpected URLs in PRESERVING.md: {sorted(unexpected)}. Add to ALLOWED_URLS only after manual verification."
+
+    def test_preservation_panel_urls(self):
+        """All URLs in PreservationToolsPanel.tsx must be in the allowlist."""
+        import os
+        filepath = os.path.join(os.path.dirname(__file__), "..", "..", "services", "ui", "src", "components", "garden", "PreservationToolsPanel.tsx")
+        urls = self._extract_urls_from_file(filepath)
+        unexpected = urls - self.ALLOWED_URLS
+        assert not unexpected, f"Unexpected URLs in PreservationToolsPanel.tsx: {sorted(unexpected)}. Add to ALLOWED_URLS only after manual verification."
 
     def test_no_orphan_nchfp_usda_claims(self):
         """No 'NCHFP' or 'USDA' claim without a URL beside it (except canning tables' own source text)."""
