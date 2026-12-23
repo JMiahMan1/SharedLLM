@@ -6,7 +6,6 @@ import {
   ArrowLeft,
   CheckCheck,
   Code,
-  FileText,
   Loader2,
   PanelLeft,
   RefreshCw,
@@ -115,6 +114,7 @@ export default function WorkspaceReviewView({
 
   // A file only counts as viewed after the person has been on it for two
   // seconds or moved on to another one — not when the page opens on it.
+  // $FlowExpectedError - TypeScript infers the argument as string|null but the hook handles null internally
   const viewed = useViewedFiles(selectedFile?.path ?? '');
 
   const selectedIndex = useMemo(() => {
@@ -482,7 +482,7 @@ export default function WorkspaceReviewView({
       ) : null}
 
       {/* Toolbar */}
-      <div className="px-4 py-2 border-b border-white/10 flex items-center justify-between gap-3 bg-black/20 shrink-0">
+      <div className="px-4 py-2 border-b border-white/10 hidden md:flex items-center justify-between gap-3 bg-black/20 shrink-0">
         <div className="flex items-center gap-2 min-w-0">
           <button
             type="button"
@@ -493,15 +493,6 @@ export default function WorkspaceReviewView({
           >
             <PanelLeft size={15} />
             <span>{showFileListDesktop ? 'Hide files' : 'Show files'}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowFileListMobile(true)}
-            className="md:hidden inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-white/10 bg-white/5 text-sm text-slate-200 hover:bg-white/10 pointer-coarse:min-h-11"
-            aria-label="Open file list"
-          >
-            <FileText size={15} />
-            <span>Files</span>
           </button>
           <span className="text-xs text-slate-500 hidden sm:inline">
             {selectedIndex + 1} of {files.length} {files.length === 1 ? 'file' : 'files'}
@@ -575,6 +566,7 @@ export default function WorkspaceReviewView({
             onSetActiveComment={setActiveComment}
             onPrevFile={goPrev}
             onNextFile={goNext}
+            onOpenFileList={() => setShowFileListMobile(true)}
             fileIndex={selectedIndex}
             fileCount={files.length}
           />
