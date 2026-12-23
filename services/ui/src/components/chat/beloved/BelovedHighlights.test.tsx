@@ -7,7 +7,7 @@ import { ExpandableSpouseItem, HeartBackButton, ReadMarker, TipCard, TodayStrip 
 const seenRecord = vi.fn(() => true);
 vi.mock('./seen', () => ({ seenRecord: (...args: Parameters<typeof seenRecord>) => seenRecord(...args) }));
 
-afterEach(() => seenRecord.mockClear());
+afterEach(() => { vi.restoreAllMocks(); seenRecord.mockClear(); });
 
 const NOW = new Date(2026, 4, 12, 15, 0, 0);
 const at = (hour: number) => new Date(2026, 4, 12, hour, 0, 0).getTime() / 1000;
@@ -55,7 +55,18 @@ describe('Beloved highlights', () => {
     expect(onOpen).toHaveBeenCalledWith('plan');
   });
 
-  it('signals the first expansion of a spouse item exactly once', () => {
+  it('shows a short item whole, with nothing to open, and signals it once', () => {
+    vi.useFakeTimers();
+    render(<ExpandableSpouseItem token="room one" kind="note" recordId="rec-2"><span>Yes!</span></ExpandableSpouseItem>);
+    expect(screen.queryByTestId('beloved-read-more')).toBeNull();
+    vi.advanceTimersByTime(2000);
+    expect(seenRecord).toHaveBeenCalledTimes(1);
+    expect(seenRecord).toHaveBeenCalledWith('room one', 'note', 'rec-2');
+    vi.useRealTimers();
+  });
+
+  it('signals the first expansion of a longer item exactly once', () => {
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(300);
     render(<ExpandableSpouseItem token="room one" kind="note" recordId="rec-1"><span>Only the spouse can read this</span></ExpandableSpouseItem>);
     const more = screen.getByTestId('beloved-read-more');
     fireEvent.click(more);

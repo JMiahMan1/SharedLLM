@@ -4,7 +4,10 @@ import { mockHealth } from '../fixtures/healthMocks';
 import { mockBible } from '../fixtures/bibleMocks';
 import { mockFamilyPages, CONVERSATIONS } from '../fixtures/familyPagesMocks';
 import { screenFindings, settle, shot, quietHotReload, type Allowed } from '../fixtures/pageAudit';
-import { deriveKey, makeVerifier, openRecord, randomBytes, sealRecord, toBase64, PBKDF2_ITERATIONS } from '../../src/lib/privateChatCrypto';
+import { measureContrast } from '../fixtures/contrast';
+import { enlargeText, findCutText } from '../fixtures/cutText';
+import pack from '../../src/themes/packs/jarvis-default.pack.json' with { type: 'json' };
+import { deriveKey, makeVerifier, openRecord, randomBytes, sealMessage, sealRecord, toBase64, PBKDF2_ITERATIONS } from '../../src/lib/privateChatCrypto';
 
 const expect = baseExpect.configure({ timeout: 20_000 });
 
@@ -44,6 +47,9 @@ interface Server {
   prefs: { share_activity: boolean; encouragements: boolean; encourage_hour: number };
   /** Reading-signal posts, kept apart from the sealed-record traffic in `sent`. */
   seen: Array<{ what: string }>;
+  /** What the two are called, when not Parent and Robin. */
+  names?: [string, string];
+  messages?: Array<Record<string, unknown>>;
 }
 
 async function serve(page: Page, server: Server): Promise<void> {
@@ -103,8 +109,8 @@ async function serve(page: Page, server: Server): Promise<void> {
       if (req.method() !== 'GET') server.sent.push({ method: req.method(), path: p, body: req.postData() ?? '' });
       if (req.method() === 'GET') {
         return route.fulfill({ json: { me: 'parent', records: server.records, children: server.children ?? [], couple: [
-          { username: 'parent', display_name: 'Parent', avatar: null, family_role: 'father', me: true },
-          { username: 'robin', display_name: 'Robin', avatar: null, family_role: 'mother', me: false },
+          { username: 'parent', display_name: server.names?.[0] ?? 'Parent', avatar: null, family_role: 'father', me: true },
+          { username: 'robin', display_name: server.names?.[1] ?? 'Robin', avatar: null, family_role: 'mother', me: false },
         ] } });
       }
       if (req.method() === 'POST' && kind) {
@@ -133,7 +139,7 @@ async function serve(page: Page, server: Server): Promise<void> {
     }
     // The private chat's messages are the gateway's own, never Talk's.
     if (p === `/api/private-chat/chats/${TOKEN}/messages`) {
-      return route.fulfill({ json: { status: 'SUCCESS', source: 'store', detail: { messages: [] } } });
+      return route.fulfill({ json: { status: 'SUCCESS', source: 'store', detail: { messages: server.messages ?? [] } } });
     }
     if (p === `/api/private-chat/chats/${TOKEN}/messages/wait`) {
       await new Promise((r) => setTimeout(r, 1500));
@@ -352,6 +358,112 @@ test.describe('Beloved on every form factor', () => {
     done(run);
   });
 
+  // In Jarvis OS the page follows the person's theme; as its own app it has two of its own.
+  for (const theme of pack.themes.filter((t) => t.scope !== 'android_widget')) {
+    test(`every section is readable in the ${theme.name} theme`, async ({ page }, info) => {
+      const { server } = await setup();
+      await page.addInitScript((id) => localStorage.setItem('jarvis_site_theme_id', id), theme.id);
+      await open(page, server, undefined, false);
+      await expect(page.locator('html')).toHaveAttribute('data-theme-id', theme.id);
+      const least = theme.id.startsWith('beloved-') ? 4.5 : 3;
+      const poor: string[] = [];
+      const read = async (where: string) => {
+        await settle(page);
+        for (const f of await page.evaluate(measureContrast, least)) poor.push(`${where} ${f.ratio} "${f.text}" ${f.fg} on ${f.bg} [${f.cls}]`);
+        await shot(page, info, `theme-${theme.id}-${where}`);
+      };
+      await expect(page.getByTestId('private-lock')).toBeVisible();
+      await read('lock');
+      await page.getByTestId('private-password').fill(PASSWORD);
+      await page.getByTestId('private-unlock').click();
+      const beloved = page.getByTestId('beloved');
+      await expect(beloved).toBeVisible();
+      for (const tab of ['home', 'days', 'today', 'notes', 'dates', 'justus', 'chat']) {
+        await goBelovedTab(page, beloved, tab);
+        await read(tab);
+      }
+      await beloved.getByTestId('beloved-settings-open').click();
+      await expect(page.getByTestId('beloved-settings')).toBeVisible();
+      await read('details');
+      expect(poor, poor.join('\n')).toEqual([]);
+    });
+  }
+
+  /** A couple with long names who really use it: long notes, many days, plans, prayers and messages. */
+  async function realLife(): Promise<Server> {
+    const { server, key } = await setup();
+    const [me, spouse] = ['Christopher-James', 'Alexandria Catherine'];
+    const day = (offset: number) => {
+      const d = new Date();
+      d.setDate(d.getDate() + offset);
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    };
+    const long = 'Thank you for getting up with the children this morning and letting me sleep, for the coffee you left on the counter with that little note, and for the way you listened last night even though you were tired. I noticed all of it and I love you more than I know how to say.';
+    let n = 0;
+    const add = async (kind: string, record: object, own = false) => {
+      n += 1;
+      server.records.push({ id: n.toString(16).padStart(32, 'd'), kind, at: SEC - 3600 * n, updated_at: SEC - 3600 * n,
+        by: own ? 'parent' : 'robin', own, by_name: own ? me : spouse, sealed: await sealRecord(key, record) });
+    };
+    server.names = [me, spouse];
+    server.chat = { ...server.chat, partner_name: spouse };
+    server.records = [];
+    server.children = [{ username: 'kid', display_name: 'Maximiliana Josephine', birth_date: `2017${day(3).slice(4)}` }];
+    await add('profile', { b: 'profile', wedding: WEDDING, firstDate: '2013-10-12', title: 'Our little corner of the world',
+      birthdays: { robin: '1990-07-04', parent: '1988-11-23' },
+      children: [{ name: 'Maximiliana Josephine', birthday: `2017${day(3).slice(4)}`, username: 'kid' }] }, true);
+    await add('note', { b: 'note', text: long });
+    await add('note', { b: 'note', text: long }, true);
+    await add('day', { b: 'day', name: 'The weekend we first drove out to the lighthouse together', date: day(12), yearly: true });
+    await add('prayer', { b: 'prayer', text: 'Wisdom and patience for the conversations with the school about next year, and peace whichever way it goes.', for: 'us' });
+    await add('prayer', { b: 'prayer', text: 'Healing for Grandmother after the operation.', answeredAt: SEC - 86400, answer: 'She came home on Friday, walking on her own.' }, true);
+    await add('idea', { b: 'idea', custom: 'Drive out to the observatory with blankets, hot chocolate and the good telescope' });
+    await add('plan', { b: 'plan', day: day(4), time: '19:30', idea: 'stars', note: 'The sitter comes at half past six, so we can leave before the traffic builds up.' });
+    await add('together', { b: 'together', day: day(-2), note: 'A long walk by the river and dinner at the little Italian place on the corner.' });
+    await add('devotion', { b: 'devotion', day: day(0), done: true, answer: 'I felt most loved when you took over dinner without my asking, and when you prayed with me before the appointment.' });
+    server.activity = ['page', 'note', 'devotion', 'heart'].map((what, i) => ({ who: 'robin', what, at: SEC - 60 * i }));
+    const message = async (id: number, own: boolean, text: string) => ({ id, token: TOKEN, actor_type: 'users', actor_id: own ? 'parent' : 'robin',
+      actor_display_name: own ? me : spouse, timestamp: SEC - 6000 + id * 60, message_type: 'comment', message: await sealMessage(key, { t: 'text', text }) });
+    server.messages = [await message(1, false, long), await message(2, true, 'https://example.com/restaurants/reservations/confirmation/2026/anniversary-dinner-for-two?table=window'),
+      await message(3, false, 'Yes!'), await message(4, true, long)];
+    return server;
+  }
+
+  // Enlarged text is common on Android, and the narrowest phones are 320px wide.
+  for (const [width, height, zoom] of [[360, 740, 1], [320, 640, 1], [360, 740, 1.3]]) {
+    test(`no text is cut off or tiny at ${width}px with ${zoom * 100}% text`, async ({ page }, info) => {
+      test.skip(info.project.name !== 'hermetic-mobile', 'sets its own phone size');
+      await page.setViewportSize({ width, height });
+      await open(page, await realLife());
+      const beloved = page.getByTestId('beloved');
+      const found: string[] = [];
+      const look = async (where: string) => {
+        await settle(page);
+        await enlargeText(page, zoom);
+        await page.waitForTimeout(100);
+        found.push(...(await page.evaluate(findCutText)).map((f) => `${where}: ${f}`));
+        await page.setViewportSize({ width, height: 2400 });
+        await page.waitForTimeout(150);
+        await shot(page, info, `real-${width}-${zoom * 100}-${where}`);
+        await page.setViewportSize({ width, height });
+      };
+      for (const tab of ['home', 'days', 'today', 'notes', 'dates', 'justus', 'chat']) {
+        await goBelovedTab(page, beloved, tab);
+        if (tab === 'chat') await expect(beloved.getByText('Yes!')).toBeVisible();
+        await look(tab);
+      }
+      await goBelovedTab(page, beloved, 'justus');
+      await beloved.getByTestId('justus-plan-open').first().click();
+      await expect(page.getByTestId('justus-plan-sheet')).toBeVisible();
+      await look('plan-sheet');
+      await page.getByTestId('justus-plan-sheet').getByRole('button', { name: 'Close' }).click();
+      await beloved.getByTestId('beloved-settings-open').click();
+      await expect(page.getByTestId('beloved-settings')).toBeVisible();
+      await look('details');
+      expect(found, found.join('\n')).toEqual([]);
+    });
+  }
+
   test('today strip, read markers and reading signals carry metadata only', async ({ page }, info) => {
     const { server, key } = await setup();
     server.activity = [
@@ -372,12 +484,11 @@ test.describe('Beloved on every form factor', () => {
     await expect(strip).toContainText('read your love note');
     await check(page, info, run, 'beloved today strip', beloved);
 
-    // A spouse's note is a preview until opened; the first opening signals once.
+    // A spouse's short note is there in full, and being shown signals once.
     await goBelovedTab(page, beloved, 'notes');
     const notes = beloved.getByTestId('beloved-notes');
     const spouseNote = notes.getByTestId('beloved-note').filter({ hasText: 'Thank you for the coffee' });
-    await expect(spouseNote.getByTestId('beloved-read-more')).toBeVisible();
-    await spouseNote.getByTestId('beloved-read-more').click();
+    await expect(spouseNote.getByTestId('beloved-read-more')).toHaveCount(0); // short: shown whole
     await expect(spouseNote).toContainText('Thank you for the coffee');
     await expect.poll(() => server.seen.filter((s) => s.what === 'note').length).toBe(1);
     // Our own note shows "Read" from the activity entry that came after it.

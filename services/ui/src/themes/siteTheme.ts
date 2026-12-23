@@ -3,6 +3,7 @@ import { api } from '../services/api';
 import { storageGet, storageSet } from '../lib/storage';
 import SystemBars, { cssColorToHex } from '../plugins/systemBars';
 import TokenBridge from '../plugins/tokenBridge';
+import { belovedAppThemeId, chooseBelovedAppTheme, detectBelovedApp, isBelovedApp } from './belovedApp';
 import { themeRegistry } from './registry';
 import { themeToCssVars, resolveScheme, type HealthThemeCssVars, type ThemePack, type ThemeScheme, type ThemeMotif } from './types';
 
@@ -367,6 +368,13 @@ export function useSiteTheme() {
     const cancelled = { value: false };
 
     const load = async () => {
+      // Beloved installed as its own app has its own theme.
+      if (await detectBelovedApp()) {
+        if (cancelled.value) return;
+        apply(belovedAppThemeId());
+        setReady(true);
+        return;
+      }
       // localStorage first (synchronous, always available), then Preferences:
       // writeBootCache keeps localStorage current on every apply, on both web
       // and native, so this never blocks the paint on the Preferences round
@@ -418,6 +426,16 @@ export function useSiteTheme() {
     };
   }, [apply]);
 
+  // The Beloved app follows the phone when it changes between light and dark.
+  useEffect(() => {
+    const phone = window.matchMedia('(prefers-color-scheme: dark)');
+    const follow = () => {
+      if (isBelovedApp()) apply(belovedAppThemeId());
+    };
+    phone.addEventListener('change', follow);
+    return () => phone.removeEventListener('change', follow);
+  }, [apply]);
+
   useEffect(() => {
     let cancelled = false;
     const unsub = themeRegistry.subscribe(() => {
@@ -433,6 +451,10 @@ export function useSiteTheme() {
   const setSiteTheme = useCallback(
     async (id: string) => {
       const resolved = apply(id);
+      if (isBelovedApp()) {
+        chooseBelovedAppTheme(resolved);
+        return resolved;
+      }
       try {
         await api.updateUserTheme({ theme_id: resolved });
       } catch {

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Heart } from 'lucide-react';
 import { todayPhrases, type BelovedActivityEntry } from '../../../lib/beloved/activity';
 import type { BelovedTip, BelovedTipTarget } from '../../../lib/beloved/tips';
@@ -27,7 +27,7 @@ export function TodayStrip({
   if (!phrases.length) return null;
   return (
     <section className="rounded-2xl border border-rose-300/15 bg-rose-500/[0.07] p-3" data-testid="beloved-today-strip" aria-label={`Today with ${spouseName}`}>
-      <p className="text-xs font-semibold uppercase tracking-wide text-rose-200/80">Today with {spouseName}</p>
+      <p className="text-xs font-semibold uppercase tracking-wide text-[var(--site-text-muted)]">Today with {spouseName}</p>
       <ul className="mt-1 flex flex-wrap gap-x-2 gap-y-0.5 text-sm text-slate-100">
         {phrases.map((phrase, i) => (
           <li key={`${i}-${phrase}`} className="flex min-w-0 items-center gap-2" data-testid="beloved-today-item">
@@ -49,12 +49,12 @@ export function TipCard({
 }) {
   return (
     <section className="rounded-2xl border border-amber-200/15 bg-amber-400/[0.06] p-3" data-testid="beloved-tip" aria-label="Did you know?">
-      <p className="text-sm leading-relaxed text-amber-50">{tip.text}</p>
+      <p className="text-sm leading-relaxed text-[var(--site-text)]">{tip.text}</p>
       <button
         type="button"
         onClick={() => onOpen(tip.target)}
         data-testid="beloved-tip-link"
-        className="mt-1 flex min-h-11 items-center rounded-xl px-0.5 text-sm font-semibold text-amber-200 underline underline-offset-2 hover:text-amber-100"
+        className="mt-1 flex min-h-11 items-center rounded-xl px-0.5 text-sm font-semibold text-[var(--site-accent-text)] underline underline-offset-2 hover:text-[var(--site-accent-text)]"
       >
         {tip.link}
       </button>
@@ -86,7 +86,7 @@ export function HeartBackButton({
 
 export function ReadMarker({ read }: { read: boolean }) {
   if (!read) return null;
-  return <span className="shrink-0 text-[11px] font-semibold text-emerald-200" data-testid="beloved-read">Read</span>;
+  return <span className="shrink-0 text-xs font-semibold text-emerald-200" data-testid="beloved-read">Read</span>;
 }
 
 /**
@@ -108,11 +108,34 @@ export function ExpandableSpouseItem({
   testId?: string;
 }) {
   const [expanded, setExpanded] = useState(false);
+  const [cut, setCut] = useState(false);
+  const body = useRef<HTMLSpanElement>(null);
+  // Words that fit are simply shown; "Read more" is there only when something is left to read.
+  useLayoutEffect(() => {
+    const el = body.current;
+    if (!el || expanded) return undefined;
+    const measure = () => setCut(el.scrollHeight > el.clientHeight + 2);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const watch = new ResizeObserver(measure);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [children, expanded]);
+  const whole = !expanded && !cut;
+  useEffect(() => {
+    // A frame later, once the text has been laid out: showing all of it is reading it.
+    if (!whole) return undefined;
+    const timer = setTimeout(() => {
+      const el = body.current;
+      if (el && el.scrollHeight <= el.clientHeight + 2) seenRecord(token, kind, recordId);
+    }, 1500);
+    return () => clearTimeout(timer);
+  }, [whole, token, kind, recordId]);
   if (expanded) return <span data-testid={testId}>{children}</span>;
   return (
     <span data-testid={testId}>
-      <span className="line-clamp-2">{children}</span>
-      <button
+      <span ref={body} data-preview className="line-clamp-[10]">{children}</span>
+      {cut && <button
         type="button"
         onClick={() => {
           setExpanded(true);
@@ -122,7 +145,7 @@ export function ExpandableSpouseItem({
         className="mt-1 flex min-h-11 items-center text-xs font-semibold text-rose-200 underline underline-offset-2 hover:text-rose-100"
       >
         Read more
-      </button>
+      </button>}
     </span>
   );
 }

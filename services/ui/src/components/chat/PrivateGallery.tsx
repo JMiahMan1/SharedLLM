@@ -402,7 +402,7 @@ export default function PrivateGallery({
             <button type="button" onClick={stopSelecting} aria-label="Stop selecting" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-slate-200 hover:bg-white/10">
               <X size={20} />
             </button>
-            <h2 className="min-w-0 flex-1 truncate text-base font-bold text-white" data-testid="private-gallery-selected-count" aria-live="polite">
+            <h2 className="min-w-0 flex-1 text-base font-bold text-white" data-testid="private-gallery-selected-count" aria-live="polite">
               {selected.length ? `${selected.length} selected` : 'Select pictures'}
             </h2>
             <button
@@ -420,7 +420,7 @@ export default function PrivateGallery({
             </button>
             <div className="min-w-0 flex-1">
               <h2 className="truncate text-base font-bold text-white">Gallery</h2>
-              <p className="truncate text-xs text-slate-400" data-testid="private-gallery-count">
+              <p className="text-xs text-slate-400" data-testid="private-gallery-count">
                 {countLabel(items)}
               </p>
             </div>
@@ -528,7 +528,7 @@ export default function PrivateGallery({
               <section key={day.key} className="mb-5" aria-label={day.label}>
                 <div className="sticky top-0 z-[1] -mx-2 mb-1.5 flex items-center gap-2 bg-slate-950/85 px-3 py-1.5 backdrop-blur sm:-mx-4 sm:px-5">
                   <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-300">{day.label}</h3>
-                  <span className="text-[11px] text-slate-500">{countLabel(day.items)}</span>
+                  <span className="text-xs text-slate-500">{countLabel(day.items)}</span>
                   {selecting && (
                     <button
                       type="button"
@@ -862,7 +862,7 @@ function Tile({
             ))}
           </span>
           {(item.audio.duration ?? 0) > 0 && (
-            <span className="text-[10px] font-semibold tabular-nums drop-shadow" data-testid="private-gallery-audio-duration">
+            <span className="text-xs font-semibold tabular-nums drop-shadow" data-testid="private-gallery-audio-duration">
               {formatDuration(item.audio.duration ?? 0)}
             </span>
           )}
@@ -882,10 +882,10 @@ function Tile({
           }`}
         />
       ) : failed ? (
-        <span className="flex h-full items-center justify-center p-1 text-center text-[11px] text-slate-400">Could not open</span>
+        <span className="flex h-full items-center justify-center p-1 text-center text-xs text-slate-400">Could not open</span>
       ) : null}
       <span className="pointer-events-none absolute inset-x-0 bottom-0 h-8 bg-gradient-to-t from-black/50 to-transparent opacity-80" aria-hidden />
-      <span className="absolute bottom-1 left-1.5 text-[10px] font-medium text-white drop-shadow">{timeLabel(item.when)}</span>
+      <span className="absolute bottom-1 left-1.5 text-xs font-medium text-white drop-shadow">{timeLabel(item.when)}</span>
       {item.video && (
         <>
           <span className="pointer-events-none absolute inset-0 flex items-center justify-center" aria-hidden>
@@ -894,7 +894,7 @@ function Tile({
             </span>
           </span>
           {item.video.duration > 0 && (
-            <span className="absolute bottom-1 right-1.5 text-[10px] font-medium tabular-nums text-white drop-shadow" data-testid="private-gallery-video-duration">
+            <span className="absolute bottom-1 right-1.5 text-xs font-medium tabular-nums text-white drop-shadow" data-testid="private-gallery-video-duration">
               {formatDuration(item.video.duration)}
             </span>
           )}
@@ -910,7 +910,7 @@ function Tile({
         </span>
       )}
       {item.comments.length > 0 && !selecting && (
-        <span className="absolute right-1 top-1 flex items-center gap-0.5 rounded-full bg-black/55 px-1.5 py-0.5 text-[10px] font-medium text-white backdrop-blur-sm">
+        <span className="absolute right-1 top-1 flex items-center gap-0.5 rounded-full bg-black/55 px-1.5 py-0.5 text-xs font-medium text-white backdrop-blur-sm">
           <MessageSquare size={10} aria-hidden /> {item.comments.length}
         </span>
       )}

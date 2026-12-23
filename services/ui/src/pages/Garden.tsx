@@ -180,7 +180,7 @@ export default function Garden() {
           role="tab"
           aria-selected={tab === 'today'}
           onClick={() => setTab('today')}
-          className={`flex flex-1 min-w-0 flex-col items-center gap-1 px-0.5 py-2 min-h-[60px] rounded-lg text-[11px] sm:text-xs font-medium transition-all ${
+          className={`flex flex-auto flex-col items-center gap-1 px-0.5 py-2 min-h-[60px] rounded-lg text-[11px] sm:text-xs font-medium transition-all ${
             tab === 'today'
               ? 'bg-purple-600 text-white shadow-lg shadow-purple-500/20'
               : 'bg-white/5 text-slate-300 hover:bg-white/10'
@@ -194,7 +194,7 @@ export default function Garden() {
           role="tab"
           aria-selected={tab === 'plants'}
           onClick={() => setTab('plants')}
-          className={`flex flex-1 min-w-0 flex-col items-center gap-1 px-0.5 py-2 min-h-[60px] rounded-lg text-[11px] sm:text-xs font-medium transition-all ${
+          className={`flex flex-auto flex-col items-center gap-1 px-0.5 py-2 min-h-[60px] rounded-lg text-[11px] sm:text-xs font-medium transition-all ${
             tab === 'plants'
               ? 'bg-purple-600 text-white shadow-lg shadow-purple-500/20'
               : 'bg-white/5 text-slate-300 hover:bg-white/10'
@@ -208,7 +208,7 @@ export default function Garden() {
           role="tab"
           aria-selected={tab === 'planner'}
           onClick={() => setTab('planner')}
-          className={`flex flex-1 min-w-0 flex-col items-center gap-1 px-0.5 py-2 min-h-[60px] rounded-lg text-[11px] sm:text-xs font-medium transition-all ${
+          className={`flex flex-auto flex-col items-center gap-1 px-0.5 py-2 min-h-[60px] rounded-lg text-[11px] sm:text-xs font-medium transition-all ${
             tab === 'planner'
               ? 'bg-purple-600 text-white shadow-lg shadow-purple-500/20'
               : 'bg-white/5 text-slate-300 hover:bg-white/10'
@@ -222,7 +222,7 @@ export default function Garden() {
           role="tab"
           aria-selected={tab === 'pantry'}
           onClick={() => setTab('pantry')}
-          className={`flex flex-1 min-w-0 flex-col items-center gap-1 px-0.5 py-2 min-h-[60px] rounded-lg text-[11px] sm:text-xs font-medium transition-all ${
+          className={`flex flex-auto flex-col items-center gap-1 px-0.5 py-2 min-h-[60px] rounded-lg text-[11px] sm:text-xs font-medium transition-all ${
             tab === 'pantry'
               ? 'bg-purple-600 text-white shadow-lg shadow-purple-500/20'
               : 'bg-white/5 text-slate-300 hover:bg-white/10'
@@ -236,7 +236,7 @@ export default function Garden() {
           role="tab"
           aria-selected={tab === 'preserve'}
           onClick={() => setTab('preserve')}
-          className={`flex flex-1 min-w-0 flex-col items-center gap-1 px-0.5 py-2 min-h-[60px] rounded-lg text-[11px] sm:text-xs font-medium transition-all ${
+          className={`flex flex-auto flex-col items-center gap-1 px-0.5 py-2 min-h-[60px] rounded-lg text-[11px] sm:text-xs font-medium transition-all ${
             tab === 'preserve'
               ? 'bg-purple-600 text-white shadow-lg shadow-purple-500/20'
               : 'bg-white/5 text-slate-300 hover:bg-white/10'
@@ -250,7 +250,7 @@ export default function Garden() {
           role="tab"
           aria-selected={tab === 'herbal'}
           onClick={() => setTab('herbal')}
-          className={`flex flex-1 min-w-0 flex-col items-center gap-1 px-0.5 py-2 min-h-[60px] rounded-lg text-[11px] sm:text-xs font-medium transition-all ${
+          className={`flex flex-auto flex-col items-center gap-1 px-0.5 py-2 min-h-[60px] rounded-lg text-[11px] sm:text-xs font-medium transition-all ${
             tab === 'herbal'
               ? 'bg-purple-600 text-white shadow-lg shadow-purple-500/20'
               : 'bg-white/5 text-slate-300 hover:bg-white/10'

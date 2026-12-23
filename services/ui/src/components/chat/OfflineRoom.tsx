@@ -51,7 +51,7 @@ export function OfflineRoomMessages({ messages, me, nameOf }: MessagesProps) {
       {messages.map((m) => (
         <li key={m.id} className={`flex ${m.mine ? 'justify-end' : 'justify-start'}`}>
           <div className={`min-w-0 max-w-[85%] rounded-xl px-3 py-2 text-sm ${m.mine ? 'bg-purple-600/30' : 'bg-white/10'}`}>
-            <p className="text-[11px] font-semibold text-slate-300">{name(m.from)}</p>
+            <p className="text-xs font-semibold text-slate-300">{name(m.from)}</p>
             {m.t === 'text' && <p className="whitespace-pre-wrap break-words text-white">{m.text}</p>}
             {m.t === 'pin' && m.lat != null && m.lon != null && (
               <a href={mapLink(m.lat, m.lon)} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center gap-1 break-all text-sky-200 underline">
@@ -61,7 +61,7 @@ export function OfflineRoomMessages({ messages, me, nameOf }: MessagesProps) {
             {m.t === 'thumb' && m.data && (
               <img src={`data:image/jpeg;base64,${m.data}`} alt={m.caption || 'Photo preview'} className="max-h-40 rounded-lg" />
             )}
-            <p className="mt-1 text-[10px] text-slate-400">{deliveryLine(m)}</p>
+            <p className="mt-1 text-xs text-slate-400">{deliveryLine(m)}</p>
           </div>
         </li>
       ))}
@@ -156,7 +156,7 @@ export function OfflineRoomComposer({ room, ready, onSent }: ComposerProps) {
         });
       }}
     >
-      <p className="w-full text-[11px] text-sky-200">No internet: this goes to family phones nearby.</p>
+      <p className="w-full text-xs text-sky-200">No internet: this goes to family phones nearby.</p>
       <label htmlFor="offline-room-text" className="sr-only">Offline message</label>
       <input
         id="offline-room-text"

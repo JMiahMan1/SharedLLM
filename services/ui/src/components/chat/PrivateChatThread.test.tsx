@@ -117,7 +117,7 @@ describe('private chat thread', () => {
     window.__jarvisDeviceUnlockMock = plugin(raw);
     getPrivateLinkPreview.mockRejectedValue({ response: { status: 404, data: { detail: 'That page has nothing to preview.' } } });
     render(wrap(thread(info, [])));
-    const box = await screen.findByPlaceholderText('Private message', undefined, { timeout: 10_000 });
+    const box = await screen.findByPlaceholderText('Message', undefined, { timeout: 10_000 });
     fireEvent.change(box, { target: { value: 'look https://example.com/page' } });
     await waitFor(() => expect(getPrivateLinkPreview).toHaveBeenCalled(), { timeout: 5000 });
     await waitFor(() => expect(toastError).toHaveBeenCalledWith(
@@ -134,7 +134,7 @@ describe('private chat thread', () => {
       .mockRejectedValueOnce({ response: { status: 413, data: { detail: 'Too large.' } } })
       .mockResolvedValue({ status: 'SUCCESS' });
     render(wrap(thread(info, [])));
-    const box = await screen.findByPlaceholderText('Private message', undefined, { timeout: 10_000 });
+    const box = await screen.findByPlaceholderText('Message', undefined, { timeout: 10_000 });
     fireEvent.change(box, { target: { value: 'look https://example.com/page' } });
     await screen.findByTestId('private-link-draft-card', undefined, { timeout: 5000 });
     fireEvent.click(screen.getByTestId('private-send'));

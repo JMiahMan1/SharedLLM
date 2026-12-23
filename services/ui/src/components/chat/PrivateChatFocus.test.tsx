@@ -103,7 +103,7 @@ afterEach(() => {
 describe('the chat icon wins over whatever is on top of it', () => {
   it('opens the chat, not Beloved, when a shortcut says private=1 and still carries a section', async () => {
     render(wrap(<MemoryRouter initialEntries={['/family?chat=roomQ&beloved=notes&private=1']}>{unlocked()}</MemoryRouter>));
-    await waitFor(() => expect(screen.getByPlaceholderText('Private message')).toBeTruthy());
+    await waitFor(() => expect(screen.getByPlaceholderText('Message')).toBeTruthy());
     expect(screen.queryByTestId('beloved')).toBeNull();
   });
 
@@ -111,7 +111,7 @@ describe('the chat icon wins over whatever is on top of it', () => {
     // Beloved moved to /beloved; a stale or legacy link that still carries a
     // beloved section must not render Beloved inside the chat thread.
     render(wrap(<MemoryRouter initialEntries={['/family?chat=roomQ&beloved=notes']}>{unlocked()}</MemoryRouter>));
-    await waitFor(() => expect(screen.getByPlaceholderText('Private message')).toBeTruthy());
+    await waitFor(() => expect(screen.getByPlaceholderText('Message')).toBeTruthy());
     expect(screen.queryByTestId('beloved')).toBeNull();
   });
 
@@ -119,7 +119,7 @@ describe('the chat icon wins over whatever is on top of it', () => {
     // The old shortcut has no `&private=1`, and the address is the one the chat
     // was opened with, so the panel counts the tap and hands the count down.
     const view = render(wrap(<MemoryRouter initialEntries={['/family?chat=roomQ']}>{unlocked()}</MemoryRouter>));
-    await waitFor(() => expect(screen.getByPlaceholderText('Private message')).toBeTruthy());
+    await waitFor(() => expect(screen.getByPlaceholderText('Message')).toBeTruthy());
     fireEvent.click(screen.getByTestId('private-gallery-open'));
     expect(await screen.findByTestId('private-gallery')).toBeTruthy();
     view.rerender(wrap(<MemoryRouter initialEntries={['/family?chat=roomQ']}>{unlocked({ focusSeq: 1 })}</MemoryRouter>));
@@ -135,7 +135,7 @@ describe('the chat icon wins over whatever is on top of it', () => {
         </MemoryRouter>,
       ),
     );
-    await waitFor(() => expect(screen.getByPlaceholderText('Private message')).toBeTruthy());
+    await waitFor(() => expect(screen.getByPlaceholderText('Message')).toBeTruthy());
     fireEvent.click(screen.getByTestId('private-gallery-open'));
     expect(await screen.findByTestId('private-gallery')).toBeTruthy();
     fireEvent.click(screen.getByTestId('again'));
