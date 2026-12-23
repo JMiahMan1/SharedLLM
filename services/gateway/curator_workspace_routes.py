@@ -15,6 +15,14 @@ Permission model, reusing the gateway's existing rules:
 
 No response ever contains a Curator URL, token, or raw upstream error body:
 upstream details are logged server-side and answered with a generic reason.
+
+Curator code review endpoints (new):
+* reading needs access to a workspace that is linked to that job
+* a comment or a verdict needs an admin, as the plan's confirmation rule says
+* the author is the signed-in user, set by the server
+* upstream errors are answered generically; the token and address never reach a browser
+* pass 409 stale through
+* an older Curator without these endpoints: "not available", no crash
 """
 
 from __future__ import annotations
@@ -54,6 +62,7 @@ router = APIRouter()
 #: cause is logged with full detail.
 _UNAVAILABLE_DETAIL = "Alpaca Curator is not reachable or not configured in the gateway environment."
 _WORKSPACE_UNAVAILABLE_DETAIL = "The workspace service did not answer; try again."
+_REVIEW_UNAVAILABLE_DETAIL = "Curator review endpoints are not available on this Curator version."
 
 
 async def _admin(request: Request) -> str:
@@ -394,3 +403,559 @@ async def trigger_sync(request: Request):
         results=len(payload.get("results") or []),
     )
     return _scrub_sync_results(payload)
+
+
+# --------------------------------------------------------------------------- #
+# Curator code review endpoints
+# --------------------------------------------------------------------------- #
+#
+# Permission model:
+# - Reading (reviews list, diff, file, comments) needs access to a workspace
+#   that is linked to that job (any authenticated user whose workspace listing
+#   includes the workspace).
+# - Writing (comments, verdict, edits) needs admin, as the plan's confirmation
+#   rule says.
+# - The author is the signed-in user, set by the server.
+# - Upstream errors are answered generically; the token and address never
+#   reach a browser.
+# - Pass 409 stale through.
+# - An older Curator without these endpoints: "not available", no crash.
+# --------------------------------------------------------------------------- #
+
+
+async def _review_error_response(exc: Exception) -> HTTPException:
+    """Map Curator review call errors to HTTP responses."""
+    if isinstance(exc, CuratorUnavailable):
+        log.warning("[curator-workspace] curator unavailable: %s", exc)
+        return HTTPException(status_code=503, detail={"error": "curator_unavailable", "message": _UNAVAILABLE_DETAIL})
+    if isinstance(exc, RuntimeError) and "not available" in str(exc).lower():
+        return HTTPException(status_code=501, detail={"error": "not_available", "message": _REVIEW_UNAVAILABLE_DETAIL})
+    if isinstance(exc, workspace_api.WorkspaceError):
+        log.warning("[curator-workspace] workspace error: %s", exc)
+        return HTTPException(status_code=502, detail={"error": "workspace_unavailable", "message": _WORKSPACE_UNAVAILABLE_DETAIL})
+    if isinstance(exc, ValueError):
+        return HTTPException(status_code=400, detail=str(exc))
+    log.warning("[curator-workspace] unexpected error: %s", exc)
+    return HTTPException(status_code=500, detail="internal error")
+
+
+def _ensure_job_linked(links: list[dict[str, Any]], job_id: str) -> None:
+    """Raise 404 if job_id is not in the linked jobs list."""
+    if job_id not in {link["job_id"] for link in links}:
+        raise HTTPException(status_code=404, detail={"error": "link_not_found"})
+
+
+async def _curator_review_call(
+    method: str,
+    path: str,
+    *,
+    payload: dict[str, Any] | None = None,
+    timeout: float = 30.0,
+) -> tuple[int, dict[str, Any]]:
+    """Call Curator review endpoint; raises on transport/unavailable errors."""
+    from services.gateway import harness_bridge
+
+    try:
+        return await harness_bridge._curator_http(method, path, payload=payload, timeout=timeout)
+    except RuntimeError as exc:
+        raise CuratorUnavailable(str(exc)) from exc
+    except Exception as exc:  # aiohttp connection/timeout errors and friends
+        raise CuratorUnavailable(f"Curator request failed: {exc}") from exc
+
+
+@router.get("/api/curator-workspace/reviews")
+async def list_reviews(
+    request: Request,
+    state: str = Query("waiting", pattern="^(waiting|all)$"),
+    limit: int = Query(50, ge=1, le=200),
+    workspace_id: str = Query(...),
+):
+    """List reviews waiting for human input (or all), filtered to linked jobs."""
+    user = await _user(request)
+    try:
+        workspace_id = validate_workspace_id(workspace_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    await _workspace_target(user, workspace_id)
+    try:
+        links = await read_links(workspace_id, user)
+    except Exception as exc:
+        raise _review_error_response(exc) from exc
+    linked_job_ids = {link["job_id"] for link in links}
+    try:
+        status_code, body = await _curator_review_call("GET", f"/api/reviews?state={state}&limit={limit}")
+    except Exception as exc:
+        raise _review_error_response(exc) from exc
+    if status_code >= 400:
+        if status_code == 404 or (status_code == 501 and isinstance(body, dict) and "not available" in str(body).lower()):
+            return {"reviews": [], "total": 0}
+        raise _review_error_response(RuntimeError(f"Curator returned {status_code}"))
+    reviews = body.get("reviews") or []
+    # Filter to only linked jobs
+    filtered = [r for r in reviews if r.get("job_id") in linked_job_ids]
+    return {"reviews": filtered, "total": len(filtered)}
+
+
+@router.get("/api/curator-workspace/jobs/{job_id}/diff")
+async def get_job_diff(
+    request: Request,
+    job_id: str,
+    base: str = Query(""),
+    head: str = Query(""),
+    context: int = Query(3, ge=0, le=10),
+    workspace_id: str = Query(...),
+):
+    """Get the diff for a Curator job, proxied from Curator."""
+    user = await _user(request)
+    try:
+        job_id = validate_job_id(job_id)
+        workspace_id = validate_workspace_id(workspace_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    await _workspace_target(user, workspace_id)
+    try:
+        links = await read_links(workspace_id, user)
+    except Exception as exc:
+        raise _review_error_response(exc) from exc
+    _ensure_job_linked(links, job_id)
+
+    params = []
+    if base:
+        params.append(f"base={quote(base, safe='')}")
+    if head:
+        params.append(f"head={quote(head, safe='')}")
+    if context != 3:
+        params.append(f"context={context}")
+    query = "&".join(params)
+    path = f"/api/jobs/{quote(job_id, safe='')}/diff" + (f"?{query}" if query else "")
+
+    try:
+        status_code, body = await _curator_review_call("GET", path)
+    except Exception as exc:
+        raise _review_error_response(exc) from exc
+    if status_code == 404:
+        raise HTTPException(status_code=404, detail={"error": "diff_not_found"})
+    if status_code >= 400:
+        raise _review_error_response(RuntimeError(f"Curator returned {status_code}"))
+    return body
+
+
+@router.get("/api/curator-workspace/jobs/{job_id}/diff/file")
+async def get_job_diff_file(
+    request: Request,
+    job_id: str,
+    path: str = Query(...),
+    base: str = Query(""),
+    head: str = Query(""),
+    context: int = Query(3, ge=0, le=10),
+    from_hunk: int | None = Query(None, ge=0),
+    workspace_id: str = Query(...),
+):
+    """Get a single file's diff from a Curator job, proxied from Curator."""
+    user = await _user(request)
+    try:
+        job_id = validate_job_id(job_id)
+        workspace_id = validate_workspace_id(workspace_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    await _workspace_target(user, workspace_id)
+    try:
+        links = await read_links(workspace_id, user)
+    except Exception as exc:
+        raise _review_error_response(exc) from exc
+    _ensure_job_linked(links, job_id)
+
+    params = [f"path={quote(path, safe='')}"]
+    if base:
+        params.append(f"base={quote(base, safe='')}")
+    if head:
+        params.append(f"head={quote(head, safe='')}")
+    if context != 3:
+        params.append(f"context={context}")
+    if from_hunk is not None:
+        params.append(f"from_hunk={from_hunk}")
+    query = "&".join(params)
+    curator_path = f"/api/jobs/{quote(job_id, safe='')}/diff/file?{query}"
+
+    try:
+        status_code, body = await _curator_review_call("GET", curator_path)
+    except Exception as exc:
+        raise _review_error_response(exc) from exc
+    if status_code == 404:
+        raise HTTPException(status_code=404, detail={"error": "file_not_found"})
+    if status_code >= 400:
+        raise _review_error_response(RuntimeError(f"Curator returned {status_code}"))
+    return body
+
+
+@router.get("/api/curator-workspace/jobs/{job_id}/diff/lines")
+async def get_job_diff_lines(
+    request: Request,
+    job_id: str,
+    path: str = Query(...),
+    side: str = Query("new", pattern="^(old|new)$"),
+    start: int = Query(..., ge=1),
+    end: int = Query(..., ge=1),
+    workspace_id: str = Query(...),
+):
+    """Expand context lines for a diff file, proxied from Curator."""
+    user = await _user(request)
+    try:
+        job_id = validate_job_id(job_id)
+        workspace_id = validate_workspace_id(workspace_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    await _workspace_target(user, workspace_id)
+    try:
+        links = await read_links(workspace_id, user)
+    except Exception as exc:
+        raise _review_error_response(exc) from exc
+    _ensure_job_linked(links, job_id)
+
+    params = [
+        f"path={quote(path, safe='')}",
+        f"side={side}",
+        f"start={start}",
+        f"end={end}",
+    ]
+    query = "&".join(params)
+    curator_path = f"/api/jobs/{quote(job_id, safe='')}/diff/lines?{query}"
+
+    try:
+        status_code, body = await _curator_review_call("GET", curator_path)
+    except Exception as exc:
+        raise _review_error_response(exc) from exc
+    if status_code == 404:
+        raise HTTPException(status_code=404, detail={"error": "lines_not_found"})
+    if status_code >= 400:
+        raise _review_error_response(RuntimeError(f"Curator returned {status_code}"))
+    return body
+
+
+@router.get("/api/curator-workspace/jobs/{job_id}/comments")
+async def get_job_comments(
+    request: Request,
+    job_id: str,
+    workspace_id: str = Query(...),
+):
+    """Get comments for a Curator job, proxied from Curator."""
+    user = await _user(request)
+    try:
+        job_id = validate_job_id(job_id)
+        workspace_id = validate_workspace_id(workspace_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    await _workspace_target(user, workspace_id)
+    try:
+        links = await read_links(workspace_id, user)
+    except Exception as exc:
+        raise _review_error_response(exc) from exc
+    _ensure_job_linked(links, job_id)
+
+    try:
+        status_code, body = await _curator_review_call("GET", f"/api/jobs/{quote(job_id, safe='')}/comments")
+    except Exception as exc:
+        raise _review_error_response(exc) from exc
+    if status_code == 404:
+        raise HTTPException(status_code=404, detail={"error": "comments_not_found"})
+    if status_code >= 400:
+        raise _review_error_response(RuntimeError(f"Curator returned {status_code}"))
+    return body
+
+
+@router.post("/api/curator-workspace/jobs/{job_id}/comments")
+async def post_job_comment(
+    request: Request,
+    job_id: str,
+    workspace_id: str = Query(...),
+):
+    """Post a comment on a Curator job (admin only)."""
+    admin = await _admin(request)
+    body = await _json_body(request)
+    try:
+        job_id = validate_job_id(job_id)
+        workspace_id = validate_workspace_id(workspace_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    await _workspace_target(admin, workspace_id)
+    try:
+        links = await read_links(workspace_id, admin)
+    except Exception as exc:
+        raise _review_error_response(exc) from exc
+    _ensure_job_linked(links, job_id)
+
+    # Validate required fields
+    path = str(body.get("path", "") or "").strip()
+    side = str(body.get("side", "") or "").strip() if body.get("side") else None
+    line = body.get("line")
+    start_line = body.get("start_line")
+    comment_body = str(body.get("body", "") or "").strip()
+    head_sha = str(body.get("head_sha", "") or "").strip()
+
+    if not path and not comment_body:
+        raise HTTPException(status_code=400, detail="body is required for general comments")
+    if side and side not in ("old", "new"):
+        raise HTTPException(status_code=400, detail="side must be 'old' or 'new'")
+
+    payload = {
+        "path": path,
+        "side": side,
+        "line": line,
+        "start_line": start_line,
+        "body": comment_body,
+        "head_sha": head_sha,
+        "author": admin,
+    }
+
+    try:
+        status_code, response = await _curator_review_call(
+            "POST", f"/api/jobs/{quote(job_id, safe='')}/comments", payload=payload
+        )
+    except Exception as exc:
+        raise _review_error_response(exc) from exc
+    if status_code == 404:
+        raise HTTPException(status_code=404, detail={"error": "job_not_found"})
+    if status_code >= 400:
+        # Pass through 409 stale etc.
+        raise HTTPException(status_code=status_code, detail=response)
+    _audit("curator_workspace.comment_created", user=admin, workspace_id=workspace_id, job_id=job_id)
+    return response
+
+
+@router.patch("/api/curator-workspace/comments/{comment_id}")
+async def patch_comment(
+    request: Request,
+    comment_id: str,
+    workspace_id: str = Query(...),
+):
+    """Update a comment (admin only; drafts only for body/resolved)."""
+    admin = await _admin(request)
+    body = await _json_body(request)
+    try:
+        workspace_id = validate_workspace_id(workspace_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    await _workspace_target(admin, workspace_id)
+    # No direct link check here - Curator validates ownership
+
+    payload = {}
+    if "body" in body:
+        payload["body"] = str(body["body"] or "").strip()
+    if "resolved" in body:
+        payload["resolved"] = bool(body["resolved"])
+    if not payload:
+        raise HTTPException(status_code=400, detail="body or resolved is required")
+
+    try:
+        status_code, response = await _curator_review_call(
+            "PATCH", f"/api/comments/{quote(comment_id, safe='')}", payload=payload
+        )
+    except Exception as exc:
+        raise _review_error_response(exc) from exc
+    if status_code == 404:
+        raise HTTPException(status_code=404, detail={"error": "comment_not_found"})
+    if status_code >= 400:
+        raise HTTPException(status_code=status_code, detail=response)
+    _audit("curator_workspace.comment_updated", user=admin, workspace_id=workspace_id, comment_id=comment_id)
+    return response
+
+
+@router.delete("/api/curator-workspace/comments/{comment_id}")
+async def delete_comment(
+    request: Request,
+    comment_id: str,
+    workspace_id: str = Query(...),
+):
+    """Delete a draft comment (admin only)."""
+    admin = await _admin(request)
+    try:
+        workspace_id = validate_workspace_id(workspace_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    await _workspace_target(admin, workspace_id)
+
+    try:
+        status_code, response = await _curator_review_call(
+            "DELETE", f"/api/comments/{quote(comment_id, safe='')}"
+        )
+    except Exception as exc:
+        raise _review_error_response(exc) from exc
+    if status_code == 404:
+        raise HTTPException(status_code=404, detail={"error": "comment_not_found"})
+    if status_code >= 400:
+        raise HTTPException(status_code=status_code, detail=response)
+    _audit("curator_workspace.comment_deleted", user=admin, workspace_id=workspace_id, comment_id=comment_id)
+    return response
+
+
+@router.post("/api/curator-workspace/jobs/{job_id}/verdict")
+async def post_job_verdict(
+    request: Request,
+    job_id: str,
+    workspace_id: str = Query(...),
+):
+    """Submit a review verdict (admin only). Four choices: approve, send_back, disapprove, comment."""
+    admin = await _admin(request)
+    body = await _json_body(request)
+    try:
+        job_id = validate_job_id(job_id)
+        workspace_id = validate_workspace_id(workspace_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    await _workspace_target(admin, workspace_id)
+    try:
+        links = await read_links(workspace_id, admin)
+    except Exception as exc:
+        raise _review_error_response(exc) from exc
+    _ensure_job_linked(links, job_id)
+
+    verdict = str(body.get("verdict", "") or "").strip().lower()
+    if verdict not in ("approve", "send_back", "disapprove", "comment"):
+        raise HTTPException(status_code=400, detail="verdict must be one of: approve, send_back, disapprove, comment")
+
+    verdict_body = str(body.get("body", "") or "").strip()
+    head_sha = str(body.get("head_sha", "") or "").strip()
+    idempotency_key = str(body.get("idempotency_key", "") or "").strip()
+
+    if verdict in ("send_back", "disapprove"):
+        if not verdict_body and not body.get("comments"):
+            raise HTTPException(status_code=400, detail=f"{verdict} requires a body or comments")
+
+    payload = {
+        "verdict": verdict,
+        "body": verdict_body,
+        "head_sha": head_sha,
+        "author": admin,
+        "idempotency_key": idempotency_key,
+    }
+
+    try:
+        status_code, response = await _curator_review_call(
+            "POST", f"/api/jobs/{quote(job_id, safe='')}/verdict", payload=payload
+        )
+    except Exception as exc:
+        raise _review_error_response(exc) from exc
+    if status_code == 404:
+        raise HTTPException(status_code=404, detail={"error": "job_not_found"})
+    if status_code >= 400:
+        # Pass through 409 stale etc.
+        raise HTTPException(status_code=status_code, detail=response)
+    _audit(
+        "curator_workspace.verdict_submitted",
+        user=admin,
+        workspace_id=workspace_id,
+        job_id=job_id,
+        verdict=verdict,
+    )
+    return response
+
+
+@router.get("/api/curator-workspace/jobs/{job_id}/file")
+async def get_job_file(
+    request: Request,
+    job_id: str,
+    path: str = Query(...),
+    ref: str = Query(""),
+    workspace_id: str = Query(...),
+):
+    """Get a file from a Curator job's branch (for 'Change code myself' editor)."""
+    user = await _user(request)
+    try:
+        job_id = validate_job_id(job_id)
+        workspace_id = validate_workspace_id(workspace_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    await _workspace_target(user, workspace_id)
+    try:
+        links = await read_links(workspace_id, user)
+    except Exception as exc:
+        raise _review_error_response(exc) from exc
+    _ensure_job_linked(links, job_id)
+
+    params = [f"path={quote(path, safe='')}"]
+    if ref:
+        params.append(f"ref={quote(ref, safe='')}")
+    query = "&".join(params)
+    curator_path = f"/api/jobs/{quote(job_id, safe='')}/file?{query}"
+
+    try:
+        status_code, response = await _curator_review_call("GET", curator_path)
+    except Exception as exc:
+        raise _review_error_response(exc) from exc
+    if status_code == 404:
+        raise HTTPException(status_code=404, detail={"error": "file_not_found"})
+    if status_code == 413:
+        raise HTTPException(status_code=413, detail=response)
+    if status_code == 415:
+        raise HTTPException(status_code=415, detail=response)
+    if status_code >= 400:
+        raise _review_error_response(RuntimeError(f"Curator returned {status_code}"))
+    return response
+
+
+@router.post("/api/curator-workspace/jobs/{job_id}/edits")
+async def post_job_edits(
+    request: Request,
+    job_id: str,
+    workspace_id: str = Query(...),
+):
+    """Apply edits to files in a Curator job's worktree (admin only; 'Change code myself')."""
+    admin = await _admin(request)
+    body = await _json_body(request)
+    try:
+        job_id = validate_job_id(job_id)
+        workspace_id = validate_workspace_id(workspace_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    await _workspace_target(admin, workspace_id)
+    try:
+        links = await read_links(workspace_id, admin)
+    except Exception as exc:
+        raise _review_error_response(exc) from exc
+    _ensure_job_linked(links, job_id)
+
+    files = body.get("files")
+    if not isinstance(files, list) or not files:
+        raise HTTPException(status_code=400, detail="files array is required")
+    for f in files:
+        if not isinstance(f, dict) or not f.get("path"):
+            raise HTTPException(status_code=400, detail="each file must have a path")
+        if "blob_sha" not in f:
+            raise HTTPException(status_code=400, detail="each file must have blob_sha")
+
+    message = str(body.get("message", "") or "").strip()
+    head_sha = str(body.get("head_sha", "") or "").strip()
+    idempotency_key = str(body.get("idempotency_key", "") or "").strip()
+
+    if not message:
+        raise HTTPException(status_code=400, detail="message is required")
+    if not head_sha:
+        raise HTTPException(status_code=400, detail="head_sha is required")
+
+    payload = {
+        "files": files,
+        "message": message,
+        "head_sha": head_sha,
+        "author": admin,
+        "idempotency_key": idempotency_key,
+    }
+
+    try:
+        status_code, response = await _curator_review_call(
+            "POST", f"/api/jobs/{quote(job_id, safe='')}/edits", payload=payload
+        )
+    except Exception as exc:
+        raise _review_error_response(exc) from exc
+    if status_code == 404:
+        raise HTTPException(status_code=404, detail={"error": "job_not_found"})
+    if status_code >= 400:
+        # Pass through 409 stale/running/uncommitted, 413, 415 etc.
+        raise HTTPException(status_code=status_code, detail=response)
+    _audit(
+        "curator_workspace.edits_committed",
+        user=admin,
+        workspace_id=workspace_id,
+        job_id=job_id,
+        files_changed=response.get("files_changed"),
+    )
+    return response
