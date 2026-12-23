@@ -86,6 +86,11 @@ const projects: PlaywrightTestConfig['projects'] = [
     use: {
       ...devices['iPhone 14'],
       baseURL: HERMETIC_BASE_URL,
+      // WebKit refuses Chromium-only flags: the global --no-sandbox /
+      // --disable-dev-shm-usage args make its process exit before it starts
+      // ("Cannot parse arguments: Unknown option --no-sandbox"), so this
+      // project launches WebKit with none of them.
+      launchOptions: {},
     },
   },
 ];
