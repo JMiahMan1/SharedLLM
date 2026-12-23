@@ -55,12 +55,14 @@ interface VerseActionSheetProps {
   onListen?: () => void;
 }
 
+// Plain values: the site theme repaints Tailwind's named colours, and four of these
+// five dots came out the same purple.
 const COLORS: Array<{ id: string; label: string; className: string }> = [
-  { id: 'yellow', label: 'Yellow', className: 'bg-amber-400' },
-  { id: 'green', label: 'Green', className: 'bg-emerald-400' },
-  { id: 'blue', label: 'Blue', className: 'bg-sky-400' },
-  { id: 'pink', label: 'Pink', className: 'bg-pink-400' },
-  { id: 'purple', label: 'Purple', className: 'bg-purple-400' },
+  { id: 'yellow', label: 'Yellow', className: 'bg-[#fbbf24]' },
+  { id: 'green', label: 'Green', className: 'bg-[#34d399]' },
+  { id: 'blue', label: 'Blue', className: 'bg-[#38bdf8]' },
+  { id: 'pink', label: 'Pink', className: 'bg-[#f472b6]' },
+  { id: 'purple', label: 'Purple', className: 'bg-[#c084fc]' },
 ];
 
 // Actions are tiles in a grid, like the Bible App's row of verse actions: an

@@ -150,14 +150,16 @@ export default function BibleMemorize({ page }: { page?: string }) {
                 : 'Your list is empty. Hide a first verse to begin.'}
             </p>
             <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => void startPractice()}
-                data-testid="bible-memory-practise-anyway"
-                className="shrink-0 min-h-11 rounded-xl bg-white/10 px-4 text-sm font-medium text-white hover:bg-white/20 transition-colors"
-              >
-                Practise
-              </button>
+              {verses.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => void startPractice()}
+                  data-testid="bible-memory-practise-anyway"
+                  className="shrink-0 min-h-11 rounded-xl bg-white/10 px-4 text-sm font-medium text-white hover:bg-white/20 transition-colors"
+                >
+                  Practise
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => addInputRef.current?.focus()}

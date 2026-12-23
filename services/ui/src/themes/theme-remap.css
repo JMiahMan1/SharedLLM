@@ -88,7 +88,6 @@
 [data-site-theme-active] .bg-indigo-950\/5 { background-color: color-mix(in srgb, var(--site-accent) 5%, transparent) !important; }
 [data-site-theme-active] .bg-indigo-950\/50 { background-color: color-mix(in srgb, var(--site-accent) 20%, transparent) !important; }
 [data-site-theme-active] .bg-indigo-950\/60 { background-color: color-mix(in srgb, var(--site-accent) 20%, transparent) !important; }
-[data-site-theme-active] .bg-pink-400 { background-color: var(--site-accent) !important; }
 [data-site-theme-active] .bg-pink-500\/10 { background-color: color-mix(in srgb, var(--site-accent) 10%, transparent) !important; }
 [data-site-theme-active] .bg-pink-500\/15 { background-color: color-mix(in srgb, var(--site-accent) 15%, transparent) !important; }
 [data-site-theme-active] .bg-pink-500\/20 { background-color: color-mix(in srgb, var(--site-accent) 20%, transparent) !important; }
