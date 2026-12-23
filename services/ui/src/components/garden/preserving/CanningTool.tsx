@@ -444,7 +444,7 @@ export function CanningTool({ onBack }: { onBack: () => void }) {
   return (
     <section className={cardClass} aria-labelledby="canning-heading">
       <div className="flex items-center justify-between mb-4">
-        <h2 id="canning-heading" className="text-lg font-semibold text-white inline-flex items-center gap-2">
+        <h2 id="canning-heading" tabIndex={-1} className="text-lg font-semibold text-white inline-flex items-center gap-2">
           <ChefHat size={20} /> Canning
         </h2>
         <button type="button" onClick={onBack} className={`${buttonClass} min-h-11 min-w-11 p-0`} aria-label="Back to preservation tools">

@@ -438,7 +438,7 @@ export function TincturesOilsTool({ onBack }: { onBack: () => void }) {
   return (
     <section className={cardClass} aria-labelledby="tinctures-heading">
       <div className="flex items-center justify-between mb-4">
-        <h2 id="tinctures-heading" className="text-lg font-semibold text-white inline-flex items-center gap-2">
+        <h2 id="tinctures-heading" tabIndex={-1} className="text-lg font-semibold text-white inline-flex items-center gap-2">
           <FlaskConical size={20} /> Tinctures &amp; oils
         </h2>
         <button type="button" onClick={onBack} className={`${buttonClass} min-h-11 min-w-11 p-0`} aria-label="Back to preservation tools">
