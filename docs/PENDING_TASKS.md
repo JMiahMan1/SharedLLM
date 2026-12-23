@@ -93,6 +93,21 @@ provider defaults).
      mail queue, quarantine counts, services, disk, version, logs with
      filter, and history charts; never the content of a mail. Follows 1 to 3.
   Owner: mail + gateway + identity + ui + telemetry.
+- MailCow as one household integration, like the Audiobookshelf admin key
+  (requested 2026-12-23; follows the mail setup work above):
+  1. One default MailCow connection for the household, set up once by an admin.
+     Everything below uses it; nobody else sees or needs its key.
+  2. Each person imports their existing mailbox with its password, or creates
+     their own when an admin allows it. The admin decides per role or person
+     who may import and who may create, in which domain and with which size.
+     A new mailbox is linked at once and works in the mail client right away.
+  3. Everybody uses the mail client and settings for their own mailbox. An
+     admin has the same page for their own mailbox, kept apart from the
+     server management.
+  4. Admins manage MailCow and all mail users: list, create, edit, turn on and
+     off, reset a password, size, aliases and forwards, app passwords, delete
+     with a clear confirmation; link a mailbox to a person of the household.
+  5. Managing never opens somebody's mail. Every change is in the audit log.
 
 ### Curator page chat + Workspaces progress artifacts + model-agnostic orchestrator (alpaca-curator + gateway + workspace + ui)
 
