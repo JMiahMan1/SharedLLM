@@ -201,14 +201,15 @@ const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Frida
  * "Mar 9, 10:30 AM" for anything older. Times keep the locale's clock.
  */
 export function friendlyStamp(at: number, now = Date.now()): string {
-  const date = new Date(at);
+  const ms = at < 10_000_000_000 ? at * 1000 : at;
+  const date = new Date(ms);
   const time = date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-  const startOf = (ms: number) => {
-    const d = new Date(ms);
+  const startOf = (v: number) => {
+    const d = new Date(v);
     d.setHours(0, 0, 0, 0);
     return d.getTime();
   };
-  const days = Math.round((startOf(now) - startOf(at)) / 86_400_000);
+  const days = Math.round((startOf(now) - startOf(ms)) / 86_400_000);
   if (days < 0) return dayLabel({ y: date.getFullYear(), m: date.getMonth() + 1, d: date.getDate() });
   if (days === 0) {
     const hour = date.getHours();

@@ -112,14 +112,17 @@ describe('Today with a Calibre book and Bible study', () => {
     expect(screen.queryByTestId('beloved-study-generate')).toBeNull();
     expect(screen.getByTestId('beloved-reflection').textContent).toBe(content.devotion.reflection);
     expect(screen.getByTestId('beloved-question').textContent).toBe(content.question);
-    expect((await screen.findByTestId('beloved-study-fallback-notice')).textContent).toContain('studies are off');
+    // Book-study setup is managed in Settings, not shown as a technical notice on the devotion page (fault 8).
+    expect(screen.queryByTestId('beloved-study-fallback-notice')).toBeNull();
     expect(useVerse).toHaveBeenLastCalledWith(content.devotion.ref);
   });
 
-  it('explains the catalog fallback when no book is selected or the study cannot load', async () => {
+  it('keeps the catalog usable when no book is selected (setup stays in Settings)', async () => {
     getToday.mockResolvedValueOnce({ study: null, enabled: true, books_count: 0 });
     open();
-    expect((await screen.findByTestId('beloved-study-fallback-notice')).textContent).toContain('Choose at least one Calibre book');
+    await waitFor(() => expect(getToday).toHaveBeenCalled());
+    // No technical setup notice on the devotion page (fault 8); the regular devotion is ready.
+    expect(screen.queryByTestId('beloved-study-fallback-notice')).toBeNull();
     expect(screen.getByTestId('beloved-reflection').textContent).toBe(dailyContent(today).devotion.reflection);
   });
 

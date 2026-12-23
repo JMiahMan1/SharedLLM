@@ -36,3 +36,8 @@
 [data-beloved] .bg-slate-950\/70 { background-color: rgba(26, 15, 20, 0.85) !important; }
 [data-beloved] .from-slate-950\/80 { --tw-gradient-from: rgba(26, 15, 20, 0.88); }
 [data-beloved] .ring-slate-950 { --tw-ring-color: #1a0f14 !important; }
+
+@keyframes beloved-float-up {
+  0% { transform: translateY(0) scale(0.9); opacity: 0.95; }
+  100% { transform: translateY(-72px) scale(1.15); opacity: 0; }
+}
