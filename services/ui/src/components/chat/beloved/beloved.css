@@ -41,3 +41,9 @@
   0% { transform: translateY(0) scale(0.9); opacity: 0.95; }
   100% { transform: translateY(-72px) scale(1.15); opacity: 0; }
 }
+
+/* 3D flip for Surprise Us card */
+[data-beloved] .perspective-1000 { perspective: 1000px; }
+[data-beloved] .transform-style-3d { transform-style: preserve-3d; }
+[data-beloved] .backface-hidden { backface-visibility: hidden; }
+[data-beloved] .rotate-y-180 { transform: rotateY(180deg); }

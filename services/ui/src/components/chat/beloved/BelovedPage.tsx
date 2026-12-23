@@ -586,7 +586,7 @@ function HomeSection({
               {span ? (
                 <div className="mt-2" data-testid="beloved-counter">
                   <p className="text-4xl font-bold tabular-nums text-[#f2d7c9]">{grouped(span.days)}</p>
-                  <p className="mt-0.5 text-sm text-[#d4bcac]">days together | {durationLabel(span)}</p>
+                  <p className="mt-0.5 text-sm text-[#d4bcac]">days married | {durationLabel(span)}</p>
                 </div>
               ) : wedding ? (
                 <p className="mt-2 text-sm text-[#ead9ca]" data-testid="beloved-counter">

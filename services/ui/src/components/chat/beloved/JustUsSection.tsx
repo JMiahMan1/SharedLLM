@@ -1,5 +1,5 @@
 import { useRef, useState, type FormEvent } from 'react';
-import { BellRing, Check, ChevronLeft, ChevronRight, Heart, Loader2, Pencil, Trash2, X } from 'lucide-react';
+import { BellRing, Check, ChevronLeft, ChevronRight, Heart, Loader2, Pencil, Sparkles, Trash2, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { dayLabel, dayNumber, formatDay, longDayLabel, parseDay, type Ymd } from '../../../lib/beloved/dates';
 import {
@@ -34,6 +34,14 @@ const quiet = `${button} bg-white/[0.07] text-[#f2e7db] hover:bg-white/[0.12]`;
 const WEEKDAYS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 const LONG_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
+/** One soft sentence for how long since the last marked day. */
+function sincePhrase(since: number | null): string {
+  if (since === null) return 'No moments marked yet. Tap a day to add one.';
+  if (since === 0) return 'You marked a moment together today.';
+  if (since === 1) return 'You marked a moment together yesterday.';
+  return `It has been ${since} days since you last marked a moment together.`;
+}
+
 /**
  * "Just us": the couple's own calendar. Days they marked, evenings planned, and
  * how long since the last one. Only on this tab: Beloved's home page, the
@@ -65,7 +73,7 @@ export function JustUsSection({
   /** The mark whose note is being edited, and the text so far. */
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
   const [showCounts, setShowCounts] = useState(false);
-  const [showPlanForm, setShowPlanForm] = useState(false);
+  const [showPlanSheet, setShowPlanSheet] = useState(false);
   const swipe = useRef<number | null>(null);
   const todayKey = formatDay(today);
   const since = daysSince(data.view, today);
@@ -109,7 +117,7 @@ export function JustUsSection({
       setPlanTime('');
       setPlanIdea(undefined);
       setPlanNote('');
-      setShowPlanForm(false);
+      setShowPlanSheet(false);
       onConfirm?.({ text: `Planned. ${spouseName} will see it here.`, tone: 'love' });
     }, 'Could not save the plan');
   };
@@ -139,17 +147,9 @@ export function JustUsSection({
     <div className="space-y-4" data-testid="beloved-justus">
       <Card testId="justus-since">
         <span className="text-xs font-semibold uppercase tracking-wide text-[#e6c99a]/90">Close to each other</span>
-        {since === null ? (
-          <p className="mt-2 text-base text-[#ead9ca]">No moments marked yet. When you share one, you can mark it here.</p>
-        ) : (
-          <p className="mt-2 text-base leading-relaxed text-[#f2e7db]" data-testid="justus-since-days">
-            {since === 0
-              ? 'You marked a moment together today.'
-              : since === 1
-                ? 'You marked a moment together yesterday.'
-                : `It has been ${since} days since you last marked a moment together.`}
-          </p>
-        )}
+        <p className="mt-2 text-base leading-relaxed text-[#f2e7db]" data-testid="justus-since-days">
+          {sincePhrase(since)}
+        </p>
         <button
           type="button"
           onClick={() => setShowCounts((v) => !v)}
@@ -316,7 +316,7 @@ export function JustUsSection({
               </button>
             </div>
           ) : (
-            <button type="button" onClick={() => { setPlanDay(selected); setShowPlanForm(true); }} data-testid="justus-plan-this" className={`${quiet} mt-3 w-full`}>
+            <button type="button" onClick={() => { setPlanDay(selected); setShowPlanSheet(true); }} data-testid="justus-plan-this" className={`${quiet} mt-3 w-full`}>
               Plan this day
             </button>
           )}
@@ -326,8 +326,8 @@ export function JustUsSection({
       <section>
         <div className="mb-2 mt-1 flex items-center justify-between gap-2">
           <h3 className="font-serif text-base font-semibold text-[#f2d7c9]">Planned</h3>
-          {plans.length > 0 && !showPlanForm && (
-            <button type="button" onClick={() => setShowPlanForm(true)} data-testid="justus-plan-open" className="min-h-11 rounded-xl px-2 text-sm font-semibold text-[#e6c99a] hover:bg-white/5">
+          {plans.length > 0 && (
+            <button type="button" onClick={() => setShowPlanSheet(true)} data-testid="justus-plan-open" className="min-h-11 rounded-xl px-2 text-sm font-semibold text-[#e6c99a] hover:bg-white/5">
               Plan an evening
             </button>
           )}
@@ -358,61 +358,15 @@ export function JustUsSection({
             );
           })}
         </ul>
-        {!plans.length && !showPlanForm && (
+        {!plans.length && (
           <div className="rounded-2xl border border-rose-300/15 bg-[#2a1a22]/60 p-5 text-center" data-testid="justus-empty">
-            <p className="font-serif text-lg text-[#f2e7db]">Nothing planned yet</p>
+            <Sparkles size={48} className="mx-auto text-rose-300/50" aria-hidden />
+            <p className="mt-3 font-serif text-lg text-[#f2e7db]">Nothing planned yet</p>
             <p className="mt-1 text-sm text-[#d4bcac]">Choose a day and make a little room for each other.</p>
-            <button type="button" onClick={() => setShowPlanForm(true)} data-testid="justus-plan-open" className="mt-4 inline-flex min-h-11 items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#b84563] to-[#8a3a5f] px-5 text-sm font-semibold text-[#fff7f2]">
+            <button type="button" onClick={() => setShowPlanSheet(true)} data-testid="justus-plan-open" className="mt-4 inline-flex min-h-11 items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#b84563] to-[#8a3a5f] px-5 text-sm font-semibold text-[#fff7f2]">
               <Heart size={15} aria-hidden /> Plan an evening
             </button>
           </div>
-        )}
-        {showPlanForm && (
-          <form onSubmit={plan} className="mt-3 space-y-3 rounded-2xl border border-rose-300/15 bg-[#2a1a22]/70 p-3" data-testid="justus-plan-form">
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-sm font-semibold text-[#f2d7c9]">Plan a special evening</p>
-              <button type="button" onClick={() => setShowPlanForm(false)} className="min-h-11 rounded-xl px-2 text-sm text-[#cdb8a8] hover:bg-white/5">Close</button>
-            </div>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <Field label="Day">
-                <input type="date" value={planDay} min={todayKey} onChange={(e) => setPlanDay(e.target.value)} data-testid="justus-plan-day"
-                  className="glass-input min-h-11 w-full text-base sm:text-sm" />
-              </Field>
-              <Field label="Time (optional)">
-                <input type="time" value={planTime} onChange={(e) => setPlanTime(e.target.value)} data-testid="justus-plan-time"
-                  className="glass-input min-h-11 w-full text-base sm:text-sm" />
-              </Field>
-            </div>
-            {parseDay(planDay) && (
-              <div data-testid="justus-plan-weather">
-                <BelovedWeather day={parseDay(planDay) as Ymd} night={wantsNightSky(planTime || undefined, planIdea)} />
-              </div>
-            )}
-            <div>
-              <span className="mb-1 block text-xs font-semibold text-[#d4bcac]">An idea (optional)</span>
-              <div className="flex flex-wrap gap-1.5">
-                {EVENING_IDEAS.map((idea) => (
-                  <button key={idea.id} type="button" aria-pressed={planIdea === idea.id} data-testid="justus-idea"
-                    onClick={() => setPlanIdea(planIdea === idea.id ? undefined : idea.id)}
-                    className={`min-h-11 rounded-full border px-3 text-left text-sm ${
-                      planIdea === idea.id ? 'border-rose-300/60 bg-rose-500/25 text-[#f7efe7]' : 'border-rose-300/15 bg-white/[0.04] text-[#ead9ca]'
-                    }`}>
-                    {idea.title}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <Field label="A note (optional)">
-              <input value={planNote} onChange={(e) => setPlanNote(e.target.value)} maxLength={1000} data-testid="justus-plan-note"
-                className="glass-input min-h-11 w-full text-base sm:text-sm" />
-            </Field>
-            <button type="submit" disabled={busy || !parseDay(planDay)} data-testid="justus-plan-add" className={`${primary} w-full`}>
-              {busy ? <Loader2 size={15} className="animate-spin" /> : <Heart size={15} aria-hidden />} Plan it
-            </button>
-            <p className="text-xs text-[#cdb8a8]">
-              {spouseName} gets a quiet notice that only says something is waiting. Both phones get a reminder that morning.
-            </p>
-          </form>
         )}
       </section>
 
@@ -434,6 +388,117 @@ export function JustUsSection({
           </p>
         )}
       </section>
+
+      {showPlanSheet && (
+        <PlanSheet
+          planDay={planDay}
+          setPlanDay={setPlanDay}
+          planTime={planTime}
+          setPlanTime={setPlanTime}
+          planIdea={planIdea}
+          setPlanIdea={setPlanIdea}
+          planNote={planNote}
+          setPlanNote={setPlanNote}
+          todayKey={todayKey}
+          spouseName={spouseName}
+          onSubmit={plan}
+          onClose={() => {
+            setShowPlanSheet(false);
+            setPlanDay('');
+            setPlanTime('');
+            setPlanIdea(undefined);
+            setPlanNote('');
+          }}
+          busy={busy}
+        />
+      )}
+    </div>
+  );
+}
+
+/** Sheet for planning an evening. Opens from the empty state or the "Plan an evening" button. */
+function PlanSheet({
+  planDay,
+  setPlanDay,
+  planTime,
+  setPlanTime,
+  planIdea,
+  setPlanIdea,
+  planNote,
+  setPlanNote,
+  todayKey,
+  spouseName,
+  onSubmit,
+  onClose,
+  busy,
+}: {
+  planDay: string;
+  setPlanDay: (v: string) => void;
+  planTime: string;
+  setPlanTime: (v: string) => void;
+  planIdea: string | undefined;
+  setPlanIdea: (v: string | undefined) => void;
+  planNote: string;
+  setPlanNote: (v: string) => void;
+  todayKey: string;
+  spouseName: string;
+  onSubmit: (event: FormEvent) => void;
+  onClose: () => void;
+  busy: boolean;
+}) {
+  return (
+    <div className="fixed inset-0 z-[90] flex items-end justify-center bg-black/60 sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-label="Plan an evening" data-testid="justus-plan-sheet">
+      <form onSubmit={(e) => void onSubmit(e)} className="flex max-h-[92dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl border border-rose-300/15 bg-slate-900 sm:rounded-3xl">
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-white/5 px-3 py-2">
+          <h3 className="min-w-0 flex-1 truncate font-serif text-base font-semibold text-rose-100">Plan a special evening</h3>
+          <button type="button" onClick={onClose} aria-label="Close" className="flex h-11 w-11 items-center justify-center rounded-xl text-slate-300 hover:bg-white/10">
+            <X size={18} />
+          </button>
+        </div>
+        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Day">
+              <input type="date" value={planDay} min={todayKey} onChange={(e) => setPlanDay(e.target.value)} data-testid="justus-plan-day"
+                className="glass-input min-h-11 w-full text-base sm:text-sm" />
+            </Field>
+            <Field label="Time (optional)">
+              <input type="time" value={planTime} onChange={(e) => setPlanTime(e.target.value)} data-testid="justus-plan-time"
+                className="glass-input min-h-11 w-full text-base sm:text-sm" />
+            </Field>
+          </div>
+          {parseDay(planDay) && (
+            <div data-testid="justus-plan-weather">
+              <BelovedWeather day={parseDay(planDay) as Ymd} night={wantsNightSky(planTime || undefined, planIdea)} />
+            </div>
+          )}
+          <div>
+            <span className="mb-1 block text-xs font-semibold text-[#d4bcac]">An idea (optional)</span>
+            <div className="flex flex-wrap gap-1.5">
+              {EVENING_IDEAS.map((idea) => (
+                <button key={idea.id} type="button" aria-pressed={planIdea === idea.id} data-testid="justus-idea"
+                  onClick={() => setPlanIdea(planIdea === idea.id ? undefined : idea.id)}
+                  className={`min-h-11 rounded-full border px-3 text-left text-sm ${
+                    planIdea === idea.id ? 'border-rose-300/60 bg-rose-500/25 text-[#f7efe7]' : 'border-rose-300/15 bg-white/[0.04] text-[#ead9ca]'
+                  }`}>
+                  {idea.title}
+                </button>
+              ))}
+            </div>
+          </div>
+          <Field label="A note (optional)">
+            <input value={planNote} onChange={(e) => setPlanNote(e.target.value)} maxLength={1000} data-testid="justus-plan-note"
+              className="glass-input min-h-11 w-full text-base sm:text-sm" />
+          </Field>
+        </div>
+        <div className="shrink-0 border-t border-white/5 p-3 pb-[max(0.75rem,var(--safe-bottom))] space-y-2">
+          <button type="submit" disabled={busy || !parseDay(planDay)} data-testid="justus-plan-add" className={`${primary} w-full min-h-12`}>
+            {busy ? <Loader2 size={15} className="animate-spin" /> : <Heart size={15} aria-hidden />} Plan it
+          </button>
+          <p className="text-center text-xs text-[#cdb8a8]">
+            {spouseName} gets a quiet notice that only says something is waiting. Both phones get a reminder that morning.
+          </p>
+        </div>
+      </form>
     </div>
   );
 }

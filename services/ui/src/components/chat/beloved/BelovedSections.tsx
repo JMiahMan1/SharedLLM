@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowRight, BellRing, BookOpen, CalendarHeart, Check, CheckCircle2, HandHeart, Heart, Loader2, Plus, RefreshCw, Send, Trash2 } from 'lucide-react';
+import { ArrowRight, BellRing, BookOpen, CalendarHeart, Check, CheckCircle2, HandHeart, Heart, Loader2, Plus, RefreshCw, Send, Shuffle, Trash2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { api } from '../../../services/api';
 import { countdownLabel, dayLabel, formatDay, localToday, type Ymd } from '../../../lib/beloved/dates';
@@ -13,7 +13,7 @@ import type { ReminderState } from '../../../plugins/belovedReminders';
 import { friendlyStamp } from '../../../lib/beloved/dates';
 import { errorText } from '../privateChatModel';
 import { hasRead } from '../../../lib/beloved/activity';
-import { Pomegranate, Vine } from './BelovedArt';
+import { Lily, Pomegranate, Vine } from './BelovedArt';
 import { ExpandableSpouseItem, ReadMarker } from './BelovedHighlights';
 import { Card, Field } from './BelovedUi';
 import { MilestonesSection } from './MilestonesSection';
@@ -676,6 +676,10 @@ export function DatesSection({ data, onConfirm }: { data: BelovedData; onConfirm
   const [planning, setPlanning] = useState<{ key: string; idea?: string; title: string } | null>(null);
   const [planDay, setPlanDay] = useState('');
   const [planTime, setPlanTime] = useState('');
+  // Surprise us card state
+  const [surpriseMood, setSurpriseMood] = useState<'all' | 'home' | 'out' | 'outdoors' | 'serve' | 'faith'>('all');
+  const [surpriseFlipped, setSurpriseFlipped] = useState(false);
+  const [surpriseIdea, setSurpriseIdea] = useState<typeof DATE_IDEAS[0] | null>(null);
   const spouseName = data.spouse?.display_name ?? 'your spouse';
   const spouseUsername = data.spouse?.username ?? '';
   const suggested = data.view.ideas.filter((i) => !i.record.doneAt);
@@ -686,6 +690,16 @@ export function DatesSection({ data, onConfirm }: { data: BelovedData; onConfirm
   const offset = (dailyContent(localToday()).day.split('-').reduce((a, b) => a + Number(b), 0) * 7) % DATE_IDEAS.length;
   const rotated = [...DATE_IDEAS.slice(offset), ...DATE_IDEAS.slice(0, offset)].filter((i) => !taken.has(i.id));
   const list = showAll ? rotated : rotated.slice(0, 8);
+
+  // Filter ideas by mood for surprise card
+  const ideasForSurprise = surpriseMood === 'all' ? rotated : rotated.filter((i) => i.kind === surpriseMood);
+
+  const shuffleSurprise = () => {
+    if (!ideasForSurprise.length) return;
+    const pick = ideasForSurprise[Math.floor(Math.random() * ideasForSurprise.length)];
+    setSurpriseIdea(pick);
+    setSurpriseFlipped(true);
+  };
 
   const suggest = (record: IdeaRecord) =>
     run(async () => {
@@ -806,6 +820,71 @@ export function DatesSection({ data, onConfirm }: { data: BelovedData; onConfirm
             Show all {rotated.length} ideas
           </button>
         )}
+
+        {/* Surprise Us card */}
+        <div className="mt-4" data-testid="beloved-surprise">
+          <div className="relative perspective-1000">
+            <div className={`relative w-full transition-transform duration-700 transform-style-3d ${surpriseFlipped ? 'rotate-y-180' : ''}`} data-testid="beloved-surprise-inner">
+              {/* Front: Surprise Us */}
+              <div className="absolute inset-0 backface-hidden rounded-2xl border border-rose-300/15 bg-gradient-to-br from-[#6a2f45]/40 via-[#7a3a4a]/30 to-[#8a5a3a]/30 p-6 text-center">
+                <div className="flex flex-col items-center gap-3">
+                  <div className="flex items-center justify-center gap-2">
+                    <Lily size={24} className="text-rose-300" />
+                    <span className="font-serif text-xl font-semibold text-[#f7efe7]">Surprise us</span>
+                    <Pomegranate size={24} className="text-amber-300" />
+                  </div>
+                  <p className="text-sm text-[#ead9ca]">Shuffle for a spontaneous date idea</p>
+                  <div className="flex flex-wrap items-center justify-center gap-2 mt-2">
+                    <label className="flex items-center gap-2 text-xs text-[#d4bcac]">
+                      <span>Mood:</span>
+                      <select value={surpriseMood} onChange={(e) => setSurpriseMood(e.target.value as typeof surpriseMood)} className="glass-input min-h-9 text-xs sm:text-sm bg-white/[0.07]">
+                        <option value="all">All moods</option>
+                        <option value="home">At home</option>
+                        <option value="out">Out</option>
+                        <option value="outdoors">Outdoors</option>
+                        <option value="serve">Serve together</option>
+                        <option value="faith">Faith</option>
+                      </select>
+                    </label>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={busy || !ideasForSurprise.length}
+                    onClick={shuffleSurprise}
+                    data-testid="beloved-surprise-shuffle"
+                    className="mt-3 inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#b84563] to-[#8a3a5f] px-4 py-2 text-sm font-semibold text-[#fff7f2] disabled:opacity-50"
+                  >
+                    <Shuffle size={16} aria-hidden /> Shuffle
+                  </button>
+                  {!ideasForSurprise.length && <p className="mt-2 text-xs text-[#cdb8a8]">No ideas match this mood</p>}
+                </div>
+              </div>
+
+              {/* Back: Revealed idea */}
+              {surpriseFlipped && surpriseIdea && (
+                <div className="absolute inset-0 backface-hidden rotate-y-180 rounded-2xl border border-rose-300/15 bg-white/[0.04] p-4 text-center">
+                  <Vine className="mx-auto text-rose-300/40" />
+                  <span className="block text-[11px] font-semibold uppercase tracking-wide text-amber-200/80">{KIND_LABEL[surpriseIdea.kind]}</span>
+                  <span className="mt-1 block break-words font-serif text-lg font-semibold text-white">{surpriseIdea.title}</span>
+                  <span className="mt-2 block break-words text-sm text-[#d4bcac]">{surpriseIdea.detail}</span>
+                  <div className="mt-4 flex flex-wrap justify-center gap-2">
+                    <button type="button" disabled={busy} onClick={() => void suggest({ b: 'idea', idea: surpriseIdea!.id })} data-testid="beloved-surprise-suggest" className={quiet}>
+                      <Heart size={14} aria-hidden /> Suggest to {spouseName}
+                    </button>
+                    <button type="button" disabled={busy} onClick={() => openPlan(`surprise:${surpriseIdea.id}`, surpriseIdea.id, surpriseIdea.title)} data-testid="beloved-surprise-plan" className={quiet}>
+                      <CalendarHeart size={14} aria-hidden /> Plan it
+                    </button>
+                    <button type="button" onClick={() => { setSurpriseFlipped(false); setSurpriseIdea(null); }} data-testid="beloved-surprise-again" className="min-h-11 rounded-xl px-3 text-xs font-medium text-[#cdb8a8] underline decoration-rose-300/30 underline-offset-2 hover:text-[#ead9ca]">
+                      Shuffle again
+                    </button>
+                  </div>
+                  {planning?.key === `surprise:${surpriseIdea.id}` && planForm}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+
         <form
           className="mt-3 flex gap-2"
           onSubmit={(event) => {
