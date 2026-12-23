@@ -444,7 +444,7 @@ function SeedlingCard({
               <button
                 type="button"
                 onClick={() => {
-                  const currentIdx = STAGE_ORDER.indexOf(start.stage);
+                  const currentIdx = STAGE_ORDER.findIndex((s) => s === start.stage);
                   if (currentIdx >= 0 && currentIdx < STAGE_ORDER.length - 1) {
                     onAdvance(STAGE_ORDER[currentIdx + 1]);
                   }

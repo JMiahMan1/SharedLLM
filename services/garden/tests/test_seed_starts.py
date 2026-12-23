@@ -996,5 +996,201 @@ def test_seed_start_promote_forbidden_for_kid(client):
     assert resp.status_code == 403
 
 
+# --------------------------------------------------------------------------- hemisphere, year wrap, household day
+
+
+def test_shift_mmdd_months():
+    """Calendar-month shift of MM-DD with day clamping."""
+    from services.garden.planner import shift_mmdd_months
+
+    assert shift_mmdd_months("03-01", 6) == "09-01"
+    assert shift_mmdd_months("11-15", 6) == "05-15"
+    assert shift_mmdd_months("12-15", 6) == "06-15"
+    assert shift_mmdd_months("03-31", 6) == "09-30"  # clamped to September's length
+    assert shift_mmdd_months("08-31", 6) == "02-28"  # MM-DD has no year: February clamps to 28
+    assert shift_mmdd_months(None, 6) is None
+    assert shift_mmdd_months("not-a-date", 6) is None
+    assert shift_mmdd_months("13-01", 6) is None
+
+
+def test_default_frost_dates_hemisphere():
+    """Southern latitudes shift the zone's frost dates six months; unknown latitude does not guess."""
+    from services.garden.planner import default_frost_dates
+
+    # Northern hemisphere and unknown latitude: the season-relative table unchanged.
+    assert default_frost_dates("8b") == ("03-01", "11-15")
+    assert default_frost_dates("8b", 39.7) == ("03-01", "11-15")
+    assert default_frost_dates("8b", None) == ("03-01", "11-15")
+    # Southern hemisphere (e.g. Sydney ~ -33.9): last spring frost ends in September,
+    # first fall frost begins in May.
+    assert default_frost_dates("8b", -33.9) == ("09-01", "05-15")
+    assert default_frost_dates("10", -27.5) == ("07-15", "06-15")
+    # Unconfigured zone still degrades to (None, None).
+    assert default_frost_dates(None, -33.9) == (None, None)
+
+
+def test_is_in_sowing_window_wraps_year_end():
+    """A window whose end precedes its start wraps the year boundary (zones 9-11)."""
+    from services.garden.seed_advisor import _is_in_sowing_window
+
+    # 12-15 -> 01-15 window: mid-December and mid-January are both inside.
+    assert _is_in_sowing_window("12-15", "01-15", date(2026, 12, 20)) is True
+    assert _is_in_sowing_window("12-15", "01-15", date(2027, 1, 10)) is True
+    assert _is_in_sowing_window("12-15", "01-15", date(2026, 7, 1)) is False
+    # Ordinary windows are unaffected.
+    assert _is_in_sowing_window("03-01", "03-15", date(2026, 3, 5)) is True
+    assert _is_in_sowing_window("03-01", "03-15", date(2026, 3, 20)) is False
+    assert _is_in_sowing_window(None, None, date(2026, 3, 5)) is False
+
+
+def test_zone_fit_season_length_wraps_year_end():
+    """Southern season-relative frost dates give a positive season, not a false short-season risk."""
+    from services.garden.seed_advisor import _zone_fit_for_species
+
+    species = {
+        "usda_zone_min": 3,
+        "usda_zone_max": 11,
+        "days_to_maturity": 60,
+        "frost_tolerance": "tender_annual",
+        "category": "vegetable",
+    }
+    # Southern hemisphere: spring frost ends 09-01, fall frost begins 05-15 — the
+    # 256-day season crosses the year boundary, so a 60-day crop fits.
+    fit = _zone_fit_for_species(species, "8b", "09-01", "05-15")
+    assert fit["fit"] == "ideal"
+    # Northern dates for the same crop are fine too.
+    assert _zone_fit_for_species(species, "8b", "03-01", "11-15")["fit"] == "ideal"
+    # A genuinely short season is still flagged.
+    short = _zone_fit_for_species(species, "4a", "06-15", "08-01")
+    assert short["fit"] == "short_season_risk"
+
+
+def test_clock_today_follows_household_zone(monkeypatch):
+    """The household day comes from the household zone, not the server's UTC day."""
+    from datetime import UTC, datetime
+
+    from services.common import household_tz
+    from services.garden import clock
+
+    monkeypatch.setattr(household_tz, "_current", None)
+    monkeypatch.setenv("TZ", "Pacific/Auckland")
+    household_tz.reset_cache()
+    try:
+        # 2026-07-21 23:30 UTC is already 2026-07-22 11:30 in Auckland (UTC+12).
+        moment = datetime(2026, 7, 21, 23, 30, tzinfo=UTC)
+        assert clock.today(moment) == date(2026, 7, 22)
+        assert clock.today_iso(moment) == "2026-07-22"
+    finally:
+        household_tz.reset_cache()
+
+
+def _set_profile(zone, spring_mmdd, fall_mmdd):
+    """Point the test household's profile at the given zone and frost dates."""
+    import services.garden.main as main_module
+
+    engine = main_module._engine()
+    with Session(engine) as session:
+        profile = session.get(GardenProfile, "household")
+        profile.hardiness_zone = zone
+        profile.last_spring_frost_mmdd = spring_mmdd
+        profile.first_fall_frost_mmdd = fall_mmdd
+        session.add(profile)
+        session.commit()
+
+
+def test_seed_advisor_southern_hemisphere_sow_now(client, monkeypatch):
+    """A southern-hemisphere household gets its July sowing window, not the northern January one."""
+    from services.garden import clock
+
+    # The dates auto-detect now stores for a southern zone-8b household
+    # (default_frost_dates("8b", -33.9) -> 09-01 / 05-15).
+    _set_profile("8b", "09-01", "05-15")
+    resp = client.post(
+        "/seed-packets",
+        headers=ADMIN_HEADERS,
+        json={
+            "cultivar_name": "Southern Cherry Tomato",
+            "species_ref": "tomato_cherry",
+            "retailer": "rareseeds.com",
+            "seeds_remaining": 12,
+        },
+    )
+    assert resp.status_code == 201
+
+    # Household day inside the window: 6 weeks before the 09-01 spring-frost
+    # end is 07-21. Under the old northern-only dates the window would be
+    # 01-15 and July would show nothing to sow.
+    monkeypatch.setattr(clock, "today", lambda at=None: date(2026, 7, 21))
+    resp = client.get("/seed-advisor/sow-now", headers=ADMIN_HEADERS)
+    assert resp.status_code == 200
+    suggestions = resp.json()["suggestions"]
+    assert len(suggestions) == 1
+    suggestion = suggestions[0]
+    assert suggestion["species_ref"] == "tomato_cherry"
+    assert suggestion["recommended_method"] == "indoor_tray"
+    assert suggestion["sow_window_start_mmdd"] == "07-21"
+    assert suggestion["sow_window_end_mmdd"] == "07-21"
+
+
+def test_seed_advisor_sow_next_wraps_year_boundary(client, monkeypatch):
+    """In December, a January sowing window is reported as next year's, not skipped."""
+    from services.garden import clock
+
+    # Northern zone-8b dates: the indoor-start window is 6 weeks before 03-01,
+    # i.e. 01-19.
+    _set_profile("8b", "03-01", "11-15")
+    resp = client.post(
+        "/seed-packets",
+        headers=ADMIN_HEADERS,
+        json={
+            "cultivar_name": "Wrap Cherry Tomato",
+            "species_ref": "tomato_cherry",
+            "retailer": "rareseeds.com",
+            "seeds_remaining": 12,
+        },
+    )
+    assert resp.status_code == 201
+
+    # Late December: this year's 01-19 window has passed; the next one opens
+    # 2027-01-19, 23 days away — inside the 4-week horizon.
+    monkeypatch.setattr(clock, "today", lambda at=None: date(2026, 12, 27))
+    resp = client.get("/seed-advisor/sow-next", headers=ADMIN_HEADERS, params={"weeks_ahead": 4})
+    assert resp.status_code == 200
+    suggestions = resp.json()["suggestions"]
+    assert len(suggestions) == 1
+    assert suggestions[0]["sow_window_start_mmdd"] == "01-19"
+    assert suggestions[0]["days_until_window"] == 23
+
+
+def test_seed_advisor_sow_now_follows_household_day(client, monkeypatch):
+    """Sow-now keys off the household clock, not the server's date: the answer flips with the day."""
+    from services.garden import clock
+
+    _set_profile("8b", "09-01", "05-15")
+    resp = client.post(
+        "/seed-packets",
+        headers=ADMIN_HEADERS,
+        json={
+            "cultivar_name": "Day Flip Tomato",
+            "species_ref": "tomato_cherry",
+            "retailer": "rareseeds.com",
+            "seeds_remaining": 12,
+        },
+    )
+    assert resp.status_code == 201
+
+    # A household day outside the 07-21 window: nothing to sow.
+    monkeypatch.setattr(clock, "today", lambda at=None: date(2026, 7, 1))
+    resp = client.get("/seed-advisor/sow-now", headers=ADMIN_HEADERS)
+    assert resp.json()["suggestions"] == []
+
+    # The household day moves into the window: the packet appears.
+    monkeypatch.setattr(clock, "today", lambda at=None: date(2026, 7, 21))
+    resp = client.get("/seed-advisor/sow-now", headers=ADMIN_HEADERS)
+    suggestions = resp.json()["suggestions"]
+    assert len(suggestions) == 1
+    assert suggestions[0]["sow_window_start_mmdd"] == "07-21"
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
