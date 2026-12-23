@@ -15,10 +15,19 @@ set -euo pipefail
 # silently, which reads like a hang or, worse, like the last [OK] line.)
 trap 'echo "[FAIL] deploy_remote.sh line $LINENO: command failed (exit $?): $BASH_COMMAND" >&2' ERR
 
+# --dry-run: run the changed-files checks (and the Caddy comparison the end of
+# a deploy would make) and show what a deploy would do, without changing
+# anything: no config sync, no .env merge, no build wait, no containers.
+DRY_RUN=false
+if [ "${1:-}" = "--dry-run" ]; then
+    DRY_RUN=true
+    shift
+fi
+
 ARG_HOST=$1
 if [ -z "$ARG_HOST" ]; then
     echo "ERROR: No host argument provided."
-    echo "Usage: ./deploy_remote.sh [user@machine_ip] [path_to_app]"
+    echo "Usage: ./deploy_remote.sh [--dry-run] [user@machine_ip] [path_to_app]"
     exit 1
 fi
 HOST="$ARG_HOST"
@@ -48,6 +57,9 @@ if [ -z "$SERVICES" ]; then
 fi
 
 echo "[OK] Services to deploy on ${HOST}: $SERVICES"
+if [ "$DRY_RUN" = true ]; then
+    echo "[OK] Dry run: no changes will be made on ${HOST}."
+fi
 
 # Function to wait ONLY for the image build (Build & Push Images) to finish.
 # It does NOT wait for E2E/test pipelines; those run independently and do not
@@ -274,6 +286,19 @@ SSH_OPTS="-o StrictHostKeyChecking=accept-new -o BatchMode=yes -o ConnectTimeout
 # deploy does not touch (and caddy when its Caddyfile did, which is added).
 DEPLOY_STEP="checking for changed-but-undeployed files"
 check_changed_services "$HOST" "$DIR"
+
+if [ "$DRY_RUN" = true ]; then
+    # Both end-of-deploy checks, shown without touching anything: what the
+    # running Caddy serves, and the services whose files changed but that are
+    # not in the list. Everything past here would change the host.
+    verify_running_caddyfile "$HOST" report
+    echo "[OK] Dry run: services that would deploy: $SERVICES"
+    if [ -n "${CHANGED_NOT_DEPLOYED:-}" ]; then
+        echo "[WARN] Changed but not deployed: $CHANGED_NOT_DEPLOYED"
+    fi
+    echo "[OK] Dry run complete; nothing was changed on ${HOST}."
+    exit 0
+fi
 
 # Tell admins how the deploy ended, on their phones (scripts/notify_admins.sh,
 # sent to the server and run there). DEPLOY_STEP names the step in progress so
