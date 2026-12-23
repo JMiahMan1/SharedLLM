@@ -235,6 +235,35 @@ check_changed_services() {
     fi
 }
 
+# Prove the container really serves the Caddyfile being deployed. A deploy
+# that recreated caddy from a stale mount -- or one that skipped caddy while
+# its Caddyfile changed -- must not report success: the live routes are what
+# the container serves, read out of the container itself.
+#
+# Third argument "report" (used by --dry-run) warns instead of failing.
+verify_running_caddyfile() {
+    local host="$1" mode="${2:-fail}" running deploy
+    deploy=$(git show HEAD:Caddyfile 2>/dev/null || echo "")
+    if [ -z "$deploy" ]; then
+        echo "[WARN] No Caddyfile in this checkout; cannot verify what the running Caddy serves."
+        return 0
+    fi
+    running=$(ssh $SSH_OPTS "$host" "docker exec sharedllm_caddy cat /etc/caddy/Caddyfile 2>/dev/null" || echo "")
+    if [ "$running" = "$deploy" ]; then
+        echo "[OK] The running Caddy serves the deployed Caddyfile."
+        return 0
+    fi
+    if [ "$mode" = "report" ]; then
+        echo "[WARN] The running Caddy does not serve the deployed Caddyfile."
+        return 0
+    fi
+    echo "[FAIL] The running Caddy does not serve the deployed Caddyfile; the live routes are stale."
+    echo "       The container serves what is at /etc/caddy/Caddyfile (a bind mount of the checkout's"
+    echo "       Caddyfile). Recreate it (docker compose up -d --force-recreate caddy) or find out"
+    echo "       why the new file did not reach it, then deploy again."
+    return 1
+}
+
 # SSH options for robustness: auto-accept new host keys, fail on broken pipe
 # Retry the connection and keep long pulls alive: a brief network drop (seen
 # repeatedly on 2026-10-13) used to fail the whole deploy at one ssh call, or
@@ -798,6 +827,13 @@ then
         echo "[FAIL] Deployment Failed: a service is not running the image CI built (see above)."
         exit 1
     fi
+
+    # The live routes are what the caddy container serves: prove it has the
+    # file being deployed before anything is called successful.
+    DEPLOY_STEP="verifying the running Caddy serves the new Caddyfile"
+    if ! verify_running_caddyfile "$HOST"; then
+        exit 1
+    fi
     # A deploy is when the Docker network gets rebuilt, and on 2026-12-10 that
     # left old container addresses in Identity's settings and in the server-only
     # data/execution-resolv.conf: texts and Home Assistant broke with every
@@ -822,6 +858,11 @@ then
     if ! ssh $SSH_OPTS "$HOST" "cd '$DIR' && python3 scripts/check_map_tiles.py" | tee -a "$REMOTE_LOG"; then
         echo "[FAIL] Deployment Failed: phones cannot load the map (see the map tiles lines above)."
         exit 1
+    fi
+    # The last line of a successful deploy: services whose files changed but
+    # that this deploy did not touch (warned about at the start too).
+    if [ -n "${CHANGED_NOT_DEPLOYED:-}" ]; then
+        echo "[WARN] Changed but not deployed: $CHANGED_NOT_DEPLOYED"
     fi
     echo "[OK] Deployment Verification Successful."
 else
