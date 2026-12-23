@@ -778,7 +778,7 @@ async def week_suggestions(
 def _parse_meal_plan(body: str) -> dict[str, dict[str, str | bool]]:
     """Parse a meal plan note body using the same format as the meal plan page.
 
-    The plan uses one checklist line per day: "- [ ] Mon · Chicken Chili"
+    The plan uses one checklist line per day: "- [ ] Mon \u00b7 Chicken Chili"
     This mirrors the parser in services/ui/src/lib/mealPlan.ts.
     """
     from services.gateway.meal_plan_parser import parse_meal_plan as parse_mp
@@ -857,8 +857,8 @@ def _nutrition_field(label: str) -> str | None:
 def _extract_nutrition(body: str) -> dict | None:
     """Per-serving nutrition from a note's `## Nutrition` section.
 
-    Reads the `Per serving` line the importer writes (`350.2 kcal · 12 g fat · 25 g
-    protein`) and the hand-typed example (`280 kcal · 9 g fat`), returning the stated
+    Reads the `Per serving` line the importer writes (`350.2 kcal \u00b7 12 g fat \u00b7 25 g
+    protein`) and the hand-typed example (`280 kcal \u00b7 9 g fat`), returning the stated
     values - never estimated. `None` when the section or the line is absent, or
     nothing parses.
     """
