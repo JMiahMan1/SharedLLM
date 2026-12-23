@@ -211,7 +211,8 @@ verify_deployed_revisions() {
 #
 # Each service is compared with the revision of the image it runs. The host's
 # checkout moves on with every deploy, also a partial one, so comparing with
-# that alone would name a skipped service once and never again.
+# that alone would name a skipped service once and never again. Documents and
+# tests do not change what a service does, so they are left out.
 check_changed_services() {
     local host="$1" dir="$2" running_sha running_caddyfile deploy_caddyfile svc_dir service changed revisions since
     CHANGED_NOT_DEPLOYED=""
@@ -246,7 +247,8 @@ check_changed_services() {
         fi
         # built_from's paths are word-split on purpose, as in the revision check.
         # shellcheck disable=SC2046
-        changed=$(git diff --name-only "$since" HEAD -- $(built_from "$service") 2>/dev/null || echo "")
+        changed=$(git diff --name-only "$since" HEAD -- $(built_from "$service") \
+            ':(exclude)*.md' ':(exclude)*/tests/*' 2>/dev/null || echo "")
         if [ -n "$changed" ]; then
             CHANGED_NOT_DEPLOYED="${CHANGED_NOT_DEPLOYED:+$CHANGED_NOT_DEPLOYED, }$service"
         fi
