@@ -309,7 +309,8 @@ def test_seed_start_advance_stage(client):
     assert resp.status_code == 200
     data = resp.json()
     assert data["stage"] == "germinating"
-    assert data["first_sprout_date"] is not None
+    # first_sprout_date should NOT be set on 'germinating' (only on 'sprouted' or later)
+    assert data["first_sprout_date"] is None
 
     # Advance to sprouted
     resp = client.post(
@@ -320,6 +321,8 @@ def test_seed_start_advance_stage(client):
     assert resp.status_code == 200
     data = resp.json()
     assert data["stage"] == "sprouted"
+    # first_sprout_date should NOW be set on 'sprouted'
+    assert data["first_sprout_date"] is not None
 
     # Advance to true_leaves
     resp = client.post(
@@ -1129,7 +1132,8 @@ def test_seed_advisor_southern_hemisphere_sow_now(client, monkeypatch):
     assert suggestion["species_ref"] == "tomato_cherry"
     assert suggestion["recommended_method"] == "indoor_tray"
     assert suggestion["sow_window_start_mmdd"] == "07-21"
-    assert suggestion["sow_window_end_mmdd"] == "07-21"
+    # Window is now 21 days for indoor_tray (07-21 to 08-11)
+    assert suggestion["sow_window_end_mmdd"] == "08-11"
 
 
 def test_seed_advisor_sow_next_wraps_year_boundary(client, monkeypatch):

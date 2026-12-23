@@ -4949,6 +4949,15 @@ def create_seed_start_endpoint(
     if not body.seeds_sown or body.seeds_sown < 1:
         raise HTTPException(status_code=422, detail="seeds_sown must be >= 1")
 
+    # Validate date formats (like PATCH does)
+    for date_field in ("sowed_date", "expected_germ_start", "expected_germ_end"):
+        value = getattr(body, date_field, None)
+        if value:
+            try:
+                datetime.strptime(str(value)[:10], "%Y-%m-%d")
+            except (ValueError, TypeError):
+                raise HTTPException(status_code=422, detail=f"{date_field} must be an ISO date (YYYY-MM-DD)") from None
+
     # Auto-compute expected germination window from seed packet or species if not provided
     # expected_germ_start/end are ISO dates (YYYY-MM-DD) = sowed_date + germ_days range
     expected_germ_start = body.expected_germ_start
@@ -5026,6 +5035,10 @@ def patch_seed_start(
 
     fields = body.model_dump(exclude_unset=True)
 
+    # Reject plant_id - only promote links a plant
+    if "plant_id" in fields:
+        raise HTTPException(status_code=422, detail="plant_id cannot be set directly; use promote endpoint")
+
     # Validate required columns are not null when provided
     if "sowed_date" in fields and not fields["sowed_date"]:
         raise HTTPException(status_code=422, detail="sowed_date is required")
@@ -5034,9 +5047,11 @@ def patch_seed_start(
     if "seeds_sown" in fields and (fields["seeds_sown"] is None or fields["seeds_sown"] < 1):
         raise HTTPException(status_code=422, detail="seeds_sown must be >= 1")
     if "sprouted_count" in fields and fields["sprouted_count"] is not None:
+        # Compare against the new seeds_sown if both are sent, else current row.seeds_sown
+        max_sprouted = fields.get("seeds_sown", row.seeds_sown)
         if fields["sprouted_count"] < 0:
             raise HTTPException(status_code=422, detail="sprouted_count must be >= 0")
-        if fields["sprouted_count"] > row.seeds_sown:
+        if fields["sprouted_count"] > max_sprouted:
             raise HTTPException(status_code=422, detail="sprouted_count cannot exceed seeds_sown")
     # Validate date formats
     for date_field in ("sowed_date", "expected_germ_start", "expected_germ_end", "first_sprout_date", "potted_up_date", "harden_off_start", "transplanted_date"):
@@ -5046,7 +5061,7 @@ def patch_seed_start(
             except (ValueError, TypeError):
                 raise HTTPException(status_code=422, detail=f"{date_field} must be an ISO date (YYYY-MM-DD)") from None
 
-    # Handle stage advancement specially
+    # Handle stage advancement specially - validate everything first, then advance
     new_stage = fields.pop("stage", None)
     if new_stage and new_stage != row.stage:
         if new_stage not in STAGE_ORDER:
@@ -5055,9 +5070,10 @@ def patch_seed_start(
         new_idx = STAGE_ORDER.index(new_stage)
         if new_idx < current_idx:
             raise HTTPException(status_code=422, detail=f"Cannot move backwards from {row.stage} to {new_stage}")
-        row = advance_seed_start_stage(session, start_id, new_stage)
-        if row is None:
-            raise HTTPException(status_code=500, detail="Failed to advance stage")
+
+    # Track seeds_sown change for packet adjustment
+    old_seeds_sown = row.seeds_sown
+    new_seeds_sown = fields.get("seeds_sown", old_seeds_sown)
 
     # Apply other field updates
     if fields:
@@ -5066,8 +5082,24 @@ def patch_seed_start(
                 setattr(row, key, value)
         row.updated_at = datetime.now(UTC).isoformat()
         session.add(row)
-        session.commit()
-        session.refresh(row)
+
+    # Adjust seeds_remaining on packet if seeds_sown changed
+    if row.seed_packet_id and new_seeds_sown != old_seeds_sown:
+        packet = session.get(SeedPacket, row.seed_packet_id)
+        if packet:
+            diff = new_seeds_sown - old_seeds_sown
+            packet.seeds_remaining = max(0, packet.seeds_remaining - diff)
+            packet.updated_at = datetime.now(UTC).isoformat()
+            session.add(packet)
+
+    # Now advance stage if requested (after all validations and packet adjustment)
+    if new_stage and new_stage != row.stage:
+        row = advance_seed_start_stage(session, start_id, new_stage)
+        if row is None:
+            raise HTTPException(status_code=500, detail="Failed to advance stage")
+
+    session.commit()
+    session.refresh(row)
 
     return seed_start_to_out(row, session)
 

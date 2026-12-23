@@ -23,6 +23,9 @@ from services.garden.models import (
     SeedStart,
 )
 from services.garden.planner import (
+    _parse_mmdd,
+    add_days,
+    add_weeks,
     planting_milestones,
     zone_number,
 )
@@ -154,29 +157,87 @@ def _zone_fit_for_species(
     }
 
 
+# Module constants for default sowing window lengths (days)
+DEFAULT_INDOOR_TRAY_WINDOW_DAYS = 21
+DEFAULT_DIRECT_SOW_WINDOW_DAYS = 21
+WINTER_SOW_START_WEEKS_BEFORE = 8
+WINTER_SOW_END_WEEKS_BEFORE = 4
+
+
 def _compute_sowing_window(
     species: dict,
     spring_frost_mmdd: str | None,
     fall_frost_mmdd: str | None,
     method: str,
 ) -> tuple[str | None, str | None]:
-    """Compute the ideal sowing window for a species/method combo."""
+    """Compute the ideal sowing window for a species/method combo.
+
+    Returns (start_mmdd, end_mmdd). The window may wrap the year boundary
+    (e.g. 12-15 to 01-15 for zones 9-11); callers must use _is_in_sowing_window
+    which handles wrap correctly.
+
+    Logic:
+    - indoor_tray: uses species' seed_start_weeks_before_last_frost as the window
+      start; window extends DEFAULT_INDOOR_TRAY_WINDOW_DAYS days forward.
+    - direct_sow: uses species' direct_sow_weeks_before_last_frost as the window
+      start; window extends DEFAULT_DIRECT_SOW_WINDOW_DAYS days forward.
+    - winter_sow: fixed 8 to 4 weeks before last spring frost.
+    - End is capped at fall_frost minus days_to_maturity when both are known.
+    """
     if not spring_frost_mmdd:
         return None, None
 
     milestones = planting_milestones(species, spring_frost_mmdd, fall_frost_mmdd)
 
+    # Find the relevant milestone date for this method
+    window_start_mmdd: str | None = None
     for m in milestones:
         stage = m.get("stage", "").lower()
         if method == "indoor_tray" and "start seeds" in stage.lower():
-            return m.get("mmdd"), m.get("mmdd")
+            window_start_mmdd = m.get("mmdd")
+            break
         if method == "direct_sow" and "direct sow" in stage.lower():
-            return m.get("mmdd"), m.get("mmdd")
+            window_start_mmdd = m.get("mmdd")
+            break
         if method == "winter_sow" and "direct sow" in stage.lower():
-            # Winter sow is typically 4-8 weeks before last frost
-            return m.get("mmdd"), m.get("mmdd")
+            # For winter_sow we don't use the milestone; we compute 8-4 weeks before frost
+            break
 
-    return None, None
+    if method == "winter_sow":
+        # Winter sow: 8 to 4 weeks before last spring frost
+        window_start_mmdd = add_weeks(spring_frost_mmdd, -WINTER_SOW_START_WEEKS_BEFORE)
+        window_end_mmdd = add_weeks(spring_frost_mmdd, -WINTER_SOW_END_WEEKS_BEFORE)
+        return window_start_mmdd, window_end_mmdd
+
+    if not window_start_mmdd:
+        return None, None
+
+    # For indoor_tray and direct_sow: window is start date + default window days
+    window_end_mmdd = add_days(window_start_mmdd, DEFAULT_INDOOR_TRAY_WINDOW_DAYS if method == "indoor_tray" else DEFAULT_DIRECT_SOW_WINDOW_DAYS)
+
+    # Cap the end at fall_frost minus days_to_maturity when both are known
+    if fall_frost_mmdd:
+        try:
+            dtm = int(species.get("days_to_maturity")) if species.get("days_to_maturity") is not None else None
+        except (ValueError, TypeError):
+            dtm = None
+        if dtm is not None and dtm > 0:
+            cap_end_mmdd = add_days(fall_frost_mmdd, -dtm)
+            # Use the earlier of the two ends
+            # Compare by converting to dates in a reference year (2024)
+            start_ref = _parse_mmdd(window_start_mmdd)
+            end_ref = _parse_mmdd(window_end_mmdd)
+            cap_ref = _parse_mmdd(cap_end_mmdd)
+            if start_ref and end_ref and cap_ref:
+                # Handle wrap: if cap_end is before start, it means the cap is in the next year
+                if cap_ref < start_ref:
+                    cap_ref = cap_ref.replace(year=2025)
+                if end_ref < start_ref:
+                    end_ref = end_ref.replace(year=2025)
+                if cap_ref < end_ref:
+                    window_end_mmdd = cap_end_mmdd
+
+    return window_start_mmdd, window_end_mmdd
 
 
 def _is_in_sowing_window(
@@ -547,7 +608,11 @@ def create_seed_start(
     expected_germ_end: str | None = None,
     notes: str | None = None,
 ) -> SeedStart:
-    """Create a new seed start batch."""
+    """Create a new seed start batch.
+
+    If linked to a seed packet, decrement seeds_remaining by seeds_sown
+    (never below 0) in the same transaction.
+    """
     row = SeedStart(
         seed_packet_id=seed_packet_id,
         location_id=location_id,
@@ -564,21 +629,15 @@ def create_seed_start(
         stage="sown",
     )
     session.add(row)
-    session.commit()
-    session.refresh(row)
-    return row
 
+    # Decrement seeds_remaining on the packet (if any) in the same commit
+    if seed_packet_id:
+        packet = session.get(SeedPacket, seed_packet_id)
+        if packet:
+            packet.seeds_remaining = max(0, packet.seeds_remaining - seeds_sown)
+            packet.updated_at = datetime.now(UTC).isoformat()
+            session.add(packet)
 
-def update_seed_start(session: Session, start_id: str, fields: dict) -> SeedStart | None:
-    """Update a seed start batch."""
-    row = session.get(SeedStart, start_id)
-    if not row:
-        return None
-    for key, value in fields.items():
-        if hasattr(row, key):
-            setattr(row, key, value)
-    row.updated_at = datetime.now(UTC).isoformat()
-    session.add(row)
     session.commit()
     session.refresh(row)
     return row
@@ -604,7 +663,8 @@ def advance_seed_start_stage(session: Session, start_id: str, new_stage: str) ->
     row.stage = new_stage
 
     # Auto-stamp dates based on stage
-    if (new_stage == "germinating" and not row.first_sprout_date) or (new_stage == "sprouted" and not row.first_sprout_date):
+    # first_sprout_date is only stamped on 'sprouted' or later growing stages (not 'failed')
+    if new_stage in ("sprouted", "true_leaves", "potted_up", "hardening_off", "transplanted") and not row.first_sprout_date:
         row.first_sprout_date = today
     elif new_stage == "potted_up" and not row.potted_up_date:
         row.potted_up_date = today
@@ -666,21 +726,7 @@ def promote_seed_start_to_plant(
     session.refresh(start)
     session.refresh(plant)
 
-    # If linked to a seed packet, decrement seeds_remaining
-    if start.seed_packet_id:
-        packet = session.get(SeedPacket, start.seed_packet_id)
-        if packet:
-            packet.seeds_remaining = max(0, packet.seeds_remaining - start.seeds_sown)
-            packet.updated_at = datetime.now(UTC).isoformat()
-            session.add(packet)
-            session.commit()
-
     return plant, start
-
-
-class PromoteConflictError(Exception):
-    """Raised when trying to promote with conflicting data."""
-    pass
 
 
 def compute_germination_stats(session: Session, start_id: str) -> dict[str, Any]:
