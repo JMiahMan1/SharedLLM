@@ -1339,6 +1339,28 @@ function CallVideo({ stream, muted = false, className }: { stream: MediaStream; 
   return <video ref={ref} autoPlay playsInline muted={muted} className={className} />;
 }
 
+/**
+ * The pin/unpin toggle used by the peer tiles and the main stage. Written once
+ * so the avatar layout, the video overlay layout and the main stage cannot
+ * drift into half-copied copies of the same button; `extraClass` carries the
+ * one layout difference (top margin inside the avatar column).
+ */
+function PinToggleButton({ peerId, pinned, onPin, extraClass = '' }: { peerId: string; pinned: boolean; onPin: (e: React.MouseEvent<HTMLButtonElement>) => void; extraClass?: string }) {
+  return (
+    <button
+      type="button"
+      onClick={onPin}
+      aria-label={pinned ? 'Unpin from main stage' : 'Pin to main stage'}
+      aria-pressed={pinned}
+      className={`flex items-center gap-1 rounded-full bg-white/10 px-3 py-2 text-[10px] font-medium text-white hover:bg-white/20 transition min-h-11 min-w-11 ${pinned ? 'bg-emerald-500/20 text-emerald-200' : ''} ${extraClass}`}
+      data-testid={`call-pin-${peerId}`}
+    >
+      {pinned ? <PinOff size={12} /> : <Pin size={12} />}
+      <span className="hidden sm:inline">{pinned ? 'Unpin' : 'Pin'}</span>
+    </button>
+  );
+}
+
 function PeerTile({ peer, large = false, onPin, pinned = false }: { peer: CallPeer; large?: boolean; onPin?: (e: React.MouseEvent<HTMLButtonElement>) => void; pinned?: boolean }) {
   // The person's picture and name from the family directory (the one chat uses); the call's own name when
   // the directory has none.
@@ -1362,37 +1384,13 @@ function PeerTile({ peer, large = false, onPin, pinned = false }: { peer: CallPe
           <span className="text-[11px] text-slate-400" data-testid={`call-peer-connection-${peer.id}`}>
             {peer.connection === 'connected' ? 'Connected | Audio' : peer.connection === 'failed' ? 'Reconnecting...' : 'Connecting...'}
           </span>
-          {onPin && (
-            <button
-              type="button"
-              onClick={onPin}
-              aria-label={pinned ? 'Unpin from main stage' : 'Pin to main stage'}
-              aria-pressed={pinned}
-              className={`mt-1 flex items-center gap-1 rounded-full bg-white/10 px-3 py-2 text-[10px] font-medium text-white hover:bg-white/20 transition min-h-11 min-w-11 ${pinned ? 'bg-emerald-500/20 text-emerald-200' : ''}`}
-              data-testid={`call-pin-${peer.id}`}
-            >
-              {pinned ? <PinOff size={12} /> : <Pin size={12} />}
-              <span className="hidden sm:inline">{pinned ? 'Unpin' : 'Pin'}</span>
-            </button>
-          )}
+          {onPin && <PinToggleButton peerId={peer.id} pinned={pinned} onPin={onPin} extraClass="mt-1" />}
         </div>
       )}
       {peer.hasVideo && peer.stream && (
         <div className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-slate-950/90 to-transparent px-3 py-2 flex items-center justify-between">
           <span className="block truncate text-xs font-semibold text-white">{name}</span>
-          {onPin && (
-            <button
-              type="button"
-              onClick={onPin}
-              aria-label={pinned ? 'Unpin from main stage' : 'Pin to main stage'}
-              aria-pressed={pinned}
-              className={`flex items-center gap-1 rounded-full bg-white/10 px-3 py-2 text-[10px] font-medium text-white hover:bg-white/20 transition min-h-11 min-w-11 ${pinned ? 'bg-emerald-500/20 text-emerald-200' : ''}`}
-              data-testid={`call-pin-${peer.id}`}
-            >
-              {pinned ? <PinOff size={12} /> : <Pin size={12} />}
-              <span className="hidden sm:inline">{pinned ? 'Unpin' : 'Pin'}</span>
-            </button>
-          )}
+          {onPin && <PinToggleButton peerId={peer.id} pinned={pinned} onPin={onPin} />}
         </div>
       )}
       {peer.muted && (
@@ -1529,6 +1527,68 @@ function CallPipBody({
           {pipSwapped ? <PinOff size={16} /> : <Pin size={16} />}
         </button>
       )}
+    </>
+  );
+}
+
+/**
+ * The corner PiP slot. Both breakpoint wrappers are rendered from this single
+ * component so the phone and desktop variants cannot drift into half-copied
+ * copies: they differ only in the positioning class and the default bottom
+ * offset (the phone one additionally clears the safe area and the control
+ * bar). The PiP body itself lives in CallPipBody and is written once.
+ */
+function CallPip({
+  pipMinimized,
+  pipSwapped,
+  mainStagePeer,
+  localStream,
+  muted,
+  pipPosition,
+  controlsVisible,
+  onPipPointerDown,
+  onPipClick,
+  onSwapToggle,
+}: {
+  pipMinimized: boolean;
+  pipSwapped: boolean;
+  mainStagePeer: CallPeer | null;
+  localStream: MediaStream | null;
+  muted: boolean;
+  pipPosition: { x: number; y: number } | null;
+  controlsVisible: boolean;
+  onPipPointerDown: (event: React.PointerEvent<HTMLButtonElement>) => void;
+  onPipClick: (event: React.MouseEvent<HTMLButtonElement>) => void;
+  onSwapToggle: (event: { stopPropagation: () => void }) => void;
+}) {
+  const renderBody = (variant: 'mobile' | 'desktop') => (
+    <CallPipBody
+      pipMinimized={pipMinimized}
+      pipSwapped={pipSwapped}
+      mainStagePeer={mainStagePeer}
+      localStream={localStream}
+      muted={muted}
+      onPipPointerDown={onPipPointerDown}
+      onPipClick={onPipClick}
+      onSwapToggle={onSwapToggle}
+      variant={variant}
+    />
+  );
+  const dragged = pipPosition ? { left: pipPosition.x, top: pipPosition.y } : null;
+  return (
+    <>
+      <div
+        className="absolute z-20 sm:hidden"
+        style={dragged ?? { right: '1rem', bottom: controlsVisible ? 'calc(1rem + 80px + var(--safe-bottom, 0px))' : 'calc(1rem + var(--safe-bottom, 0px))' }}
+      >
+        {renderBody('mobile')}
+      </div>
+      <div
+        className="hidden sm:absolute sm:z-20"
+        style={dragged ?? { right: '1rem', bottom: controlsVisible ? 'calc(1rem + 80px)' : '1rem' }}
+      >
+        {renderBody('desktop')}
+      </div>
     </>
   );
 }
@@ -2076,17 +2136,12 @@ function CallOverlay({
                           {mainStagePeer.connection === 'connected' ? 'Connected | Audio' : mainStagePeer.connection === 'failed' ? 'Reconnecting...' : 'Connecting...'}
                         </span>
                         {peers.length > 1 && (
-                          <button
-                            type="button"
-                            onClick={(e) => handlePinPeer(e, mainStagePeer!.id)}
-                            aria-label={pinnedPeerId === mainStagePeer!.id ? 'Unpin from main stage' : 'Pin to main stage'}
-                            aria-pressed={pinnedPeerId === mainStagePeer!.id}
-                            className={`mt-1 flex items-center gap-1 rounded-full bg-white/10 px-3 py-2 text-[10px] font-medium text-white hover:bg-white/20 transition min-h-11 min-w-11 ${pinnedPeerId === mainStagePeer!.id ? 'bg-emerald-500/20 text-emerald-200' : ''}`}
-                            data-testid={`call-pin-${mainStagePeer.id}`}
-                          >
-                            {pinnedPeerId === mainStagePeer!.id ? <PinOff size={12} /> : <Pin size={12} />}
-                            <span className="hidden sm:inline">{pinnedPeerId === mainStagePeer!.id ? 'Unpin' : 'Pin'}</span>
-                          </button>
+                          <PinToggleButton
+                            peerId={mainStagePeer.id}
+                            pinned={pinnedPeerId === mainStagePeer.id}
+                            onPin={(e) => handlePinPeer(e, mainStagePeer.id)}
+                            extraClass="mt-1"
+                          />
                         )}
                       </div>
                     )}
@@ -2094,17 +2149,11 @@ function CallOverlay({
                       <div className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-slate-950/90 to-transparent px-3 py-2 flex items-center justify-between">
                         <span className="block truncate text-xs font-semibold text-white">{mainStagePeer.name}</span>
                         {peers.length > 1 && (
-                          <button
-                            type="button"
-                            onClick={(e) => handlePinPeer(e, mainStagePeer!.id)}
-                            aria-label={pinnedPeerId === mainStagePeer!.id ? 'Unpin from main stage' : 'Pin to main stage'}
-                            aria-pressed={pinnedPeerId === mainStagePeer!.id}
-                            className={`flex items-center gap-1 rounded-full bg-white/10 px-3 py-2 text-[10px] font-medium text-white hover:bg-white/20 transition min-h-11 min-w-11 ${pinnedPeerId === mainStagePeer!.id ? 'bg-emerald-500/20 text-emerald-200' : ''}`}
-                            data-testid={`call-pin-${mainStagePeer.id}`}
-                          >
-                            {pinnedPeerId === mainStagePeer!.id ? <PinOff size={12} /> : <Pin size={12} />}
-                            <span className="hidden sm:inline">{pinnedPeerId === mainStagePeer!.id ? 'Unpin' : 'Pin'}</span>
-                          </button>
+                          <PinToggleButton
+                            peerId={mainStagePeer.id}
+                            pinned={pinnedPeerId === mainStagePeer.id}
+                            onPin={(e) => handlePinPeer(e, mainStagePeer.id)}
+                          />
                         )}
                       </div>
                     )}
@@ -2146,49 +2195,20 @@ function CallOverlay({
               </div>
 
               {/* Corner PiP: self view, or the main stage peer when swapped.
-                  The PiP body (button + sibling swap button) is shared between the
-                  phone and desktop wrappers via CallPipBody. */}
+                  CallPip renders both breakpoint wrappers from one shared body. */}
               {((cameraOn && localStream && !pipSwapped) || (pipSwapped && mainStagePeer)) && (
-                <div
-                  className="absolute z-20 sm:hidden"
-                  style={pipPosition
-                    ? { left: pipPosition.x, top: pipPosition.y }
-                    : { right: '1rem', bottom: controlsVisible ? 'calc(1rem + 80px + var(--safe-bottom, 0px))' : 'calc(1rem + var(--safe-bottom, 0px))' }}
-                >
-                  <CallPipBody
-                    pipMinimized={pipMinimized}
-                    pipSwapped={pipSwapped}
-                    mainStagePeer={mainStagePeer}
-                    localStream={localStream}
-                    muted={muted}
-                    onPipPointerDown={handlePipPointerDown}
-                    onPipClick={handlePipClick}
-                    onSwapToggle={handleSwapToggle}
-                    variant="mobile"
-                  />
-                </div>
-              )}
-
-              {/* Desktop PiP */}
-              {((cameraOn && localStream && !pipSwapped) || (pipSwapped && mainStagePeer)) && (
-                <div
-                  className="hidden sm:absolute sm:z-20"
-                  style={pipPosition
-                    ? { left: pipPosition.x, top: pipPosition.y }
-                    : { right: '1rem', bottom: controlsVisible ? 'calc(1rem + 80px)' : '1rem' }}
-                >
-                  <CallPipBody
-                    pipMinimized={pipMinimized}
-                    pipSwapped={pipSwapped}
-                    mainStagePeer={mainStagePeer}
-                    localStream={localStream}
-                    muted={muted}
-                    onPipPointerDown={handlePipPointerDown}
-                    onPipClick={handlePipClick}
-                    onSwapToggle={handleSwapToggle}
-                    variant="desktop"
-                  />
-                </div>
+                <CallPip
+                  pipMinimized={pipMinimized}
+                  pipSwapped={pipSwapped}
+                  mainStagePeer={mainStagePeer}
+                  localStream={localStream}
+                  muted={muted}
+                  pipPosition={pipPosition}
+                  controlsVisible={controlsVisible}
+                  onPipPointerDown={handlePipPointerDown}
+                  onPipClick={handlePipClick}
+                  onSwapToggle={handleSwapToggle}
+                />
               )}
 
               {call.private ? (
