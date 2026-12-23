@@ -19,6 +19,7 @@ import {
   Loader2,
   MessageSquare,
   Minimize2,
+  Pencil,
   RefreshCw,
   RotateCcw,
   Save,
@@ -28,6 +29,9 @@ import {
   XCircle,
 } from 'lucide-react';
 import { api, type Workspace } from '../../services/api';
+import Modal from '../ui/Modal';
+import { CodeEditor } from '../editor/CodeEditor';
+import { detectLanguage } from '../../lib/editorLanguages';
 import type {
   CuratorWorkspaceArtifacts,
   CuratorWorkspaceLink,
@@ -73,6 +77,96 @@ function isCheckboxLine(line: string): boolean {
   return /^(\s*[-*]\s*)\[[ xX]\](\s*)/.test(line);
 }
 
+export interface DiffRow {
+  type: 'context' | 'add' | 'del';
+  /** 1-based line number in the original file, null for added rows. */
+  old: number | null;
+  /** 1-based line number in the new file, null for deleted rows. */
+  new: number | null;
+  text: string;
+}
+
+/**
+ * Line diff used to show the reviewer their own changes before saving
+ * ("the page shows the person's own diff before saving"). Trimms the common
+ * prefix/suffix, then runs an LCS on the middle. Very large middles fall back
+ * to marking the whole middle as changed so the preview stays responsive.
+ */
+export function computeLineDiff(oldText: string, newText: string): DiffRow[] {
+  const oldLines = oldText.split('\n');
+  const newLines = newText.split('\n');
+  const rows: DiffRow[] = [];
+
+  let prefix = 0;
+  while (prefix < oldLines.length && prefix < newLines.length && oldLines[prefix] === newLines[prefix]) {
+    rows.push({ type: 'context', old: prefix + 1, new: prefix + 1, text: oldLines[prefix] });
+    prefix += 1;
+  }
+
+  let oldSuffix = oldLines.length;
+  let newSuffix = newLines.length;
+  while (oldSuffix > prefix && newSuffix > prefix && oldLines[oldSuffix - 1] === newLines[newSuffix - 1]) {
+    oldSuffix -= 1;
+    newSuffix -= 1;
+  }
+
+  const oldMid = oldLines.slice(prefix, oldSuffix);
+  const newMid = newLines.slice(prefix, newSuffix);
+
+  if (oldMid.length === 0 && newMid.length === 0) {
+    // nothing between the prefix and suffix
+  } else if (oldMid.length * newMid.length > 4_000_000) {
+    // Too large for the LCS table: show the middle as one delete + one add.
+    for (let i = 0; i < oldMid.length; i += 1) {
+      rows.push({ type: 'del', old: prefix + i + 1, new: null, text: oldMid[i] });
+    }
+    for (let j = 0; j < newMid.length; j += 1) {
+      rows.push({ type: 'add', old: null, new: prefix + j + 1, text: newMid[j] });
+    }
+  } else {
+    // Classic LCS dynamic programming over the changed middle.
+    const m = oldMid.length;
+    const n = newMid.length;
+    const table: number[][] = Array.from({ length: m + 1 }, () => new Array<number>(n + 1).fill(0));
+    for (let i = m - 1; i >= 0; i -= 1) {
+      for (let j = n - 1; j >= 0; j -= 1) {
+        table[i][j] = oldMid[i] === newMid[j] ? table[i + 1][j + 1] + 1 : Math.max(table[i + 1][j], table[i][j + 1]);
+      }
+    }
+    let i = 0;
+    let j = 0;
+    while (i < m && j < n) {
+      if (oldMid[i] === newMid[j]) {
+        rows.push({ type: 'context', old: prefix + i + 1, new: prefix + j + 1, text: oldMid[i] });
+        i += 1;
+        j += 1;
+      } else if (table[i + 1][j] >= table[i][j + 1]) {
+        rows.push({ type: 'del', old: prefix + i + 1, new: null, text: oldMid[i] });
+        i += 1;
+      } else {
+        rows.push({ type: 'add', old: null, new: prefix + j + 1, text: newMid[j] });
+        j += 1;
+      }
+    }
+    while (i < m) {
+      rows.push({ type: 'del', old: prefix + i + 1, new: null, text: oldMid[i] });
+      i += 1;
+    }
+    while (j < n) {
+      rows.push({ type: 'add', old: null, new: prefix + j + 1, text: newMid[j] });
+      j += 1;
+    }
+  }
+
+  // Common suffix: aligned at the end of both files, so the offset between
+  // the two line numbers is constant.
+  const suffixOffset = newLines.length - oldLines.length;
+  for (let k = oldSuffix; k < oldLines.length; k += 1) {
+    rows.push({ type: 'context', old: k + 1, new: k + suffixOffset + 1, text: oldLines[k] });
+  }
+  return rows;
+}
+
 const STORAGE_KEY_PREFIX = 'curator-review-draft-';
 
 function getDraftStorageKey(workspaceId: string, jobId: string): string {
@@ -83,6 +177,8 @@ function loadDraft(workspaceId: string, jobId: string): {
   comments: Record<string, CuratorComment>;
   verdict?: CuratorVerdictRequest;
   fileEdits: Record<string, string>;
+  /** Per-file blob shas captured when each file was opened (needed for edits). */
+  blobShas?: Record<string, string>;
 } | null {
   try {
     const key = getDraftStorageKey(workspaceId, jobId);
@@ -98,6 +194,7 @@ function saveDraft(workspaceId: string, jobId: string, draft: {
   comments: Record<string, CuratorComment>;
   verdict?: CuratorVerdictRequest;
   fileEdits: Record<string, string>;
+  blobShas?: Record<string, string>;
 }): void {
   try {
     const key = getDraftStorageKey(workspaceId, jobId);
@@ -119,9 +216,12 @@ function clearDraft(workspaceId: string, jobId: string): void {
 export default function WorkspaceCuratorPanel({
   workspace,
   isAdmin,
+  initialTab,
 }: {
   workspace: Workspace;
   isAdmin: boolean;
+  /** Full-screen review route opens straight on the review view. */
+  initialTab?: 'runs' | 'review';
 }) {
   const queryClient = useQueryClient();
   const { jobId: urlJobId } = useParams<{ jobId?: string }>();
@@ -130,7 +230,9 @@ export default function WorkspaceCuratorPanel({
   const [todoDraft, setTodoDraft] = useState<string | null>(null);
   const [noteDraft, setNoteDraft] = useState('');
   const [busyAction, setBusyAction] = useState('');
-  const [activeTab, setActiveTab] = useState<'links' | 'details' | 'review'>('links');
+  // The panel keeps its original single-page layout (linked runs + run
+  // details together); the review view is an additional tab for admins.
+  const [activeTab, setActiveTab] = useState<'runs' | 'review'>(initialTab ?? 'runs');
 
   const devWorkspace = workspace.privacy === 'dev';
   const nextcloudSynced =
@@ -157,7 +259,7 @@ export default function WorkspaceCuratorPanel({
     setJobIdInput('');
     setTodoDraft(null);
     setNoteDraft('');
-    setActiveTab('links');
+    setActiveTab(initialTab ?? 'runs');
   }
 
   const [prevJobId, setPrevJobId] = useState(effectiveJobId);
@@ -205,6 +307,17 @@ export default function WorkspaceCuratorPanel({
   const [editingFilePath, setEditingFilePath] = useState<string>('');
   const [editingFileContent, setEditingFileContent] = useState('');
   const [editingFileBlobSha, setEditingFileBlobSha] = useState<string>('');
+  /** Content the file had when it was opened — the base of "your changes". */
+  const [editingFileOriginal, setEditingFileOriginal] = useState('');
+  /** Per-file blob shas captured on open; edits commit all pending files. */
+  const [fileBlobShas, setFileBlobShas] = useState<Record<string, string>>(() => {
+    if (effectiveJobId) {
+      const draft = loadDraft(workspace.id, effectiveJobId);
+      return draft?.blobShas || {};
+    }
+    return {};
+  });
+  const [showOwnDiff, setShowOwnDiff] = useState(false);
   const [editorError, setEditorError] = useState<string>('');
   const [staleConflict, setStaleConflict] = useState<{
     serverHeadSha: string;
@@ -230,9 +343,10 @@ export default function WorkspaceCuratorPanel({
         comments: draftComments,
         verdict: verdictDraft || undefined,
         fileEdits,
+        blobShas: fileBlobShas,
       });
     }
-  }, [draftComments, verdictDraft, fileEdits, workspace.id, effectiveJobId]);
+  }, [draftComments, verdictDraft, fileEdits, fileBlobShas, workspace.id, effectiveJobId]);
 
   // Reviews query
   const reviewsQuery = useQuery({
@@ -317,7 +431,7 @@ export default function WorkspaceCuratorPanel({
 
   // Review mutations
   const postCommentMutation = useMutation({
-    mutationFn: async (comment: { path: string; side: 'old' | 'new'; line: number; start_line?: number; body: string; head_sha: string }) => {
+    mutationFn: async (comment: { path: string; side: 'old' | 'new'; line: number; start_line?: number; body: string; head_sha: string; suggestion?: string }) => {
       return api.postCuratorJobComment(workspace.id, effectiveJobId, comment);
     },
     onSuccess: () => {
@@ -335,6 +449,7 @@ export default function WorkspaceCuratorPanel({
       setDraftComments({});
       setVerdictDraft(null);
       setFileEdits({});
+      setFileBlobShas({});
       void queryClient.invalidateQueries({ queryKey: ['curator-reviews', workspace.id, effectiveJobId] });
       void queryClient.invalidateQueries({ queryKey: ['curator-comments', workspace.id, effectiveJobId] });
     },
@@ -354,7 +469,10 @@ export default function WorkspaceCuratorPanel({
     onSuccess: (data) => {
       setEditingFilePath(data.path);
       setEditingFileContent(data.content);
+      setEditingFileOriginal(data.content);
       setEditingFileBlobSha(data.blob_sha);
+      setFileBlobShas((prev) => ({ ...prev, [data.path]: data.blob_sha }));
+      setShowOwnDiff(false);
       setShowEditor(true);
       setEditorError('');
     },
@@ -390,15 +508,17 @@ export default function WorkspaceCuratorPanel({
       setShowEditor(false);
       setEditingFilePath('');
       setEditingFileContent('');
+      setEditingFileOriginal('');
       setEditingFileBlobSha('');
+      setShowOwnDiff(false);
       setStaleConflict(null);
-      setFileEdits(prev => {
-        const next = { ...prev };
-        delete next[editingFilePath];
-        return next;
-      });
+      // "Save as commit" commits every pending file at once, so all drafts
+      // and captured blob shas are spent — clear them together.
+      setFileEdits({});
+      setFileBlobShas({});
       void queryClient.invalidateQueries({ queryKey: ['curator-diff', workspace.id, effectiveJobId] });
       void queryClient.invalidateQueries({ queryKey: ['curator-reviews', workspace.id, effectiveJobId] });
+      void queryClient.invalidateQueries({ queryKey: ['curator-file-diff', workspace.id, effectiveJobId] });
     },
     onError: (err) => {
       if (err instanceof Error && err.message.includes('409')) {
@@ -560,35 +680,25 @@ export default function WorkspaceCuratorPanel({
         </p>
       )}
 
-      {/* Tab Navigation */}
-      <div className="flex border-b border-white/10">
-        <button
-          type="button"
-          onClick={() => setActiveTab('links')}
-          className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${
-            activeTab === 'links'
-              ? 'border-indigo-500 text-indigo-300'
-              : 'border-transparent text-slate-500 hover:text-slate-300'
-          }`}
-        >
-          Linked runs
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab('details')}
-          className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${
-            activeTab === 'details'
-              ? 'border-indigo-500 text-indigo-300'
-              : 'border-transparent text-slate-500 hover:text-slate-300'
-          }`}
-        >
-          Run details
-        </button>
-        {canReview && (
+      {/* Tab Navigation: the review view is an extra tab; without review
+          access (or before a run is selected) the panel looks as before. */}
+      {canReview && (
+        <div className="flex border-b border-white/10">
+          <button
+            type="button"
+            onClick={() => setActiveTab('runs')}
+            className={`px-4 py-2 pointer-coarse:min-h-11 text-sm font-medium border-b-2 transition-colors ${
+              activeTab === 'runs'
+                ? 'border-indigo-500 text-indigo-300'
+                : 'border-transparent text-slate-500 hover:text-slate-300'
+            }`}
+          >
+            Linked runs
+          </button>
           <button
             type="button"
             onClick={() => setActiveTab('review')}
-            className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${
+            className={`px-4 py-2 pointer-coarse:min-h-11 text-sm font-medium border-b-2 transition-colors ${
               activeTab === 'review'
                 ? 'border-emerald-500 text-emerald-300'
                 : 'border-transparent text-slate-500 hover:text-slate-300'
@@ -596,10 +706,10 @@ export default function WorkspaceCuratorPanel({
           >
             <GitCompare size={14} className="inline mr-1" /> Review
           </button>
-        )}
-      </div>
+        </div>
+      )}
 
-      {activeTab === 'links' && (
+      {activeTab === 'runs' && (
         <div className="space-y-3">
           <p className="text-[10px] font-black uppercase tracking-widest text-slate-500">Linked runs</p>
           {linksQuery.isLoading ? (
@@ -638,7 +748,7 @@ export default function WorkspaceCuratorPanel({
         </div>
       )}
 
-      {activeTab === 'details' && (
+      {activeTab === 'runs' && (
         <div className="space-y-3">
           <p className="text-[10px] font-black uppercase tracking-widest text-slate-500">Run details</p>
           {!effectiveJobId ? (
@@ -933,67 +1043,46 @@ function ReviewView({
   const fileComments = mergedComments[selectedFile] || [];
   const fileDraftComments = Object.values(draftComments).filter(c => c.path === selectedFile);
 
-  // Handle Tab key in editor
-  const handleEditorKeyDown = useCallback(
-    (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-      if (e.key !== 'Tab') return;
-      e.preventDefault();
-      const target = e.currentTarget;
-      const start = target.selectionStart;
-      const end = target.selectionEnd;
-      const value = target.value;
-      const next = value.substring(0, start) + '\t' + value.substring(end);
-      setEditingFileContent(next);
-      setFileEdits((prev) => ({ ...prev, [editingFilePath]: next }));
-      requestAnimationFrame(() => {
-        target.selectionStart = target.selectionEnd = start + 1;
-      });
-    },
-    [editingFilePath, setEditingFileContent, setFileEdits],
-  );
-
-  // Line-number gutter for the editor. Wrapping is off, so gutter rows map 1:1 to lines.
-  const editorLineNumbers = useMemo(() => {
-    const count = editingFileContent.split('\n').length;
-    return Array.from({ length: count }, (_, i) => i + 1);
-  }, [editingFileContent]);
-
-  // Handle suggesting a change
+  // "Suggest a change" prefills the draft comment with the chosen lines so
+  // the reviewer can edit the replacement text before publishing it.
   const handleSuggestChange = useCallback((path: string, side: 'old' | 'new', line: number, startLine: number) => {
-    // Prefill the comment draft with the suggested lines
     const fileDiffData = fileDiff;
-    if (fileDiffData?.hunks) {
-      for (const hunk of fileDiffData.hunks) {
-        for (const hunkLine of hunk.lines) {
-          if ((side === 'old' && hunkLine.old === line) || (side === 'new' && hunkLine.new === line)) {
-            if (hunkLine.type !== 'context') {
-              const key = `${path}:${side}:${line}:${startLine}`;
-              setDraftComments(prev => ({
-                ...prev,
-                [key]: {
-                  id: `draft-${Date.now()}`,
-                  path,
-                  side,
-                  line,
-                  start_line: startLine,
-                  body: hunkLine.text,
-                  author: 'me',
-                  author_kind: 'person',
-                  severity: null,
-                  head_sha: headSha,
-                  outdated: false,
-                  resolved: false,
-                  created_at: new Date().toISOString(),
-                  draft: true,
-                  suggestion: hunkLine.text,
-                },
-              }));
-              break;
-            }
-          }
-        }
+    const lo = Math.min(startLine, line);
+    const hi = Math.max(startLine, line);
+    const collected: string[] = [];
+    for (const hunk of fileDiffData?.hunks ?? []) {
+      for (const hunkLine of hunk.lines) {
+        const num = side === 'old' ? hunkLine.old : hunkLine.new;
+        if (num === null || num === undefined) continue;
+        if (num >= lo && num <= hi) collected.push(hunkLine.text);
       }
     }
+    if (collected.length === 0) {
+      toast.error('Could not prefill that line from the diff.');
+      return;
+    }
+    const prefill = collected.join('\n');
+    const key = `${path}:${side}:${line}:${startLine}`;
+    setDraftComments(prev => ({
+      ...prev,
+      [key]: {
+        id: `draft-${Date.now()}`,
+        path,
+        side,
+        line,
+        start_line: startLine,
+        body: prefill,
+        author: 'me',
+        author_kind: 'person',
+        severity: null,
+        head_sha: headSha,
+        outdated: false,
+        resolved: false,
+        created_at: new Date().toISOString(),
+        draft: true,
+        suggestion: prefill,
+      },
+    }));
   }, [fileDiff, headSha, setDraftComments]);
 
   // Submit verdict
@@ -1055,13 +1144,16 @@ function ReviewView({
         start_line: draft.start_line ?? undefined,
         body: draft.body,
         head_sha: headSha,
+        // A suggestion travels as its own field so the brief can show the
+        // exact replacement for the commented lines.
+        ...(draft.suggestion !== undefined ? { suggestion: draft.suggestion } : {}),
       });
       posted += 1;
     }
     if (skipped > 0) {
       toast.error(`${skipped} draft(s) skipped: no line number`);
     }
-    if (posted > 0) toast.success('Comments saved as drafts');
+    if (posted > 0) toast.success(posted === 1 ? 'Comment saved' : `${posted} comments saved`);
   }, [draftComments, headSha, postCommentMutation]);
 
   // Open file in editor
@@ -1069,15 +1161,35 @@ function ReviewView({
     getFileMutation.mutate(path);
   }, [getFileMutation]);
 
-  // Commit edits
+  // "Change code myself" is one of the four choices: it opens the selected
+  // file in the in-place editor. Without a selected file there is nothing to
+  // edit yet, so say so instead of opening an empty editor.
+  const handleStartChangeCode = useCallback(() => {
+    if (!selectedFilePath) {
+      toast.error('Select a changed file first, then choose Change code myself.');
+      return;
+    }
+    getFileMutation.mutate(selectedFilePath);
+  }, [selectedFilePath, getFileMutation]);
+
+  // Commit edits — one commit for every pending file, or nothing at all.
+  // Each file needs the blob sha captured when it was opened; without it the
+  // server cannot tell whether the file moved, so ask to reopen instead of
+  // guessing.
   const handleCommitEdits = useCallback(() => {
-    const files = Object.entries(fileEdits).map(([path, content]) => ({
+    const entries = Object.entries(fileEdits);
+    if (entries.length === 0) return;
+    const missing = entries.filter(([path]) => !fileBlobShas[path]).map(([path]) => path);
+    if (missing.length > 0) {
+      toast.error(`Reopen ${missing.join(', ')} to refresh its version before saving.`);
+      return;
+    }
+    const files = entries.map(([path, content]) => ({
       path,
-      content: content || null,
-      blob_sha: editingFilePath === path ? editingFileBlobSha : '',
+      content,
+      blob_sha: fileBlobShas[path],
       new_path: undefined,
     }));
-    if (files.length === 0) return;
     postEditsMutation.mutate({
       files,
       message: `Manual edit: ${files.map(f => f.path).join(', ')}`,
@@ -1085,24 +1197,57 @@ function ReviewView({
       author: 'me',
       idempotency_key: `${jobId}-edit-${Date.now()}`,
     });
-  }, [fileEdits, editingFilePath, editingFileBlobSha, headSha, jobId, postEditsMutation]);
+  }, [fileEdits, fileBlobShas, headSha, jobId, postEditsMutation]);
 
-  // Resolve stale conflict - use server version
+  // Resolve stale conflict - use server version: the local edit is dropped,
+  // so the file is no longer pending.
   const handleUseServerVersion = useCallback(() => {
-    if (staleConflict) {
-      setEditingFileContent(staleConflict.serverContent);
-      setEditorError('');
-      setStaleConflict(null);
+    if (!staleConflict) return;
+    const { path, serverContent, serverBlobSha } = staleConflict;
+    setEditingFileContent(serverContent);
+    setEditingFileOriginal(serverContent);
+    if (serverBlobSha) {
+      setEditingFileBlobSha(serverBlobSha);
+      setFileBlobShas((prev) => ({ ...prev, [path]: serverBlobSha }));
+    } else {
+      setEditingFileBlobSha('');
+      setFileBlobShas((prev) => {
+        const next = { ...prev };
+        delete next[path];
+        return next;
+      });
     }
-  }, [staleConflict, setEditingFileContent, setEditorError, setStaleConflict]);
+    setFileEdits((prev) => {
+      const next = { ...prev };
+      delete next[path];
+      return next;
+    });
+    setEditorError('');
+    setStaleConflict(null);
+    // Refresh the review head so the next save commits against the current tip.
+    void reviewsQuery.refetch();
+  }, [staleConflict, reviewsQuery, setEditingFileContent, setEditingFileOriginal, setFileBlobShas, setFileEdits, setEditorError, setStaleConflict]);
 
-  // Resolve stale conflict - keep local version
+  // Resolve stale conflict - keep local version: the local text stays in the
+  // editor, but version anchors move to the server's current values so the
+  // next save retries against the current branch (the local version wins).
   const handleKeepLocalVersion = useCallback(() => {
-    if (staleConflict) {
-      setEditorError('');
-      setStaleConflict(null);
+    if (!staleConflict) return;
+    const { path, serverBlobSha } = staleConflict;
+    if (serverBlobSha) {
+      setEditingFileBlobSha(serverBlobSha);
+      setFileBlobShas((prev) => ({ ...prev, [path]: serverBlobSha }));
     }
-  }, [staleConflict, setEditorError, setStaleConflict]);
+    setEditorError('');
+    setStaleConflict(null);
+    void reviewsQuery.refetch();
+  }, [staleConflict, reviewsQuery, setEditingFileBlobSha, setFileBlobShas, setEditorError, setStaleConflict]);
+
+  // Rows for the "your changes" preview the reviewer sees before saving.
+  const ownDiffRows = useMemo(
+    () => computeLineDiff(editingFileOriginal, editingFileContent),
+    [editingFileOriginal, editingFileContent],
+  );
 
   if (fileDiffLoading && !fileDiff) {
     return (
@@ -1355,6 +1500,9 @@ function ReviewView({
               </span>
             )}
           </div>
+          {/* Exactly four clearly named choices (plus the "Save comments"
+              link above, which is not a fifth choice). They wrap on phones
+              so all four stay reachable without sideways scrolling. */}
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
@@ -1363,6 +1511,14 @@ function ReviewView({
               className="inline-flex items-center gap-1.5 px-3 py-2 pointer-coarse:min-h-11 rounded-xl bg-emerald-600/20 border border-emerald-500/30 text-emerald-200 text-sm font-bold disabled:opacity-50"
             >
               <CheckCheck size={14} /> Approve
+            </button>
+            <button
+              type="button"
+              onClick={handleStartChangeCode}
+              disabled={verdictMutation.isPending || busyAction === 'verdict'}
+              className="inline-flex items-center gap-1.5 px-3 py-2 pointer-coarse:min-h-11 rounded-xl bg-indigo-600/20 border border-indigo-500/30 text-indigo-200 text-sm font-bold disabled:opacity-50"
+            >
+              <Pencil size={14} /> Change code myself
             </button>
             <button
               type="button"
@@ -1380,14 +1536,6 @@ function ReviewView({
             >
               <XCircle size={14} /> Disapprove
             </button>
-            <button
-              type="button"
-              onClick={() => handleSubmitVerdict('comment')}
-              disabled={verdictMutation.isPending || busyAction === 'verdict'}
-              className="inline-flex items-center gap-1.5 px-3 py-2 pointer-coarse:min-h-11 rounded-xl bg-sky-600/20 border border-sky-500/30 text-sky-200 text-sm font-bold disabled:opacity-50"
-            >
-              <MessageSquare size={14} /> Comment
-            </button>
           </div>
         </div>
         {busyAction === 'verdict' && (
@@ -1397,39 +1545,41 @@ function ReviewView({
         )}
       </div>
 
-      {/* Disapprove reason modal */}
-      {showDisapproveModal && (
-        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-label="Disapprove reason">
-          <div className="w-full max-w-md bg-[#0d1222] border border-white/10 rounded-2xl p-6">
-            <h3 className="text-lg font-bold text-white mb-4">Disapprove this review</h3>
-            <p className="text-sm text-slate-400 mb-4">Please provide a reason for disapproving. This will close the job and it will not be continued automatically.</p>
-            <textarea
-              value={disapproveReason}
-              onChange={(e) => setDisapproveReason(e.target.value)}
-              rows={4}
-              placeholder="Reason for disapproval..."
-              className="w-full bg-black/20 border border-white/10 rounded-xl px-3 py-2 text-sm text-slate-200 placeholder:text-slate-600 mb-4"
-            />
-            <div className="flex gap-2 justify-end">
-              <button
-                type="button"
-                onClick={() => setShowDisapproveModal(false)}
-                className="px-4 py-2 rounded-xl bg-white/5 border border-white/10 text-slate-300 hover:bg-white/10"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={() => handleSubmitVerdict('disapprove')}
-                disabled={!disapproveReason.trim() || verdictMutation.isPending}
-                className="px-4 py-2 rounded-xl bg-rose-600/20 border border-rose-500/30 text-rose-200 font-bold disabled:opacity-50"
-              >
-                Disapprove
-              </button>
-            </div>
-          </div>
+      {/* Disapprove reason modal — the repo Modal component: bottom sheet on
+          phones, centred dialog from sm up, Escape/focus-trap/scroll-lock free. */}
+      <Modal
+        isOpen={showDisapproveModal}
+        onClose={() => setShowDisapproveModal(false)}
+        title="Disapprove this review"
+        size="md"
+      >
+        <p className="text-sm text-slate-400 mb-4">Please provide a reason for disapproving. This will close the job and it will not be continued automatically.</p>
+        <textarea
+          value={disapproveReason}
+          onChange={(e) => setDisapproveReason(e.target.value)}
+          rows={4}
+          placeholder="Reason for disapproval..."
+          aria-label="Reason for disapproval"
+          className="w-full bg-black/20 border border-white/10 rounded-xl px-3 py-2 text-sm text-slate-200 placeholder:text-slate-600 mb-4"
+        />
+        <div className="flex gap-2 justify-end">
+          <button
+            type="button"
+            onClick={() => setShowDisapproveModal(false)}
+            className="px-4 py-2 rounded-xl bg-white/5 border border-white/10 text-slate-300 hover:bg-white/10 pointer-coarse:min-h-11"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={() => handleSubmitVerdict('disapprove')}
+            disabled={!disapproveReason.trim() || verdictMutation.isPending}
+            className="px-4 py-2 rounded-xl bg-rose-600/20 border border-rose-500/30 text-rose-200 font-bold disabled:opacity-50 pointer-coarse:min-h-11"
+          >
+            Disapprove
+          </button>
         </div>
-      )}
+      </Modal>
 
       {/* Editor modal */}
       {showEditor && (
@@ -1448,8 +1598,20 @@ function ReviewView({
               <div className="flex items-center gap-2">
                 <button
                   type="button"
+                  onClick={() => setShowOwnDiff((v) => !v)}
+                  aria-pressed={showOwnDiff}
+                  className={`inline-flex items-center gap-1 px-3 py-1.5 text-xs rounded-lg border pointer-coarse:min-h-11 ${
+                    showOwnDiff
+                      ? 'bg-emerald-600/20 border-emerald-500/30 text-emerald-200'
+                      : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'
+                  }`}
+                >
+                  <GitCompare size={12} /> Your changes
+                </button>
+                <button
+                  type="button"
                   onClick={() => { setShowEditor(false); setStaleConflict(null); }}
-                  className="p-2 rounded-lg hover:bg-white/10 text-slate-400"
+                  className="p-2 rounded-lg hover:bg-white/10 text-slate-400 pointer-coarse:min-h-11"
                   aria-label="Close editor"
                 >
                   <X size={16} />
@@ -1499,38 +1661,74 @@ function ReviewView({
               </div>
             )}
 
-            {/* Editor */}
-            <div className="flex-1 overflow-auto p-3">
-              <div className="flex min-h-[400px] rounded-xl border border-white/10 bg-black/30 overflow-hidden">
-                <div
-                  aria-hidden="true"
-                  className="select-none py-2 px-2 text-right text-xs leading-5 font-mono text-slate-600 bg-black/20 border-r border-white/10 min-w-[3rem]"
-                >
-                  {editorLineNumbers.map((n) => (
-                    <div key={n}>{n}</div>
-                  ))}
+            {/* Editor / own-diff preview */}
+            {showOwnDiff ? (
+              <div className="flex-1 overflow-auto p-3" aria-label="Your changes">
+                <div className="rounded-xl border border-white/10 bg-black/30 overflow-auto max-h-[55vh]">
+                  {ownDiffRows.length === 0 ? (
+                    <p className="p-4 text-sm text-slate-500">No changes yet — edit the file to see your diff here.</p>
+                  ) : (
+                    <table className="w-full text-xs font-mono border-collapse">
+                      <tbody>
+                        {ownDiffRows.slice(0, 400).map((row, i) => (
+                          <tr
+                            key={i}
+                            className={
+                              row.type === 'add'
+                                ? 'bg-emerald-500/10'
+                                : row.type === 'del'
+                                  ? 'bg-rose-500/10'
+                                  : undefined
+                            }
+                          >
+                            <td className="px-2 py-0.5 text-right text-slate-600 select-none whitespace-nowrap w-10 align-top">{row.old ?? ''}</td>
+                            <td className="px-2 py-0.5 text-right text-slate-600 select-none whitespace-nowrap w-10 align-top">{row.new ?? ''}</td>
+                            <td
+                              className={`px-2 py-0.5 whitespace-pre-wrap break-all ${
+                                row.type === 'add' ? 'text-emerald-300' : row.type === 'del' ? 'text-rose-300' : 'text-slate-400'
+                              }`}
+                            >
+                              {row.type === 'add' ? '+ ' : row.type === 'del' ? '- ' : '  '}{row.text}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  )}
+                  {ownDiffRows.length > 400 && (
+                    <p className="p-2 text-xs text-slate-500">… and {ownDiffRows.length - 400} more rows</p>
+                  )}
                 </div>
-                <textarea
-                  aria-label="File content"
-                  value={editingFileContent}
-                  onChange={(e) => {
-                    setEditingFileContent(e.target.value);
-                    setFileEdits(prev => ({ ...prev, [editingFilePath]: e.target.value }));
-                  }}
-                  onKeyDown={handleEditorKeyDown}
-                  className="flex-1 w-full py-2 px-3 text-xs leading-5 text-slate-200 font-mono placeholder:text-slate-600 bg-transparent resize-none outline-none"
-                  placeholder="// Edit file content..."
-                  spellCheck={false}
-                />
               </div>
-            </div>
+            ) : (
+              <div className="flex-1 overflow-hidden p-3">
+                <div className="h-full min-h-[400px] rounded-xl border border-white/10 bg-black/30 overflow-hidden">
+                  {/* The app's own editor: monospace, line numbers, Tab
+                      inserts a tab. Several files can be edited before one
+                      "Save as commit". */}
+                  <CodeEditor
+                    value={editingFileContent}
+                    onChange={(next) => {
+                      setEditingFileContent(next);
+                      setFileEdits(prev => ({ ...prev, [editingFilePath]: next }));
+                    }}
+                    language={detectLanguage(editingFilePath)}
+                    height="100%"
+                  />
+                </div>
+              </div>
+            )}
 
             {/* Footer */}
             <div className="border-t border-white/10 p-3 flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2 text-xs text-slate-400">
-                <span>Line endings preserved</span>
+                <span>
+                  {Object.keys(fileEdits).length === 1
+                    ? '1 file ready to commit'
+                    : `${Object.keys(fileEdits).length} files ready to commit`}
+                </span>
                 <span>•</span>
-                <span>Tab inserts actual tab character</span>
+                <span>One commit, or nothing at all</span>
               </div>
               <div className="flex gap-2">
                 <button

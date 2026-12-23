@@ -697,6 +697,13 @@ async def post_job_comment(
     if side and side not in ("old", "new"):
         raise HTTPException(status_code=400, detail="side must be 'old' or 'new'")
 
+    # A comment may carry a replacement-text suggestion ("Suggest a change");
+    # it is forwarded as its own field so the brief can show the exact
+    # replacement for the commented lines.
+    suggestion = body.get("suggestion")
+    if suggestion is not None and not isinstance(suggestion, str):
+        raise HTTPException(status_code=400, detail="suggestion must be text")
+
     payload = {
         "path": path,
         "side": side,
@@ -706,6 +713,8 @@ async def post_job_comment(
         "head_sha": head_sha,
         "author": admin,
     }
+    if isinstance(suggestion, str):
+        payload["suggestion"] = suggestion
 
     try:
         status_code, response = await _curator_review_call(
@@ -817,9 +826,8 @@ async def post_job_verdict(
     head_sha = str(body.get("head_sha", "") or "").strip()
     idempotency_key = str(body.get("idempotency_key", "") or "").strip()
 
-    if verdict in ("send_back", "disapprove"):
-        if not verdict_body and not body.get("comments"):
-            raise HTTPException(status_code=400, detail=f"{verdict} requires a body or comments")
+    if verdict in ("send_back", "disapprove") and not verdict_body and not body.get("comments"):
+        raise HTTPException(status_code=400, detail=f"{verdict} requires a body or comments")
 
     payload = {
         "verdict": verdict,
