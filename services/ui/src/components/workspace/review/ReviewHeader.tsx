@@ -1,20 +1,21 @@
-import type { CuratorReview, CuratorDiffResponse } from '../../../types/curator';
+import type { CuratorDiffResponse } from '../../../types/curator';
 
 export default function ReviewHeader({
   jobId,
-  review,
+  title,
+  why,
+  question,
   diff,
 }: {
   jobId: string;
-  review: CuratorReview | null;
+  title: string;
+  why: string;
+  question: string;
   diff: CuratorDiffResponse | null;
 }) {
-  const title = review?.title || diff?.title || 'Code review';
-  const why = review?.why || diff?.brief || 'A change is ready for you to look over before it goes in.';
-  const question = review?.question || 'Do you want this change to go in as it is?';
-  const files = review?.files_changed ?? diff?.totals.files ?? 0;
-  const additions = review?.additions ?? diff?.totals.additions ?? 0;
-  const deletions = review?.deletions ?? diff?.totals.deletions ?? 0;
+  const files = diff?.totals.files ?? 0;
+  const additions = diff?.totals.additions ?? 0;
+  const deletions = diff?.totals.deletions ?? 0;
 
   return (
     <header className="px-4 py-3 sm:px-6 sm:py-4 border-b border-white/10 bg-slate-950/80 shrink-0">

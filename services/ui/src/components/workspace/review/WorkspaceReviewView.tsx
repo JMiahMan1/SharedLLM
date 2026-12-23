@@ -79,7 +79,6 @@ export default function WorkspaceReviewView({
     queryKey: ['curator-reviews', workspaceId, jobId],
     queryFn: async () => {
       const res = await api.listCuratorReviews(workspaceId, 'all', 100);
-      console.log('REVIEWS:', res);
       return res;
     },
   });
@@ -96,10 +95,17 @@ export default function WorkspaceReviewView({
     retry: false,
   });
 
+  // Find the review for this specific job; do NOT fall back to another job's review.
   const review = useMemo(() => {
     const list = reviewsQuery.data?.reviews ?? [];
-    return list.find((r) => r.job_id === jobId) ?? list[0] ?? null;
+    return list.find((r) => r.job_id === jobId) ?? null;
   }, [reviewsQuery.data, jobId]);
+
+  // Use review data if available, otherwise fall back to diff data (which comes from the job itself).
+  const title = review?.title ?? diffQuery.data?.title ?? 'Code review';
+  const why = review?.why ?? diffQuery.data?.brief ?? 'A change is ready for you to look over before it goes in.';
+  const question = review?.question ?? 'Do you want this change to go in as it is?';
+  const headSha = diffQuery.data?.head_sha || review?.head_sha || '';
 
   const files = useMemo(() => diffQuery.data?.files ?? [], [diffQuery.data]);
   const selectedFile: CuratorDiffFile | null = useMemo(() => {
@@ -113,13 +119,6 @@ export default function WorkspaceReviewView({
     return i >= 0 ? i : 0;
   }, [files, selectedFile]);
 
-  // Mark selected file as viewed (render-time adjustment, same pattern used elsewhere).
-  if (selectedFile && !viewed.has(selectedFile.path)) {
-    const next = new Set(viewed);
-    next.add(selectedFile.path);
-    setViewed(next);
-  }
-
   const fileDiffQuery = useQuery({
     queryKey: ['curator-file-diff', workspaceId, jobId, selectedFile?.path, diffQuery.data?.head_sha],
     queryFn: () => api.getCuratorJobDiffFile(workspaceId, jobId, { path: selectedFile!.path }),
@@ -132,8 +131,6 @@ export default function WorkspaceReviewView({
     const drafts = Object.values(draftComments).filter((c) => c.draft);
     return [...serverComments.filter((c) => !c.resolved), ...drafts];
   }, [serverComments, draftComments]);
-
-  const headSha = diffQuery.data?.head_sha || review?.head_sha || '';
 
   const selectFile = useCallback((path: string) => {
     setSelectedPath(path);
@@ -431,7 +428,7 @@ export default function WorkspaceReviewView({
   if (!diff || files.length === 0) {
     return (
       <div className="flex-1 min-h-0 flex flex-col">
-        <ReviewHeader jobId={jobId} review={review} diff={diff} />
+        <ReviewHeader jobId={jobId} title={title} why={why} question={question} diff={diff} />
         <div className="flex-1 flex items-center justify-center p-6">
           <div className="max-w-md w-full text-center rounded-2xl border border-white/10 bg-white/[0.03] p-8">
             <CheckCheck size={36} className="mx-auto text-emerald-300 mb-3" />
@@ -446,11 +443,17 @@ export default function WorkspaceReviewView({
     );
   }
 
-  const canAct = isAdmin && !readOnlyReason;
+  const canAct = isAdmin && !readOnlyReason && review !== null;
 
   return (
     <div className="flex-1 min-h-0 flex flex-col bg-slate-950" data-testid="workspace-review-view">
-      <ReviewHeader jobId={jobId} review={review} diff={diff} />
+      <ReviewHeader jobId={jobId} title={title} why={why} question={question} diff={diff} />
+
+      {review === null ? (
+        <div className="mx-4 mt-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-100" role="status">
+          This job does not have a review record. Title, reason and question are shown from the change itself.
+        </div>
+      ) : null}
 
       {staleHead ? (
         <div className="mx-4 mt-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 flex flex-col sm:flex-row sm:items-center gap-3 justify-between" role="status" aria-live="polite">
