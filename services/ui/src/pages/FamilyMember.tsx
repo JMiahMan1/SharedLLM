@@ -69,7 +69,10 @@ export default function FamilyMember() {
   useEffect(() => {
     if (firstRender.current) { firstRender.current = false; return; }
     const el = contentTop.current;
-    if (el && el.getBoundingClientRect().top < 0) el.scrollIntoView({ block: 'start' });
+    if (!el) return;
+    const top = el.getBoundingClientRect().top;
+    // Only nudge back when the section heading is hidden above the sticky tabs.
+    if (top < 72) el.scrollIntoView({ block: 'start' });
   }, [section, child?.username]);
   // The phone's tab bar scrolls sideways: keep the chosen tab in view (a deep link to Health opens on Health, visibly).
   const tabsRef = useRef<HTMLDivElement>(null);
@@ -125,7 +128,7 @@ export default function FamilyMember() {
   );
 
   return (
-    <div className="mx-auto w-full min-w-0 max-w-6xl space-y-3 px-1 pb-28 sm:space-y-4 sm:px-0" data-testid="family-member-page">
+    <div className="mx-auto w-full min-w-0 max-w-6xl space-y-3 px-1 pb-clear-bottom-bar sm:space-y-4 sm:px-0" data-testid="family-member-page">
       {isLoading ? (
         <div className="h-40 skeleton rounded-2xl" aria-hidden />
       ) : isAxiosError(error) && error.response?.status === 403 ? (
@@ -142,14 +145,12 @@ export default function FamilyMember() {
         <>
           <MemberStrip members={children} selected={child.username} />
           <ProfileHeader key={child.username} child={child} />
-          <div ref={contentTop} className="scroll-mt-4" aria-hidden />
-          {/* Sticks flush under the app header on a phone (the shell scrolls <main>, padded 1 rem there), so cards never
-              show through above it. Desktop has the rail instead. */}
+          <div ref={contentTop} className="scroll-mt-28" aria-hidden />
+          {/* Sticky section tabs: compact, sits under the header, content scrolls below it.
+              scroll-mt on the anchor/panel keeps the first card below the sticky row. */}
           <div
             ref={barRef}
-            className={`sticky -top-4 z-20 -mx-5 px-4 py-2 transition-colors sm:-mx-4 lg:hidden ${
-              stuck ? 'bg-slate-950/90 shadow-lg shadow-black/30 backdrop-blur' : 'bg-transparent'
-            }`}
+            className={`sticky top-0 z-20 -mx-1 px-2 py-1.5 sm:-mx-0 lg:hidden bg-slate-950/95 backdrop-blur border-b border-white/10`}
             data-stuck={stuck || undefined}
           >
             <nav aria-label="Sections" className="relative">
@@ -162,7 +163,7 @@ export default function FamilyMember() {
               >
                 {sections.map((s) => tab(s, false))}
               </div>
-              {/* Says there is more to the right (and left) when the tabs do not all fit. */}
+              {/* Fade edges when there is more to scroll. */}
               {edges.left && <span className="pointer-events-none absolute inset-y-px left-px w-8 rounded-l-2xl bg-gradient-to-r from-slate-900 to-transparent" aria-hidden />}
               {edges.right && <span className="pointer-events-none absolute inset-y-px right-px w-8 rounded-r-2xl bg-gradient-to-l from-slate-900 to-transparent" aria-hidden data-testid="member-tabs-more" />}
             </nav>
@@ -176,10 +177,10 @@ export default function FamilyMember() {
             <div
               key={`${child.username}-${section}`}
               className={
-                section === 'overview'
+                (section === 'overview'
                   ? // Cards of very different heights: two columns that stack them without the gaps a grid row leaves.
                     'min-w-0 space-y-3 sm:space-y-4 lg:columns-2 lg:gap-4 lg:space-y-0 [&>*]:break-inside-avoid lg:[&>*]:mb-4'
-                  : 'grid min-w-0 grid-cols-1 content-start items-start gap-3 sm:gap-4 lg:grid-cols-2'
+                  : 'grid min-w-0 grid-cols-1 content-start items-start gap-3 sm:gap-4 lg:grid-cols-2') + ' scroll-mt-28'
               }
               role="tabpanel"
               id="member-section-panel"

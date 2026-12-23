@@ -383,7 +383,7 @@ export default function DrawCanvas() {
               autoCorrect="off"
               spellCheck={false}
               onChange={(event) => setBoard(event.target.value.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64))}
-              className="glass-input w-28 px-2 py-1.5 text-sm"
+              className="glass-input w-28 px-2 text-sm"
             />
           </label>
         )}
