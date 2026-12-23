@@ -22,7 +22,6 @@ const projects: PlaywrightTestConfig['projects'] = [
       ...devices['Desktop Chrome'],
       viewport: { width: 1440, height: 900 },
       baseURL: HERMETIC_BASE_URL,
-      launchOptions: { args: ['--no-sandbox', '--disable-dev-shm-usage'] },
     },
   },
   {
@@ -34,7 +33,6 @@ const projects: PlaywrightTestConfig['projects'] = [
     use: {
       ...devices['Pixel 7'],
       baseURL: HERMETIC_BASE_URL,
-      launchOptions: { args: ['--no-sandbox', '--disable-dev-shm-usage'] },
     },
   },
   // Every UI change is checked at these sizes too: a small Android phone, and a
@@ -51,7 +49,6 @@ const projects: PlaywrightTestConfig['projects'] = [
       ...devices['Pixel 5'],
       viewport: { width: 360, height: 740 },
       baseURL: HERMETIC_BASE_URL,
-      launchOptions: { args: ['--no-sandbox', '--disable-dev-shm-usage'] },
     },
   },
   {
@@ -65,7 +62,6 @@ const projects: PlaywrightTestConfig['projects'] = [
       browserName: 'chromium',
       viewport: { width: 820, height: 1180 },
       baseURL: HERMETIC_BASE_URL,
-      launchOptions: { args: ['--no-sandbox', '--disable-dev-shm-usage'] },
     },
   },
   {
@@ -79,7 +75,6 @@ const projects: PlaywrightTestConfig['projects'] = [
       browserName: 'chromium',
       viewport: { width: 1180, height: 820 },
       baseURL: HERMETIC_BASE_URL,
-      launchOptions: { args: ['--no-sandbox', '--disable-dev-shm-usage'] },
     },
   },
   {
@@ -91,7 +86,8 @@ const projects: PlaywrightTestConfig['projects'] = [
     use: {
       ...devices['iPhone 14'],
       baseURL: HERMETIC_BASE_URL,
-      // WebKit does not support --no-sandbox or --disable-dev-shm-usage
+      // WebKit's launcher rejects Chromium's --no-sandbox flag, and a
+      // non-root user does not need it: override the shared launch args.
       launchOptions: { args: [] },
     },
   },
@@ -144,7 +140,7 @@ export default defineConfig({
     trace: 'on-first-retry',
     screenshot: 'only-on-failure',
     launchOptions: {
-      args: ['--disable-dev-shm-usage'],
+      args: ['--no-sandbox', '--disable-dev-shm-usage'],
     },
   },
   projects,
