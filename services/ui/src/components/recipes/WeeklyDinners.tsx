@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
-import { CalendarDays, Eraser, Loader2, Sparkles, Utensils, ChevronDown, X, Image } from 'lucide-react';
+import { CalendarDays, Eraser, Loader2, Sparkles, Utensils, ChevronDown, Image } from 'lucide-react';
 import { api } from '../../services/api';
 import type { WeekSuggestion } from '../../types/api';
 import { PLAN_DAYS, type DayPlan, type PlanDay, type WeeklyPlan } from '../../lib/mealPlan';
@@ -32,9 +32,9 @@ function shortTag(mealType: string): string {
 }
 
 function tagColour(tag: string): string {
-  if (tag === 'Lighter') return 'border-emerald-400/30 bg-emerald-400/10 text-emerald-200';
-  if (tag === 'Heartier') return 'border-amber-400/30 bg-amber-400/10 text-amber-200';
-  return 'border-sky-400/30 bg-sky-400/10 text-sky-200';
+  if (tag === 'Lighter') return '!border-emerald-400/30 !bg-emerald-400/10 !text-emerald-200';
+  if (tag === 'Heartier') return '!border-amber-400/30 !bg-amber-400/10 !text-amber-200';
+  return '!border-sky-400/30 !bg-sky-400/10 !text-sky-200';
 }
 
 /** One of the three quiet numbers under the calories. */
@@ -414,7 +414,7 @@ export default function WeeklyDinners({
   return (
     <section
       className="glass-panel space-y-4 rounded-3xl p-4"
-      aria-label="Weekly dinners"
+      aria-label="Weekly dinner suggestions"
       data-testid="recipe-weekly-suggestions"
     >
       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -474,7 +474,7 @@ export default function WeeklyDinners({
         {/* Targets row - expanded when has targets or user opened it */}
         {(hasTarget || targetsExpanded) && (
           <div className="flex items-end gap-2">
-            <label className="flex min-w-0 flex-1 flex-col gap-1 text-[11px] text-slate-400">
+            <label className="flex min-w-0 gap-2 items-center text-[11px] text-slate-400">
               <span className="truncate">Calories</span>
               <span className="relative block">
                 <input
@@ -488,14 +488,14 @@ export default function WeeklyDinners({
                   aria-invalid={caloriesReading.hint ? true : undefined}
                   aria-describedby={caloriesReading.hint ? 'recipe-weekly-calorie-hint' : undefined}
                   data-testid="recipe-weekly-calorie-target"
-                  className="min-h-11 w-full rounded-xl border border-white/10 bg-black/30 pl-3 pr-12 text-sm text-slate-100 placeholder:text-slate-600"
+                  className="min-h-11 rounded-xl border border-white/10 bg-black/30 pl-3 pr-12 text-sm text-slate-100 placeholder:text-slate-600"
                 />
                 <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-[11px] text-slate-500">
                   kcal
                 </span>
               </span>
             </label>
-            <label className="flex min-w-0 flex-1 flex-col gap-1 text-[11px] text-slate-400">
+            <label className="flex min-w-0 gap-2 items-center text-[11px] text-slate-400">
               <span className="truncate">Protein</span>
               <span className="relative block">
                 <input
@@ -509,7 +509,7 @@ export default function WeeklyDinners({
                   aria-invalid={proteinReading.hint ? true : undefined}
                   aria-describedby={proteinReading.hint ? 'recipe-weekly-protein-hint' : undefined}
                   data-testid="recipe-weekly-protein-target"
-                  className="min-h-11 w-full rounded-xl border border-white/10 bg-black/30 pl-3 pr-12 text-sm text-slate-100 placeholder:text-slate-600"
+                  className="min-h-11 rounded-xl border border-white/10 bg-black/30 pl-3 pr-12 text-sm text-slate-100 placeholder:text-slate-600"
                 />
                 <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-[11px] text-slate-500">
                   g
