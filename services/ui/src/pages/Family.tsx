@@ -82,45 +82,41 @@ export default function Family() {
 
   return (
     <div
-      // On a phone the chat tab is exactly the shell's height and only the
-      // conversation list scrolls; the other tabs scroll the page as usual.
-      className={`mx-auto flex w-full min-w-0 max-w-6xl flex-col gap-2 px-1 sm:gap-3 sm:px-0 ${
-        effectiveTab === 'chat' ? 'max-lg:min-h-full lg:pb-28' : 'pb-28'
-      }`}
+      className={`mx-auto flex w-full min-w-0 max-w-6xl flex-col gap-1.5 px-1 pb-clear-bottom-bar sm:gap-3 sm:px-0`}
       data-testid="family-page"
     >
-      {/* Sticky header: title + safety buttons on left, tabs on right.
-          Tabs show short labels even at 320px so all five fit.
-          Header shrinks on scroll to give more room to content. */}
-      <div className="sticky top-0 z-10 flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1.5 px-1 bg-gradient-to-b from-slate-950 via-slate-950/95 to-transparent pb-2 sm:pb-0">
-        <h1 className="shrink-0 text-xl font-bold tracking-tight text-white">{externalGamesOnly ? 'Games' : 'Family'}</h1>
-        {!isExternal && <SafetyButtons />}
-        <div className="flex grow justify-end min-w-0">
-          <div
-            className="flex w-full overflow-x-auto rounded-full border border-white/10 bg-slate-900/80 p-1 [scrollbar-width:none]"
-            role="tablist"
-            aria-label="Family sections"
-          >
-            {tabs.map(({ id, label, icon: Icon }) => {
-              const shortLabel = TAB_SHORT_LABELS[id];
-              return (
-                <button
-                  key={id}
-                  role="tab"
-                  aria-selected={effectiveTab === id}
-                  aria-label={label}
-                  title={label}
-                  onClick={() => changeTab(id)}
-                  className={`flex min-h-10 flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-full px-2.5 text-[12px] font-medium transition ${
-                    effectiveTab === id ? 'bg-gradient-to-br from-purple-500 to-indigo-600 text-white shadow' : 'text-slate-400 hover:text-slate-200'
-                  }`}
-                >
-                  <Icon size={15} className="shrink-0" />
-                  <span className="inline-block truncate max-w-[4.5rem]">{shortLabel}</span>
-                </button>
-              );
-            })}
-          </div>
+      {/* Compact sticky header: title + quick actions on one row, tabs below.
+          The first chat stays visible on a phone because this header is short
+          and the widget strip scrolls away. */}
+      <div className="sticky top-0 z-10 shrink-0 space-y-1.5 bg-slate-950/95 px-1 pb-1.5 pt-1 backdrop-blur sm:space-y-2 sm:pb-2">
+        <div className="flex items-center justify-between gap-2">
+          <h1 className="shrink-0 text-lg font-bold tracking-tight text-white sm:text-xl">{externalGamesOnly ? 'Games' : 'Family'}</h1>
+          {!isExternal && <SafetyButtons compact />}
+        </div>
+        <div
+          className="grid w-full grid-cols-5 gap-1 rounded-2xl border border-white/10 bg-slate-900/80 p-1"
+          role="tablist"
+          aria-label="Family sections"
+        >
+          {tabs.map(({ id, label, icon: Icon }) => {
+            const shortLabel = TAB_SHORT_LABELS[id];
+            return (
+              <button
+                key={id}
+                role="tab"
+                aria-selected={effectiveTab === id}
+                aria-label={label}
+                title={label}
+                onClick={() => changeTab(id)}
+                className={`flex min-h-11 min-w-0 flex-col items-center justify-center gap-0.5 rounded-xl px-0.5 py-1.5 text-[10px] font-medium leading-tight transition sm:flex-row sm:gap-1.5 sm:rounded-full sm:px-2.5 sm:text-[12px] ${
+                  effectiveTab === id ? 'bg-gradient-to-br from-purple-500 to-indigo-600 text-white shadow' : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <Icon size={16} className="shrink-0" />
+                <span className="block w-full truncate text-center">{shortLabel}</span>
+              </button>
+            );
+          })}
         </div>
       </div>
 

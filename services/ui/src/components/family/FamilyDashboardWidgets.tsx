@@ -277,21 +277,21 @@ export default function FamilyDashboardWidgets() {
       data-testid="family-dashboard-widgets"
       className="min-w-0 shrink-0"
     >
-      <div className="flex w-full min-w-0 snap-x gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:grid sm:grid-cols-2 sm:overflow-visible sm:px-0 sm:pb-0 lg:grid-cols-5">
+      <div className="-mx-1 flex w-auto min-w-0 snap-x snap-mandatory gap-2 overflow-x-auto px-2 pb-1 [scrollbar-width:none] sm:mx-0 sm:grid sm:w-full sm:grid-cols-2 sm:overflow-visible sm:px-0 sm:pb-0 lg:grid-cols-5">
         {cards.map(({ key, to, icon: Icon, label, primary, detail, color }) => (
           <Link
             key={key}
             to={to}
             data-testid={`family-widget-${key}`}
-            className="glass-panel group flex min-h-16 min-w-[10rem] flex-1 snap-start snap-always items-center gap-2.5 rounded-2xl border border-white/10 p-3 transition-all hover:border-purple-400/40 hover:bg-white/[0.04] sm:min-w-0"
+            className="glass-panel group flex min-h-14 min-w-[9.5rem] snap-start items-center gap-2 rounded-2xl border border-white/10 p-2.5 transition-all hover:border-purple-400/40 hover:bg-white/[0.04] sm:min-w-0 sm:min-h-16 sm:gap-2.5 sm:p-3"
           >
-            <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-slate-950/50 ${color}`}>
-              <Icon size={17} />
+            <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-slate-950/50 ${color} sm:h-9 sm:w-9`}>
+              <Icon size={16} />
             </span>
             <span className="min-w-0 flex-1">
               <span className="block text-[10px] font-semibold uppercase tracking-wider text-slate-400">{label}</span>
-              <span className="mt-0.5 block truncate text-sm font-bold text-white">{primary}</span>
-              <span className="mt-0.5 block truncate text-xs text-slate-400">{detail}</span>
+              <span className="mt-0.5 block truncate text-[13px] font-bold text-white sm:text-sm">{primary}</span>
+              <span className="block truncate text-[11px] text-slate-400 sm:text-xs">{detail}</span>
             </span>
           </Link>
         ))}

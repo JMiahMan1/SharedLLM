@@ -52,8 +52,8 @@ export default function ConversationList({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex items-center justify-between px-1 pb-2">
-        <h2 className="text-2xl font-bold tracking-tight text-white">Chats</h2>
+      <div className="flex items-center justify-between px-1 pb-1.5">
+        <h2 className="text-xl font-bold tracking-tight text-white sm:text-2xl">Chats</h2>
         <button
           type="button"
           className="flex min-h-11 min-w-11 items-center justify-center rounded-full bg-gradient-to-br from-purple-500 to-indigo-600 text-white shadow-lg shadow-purple-500/25 disabled:opacity-60"
@@ -66,7 +66,7 @@ export default function ConversationList({
         </button>
       </div>
 
-      <label className="relative mb-2 block">
+      <label className="relative mb-1.5 block">
         <Search size={14} className="pointer-events-none absolute left-3 top-1/2 z-10 -translate-y-1/2 text-slate-400" />
         <input
           value={query}
@@ -77,7 +77,7 @@ export default function ConversationList({
         />
       </label>
 
-      <ul className={`min-h-0 flex-1 overscroll-contain ${disableScroll ? '' : 'overflow-y-auto'}`} aria-label="Conversations">
+      <ul className={`min-h-0 flex-1 overscroll-contain ${disableScroll ? 'lg:overflow-y-auto' : 'overflow-y-auto'}`} aria-label="Conversations">
         {visible.map((conversation) => {
           const unread = conversation.unread_messages ?? 0;
           const active = conversation.token === activeToken;
