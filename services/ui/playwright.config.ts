@@ -11,6 +11,13 @@ const HERMETIC_BASE_URL = `http://localhost:${HERMETIC_PORT}`;
 // skips that one spec rather than comparing a Mac render with a Linux one.
 const SKIP_VISUAL = process.env.SKIP_VISUAL === '1' ? '**/visual.spec.ts' : undefined;
 
+// Common launch options for Chromium-based projects (no-sandbox not supported by WebKit)
+const chromiumLaunchOptions = {
+  launchOptions: {
+    args: ['--no-sandbox', '--disable-dev-shm-usage'],
+  },
+};
+
 const projects: PlaywrightTestConfig['projects'] = [
   {
     name: 'hermetic-desktop',
@@ -22,6 +29,7 @@ const projects: PlaywrightTestConfig['projects'] = [
       ...devices['Desktop Chrome'],
       viewport: { width: 1440, height: 900 },
       baseURL: HERMETIC_BASE_URL,
+      ...chromiumLaunchOptions,
     },
   },
   {
@@ -33,6 +41,7 @@ const projects: PlaywrightTestConfig['projects'] = [
     use: {
       ...devices['Pixel 7'],
       baseURL: HERMETIC_BASE_URL,
+      ...chromiumLaunchOptions,
     },
   },
   // Every UI change is checked at these sizes too: a small Android phone, and a
@@ -49,6 +58,7 @@ const projects: PlaywrightTestConfig['projects'] = [
       ...devices['Pixel 5'],
       viewport: { width: 360, height: 740 },
       baseURL: HERMETIC_BASE_URL,
+      ...chromiumLaunchOptions,
     },
   },
   {
@@ -62,6 +72,7 @@ const projects: PlaywrightTestConfig['projects'] = [
       browserName: 'chromium',
       viewport: { width: 820, height: 1180 },
       baseURL: HERMETIC_BASE_URL,
+      ...chromiumLaunchOptions,
     },
   },
   {
@@ -75,6 +86,7 @@ const projects: PlaywrightTestConfig['projects'] = [
       browserName: 'chromium',
       viewport: { width: 1180, height: 820 },
       baseURL: HERMETIC_BASE_URL,
+      ...chromiumLaunchOptions,
     },
   },
   {
@@ -100,6 +112,7 @@ if (process.env.LIVE === '1') {
       use: {
         ...devices['Desktop Chrome'],
         baseURL: process.env.UI_URL,
+        ...chromiumLaunchOptions,
       },
     });
   } else {
@@ -136,9 +149,6 @@ export default defineConfig({
     baseURL: HERMETIC_BASE_URL,
     trace: 'on-first-retry',
     screenshot: 'only-on-failure',
-    launchOptions: {
-      args: ['--no-sandbox', '--disable-dev-shm-usage'],
-    },
   },
   projects,
 });
