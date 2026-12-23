@@ -26,7 +26,6 @@ export default function PersonaPicker({
   targetUser?: UserProfile | FamilyRecord;
 }) {
   const queryClient = useQueryClient();
-  const [busy, setBusy] = useState(false);
   // When targetUser is given (parent viewing the child), use ONLY the target's data.
   const current = targetUser ? targetUser.persona ?? null : user.persona ?? null;
   const source = targetUser ?? user;
@@ -52,7 +51,6 @@ export default function PersonaPicker({
       toast.success(`Persona set to ${AVATAR_PRESETS.find(p => p.id === data.persona)?.name || data.persona}`);
     },
     onError: (e) => toast.error(errorText(e, 'That did not work')),
-    onSettled: () => setBusy(false),
   });
 
   const clear = useMutation({
@@ -68,71 +66,82 @@ export default function PersonaPicker({
       toast.success('Persona cleared to household default');
     },
     onError: (e) => toast.error(errorText(e, 'That did not work')),
-    onSettled: () => setBusy(false),
   });
+
+  const isBusy = choose.isPending || clear.isPending;
+
+  // Build the full list of options: Household default first, then all presets
+  const options = [
+    { id: '', label: 'Household default', description: 'Use the family\'s shared assistant persona', emoji: '🏠', badge: '' },
+    ...AVATAR_PRESETS.map(p => ({ id: p.id, label: p.name, description: '', emoji: p.emoji, badge: p.badge })),
+  ];
 
   return (
     <Modal isOpen={true} onClose={onClose} title="Assistant Persona" size="lg">
-      <div className="space-y-5">
-        <div className="flex items-center gap-4">
-          <UserAvatar username={targetUsername} avatar={source.avatar} name={displayName} size={72} />
-          <div className="min-w-0 flex-1">
-            <h2 className="text-lg font-bold text-white">Assistant Persona</h2>
-            <p className="text-xs text-slate-400">
-              {isMinor && !isParentView
-                ? 'Your parents choose your assistant character.'
-                : isParentView
-                ? `Choose ${displayName}'s assistant character.`
-                : 'Pick a Bible character to shape how Jarvis talks to you.'}
-            </p>
+      <div className="flex flex-col h-full max-h-[90dvh]">
+        {/* Fixed header with avatar and title */}
+        <div className="flex-shrink-0 border-b border-white/5 bg-white/5 p-4 sm:p-6">
+          <div className="flex items-center gap-4">
+            <UserAvatar username={targetUsername} avatar={source.avatar} name={displayName} size={72} />
+            <div className="min-w-0 flex-1">
+              <h2 className="text-lg sm:text-xl font-bold text-white">Assistant Persona</h2>
+              <p className="text-xs text-slate-400 mt-1">
+                {isMinor && !isParentView
+                  ? 'Your parents choose your assistant character.'
+                  : isParentView
+                  ? `Choose ${displayName}'s assistant character.`
+                  : 'Pick a Bible character to shape how Jarvis talks to you.'}
+              </p>
+            </div>
           </div>
         </div>
 
-        <div className="mt-4 flex flex-wrap gap-2">
-          <button
-            type="button"
-            disabled={busy || !canChange || !current}
-            onClick={() => clear.mutate()}
-            className="min-h-11 rounded-xl border border-white/10 px-4 text-sm text-slate-300 flex items-center gap-2 disabled:opacity-60"
-          >
-            <X size={14} /> Use household default
-          </button>
-        </div>
-
-        <div className="mt-5 grid grid-cols-3 sm:grid-cols-5 gap-3" data-testid="persona-presets">
-          {AVATAR_PRESETS.map((preset) => {
-            const selected = current === preset.id;
-            return (
-              <button
-                key={preset.id}
-                type="button"
-                disabled={busy || !canChange}
-                onClick={() => { setBusy(true); choose.mutate(preset.id); }}
-                aria-pressed={selected}
-                aria-label={preset.name}
-                data-testid={`persona-preset-${preset.id}`}
-                className={`relative flex flex-col items-center gap-1.5 rounded-2xl p-2 text-center transition ${
-                  selected ? 'bg-purple-500/20 ring-2 ring-purple-400' : 'hover:bg-white/5 disabled:opacity-50'
-                }`}
-              >
-                <UserAvatar username={targetUsername} avatar={`preset:${preset.id}`} size={64} />
-                <span className="text-[11px] leading-tight text-slate-300">{preset.name}</span>
-                {selected && <Check size={14} className="absolute right-2 top-2 text-purple-200" />}
-                {isMinor && !isParentView && (
-                  <span className="absolute bottom-1 left-1/2 -translate-x-1/2 text-[9px] text-amber-400">
-                    Parent sets this
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
-
-        {isMinor && !isParentView && (
-          <div className="mt-4 p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-300 text-xs">
-            Your parents choose your assistant persona from their account.
+        {/* Scrollable options grid */}
+        <div className="flex-1 overflow-y-auto p-4 sm:p-6">
+          <div className="space-y-3" data-testid="persona-presets" role="radiogroup" aria-label="Assistant persona">
+            {options.map((option, index) => {
+              const selected = current === option.id || (option.id === '' && current === null);
+              const isDefault = option.id === '';
+              return (
+                <button
+                  key={option.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  aria-label={`${option.label}${option.description ? `: ${option.description}` : ''}${selected ? ', selected' : ''}`}
+                  disabled={isBusy || !canChange}
+                  onClick={() => {
+                    if (isDefault) {
+                      clear.mutate();
+                    } else {
+                      choose.mutate(option.id);
+                    }
+                  }}
+                  data-testid={`persona-preset-${option.id || 'default'}`}
+                  className={`relative w-full flex items-center gap-4 rounded-2xl p-3 sm:p-4 text-left transition-all min-h-[72px] ${
+                    selected
+                      ? 'bg-purple-500/20 ring-2 ring-purple-400'
+                      : 'bg-white/[0.02] hover:bg-white/5 border border-white/5'
+                  } disabled:opacity-50 disabled:cursor-not-allowed`}
+                >
+                  <UserAvatar username={targetUsername} avatar={isDefault ? undefined : `preset:${option.id}`} name={option.label} size={56} className="shrink-0" />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2">
+                      <span className="text-base font-semibold text-white truncate">{option.label}</span>
+                      {option.badge && <span className="text-lg" aria-hidden>{option.badge}</span>}
+                    </div>
+                    {option.description && (
+                      <p className="text-xs text-slate-400 mt-0.5 truncate">{option.description}</p>
+                    )}
+                  </div>
+                  {selected && (
+                    <Check size={20} className="text-purple-300 shrink-0" aria-hidden="true" />
+                  )}
+                </button>
+              );
+            })}
           </div>
-        )}
+        </div>
       </div>
     </Modal>
   );
