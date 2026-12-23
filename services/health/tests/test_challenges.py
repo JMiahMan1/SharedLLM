@@ -94,10 +94,15 @@ class TestPure:
     def test_veg_category_comparison_is_normalized(self):
         assert challenges.is_veg_category("Vegetables and Vegetable Products")
         assert challenges.is_veg_category("  vegetables   and vegetable products ")
-        assert challenges.is_veg_category("Vegetables")  # an FNDDS/WWEIA sub-category
+        # FNDDS survey foods: names as they are in the USDA data.
+        for name in ("Carrots", "Broccoli", "Other dark green vegetables", "Vegetable dishes", "Tomatoes"):
+            assert challenges.is_veg_category(name), name
+        for name in ("Salad dressings and vegetable oils", "Tomato-based condiments", "Vegetable sandwiches/burgers"):
+            assert not challenges.is_veg_category(name), name
         assert not challenges.is_veg_category("Poultry Products")
         assert not challenges.is_veg_category("")
         assert not challenges.is_veg_category(None)
+
 
 class TestRoutes:
     def test_adult_creates_and_is_joined(self, client):
@@ -273,6 +278,9 @@ class TestRoutes:
         # A caller claiming a category without a seed record is ignored.
         claimed = log("2026-10-22", name="Mystery", category="Vegetables and Vegetable Products")
         assert claimed["category"] is None
+        # Logged by voice: another source, the same seed record.
+        spoken = log("2026-10-21", name="Broccoli, raw", seed_key="foundation:1111", source="voice")
+        assert spoken["category"] == "Vegetables and Vegetable Products"
         # Emma logs a vegetable too.
         log("2026-10-19", name="Broccoli, raw", seed_key="foundation:1111", user="emma")
 
@@ -285,3 +293,38 @@ class TestRoutes:
             "reached": False,
         }
         assert board[1]["user_id"] == "emma" and board[1]["count"] == 1 and board[1]["reached"] is False
+
+    def test_veg_days_ignore_foods_without_a_category(self, client, mini_seed_path, monkeypatch):
+        """Food logged earlier, or typed by hand, carries no category: never a veg day."""
+        monkeypatch.setenv("FDC_SEED_PATH", str(mini_seed_path))
+        created = client.post(
+            "/challenges", json={"kind": "veg_servings", "day": WEEK_DAY, "target_days": 2}, headers=ADULT
+        )
+        assert created.status_code == 200, created.text
+
+        def log(**body):
+            res = client.post("/food", json=body)
+            assert res.status_code == 200, res.text
+            return res.json()
+
+        # Typed by hand: no category and no seed key. It must not count and
+        # must not break the count for the rest of the week.
+        manual = log(day="2026-10-19", meal="lunch", name="Sandwich", calories=300)
+        assert manual["category"] is None
+        # Logged earlier from another source: stored without a category.
+        earlier = log(day="2026-10-20", meal="snack", name="Crackers", calories=120, source="openfoodfacts")
+        assert earlier["category"] is None
+        # A seed food still counts, next to those rows.
+        veg = log(
+            day="2026-10-21",
+            meal="lunch",
+            name="Broccoli, raw",
+            calories=50,
+            source="usda_fdc",
+            seed_key="foundation:1111",
+        )
+        assert veg["category"] == "Vegetables and Vegetable Products"
+
+        board = client.get("/challenges", params={"day": WEEK_DAY}).json()["challenges"][0]["leaderboard"]
+        assert board[0]["count"] == 1 and board[0]["days"] == ["2026-10-21"]
+        assert board[0]["reached"] is False

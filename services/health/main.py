@@ -1736,7 +1736,8 @@ def add_food(body: FoodIn, request: Request, session: Session = Depends(get_sess
     # The veg challenge counts seed foods by their USDA category. Resolve it
     # from the seed record the client picked -- never from a category string
     # the client sends, which any caller could claim for any food.
-    category = _seed().category(body.seed_key) if source == "usda_fdc" and body.seed_key else None
+    # A food logged by voice has its own source but the same seed key.
+    category = _seed().category(body.seed_key) if body.seed_key else None
     if body.external_id:
         existing = session.exec(
             select(FoodEntry).where(
