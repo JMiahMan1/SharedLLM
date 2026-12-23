@@ -35,8 +35,13 @@ This document describes the interactive preservation tools for canning, herbal p
 | Corn, whole kernel | 55 min | 85 min | 1 in | 11 PSI |
 | Potatoes, white (hot) | 35 min | 40 min | 1 in | 11 PSI |
 | Meat/poultry strips or cubes | 75 min | 90 min | 1 in | 11 PSI |
+| **Poultry/rabbit strips or cubes** | **75 min** | **90 min** | **1 1/4 in** | **11 PSI** |
 | Meat stock | 20 min | 25 min | 1 in | 11 PSI |
 | Chicken/turkey stock | 20 min | 25 min | 1 in | 11 PSI |
+
+### Acid goes into the jar BEFORE filling
+- Acidification is step 3 in the checklist, before filling jars
+- Step "Heat food" invented 15 minute timer has been removed — follow the recipe instead
 
 ### Acidification (Tomatoes & Figs)
 Required for all tomato items and figs in water-bath canning:
@@ -54,6 +59,13 @@ Sterilize jars **only when processing is under 10 minutes**:
 - Test seals: press center of lid — should not flex
 - Unsealed jar: reprocess within 24 hours, refrigerate, or freeze
 - **24-hour seal-check reminder** is set 24 h after the processing step is finished (via the `processing_finished_at` input), never from today's date
+
+### Checklist Steps (step-by-step canning checklist)
+- Building the checklist starts nothing — no timers open on checklist open
+- Each timed step gets its own "Start timer" button that starts only that timer, through a new endpoint that looks the minutes up on the server again and never trusts minutes sent by the browser. Pressing twice must not make two timers. Show a running state, and say so plainly if the timer could not be set.
+- The processing timer's button reads "Water is at a full boil, start timing" for boiling water and "Pressure is at N psi, start timing" for pressure.
+- Steps can be ticked off, and ticks survive leaving the page and coming back.
+- When the processing step is finished, a "Processing finished" button sends that moment and sets the 24 hour seal check reminder.
 
 ### Rule of Thumb (for foods NOT in USDA tables)
 - Only for boiling-water recipes of high-acid kind (jam, jelly, fruit preserve, vinegar pickles)
