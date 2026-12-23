@@ -1546,3 +1546,223 @@ def test_seed_advisor_indoor_starts_keep_window(client, monkeypatch):
 
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
+
+# --------------------------------------------------------------------------- point 4/5/6/9 (second round)
+
+def test_seed_start_patch_seeds_sown_give_back_only_taken(client):
+    """A batch that took only what the packet had must not give back more (point 4)."""
+    pkt = client.post(
+        "/seed-packets",
+        headers=ADMIN_HEADERS,
+        json={"cultivar_name": "Carrot", "species_ref": "carrot", "quantity": 5, "seeds_remaining": 5},
+    ).json()
+    pkt_id = pkt["id"]
+    start = client.post(
+        "/seed-starts",
+        headers=ADMIN_HEADERS,
+        json={"seed_packet_id": pkt_id, "sowed_date": "2026-04-01", "method": "direct_sow", "seeds_sown": 10},
+    ).json()
+    assert start["seeds_from_packet"] == 5
+    assert client.get(f"/seed-packets/{pkt_id}", headers=ADMIN_HEADERS).json()["seeds_remaining"] == 0
+
+    # Shrink the batch to 3: give back only the 5 really taken, then take 3.
+    resp = client.patch(f"/seed-starts/{start['id']}", headers=ADMIN_HEADERS, json={"seeds_sown": 3})
+    assert resp.status_code == 200
+    assert resp.json()["seeds_sown"] == 3
+    pkt_after = client.get(f"/seed-packets/{pkt_id}", headers=ADMIN_HEADERS).json()
+    assert pkt_after["seeds_remaining"] == 2  # 0 + 5 (actual taken) - 3 = 2, never 7
+
+
+def test_seed_start_patch_move_to_other_packet_adjusts_both(client):
+    """Moving a batch to another packet gives back to old and takes from new (point 5)."""
+    old_pkt = client.post(
+        "/seed-packets",
+        headers=ADMIN_HEADERS,
+        json={"cultivar_name": "Old", "species_ref": "tomato", "quantity": 10, "seeds_remaining": 10},
+    ).json()
+    new_pkt = client.post(
+        "/seed-packets",
+        headers=ADMIN_HEADERS,
+        json={"cultivar_name": "New", "species_ref": "tomato", "quantity": 10, "seeds_remaining": 10},
+    ).json()
+    start = client.post(
+        "/seed-starts",
+        headers=ADMIN_HEADERS,
+        json={"seed_packet_id": old_pkt["id"], "sowed_date": "2026-04-01", "method": "indoor_tray", "seeds_sown": 4},
+    ).json()
+    assert client.get(f"/seed-packets/{old_pkt['id']}", headers=ADMIN_HEADERS).json()["seeds_remaining"] == 6
+
+    resp = client.patch(
+        f"/seed-starts/{start['id']}",
+        headers=ADMIN_HEADERS,
+        json={"seed_packet_id": new_pkt["id"]},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["seed_packet_id"] == new_pkt["id"]
+    assert client.get(f"/seed-packets/{old_pkt['id']}", headers=ADMIN_HEADERS).json()["seeds_remaining"] == 10
+    assert client.get(f"/seed-packets/{new_pkt['id']}", headers=ADMIN_HEADERS).json()["seeds_remaining"] == 6
+
+
+def test_seed_start_rejects_nonexistent_packet_or_location(client):
+    """POST and PATCH must refuse a packet/location id that does not exist (point 6)."""
+    bad = "00000000-0000-0000-0000-000000000000"
+    # POST bad packet
+    r = client.post(
+        "/seed-starts",
+        headers=ADMIN_HEADERS,
+        json={"seed_packet_id": bad, "sowed_date": "2026-04-01", "method": "indoor_tray", "seeds_sown": 2},
+    )
+    assert r.status_code == 422
+    # POST bad location
+    r = client.post(
+        "/seed-starts",
+        headers=ADMIN_HEADERS,
+        json={"location_id": bad, "sowed_date": "2026-04-01", "method": "indoor_tray", "seeds_sown": 2},
+    )
+    assert r.status_code == 422
+
+    # a valid start to PATCH
+    start = client.post(
+        "/seed-starts",
+        headers=ADMIN_HEADERS,
+        json={"sowed_date": "2026-04-01", "method": "indoor_tray", "seeds_sown": 2},
+    ).json()
+    r = client.patch(f"/seed-starts/{start['id']}", headers=ADMIN_HEADERS, json={"seed_packet_id": bad})
+    assert r.status_code == 422
+    r = client.patch(f"/seed-starts/{start['id']}", headers=ADMIN_HEADERS, json={"location_id": bad})
+    assert r.status_code == 422
+
+
+def test_seed_start_promote_rejects_empty_species_ref(client):
+    """Promote must refuse an empty species_ref with 422 (point 9)."""
+    pkt = client.post(
+        "/seed-packets",
+        headers=ADMIN_HEADERS,
+        json={"cultivar_name": "Tomato", "species_ref": "tomato", "quantity": 10, "seeds_remaining": 10},
+    ).json()
+    start = client.post(
+        "/seed-starts",
+        headers=ADMIN_HEADERS,
+        json={"seed_packet_id": pkt["id"], "sowed_date": "2026-03-01", "method": "indoor_tray", "seeds_sown": 5},
+    ).json()
+    client.post(f"/seed-starts/{start['id']}/advance-stage?stage=sprouted", headers=ADMIN_HEADERS)
+    client.post(f"/seed-starts/{start['id']}/advance-stage?stage=true_leaves", headers=ADMIN_HEADERS)
+    client.post(f"/seed-starts/{start['id']}/advance-stage?stage=potted_up", headers=ADMIN_HEADERS)
+    client.post(f"/seed-starts/{start['id']}/advance-stage?stage=hardening_off", headers=ADMIN_HEADERS)
+    client.post(f"/seed-starts/{start['id']}/advance-stage?stage=transplanted", headers=ADMIN_HEADERS)
+
+    resp = client.post(
+        f"/seed-starts/{start['id']}/promote",
+        headers=ADMIN_HEADERS,
+        json={"category": "vegetable", "species_ref": "", "location_id": None, "quantity": 1},
+    )
+    assert resp.status_code == 422
+    # Batch must not be linked to a plant
+    got = client.get(f"/seed-starts/{start['id']}", headers=ADMIN_HEADERS).json()
+    assert got["plant_id"] is None
+
+
+def test_sow_now_window_boundaries_fixed_clock(client, monkeypatch):
+    """Fixed clock: day before / first / middle / last / day after a sowing window (point 27).
+
+    Uses a real HTTP endpoint and a real temporary database. The window comes from the
+    advisor's own sow-next answer, then we pin "today" to its edges and confirm sow-now
+    flips in/out deterministically.
+    """
+    import services.garden.clock as clock
+
+    pkt = client.post(
+        "/seed-packets",
+        headers=ADMIN_HEADERS,
+        json={"cultivar_name": "Boundary Tomato", "species_ref": "tomato_cherry", "quantity": 10, "seeds_remaining": 10},
+    ).json()
+    pkt_id = pkt["id"]
+
+    # Pin today well before the indoor-start window so sow-next reports it.
+    monkeypatch.setattr(clock, "today", lambda at=None: date(2026, 1, 1))
+    nxt = client.get("/seed-advisor/sow-next?weeks_ahead=12", headers=ADMIN_HEADERS)
+    assert nxt.status_code == 200
+    suggestions = [s for s in nxt.json()["suggestions"] if s["seed_packet_id"] == pkt_id]
+    assert suggestions, nxt.json()
+    # pick the earliest window
+    sug = sorted(suggestions, key=lambda s: s["sow_window_start_mmdd"])[0]
+    start_mmdd = sug["sow_window_start_mmdd"]
+    end_mmdd = sug["sow_window_end_mmdd"]
+    assert start_mmdd and end_mmdd
+    year = 2026
+    start = date(year, int(start_mmdd[:2]), int(start_mmdd[3:]))
+    end = date(year, int(end_mmdd[:2]), int(end_mmdd[3:]))
+    mid = start + (end - start) / 2
+
+    def _set(d: date):
+        monkeypatch.setattr(clock, "today", lambda at=None: d)
+
+    def _sow_now_ids():
+        resp = client.get("/seed-advisor/sow-now", headers=ADMIN_HEADERS)
+        assert resp.status_code == 200
+        return [s["seed_packet_id"] for s in resp.json()["suggestions"]]
+
+    _set(start - timedelta(days=1))  # day before
+    assert pkt_id not in _sow_now_ids()
+    _set(start)  # first day
+    assert pkt_id in _sow_now_ids()
+    _set(mid)  # middle
+    assert pkt_id in _sow_now_ids()
+    _set(end)  # last day
+    assert pkt_id in _sow_now_ids()
+    _set(end + timedelta(days=1))  # day after
+    assert pkt_id not in _sow_now_ids()
+
+
+def test_sow_now_window_boundaries_fixed_clock_cross_year(client, monkeypatch):
+    """Same boundary check for a window that crosses the new year (point 27)."""
+    import services.garden.clock as clock
+
+    # Spring frost 02-01 makes the indoor-start window cross the year boundary.
+    client.patch(
+        "/garden-profile",
+        headers=ADMIN_HEADERS,
+        json={"hardiness_zone": "7a", "last_spring_frost_mmdd": "02-01", "first_fall_frost_mmdd": "11-15"},
+    )
+    pkt = client.post(
+        "/seed-packets",
+        headers=ADMIN_HEADERS,
+        json={"cultivar_name": "Boundary Tomato", "species_ref": "tomato_cherry", "quantity": 10, "seeds_remaining": 10},
+    ).json()
+    pkt_id = pkt["id"]
+
+    monkeypatch.setattr(clock, "today", lambda at=None: date(2025, 11, 1))
+    nxt = client.get("/seed-advisor/sow-next?weeks_ahead=12", headers=ADMIN_HEADERS)
+    assert nxt.status_code == 200
+    suggestions = [s for s in nxt.json()["suggestions"] if s["seed_packet_id"] == pkt_id]
+    assert suggestions, nxt.json()
+    # Prefer a wrapping window (end before start in MM-DD). Fall back to any.
+    wrapping = [s for s in suggestions if s["sow_window_end_mmdd"] < s["sow_window_start_mmdd"]]
+    sug = wrapping[0] if wrapping else suggestions[0]
+    start_mmdd = sug["sow_window_start_mmdd"]
+    end_mmdd = sug["sow_window_end_mmdd"]
+    # Place start/end on concrete dates around the boundary.
+    start = date(2025, int(start_mmdd[:2]), int(start_mmdd[3:]))
+    end_year = 2026 if end_mmdd < start_mmdd else 2025
+    end = date(end_year, int(end_mmdd[:2]), int(end_mmdd[3:]))
+    mid = start + (end - start) / 2
+
+    def _set(d: date):
+        monkeypatch.setattr(clock, "today", lambda at=None: d)
+
+    def _sow_now_ids():
+        resp = client.get("/seed-advisor/sow-now", headers=ADMIN_HEADERS)
+        assert resp.status_code == 200
+        return [s["seed_packet_id"] for s in resp.json()["suggestions"]]
+
+    _set(start - timedelta(days=1))  # day before
+    assert pkt_id not in _sow_now_ids()
+    _set(start)  # first day
+    assert pkt_id in _sow_now_ids()
+    _set(mid)  # middle
+    assert pkt_id in _sow_now_ids()
+    _set(end)  # last day
+    assert pkt_id in _sow_now_ids()
+    _set(end + timedelta(days=1))  # day after
+    assert pkt_id not in _sow_now_ids()

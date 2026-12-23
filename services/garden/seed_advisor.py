@@ -917,6 +917,7 @@ def seed_start_to_out(start: SeedStart, session: Session | None = None) -> dict[
         data["cultivar_name"] = cultivar
         data["plant_name"] = plant_name
         data["packet_category"] = packet_category
+        data["packet_species_ref"] = packet_species_ref
         data["location_name"] = location_name
 
     return data

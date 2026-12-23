@@ -6219,6 +6219,7 @@ export interface GardenSeedStart {
   cultivar_name: string | null;
   plant_name: string | null;
   packet_category: string | null;
+  packet_species_ref?: string | null;
   location_name: string | null;
 }
 

@@ -203,49 +203,45 @@ export function SeedlingsTab({ canEdit, locations }: SeedlingsTabProps) {
 
   // The batch waiting to be told which plant it is (promote without a packet).
   const [promoteStart, setPromoteStart] = useState<GardenSeedStart | null>(null);
-  // Promote form state for batches without a packet
-  const [promoteSpecies, setPromoteSpecies] = useState<GardenSpeciesSearchResult | null>(null);
-  const [promoteQuantity, setPromoteQuantity] = useState(1);
-  const [promoteLocationId, setPromoteLocationId] = useState('');
   // One-tap delete asks first, like the Garden page does.
   const [deletingStart, setDeletingStart] = useState<GardenSeedStart | null>(null);
 
   const handlePromote = (start: GardenSeedStart) => {
     if (start.seed_packet_id) {
-      // Batch has a packet - use its species and category
-      const packet = packets.find(p => p.id === start.seed_packet_id);
-      if (packet) {
+      // Batch has a packet - use its species and category (point 9).
+      const packet = packets.find((p) => p.id === start.seed_packet_id);
+      const speciesRef = (start.packet_species_ref || packet?.species_ref || '').trim();
+      const category = start.packet_category || packet?.category || 'vegetable';
+      if (speciesRef) {
         promoteMutation.mutate({
           id: start.id,
           body: {
-            category: packet.category || 'vegetable',
-            species_ref: packet.species_ref,
+            category,
+            species_ref: speciesRef,
             location_id: start.location_id,
             quantity: start.sprouted_count || 1,
-          }
+          },
         });
-      } else {
-        toast.error('Seed packet not found');
+        return;
       }
-    } else {
-      // No packet - open form to choose plant
+      // Packet exists but we cannot resolve its plant - ask the person to choose.
       setPromoteStart(start);
-      setPromoteQuantity(start.sprouted_count || 1);
-      setPromoteLocationId(start.location_id || '');
-      setPromoteSpecies(null);
+      return;
     }
+    // No packet - open form to choose plant
+    setPromoteStart(start);
   };
 
-  const handlePromoteConfirm = () => {
-    if (!promoteStart || !promoteSpecies) return;
+  const handlePromoteConfirm = (species: GardenSpeciesSearchResult, quantity: number, locationId: string) => {
+    if (!promoteStart) return;
     promoteMutation.mutate({
       id: promoteStart.id,
       body: {
-        category: promoteSpecies.category,
-        species_ref: promoteSpecies.species_ref || promoteSpecies.key,
-        location_id: promoteLocationId || null,
-        quantity: promoteQuantity,
-      }
+        category: species.category,
+        species_ref: species.species_ref || species.key,
+        location_id: locationId || null,
+        quantity,
+      },
     });
   };
 
@@ -492,12 +488,7 @@ export function SeedlingsTab({ canEdit, locations }: SeedlingsTabProps) {
       {promoteStart && (
         <PromoteModal
           open={!!promoteStart}
-          onClose={() => {
-            setPromoteStart(null);
-            setPromoteSpecies(null);
-            setPromoteQuantity(1);
-            setPromoteLocationId('');
-          }}
+          onClose={() => setPromoteStart(null)}
           start={promoteStart}
           onConfirm={handlePromoteConfirm}
           isPending={promoteMutation.isPending}
@@ -964,14 +955,14 @@ function PromoteModal({
   open: boolean;
   onClose: () => void;
   start: GardenSeedStart | null;
-  onConfirm: () => void;
+  onConfirm: (species: GardenSpeciesSearchResult, quantity: number, locationId: string) => void;
   isPending: boolean;
   locations: GardenLocation[];
 }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedSpecies, setSelectedSpecies] = useState<GardenSpeciesSearchResult | null>(null);
-  const [quantity, setQuantity] = useState(1);
-  const [locationId, setLocationId] = useState('');
+  const [quantity, setQuantity] = useState(start?.sprouted_count || 1);
+  const [locationId, setLocationId] = useState(start?.location_id || '');
 
   // Search for species using the same API as the Garden page
   const searchQueryObj = useQuery({
@@ -1086,7 +1077,7 @@ function PromoteModal({
             disabled={isPending}>
             Cancel
           </button>
-          <button type="button" onClick={onConfirm} disabled={isPending || !selectedSpecies}
+          <button type="button" onClick={() => selectedSpecies && onConfirm(selectedSpecies, quantity, locationId)} disabled={isPending || !selectedSpecies}
             className="flex-1 px-4 py-2.5 min-h-11 rounded-lg bg-blue-600 text-white hover:bg-blue-500 disabled:opacity-50">
             {isPending ? 'Promoting...' : 'Promote'}
           </button>
