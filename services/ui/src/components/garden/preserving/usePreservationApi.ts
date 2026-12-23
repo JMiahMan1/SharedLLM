@@ -1,32 +1,20 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useRef, useEffect } from 'react';
-import { api } from '../../services/api';
+import { useMutation } from '@tanstack/react-query';
+import { useRef, useEffect, useCallback } from 'react';
+import { api } from '../../../services/api';
 import type {
   CanningAltitudeAdjustedIn,
-  CanningAltitudeAdjustedResult,
   CanningRuleOfThumbIn,
-  CanningRuleOfThumbResult,
   CanningAcidificationIn,
-  CanningAcidificationResult,
   CanningChecklistIn,
-  CanningChecklistResult,
   TinctureRatioIn,
-  TinctureRatioResult,
   OxymelRatioIn,
-  OxymelRatioResult,
   GlyceriteRatioIn,
-  GlyceriteRatioResult,
   InfusedOilRatioIn,
-  InfusedOilRatioResult,
   SalveRatioIn,
-  SalveRatioResult,
   MacerationCountdownIn,
-  MacerationCountdownResult,
   BrineCalculatorIn,
-  BrineCalculatorResult,
   DehydrationGuideIn,
-  DehydrationGuideResult,
-} from '../../types/api';
+} from '../../../types/api';
 
 type ApiError = { response?: { data?: { detail?: string } } };
 
@@ -36,7 +24,6 @@ function getErrorMessage(err: ApiError): string {
 
 /** Shared hook for all preservation API calls with debounced execution. */
 export function usePreservationApi() {
-  const queryClient = useQueryClient();
   const abortRef = useRef<AbortController | null>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -128,18 +115,18 @@ export function usePreservationApi() {
 
   /** Debounced mutation executor — prevents stale results from showing for new inputs. */
   const executeDebounced = useCallback(
-    <T,>(
-      mutation: ReturnType<typeof useMutation<T, unknown, unknown, unknown>>,
-      variables: unknown,
+    <TData, TVariables>(
+      mutation: ReturnType<typeof useMutation<TData, Error, TVariables, unknown>>,
+      variables: TVariables,
       delayMs = 300
-    ): Promise<T | null> => {
+    ): Promise<TData | null> => {
       return new Promise((resolve) => {
         if (debounceRef.current) {
           clearTimeout(debounceRef.current);
         }
         debounceRef.current = setTimeout(() => {
-          mutation.mutate(variables as never, {
-            onSuccess: (data) => resolve(data as T),
+          mutation.mutate(variables, {
+            onSuccess: (data) => resolve(data),
             onError: () => resolve(null),
           });
         }, delayMs);

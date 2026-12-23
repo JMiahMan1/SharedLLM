@@ -1,8 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { ShoppingCart, ArrowLeft, Package, Tag } from 'lucide-react';
 import { useMutation } from '@tanstack/react-query';
-import { api } from '../../services/api';
-import { usePreservationAltitude, usePreservationUnits } from './usePreservationStorage';
+import { api } from '../../../services/api';
 
 const cardClass = 'rounded-xl border border-white/10 bg-white/5 p-4';
 const buttonClass = 'inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-11 rounded-lg bg-white/5 border border-white/10 text-slate-300 hover:bg-white/10 text-xs transition-colors disabled:opacity-50';
@@ -13,9 +12,6 @@ interface PreservationSuppliesResponse {
 }
 
 export function ShoppingTool({ onBack, onAddSupplies }: { onBack: () => void; onAddSupplies: (items: string[]) => void }) {
-  const [storedAltitude] = usePreservationAltitude();
-  const [units] = usePreservationUnits();
-
   const [supplies, setSupplies] = useState<PreservationSuppliesResponse['supplies']>([]);
   const [categories, setCategories] = useState<PreservationSuppliesResponse['categories']>([]);
   const [loading, setLoading] = useState(true);

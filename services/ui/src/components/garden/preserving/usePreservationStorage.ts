@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback } from 'react';
-import { storageGet, storageSet } from '../../lib/storage';
+import { storageGet, storageSet } from '../../../lib/storage';
 
 /** Keys used in localStorage / Capacitor Preferences. */
 const STORAGE_KEYS = {

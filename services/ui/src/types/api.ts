@@ -7089,7 +7089,7 @@ export interface MacerationCountdownResult {
 
 export interface BrineCalculatorIn {
   vegetable: string;
-  water_weight_g: number;
+  water_weight_g?: number;
   brine_strength?: 'sauerkraut' | 'dill_pickles';
   vegetable_weight_g?: number;
 }
