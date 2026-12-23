@@ -109,7 +109,7 @@
           "method": "tincture",
           "label": "Peppermint tincture (digestive)",
           "steps": [
-            "Use fresh,刚harvested leaves (wet weight) or dry leaves (dry weight).",
+            "Use fresh, just-harvested leaves (wet weight) or dry leaves (dry weight).",
             "Pack chopped fresh leaves into a jar; add 40–50% alcohol (vodka or grain alcohol) at a 1:5 weight-to-volume ratio.",
             "Seal, label, and steep 4–6 weeks, shaking daily.",
             "Strain through muslin; bottle in a dark dropper bottle."
@@ -618,6 +618,44 @@
           },
           "shelf_life_days": 365,
           "storage": "Airtight jar, cool dark place"
+        },
+        {
+          "method": "tincture",
+          "label": "Mint tincture (digestive)",
+          "steps": [
+            "Use fresh, just-harvested leaves (wet weight) or dry leaves (dry weight).",
+            "Pack chopped fresh leaves into a jar; add 40–50% alcohol (vodka or grain alcohol) at a 1:5 weight-to-volume ratio.",
+            "Seal, label, and steep 4–6 weeks, shaking daily.",
+            "Strain through muslin; bottle in a dark dropper bottle."
+          ],
+          "traditional_uses": "Digestive upset, bloating, nausea.",
+          "safety": {
+            "level": "moderate",
+            "notes": "Alcohol-based preparation. Dose in drops or small tsp amounts. Do not exceed recommended doses.",
+            "contraindications": "Alcohol sensitivity, liver conditions; avoid with gallstones.",
+            "source": "British Herbal Pharmacopoeia"
+          },
+          "shelf_life_days": 730,
+          "storage": "Dark glass bottle, cool place"
+        },
+        {
+          "method": "infused_oil",
+          "label": "Mint infused oil (topical)",
+          "steps": [
+            "Dry mint leaves completely.",
+            "Cover dried leaves with olive or fractionated coconut oil in a jar.",
+            "Infuse 2 weeks in a warm spot, shaking daily; or low-heat double-boiler 2–3 hours.",
+            "Strain and bottle."
+          ],
+          "traditional_uses": "Topical relief for tension headaches (temples), muscle aches.",
+          "safety": {
+            "level": "mild",
+            "notes": "Dilute further if using concentrated oil. Avoid eyes and broken skin.",
+            "contraindications": "Avoid applying near nostrils of infants.",
+            "source": "Tisserand & Young, Essential Oil Safety"
+          },
+          "shelf_life_days": 180,
+          "storage": "Dark glass bottle, cool place"
         }
       ]
     }
@@ -710,6 +748,15 @@
       "why": "Nutrient-dense wild edible; grows vigorously in shade; don't plant intentionally — comes on its own.",
       "difficulty": "easy",
       "sowing_notes": "Usually acquired, not planted. If sourcing seed, sow in fall or cold-stratify 30 days. Keep contained.",
+      "container_friendly": true,
+      "perennial": true
+    },
+    {
+      "key": "mint_generic",
+      "common_name": "Mint (other)",
+      "why": "Vigorous, nearly impossible to kill; great for kitchen herb access.",
+      "difficulty": "easy",
+      "sowing_notes": "Best started from division or cuttings — seed is unreliable and may not be true-to-type. Plant in container to curb spreading.",
       "container_friendly": true,
       "perennial": true
     }
