@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { Lock, MapPin, MessageCircle, Pause, Play, PlusCircle, Smartphone, BookOpen, User } from 'lucide-react';
+import { Lock, MapPin, MessageCircle, Pause, Play, PlusCircle, Smartphone, BookOpen, SlidersHorizontal, User } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { isAxiosError } from 'axios';
 import { api } from '../../services/api';
@@ -43,6 +43,7 @@ export default function ProfileHeader({ child }: { child: FamilyRecord }) {
   const { data: where } = useQuery({ ...userLocationsQuery, select: (all) => all[username] ?? null });
   const { data: zones } = useQuery({ queryKey: geoZonesQueryKey(), queryFn: () => api.getGeoZones(), retry: false, staleTime: 5 * 60_000 });
   const [open, setOpen] = useState<'lock' | 'bonus' | null>(null);
+  const [showSettings, setShowSettings] = useState(false);
   const [pickingPersona, setPickingPersona] = useState(false);
   const [pickingReadingLevel, setPickingReadingLevel] = useState(false);
 
@@ -105,6 +106,20 @@ export default function ProfileHeader({ child }: { child: FamilyRecord }) {
             <span data-testid="member-header-state">{STATE_LABELS[state]}</span>
           </p>
         </div>
+        {/* A phone keeps the header short: the settings row opens from here. */}
+        {status?.can_manage && (
+          <button
+            type="button"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-white/10 text-slate-300 hover:bg-white/5 hover:text-white sm:hidden"
+            aria-label={`How Jarvis talks with ${name}`}
+            aria-expanded={showSettings}
+            aria-controls="member-settings"
+            onClick={() => setShowSettings((v) => !v)}
+            data-testid="member-settings-toggle"
+          >
+            <SlidersHorizontal size={18} aria-hidden />
+          </button>
+        )}
       </div>
 
       <dl className="divide-y divide-white/5 rounded-xl border border-white/10 bg-white/[0.03] text-xs sm:grid sm:grid-cols-2 sm:divide-x sm:divide-y-0">
@@ -134,7 +149,7 @@ export default function ProfileHeader({ child }: { child: FamilyRecord }) {
       </dl>
 
       {status?.can_manage && (
-        <div className="space-y-2">
+        <div className="flex flex-col gap-2">
           <div className="grid grid-cols-4 gap-1.5 sm:flex sm:flex-wrap sm:gap-2" role="group" aria-label={`Quick actions for ${name}`}>
             <button
               type="button"
@@ -169,7 +184,7 @@ export default function ProfileHeader({ child }: { child: FamilyRecord }) {
               <MessageCircle size={16} /> Talk
             </Link>
           </div>
-          <div className="grid grid-cols-2 gap-1.5 sm:flex sm:flex-wrap sm:gap-2" role="group" aria-label={`Profile settings for ${name}`}>
+          <div id="member-settings" className={`${showSettings ? 'grid' : 'hidden'} grid-cols-1 gap-1.5 sm:flex sm:flex-wrap sm:gap-2`} role="group" aria-label={`Profile settings for ${name}`}>
             {/* Settings are quieter than the urgent quick actions above: no
                 glass-button fill, a plain edge, and the present value shown so
                 the button says what it changes. */}
