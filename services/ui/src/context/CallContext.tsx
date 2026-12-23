@@ -1921,7 +1921,11 @@ function CallOverlay({
     };
     reclamp();
     window.addEventListener('resize', reclamp);
-    return () => window.removeEventListener('resize', reclamp);
+    window.addEventListener('orientationchange', reclamp);
+    return () => {
+      window.removeEventListener('resize', reclamp);
+      window.removeEventListener('orientationchange', reclamp);
+    };
   }, [pipPosition, controlsVisible, controlsHeight, clampPipToStage]);
 
   // Tap on the PiP: swap back if swapped, otherwise toggle minimize/expand.
