@@ -11,7 +11,7 @@ import type { PointerEvent } from 'react';
 import type { ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Capacitor } from '@capacitor/core';
-import { Clock3, Loader2, Lock, Mic, MicOff, Phone, PhoneOff, Pin, PinOff, ShieldAlert, ShieldCheck, SwitchCamera, Video, VideoOff, X } from 'lucide-react';
+import { ArrowLeftRight, Clock3, Loader2, Lock, Mic, MicOff, Phone, PhoneOff, Pin, PinOff, ShieldAlert, ShieldCheck, SwitchCamera, Video, VideoOff, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { api } from '../services/api';
 import type { ActiveCall, CallParticipant } from '../types/api';
@@ -274,6 +274,9 @@ interface PeerConnection {
   /** Tracks held back from an unverified peer: its sender carries nothing until it is verified. */
   held: Map<RTCRtpSender, MediaStreamTrack>;
   verifyTimer: number | null;
+  /** Previous stats sample for packet loss delta calculation. */
+  lastPacketsReceived: number;
+  lastPacketsLost: number;
 }
 
 interface CallEvents {
@@ -1067,6 +1070,8 @@ export class CallSession {
       verifier: this.privateRoom && this.callKey ? new PeerVerifier(this.callKey, this.room) : null,
       held: new Map(),
       verifyTimer: null,
+      lastPacketsReceived: 0,
+      lastPacketsLost: 0,
     };
     this.peers.set(info.id, peer);
 
@@ -1229,6 +1234,8 @@ export class CallSession {
   /**
    * Sample WebRTC stats across all peer connections and summarize connection quality.
    * Prefers the selected/nominated candidate pair; falls back to any succeeded pair.
+   * Packet loss uses only inbound-rtp stats and the delta since the last sample,
+   * so a single bad minute does not permanently mark the call as poor.
    */
   async getConnectionQuality(): Promise<ConnectionQuality> {
     const peerConnections = Array.from(this.peers.values());
@@ -1246,18 +1253,22 @@ export class CallSession {
         const rttMs = rttSeconds !== null ? Math.max(0, Math.round(rttSeconds * 1000)) : null;
         const local = pair.localCandidateId ? stats.get(String(pair.localCandidateId)) : undefined;
         const relay = local ? String(local.candidateType || '') === 'relay' : null;
-        // Packet loss: sum the inbound RTP stats across the pair. Best-effort;
-        // stats absent or missing fields leave the loss unknown rather than invented.
+        // Packet loss: use only inbound-rtp (remote-inbound-rtp lacks packetsReceived).
+        // Compute delta since last sample so one bad minute doesn't taint the whole call.
         let packetsReceived = 0;
         let packetsLost = 0;
         for (const stat of stats.values()) {
           const type = String(stat.type || '');
-          if (type !== 'inbound-rtp' && type !== 'remote-inbound-rtp') continue;
+          if (type !== 'inbound-rtp') continue;
           if (typeof stat.packetsReceived === 'number') packetsReceived += stat.packetsReceived;
           if (typeof stat.packetsLost === 'number') packetsLost += stat.packetsLost;
         }
-        const total = packetsReceived + packetsLost;
-        const packetLoss = total > 0 ? Math.round((packetsLost / total) * 100) : null;
+        const deltaReceived = packetsReceived - peer.lastPacketsReceived;
+        const deltaLost = packetsLost - peer.lastPacketsLost;
+        peer.lastPacketsReceived = packetsReceived;
+        peer.lastPacketsLost = packetsLost;
+        const total = deltaReceived + deltaLost;
+        const packetLoss = total > 0 ? Math.round((deltaLost / total) * 100) : null;
         const level = classifyConnectionQuality(rttMs, relay, packetLoss);
         overall = worseQuality(overall, { level, rttMs, relay, packetLoss });
       } catch {
@@ -1426,6 +1437,7 @@ function CallPipBody({
   onPipPointerDown,
   onPipClick,
   onSwapToggle,
+  getPerson,
 }: {
   pipMinimized: boolean;
   pipSwapped: boolean;
@@ -1435,17 +1447,20 @@ function CallPipBody({
   onPipPointerDown: (event: React.PointerEvent<HTMLButtonElement>) => void;
   onPipClick: (event: React.MouseEvent<HTMLButtonElement>) => void;
   onSwapToggle: (event: { stopPropagation: () => void }) => void;
+  getPerson: (key: string) => { display_name?: string; username?: string; avatar?: string | null } | undefined;
 }) {
   // Exactly one media element per stream, even when minimized: the chip shows a
   // tiny live thumbnail (or the avatar when the stream has no video).
+  const swappedPerson = mainStagePeer ? getPerson(mainStagePeer.username || mainStagePeer.name) : undefined;
+  const swappedName = swappedPerson?.display_name || mainStagePeer?.name || '';
   const inner = pipMinimized ? (
     pipSwapped && mainStagePeer ? (
       mainStagePeer.hasVideo && mainStagePeer.stream ? (
         <CallVideo stream={mainStagePeer.stream} className="h-full w-full object-cover" />
       ) : (
         <>
-          <UserAvatar username={mainStagePeer.username || mainStagePeer.name} name={mainStagePeer.name} size={18} />
-          <span className="sr-only">{mainStagePeer.name}</span>
+          <UserAvatar username={swappedPerson?.username || mainStagePeer.username || swappedName} name={swappedName} avatar={swappedPerson?.avatar} size={18} />
+          <span className="sr-only">{swappedName}</span>
         </>
       )
     ) : (
@@ -1465,14 +1480,14 @@ function CallPipBody({
       )}
       {!mainStagePeer.hasVideo && (
         <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-slate-800 to-slate-950">
-          <UserAvatar username={mainStagePeer.username || mainStagePeer.name} name={mainStagePeer.name} size={32} />
+          <UserAvatar username={swappedPerson?.username || mainStagePeer.username || swappedName} name={swappedName} avatar={swappedPerson?.avatar} size={32} />
         </div>
       )}
       <span className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-slate-950/80 to-transparent px-2 py-1.5 text-left text-[10px] font-semibold text-white">
-        {mainStagePeer.name}
+        {swappedName}
       </span>
       {mainStagePeer.muted && (
-        <span className="absolute right-1.5 top-1.5 rounded-full bg-slate-950/80 p-1 text-rose-200" title={`${mainStagePeer.name} is muted`}>
+        <span className="absolute right-1.5 top-1.5 rounded-full bg-slate-950/80 p-1 text-rose-200" title={`${swappedName} is muted`}>
           <MicOff size={11} />
         </span>
       )}
@@ -1518,7 +1533,6 @@ function CallPipBody({
         <button
           type="button"
           onClick={onSwapToggle}
-          onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onSwapToggle(event); } }}
           aria-label={pipSwapped ? 'Swap back to self view' : 'Swap self view and main stage'}
           title={pipSwapped ? 'Swap back to self view' : 'Swap self view and main stage'}
           className={`
@@ -1531,7 +1545,7 @@ function CallPipBody({
           `}
           data-testid={pipSwapped ? 'call-swap-back' : 'call-swap-stage'}
         >
-          {pipSwapped ? <PinOff size={16} /> : <Pin size={16} />}
+          <ArrowLeftRight size={16} />
         </button>
       )}
     </>
@@ -1555,6 +1569,7 @@ function CallPip({
   onPipPointerDown,
   onPipClick,
   onSwapToggle,
+  getPerson,
 }: {
   pipMinimized: boolean;
   pipSwapped: boolean;
@@ -1568,6 +1583,7 @@ function CallPip({
   onPipPointerDown: (event: React.PointerEvent<HTMLButtonElement>) => void;
   onPipClick: (event: React.MouseEvent<HTMLButtonElement>) => void;
   onSwapToggle: (event: { stopPropagation: () => void }) => void;
+  getPerson: (key: string) => { display_name?: string; username?: string; avatar?: string | null } | undefined;
 }) {
   const dragged = pipPosition ? { left: pipPosition.x, top: pipPosition.y } : null;
   return (
@@ -1584,6 +1600,7 @@ function CallPip({
         onPipPointerDown={onPipPointerDown}
         onPipClick={onPipClick}
         onSwapToggle={onSwapToggle}
+        getPerson={getPerson}
       />
     </div>
   );
@@ -1630,6 +1647,8 @@ function CallOverlay({
   const locked = call.problem === 'locked';
   const allVerified = Boolean(call.private && peers.length > 0 && peers.every((peer) => peer.verified));
   const talking = peers.some((peer) => peer.connection === 'connected');
+  // Family directory lookup for display names and avatars (same as PeerTile).
+  const getPerson = useFamilyDirectory();
   // Calling and nobody has picked up yet.
   const calling = call.status === 'connected' && call.outgoing && peers.length === 0;
   const unanswered = calling && now - call.startedAt >= RING_MAX_MS;
@@ -1797,7 +1816,10 @@ function CallOverlay({
     const stageRect = stage.getBoundingClientRect();
     const dx = event.clientX - drag.startX;
     const dy = event.clientY - drag.startY;
-    if (Math.abs(dx) > 4 || Math.abs(dy) > 4) drag.moved = true;
+    // A plain tap (a press with no real travel) must never fix the PiP where it
+    // stands: only start moving it once the pointer has really moved over 4px.
+    if (!drag.moved && Math.abs(dx) <= 4 && Math.abs(dy) <= 4) return;
+    drag.moved = true;
     drag.lastX = drag.startLeft + dx;
     drag.lastY = drag.startTop + dy;
     setPipPosition(clampPipToStage(drag.lastX, drag.lastY, drag.width, drag.height, stageRect));
@@ -1872,14 +1894,34 @@ function CallOverlay({
       pointerCancel: handlePipPointerCancel,
     };
     pipDragRef.current = drag;
-    // Lock the position in place so the PiP stops using default corner CSS.
-    setPipPosition({ x: btnRect.left - stageRect.left, y: btnRect.top - stageRect.top });
+    // Do NOT set position here — a plain tap must not "fix" the PiP.
+    // Position is set in handlePipPointerMove once the pointer has moved > 4px.
     // Capture pointer so all subsequent moves/up/cancel go to this button.
     try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* ignore */ }
     window.addEventListener('pointermove', handlePipPointerMove as unknown as EventListener);
     window.addEventListener('pointerup', handlePipPointerUp as unknown as EventListener);
     window.addEventListener('pointercancel', handlePipPointerCancel as unknown as EventListener);
   }, [pipMinimized, handlePipPointerMove, handlePipPointerUp, handlePipPointerCancel]);
+
+  // Re-clamp a dragged PiP when the control bar shows/hides, its height changes,
+  // or the window is resized or turned. Only applies when pipPosition is set (dragged).
+  useEffect(() => {
+    if (!pipPosition) return undefined;
+    const reclamp = () => {
+      const stage = stageRef.current;
+      const pipEl = stage?.querySelector('[data-testid="call-local-pip"]') as HTMLElement | null;
+      if (!stage || !pipEl) return;
+      const stageRect = stage.getBoundingClientRect();
+      const btnRect = pipEl.getBoundingClientRect();
+      const clamped = clampPipToStage(btnRect.left - stageRect.left, btnRect.top - stageRect.top, btnRect.width, btnRect.height, stageRect);
+      // Keep the current object when nothing moved: storing a new one on every
+      // pass would re-trigger this effect forever.
+      setPipPosition((current) => (current && current.x === clamped.x && current.y === clamped.y ? current : clamped));
+    };
+    reclamp();
+    window.addEventListener('resize', reclamp);
+    return () => window.removeEventListener('resize', reclamp);
+  }, [pipPosition, controlsVisible, controlsHeight, clampPipToStage]);
 
   // Tap on the PiP: swap back if swapped, otherwise toggle minimize/expand.
   const handlePipClick = useCallback((event: React.MouseEvent<HTMLButtonElement>) => {
@@ -1922,6 +1964,11 @@ function CallOverlay({
     return peers.find((p) => p.hasVideo) || peers[0] || null;
   }, [peers, pinnedPeerId]);
 
+  // The main stage peer's picture and display name from the family directory —
+  // the same lookup PeerTile and the corner PiP use, so all three agree.
+  const mainStagePerson = mainStagePeer ? getPerson(mainStagePeer.username || mainStagePeer.name) : undefined;
+  const mainStageName = mainStagePerson?.display_name || mainStagePeer?.name || '';
+
   // Other peers for grid (excluding main stage peer). In a 1-to-1 call the only
   // remote peer is on the main stage, so the grid is empty.
   const otherPeers = useMemo(() => {
@@ -1933,10 +1980,10 @@ function CallOverlay({
   }, [peers, mainStagePeer]);
 
   return (
-    <div className="fixed inset-0 z-[120] flex h-[100dvh] w-full items-stretch justify-center bg-slate-950/80 sm:pointer-events-none sm:h-auto sm:items-end sm:justify-end sm:bg-transparent sm:p-5">
+    <div className="fixed inset-0 z-[120] flex h-[100dvh] w-full items-stretch justify-center bg-slate-950/80 lg:pointer-events-none lg:h-auto lg:items-end lg:justify-end lg:bg-transparent lg:p-5">
       <section
         ref={stageRef}
-        className="relative flex h-full max-h-[100dvh] w-full flex-col overflow-hidden border-white/10 bg-slate-950 shadow-2xl sm:pointer-events-auto sm:h-auto sm:max-h-[calc(100dvh-2.5rem)] sm:rounded-3xl sm:border"
+        className="relative flex h-full max-h-[100dvh] w-full flex-col overflow-hidden border-white/10 bg-slate-950 shadow-2xl lg:pointer-events-auto lg:h-auto lg:max-h-[calc(100dvh-2.5rem)] lg:rounded-3xl lg:border lg:w-[min(520px,calc(100vw-2.5rem))]"
         data-testid="call-overlay"
         role="dialog"
         aria-modal="true"
@@ -1980,55 +2027,56 @@ function CallOverlay({
                 )}
                 {!mainStagePeer.hasVideo && (
                   <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-gradient-to-br from-slate-800 to-slate-950">
-                    <UserAvatar username={mainStagePeer.username || mainStagePeer.name} name={mainStagePeer.name} size={72} />
-                    <span className="max-w-full break-words px-3 text-center text-sm font-semibold text-slate-100">{mainStagePeer.name}</span>
-                    <span className="text-[11px] text-slate-400" data-testid={`call-peer-connection-${mainStagePeer.id}`}>
-                      {mainStagePeer.connection === 'connected' ? 'Connected | Audio' : mainStagePeer.connection === 'failed' ? 'Reconnecting...' : 'Connecting...'}
-                    </span>
+                    <UserAvatar username={mainStagePerson?.username || mainStagePeer.username || mainStageName} avatar={mainStagePerson?.avatar} name={mainStageName} size={72} />
+                    {/* With more than one person the name lives in the overlay above the
+                        control bar, so it is not said twice here. */}
+                    {peers.length <= 1 && (
+                      <span className="max-w-full break-words px-3 text-center text-sm font-semibold text-slate-100">{mainStageName}</span>
+                    )}
+                    {/* One message at a time: while a peer is not connected the banner
+                        below the header says so; this line only confirms a live peer. */}
+                    {mainStagePeer.connection === 'connected' && (
+                      <span className="text-[11px] text-slate-400" data-testid={`call-peer-connection-${mainStagePeer.id}`}>
+                        Connected | Audio
+                      </span>
+                    )}
                     {mainStagePeer.muted && (
-                      <span className="rounded-full bg-slate-950/80 p-1.5 text-slate-200" title={`${mainStagePeer.name} is muted`}>
+                      <span className="rounded-full bg-slate-950/80 p-1.5 text-slate-200" title={`${mainStageName} is muted`}>
                         <MicOff size={13} />
                       </span>
                     )}
-                    {peers.length > 1 && (
-                      <PinToggleButton
-                        peerId={mainStagePeer.id}
-                        pinned={pinnedPeerId === mainStagePeer.id}
-                        onPin={(e) => handlePinPeer(e, mainStagePeer.id)}
-                        extraClass="mt-1"
-                      />
-                    )}
-                  </div>
-                )}
-                {mainStagePeer.hasVideo && mainStagePeer.stream && (
-                  <div className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-slate-950/90 to-transparent px-3 py-2 flex items-center gap-2">
-                    {peers.length > 1 && (
-                      <PinToggleButton
-                        peerId={mainStagePeer.id}
-                        pinned={pinnedPeerId === mainStagePeer.id}
-                        onPin={(e) => handlePinPeer(e, mainStagePeer.id)}
-                      />
-                    )}
-                    <span className="block min-w-0 truncate text-xs font-semibold text-white">{mainStagePeer.name}</span>
-                    {mainStagePeer.muted && (
-                      <span className="shrink-0 rounded-full bg-slate-950/80 p-1 text-rose-200" title={`${mainStagePeer.name} is muted`}>
-                        <MicOff size={12} />
-                      </span>
-                    )}
-                  </div>
-                )}
-                {mainStagePeer.connection !== 'connected' && (
-                  <div className="absolute inset-0 flex items-center justify-center bg-slate-950/50" data-testid={`call-peer-reconnecting-${mainStagePeer.id}`}>
-                    <span className="flex items-center gap-2 rounded-xl bg-slate-900/90 px-3 py-2 text-sm font-medium text-slate-200 backdrop-blur">
-                      <Loader2 size={16} className="animate-spin" aria-hidden />
-                      {mainStagePeer.connection === 'failed' ? 'Reconnecting...' : 'Connecting...'}
-                    </span>
                   </div>
                 )}
               </>
             ) : (
               <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-slate-800 to-slate-950" />
             )}
+          </div>
+        )}
+
+        {/* Main stage name & pin overlay — a layer above the control bar (z-30) that
+            receives taps, so with three people the pin is not buried under the stage
+            (z-0), the scroll layer (z-10) or the bar (z-20). Shown whenever the stage
+            carries a remote peer and there is more than one person to pin. */}
+        {!finished && !connecting && call.status === 'connected' && mainStagePeer && !pipSwapped && peers.length > 1 && (
+          <div
+            className="pointer-events-none absolute bottom-0 left-0 right-0 z-30 px-3 pb-2"
+            style={{ paddingBottom: controlsVisible ? controlsHeight + 12 : 16 }}
+            data-testid="call-main-stage-overlay"
+          >
+            <div className="pointer-events-auto flex items-center justify-between gap-2 bg-gradient-to-t from-slate-950/90 to-transparent px-3 py-2">
+              <PinToggleButton
+                peerId={mainStagePeer.id}
+                pinned={pinnedPeerId === mainStagePeer.id}
+                onPin={(e) => handlePinPeer(e, mainStagePeer.id)}
+              />
+              <span className="block min-w-0 truncate text-xs font-semibold text-white">{mainStageName}</span>
+              {mainStagePeer.muted && (
+                <span className="shrink-0 rounded-full bg-slate-950/80 p-1 text-rose-200" title={`${mainStageName} is muted`}>
+                  <MicOff size={12} />
+                </span>
+              )}
+            </div>
           </div>
         )}
 
@@ -2069,19 +2117,19 @@ function CallOverlay({
           </button>
         </header>
 
-        {/* Reconnecting banner — only after the call was connected (not during first connect).
-            Sits below the header (z-10) so it never covers the hang-up button. */}
-        {anyReconnecting && call.status === 'connected' && !finished && (
+        {/* Reconnecting/connecting banner — shows during first connect and when peers reconnect.
+            Sits below the header (z-15, between header z-20 and call-stage z-10) so it's fully visible. */}
+        {(anyReconnecting || call.status === 'connecting') && !finished && (
           <div
-            className="pointer-events-none absolute top-0 left-0 right-0 z-10 flex items-center justify-center px-4"
-            style={{ paddingTop: 'max(2.5rem, var(--safe-top))' }}
+            className="pointer-events-none absolute left-0 right-0 z-15 flex items-center justify-center px-4"
+            style={{ top: 'max(3.5rem, var(--safe-top) + 2.5rem)' }}
             data-testid="call-reconnecting-banner"
             role="status"
             aria-live="polite"
           >
             <div className="flex items-center gap-2 rounded-full border border-amber-400/30 bg-amber-500/10 px-3 py-1.5 text-xs font-medium text-amber-200 backdrop-blur-sm shadow-lg">
               <Loader2 size={12} className="animate-spin" aria-hidden />
-              {anyReconnectingFailed ? 'Reconnecting...' : 'Connecting...'}
+              {call.status === 'connecting' ? 'Connecting...' : anyReconnectingFailed ? 'Reconnecting...' : 'Connecting...'}
             </div>
           </div>
         )}
@@ -2229,6 +2277,7 @@ function CallOverlay({
             onPipPointerDown={handlePipPointerDown}
             onPipClick={handlePipClick}
             onSwapToggle={handleSwapToggle}
+            getPerson={getPerson}
           />
         )}
 

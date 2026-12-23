@@ -95,12 +95,12 @@ class FakeSender {
 
 class FakePeerConnection {
   signalingState = 'stable';
-  connectionState = 'new';
+  connectionState: RTCPeerConnectionState = 'new';
   localDescription = null;
   onicecandidate = null;
-  ontrack = null;
+  ontrack: ((event: unknown) => void) | null = null;
   onnegotiationneeded = null;
-  onconnectionstatechange = null;
+  onconnectionstatechange: (() => void) | null = null;
   senders: FakeSender[] = [];
   static instances: FakePeerConnection[] = [];
   static stats: Record<string, unknown>[] = [];
@@ -121,6 +121,10 @@ class FakePeerConnection {
     });
   }
   close() {}
+  setConnectionState(state: RTCPeerConnectionState) {
+    this.connectionState = state;
+    this.onconnectionstatechange?.();
+  }
 }
 
 
@@ -538,7 +542,7 @@ describe('video calls', () => {
     FakePeerConnection.stats = [
       { id: 'pair1', type: 'candidate-pair', state: 'succeeded', nominated: true, currentRoundTripTime: 0.042, localCandidateId: 'lc1' },
       { id: 'lc1', type: 'local-candidate', candidateType: 'host' },
-      { id: 'inbound1', type: 'remote-inbound-rtp', packetsReceived: 80, packetsLost: 20 },
+      { id: 'inbound1', type: 'inbound-rtp', packetsReceived: 80, packetsLost: 20 },
     ];
     FakeSocket.welcomePeers = [{ id: 'dad-1', username: 'dad', name: 'Dad', muted: false, camera: false }];
     await ready();
@@ -582,20 +586,29 @@ describe('video calls', () => {
     await ready();
     await act(async () => { await calls!.startCall('room-1', 'Dad'); });
     await waitFor(() => expect(screen.getByTestId('call-main-stage')).toBeInTheDocument());
+    // Set peer connections to 'connected' state
+    act(() => {
+      for (const pc of FakePeerConnection.instances) {
+        pc.setConnectionState('connected');
+      }
+    });
 
     // Default: the first peer (Dad, no video) is on the main stage; Mom is in the grid.
-    expect(screen.getByTestId('call-main-stage').textContent).toContain('Dad');
-    expect(screen.getByTestId('call-other-peers').textContent).toContain('Mom');
-    expect(screen.getByTestId('call-other-peers').textContent).not.toContain('Dad');
+    // With more than one person the stage's name and pin live in the overlay above
+    // the control bar, the one layer that always receives taps.
+    await waitFor(() => expect(screen.getByTestId('call-main-stage-overlay')).toHaveTextContent('Dad'));
+    await waitFor(() => expect(screen.getByTestId('call-other-peers').textContent).toContain('Mom'));
+    await waitFor(() => expect(screen.getByTestId('call-other-peers').textContent).not.toContain('Dad'));
 
     // Pin Mom from the grid: the main stage follows the pin.
     fireEvent.click(screen.getByTestId('call-pin-mom-1'));
-    await waitFor(() => expect(screen.getByTestId('call-main-stage').textContent).toContain('Mom'));
-    expect(screen.getByTestId('call-other-peers').textContent).toContain('Dad');
+    await waitFor(() => expect(screen.getByTestId('call-main-stage-overlay')).toHaveTextContent('Mom'));
+    await waitFor(() => expect(screen.getByTestId('call-other-peers').textContent).toContain('Dad'));
 
-    // Unpin from the main stage: back to the default picker.
+    // Unpin from the main stage overlay: back to the default picker. The overlay's
+    // pin is the only call-pin-mom-1 on screen while Mom holds the stage.
     fireEvent.click(screen.getByTestId('call-pin-mom-1'));
-    await waitFor(() => expect(screen.getByTestId('call-main-stage').textContent).toContain('Dad'));
+    await waitFor(() => expect(screen.getByTestId('call-main-stage-overlay')).toHaveTextContent('Dad'));
   });
 
   it('mounts each stream exactly once in every state', async () => {
@@ -606,6 +619,12 @@ describe('video calls', () => {
     await ready();
     await act(async () => { await calls!.startCall('room-1', 'Dad', { video: true }); });
     await waitFor(() => expect(calls!.cameraOn).toBe(true));
+    // Set peer connections to 'connected' state
+    act(() => {
+      for (const pc of FakePeerConnection.instances) {
+        pc.setConnectionState('connected');
+      }
+    });
 
     // Simulate the remote side delivering video for both peers: each pc gets one
     // live video track, so every peer reports hasVideo and gets a stream.
@@ -613,8 +632,8 @@ describe('video calls', () => {
       let i = 0;
       for (const pc of FakePeerConnection.instances) {
         i += 1;
-        const track = { id: `remote-${i}`, kind: 'video', readyState: 'live', muted: false, addEventListener: vi.fn() };
-        pc.ontrack({ streams: [new FakeStream([track])], track });
+        const track = { id: `remote-${i}`, kind: 'video', readyState: 'live', muted: false, enabled: true, stop: vi.fn(), addEventListener: vi.fn() };
+        pc.ontrack?.({ streams: [new FakeStream([track])], track });
       }
     });
 
@@ -645,9 +664,9 @@ describe('video calls', () => {
     await waitFor(() => expect(screen.getByTestId('call-local-pip')).toHaveAttribute('data-pip-swapped', 'false'));
     expect(count()).toEqual({ total: 3, stage: 1, pip: 1, grid: 1 });
 
-    // Pinned: Mom on stage, Dad in grid.
+    // Pinned: Mom on stage (her name in the overlay above the control bar), Dad in grid.
     fireEvent.click(screen.getByTestId('call-pin-mom-1'));
-    await waitFor(() => expect(screen.getByTestId('call-main-stage').textContent).toContain('Mom'));
+    await waitFor(() => expect(screen.getByTestId('call-main-stage-overlay')).toHaveTextContent('Mom'));
     expect(count()).toEqual({ total: 3, stage: 1, pip: 1, grid: 1 });
     expect(screen.getByTestId('call-other-peers').textContent).toContain('Dad');
   });
@@ -662,13 +681,19 @@ describe('video calls', () => {
     await ready();
     await act(async () => { await calls!.startCall('room-1', 'Dad', { video: true }); });
     await waitFor(() => expect(calls!.cameraOn).toBe(true));
+    // Set peer connections to 'connected' state
+    act(() => {
+      for (const pc of FakePeerConnection.instances) {
+        pc.setConnectionState('connected');
+      }
+    });
 
     act(() => {
       let i = 0;
       for (const pc of FakePeerConnection.instances) {
         i += 1;
-        const track = { id: `remote-audio-${i}`, kind: 'audio', readyState: 'live', muted: false, addEventListener: vi.fn() };
-        pc.ontrack({ streams: [new FakeStream([track])], track });
+        const track = { id: `remote-audio-${i}`, kind: 'audio', readyState: 'live', muted: false, enabled: true, stop: vi.fn(), addEventListener: vi.fn() };
+        pc.ontrack?.({ streams: [new FakeStream([track])], track });
       }
     });
 
