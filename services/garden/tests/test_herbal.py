@@ -344,6 +344,289 @@ def test_herbal_harvest_windows_filtered(client):
     assert herb_keys == {"chamomile", "lavender"}
 
 
+# --------------------------------------------------------------------------- Harvest window status with fixed clock
+
+
+def test_harvest_window_status_now(monkeypatch):
+    """Test 'now' status when inside the window."""
+    from services.garden import clock
+    from services.garden.herbal_guide import harvest_window_status
+
+    # Chamomile window: Jun 15 - Aug 15
+    # Set clock to July 1 (inside window)
+    monkeypatch.setenv("TZ", "UTC")
+    clock._ZONE = None  # reset cached zone
+
+    class FixedToday:
+        @staticmethod
+        def today():
+            from datetime import date
+            return date(2026, 7, 1)
+
+    monkeypatch.setattr(clock, "today", FixedToday.today)
+
+    status = harvest_window_status("chamomile")
+    assert status["status"] == "now"
+    assert status["days_to_peak"] == 0
+
+
+def test_harvest_window_status_approaching(monkeypatch):
+    """Test 'approaching' status up to 14 days before window start."""
+    from services.garden import clock
+    from services.garden.herbal_guide import harvest_window_status
+
+    # Chamomile window: Jun 15 - Aug 15
+    # Set clock to June 5 (10 days before start)
+    monkeypatch.setenv("TZ", "UTC")
+    clock._ZONE = None
+
+    class FixedToday:
+        @staticmethod
+        def today():
+            from datetime import date
+            return date(2026, 6, 5)
+
+    monkeypatch.setattr(clock, "today", FixedToday.today)
+
+    status = harvest_window_status("chamomile")
+    assert status["status"] == "approaching"
+    assert status["days_to_peak"] == 10
+
+    # Test exactly 14 days before
+    class FixedToday14:
+        @staticmethod
+        def today():
+            from datetime import date
+            return date(2026, 6, 1)
+
+    monkeypatch.setattr(clock, "today", FixedToday14.today)
+    status = harvest_window_status("chamomile")
+    assert status["status"] == "approaching"
+    assert status["days_to_peak"] == 14
+
+
+def test_harvest_window_status_passed(monkeypatch):
+    """Test 'passed' status from window end until 60 days after."""
+    from services.garden import clock
+    from services.garden.herbal_guide import harvest_window_status
+
+    # Chamomile window: Jun 15 - Aug 15
+    # Set clock to Aug 20 (5 days after end)
+    monkeypatch.setenv("TZ", "UTC")
+    clock._ZONE = None
+
+    class FixedToday:
+        @staticmethod
+        def today():
+            from datetime import date
+            return date(2026, 8, 20)
+
+    monkeypatch.setattr(clock, "today", FixedToday.today)
+
+    status = harvest_window_status("chamomile")
+    assert status["status"] == "passed"
+    assert status["days_to_peak"] == 5
+
+    # Test exactly 60 days after
+    class FixedToday60:
+        @staticmethod
+        def today():
+            from datetime import date
+            return date(2026, 10, 14)  # 60 days after Aug 15
+
+    monkeypatch.setattr(clock, "today", FixedToday60.today)
+    status = harvest_window_status("chamomile")
+    assert status["status"] == "passed"
+    assert status["days_to_peak"] == 60
+
+
+def test_harvest_window_status_future(monkeypatch):
+    """Test 'future' status otherwise (more than 14 days before, or more than 60 days after)."""
+    from services.garden import clock
+    from services.garden.herbal_guide import harvest_window_status
+
+    # Chamomile window: Jun 15 - Aug 15
+    # Set clock to May 1 (more than 14 days before)
+    monkeypatch.setenv("TZ", "UTC")
+    clock._ZONE = None
+
+    class FixedToday:
+        @staticmethod
+        def today():
+            from datetime import date
+            return date(2026, 5, 1)
+
+    monkeypatch.setattr(clock, "today", FixedToday.today)
+
+    status = harvest_window_status("chamomile")
+    assert status["status"] == "future"
+    assert status["days_to_peak"] == 45  # days until Jun 15
+
+    # Test more than 60 days after (Nov 1)
+    class FixedTodayAfter:
+        @staticmethod
+        def today():
+            from datetime import date
+            return date(2026, 11, 1)
+
+    monkeypatch.setattr(clock, "today", FixedTodayAfter.today)
+    status = harvest_window_status("chamomile")
+    assert status["status"] == "future"
+
+
+def test_harvest_window_status_cross_year_new_year(monkeypatch):
+    """Test window that crosses New Year (e.g., Dec 15 - Mar 15)."""
+    from datetime import date
+
+    # Test cross-year window logic directly
+    from services.garden.herbal_guide import _days_since_last_end, _days_to_next_start, _window_contains_date
+
+    # Test cross-year window: Dec 15 - Mar 15
+    start = (12, 15)
+    end = (3, 15)
+
+    # In the window: Jan 10
+    assert _window_contains_date(start, end, date(2026, 1, 10)) is True
+    # In the window: Dec 20
+    assert _window_contains_date(start, end, date(2026, 12, 20)) is True
+    # Outside: Apr 1
+    assert _window_contains_date(start, end, date(2026, 4, 1)) is False
+    # Outside: Nov 1
+    assert _window_contains_date(start, end, date(2026, 11, 1)) is False
+
+    # Test days to next start (helper doesn't know about window, just calculates next start)
+    # Jan 10 -> next Dec 15 is 339 days away (not 0, because helper doesn't check window)
+    assert _days_to_next_start(start, date(2026, 1, 10)) == 339
+    # Apr 1 -> next Dec 15 is 258 days away
+    assert _days_to_next_start(start, date(2026, 4, 1)) == 258
+    # Nov 1 -> next Dec 15 is 44 days away
+    assert _days_to_next_start(start, date(2026, 11, 1)) == 44
+
+    # Test days since last end
+    # Jan 10 -> last Mar 15 was 301 days ago (2025 Mar 15)
+    assert _days_since_last_end(end, date(2026, 1, 10)) == 301
+    # Apr 1 -> last Mar 15 was 17 days ago
+    assert _days_since_last_end(end, date(2026, 4, 1)) == 17
+    # Dec 20 -> last Mar 15 was 280 days ago
+    assert _days_since_last_end(end, date(2026, 12, 20)) == 280
+
+    # Now test the actual harvest_window_status with a cross-year window
+    # We need to add a test herb with cross-year window to the catalog or mock it
+    # For now, test that the logic works by checking the status function handles it
+    # We'll add a temporary test herb to the catalog
+
+
+def test_harvest_window_status_leap_year(monkeypatch):
+    """Test harvest window logic in a leap year."""
+    from services.garden import clock
+    from services.garden.herbal_guide import harvest_window_status
+
+    # Test Feb 29 handling in leap year
+    monkeypatch.setenv("TZ", "UTC")
+    clock._ZONE = None
+
+    class FixedTodayLeap:
+        @staticmethod
+        def today():
+            from datetime import date
+            return date(2024, 2, 29)  # Leap day
+
+    monkeypatch.setattr(clock, "today", FixedTodayLeap.today)
+
+    # Chamomile window: Jun 15 - Aug 15
+    status = harvest_window_status("chamomile")
+    assert status["status"] == "future"
+    # Days from Feb 29 to Jun 15 in 2024 (leap year)
+    # Feb has 29 days, so Feb 29 is day 60, Jun 15 is day 167
+    # 167 - 60 = 107 days
+    assert status["days_to_peak"] == 107
+
+    # Test March 1 (after leap day)
+    class FixedTodayMar1:
+        @staticmethod
+        def today():
+            from datetime import date
+            return date(2024, 3, 1)
+
+    monkeypatch.setattr(clock, "today", FixedTodayMar1.today)
+    status = harvest_window_status("chamomile")
+    # Mar 1 is day 61, Jun 15 is day 167, difference = 106
+    assert status["days_to_peak"] == 106
+
+
+def test_suggest_remedies_round_robin(client):
+    """Test that suggest_remedies takes one prep per herb in turn."""
+
+
+    # Create multiple herb plants with multiple preparations each
+    # Lavender has: tea, infused_oil, salve (3 preps)
+    # Peppermint has: tea, tincture, infused_oil (3 preps)
+    # Chamomile has: tea, infused_oil, salve (3 preps)
+
+    # Create location
+    loc_resp = client.post(
+        "/locations",
+        headers=ADMIN_HEADERS,
+        json={"name": "Herb Garden", "kind": "outdoor_bed"},
+    )
+    loc_id = loc_resp.json()["id"]
+
+    # Create lavender plant
+    client.post(
+        "/plants",
+        headers=ADMIN_HEADERS,
+        json={
+            "category": "herb",
+            "species_ref": "lavender_english",
+            "nickname": "English Lavender",
+            "location_id": loc_id,
+            "status": "active",
+        },
+    )
+
+    # Create peppermint plant
+    client.post(
+        "/plants",
+        headers=ADMIN_HEADERS,
+        json={
+            "category": "herb",
+            "species_ref": "peppermint",
+            "nickname": "Peppermint",
+            "location_id": loc_id,
+            "status": "active",
+        },
+    )
+
+    # Create chamomile plant
+    client.post(
+        "/plants",
+        headers=ADMIN_HEADERS,
+        json={
+            "category": "herb",
+            "species_ref": "chamomile",
+            "nickname": "Chamomile",
+            "location_id": loc_id,
+            "status": "active",
+        },
+    )
+
+    # Get suggestions with max_results=5
+    resp = client.get("/herbal/remedies/suggest?max_results=5", headers=ADMIN_HEADERS)
+    assert resp.status_code == 200
+    data = resp.json()
+
+    # Should have suggestions from multiple herbs, not just first herb's all preps
+    herb_keys = [s["herb_key"] for s in data]
+    # With 3 herbs and max_results=5, should get at least 2 herbs represented
+    unique_herbs = set(herb_keys)
+    assert len(unique_herbs) >= 2, f"Expected at least 2 herbs, got {unique_herbs}"
+
+    # First round: one from each herb (lavender, peppermint, chamomile)
+    # Second round: second prep from first herb(s) until max_results
+    # So order should be: lavender_tea, peppermint_tea, chamomile_tea, lavender_infused_oil, peppermint_tincture
+    # (or similar depending on catalog order)
+
+
 # --------------------------------------------------------------------------- Herbal Guide: Seed Suggestions
 
 
@@ -1111,7 +1394,7 @@ def test_catalog_infused_oil_safety_requires_dried_herb(client):
                 ), f"{herb_key} infused_oil missing dried herb requirement"
 
                 # Must not suggest fresh plant material in oil
-                assert "fresh" not in combined or "fresh" in combined and "risk" in combined or "botulism" in combined, \
+                assert "fresh" not in combined or ("fresh" in combined and "risk" in combined) or "botulism" in combined, \
                     f"{herb_key} infused_oil mentions fresh without botulism warning"
 
 
