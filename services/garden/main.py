@@ -3709,20 +3709,41 @@ def _validate_herbal_batch_in(body: herbal_guide.HerbalBatchIn, is_patch: bool =
                 detail=f"Invalid method '{body.method}'. Must be one of: {', '.join(sorted(VALID_HERBAL_METHODS))}",
             )
     else:
-        if body.method is not None and body.method not in VALID_HERBAL_METHODS:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Invalid method '{body.method}'. Must be one of: {', '.join(sorted(VALID_HERBAL_METHODS))}",
-            )
-        # For PATCH, reject blank required fields (NOT NULL columns)
-        # These fields cannot be cleared to empty/None
-        if body.label is not None and not body.label.strip():
+        # For PATCH, only validate fields that were explicitly provided in the request
+        provided = body.model_fields_set
+        
+        if "method" in provided:
+            if body.method is None:
+                raise HTTPException(status_code=400, detail="method is required and cannot be null")
+            if body.method not in VALID_HERBAL_METHODS:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Invalid method '{body.method}'. Must be one of: {', '.join(sorted(VALID_HERBAL_METHODS))}",
+                )
+        
+        # For PATCH, reject explicit null for required fields (NOT NULL columns)
+        # These fields cannot be cleared to None when explicitly provided
+        required_patch_fields = {
+            "label": body.label,
+            "method": body.method,
+            "batch_date": body.batch_date,
+            "qty_initial": body.qty_initial,
+            "unit": body.unit,
+        }
+        for field_name, value in required_patch_fields.items():
+            if field_name in provided and value is None:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"{field_name} is required and cannot be null",
+                )
+        # Also reject blank strings for required string fields when explicitly provided
+        if "label" in provided and body.label is not None and not body.label.strip():
             raise HTTPException(status_code=400, detail="Label cannot be blank")
-        if body.unit is not None and not body.unit.strip():
+        if "unit" in provided and body.unit is not None and not body.unit.strip():
             raise HTTPException(status_code=400, detail="Unit cannot be blank")
-        if body.batch_date is not None and not body.batch_date.strip():
+        if "batch_date" in provided and body.batch_date is not None and not body.batch_date.strip():
             raise HTTPException(status_code=400, detail="Batch date cannot be blank")
-        if body.herb_key is not None and not body.herb_key.strip():
+        if "herb_key" in provided and body.herb_key is not None and not body.herb_key.strip():
             raise HTTPException(status_code=400, detail="Herb key cannot be blank")
 
     # Validate quantities

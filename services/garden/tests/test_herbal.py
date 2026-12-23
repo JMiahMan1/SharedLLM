@@ -966,3 +966,123 @@ def test_herbal_batches_patch_valid_updates_still_work(client):
     assert data["qty_remaining"] == 8
     assert data["qty_initial"] == 10  # unchanged
 
+
+# --------------------------------------------------------------------------- PATCH validation for explicit null on required fields
+
+
+def test_herbal_batches_patch_rejects_null_label(client):
+    """PATCH with explicit null label should return 400."""
+    create_resp = client.post(
+        "/herbal-batches",
+        headers=ADMIN_HEADERS,
+        json={"herb_key": "chamomile", "label": "Chamomile tea", "method": "tea", "qty_initial": 10, "unit": "cups"},
+    )
+    batch_id = create_resp.json()["id"]
+
+    resp = client.patch(
+        f"/herbal-batches/{batch_id}",
+        headers=ADMIN_HEADERS,
+        json={"label": None},
+    )
+    assert resp.status_code == 400
+    assert "label is required and cannot be null" in resp.json()["detail"].lower()
+
+
+def test_herbal_batches_patch_rejects_null_method(client):
+    """PATCH with explicit null method should return 400."""
+    create_resp = client.post(
+        "/herbal-batches",
+        headers=ADMIN_HEADERS,
+        json={"herb_key": "chamomile", "label": "Chamomile tea", "method": "tea", "qty_initial": 10, "unit": "cups"},
+    )
+    batch_id = create_resp.json()["id"]
+
+    resp = client.patch(
+        f"/herbal-batches/{batch_id}",
+        headers=ADMIN_HEADERS,
+        json={"method": None},
+    )
+    assert resp.status_code == 400
+    assert "method is required and cannot be null" in resp.json()["detail"].lower()
+
+
+def test_herbal_batches_patch_rejects_null_batch_date(client):
+    """PATCH with explicit null batch_date should return 400."""
+    create_resp = client.post(
+        "/herbal-batches",
+        headers=ADMIN_HEADERS,
+        json={"herb_key": "chamomile", "label": "Chamomile tea", "method": "tea", "qty_initial": 10, "unit": "cups", "batch_date": "2026-01-15"},
+    )
+    batch_id = create_resp.json()["id"]
+
+    resp = client.patch(
+        f"/herbal-batches/{batch_id}",
+        headers=ADMIN_HEADERS,
+        json={"batch_date": None},
+    )
+    assert resp.status_code == 400
+    assert "batch_date is required and cannot be null" in resp.json()["detail"].lower()
+
+
+def test_herbal_batches_patch_rejects_null_qty_initial(client):
+    """PATCH with explicit null qty_initial should return 400."""
+    create_resp = client.post(
+        "/herbal-batches",
+        headers=ADMIN_HEADERS,
+        json={"herb_key": "chamomile", "label": "Chamomile tea", "method": "tea", "qty_initial": 10, "unit": "cups"},
+    )
+    batch_id = create_resp.json()["id"]
+
+    resp = client.patch(
+        f"/herbal-batches/{batch_id}",
+        headers=ADMIN_HEADERS,
+        json={"qty_initial": None},
+    )
+    assert resp.status_code == 400
+    assert "qty_initial is required and cannot be null" in resp.json()["detail"].lower()
+
+
+def test_herbal_batches_patch_rejects_null_unit(client):
+    """PATCH with explicit null unit should return 400."""
+    create_resp = client.post(
+        "/herbal-batches",
+        headers=ADMIN_HEADERS,
+        json={"herb_key": "chamomile", "label": "Chamomile tea", "method": "tea", "qty_initial": 10, "unit": "cups"},
+    )
+    batch_id = create_resp.json()["id"]
+
+    resp = client.patch(
+        f"/herbal-batches/{batch_id}",
+        headers=ADMIN_HEADERS,
+        json={"unit": None},
+    )
+    assert resp.status_code == 400
+    assert "unit is required and cannot be null" in resp.json()["detail"].lower()
+
+
+def test_herbal_batches_patch_null_required_field_no_silent_write(client):
+    """Sending null for a required field must not silently corrupt the batch."""
+    create_resp = client.post(
+        "/herbal-batches",
+        headers=ADMIN_HEADERS,
+        json={"herb_key": "chamomile", "label": "Original label", "method": "tea", "qty_initial": 10, "unit": "cups"},
+    )
+    batch_id = create_resp.json()["id"]
+
+    # Try to set label to null - should fail
+    resp = client.patch(
+        f"/herbal-batches/{batch_id}",
+        headers=ADMIN_HEADERS,
+        json={"label": None},
+    )
+    assert resp.status_code == 400
+
+    # Verify the batch is unchanged
+    resp = client.get("/herbal-batches", headers=ADMIN_HEADERS)
+    data = resp.json()
+    batch = next(b for b in data if b["id"] == batch_id)
+    assert batch["label"] == "Original label"
+    assert batch["method"] == "tea"
+    assert batch["qty_initial"] == 10
+    assert batch["unit"] == "cups"
+
