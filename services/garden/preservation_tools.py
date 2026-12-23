@@ -22,7 +22,6 @@ from __future__ import annotations
 import math
 import re
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from services.garden.preservation import catalog as _preservation_catalog
@@ -229,8 +228,10 @@ class ChecklistStep:
     """One step in the canning checklist."""
     step_number: int
     instruction: str
-    timer_minutes: int | None
-    reminder_24h: bool
+    timer_minutes: int | None = None
+    reminder_24h: bool = False
+    timer_title: str = ""  # what the running timer is called
+    timer_button: str = ""  # the moment to press start, in words
 
 @dataclass
 class CanningChecklist:
@@ -242,11 +243,12 @@ class CanningChecklist:
     altitude_band: str
     processing_min: int
     steps: list[ChecklistStep]
-    seal_check_date: str | None
     headspace_inches: float = 0.5
     pressure_psi: int | None = None
     gauge_type: str | None = None
     note: str = ""
+    acid_amount: str = ""
+    source: str = ""
 
 # --------------------------------------------------------------------------- USDA table helpers
 
@@ -344,7 +346,7 @@ def _get_pressure_psi(altitude_ft: float, gauge_type: str = "dial") -> int | Non
 class PreservationError(ValueError):
     """Error raised by preservation tools that should return 422 to the client.
 
-    Only PreservationError is converted to 422; other ValueErrors bubble up.
+    Every refusal in this module is one, so the person reads the reason.
     """
 
 
@@ -459,36 +461,36 @@ def _validate_canning_inputs(food: str, method: str, jar_size: str, altitude_ft:
     tables = _load_usda_tables()
     valid_jar_sizes = tables.get("jar_sizes", ["pint", "quart"])
     if jar_size not in valid_jar_sizes:
-        raise ValueError(f"Invalid jar size '{jar_size}'. Must be one of: {', '.join(valid_jar_sizes)}")
+        raise PreservationError(f"Invalid jar size '{jar_size}'. Must be one of: {', '.join(valid_jar_sizes)}")
 
     if not math.isfinite(altitude_ft) or altitude_ft < 0:
-        raise ValueError(f"Altitude {altitude_ft!s} ft is not a valid non-negative altitude.")
+        raise PreservationError(f"Altitude {altitude_ft!s} ft is not a valid non-negative altitude.")
 
     if method == "water_bath_canning":
         altitude_band = _get_bw_altitude_band(altitude_ft)
         if altitude_band is None:
-            raise ValueError(f"No USDA boiling-water altitude band for altitude {altitude_ft:.0f} ft. Supported range: 0+ ft.")
+            raise PreservationError(f"No USDA boiling-water altitude band for altitude {altitude_ft:.0f} ft. Supported range: 0+ ft.")
     elif method == "pressure_canning":
         if gauge_type == "dial":
             altitude_band = _get_pressure_dial_band(altitude_ft)
         elif gauge_type == "weighted":
             altitude_band = _get_pressure_weighted_band(altitude_ft)
         else:
-            raise ValueError(f"Unknown pressure gauge type '{gauge_type}'. Must be 'dial' or 'weighted'.")
+            raise PreservationError(f"Unknown pressure gauge type '{gauge_type}'. Must be 'dial' or 'weighted'.")
         if altitude_band is None:
-            raise ValueError(f"No USDA pressure canning {gauge_type}-gauge altitude band for altitude {altitude_ft:.0f} ft. Supported range: 0-8000 ft (dial) or 0+ ft (weighted).")
+            raise PreservationError(f"No USDA pressure canning {gauge_type}-gauge altitude band for altitude {altitude_ft:.0f} ft. Supported range: 0-8000 ft (dial) or 0+ ft (weighted).")
     else:
-        raise ValueError(f"Unknown method '{method}'. Must be 'water_bath_canning' or 'pressure_canning'.")
+        raise PreservationError(f"Unknown method '{method}'. Must be 'water_bath_canning' or 'pressure_canning'.")
 
     # Check low-acid food safety FIRST (before table lookup) - botulism risk
     if method == "water_bath_canning" and _is_low_acid_food(food):
-        raise ValueError(f"Food '{food}' is low-acid (per USDA). Water-bath canning is NOT safe for low-acid foods: botulism risk. Use pressure_canning instead.")
+        raise PreservationError(f"Food '{food}' is low-acid (per USDA). Water-bath canning is NOT safe for low-acid foods: botulism risk. Use pressure_canning instead.")
 
     # Check food/method combination exists in tables
     pt = _get_bw_processing_time(food, jar_size, altitude_ft) if method == "water_bath_canning" else _get_pressure_processing_time(food, jar_size)
 
     if pt is None:
-        raise ValueError(f"No USDA/NCHFP tabulated processing time for food='{food}', method='{method}', jar_size='{jar_size}', altitude={altitude_ft:.0f} ft. Refusing to estimate.")
+        raise PreservationError(f"No USDA/NCHFP tabulated processing time for food='{food}', method='{method}', jar_size='{jar_size}', altitude={altitude_ft:.0f} ft. Refusing to estimate.")
 
 # --------------------------------------------------------------------------- altitude-adjusted canning
 
@@ -510,7 +512,7 @@ def altitude_adjusted_processing(
 
     pt = _get_processing_time(food, method, jar_size, altitude_ft)
     if pt is None:
-        raise ValueError(f"No USDA/NCHFP tabulated processing time for food='{food}', method='{method}', jar_size='{jar_size}', altitude={altitude_ft:.0f} ft.")
+        raise PreservationError(f"No USDA/NCHFP tabulated processing time for food='{food}', method='{method}', jar_size='{jar_size}', altitude={altitude_ft:.0f} ft.")
 
     processing_min, altitude_band, source = pt
 
@@ -520,15 +522,15 @@ def altitude_adjusted_processing(
 
     if method == "pressure_canning":
         if gauge_type not in ("dial", "weighted"):
-            raise ValueError(f"Unknown pressure gauge type '{gauge_type}'. Must be 'dial' or 'weighted'.")
+            raise PreservationError(f"Unknown pressure gauge type '{gauge_type}'. Must be 'dial' or 'weighted'.")
         band_fn = _get_pressure_dial_band if gauge_type == "dial" else _get_pressure_weighted_band
         pressure_band = band_fn(altitude_ft)
         if pressure_band is None:
-            raise ValueError(f"No USDA pressure-gauge altitude band for {altitude_ft:.0f} ft.")
+            raise PreservationError(f"No USDA pressure-gauge altitude band for {altitude_ft:.0f} ft.")
         altitude_band = pressure_band
         pressure_psi = _get_pressure_psi(altitude_ft, gauge_type)
         if pressure_psi is None:
-            raise ValueError(f"No USDA tabulated {gauge_type}-gauge PSI for altitude {altitude_ft:.0f} ft. Refusing to guess.")
+            raise PreservationError(f"No USDA tabulated {gauge_type}-gauge PSI for altitude {altitude_ft:.0f} ft. Refusing to guess.")
         gauge_type_out = gauge_type
         inch_headspace = _get_headspace(food, method)
     else:
@@ -578,31 +580,31 @@ def rule_of_thumb_processing(
     _load_usda_tables()
     kind_norm = re.sub(r"[^a-z0-9_]+", "_", (kind or "").strip().lower()).strip("_")
     if not kind_norm:
-        raise ValueError("Recipe kind is required (e.g. 'jam', 'jelly', 'fruit preserve', 'vinegar pickles').")
+        raise PreservationError("Recipe kind is required (e.g. 'jam', 'jelly', 'fruit preserve', 'vinegar pickles').")
 
     # Check against explicit high-acid allowlist (not just "not low-acid")
     if kind_norm not in RULE_OF_THUMB_HIGH_ACID_ALLOWLIST:
-        raise ValueError(
+        raise PreservationError(
             f"'{kind}' is not a recognized high-acid recipe kind for the rule of thumb. "
             f"Allowed kinds: {', '.join(sorted(RULE_OF_THUMB_HIGH_ACID_ALLOWLIST))}. "
             f"Use altitude_adjusted_processing for tabulated foods."
         )
 
     if kind_norm.startswith("tomato"):
-        raise ValueError(f"'{kind}' is a tomato: tomatoes are in the published tables. Use altitude_adjusted_processing instead.")
+        raise PreservationError(f"'{kind}' is a tomato: tomatoes are in the published tables. Use altitude_adjusted_processing instead.")
 
     if _in_any_table(kind_norm):
-        raise ValueError(f"'{kind}' is in the published tables. Use altitude_adjusted_processing instead.")
+        raise PreservationError(f"'{kind}' is in the published tables. Use altitude_adjusted_processing instead.")
 
     if not math.isfinite(sea_level_time_min) or sea_level_time_min <= 0:
-        raise ValueError(f"Sea-level time {sea_level_time_min!s} min is not a finite positive number.")
+        raise PreservationError(f"Sea-level time {sea_level_time_min!s} min is not a finite positive number.")
     if sea_level_time_min > RULE_OF_THUMB_MAX_SEA_LEVEL_MIN:
-        raise ValueError(f"Rule of thumb only applies to sea-level times <= {RULE_OF_THUMB_MAX_SEA_LEVEL_MIN} min; got {sea_level_time_min} min. Use a tested recipe instead.")
+        raise PreservationError(f"Rule of thumb only applies to sea-level times <= {RULE_OF_THUMB_MAX_SEA_LEVEL_MIN} min; got {sea_level_time_min} min. Use a tested recipe instead.")
 
     if not math.isfinite(altitude_ft) or altitude_ft < 0:
-        raise ValueError(f"Altitude {altitude_ft!s} ft is not a valid non-negative altitude.")
+        raise PreservationError(f"Altitude {altitude_ft!s} ft is not a valid non-negative altitude.")
     if altitude_ft > RULE_OF_THUMB_MAX_ALT_FT:
-        raise ValueError(f"Rule of thumb only applies up to {RULE_OF_THUMB_MAX_ALT_FT} ft altitude; got {altitude_ft:.0f} ft. Use a tested recipe instead.")
+        raise PreservationError(f"Rule of thumb only applies up to {RULE_OF_THUMB_MAX_ALT_FT} ft altitude; got {altitude_ft:.0f} ft. Use a tested recipe instead.")
 
     # 1 min per 1000 ft above 1000, rounded UP to the next whole 1000 ft.
     # ALWAYS round UP: 12.5 minutes becomes 13, not 12.
@@ -650,14 +652,14 @@ def batch_acidification(
     tables = _load_usda_tables()
     valid_jar_sizes = tables.get("jar_sizes", ["pint", "quart"])
     if jar_size not in valid_jar_sizes:
-        raise ValueError(f"Invalid jar size '{jar_size}'. Must be one of: {', '.join(valid_jar_sizes)}")
+        raise PreservationError(f"Invalid jar size '{jar_size}'. Must be one of: {', '.join(valid_jar_sizes)}")
 
     if not isinstance(batch_jars, int) or isinstance(batch_jars, bool) or batch_jars < 1 or batch_jars > 10000:
-        raise ValueError(f"Batch jars must be an integer between 1 and 10,000; got {batch_jars!s}.")
+        raise PreservationError(f"Batch jars must be an integer between 1 and 10,000; got {batch_jars!s}.")
 
     acid_info = _get_acidification(food, jar_size)
     if not acid_info:
-        raise ValueError(f"No USDA tabulated acidification amount for food='{food}', jar_size='{jar_size}'. Refusing to estimate.")
+        raise PreservationError(f"No USDA tabulated acidification amount for food='{food}', jar_size='{jar_size}'. Refusing to estimate.")
 
     acidification_needed, acid_type, acid_per_jar = acid_info
 
@@ -687,21 +689,21 @@ def batch_acidification(
 
 def _guard_weight_oz(herb: str, weight: float, label: str) -> float:
     if not math.isfinite(weight):
-        raise ValueError(f"{label} must be a finite number, not {weight!s}.")
+        raise PreservationError(f"{label} must be a finite number, not {weight!s}.")
     if weight <= 0:
-        raise ValueError(f"{label} must be greater than zero; got {weight!s}.")
+        raise PreservationError(f"{label} must be greater than zero; got {weight!s}.")
     if weight > MAX_WEIGHT_OZ:
-        raise ValueError(f"{label} is too large ({weight!s} oz). Maximum is {MAX_WEIGHT_OZ} oz.")
+        raise PreservationError(f"{label} is too large ({weight!s} oz). Maximum is {MAX_WEIGHT_OZ} oz.")
     return weight
 
 
 def _guard_volume_fl_oz(volume: float, label: str) -> float:
     if not math.isfinite(volume):
-        raise ValueError(f"{label} must be a finite number, not {volume!s}.")
+        raise PreservationError(f"{label} must be a finite number, not {volume!s}.")
     if volume <= 0:
-        raise ValueError(f"{label} must be greater than zero; got {volume!s}.")
+        raise PreservationError(f"{label} must be greater than zero; got {volume!s}.")
     if volume > MAX_LIQUID_FL_OZ:
-        raise ValueError(f"{label} is too large ({volume!s} fl oz). Maximum is {MAX_LIQUID_FL_OZ} fl oz.")
+        raise PreservationError(f"{label} is too large ({volume!s} fl oz). Maximum is {MAX_LIQUID_FL_OZ} fl oz.")
     return volume
 
 
@@ -717,9 +719,9 @@ def tincture_ratio(
     Weight : volume ratio, stated plainly.
     """
     if not (herb or "").strip():
-        raise ValueError("Herb name is required.")
+        raise PreservationError("Herb name is required.")
     if herb_form not in ("dried", "fresh"):
-        raise ValueError(f"Herb form must be 'dried' or 'fresh'; got '{herb_form}'.")
+        raise PreservationError(f"Herb form must be 'dried' or 'fresh'; got '{herb_form}'.")
     weight = _guard_weight_oz(herb, herb_weight_oz, "Herb weight")
 
     ratio = TINCTURE_DRIED_RATIO if herb_form == "dried" else TINCTURE_FRESH_RATIO
@@ -737,7 +739,7 @@ def tincture_ratio(
 def oxymel_ratio(herb: str, honey_fl_oz: float) -> OxymelResult:
     """Calculate oxymel ratios (honey : vinegar = 1:1 by volume)."""
     if not (herb or "").strip():
-        raise ValueError("Herb name is required.")
+        raise PreservationError("Herb name is required.")
     honey = _guard_volume_fl_oz(honey_fl_oz, "Honey volume")
     vinegar_fl_oz = honey * OXYMEL_HONEY_VINEGAR_RATIO
     return OxymelResult(
@@ -759,9 +761,9 @@ def glycerite_ratio(
     Never return a mix under 60% glycerin.
     """
     if not (herb or "").strip():
-        raise ValueError("Herb name is required.")
+        raise PreservationError("Herb name is required.")
     if herb_form not in ("dried", "fresh"):
-        raise ValueError(f"Herb form must be 'dried' or 'fresh'; got '{herb_form}'.")
+        raise PreservationError(f"Herb form must be 'dried' or 'fresh'; got '{herb_form}'.")
     weight = _guard_weight_oz(herb, herb_weight_oz, "Herb weight")
 
     if herb_form == "dried":
@@ -777,7 +779,7 @@ def glycerite_ratio(
 
     # Safety check: never return a mix under 60% glycerin
     if glycerin_pct < GLYCERITE_MIN_GLYCERIN_PCT * 100:
-        raise ValueError(f"Calculated glycerin percentage ({glycerin_pct:.0f}%) is below the 60% minimum for preservation safety.")
+        raise PreservationError(f"Calculated glycerin percentage ({glycerin_pct:.0f}%) is below the 60% minimum for preservation safety.")
 
     return GlyceriteResult(
         herb=herb.strip(),
@@ -796,9 +798,9 @@ def infused_oil_ratio(herb: str, herb_form: str, herb_weight_oz: float) -> Infus
     Not for eating or canning.
     """
     if not (herb or "").strip():
-        raise ValueError("Herb name is required.")
+        raise PreservationError("Herb name is required.")
     if herb_form != "dried":
-        raise ValueError(f"Infused oil only supports dried herb form; got '{herb_form}'. Fresh herb is not supported for infused oils (botulism risk).")
+        raise PreservationError(f"Infused oil only supports dried herb form; got '{herb_form}'. Fresh herb is not supported for infused oils (botulism risk).")
     weight = _guard_weight_oz(herb, herb_weight_oz, "Herb weight")
 
     oil_fl_oz = weight * INFUSED_OIL_DRIED_RATIO
@@ -826,33 +828,6 @@ def salve_ratio(oil_fl_oz: float) -> SalveResult:
         essential_oils_fl_oz=round(essential_oils_fl_oz, 2),
     )
 
-# --------------------------------------------------------------------------- maceration shake/strain countdowns
-
-def maceration_countdown(
-    start_date: date | None = None,
-    days: int = 14,
-) -> dict:
-    """Calculate maceration shake/strain countdown.
-
-    Daily shake: the jar gets shaken every day from the day after it starts,
-    through the strain date. Returns start/end dates, daily shake dates and the
-    strain date (the end of the maceration).
-    """
-    if start_date is None:
-        start_date = date.today()
-    if not isinstance(days, int) or isinstance(days, bool) or days < 1 or days > 90:
-        raise ValueError(f"Days must be an integer between 1 and 90; got {days!s}.")
-    end_date = start_date + timedelta(days=days)
-    # Daily shake reminders: every day from day 1 through the strain day.
-    shake_dates = [start_date + timedelta(days=i) for i in range(1, days + 1)]
-    return {
-        "start_date": start_date.isoformat(),
-        "end_date": end_date.isoformat(),
-        "days": days,
-        "shake_reminders": [d.isoformat() for d in shake_dates],
-        "strain_date": end_date.isoformat(),
-    }
-
 # --------------------------------------------------------------------------- lacto-fermentation brine calculator
 
 def brine_calculator(
@@ -871,16 +846,16 @@ def brine_calculator(
     Salt type: canning or pickling salt.
     """
     if brine_strength not in ("sauerkraut", "dill_pickles"):
-        raise ValueError(f"Unknown brine strength '{brine_strength}'. Must be 'sauerkraut' or 'dill_pickles'.")
+        raise PreservationError(f"Unknown brine strength '{brine_strength}'. Must be 'sauerkraut' or 'dill_pickles'.")
 
     if not (vegetable or "").strip():
-        raise ValueError("Vegetable name is required.")
+        raise PreservationError("Vegetable name is required.")
 
     if brine_strength == "sauerkraut":
         if vegetable_weight_g <= 0:
-            raise ValueError("Cabbage weight (vegetable_weight_g) is required for sauerkraut method.")
+            raise PreservationError("Cabbage weight (vegetable_weight_g) is required for sauerkraut method.")
         if not math.isfinite(vegetable_weight_g) or vegetable_weight_g > MAX_VEGETABLE_WEIGHT_G:
-            raise ValueError(f"Cabbage weight must be a finite positive number up to {MAX_VEGETABLE_WEIGHT_G} g.")
+            raise PreservationError(f"Cabbage weight must be a finite positive number up to {MAX_VEGETABLE_WEIGHT_G} g.")
         # NCHFP https://nchfp.uga.edu/how/ferment/recipes/sauerkraut/ 2.25-2.5% of cabbage weight (midpoint 2.375%) for salt weight
         # AND 3 tablespoons canning salt per 5 lb cabbage for kitchen measure
         method_name = "cabbage_weight"
@@ -888,7 +863,7 @@ def brine_calculator(
         # Water weight is optional for sauerkraut; if provided, use for volume reporting
         if water_weight_g > 0:
             if not math.isfinite(water_weight_g):
-                raise ValueError("Water weight must be a finite number of grams for volume reporting.")
+                raise PreservationError("Water weight must be a finite number of grams for volume reporting.")
             water_cups = water_weight_g / 236.588
         else:
             water_cups = 0.0
@@ -906,9 +881,9 @@ def brine_calculator(
         vinegar_cups = None
     else:  # dill_pickles
         if vegetable_weight_g <= 0:
-            raise ValueError("Cucumber weight (vegetable_weight_g) is required for dill pickles method.")
+            raise PreservationError("Cucumber weight (vegetable_weight_g) is required for dill pickles method.")
         if not math.isfinite(vegetable_weight_g) or vegetable_weight_g > MAX_VEGETABLE_WEIGHT_G:
-            raise ValueError(f"Cucumber weight must be a finite positive number up to {MAX_VEGETABLE_WEIGHT_G} g.")
+            raise PreservationError(f"Cucumber weight must be a finite positive number up to {MAX_VEGETABLE_WEIGHT_G} g.")
         # Scale from NCHFP recipe: per 4 lb (1814.37g) cucumbers -> 1/2 cup salt, 1/4 cup vinegar (5%), 8 cups water https://nchfp.uga.edu/how/ferment/recipes/dill-pickles/
         scale = vegetable_weight_g / (DILL_PICKLE_CUCUMBER_LB * 453.592)  # 4 lb in grams
         salt_g = DILL_PICKLE_SALT_CUPS * SALT_CUP_TO_GRAMS * scale
@@ -947,7 +922,7 @@ def dehydration_guide(food_type: str) -> DehydrationResult:
     Times are ranges from NCHFP recipes; for fruits/vegetables, follow the NCHFP page for specific foods.
     """
     if food_type not in DEHYDRATION_TEMPS:
-        raise ValueError(f"Unknown food type '{food_type}'. Must be one of: {', '.join(sorted(DEHYDRATION_TEMPS))}.")
+        raise PreservationError(f"Unknown food type '{food_type}'. Must be one of: {', '.join(sorted(DEHYDRATION_TEMPS))}.")
     temp_min, temp_max = DEHYDRATION_TEMPS[food_type]
     time_range = DEHYDRATION_TIMES[food_type]
     source = DEHYDRATION_SOURCES.get(food_type, "NCHFP")
@@ -995,22 +970,11 @@ def dehydration_guide(food_type: str) -> DehydrationResult:
 
 # --------------------------------------------------------------------------- canning checklist
 
-def _parse_finished_at(value: str | datetime | None) -> datetime | None:
-    if value is None:
-        return None
-    if isinstance(value, datetime):
-        return value
-    text = str(value).strip()
-    if not text:
-        return None
-    try:
-        return datetime.fromisoformat(text)
-    except ValueError:
-        # Fall back to a plain date (top of day).
-        try:
-            return datetime.combine(date.fromisoformat(text), datetime.min.time())
-        except ValueError:
-            raise ValueError(f"Processing-finished-at is not a valid date/time: '{text}'.") from None
+def _inches(value: float) -> str:
+    """Headspace the way recipes print it: 1 1/4, not 1.25."""
+    whole, part = divmod(value, 1)
+    fraction = {0.25: "1/4", 0.5: "1/2", 0.75: "3/4"}.get(part, "")
+    return " ".join(x for x in (str(int(whole)) if whole else "", fraction) if x) or str(value)
 
 
 def build_canning_checklist(
@@ -1018,27 +982,20 @@ def build_canning_checklist(
     food: str,
     jar_size: str,
     altitude_ft: float,
-    processing_finished_at: str | datetime | None = None,
     gauge_type: str = "dial",
 ) -> CanningChecklist:
-    """Build a guided step-by-step canning checklist.
+    """The steps for canning one food, with the published time for this altitude.
 
-    Uses the altitude-adjusted processing time from USDA tables (looked up here, never
-    trusted from the caller). Sterilizes jars only when processing < 10 min (boil 10 min
-    plus 1 min per additional 1000 ft above 1000). The 24 h seal-check reminder is set
-    24 h after the processing step is finished: pass ``processing_finished_at`` with the
-    moment the processing step was finished; otherwise the reminder date is left null
-    and the UI must set it when the person finishes the step (not from today's date).
+    The time is looked up here, never taken from the caller.
     """
     _validate_canning_inputs(food, method, jar_size, altitude_ft, gauge_type=gauge_type)
 
     pt = _get_processing_time(food, method, jar_size, altitude_ft)
     if pt is None:
-        raise ValueError(f"No USDA/NCHFP tabulated processing time for food='{food}', method='{method}', jar_size='{jar_size}', altitude={altitude_ft:.0f} ft.")
+        raise PreservationError(f"No USDA/NCHFP tabulated processing time for food='{food}', method='{method}', jar_size='{jar_size}', altitude={altitude_ft:.0f} ft.")
 
     processing_min, altitude_band, source = pt
     headspace = _get_headspace(food, method)
-    method_label = "water-bath canner" if method != "pressure_canning" else "pressure canner"
 
     pressure_psi: int | None = None
     if method == "pressure_canning":
@@ -1048,87 +1005,55 @@ def build_canning_checklist(
     acid_amount = acid_info[2] if acid_info else ""
     acid_needed = acid_info is not None
 
-    # Jar sterilization only when processing < 10 minutes (brief: boil 10 min,
-    # plus 1 min per additional 1000 ft above 1000).
-    if processing_min < 10:
-        sterilization_timer = 10 + (math.ceil((altitude_ft - 1000) / 1000.0) if altitude_ft > 1000 else 0)
-        sterilization_note = (
-            f"Sterilize jars: boil 10 min, plus 1 min per additional 1000 ft above 1000 "
-            f"(altitude {altitude_ft:.0f} ft to {sterilization_timer} min)."
-        )
-    else:
-        sterilization_timer = None
-        sterilization_note = "No jar sterilization needed (processing is 10 minutes or more)."
-
     note = f"Uses USDA/NCHFP tabulated values ({source})."
+    steps: list[ChecklistStep] = []
+
+    def add(instruction: str, **timer) -> None:
+        steps.append(ChecklistStep(step_number=len(steps) + 1, instruction=instruction, **timer))
+
+    # https://nchfp.uga.edu/how/can/general-information/using-boiling-water-canners/ (NCHFP)
+    # https://nchfp.uga.edu/how/can/general-information/using-pressure-canners/ (NCHFP)
+    if processing_min < 10:
+        minutes = 10 + (math.ceil((altitude_ft - 1000) / 1000.0) if altitude_ft > 1000 else 0)
+        add(f"Sterilize the empty jars: boil them for {minutes} minutes.", timer_minutes=minutes,
+            timer_title="Sterilize the jars", timer_button="The jars are boiling")
+    else:
+        add("Wash the jars and lids in hot soapy water and keep the jars hot.")
     if method == "pressure_canning":
-        note += f" Pressure at {altitude_ft:.0f} ft: {pressure_psi} psi ({gauge_type} gauge)."
-
-    steps = [
-        ChecklistStep(
-            step_number=1,
-            instruction=sterilization_note,
-            timer_minutes=sterilization_timer,
-            reminder_24h=False,
-        ),
-        ChecklistStep(
-            step_number=2,
-            instruction="Prepare food: wash, peel, chop as recipe requires.",
-            timer_minutes=None,
-            reminder_24h=False,
-        ),
-        ChecklistStep(
-            step_number=3,
-            instruction=(f"Add acid if required: {acid_amount}." if acid_needed else "No acid needed per USDA table for this food."),
-            timer_minutes=None,
-            reminder_24h=False,
-        ),
-        ChecklistStep(
-            step_number=4,
-            instruction=f"Fill jars, leaving {headspace} inch headspace.",
-            timer_minutes=None,
-            reminder_24h=False,
-        ),
-        ChecklistStep(
-            step_number=5,
-            instruction=(f"Add acid if required: {acid_amount}." if acid_needed else "No acid needed per USDA table for this food."),
-            timer_minutes=None,
-            reminder_24h=False,
-        ),
-        ChecklistStep(
-            step_number=6,
-            instruction="Wipe rims, apply lids and bands (finger-tight).",
-            timer_minutes=None,
-            reminder_24h=False,
-        ),
-        ChecklistStep(
-            step_number=7,
-            instruction=(f"Process in a {method_label} at {altitude_ft:.0f} ft altitude ({altitude_band}) for {processing_min} minutes."
-                        if method != "pressure_canning"
-                        else f"Process in a {method_label} at {altitude_ft:.0f} ft altitude ({altitude_band}) for {processing_min} minutes at {pressure_psi} psi."),
-            timer_minutes=processing_min,
-            reminder_24h=False,
-        ),
-        ChecklistStep(
-            step_number=8,
-            instruction="Remove jars, cool undisturbed for 12-24 hours. Set the 24 h seal-check reminder when the processing step is finished (not from today's date).",
-            timer_minutes=None,
-            reminder_24h=True,
-        ),
-        ChecklistStep(
-            step_number=9,
-            instruction="Check seals: press center of lid - should not flex. Unsealed jar reprocessed within 24 h; refrigerate or freeze.",
-            timer_minutes=None,
-            reminder_24h=False,
-        ),
-    ]
-
-    # Seal check: 24 hours after processing step is finished (never from today).
-    seal_check_dt: datetime | None = None
-    if processing_finished_at is not None:
-        finished_dt = _parse_finished_at(processing_finished_at)
-        if finished_dt is not None:
-            seal_check_dt = finished_dt + timedelta(hours=24)
+        add("Check that the vent pipe is clear. Put the rack and 2 to 3 inches of hot water in the canner.")
+    else:
+        add("Put the rack in the canner and heat enough water to cover the filled jars by 1 to 2 inches.")
+    add("Prepare the food as your tested recipe says.")
+    if acid_needed:
+        add(f"Put the acid in each empty {jar_size} jar first: {acid_amount}.")
+    add(f"Fill the jars, leaving {_inches(headspace)} inch headspace. Remove air bubbles and fill up again if needed.")
+    add("Wipe the rims, put on the lids and turn the bands finger-tight.")
+    if method == "pressure_canning":
+        add("Set the jars on the rack and lock the lid. Leave the weight off or the petcock open.")
+        add("On high heat, wait for a steady stream of steam, then let it flow for 10 minutes. This drives out the "
+            "air; with air inside, the jars do not get hot enough.",
+            timer_minutes=10, timer_title="Vent the canner", timer_button="Steam is flowing steadily")
+        ready = (f"the dial shows {pressure_psi} psi" if gauge_type == "dial"
+                 else f"the {pressure_psi} pound weight jiggles or rocks")
+        add(f"Put the weight on or close the petcock. When {ready}, process for {processing_min} minutes. If the "
+            f"pressure ever falls below {pressure_psi} psi, bring it back and start the full time again.",
+            timer_minutes=processing_min, timer_title="Process the jars",
+            timer_button=f"Pressure is at {pressure_psi} psi")
+        add("Turn off the heat and let the pressure drop to zero by itself. Never cool the canner with water or open "
+            "the vent early.")
+        add("Take off the weight or open the petcock, wait 10 minutes, then open the lid away from your face.",
+            timer_minutes=10, timer_title="Open the canner", timer_button="Pressure is at zero, weight is off")
+    else:
+        add(f"Lower the jars into the canner. The water must stand at least {2 if processing_min > 30 else 1} "
+            f"inch{'es' if processing_min > 30 else ''} above the jars.")
+        add(f"Cover, and when the water boils hard, process for {processing_min} minutes. If it stops boiling, bring "
+            "it back to a boil and start the full time again.",
+            timer_minutes=processing_min, timer_title="Process the jars", timer_button="The water is boiling hard")
+        add("Turn off the heat, take off the lid and wait 5 minutes.", timer_minutes=5,
+            timer_title="Take out the jars", timer_button="The heat is off")
+    add("Lift the jars straight up and let them cool for 12 to 24 hours without touching the bands.", reminder_24h=True)
+    add("Press the middle of each lid: it must not spring back. Put a jar that did not seal in the fridge and eat it "
+        "soon, freeze it, or process it again within 24 hours with a new lid.")
 
     return CanningChecklist(
         method=method,
@@ -1138,11 +1063,12 @@ def build_canning_checklist(
         altitude_band=altitude_band,
         processing_min=processing_min,
         steps=steps,
-        seal_check_date=seal_check_dt.isoformat() if seal_check_dt else None,
         headspace_inches=headspace,
         pressure_psi=pressure_psi,
         gauge_type=gauge_type if method == "pressure_canning" else None,
         note=note,
+        acid_amount=acid_amount,
+        source=source,
     )
 
 # --------------------------------------------------------------------------- supplies/tools export
@@ -1228,7 +1154,6 @@ __all__ = [
     "dehydration_guide",
     "glycerite_ratio",
     "infused_oil_ratio",
-    "maceration_countdown",
     "oxymel_ratio",
     "rule_of_thumb_processing",
     "salve_ratio",

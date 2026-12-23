@@ -642,8 +642,7 @@
       "source": "USDA Complete Guide to Home Canning (2015) / NCHFP (https://nchfp.uga.edu/how/can)",
       "headspace_inches": {
         "default": 1.0,
-        "poultry": 1.25,
-        "rabbit": 1.25
+        "chicken_rabbit_boneless": 1.25
       },
       "dial_gauge_psi": {
         "0-2000": 11,
@@ -672,7 +671,11 @@
           "pint": 35,
           "quart": 40
         },
-        "meat_poultry_strips_cubes": {
+        "meat_strips_cubes": {
+          "pint": 75,
+          "quart": 90
+        },
+        "chicken_rabbit_boneless": {
           "pint": 75,
           "quart": 90
         },
@@ -763,7 +766,8 @@
       "mixed_vegetables",
       "vegetable_soup",
       "tomato_vegetable_soup",
-      "meat_poultry_strips_cubes"
+      "meat_strips_cubes",
+      "chicken_rabbit_boneless"
     ],
     "high_acid_foods": [
       "apple",
