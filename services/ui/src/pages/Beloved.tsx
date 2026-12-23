@@ -303,7 +303,7 @@ export default function Beloved() {
       initialTab={askedTab}
       initialTabSeq={tabSeq}
       onClose={back}
-      onCall={(video) => void startCall(belovedChat.token, belovedChat.partner_name || 'Beloved call', { video, private: true })}
+      onCall={(video) => void startCall(belovedChat.token, belovedChat.partner_name || 'Call', { video, private: true })}
       onAddToHome={shortcutSupport.data ? () => { void addToHome(); } : undefined}
       renderChat={conversation ? () => (
         <PrivateChatThread
