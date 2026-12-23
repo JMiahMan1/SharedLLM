@@ -48,14 +48,16 @@ export const DIRECTORY = [
 
 export const ROSTER = [
   { username: 'parent', display_name: 'Parent', family_role: 'father', mother_username: null, is_minor: false, sharing_locked: false,
-    is_admin: true, avatar: null },
+    is_admin: true, avatar: null, persona: null, reading_level: null },
   { username: 'robin', display_name: 'Robin', family_role: 'mother', mother_username: null, is_minor: false, sharing_locked: false,
-    is_admin: false, avatar: null },
+    is_admin: false, avatar: null, persona: null, reading_level: null },
   { username: 'sky', display_name: LONG_NAME, family_role: 'teen', mother_username: 'robin', is_minor: true, sharing_locked: true,
-    is_admin: false, avatar: null },
+    is_admin: false, avatar: null, persona: null, reading_level: 'teen' },
   { username: 'jordan', display_name: 'Jordan', family_role: 'child', mother_username: 'robin', is_minor: true, sharing_locked: true,
-    is_admin: false, avatar: null },
-];
+    is_admin: false, avatar: null, persona: null, reading_level: null },
+] satisfies Array<{ username: string; display_name: string; family_role: string; mother_username: string | null; is_minor: boolean;
+  sharing_locked: boolean; is_admin: boolean; avatar: string | null; persona: string | null;
+  reading_level: 'child' | 'teen' | 'adult' | null }>;
 
 // ---- Chat (Nextcloud Talk) -----------------------------------------------
 
@@ -511,6 +513,39 @@ function answer(p: string, url: URL, method: string, today?: Date, rawBody?: str
       const at = personWatches.findIndex((w) => w.id === id);
       if (at >= 0) personWatches.splice(at, 1);
       return { removed: id };
+    }
+    // Persona and reading level are remembered, so a parent's pick stays picked
+    // (the pickers invalidate the roster query and the header re-reads it).
+    const personaPut = /^\/api\/users\/([^/]+)\/persona$/.exec(p);
+    if (personaPut && method === 'PUT') {
+      const username = decodeURIComponent(personaPut[1]);
+      const member = ROSTER.find((r) => r.username === username);
+      if (!member) return { status: 'ERROR', detail: `no family member ${username}` };
+      let payload: { persona?: string };
+      try {
+        payload = rawBody ? JSON.parse(rawBody) : {};
+      } catch {
+        payload = {};
+      }
+      member.persona = payload.persona || null;
+      return { username, persona: member.persona, managed_by_parent: member.is_minor, can_change: true };
+    }
+    const levelPut = /^\/api\/users\/([^/]+)\/reading-level$/.exec(p);
+    if (levelPut && method === 'PUT') {
+      const username = decodeURIComponent(levelPut[1]);
+      const member = ROSTER.find((r) => r.username === username);
+      if (!member) return { status: 'ERROR', detail: `no family member ${username}` };
+      const valid = ['child', 'teen', 'adult'] as const;
+      let payload: { reading_level?: string | null };
+      try {
+        payload = rawBody ? JSON.parse(rawBody) : {};
+      } catch {
+        payload = {};
+      }
+      member.reading_level = (payload.reading_level && valid.includes(payload.reading_level as 'child' | 'teen' | 'adult'))
+        ? (payload.reading_level as 'child' | 'teen' | 'adult')
+        : null;
+      return { username, reading_level: member.reading_level };
     }
     if (p === '/api/communication/talk/conversations/open') return { status: 'SUCCESS', detail: { token: 'room-sky' } };
     // The cookbook (the Create tab) reads by POST.

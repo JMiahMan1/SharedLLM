@@ -44,10 +44,14 @@ import { vaultFor } from '../lib/privateChatSession';
 /** How often the app looks for a family drop-in call started elsewhere. */
 const ACTIVE_CALL_REFRESH_MS = 5_000;
 const RING_INTERVAL_MS = 2_500;
-/** How long someone who joined another person's call stays once everyone else has left. */
 /** How long a drop-in Android answered waits to learn whether it is a video one, at most. */
 const VIDEO_LOOKUP_MS = 1500;
-const ALONE_HANGUP_MS = 15_000;
+// When the other party leaves, a joined caller should not linger alone in a dead
+// call. After an explicit hangup (peer said "leave"), end promptly (~1.5 s).
+// After a lost connection (peer dropped without saying "leave"), wait 15 s showing
+// "Reconnecting to <name>" so a brief network change (Wi-Fi to mobile) can recover.
+const ALONE_HANGUP_MS = 1_500;
+const ALONE_RECONNECT_MS = 15_000;
 /** A drop-in answered from the background asks for the microphone this often, this many times (about 8 s). */
 const DROP_IN_MIC_RETRY_MS = 800;
 const DROP_IN_MIC_ATTEMPTS = 10;
@@ -271,6 +275,7 @@ interface CallEvents {
   onLocalStream: (stream: MediaStream | null) => void;
   onEnded: (message: string, problem?: CallProblem) => void;
   onDeclined?: (name: string) => void;
+  onPeerLeft?: (reason: 'hangup' | 'lost' | 'unknown', peerName: string) => void;
 }
 
 /**
@@ -341,7 +346,7 @@ export class CallSession {
   ) {
     this.token = token;
     this.room = room;
-    this.roomName = name || 'Family call';
+    this.roomName = name || (options.private ? 'Call' : 'Family call');
     this.events = events;
     this.callKey = options.callKey ?? null;
     this.privateRoom = Boolean(options.private);
@@ -385,7 +390,7 @@ export class CallSession {
     await this.connect(url, connectTimeoutMs);
   }
 
-  close(): void {
+  close(notify = false): void {
     if (this.closed) return;
     this.closed = true;
 
@@ -417,6 +422,13 @@ export class CallSession {
     const ws = this.ws;
     this.ws = null;
     if (ws) {
+      if (notify && ws.readyState === WebSocket.OPEN) {
+        try {
+          ws.send(JSON.stringify({ type: 'leave' }));
+        } catch {
+          // Best effort: the socket is closing anyway.
+        }
+      }
       ws.onclose = null;
       ws.onerror = null;
       ws.onmessage = null;
@@ -839,7 +851,13 @@ export class CallSession {
     }
 
     if (type === 'peer-left') {
+      const reason = (typeof message.reason === 'string' && (message.reason === 'hangup' || message.reason === 'lost'))
+        ? message.reason
+        : 'unknown';
+      const peer = this.peers.get(from);
+      const peerName = peer?.name ?? '';
       this.removePeer(from);
+      this.events.onPeerLeft?.(reason, peerName);
       return;
     }
 
@@ -1377,6 +1395,8 @@ function CallOverlay({
   onSelectCamera,
   onHangup,
   onOpenChat,
+  reconnecting,
+  reconnectingName,
 }: {
   call: CallInfo;
   peers: CallPeer[];
@@ -1394,6 +1414,10 @@ function CallOverlay({
   onHangup: () => void;
   /** Open the private chat to unlock it (shown when a private call needs the chat unlocked). */
   onOpenChat?: () => void;
+  /** Whether we are waiting for a lost peer to reconnect (shows "Reconnecting to <name>"). */
+  reconnecting?: boolean;
+  /** The name of the peer we're trying to reconnect to. */
+  reconnectingName?: string;
 }) {
   const connecting = call.status === 'connecting';
   const finished = call.status === 'ended' || call.status === 'error';
@@ -1404,8 +1428,10 @@ function CallOverlay({
   // Calling and nobody has picked up yet.
   const calling = call.status === 'connected' && call.outgoing && peers.length === 0;
   const unanswered = calling && now - call.startedAt >= RING_MAX_MS;
-  const label = call.name || (call.private ? 'Beloved call' : 'Family call');
-  const connectionLabel = call.status === 'connecting'
+  const label = call.name || (call.private ? 'Call' : 'Family call');
+  const connectionLabel = reconnecting
+    ? 'Reconnecting'
+    : call.status === 'connecting'
     ? 'Connecting'
     : call.status === 'connected'
       ? 'Connected'
@@ -1427,7 +1453,9 @@ function CallOverlay({
       : connectionQuality.level === 'poor'
         ? 'bg-rose-500/15 text-rose-200'
         : 'bg-slate-500/15 text-slate-300';
-  const statusText = call.status === 'connecting'
+  const statusText = reconnecting
+    ? `Reconnecting to ${reconnectingName || 'them'}...`
+    : call.status === 'connecting'
     ? 'Connecting...'
     : calling
       ? (unanswered ? 'No answer yet' : 'Calling...')
@@ -1612,13 +1640,19 @@ function CallOverlay({
                 </span>
                 <span
                   className={`inline-flex min-h-7 items-center gap-1.5 rounded-full px-2.5 font-medium ${
-                    talking || call.status === 'connected'
+                    reconnecting
+                      ? 'bg-amber-500/15 text-amber-200'
+                      : talking || call.status === 'connected'
                       ? 'bg-sky-500/15 text-sky-200'
                       : 'bg-amber-500/15 text-amber-200'
                   }`}
                   data-testid="call-connection-state"
                 >
-                  <span className={`h-1.5 w-1.5 rounded-full ${talking ? 'bg-emerald-400' : call.status === 'connected' ? 'bg-sky-400' : 'bg-amber-400'}`} aria-hidden />
+                  <span className={`h-1.5 w-1.5 rounded-full ${
+                    reconnecting ? 'bg-amber-400 animate-pulse'
+                    : talking ? 'bg-emerald-400'
+                    : call.status === 'connected' ? 'bg-sky-400'
+                    : 'bg-amber-400'}`} aria-hidden />
                   {connectionLabel}
                 </span>
                 <span
@@ -1802,7 +1836,7 @@ function IncomingCall({ call, onAnswer, onDecline }: { call: ActiveCall; onAnswe
   const video = Boolean(call.video);
   const verb = video ? 'is video calling' : 'is calling';
   const callLabel = call.private
-    ? (video ? 'Beloved video call' : 'Beloved call')
+    ? (video ? 'Video call' : 'Call')
     : (video ? 'Family video call' : 'Family call');
   const round = 'flex h-16 w-16 items-center justify-center rounded-full text-white shadow-lg transition active:scale-95';
   return (
@@ -1893,6 +1927,10 @@ export function CallProvider({ children }: { children: ReactNode }) {
   const autoDropInVideoRef = useRef(false);
   /** The last call list, for a drop-in Android answered before React saw it ring. */
   const activeCallsRef = useRef<ActiveCall[]>([]);
+  /** The reason the last peer left (when we became alone), to distinguish hangup from lost connection. */
+  const lastPeerLeftReasonRef = useRef<'hangup' | 'lost' | 'unknown' | 'none'>('none');
+  /** The name of the last peer when we became alone, for "Reconnecting to <name>". */
+  const lastPeerNameRef = useRef<string>('');
   const [now, setNow] = useState(() => Date.now());
 
   // An automatic app update restarts the app: never in the middle of a call.
@@ -2124,7 +2162,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
       if (options?.auto) reportDropInEnded();
       setCall({
         room,
-        name: name || 'Beloved call',
+        name: name || 'Call',
         status: 'error',
         error: LOCKED_MESSAGE,
         problem: 'locked',
@@ -2136,7 +2174,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
 
     setCall({
       room,
-      name: name || (privateRoom ? 'Beloved call' : 'Family call'),
+      name: name || (privateRoom ? 'Call' : 'Family call'),
       status: 'connecting',
       error: null,
       startedAt: Date.now(),
@@ -2150,9 +2188,17 @@ export function CallProvider({ children }: { children: ReactNode }) {
     setCameraOn(false);
     mutedRef.current = false;
     cameraRef.current = false;
+    lastPeerLeftReasonRef.current = 'none';
+    lastPeerNameRef.current = '';
 
     const session = new CallSession(apiToken, room, name, {
-      onPeers: setPeers,
+      onPeers: (next) => {
+        setPeers(next);
+        if (next.length > 0) {
+          lastPeerLeftReasonRef.current = 'none';
+          lastPeerNameRef.current = '';
+        }
+      },
       onLocalStream: setLocalStream,
       onEnded: (message, problem) => {
         if (sessionRef.current === session) sessionRef.current = null;
@@ -2166,6 +2212,10 @@ export function CallProvider({ children }: { children: ReactNode }) {
           ? { ...current, declined: [...(current.declined ?? []).filter((n) => n !== who), who] }
           : current);
       },
+      onPeerLeft: (reason, peerName) => {
+        lastPeerLeftReasonRef.current = reason;
+        if (peerName) lastPeerNameRef.current = peerName;
+      },
     }, { private: privateRoom, callKey });
     sessionRef.current = session;
 
@@ -2174,7 +2224,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
       const auto = Boolean(options?.auto);
       await session.start(auto ? DROP_IN_MIC_ATTEMPTS : 1, auto ? 8_000 : 15_000);
       if (sessionRef.current !== session) return;
-      reportDropInJoined(room);  // the phone's safety net need not ring it
+      reportDropInJoined(room, session.roomName);  // the phone's safety net need not ring it
       if (options?.auto && session.peersAtJoin === 0) {
         // A Drop In whose caller has already gone: never sit in an empty room with the mic on.
         sessionRef.current = null;
@@ -2243,7 +2293,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     autoJoinRef.current = (active) => {
       // A video drop-in shows this device's camera only where video drop-in is switched on.
-      const fallback = active.private ? 'Beloved call' : 'Family call';
+      const fallback = active.private ? 'Call' : 'Family call';
       void startCall(active.token, active.name || fallback, { auto: true, video: Boolean(active.video && autoDropInVideoRef.current), private: active.private });
     };
   }, [startCall]);
@@ -2323,7 +2373,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
     const session = sessionRef.current;
     const room = callRef.current?.room;
     sessionRef.current = null;
-    session?.close();
+    session?.close(true);
     if (room) setDismissed((current) => current.includes(room) ? current : [...current, room]);
     setCall(null);
     setPeers([]);
@@ -2343,10 +2393,15 @@ export function CallProvider({ children }: { children: ReactNode }) {
   // Someone who joined another person's call hangs up once they have been alone in it for a while: the
   // others left, so it is over (a phone left in an empty room kept its microphone open for ten minutes).
   // The person who started the call keeps waiting, as they choose.
+  // After an explicit hangup (peer said "leave"), end promptly (~1.5 s).
+  // After a lost connection (peer dropped without saying "leave"), wait 15 s showing
+  // "Reconnecting to <name>" so a brief network change (Wi-Fi to mobile) can recover.
   const alone = Boolean(call && call.status === 'connected' && !call.outgoing && peers.length === 0);
   useEffect(() => {
     if (!alone) return undefined;
-    const id = window.setTimeout(() => endCallRef.current(), ALONE_HANGUP_MS);
+    const reason = lastPeerLeftReasonRef.current;
+    const timeoutMs = reason === 'hangup' ? ALONE_HANGUP_MS : ALONE_RECONNECT_MS;
+    const id = window.setTimeout(() => endCallRef.current(), timeoutMs);
     return () => window.clearTimeout(id);
   }, [alone]);
 
@@ -2510,7 +2565,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
       {incomingCall && typeof document !== 'undefined' && createPortal(
         <IncomingCall
           call={incomingCall}
-          onAnswer={(video) => void startCall(incomingCall.token, incomingCall.name || (incomingCall.private ? 'Beloved call' : 'Family call'), { video, private: incomingCall.private })}
+          onAnswer={(video) => void startCall(incomingCall.token, incomingCall.name || (incomingCall.private ? 'Call' : 'Family call'), { video, private: incomingCall.private })}
           onDecline={() => decline(incomingCall.token)}
         />,
         document.body,
@@ -2528,14 +2583,14 @@ export function CallProvider({ children }: { children: ReactNode }) {
             </span>
           </span>
           <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-semibold text-white">{bannerCall.name || (bannerCall.private ? 'Beloved call' : 'Family call')}</p>
+            <p className="truncate text-sm font-semibold text-white">{bannerCall.name || (bannerCall.private ? 'Call' : 'Family call')}</p>
             <p className="truncate text-[11px] text-emerald-300">
               {bannerCall.participants.map((person) => person.name).join(', ') || 'Someone'} on a call
             </p>
           </div>
           <button
             type="button"
-            onClick={() => void startCall(bannerCall.token, bannerCall.name || (bannerCall.private ? 'Beloved call' : 'Family call'), { private: bannerCall.private })}
+            onClick={() => void startCall(bannerCall.token, bannerCall.name || (bannerCall.private ? 'Call' : 'Family call'), { private: bannerCall.private })}
             className="min-h-11 shrink-0 rounded-xl bg-emerald-500 px-4 text-sm font-bold text-emerald-950 hover:bg-emerald-400"
           >
             Join
@@ -2568,6 +2623,8 @@ export function CallProvider({ children }: { children: ReactNode }) {
           onSelectCamera={(deviceId) => void selectCamera(deviceId)}
           onHangup={endCall}
           onOpenChat={call.problem === 'locked' ? () => openPrivateChat() : undefined}
+          reconnecting={alone && (lastPeerLeftReasonRef.current === 'lost' || lastPeerLeftReasonRef.current === 'unknown')}
+          reconnectingName={lastPeerNameRef.current}
         />,
         document.body,
       )}

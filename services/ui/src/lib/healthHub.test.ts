@@ -35,6 +35,7 @@ const food = (overrides: Partial<FoodEntry> = {}): FoodEntry => ({
   recipe_path: null,
   source: 'manual',
   external_id: null,
+  category: null,
   created_at: '2026-10-22T07:00:00Z',
   density: null,
   ...overrides,
