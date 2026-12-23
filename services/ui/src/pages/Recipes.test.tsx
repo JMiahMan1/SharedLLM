@@ -9,6 +9,15 @@ import { confirmDialog } from '../components/ui/confirmDialog';
 
 vi.mock('../components/ui/confirmDialog', () => ({ confirmDialog: vi.fn(async () => true) }));
 
+const undoToastState = vi.hoisted(() => ({ calls: [] as Array<{ message: string; onUndo: () => void }> }));
+vi.mock('../lib/undoToast', () => ({
+  showUndoToast: (message: string, onUndo: () => void) => {
+    undoToastState.calls.push({ message, onUndo });
+    return `toast-${undoToastState.calls.length}`;
+  },
+  UNDO_TOAST_MS: 8000,
+}));
+
 // Mock localStorage to isolate tests
 const localStorageMock = (() => {
   let store: Record<string, string> = {};
@@ -140,6 +149,7 @@ const stat = (over: Record<string, unknown> = {}) => ({ recipe: CHILI.path, rati
 beforeEach(() => {
   vi.clearAllMocks();
   localStorage.clear();
+  undoToastState.calls.length = 0;
   m.getMe.mockResolvedValue({ username: 'mom', is_admin: false } as never);
   m.getHealthProfile.mockResolvedValue({ kid_mode: false } as never);
   m.recipeCatalog.mockResolvedValue({ recipes: [CHILI, COOKIES, ROAST], me: 'mom', is_admin: false });
@@ -510,42 +520,151 @@ describe('weekly meal suggestions', () => {
     expect(lastCall.content).toContain('Chicken Chili');
   });
 
+  it('undo after a second change restores only its own day and keeps the later change', async () => {
+    // Plan starts as: Mon = Chicken Chili (uncooked), Tue = empty.
+    m.cookbookWeekSuggestions.mockResolvedValue({
+      suggestions: [
+        { title: 'Sugar Cookies', path: COOKIES.path, calories: 200, protein_g: 3, carbs_g: 25, fat_g: 10, meal_type: 'Balanced option' },
+        { title: 'Pot Roast', path: ROAST.path, calories: 600, protein_g: 45, carbs_g: 30, fat_g: 25, meal_type: 'Heartier option' },
+      ],
+      all_planned: false,
+    });
+    renderAt();
+    fireEvent.click(await screen.findByTestId('recipe-weekly-suggestions-toggle'));
+    const panel = await screen.findByTestId('recipe-weekly-suggestions');
+    await waitFor(() => expect(panel).toHaveTextContent('Sugar Cookies'));
+
+    // First change: plan Sugar Cookies on Mon (replaces Chicken Chili).
+    fireEvent.click(screen.getByTestId('recipe-weekly-plan-0'));
+    fireEvent.click(screen.getByTestId('recipe-weekly-plan-day-0-Mon'));
+    await waitFor(() => expect(m.writeNote).toHaveBeenCalled());
+    const firstSave = m.writeNote.mock.calls.at(-1)![0].content as string;
+    expect(firstSave).toContain('Mon \u00b7 Sugar Cookies');
+    const undoFirst = undoToastState.calls.at(-1)!.onUndo;
+
+    // Second change: plan Pot Roast on Tue (a different day).
+    fireEvent.click(screen.getByTestId('recipe-weekly-plan-1'));
+    fireEvent.click(screen.getByTestId('recipe-weekly-plan-day-1-Tue'));
+    await waitFor(() => expect(m.writeNote).toHaveBeenCalledTimes(2));
+    const secondSave = m.writeNote.mock.calls.at(-1)![0].content as string;
+    expect(secondSave).toContain('Tue \u00b7 Pot Roast');
+    expect(secondSave).toContain('Mon \u00b7 Sugar Cookies');
+
+    // Undo the FIRST change after the second change. Only Mon reverts; Tue stays.
+    await undoFirst();
+    await waitFor(() => expect(m.writeNote).toHaveBeenCalledTimes(3));
+    const undoSave = m.writeNote.mock.calls.at(-1)![0].content as string;
+    expect(undoSave).toContain('Mon \u00b7 Chicken Chili');
+    expect(undoSave).toContain('Tue \u00b7 Pot Roast');
+    expect(undoSave).not.toContain('Mon \u00b7 Sugar Cookies');
+  });
+
+  it('undo of a fill after one filled day was changed restores only untouched filled days', async () => {
+    // Plan starts as: Mon = Chicken Chili (uncooked), Tue = empty.
+    m.cookbookWeekSuggestions.mockResolvedValue({
+      suggestions: [
+        { title: 'Sugar Cookies', path: COOKIES.path, calories: 200, protein_g: 3, carbs_g: 25, fat_g: 10, meal_type: 'Balanced option' },
+        { title: 'Pot Roast', path: ROAST.path, calories: 600, protein_g: 45, carbs_g: 30, fat_g: 25, meal_type: 'Heartier option' },
+      ],
+      all_planned: false,
+    });
+    renderAt();
+    fireEvent.click(await screen.findByTestId('recipe-weekly-suggestions-toggle'));
+    const panel = await screen.findByTestId('recipe-weekly-suggestions');
+    await waitFor(() => expect(panel).toHaveTextContent('Sugar Cookies'));
+
+    // Fill empty days: Tue gets Sugar Cookies (Mon already planned).
+    fireEvent.click(screen.getByTestId('recipe-weekly-fill'));
+    await waitFor(() => expect(m.writeNote).toHaveBeenCalledTimes(1));
+    const fillSave = m.writeNote.mock.calls.at(-1)![0].content as string;
+    expect(fillSave).toContain('Tue \u00b7 Sugar Cookies');
+    const undoFill = undoToastState.calls.at(-1)!.onUndo;
+
+    // Change the filled day (Tue) to something else after the fill.
+    fireEvent.click(screen.getByTestId('recipe-weekly-plan-1'));
+    fireEvent.click(screen.getByTestId('recipe-weekly-plan-day-1-Tue'));
+    await waitFor(() => expect(m.writeNote).toHaveBeenCalledTimes(2));
+    const changedSave = m.writeNote.mock.calls.at(-1)![0].content as string;
+    expect(changedSave).toContain('Tue \u00b7 Pot Roast');
+
+    // Undo the fill: Tue was changed by the user, so it must NOT be reverted.
+    await undoFill();
+    await waitFor(() => expect(m.writeNote).toHaveBeenCalledTimes(3));
+    const undoSave = m.writeNote.mock.calls.at(-1)![0].content as string;
+    expect(undoSave).toContain('Tue \u00b7 Pot Roast');
+    expect(undoSave).not.toContain('Tue \u00b7 Sugar Cookies');
+    // Mon was never touched by the fill (it was already planned) and stays as is.
+    expect(undoSave).toContain('Mon \u00b7 Chicken Chili');
+  });
+
+  it('undo of a cooked dinner restores the dinner with its cooked value', async () => {
+    // Plan starts as: Mon = Chicken Chili, cooked.
+    m.readNote.mockImplementation(async (title: string) =>
+      title === 'Meal plan'
+        ? ({ status: 'SUCCESS', message: '# Meal plan\nCategory: Recipes\n\n#meal-plan\n\n- [x] Mon \u00b7 Chicken Chili\n- [ ] Tue \u00b7\n', service: 'note_read' })
+        : ({ status: 'FAILURE', message: 'not found', service: 'note_read' }),
+    );
+    m.cookbookWeekSuggestions.mockResolvedValue({
+      suggestions: [
+        { title: 'Sugar Cookies', path: COOKIES.path, calories: 200, protein_g: 3, carbs_g: 25, fat_g: 10, meal_type: 'Balanced option' },
+      ],
+      all_planned: false,
+    });
+    renderAt();
+    fireEvent.click(await screen.findByTestId('recipe-weekly-suggestions-toggle'));
+    const panel = await screen.findByTestId('recipe-weekly-suggestions');
+    await waitFor(() => expect(panel).toHaveTextContent('Sugar Cookies'));
+
+    // Replace the cooked Monday dinner.
+    fireEvent.click(screen.getByTestId('recipe-weekly-plan-0'));
+    fireEvent.click(screen.getByTestId('recipe-weekly-plan-day-0-Mon'));
+    await waitFor(() => expect(m.writeNote).toHaveBeenCalled());
+    const firstSave = m.writeNote.mock.calls.at(-1)![0].content as string;
+    expect(firstSave).toContain('Mon \u00b7 Sugar Cookies');
+    const undo = undoToastState.calls.at(-1)!.onUndo;
+
+    // Undo: Chicken Chili comes back and it is still cooked ([x]).
+    await undo();
+    await waitFor(() => expect(m.writeNote).toHaveBeenCalledTimes(2));
+    const undoSave = m.writeNote.mock.calls.at(-1)![0].content as string;
+    expect(undoSave).toMatch(/- \[x\] Mon .*Chicken Chili/);
+    expect(undoSave).not.toContain('Sugar Cookies');
+  });
+
   // ----- Loading, empty, and error state tests -----
 
   it('shows loading state while fetching suggestions', async () => {
-    m.cookbookWeekSuggestions.mockResolvedValueOnce({ suggestions: [], all_planned: false });
-    m.cookbookWeekSuggestions.mockRejectedValueOnce(new Error('Network error'));
+    // Never resolves: keeps the query in loading state.
+    m.cookbookWeekSuggestions.mockReturnValue(new Promise(() => {}) as never);
     renderAt();
     fireEvent.click(await screen.findByTestId('recipe-weekly-suggestions-toggle'));
-    // Should show loading initially then error
     const panel = await screen.findByTestId('recipe-weekly-suggestions');
-    // Wait a bit for the mock to settle
-    await waitFor(() => expect(panel).not.toHaveTextContent('Loading suggestions...'));
-    // After rejection, the panel should either not be in the document or show error
-    // (depending on implementation - here we verify the loading state is handled)
+    expect(await within(panel).findByTestId('recipe-weekly-loading')).toBeInTheDocument();
+    expect(within(panel).queryByTestId('recipe-weekly-empty')).not.toBeInTheDocument();
+    expect(within(panel).queryByTestId('recipe-weekly-error')).not.toBeInTheDocument();
   });
 
   it('shows empty state when no suggestions available', async () => {
-    m.cookbookWeekSuggestions.mockResolvedValueOnce({ suggestions: [], all_planned: false });
+    m.cookbookWeekSuggestions.mockResolvedValue({ suggestions: [], all_planned: false });
     renderAt();
     fireEvent.click(await screen.findByTestId('recipe-weekly-suggestions-toggle'));
     const panel = await screen.findByTestId('recipe-weekly-suggestions');
-    // Wait for panel to be visible
-    await waitFor(() => expect(panel).not.toHaveTextContent('Loading suggestions...'));
-    // When no suggestions, the panel should be empty or have a message
-    // Verify the panel renders without error
-    expect(panel).toBeInTheDocument();
+    const empty = await within(panel).findByTestId('recipe-weekly-empty');
+    expect(empty).toHaveTextContent('No recipe states its nutrition yet.');
+    expect(within(panel).queryByTestId('recipe-weekly-loading')).not.toBeInTheDocument();
+    expect(within(panel).queryByTestId('recipe-weekly-error')).not.toBeInTheDocument();
   });
 
   it('shows error state when suggestions fetch fails', async () => {
-    m.cookbookWeekSuggestions.mockRejectedValueOnce(new Error('Failed to fetch suggestions'));
+    m.cookbookWeekSuggestions.mockRejectedValue(new Error('Failed to fetch suggestions'));
     renderAt();
     fireEvent.click(await screen.findByTestId('recipe-weekly-suggestions-toggle'));
     const panel = await screen.findByTestId('recipe-weekly-suggestions');
-    // Wait for loading to complete and error to be handled
-    await waitFor(() => expect(panel).not.toHaveTextContent('Loading suggestions...'));
-    // Error state should be handled gracefully
-    expect(panel).toBeInTheDocument();
+    const err = await within(panel).findByTestId('recipe-weekly-error');
+    expect(err).toHaveTextContent("Could not load the week's dishes.");
+    expect(within(err).getByRole('button', { name: /try again/i })).toBeInTheDocument();
+    expect(within(panel).queryByTestId('recipe-weekly-loading')).not.toBeInTheDocument();
+    expect(within(panel).queryByTestId('recipe-weekly-empty')).not.toBeInTheDocument();
   });
 });
 
