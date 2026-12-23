@@ -719,10 +719,10 @@ async def week_suggestions(
         if len(window) <= 7:
             picked = window
         else:
-            # Rotate which 7 of the 14 by week_seed, then return closest first
-            start = week_seed % len(window)
-            picked_indices = [(start + i) % len(window) for i in range(7)]
-            picked = [window[i] for i in picked_indices]
+            # Rotate which 7 of the window by week_seed, contiguous slice (no wrap-around).
+            # Never include a dish farther than a skipped one outside the window.
+            start = week_seed % (len(window) - 6)
+            picked = window[start:start + 7]
             picked.sort(key=target_distance)  # Show closest first
     else:
         picked = _pick_from_bands(available, week_seed)
