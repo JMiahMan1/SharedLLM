@@ -190,7 +190,7 @@ export default function BibleMemorize({ page }: { page?: string }) {
         </p>
       )}
 
-      {verses.length > 0 && (
+      {verses.length > 0 ? (
         <section className="glass-panel rounded-2xl p-4 border border-white/10">
           <h2 className="text-sm font-bold text-white mb-2">Your verses</h2>
           <ul className="divide-y divide-white/5">
