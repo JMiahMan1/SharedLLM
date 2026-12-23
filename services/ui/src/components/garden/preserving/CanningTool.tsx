@@ -48,6 +48,11 @@ function methodLabel(method: string): string {
   return method === 'water_bath_canning' ? 'Water-bath canning' : 'Pressure canning';
 }
 
+/** Turn a snake_case food key into friendly words if it is not in our tables. */
+function prettyFood(key: string): string {
+  return key.split('_').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
+}
+
 function copyToClipboard(text: string) {
   navigator.clipboard.writeText(text);
 }
@@ -265,7 +270,9 @@ export function CanningTool({ onBack }: { onBack: () => void }) {
     const result = isRuleOfThumb ? ruleOfThumbResult : altitudeResult;
     if (!result) return null;
 
-    const foodInfo = CANNING_FOODS.find(f => f.key === result.food);
+    const foodInfo = CANNING_FOODS.find(f => f.key === result.food)
+      ?? RULE_OF_THUMB_KINDS.find(k => k.key === result.food);
+    const foodLabel = foodInfo && 'label' in foodInfo ? foodInfo.label : prettyFood(result.food);
 
     return (
       <div className="space-y-4" role="region" aria-live="polite" aria-label="Canning result">
@@ -278,7 +285,7 @@ export function CanningTool({ onBack }: { onBack: () => void }) {
             {result.adjusted_processing_min} minutes
           </div>
           <div className="text-sm text-slate-300 mt-2">
-            {foodInfo?.label || result.food} · {result.jar_size || 'jar size not specified'} · {result.altitude_ft} ft
+            {foodLabel} · {result.jar_size || 'jar size not specified'} · {result.altitude_ft} ft
             {!isRuleOfThumb && altitudeResult?.pressure_psi && <span> · {altitudeResult.pressure_psi} psi ({altitudeResult.gauge_type} gauge)</span>}
           </div>
         </div>
@@ -340,7 +347,7 @@ export function CanningTool({ onBack }: { onBack: () => void }) {
           <button
             type="button"
             onClick={() => copyToClipboard(
-              `${methodLabel(result.method)} ${foodInfo?.label || result.food}, ${result.jar_size || ''}, ${result.altitude_ft} ft: ${result.adjusted_processing_min} min${!isRuleOfThumb && altitudeResult?.acidification_needed ? ` | Acid: ${altitudeResult.acid_amount}` : ''}`
+              `${methodLabel(result.method)} ${foodLabel}, ${result.jar_size || ''}, ${result.altitude_ft} ft: ${result.adjusted_processing_min} min${!isRuleOfThumb && altitudeResult?.acidification_needed ? ` | Acid: ${altitudeResult.acid_amount}` : ''}`
             )}
             className={`${buttonClass} flex-1 min-w-[140px]`}
           >
