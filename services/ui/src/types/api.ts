@@ -6760,6 +6760,85 @@ export interface HerbalBatchUseIn {
   qty_used: number;
 }
 
+/* ---------- Herbal Guide (Herbal Tracker) ---------- */
+
+export interface HerbalCatalog {
+  herbs: Record<string, HerbalCatalogHerb>;
+  preparation_methods: Record<string, HerbalPreparationMethod>;
+  seed_suggestions: HerbalSeedSuggestion[];
+}
+
+export interface HerbalCatalogHerb {
+  key: string;
+  common_name: string;
+  scientific_name: string;
+  plant_part: string;
+  harvest_window: {
+    part: string;
+    peak_start_mmdd: string;
+    peak_end_mmdd: string;
+    description: string;
+  };
+  preparations: HerbalPreparation[];
+}
+
+export interface HerbalPreparation {
+  method: string;
+  label: string;
+  steps: string[];
+  traditional_uses: string;
+  safety: {
+    level: string;
+    notes: string;
+    contraindications: string;
+    source: string;
+  };
+  shelf_life_days: number;
+  storage: string;
+}
+
+export interface HerbalPreparationMethod {
+  label: string;
+  best_for: string;
+  notes: string;
+  safety_note: string;
+}
+
+export interface HerbalSeedSuggestion {
+  key: string;
+  common_name: string;
+  why: string;
+  difficulty: string;
+  sowing_notes: string;
+  container_friendly: boolean;
+  perennial: boolean;
+}
+
+export interface HarvestWindowStatus {
+  herb_key: string;
+  common_name: string;
+  status: 'now' | 'approaching' | 'passed' | 'never';
+  part: string | null;
+  peak_start: string | null;
+  peak_end: string | null;
+  description: string | null;
+  days_to_peak: number | null;
+}
+
+export interface RemedySuggestion {
+  herb_key: string;
+  common_name: string;
+  preparation: string;
+  label: string;
+  steps: string[];
+  traditional_uses: string;
+  safety: Record<string, any>;
+  shelf_life_days: number | null;
+  storage: string;
+  harvest_window: HarvestWindowStatus;
+  source: 'growing' | 'stored' | 'matched';
+}
+
 /* ---------- Photo journal, Plant ID & Plant Doctor (Phase 7) ---------- */
 
 export interface GardenPlantPhoto {

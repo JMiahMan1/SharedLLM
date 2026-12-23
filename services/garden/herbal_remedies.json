@@ -803,6 +803,12 @@
       "best_for": "Alcohol-free tinctures; gentle preparations",
       "notes": "Use 25–50% vegetable glycerin in water. Less extracting power than alcohol but alcohol-free.",
       "safety_note": "Better shelf life with higher glycerin percentage. May ferment if too dilute."
+    },
+    "dried": {
+      "label": "Dried herb (storage)",
+      "best_for": "Leaves, flowers, roots for long-term storage and later use",
+      "notes": "Harvest at peak; dry in a single layer on screens in warm, well-ventilated shade until crisp. Store in airtight jars away from light and heat.",
+      "safety_note": "Ensure herb is completely dry before storing to prevent mould. Check periodically for moisture or off odours."
     }
   }
 }

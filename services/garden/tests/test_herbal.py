@@ -763,3 +763,192 @@ def test_herbal_batches_use_allows_zero_qty_used(client):
     assert resp.json()["qty_used"] == 0
     assert resp.json()["qty_remaining"] == 10
 
+
+# --------------------------------------------------------------------------- "dried" method support
+
+
+def test_herbal_batches_create_with_dried_method(client):
+    """Creating a batch with method='dried' should succeed."""
+    resp = client.post(
+        "/herbal-batches",
+        headers=ADMIN_HEADERS,
+        json={
+            "herb_key": "chamomile",
+            "label": "Dried chamomile flowers",
+            "method": "dried",
+            "qty_initial": 50.0,
+            "qty_remaining": 50.0,
+            "unit": "grams",
+            "storage_location": "Airtight jar, pantry",
+        },
+    )
+    assert resp.status_code == 201, resp.text
+    data = resp.json()
+    assert data["method"] == "dried"
+    assert data["herb_key"] == "chamomile"
+    assert data["label"] == "Dried chamomile flowers"
+    assert data["qty_initial"] == 50.0
+    assert data["unit"] == "grams"
+
+
+def test_herbal_batches_list_includes_dried(client):
+    """Listing batches should include dried batches."""
+    client.post(
+        "/herbal-batches",
+        headers=ADMIN_HEADERS,
+        json={"herb_key": "lavender", "label": "Dried lavender", "method": "dried", "qty_initial": 20, "unit": "grams"},
+    )
+    client.post(
+        "/herbal-batches",
+        headers=ADMIN_HEADERS,
+        json={"herb_key": "peppermint", "label": "Peppermint tea", "method": "tea", "qty_initial": 10, "unit": "cups"},
+    )
+
+    resp = client.get("/herbal-batches", headers=ADMIN_HEADERS)
+    assert resp.status_code == 200
+    data = resp.json()
+    assert len(data) == 2
+    methods = {b["method"] for b in data}
+    assert "dried" in methods
+    assert "tea" in methods
+
+
+def test_herbal_catalog_includes_dried_preparation_method(client):
+    """The catalog endpoint should include 'dried' in preparation_methods."""
+    resp = client.get("/herbal/catalog", headers=ADMIN_HEADERS)
+    assert resp.status_code == 200
+    data = resp.json()
+    assert "preparation_methods" in data
+    assert "dried" in data["preparation_methods"]
+    dried = data["preparation_methods"]["dried"]
+    assert dried["label"] == "Dried herb (storage)"
+    assert "airtight jars" in dried["notes"].lower()
+
+
+# --------------------------------------------------------------------------- PATCH validation for blank required fields
+
+
+def test_herbal_batches_patch_rejects_blank_label(client):
+    """PATCH with blank label should return 400."""
+    create_resp = client.post(
+        "/herbal-batches",
+        headers=ADMIN_HEADERS,
+        json={"herb_key": "chamomile", "label": "Chamomile tea", "method": "tea", "qty_initial": 10, "unit": "cups"},
+    )
+    batch_id = create_resp.json()["id"]
+
+    resp = client.patch(
+        f"/herbal-batches/{batch_id}",
+        headers=ADMIN_HEADERS,
+        json={"label": "   "},
+    )
+    assert resp.status_code == 400
+    assert "Label cannot be blank" in resp.json()["detail"]
+
+
+def test_herbal_batches_patch_rejects_blank_unit(client):
+    """PATCH with blank unit should return 400."""
+    create_resp = client.post(
+        "/herbal-batches",
+        headers=ADMIN_HEADERS,
+        json={"herb_key": "chamomile", "label": "Chamomile tea", "method": "tea", "qty_initial": 10, "unit": "cups"},
+    )
+    batch_id = create_resp.json()["id"]
+
+    resp = client.patch(
+        f"/herbal-batches/{batch_id}",
+        headers=ADMIN_HEADERS,
+        json={"unit": ""},
+    )
+    assert resp.status_code == 400
+    assert "Unit cannot be blank" in resp.json()["detail"]
+
+
+def test_herbal_batches_patch_rejects_blank_batch_date(client):
+    """PATCH with blank batch_date should return 400."""
+    create_resp = client.post(
+        "/herbal-batches",
+        headers=ADMIN_HEADERS,
+        json={"herb_key": "chamomile", "label": "Chamomile tea", "method": "tea", "qty_initial": 10, "unit": "cups", "batch_date": "2026-01-15"},
+    )
+    batch_id = create_resp.json()["id"]
+
+    resp = client.patch(
+        f"/herbal-batches/{batch_id}",
+        headers=ADMIN_HEADERS,
+        json={"batch_date": "   "},
+    )
+    assert resp.status_code == 400
+    assert "Batch date cannot be blank" in resp.json()["detail"]
+
+
+def test_herbal_batches_patch_rejects_blank_herb_key(client):
+    """PATCH with blank herb_key should return 400."""
+    create_resp = client.post(
+        "/herbal-batches",
+        headers=ADMIN_HEADERS,
+        json={"herb_key": "chamomile", "label": "Chamomile tea", "method": "tea", "qty_initial": 10, "unit": "cups"},
+    )
+    batch_id = create_resp.json()["id"]
+
+    resp = client.patch(
+        f"/herbal-batches/{batch_id}",
+        headers=ADMIN_HEADERS,
+        json={"herb_key": ""},
+    )
+    assert resp.status_code == 400
+    assert "Herb key cannot be blank" in resp.json()["detail"]
+
+
+def test_herbal_batches_patch_allows_clearing_nullable_fields(client):
+    """PATCH should allow clearing nullable fields (storage_location, use_by_date, notes)."""
+    create_resp = client.post(
+        "/herbal-batches",
+        headers=ADMIN_HEADERS,
+        json={
+            "herb_key": "chamomile",
+            "label": "Chamomile tea",
+            "method": "tea",
+            "qty_initial": 10,
+            "unit": "cups",
+            "storage_location": "Pantry",
+            "use_by_date": "2026-06-15",
+            "notes": "First batch",
+        },
+    )
+    batch_id = create_resp.json()["id"]
+
+    # Clear nullable fields
+    resp = client.patch(
+        f"/herbal-batches/{batch_id}",
+        headers=ADMIN_HEADERS,
+        json={"storage_location": "", "use_by_date": "", "notes": ""},
+    )
+    assert resp.status_code == 200, resp.text
+    data = resp.json()
+    assert data["storage_location"] is None
+    assert data["use_by_date"] is None
+    assert data["notes"] is None
+
+
+def test_herbal_batches_patch_valid_updates_still_work(client):
+    """Valid PATCH updates should still work normally."""
+    create_resp = client.post(
+        "/herbal-batches",
+        headers=ADMIN_HEADERS,
+        json={"herb_key": "chamomile", "label": "Chamomile tea", "method": "tea", "qty_initial": 10, "unit": "cups"},
+    )
+    batch_id = create_resp.json()["id"]
+
+    resp = client.patch(
+        f"/herbal-batches/{batch_id}",
+        headers=ADMIN_HEADERS,
+        json={"label": "Chamomile tea batch #1", "storage_location": "Pantry shelf A", "qty_remaining": 8},
+    )
+    assert resp.status_code == 200, resp.text
+    data = resp.json()
+    assert data["label"] == "Chamomile tea batch #1"
+    assert data["storage_location"] == "Pantry shelf A"
+    assert data["qty_remaining"] == 8
+    assert data["qty_initial"] == 10  # unchanged
+
