@@ -183,7 +183,7 @@ async function overlappingControls(scope: Locator, where: string): Promise<strin
   }, where);
 }
 
-async function openGarden(page: Page, path = '/garden', opts?: { emptyHerbalShelf?: boolean }): Promise<Run> {
+export async function openGarden(page: Page, path = '/garden', opts?: { emptyHerbalShelf?: boolean }): Promise<Run> {
   await quietHotReload(page);
   const home = await mockHome(page, 'admin');
   await page.route('**/api/garden/**', (route) => {
