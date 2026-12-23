@@ -34,6 +34,7 @@ vi.mock('../../services/api', () => ({
     getPrivateGallery: (...a: unknown[]) => getPrivateGallery(...a),
     getPrivateBlob: (...a: unknown[]) => getPrivatePicture(...a),
     markPrivateReactionsSeen: (...a: unknown[]) => markPrivateReactionsSeen(...a),
+    markPrivateChatRead: async () => undefined,
     getPrivateChatMarks: (...a: unknown[]) => getPrivateChatMarks(...a),
     flagPrivateChatExpectsReply: (...a: unknown[]) => flagPrivateChatExpectsReply(...a),
     getPrivateLinkPreview: (...a: unknown[]) => getPrivateLinkPreview(...a),
