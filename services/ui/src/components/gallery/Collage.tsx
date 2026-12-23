@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import type { CollageLayout, COLLAGE_LAYOUTS, isValidCollageCount } from './CollageModel';
+import type { COLLAGE_LAYOUTS, isValidCollageCount } from './CollageModel';
 import type { GalleryItem } from '../chat/privateGalleryModel';
 
 /** Props for the Collage component. */
@@ -51,7 +51,7 @@ export function Collage({ pictures, onSave, onCancel }: CollageProps) {
     const totalHeight = viewportHeight + margin * (targetLayout[1] - 1);
 
     onSave('collage-placeholder', 'image/jpeg', totalWidth, totalHeight);
-  }, [selectedIds, layout, onSave]);
+  }, [selectedIds, layout, onSave, pictures]);
 
   const handleCancel = useCallback(() => {
     onCancel();
