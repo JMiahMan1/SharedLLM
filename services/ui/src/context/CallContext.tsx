@@ -1,3 +1,4 @@
+import { GO_SOLID, STOP_SOLID } from '../lib/signalColours';
 import {
   createContext,
   useCallback,
@@ -1380,12 +1381,6 @@ function CallVideo({ stream, muted = false, className }: { stream: MediaStream; 
  * drift into half-copied copies of the same button; `extraClass` carries the
  * one layout difference (top margin inside the avatar column).
  */
-/** Red ends a call and green answers it in every theme. Written as plain values on purpose:
-    the site themes repaint the named colours (rose, emerald) in their own accent, which made
-    Hang up look like the camera button and Accept like Decline. */
-const END_COLOUR = 'bg-[#e11d48] hover:bg-[#be123c]';
-const ANSWER_COLOUR = 'bg-[#059669] hover:bg-[#047857]';
-
 /** Where the Reconnecting banner starts: under the header, also below a notch. */
 const BANNER_TOP = 'max(5.5rem, calc(var(--safe-top) + 4.5rem))';
 
@@ -2424,7 +2419,7 @@ function CallOverlay({
                   onClick={onHangup}
                   aria-label="Hang up"
                   data-testid="call-hangup"
-                  className={`flex h-12 min-h-11 w-14 min-w-11 items-center justify-center rounded-full ${END_COLOUR} text-white`}
+                  className={`flex h-12 min-h-11 w-14 min-w-11 items-center justify-center rounded-full ${STOP_SOLID}`}
                 >
                   <PhoneOff size={20} />
                 </button>
@@ -2475,7 +2470,7 @@ function IncomingCall({ call, onAnswer, onDecline }: { call: ActiveCall; onAnswe
       </div>
       <div className="flex w-full max-w-xs items-start justify-around gap-2 sm:mt-6">
         <button type="button" onClick={onDecline} aria-label="Decline" className="flex flex-col items-center gap-2 text-xs font-semibold text-slate-300">
-          <span className={`${round} ${END_COLOUR}`}><PhoneOff size={26} /></span>
+          <span className={`${round} ${STOP_SOLID}`}><PhoneOff size={26} /></span>
           Decline
         </button>
         {video && (
@@ -2487,7 +2482,7 @@ function IncomingCall({ call, onAnswer, onDecline }: { call: ActiveCall; onAnswe
         )}
         <button type="button" onClick={() => onAnswer(video)} aria-label={video ? 'Answer with video' : 'Answer'}
           className="flex flex-col items-center gap-2 text-xs font-semibold text-slate-300" data-testid="incoming-call-answer">
-          <span className={`${round} animate-bounce ${ANSWER_COLOUR}`}>
+          <span className={`${round} animate-bounce ${GO_SOLID}`}>
             {video ? <Video size={26} /> : <Phone size={26} />}
           </span>
           Answer

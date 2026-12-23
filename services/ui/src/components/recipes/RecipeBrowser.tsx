@@ -205,7 +205,7 @@ export default function RecipeBrowser({
           value={sort}
           onChange={(event) => setSort(event.target.value as RecipeSort)}
           aria-label="Sort recipes"
-          className="glass-input min-h-11 w-32 shrink-0 px-2 text-base sm:w-48 sm:px-3 sm:text-sm"
+          className="glass-input min-h-11 w-full sm:w-48 px-2 text-base sm:px-3 sm:text-sm"
         >
           {SORTS.map(([key, label]) => (
             <option key={key} value={key}>

@@ -52,16 +52,18 @@ The server decides; the page only hides what the server already refuses.
 Desktop: the member strip on top, a left rail of sections, a two-column card
 grid (Overview flows its cards in two columns so short ones leave no gaps).
 Phone: the member strip scrolls sideways with the children first and the one
-shown kept in view; a compact header (state dot, one box for now and where,
-the four quick actions on one row, lock and bonus choices with Cancel and a
-confirming toast); sections are a sticky, sideways-scrolling tab bar flush
-under the app header, with short words ("Calls", "Apps", "Faith"; the full
-name is the tab's label), the chosen tab kept in view and a fade where more
-tabs hide; one column. Overview puts what needs a parent first: today,
-requests, concerns, then the week. Every on/off setting (school days, apps,
-install approvals, the web filter and its categories) is a switch; the
-weekly schedule shows Unsaved, Save and Discard. Every chart has a text summary and
-a loading, empty and error state; nothing is invented when data is missing.
+shown kept in view; a compact header (picture, name, where they are and
+battery, with a clear state) and the four quick actions on one row, with lock
+and bonus choices and a confirming message; sections are a sticky,
+sideways-scrolling tab bar with short words ("Calls", "Apps", "Faith"; the
+full name is the tab's label), the chosen tab kept in view and a fade where
+more tabs hide, and the content starts below it so it is not covered while
+scrolling. One column on a phone. Overview puts what needs a parent first:
+today, requests, concerns, then the week. Every on/off setting (school days,
+apps, install approvals, the web filter and its categories) is a switch; the
+weekly schedule shows Unsaved, Save and Discard. Every chart has a text
+summary and a loading, empty and error state; nothing is invented when data is
+missing.
 
 1. **Member strip (at a glance):** avatar, name, a status dot (in use,
    locked, paused, bedtime, offline) and today's screen time against the

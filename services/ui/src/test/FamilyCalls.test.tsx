@@ -68,7 +68,11 @@ describe('family calls', () => {
     await user.click(await screen.findByRole('tab', { name: 'Calls' }));
 
     expect(await screen.findByText('Mom in the call')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Join the Family call' })).toHaveTextContent('Join');
+    // The call row now has an icon button (accessible name) and a visible "Join" button.
+    // Find the visible Join button by its text content.
+    expect(screen.getByRole('button', { name: /^Join$/ })).toBeInTheDocument();
+    // The icon button also has the accessible name for screen readers.
+    expect(screen.getByRole('button', { name: 'Join the Family call' })).toBeInTheDocument();
   });
 
   it("answers the call from the phone notice's Answer link", async () => {

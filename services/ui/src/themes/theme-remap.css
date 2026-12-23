@@ -518,6 +518,7 @@
 [data-site-theme-active] .text-purple-200 { color: var(--site-accent-text) !important; }
 [data-site-theme-active] .text-purple-200\/70 { color: color-mix(in srgb, var(--site-accent-text) 70%, transparent) !important; }
 [data-site-theme-active] .text-purple-300 { color: var(--site-accent-text) !important; }
+[data-site-theme-active] .text-purple-300\/80 { color: color-mix(in srgb, var(--site-accent-text) 80%, transparent) !important; }
 [data-site-theme-active] .text-purple-300\/90 { color: color-mix(in srgb, var(--site-accent-text) 90%, transparent) !important; }
 [data-site-theme-active] .text-purple-400 { color: var(--site-accent-text) !important; }
 [data-site-theme-active] .text-purple-600 { color: var(--site-accent) !important; }
