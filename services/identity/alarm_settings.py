@@ -163,8 +163,11 @@ def build_router(
 ) -> APIRouter:
     router = APIRouter()
 
-    def _subject(session: Session, username: str) -> User:
+    def _subject(session: Session, username: str, caller: User) -> User:
+        """The member in the address; ``me`` is the caller, as on the other member routes."""
         name = (username or "").strip().lower()
+        if name == "me":
+            name = caller.username
         user = session.exec(select(User).where(User.username == name)).first()
         if user is None:
             raise HTTPException(status_code=404, detail="No such member")
@@ -195,7 +198,7 @@ def build_router(
         caller: User = Depends(require_api_key),
     ):
         """A member's alarm settings: their own, or a minor's for that minor's parents."""
-        subject = _subject(session, username)
+        subject = _subject(session, username, caller)
         if not (caller.username == subject.username or (is_minor(subject) and may_manage(caller, subject))):
             raise HTTPException(status_code=403, detail="Only this member or their parents can see this")
         return view(session, subject, caller, may_manage)
@@ -208,7 +211,7 @@ def build_router(
         caller: User = Depends(require_api_key),
     ):
         """A grown member sets their own; a minor's parents set theirs."""
-        subject = _subject(session, username)
+        subject = _subject(session, username, caller)
         changes = clean(body)
         if is_minor(subject):
             if caller.username == subject.username or not may_manage(caller, subject):

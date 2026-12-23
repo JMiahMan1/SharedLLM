@@ -516,8 +516,8 @@ describe('Garden Plants tab', () => {
   it('opens add plant modal', async () => {
     render(<Garden />, { wrapper });
     fireEvent.click(screen.getByText('Plants'));
-    await screen.findByText('Add Plant');
-    fireEvent.click(screen.getByText('Add Plant'));
+    await screen.findByRole('button', { name: /add plant/i });
+    fireEvent.click(screen.getByRole('button', { name: /add plant/i }));
     await screen.findByText('Cancel');
   });
 });
@@ -719,9 +719,9 @@ describe('Garden Digest Settings button (parent+ only)', () => {
     // user?.is_admin is undefined in test auth, family_role undefined -> isParent false.
     // But we set daily_digest_time so we need to verify the button appears for parent.
     fireEvent.click(screen.getByText('Plants'));
-    await screen.findByText('Add Plant');
+    await screen.findByRole('button', { name: /add plant/i });
     // Digest Settings button should be present for parent users
-    expect(screen.queryByText('Digest Settings')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /digest settings/i })).toBeInTheDocument();
   });
 });
 
@@ -889,7 +889,7 @@ describe('Garden AddPlantModal lookup', () => {
 
   it('shows "Ask Jarvis to look up" when search returns no results', async () => {
     render(<Garden />, { wrapper });
-    fireEvent.click(screen.getByText('Add Plant'));
+    fireEvent.click(screen.getByRole('button', { name: /add plant/i }));
     const searchInput = screen.getByPlaceholderText('e.g. Monstera, Basil, Snake Plant');
     fireEvent.change(searchInput, { target: { value: 'Rare Plant X' } });
     await screen.findByText('Ask Jarvis to look up "Rare Plant X"');
@@ -897,7 +897,7 @@ describe('Garden AddPlantModal lookup', () => {
 
   it('shows review draft and Save & Select Species button after lookup', async () => {
     render(<Garden />, { wrapper });
-    fireEvent.click(screen.getByText('Add Plant'));
+    fireEvent.click(screen.getByRole('button', { name: /add plant/i }));
     const searchInput = screen.getByPlaceholderText('e.g. Monstera, Basil, Snake Plant');
     fireEvent.change(searchInput, { target: { value: 'Rare Plant X' } });
     await screen.findByText('Ask Jarvis to look up "Rare Plant X"');
@@ -1016,7 +1016,8 @@ describe('Garden Planner tab (Phase 5)', () => {
 
   const openPlanner = async () => {
     render(<Garden />, { wrapper });
-    fireEvent.click(screen.getByText('Planner'));
+    // The section switcher is a tab row now; the planning tab is the short word "Plan".
+    fireEvent.click(screen.getByRole('tab', { name: 'Plan' }));
     await screen.findByText('Household Climate');
   };
 
@@ -1166,7 +1167,7 @@ describe('Garden rooms come from Home Hub', () => {
   async function openRoomPicker() {
     render(<Garden />, { wrapper });
     fireEvent.click(screen.getByText('Plants'));
-    fireEvent.click(await screen.findByText('Add Plant'));
+    fireEvent.click(await screen.findByRole('button', { name: /add plant/i }));
     fireEvent.click(await screen.findByText('Monstera'));
     return screen.getByLabelText('Room');
   }
@@ -1238,7 +1239,7 @@ describe('Adding a plant for another adult', () => {
   it('lets a parent give the new plant to an adult, who then cares for it', async () => {
     render(<Garden />, { wrapper });
     fireEvent.click(screen.getByText('Plants'));
-    fireEvent.click(await screen.findByText('Add Plant'));
+    fireEvent.click(await screen.findByRole('button', { name: /add plant/i }));
     fireEvent.click(await screen.findByText('Monstera'));
 
     const caregiver = await screen.findByLabelText('Caregiver');
@@ -1431,7 +1432,7 @@ describe('Garden Pantry tab (Phase 6)', () => {
   const openPantry = async () => {
     const wrapper = createWrapper();
     render(<Garden />, { wrapper });
-    fireEvent.click(screen.getByRole('button', { name: 'Pantry' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Pantry' }));
     await screen.findByRole('heading', { name: 'Coming Ready Soon' });
   };
 
@@ -1565,7 +1566,7 @@ describe('Garden photos, snap-to-add and the Plant Doctor (Phase 7)', () => {
 
     render(<Garden />, { wrapper: createWrapper() });
     fireEvent.click(screen.getByText('Plants'));
-    fireEvent.click(await screen.findByText('Add Plant'));
+    fireEvent.click(await screen.findByRole('button', { name: /add plant/i }));
 
     fireEvent.change(document.getElementById('garden-identify-photo') as HTMLInputElement, {
       target: { files: [leaf()] },
@@ -1596,7 +1597,7 @@ describe('Garden photos, snap-to-add and the Plant Doctor (Phase 7)', () => {
 
     render(<Garden />, { wrapper: createWrapper() });
     fireEvent.click(screen.getByText('Plants'));
-    fireEvent.click(await screen.findByText('Add Plant'));
+    fireEvent.click(await screen.findByRole('button', { name: /add plant/i }));
     fireEvent.change(document.getElementById('garden-identify-photo') as HTMLInputElement, {
       target: { files: [leaf()] },
     });
