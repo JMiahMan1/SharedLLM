@@ -16,7 +16,13 @@ from fastapi import FastAPI, Header, HTTPException, Request, WebSocket
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
-from services.common.logging_utils import redact_secrets, secret_env_values
+from services.common.logging_utils import secret_env_values
+from services.common.sanitizer import (
+    sanitize_key as _central_key_is_secret,
+)
+from services.common.sanitizer import (
+    sanitize_text as _central_sanitize_text,
+)
 from services.common.secrets import secret_matches
 from services.config import (
     IDENTITY_SVC_URL,
@@ -177,10 +183,8 @@ KNOWN_SECRETS = secret_env_values()
 def _sanitize_scalar(value: Any) -> Any:
     if not isinstance(value, str):
         return value
-    sanitized = value
-    for pattern in SECRET_PATTERNS:
-        sanitized = pattern.sub("[REDACTED]", sanitized)
-    sanitized = redact_secrets(sanitized, KNOWN_SECRETS)
+    # ADR 004: central sanitizer + process-known secrets, then truncate.
+    sanitized = _central_sanitize_text(value, known=KNOWN_SECRETS)
     if len(sanitized) > MAX_LOG_FIELD_LENGTH:
         return sanitized[:MAX_LOG_FIELD_LENGTH] + "...[TRUNCATED]"
     return sanitized
@@ -190,7 +194,8 @@ def sanitize_log_payload(value: Any, parent_key: str | None = None) -> Any:
         sanitized = {}
         for key, inner_value in value.items():
             key_lower = str(key).lower()
-            if key_lower in SECRET_FIELD_NAMES:
+            # ADR 004: central key policy (superset) + legacy explicit list.
+            if key_lower in SECRET_FIELD_NAMES or _central_key_is_secret(key_lower, None) == "[REDACTED]":
                 sanitized[key] = "[REDACTED]"
             else:
                 sanitized[key] = sanitize_log_payload(inner_value, parent_key=key_lower)

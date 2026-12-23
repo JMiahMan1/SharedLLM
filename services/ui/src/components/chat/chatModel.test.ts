@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   asksJarvis,
   dayLabel,
+  drawGameRunning,
   gameRunning,
   isAssistant,
   isFromJarvis,
@@ -146,6 +147,10 @@ describe('chat model', () => {
     expect(gameRunning([msg(2, 'ok'), msg(1, '🧠 Trivia - question 1 of 10\nWhat?')])).toBe(true);
     expect(gameRunning([msg(3, '✅ Kiddo got it!\n\n🏆 Game over! Kiddo 3 ⭐' + card), msg(1, '🧠 Trivia - question 10 of 10')])).toBe(false);
     expect(gameRunning([msg(2, 'Not a pair' + card)])).toBe(true);
+    expect(gameRunning([msg(1, '🎨 Draw & Guess - round 1 of 6\nMia is drawing. Paper and pencil, go!\nWord: ________ (8 letters)')])).toBe(true);
+    expect(drawGameRunning([msg(1, '🎨 Draw & Guess - round 1 of 6\nMia is drawing.')])).toBe(true);
+    expect(drawGameRunning([msg(2, '🏆 Game over!'), msg(1, '🎨 Draw & Guess - round 1 of 6')])).toBe(false);
+    expect(drawGameRunning([msg(1, '🧠 Trivia - question 1 of 10')])).toBe(false);
     expect(gameRunning([msg(1, 'hello'), msg(2, 'dinner at six')])).toBe(false);
     // Stopped by a player (the Stop game button, or "stop the game" typed): the bar goes.
     const stopped = '🛑 Game over. alex stopped it. Final board: Kiddo 1 ⭐\n\n```jarvis-envelope\n{"kind":"game","title":"Game over"}\n```jarvis-envelope';

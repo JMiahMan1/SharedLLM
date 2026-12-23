@@ -63,6 +63,15 @@ from services.common.central_log import install_central_logging  # noqa: E402
 
 install_central_logging("workspace_runtime")
 
+# ADR 004: structured request tracing context.
+try:
+    from services.common.logging_config import install_json_formatter, install_request_context
+    install_request_context("workspace_runtime")
+    if os.getenv("LOG_FORMAT", "json").lower() == "json":
+        install_json_formatter("workspace_runtime")
+except Exception:
+    pass
+
 WORKSPACE_SYNC_LOCKS: dict[str, threading.RLock] = {}
 WORKSPACE_LOCKS_MUTEX = threading.Lock()
 
@@ -256,15 +265,71 @@ app = FastAPI(title="SharedLLM Workspace Runtime")
 # before the response is serialized, so this is purely an output boundary.
 # Implemented as a raw ASGI middleware (not BaseHTTPMiddleware) to avoid the
 # known body-streaming quirks that prevent rewriting the response body.
+#
+# ADR 004: central sanitizer handles secret-key redaction; we also strip
+# identity/webhook fields that must never leave this service regardless of key
+# name heuristics.
+from services.common.sanitizer import sanitize_dict as _sanitize_dict  # noqa: E402
+
 _STRIP_RESPONSE_KEYS = {"resolved_identity", "webhook_token", "webhook_token_enc"}
 
 
-def _redact_secrets(obj: Any) -> Any:
+def _strip_response_keys(obj: Any) -> Any:
     if isinstance(obj, dict):
-        return {k: _redact_secrets(v) for k, v in obj.items() if k not in _STRIP_RESPONSE_KEYS}
+        return {k: _strip_response_keys(v) for k, v in obj.items() if k not in _STRIP_RESPONSE_KEYS}
     if isinstance(obj, list):
-        return [_redact_secrets(v) for v in obj]
+        return [_strip_response_keys(v) for v in obj]
     return obj
+
+
+def _redact_secrets(obj: Any) -> Any:
+    """Strip response-only secrets/identities, then apply central redaction (ADR 004)."""
+    return _sanitize_dict(_strip_response_keys(obj))
+
+
+class _RequestTracingMiddleware:
+    """ADR 004: bind inbound X-Request-ID to logging context."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope.get("type") != "http":
+            await self.app(scope, receive, send)
+            return
+        from services.common.logging_config import (
+            current_action,
+            current_job_id,
+            current_request_id,
+            current_user,
+            normalize_request_id,
+            normalize_trace_field,
+        )
+
+        headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope.get("headers", [])}
+        rid = normalize_request_id(headers.get("x-request-id"))
+        tokens = {
+            "rid": current_request_id.set(rid),
+            "job": current_job_id.set(normalize_trace_field(headers.get("x-job-id"))),
+            "user": current_user.set(None),
+            "action": current_action.set(None),
+        }
+
+        async def send_wrapper(message):
+            if message.get("type") == "http.response.start":
+                hdrs = list(message.get("headers") or [])
+                if not any(k.lower() == b"x-request-id" for k, _ in hdrs):
+                    hdrs.append((b"x-request-id", rid.encode("latin-1")))
+                message = {**message, "headers": hdrs}
+            await send(message)
+
+        try:
+            await self.app(scope, receive, send_wrapper)
+        finally:
+            current_request_id.reset(tokens["rid"])
+            current_job_id.reset(tokens["job"])
+            current_user.reset(tokens["user"])
+            current_action.reset(tokens["action"])
 
 
 class _RedactSecretsMiddleware:
@@ -910,6 +975,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="Jarvis Workspace Runtime", version="1.0.0", lifespan=lifespan)
 
 app.add_middleware(_RedactSecretsMiddleware)
+app.add_middleware(_RequestTracingMiddleware)
 app.include_router(info_router)
 
 

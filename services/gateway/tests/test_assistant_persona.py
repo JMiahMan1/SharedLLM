@@ -14,10 +14,12 @@ import pytest
 from services.gateway import orchestrator
 
 PERSONA = "# Jarvis: Who You Are\nA cheerful dad-like character."
+CHILD_PERSONA = "# Noah's Ark: Who You Are\nA gentle animal-loving character."
+TEEN_PERSONA = "# David's Slingshot: Who You Are\nA brave young hero character."
 
 
-def _creds():
-    return orchestrator.ResolvedCredentials(user="tester")
+def _creds(role: str = "adult", is_minor: bool = False, persona: str | None = None):
+    return orchestrator.ResolvedCredentials(user="tester", family_role=role, is_minor=is_minor, persona=persona)
 
 
 @pytest.fixture
@@ -30,7 +32,12 @@ def captured(monkeypatch):
         users.append(payload["messages"][-1]["content"])
         return {"message": {"content": "Blue, like the sky."}}
 
-    prompts = {"single_turn_tool_guide": "## Available Tools\n", "assistant_persona": PERSONA}
+    prompts = {
+        "single_turn_tool_guide": "## Available Tools\n",
+        "assistant_persona": PERSONA,
+        "persona_noahs-ark": CHILD_PERSONA,
+        "persona_davids-slingshot": TEEN_PERSONA,
+    }
 
     def _load(name):
         if name not in prompts:
@@ -44,10 +51,10 @@ def captured(monkeypatch):
     return systems, prompts, users
 
 
-async def _ask(question: str, persona: bool, model: str = "test-model") -> str:
+async def _ask(question: str, persona: bool, model: str = "test-model", creds=None) -> str:
     return await orchestrator._single_turn_inference(
         query=question, model=model, system_prompt="You are the voice assistant.",
-        rag_context="", history=[], creds=_creds(), persona=persona,
+        rag_context="", history=[], creds=creds or _creds(), persona=persona,
     )
 
 
@@ -87,3 +94,34 @@ async def test_active_model_is_in_user_context_not_system_message(captured):
     await _ask("What model are you running?", persona=True, model="ternary-bonsai-2.5-27b:pq2_0-mtp")
     assert "Active LLM Model: ternary-bonsai-2.5-27b:pq2_0-mtp" in users[0]
     assert "ternary-bonsai-2.5-27b:pq2_0-mtp" not in systems[0]
+
+
+async def test_minor_without_parent_set_persona_gets_household_default(captured):
+    """Minors without a parent-set persona use the household default (never auto-assigned)."""
+    systems, _, _ = captured
+    await _ask("Hello", persona=True, creds=_creds(role="child", is_minor=True))
+    assert systems[0].rstrip().endswith(PERSONA)
+    await _ask("Hello", persona=True, creds=_creds(role="teen", is_minor=True))
+    assert systems[1].rstrip().endswith(PERSONA)
+
+
+async def test_adult_without_persona_gets_household_default(captured):
+    """An adult with no persona set gets the household default persona."""
+    systems, _, _ = captured
+    await _ask("Hello", persona=True, creds=_creds(role="adult_child", is_minor=False))
+    assert systems[0].rstrip().endswith(PERSONA)
+
+
+async def test_unknown_explicit_persona_falls_back_to_household_default(captured):
+    """An explicit persona whose prompt file is missing falls back to the household default."""
+    systems, _, _ = captured
+    await _ask("Hello", persona=True, creds=_creds(role="child", is_minor=True, persona="jonahs-whale"))
+    assert systems[0].rstrip().endswith(PERSONA)
+
+
+async def test_parent_set_explicit_persona_is_loaded(captured):
+    """An explicit parent-selected persona is loaded for the user."""
+    systems, prompts, _ = captured
+    prompts["persona_jonahs-whale"] = "# Jonah's Whale: Who You Are\nA big fish character."
+    await _ask("Hello", persona=True, creds=_creds(role="child", is_minor=True, persona="jonahs-whale"))
+    assert "Jonah's Whale" in systems[0]

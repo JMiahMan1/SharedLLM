@@ -922,6 +922,77 @@ export class CallSession {
     }
   }
 
+  /**
+   * Unified Plan (`setRemoteDescription(offer)`) never matches an incoming remote m-line
+   * to a transceiver created by `addTransceiver()` (used for held tracks on unverified
+   * private calls): Chromium leaves our `addTransceiver()` unassociated (`mid === null`)
+   * and creates a new `recvonly` transceiver for the remote m-line. Rebind held (or
+   * unassociated local) tracks onto the matched remote transceiver as `sendrecv` BEFORE
+   * creating the SDP answer so the answering side sends audio immediately once verified.
+   */
+  private async reconcileIncomingTransceivers(peer: PeerConnection): Promise<void> {
+    const transceivers = typeof peer.pc.getTransceivers === 'function' ? peer.pc.getTransceivers() : [];
+    if (transceivers.length === 0) return;
+
+    for (const [heldSender, track] of [...peer.held.entries()]) {
+      const heldTx = transceivers.find((t) => t.sender === heldSender);
+      if (heldTx && heldTx.mid !== null) {
+        if (heldTx.direction === 'recvonly' || heldTx.direction === 'inactive') {
+          heldTx.direction = 'sendrecv';
+        }
+        continue;
+      }
+      const remoteTx = transceivers.find(
+        (t) => t !== heldTx
+          && t.mid !== null
+          && !peer.held.has(t.sender)
+          && t.sender.track === null
+          && t.receiver?.track?.kind === track.kind,
+      );
+      if (!remoteTx) continue;
+      peer.held.delete(heldSender);
+      try {
+        heldTx?.stop?.();
+      } catch {
+        // Already stopped or unsupported in mock.
+      }
+      remoteTx.direction = 'sendrecv';
+      peer.held.set(remoteTx.sender, track);
+    }
+
+    if (peer.verifier && !peer.verifier.verified) return;
+    for (const track of this.localStream?.getTracks() ?? []) {
+      const localTx = transceivers.find((t) => t.sender.track === track);
+      if (localTx && localTx.mid !== null) {
+        if (localTx.direction === 'recvonly' || localTx.direction === 'inactive') {
+          localTx.direction = 'sendrecv';
+        }
+        continue;
+      }
+      const remoteTx = transceivers.find(
+        (t) => t !== localTx
+          && t.mid !== null
+          && t.sender.track === null
+          && t.receiver?.track?.kind === track.kind,
+      );
+      if (!remoteTx) continue;
+      if (localTx) {
+        try {
+          peer.pc.removeTrack(localTx.sender);
+        } catch {
+          // Already removed.
+        }
+        try {
+          localTx.stop?.();
+        } catch {
+          // Already stopped.
+        }
+      }
+      remoteTx.direction = 'sendrecv';
+      await remoteTx.sender.replaceTrack(track);
+    }
+  }
+
   /** A verified peer: send it the held tracks and show what it sends. */
   private async release(peer: PeerConnection): Promise<void> {
     if (peer.verifyTimer !== null) {
@@ -930,9 +1001,26 @@ export class CallSession {
     }
     const held = [...peer.held];
     peer.held.clear();
+    const transceivers = typeof peer.pc.getTransceivers === 'function' ? peer.pc.getTransceivers() : [];
+    let needsNegotiation = false;
     for (const [sender, track] of held) {
       if (this.closed) return;
+      const tx = transceivers.find((t) => t.sender === sender);
+      if (tx && (tx.direction === 'recvonly' || tx.direction === 'inactive')) {
+        tx.direction = 'sendrecv';
+        needsNegotiation = true;
+      }
       await sender.replaceTrack(track);
+      if (
+        tx
+        && (tx.mid === null
+          || (tx.currentDirection && tx.currentDirection !== 'sendrecv' && tx.currentDirection !== 'sendonly'))
+      ) {
+        needsNegotiation = true;
+      }
+    }
+    if (needsNegotiation && !this.closed && peer.pc.signalingState === 'stable') {
+      void this.negotiate(peer);
     }
     this.emitPeers();
   }
@@ -1062,6 +1150,7 @@ export class CallSession {
         await peer.pc.setLocalDescription({ type: 'rollback' });
       }
       await peer.pc.setRemoteDescription(description);
+      await this.reconcileIncomingTransceivers(peer);
       await this.flushIce(peer);
       await peer.pc.setLocalDescription();
       if (peer.pc.localDescription) {

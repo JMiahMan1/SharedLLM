@@ -8,17 +8,14 @@ what people actually logged are offered:
 * ``sleep_nights`` -- nights the logged sleep reached the member's sleep need;
 * ``cook_nights`` -- days a dinner was logged from a family recipe;
 * ``step_days`` -- days the member's steps reached their own daily step goal.
+* ``veg_servings`` -- days at least one vegetable serving was logged (from
+  USDA-seeded foods that carry the "Vegetables and Vegetable Products" category).
 
 Steps live in geo, not in the health store, so ``step_days`` is in
 ``GEO_KINDS``: the health service lists the members and the gateway reads each
 member's daily steps and step goal from geo (the same read the active-minutes
 week uses) and scores them with these same rules. A day geo has no steps for
 is missing, not zero.
-
-Veg servings are not a kind: a logged food keeps no link to a food category
-(a USDA seed food is saved by name and nutrients only, and OpenFoodFacts,
-recipes and hand-typed entries have no category at all), so a veg count would
-have to guess from food names.
 
 A day with nothing logged is simply not counted -- never estimated -- and no
 kind is about calories or weight, so the same challenge is fine for a child.
@@ -62,6 +59,11 @@ KINDS: dict[str, dict[str, str]] = {
         "unit": "days",
         "detail": "Days your steps reach your daily step goal.",
     },
+    "veg_servings": {
+        "title": "Veg serving days",
+        "unit": "days",
+        "detail": "Days at least one vegetable serving was logged.",
+    },
 }
 
 # Kinds measured from another service (geo owns steps); the gateway fills them in.
@@ -72,6 +74,18 @@ STORE_KINDS: dict[str, dict[str, str]] = {kind: meta for kind, meta in KINDS.ite
 
 def week_days(start: date) -> list[str]:
     return [(start + timedelta(days=offset)).isoformat() for offset in range(7)]
+
+
+# USDA category that identifies vegetable foods.
+VEG_CATEGORY = "Vegetables and Vegetable Products"
+
+
+def is_veg_category(category: str | None) -> bool:
+    """True for USDA SR/Foundation and FNDDS WWEIA vegetable categories."""
+    if not category:
+        return False
+    low = category.strip().lower()
+    return low == VEG_CATEGORY.lower() or "vegetable" in low
 
 
 def day_counts(
@@ -85,8 +99,9 @@ def day_counts(
     """Whether one logged day counts towards ``kind``.
 
     ``day`` is one record of what was logged (``water_ml``, ``sleep_minutes``,
-    ``recipe_dinner``, ``steps``); a missing value is ``None`` and never counts.
-    A day measured against a goal that is not known never counts either.
+    ``recipe_dinner``, ``steps``, ``veg_servings``); a missing value is ``None``
+    and never counts. A day measured against a goal that is not known never
+    counts either.
     """
     if kind == "water_days":
         water = day.get("water_ml")
@@ -99,6 +114,11 @@ def day_counts(
     if kind == "step_days":
         steps = day.get("steps")
         return steps is not None and step_goal is not None and steps >= step_goal
+    if kind == "veg_servings":
+        # A day counts if at least one vegetable serving was logged.
+        # ``veg_servings`` is the total servings of vegetables for that day.
+        servings = day.get("veg_servings")
+        return servings is not None and servings > 0
     raise ValueError(f"unknown challenge kind: {kind}")
 
 

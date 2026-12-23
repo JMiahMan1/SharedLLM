@@ -6,6 +6,16 @@ import logging
 import re
 import time
 
+from services.common.sanitizer import (
+    SENSITIVE_QUERY_KEYS as _SENSITIVE_QUERY_KEYS,
+)
+from services.common.sanitizer import (
+    redact_url as _central_redact_url,
+)
+from services.common.sanitizer import (
+    sanitize_text as _central_sanitize_text,
+)
+
 #: How long a repeated failure stays quiet before it is worth saying again.
 DEFAULT_WARN_COOLDOWN_S = 900
 
@@ -56,54 +66,38 @@ def describe_exc(exc: BaseException) -> str:
 #: only carry its secret in the URL, and uvicorn's access log writes the whole
 #: URL: the git-pull webhook token and the media token (``mt``) were both found
 #: in plain text in the service logs (2026-11-13).
-SECRET_QUERY_KEYS = ("token", "mt", "api_key", "access_token", "code", "key", "secret", "password")
+#
+# ADR 004: delegate to the central sanitizer so rules live in one place.
 
-_SECRET_QUERY_RE = re.compile(r"([?&](?:" + "|".join(SECRET_QUERY_KEYS) + r")=)[^&#\s\"]*", re.IGNORECASE)
+SECRET_QUERY_KEYS = tuple(sorted(_SENSITIVE_QUERY_KEYS))
+
+_SECRET_QUERY_RE = re.compile(
+    r"([?&](?:" + "|".join(sorted(re.escape(k) for k in _SENSITIVE_QUERY_KEYS)) + r")=)[^&#\s\"]*",
+    re.IGNORECASE,
+)
 
 
 def redact_query_secrets(text: str) -> str:
     """``text`` with the value of every credential query parameter replaced by ``***``."""
-    return _SECRET_QUERY_RE.sub(r"\1***", text) if "=" in text else text
-
-
-#: Names whose value is a credential, in ``name=value``, ``name: value`` or ``"name": "value"``.
-_SECRET_NAME = (r"[\w-]*(?:password|passwd|secret|api[_-]?key|apikey|access[_-]?token|refresh[_-]?token"
-                r"|auth[_-]?token|private[_-]?key|preshared[_-]?key|psk|token)")
-#: Only values that look like a credential (8+ token characters): "tokens: 512" stays readable.
-_SECRET_ASSIGN_RE = re.compile(
-    r"(?P<k>[\"']?\b" + _SECRET_NAME + r"\b[\"']?\s*[:=]\s*[\"']?)(?P<v>[A-Za-z0-9._~+/=-]{8,})", re.IGNORECASE)
-_SECRET_HEADER_RE = re.compile(
-    r"(?P<k>\b(?:authorization|x-internal-secret|x-api-key|cookie|set-cookie)\b[\"']?\s*[:=]\s*[\"']?)"
-    r"(?:(?:bearer|basic|token)\s+)?(?P<v>[^\s\"',;\[\]]{6,})", re.IGNORECASE)
-_SECRET_SHAPES = [
-    re.compile(r"\bBearer\s+[A-Za-z0-9._~+/=-]{8,}", re.IGNORECASE),
-    re.compile(r"\beyJ[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}"),  # a JWT
-    re.compile(r"\b(?:github_pat_[A-Za-z0-9_]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|glpat-[A-Za-z0-9_-]{16,}|sk-[A-Za-z0-9_-]{20,})"),
-    re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)", re.DOTALL),
-]
+    if "=" not in text:
+        return text
+    # Fast path for URL-like strings.
+    if "?" in text and " " not in text.strip():
+        redacted = _central_redact_url(text)
+        if redacted != text:
+            return redacted
+    return _SECRET_QUERY_RE.sub(r"\1***", text)
 
 
 def redact_secrets(text: str, known: tuple[str, ...] | list[str] = ()) -> str:
     """``text`` with anything that looks like a credential replaced by ``***``.
 
-    For log text shown to people (the Admin log viewer): credential query
-    parameters, Authorization / X-Internal-Secret / cookie headers, Bearer
-    tokens, JWTs, GitHub/GitLab/OpenAI-style keys, PEM private keys,
-    ``password=`` / ``"token": "..."`` / ``PrivateKey = ...`` assignments, and
-    the exact ``known`` values (the reader's own secrets, 8+ characters).
-    A second line of defence: services should not log secrets at all.
+    Delegates to the central sanitizer (ADR 004) while preserving this function's
+    API for existing callers.
     """
     if not text:
         return text
-    for value in known:
-        if value and len(value) >= 8 and value in text:
-            text = text.replace(value, "***")
-    text = redact_query_secrets(text)
-    text = _SECRET_HEADER_RE.sub(lambda m: m.group("k") + "***", text)
-    text = _SECRET_ASSIGN_RE.sub(lambda m: m.group("k") + "***", text)
-    for shape in _SECRET_SHAPES:
-        text = shape.sub(lambda m: "Bearer ***" if m.group(0)[:6].lower() == "bearer" else "***", text)
-    return text
+    return _central_sanitize_text(text, known=known, replacement="***")
 
 
 #: Environment variables whose names say they hold a credential.

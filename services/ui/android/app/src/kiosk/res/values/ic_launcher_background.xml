@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Flavor launcher background (kiosk). Overrides the full-app color in main/res. -->
+    <color name="ic_launcher_background">#5b6470</color>
+</resources>

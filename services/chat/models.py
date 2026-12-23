@@ -1,0 +1,116 @@
+"""SQLModel tables for the family chat service.
+
+Data is household-local (SQLite). This is the family-chat store and is
+intentionally separate from Beloved/private-chat storage.
+"""
+from __future__ import annotations
+
+from datetime import UTC, datetime
+
+from sqlalchemy import Column, UniqueConstraint
+from sqlalchemy.types import JSON
+from sqlmodel import Field, SQLModel
+
+
+def utcnow() -> datetime:
+    return datetime.now(UTC)
+
+
+class Room(SQLModel, table=True):
+    __tablename__ = "chat_rooms"
+
+    id: str = Field(primary_key=True, index=True)
+    kind: str = Field(index=True)  # dm | group
+    name: str = Field(default="")
+    created_by: str = Field(index=True)
+    created_at: datetime = Field(default_factory=utcnow)
+    updated_at: datetime = Field(default_factory=utcnow, index=True)
+    archived_at: datetime | None = Field(default=None, index=True)
+    # JSON metadata (e.g. avatar, topic). Never secrets.
+    meta: dict = Field(default_factory=dict, sa_column=Column(JSON))
+
+
+class RoomMember(SQLModel, table=True):
+    __tablename__ = "chat_room_members"
+    __table_args__ = (UniqueConstraint("room_id", "username", name="uq_chat_room_member"),)
+
+    id: int | None = Field(default=None, primary_key=True)
+    room_id: str = Field(index=True)
+    username: str = Field(index=True)
+    # admin | member | guest
+    role: str = Field(default="member", index=True)
+    # Jarvis family role at join time (father/mother/child/teen/adult_child/guest/other)
+    family_role: str = Field(default="other")
+    added_by: str = Field(default="")
+    joined_at: datetime = Field(default_factory=utcnow)
+    removed_at: datetime | None = Field(default=None, index=True)
+    last_read_message_id: str | None = Field(default=None)
+
+
+class Message(SQLModel, table=True):
+    __tablename__ = "chat_messages"
+
+    id: str = Field(primary_key=True, index=True)
+    room_id: str = Field(index=True)
+    sender: str = Field(index=True)
+    # text | system | image | file | voice | card
+    kind: str = Field(default="text")
+    body: str = Field(default="")
+    # Language of the message (ISO 639-1 code, e.g. "en", "es", "fr")
+    language: str | None = Field(default=None)
+    reply_to_id: str | None = Field(default=None, index=True)
+    created_at: datetime = Field(default_factory=utcnow, index=True)
+    edited_at: datetime | None = Field(default=None)
+    deleted_at: datetime | None = Field(default=None)
+    deleted_by: str | None = Field(default=None)
+    pinned_at: datetime | None = Field(default=None)
+    pinned_by: str | None = Field(default=None)
+    # JSON metadata (attachments, card payload, mentions, client id, etc.)
+    meta: dict = Field(default_factory=dict, sa_column=Column(JSON))
+
+
+class Reaction(SQLModel, table=True):
+    __tablename__ = "chat_reactions"
+    __table_args__ = (
+        UniqueConstraint("message_id", "username", "emoji", name="uq_chat_reaction"),
+    )
+
+    id: int | None = Field(default=None, primary_key=True)
+    message_id: str = Field(index=True)
+    room_id: str = Field(index=True)
+    username: str = Field(index=True)
+    emoji: str
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class Poll(SQLModel, table=True):
+    __tablename__ = "chat_polls"
+
+    id: str = Field(primary_key=True, index=True)
+    room_id: str = Field(index=True)
+    message_id: str = Field(index=True)
+    question: str
+    created_by: str = Field(index=True)
+    created_at: datetime = Field(default_factory=utcnow)
+    closed_at: datetime | None = Field(default=None)
+
+
+class PollOption(SQLModel, table=True):
+    __tablename__ = "chat_poll_options"
+    __table_args__ = (UniqueConstraint("poll_id", "position", name="uq_chat_poll_option_pos"),)
+
+    id: int | None = Field(default=None, primary_key=True)
+    poll_id: str = Field(index=True)
+    label: str
+    position: int = Field(index=True)
+
+
+class PollVote(SQLModel, table=True):
+    __tablename__ = "chat_poll_votes"
+    __table_args__ = (UniqueConstraint("poll_id", "option_id", "username", name="uq_chat_poll_vote"),)
+
+    id: int | None = Field(default=None, primary_key=True)
+    poll_id: str = Field(index=True)
+    option_id: int = Field(index=True)
+    username: str = Field(index=True)
+    created_at: datetime = Field(default_factory=utcnow)

@@ -32,6 +32,72 @@ export interface LogEntry {
   context?: Record<string, unknown> | null;
 }
 
+/** The readiness board: the same answer /health/ready gives (gateway/readiness.py). */
+export interface ReadinessBoard {
+  status: string;
+  services: Record<string, string>;
+  service_details?: Record<string, ServiceDetail>;
+  inventory?: { source?: string; error?: string; as_of?: number };
+  config?: {
+    functional?: boolean;
+    degraded?: boolean;
+    critical_failures?: string[];
+    required_failures?: string[];
+    summary?: string;
+  };
+}
+
+/** An announcement whose targets missed it and await the outbox's one retry. */
+export interface FailedAnnouncement {
+  announce_id: string;
+  message: string;
+  user?: string | null;
+  room?: string | null;
+  targets: string[];
+  missed: string[];
+  attempts: number;
+  next_attempt?: string | null;
+  expires_at?: string | null;
+  digest_sent: boolean;
+  emergency_bypass: boolean;
+}
+
+/** A timer automation parked after its dispatch attempt budget ran out. */
+export interface ParkedTimer {
+  id: string;
+  title?: string | null;
+  user_id?: string | null;
+  recurrence?: string | null;
+  attempts: number;
+  max_attempts?: number | null;
+  last_status?: string | null;
+  last_error?: string | null;
+  failed_at?: string | null;
+  expires_at?: string | null;
+}
+
+/** One outbound circuit breaker's state (services/common/circuit_breaker.py). */
+export interface BreakerSnapshot {
+  name: string;
+  state: string;
+  failures: number;
+  fail_max: number;
+  reset_timeout_s: number;
+  retry_after_s: number;
+}
+
+/** The combined admin view (GET /api/admin/health-overview, gateway/health_overview.py). */
+export interface HealthOverview {
+  generated_at: string;
+  readiness: ReadinessBoard | null;
+  failed_announcements: FailedAnnouncement[];
+  parked_timers: ParkedTimer[];
+  breakers: BreakerSnapshot[];
+  audit_events: LogEntry[];
+  /** Per-section failure notes; the view stays usable when one source is down. */
+  errors: Record<string, string>;
+}
+
 export interface Workspace {
   id: string;
   display_name: string;
@@ -456,6 +522,8 @@ export interface UserProfile extends UserProfileRaw {
   full_name?: string;
   /** The voice Jarvis speaks to this person with; null is Jarvis's own (Settings > Voice). */
   preferred_tts_voice?: string | null;
+  /** The assistant persona/character mode (e.g., "balaams-donkey", "noahs-ark"). */
+  persona?: string | null;
   role: 'admin' | 'user';
   is_admin: boolean;
   voice_id?: string | null;
@@ -1876,6 +1944,12 @@ export interface FamilyGameNight {
   room_code?: string | null;
   calendar_event_id?: string | null;
   calendar_integration?: string | null;
+  /** "quiz": a trivia night played in teams (see `teams`). */
+  mode?: string | null;
+  /** Quiz-night teams: name -> roster and points, as the server keeps them. */
+  teams?: Record<string, { members?: string[]; points?: number }> | null;
+  /** The night's Talk leaderboard card (team standings or RSVP status). */
+  card?: { kind: string; title: string; detail?: string; stats?: { label: string; value: string }[] } | null;
   /** The next occurrence's ISO start, for the list. */
   next_occurrence?: string | null;
 }
@@ -1887,6 +1961,38 @@ export interface FamilyGameNightsResponse {
   /** Which execution service answered (game_nights, ...): the gateway proxies through execution. */
   service?: string;
   detail?: { nights?: FamilyGameNight[] } | null;
+}
+
+/** One household meeting: an agenda the family gathers around. */
+export interface FamilyHouseholdMeeting {
+  id: string;
+  organiser: string;
+  title: string;
+  agenda?: string | null;
+  /** The start as the household's zone wrote it: ISO with its offset (or naive). */
+  start_time: string;
+  duration_minutes: number;
+  repeat_weekly_on: string | null;
+  invitees: string[];
+  /** username -> "join" | "decline"; the organiser may answer for nobody but themselves. */
+  rsvp: Record<string, string>;
+  status: string;
+  conversation_token?: string | null;
+  notes?: string | null;
+  decision?: string | null;
+  calendar_event_id?: string | null;
+  calendar_integration?: string | null;
+  /** The next occurrence's ISO start, for the list. */
+  next_occurrence?: string | null;
+}
+
+/** The household's upcoming household meetings (POST /api/family/household-meetings/list). */
+export interface FamilyHouseholdMeetingsResponse {
+  status: string;
+  message: string;
+  /** Which execution service answered (household_meetings, ...): the gateway proxies through execution. */
+  service?: string;
+  detail?: { meetings?: FamilyHouseholdMeeting[] } | null;
 }
 
 export interface ArcadeGamesResponse {
@@ -3868,6 +3974,12 @@ export interface StarsResponse {
   grants: StarGrant[];
 }
 
+export interface AwardsResponse {
+  user_id: string;
+  stars: number;
+  awards: StarGrant[];
+}
+
 /**
  * The Skylight half of an admin grant.
  *
@@ -3884,6 +3996,27 @@ export interface AdminStarGrantResponse {
   user_id: string;
   ledger: StarGrant;
   skylight: StarMirrorOutcome;
+}
+
+export interface AllowanceRule {
+  id: string;
+  user_id: string;
+  stars: number;
+  frequency: 'weekly' | 'monthly';
+  day_of_week?: number | null;
+  day_of_month?: number | null;
+  note: string;
+  enabled: boolean;
+  created_at: number;
+  updated_at: number;
+  last_applied_period?: string | null;
+  last_applied_at?: number | null;
+  due_today?: boolean;
+}
+
+export interface AllowancesResponse {
+  rules: AllowanceRule[];
+  today?: string;
 }
 
 export interface ActivityGoals {

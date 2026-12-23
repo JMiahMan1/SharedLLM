@@ -1,10 +1,10 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowRight, BellRing, BookOpen, Check, CheckCircle2, HandHeart, Heart, Loader2, Plus, RefreshCw, Send, Trash2 } from 'lucide-react';
+import { ArrowRight, BellRing, BookOpen, CalendarHeart, Check, CheckCircle2, HandHeart, Heart, Loader2, Plus, RefreshCw, Send, Trash2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { api } from '../../../services/api';
-import { countdownLabel, dayLabel, localToday, type Ymd } from '../../../lib/beloved/dates';
+import { countdownLabel, dayLabel, formatDay, localToday, type Ymd } from '../../../lib/beloved/dates';
 import { DATE_IDEAS, dailyContent, dateIdea } from '../../../lib/beloved/content';
 import type { BelovedStudyQueued, BelovedTodayStudy } from '../../../lib/beloved/studies';
 import type { SpecialDay } from '../../../lib/beloved/days';
@@ -16,6 +16,7 @@ import { hasRead } from '../../../lib/beloved/activity';
 import { Pomegranate, Vine } from './BelovedArt';
 import { ExpandableSpouseItem, ReadMarker } from './BelovedHighlights';
 import { Card, Field } from './BelovedUi';
+import { MilestonesSection } from './MilestonesSection';
 import { BelovedWeather } from './BelovedWeather';
 import { useVerse } from './useBeloved';
 import type { BelovedData } from './useBeloved';
@@ -45,7 +46,20 @@ function Heading({ children }: { children: ReactNode }) {
 
 // --- Special days -----------------------------------------------------------------
 
-export function DaysSection({ data, days, reminders }: { data: BelovedData; days: SpecialDay[]; reminders: ReminderState | null }) {
+export function DaysSection({
+  data,
+  days,
+  reminders,
+  token,
+  initialView = 'days',
+}: {
+  data: BelovedData;
+  days: SpecialDay[];
+  reminders: ReminderState | null;
+  token?: string;
+  initialView?: 'days' | 'milestones';
+}) {
+  const [view, setView] = useState<'days' | 'milestones'>(initialView);
   const [name, setName] = useState('');
   const [date, setDate] = useState('');
   const [yearly, setYearly] = useState(true);
@@ -65,7 +79,41 @@ export function DaysSection({ data, days, reminders }: { data: BelovedData; days
 
   return (
     <div className="space-y-4" data-testid="beloved-days">
-      <Heading>Special days</Heading>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Heading>{view === 'milestones' ? 'Timeline' : 'Special days'}</Heading>
+        {token && (
+          <div className="inline-flex rounded-xl border border-rose-300/15 bg-white/[0.04] p-0.5" role="tablist" aria-label="Days and timeline views">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={view === 'days'}
+              onClick={() => setView('days')}
+              data-testid="beloved-days-subtab-days"
+              className={`min-h-11 rounded-lg px-3 text-xs font-semibold transition-colors ${
+                view === 'days' ? 'bg-rose-500/25 text-rose-100' : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              Special days
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={view === 'milestones'}
+              onClick={() => setView('milestones')}
+              data-testid="beloved-days-subtab-milestones"
+              className={`min-h-11 rounded-lg px-3 text-xs font-semibold transition-colors ${
+                view === 'milestones' ? 'bg-rose-500/25 text-rose-100' : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              Timeline
+            </button>
+          </div>
+        )}
+      </div>
+      {view === 'milestones' && token ? (
+        <MilestonesSection token={token} />
+      ) : (
+        <>
       {!data.view.profile?.record.wedding && (
         <p className="rounded-2xl border border-rose-300/15 bg-rose-500/10 p-3 text-sm text-rose-100">
           Add your wedding date in Our details to count your days and see your milestones.
@@ -121,6 +169,8 @@ export function DaysSection({ data, days, reminders }: { data: BelovedData; days
           ? 'This phone reminds you the evening before and the morning of each day.'
           : 'Reminders come on the Jarvis Android app; the server never knows your dates.'}
       </p>
+        </>
+      )}
     </div>
   );
 }
@@ -568,11 +618,15 @@ export function DatesSection({ data }: { data: BelovedData }) {
   const [busy, run] = useBusy();
   const [custom, setCustom] = useState('');
   const [showAll, setShowAll] = useState(false);
+  const [planning, setPlanning] = useState<{ key: string; idea?: string; title: string } | null>(null);
+  const [planDay, setPlanDay] = useState('');
+  const [planTime, setPlanTime] = useState('');
   const spouseName = data.spouse?.display_name ?? 'your spouse';
   const spouseUsername = data.spouse?.username ?? '';
   const suggested = data.view.ideas.filter((i) => !i.record.doneAt);
   const done = data.view.ideas.filter((i) => i.record.doneAt);
   const taken = new Set(suggested.map((i) => i.record.idea).filter(Boolean));
+  const todayKey = formatDay(localToday());
   // A fresh handful each day, the same on both phones.
   const offset = (dailyContent(localToday()).day.split('-').reduce((a, b) => a + Number(b), 0) * 7) % DATE_IDEAS.length;
   const rotated = [...DATE_IDEAS.slice(offset), ...DATE_IDEAS.slice(0, offset)].filter((i) => !taken.has(i.id));
@@ -586,33 +640,89 @@ export function DatesSection({ data }: { data: BelovedData }) {
 
   const title = (r: IdeaRecord) => (r.idea ? dateIdea(r.idea)?.title : undefined) ?? r.custom ?? 'A date';
 
+  const openPlan = (key: string, idea: string | undefined, ideaTitle: string) => {
+    setPlanning((current) => (current?.key === key ? null : { key, idea, title: ideaTitle }));
+    setPlanDay('');
+    setPlanTime('');
+  };
+
+  const planIt = (event: FormEvent) => {
+    event.preventDefault();
+    if (!planning || !planDay) return;
+    void run(async () => {
+      const record = { b: 'plan' as const, day: planDay, ...(planTime ? { time: planTime } : {}), ...(planning.idea ? { idea: planning.idea } : {}), ...(planning.idea ? {} : { note: planning.title }) };
+      await data.save('plan', record, { notify: true });
+      setPlanning(null);
+      setPlanDay('');
+      setPlanTime('');
+      toast.success(`Planned. ${spouseName} will get a reminder.`);
+    }, 'Could not plan it');
+  };
+
+  const planForm = planning ? (
+    <form onSubmit={planIt} className="mt-2 space-y-2 rounded-xl border border-indigo-300/15 bg-indigo-500/[0.07] p-3" data-testid="beloved-idea-plan-form">
+      <p className="text-xs font-semibold text-indigo-100">Plan "{planning.title}"</p>
+      <div className="grid gap-2 sm:grid-cols-2">
+        <label className="block">
+          <span className="mb-1 block text-[11px] font-semibold text-slate-300">Day</span>
+          <input type="date" value={planDay} min={todayKey} onChange={(e) => setPlanDay(e.target.value)} data-testid="beloved-idea-plan-day"
+            className="glass-input min-h-11 w-full text-base sm:text-sm" />
+        </label>
+        <label className="block">
+          <span className="mb-1 block text-[11px] font-semibold text-slate-300">Time (optional)</span>
+          <input type="time" value={planTime} onChange={(e) => setPlanTime(e.target.value)} data-testid="beloved-idea-plan-time"
+            className="glass-input min-h-11 w-full text-base sm:text-sm" />
+        </label>
+      </div>
+      <div className="flex gap-2">
+        <button type="submit" disabled={busy || !planDay} data-testid="beloved-idea-plan-save" className={`${primary} flex-1`}>
+          {busy ? <Loader2 size={15} className="animate-spin" aria-hidden /> : <CalendarHeart size={15} aria-hidden />} Add to calendar
+        </button>
+        <button type="button" onClick={() => setPlanning(null)} data-testid="beloved-idea-plan-cancel" className={quiet}>Cancel</button>
+      </div>
+      <p className="text-[11px] text-slate-400">Added to Just us. {spouseName} gets a quiet notice and you both get a reminder.</p>
+    </form>
+  ) : null;
+
   return (
     <div className="space-y-5" data-testid="beloved-dates">
       {suggested.length > 0 && (
         <section>
           <Heading>Suggested</Heading>
           <ul className="space-y-2">
-            {suggested.map((i) => (
-              <li key={i.id} className="flex min-w-0 items-center gap-3 rounded-2xl border border-rose-300/15 bg-rose-500/10 p-3" data-testid="beloved-suggested">
-                <span className="min-w-0 flex-1">
-                  {i.own ? (
-                    <span className="block break-words font-semibold text-white">{title(i.record)}</span>
-                  ) : (
-                    <ExpandableSpouseItem token={data.token} kind="idea" recordId={i.id} testId="beloved-idea-body">
-                      <span className="block break-words font-semibold text-white">{title(i.record)}</span>
-                    </ExpandableSpouseItem>
-                  )}
-                  <span className="flex flex-wrap items-center gap-x-2 text-xs text-slate-300">
-                    <span className="min-w-0 break-words">{i.own ? 'You suggested it' : `${i.byName} suggested it`} | {stampLabel(i.at)}</span>
-                    {i.own && <ReadMarker read={hasRead(data.activity, 'idea', i.at, spouseUsername)} />}
-                  </span>
-                </span>
-                <button type="button" disabled={busy} data-testid="beloved-idea-done" className={quiet}
-                  onClick={() => void run(() => data.save('idea', { ...i.record, doneAt: Math.floor(Date.now() / 1000) }, { id: i.id, notify: true }).then(() => undefined), 'Could not save')}>
-                  <Check size={14} aria-hidden /> Done
-                </button>
-              </li>
-            ))}
+            {suggested.map((i) => {
+              const ideaTitle = title(i.record);
+              return (
+                <li key={i.id} className="rounded-2xl border border-rose-300/15 bg-rose-500/10 p-3" data-testid="beloved-suggested">
+                  <div className="flex min-w-0 items-start gap-3">
+                    <span className="min-w-0 flex-1">
+                      {i.own ? (
+                        <span className="block break-words font-semibold text-white">{ideaTitle}</span>
+                      ) : (
+                        <ExpandableSpouseItem token={data.token} kind="idea" recordId={i.id} testId="beloved-idea-body">
+                          <span className="block break-words font-semibold text-white">{ideaTitle}</span>
+                        </ExpandableSpouseItem>
+                      )}
+                      <span className="flex flex-wrap items-center gap-x-2 text-xs text-slate-300">
+                        <span className="min-w-0 break-words">{i.own ? 'You suggested it' : `${i.byName} suggested it`} | {stampLabel(i.at)}</span>
+                        {i.own && <ReadMarker read={hasRead(data.activity, 'idea', i.at, spouseUsername)} />}
+                      </span>
+                    </span>
+                  </div>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <button type="button" disabled={busy} data-testid="beloved-idea-plan" className={quiet}
+                      onClick={() => openPlan(`suggested:${i.id}`, i.record.idea, ideaTitle)}>
+                      <CalendarHeart size={14} aria-hidden /> Plan it
+                    </button>
+                    <button type="button" disabled={busy} data-testid="beloved-idea-done" className={quiet}
+                      onClick={() => void run(() => data.save('idea', { ...i.record, doneAt: Math.floor(Date.now() / 1000) }, { id: i.id, notify: true }).then(() => undefined), 'Could not save')}>
+                      <Check size={14} aria-hidden /> Done
+                    </button>
+                  </div>
+                  {planning?.key === `suggested:${i.id}` && planForm}
+                </li>
+              );
+            })}
           </ul>
         </section>
       )}
@@ -624,9 +734,15 @@ export function DatesSection({ data }: { data: BelovedData }) {
               <span className="text-[11px] font-semibold uppercase tracking-wide text-amber-200/80">{KIND_LABEL[idea.kind]}</span>
               <span className="mt-0.5 break-words font-semibold text-white">{idea.title}</span>
               <span className="mt-1 flex-1 break-words text-sm text-slate-300">{idea.detail}</span>
-              <button type="button" disabled={busy} onClick={() => void suggest({ b: 'idea', idea: idea.id })} data-testid="beloved-idea-suggest" className={`${quiet} mt-2`}>
-                <Heart size={14} aria-hidden /> Suggest to {spouseName}
-              </button>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <button type="button" disabled={busy} onClick={() => void suggest({ b: 'idea', idea: idea.id })} data-testid="beloved-idea-suggest" className={quiet}>
+                  <Heart size={14} aria-hidden /> Suggest to {spouseName}
+                </button>
+                <button type="button" disabled={busy} onClick={() => openPlan(`idea:${idea.id}`, idea.id, idea.title)} data-testid="beloved-idea-plan" className={quiet}>
+                  <CalendarHeart size={14} aria-hidden /> Plan it
+                </button>
+              </div>
+              {planning?.key === `idea:${idea.id}` && planForm}
             </li>
           ))}
         </ul>
@@ -667,7 +783,6 @@ export function DatesSection({ data }: { data: BelovedData }) {
     </div>
   );
 }
-
 
 export function SupportSection({ token, spouseName }: { token: string; spouseName: string }) {
   const { data, isLoading, error } = useQuery({

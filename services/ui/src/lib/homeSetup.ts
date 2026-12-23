@@ -21,6 +21,35 @@ export interface Area {
   icon: string | null;
   aliases: string[];
   labels: string[];
+  /** "room" (default) or a house-wide category; absent from older hubs. */
+  category?: string | null;
+  /** Hierarchical sub-categories, e.g. ["bathroom", "upstairs"]; absent from older hubs. */
+  sub_categories?: string[];
+  /** Breaker/circuit groups this area is part of; absent from older hubs. */
+  breaker_groups?: string[];
+}
+
+/** Known area categories, as services/homehub/core.py lists them. */
+export const AREA_CATEGORIES = ['room', 'whole_house', 'outdoor', 'utility', 'other'] as const;
+export type AreaCategory = (typeof AREA_CATEGORIES)[number];
+
+export const AREA_CATEGORY_LABEL: Record<string, string> = {
+  room: 'Room',
+  whole_house: 'Whole house',
+  outdoor: 'Outdoor',
+  utility: 'Utility',
+  other: 'Other',
+};
+
+/** Cross-room logical groups (breaker/circuit names shared across rooms). */
+export interface BreakerGroup {
+  group_id: string;
+  name: string;
+  description: string | null;
+  icon: string | null;
+  sub_categories: string[];
+  breaker_groups: string[];
+  areas: string[];
 }
 
 export interface Label {
@@ -95,8 +124,21 @@ export async function getAreas(): Promise<Area[]> {
 export async function createArea(body: { name: string; floor_id?: string | null }): Promise<Area> {
   return (await apiClient.post('/api/homehub/areas', body)).data;
 }
-export async function updateArea(id: string, body: Partial<Pick<Area, 'name' | 'floor_id' | 'labels'>>): Promise<Area> {
+export async function updateArea(id: string, body: Partial<Pick<Area, 'name' | 'floor_id' | 'labels' | 'category' | 'sub_categories' | 'breaker_groups'>>): Promise<Area> {
   return (await apiClient.patch(item('areas', id), body)).data;
+}
+
+export async function getBreakerGroups(): Promise<BreakerGroup[]> {
+  return (await apiClient.get('/api/homehub/breaker_groups')).data.breaker_groups ?? [];
+}
+export async function createBreakerGroup(body: { name: string; description?: string | null; sub_categories?: string[]; breaker_groups?: string[]; areas?: string[] }): Promise<BreakerGroup> {
+  return (await apiClient.post('/api/homehub/breaker_groups', body)).data;
+}
+export async function updateBreakerGroup(id: string, body: Partial<{ name: string; description: string | null; icon: string | null; sub_categories: string[]; breaker_groups: string[]; areas: string[] }>): Promise<BreakerGroup> {
+  return (await apiClient.patch(item('breaker_groups', id), body)).data;
+}
+export async function deleteBreakerGroup(id: string): Promise<{ status: string; group_id: string }> {
+  return (await apiClient.delete(item('breaker_groups', id))).data;
 }
 export async function deleteArea(id: string): Promise<{ devices: number; entities: number }> {
   return (await apiClient.delete(item('areas', id))).data;

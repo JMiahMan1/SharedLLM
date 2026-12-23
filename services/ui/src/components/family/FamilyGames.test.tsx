@@ -30,6 +30,8 @@ vi.mock('../../services/api', async (importOriginal) => {
       createFamilyGameNight: vi.fn(),
       rsvpFamilyGameNight: vi.fn(),
       cancelFamilyGameNight: vi.fn(),
+      scoreFamilyGameNightTeam: vi.fn(),
+      getFamilyGameNightLeaderboard: vi.fn(),
     },
   };
 });
@@ -50,6 +52,8 @@ const m = {
   createNight: vi.mocked(api.createFamilyGameNight),
   rsvpNight: vi.mocked(api.rsvpFamilyGameNight),
   cancelNight: vi.mocked(api.cancelFamilyGameNight),
+  scoreTeam: vi.mocked(api.scoreFamilyGameNightTeam),
+  leaderboard: vi.mocked(api.getFamilyGameNightLeaderboard),
 };
 
 function card(slug: string, overrides: Partial<FamilyGameCard> = {}): FamilyGameCard {
@@ -93,6 +97,18 @@ const night: FamilyGameNight = {
   status: 'scheduled',
   room_code: 'DOVE',
   next_occurrence: '2026-12-04T19:00:00',
+};
+
+const quizNight: FamilyGameNight = {
+  ...night,
+  game_slug: null,
+  title: 'Trivia Friday',
+  room_code: null,
+  mode: 'quiz',
+  teams: {
+    Red: { members: ['kate'], points: 2 },
+    Blue: { members: [], points: 5 },
+  },
 };
 
 function renderIt(url = '/family?tab=games') {
@@ -512,5 +528,78 @@ describe('FamilyGames game nights', () => {
     expect(within(card).getByRole('button', { name: /Cancel game night/ })).toBeInTheDocument();
     fireEvent.click(within(card).getByRole('button', { name: /Cancel game night/ }));
     await waitFor(() => expect(m.cancelNight).toHaveBeenCalledWith('gn-1'));
+  });
+
+  it('schedules a quiz night when the plan names teams', async () => {
+    m.getFamilyGames.mockResolvedValue(base);
+    m.createNight.mockResolvedValue({ status: 'SUCCESS', message: 'Scheduled Family quiz night.', service: 'game_nights', detail: {} });
+    renderIt();
+
+    fireEvent.click(await screen.findByTestId('family-schedule-game-night'));
+    fireEvent.change(screen.getByTestId('family-night-start'), { target: { value: '2026-12-04T19:00' } });
+    fireEvent.change(screen.getByTestId('family-night-teams'), { target: { value: ' Red , Blue, ' } });
+    fireEvent.submit(screen.getByTestId('family-schedule-form'));
+
+    await waitFor(() => expect(m.createNight).toHaveBeenCalledTimes(1));
+    // Naming teams is the whole decision: the quiz mode rides along.
+    expect(m.createNight).toHaveBeenCalledWith(
+      expect.objectContaining({
+        mode: 'quiz',
+        teams: ['Red', 'Blue'],
+      }),
+    );
+  });
+
+  it('schedules a plain night when no teams were named', async () => {
+    m.getFamilyGames.mockResolvedValue(base);
+    m.createNight.mockResolvedValue({ status: 'SUCCESS', message: 'Scheduled.', service: 'game_nights', detail: {} });
+    renderIt();
+
+    fireEvent.click(await screen.findByTestId('family-schedule-game-night'));
+    fireEvent.change(screen.getByTestId('family-night-start'), { target: { value: '2026-12-04T19:00' } });
+    fireEvent.submit(screen.getByTestId('family-schedule-form'));
+
+    await waitFor(() => expect(m.createNight).toHaveBeenCalledTimes(1));
+    const body = vi.mocked(m.createNight).mock.calls[0][0];
+    expect(body.mode).toBeUndefined();
+    expect(body.teams).toBeUndefined();
+  });
+
+  it('shows a quiz night its team standings and lets a player score', async () => {
+    m.getFamilyGames.mockResolvedValue(base);
+    m.nights.mockResolvedValue({
+      status: 'SUCCESS',
+      message: 'Loaded 1 game night(s).',
+      service: 'game_nights',
+      detail: { nights: [quizNight] },
+    });
+    m.scoreTeam.mockResolvedValue({ status: 'SUCCESS', message: 'Red now on 3 points.', service: 'game_nights', detail: {} });
+    renderIt();
+
+    // Best team first; the roster rides next to its team.
+    const standings = await screen.findByTestId('family-game-night-teams-gn-1');
+    const rows = within(standings).getAllByTestId(/^family-game-night-team-gn-1-/);
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toHaveTextContent('Blue');
+    expect(rows[0]).toHaveTextContent('5 pts');
+    expect(rows[1]).toHaveTextContent('Red (kate)');
+    expect(rows[1]).toHaveTextContent('2 pts');
+
+    fireEvent.click(within(rows[1]).getByTestId('family-game-night-score-gn-1-Red'));
+    await waitFor(() => expect(m.scoreTeam).toHaveBeenCalledWith('gn-1', 'Red', 1));
+  });
+
+  it('offers no score button on a quiz night the viewer is not part of', async () => {
+    m.getFamilyGames.mockResolvedValue(base);
+    m.nights.mockResolvedValue({
+      status: 'SUCCESS',
+      message: 'Loaded 1 game night(s).',
+      service: 'game_nights',
+      detail: { nights: [{ ...quizNight, invitees: ['luna'] }] },
+    });
+    renderIt();
+
+    expect(await screen.findByTestId('family-game-night-teams-gn-1')).toBeInTheDocument();
+    expect(screen.queryByTestId('family-game-night-score-gn-1-Red')).not.toBeInTheDocument();
   });
 });

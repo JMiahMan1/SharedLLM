@@ -86,9 +86,11 @@ from services.gateway import (
     admin_orphans_routes,
     app_vetting_routes,
     automation_routes,
+    beloved_briefing,
     calls,
     camera_live_routes,
     camera_routes,
+    chat_routes,
     client_origin,
     cloud_fallback,
     collector_health_routes,
@@ -97,6 +99,7 @@ from services.gateway import (
     curator_operator_routes,
     curator_workspace_routes,
     dashboard_routes,
+    diagnostics_routes,
     discovery_routes,
     drawing,
     echo_dropin_routes,
@@ -108,6 +111,7 @@ from services.gateway import (
     fast_announce,
     fast_bible,
     fast_garden,
+    fast_jokes,
     fast_lights,
     fast_media,
     fast_read,
@@ -116,6 +120,7 @@ from services.gateway import (
     firmware_routes,
     garden_routes,
     hassmic_health_routes,
+    health_overview,
     helper_routes,
     hub_registry_routes,
     kiosk_routes,
@@ -150,6 +155,7 @@ from services.gateway import (
 )
 from services.gateway import beloved as beloved_routes
 from services.gateway import calls as _calls
+from services.gateway import celebrations as celebrations_routes
 from services.gateway import (
     wake_voice as wake_voice_routes,
 )
@@ -197,7 +203,7 @@ from services.gateway.config import (
 from services.gateway.config_validator import CLOUD_PROVIDERS, validate_config
 from services.gateway.deliverable_sections import parse_section_state
 from services.gateway.external_agent import run_external_agent
-from services.gateway.history import get_history, get_long_term_memory, ping_redis, update_history
+from services.gateway.history import get_history, get_long_term_memory, get_redis, ping_redis, update_history
 from services.gateway.intent_engine import engine, is_raven_intent
 from services.gateway.lesson_evidence import render_lesson_hit
 from services.gateway.llm_providers import (
@@ -271,6 +277,20 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] [%(n
 from services.common.central_log import install_central_logging  # noqa: E402
 
 install_central_logging("gateway")
+
+# ADR 004: structured request tracing + context fields on every log record.
+from services.common.logging_config import (  # noqa: E402
+    current_action,
+    current_job_id,
+    current_request_id,
+    current_user,
+    install_json_formatter,
+    install_request_context,
+)
+
+install_request_context("gateway")
+if os.getenv("LOG_FORMAT", "json").lower() == "json":
+    install_json_formatter("gateway")
 
 # Singleton lock for Ollama inference to prevent concurrent VRAM exhaustion
 INFERENCE_LOCK = asyncio.Lock()
@@ -1208,6 +1228,7 @@ app.include_router(light_group_routes.router)  # Light groups (parents and admin
 app.include_router(phone_routes.router)  # Phones: companion app and Jarvis sensors
 app.include_router(room_presence.router)  # Room detection: phone beacons and the room map
 app.include_router(dashboard_routes.router)  # Rooms, Energy, History, Climate pages
+app.include_router(diagnostics_routes.router)  # "Why did this not fire": automation history + announce outbox + push outbox in one view
 app.include_router(todo_routes.router)
 app.include_router(vacuum_routes.router)  # HomeHub vacuum room mapping proxy
 app.include_router(private_chat_export.router)  # Export, back up and restore the private chat (only ever encrypted)
@@ -1216,6 +1237,7 @@ app.include_router(private_chat_messages.router)  # The private chat's sealed me
 app.include_router(private_chat_preview.router)  # Link previews the sender's device seals into a private message
 app.include_router(private_chat_reminders.router)  # Gentle reply reminders in the private chat (metadata only)
 app.include_router(beloved_routes.router)  # Beloved: the couple's page inside the private chat (one father, one mother)
+app.include_router(celebrations_routes.router)  # Household celebration cards (calendar + announce + decoration scenes)
 app.include_router(account_export.router)  # Export my data and restore it (docs/ACCOUNT_EXPORT.md)
 app.include_router(wake_voice_routes.router)  # Wake-word clips, the opt-in ingest, purge and training export
 app.include_router(private_chat.router)  # Private chat: the parents' end-to-end encrypted conversation  # Lists: the hub's to-do lists for every member
@@ -1223,6 +1245,7 @@ app.include_router(automation_routes.router)  # Automations and schedules
 app.include_router(helper_routes.router)  # Helpers (toggles, numbers, timers...) kept by the hub
 app.include_router(email_routes.router)  # Email settings and notifications
 app.include_router(mail_routes.router)  # Mail client: the caller's own mailbox only
+app.include_router(chat_routes.router)  # Family chat (internal chat service, Talk replacement foundation)
 
 #: What a device holding a key revoked by identity's sign-in reset is told. Same body as
 #: identity's own answer (services/identity/sign_in_reset.py), so the web UI and the Android
@@ -1336,13 +1359,14 @@ async def clear_history_endpoint(request: Request):
 def health():
     return {"status": "ok", "service": "gateway"}
 
-@app.get("/health/ready")
-async def readiness():
+async def _readiness_snapshot() -> dict[str, Any]:
     """Every service's status, from the list the containers declare (gateway/readiness.py).
 
     No service names live here: the control plane lists the ``sharedllm_*``
     containers and each one's compose labels say how it is checked, so a new
     service appears on the board (and in admin alerts) without editing code.
+    Shared by ``/health/ready`` and the admin health overview so both show
+    exactly the same board.
     """
     from services.gateway import readiness as _readiness
 
@@ -1389,6 +1413,11 @@ async def readiness():
 
     return results
 
+
+@app.get("/health/ready")
+async def readiness():
+    return await _readiness_snapshot()
+
 # --- Documentation Endpoint ---
 _DOCS_BASE_DIR = Path(__file__).parent.parent.parent
 _DOCS_DIR = _DOCS_BASE_DIR / "docs"
@@ -1431,6 +1460,33 @@ async def circuit_breaker_health(request: Request):
     if not creds_data.get("is_admin"):
         raise HTTPException(status_code=403, detail="Admin only")
     return {"breakers": breaker_snapshots()}
+
+
+@app.get("/api/admin/health-overview")
+async def health_overview_dashboard(request: Request):
+    """One admin view: readiness board, failed announcements, parked timers,
+    circuit-breaker states and the newest audit events (gateway/health_overview.py).
+
+    Admin-only: the board and the audit stream are operational/account data,
+    not family-facing. Read-only, and every section degrades to an ``errors``
+    entry instead of failing the whole view.
+    """
+    await _require_admin(request)
+    readiness_snapshot: dict[str, Any] | None = None
+    readiness_error: str | None = None
+    try:
+        readiness_snapshot = await _readiness_snapshot()
+    except Exception as e:
+        readiness_error = f"{type(e).__name__}: {e}"
+    async with shared_http_client() as client:
+        return await health_overview.collect(
+            readiness=readiness_snapshot,
+            readiness_error=readiness_error,
+            client=client,
+            logging_url=LOGGING_SVC,
+            secret=INTERNAL_SECRET or "",
+            redis_getter=get_redis,
+        )
 
 
 @app.get("/api/status/local-ai")
@@ -2804,6 +2860,30 @@ _gateway_request_path: ContextVar[str] = ContextVar("gateway_request_path", defa
 
 
 @app.middleware("http")
+async def _request_tracing_middleware(request: Request, call_next):
+    """ADR 004: propagate/generate X-Request-ID and bind tracing contextvars."""
+    from services.common.logging_config import normalize_request_id
+
+    rid = normalize_request_id(request.headers.get("X-Request-ID"))
+    request.state.request_id = rid
+    tokens = {
+        "rid": current_request_id.set(rid),
+        "job": current_job_id.set(None),
+        "user": current_user.set(None),
+        "action": current_action.set(None),
+    }
+    try:
+        response = await call_next(request)
+        response.headers["X-Request-ID"] = rid
+        return response
+    finally:
+        current_request_id.reset(tokens["rid"])
+        current_job_id.reset(tokens["job"])
+        current_user.reset(tokens["user"])
+        current_action.reset(tokens["action"])
+
+
+@app.middleware("http")
 async def _capture_gateway_request_path(request: Request, call_next):
     token = _gateway_request_path.set(request.url.path)
     try:
@@ -2866,6 +2946,14 @@ async def resolve_identity(body: dict, *, voice_device_checked: bool = False) ->
     except aiohttp.ClientError as e:
         log.error(f"Identity service unreachable: {e}")
         raise HTTPException(status_code=503, detail="Identity service unreachable") from e
+
+    # ADR 004: bind resolved identity to tracing context.
+    try:
+        uid = data.get("user_id") or data.get("user") or data.get("name")
+        if uid:
+            current_user.set(str(uid))
+    except Exception:
+        pass
 
     # Fail closed: external accounts may only access explicitly allowlisted app routes.
     path = _gateway_request_path.get("")
@@ -5261,6 +5349,10 @@ def _voice_context_note(ctx: dict) -> str:
         lines.append(f"You had just asked them: {ctx['asked']!r}. Their words answer that.")
     if ctx.get("whispered"):
         lines.append("The person whispered. Keep your reply short, calm, and quiet (whisper mode).")
+    # Language: person's preference (from Identity) or household default (from homehub).
+    lang = ctx.get("language")
+    if lang:
+        lines.append(f"Reply in {lang} (the person's preferred language).")
     if ctx.get("extra_system_prompt"):
         lines.append(ctx["extra_system_prompt"])
     return ("\n\n[Voice context]\n" + "\n".join(lines)) if lines else ""
@@ -6111,6 +6203,8 @@ async def _chat_handler_impl(request: Request, background_tasks=None):
                 voice_speaker_name if creds.identified_by == "voice" else None,
                 voice_context.get("satellite"),
             ))
+            # Attach language preference: per-person from Identity, else household from homehub, else default.
+            voice_context["language"] = (creds.language or voice_context.get("language") or "en")
     except HTTPException as he:
         if he.status_code == 401:
             msg = "Authentication failed. Please log in or provide a valid API key."
@@ -6436,6 +6530,39 @@ async def _chat_handler_impl(request: Request, background_tasks=None):
             if is_openai:
                 return _make_openai_response(announce_answer, selected_model, "announce")
             return _make_ollama_response(announce_answer, selected_model, "announce")
+
+    # Joke/riddle library: deterministic, no model, kid-safe by construction.
+    # Runs ahead of the offline gate so "tell me a joke" works without the AI box.
+    if not grounded and (joke_ask := fast_jokes.parse(query)) is not None:
+        joke_answer = fast_jokes.handle(joke_ask, creds.model_dump())
+        log.info(f"[FastJoke] MATCHED: kind='{joke_ask.kind}' (deterministic library, kid-safe)")
+        await update_history(user_id, "user", query)
+        await update_history(user_id, "assistant", joke_answer)
+        if is_openai:
+            return _make_openai_response(joke_answer, selected_model, "joke")
+        return _make_ollama_response(joke_answer, selected_model, "joke")
+
+    # Beloved: the couple's private briefing, read aloud only for one of the two
+    # spouses (services/gateway/beloved_briefing.py). Deterministic, and built
+    # only from what the server may already know (today's devotion, the couple's
+    # own study cache, the encouragement queue) - never a sealed record. Runs
+    # ahead of the offline gate like the other fast paths. The speaker is who
+    # the voice signatures (or the session) resolved; anyone who is not one of
+    # the couple gets nothing here and the ask falls through, naming nothing.
+    if not grounded and beloved_briefing.parse(query) is not None:
+        try:
+            found = await _beloved_couple_for_user(user_id)
+            briefing_answer = await beloved_briefing.gather(*found, user_id) if found else None
+        except Exception as exc:
+            log.warning(f"[BelovedBriefing] briefing for {query!r} failed: {exc}")
+            briefing_answer = None
+        if briefing_answer is not None:
+            log.info("[FastPath] MATCHED: intent='beloved_briefing' (couple-only, no model)")
+            await update_history(user_id, "user", query)
+            await update_history(user_id, "assistant", briefing_answer)
+            if is_openai:
+                return _make_openai_response(briefing_answer, selected_model, "beloved_briefing")
+            return _make_ollama_response(briefing_answer, selected_model, "beloved_briefing")
 
     # "Is the hall lamp on?" is answered from the device's state whenever the device is
     # clearly named, whatever the classifier scored: a misheard word ("on" heard as "ons")
@@ -7181,6 +7308,7 @@ async def _chat_handler_impl(request: Request, background_tasks=None):
         "turn_note": (
             ("" if body.get("system") else storage_directive.strip())
             + (_voice_context_note(voice_context) if voice_context else "")
+            + (f"\n\n[Language] Reply in {creds.language}." if not voice_context and creds.language else "")
         ).strip(),
         "voice_context": voice_context,
         # The FastPath classifier's verdict routes the orchestrator's pre-fetch (context_router).
@@ -8576,10 +8704,13 @@ async def proxy_party_room_end(code: str, request: Request):
 @app.post("/api/family/game-nights")
 async def create_family_game_night(request: Request):
     """Schedule a family game night: stored server-side, becomes a calendar
-    event, invites each invitee, then reminds and starts it."""
+    event, invites each invitee, then reminds and starts it.
+
+    ``mode: "quiz"`` (or naming teams) schedules a quiz night played in teams;
+    the teams ride along as names or a name -> members map."""
     body = await request.json()
     payload = {"action": "create"}
-    for key in ("game_slug", "title", "start_time", "duration_minutes", "repeat_weekly_on", "invitees", "room_code"):
+    for key in ("game_slug", "title", "start_time", "duration_minutes", "repeat_weekly_on", "invitees", "room_code", "mode", "teams"):
         if body.get(key) is not None:
             payload[key] = body.get(key)
     return await _proxy_execution_with_identity(request, "/execute/game_nights", payload)
@@ -8604,6 +8735,72 @@ async def family_game_night_rsvp(night_id: str, request: Request):
 async def family_game_night_cancel(night_id: str, request: Request):
     """The organiser ends a game night."""
     return await _proxy_execution_with_identity(request, "/execute/game_nights", {"action": "cancel", "night_id": night_id})
+
+
+@app.post("/api/family/game-nights/{night_id}/score")
+async def family_game_night_score(night_id: str, request: Request):
+    """Score a quiz night's team as the caller (organiser or an invitee).
+
+    ``{"team": "Red", "points": 1}`` adds the points; a negative count takes
+    them back. The refreshed leaderboard card rides the answer in ``detail``."""
+    body = await request.json()
+    payload = {"action": "score", "night_id": night_id, "team": body.get("team")}
+    points = body.get("points")
+    if points is not None:
+        payload["points"] = points
+    return await _proxy_execution_with_identity(request, "/execute/game_nights", payload)
+
+
+@app.post("/api/family/game-nights/{night_id}/leaderboard")
+async def family_game_night_leaderboard(night_id: str, request: Request):
+    """The game night's leaderboard card (a quiz night's team standings)."""
+    return await _proxy_execution_with_identity(request, "/execute/game_nights", {"action": "leaderboard", "night_id": night_id})
+
+
+@app.post("/api/family/household-meetings")
+async def create_household_meeting(request: Request):
+    """Schedule a household meeting: stored server-side, becomes a calendar
+    event, invites each invitee, writes the agenda to the shared notes and
+    posts an agenda card to Talk when a conversation token is given."""
+    body = await request.json()
+    payload = {"action": "create"}
+    for key in (
+        "title",
+        "agenda",
+        "start_time",
+        "duration_minutes",
+        "repeat_weekly_on",
+        "invitees",
+        "notes",
+        "decision",
+        "conversation_token",
+    ):
+        if body.get(key) is not None:
+            payload[key] = body.get(key)
+    return await _proxy_execution_with_identity(request, "/execute/household_meetings", payload)
+
+
+@app.post("/api/family/household-meetings/list")
+async def list_household_meetings(request: Request):
+    """The household's upcoming household meetings."""
+    return await _proxy_execution_with_identity(request, "/execute/household_meetings", {"action": "list"})
+
+
+@app.post("/api/family/household-meetings/{meeting_id}/rsvp")
+async def household_meeting_rsvp(meeting_id: str, request: Request):
+    """Join / Can't make it, answered from a household-meeting notice (as the caller)."""
+    body = await request.json()
+    return await _proxy_execution_with_identity(
+        request, "/execute/household_meetings", {"action": "rsvp", "meeting_id": meeting_id, "rsvp": body.get("response")}
+    )
+
+
+@app.post("/api/family/household-meetings/{meeting_id}/cancel")
+async def household_meeting_cancel(meeting_id: str, request: Request):
+    """The organiser ends a household meeting."""
+    return await _proxy_execution_with_identity(
+        request, "/execute/household_meetings", {"action": "cancel", "meeting_id": meeting_id}
+    )
 
 
 def _arcade_initials(username: str) -> str:
@@ -11865,6 +12062,56 @@ async def guardian_insights(request: Request, username: str, days: int = 14):
         request, "GET", f"/api/guardian/insights/{quote(username, safe='')}", params={"days": days}
     )
     return JSONResponse(status_code=code, content=body)
+
+
+@app.get("/api/parent/alerts")
+async def parent_alerts(request: Request, limit: int = 50):
+    """Parent-only surface: all alerts for this parent's children (SOS, screen-time
+    requests, unlock requests, chore checks, tamper reports, crash alerts, talk
+    requests). Only a parent (family_role father or mother) may call this."""
+    from services.common.http import get_client
+    from services.gateway.config import TELEMETRY_SVC
+
+    me = await _require_authenticated(request)
+    # Verify the caller is a parent
+    async with get_client().get(
+        f"{IDENTITY_SVC}/api/internal/family-role/{me}",
+        headers={"X-Internal-Secret": INTERNAL_SECRET},
+        timeout=aiohttp.ClientTimeout(total=10),
+    ) as resp:
+        if resp.status != 200:
+            raise HTTPException(status_code=503, detail="Could not verify family role")
+        info = await resp.json(content_type=None)
+    role = str((info or {}).get("family_role") or "other").lower()
+    if role not in ("father", "mother"):
+        raise HTTPException(status_code=403, detail="Only a parent can view this")
+
+    # Fetch this parent's telemetry notifications (which include parent-only alerts)
+    async with get_client().get(
+        f"{TELEMETRY_SVC}/api/telemetry/notifications/{me}",
+        params={"limit": max(1, min(limit, 200))},
+        headers={"X-Internal-Secret": INTERNAL_SECRET},
+        timeout=aiohttp.ClientTimeout(total=10),
+    ) as resp:
+        if resp.status != 200:
+            raise HTTPException(status_code=503, detail="Could not fetch notifications")
+        data = await resp.json(content_type=None)
+
+    notifications = (data or {}).get("notifications") or []
+    # Filter to parent-relevant categories/kinds
+    parent_kinds = {
+        "sos", "screen_time_request", "unlock_request", "chore_check",
+        "tamper", "crash", "talk", "screen_time_decision", "unlock_decision",
+        "screen_time_bonus", "family_safety"
+    }
+    parent_categories = {"family_safety", "guardian_apps"}
+    filtered = [
+        n for n in notifications
+        if n.get("kind") in parent_kinds or n.get("category") in parent_categories
+    ]
+    # Sort newest first
+    filtered.sort(key=lambda n: n.get("created_at") or "", reverse=True)
+    return {"status": "SUCCESS", "alerts": filtered[:limit]}
 
 
 @app.get("/api/admin/guardian/metrics")
@@ -19769,15 +20016,34 @@ async def proxy_put_goals(request: Request):
 @app.get("/api/geo/stars")
 async def proxy_get_stars(request: Request, user_id: str | None = None):
     """Read a star balance. Own balance by default; another user's needs admin."""
-    viewer = await _user_id_from_request(request)
+    viewer = (await _user_id_from_request(request) or "").strip().lower()
     if not viewer:
         raise HTTPException(status_code=401, detail="Authentication required")
-    target = (user_id or "").strip() or viewer
+    target = (user_id or "").strip().lower() or viewer
     if target != viewer and not await _caller_is_admin(request):
         raise HTTPException(status_code=403, detail="Admin access required")
     async with shared_http_client() as client:
         resp = await client.get(
             f"{GEO_SVC}/api/geo/stars",
+            params={"user_id": target},
+            headers={"X-Internal-Secret": INTERNAL_SECRET},
+            timeout=aiohttp.ClientTimeout(total=10.0),
+        )
+        return await _proxy_json_response(resp)
+
+
+@app.get("/api/geo/awards")
+async def proxy_get_awards(request: Request, user_id: str | None = None):
+    """Family awards from the stars ledger. Own awards by default; another user's needs admin."""
+    viewer = (await _user_id_from_request(request) or "").strip().lower()
+    if not viewer:
+        raise HTTPException(status_code=401, detail="Authentication required")
+    target = (user_id or "").strip().lower() or viewer
+    if target != viewer and not await _caller_is_admin(request):
+        raise HTTPException(status_code=403, detail="Admin access required")
+    async with shared_http_client() as client:
+        resp = await client.get(
+            f"{GEO_SVC}/api/geo/awards",
             params={"user_id": target},
             headers={"X-Internal-Secret": INTERNAL_SECRET},
             timeout=aiohttp.ClientTimeout(total=10.0),
@@ -19905,6 +20171,136 @@ async def proxy_get_points(request: Request, user_id: str | None = None):
         if resp.status == 200:
             return await resp.json()
     await _raise_scoped_failure(resp, "Failed to read points")
+
+
+@app.get("/api/geo/allowances")
+async def proxy_list_allowances(request: Request, user_id: str | None = None):
+    """List recurring allowance rules.
+
+    An admin may inspect any user (or all users when no filter is given). A
+    non-admin only sees their own rules.
+    """
+    ident = await _acting_identity(request)
+    if not ident:
+        raise HTTPException(status_code=401, detail="Authentication required")
+    viewer = (ident.get("user") or "").strip().lower()
+    is_admin = bool(ident.get("is_admin"))
+    target = (user_id or "").strip().lower()
+    if target and target != viewer and not is_admin:
+        raise HTTPException(status_code=403, detail="Admin access required")
+    if not target and not is_admin:
+        target = viewer
+    async with shared_http_client() as client:
+        resp = await client.get(
+            f"{GEO_SVC}/api/geo/allowances",
+            params={"user_id": target} if target else {},
+            headers={"X-Internal-Secret": INTERNAL_SECRET},
+            timeout=aiohttp.ClientTimeout(total=10.0),
+        )
+        return await _proxy_json_response(resp)
+
+
+@app.post("/api/geo/allowances")
+async def proxy_create_allowance(request: Request):
+    """Create a recurring allowance rule. Admin only."""
+    if not await _caller_is_admin(request):
+        raise HTTPException(status_code=403, detail="Admin access required to manage allowances")
+    body = await request.json()
+    async with shared_http_client() as client:
+        resp = await client.post(
+            f"{GEO_SVC}/api/geo/allowances",
+            json=body,
+            headers={"X-Internal-Secret": INTERNAL_SECRET},
+            timeout=aiohttp.ClientTimeout(total=10.0),
+        )
+        return await _proxy_json_response(resp)
+
+
+@app.put("/api/geo/allowances/{rule_id}")
+async def proxy_update_allowance(rule_id: str, request: Request):
+    """Update a recurring allowance rule. Admin only."""
+    if not await _caller_is_admin(request):
+        raise HTTPException(status_code=403, detail="Admin access required to manage allowances")
+    body = await request.json()
+    async with shared_http_client() as client:
+        resp = await client.put(
+            f"{GEO_SVC}/api/geo/allowances/{rule_id}",
+            json=body,
+            headers={"X-Internal-Secret": INTERNAL_SECRET},
+            timeout=aiohttp.ClientTimeout(total=10.0),
+        )
+        return await _proxy_json_response(resp)
+
+
+@app.delete("/api/geo/allowances/{rule_id}")
+async def proxy_delete_allowance(rule_id: str, request: Request):
+    """Delete a recurring allowance rule. Admin only."""
+    if not await _caller_is_admin(request):
+        raise HTTPException(status_code=403, detail="Admin access required to manage allowances")
+    async with shared_http_client() as client:
+        resp = await client.delete(
+            f"{GEO_SVC}/api/geo/allowances/{rule_id}",
+            headers={"X-Internal-Secret": INTERNAL_SECRET},
+            timeout=aiohttp.ClientTimeout(total=10.0),
+        )
+        return await _proxy_json_response(resp)
+
+
+@app.post("/api/admin/allowances/apply-due")
+async def admin_apply_due_allowances(request: Request):
+    """Apply due recurring allowances: record in the stars ledger, then mirror
+    each grant to Skylight (best-effort).
+
+    The ledger is the source of truth (geo). A Skylight outage cannot lose an
+    allowance; mirror failures are reported per grant.
+    """
+    if not await _caller_is_admin(request):
+        raise HTTPException(status_code=403, detail="Admin access required to apply allowances")
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    async with shared_http_client() as client:
+        resp = await client.post(
+            f"{GEO_SVC}/api/geo/allowances/apply-due",
+            json=body,
+            headers={"X-Internal-Secret": INTERNAL_SECRET},
+            timeout=aiohttp.ClientTimeout(total=15.0),
+        )
+        if resp.status >= 400:
+            return await _proxy_json_response(resp)
+        result = await resp.json()
+
+        applied = result.get("applied") or []
+        for item in applied:
+            if not body.get("mirror_to_skylight", True):
+                item["skylight"] = {"status": "SKIPPED", "message": "mirror_to_skylight was false"}
+                continue
+            ledger = item.get("ledger") or {}
+            mirror = await client.post(
+                f"{EXECUTION_SVC}/api/integrations/skylight/stars",
+                json={
+                    "member": item.get("user_id"),
+                    "stars": ledger.get("stars"),
+                    "reason": "allowance",
+                    "note": ledger.get("note") or "Allowance",
+                    "user": item.get("user_id"),
+                },
+                headers={"X-Internal-Secret": INTERNAL_SECRET},
+                timeout=aiohttp.ClientTimeout(total=30.0),
+            )
+            try:
+                item["skylight"] = await mirror.json()
+            except Exception:
+                item["skylight"] = {
+                    "status": "FAILURE",
+                    "message": f"Skylight mirror returned HTTP {mirror.status}",
+                }
+            if mirror.status >= 400 and isinstance(item.get("skylight"), dict):
+                item["skylight"]["status"] = "FAILURE"
+
+        result["applied"] = applied
+        return JSONResponse(status_code=200, content=result)
 
 
 @app.get("/api/geo/activity/summary")
@@ -20242,6 +20638,81 @@ async def proxy_bible_devotional_sources(request: Request):
     )
 
 
+@app.get("/api/bible/season")
+async def proxy_bible_season(request: Request, day: str | None = None):
+    """Current liturgical season and seasonal reading-plan awareness."""
+    await _bible_caller(request)
+    return await _bible_json(
+        "GET", "/season", label="Liturgical season unavailable", params={"day": day}
+    )
+
+
+@app.get("/api/bible/season/plan")
+async def proxy_bible_season_plan(request: Request, day: str | None = None):
+    """Today's seasonal reading plan (Advent/Lent), when in season."""
+    await _bible_caller(request)
+    return await _bible_json(
+        "GET", "/season/plan", label="Seasonal plan unavailable", params={"day": day}
+    )
+
+
+@app.get("/api/bible/lords-day")
+async def proxy_bible_lords_day(request: Request, day: str | None = None):
+    """Lord's Day quiet-hours suggestion (Sundays only)."""
+    await _bible_caller(request)
+    return await _bible_json(
+        "GET", "/lords-day", label="Lord's Day suggestion unavailable", params={"day": day}
+    )
+
+
+@app.get("/api/bible/calendar")
+async def proxy_bible_calendar(
+    request: Request,
+    day: str | None = None,
+    days: int = 30,
+    limit: int = 10,
+):
+    """Liturgical calendar awareness: current season plus upcoming observances."""
+    await _bible_caller(request)
+    return await _bible_json(
+        "GET",
+        "/calendar",
+        label="Liturgical calendar unavailable",
+        params={"day": day, "days": days, "limit": limit},
+    )
+
+
+@app.get("/api/bible/referrals")
+async def proxy_bible_referrals(
+    request: Request,
+    q: str = "",
+    category: str = "",
+):
+    """Curated counselor/pastor referral directory (privacy-respecting).
+
+    Read-only public resources. No user identity is forwarded and no query is
+    stored by the bible service.
+    """
+    await _bible_caller(request)
+    return await _bible_json(
+        "GET",
+        "/referrals",
+        label="Referral directory unavailable",
+        params={"q": q, "category": category},
+    )
+
+
+@app.get("/api/bible/referrals/{referral_id}")
+async def proxy_bible_referral(request: Request, referral_id: str):
+    """A single referral directory entry by id (privacy-respecting)."""
+    await _bible_caller(request)
+    return await _bible_json(
+        "GET",
+        f"/referrals/{quote(referral_id, safe='')}",
+        label="Referral directory unavailable",
+    )
+
+
 @app.get("/api/bible/study/sessions")
 async def proxy_bible_study_sessions(request: Request):
     username = await _bible_caller(request)
@@ -20277,6 +20748,18 @@ async def proxy_bible_study_memory(request: Request, q: str, limit: int = 20):
         "/study/sessions/search",
         label="Could not search your study memory",
         params={"username": username, "q": q, "limit": max(1, min(limit, 50))},
+    )
+
+
+@app.post("/api/bible/study/sessions/export")
+async def proxy_bible_study_export(request: Request):
+    """Export the signed-in reader's study sessions, memory sets, and quiz results to their opt-in workspace."""
+    username = await _bible_caller(request)
+    return await _bible_json(
+        "POST",
+        "/study/sessions/export",
+        label="Could not export your study material",
+        params={"username": username},
     )
 
 
@@ -21077,6 +21560,157 @@ async def proxy_bible_study_ask_stream(request: Request):
     return StreamingResponse(relay(), media_type="application/x-ndjson")
 
 
+# --- catechism/doctrine Q&A and sermon notes ---------------------------------
+
+
+@app.get("/api/bible/doctrine/docs")
+async def proxy_bible_doctrine_docs(request: Request):
+    """Every stored catechism, creed and confession with its items."""
+    await _bible_caller(request)
+    return await _bible_json("GET", "/doctrine/docs", label="Doctrinal documents unavailable")
+
+
+@app.post("/api/bible/doctrine/ask")
+async def proxy_bible_doctrine_ask(request: Request):
+    """Ask what the church teaches, answered from the stored documents.
+
+    The caller is resolved here and sent as the username, never taken from
+    the body. A slow answer is expected, as with a study question, so the
+    study timeout applies.
+    """
+    username = await _bible_caller(request)
+    body = await request.json()
+    return await _bible_json(
+        "POST",
+        "/doctrine/ask",
+        label="Doctrine answers unavailable",
+        params={"username": username},
+        json={
+            "question": body.get("question"),
+            "ref": body.get("ref"),
+            "version": body.get("version"),
+            "depth": body.get("depth") or "adult",
+        },
+        timeout=_BIBLE_STUDY_TIMEOUT,
+    )
+
+
+@app.post("/api/bible/admin/doctrine/import")
+async def proxy_bible_admin_doctrine_import(request: Request):
+    """Install doctrinal documents. Admin only, like every bible admin route."""
+    await _require_admin(request)
+    return await _bible_json(
+        "POST",
+        "/admin/doctrine/import",
+        label="Doctrine import unavailable",
+        json=await request.json(),
+    )
+
+
+@app.get("/api/bible/admin/quiz/bank")
+async def proxy_bible_admin_quiz_bank(request: Request, version: str | None = None):
+    """Summary of Jarvis-authored verified Bible quiz questions. Admin only."""
+    await _require_admin(request)
+    params = {"version": version} if version else None
+    return await _bible_json(
+        "GET",
+        "/admin/quiz/bank",
+        params=params,
+        label="Bible quiz bank unavailable",
+    )
+
+
+@app.post("/api/bible/admin/quiz/author")
+async def proxy_bible_admin_quiz_author(request: Request):
+    """Have Jarvis draft and corpus-verify new Bible quiz questions. Admin only."""
+    await _require_admin(request)
+    return await _bible_json(
+        "POST",
+        "/admin/quiz/author",
+        label="Bible quiz authoring unavailable",
+        json=await request.json(),
+        timeout=aiohttp.ClientTimeout(total=180.0),
+    )
+
+
+@app.get("/api/bible/sermon-notes")
+async def proxy_bible_sermon_notes(request: Request):
+    """The caller's own sermon notes, newest first."""
+    username = await _bible_caller(request)
+    return await _bible_json(
+        "GET", "/sermon-notes", label="Sermon notes unavailable", params={"username": username}
+    )
+
+
+@app.post("/api/bible/sermon-notes")
+async def proxy_bible_sermon_note_create(request: Request):
+    """Keep one sermon note, owned by the caller whose token resolved here."""
+    username = await _bible_caller(request)
+    return await _bible_json(
+        "POST",
+        "/sermon-notes",
+        label="Could not save the sermon note",
+        params={"username": username},
+        json=await request.json(),
+    )
+
+
+@app.get("/api/bible/sermon-notes/{note_id}")
+async def proxy_bible_sermon_note_read(request: Request, note_id: int):
+    """One sermon note in full, its owner only."""
+    username = await _bible_caller(request)
+    return await _bible_json(
+        "GET",
+        f"/sermon-notes/{note_id}",
+        label="Sermon note unavailable",
+        params={"username": username},
+    )
+
+
+@app.put("/api/bible/sermon-notes/{note_id}")
+async def proxy_bible_sermon_note_update(request: Request, note_id: int):
+    """Edit a sermon note; fields left out stay as they were."""
+    username = await _bible_caller(request)
+    return await _bible_json(
+        "PUT",
+        f"/sermon-notes/{note_id}",
+        label="Could not save the sermon note",
+        params={"username": username},
+        json=await request.json(),
+    )
+
+
+@app.delete("/api/bible/sermon-notes/{note_id}")
+async def proxy_bible_sermon_note_delete(request: Request, note_id: int):
+    """Delete a sermon note, its owner only."""
+    username = await _bible_caller(request)
+    return await _bible_json(
+        "DELETE",
+        f"/sermon-notes/{note_id}",
+        label="Could not delete the sermon note",
+        params={"username": username},
+    )
+
+
+@app.post("/api/bible/sermon-notes/{note_id}/outline")
+async def proxy_bible_sermon_note_outline(request: Request, note_id: int):
+    """Turn a note into an outline with the local model.
+
+    A note is private text, so this waits out the study timeout and has no
+    online fallback -- the bible service refuses to send a note to the cloud,
+    and the gateway never offers it one.
+    """
+    username = await _bible_caller(request)
+    return await _bible_json(
+        "POST",
+        f"/sermon-notes/{note_id}/outline",
+        label="Outlines unavailable",
+        params={"username": username},
+        json={},
+        timeout=_BIBLE_STUDY_TIMEOUT,
+    )
+
+
 @app.get("/api/bible/voices")
 async def proxy_bible_voices(request: Request):
     """Voice list for read-aloud. No username: these are engine voices, not user data."""
@@ -21132,6 +21766,109 @@ async def proxy_bible_narration_chunk(
         label="Failed to narrate this part of the passage",
         params={"ref": ref, "index": index, "version": version, "voice": voice or None},
         timeout=_BIBLE_NARRATION_TIMEOUT,
+    )
+
+
+# --- Parent-approved stories & homework helper -------------------------------
+
+
+@app.post("/api/bible/story-sources")
+async def proxy_bible_create_story_source(request: Request):
+    """Create a parent-approved story source for a child. Parent only."""
+    username = await _bible_caller(request)
+    return await _bible_json(
+        "POST",
+        "/story-sources",
+        label="Failed to create story source",
+        params={"username": username},
+        json=await request.json(),
+    )
+
+
+@app.get("/api/bible/story-sources")
+async def proxy_bible_list_story_sources(request: Request, child_username: str, active_only: bool = True):
+    """List story sources for a child. Parents see all; child sees only active."""
+    username = await _bible_caller(request)
+    return await _bible_json(
+        "GET",
+        "/story-sources",
+        label="Failed to list story sources",
+        params={"username": username, "child_username": child_username, "active_only": str(active_only).lower()},
+    )
+
+
+@app.get("/api/bible/story-sources/{source_id}")
+async def proxy_bible_get_story_source(request: Request, source_id: int):
+    """Get a story source. Parents or the child can view."""
+    username = await _bible_caller(request)
+    return await _bible_json(
+        "GET",
+        f"/story-sources/{source_id}",
+        label="Failed to get story source",
+        params={"username": username},
+    )
+
+
+@app.put("/api/bible/story-sources/{source_id}")
+async def proxy_bible_update_story_source(request: Request, source_id: int):
+    """Update a story source. Parent only."""
+    username = await _bible_caller(request)
+    return await _bible_json(
+        "PUT",
+        f"/story-sources/{source_id}",
+        label="Failed to update story source",
+        params={"username": username},
+        json=await request.json(),
+    )
+
+
+@app.delete("/api/bible/story-sources/{source_id}")
+async def proxy_bible_delete_story_source(request: Request, source_id: int):
+    """Delete a story source. Parent only."""
+    username = await _bible_caller(request)
+    return await _bible_json(
+        "DELETE",
+        f"/story-sources/{source_id}",
+        label="Failed to delete story source",
+        params={"username": username},
+    )
+
+
+@app.get("/api/bible/stories/{source_id}/content")
+async def proxy_bible_story_content(request: Request, source_id: int):
+    """Get the text content of an approved story for reading. Child or parent."""
+    username = await _bible_caller(request)
+    return await _bible_json(
+        "GET",
+        f"/stories/{source_id}/content",
+        label="Failed to get story content",
+        params={"username": username},
+    )
+
+
+@app.post("/api/bible/homework/ask")
+async def proxy_bible_homework_ask(request: Request):
+    """Homework help for a child on an approved story."""
+    username = await _bible_caller(request)
+    return await _bible_json(
+        "POST",
+        "/homework/ask",
+        label="Homework help unavailable",
+        params={"username": username},
+        json=await request.json(),
+        timeout=_BIBLE_STUDY_TIMEOUT,
+    )
+
+
+@app.get("/api/bible/story-sessions")
+async def proxy_bible_story_sessions(request: Request, child_username: str):
+    """List a child's story sessions (reading, listening, homework). Parents only."""
+    username = await _bible_caller(request)
+    return await _bible_json(
+        "GET",
+        "/story-sessions",
+        label="Failed to list story sessions",
+        params={"username": username, "child_username": child_username},
     )
 
 
@@ -21779,9 +22516,35 @@ async def put_health_profile(request: Request):
     return await _health_json("PUT", "/profile", request, body=await request.json())
 
 
+@app.get("/api/health/coaching/rules")
+async def get_health_coaching_rules(request: Request):
+    """The person's own coaching rules (hydration / sleep / movement nudges)."""
+    return await _health_json("GET", "/coaching/rules", request)
+
+
+@app.put("/api/health/coaching/rules")
+async def put_health_coaching_rules(request: Request):
+    return await _health_json("PUT", "/coaching/rules", request, body=await request.json())
+
+
 @app.get("/api/health/summary")
 async def get_health_summary(request: Request, day: str | None = None):
     return await _health_json("GET", "/summary", request, params={"day": day})
+
+
+@app.get("/api/health/clinician-export/consent")
+async def get_health_clinician_consent(request: Request):
+    return await _health_json("GET", "/clinician-export/consent", request)
+
+
+@app.put("/api/health/clinician-export/consent")
+async def put_health_clinician_consent(request: Request):
+    return await _health_json("PUT", "/clinician-export/consent", request, body=await request.json())
+
+
+@app.get("/api/health/clinician-export")
+async def get_health_clinician_export(request: Request, days: int = 90):
+    return await _health_json("GET", "/clinician-export", request, params={"days": days})
 
 
 @app.get("/api/health/weekly")
@@ -21872,6 +22635,12 @@ async def _burden_check(request: Request) -> None:
 @app.get("/api/health/nutrition/day")
 async def get_health_nutrition_day(request: Request, day: str | None = None):
     return await _health_json("GET", "/nutrition/day", request, params={"day": day})
+
+
+@app.post("/api/health/nutrition/meal-loop")
+async def post_health_nutrition_meal_loop(request: Request):
+    """Rank recipe candidates against the caller's nutrition target and cook_nights progress."""
+    return await _health_json("POST", "/nutrition/meal-loop", request, body=await request.json())
 
 
 @app.get("/api/health/nutrition/history")
@@ -23144,6 +23913,12 @@ async def publish_app_update(request: Request):
 #: by enrolled machines only after they have paired with the hub.
 WINDOWS_EXE_NAME = "jarvis-guard.exe"
 WINDOWS_VERSION_FILE = "windows-version.json"
+#: The desktop client half of the same suite (docs/WINDOWS_CLIENT_PLAN.md R11):
+#: one release pipeline publishes both, each under its own name, so an update
+#: to one never overwrites the other's bytes. ``windows-suite.json`` is the
+#: manifest the updater reads; it carries both components and the channel.
+WINDOWS_DESKTOP_EXE_NAME = "jarvis-desktop.exe"
+WINDOWS_SUITE_FILE = "windows-suite.json"
 #: A Windows executable always starts with the DOS "MZ" stub; a PE signature is
 #: the minimum payload an enrolled machine will accept.
 _WINDOWS_MZ = b"MZ"
@@ -23162,13 +23937,22 @@ def _read_windows_version() -> dict:
 
 @app.post("/api/app-updates/windows")
 async def publish_windows_agent(request: Request):
-    """Publish the managed family PC agent exe (CI only).
+    """Publish the managed family PC suite artifacts (CI only).
 
     Mirrors the APK publish step: the exe lands in ``data/app_updates/`` next
     to the bundle and the APK, the advertised version information is read from
     the uploaded file rather than trusted from the caller, and the install
     hash is published so enrolled machines can verify the download against
     ``windows-version.json`` before handing it to the service to swap in.
+
+    The suite (docs/WINDOWS_CLIENT_PLAN.md R11) has two artifacts: the Guard
+    exe and the desktop client installer. Each lands under its own name, so
+    publishing one never overwrites the other's bytes. CI may upload both in
+    one call (``exe`` plus ``desktop_exe``) or either alone: a desktop-only
+    publish keeps the Guard metadata already on the server, and the other way
+    round. ``windows-suite.json`` carries both components and the channel for
+    the one updater; ``windows-version.json`` keeps its old Guard-only shape
+    for readers that predate the suite.
     """
     form = await request.form()
     secret = request.headers.get("X-Internal-Secret") or form.get("secret")
@@ -23178,23 +23962,24 @@ async def publish_windows_agent(request: Request):
     version = str(form.get("version") or "0.1.0")
     git_sha = str(form.get("git_sha") or "unknown")
     notes = str(form.get("release_notes") or "Jarvis Guard agent")
+    channel = str(form.get("channel") or "stable").strip().lower() or "stable"
 
-    exe_file = form.get("exe")
-    if not (isinstance(exe_file, UploadFile) and exe_file.filename):
-        raise HTTPException(status_code=400, detail="An exe\'s bytes are required.")
+    async def _read_pe(field: str, label: str) -> bytes | None:
+        """The uploaded artifact's bytes, with the same PE sanity checks as ever."""
+        upload = form.get(field)
+        if not (isinstance(upload, UploadFile) and upload.filename):
+            return None
+        content = await upload.read()
+        if len(content) < 1024:
+            raise HTTPException(status_code=400, detail=f"Uploaded {label} is suspiciously small; refusing to publish it.")
+        if not content.startswith(_WINDOWS_MZ):
+            raise HTTPException(status_code=400, detail=f"Uploaded {label} does not start with an MZ header; refusing to publish it.")
+        return content
 
-    content = await exe_file.read()
-    if len(content) < 1024:
-        raise HTTPException(status_code=400, detail="Uploaded exe is suspiciously small; refusing to publish it.")
-    if not content.startswith(_WINDOWS_MZ):
-        raise HTTPException(status_code=400, detail="Uploaded exe does not start with an MZ header; refusing to publish it.")
-
-    out = APP_UPDATES_DIR / WINDOWS_EXE_NAME
-    tmp = APP_UPDATES_DIR / f".{WINDOWS_EXE_NAME}.tmp"
-    tmp.write_bytes(content)
-    tmp.replace(out)
-    digest = hashlib.sha256(content).hexdigest()
-    log.info(f"[AppUpdates] Published new {WINDOWS_EXE_NAME} ({len(content)} bytes, sha256 {digest})")
+    guard_content = await _read_pe("exe", "exe")
+    desktop_content = await _read_pe("desktop_exe", "desktop installer")
+    if guard_content is None and desktop_content is None:
+        raise HTTPException(status_code=400, detail="An exe's bytes are required.")
 
     meta = {
         "version": version,
@@ -23202,11 +23987,99 @@ async def publish_windows_agent(request: Request):
         "build_timestamp": datetime.now(UTC).isoformat(),
         "release_notes": notes,
         "exe_name": WINDOWS_EXE_NAME,
-        "exe_size_bytes": len(content),
-        "exe_sha256": digest,
+        "exe_size_bytes": 0,
+        "exe_sha256": "",
     }
-    _windows_versions_path().write_text(json.dumps(meta, indent=2))
-    return {"status": "ok", "metadata": meta}
+    if guard_content is not None:
+        out = APP_UPDATES_DIR / WINDOWS_EXE_NAME
+        tmp = APP_UPDATES_DIR / f".{WINDOWS_EXE_NAME}.tmp"
+        tmp.write_bytes(guard_content)
+        tmp.replace(out)
+        digest = hashlib.sha256(guard_content).hexdigest()
+        log.info(f"[AppUpdates] Published new {WINDOWS_EXE_NAME} ({len(guard_content)} bytes, sha256 {digest})")
+        meta["exe_size_bytes"] = len(guard_content)
+        meta["exe_sha256"] = digest
+        _windows_versions_path().write_text(json.dumps(meta, indent=2))
+    else:
+        # A desktop-only publish must not blank out the Guard half: keep what
+        # the last Guard build published so the suite still advertises it.
+        meta.update({k: v for k, v in _read_windows_version().items() if k in meta})
+
+    desktop_meta = None
+    if desktop_content is not None:
+        desktop_name = WINDOWS_DESKTOP_EXE_NAME
+        out = APP_UPDATES_DIR / desktop_name
+        tmp = APP_UPDATES_DIR / f".{desktop_name}.tmp"
+        tmp.write_bytes(desktop_content)
+        tmp.replace(out)
+        digest = hashlib.sha256(desktop_content).hexdigest()
+        log.info(f"[AppUpdates] Published new {desktop_name} ({len(desktop_content)} bytes, sha256 {digest})")
+        desktop_meta = {
+            "version": str(form.get("desktop_version") or version),
+            "git_sha": git_sha,
+            "build_timestamp": datetime.now(UTC).isoformat(),
+            "release_notes": str(form.get("desktop_release_notes") or notes),
+            "exe_name": desktop_name,
+            "exe_size_bytes": len(desktop_content),
+            "exe_sha256": digest,
+        }
+    else:
+        # Symmetric with the Guard half above: a publish that does not carry
+        # the client leaves the client build already advertised in place.
+        previous = windows_suite_manifest().get("desktop_client")
+        desktop_meta = previous if isinstance(previous, dict) else None
+
+    suite = {
+        "channel": channel,
+        "git_sha": git_sha,
+        "build_timestamp": datetime.now(UTC).isoformat(),
+        "guard": meta if meta.get("exe_sha256") else None,
+        "desktop_client": desktop_meta,
+    }
+    (APP_UPDATES_DIR / WINDOWS_SUITE_FILE).write_text(json.dumps(suite, indent=2))
+    return {"status": "ok", "metadata": meta, "desktop_client": desktop_meta, "channel": channel}
+
+
+def windows_suite_manifest() -> dict:
+    """What the one updater serves for the suite: both components and the channel.
+
+    Reads ``windows-suite.json``. A server that only ever published the Guard
+    exe (before the suite existed) still answers honestly: the Guard entry is
+    derived from ``windows-version.json`` and the client half is ``None``,
+    which is the same "not published yet" answer the installer info gives.
+    """
+    try:
+        suite = json.loads((APP_UPDATES_DIR / WINDOWS_SUITE_FILE).read_text())
+        if isinstance(suite, dict) and ("guard" in suite or "desktop_client" in suite):
+            return suite
+    except Exception:
+        pass
+    guard = _read_windows_version()
+    return {
+        "channel": "stable",
+        "git_sha": guard.get("git_sha"),
+        "build_timestamp": guard.get("build_timestamp"),
+        "guard": guard if guard.get("exe_sha256") else None,
+        "desktop_client": None,
+    }
+
+
+@app.get("/api/app-updates/windows/suite")
+async def get_windows_suite_manifest(request: Request):
+    """The managed PC suite manifest: Guard and desktop-client builds, channel.
+
+    Device-manager gated like the installer info: an enrolled PC's updater is
+    driven by the parent's hub, so a child (or an anonymous caller) never even
+    sees where the binaries live.
+    """
+    await _require_device_manager(request)
+    manifest = windows_suite_manifest()
+    for component in ("guard", "desktop_client"):
+        entry = manifest.get(component)
+        if isinstance(entry, dict) and entry.get("exe_name"):
+            entry = {**entry, "url": f"/api/app-updates/windows/files/{entry['exe_name']}"}
+        manifest[component] = entry
+    return manifest
 
 
 #: The family PC installer as a parent downloads it: what scripts/deploy_remote.sh
@@ -23218,6 +24091,8 @@ WINDOWS_INSTALLER_FILES = {
     "jarvis-guard-windows.zip": "application/zip",
     "jarvis-guard.exe": "application/vnd.microsoft.portable-executable",
     "jarvis-guard.exe.sha256": "text/plain",
+    "jarvis-desktop.exe": "application/vnd.microsoft.portable-executable",
+    "jarvis-desktop.exe.sha256": "text/plain",
     "install.ps1": "text/plain",
     "uninstall.ps1": "text/plain",
     "README.md": "text/markdown",
@@ -23285,6 +24160,85 @@ async def get_windows_installer_file(name: str, request: Request):
         media_type=media_type,
         headers={"Cache-Control": "no-store"},
         filename=name,
+    )
+
+
+def _resolve_windows_agent_artifact() -> tuple[Path | None, dict]:
+    """Return ``(exe_path, metadata)`` for enrolled Jarvis Guard PC self-updates.
+
+    Prefers the CI-published exe in ``APP_UPDATES_DIR`` (written by
+    ``POST /api/app-updates/windows``) and falls back to the installer
+    directory populated by ``scripts/deploy_remote.sh``.
+    """
+    direct_exe = APP_UPDATES_DIR / WINDOWS_EXE_NAME
+    if direct_exe.is_file():
+        meta = _read_windows_version()
+        if meta.get("version"):
+            return direct_exe, meta
+
+    installer_exe = WINDOWS_INSTALLER_DIR / WINDOWS_EXE_NAME
+    if installer_exe.is_file():
+        try:
+            meta = json.loads((WINDOWS_INSTALLER_DIR / "version.json").read_text())
+        except Exception:
+            meta = {}
+        if meta.get("version"):
+            return installer_exe, meta
+
+    return None, {}
+
+
+async def _require_enrolled_device_agent(request: Request) -> dict:
+    """401/403 unless the caller presents an enrolled device's scoped agent key."""
+    if not _presented_api_key(request):
+        raise HTTPException(status_code=401, detail="Device agent key required")
+    device_creds = await _device_agent_key(request)
+    if not device_creds:
+        raise HTTPException(status_code=403, detail="Only an enrolled device agent may check for agent updates")
+    return device_creds
+
+
+@app.get("/api/app-updates/windows/agent/version")
+async def get_windows_agent_version(request: Request):
+    """Latest Jarvis Guard version and SHA-256 for enrolled Windows PCs."""
+    await _require_enrolled_device_agent(request)
+    exe_path, meta = _resolve_windows_agent_artifact()
+    if exe_path is None:
+        return {
+            "available": False,
+            "version": None,
+            "sha256": None,
+            "filename": WINDOWS_EXE_NAME,
+            "release_notes": None,
+            "git_sha": None,
+            "size_bytes": 0,
+        }
+    sha256 = str(meta.get("exe_sha256") or meta.get("sha256") or "").strip().lower()
+    if not sha256:
+        sha256 = hashlib.sha256(exe_path.read_bytes()).hexdigest()
+    return {
+        "available": True,
+        "version": str(meta.get("version") or ""),
+        "sha256": sha256,
+        "filename": str(meta.get("exe_name") or WINDOWS_EXE_NAME),
+        "release_notes": meta.get("release_notes"),
+        "git_sha": meta.get("git_sha"),
+        "size_bytes": exe_path.stat().st_size,
+    }
+
+
+@app.get("/api/app-updates/windows/agent/download")
+async def download_windows_agent_exe(request: Request):
+    """Download the latest ``jarvis-guard.exe`` for enrolled Windows PCs."""
+    await _require_enrolled_device_agent(request)
+    exe_path, _ = _resolve_windows_agent_artifact()
+    if exe_path is None or not exe_path.is_file():
+        raise HTTPException(status_code=404, detail="No Windows Guard update is published")
+    return FileResponse(
+        str(exe_path),
+        media_type="application/vnd.microsoft.portable-executable",
+        headers={"Cache-Control": "no-store"},
+        filename=WINDOWS_EXE_NAME,
     )
 
 

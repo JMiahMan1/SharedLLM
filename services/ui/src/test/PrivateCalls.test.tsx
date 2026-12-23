@@ -260,6 +260,152 @@ describe('a private chat call, end to end', () => {
     expect(robin.ended?.problem).toBe('unverified');
     expect(casey.ended?.problem).toBe('unverified');
   });
+
+  it('rebinds held audio onto the matched remote transceiver when answering a Unified Plan offer', async () => {
+    interface FakeTx {
+      mid: string | null;
+      direction: RTCRtpTransceiverDirection;
+      currentDirection: RTCRtpTransceiverDirection | null;
+      sender: FakeSender;
+      receiver: { track: { kind: string } };
+      stopped: boolean;
+      fromAddTransceiver: boolean;
+      stop: () => void;
+    }
+
+    const unifiedPcs: UnifiedPlanPeerConnection[] = [];
+    class UnifiedPlanPeerConnection {
+      readonly fingerprint = `sha-256 ${String(++certificates).padStart(2, '0')}:AB:CD`;
+      signalingState = 'stable';
+      connectionState = 'new';
+      localDescription: { type: string; sdp: string } | null = null;
+      remoteDescription: { type: string; sdp: string } | null = null;
+      transceivers: FakeTx[] = [];
+      onicecandidate = null;
+      ontrack = null;
+      onnegotiationneeded: (() => void) | null = null;
+      onconnectionstatechange = null;
+      private pending = false;
+
+      constructor() { unifiedPcs.push(this); }
+      private needed() {
+        if (this.pending) return;
+        this.pending = true;
+        queueMicrotask(() => { this.pending = false; this.onnegotiationneeded?.(); });
+      }
+      addTrack(track: { kind?: string }) {
+        const s = new FakeSender(track);
+        const tx: FakeTx = {
+          mid: null,
+          direction: 'sendrecv',
+          currentDirection: null,
+          sender: s,
+          receiver: { track: { kind: track.kind ?? 'audio' } },
+          stopped: false,
+          fromAddTransceiver: false,
+          stop: () => { tx.stopped = true; tx.direction = 'stopped'; },
+        };
+        this.transceivers.push(tx);
+        this.needed();
+        return s;
+      }
+      addTransceiver(kind: string, init?: { direction?: RTCRtpTransceiverDirection }) {
+        const s = new FakeSender(null);
+        const tx: FakeTx = {
+          mid: null,
+          direction: init?.direction ?? 'sendrecv',
+          currentDirection: null,
+          sender: s,
+          receiver: { track: { kind } },
+          stopped: false,
+          fromAddTransceiver: true,
+          stop: () => { tx.stopped = true; tx.direction = 'stopped'; },
+        };
+        this.transceivers.push(tx);
+        this.needed();
+        return tx;
+      }
+      getTransceivers() { return this.transceivers; }
+      getSenders() { return this.transceivers.map((t) => t.sender); }
+      removeTrack(sender: FakeSender) { sender.track = null; }
+      setLocalDescription(description?: { type: string }) {
+        if (description?.type === 'rollback') {
+          this.signalingState = 'stable';
+          this.localDescription = null;
+          for (const tx of this.transceivers) {
+            if (!tx.currentDirection) tx.mid = null;
+          }
+          return Promise.resolve();
+        }
+        const type = this.signalingState === 'have-remote-offer' ? 'answer' : 'offer';
+        if (type === 'offer') {
+          let nextMid = 0;
+          for (const tx of this.transceivers) {
+            if (!tx.stopped && tx.mid === null) tx.mid = String(nextMid++);
+          }
+        } else {
+          for (const tx of this.transceivers) {
+            if (tx.mid !== null && !tx.stopped) tx.currentDirection = tx.direction;
+          }
+        }
+        this.localDescription = { type, sdp: `v=0\r\na=fingerprint:${this.fingerprint}\r\n` };
+        this.signalingState = type === 'offer' ? 'have-local-offer' : 'stable';
+        return Promise.resolve();
+      }
+      setRemoteDescription(description: { type: string; sdp: string }) {
+        this.remoteDescription = description;
+        if (description.type === 'offer') {
+          // Per W3C WebRTC Unified Plan: a remote m=audio section NEVER matches a transceiver
+          // created by addTransceiver(); it creates a new recvonly transceiver with mid="0".
+          const existing = this.transceivers.find((t) => !t.stopped && t.mid === '0');
+          if (!existing) {
+            const tx: FakeTx = {
+              mid: '0',
+              direction: 'recvonly',
+              currentDirection: null,
+              sender: new FakeSender(null),
+              receiver: { track: { kind: 'audio' } },
+              stopped: false,
+              fromAddTransceiver: false,
+              stop: () => { tx.stopped = true; tx.direction = 'stopped'; },
+            };
+            this.transceivers.push(tx);
+          }
+          this.signalingState = 'have-remote-offer';
+        } else {
+          for (const tx of this.transceivers) {
+            if (tx.mid !== null && !tx.stopped) tx.currentDirection = tx.direction;
+          }
+          this.signalingState = 'stable';
+        }
+        return Promise.resolve();
+      }
+      addIceCandidate() { return Promise.resolve(); }
+      close() {}
+    }
+
+    vi.stubGlobal('RTCPeerConnection', UnifiedPlanPeerConnection);
+    relay = new Relay();
+    const caller = await side('michele');
+    const callee = await side('jeremiah');
+    await settle();
+
+    expect(caller.peers[0]?.verified).toBe(true);
+    expect(callee.peers[0]?.verified).toBe(true);
+    expect(unifiedPcs).toHaveLength(2);
+
+    // BOTH caller and callee (including the polite answerer) must have their live mic track bound
+    // to an active, negotiated (mid !== null) sendrecv transceiver - never left on an orphaned
+    // mid=null transceiver while mid=0 stayed recvonly.
+    const activeMics = unifiedPcs.map((pc) => pc.transceivers.find(
+      (tx) => !tx.stopped && tx.mid !== null && tx.direction === 'sendrecv' && tx.sender.track !== null,
+    )?.sender.track);
+    expect(activeMics).toContain(caller.mic);
+    expect(activeMics).toContain(callee.mic);
+
+    caller.session.close();
+    callee.session.close();
+  });
 });
 
 /** The app's side: a private chat call needs the chat unlocked, and says so. */

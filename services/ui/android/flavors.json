@@ -1,0 +1,31 @@
+{
+  "_comment": "Single source of truth for Jarvis APK product flavors (dimension 'app'). build.gradle reads this at configuration time to register productFlavors; scripts, CI and tests validate against it.",
+  "dimension": "app",
+  "default": "full",
+  "flavors": {
+    "full": {
+      "applicationIdSuffix": "",
+      "displayName": "Jarvis OS",
+      "route": "",
+      "launcherBackground": "#863bff"
+    },
+    "beloved": {
+      "applicationIdSuffix": ".beloved",
+      "displayName": "Jarvis Beloved",
+      "route": "/beloved",
+      "launcherBackground": "#e98a6b"
+    },
+    "family": {
+      "applicationIdSuffix": ".family",
+      "displayName": "Jarvis Family",
+      "route": "/family",
+      "launcherBackground": "#4f8fdc"
+    },
+    "kiosk": {
+      "applicationIdSuffix": ".kiosk",
+      "displayName": "Jarvis Kiosk",
+      "route": "",
+      "launcherBackground": "#5b6470"
+    }
+  }
+}

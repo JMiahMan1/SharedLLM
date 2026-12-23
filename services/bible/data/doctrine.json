@@ -1,0 +1,56 @@
+{
+  "documents": [
+    {
+      "slug": "apostles-creed",
+      "name": "The Apostles' Creed",
+      "license": "public-domain",
+      "complete": true,
+      "topics": ["creed", "faith", "god", "jesus", "christ", "resurrection", "church", "virgin", "judgment"],
+      "items": [
+        {"label": "1", "text": "I believe in God, the Father almighty, maker of heaven and earth."},
+        {"label": "2", "text": "And in Jesus Christ his only Son our Lord;"},
+        {"label": "3", "text": "who was conceived by the Holy Ghost, born of the Virgin Mary;"},
+        {"label": "4", "text": "suffered under Pontius Pilate, was crucified, dead, and buried. He descended into hell."},
+        {"label": "5", "text": "The third day he rose again from the dead."},
+        {"label": "6", "text": "He ascended into heaven, and sitteth on the right hand of God, the Father almighty."},
+        {"label": "7", "text": "From thence he shall come to judge the quick and the dead."},
+        {"label": "8", "text": "I believe in the Holy Ghost;"},
+        {"label": "9", "text": "the holy catholic Church; the communion of saints;"},
+        {"label": "10", "text": "the forgiveness of sins;"},
+        {"label": "11", "text": "the resurrection of the body;"},
+        {"label": "12", "text": "and the life everlasting. Amen."}
+      ]
+    },
+    {
+      "slug": "nicene-creed",
+      "name": "The Nicene Creed (381)",
+      "license": "public-domain",
+      "complete": true,
+      "topics": ["creed", "trinity", "godhead", "god", "jesus", "christ", "spirit", "church", "baptism"],
+      "items": [
+        {"label": "1", "text": "I believe in one God, the Father Almighty, maker of heaven and earth, and of all things visible and invisible."},
+        {"label": "2", "text": "And in one Lord Jesus Christ, the only-begotten Son of God, begotten of his Father before all worlds, God of God, Light of Light, very God of very God, begotten, not made, being of one substance with the Father; by whom all things were made; who for us men and for our salvation came down from heaven, and was incarnate by the Holy Ghost of the Virgin Mary, and was made man; and was crucified also for us under Pontius Pilate; he suffered and was buried; and the third day he rose again according to the Scriptures, and ascended into heaven, and sitteth on the right hand of the Father; and he shall come again, with glory, to judge both the quick and the dead; whose kingdom shall have no end."},
+        {"label": "3", "text": "And I believe in the Holy Ghost the Lord, and Giver of Life, who proceedeth from the Father and the Son; who with the Father and the Son together is worshipped and glorified; who spake by the Prophets. And I believe one holy Catholic and Apostolic Church; I acknowledge one Baptism for the remission of sins; and I look for the resurrection of the dead, and the life of the world to come. Amen."}
+      ]
+    },
+    {
+      "slug": "wsc",
+      "name": "Westminster Shorter Catechism (Q.1-10, starter)",
+      "license": "public-domain",
+      "complete": false,
+      "topics": ["god", "scripture", "man", "trinity", "godhead", "creation", "decrees", "providence"],
+      "items": [
+        {"label": "Q.1", "text": "Q. What is the chief end of man?\nA. Man's chief end is to glorify God, and to enjoy him for ever."},
+        {"label": "Q.2", "text": "Q. What rule hath God given to direct us how we may glorify and enjoy him?\nA. The Word of God, which is contained in the Scriptures of the Old and New Testaments, is the only rule to direct us how we may glorify and enjoy him."},
+        {"label": "Q.3", "text": "Q. What do the Scriptures principally teach?\nA. The Scriptures principally teach what man is to believe concerning God, and what duty God requireth of man."},
+        {"label": "Q.4", "text": "Q. What is God?\nA. God is a Spirit, infinite, eternal, and unchangeable, in his being, wisdom, power, holiness, justice, goodness, and truth."},
+        {"label": "Q.5", "text": "Q. Are there more Gods than one?\nA. There is but one only, the living and true God."},
+        {"label": "Q.6", "text": "Q. How many persons are there in the Godhead?\nA. There are three persons in the Godhead: the Father, the Son, and the Holy Ghost; and these three are one God, the same in substance, equal in power and glory."},
+        {"label": "Q.7", "text": "Q. What are the decrees of God?\nA. The decrees of God are his eternal purpose, according to the counsel of his will, whereby, for his own glory, he hath fore-ordained whatsoever comes to pass."},
+        {"label": "Q.8", "text": "Q. How doth God execute his decrees?\nA. God executeth his decrees in the works of creation and providence."},
+        {"label": "Q.9", "text": "Q. What is the work of creation?\nA. The work of creation is God making all things of nothing, by the word of his power, in the space of six days, and all very good."},
+        {"label": "Q.10", "text": "Q. How did God create man?\nA. God created man male and female, after his own image, in knowledge, righteousness, and holiness, with dominion over the creatures."}
+      ]
+    }
+  ]
+}

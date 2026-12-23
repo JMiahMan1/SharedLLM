@@ -611,3 +611,186 @@ def test_brief_named_sound_events_normalize_to_supported_capabilities(reported: 
     assert sound_guard.extract_sound_event(
         "event.kitchen_sound", {"state": "2026-12-21T03:00:00Z", "attributes": {"event_type": reported}}) == canonical
     assert canonical in CLASSIFICATION
+
+
+# ---------------------------------------------------------------------------
+# Real household sensor entities (binary_sensor / event without _sound name)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("device_class,canonical", [
+    ("smoke", "smoke_or_co_alarm"),
+    ("carbon_monoxide", "smoke_or_co_alarm"),
+    ("moisture", "water_leak"),
+])
+def test_extract_sensor_sound_event_maps_safety_device_classes(device_class: str, canonical: str) -> None:
+    state = {"state": "on", "attributes": {"device_class": device_class}}
+    assert sound_guard.extract_sensor_sound_event(
+        f"binary_sensor.hall_{device_class}", state) == canonical
+
+
+def test_extract_sensor_sound_event_uses_registry_device_class_when_state_has_none() -> None:
+    state = {"state": "on", "attributes": {}}
+    assert sound_guard.extract_sensor_sound_event(
+        "binary_sensor.basement_leak", state, device_class="moisture") == "water_leak"
+
+
+def test_extract_sensor_sound_event_ignores_off_state() -> None:
+    state = {"state": "off", "attributes": {"device_class": "smoke"}}
+    assert sound_guard.extract_sensor_sound_event("binary_sensor.kitchen_smoke", state) is None
+
+
+def test_extract_sensor_sound_event_ignores_unknown_device_class() -> None:
+    state = {"state": "on", "attributes": {"device_class": "motion"}}
+    assert sound_guard.extract_sensor_sound_event("binary_sensor.hall_motion", state) is None
+
+
+def test_extract_sensor_sound_event_maps_glass_break_by_name_hint() -> None:
+    state = {"state": "on", "attributes": {"device_class": "vibration"}}
+    assert sound_guard.extract_sensor_sound_event(
+        "binary_sensor.living_room_glass_break", state) == "glass_break"
+    # explicit name wins even when device_class is absent
+    assert sound_guard.extract_sensor_sound_event(
+        "binary_sensor.office_glassbreak", {"state": "on", "attributes": {}}) == "glass_break"
+
+
+def test_extract_sensor_sound_event_does_not_map_unrelated_named_sensor() -> None:
+    # A battery sensor whose name happens not to indicate glass break must not map.
+    state = {"state": "on", "attributes": {"device_class": "battery"}}
+    assert sound_guard.extract_sensor_sound_event("binary_sensor.sensor_battery", state) is None
+
+
+def test_extract_sound_event_accepts_event_entity_without_sound_suffix() -> None:
+    # Real household integrations may expose smoke/glass events as event.* entities
+    # that are not named *_sound but carry a recognized event_type.
+    state = {"state": "2026-12-21T03:00:00Z", "attributes": {"event_type": "smoke_alarm"}}
+    assert sound_guard.extract_sound_event("event.kitchen_smoke", state) == "smoke_or_co_alarm"
+    state = {"state": "2026-12-21T03:00:00Z", "attributes": {"event_type": "glass_break"}}
+    assert sound_guard.extract_sound_event("event.front_door_glass", state) == "glass_break"
+
+
+def test_extract_sound_event_still_rejects_non_sound_event_without_known_type() -> None:
+    state = {"state": "2026-12-21T03:00:00Z", "attributes": {"event_type": "button_press"}}
+    assert sound_guard.extract_sound_event("event.kitchen_button", state) is None
+
+
+@pytest.mark.asyncio
+async def test_binary_sensor_smoke_routes_priority_announcement_and_parent_push(monkeypatch) -> None:
+    from services.homehub.core import Area, DeviceEntry, EntityEntry
+
+    monkeypatch.setattr(echo_ring, "flash_all", AsyncMock(return_value={"targeted": [], "failed": []}))
+    hub = Hub(time_zone="UTC")
+    hub.areas["kitchen"] = Area(area_id="kitchen", name="Kitchen")
+    hub.devices["nest1"] = DeviceEntry(id="nest1", name="Nest Protect", area_id="kitchen")
+    hub.entities["binary_sensor.kitchen_smoke"] = EntityEntry(
+        entity_id="binary_sensor.kitchen_smoke", platform="nest", device_id="nest1",
+        unique_id="kitchen_smoke", original_name="Kitchen Smoke", original_device_class="smoke")
+    announce = _RecordingDelivery()
+    push = _RecordingDelivery()
+    router = SoundRouter(announce=announce, push=push, quiet_hours=_QuietGate(True))
+    detach = sound_guard.attach_to_hub(hub, router=router)
+    try:
+        hub.states.set("binary_sensor.kitchen_smoke", "on", {"device_class": "smoke"})
+        if detach.tasks:
+            await asyncio.gather(*list(detach.tasks))
+    finally:
+        detach()
+    assert len(announce.plans) == 1
+    assert len(push.plans) == 1
+    assert announce.plans[0].emergency is True
+    assert announce.plans[0].emergency_bypass is True
+    assert announce.plans[0].message == "Emergency: smoke or carbon monoxide alarm detected in Kitchen. Check now."
+    assert push.plans[0].push_category == "family_safety"
+    assert push.plans[0].push_priority == 5
+    assert push.plans[0].push_audience == "all"
+
+
+@pytest.mark.asyncio
+async def test_binary_sensor_water_leak_routes_emergency_bypass(monkeypatch) -> None:
+    from services.homehub.core import Area, DeviceEntry, EntityEntry
+
+    monkeypatch.setattr(echo_ring, "flash_all", AsyncMock(return_value={"targeted": [], "failed": []}))
+    hub = Hub(time_zone="UTC")
+    hub.areas["laundry"] = Area(area_id="laundry", name="Laundry")
+    hub.devices["leak1"] = DeviceEntry(id="leak1", name="Leak Sensor", area_id="laundry")
+    hub.entities["binary_sensor.laundry_water_leak"] = EntityEntry(
+        entity_id="binary_sensor.laundry_water_leak", platform="zha", device_id="leak1",
+        unique_id="laundry_leak", original_name="Laundry Water Leak", original_device_class="moisture")
+    announce = _RecordingDelivery()
+    push = _RecordingDelivery()
+    # Quiet hours active: emergency water leak must still deliver.
+    router = SoundRouter(announce=announce, push=push, quiet_hours=_QuietGate(True))
+    detach = sound_guard.attach_to_hub(hub, router=router)
+    try:
+        hub.states.set("binary_sensor.laundry_water_leak", "on", {"device_class": "moisture"})
+        if detach.tasks:
+            await asyncio.gather(*list(detach.tasks))
+    finally:
+        detach()
+    assert len(announce.plans) == 1
+    assert announce.plans[0].emergency_bypass is True
+    assert announce.plans[0].hold_reason is None
+    assert push.plans[0].push_category == "family_safety"
+    assert push.plans[0].push_priority == 5
+
+
+@pytest.mark.asyncio
+async def test_binary_sensor_off_does_not_trigger_alert(monkeypatch) -> None:
+    from services.homehub.core import Area, DeviceEntry, EntityEntry
+
+    monkeypatch.setattr(echo_ring, "flash_all", AsyncMock(return_value={"targeted": [], "failed": []}))
+    hub = Hub(time_zone="UTC")
+    hub.areas["kitchen"] = Area(area_id="kitchen", name="Kitchen")
+    hub.devices["nest1"] = DeviceEntry(id="nest1", name="Nest Protect", area_id="kitchen")
+    hub.entities["binary_sensor.kitchen_smoke"] = EntityEntry(
+        entity_id="binary_sensor.kitchen_smoke", platform="nest", device_id="nest1",
+        unique_id="kitchen_smoke", original_name="Kitchen Smoke", original_device_class="smoke")
+    router = _RecordingRouter()
+    detach = sound_guard.attach_to_hub(hub, router=router)
+    try:
+        hub.states.set("binary_sensor.kitchen_smoke", "off", {"device_class": "smoke"})
+        if detach.tasks:
+            await asyncio.gather(*list(detach.tasks))
+    finally:
+        detach()
+    assert router.dispatched == []
+
+
+def test_trusted_sensor_source_bypasses_acoustic_corroboration() -> None:
+    # A dedicated smoke sensor is a definitive signal: it must not wait for a
+    # second acoustic corroboration even when someone is home.
+    guard = SoundGuard()
+    alert = guard.evaluate(device_id="nest1", entity_id="binary_sensor.kitchen_smoke", room="Kitchen",
+                           event_type="smoke_or_co_alarm", now=0.0, nobody_home=False,
+                           trusted_source=True)
+    assert alert is not None
+    assert alert.priority == 5
+    assert alert.corroborated is True
+    assert alert.rooms == ["Kitchen"]
+
+
+@pytest.mark.asyncio
+async def test_binary_sensor_co_routes_emergency_bypass(monkeypatch) -> None:
+    from services.homehub.core import Area, DeviceEntry, EntityEntry
+
+    monkeypatch.setattr(echo_ring, "flash_all", AsyncMock(return_value={"targeted": [], "failed": []}))
+    hub = Hub(time_zone="UTC")
+    hub.areas["hall"] = Area(area_id="hall", name="Hall")
+    hub.devices["nest2"] = DeviceEntry(id="nest2", name="Nest Protect", area_id="hall")
+    hub.entities["binary_sensor.hall_co"] = EntityEntry(
+        entity_id="binary_sensor.hall_co", platform="nest", device_id="nest2",
+        unique_id="hall_co", original_name="Hall CO", original_device_class="carbon_monoxide")
+    announce = _RecordingDelivery()
+    push = _RecordingDelivery()
+    router = SoundRouter(announce=announce, push=push, quiet_hours=_QuietGate(True))
+    detach = sound_guard.attach_to_hub(hub, router=router)
+    try:
+        hub.states.set("binary_sensor.hall_co", "on", {"device_class": "carbon_monoxide"})
+        if detach.tasks:
+            await asyncio.gather(*list(detach.tasks))
+    finally:
+        detach()
+    assert len(announce.plans) == 1
+    assert announce.plans[0].emergency_bypass is True
+    assert push.plans[0].push_priority == 5
+    assert push.plans[0].push_audience == "all"

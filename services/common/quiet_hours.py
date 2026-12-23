@@ -28,6 +28,7 @@ log = logging.getLogger("quiet_hours")
 SETTING_WINDOW = "quiet_hours_window"        # {"start": 22, "end": 7}
 SETTING_PERSON_PREFIX = "quiet_hours:person:"  # + lowercase username
 SETTING_ROOM_PREFIX = "quiet_hours:room:"    # + lowercase room key
+SETTING_SATELLITE_PREFIX = "quiet_hours:satellite:"  # + lowercase username (child's satellite)
 
 #: Household default quiet window: 10 PM to 7 AM (docs/WEATHER.md). Used only
 #: when no household override is configured in Identity.
@@ -101,19 +102,31 @@ def clear_cache() -> None:
 
 
 def resolve_window(settings: dict[str, Any] | None, *,
-                   person: str | None = None, room: str | None = None) -> QuietWindow:
-    """Resolve the quiet window in force: per-person override, then per-room
-    override, then the household default setting, then the built-in default.
+                   person: str | None = None, room: str | None = None,
+                   satellite: str | None = None) -> QuietWindow:
+    """Resolve the quiet window in force: per-satellite override (for a child's
+    assigned satellite), then per-person override, then per-room override,
+    then the household default setting, then the built-in default.
 
     ``settings`` is Identity's global settings (``{key: value}``). When no
     settings are passed, the fresh TTL cache is consulted so synchronous
     callers honor the household window and overrides. Missing or unreadable
     overrides fall through to the next level, never to a hardcoded household,
     person or room.
+
+    ``satellite`` is the username of the person a voice satellite is assigned
+    to (typically a child). When provided, the satellite-specific quiet hours
+    are checked first, allowing parents to set stricter quiet windows for
+    children's voice devices.
     """
     if settings is None:
         settings = cached_settings()
     settings = settings or {}
+    if satellite:
+        key = SETTING_SATELLITE_PREFIX + str(satellite).strip().lower()
+        window = parse_window(settings.get(key))
+        if window is not None:
+            return window
     if person:
         key = SETTING_PERSON_PREFIX + str(person).strip().lower()
         window = parse_window(settings.get(key))
@@ -149,7 +162,8 @@ def is_quiet_hours(now: float | None = None, tz: ZoneInfo | None = None, *,
                    emergency_bypass: bool = False,
                    settings: dict[str, Any] | None = None,
                    person: str | None = None,
-                   room: str | None = None) -> bool:
+                   room: str | None = None,
+                   satellite: str | None = None) -> bool:
     """Whether ``now`` falls inside the quiet window.
 
     Returns False (alerts pass through) when ``emergency_bypass`` is set, when
@@ -157,13 +171,13 @@ def is_quiet_hours(now: float | None = None, tz: ZoneInfo | None = None, *,
     ``now`` is outside the window.
 
     ``window`` may be passed directly (useful for tests); otherwise it is
-    resolved from ``settings`` with the optional ``person``/``room`` overrides.
-    When ``settings`` is not provided, the fresh TTL cache is used.
+    resolved from ``settings`` with the optional ``person``/``room``/``satellite``
+    overrides. When ``settings`` is not provided, the fresh TTL cache is used.
     """
     if emergency_bypass:
         return False
     if window is None:
-        window = resolve_window(settings, person=person, room=room)
+        window = resolve_window(settings, person=person, room=room, satellite=satellite)
     if window.start == window.end:
         return False  # start == end means quiet hours are disabled
     hour = _local_hour(now, tz)

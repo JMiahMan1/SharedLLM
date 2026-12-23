@@ -506,7 +506,7 @@ folder as an empty library, which is worse than saying nothing.
 | Sharing controls | Extend `ActivitySharingPanel` with a `bible` scope (4th checkbox next to `totals`/`workouts`/`achievements`) | Private by default; audience `circle`/`users` already enforced server-side |
 | Reminders | **Bible-service loop** (`reminders.py`) + **telemetry** `/api/telemetry/notify` for delivery, in-app outbox as the durable record. (Planned as an automation job; automation has no timer-create API and its daily recurrence drifts across DST.) | No new notification infra; the reminder goes through the same notify path as every other notification |
 | Study memory | **RAG** ingest of promoted notes and study threads, with a stable citable `id` per lesson (`handlers/learning.py` pattern). **Built:** saved study turns (`bible-turn-*`), verse notes promoted from the reader ("Remember in study memory", `bible-note-<mark id>`) and reading-plan reflections (`bible-plan-<plan>-<day>-<user>`, kept by the bible service in `PlanReflection`), all in the `bible_study` collection; re-saving replaces the memory | "Show me where we already talked about this" is the study superpower, and the assistant should not re-teach what the family already covered |
-| Study workspace | **workspace_runtime** opt-in repo for `study/journal`, `memory/sets/*.json`, quiz results. Not built | Lets a family diff/version their own study material; skipped with a visible note when no workspace is enabled |
+| Study workspace | **workspace_runtime** opt-in repo for `study/journal`, `memory/sets/*.json`, quiz results. **Built** (`services/bible/workspace_export.py`, `POST /study/sessions/export`): journal Markdown per session, one JSON per memory set, quiz results, and a `study/index.json` manifest, written through `/files/write` into the workspace named by the `bible_workspace_export_workspace` setting. With no workspace named the route answers `enabled: false` and says which setting to set | Lets a family diff/version their own study material; skipped with a visible note when no workspace is enabled |
 | Home entry point | `bible_daily` dashboard widget + continue-reading, mirroring how Home opens with Verse of the Day | The reader must be one tap from Home, the way the Bible App opens on the text |
 | UI surface | New `/bible` page + `bible_daily` dashboard widget | One page, one widget; nav wired through `components/layout/navItems.ts` like every feature |
 
@@ -532,7 +532,7 @@ integration that is designed but not built yet.
 | **rag** (`:8004`) | **Study memory.** Study turns, plan reflections, and promoted verse notes are ingested into the `bible_study` collection so the assistant can recall what this family has already studied. Study-memory search is exposed through Bible study routes. | `POST /rag/ingest`, `POST /rag/search` (`collection_name`, `alpha`, `use_rrf`) | Implemented for study turns/reflections/promoted notes; broader cross-collection study recall behavior can still evolve. |
 | **automation** | Not used. The reading reminder runs inside the bible service (`reminders.py`) | n/a | None. `DISPATCH_TARGETS` was left as is |
 | **telemetry push** | Delivery for the reading reminder | `POST /api/telemetry/notify` with a per-day `once` key; telemetry delivers through `send_to_user` (webpush VAPID, FCM fallback) and the in-app outbox | None: call it. Push failure never loses the notification (it is already in the outbox) |
-| **workspace_runtime** (`:8007`, planned) | **Study workspace.** An opt-in sandboxed git repo per workspace where the Bible feature would write machine-readable artifacts (`study/journal/`, `memory/sets/*.json`, quiz results) so a family can diff, review and version their own study material | `/workspaces`, `/files/read`, `/files/write`, `/files/list`, `/workflow/write-sync-commit`, `config/workspaces.json` | None: call it. Opt-in per workspace; skipped with a visible note when no workspace is enabled. Not built |
+| **workspace_runtime** (`:8007`) | **Study workspace.** An opt-in sandboxed git repo per workspace where the Bible feature writes machine-readable artifacts (`study/journal/`, `memory/sets/*.json`, `quiz/results.json`, `study/index.json`) so a family can diff, review and version their own study material | `/workspaces`, `/files/read`, `/files/write`, `/files/list`, `/workflow/write-sync-commit`, `config/workspaces.json` | None: call it. Opt-in per workspace; skipped with a visible note when no workspace is enabled. Built 2026-12-21 |
 | **logging** (`:8006`) | Awards, plan completions, quiz attempts and failed upstreams are structured log lines | existing structured logger | None |
 | **control_plane** (`:8008`) | Deploy/health parity for the new service: it is a first-class citizen, not a sidecar | standard image/healthcheck flow | None beyond the standard compose entry |
 | **ui / Capacitor** | Desktop + Android + iOS from one React tree; native share sheet for verse images; home-screen widget; haptics | `App.tsx` routes, `components/layout/navItems.ts` (Sidebar/BottomNav/Header search), `useHaptics`, `Capacitor.isNativePlatform()`, `ProtectedRoute` | New `/bible` route + nav entry; `bible_daily` widget registration |
@@ -782,7 +782,7 @@ talks to an internal service directly):
 | execution (HA), planned | `POST /execute/ha_service` (`tts.piper`) | "Play on the kitchen speaker" while the family cooks |
 | execution (games), partial | gateway `POST /api/communication/talk/game` | In-chat Bible trivia round (`kind=bible`, behind `FAMILY_GAMES_ENABLED`) |
 | rag | `POST /rag/ingest`, `POST /rag/search` | Study memory: study turns/reflections/promoted notes ingested; study-memory search available |
-| workspace_runtime, planned | `/files/write`, `/workflow/write-sync-commit` | Opt-in export of journal / memory sets to a family workspace |
+| workspace_runtime | `/files/write` | Opt-in export of journal / memory sets to a family workspace (`POST /study/sessions/export`) |
 
 The gateway proxies each route the same way: resolve the caller
 (`_bible_caller`, built on `_acting_identity`), call upstream with
@@ -1241,8 +1241,11 @@ src/components/admin/BibleAdminPanel.tsx          # Admin > Bible: catalogue,
                                                   #   before Install, one-book test
 ```
 
-Planned and not built: a family plan board, a study-memory search over RAG,
-and an opt-in workspace export.
+Planned and not built: a family plan board, and a study-memory search over RAG.
+The opt-in workspace export is built: `POST /study/sessions/export` writes the
+reader's journal, memory sets, quiz results and an index into the workspace
+named by the `bible_workspace_export_workspace` setting, or answers
+`enabled: false` naming that setting when the household has not opted in.
 
 Tests: `src/pages/Bible.test.tsx` (including comparing two translations: the
 picker never offers the translation being read, the second column renders, a

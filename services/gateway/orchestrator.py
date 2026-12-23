@@ -3280,9 +3280,14 @@ def _speaker_line(creds: ResolvedCredentials | None) -> str:
 _PERSONA_WARNED = False
 
 
-def _assistant_persona() -> str:
-    """The editable ``assistant_persona`` prompt (Settings), or "" with one warning per process."""
+def _assistant_persona(user_persona: str | None = None) -> str:
+    """Load an explicit user/parent-selected persona, or fall back to the household default."""
     global _PERSONA_WARNED
+    if user_persona:
+        try:
+            return load_prompt_sync(f"persona_{user_persona}").strip()
+        except ValueError:
+            pass
     try:
         return load_prompt_sync(PROMPT_ASSISTANT_PERSONA).strip()
     except ValueError:
@@ -3449,7 +3454,8 @@ async def _single_turn_inference(query: str, model: str, system_prompt: str, rag
         # Last on purpose: at the top of a ~20K-character system message the model
         # followed the tool guide and ignored the character ("I don't have a favorite
         # color"). Same text for every question, so the cached prefix still holds.
-        persona_text = _assistant_persona()
+        user_persona = getattr(creds, "persona", None)
+        persona_text = _assistant_persona(user_persona)
         if persona_text:
             system += f"\n\n{persona_text}"
     from services.gateway.capability_policy import build_capability_context, infer_surface

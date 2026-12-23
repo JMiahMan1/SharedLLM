@@ -73,6 +73,10 @@ def test_the_daily_quiz_is_the_same_for_the_whole_family(game_client: TestClient
 def test_every_answer_is_in_the_text_or_the_book_list(game_client: TestClient):
     with Session(bible_main.app.state.engine) as session:
         for mode in games.MODES:
+            if mode == "scripture_memory":
+                continue  # requires set_id, tested separately
+            if mode == "authored":
+                continue  # requires a verified bank, tested in test_bible_quiz_authoring.py
             for q in games.build(session, mode, "check-1", "kjv"):
                 assert q.answer in q.options or q.answer.lower() in {o.lower() for o in q.options}
                 if q.kind == "fill_blank":
@@ -302,3 +306,98 @@ def test_new_modes_can_be_played_and_scored(game_client: TestClient, monkeypatch
         assert body["correct"] == len(key) and body["total"] == len(key)
         assert body["counted"] is False, "practice modes do not bank daily-quiz stars"
         assert all(r["correct"] for r in body["results"])
+
+
+def test_scripture_memory_catalogue_entry(game_client: TestClient):
+    modes = {m["mode"] for m in game_client.get("/games").json()["modes"]}
+    assert "scripture_memory" in modes
+    by_mode = {m["mode"]: m for m in game_client.get("/games").json()["modes"]}
+    assert by_mode["scripture_memory"]["name"] == "Scripture Memory Quiz"
+    assert by_mode["scripture_memory"]["count"] == 10
+    assert by_mode["scripture_memory"]["daily"] is False
+
+
+def test_scripture_memory_requires_set_id(game_client: TestClient):
+    # Without set_id, the game endpoint should fail
+    resp = game_client.get("/games/scripture_memory", params={"username": "sam", "seed": "sm1"})
+    assert resp.status_code == 400
+    assert "set_id" in resp.json()["detail"]
+
+
+def test_scripture_memory_builds_questions_from_set(game_client: TestClient):
+    # Use the foundations set
+    body = game_client.get("/games/scripture_memory", params={"username": "sam", "seed": "sm1", "set_id": "foundations"}).json()
+    assert len(body["questions"]) == 10
+    for q in body["questions"]:
+        assert q["kind"] in ("which_book", "fill_blank", "guess_the_verse", "word_find", "true_false")
+        if q["kind"] == "true_false":
+            assert q["options"] == ["True", "False"]
+        else:
+            assert len(q["options"]) == 4
+            assert len(set(q["options"])) == 4
+    # Same seed gives same questions
+    body2 = game_client.get("/games/scripture_memory", params={"username": "sam", "seed": "sm1", "set_id": "foundations"}).json()
+    assert body["questions"] == body2["questions"]
+    # Different seed gives different questions
+    body3 = game_client.get("/games/scripture_memory", params={"username": "sam", "seed": "sm2", "set_id": "foundations"}).json()
+    assert body["questions"] != body3["questions"]
+
+
+def test_scripture_memory_attempt_scores_and_awards_stars(game_client: TestClient, monkeypatch):
+    granted = []
+
+    async def fake_award(username, grants):
+        granted.extend(grants)
+        return {"granted": sum(g["stars"] for g in grants), "status": "ok"}
+
+    monkeypatch.setattr(bible_main, "_award_stars", fake_award)
+    seed = "sm-test"
+    # Get the answer key
+    with Session(bible_main.app.state.engine) as session:
+        key = [q.answer for q in games.build(session, "scripture_memory", seed, "kjv", "foundations")]
+    resp = game_client.post(
+        "/games/scripture_memory/attempt",
+        params={"username": "sam"},
+        json={"seed": seed, "answers": key, "duration_ms": 5000, "set_id": "foundations"},
+    )
+    print(f"Status: {resp.status_code}")
+    print(f"Response: {resp.json()}")
+    body = resp.json()
+    assert body["mode"] == "scripture_memory"
+    assert body["correct"] == len(key) and body["total"] == len(key)
+    assert body["counted"] is True  # every scripture_memory attempt counts
+    assert all(r["correct"] for r in body["results"])
+    assert granted[0]["stars"] == len(key) and granted[0]["reason"] == "game"
+    assert "Scripture memory quiz" in granted[0]["detail"]
+
+
+def test_scripture_memory_wrong_answers_no_stars(game_client: TestClient, monkeypatch):
+    granted = []
+
+    async def fake_award(username, grants):
+        granted.extend(grants)
+        return {"granted": sum(g["stars"] for g in grants), "status": "ok"}
+
+    monkeypatch.setattr(bible_main, "_award_stars", fake_award)
+    seed = "sm-test2"
+    body = game_client.post(
+        "/games/scripture_memory/attempt",
+        params={"username": "sam"},
+        json={"seed": seed, "answers": ["wrong"] * 10, "duration_ms": 5000, "set_id": "foundations"},
+    ).json()
+    assert body["correct"] == 0
+    assert body["stars"]["granted"] == 0
+    assert "no right answers" in body["stars"]["status"]
+
+
+def test_scripture_memory_unknown_set_fails(game_client: TestClient):
+    resp = game_client.get("/games/scripture_memory", params={"username": "sam", "seed": "sm1", "set_id": "nonexistent"})
+    assert resp.status_code == 400
+    assert "no memory set called" in resp.json()["detail"].lower()
+
+    resp2 = game_client.post(
+        "/games/scripture_memory/attempt",
+        params={"username": "sam"},
+        json={"seed": "sm1", "answers": ["a"] * 10, "duration_ms": 5000, "set_id": "nonexistent"},
+    )
+    assert resp2.status_code == 400

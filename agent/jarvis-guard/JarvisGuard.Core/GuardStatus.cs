@@ -34,6 +34,26 @@ public sealed class HubStatus
     /// </summary>
     public JsonElement? OfflineCodes { get; set; }
 
+    // P4: Web filter - domains the parent allowed (temporarily or permanently)
+    public List<string> WebAllow { get; set; } = new();
+    // P4: Web filter - domains the parent blocked (explicit + categories)
+    public List<string> WebBlock { get; set; } = new();
+
+    // P5: App control - packages/exes the parent blocked outright
+    public List<string> BlockedApps { get; set; } = new();
+    // P5: App control - minutes left for each app with a per-app limit
+    public Dictionary<string, int> AppMinutesLeft { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    // P5: App control - whether new apps need parent approval
+    public bool InstallApproval { get; set; } = true;
+    // P5: App control - packages queued for uninstall
+    public List<string> UninstallApps { get; set; } = new();
+    // P5: App control - packages pre-approved for install
+    public List<string> InstallApps { get; set; } = new();
+    // P5: App control - kiosk (COSU/Assigned Access) mode
+    public bool KioskMode { get; set; }
+    // P5: App control - packages allowed in kiosk mode
+    public List<string> KioskApps { get; set; } = new();
+
     public static HubStatus Parse(string json)
     {
         using var doc = JsonDocument.Parse(json);
@@ -57,6 +77,34 @@ public sealed class HubStatus
         if (root.TryGetProperty("rules", out var rules) && rules.ValueKind == JsonValueKind.Object) status.Rules = rules.Clone();
         if (root.TryGetProperty("notices", out var notices) && notices.ValueKind == JsonValueKind.Array) status.Notices = notices.Clone();
         if (root.TryGetProperty("offline_codes", out var codes) && codes.ValueKind == JsonValueKind.Array) status.OfflineCodes = codes.Clone();
+
+        // P4: Web filter
+        if (root.TryGetProperty("web_allow", out var webAllow) && webAllow.ValueKind == JsonValueKind.Array)
+            status.WebAllow = webAllow.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString() ?? "").Where(s => !string.IsNullOrEmpty(s)).ToList();
+        if (root.TryGetProperty("web_block", out var webBlock) && webBlock.ValueKind == JsonValueKind.Array)
+            status.WebBlock = webBlock.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString() ?? "").Where(s => !string.IsNullOrEmpty(s)).ToList();
+
+        // P5: App control
+        if (root.TryGetProperty("blocked_apps", out var blockedApps) && blockedApps.ValueKind == JsonValueKind.Array)
+            status.BlockedApps = blockedApps.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString() ?? "").Where(s => !string.IsNullOrEmpty(s)).ToList();
+        if (root.TryGetProperty("app_minutes_left", out var appMinutesLeft) && appMinutesLeft.ValueKind == JsonValueKind.Object)
+            status.AppMinutesLeft = appMinutesLeft.EnumerateObject().Where(p => p.Value.ValueKind == JsonValueKind.Number && p.Value.TryGetInt32(out _)).ToDictionary(p => p.Name, p => p.Value.GetInt32(), StringComparer.OrdinalIgnoreCase);
+        if (root.TryGetProperty("install_approval", out var installApproval))
+        {
+            if (installApproval.ValueKind == JsonValueKind.True)
+                status.InstallApproval = true;
+            else if (installApproval.ValueKind == JsonValueKind.False)
+                status.InstallApproval = false;
+        }
+        if (root.TryGetProperty("uninstall_apps", out var uninstallApps) && uninstallApps.ValueKind == JsonValueKind.Array)
+            status.UninstallApps = uninstallApps.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString() ?? "").Where(s => !string.IsNullOrEmpty(s)).ToList();
+        if (root.TryGetProperty("install_apps", out var installApps) && installApps.ValueKind == JsonValueKind.Array)
+            status.InstallApps = installApps.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString() ?? "").Where(s => !string.IsNullOrEmpty(s)).ToList();
+        if (root.TryGetProperty("kiosk_mode", out var kioskMode) && kioskMode.ValueKind == JsonValueKind.True)
+            status.KioskMode = true;
+        if (root.TryGetProperty("kiosk_apps", out var kioskApps) && kioskApps.ValueKind == JsonValueKind.Array)
+            status.KioskApps = kioskApps.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString() ?? "").Where(s => !string.IsNullOrEmpty(s)).ToList();
+
         return status;
     }
 

@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 from sqlmodel import Session, SQLModel, StaticPool, create_engine
 
 import services.identity.main as main
-from services.identity.main import app, require_api_key, require_internal
+from services.identity.main import app, require_admin_or_internal, require_api_key, require_internal
 from services.identity.models import User
 
 DAY = "2026-10-24"
@@ -36,6 +36,7 @@ def family():
 
     app.dependency_overrides[require_api_key] = caller
     app.dependency_overrides[require_internal] = lambda: True
+    app.dependency_overrides[require_admin_or_internal] = lambda: True
 
     def act(name):
         acting["as"] = name
@@ -268,6 +269,55 @@ def test_a_parent_sets_mdm_device_policies(family):
     assert family("mom").put("/api/screen-time/kid/rules", json={"vpn_lockdown": "yes"}).status_code == 422
 
 
+def test_voice_feature_gates_are_validated_and_stored(family):
+    """Parents can control which voice features are enabled on a child's satellite."""
+    # Use the same pattern as test_a_parent_sets_rules_and_the_child_can_read_them
+    res = family("dad").put("/api/screen-time/kid/rules", json={
+        "voice_features": {
+            "enabled": True,
+            "allowed": ["commands", "music"],
+            "blocked": ["drop_in", "announcements", "home_control"],
+        }
+    })
+    assert res.status_code == 200
+    rules = family("kid").get("/api/screen-time/kid/rules").json()["rules"]
+    assert rules["voice_features"] == {
+        "enabled": True,
+        "allowed": ["commands", "music"],
+        "blocked": ["drop_in", "announcements", "home_control"],
+    }
+    # Disable all voice features
+    res = family("dad").put("/api/screen-time/kid/rules", json={"voice_features": {"enabled": False}})
+    assert res.status_code == 200
+    rules = family("kid").get("/api/screen-time/kid/rules").json()["rules"]
+    assert rules["voice_features"] == {"enabled": False}
+
+    # Validation errors
+    assert family("dad").put("/api/screen-time/kid/rules", json={"voice_features": "not an object"}).status_code == 422
+    assert family("dad").put("/api/screen-time/kid/rules", json={"voice_features": {"enabled": "yes"}}).status_code == 422
+    assert family("dad").put("/api/screen-time/kid/rules", json={"voice_features": {"allowed": ["not_a_feature"]}}).status_code == 422
+    assert family("dad").put("/api/screen-time/kid/rules", json={"voice_features": {"blocked": ["invalid"]}}).status_code == 422
+    # Unknown feature in allowed
+    assert family("dad").put("/api/screen-time/kid/rules", json={"voice_features": {"allowed": ["commands", "unknown"]}}).status_code == 422
+    # Duplicates are deduplicated
+    res = family("dad").put("/api/screen-time/kid/rules", json={"voice_features": {"allowed": ["commands", "commands", "music"]}})
+    assert res.status_code == 200
+    assert res.json()["rules"]["voice_features"]["allowed"] == ["commands", "music"]
+    # Overlap between allowed and blocked is rejected
+    assert family("dad").put("/api/screen-time/kid/rules", json={
+        "voice_features": {"allowed": ["commands", "music"], "blocked": ["commands"]}
+    }).status_code == 422
+    # Explicit null clears the gate
+    res = family("dad").put("/api/screen-time/kid/rules", json={"voice_features": {"enabled": True, "allowed": ["commands"]}})
+    assert res.status_code == 200
+    assert res.json()["rules"]["voice_features"]["enabled"] is True
+    res = family("dad").put("/api/screen-time/kid/rules", json={"voice_features": None})
+    assert res.status_code == 200
+    # The gate should be cleared (None or absent)
+    rules = family("kid").get("/api/screen-time/kid/rules").json()["rules"]
+    assert "voice_features" not in rules or rules.get("voice_features") is None
+
+
 
 def test_geofence_alerts_take_a_wander_saved_place(family):
     # Wander's saved places are geo's place.<32 hex>; one in the list used to
@@ -333,3 +383,28 @@ def test_declining_ignores_minutes(family):
     rid = _ask(family, 60)
     r = family("dad").post(f"/api/screen-time/requests/{rid}", json={"grant": False, "minutes": 9999})
     assert r.status_code == 200 and r.json()["request"]["granted_minutes"] == 0
+
+
+def test_parent_can_persist_and_read_satellite_quiet_hours(family):
+    """A parent can write and read back a satellite-specific quiet window via /api/settings."""
+    client = family("dad")
+    # Write a satellite quiet hours setting
+    r = client.post("/api/settings", json={
+        "quiet_hours:satellite:kid": '{"start": 20, "end": 6}'
+    })
+    assert r.status_code == 200 and r.json() == {"status": "SUCCESS"}
+
+    # Read it back
+    r = client.get("/api/settings/quiet_hours:satellite:kid")
+    assert r.status_code == 200
+    assert r.json()["value"] == '{"start": 20, "end": 6}'
+
+    # Verify it can be updated
+    r = client.post("/api/settings", json={
+        "quiet_hours:satellite:kid": '{"start": 21, "end": 7}'
+    })
+    assert r.status_code == 200
+
+    r = client.get("/api/settings/quiet_hours:satellite:kid")
+    assert r.status_code == 200
+    assert r.json()["value"] == '{"start": 21, "end": 7}'

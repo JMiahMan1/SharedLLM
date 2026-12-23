@@ -109,6 +109,21 @@ keys now:
 
 Both were verified against the live services on 2026-09-28.
 
+## The Music Assistant exchange
+
+The token flow covers Music Assistant too: `POST /api/users/{username}/service-token`
+with `service: "music_assistant"` (`_TOKEN_EXCHANGES` in `services/identity/main.py`).
+Music Assistant keeps only a hash of a password, so there is nothing to trade one
+for: like Nextcloud's app password, the exchange needs no password at all. The
+hub's admin connection makes the person's own account on the household server
+(with a random password nobody knows) and mints its long-lived token, which
+Identity stores encrypted; the account's Audiobookshelf provider is scoped right
+away, as in onboarding. The exchange never lands on the household-default login:
+with no household Music Assistant it fails loudly (502). It refuses the household
+(default) account, test accounts, and people with their own MA server -- the
+latter add that server's token in Accounts & Integrations, because the household
+hub can only issue tokens for the household server.
+
 ## Still open
 
 - No structured audit log for grants beyond `granted_by` / `granted_at` (see
@@ -117,6 +132,6 @@ Both were verified against the live services on 2026-09-28.
   startup, so "clear the shared credentials" is undone by a restart. The
   backfill is also keyed on `username == "default"`, so it stops working if that
   account is renamed.
-- Music Assistant has no password exchange (no `mass_user` column, and
-  `_TOKEN_EXCHANGES` covers Home Assistant, Nextcloud and Audiobookshelf only),
-  so MA must be configured by pasting a token.
+- A person with their own Music Assistant server (`mass_url`) still configures
+  it by pasting a token: the household hub cannot issue tokens for a
+  third-party server.

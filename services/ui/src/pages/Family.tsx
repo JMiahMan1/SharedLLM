@@ -4,7 +4,9 @@ import ChatPanel from '../components/chat/ChatPanel';
 import AnnouncementsPanel from '../components/family/AnnouncementsPanel';
 import ArcadeGames from '../components/family/ArcadeGames';
 import FamilyGames from '../components/family/FamilyGames';
+import FamilyMeetings from '../components/family/FamilyMeetings';
 import FamilyCalls from '../components/family/FamilyCalls';
+import FamilyDashboardWidgets from '../components/family/FamilyDashboardWidgets';
 import DrawCanvas from '../components/family/DrawCanvas';
 import MakeMusic from '../components/family/MakeMusic';
 import SafetyButtons from '../components/family/SafetyButtons';
@@ -74,7 +76,7 @@ export default function Family() {
       // On a phone the chat tab is exactly the shell's height and only the
       // conversation list scrolls; the other tabs scroll the page as usual.
       className={`mx-auto flex w-full min-w-0 max-w-6xl flex-col gap-3 px-1 sm:gap-4 sm:px-0 ${
-        effectiveTab === 'chat' ? 'max-lg:h-full max-lg:min-h-0 lg:pb-28' : 'pb-28'
+        effectiveTab === 'chat' ? 'max-lg:min-h-full lg:pb-28' : 'pb-28'
       }`}
       data-testid="family-page"
     >
@@ -114,6 +116,8 @@ export default function Family() {
         </div>
       </div>
 
+      {!isExternal && effectiveTab !== null && <FamilyDashboardWidgets />}
+
       {effectiveTab === 'chat' && <ChatPanel onOpenTab={changeTab} />}
 
       {effectiveTab === 'calls' && (
@@ -125,6 +129,7 @@ export default function Family() {
       {effectiveTab === 'games' && (
         <div className="space-y-4" data-testid="family-games-tab">
           <FamilyGames />
+          <FamilyMeetings />
           <ArcadeGames />
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {BIBLE_GAMES.map(({ icon: Icon, name, detail, to }) => (

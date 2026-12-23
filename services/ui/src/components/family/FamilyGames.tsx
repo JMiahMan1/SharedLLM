@@ -410,6 +410,8 @@ interface ScheduleNightBody {
   repeat_weekly_on?: string;
   invitees?: string[];
   room_code?: string;
+  mode?: string;
+  teams?: string[];
 }
 
 /**
@@ -440,6 +442,7 @@ function GameNightSheet({
   const [repeatWeeklyOn, setRepeatWeeklyOn] = useState('');
   const [invitees, setInvitees] = useState<string[]>([]);
   const [roomCode, setRoomCode] = useState('');
+  const [teamNames, setTeamNames] = useState('');
 
   // A fresh plan every time the sheet opens; a saved plan is re-sent as a new night.
   useEffect(() => {
@@ -452,6 +455,7 @@ function GameNightSheet({
     setRepeatWeeklyOn('');
     setInvitees([]);
     setRoomCode('');
+    setTeamNames('');
   }, [open]);
 
   const toggleInvitee = (username: string) =>
@@ -460,6 +464,7 @@ function GameNightSheet({
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (!startTime) return;
+    const teams = teamNames.split(',').map((name) => name.trim()).filter(Boolean);
     onSubmit({
       game_slug: gameSlug || undefined,
       start_time: new Date(startTime).toISOString(),
@@ -467,6 +472,8 @@ function GameNightSheet({
       repeat_weekly_on: repeatWeeklyOn || undefined,
       invitees: invitees.length > 0 ? invitees : undefined,
       room_code: roomCode.trim() || undefined,
+      mode: teams.length > 0 ? 'quiz' : undefined,
+      teams: teams.length > 0 ? teams : undefined,
     });
   };
 
@@ -563,6 +570,20 @@ function GameNightSheet({
             className="glass-input min-h-11 w-full text-base sm:text-sm"
           />
         </label>
+        <label className="block">
+          <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+            Teams (makes it a quiz night)
+          </span>
+          <input
+            type="text"
+            value={teamNames}
+            onChange={(e) => setTeamNames(e.target.value)}
+            placeholder="Red, Blue"
+            data-testid="family-night-teams"
+            className="glass-input min-h-11 w-full text-base sm:text-sm"
+          />
+          <span className="mt-1 block text-[11px] text-slate-500">Naming two or more teams schedules a quiz night they score together.</span>
+        </label>
         <button
           type="submit"
           disabled={pending || !startTime}
@@ -594,11 +615,21 @@ function GameNightCard({ night, me }: { night: FamilyGameNight; me: string | nul
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['family-game-nights'] }),
     onError: () => void trigger('error'),
   });
+  const score = useMutation({
+    mutationFn: ({ team, points }: { team: string; points: number }) => api.scoreFamilyGameNightTeam(night.id, team, points),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['family-game-nights'] }),
+    onError: () => void trigger('error'),
+  });
 
   const organiser = String(night.organiser || '');
   const isOrganiser = Boolean(me && organiser.toLowerCase() === me.toLowerCase());
   const invited = (night.invitees ?? []).some((invitee) => invitee.toLowerCase() === (me ?? '').toLowerCase());
   const myResponse = me ? String(night.rsvp?.[me] ?? night.rsvp?.[me.toLowerCase()] ?? '') : '';
+  // A quiz night plays in teams: best first, ties keep the organiser's order.
+  const teams = Object.entries(night.teams ?? {})
+    .map(([name, info]) => ({ name, points: Number(info?.points ?? 0), members: info?.members ?? [] }))
+    .sort((a, b) => b.points - a.points);
+  const canScore = Boolean(isOrganiser || invited);
 
   return (
     <li
@@ -641,6 +672,38 @@ function GameNightCard({ night, me }: { night: FamilyGameNight; me: string | nul
               </span>
             );
           })}
+        </div>
+      )}
+      {teams.length > 0 && (
+        <div className="mt-2" data-testid={`family-game-night-teams-${night.id}`}>
+          {teams.map((team) => (
+            <div
+              key={team.name}
+              className="flex items-center justify-between gap-2 rounded-lg border border-white/10 bg-white/5 px-2 py-1"
+              data-testid={`family-game-night-team-${night.id}-${team.name}`}
+            >
+              <span className="min-w-0 truncate text-[11px] font-semibold text-slate-200">
+                {team.name}
+                {team.members.length > 0 && <span className="font-normal text-slate-400"> ({team.members.join(', ')})</span>}
+              </span>
+              <span className="flex shrink-0 items-center gap-1.5 text-[11px] text-slate-300">
+                {team.points} {Math.abs(team.points) === 1 ? 'pt' : 'pts'}
+                {canScore && (
+                  <button
+                    type="button"
+                    disabled={score.isPending}
+                    onClick={() => score.mutate({ team: team.name, points: 1 })}
+                    className="min-h-9 rounded-lg border border-sky-400/30 bg-sky-500/10 px-2 text-[11px] font-bold text-sky-100 transition hover:bg-sky-500/25 disabled:opacity-50"
+                    aria-label={`Score a point for ${team.name}`}
+                    data-testid={`family-game-night-score-${night.id}-${team.name}`}
+                  >
+                    +1
+                  </button>
+                )}
+              </span>
+            </div>
+          ))}
+          {score.isError && <p className="mt-1 text-[11px] text-rose-300">Could not score that team.</p>}
         </div>
       )}
       <div className="mt-2 flex flex-wrap items-center gap-2">

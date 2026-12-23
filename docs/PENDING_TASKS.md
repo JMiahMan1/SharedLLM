@@ -95,14 +95,6 @@ Workspaces Curator runs panel) shipped and deployed (2026-12-21, `ef4524e78`).
 Remaining in this task: end-to-end validation against the live `alpaca-curator`
 deployment and orchestrator pilot evaluation/expansion (slice 4 follow-up).
 
-### Music Assistant password exchange in the token flow (identity)
-
-Identity exchanges tokens for home_assistant, nextcloud, audiobookshelf — not
-Music Assistant; MA relies on the household-default fallback. What can be done:
-add the MA exchange (or the password-exchange step MA needs) so per-user MA
-accounts work without the household default. Depends on: MA account provisioning
-in onboarding. Owner: identity.
-
 ### Sound-event recognition → announcements (homehub + execution)
 
 `sound_guard.py` corroborates sounds (15 s window) but the catalogue is not
@@ -134,10 +126,14 @@ Depends on: MDM build channels. Owner: agent.
 ### Wake-word model: training, evaluation, serving (gateway + training box)
 
 Capture shipped (`services/gateway/wake_voice.py`: clips, opt-in turns,
-export). Steps 2–5 of `docs/WAKE_WORD.md` remain: household negatives,
-microWakeWord training on the quiet-window GPU, honest evaluation (held-out
-real clips), and serving the `.tflite` to satellites + phone. Depends on:
-captured positives/negatives. Owner: gateway + training box.
+export). The training pipeline now ships in `services/wake_word/` (dataset
+preparation, synthetic/augmentation, deterministic splits, microWakeWord
+training orchestration with checkpoint/resume + GPU caps, evaluation gating,
+HomeHub export + opt-in publish; hermetic tests in `services/wake_word/tests/`).
+Still pending: a real training run on the quiet-window GPU (RTX 4060, 01:00–06:00
+quiet window), honest evaluation on held-out real child clips, and serving the
+`.tflite` to satellites + phone. Depends on: captured positives/negatives.
+Owner: gateway + training box. See `docs/WAKE_WORD_TRAINING.md`.
 
 ### Video chat UI overhaul, camera switching, and call reliability (ui + gateway + coturn + Android)
 
@@ -275,7 +271,12 @@ existing Nextcloud private calendars need migration.
 ### Faith & Biblical worldview (bible + execution + gateway)
 
 - Bible workspace export (study sessions out of Jarvis). Owner: bible.
-- Jarvis-authored quiz questions (today's banks are curated). Owner: bible.
+- Jarvis-authored quiz questions: **Shipped (2026-12-22):** added
+  `services/bible/quiz_authoring.py`, `AuthoredQuestion` model, `"authored"`
+  game mode in `services/bible/games.py`, and admin endpoints
+  `GET /api/bible/admin/quiz/bank` + `POST /api/bible/admin/quiz/author` that
+  draft questions via Jarvis and mechanically verify every reference, answer,
+  and distractor against the installed Bible corpus before banking.
 - Extra game modes: guess_the_verse, word_find, true_false; plus Talk
   leaderboard cards for game nights. Owner: bible + execution.
 - Scripture-memory quiz nights: schedule via game nights, server-scored from
@@ -292,9 +293,12 @@ existing Nextcloud private calendars need migration.
 - Seasonal rhythms (Advent/Lent series, Lord's Day quiet-hours suggestion):
   deterministic calendar hooks in the bible service + optional announcement.
   Owner: bible.
-- Catechism/doctrine Q&A and sermon notes: no code or docs yet; scope first
-  (source set, guardrails, citation style), then build in the bible service
-  with the same AI guardrails as study-ask. Owner: bible.
+- Catechism/doctrine Q&A and sermon notes: shipped in the bible service
+  (2026-12-21, `docs/CATECHISM_DOCTRINE.md`): public-domain creeds and
+  catechisms (bundled starter + admin JSON import), doctrine Q&A with the same
+  AI guardrails as study-ask and citations verified against the store,
+  sermon notes with an AI outline that never goes online. Remaining: UI pages
+  for doctrine and sermon notes. Owner: bible.
 - Church calendar/liturgy awareness and a counselor/pastor referral directory
   (privacy-respecting): proposed; design before build. Owner: bible + gateway.
 
@@ -330,10 +334,14 @@ existing Nextcloud private calendars need migration.
   shared subscriptions, cache policy/quality/storage/quota, legal/terms
   posture, kids/Guardian policy, notifications, and phone offline downloads.
   Owner: new `video` service + gateway + execution + ui.
-- `@Jarvis steps` chat command (health steps in chat; `docs/ACHIEVEMENTS.md`
-  open item). Depends on: nothing. Owner: execution + health.
-- veg-servings challenge kind (`services/health/challenges.py` KINDS). Owner:
-  health.
+- `@Jarvis steps` chat command: **Shipped (2026-12-22):** fast-path
+  `@Jarvis steps` / `@Jarvis steps @user` command in `services/execution/handlers/talk.py`
+  and `services/gateway/background_worker.py` answering from geo activity
+  summaries and goals (consent-gated for other users).
+- veg-servings challenge kind: **Shipped (2026-12-22):** added `veg_servings`
+  to `services/health/challenges.py` (`KINDS`/`STORE_KINDS`), `FoodEntry.category`
+  + `FoodSeed.search` category export, and USDA/WWEIA vegetable-category counting
+  in `_challenge_member_days`.
 - Household meeting mode: agenda card in family hub (game-night scheduler
   pattern reused), notes to the shared notes service, decisions posted as
   cards. Owner: gateway + ui.
@@ -350,32 +358,47 @@ existing Nextcloud private calendars need migration.
 
 ### Marriage & Beloved (gateway + ui)
 
-- Standalone encrypted Beloved Chat inside `/beloved` (moving the couple's
-  E2EE chat completely out of Family Chat while keeping backend stores
-  strictly separate; in progress in `SharedLLM-beloved-chat-in-app`). Owner:
-  ui + gateway.
-- Voice-accessible private briefings (Beloved content via the voice path,
-  couple-only). Depends on: voice signatures (shipped). Owner: gateway.
-- Couple prayer/devotion plans: the daily-study plumbing exists
-  (`beloved_studies.py`); add a shared plan (reading cadence, prayer pairs,
-  anniversary milestones). Owner: gateway.
-- Date-night planning + reminders: date ideas exist in
-  `lib/beloved/content.ts`; add pick-from-ideas → calendar (Just us) → push
-  reminder flow. Owner: gateway + ui.
-- Gratitude journal + love-language encouragement queue: extend the daily
-  encouragement picker with couple-authored entries and a queue. Owner:
-  gateway.
+- Standalone encrypted Beloved Chat inside `/beloved`: **Shipped (2026-12-22):**
+  moved the couple's E2EE chat completely into `/beloved` with separate backend
+  storage, redirecting legacy `/family?private=1` and `/family?beloved=...`
+  links directly to `/beloved`.
+- Voice-accessible private briefings: **Shipped (2026-12-22):** "our
+  briefing"/"the beloved briefing" on the voice fast path reads a daily
+  briefing aloud for one of the couple only (`services/gateway/beloved_briefing.py`):
+  today's devotion or the couple's own study, the next queued encouragement
+  for the listener and how many more are waiting (never a sealed record;
+  anyone not one of the couple gets the ordinary chat path, naming nothing;
+  `docs/BELOVED.md`, "Voice briefing").
+- Couple prayer/devotion plans: **Shipped (2026-12-22):** added shared reading
+  cadence plans (`GET/PUT /plan`), shared prayer pairs (`GET/POST /prayer-pairs`,
+  `POST /prayer-pairs/{id}/answer`), and anniversary milestones
+  (`GET/POST/PUT/DELETE /milestones`) with curated prompts/types in
+  `services/gateway/beloved.py`, `beloved_studies.py`, and `beloved_catalog.py`.
+- Date-night planning + reminders: **Shipped (2026-12-22):** added a
+  pick-from-ideas planning form in Beloved Dates (`BelovedSections.tsx`) that
+  saves directly to the Just us calendar with spouse push notification and
+  device reminders, resolves date-idea titles in `JustUsSection.tsx`, and
+  enables night-sky forecasts for stargazing (`i05`).
+- Gratitude journal + love-language encouragement queue: **Shipped (2026-12-22):**
+  added `gratitude` as a sealed, author-only Beloved record kind with
+  content-free notices and a couple-only love-language encouragement queue
+  (`GET/POST/DELETE /api/private-chat/chats/{token}/beloved/encouragement-queue`)
+  delivered FIFO by the daily encouragement picker (`services/gateway/beloved.py`,
+  `beloved_encouragements.py`).
 - Anniversary/milestone timelines: special-day reminders exist device-side;
   add a server-side timeline view. Owner: gateway + ui.
 
 ### Kids & guardianship (identity + gateway + agent)
 
-- Age-appropriate assistant persona/content boundaries: study depths
-  (child/teen/adult) exist; extend to a persona layer (vocabulary, topics,
-  refusal style) with parent-set defaults. Owner: gateway + bible.
-- Safe stories + homework helper: nothing exists; scope stories (source set,
-  read-aloud via the TTS chain) and homework help (study-ask pattern with
-  child depth + parent visibility). Owner: gateway + bible.
+- Parent-configured assistant persona/depth presets: study depths
+  (child/teen/adult) and parent-chosen character personas exist; allow parents
+  to configure optional reading-level/vocabulary presets per child profile
+  (strictly parent-selected, never AI-enforced refusal/gatekeeping or
+  unsolicited warnings). Owner: gateway + bible.
+- Parent-approved stories + homework helper: scope parent-chosen stories
+  (source set, read-aloud via the TTS chain) and homework help (study-ask
+  pattern with parent-selected reading depth + parent visibility; no
+  unsolicited AI disclaimers or gatekeeping). Owner: gateway + bible.
 - Positive routines: morning/evening routine cards (timers + announcements +
   checklist) reused from the timer/announce stack. Owner: execution + ui.
 - Screen-time / voice-device controls for kids: offline guard exists; add
@@ -389,9 +412,6 @@ existing Nextcloud private calendars need migration.
 
 ### Health & wellness (health + execution)
 
-- Coaching/reminders: hydration, sleep, movement nudges on the automation bus
-  (challenge kinds already exist). Depends on: quiet-hours helper. Owner:
-  health + automation.
 - Medication/visit notes: nothing exists; a notes-service template + reminder
   is the smallest version. Owner: execution.
 - Nutrition/meal-plan loop: connect recipes → nutrition targets → challenges
@@ -400,6 +420,63 @@ existing Nextcloud private calendars need migration.
   health page (consent-gated, privacy-respecting). Owner: health + ui.
 - Real-device checks: Health Connect import + Android health widget were built
   and need verification on real devices. Owner: ui (Android).
+
+### Garden Phase 9: Seed Planning, Retailer Imports, Reviews, Price Check, Flavor/Health/Meal Integration, Experiments & Learning Journal (garden + gateway + health + rag + ui)
+
+Full design in [`docs/PLANT_CARE.md`](PLANT_CARE.md) (section 4.I & Phase 9 roadmap):
+
+- Seed packet vault, viability clock, home-saved lineage & retailer importer
+  (`rareseeds.com` & other seed retailers): add `seed_packets` table (with
+  species-based viability decay clock, paper-towel germination test logging,
+  and home-saved seed lineage tracking from parent harvests) plus SSRF-safe
+  `services/garden/seed_retailer.py` extractor for Baker Creek (`rareseeds.com`),
+  configurable major/regional seed retailers, generic JSON-LD/HTML + LLM parser
+  for any custom URL, and paste-text / seed-packet photo fallback (reviewable
+  drafts with germination days/temp, sowing depth, days to maturity, care &
+  harvest tips, flavor profiles, nutrition highlights, and USDA zone ranges).
+  Owner: garden + gateway + ui.
+- Seed reviews & multi-site price check with total landed cost optimizer &
+  pre-season watcher: add `seed_reviews_cache` (grower rating + takeaways for
+  germination, flavor reality, climate/disease notes, and yield/habit kept
+  separate from family ratings) and `seed_price_checks` (cost-per-seed/gram,
+  in-stock status, organic/heirloom parity, shipping thresholds, 1-2 retailer
+  Total Landed Cost cart optimizer, on-demand + optional weekly refresh +
+  pre-season Telemetry alerts for back-in-stock and price drops). Owner:
+  garden + gateway + ui.
+- Planted seed/seedling batch tracker & zone-aware suggestions: add
+  `seed_starts` table (sowing date, method, seed count, heat mat/grow light,
+  expected vs actual germination days & rate %, stage progression, one-tap
+  transplant promotion to `plants`) and `services/garden/seed_advisor.py`
+  for USDA-zone/frost-aware "Start Now / Sow Next" and new-cultivar
+  recommendations. Owner: garden + gateway + ui.
+- Flavor profiles, Health Hub & meal-plan garden integration: connect cultivar
+  flavor tags, family taste ratings, and nutrient highlights (`fdc-seed.db`)
+  with Health Hub (`meal_loop`, `veg_servings`, `cook_nights`) and
+  `garden_recipes.py` (flavor-aware harvest recipe suggestions and meal-plan
+  demand feedback for next season's seed list). Owner: garden + gateway +
+  health + ui.
+- Plant experiments & structured learning journal: add `plant_experiments`
+  (trials for new plants, microclimates, timings, companions with hypothesis,
+  control planting, and Grow Again / Skip verdicts) and `plant_journal_entries`
+  (observations, structured metrics, taste tests, automatic Open-Meteo 7-day
+  weather & estimated soil-temp stamping, linked photos) plus year-over-year
+  household learning summaries and opt-in `garden_journal` RAG recall. Owner:
+  garden + gateway + rag + ui.
+- Herb tracker & traditional herbal remedy suggestions: track fresh herbs
+  (peak-oil harvest windows for leaves/flowers/roots) and stored herbal
+  preparations (`herbal_batches`: dried, teas, syrups, infused oils, salves,
+  oxymels, glycerites, tinctures) with `services/garden/herbal_guide.py` +
+  `herbal_remedies.json` suggesting multiple traditional preparations matched
+  to the household's growing/stored herbs with step-by-step instructions and
+  factual safety notes, plus herb seed suggestions. Owner: garden + gateway + ui.
+- Interactive canning, tincture & long-term storage tools: add
+  `services/garden/preservation_tools.py` with altitude-adjusted canning
+  processing & batch/acidification calculators, guided step-by-step canning
+  checklist synced to Jarvis timers & 24h seal-check reminders, tincture /
+  oxymel / glycerite / infused-oil / salve ratio calculators + maceration
+  shake/strain countdowns, lacto-fermentation brine % calculator, dehydration
+  temp/conditioning & root-cellar curing guides, and supplies/tools export to
+  Shopping List. Owner: garden + gateway + execution + ui.
 
 ## P2 — platform & fun
 
@@ -410,12 +487,24 @@ existing Nextcloud private calendars need migration.
   Depends on: guest role work. Owner: identity.
 - Offline cache expansion: sealed snapshots exist for chat/mesh; extend to
   calendar + recipes read caches. Owner: gateway.
-- Audit/health dashboards: the audit stream + readiness board exist; combine
-  into one admin view (failed announcements, parked timers, breaker states).
-  Depends on: announcement outbox. Owner: gateway + control_plane.
-- Diagnostics for failed announcements/timers: a "why did this not fire"
-  trace (automation history + announce summary + push outbox in one view).
-  Owner: gateway.
+- Audit/health dashboards: **Shipped (2026-12-22):**
+  one admin view combining the readiness board, failed announcements, parked
+  timers, circuit-breaker states and the newest audit events.
+  `GET /api/admin/health-overview` (admin only, `services/gateway/health_overview.py`)
+  assembles them read-only: the `/health/ready` board (refactored into
+  `_readiness_snapshot()` so both share one answer), a capped scan of the
+  announcement outbox (`announce:outbox:*` -> message, targets, missed rooms,
+  next attempt), a capped scan of automation's parked timers (`timer:*` marked
+  `failed`), this gateway process's breaker snapshots, and the audit stream via
+  the logging service; every section degrades to an `errors` entry instead of
+  failing the view. The UI adds an Admin > "Audit & Health" tab
+  (`/admin/health`, `HealthOverviewPanel.tsx`) and the gateway route is wired
+  through the Caddyfile ahead of the `/api/admin*` catch-all.
+- Diagnostics for failed announcements/timers: **Shipped (2026-12-22):**
+  `GET /api/diagnostics/fire-trace` (`services/gateway/diagnostics_routes.py`)
+  combines automation timer records/history, announce outbox delivery state,
+  and recent telemetry notifications in one view with per-user visibility
+  filtering.
 - Backup automation: an in-stack scheduled `backup_databases.sh` run +
   rotation check; automate `INTERNAL_SECRET` rotation procedure. Owner:
   scripts + control_plane.
@@ -455,19 +544,29 @@ existing Nextcloud private calendars need migration.
   sharing core UI/auth/E2EE libraries with isolated `applicationId`, launcher
   icons, deep links, and notification channels.
 
-### Raven capability gaps
+### Raven capability gaps (done 2026-12-21)
 
-(The section `docs/RAVEN_LEARNING_MEMORY.md` points at.) From
-`docs/RAVEN_HARNESS.md` "Next": waypoint checkpoints with rollback,
-hung-inference cancel/retry, and a harness benchmark. Job persistence and
-tiered locks already shipped (ADR 005/010 implemented differently). Owner:
-gateway + workspace_runtime.
+(The section `docs/RAVEN_LEARNING_MEMORY.md` points at.) Implemented from
+`docs/RAVEN_HARNESS.md` "Next": waypoint checkpoints with rollback
+(workspace_runtime git waypoint endpoints + agent-loop checkpoint waypoint
+records/rollback helper), hung-inference cancel/retry (timeout-wrapped
+inference with retry), and a harness benchmark
+(`scripts/benchmark_raven_harness.py`, Raven missions vs opencode/kat-coder on
+the same tasks). Job persistence and tiered locks already shipped (ADR 005/010
+implemented differently). Owner: gateway + workspace_runtime.
 
 ### Fun & delight (gateway + execution + ui)
 
-- Collaborative trivia/quiz nights: party rooms + TV stage exist; add a
-  scheduled quiz-night mode with teams and a leaderboard card. Depends on:
-  game nights (shipped). Owner: gateway.
+- Collaborative trivia/quiz nights: **Shipped (2026-12-21):**
+  a scheduled quiz-night mode with teams and a leaderboard card. A game night
+  created with `mode: "quiz"` (or naming teams) plays in teams -- names or a
+  name -> members map, normalized and capped server-side (`handlers/game_nights.py`);
+  any player (organiser or invitee) scores a team (`POST
+  /api/family/game-nights/{id}/score`, negatives correct a slip, zero refused),
+  `POST .../{id}/leaderboard` answers with the Talk standings card (team points
+  best first for a quiz night, RSVP status otherwise), the invite notice and
+  calendar body name the teams, and the UI's game-time sheet schedules them
+  (`FamilyGames.tsx`) with standings and a +1 per team on the card.
 - Choose-your-own-adventure family stories: stories pipeline does not exist;
   start as a Family Games collection entry (the test/publish flow is built).
   Owner: gateway.
@@ -476,15 +575,24 @@ gateway + workspace_runtime.
 - Seasonal celebrations: birthday/anniversary prompts exist (Beloved,
   special days); extend to a household celebration card (calendar + announce +
   decoration scenes). Owner: gateway.
-- Joke/riddle library: a deterministic library (no online models) served by
-  the fast path ("tell me a joke") + kid-safe filtering. Owner: gateway.
+- Joke/riddle library: **Shipped (2026-12-22):** deterministic offline
+  joke/riddle library (`services/gateway/fast_jokes.py`) served by the gateway
+  fast path ("tell me a joke", "tell me a riddle", "make me laugh") ahead of
+  the offline gate, with no model or network dependency.
 - Family awards + shared memories: awards from the stars ledger; a memories
   page (photos from the gallery share flow) is the bigger piece. Owner: geo +
   ui.
 - Avatar/character modes: avatars exist; assistant persona modes tracked under
   kids above. Owner: ui + gateway.
-- Draw & Guess: confirm whether it lives in the external arcade repo; if not,
-  port it into the Family Games collection. Owner: gateway.
+- Draw & Guess: **Shipped (2026-12-22):** it does not live in the external
+  arcade repo, so it is ported into this repository's Family Games collection
+  as a Talk chat game (`handlers/family_games.py`): one player draws the
+  secret word on paper (or the Family draw canvas) while the room types
+  guesses in chat. The artist rotates through the room's participants, a
+  correct guess scores the guesser and the artist, every three wrong guesses
+  unlock a letter of the word, and each round runs 90 seconds over six
+  rounds. Started from the chat composer's **Draw & guess** action
+  (`game_kind: "draw"`).
 
 ## Deep-dive coverage map
 
@@ -513,6 +621,30 @@ Where each 2026-12-18 cleanup brief deep-dive landed:
 - Platform → P2 section above.
 
 ## Recently closed (kept for traceability)
+
+- Music Assistant password exchange in the token flow (identity) shipped
+  (2026-12-22): `POST /api/users/{username}/service-token` now accepts
+  `service: "music_assistant"` alongside home_assistant, nextcloud and
+  audiobookshelf (`_TOKEN_EXCHANGES`). Music Assistant keeps only a password
+  hash, so the exchange needs no password: the hub's admin connection makes the
+  person's own account on the household server and mints its long-lived token
+  (`_exchange_music_assistant_token`), stored encrypted with the account id. It
+  never lands on the household-default fallback -- with no household Music
+  Assistant it fails loudly (502) -- and refuses the household account, test
+  accounts, and people with their own MA server. The account's Audiobookshelf
+  provider is scoped right after, as in onboarding. Tests:
+  `services/identity/tests/test_service_token_exchange.py`. Owner: identity.
+
+- Health coaching/reminders shipped: hydration, sleep and movement nudges on
+  the automation bus (`services/health/coaching.py`, `CoachingRule` table,
+  `GET/PUT /coaching/rules` + `POST /coaching/tick`, gateway proxies
+  `/api/health/coaching/rules`, automation `DISPATCH_TARGETS["health"]` and a
+  recurring `timer:__health__:health-coaching-tick` the health service
+  keeps alive). Daily or interval cadences per person, honoring the shared
+  quiet-hours helper (household or per-person window; held nudges write no
+  state and are never sent late) and the `coach` preference switch. Nudges go
+  to the individual only; tests `services/health/tests/test_coaching.py`
+  (+ a dispatch test in `services/automation/tests/test_scheduler.py`).
 
 - Shared goals + conflict-repair prompts (Beloved, gateway): added sealed
   `goal` record kind (E2EE envelope, couple-only, admin excluded, shared by

@@ -16,6 +16,7 @@ from contextlib import asynccontextmanager
 import aiohttp
 
 from services.common.http import INTERNAL_KEEPALIVE_S, _close_connector, _session_dead
+from services.common.logging_config import current_request_id
 
 log = logging.getLogger("gateway.http_client")
 
@@ -31,13 +32,40 @@ _CLIENT_RECREATE_COOLDOWN = 10.0  # s; avoid tearing down the shared pool on eve
 _last_client_recreate = 0.0
 
 
+def _install_request_id_injection(session: aiohttp.ClientSession) -> None:
+    """ADR 004: attach current X-Request-ID to every outbound request."""
+    original = session._request
+
+    async def _request_with_rid(method, str_or_url, **kwargs):
+        rid = current_request_id.get()
+        if rid:
+            headers = kwargs.get("headers")
+            if headers is None:
+                kwargs["headers"] = {"X-Request-ID": rid}
+            else:
+                # Don't override an explicit caller-provided request id.
+                try:
+                    has_rid = "X-Request-ID" in headers or "x-request-id" in headers
+                except Exception:
+                    has_rid = False
+                if not has_rid:
+                    merged = dict(headers)
+                    merged["X-Request-ID"] = rid
+                    kwargs["headers"] = merged
+        return await original(method, str_or_url, **kwargs)
+
+    session._request = _request_with_rid  # type: ignore[method-assign]
+
+
 def _new_http_client() -> aiohttp.ClientSession:
-    return _original_async_client(
+    session = _original_async_client(
         headers={"X-Request-Source": "shared-llm/app"},
         timeout=aiohttp.ClientTimeout(300.0, connect=30.0),
         connector=aiohttp.TCPConnector(limit=100, limit_per_host=20, ttl_dns_cache=_DNS_TTL,
                                        keepalive_timeout=INTERNAL_KEEPALIVE_S),
     )
+    _install_request_id_injection(session)
+    return session
 
 
 def get_http_client() -> aiohttp.ClientSession:

@@ -6,11 +6,15 @@ sys.path.insert(0, os.path.abspath("."))
 import pytest
 
 from services.execution.handlers.family_games import (
+    DRAW_ROUND_SECONDS,
     TRIVIA_QUESTIONS,
     GameRegistry,
     advance_trivia,
+    apply_draw_guess,
     apply_memory_flip,
     apply_trivia_answer,
+    draw_mask,
+    draw_prompt,
     game_card,
     is_correct,
     leaderboard_card,
@@ -139,6 +143,104 @@ def test_memory_rejects_unknown_cards_and_three_at_a_time():
     assert "by number" in apply_memory_flip(state, "A", ["9"])["message"]
     # Only the first two cards called are flipped.
     assert len(apply_memory_flip(state, "A", ["1", "2", "3"])["flipped"]) == 2
+
+
+def test_draw_starts_with_a_secret_the_prompt_never_reveals():
+    state = GameRegistry().start_draw("room", rounds=3, word="umbrella")
+    assert state.kind == "draw"
+    assert state.secret == "umbrella"
+    assert state.words[0] == "umbrella"
+    assert len(set(state.words)) == 3  # no word repeats within a session
+    prompt = draw_prompt(state)
+    assert "Draw & Guess" in prompt and "round 1 of 3" in prompt
+    assert "umbrella" not in prompt
+    assert "________ (8 letters)" in prompt
+
+
+def test_draw_mask_hides_letters_and_reveals_the_last_ones_as_hints_unlock():
+    assert draw_mask("umbrella") == "________"
+    assert draw_mask("umbrella", 2) == "______la"
+    # Spaces stay, so a two-word secret keeps its shape.
+    assert draw_mask("treasure chest", 1) == "________ ____t"
+    assert draw_mask("ab", 5) == "ab"  # never reveals more letters than exist
+
+
+def test_draw_correct_guess_scores_guessor_and_artist_and_rotates_the_drawer():
+    state = GameRegistry().start_draw(
+        "room",
+        rounds=2,
+        word="rocket",
+        roster={"dad": "dad", "kiddo": "kiddo"},
+        roster_names={"dad": "Dad", "kiddo": "Kiddo"},
+        starter="kiddo",
+    )
+    assert state.drawer == "kiddo"  # whoever started draws first
+
+    result = apply_draw_guess(state, "Dad", "a rocket")
+    assert result["correct"] is True
+    assert result["round_complete"] == "correct"
+    assert state.player("Dad").stars == 1
+    assert state.player("kiddo").stars == 1  # the artist earns for the guess
+    assert state.round == 2
+    assert state.drawer == "dad"  # the rotation moved to the next drawer
+    assert state.secret == state.words[1]
+
+
+def test_draw_the_artist_cannot_guess_their_own_word():
+    state = GameRegistry().start_draw("room", word="teapot", starter="dad")
+    result = apply_draw_guess(state, "dad", "teapot")
+    assert result["ignored"] is True
+    assert result.get("artist") is True
+    assert all(p.stars == 0 for p in state.players.values())
+
+
+def test_draw_hints_unlock_a_letter_every_three_wrong_guesses():
+    state = GameRegistry().start_draw("room", word="lighthouse", starter="dad")
+    assert apply_draw_guess(state, "Kiddo", "nope")["hint"] is False
+    apply_draw_guess(state, "Kiddo", "nope")
+    third = apply_draw_guess(state, "Kiddo", "nope")
+    assert third["hint"] is True
+    assert third["mask"] == "_________e"  # the last letter unlocks
+    assert state.wrong_guesses == 3
+
+
+def test_draw_round_closes_on_the_clock_with_the_next_drawer_taking_over():
+    state = GameRegistry().start_draw("room", rounds=2, word="drum", starter="dad")
+    state.draw_started_at -= DRAW_ROUND_SECONDS + 1
+    result = apply_draw_guess(state, "Kiddo", "nope")
+    assert result["round_complete"] == "timeout"
+    assert result["finished"] is False
+    assert state.round == 2
+    assert state.drawer == "dad"  # the only drawer keeps the next round
+    assert state.secret == state.words[1]
+    assert state.wrong_guesses == 0 and state.hints_shown == 0
+
+
+def test_draw_session_finishes_after_the_last_round():
+    state = GameRegistry().start_draw("room", rounds=2, word="kettle", starter="dad")
+    first = apply_draw_guess(state, "Kiddo", "kettle")
+    assert first["finished"] is False
+    second = apply_draw_guess(state, "Kiddo", state.words[1])
+    assert second["finished"] is True
+    assert state.over is True
+    assert second["leaderboard"][0][1] == 2  # the winner ends on two stars
+
+
+def test_draw_ignores_players_outside_the_roster():
+    state = GameRegistry().start_draw(
+        "room", word="pizza", roster={"dad": "dad"}, starter="dad"
+    )
+    result = apply_draw_guess(state, "stranger", "pizza")
+    assert result["ignored"] is True
+    assert all(p.stars == 0 for p in state.players.values())
+
+
+def test_draw_guesses_after_the_game_is_over_are_ignored():
+    state = GameRegistry().start_draw("room", rounds=1, word="snowman", starter="dad")
+    apply_draw_guess(state, "Kiddo", "snowman")
+    assert state.over is True
+    result = apply_draw_guess(state, "Kiddo", state.words[0])
+    assert result["ignored"] is True
 
 
 def test_game_card_carries_the_leaderboard():

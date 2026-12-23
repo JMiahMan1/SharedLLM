@@ -15,6 +15,7 @@ import {
   HardDrive,
   Heart,
   HeartPulse,
+  Images,
   LayoutDashboard,
   Mail,
   MonitorSmartphone,
@@ -124,6 +125,7 @@ export const NAV_PAGES: NavPage[] = [
   // Beloved is the couple's own private space (E2EE), separate from Family Chat.
   // Only the couple-role parents see it; the server enforces the real access.
   { icon: Heart, label: 'Beloved', path: '/beloved', keywords: 'beloved couple marriage spouse love us together private', coupleOnly: true, group: 'everyday' },
+  { icon: Images, label: 'Memories', path: '/memories', keywords: 'memories photos gallery awards stars family pictures shared keepsakes', group: 'everyday' },
   // The Mobile App's first-class alarms experience (docs/FAMILY_HUB.md): personal
   // alarms, shared household alarms, and alarms a parent set for a child's phone.
   { icon: AlarmClock, label: 'Alarms', path: '/alarms', keywords: 'alarms timers reminders snooze wake morning household family for child device ring', group: 'everyday' },

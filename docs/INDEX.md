@@ -40,6 +40,7 @@ edit it by hand.
 - `docs/NETWORK.md`: home network monitoring through the OpenWrt router: setup, what is checked, alerts, Admin > Network, the read-only access it uses
 - `docs/PUSH.md`: phone notifications over self-hosted ntfy: publishing notices, the phone stream, categories and preferences, action buttons, UnifiedPush for other apps
 - `docs/BIBLE_STUDY.md`: Bible reader, study help, plans, games, memorization, interlinear
+- `docs/CATECHISM_DOCTRINE.md`: doctrine Q&A over public-domain creeds and catechisms (bundled + admin import) with verified citations, and sermon notes with AI outlines
 - `docs/ACHIEVEMENTS.md`: goals, achievements, opt-in sharing, stars
 - `docs/PROFILE_STATS.md`: each person's profile stats across Jarvis (opt-in per area for the family) and the admin's per-person page (devices, collector health, features, errors, trends)
 - `docs/HEALTH_STEPS.md`: pedometer capture, device ledger, widgets

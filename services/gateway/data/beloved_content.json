@@ -351,7 +351,8 @@
     "no_visit_recent": "Today's verse and question are waiting in Beloved. Talk it over tonight?",
     "devotion_morning": "Today's Beloved verse & Bible study: {ref} ({title}). Read and talk it over with {other_name}?",
     "devotion_morning_fallback": "Today's Beloved verse & Bible study are ready. Read and talk it over with {other_name}?",
-    "test_notice": "Beloved phone reminders are working on your phone."
+    "test_notice": "Beloved phone reminders are working on your phone.",
+    "queued_encouragement_fallback": "Your spouse left you a kind word in Beloved."
   },
   "notices": {
     "heart": "{name} is thinking of you",
@@ -363,7 +364,8 @@
     "profile": "{name} updated your Beloved page",
     "plan": "Something from {name} is waiting",
     "devotion": "{name} completed today's Beloved Bible study",
-    "goal": "{name} shared a goal with you"
+    "goal": "{name} shared a goal with you",
+    "gratitude": "{name} shared something they're grateful for"
   },
   "updated_notices": {
     "day": "{name} updated a special day",
@@ -372,7 +374,77 @@
     "prayer": "{name} answered a prayer request",
     "idea": "{name} updated a date night idea",
     "devotion": "{name} answered today's Beloved Bible study",
-    "goal": "{name} updated a shared goal"
+    "goal": "{name} updated a shared goal",
+    "gratitude": "{name} updated a gratitude note"
+  },
+  "prayer_pair_prompts": [
+    {
+      "id": "pp01",
+      "title": "Morning Surrender",
+      "prompt": "Lord, we give You this day. Guide our words, our choices, and our hearts toward each other."
+    },
+    {
+      "id": "pp02",
+      "title": "Evening Reflection",
+      "prompt": "Father, thank You for today. Forgive our failures, heal our hurts, and knit us closer as we rest."
+    },
+    {
+      "id": "pp03",
+      "title": "For Patience",
+      "prompt": "Holy Spirit, grow patience in us. Help us listen fully, speak gently, and assume the best of each other."
+    },
+    {
+      "id": "pp04",
+      "title": "For Unity in Decisions",
+      "prompt": "God, we face a decision together. Give us wisdom, humility, and one mind in Christ to choose well."
+    },
+    {
+      "id": "pp05",
+      "title": "When We Are Weary",
+      "prompt": "Jesus, our strength is spent. Carry us, refresh us, and remind us that Your grace is sufficient."
+    },
+    {
+      "id": "pp06",
+      "title": "For Our Children",
+      "prompt": "Lord, cover our children with Your love. Give us wisdom to parent as You would, and faith to trust You with them."
+    },
+    {
+      "id": "pp07",
+      "title": "Gratitude for Each Other",
+      "prompt": "Father, thank You for the gift of my spouse. Open my eyes to see them as You do, and my heart to cherish them daily."
+    },
+    {
+      "id": "pp08",
+      "title": "Protection Over Our Home",
+      "prompt": "Almighty God, be the guardian of our home. Keep evil far, let peace dwell here, and make us a light to others."
+    },
+    {
+      "id": "pp09",
+      "title": "For Healing and Restoration",
+      "prompt": "Great Physician, where we are broken, mend us. Where trust is frayed, reweave it. Make all things new."
+    },
+    {
+      "id": "pp10",
+      "title": "To Love as Christ Loves",
+      "prompt": "Jesus, teach us to love sacrificially, to forgive freely, and to serve one another without keeping score."
+    }
+  ],
+  "milestone_types": {
+    "anniversary": "Wedding Anniversary",
+    "engagement": "Engagement",
+    "first_date": "First Date",
+    "first_kiss": "First Kiss",
+    "wedding": "Wedding Day",
+    "birth": "Child's Birth",
+    "adoption": "Adoption Day",
+    "baptism": "Baptism",
+    "dedication": "Child Dedication",
+    "home_purchase": "First Home",
+    "move": "Major Move",
+    "job_change": "Career Change",
+    "graduation": "Graduation",
+    "recovery": "Healing/Recovery",
+    "other": "Other Milestone"
   },
   "conflict_repair_prompts": [
     {

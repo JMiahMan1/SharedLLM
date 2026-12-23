@@ -42,12 +42,15 @@ from services.config import INTERNAL_SECRET
 from services.health import (
     challenges,
     cheers,
+    clinician,
+    coaching,
     cycle,
     fasting,
     fasting_notices,
     fasting_traditions,
     food_seed,
     goals,
+    meal_loop,
     preferences,
     recipe_estimate,
     scoring,
@@ -58,6 +61,8 @@ from services.health.models import (
     ChallengeMember,
     Checkin,
     Cheer,
+    ClinicianConsent,
+    CoachingRule,
     CycleLog,
     CyclePeriod,
     CycleSettings,
@@ -180,10 +185,16 @@ async def lifespan(app: FastAPI):
     log.info("[Health] ready db=%s", _database_url())
     # The hours of prayer and the end of a running fast (fasting_notices).
     reminders = asyncio.create_task(fasting_notices.reminder_loop(_db, _household_tz))
+    # The coach's in-process safety net (hydration/sleep/movement nudges) and
+    # the keep-alive that keeps its timer on the automation bus (coaching).
+    coach_tick = asyncio.create_task(coaching.reminder_loop(_db, _household_tz))
+    coach_bus = asyncio.create_task(coaching.bus_loop(coaching.redis_factory))
     try:
         yield
     finally:
         reminders.cancel()
+        coach_tick.cancel()
+        coach_bus.cancel()
 
 
 from services.common.logging_utils import redact_access_log  # noqa: E402
@@ -477,6 +488,7 @@ def _food_out(entry: FoodEntry) -> dict:
         "recipe_path": entry.recipe_path,
         "source": entry.source,
         "external_id": entry.external_id,
+        "category": entry.category,
         "created_at": entry.created_at,
         "density": scoring.food_density(
             entry.calories / entry.serving_grams * 100.0
@@ -641,6 +653,7 @@ class FoodIn(BaseModel):
     recipe_path: str | None = Field(default=None, max_length=500)
     source: str = "manual"
     external_id: str | None = Field(default=None, max_length=128)
+    category: str | None = Field(default=None, max_length=120)
 
     @field_validator("meal")
     @classmethod
@@ -674,6 +687,19 @@ class ShareIn(BaseModel):
         if value not in ("sleep", "nutrition", "cycle", "digital", "fasting"):
             raise ValueError("scope must be sleep, nutrition, cycle or digital")
         return value
+
+
+class ClinicianConsentIn(BaseModel):
+    """The export switches the member moves themselves.
+
+    ``consented`` is the gate for the whole summary; ``include_cycle`` is a
+    second switch the service only honours for an adult (see
+    ``clinician.can_include_cycle``), so a child's cycle data can never end up
+    on a printed page even by a wrong tap.
+    """
+
+    consented: bool
+    include_cycle: bool = False
 
 
 class CycleSettingsUpdate(BaseModel):
@@ -847,6 +873,70 @@ def put_profile(body: ProfileUpdate, request: Request, session: Session = Depend
     session.commit()
     session.refresh(profile)
     return _profile_out(session, profile, user, family_minor=_family_minor(request))
+
+
+# --- coaching rules (hydration / sleep / movement nudges) -------------------
+
+
+def _coaching_catalog() -> list[dict]:
+    """The nudge kinds a person can switch on, with their words."""
+    return [
+        {"kind": kind, "title": words["title"], "body": words["body"]}
+        for kind, words in coaching.KINDS.items()
+    ]
+
+
+@app.get("/coaching/rules")
+def get_coaching_rules(request: Request, session: Session = Depends(get_session)):
+    """The person's own coaching rules and the catalog of kinds."""
+    user = _user(request)
+    rows = session.exec(
+        select(CoachingRule).where(CoachingRule.user_id == user).order_by(CoachingRule.kind.asc())
+    ).all()
+    return {"rules": [coaching._rule_row(row) for row in rows], "catalog": _coaching_catalog()}
+
+
+@app.put("/coaching/rules")
+async def put_coaching_rules(request: Request, session: Session = Depends(get_session)):
+    """Replace the person's rule set: upsert each rule, drop the kinds gone.
+
+    One rule per kind; validation says why a rule is refused in plain words.
+    """
+    user = _user(request)
+    try:
+        body = await request.json()
+        clean = coaching.validate_rules((body or {}).get("rules"))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    existing = {
+        row.kind: row
+        for row in session.exec(select(CoachingRule).where(CoachingRule.user_id == user)).all()
+    }
+    for rule in clean:
+        row = existing.get(rule["kind"])
+        if row is None:
+            row = CoachingRule(user_id=user, kind=rule["kind"])
+            session.add(row)
+        for field, value in rule.items():
+            if field != "kind":
+                setattr(row, field, value)
+        row.updated_at = utcnow()
+        existing.pop(rule["kind"], None)
+    for gone in existing.values():
+        session.delete(gone)
+    session.commit()
+    return get_coaching_rules(request, session)
+
+
+@app.post("/coaching/tick")
+async def coaching_tick():
+    """One pass of the coach; the automation bus's recurring timer calls this.
+
+    No user context: the tick reads every person's rules from the store and
+    sends each nudge to the person themselves. Report goes into the bus run
+    history for the tick timer.
+    """
+    return await coaching.tick_once(_db, _household_tz)
 
 
 # --- cycle tracking --------------------------------------------------------
@@ -1670,6 +1760,7 @@ def add_food(body: FoodIn, request: Request, session: Session = Depends(get_sess
         recipe_path=body.recipe_path,
         source=source,
         external_id=body.external_id,
+        category=body.category,
     )
     session.add(row)
     session.commit()
@@ -1783,6 +1874,121 @@ def nutrition_day(
     day = _day(day or date.today().isoformat())
     return {"user_id": user, **_nutrition_day(session, user, day, session.get(HealthProfile, user))}
 
+
+class MealLoopCandidate(BaseModel):
+    recipe: str
+    calories: float | None = None
+    protein_g: float | None = None
+    carbs_g: float | None = None
+    fat_g: float | None = None
+    servings: float | None = None
+    rating: float | None = None
+    made: int | None = None
+    recipe_path: str | None = None
+
+    @field_validator("recipe")
+    @classmethod
+    def _recipe(cls, value: str) -> str:
+        name = (value or "").strip()
+        if not name:
+            raise ValueError("recipe is required")
+        return name
+
+
+class MealLoopRequest(BaseModel):
+    day: str | None = None
+    meal: str = "dinner"
+    candidates: list[MealLoopCandidate] = Field(default_factory=list)
+    limit: int | None = Field(default=None, ge=1, le=meal_loop.MAX_CANDIDATES)
+
+    @field_validator("meal")
+    @classmethod
+    def _meal(cls, value: str) -> str:
+        meal = (value or "").strip().lower()
+        if meal not in MEALS:
+            raise ValueError(f"meal must be one of: {', '.join(MEALS)}")
+        return meal
+
+
+def _cook_nights_status(session: Session, user: str, day: str) -> dict:
+    """This week's cook_nights challenge progress for one member (the loop's challenge leg)."""
+    start = challenges.week_start(date.fromisoformat(day))
+    row = session.exec(
+        select(FamilyChallenge).where(
+            FamilyChallenge.kind == "cook_nights",
+            FamilyChallenge.week_start == start.isoformat(),
+        )
+    ).first()
+    if row is None:
+        return {
+            "kind": "cook_nights",
+            "active": False,
+            "week_start": start.isoformat(),
+            "week_end": (start + timedelta(days=6)).isoformat(),
+        }
+    member = session.exec(
+        select(ChallengeMember).where(ChallengeMember.challenge_id == row.id, ChallengeMember.user_id == user)
+    ).first()
+    if member is None:
+        return {
+            "kind": "cook_nights",
+            "active": True,
+            "joined": False,
+            "challenge_id": row.id,
+            "week_start": row.week_start,
+            "week_end": (start + timedelta(days=6)).isoformat(),
+            "target_days": row.target_days,
+        }
+    days, member_goals = _challenge_member_days(session, user, start)
+    result = challenges.progress(
+        "cook_nights",
+        days,
+        water_goal_ml=member_goals["water_goal_ml"],
+        sleep_need_minutes=member_goals["sleep_need_minutes"],
+    )
+    return {
+        "kind": "cook_nights",
+        "active": True,
+        "joined": True,
+        "challenge_id": row.id,
+        "week_start": row.week_start,
+        "week_end": (start + timedelta(days=6)).isoformat(),
+        "target_days": row.target_days,
+        **result,
+        "reached": result["count"] >= row.target_days,
+    }
+
+
+@app.post("/nutrition/meal-loop")
+def nutrition_meal_loop(body: MealLoopRequest, request: Request, session: Session = Depends(get_session)):
+    """Connect recipes -> nutrition targets -> cook_nights challenge.
+
+    Ranks recipe candidates against the member's nutrition target for the given
+    meal (recipes -> targets) and reports this week's cook_nights challenge
+    progress (targets/plan -> challenge). A dinner logged from a recipe
+    (a food entry with recipe_path and meal=dinner) counts toward cook_nights.
+    """
+    user = _user(request)
+    day = _day(body.day or date.today().isoformat())
+    profile = session.get(HealthProfile, user)
+    nutrition = _nutrition_day(session, user, day, profile)
+    target = nutrition.get("target")
+    candidates = [candidate.model_dump() for candidate in body.candidates]
+    ranked = meal_loop.rank(candidates, target, meal=body.meal, limit=body.limit)
+    cook_nights = _cook_nights_status(session, user, day)
+    return {
+        "user_id": user,
+        "day": day,
+        "meal": body.meal,
+        "target": target,
+        "candidates_considered": min(len(candidates), meal_loop.MAX_CANDIDATES),
+        "ranked": ranked,
+        "cook_nights": cook_nights,
+        "loop": {
+            "recipes_to_targets": "Recipes are ranked by how one serving fits this meal's share of the member's nutrition target.",
+            "targets_to_challenge": "Cooking a dinner from a recipe (logged with recipe_path) counts toward the cook_nights challenge.",
+        },
+    }
 
 @app.get("/nutrition/history")
 def nutrition_history(
@@ -2046,6 +2252,102 @@ def put_share(body: ShareIn, request: Request, session: Session = Depends(get_se
         session.delete(row)
     session.commit()
     return {"owner": user, "viewer": viewer, "scope": body.scope, "enabled": body.enabled}
+
+
+# --- clinician export (consent-gated, read-only) ----------------------------
+
+
+def _clinician_consent(session: Session, user: str) -> ClinicianConsent | None:
+    return session.get(ClinicianConsent, user)
+
+
+@app.get("/clinician-export/consent")
+def get_clinician_consent(request: Request, session: Session = Depends(get_session)):
+    """The export's consent state as the member's settings screen shows it."""
+    user = _user(request)
+    profile = session.get(HealthProfile, user)
+    return clinician.consent_out(_clinician_consent(session, user), profile)
+
+
+@app.put("/clinician-export/consent")
+def put_clinician_consent(
+    body: ClinicianConsentIn,
+    request: Request,
+    session: Session = Depends(get_session),
+):
+    """Turn the export on or off, and cycle data on or off inside it.
+
+    Turning it off keeps no memory of a former grant: the row is deleted, so
+    the next "on" starts a fresh ``consented_at`` and there is no stale flag
+    that says yes while the person believes it says no.
+
+    ``include_cycle`` may only be ``True`` for an adult with cycle tracking
+    available; otherwise the request is refused with 422 but the consent row
+    is still stored with ``include_cycle=False`` so the export remains
+    available (without cycle data).
+    """
+    user = _user(request)
+    profile = session.get(HealthProfile, user)
+    consented = bool(body.consented)
+    include_cycle = bool(body.include_cycle)
+
+    # Honour the adult-only rule for cycle data.
+    if consented and include_cycle and not clinician.can_include_cycle(profile):
+        # Still store the row so the export remains available (without cycle).
+        row = _clinician_consent(session, user)
+        if row is None:
+            row = ClinicianConsent(user_id=user)
+            session.add(row)
+        row.consented = True
+        row.include_cycle = False
+        row.consented_at = utcnow()
+        row.updated_at = utcnow()
+        session.commit()
+        raise HTTPException(
+            status_code=422,
+            detail="Cycle data can be included only by an adult with cycle tracking available.",
+        )
+
+    row = _clinician_consent(session, user)
+    if consented:
+        if row is None:
+            row = ClinicianConsent(user_id=user)
+            session.add(row)
+        row.consented = True
+        row.include_cycle = include_cycle
+        if not clinician.can_include_cycle(profile):
+            row.include_cycle = False
+        row.consented_at = utcnow()
+        row.updated_at = utcnow()
+    elif row is not None:
+        session.delete(row)
+    session.commit()
+    return clinician.consent_out(
+        _clinician_consent(session, user),
+        profile,
+    )
+
+
+@app.get("/clinician-export")
+def clinician_export(
+    request: Request,
+    days: int = Query(default=90, ge=7, le=365),
+    session: Session = Depends(get_session),
+):
+    """A read-only summary of this member's health page for a clinician.
+
+    403 until the member consented in their own settings - an export must
+    exist only for someone who asked for one, however the route is reached.
+    """
+    user = _user(request)
+    consent = _clinician_consent(session, user)
+    if consent is None or not consent.consented:
+        raise HTTPException(
+            status_code=403,
+            detail="The clinician export is off. Turn it on in Health > Health > Clinician summary first.",
+        )
+    profile = session.get(HealthProfile, user)
+    return clinician.build_export(session, user, profile, consent, days)
 
 
 def _fasting_share(session: Session, owner: str) -> dict:
@@ -2407,8 +2709,20 @@ def _challenge_member_days(session: Session, user: str, start: date) -> tuple[li
         ).all()
         if row.recipe_path
     }
+    # Veg servings: sum servings for foods carrying a USDA/WWEIA vegetable category.
+    veg_servings: dict[str, float] = {}
+    for row in session.exec(
+        select(FoodEntry).where(
+            FoodEntry.user_id == user,
+            FoodEntry.day >= start.isoformat(),
+            FoodEntry.day < stop,
+        )
+    ).all():
+        if challenges.is_veg_category(row.category):
+            veg_servings[row.day] = veg_servings.get(row.day, 0.0) + max(0.0, row.servings)
     for record in days:
         record["recipe_dinner"] = record["day"] in recipe_dinners
+        record["veg_servings"] = veg_servings.get(record["day"])
     return days, goals
 
 

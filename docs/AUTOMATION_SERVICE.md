@@ -22,7 +22,7 @@ Automation scheduler   -- SCAN timer:* --> due?  -- dispatch --> execution /exec
   Home Assistant). A timer with `target: {service, path, method?, payload?}`
   is sent to that service instead (the payload gains `timer` and `user_id`);
   `service` must be one of `execution`,
-  `identity`, `geo`, `rag` and `path` a plain absolute path, so a timer can
+  `identity`, `geo`, `rag`, `health` and `path` a plain absolute path, so a timer can
   never reach an arbitrary host. Calls carry `X-Internal-Secret`.
 - **Recurring timers**: after firing, `expires_at` is advanced past the fire
   time from the `recurrence` text (`every N minutes/hours/days/weeks`,

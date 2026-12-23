@@ -10,7 +10,7 @@ import ChatNotify from '../../plugins/chatNotify';
 import { useKeyboardSafeHeight } from '../../lib/useKeyboardSafeHeight';
 import { blobToBase64 } from '../../lib/base64';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { BookOpen, Brush, ChevronLeft, Gamepad2, ImageIcon, Info, Phone, Plus, Puzzle, Sparkles, Square, Video, X } from 'lucide-react';
+import { BookOpen, Brush, ChevronLeft, Eye, Gamepad2, ImageIcon, Info, Palette, Phone, Plus, Puzzle, Sparkles, Square, Video, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { api } from '../../services/api';
 import type { ExecutionResponse } from '../../types/api';
@@ -42,6 +42,7 @@ import {
   toggleReaction,
   type ReactionState,
   type Reactor,
+  drawGameRunning,
   gameRunning,
   type TalkConversation,
   type TalkMessage,
@@ -411,6 +412,13 @@ export default function ChatPanel({ className = '', onOpenTab }: ChatPanelProps)
       navigate(`/beloved?section=${encodeURIComponent(belovedSection)}`, { replace: true });
       return;
     }
+    // Legacy private-chat links in /family (e.g. old shortcuts, notices) must redirect
+    // to the standalone Beloved app, never render the private chat inside Family Chat.
+    const isPrivateChatLink = searchParams.get('private') === '1';
+    if (isPrivateChatLink) {
+      navigate('/beloved?section=chat', { replace: true });
+      return;
+    }
     if (!linkedToken) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- following the link
     setSelectedToken(linkedToken);
@@ -543,11 +551,12 @@ export default function ChatPanel({ className = '', onOpenTab }: ChatPanelProps)
     }
   };
 
-  // Trivia, Memory and the Bible quiz all start the same way; only the kind
-  // differs. They used to be reachable only as a raw API call, so the games
-  // existed but nothing in the UI could start two of them.
-  const startGame = async (kind: 'trivia' | 'memory' | 'bible') => {
-    const label = kind === 'bible' ? 'Bible trivia' : kind === 'memory' ? 'Memory' : 'Trivia';
+  // Trivia, Memory, the Bible quiz and Draw & Guess all start the same way;
+  // only the kind differs. They used to be reachable only as a raw API call,
+  // so the games existed but nothing in the UI could start two of them.
+  const startGame = async (kind: 'trivia' | 'memory' | 'bible' | 'draw') => {
+    const label =
+      kind === 'bible' ? 'Bible trivia' : kind === 'memory' ? 'Memory' : kind === 'draw' ? 'Draw & guess' : 'Trivia';
     if (!activeToken) {
       toast.error('Pick a conversation first');
       return;
@@ -555,7 +564,13 @@ export default function ChatPanel({ className = '', onOpenTab }: ChatPanelProps)
     try {
       const response = await api.startTalkGame(activeToken, kind);
       if (response.status === 'SUCCESS') {
-        toast.success(`${label} started`);
+        const secret = typeof response.detail?.secret === 'string' ? response.detail.secret : '';
+        if (kind === 'draw' && secret) {
+          setMyDrawWord(secret);
+          toast.success(`Draw & guess started! Your word: ${secret}`, { duration: 8000 });
+        } else {
+          toast.success(`${label} started`);
+        }
         void refetchMessages();
       } else {
         toast.error(response.message || `Could not start ${label}`);
@@ -567,7 +582,50 @@ export default function ChatPanel({ className = '', onOpenTab }: ChatPanelProps)
 
   // Anyone in the room can end a game; typing "stop the game" does the same.
   const playing = gameRunning(messages);
+  const drawPlaying = drawGameRunning(messages);
   const [stopping, setStopping] = useState(false);
+  const [peeking, setPeeking] = useState(false);
+  const [myDrawWord, setMyDrawWord] = useState<string | null>(null);
+
+  const drawRoundId = useMemo(() => {
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const text = messages[i]?.message || '';
+      if (text.includes('🎨 Draw & Guess')) return messages[i]?.id ?? text;
+    }
+    return null;
+  }, [messages]);
+
+  useEffect(() => {
+    if (!drawPlaying) setMyDrawWord(null);
+  }, [drawPlaying, activeToken]);
+
+  const prevDrawRoundRef = useRef<string | number | null>(null);
+  useEffect(() => {
+    if (prevDrawRoundRef.current !== null && drawRoundId !== prevDrawRoundRef.current) {
+      setMyDrawWord(null);
+    }
+    prevDrawRoundRef.current = drawRoundId;
+  }, [drawRoundId]);
+
+  const peekDrawWord = async () => {
+    if (!activeToken) return;
+    setPeeking(true);
+    try {
+      const response = await api.peekTalkDrawWord(activeToken);
+      const secret = typeof response.detail?.secret === 'string' ? response.detail.secret : '';
+      if (response.status === 'SUCCESS' && secret) {
+        setMyDrawWord(secret);
+        toast.success(`Your word to draw: ${secret}`, { duration: 8000 });
+      } else {
+        setMyDrawWord(null);
+        toast.error(response.message || 'Not your turn to draw');
+      }
+    } catch {
+      toast.error('Could not check your word');
+    } finally {
+      setPeeking(false);
+    }
+  };
   const stopGame = async () => {
     if (!activeToken) return;
     setStopping(true);
@@ -737,7 +795,7 @@ export default function ChatPanel({ className = '', onOpenTab }: ChatPanelProps)
 
   return (
     <div
-      className={`grid min-h-0 overflow-hidden rounded-3xl max-lg:flex-1 max-lg:grid-cols-[minmax(0,1fr)] lg:min-h-[440px] border border-white/5 bg-black/20 lg:h-[680px] lg:grid-cols-[320px_minmax(0,1fr)] ${className}`}
+      className={`grid overflow-hidden rounded-3xl max-lg:min-h-[20rem] max-lg:flex-[1_1_0px] max-lg:grid-cols-[minmax(0,1fr)] lg:min-h-[440px] border border-white/5 bg-black/20 lg:h-[680px] lg:grid-cols-[320px_minmax(0,1fr)] ${className}`}
       data-testid="chat-panel"
     >
       {/* Inbox */}
@@ -1012,19 +1070,35 @@ export default function ChatPanel({ className = '', onOpenTab }: ChatPanelProps)
         )}
 
         {playing && (
-          <div className="mx-3 mb-2 flex items-center justify-between gap-2 rounded-xl border border-emerald-400/20 bg-emerald-400/[0.06] px-3 py-1" data-testid="chat-game-bar">
+          <div className="mx-3 mb-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-400/20 bg-emerald-400/[0.06] px-3 py-1" data-testid="chat-game-bar">
             <span className="flex min-w-0 items-center gap-2 text-xs text-emerald-200">
-              <Gamepad2 size={14} aria-hidden /> <span className="truncate">Game in progress</span>
+              <Gamepad2 size={14} aria-hidden />
+              <span className="truncate">
+                {myDrawWord ? `Your word: ${myDrawWord}` : 'Game in progress'}
+              </span>
             </span>
-            <button
-              type="button"
-              onClick={() => void stopGame()}
-              disabled={stopping}
-              className="flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg px-2 text-xs font-semibold text-rose-200 hover:bg-rose-400/10 disabled:opacity-50"
-              data-testid="chat-game-stop"
-            >
-              <Square size={12} aria-hidden /> Stop game
-            </button>
+            <div className="flex shrink-0 items-center gap-1">
+              {drawPlaying && (
+                <button
+                  type="button"
+                  onClick={() => void peekDrawWord()}
+                  disabled={peeking}
+                  className="flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg px-2 text-xs font-semibold text-violet-200 hover:bg-violet-400/10 disabled:opacity-50"
+                  data-testid="chat-game-peek"
+                >
+                  <Eye size={12} aria-hidden /> My word
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => void stopGame()}
+                disabled={stopping}
+                className="flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg px-2 text-xs font-semibold text-rose-200 hover:bg-rose-400/10 disabled:opacity-50"
+                data-testid="chat-game-stop"
+              >
+                <Square size={12} aria-hidden /> Stop game
+              </button>
+            </div>
           </div>
         )}
 
@@ -1077,6 +1151,12 @@ export default function ChatPanel({ className = '', onOpenTab }: ChatPanelProps)
               label: 'Bible trivia',
               icon: <BookOpen size={14} className="text-amber-300" />,
               onSelect: () => void startGame('bible'),
+            },
+            {
+              key: 'draw-guess',
+              label: 'Draw & guess',
+              icon: <Palette size={14} className="text-violet-300" />,
+              onSelect: () => void startGame('draw'),
             },
             ...(onOpenTab
               ? [

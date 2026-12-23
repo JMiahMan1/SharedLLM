@@ -425,6 +425,134 @@ async def _room_context(provider: Any, token: str, limit: int = 20) -> list[dict
     return turns[-limit:]
 
 
+_STEPS_COMMAND_RE = re.compile(r"^steps(?:\s+(?:for\s+)?@?([A-Za-z0-9_.-]+))?$", re.IGNORECASE)
+
+
+def parse_steps_command(query: str) -> str | None:
+    """Return the target username (or '' for self) when query is a steps command.
+
+    Accepted forms: "steps", "steps @sam", "steps sam", "steps for sam".
+    Returns None when the query is not a steps command.
+    """
+    m = _STEPS_COMMAND_RE.match((query or "").strip())
+    if not m:
+        return None
+    target = (m.group(1) or "").strip().lower().lstrip("@")
+    return target
+
+
+async def _fetch_geo_json(path: str, params: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+    """GET a geo endpoint and return (status, json-dict)."""
+    import aiohttp
+
+    from services.common.http import get_client
+    from services.config import GEO_SVC_URL, INTERNAL_SECRET
+
+    url = f"{GEO_SVC_URL.rstrip('/')}{path}"
+    async with get_client() as client, client.get(
+        url,
+        params=params,
+        headers={"X-Internal-Secret": INTERNAL_SECRET},
+        timeout=aiohttp.ClientTimeout(total=8.0),
+    ) as resp:
+        body = await resp.json(content_type=None)
+        return resp.status, body if isinstance(body, dict) else {}
+
+
+def _format_steps_reply(target: str, summary: dict[str, Any], goals: dict[str, Any] | None = None) -> str:
+    """Format a human-friendly steps summary for chat."""
+    name = str(summary.get("user_id") or target).strip() or target
+    display = name[:1].upper() + name[1:] if name else "You"
+    today = int(summary.get("steps_today") or 0)
+    total = int(summary.get("steps_total") or 0)
+    avg = int(summary.get("steps_average") or 0)
+    workouts = int(summary.get("workout_count") or 0)
+    distance = float(summary.get("workout_distance_miles") or 0.0)
+    points = int(summary.get("points") or 0)
+    badges = int(summary.get("achievements_earned") or 0)
+    window = str(summary.get("window") or "week")
+    days = int(summary.get("days") or 0)
+
+    goal = 0
+    if isinstance(goals, dict):
+        try:
+            goal = int(goals.get("daily_steps") or 0)
+        except Exception:
+            goal = 0
+
+    lines = [f"Steps for {display}"]
+    if goal > 0:
+        pct = min(100, int((today / goal) * 100)) if goal else 0
+        lines.append(f"Today: {today:,} / {goal:,} steps ({pct}% of goal)")
+    else:
+        lines.append(f"Today: {today:,} steps")
+    if window == "today":
+        window_label = "Today"
+    elif window == "week":
+        window_label = "This week"
+    elif window == "month":
+        window_label = "This month"
+    else:
+        window_label = f"Last {days} days" if days else "Total"
+    if window != "today":
+        lines.append(f"{window_label}: {total:,} steps (avg {avg:,}/day)")
+    if workouts > 0:
+        lines.append(f"Workouts: {workouts} ({distance:.1f} mi)")
+    else:
+        lines.append("Workouts: none logged yet")
+    lines.append(f"Points: {points} | Badges: {badges}")
+    return "\n".join(lines)
+
+
+async def handle_steps_command(
+    query: str,
+    *,
+    actor_user_id: str,
+    viewer_is_admin: bool = False,
+) -> str | None:
+    """Handle `@Jarvis steps [@user]`.
+
+    Returns a reply string when the query is a steps command, or None when it
+    is not. Errors are returned as a friendly message (still a string) so the
+    caller can post it without falling back to the LLM.
+    """
+    target = parse_steps_command(query)
+    if target is None:
+        return None
+
+    clean_actor = (actor_user_id or "").split(".")[-1].lower().strip()
+    clean_target = target or clean_actor
+    if clean_target in {"me", "myself", "my"}:
+        clean_target = clean_actor
+    if not clean_target:
+        return "I couldn't tell whose steps to look up."
+
+    params: dict[str, Any] = {"user_id": clean_target, "window": "week", "viewer": clean_actor}
+    try:
+        status, summary = await _fetch_geo_json("/activity/summary", params)
+    except Exception as e:
+        log.warning("[talk] steps command geo lookup failed: %s", e)
+        return "I couldn't reach the health data right now. Please try again in a moment."
+
+    if status == 404:
+        if clean_target == clean_actor:
+            return "I don't have any step data for you yet."
+        return f"I can't show {clean_target}'s steps because they haven't shared their activity with you."
+    if status >= 400:
+        log.warning("[talk] steps command geo returned %s: %s", status, summary)
+        return "I couldn't load steps right now. Please try again in a moment."
+
+    goals: dict[str, Any] | None = None
+    try:
+        g_status, g_body = await _fetch_geo_json("/goals", {"user_id": clean_target, "viewer": clean_actor})
+        if g_status == 200 and isinstance(g_body.get("goals"), dict):
+            goals = g_body["goals"]
+    except Exception:
+        goals = None
+
+    return _format_steps_reply(clean_target, summary, goals)
+
+
 async def run_jarvis_orchestration(query: str, token: str, user_context: Any, reply_to: int | None = None):
     """Invokes the execution loop orchestrator and delivers the result back to NextCloud Talk."""
     try:
@@ -437,6 +565,25 @@ async def run_jarvis_orchestration(query: str, token: str, user_context: Any, re
             return
 
         creds = user_context.model_dump() if hasattr(user_context, "model_dump") else user_context.dict()
+
+        # Fast path: built-in chat commands (no LLM). "@Jarvis steps" reports
+        # health steps from geo for the caller, or for a consenting named user.
+        steps_reply = await handle_steps_command(
+            query,
+            actor_user_id=str(creds.get("user") or ""),
+        )
+        if steps_reply is not None:
+            ok, _data, message = await _post_as_jarvis(
+                provider,
+                token,
+                {"message": _assistant_post(steps_reply), **({"replyTo": str(reply_to)} if reply_to else {})},
+            )
+            if not ok:
+                log.error(f"[Jarvis] Failed to post steps answer to Nextcloud Talk: {message}")
+            else:
+                await update_room_history(token, "user", query)
+                await update_room_history(token, "assistant", steps_reply)
+            return
 
         # Family group chat framing: orchestrator appends the full tool guide and
         # the dynamic Active User, Device & True Capability Profile for this speaker.
@@ -574,11 +721,12 @@ def _game_wire(text: str, card: dict | None = None) -> str:
     return _encode_envelope(text, {"kind": "assistant", "title": "Jarvis"})
 
 
-GAME_COMMANDS = ("start", "answer", "flip", "stop")
+GAME_COMMANDS = ("start", "answer", "flip", "stop", "peek")
 # "stop the game", "end game", "quit trivia": typed in a room with a game
 # running, any player ends it, rather than it being judged as a guess.
 _STOP_GAME = re.compile(
-    r"^\s*(?:please\s+)?(?:stop|end|quit|cancel|finish)\s+(?:the\s+|this\s+)?(?:game|trivia|quiz|memory|bible\s+trivia)\s*[.!]*\s*$",
+    r"^\s*(?:please\s+)?(?:stop|end|quit|cancel|finish)\s+(?:the\s+|this\s+)?"
+    r"(?:game|trivia|quiz|memory|bible\s+trivia|draw(?:ing)?(?:\s*(?:&|and)\s*guess)?|story)\s*[.!]*\s*$",
     re.IGNORECASE,
 )
 
@@ -594,7 +742,7 @@ def _stop_game(token: str, who: str) -> str | None:
     board = ", ".join(f"{p.name} {p.stars} ⭐" for p in state.leaderboard)
     by = f" {who} stopped it." if who else ""
     return f"🛑 Game over.{by}" + (f" Final board: {board}" if board else " Good game.")
-GAME_KINDS = ("trivia", "bible", "memory")
+GAME_KINDS = ("trivia", "bible", "memory", "draw", "story")
 
 
 async def _bank_game_stars(user: str, total_stars: int, reason: str) -> None:
@@ -758,9 +906,30 @@ async def _run_game_command(req: TalkRequest, provider: Any) -> ExecutionResult:
                 message=f"game_kind must be one of: {', '.join(GAME_KINDS)}",
                 service="talk_game",
             )
+        detail: dict[str, Any] = {"kind": kind, "token": req.token}
         if kind == "memory":
             state = games.registry.start_memory(req.token)
             await say(games.memory_prompt(state))
+        elif kind == "draw":
+            # Draw & Guess: the room's participant list locks the players and
+            # sets the drawing rotation; whoever started draws first.
+            starter = (getattr(req.user_context, "user", None) or "").strip() or "family"
+            roster, roster_names = await _trivia_roster(provider, req.token)
+            state = games.registry.start_draw(
+                req.token, roster=roster, roster_names=roster_names, starter=starter
+            )
+            await say(games.draw_prompt(state))
+            # Return the secret word ONLY in the private HTTP response to the
+            # starter (who is the round-1 artist) - never in the room message.
+            detail["secret"] = state.secret
+            detail["drawer"] = state.roster_names.get(state.drawer) or state.drawer
+            detail["round"] = state.round
+        elif kind == "story":
+            # Choose-your-own-adventure: the room reads one bundled story aloud
+            # together; anyone in the roster picks what happens next.
+            roster, roster_names = await _trivia_roster(provider, req.token)
+            state = games.registry.start_story(req.token, roster=roster, roster_names=roster_names)
+            await say(games.story_prompt(state))
         else:
             pool = games.BIBLE_TRIVIA_QUESTIONS if kind == "bible" else games.TRIVIA_QUESTIONS
             roster, roster_names = await _trivia_roster(provider, req.token)
@@ -772,7 +941,31 @@ async def _run_game_command(req: TalkRequest, provider: Any) -> ExecutionResult:
             status="SUCCESS",
             message=f"Started a {kind} game.",
             service="talk_game",
-            detail={"kind": kind, "token": req.token},
+            detail=detail,
+        )
+
+    if command == "peek":
+        state = games.registry.get(req.token)
+        if state is None or state.kind != "draw" or state.over:
+            return ExecutionResult(
+                status="FAILURE",
+                message="No Draw & Guess round is running here.",
+                service="talk_game",
+            )
+        who = (getattr(req.user_context, "user", None) or "").strip() or "family"
+        caller_key = state.canonical(who)
+        drawer_name = state.roster_names.get(state.drawer) or state.drawer
+        if caller_key != state.drawer and games.normalize(who) != state.drawer:
+            return ExecutionResult(
+                status="FAILURE",
+                message=f"Only {drawer_name} can see the secret word.",
+                service="talk_game",
+            )
+        return ExecutionResult(
+            status="SUCCESS",
+            message=f"Your word to draw: {state.secret}",
+            service="talk_game",
+            detail={"secret": state.secret, "round": state.round, "drawer": drawer_name},
         )
 
     state = games.registry.get(req.token)
@@ -794,7 +987,14 @@ async def _run_game_command(req: TalkRequest, provider: Any) -> ExecutionResult:
             message="No game is running here. Say 'start a game' first.",
             service="talk_game",
         )
-    message = ("Answer correct." if outcome["result"]["correct"] else "Not this time.") if outcome["kind"] == "trivia" else "Flip processed."
+    if outcome["kind"] == "trivia":
+        message = "Answer correct." if outcome["result"]["correct"] else "Not this time."
+    elif outcome["kind"] == "story":
+        message = "Choice noted." if outcome["result"].get("valid") else "Not a choice."
+    elif outcome["kind"] == "draw":
+        message = "Guess correct!" if outcome["result"].get("correct") else "Guess noted."
+    else:
+        message = "Flip processed."
     return ExecutionResult(status="SUCCESS", message=message, service="talk_game", detail=outcome["result"])
 
 
@@ -898,6 +1098,105 @@ def _judge_game_answer(
             reveal = f"The answer was {answer}." if answer else "Nobody got that one."
             posts.append((f"{reveal}\n\n{next_round()}", None))
         # A lone wrong answer stays quiet: the round keeps its secret.
+        return outcome, announce
+
+    if state.kind == "draw":
+        result = games.apply_draw_guess(state, who, text)
+        outcome = {"kind": "draw", "result": result}
+
+        def next_round() -> str:
+            # The round already advanced inside apply_draw_guess; this only
+            # renders what follows the verdict: the next drawer's prompt, or
+            # the final board.
+            if result.get("finished"):
+                board = ", ".join(f"{name} {stars} ⭐" for name, stars in result["leaderboard"])
+                return f"🏆 Game over! {board}" if board else "🏆 Game over!"
+            return games.draw_prompt(state)
+
+        if result.get("ignored"):
+            # The artist guessing their own word, or someone outside the
+            # roster: the round carries on without them.
+            pass
+        elif result["correct"]:
+            # Announce the win and the next round in one message; bank the
+            # guesser's star and record the win alongside.
+            from services.execution import activity
+
+            say_msg = (
+                f"✅ {result['player']} guessed it! It was {result['secret']}.\n"
+                f"{result['drawer']} was drawing.\n\n{next_round()}"
+            )
+            posts.append((say_msg, games.game_card(state, "Guessed it!", f"{result['player']} is on {result['stars']} ⭐")))
+            follow_ups.append(lambda: _bank_game_stars(who, 1, f"Draw & Guess: {result['secret']}"))
+            drawer_key = str(result.get("drawer_key") or "").strip()
+            if drawer_key and drawer_key not in ("anon", "family") and drawer_key.lower() != who.strip().lower():
+                follow_ups.append(
+                    lambda dk=drawer_key, sec=result["secret"]: _bank_game_stars(
+                        dk, 1, f"Draw & Guess (artist): {sec}"
+                    )
+                )
+            follow_ups.append(
+                lambda: activity.record(
+                    who,
+                    "game",
+                    item=result["secret"],
+                    action="win",
+                    detail={"player": result["player"], "drawer": result["drawer"]},
+                )
+            )
+        elif result.get("round_complete") == "timeout":
+            posts.append((f"⏰ Time! The word was {result['secret']}.\n\n{next_round()}", None))
+        elif result.get("hint"):
+            # Wrong guesses stay quiet, but a newly unlocked letter is worth
+            # posting: it is the room's only feedback while the artist draws.
+            posts.append((f"💡 Hint: {result['mask']}", None))
+        if result.get("finished"):
+            games.registry.drop(token)
+        # A wrong guess with no new hint stays quiet, like a wrong trivia answer.
+        return outcome, announce
+
+    if state.kind == "story":
+        from services.execution import activity
+
+        result = games.apply_story_choice(state, who, text)
+        outcome = {"kind": "story", "result": result}
+        if result.get("ignored") or not result.get("valid"):
+            # Not in the roster, the story is over, or the reply picks nothing:
+            # the story waits quietly, exactly like a wrong trivia answer.
+            pass
+        elif result.get("ending"):
+            # The last passage: post the ending, bank the chooser's star, and
+            # close the game so the room's "in progress" banner clears.
+            board = ", ".join(f"{name} {stars} ⭐" for name, stars in result["leaderboard"])
+            say_msg = f"📖 The End! {result['passage']}"
+            say_msg += f"\n\n🏆 Game over! {board}" if board else "\n\n🏆 Game over!"
+            posts.append((say_msg, games.game_card(state, "The End", f"{result['player']} carried the story to its end")))
+
+            follow_ups.append(lambda: _bank_game_stars(who, 1, f"Story: {result['title']}"))
+            follow_ups.append(
+                lambda: activity.record(
+                    who,
+                    "game",
+                    item=result["title"],
+                    action="win",
+                    detail={"player": result["player"], "ending": True},
+                )
+            )
+            games.registry.drop(token)
+        else:
+            # The story moved on: post the next passage and bank the chooser's
+            # star, the way trivia banks a correct answer.
+            posts.append((games.story_prompt(state), None))
+            follow_ups.append(lambda: _bank_game_stars(who, 1, f"Story: {result['title']}"))
+            follow_ups.append(
+                lambda: activity.record(
+                    who,
+                    "game",
+                    item=result["title"],
+                    action="win",
+                    detail={"player": result["player"]},
+                )
+            )
         return outcome, announce
 
     words = [w for w in (game_words or text).split() if w][:2]

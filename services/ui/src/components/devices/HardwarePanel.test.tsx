@@ -21,6 +21,10 @@ vi.mock('../../lib/discoveredDevices', async (importOriginal) => ({
   updateHubDevice: vi.fn(),
   removeHubDevice: vi.fn(),
 }));
+vi.mock('../../lib/homeSetup', async (importOriginal) => ({
+  ...((await importOriginal()) as Record<string, unknown>),
+  getBreakerGroups: vi.fn(), getLabels: vi.fn(),
+}));
 vi.mock('../../lib/dashboards', async (importOriginal) => ({
   ...((await importOriginal()) as Record<string, unknown>),
   runService: vi.fn().mockResolvedValue({}),
@@ -131,6 +135,27 @@ describe('HardwarePanel', () => {
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Porch lamp did not answer', expect.anything()));
     expect(power).toHaveAttribute('aria-checked', 'true');
     expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it('saves sub-categories, breaker groups and nomadic connectivity for a device', async () => {
+    vi.mocked(discovered.updateHubDevice).mockResolvedValue({} as never);
+    vi.mocked(hardware.getHardwareDevice).mockResolvedValue({ ...detail, sub_categories: ['lighting'], breaker_groups: [], nomadic: false, connectivity_profiles: [], connectivity_profile: null });
+    const homeSetup = await import('../../lib/homeSetup');
+    vi.mocked(homeSetup.getLabels).mockResolvedValue([]);
+    vi.mocked(homeSetup.getBreakerGroups).mockResolvedValue([{ group_id: 'g1', name: 'Upstairs circuits', description: null, icon: null, sub_categories: [], breaker_groups: [], areas: ['den'] }]);
+    wrap();
+    fireEvent.click(await screen.findByRole('button', { name: 'Porch lamp, On, 50%' }));
+    const sheet = await screen.findByTestId('hardware-detail');
+    fireEvent.change(within(sheet).getByLabelText('Sub-categories of Porch lamp'), { target: { value: 'lighting, recessed' } });
+    fireEvent.click(within(sheet).getByRole('checkbox', { name: 'Porch lamp in Upstairs circuits' }));
+    fireEvent.click(within(sheet).getByRole('checkbox', { name: 'Nomadic (RV/portable) for Porch lamp' }));
+    fireEvent.click(within(sheet).getByRole('checkbox', { name: 'Allow Home Wi-Fi for Porch lamp' }));
+    fireEvent.change(within(sheet).getByLabelText('Current connectivity profile of Porch lamp'), { target: { value: 'home_wifi' } });
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Save groupings' }));
+    await waitFor(() => expect(discovered.updateHubDevice).toHaveBeenCalledWith('d-lamp', {
+      sub_categories: ['lighting', 'recessed'], breaker_groups: ['g1'], nomadic: true,
+      connectivity_profiles: ['home_wifi'], connectivity_profile: 'home_wifi',
+    }));
   });
 
   it('opens a device with its control first and renames an entity under Device info', async () => {

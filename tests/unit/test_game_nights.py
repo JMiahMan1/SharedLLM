@@ -386,3 +386,171 @@ def test_attendees_are_family_mailto_lines_with_a_name():
     assert f"mailto:kate@{ATTENDEE_DOMAIN}" in str(values[0])
     assert values[0].params.get("CN") == "kate"
     assert _attendees_value([]) == [] and _attendees_value(None) == []
+
+
+# ------------------------------------------------------------------ quiz nights
+
+
+def test_quiz_teams_normalize_both_shapes():
+    """Names become rosters, rosters keep their names, junk is skipped."""
+    assert gn._quiz_teams(None) is None
+    assert gn._quiz_teams([]) is None
+    assert gn._quiz_teams(["Red", "Blue"]) == {
+        "Red": {"members": [], "points": 0},
+        "Blue": {"members": [], "points": 0},
+    }
+    assert gn._quiz_teams({"Red": ["Kate", " KATE ", ""], "Blue": ["luna"]}) == {
+        "Red": {"members": ["kate"], "points": 0},
+        "Blue": {"members": ["luna"], "points": 0},
+    }
+    # "Red" twice folds into one team, keeping the first spelling; blanks drop.
+    assert list(gn._quiz_teams(["Red", " red ", "", "Blue"])) == ["Red", "Blue"]
+    # A team with no members at all still counts.
+
+
+def test_quiz_teams_honour_the_caps():
+    teams = gn._quiz_teams([f"Team {i}" for i in range(20)])
+    assert len(teams) == gn.QUIZ_MAX_TEAMS
+    many = gn._quiz_teams({"Crowd": [f"member{i}" for i in range(50)]})
+    assert len(many["Crowd"]["members"]) == gn.QUIZ_MAX_TEAM_MEMBERS
+
+
+def test_quiz_standings_sort_best_first_and_ties_keep_roster_order():
+    teams = {"Red": {"members": [], "points": 2}, "Blue": {"members": ["luna"], "points": 5}}
+    assert gn._quiz_standings(teams) == [("Blue (luna)", "5 pts"), ("Red", "2 pts")]
+    tied = {"A": {"members": [], "points": 1}, "B": {"members": [], "points": 1}}
+    assert gn._quiz_standings(tied) == [("A", "1 pt"), ("B", "1 pt")]
+
+
+@pytest.mark.usefixtures("family")
+async def test_create_schedules_a_quiz_night_with_teams(store, sent, calendar_events):
+    req = _req(mode="quiz", teams=["Red", "Blue"], title="Trivia Friday")
+    result = await gn.handle_game_nights(req)
+
+    assert result.status == "SUCCESS", result.message
+    assert "Scheduled Trivia Friday" in result.message
+    night = await _the_night(store)
+    assert night["mode"] == "quiz"
+    assert night["teams"] == {
+        "Red": {"members": [], "points": 0},
+        "Blue": {"members": [], "points": 0},
+    }
+    # The invite says who plays for which side, and the calendar body too.
+    invite = sent[0]
+    assert "Teams: Red vs Blue" in invite["body"]
+    add = calendar_events[0]
+    assert add.description == "Teams: Red vs Blue"
+    # The create's own card is the team leaderboard, all at zero.
+    assert result.detail["card"]["stats"] == [
+        {"label": "Red", "value": "0 pts"},
+        {"label": "Blue", "value": "0 pts"},
+    ]
+
+
+@pytest.mark.usefixtures("family")
+async def test_create_quiz_night_from_a_roster_map(store, sent, calendar_events):
+    result = await gn.handle_game_nights(
+        _req(teams={"Red": ["Kate"], "Blue": ["sam", "luna"]}, game_slug="trivia")
+    )
+    assert result.status == "SUCCESS", result.message
+    # Teams alone imply the quiz mode; the default title is a quiz night's.
+    assert "Scheduled trivia quiz night for" in result.message
+    night = await _the_night(store)
+    assert night["mode"] == "quiz"
+    assert night["teams"]["Red"] == {"members": ["kate"], "points": 0}
+    assert night["teams"]["Blue"] == {"members": ["sam", "luna"], "points": 0}
+    # The card shows the rosters next to their teams.
+    assert [row["label"] for row in result.detail["card"]["stats"]] == ["Red (kate)", "Blue (sam, luna)"]
+
+
+@pytest.mark.usefixtures("family")
+async def test_create_quiz_night_needs_two_teams(store):
+    result = await gn.handle_game_nights(_req(mode="quiz", teams=["Solo"]))
+    assert result.status == "FAILURE" and "at least 2 teams" in result.message
+    assert not await store.keys(f"{gn.REDIS_KEY_PREFIX}*")
+
+
+async def test_create_rejects_an_unknown_mode(store):
+    result = await gn.handle_game_nights(_req(mode="bake-off"))
+    assert result.status == "FAILURE" and "Unknown game night mode" in result.message
+    assert not await store.keys(f"{gn.REDIS_KEY_PREFIX}*")
+
+
+@pytest.mark.usefixtures("family")
+async def test_score_moves_a_team_and_refreshes_the_card(store):
+    created = await gn.handle_game_nights(_req(teams=["Red", "Blue"]))
+    night_id = created.detail["id"]
+
+    scored = await gn.handle_game_nights(_req("kate", action="score", night_id=night_id, team="red", points=3))
+    assert scored.status == "SUCCESS", scored.message
+    assert "Red now on 3 points" in scored.message
+    assert scored.detail["card"]["stats"] == [
+        {"label": "Red", "value": "3 pts"},
+        {"label": "Blue", "value": "0 pts"},
+    ]
+    night = await _the_night(store)
+    assert night["teams"]["Red"]["points"] == 3
+
+    # A second answer stacks onto the same sheet.
+    again = await gn.handle_game_nights(_req("sam", action="score", night_id=night_id, team="Blue", points=1))
+    assert "Blue now on 1 point." in again.message
+    assert [row["label"] for row in again.detail["card"]["stats"]] == ["Red", "Blue"]
+
+
+@pytest.mark.usefixtures("family")
+async def test_a_negative_score_corrects_a_slip(store):
+    created = await gn.handle_game_nights(_req(teams=["Red", "Blue"]))
+    night_id = created.detail["id"]
+    await gn.handle_game_nights(_req(action="score", night_id=night_id, team="Red", points=2))
+    fixed = await gn.handle_game_nights(_req(action="score", night_id=night_id, team="Red", points=-1))
+    assert fixed.status == "SUCCESS" and "Red back to 1 point." in fixed.message
+    night = await _the_night(store)
+    assert night["teams"]["Red"]["points"] == 1
+
+
+@pytest.mark.usefixtures("family")
+async def test_score_is_for_players_on_known_teams(store):
+    created = await gn.handle_game_nights(_req(teams=["Red", "Blue"]))
+    night_id = created.detail["id"]
+
+    outsider = await gn.handle_game_nights(_req("luna", action="score", night_id=night_id, team="Red", points=1))
+    assert outsider.status == "FAILURE" and "players" in outsider.message
+
+    mystery = await gn.handle_game_nights(_req(action="score", night_id=night_id, team="Green", points=1))
+    assert mystery.status == "FAILURE" and "Red, Blue" in mystery.message
+
+    nothing = await gn.handle_game_nights(_req(action="score", night_id=night_id, team="Red", points=0))
+    assert nothing.status == "FAILURE" and "not zero" in nothing.message
+
+    absurd = await gn.handle_game_nights(_req(action="score", night_id=night_id, team="Red", points=999))
+    assert absurd.status == "FAILURE" and "-100" in absurd.message
+
+
+@pytest.mark.usefixtures("family")
+async def test_a_plain_night_keeps_no_team_scores(store):
+    created = await gn.handle_game_nights(_req(title="Bingo night"))
+    result = await gn.handle_game_nights(_req(action="score", night_id=created.detail["id"], team="Red", points=1))
+    assert result.status == "FAILURE" and "quiz night" in result.message
+
+
+@pytest.mark.usefixtures("family")
+async def test_leaderboard_answers_with_the_standings_card(store):
+    quiz = await gn.handle_game_nights(_req(teams={"Red": ["kate"], "Blue": []}))
+    await gn.handle_game_nights(_req(action="score", night_id=quiz.detail["id"], team="Blue", points=2))
+
+    board = await gn.handle_game_nights(_req(action="leaderboard", night_id=quiz.detail["id"]))
+    assert board.status == "SUCCESS"
+    assert board.detail["card"]["stats"] == [
+        {"label": "Blue", "value": "2 pts"},
+        {"label": "Red (kate)", "value": "0 pts"},
+    ]
+
+    plain = await gn.handle_game_nights(_req(title="Bingo night", invitees=["kate"]))
+    board = await gn.handle_game_nights(_req(action="leaderboard", night_id=plain.detail["id"]))
+    assert board.detail["card"]["stats"] == [
+        {"label": "alex", "value": "Host"},
+        {"label": "kate", "value": "Invited"},
+    ]
+
+    gone = await gn.handle_game_nights(_req(action="leaderboard", night_id="gn-none"))
+    assert gone.status == "FAILURE"

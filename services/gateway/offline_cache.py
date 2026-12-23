@@ -59,9 +59,11 @@ def sources(now: float) -> dict[str, tuple[str, str, dict | None]]:
         "near": ("GET", "/api/geo/proximity/near", None),
         "trips": ("GET", "/api/geo/trips?limit=10", None),
         "shopping": ("POST", "/api/communication/notes/read", dict(offline_relay.SHOPPING_NOTE)),
+        "calendars": ("GET", "/api/communication/calendar/calendars", None),
         "calendar": ("GET", f"/api/communication/calendar/events?start={start}&end={end}", None),
         "reminders": ("GET", "/api/communication/timers", None),
         "bible": ("GET", "/api/bible/daily", None),
+        "recipes": ("POST", "/api/recipes/cookbook/list", {}),
     }
 
 
@@ -73,6 +75,36 @@ def trim(key: str, data: Any) -> Any:
         return {"trips": [{k: t.get(k) for k in keep} for t in (data.get("trips") or [])[:10] if isinstance(t, dict)]}
     if key == "shopping" and isinstance(data, dict):
         return {"text": str(data.get("message") or "") if data.get("status") == "SUCCESS" else ""}
+    if key == "calendars" and isinstance(data, dict):
+        # Keep the calendar list; cap size by trimming entries.
+        source = data
+        calendars = data.get("calendars")
+        if not isinstance(calendars, list) and isinstance(data.get("detail"), dict):
+            source = data["detail"]
+            calendars = source.get("calendars")
+        if isinstance(calendars, list):
+            keep = ("name", "id", "color", "type", "slug", "source", "displayName", "display_name",
+                    "integration", "owner", "owner_label", "can_edit", "can_delete", "read_only")
+            trimmed = []
+            for c in calendars[:50]:
+                if isinstance(c, dict):
+                    trimmed.append({k: c[k] for k in keep if k in c})
+                elif isinstance(c, str):
+                    trimmed.append(c)
+            return {"calendars": trimmed}
+        return data
+    if key == "recipes" and isinstance(data, dict):
+        # Cookbook list: keep only the recipe shelf entries (path/title/category/image) for offline browsing.
+        detail = data.get("detail")
+        notes = detail.get("notes") if isinstance(detail, dict) else None
+        if isinstance(notes, list):
+            keep = ("path", "title", "category", "image")
+            trimmed = []
+            for n in notes[:100]:
+                if isinstance(n, dict):
+                    trimmed.append({k: n[k] for k in keep if k in n})
+            return {"recipes": trimmed}
+        return data
     return data
 
 

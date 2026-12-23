@@ -142,7 +142,15 @@ python -m services.wake_word.cli publish \
     --internal-secret $INTERNAL_SECRET \
     --verify \
     --dry-run
+
+# Inspect a pipeline output directory (dataset/train/evaluate/export status)
+python -m services.wake_word.cli status --output-dir /path/to/output
 ```
+
+`--dry-run` may be given before or after the subcommand name. `status` exits 1 when the output
+directory does not exist; otherwise it prints a JSON snapshot with per-stage `present` flags, counts
+for the prepared dataset splits, the latest training checkpoint, the evaluation gate result, and the
+export checksums.
 
 ### Programmatic API
 
