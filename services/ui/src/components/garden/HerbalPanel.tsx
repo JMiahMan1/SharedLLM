@@ -919,7 +919,7 @@ function HerbGuideCard({
   herb: HerbCatalogEntry;
   onClick: () => void;
 }) {
-  const illustration = getHerbIllustration(herb.key) || DefaultHerbIllustration;
+  const Illustration = getHerbIllustration(herb.key) || DefaultHerbIllustration;
   return (
     <button
       type="button"
@@ -928,7 +928,7 @@ function HerbGuideCard({
     >
       <div className="flex items-start gap-3">
         <div className="flex-shrink-0 w-16 h-16 text-slate-500">
-          <illustration size={32} />
+          <Illustration size={32} />
         </div>
         <div className="flex-1 min-w-0">
           <div className="font-semibold text-white text-base">{herb.common_name}</div>
@@ -964,7 +964,7 @@ function HerbDetailPanel({
   seedSuggestion?: { key: string; common_name: string; why: string; difficulty?: string; sowing_notes?: string; container_friendly?: boolean; perennial?: boolean };
   remedies: Array<{ herb_key: string; common_name: string; preparation: string; label: string; traditional_uses: string; source?: string }>;
 }) {
-  const illustration = getHerbIllustration(herb.key) || DefaultHerbIllustration;
+  const Illustration = getHerbIllustration(herb.key) || DefaultHerbIllustration;
   
   // Helper to format source as named link
   const formatSource = (source: string | undefined) => {
@@ -991,7 +991,7 @@ function HerbDetailPanel({
       <div className="flex justify-between items-center mb-4 sticky top-0 bg-white/5 border-b border-white/10 px-4 py-2 z-10">
         <div className="flex items-center gap-3">
           <div className="w-14 h-14 rounded-lg bg-white/5 flex items-center justify-center">
-            <illustration size={28} className="text-slate-400" />
+            <Illustration size={28} className="text-slate-400" />
           </div>
           <h2 className="text-lg font-bold text-white truncate">{herb.common_name}</h2>
         </div>
@@ -1113,7 +1113,7 @@ function HerbDetailModal({
   seedSuggestion?: { key: string; common_name: string; why: string; difficulty?: string; sowing_notes?: string; container_friendly?: boolean; perennial?: boolean };
   remedies: Array<{ herb_key: string; common_name: string; preparation: string; label: string; traditional_uses: string; source?: string }>;
 }) {
-  const illustration = getHerbIllustration(herb.key) || DefaultHerbIllustration;
+  const Illustration = getHerbIllustration(herb.key) || DefaultHerbIllustration;
   
   // Helper to format source as named link
   const formatSource = (source: string | undefined) => {
@@ -1141,7 +1141,7 @@ function HerbDetailModal({
         <div className="flex justify-between items-center mb-4">
           <div className="flex items-center gap-3 flex-1">
             <div className="w-12 h-12 rounded-lg bg-white/5 flex items-center justify-center flex-shrink-0">
-              <illustration size={24} className="text-slate-400" />
+              <Illustration size={24} className="text-slate-400" />
             </div>
             <h2 className="text-lg font-bold text-white truncate">{herb.common_name}</h2>
           </div>
