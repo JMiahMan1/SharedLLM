@@ -576,7 +576,7 @@ function BibleReaderPane({
     <>
       {/* Solid toolbar: opaque background, hides on scroll down, shows on scroll up or tap */}
       <div
-        className="sticky top-2 z-30 rounded-full border border-white/10 bg-slate-950 px-1.5 py-1 shadow-lg transition-all duration-200"
+        className="sticky top-2 z-30 rounded-full bg-slate-950/95 backdrop-blur-sm border border-white/10 px-1.5 py-1 shadow-lg transition-all duration-200"
         style={
           isPhone && !toolbarVisible && !activeVerse
             ? { transform: 'translateY(-120%)', opacity: 0 }
