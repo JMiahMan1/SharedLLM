@@ -17,6 +17,8 @@ const FADE_MS = 900;
 /** How long a clip that cannot play keeps its note on screen before the show moves on. */
 const FAILED_VIDEO_NOTE_MS = 3500;
 const SWIPE_PX = 50;
+/** How long a press and hold on the picture pauses the show. */
+const HOLD_PAUSE_MS = 450;
 
 /** Keep the screen on while the slideshow plays, where the browser can (Wake Lock API). */
 function useWakeLock(active: boolean): void {
@@ -429,6 +431,25 @@ export default function PrivateSlideshow({
 
   const close = useCallback(() => onClose(item), [onClose, item]);
 
+  // The phone's back button closes only the show, not the gallery under it.
+  useEffect(() => {
+    const mark = { privateSlideshow: true };
+    let pushed = false;
+    try {
+      window.history.pushState(mark, '');
+      pushed = true;
+    } catch {
+      // No history to push onto (rare): Esc and the close button still work.
+    }
+    const onPop = () => close();
+    window.addEventListener('popstate', onPop);
+    return () => {
+      window.removeEventListener('popstate', onPop);
+      // Left any other way, put the history entry back where it was.
+      if (pushed && (window.history.state as { privateSlideshow?: boolean } | null)?.privateSlideshow) window.history.back();
+    };
+  }, [close]);
+
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
@@ -457,6 +478,9 @@ export default function PrivateSlideshow({
   useEffect(() => vault.subscribe(() => !vault.unlocked && onClose()), [vault, onClose]);
 
   const swipe = useRef<{ x: number; y: number } | null>(null);
+  const holdTimer = useRef<number | undefined>(undefined);
+  const held = useRef(false);
+  useEffect(() => () => window.clearTimeout(holdTimer.current), []);
 
   if (!item) return null;
   const restart = () => {
@@ -498,8 +522,21 @@ export default function PrivateSlideshow({
         data-testid="private-slideshow-stage"
         onPointerDown={(event) => {
           swipe.current = { x: event.clientX, y: event.clientY };
+          // A press and hold pauses the show where it is; moving cancels it.
+          held.current = false;
+          window.clearTimeout(holdTimer.current);
+          holdTimer.current = window.setTimeout(() => {
+            held.current = true;
+            setPlaying(false);
+            poke();
+          }, HOLD_PAUSE_MS);
+        }}
+        onPointerMove={(event) => {
+          const from = swipe.current;
+          if (from && (Math.abs(event.clientX - from.x) > 10 || Math.abs(event.clientY - from.y) > 10)) window.clearTimeout(holdTimer.current);
         }}
         onPointerUp={(event) => {
+          window.clearTimeout(holdTimer.current);
           const from = swipe.current;
           swipe.current = null;
           if (!from) return;
@@ -508,7 +545,7 @@ export default function PrivateSlideshow({
           if (Math.abs(dx) > SWIPE_PX && Math.abs(dx) > Math.abs(dy)) {
             goTo(dx < 0 ? 1 : -1, true);
             poke();
-          } else if (Math.abs(dx) < 10 && Math.abs(dy) < 10) {
+          } else if (Math.abs(dx) < 10 && Math.abs(dy) < 10 && !held.current) {
             // A tap shows the controls, or hides them when they are up.
             if (shown && playing) setControls(false);
             else poke();

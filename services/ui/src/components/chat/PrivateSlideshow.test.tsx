@@ -209,4 +209,40 @@ describe('private slideshow: closing', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Close slideshow' }));
     expect(onClose).toHaveBeenCalledWith(ITEMS[1]);
   });
+
+  it('the phone back button closes only the show', () => {
+    const { onClose } = show();
+    act(() => {
+      window.history.back();
+    });
+    expect(onClose).toHaveBeenCalled();
+  });
+});
+
+describe('private slideshow: hold to pause', () => {
+  it('pauses while a press and hold sits on the picture, and a tap does not play again', async () => {
+    clip.failed = 'bad piece';
+    show();
+    const stage = screen.getByTestId('private-slideshow-stage');
+    fireEvent.pointerDown(stage, { clientX: 100, clientY: 100, pointerId: 1 });
+    await act(async () => {
+      vi.advanceTimersByTime(500);
+    });
+    expect(screen.getByTestId('private-slideshow')).toHaveAttribute('data-playing', 'false');
+    fireEvent.pointerUp(stage, { clientX: 101, clientY: 100, pointerId: 1 });
+    expect(screen.getByTestId('private-slideshow')).toHaveAttribute('data-playing', 'false');
+  });
+
+  it('moving instead of holding does not pause, and a tap keeps playing', async () => {
+    clip.failed = 'bad piece';
+    show();
+    const stage = screen.getByTestId('private-slideshow-stage');
+    fireEvent.pointerDown(stage, { clientX: 100, clientY: 100, pointerId: 1 });
+    fireEvent.pointerMove(stage, { clientX: 140, clientY: 100, pointerId: 1 });
+    await act(async () => {
+      vi.advanceTimersByTime(500);
+    });
+    fireEvent.pointerUp(stage, { clientX: 140, clientY: 100, pointerId: 1 });
+    expect(screen.getByTestId('private-slideshow')).toHaveAttribute('data-playing', 'true');
+  });
 });
