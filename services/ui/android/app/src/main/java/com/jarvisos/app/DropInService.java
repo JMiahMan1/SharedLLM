@@ -202,7 +202,7 @@ public class DropInService extends Service {
                 .addAction(new NotificationCompat.Action.Builder(
                         android.R.drawable.sym_action_call, "Answer", answer).build())
                 .addAction(new NotificationCompat.Action.Builder(
-                        android.R.drawable.sym_action_end_call, "Decline", decline).build());
+                        android.R.drawable.ic_menu_close_clear_cancel, "Decline", decline).build());
 
         // Use CallStyle.forIncomingCall on API 31+ for proper incoming call UI.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
