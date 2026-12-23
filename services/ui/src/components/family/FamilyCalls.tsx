@@ -222,7 +222,7 @@ export default function FamilyCalls() {
           </span>
           <div className="min-w-0">
             <h2 className="font-semibold text-slate-100">Call family</h2>
-            <p className="mt-1 text-xs text-slate-400">Tap to call a person or the family group.</p>
+            <p className="mt-1 text-xs text-slate-400">Tap a name to call.</p>
           </div>
         </div>
       </div>
@@ -281,10 +281,10 @@ export default function FamilyCalls() {
                     : active
                       ? `${people || 'Someone'} in the call`
                       : conversation.can_start_call === false
-                        ? 'Not available to call'
+                        ? 'Not available'
                         : group
-                          ? 'Family group · audio & video'
-                          : 'Direct call · audio & video'}
+                          ? 'Group'
+                          : 'Direct call'}
                 </p>
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
@@ -299,14 +299,13 @@ export default function FamilyCalls() {
                         ? `Join the ${conversation.display_name} call`
                         : `Call ${conversation.display_name}`
                   }
-                  className={`flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xl px-3 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 ${
+                  className={`flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xl text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 ${
                     active
                       ? 'bg-emerald-500 text-emerald-950 hover:bg-emerald-400'
                       : 'bg-white/[0.08] text-slate-100 hover:bg-white/[0.14]'
                   }`}
                 >
                   {busy ? <Loader2 size={15} className="animate-spin" /> : <Phone size={16} />}
-                  {!busy && !inThisCall && !active && <span className="hidden sm:inline">Call</span>}
                 </button>
                 {!active && !inThisCall && (
                   <button
