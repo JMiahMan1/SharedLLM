@@ -1048,7 +1048,7 @@ def supplies_export() -> list[dict]:
 
     # Collect all unique supplies from methods
     supply_set: set[str] = set()
-    for method_key, method_info in methods.items():
+    for _method_key, method_info in methods.items():
         supplies = method_info.get("supplies", [])
         for supply in supplies:
             supply_set.add(supply.strip())

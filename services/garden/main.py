@@ -31,7 +31,6 @@ from pathlib import Path as FilePath
 from typing import Any
 
 import aiohttp
-
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi import Path as PathParam
 from fastapi.responses import JSONResponse, Response
@@ -43,7 +42,17 @@ from services.common import weather_client as weather
 from services.common.secrets import secret_matches
 from services.common.sqlite import add_missing_columns, apply_sqlite_pragmas
 from services.config import INTERNAL_SECRET
-from services.garden import clock, flavor_health, household, plant_seed, seed_price_checks, seed_retailer, seed_reviews, weather_care
+from services.garden import (
+    clock,
+    flavor_health,
+    household,
+    plant_seed,
+    preservation_tools,
+    seed_price_checks,
+    seed_retailer,
+    seed_reviews,
+    weather_care,
+)
 from services.garden import homehub_hardware as hardware
 from services.garden import hub_rooms as rooms_hub
 from services.garden import preservation as pantry
@@ -377,20 +386,19 @@ async def _schedule_timer(
     try:
         async with aiohttp.ClientSession(
             timeout=aiohttp.ClientTimeout(total=10.0)
-        ) as client:
-            async with client.post(
-                f"{exec_url.rstrip('/')}/execute/timer",
-                headers={"X-Internal-Secret": secret},
-                json=payload,
-            ) as resp:
-                if resp.status >= 400:
-                    body = await resp.text()
-                    logging.getLogger("garden.preservation").warning(
-                        "Timer scheduling failed for user %s: HTTP %s %s",
-                        user, resp.status, body[:200],
-                    )
-                    return False
-                return True
+        ) as client, client.post(
+            f"{exec_url.rstrip('/')}/execute/timer",
+            headers={"X-Internal-Secret": secret},
+            json=payload,
+        ) as resp:
+            if resp.status >= 400:
+                body = await resp.text()
+                logging.getLogger("garden.preservation").warning(
+                    "Timer scheduling failed for user %s: HTTP %s %s",
+                    user, resp.status, body[:200],
+                )
+                return False
+            return True
     except Exception as e:
         logging.getLogger("garden.preservation").warning(
             "Timer scheduling failed for user %s: %s", user, e,
@@ -3742,10 +3750,6 @@ def delete_pantry_batch(
 # --------------------------------------------------------------------------- Phase 9: interactive preservation tools
 
 
-# Import the preservation tools module
-from services.garden import preservation_tools
-
-
 class CanningAltitudeAdjustedIn(SQLModel):
     food: str
     method: str
@@ -4100,7 +4104,6 @@ async def preservation_maceration_countdown(
     # Schedule daily shake reminders (one per day from day 1 through strain day)
     # and a strain reminder on the strain date.
     # shake_reminders contains ISO date strings for each day.
-    from datetime import datetime, UTC
     now = datetime.now(UTC)
     for i, shake_date_str in enumerate(result.get("shake_reminders", [])):
         try:
