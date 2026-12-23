@@ -151,6 +151,21 @@ test.describe('every family page on every form factor', () => {
     const readingLevelDialog = page.getByRole('dialog', { name: 'Reading Level' });
     await expect(readingLevelDialog).toBeVisible();
     await check(page, info, run, 'member reading level picker', readingLevelDialog);
+
+    // The pick is remembered: choosing a level saves it and the child's page
+    // shows it in the header afterwards.
+    await readingLevelDialog.getByTestId('reading-level-teen').click();
+    await expect(page.getByTestId('member-reading-level')).toContainText('Reading level: Teen');
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page.getByTestId('member-reading-level')).toContainText('Reading level: Teen');
+
+    // The dialog reflects the saved pick and Household default clears it again.
+    await page.getByTestId('member-reading-level').click();
+    await expect(readingLevelDialog).toBeVisible();
+    await expect(readingLevelDialog.getByTestId('reading-level-teen')).toHaveAttribute('aria-checked', 'true');
+    await readingLevelDialog.getByTestId('reading-level-default').click();
+    await expect(page.getByTestId('member-reading-level')).toContainText('Reading level: Household default');
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toHaveCount(0);
 
