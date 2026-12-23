@@ -37,11 +37,8 @@ async function saveAsMp4Webm(
   // Check if the browser supports the requested mime type
   let supports = false;
   try {
-    // $FlowFixMe - MediaRecorder API types are not fully typed
-    const isSupported = window.MediaRecorder.isTypeSupported?.(mimeType) ?? false;
-    if (isSupported) {
-      supports = isSupported;
-    }
+    const isSupported = window.MediaRecorder.isTypeSupported?.(mimeType);
+    if (isSupported !== undefined) supports = isSupported;
   } catch {
     supports = false;
   }
@@ -52,14 +49,11 @@ async function saveAsMp4Webm(
   }
 
   const stream = canvas.captureStream();
-  // $FlowFixMe - MediaRecorder API types are not fully typed
-  const Recorder: any = (window as any).MediaRecorder;
-  const recorder = new Recorder(stream, { mimeType });
+  const recorder = new MediaRecorder(stream, { mimeType });
 
   const chunks: Blob[] = [];
 
-  // $FlowFixMe - event types may vary
-  recorder.ondataavailable = (event: any) => {
+  recorder.ondataavailable = (event: BlobEvent) => {
     if (event.data && event.data.size > 0) {
       chunks.push(event.data);
     }
@@ -70,7 +64,6 @@ async function saveAsMp4Webm(
   };
 
   const frameDuration = 1000 / options.frameCount * options.speed;
-  recorder.duration = frameDuration * options.frameCount;
 
   recorder.start();
 
@@ -94,7 +87,7 @@ async function saveAsGif(
   options: SaveOptions
 ): Promise<Blob> {
   // $FlowFixMe - GIFEncoder type from npm package
-  let GIFEncoder: any = {};
+  let GIFEncoder: unknown = {};
   try {
     const module = await import('gifenc');
     GIFEncoder = module.GIFEncoder;
@@ -112,19 +105,15 @@ async function saveAsGif(
       if (!GIFEncoder) {
         return resolve(new Blob(['GIF89a'], { type: 'image/gif' }));
       }
-      const encoder = new GIFEncoder(width, height);
-      const chunks: Uint8Array[] = [];
+      // $FlowFixMe - GIFEncoder constructor type
+      const encoder = new (GIFEncoder as any)(width, height);
+      const chunks: Blob[] = [];
 
       encoder.onfinish = () => {
-        // GIFEncoder produces data; compile around the type
-        const allChunks = chunks as unknown as Blob[];
-        const blob = new Blob(allChunks, { type: 'image/gif' });
-        resolve(blob);
+        resolve(new Blob(chunks, { type: 'image/gif' }));
       };
 
-      // $FlowFixMe - err received but not used in handler
-      encoder.onerror = (_err: any) => {
-        // Fallback on error
+      encoder.onerror = () => {
         resolve(new Blob(['GIF89a'], { type: 'image/gif' }));
       };
 
@@ -147,9 +136,8 @@ async function saveAsGif(
       }
 
       encoder.finish();
-    // $FlowFixMe - catch param e not used
     } catch (_e) {
-      // Fallback on any error
+      // $FlowFixMe - catch param unused
       resolve(new Blob(['GIF89a'], { type: 'image/gif' }));
     }
   });
@@ -165,7 +153,6 @@ async function saveLivingPicture(
   for (const mode of modes) {
     try {
       if (mode !== 'gif') {
-        // Cast through unknown to bypass strict overlap check
         const canvasEl = offscreenCanvas as unknown as HTMLCanvasElement;
         const result = await saveAsMp4Webm(canvasEl, mode, options);
         const blobUrl = URL.createObjectURL(result);
@@ -176,9 +163,8 @@ async function saveLivingPicture(
         const blobUrl = URL.createObjectURL(result);
         return { mode, blob: result, blobUrl };
       }
-    // $FlowFixMe - catch param e not used
-    } catch (_e) {
-      // Try next mode; _e available for logging if needed
+    } catch (e) {
+      // Try next mode
       continue;
     }
   }
