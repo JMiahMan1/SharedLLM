@@ -204,6 +204,21 @@ async def test_the_entity_state_and_attributes(tmp_path):
     assert hub.states.get(entity.entity_id).state == "off"
 
 
+@pytest.mark.asyncio
+async def test_the_driver_starts_and_drops_a_removed_sensor(tmp_path):
+    """Its set-up failed at every start: whole registry entries were put in a set."""
+    hub, entry, driver, _camera = driver_fixture(tmp_path)
+    old = EntityEntry(entity_id="binary_sensor.old_door_visual", platform=css.DOMAIN, unique_id="old:visual",
+                      config_entry_id=entry.entry_id)
+    hub.entities[old.entity_id] = old
+    await driver.async_setup()
+    try:
+        mine = [e.unique_id for e in hub.entities.values() if e.platform == css.DOMAIN]
+        assert len(mine) == 1 and mine[0] != "old:visual"
+    finally:
+        await driver.async_unload()
+
+
 async def test_a_camera_failure_is_unknown_with_the_reason(tmp_path):
     hub, _entry, driver, camera = driver_fixture(tmp_path)
     camera.fail = True
