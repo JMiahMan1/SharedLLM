@@ -596,9 +596,15 @@ async def week_suggestions(
         return _ok("No recipes available for suggestions", suggestions=[])
 
     # Read this week's meal plan to exclude already-planned dishes.
+    # The week plan is each person's OWN note (see usePlan.ts / mealPlanStore.ts);
+    # the household plan is only read when acting as the house account.
     # Use the same parser as the meal plan page (services/ui/src/lib/mealPlan.ts)
+    plan_creds = caller.house_creds if caller.as_house else caller.own_creds
     plan_path = "Recipes/Meal plan.md"
-    plan_text, _, _ = await _read(run, caller.house_creds, plan_path)
+    plan_text, _, _ = await _read(run, plan_creds, plan_path)
+    if not plan_text:
+        # Older saves used the file name the server derives from the note title.
+        plan_text, _, _ = await _read(run, plan_creds, "Recipes/Meal-plan.md")
     planned_titles: set[str] = set()
     if plan_text:
         plan = _parse_meal_plan(plan_text)
@@ -683,6 +689,14 @@ async def week_suggestions(
 
     # Exclude dishes already on this week's plan - return only unplanned ones
     available = [r for r in unique_scored if title_key(r["title"]) not in planned_titles]
+    if not available:
+        # Nothing left to suggest, but there ARE recipes with nutrition: say so
+        # truthfully instead of claiming the cookbook has none.
+        return _ok(
+            "Every recipe with nutrition data is already on this week's plan",
+            suggestions=[],
+            all_planned=True,
+        )
 
     # If target is provided, rank by closeness to target; otherwise keep light-to-hearty spread
     has_target = calorie_target is not None or protein_target is not None

@@ -1,17 +1,18 @@
 """Weekly meal suggestions: nutrition-aware, spread across the week."""
-import pytest
-from datetime import datetime, timezone as tz_utc
+from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from services.gateway import cookbook
+import pytest
+
 from services.common import household_tz
+from services.gateway import cookbook
 
 
 class Store:
     """Each account's notes as {path: stored text}, behind the note actions."""
 
     def __init__(self):
-        self.files: dict[str, dict[str, str]] = {"house": {}}
+        self.files: dict[str, dict[str, str]] = {"house": {}, "sam": {}}
 
     def put(self, account, path, title, body):
         category = path.rsplit("/", 1)[0]
@@ -256,7 +257,8 @@ async def test_week_suggestions_returns_only_unplanned_even_if_fewer_than_seven(
         "- [ ] Sat ·\n"
         "- [ ] Sun ·\n"
     )
-    s.files["house"]["Recipes/Meal plan.md"] = plan_text
+    # The week plan is each person's own note: write it for the member, not the house.
+    s.files["sam"] = {"Recipes/Meal plan.md": plan_text}
     result = await cookbook.week_suggestions(s.run, caller())
     suggestions = result["detail"]["suggestions"]
     titles = [s["title"] for s in suggestions]
@@ -323,8 +325,8 @@ async def test_week_suggestions_pick_from_bands_deterministic_by_week():
 @pytest.mark.asyncio
 async def test_parse_meal_plan_matches_ui_parser():
     """The gateway parser should match the UI parser in mealPlan.ts."""
-    from services.gateway.meal_plan_parser import parse_meal_plan as parse_gateway
     from services.gateway.cookbook import _parse_meal_plan as parse_cookbook
+    from services.gateway.meal_plan_parser import parse_meal_plan as parse_gateway
 
     body = (
         "# Meal plan\nCategory: Recipes\n\n#meal-plan\n\n"
@@ -403,7 +405,7 @@ async def test_week_suggestions_missing_protein_ranked_last():
           "## Nutrition\n*Per serving:* 300 kcal · 10 g fat · 30 g carbs")  # No protein
     s.put("house", "Recipes/HasProtein2.md", "HasProtein2",
           "## Nutrition\n" + nutrition_line(calories="300", fat="10", carbs="30", protein="20"))
-    
+
     # Target 25g protein - HasProtein (25) and HasProtein2 (20) should rank before NoProtein
     result = await cookbook.week_suggestions(s.run, caller(), protein_target=25)
     suggestions = result["detail"]["suggestions"]
@@ -423,23 +425,23 @@ async def test_week_suggestions_target_window_rotation():
         cal = 200 + i * 60  # 200, 260, 320, 380, 440, 500, 560, 620, 680, 740, 800, 860, 920, 980, 1040, 1100, 1160, 1220, 1280, 1340
         store.put("house", f"Recipes/{title}.md", title,
                   "## Nutrition\n" + nutrition_line(calories=str(cal), carbs="30", protein="20", fat="10"))
-    
+
     # With calorie_target=500, closest are R05(500), R04(440), R06(560), R03(380), R07(620), R02(320), R08(680), R01(260), R09(740), R00(200), R10(800)...
     # Window should be first 14 (R00-R13)
     # Week rotation: week_seed picks 7 from the 14
     c = caller()
     result = await cookbook.week_suggestions(store.run, c, calorie_target=500)
     suggestions = result["detail"]["suggestions"]
-    
+
     # Should return exactly 7
     assert len(suggestions) == 7
-    
+
     # All returned should be from the first 14 (R00-R13, calories 200-980)
     titles = [s["title"] for s in suggestions]
     for t in titles:
         idx = int(t[1:])
         assert idx < 14, f"Recipe {t} (index {idx}) should not be in window of 14"
-    
+
     # Should be sorted by distance to target (closest first)
     cals = [s["calories"] for s in suggestions]
     distances = [abs(c - 500) for c in cals]
@@ -456,11 +458,11 @@ async def test_week_suggestions_no_target_uses_bands():
         cal = 200 + i * 60  # 200, 260, 320, 380, 440, 500, 560, 620, 680, 740, 800, 860, 920, 980
         store.put("house", f"Recipes/{title}.md", title,
                   "## Nutrition\n" + nutrition_line(calories=str(cal), carbs="30", protein="20", fat="10"))
-    
+
     c = caller()
     result = await cookbook.week_suggestions(store.run, c)  # No target
     suggestions = result["detail"]["suggestions"]
-    
+
     # Should have 7 suggestions
     assert len(suggestions) == 7
     # Should include lightest and heartiest bands
@@ -493,21 +495,21 @@ async def test_week_suggestions_sunday_evening_zone_behind_utc(monkeypatch):
     # In PST: 2025-12-28 is week 52 of 2025 (week 1 starts 2025-12-29).
     # In UTC: 2025-12-29 is week 1 of 2026.
     # This is a good test case.
-    
+
     fixed_dt_pst = datetime(2025, 12, 28, 20, 0, 0, tzinfo=ZoneInfo("America/Los_Angeles"))
-    
+
     class FixedDateTime:
         @classmethod
         def now(cls, tz=None):
             if tz is None:
                 return fixed_dt_pst
             return fixed_dt_pst.astimezone(tz)
-    
+
     # Mock household_tz.zoneinfo to return PST
     monkeypatch.setattr(household_tz, "zoneinfo", lambda: ZoneInfo("America/Los_Angeles"))
     # Mock datetime in cookbook module
     monkeypatch.setattr(cookbook, "datetime", FixedDateTime)
-    
+
     # Create recipes with distinct calories so we can verify which week's selection we get
     store = Store()
     for i in range(14):
@@ -515,14 +517,14 @@ async def test_week_suggestions_sunday_evening_zone_behind_utc(monkeypatch):
         cal = 200 + i * 60
         store.put("house", f"Recipes/{title}.md", title,
                   "## Nutrition\n" + nutrition_line(calories=str(cal), carbs="30", protein="20", fat="10"))
-    
+
     c = caller()
     result = await cookbook.week_suggestions(store.run, c)
     suggestions = result["detail"]["suggestions"]
-    
+
     # Should return 7 suggestions
     assert len(suggestions) == 7
-    
+
     # The week_seed should be based on PST (week 52 of 2025 -> iso_week=52 -> week_seed=51)
     # Not UTC (week 1 of 2026 -> iso_week=1 -> week_seed=0)
     # We can't directly assert the week_seed, but we can verify the selection is deterministic
@@ -535,8 +537,131 @@ async def test_week_suggestions_sunday_evening_zone_behind_utc(monkeypatch):
     # With week_seed=0, _pick_from_bands would pick indices 0,2,4,6,8,10,12 (R00, R02, R04, R06, R08, R10, R12)
     # With week_seed=51, it would pick different ones.
     # We just verify it's deterministic and uses the mocked timezone.
-    
+
     # Call again - should be same (deterministic)
     result2 = await cookbook.week_suggestions(store.run, c)
     titles2 = [s["title"] for s in result2["detail"]["suggestions"]]
     assert titles == titles2
+
+
+@pytest.mark.asyncio
+async def test_week_suggestions_own_plan_dish_excluded():
+    """A dish on the caller's own plan should be excluded from suggestions."""
+    s = Store()
+    s.put("house", "Recipes/Chili.md", "Chili",
+          "## Nutrition\n" + nutrition_line(calories="350", fat="12", carbs="30", protein="25"))
+    s.put("house", "Recipes/Soup.md", "Soup",
+          "## Nutrition\n" + nutrition_line(calories="250", fat="9", carbs="40", protein="18"))
+    # Put a plan in the member's own account
+    plan_text = (
+        "# Meal plan\nCategory: Recipes\n\n#meal-plan\n\n"
+        "- [ ] Mon · Chili\n"
+        "- [ ] Tue ·\n"
+        "- [ ] Wed ·\n"
+        "- [ ] Thu ·\n"
+        "- [ ] Fri ·\n"
+        "- [ ] Sat ·\n"
+        "- [ ] Sun ·\n"
+    )
+    s.files["sam"]["Recipes/Meal plan.md"] = plan_text
+
+    c = caller()  # member, not as_house
+    result = await cookbook.week_suggestions(s.run, c)
+    suggestions = result["detail"]["suggestions"]
+    titles = [s["title"] for s in suggestions]
+    # Chili is on sam's plan, so only Soup should remain
+    assert titles == ["Soup"]
+
+
+@pytest.mark.asyncio
+async def test_week_suggestions_house_plan_not_excluded_for_member():
+    """A dish on the HOUSE plan should NOT be excluded when a member calls (not as_house)."""
+    s = Store()
+    s.put("house", "Recipes/Chili.md", "Chili",
+          "## Nutrition\n" + nutrition_line(calories="350", fat="12", carbs="30", protein="25"))
+    s.put("house", "Recipes/Soup.md", "Soup",
+          "## Nutrition\n" + nutrition_line(calories="250", fat="9", carbs="40", protein="18"))
+    # Put a plan in the HOUSE account (not the member's)
+    plan_text = (
+        "# Meal plan\nCategory: Recipes\n\n#meal-plan\n\n"
+        "- [ ] Mon · Chili\n"
+        "- [ ] Tue ·\n"
+        "- [ ] Wed ·\n"
+        "- [ ] Thu ·\n"
+        "- [ ] Fri ·\n"
+        "- [ ] Sat ·\n"
+        "- [ ] Sun ·\n"
+    )
+    s.files["house"]["Recipes/Meal plan.md"] = plan_text
+
+    c = caller()  # member, not as_house - reads own plan (empty), not house plan
+    result = await cookbook.week_suggestions(s.run, c)
+    suggestions = result["detail"]["suggestions"]
+    titles = [s["title"] for s in suggestions]
+    # House plan should not affect member's suggestions (member reads own plan which is empty)
+    assert sorted(titles) == ["Chili", "Soup"]
+
+
+@pytest.mark.asyncio
+async def test_week_suggestions_as_user_admin_uses_household_plan():
+    """When as_house=True (admin sending as house), the household plan is read."""
+    s = Store()
+    s.put("house", "Recipes/Chili.md", "Chili",
+          "## Nutrition\n" + nutrition_line(calories="350", fat="12", carbs="30", protein="25"))
+    s.put("house", "Recipes/Soup.md", "Soup",
+          "## Nutrition\n" + nutrition_line(calories="250", fat="9", carbs="40", protein="18"))
+    s.put("house", "Recipes/Steak.md", "Steak",
+          "## Nutrition\n" + nutrition_line(calories="850", fat="45", carbs="12", protein="60"))
+    # Put a plan in the HOUSE account (admin acting as house reads this)
+    plan_text = (
+        "# Meal plan\nCategory: Recipes\n\n#meal-plan\n\n"
+        "- [ ] Mon · Chili\n"
+        "- [ ] Tue · Soup\n"
+        "- [ ] Wed ·\n"
+        "- [ ] Thu ·\n"
+        "- [ ] Fri ·\n"
+        "- [ ] Sat ·\n"
+        "- [ ] Sun ·\n"
+    )
+    s.files["house"]["Recipes/Meal plan.md"] = plan_text
+
+    c = cookbook.Caller(
+        user="sam", is_admin=True, house="house",
+        house_creds={"user": "house"}, own_creds={"user": "sam"},
+        as_house=True,  # admin acting as house
+    )
+    result = await cookbook.week_suggestions(s.run, c)
+    suggestions = result["detail"]["suggestions"]
+    titles = [s["title"] for s in suggestions]
+    # Chili and Soup are on house plan, only Steak should remain
+    assert titles == ["Steak"]
+
+
+@pytest.mark.asyncio
+async def test_week_suggestions_legacy_meal_plan_fallback():
+    """When Recipes/Meal plan.md is empty, fall back to Recipes/Meal-plan.md."""
+    s = Store()
+    s.put("house", "Recipes/Chili.md", "Chili",
+          "## Nutrition\n" + nutrition_line(calories="350", fat="12", carbs="30", protein="25"))
+    s.put("house", "Recipes/Soup.md", "Soup",
+          "## Nutrition\n" + nutrition_line(calories="250", fat="9", carbs="40", protein="18"))
+    # Legacy plan file (old naming convention)
+    plan_text = (
+        "# Meal plan\nCategory: Recipes\n\n#meal-plan\n\n"
+        "- [ ] Mon · Chili\n"
+        "- [ ] Tue ·\n"
+        "- [ ] Wed ·\n"
+        "- [ ] Thu ·\n"
+        "- [ ] Fri ·\n"
+        "- [ ] Sat ·\n"
+        "- [ ] Sun ·\n"
+    )
+    # New file is empty/missing, but legacy exists
+    s.files["sam"]["Recipes/Meal-plan.md"] = plan_text
+
+    c = caller()  # member, reads own plan
+    result = await cookbook.week_suggestions(s.run, c)
+    suggestions = result["detail"]["suggestions"]
+    titles = [s["title"] for s in suggestions]
+    # Should fall back to legacy and exclude Chili
+    assert titles == ["Soup"]
