@@ -512,14 +512,14 @@ def rule_of_thumb_processing(
     if not kind_norm:
         raise ValueError("Recipe kind is required (e.g. 'jam', 'jelly', 'fruit preserve', 'vinegar pickles').")
 
+    if _is_low_acid_food(kind_norm):
+        raise ValueError(f"'{kind}' is a low-acid food (per USDA). The rule of thumb is for high-acid foods only.")
+
     if kind_norm.startswith("tomato"):
         raise ValueError(f"'{kind}' is a tomato: tomatoes are in the published tables. Use altitude_adjusted_processing instead.")
 
     if _in_any_table(kind_norm):
-        raise ValueError(f"'{kind}' is in the published tables. Use altitude_adjusted_processing instead.")
-
-    if _is_low_acid_food(kind_norm):
-        raise ValueError(f"'{kind}' is a low-acid food (per USDA). The rule of thumb is for high-acid foods only.")
+        raise ValueError(f"'{kind}' is in the published tables. Use altitude_adjusted_processing except.")
 
     if not math.isfinite(sea_level_time_min) or sea_level_time_min <= 0:
         raise ValueError(f"Sea-level time {sea_level_time_min!s} min is not a finite positive number.")
@@ -953,7 +953,9 @@ def build_canning_checklist(
         ),
         ChecklistStep(
             step_number=7,
-            instruction=f"Process in {method} at {altitude_ft:.0f} ft altitude ({altitude_band}) for {processing_min} minutes.",
+            instruction=(f"Process in {method} at {altitude_ft:.0f} ft altitude ({altitude_band}) for {processing_min} minutes."
+                        if method != "pressure_canning"
+                        else f"Process in {method} at {altitude_ft:.0f} ft altitude ({altitude_band}) for {processing_min} minutes at {pressure_psi} psi."),
             timer_minutes=processing_min,
             reminder_24h=False,
         ),
