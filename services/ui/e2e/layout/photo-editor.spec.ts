@@ -2,6 +2,7 @@ import { test, expect as baseExpect, type Locator, type Page, type Route, type T
 import { mockHome, type HomeMocks } from '../fixtures/homeMocks';
 import { mockHealth } from '../fixtures/healthMocks';
 import { mockBible } from '../fixtures/bibleMocks';
+import { mockBelovedShell } from '../fixtures/belovedMocks';
 import { mockFamilyPages, CONVERSATIONS } from '../fixtures/familyPagesMocks';
 import { screenFindings, settle, shot, quietHotReload } from '../fixtures/pageAudit';
 import { decryptBytes, deriveKey, makeVerifier, openMessage, randomBytes, sealMessage, toBase64, PBKDF2_ITERATIONS } from '../../src/lib/privateChatCrypto';
@@ -95,7 +96,7 @@ async function chat(): Promise<{ server: Server; key: CryptoKey }> {
   const kdf = { salt: toBase64(randomBytes(16)), iterations: PBKDF2_ITERATIONS };
   const key = await deriveKey(PASSWORD, kdf);
   const server: Server = {
-    chats: [{ token: TOKEN, members: ['parent', 'robin'], partner: 'robin', partner_name: 'Robin', created_by: 'robin', created_at: SEC - 86400, version: 1,
+    chats: [{ token: TOKEN, beloved: true, members: ['parent', 'robin'], partner: 'robin', partner_name: 'Robin', created_by: 'robin', created_at: SEC - 86400, version: 1,
       kdf: { name: 'PBKDF2-SHA256', ...kdf }, verifier: await makeVerifier(key) }],
     messages: [{ id: 1, token: TOKEN, actor_type: 'users', actor_id: 'robin', actor_display_name: 'Robin', timestamp: SEC - 600, message_type: 'comment',
       message: await sealMessage(key, { t: 'text', text: 'Show me the view' }) }],
@@ -146,6 +147,7 @@ async function open(page: Page, server: Server): Promise<Run> {
   await mockBible(page);
   await mockFamilyPages(page);
   await serve(page, server);
+  await mockBelovedShell(page, TOKEN);
   const run: Run = { mocks, errors: [], found: [], outside: [], editing: false };
   page.on('pageerror', (e) => run.errors.push(e.message));
   page.on('console', (m) => {
@@ -160,8 +162,9 @@ async function open(page: Page, server: Server): Promise<Run> {
     if (req.method() !== 'GET') run.outside.push(`${req.method()} ${req.url()}`);
     else if (!/^(localhost|127\.0\.0\.1)$/.test(url.hostname) && !/^fonts\.(googleapis|gstatic)\.com$/.test(url.hostname)) run.outside.push(req.url());
   });
-  await page.goto('/family');
-  await expect(page.getByText('Camping trip planning').first()).toBeVisible();
+  // Private chat is now at /beloved (the couple's standalone page), not inside Family.
+  await page.goto('/beloved?section=chat');
+  await expect(page.getByTestId('private-lock')).toBeVisible();
   return run;
 }
 
@@ -179,7 +182,7 @@ function done(run: Run) {
 }
 
 async function takePicture(page: Page): Promise<Locator> {
-  await page.getByRole('button', { name: /Private chat/ }).first().click();
+  // At /beloved, the lock screen is shown directly.
   await page.getByTestId('private-password').fill(PASSWORD);
   await page.getByTestId('private-unlock').click();
   await expect(page.getByTestId('private-feed').getByText('Show me the view')).toBeVisible();

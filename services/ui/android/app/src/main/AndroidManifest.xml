@@ -83,6 +83,8 @@
 
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <!-- An alarm clock gets this without asking. From Android 14 the one above starts switched off. -->
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
     <!-- The crash countdown ("Did you crash?") may take the screen, like an alarm. -->
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <!-- "Display over other apps": the only way Android lets Jarvis open a Drop In call while another
@@ -1037,6 +1039,19 @@
             android:exported="false"
             android:foregroundServiceType="mediaPlayback"
             android:stopWithTask="false" />
+
+        <!-- The page a ringing alarm opens over the lock screen: Stop, Snooze and +1 min
+             without unlocking. It leads nowhere else in the app. -->
+        <activity
+            android:name=".AlarmRingActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleInstance"
+            android:taskAffinity=""
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|screenLayout|uiMode"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
 
         <!-- Keeps uploading location while the app is closed. The WebView's
              watchPosition dies with the process, which is why location and steps
