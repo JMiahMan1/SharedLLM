@@ -237,6 +237,7 @@ export default function PrivateGallery({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [slideshow, setSlideshow] = useState<{ items: GalleryItem[]; start: number } | null>(null);
+  const [showLivingPicture, setShowLivingPicture] = useState(false);
 
   const [gridRef, width] = useWidth<HTMLDivElement>();
   const targetHeight = width < 480 ? 116 : width < 900 ? 160 : 200;
@@ -596,6 +597,16 @@ export default function PrivateGallery({
           >
             <Play size={15} className="fill-white" aria-hidden /> Slideshow
           </button>
+          {chosenItems.length >= 2 && chosenItems.length <= 20 && (
+            <button
+              type="button"
+              onClick={() => setShowLivingPicture(true)}
+              data-testid="private-gallery-selection-bring-to-life"
+              className="flex min-h-11 items-center gap-1.5 rounded-2xl bg-indigo-600 px-4 text-sm font-semibold text-white shadow-lg shadow-indigo-900/30 hover:bg-indigo-500"
+            >
+              <Play size={15} className="fill-white" aria-hidden /> Bring to life
+            </button>
+          )}
           {takeOutable.length > 0 && (
             <button
               type="button"
@@ -698,6 +709,31 @@ export default function PrivateGallery({
             if (last) window.requestAnimationFrame(() => landOnTile(last.blob));
           }}
         />
+      )}
+      {showLivingPicture && (
+        <div
+          className="fixed inset-0 z-[95] bg-slate-950/95 backdrop-blur p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Living picture editor"
+        >
+          <div className="bg-slate-900 rounded-3xl p-6 max-w-md mx-auto">
+            <h2 className="text-xl font-bold text-white mb-4">Bring to Life</h2>
+            <p className="text-slate-400 mb-6">
+              Select 2-20 pictures to create a moving picture. Choose style, duration, and speed.
+            </p>
+            <button
+              type="button"
+              onClick={() => setShowLivingPicture(false)}
+              className="absolute top-4 right-4 text-slate-500 hover:text-white"
+            >
+              <X size={20} />
+            </button>
+            <p className="text-slate-500 mb-6">
+              This feature is planned for a future release.
+            </p>
+          </div>
+        </div>
       )}
       {importing && (
         <PrivateGalleryImport
