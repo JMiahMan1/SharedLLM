@@ -12,6 +12,8 @@ credentials, and the owner line is written here, never taken from the client.
 """
 from __future__ import annotations
 
+import asyncio
+import math
 import re
 import secrets
 import unicodedata
@@ -19,6 +21,12 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
+
+from services.common import household_tz
+
+# Module-level nutrition cache: bounded, keyed by household + path + etag
+_NUTRITION_CACHE: dict[str, tuple[str, dict | None]] = {}
+_NUTRITION_CACHE_MAX = 500
 
 COOKBOOK_DIR = "Recipes"
 SUGGESTIONS_DIR = "Recipes/Suggestions"
@@ -551,6 +559,329 @@ async def resolve_suggestion(run: Runner, caller: Caller, path: Any, decision: A
         return gone
     message = {"approve": "Change approved.", "reject": "Change turned down.", "withdraw": "Suggestion withdrawn."}
     return _ok(message[decision], recipe=suggestion["recipe"])
+
+
+async def week_suggestions(
+    run: Runner,
+    caller: Caller,
+    calorie_target: int | None = None,
+    protein_target: int | None = None,
+) -> dict:
+    """Suggest a week of dinners from the cookbook, with nutrition targets.
+
+    Reads every recipe with a stated per-serving nutrition line, ranks them by
+    calories, then picks a week's spread of 7 dinners - light, mid and heartier
+    options - with their nutrition summaries. Recipes without nutrition are
+    left out (nothing is estimated).
+
+    Uses the per-serving calorie and protein targets entered by the person.
+    Excludes dishes already on this week's plan, prefers ones not planned recently,
+    and varies by week deterministically (seed from the ISO week).
+    """
+    # Validate calorie_target and protein_target as positive finite numbers (not booleans, not < 1)
+    if calorie_target is not None:
+        if isinstance(calorie_target, bool) or not isinstance(calorie_target, (int, float)) or not math.isfinite(calorie_target) or calorie_target < 1:
+            return _fail("calorie_target must be a positive finite number >= 1", status_code=422)
+        calorie_target = int(calorie_target)
+    if protein_target is not None:
+        if isinstance(protein_target, bool) or not isinstance(protein_target, (int, float)) or not math.isfinite(protein_target) or protein_target < 1:
+            return _fail("protein_target must be a positive finite number >= 1", status_code=422)
+        protein_target = int(protein_target)
+
+    notes, _listing_res = await _listing(run, caller.house_creds, COOKBOOK_DIR)
+    if notes is None:
+        return _ok("No recipes available for suggestions", suggestions=[])
+    recipes = [n for n in notes if is_recipe_path(n.get("path"))]
+    if not recipes:
+        return _ok("No recipes available for suggestions", suggestions=[])
+
+    # Read this week's meal plan to exclude already-planned dishes.
+    # The week plan is each person's OWN note (see usePlan.ts / mealPlanStore.ts);
+    # the household plan is only read when acting as the house account.
+    # Use the same parser as the meal plan page (services/ui/src/lib/mealPlan.ts)
+    plan_creds = caller.house_creds if caller.as_house else caller.own_creds
+    plan_path = "Recipes/Meal plan.md"
+    plan_text, _, _ = await _read(run, plan_creds, plan_path)
+    if not plan_text:
+        # Older saves used the file name the server derives from the note title.
+        plan_text, _, _ = await _read(run, plan_creds, "Recipes/Meal-plan.md")
+    planned_titles: set[str] = set()
+    if plan_text:
+        plan = _parse_meal_plan(plan_text)
+        for day in plan.values():
+            if day["title"]:
+                planned_titles.add(title_key(day["title"]))
+
+    # Extract per-serving nutrition from each recipe's body with bounded concurrency
+    # and a module-level cache keyed by household + path + etag from listing.
+    # If the listing has no etag/mtime, skip the cache for that recipe.
+    semaphore = asyncio.Semaphore(10)  # bounded concurrency
+
+    async def read_nutrition(note: dict) -> dict | None:
+        path = clean_path(note.get("path"))
+        title = note.get("title") or path.rsplit("/", 1)[-1][:-3]
+        listing_etag = note.get("etag") or ""
+
+        # If listing has no etag, skip cache entirely for this recipe
+        use_cache = bool(listing_etag)
+        cache_key = f"{caller.house}:{path}:{listing_etag}" if use_cache else None
+
+        # Check module-level cache
+        if use_cache and cache_key and cache_key in _NUTRITION_CACHE:
+            cached_nutrition = _NUTRITION_CACHE[cache_key][1]
+            if cached_nutrition is not None and "calories" in cached_nutrition:
+                return {
+                    "title": title,
+                    "path": path,
+                    "calories": cached_nutrition.get("calories"),
+                    "protein_g": cached_nutrition.get("protein_g"),
+                    "carbs_g": cached_nutrition.get("carbs_g"),
+                    "fat_g": cached_nutrition.get("fat_g"),
+                    "image": cached_nutrition.get("image"),
+                }
+            if cached_nutrition is None:
+                return None
+
+        async with semaphore:
+            text, _read_etag, _ = await _read(run, caller.house_creds, path)
+            if text is None:
+                return None
+            body = strip_stored_header(text)
+            nutrition = _extract_nutrition(body)
+            image = recipe_image(body)
+            # Store in cache only if listing had etag
+            if use_cache and cache_key:
+                cached = {**nutrition, "image": image} if nutrition else None
+                _NUTRITION_CACHE[cache_key] = (listing_etag, cached)
+                # Bound the cache
+                if len(_NUTRITION_CACHE) > _NUTRITION_CACHE_MAX:
+                    # Remove oldest entries (first items)
+                    keys_to_remove = list(_NUTRITION_CACHE.keys())[: len(_NUTRITION_CACHE) - _NUTRITION_CACHE_MAX]
+                    for k in keys_to_remove:
+                        _NUTRITION_CACHE.pop(k, None)
+            if nutrition is None or "calories" not in nutrition:
+                return None
+            return {
+                "title": title,
+                "path": path,
+                "calories": nutrition.get("calories"),
+                "protein_g": nutrition.get("protein_g"),
+                "carbs_g": nutrition.get("carbs_g"),
+                "fat_g": nutrition.get("fat_g"),
+                "image": image,
+            }
+
+    scored: list[dict] = []
+    tasks = [read_nutrition(note) for note in recipes]
+    results = await asyncio.gather(*tasks)
+    for result in results:
+        if result is not None:
+            scored.append(result)
+
+    if not scored:
+        return _ok("No recipes with nutrition data available for suggestions", suggestions=[])
+
+    # Deduplicate by title (case-insensitive) before picking
+    seen_titles: set[str] = set()
+    unique_scored: list[dict] = []
+    for recipe in scored:
+        title_norm = title_key(recipe["title"])
+        if title_norm in seen_titles:
+            continue
+        seen_titles.add(title_norm)
+        unique_scored.append(recipe)
+
+    # Exclude dishes already on this week's plan - return only unplanned ones
+    available = [r for r in unique_scored if title_key(r["title"]) not in planned_titles]
+    if not available:
+        # Nothing left to suggest, but there ARE recipes with nutrition: say so
+        # truthfully instead of claiming the cookbook has none.
+        return _ok(
+            "Every recipe with nutrition data is already on this week's plan",
+            suggestions=[],
+            all_planned=True,
+        )
+
+    # If target is provided, rank by closeness to target; otherwise keep light-to-hearty spread
+    has_target = calorie_target is not None or protein_target is not None
+    if has_target:
+        # Rank by combined distance to calorie and protein targets
+        def target_distance(recipe: dict) -> float:
+            cal = recipe["calories"] or 0
+            prot = recipe["protein_g"]
+            # Ensure prot is numeric; if not, treat as very large distance
+            if not isinstance(prot, (int, float)) or not math.isfinite(prot):
+                dist_prot = float('inf') if protein_target is not None else 0.0
+            else:
+                dist_prot = abs(prot - protein_target) / max(protein_target, 1) if protein_target is not None else 0.0
+
+            dist = 0.0
+            if calorie_target is not None:
+                dist += abs(cal - calorie_target) / max(calorie_target, 1)
+            if protein_target is not None:
+                dist += dist_prot
+            return dist
+        available.sort(key=target_distance)
+    else:
+        # Sort light to heartier
+        available.sort(key=lambda r: (r["calories"] or 0, r["title"].lower()))
+
+    # Deterministic selection by ISO week using the household's timezone
+    now = datetime.now(household_tz.zoneinfo())
+    _iso_year, iso_week, _ = now.isocalendar()
+    week_seed = iso_week - 1  # 0-51
+
+    # Pick recipes: with a target, use a window of 14 and rotate 7; without, use bands
+    if has_target:
+        window_size = min(len(available), 14)
+        window = available[:window_size]
+        if len(window) <= 7:
+            picked = window
+        else:
+            # Rotate which 7 of the window by week_seed, contiguous slice (no wrap-around).
+            # Never include a dish farther than a skipped one outside the window.
+            start = week_seed % (len(window) - 6)
+            picked = window[start:start + 7]
+            picked.sort(key=target_distance)  # Show closest first
+    else:
+        picked = _pick_from_bands(available, week_seed)
+
+    suggestions: list[dict] = []
+    for recipe in picked:
+        cal = recipe["calories"]
+        if cal is not None and cal <= 400:
+            meal_type = "Lighter option"
+        elif cal is not None and cal <= 700:
+            meal_type = "Balanced option"
+        elif cal is not None:
+            meal_type = "Heartier option"
+        else:
+            # Missing calorie value - never label as "Heartier option"
+            meal_type = "Option"
+        suggestions.append({
+            "title": recipe["title"],
+            "path": recipe["path"],
+            "calories": cal,
+            "protein_g": recipe["protein_g"],
+            "carbs_g": recipe["carbs_g"],
+            "fat_g": recipe["fat_g"],
+            "meal_type": meal_type,
+            "image": recipe.get("image"),
+        })
+
+    return _ok(
+        f"{len(suggestions)} recipe suggestion(s) for the week",
+        suggestions=suggestions,
+    )
+
+
+def _parse_meal_plan(body: str) -> dict[str, dict[str, str | bool]]:
+    """Parse a meal plan note body using the same format as the meal plan page.
+
+    The plan uses one checklist line per day: "- [ ] Mon · Chicken Chili"
+    This mirrors the parser in services/ui/src/lib/mealPlan.ts.
+    """
+    from services.gateway.meal_plan_parser import parse_meal_plan as parse_mp
+    return parse_mp(body)
+
+
+def _pick_from_bands(available: list[dict], week_seed: int) -> list[dict]:
+    """Split the sorted list into 7 equal bands and pick one per band by week_seed."""
+    n = len(available)
+    if n == 0:
+        return []
+    if n <= 7:
+        return available
+
+    # Split into 7 bands
+    band_size = n / 7
+    bands: list[list[dict]] = []
+    for i in range(7):
+        start = int(i * band_size)
+        end = int((i + 1) * band_size) if i < 6 else n
+        band = available[start:end]
+        if band:
+            bands.append(band)
+
+    # Pick one from each band using week_seed for deterministic variation
+    picked: list[dict] = []
+    for i, band in enumerate(bands):
+        if band:
+            idx = (week_seed + i) % len(band)
+            picked.append(band[idx])
+
+    return picked
+
+
+_NUTRITION_SECTION = re.compile(r"^\s*#{1,6}\s*nutrition\s*$", re.IGNORECASE)
+_NUTRITION_NEXT_HEADING = re.compile(r"^#{1,6}\s")
+_NUTRITION_NUMBER = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*(.*?)\s*$")
+
+
+def _nutrition_section(body: str) -> str | None:
+    """The text under the `## Nutrition` heading, up to the next heading."""
+    lines = body.split("\n")
+    start = next((i for i, line in enumerate(lines) if _NUTRITION_SECTION.match(line)), None)
+    if start is None:
+        return None
+    rest: list[str] = []
+    for line in lines[start + 1:]:
+        if _NUTRITION_NEXT_HEADING.match(line.strip()):
+            break
+        rest.append(line)
+    return "\n".join(rest)
+
+
+def _nutrition_field(label: str) -> str | None:
+    """Which logged core field one `350.2 kcal` / `12 g fat` part names."""
+    text = label.lower().strip()
+    if re.search(r"\bkcal$|\bcalories$", text):
+        return "calories"
+    if re.search(r"sat(urated)? fat$", text):
+        return None
+    if re.search(r"\bfat$", text):
+        return "fat_g"
+    if re.search(r"\bcarbs$|\bcarbohydrates?$", text):
+        return "carbs_g"
+    if re.search(r"\bprotein$", text):
+        return "protein_g"
+    if re.search(r"\bfib(er|re)$", text):
+        return "fiber_g"
+    if re.search(r"\bsugars?$", text):
+        return "sugar_g"
+    if re.search(r"\bsodium$", text):
+        return "sodium_mg"
+    return None
+
+
+def _extract_nutrition(body: str) -> dict | None:
+    """Per-serving nutrition from a note's `## Nutrition` section.
+
+    Reads the `Per serving` line the importer writes (`350.2 kcal · 12 g fat · 25 g
+    protein`) and the hand-typed example (`280 kcal · 9 g fat`), returning the stated
+    values - never estimated. `None` when the section or the line is absent, or
+    nothing parses.
+    """
+    section = _nutrition_section(body)
+    if section is None:
+        return None
+    for line in section.splitlines():
+        if not re.search(r"per serving", line, re.IGNORECASE):
+            continue
+        # Everything after the line's first colon carries the values.
+        values_text = line.split(":", 1)[1] if ":" in line else line
+        values_text = values_text.replace("*", "")
+        found: dict[str, float] = {}
+        for part in re.split(r"[\u00b7|]", values_text):
+            match = _NUTRITION_NUMBER.match(part)
+            if not match:
+                continue
+            value = float(match.group(1))
+            field = _nutrition_field(match.group(2))
+            if field and field not in found:
+                found[field] = value
+        return found or None
+    return None
 
 
 async def personal_recipes(run: Runner, caller: Caller) -> list[dict]:

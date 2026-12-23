@@ -551,6 +551,16 @@ function answer(p: string, url: URL, method: string, today?: Date, rawBody?: str
     // The cookbook (the Create tab) reads by POST.
     if (p === '/api/recipes/catalog') return { recipes: RECIPES, me: 'parent', is_admin: true };
     if (p === '/api/recipes/cookbook/suggestions') return { status: 'SUCCESS', detail: { suggestions: [] } };
+    if (p === '/api/recipes/cookbook/week-suggestions') return {
+      status: 'SUCCESS',
+      detail: {
+        suggestions: [
+          { title: 'Chicken Chili', path: 'Recipes/Chicken-Chili.md', calories: 350, protein_g: 25, carbs_g: 30, fat_g: 12, meal_type: 'Lighter option' },
+          { title: 'Vegetable Soup', path: 'Recipes/Vegetable-Soup.md', calories: 250, protein_g: 10, carbs_g: 40, fat_g: 5, meal_type: 'Lighter option' },
+          { title: 'Beef Stew', path: 'Recipes/Beef-Stew.md', calories: 450, protein_g: 30, carbs_g: 35, fat_g: 18, meal_type: 'Balanced option' },
+        ],
+      },
+    };
     if (p === '/api/recipes/cookbook/personal') return { status: 'SUCCESS', detail: { titles: [] } };
     return { status: 'SUCCESS', message: 'ok' };
   }
