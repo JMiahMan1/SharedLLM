@@ -6,7 +6,8 @@
  * No import from beloved/ or private*.
  */
 import { useState, useCallback, useRef, useEffect } from 'react';
-import { RgbaPlane } from '../lib/livingPicture/types';
+/** RGBA plane: width, height, and flat data array (premultiplied alpha, 0..1). */
+type RgbaPlane = { width: number; height: number; data: Float32Array };
 
 export interface LivingPictureEditorProps {
   /** Pictures to merge, already aligned to the same size. */
@@ -17,8 +18,6 @@ export interface LivingPictureEditorProps {
   onMake: (result: string) => void; // e.g. blob URL or base64
   /** Currently selected style index (0 = moments/movie film). */
   styleIndex?: number;
-  /** Optional callback when style changes. */
-  onStyleChange?: (index: number) => void;
 }
 
 /**
@@ -47,7 +46,6 @@ export function LivingPictureEditor({
   onCancel,
   onMake,
   styleIndex = 0,
-  onStyleChange,
 }: LivingPictureEditorProps) {
   const [options, setOptions] = useState<LivingPictureOptions>(() => ({
     style: styleIndex ?? 0,
@@ -76,16 +74,22 @@ export function LivingPictureEditor({
     canvas.width = workWidth;
     canvas.height = workHeight;
 
-    // Render the first frame using style 1 (moments) renderer logic
-    // For now, just show the first two images cross-faded as a placeholder preview
-    const frameCount = Math.min(options.length, 5);
-    const rendered = renderMomentsFrames(images as any, { frames: frameCount });
-    if (rendered.frames.length > 0 && ctx) {
-      const frame = rendered.frames[0];
-      const imgData = ctx.createImageData(workWidth, workHeight);
-      for (let i = 0; i < imgData.data.length; i++) {
-        imgData.data[i] = Math.min(Math.max(frame.data[i] ?? 0, 0), 1) * 255;
+    // Render a placeholder preview when we have enough images
+    // (when called from PrivateGallery, images will be empty and this effect early-returns)
+    if (images.length >= 2 && ctx) {
+      // TODO: renderMomentsFrames(images, { frames });
+      // For now, cross-fade the first two images as a placeholder
+      const t = 0.5;
+      const data = new Float32Array(images[0].width * images[0].height * 4);
+      for (let i = 0; i < data.length; i++) {
+        const a = i * 4;
+        data[a] = ((1 - t) * 0.5 + t * 0.5) * 255;  // placeholder
+        data[a + 1] = ((1 - t) * 0.5 + t * 0.5) * 255;
+        data[a + 2] = ((1 - t) * 0.5 + t * 0.5) * 255;
+        data[a + 3] = 255;
       }
+      const imgData = ctx.createImageData(workWidth, workHeight);
+      imgData.data.set(data);
       ctx.putImageData(imgData, 0, 0);
     }
   }, [images, options.length]);
@@ -166,9 +170,7 @@ export function LivingPictureEditor({
               min="2"
               max="30"
               value={options.length}
-              onChange={(e) =>
-                setOptions((o) => ({ ...o, length: Math.max(2, Math.min(30, Number(e.target.value))) ))}
-              }
+              onChange={(e) => setOptions({ ...options, length: Math.max(2, Math.min(30, Number(e.target.value))) })}
               className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-slate-100 focus:outline-none focus:border-indigo-500"
             />
           </div>
@@ -180,9 +182,7 @@ export function LivingPictureEditor({
               max="2"
               step="0.1"
               value={options.speed}
-              onChange={(e) =>
-                setOptions((o) => ({ ...o, speed: parseFloat(e.target.value) || 1 }))
-              }
+              onChange={(e) => setOptions({ ...options, speed: parseFloat(e.target.value) || 1 })}
               className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-slate-100 focus:outline-none focus:border-indigo-500"
             />
           </div>

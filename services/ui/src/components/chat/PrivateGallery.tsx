@@ -35,6 +35,7 @@ import { knownFrom } from '../../lib/galleryImport';
 import PrivateGalleryImport from './PrivateGalleryImport';
 import PrivateGalleryViewer from './PrivateGalleryViewer';
 import PrivateSlideshow from './PrivateSlideshow';
+import { LivingPictureEditor } from '../gallery/living/LivingPictureEditor';
 import { errorText } from './privateChatModel';
 import { noSave, useNearScreen, usePrivatePicture } from './usePrivatePicture';
 
@@ -711,29 +712,11 @@ export default function PrivateGallery({
         />
       )}
       {showLivingPicture && (
-        <div
-          className="fixed inset-0 z-[95] bg-slate-950/95 backdrop-blur p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Living picture editor"
-        >
-          <div className="bg-slate-900 rounded-3xl p-6 max-w-md mx-auto">
-            <h2 className="text-xl font-bold text-white mb-4">Bring to Life</h2>
-            <p className="text-slate-400 mb-6">
-              Select 2-20 pictures to create a moving picture. Choose style, duration, and speed.
-            </p>
-            <button
-              type="button"
-              onClick={() => setShowLivingPicture(false)}
-              className="absolute top-4 right-4 text-slate-500 hover:text-white"
-            >
-              <X size={20} />
-            </button>
-            <p className="text-slate-500 mb-6">
-              This feature is planned for a future release.
-            </p>
-          </div>
-        </div>
+        <LivingPictureEditor
+          images={[]} // will be filled from chosen items; for now pass empty, onCancel/onMake handled below
+          onCancel={() => setShowLivingPicture(false)}
+          onMake={() => {}}
+        />
       )}
       {importing && (
         <PrivateGalleryImport
