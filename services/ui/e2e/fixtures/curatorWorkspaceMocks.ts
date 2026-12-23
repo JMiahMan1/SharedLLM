@@ -200,7 +200,7 @@ export async function mockCuratorWorkspace(page: Page): Promise<void> {
     await route.fulfill({ json: fileDiffFor(path) });
   });
 
-  await page.route(/\/api\/curator-workspace\/jobs\/.*\/diff(\?.*)?$/, async (route: Route) => {
+  await page.route(/\/api\/curator-workspace\/jobs\/[^/]+\/diff(\?|$)/, async (route: Route) => {
     await route.fulfill({ json: mockDiffResponse });
   });
 
@@ -243,7 +243,7 @@ export async function mockCuratorWorkspace(page: Page): Promise<void> {
     await route.fulfill({ json: { decision: decisionMap[verdict] || 'unknown', job_id: JOB_ID, head_sha: headSha } });
   });
 
-  await page.route(/\/api\/curator-workspace\/jobs\/.*\/file(\?.*)?$/, async (route: Route) => {
+  await page.route(/\/api\/curator-workspace\/jobs\/[^/]+\/file(\?|$)/, async (route: Route) => {
     const url = new URL(route.request().url());
     const path = url.searchParams.get('path') || 'src/main.py';
     await route.fulfill({ json: { path, content: "print('new greeting')\nreturn 0\n", blob_sha: 'blob123', head_sha: 'abc123def456', eol: 'lf', final_newline: true, size: 30 } });
