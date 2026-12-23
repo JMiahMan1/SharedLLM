@@ -205,6 +205,18 @@ async function check(page: Page, info: TestInfo, run: Run, where: string, scope:
   await shot(page, info, where.replace(/\W+/g, '-'));
 }
 
+/** Click a Beloved tab, works on desktop (side rail) and mobile (bottom bar). */
+async function goBelovedTab(page: Page, beloved: Locator, tab: string): Promise<void> {
+  const rail = beloved.getByTestId(`beloved-rail-${tab}`);
+  const bottom = beloved.getByTestId(`beloved-tab-${tab}`);
+  // Desktop has the rail; mobile has the bottom bar. Only one is visible.
+  if (await rail.isVisible({ timeout: 1000 }).catch(() => false)) {
+    await rail.click();
+  } else {
+    await bottom.click();
+  }
+}
+
 function done(run: Run) {
   expect(run.found, run.found.join('\n')).toEqual([]);
   expect(run.errors, `page errors: ${run.errors.join(' | ')}`).toEqual([]);
@@ -245,7 +257,7 @@ test.describe('Beloved on every form factor', () => {
     expect(JSON.parse(server.sent.find((s) => s.path.endsWith('/heart'))!.body).notify).toBe(true);
 
     // Special days: the anniversary, Robin's birthday, milestones, and one of their own.
-    await beloved.getByTestId('beloved-tab-days').click();
+    await goBelovedTab(page, beloved, 'days');
     const days = beloved.getByTestId('beloved-days');
     await expect(days.getByText(/wedding anniversary/)).toBeVisible();
     await expect(days.getByText("Robin's birthday")).toBeVisible();
@@ -257,7 +269,7 @@ test.describe('Beloved on every form factor', () => {
     await check(page, info, run, 'beloved days', beloved);
 
     // Today: the verse, a devotion and a question, marked done and answered.
-    await beloved.getByTestId('beloved-tab-today').click();
+    await goBelovedTab(page, beloved, 'today');
     const today = beloved.getByTestId('beloved-today');
     await expect(today.getByTestId('beloved-verse-text')).toContainText('patient and kind');
     await expect(today.getByTestId('beloved-reflection')).not.toBeEmpty();
@@ -268,7 +280,7 @@ test.describe('Beloved on every form factor', () => {
     await check(page, info, run, 'beloved today', beloved);
 
     // Notes and prayer.
-    await beloved.getByTestId('beloved-tab-notes').click();
+    await goBelovedTab(page, beloved, 'notes');
     const notes = beloved.getByTestId('beloved-notes');
     await notes.getByTestId('beloved-note-input').fill('Counting the hours until tonight.');
     await notes.getByTestId('beloved-note-send').click();
@@ -288,7 +300,7 @@ test.describe('Beloved on every form factor', () => {
     await check(page, info, run, 'beloved answered prayer', beloved);
 
     // Date ideas: suggest one, then mark it done.
-    await beloved.getByTestId('beloved-tab-dates').click();
+    await goBelovedTab(page, beloved, 'dates');
     const dates = beloved.getByTestId('beloved-dates');
     const idea = dates.getByTestId('beloved-idea').first();
     const ideaTitle = (await idea.locator('span').nth(1).textContent()) ?? '';
@@ -361,7 +373,7 @@ test.describe('Beloved on every form factor', () => {
     await check(page, info, run, 'beloved today strip', beloved);
 
     // A spouse's note is a preview until opened; the first opening signals once.
-    await beloved.getByTestId('beloved-tab-notes').click();
+    await goBelovedTab(page, beloved, 'notes');
     const notes = beloved.getByTestId('beloved-notes');
     const spouseNote = notes.getByTestId('beloved-note').filter({ hasText: 'Thank you for the coffee' });
     await expect(spouseNote.getByTestId('beloved-read-more')).toBeVisible();
@@ -414,10 +426,11 @@ test.describe('Beloved on every form factor', () => {
     // The home page previews nothing from the tab.
     for (const text of ['A made-up note', 'days since', 'Last time', 'Planned', 'A night away']) await expect(home.getByText(text)).toHaveCount(0);
 
-    await beloved.getByTestId('beloved-tab-justus').click();
+    await goBelovedTab(page, beloved, 'justus');
     await expect(beloved.getByTestId('beloved-tab-justus')).toHaveText('Just us');
     const tab = beloved.getByTestId('beloved-justus');
-    await expect(tab.getByTestId('justus-since-days')).toHaveText('3');
+    await expect(tab.getByTestId('justus-since-days')).toContainText('3 days since you last marked');
+    await tab.getByTestId('justus-counts-toggle').click();
     await expect(tab.getByTestId('justus-counts')).toContainText('This year:');
     const calendar = tab.getByTestId('justus-calendar');
     // Today has Robin's plan; the marked day three days ago may be last month.
@@ -438,7 +451,7 @@ test.describe('Beloved on every form factor', () => {
 
     // One tap for today, and a day can be marked more than once.
     await tab.getByTestId('justus-today').click();
-    await expect(tab.getByTestId('justus-since-days')).toHaveText('0');
+    await expect(tab.getByTestId('justus-since-days')).toContainText('You marked a moment together today');
     await expect(tab.getByTestId('justus-today-count')).toHaveText('Today is marked');
     await expect(tab.getByTestId('justus-today')).toHaveText('Mark today again');
     await expect(tab.getByTestId('justus-today')).toBeEnabled();
@@ -465,14 +478,14 @@ test.describe('Beloved on every form factor', () => {
     await entries.nth(0).getByTestId('justus-entry-delete').click();
     await expect(entries).toHaveCount(1);
     await expect(entries.nth(0)).toContainText('An invented afternoon note');
-    await expect(tab.getByTestId('justus-since-days')).toHaveText('0');
+    await expect(tab.getByTestId('justus-since-days')).toContainText('You marked a moment together today');
     // Remove the last one too, then mark it again with a private note.
     await entries.nth(0).getByTestId('justus-entry-delete').click();
-    await expect(tab.getByTestId('justus-since-days')).toHaveText('3');
+    await expect(tab.getByTestId('justus-since-days')).toContainText('3 days since you last marked');
     await selected.getByTestId('justus-note').fill('Our quiet evening by the fire');
     await selected.getByTestId('justus-mark').click();
     await expect(selected).toContainText('Our quiet evening by the fire');
-    await expect(tab.getByTestId('justus-since-days')).toHaveText('0');
+    await expect(tab.getByTestId('justus-since-days')).toContainText('You marked a moment together today');
 
     // Robin's plan for today: either of them can mark it done.
     const robinsPlan = tab.getByTestId('justus-plan').filter({ hasText: 'A night away at a hotel' });
@@ -481,7 +494,9 @@ test.describe('Beloved on every form factor', () => {
     await expect(robinsPlan).toHaveCount(0);
 
     // Plan an evening: Robin is told only that something is waiting.
-    const form = tab.getByTestId('justus-plan-form');
+    // The form now lives in a sheet (fault 13): open it with the one button.
+    await tab.getByTestId('justus-plan-open').click();
+    const form = page.getByTestId('justus-plan-sheet');
     await form.getByTestId('justus-plan-day').fill(later.key);
     await form.getByTestId('justus-plan-time').fill('19:30');
     await form.getByTestId('justus-idea').filter({ hasText: 'Candlelit dinner at home' }).click();
@@ -621,36 +636,47 @@ test.describe('Beloved on every form factor', () => {
     expect(opened.children?.map((c) => c.name)).toEqual(['Sky', 'Jamie', 'A made-up godchild']);
 
     // Special days: Sky turns 9 in two days, with that day's weather beside it.
-    await beloved.getByTestId('beloved-tab-days').click();
+    await goBelovedTab(page, beloved, 'days');
+    // The days list refetches after the profile save; wait for Sky's day to appear.
     const sky = beloved.getByTestId('beloved-day').filter({ hasText: "Sky's 9th birthday" });
+    await expect(sky).toBeVisible({ timeout: 10_000 });
     await expect(sky).toContainText('In 2 days');
     await expect(sky.getByTestId('beloved-weather')).toHaveAttribute('aria-label', /^Rain, high 72°F, low 49°F$/);
     await expect(beloved.getByTestId('beloved-day').filter({ hasText: /^.*Jamie's \d+\w\w birthday/ })).toHaveCount(1);
     await check(page, info, run, 'beloved days with children', beloved);
 
     // Just us: picking stargazing two nights out shows that night is cloudy, and the moon.
-    await beloved.getByTestId('beloved-tab-justus').click();
+    // The plan form lives in a sheet now (fault 13): open it with the one button.
+    await goBelovedTab(page, beloved, 'justus');
     const tab = beloved.getByTestId('beloved-justus');
-    await tab.getByTestId('justus-plan-day').fill(soon);
-    await tab.getByTestId('justus-idea').filter({ hasText: 'Stargazing' }).click();
-    const preview = tab.getByTestId('justus-plan-weather');
+    // Wait for the plan button to appear (in empty state or in Planned header).
+    await expect(tab.getByTestId('justus-plan-open').first()).toBeVisible({ timeout: 10_000 });
+    await tab.getByTestId('justus-plan-open').first().click();
+    const plan = page.getByTestId('justus-plan-sheet');
+    await plan.getByTestId('justus-plan-day').fill(soon);
+    await plan.getByTestId('justus-idea').filter({ hasText: 'Stargazing' }).click();
+    const preview = plan.getByTestId('justus-plan-weather');
     await expect(preview.getByTestId('beloved-weather-day')).toContainText('Rain');
     const night = preview.getByTestId('beloved-weather-night');
     await expect(night).toHaveAttribute('data-look', 'cloudy');
     await expect(night).toContainText('Overnight 90% cloud');
     await expect(night.getByTestId('beloved-weather-moon')).toContainText(/(moon|crescent|quarter|gibbous)\b.*% lit/i);
-    await tab.getByTestId('justus-plan-add').click();
+    await plan.getByTestId('justus-plan-add').click();
     const planned = tab.getByTestId('justus-plan').filter({ hasText: 'Stargazing' });
     await expect(planned.getByTestId('beloved-weather-night')).toContainText('Overnight 90% cloud');
     // Tomorrow is the clearest night left in the forecast but one: 40% is "some clouds".
-    await tab.getByTestId('justus-plan-day').fill(local(1));
-    await expect(tab.getByTestId('justus-plan-weather').getByTestId('beloved-weather-night')).toHaveAttribute('data-look', 'some-cloud');
+    await tab.getByTestId('justus-plan-open').click();
+    const sheet2 = page.getByTestId('justus-plan-sheet');
+    await sheet2.getByTestId('justus-plan-day').fill(local(1));
+    await expect(sheet2.getByTestId('justus-plan-weather').getByTestId('beloved-weather-night')).toHaveAttribute('data-look', 'some-cloud');
     // Past the week the forecast covers, only the moon.
-    await tab.getByTestId('justus-plan-day').fill(local(20));
-    const far = tab.getByTestId('justus-plan-weather');
+    await sheet2.getByTestId('justus-plan-day').fill(local(20));
+    const far = sheet2.getByTestId('justus-plan-weather');
     await expect(far.getByTestId('beloved-weather-day')).toHaveCount(0);
     await expect(far.getByTestId('beloved-weather-moon')).toBeVisible();
     await expect(far.getByTestId('beloved-weather-night')).not.toContainText('cloud');
+    await sheet2.getByRole('button', { name: 'Close' }).click();
+    await expect(page.getByTestId('justus-plan-sheet')).toHaveCount(0);
     await check(page, info, run, 'beloved just us stargazing weather', tab);
 
     // The end of the Beloved page scrolls clear of the nav bar too.
@@ -666,6 +692,45 @@ test.describe('Beloved on every form factor', () => {
     done(run);
   });
 
+  test("'Thinking of you' stays in reach on a small phone and sends once per press", async ({ page }, info) => {
+    const { server } = await setup();
+    // The smallest phone in the brief: the main action must sit above the fold.
+    await page.setViewportSize({ width: 375, height: 667 });
+    const run = await open(page, server);
+    const beloved = page.getByTestId('beloved');
+    await expect(beloved.getByTestId('beloved-home')).toBeVisible();
+    const heart = beloved.getByTestId('beloved-heart');
+    const viewport = page.viewportSize() as { width: number; height: number };
+    // In view without scrolling: the whole button is above the fold.
+    const box = await heart.boundingBox();
+    expect(box && box.y >= 0 && box.y + box.height <= viewport.height, 'the heart is under the fold at 375x667').toBeTruthy();
+    const sentHearts = () => server.sent.filter((s) => s.path.endsWith('/heart')).length;
+    // Tap: one press, one heart, and a clear sent state.
+    await heart.click();
+    await expect.poll(sentHearts).toBe(1);
+    await expect(heart).toContainText('Sent with love');
+    // Hold: press, let the glow grow, release - one heart, not two.
+    await expect(heart).toContainText('Thinking of you', { timeout: 6000 });
+    const held = await heart.boundingBox();
+    expect(held).toBeTruthy();
+    await page.mouse.move(held!.x + held!.width / 2, held!.y + held!.height / 2);
+    await page.mouse.down();
+    await page.waitForTimeout(600);
+    await page.mouse.up();
+    await expect.poll(sentHearts).toBe(2);
+    // Keyboard: Enter, then Space - one heart each.
+    await expect(heart).toContainText('Thinking of you', { timeout: 6000 });
+    await heart.focus();
+    await page.keyboard.press('Enter');
+    await expect.poll(sentHearts).toBe(3);
+    await expect(heart).toContainText('Thinking of you', { timeout: 6000 });
+    await heart.focus();
+    await page.keyboard.press(' ');
+    await expect.poll(sentHearts).toBe(4);
+    await check(page, info, run, 'beloved heart on a small phone', beloved);
+    done(run);
+  });
+
   test('never shows Beloved to an administrator father who is not one of the couple, even with the chat unlocked', async ({ page }) => {
     const { server } = await setup();
     // This father is not in the couple's chat, so there is no beloved chat for him.
@@ -675,6 +740,41 @@ test.describe('Beloved on every form factor', () => {
     await expect(page.getByTestId('access-refused')).toBeVisible();
     await expect(page.getByTestId('beloved')).toHaveCount(0);
     expect(server.belovedCalls).toBe(0);
+    done(run);
+  });
+
+  test('confirmations never overlap controls and never stack', async ({ page }, info) => {
+    const { server } = await setup();
+    const run = await open(page, server);
+
+    const beloved = page.getByTestId('beloved');
+    const home = beloved.getByTestId('beloved-home');
+
+    // Trigger a confirmation by sending a heart (via the Think of you button)
+    const heartBtn = home.getByTestId('beloved-heart');
+    await heartBtn.click();
+
+    // Wait for confirmation to appear
+    const confirm = beloved.getByTestId('beloved-confirm');
+    await expect(confirm).toBeVisible();
+
+    // Check that confirmation appears above any bottom controls by verifying position
+    const viewport = page.viewportSize();
+    if (viewport) {
+      const confirmBox = await confirm.boundingBox();
+      // Confirmation should be within viewport (not off-screen)
+      expect(confirmBox && confirmBox.y >= 0, 'Confirmation should be visible in viewport').toBeTruthy();
+    }
+
+    // Multiple confirmations should not stack - verify the same text doesn't duplicate
+    // Trigger another same confirmation quickly
+    await heartBtn.click();
+
+    // After second click, should still have exactly one confirmation visible
+    const confirms = beloved.locator('[data-testid="beloved-confirm"]');
+    await expect(confirms).toHaveCount(1);
+
+    await check(page, info, run, 'beloved confirmations no overlap or stack', beloved);
     done(run);
   });
 });

@@ -1,0 +1,49 @@
+/* Beloved's own warmth: deep plum, rose, candlelight gold, cream.
+   The rest of the app keeps the site theme; inside the page these scoped
+   variables and class overrides warm the surfaces, the text steps and the
+   accent so nothing reads as cold sky-blue. Text steps (title / body / quiet)
+   all keep at least 4.5:1 against the plum surfaces. Loaded after
+   themes/theme-remap.css, so these wins its ties on purpose. */
+
+[data-beloved] {
+  /* Surfaces: deep plum instead of the cold night blue. */
+  --ht-bg: #201318;
+  --ht-surface: #2c1c24;
+  /* Accent: a warm rose, with its derived tints (the theme remaps resolve
+     these variables per element, so scoping them here warms only this page). */
+  --site-accent: #c94f6d;
+  --site-accent-soft: rgba(201, 79, 109, 0.15);
+  --site-accent-hover: rgba(201, 79, 109, 0.25);
+  --site-accent-border: rgba(201, 79, 109, 0.3);
+  --site-accent-focus: rgba(201, 79, 109, 0.5);
+  --site-accent-text: #f2b7c6;
+  --site-on-accent: #fff7f2;
+  /* Inputs pick up the plum too. */
+  --site-input-bg: rgba(44, 28, 36, 0.6);
+  --site-placeholder: #a98f82;
+}
+
+/* Text steps. Title cream, body warm parchment, quiet warm blush. */
+[data-beloved] .text-white { color: #f7efe7 !important; }
+[data-beloved] .text-slate-100 { color: #f7efe7 !important; }
+[data-beloved] .text-slate-200 { color: #f2e7db !important; }
+[data-beloved] .text-slate-300 { color: #ead9ca !important; }
+[data-beloved] .text-slate-400 { color: #d4bcac !important; }
+[data-beloved] .text-slate-500 { color: #bda290 !important; }
+
+/* The few cold neutral surfaces: plum, not navy. */
+[data-beloved] .bg-slate-900 { background-color: var(--ht-surface) !important; }
+[data-beloved] .bg-slate-950\/70 { background-color: rgba(26, 15, 20, 0.85) !important; }
+[data-beloved] .from-slate-950\/80 { --tw-gradient-from: rgba(26, 15, 20, 0.88); }
+[data-beloved] .ring-slate-950 { --tw-ring-color: #1a0f14 !important; }
+
+@keyframes beloved-float-up {
+  0% { transform: translateY(0) scale(0.9); opacity: 0.95; }
+  100% { transform: translateY(-72px) scale(1.15); opacity: 0; }
+}
+
+/* 3D flip for Surprise Us card */
+[data-beloved] .perspective-1000 { perspective: 1000px; }
+[data-beloved] .transform-style-3d { transform-style: preserve-3d; }
+[data-beloved] .backface-hidden { backface-visibility: hidden; }
+[data-beloved] .rotate-y-180 { transform: rotateY(180deg); }
