@@ -138,6 +138,9 @@ test.describe('every family page on every form factor', () => {
     const run = await open(page, '/family/member/jordan', (p) => p.getByTestId('member-header'));
     await expect(page.getByTestId('member-header')).toContainText('Jordan');
 
+    // Wait for the settings buttons to appear (they render after the status query resolves)
+    await expect(page.getByTestId('member-persona')).toBeVisible({ timeout: 15_000 });
+
     // Open Persona picker
     await page.getByTestId('member-persona').click();
     const personaDialog = page.getByRole('dialog', { name: 'Assistant Persona' });
