@@ -373,7 +373,7 @@ test.describe('Beloved on every form factor', () => {
     await check(page, info, run, 'beloved today strip', beloved);
 
     // A spouse's note is a preview until opened; the first opening signals once.
-    await beloved.getByTestId('beloved-tab-notes').click();
+    await goBelovedTab(page, beloved, 'notes');
     const notes = beloved.getByTestId('beloved-notes');
     const spouseNote = notes.getByTestId('beloved-note').filter({ hasText: 'Thank you for the coffee' });
     await expect(spouseNote.getByTestId('beloved-read-more')).toBeVisible();
@@ -494,7 +494,9 @@ test.describe('Beloved on every form factor', () => {
     await expect(robinsPlan).toHaveCount(0);
 
     // Plan an evening: Robin is told only that something is waiting.
-    const form = tab.getByTestId('justus-plan-form');
+    // The form now lives in a sheet (fault 13): open it with the one button.
+    await tab.getByTestId('justus-plan-open').click();
+    const form = page.getByTestId('justus-plan-sheet');
     await form.getByTestId('justus-plan-day').fill(later.key);
     await form.getByTestId('justus-plan-time').fill('19:30');
     await form.getByTestId('justus-idea').filter({ hasText: 'Candlelit dinner at home' }).click();
@@ -634,7 +636,7 @@ test.describe('Beloved on every form factor', () => {
     expect(opened.children?.map((c) => c.name)).toEqual(['Sky', 'Jamie', 'A made-up godchild']);
 
     // Special days: Sky turns 9 in two days, with that day's weather beside it.
-    await beloved.getByTestId('beloved-tab-days').click();
+    await goBelovedTab(page, beloved, 'days');
     const sky = beloved.getByTestId('beloved-day').filter({ hasText: "Sky's 9th birthday" });
     await expect(sky).toContainText('In 2 days');
     await expect(sky.getByTestId('beloved-weather')).toHaveAttribute('aria-label', /^Rain, high 72°F, low 49°F$/);
@@ -642,28 +644,35 @@ test.describe('Beloved on every form factor', () => {
     await check(page, info, run, 'beloved days with children', beloved);
 
     // Just us: picking stargazing two nights out shows that night is cloudy, and the moon.
-    await beloved.getByTestId('beloved-tab-justus').click();
+    // The plan form lives in a sheet now (fault 13): open it with the one button.
+    await goBelovedTab(page, beloved, 'justus');
     const tab = beloved.getByTestId('beloved-justus');
-    await tab.getByTestId('justus-plan-day').fill(soon);
-    await tab.getByTestId('justus-idea').filter({ hasText: 'Stargazing' }).click();
-    const preview = tab.getByTestId('justus-plan-weather');
+    await tab.getByTestId('justus-plan-open').click();
+    const sheet = page.getByTestId('justus-plan-sheet');
+    await sheet.getByTestId('justus-plan-day').fill(soon);
+    await sheet.getByTestId('justus-idea').filter({ hasText: 'Stargazing' }).click();
+    const preview = sheet.getByTestId('justus-plan-weather');
     await expect(preview.getByTestId('beloved-weather-day')).toContainText('Rain');
     const night = preview.getByTestId('beloved-weather-night');
     await expect(night).toHaveAttribute('data-look', 'cloudy');
     await expect(night).toContainText('Overnight 90% cloud');
     await expect(night.getByTestId('beloved-weather-moon')).toContainText(/(moon|crescent|quarter|gibbous)\b.*% lit/i);
-    await tab.getByTestId('justus-plan-add').click();
+    await sheet.getByTestId('justus-plan-add').click();
     const planned = tab.getByTestId('justus-plan').filter({ hasText: 'Stargazing' });
     await expect(planned.getByTestId('beloved-weather-night')).toContainText('Overnight 90% cloud');
     // Tomorrow is the clearest night left in the forecast but one: 40% is "some clouds".
-    await tab.getByTestId('justus-plan-day').fill(local(1));
-    await expect(tab.getByTestId('justus-plan-weather').getByTestId('beloved-weather-night')).toHaveAttribute('data-look', 'some-cloud');
+    await tab.getByTestId('justus-plan-open').click();
+    const sheet2 = page.getByTestId('justus-plan-sheet');
+    await sheet2.getByTestId('justus-plan-day').fill(local(1));
+    await expect(sheet2.getByTestId('justus-plan-weather').getByTestId('beloved-weather-night')).toHaveAttribute('data-look', 'some-cloud');
     // Past the week the forecast covers, only the moon.
-    await tab.getByTestId('justus-plan-day').fill(local(20));
-    const far = tab.getByTestId('justus-plan-weather');
+    await sheet2.getByTestId('justus-plan-day').fill(local(20));
+    const far = sheet2.getByTestId('justus-plan-weather');
     await expect(far.getByTestId('beloved-weather-day')).toHaveCount(0);
     await expect(far.getByTestId('beloved-weather-moon')).toBeVisible();
     await expect(far.getByTestId('beloved-weather-night')).not.toContainText('cloud');
+    await sheet2.getByRole('button', { name: 'Close' }).click();
+    await expect(page.getByTestId('justus-plan-sheet')).toHaveCount(0);
     await check(page, info, run, 'beloved just us stargazing weather', tab);
 
     // The end of the Beloved page scrolls clear of the nav bar too.
