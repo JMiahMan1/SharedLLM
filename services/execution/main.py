@@ -1845,6 +1845,10 @@ async def execute_trigger(payload: dict[str, Any]):
 
     effective_user = creds.get("user") or str(user_id or "admin")
 
+    # Remember this ring first, so a Stop pressed at once finds who may end it and where it rings.
+    occurrence = str(timer_data.get("expires_at") or "")
+    if occurrence:
+        await timer.store_ring_record(timer_data, occurrence)
     # Always notify on the person's phone (or all family members for household scope).
     await timer.notify_timer_done(effective_user, timer_data)
     # Quiet hours: suppress audible timer/alarm delivery (emergency_bypass preserved).
@@ -2185,6 +2189,39 @@ async def execute_trigger(payload: dict[str, Any]):
     except Exception as e:
         log.error(f"Trigger execution error: {e}")
         return _ok(f"Triggered {timer_data.get('title')} but alert failed: {e}", "automation_trigger")
+
+
+@app.post("/execute/timer/sync", response_model=ExecutionResult)
+async def execute_timer_sync(payload: dict[str, Any], x_internal_secret: str = Header(None)):
+    """Internal endpoint for Automation scheduler to sync a recurring timer's new occurrence."""
+    await _check_internal_secret(x_internal_secret)
+
+    timer_data = payload.get("timer", {})
+    occurrence = payload.get("occurrence")
+    if not timer_data.get("id") or not occurrence:
+        return _ok("Missing timer id or occurrence", "timer_sync")
+
+    # Only sync personal/household timers, alarms, reminders - not internal/system jobs
+    timer_type = str(timer_data.get("type") or "timer").lower()
+    if timer_type not in ("timer", "alarm", "reminder"):
+        return _ok(f"Timer type {timer_type} not synced", "timer_sync")
+
+    user_id = timer_data.get("user_id") or timer_data.get("created_by")
+    scope = timer_data.get("scope", "user")
+    if scope == "household" and not user_id:
+        # Household timer needs a valid owner reference
+        return _ok("Household timer missing owner", "timer_sync")
+
+    # Send timer_sync signal so devices update their local schedule
+    try:
+        r = await timer.get_redis()
+        await timer._sync_timer(r, timer_data, status="active")
+        log.info(f"Timer sync sent for {timer_data.get('id')} occurrence {occurrence}")
+        return _ok(f"Timer {timer_data.get('id')} synced for occurrence {occurrence}", "timer_sync")
+    except Exception as e:
+        log.warning(f"Timer sync failed for {timer_data.get('id')}: {e}")
+        # Never break or delay firing on sync failure
+        return _ok(f"Timer sync failed but firing continues: {e}", "timer_sync")
 
 
 # Ouroboros Autonomous Loop Endpoints

@@ -412,7 +412,7 @@ async def send_seed_alert(
     tag: str | None = None,
 ) -> int:
     """Deliver a pre-season seed stock/price alert to household members via Telemetry."""
-    from services.common.notify import notice, send_many
+    from services.common.notify import link, notice, send_many
 
     return await send_many(
         users,
@@ -423,5 +423,6 @@ async def send_seed_alert(
             body,
             priority=priority,
             tag=tag,
+            link=link("garden"),
         ),
     )
