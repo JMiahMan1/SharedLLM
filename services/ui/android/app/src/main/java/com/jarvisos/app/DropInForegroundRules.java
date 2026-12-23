@@ -12,6 +12,8 @@ package com.jarvisos.app;
 final class DropInForegroundRules {
 
     enum Action {
+        /** Declined, ended or replaced by another call: never answer it any more. */
+        STOP,
         /** The app is in front: start capture now. */
         ANSWER_NOW,
         /** Not in front yet: keep waiting. */
@@ -22,7 +24,8 @@ final class DropInForegroundRules {
 
     private DropInForegroundRules() {}
 
-    static Action decide(boolean appVisible, long waitedMs, long foregroundWaitMs) {
+    static Action decide(boolean stillAnswering, boolean appVisible, long waitedMs, long foregroundWaitMs) {
+        if (!stillAnswering) return Action.STOP;
         if (appVisible) return Action.ANSWER_NOW;
         if (waitedMs >= foregroundWaitMs) return Action.RING_NOW;
         return Action.WAIT;
