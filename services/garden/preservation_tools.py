@@ -830,7 +830,7 @@ def maceration_countdown(
 
 def brine_calculator(
     vegetable: str,
-    water_weight_g: float,
+    water_weight_g: float = 0.0,
     brine_strength: str = "sauerkraut",
     vegetable_weight_g: float = 0.0,
 ) -> BrineResult:
@@ -838,6 +838,7 @@ def brine_calculator(
 
     - Sauerkraut: 2.25-2.5% of CABBAGE weight (NCHFP: 3 tbsp canning salt per 5 lb cabbage).
       Uses the cabbage weight, not water weight. Midpoint 2.375% used.
+      Water weight is optional; if provided, used only for volume reporting.
     - Dill pickles: per 4 lb pickling cucumbers, 1/2 cup salt, 1/4 cup vinegar (5%), 8 cups water (NCHFP).
       Scales by cucumber weight. Water weight is not required; volumes given as recipe states.
     Salt type: canning or pickling salt.
@@ -858,10 +859,13 @@ def brine_calculator(
         base_weight_g = vegetable_weight_g
         method_name = "cabbage_weight"
         source = "NCHFP: 3 tablespoons canning salt per 5 lb cabbage (2.25-2.5% of cabbage weight)"
-        # For sauerkraut, water_weight_g is still required for volume reporting but not for calculation
-        if not math.isfinite(water_weight_g) or water_weight_g <= 0:
-            raise ValueError("Water weight must be a finite positive number of grams for volume reporting.")
-        water_cups = water_weight_g / 236.588
+        # Water weight is optional for sauerkraut; if provided, use for volume reporting
+        if water_weight_g > 0:
+            if not math.isfinite(water_weight_g):
+                raise ValueError("Water weight must be a finite number of grams for volume reporting.")
+            water_cups = water_weight_g / 236.588
+        else:
+            water_cups = 0.0
         salt_g = base_weight_g * pct / 100.0
         salt_oz = salt_g / 28.3495
         vegetable_weight_out = round(vegetable_weight_g, 1)
@@ -883,7 +887,7 @@ def brine_calculator(
     return BrineResult(
         vegetable=vegetable.strip(),
         vegetable_weight_g=vegetable_weight_out,
-        water_weight_g=round(water_weight_g, 1) if brine_strength == "sauerkraut" else round(water_cups * 236.588, 1),
+        water_weight_g=round(water_weight_g, 1) if brine_strength == "sauerkraut" and water_weight_g > 0 else round(water_cups * 236.588, 1),
         brine_strength=brine_strength,
         salt_g=round(salt_g, 1),
         salt_oz=round(salt_oz, 2),

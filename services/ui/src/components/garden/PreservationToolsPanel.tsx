@@ -1049,8 +1049,8 @@ function BrineCalculator() {
             <input id="brine-veg" className={inputClass} value={vegetable} onChange={(e) => setVegetable(e.target.value)} placeholder="Cabbage" required />
           </label>
           <label className={labelClass} htmlFor="brine-water">
-            Water weight (g)
-            <input id="brine-water" type="number" min="0" step="1" className={inputClass} value={waterWeight} onChange={(e) => setWaterWeight(Number(e.target.value))} required />
+            Water weight (g) {strength === 'sauerkraut' && <span className="text-[10px] text-slate-500">(optional)</span>}
+            <input id="brine-water" type="number" min="0" step="1" className={inputClass} value={waterWeight} onChange={(e) => setWaterWeight(Number(e.target.value))} required={strength !== 'sauerkraut'} />
           </label>
           <label className={labelClass} htmlFor="brine-strength">
             Method
@@ -1131,7 +1131,7 @@ function DehydrationGuide() {
         <Flame size={16} /> Dehydration Temperature & Conditioning Guide
       </h3>
       <p className="text-xs text-slate-400 mb-4">
-        Meat & poultry require pre-heat step: 160°F internal (poultry 165°F) per USDA FSIS 'Jerky and Food Safety' BEFORE dehydrating at 130–140°F.
+        Meat & poultry require pre-heat step: 160°F internal (poultry 165°F) per USDA FSIS 'Jerky and Food Safety' BEFORE dehydrating at 140°F.
       </p>
       <form onSubmit={handleSubmit} className="space-y-3">
         <label className={labelClass} htmlFor="dehydration-type">
