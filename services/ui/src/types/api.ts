@@ -6817,7 +6817,7 @@ export interface HerbalSeedSuggestion {
 export interface HarvestWindowStatus {
   herb_key: string;
   common_name: string;
-  status: 'now' | 'approaching' | 'passed' | 'never';
+  status: 'now' | 'approaching' | 'passed' | 'future' | 'never';
   part: string | null;
   peak_start: string | null;
   peak_end: string | null;

@@ -229,11 +229,6 @@ def harvest_window_status(herb_key: str) -> dict:
     if start and end:
         days_to_start, days_since_end = _day_distance_cross_year(start, end)
 
-        # Determine if this is a cross-year window
-        start_doy = date(clock.today().year, start[0], start[1]).timetuple().tm_yday
-        end_doy = date(clock.today().year, end[0], end[1]).timetuple().tm_yday
-        crosses_year = start_doy > end_doy
-
         if days_to_start == 0 and days_since_end <= 0:
             # Currently in the window
             status = WINDOW_NOW
@@ -246,9 +241,10 @@ def harvest_window_status(herb_key: str) -> dict:
             # Future window but beyond approaching threshold (before window starts)
             status = WINDOW_FUTURE
             days_to_peak = days_to_start
-        elif days_since_end > 0 and (not crosses_year or days_to_start > 300):
-            # Window has passed (same-year window after end, or cross-year but far into next cycle)
-            # For same-year: days_to_start > 300 means next year's window is far away
+        elif days_since_end > 0 and days_to_start > 300:
+            # Window has passed (same-year window after end and next year's window far away,
+            # or cross-year window but far into next cycle)
+            # For same-year: days_to_start > 300 means next year's window is far away (>10 months)
             # For cross-year between windows: days_to_start < 300, so this branch not taken
             status = WINDOW_PASSED
             days_to_peak = days_since_end
