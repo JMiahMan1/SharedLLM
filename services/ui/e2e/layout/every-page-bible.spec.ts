@@ -3,7 +3,7 @@ import { mockHome, type HomeMocks } from '../fixtures/homeMocks';
 import { mockHealth } from '../fixtures/healthMocks';
 import { mockBible } from '../fixtures/bibleMocks';
 import { openAllDetails, screenFindings, settle, shot, type Allowed, quietHotReload } from '../fixtures/pageAudit';
-import { isPhone } from '../fixtures/screenAudit';
+
 
 const expect = baseExpect.configure({ timeout: 15_000 });
 

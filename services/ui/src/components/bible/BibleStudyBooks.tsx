@@ -142,9 +142,9 @@ export default function BibleStudyBooks({
         <p className="text-xs text-slate-500">Loading...</p>
       ) : studyBooks.length === 0 ? (
         <div className="glass-panel rounded-2xl p-6 border border-white/10 text-center">
-          <BookOpen size={32} className="mx-auto text-slate-500" />
-          <h3 className="mt-3 text-lg font-semibold text-white">No study books yet</h3>
-          <p className="mt-1 text-sm text-slate-400">Import one in Admin &gt; Bible to start reading.</p>
+          <BookOpen size={32} className="mx-auto text-slate-500" aria-hidden />
+          <p className="mt-3 text-sm text-slate-300">No study books yet. Import one in Admin &gt; Bible.</p>
+          <p className="mt-1 text-xs text-slate-500">Each book keeps its place, so you can pick up where you left off.</p>
         </div>
       ) : (
         <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3" data-testid="bible-study-books-shelf">
