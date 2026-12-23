@@ -17,6 +17,8 @@ import type { FamilyRecord } from '../../types/api';
 import { useMemberDeviceNoun } from '../../hooks/useDeviceNoun';
 import PersonaPicker from '../PersonaPicker';
 import ReadingLevelPicker from '../ReadingLevelPicker';
+import { AVATAR_PRESETS } from '../../lib/avatarPresets';
+import { READING_LEVEL_OPTIONS } from '../ReadingLevelConstants';
 
 const ROLE_WORDS: Record<string, string> = { child: 'Child', teen: 'Teen' };
 const LOCK_FOR = [30, 60, 120];
@@ -166,23 +168,32 @@ export default function ProfileHeader({ child }: { child: FamilyRecord }) {
             </Link>
           </div>
           <div className="grid grid-cols-2 gap-1.5 sm:flex sm:flex-wrap sm:gap-2" role="group" aria-label={`Profile settings for ${name}`}>
+            {/* Settings are quieter than the urgent quick actions above: no
+                glass-button fill, a plain edge, and the present value shown so
+                the button says what it changes. */}
             <button
               type="button"
-              className={action}
+              className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-transparent px-3 text-xs font-semibold text-slate-300 hover:bg-white/5 hover:text-white disabled:opacity-50"
               disabled={busy}
               onClick={() => setPickingPersona(true)}
               data-testid="member-persona"
             >
-              <User size={16} /> <span>Persona</span>
+              <User size={14} className="shrink-0 text-slate-400" aria-hidden />
+              <span className="truncate">
+                Persona: {AVATAR_PRESETS.find((p) => p.id === child.persona)?.name ?? 'Household default'}
+              </span>
             </button>
             <button
               type="button"
-              className={action}
+              className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-transparent px-3 text-xs font-semibold text-slate-300 hover:bg-white/5 hover:text-white disabled:opacity-50"
               disabled={busy}
               onClick={() => setPickingReadingLevel(true)}
               data-testid="member-reading-level"
             >
-              <BookOpen size={16} /> <span>Reading Level</span>
+              <BookOpen size={14} className="shrink-0 text-slate-400" aria-hidden />
+              <span className="truncate">
+                Reading level: {READING_LEVEL_OPTIONS.find((l) => l.id === child.reading_level)?.label ?? 'Household default'}
+              </span>
             </button>
           </div>
           {open && (
