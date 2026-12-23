@@ -3793,11 +3793,13 @@ class OxymelRatioIn(SQLModel):
 
 class GlyceriteRatioIn(SQLModel):
     herb: str
+    herb_form: str  # "dried" | "fresh"
     herb_weight_oz: float
 
 
 class InfusedOilRatioIn(SQLModel):
     herb: str
+    herb_form: str  # "dried" | "fresh"
     herb_weight_oz: float
 
 
@@ -3813,8 +3815,7 @@ class MacerationCountdownIn(SQLModel):
 class BrineCalculatorIn(SQLModel):
     vegetable: str
     water_weight_g: float
-    brine_strength: str = "medium"  # "low", "medium", "high"
-    include_vegetable_weight: bool = False
+    brine_strength: str = "brined_vegetables"  # "sauerkraut" | "brined_vegetables"
     vegetable_weight_g: float = 0.0
 
 
@@ -4036,17 +4037,24 @@ def preservation_glycerite_ratio(
     body: GlyceriteRatioIn,
     request: Request,
 ):
-    """Calculate glycerite ratios (herb : glycerin : water = 1:1:4)."""
+    """Calculate glycerite ratios.
+    Dried herb: 1 part herb (oz) to 5 parts liquid (fl oz), liquid = 75% glycerin, 25% water.
+    Fresh herb: 1 part herb (oz) to 2 parts liquid (fl oz), 100% glycerin.
+    Never returns a mix under 60% glycerin.
+    """
     _user(request)
     result = preservation_tools.glycerite_ratio(
         herb=body.herb,
+        herb_form=body.herb_form,
         herb_weight_oz=body.herb_weight_oz,
     )
     return {
         "herb": result.herb,
+        "herb_form": result.herb_form,
         "herb_weight_oz": result.herb_weight_oz,
         "glycerin_fl_oz": result.glycerin_fl_oz,
         "water_fl_oz": result.water_fl_oz,
+        "glycerin_pct": result.glycerin_pct,
     }
 
 
@@ -4055,16 +4063,21 @@ def preservation_infused_oil_ratio(
     body: InfusedOilRatioIn,
     request: Request,
 ):
-    """Calculate infused oil ratios (herb : oil = 1:1)."""
+    """Calculate infused oil ratios.
+    Dried herb: 1 oz herb to 5 fl oz oil (for skin use such as salves).
+    """
     _user(request)
     result = preservation_tools.infused_oil_ratio(
         herb=body.herb,
+        herb_form=body.herb_form,
         herb_weight_oz=body.herb_weight_oz,
     )
     return {
         "herb": result.herb,
+        "herb_form": result.herb_form,
         "herb_weight_oz": result.herb_weight_oz,
         "oil_fl_oz": result.oil_fl_oz,
+        "note": result.note,
     }
 
 
@@ -4157,26 +4170,27 @@ def preservation_brine_calculator(
     body: BrineCalculatorIn,
     request: Request,
 ):
-    """Calculate lacto-fermentation brine amounts."""
+    """Calculate lacto-fermentation brine amounts using published recipes.
+    Sauerkraut: 2.25-2.5% of CABBAGE weight (NCHFP: 3 tbsp canning salt per 5 lb cabbage).
+    Brined vegetables: 5% of WATER weight. Salt: canning or pickling salt.
+    """
     _user(request)
     result = preservation_tools.brine_calculator(
         vegetable=body.vegetable,
         water_weight_g=body.water_weight_g,
         brine_strength=body.brine_strength,
-        include_vegetable_weight=body.include_vegetable_weight,
         vegetable_weight_g=body.vegetable_weight_g,
     )
     return {
         "vegetable": result.vegetable,
-        "vegetable_weight_lbs": result.vegetable_weight_lbs,
         "vegetable_weight_g": result.vegetable_weight_g,
         "water_weight_g": result.water_weight_g,
         "brine_strength": result.brine_strength,
-        "salt_oz": result.salt_oz,
         "salt_g": result.salt_g,
+        "salt_oz": result.salt_oz,
         "water_cups": result.water_cups,
-        "salt_water_ratio": result.salt_water_ratio,
         "method": result.method,
+        "source": result.source,
     }
 
 
@@ -4185,7 +4199,9 @@ def preservation_dehydration_guide(
     body: DehydrationGuideIn,
     request: Request,
 ):
-    """Get dehydration temperature and conditioning guide."""
+    """Get dehydration temperature and conditioning guide.
+    Meat and poultry require pre-heat step per USDA FSIS 'Jerky and Food Safety'.
+    """
     _user(request)
     result = preservation_tools.dehydration_guide(
         food_type=body.food_type,
@@ -4196,6 +4212,8 @@ def preservation_dehydration_guide(
         "temp_max_f": result.temp_max_f,
         "time_hours": result.time_hours,
         "condition": result.condition,
+        "preheat_step": result.preheat_step,
+        "source": result.source,
     }
 
 
@@ -4204,7 +4222,9 @@ def preservation_root_cellar_guide(
     body: RootCellarGuideIn,
     request: Request,
 ):
-    """Get root-cellar curing conditions for a crop."""
+    """Get root-cellar curing conditions for a crop.
+    Only returns values with named NCHFP sources.
+    """
     _user(request)
     result = preservation_tools.root_cellar_guide(
         crop=body.crop,
@@ -4216,6 +4236,7 @@ def preservation_root_cellar_guide(
         "humidity_min_pct": result.humidity_min_pct,
         "humidity_max_pct": result.humidity_max_pct,
         "storage_days": result.storage_days,
+        "source": result.source,
     }
 
 

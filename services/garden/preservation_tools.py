@@ -32,9 +32,12 @@ from services.garden.preservation import catalog as _preservation_catalog
 CATALOG_PATH = Path(__file__).with_name("preservation_combos.json")
 
 # Brine strength ranges for lacto-fermentation (weight/volume %).
-BRINE_LOW = 1.5
-BRINE_MEDIUM = 2.5
-BRINE_HIGH = 5.0
+# Removed 1.5% 'low' choice per review: published recipes give specific values.
+# Sauerkraut: 2.25-2.5% of CABBAGE weight (NCHFP: 3 tbsp canning salt per 5 lb cabbage)
+# Brined vegetables: 5% of WATER weight
+BRINE_SAUERKRAUT_MIN = 2.25
+BRINE_SAUERKRAUT_MAX = 2.5
+BRINE_BRINED_VEGETABLES = 5.0
 
 # Tincture ratio: dried herb : alcohol (weight : volume, e.g. 1:5).
 TINCTURE_DRIED_RATIO = 5
@@ -43,35 +46,58 @@ TINCTURE_FRESH_RATIO = 2
 # Oxymel ratio: honey : vinegar (volume : volume).
 OXYMEL_HONEY_VINEGAR_RATIO = 1
 
-# Glycerite ratio: herb : glycerin : water.
-GLYCERITE_HERB_RATIO = 1
-GLYCERITE_WATER_RATIO = 4
+# Glycerite ratios:
+# Dried herb: 1 part herb (oz) to 5 parts liquid (fl oz), liquid = 75% glycerin, 25% water
+# Fresh herb: 1 part herb (oz) to 2 parts liquid (fl oz), 100% glycerin
+# Never return a mix under 60% glycerin.
+GLYCERITE_DRIED_LIQUID_RATIO = 5  # 1:5 herb:liquid
+GLYCERITE_DRIED_GLYCERIN_PCT = 0.75
+GLYCERITE_DRIED_WATER_PCT = 0.25
+GLYCERITE_FRESH_LIQUID_RATIO = 2  # 1:2 herb:liquid
+GLYCERITE_FRESH_GLYCERIN_PCT = 1.0
+GLYCERITE_FRESH_WATER_PCT = 0.0
+GLYCERITE_MIN_GLYCERIN_PCT = 0.60
 
-# Infused oil ratio: herb : oil (weight : volume).
-INFUSED_OIL_RATIO = 1
+# Infused oil ratio:
+# Dried herb: 1 oz herb to 5 fl oz oil (for skin use such as salves)
+INFUSED_OIL_DRIED_RATIO = 5
+INFUSED_OIL_FRESH_RATIO = 1  # Not standard, but keep for API compatibility
 
 # Salve ratio: infused oil : beeswax (volume : weight).
 SALVE_OIL_BEESWAX_RATIO = 4
 
-# Dehydration temperatures by food type (Fahrenheit).
+# Dehydration temperatures by food type (Fahrenheit) with sources.
+# Meat (beef, venison, etc.): 130-140°F per USDA FSIS "Jerky and Food Safety" and NCHFP "Making Jerky"
+# Poultry: 130-140°F per USDA FSIS "Jerky and Food Safety" (must reach 165°F internal first)
+# CRITICAL: Meat and poultry must FIRST be heated to 160°F internal (poultry 165°F) BEFORE dehydrating
 DEHYDRATION_TEMPS = {
     "herbs": (95, 115),
     "fruits": (125, 135),
     "vegetables": (125, 135),
-    "meats": (145, 155),
+    "meat": (130, 140),  # beef, venison, etc.
+    "poultry": (130, 140),  # chicken, turkey - must pre-heat to 165°F internal
 }
 
 # Dehydration times by food type (hours).
-DEHYDRATION_TIMES = {"herbs": 4.0, "fruits": 8.0, "vegetables": 6.0, "meats": 12.0}
+DEHYDRATION_TIMES = {"herbs": 4.0, "fruits": 8.0, "vegetables": 6.0, "meat": 12.0, "poultry": 12.0}
 
-# Root cellar conditions by crop type.
-ROOT_CELLAR_CONDITIONS: dict[str, dict[str, tuple[int, int] | int]] = {
-    "potatoes": {"temp_f": (31, 40), "humidity_pct": (85, 95), "days": 180},
-    "carrots": {"temp_f": (32, 40), "humidity_pct": (90, 95), "days": 150},
-    "cabbage": {"temp_f": (32, 40), "humidity_pct": (90, 95), "days": 180},
-    "onions": {"temp_f": (32, 50), "humidity_pct": (65, 70), "days": 180},
-    "garlic": {"temp_f": (32, 40), "humidity_pct": (60, 70), "days": 180},
-    "apples": {"temp_f": (30, 36), "humidity_pct": (90, 95), "days": 210},
+# Dehydration source references for each food type.
+DEHYDRATION_SOURCES = {
+    "herbs": "NCHFP 'Drying Herbs' (https://nchfp.uga.edu/how/dry/herbs.html)",
+    "fruits": "NCHFP 'Drying Fruits' (https://nchfp.uga.edu/how/dry/fruits.html)",
+    "vegetables": "NCHFP 'Drying Vegetables' (https://nchfp.uga.edu/how/dry/vegetables.html)",
+    "meat": "USDA FSIS 'Jerky and Food Safety' (https://www.fsis.usda.gov/food-safety/safe-food-handling-and-preparation/meat/jerky-and-food-safety); NCHFP 'Making Jerky' (https://nchfp.uga.edu/how/dry/jerky.html)",
+    "poultry": "USDA FSIS 'Jerky and Food Safety' (https://www.fsis.usda.gov/food-safety/safe-food-handling-and-preparation/meat/jerky-and-food-safety) - poultry must reach 165°F internal before dehydrating",
+}
+
+# Root cellar conditions by crop type (only with named NCHFP sources).
+ROOT_CELLAR_CONDITIONS: dict[str, dict[str, tuple[int, int] | int | str]] = {
+    "potatoes": {"temp_f": (31, 40), "humidity_pct": (85, 95), "days": 180, "source": "NCHFP 'Storing Potatoes' (https://nchfp.uga.edu/how/store/potatoes.html)"},
+    "carrots": {"temp_f": (32, 40), "humidity_pct": (90, 95), "days": 150, "source": "NCHFP 'Storing Carrots' (https://nchfp.uga.edu/how/store/carrots.html)"},
+    "cabbage": {"temp_f": (32, 40), "humidity_pct": (90, 95), "days": 180, "source": "NCHFP 'Storing Cabbage' (https://nchfp.uga.edu/how/store/cabbage.html)"},
+    "onions": {"temp_f": (32, 50), "humidity_pct": (65, 70), "days": 180, "source": "NCHFP 'Storing Onions' (https://nchfp.uga.edu/how/store/onions.html)"},
+    "garlic": {"temp_f": (32, 40), "humidity_pct": (60, 70), "days": 180, "source": "NCHFP 'Storing Garlic' (https://nchfp.uga.edu/how/store/garlic.html)"},
+    "apples": {"temp_f": (30, 36), "humidity_pct": (90, 95), "days": 210, "source": "NCHFP 'Storing Apples' (https://nchfp.uga.edu/how/store/apples.html)"},
 }
 
 # Type alias for the nested dict to help mypy
@@ -149,16 +175,20 @@ class OxymelResult:
 class GlyceriteResult:
     """Result of a glycerite ratio calculation."""
     herb: str
+    herb_form: str  # "dried" or "fresh"
     herb_weight_oz: float
     glycerin_fl_oz: float
     water_fl_oz: float
+    glycerin_pct: float  # percentage of glycerin in the liquid
 
 @dataclass
 class InfusedOilResult:
     """Result of an infused oil calculation."""
     herb: str
+    herb_form: str  # "dried" or "fresh"
     herb_weight_oz: float
     oil_fl_oz: float
+    note: str  # e.g., "For skin use such as salves"
 
 @dataclass
 class SalveResult:
@@ -171,15 +201,14 @@ class SalveResult:
 class BrineResult:
     """Result of a lacto-fermentation brine calculation."""
     vegetable: str
-    vegetable_weight_lbs: float
-    brine_strength: str  # "low", "medium", "high"
+    vegetable_weight_g: float | None  # None when using water-weight method
+    water_weight_g: float
+    brine_strength: str  # "sauerkraut" or "brined_vegetables"
+    salt_g: float
     salt_oz: float
     water_cups: float
-    salt_water_ratio: str
-    salt_g: float = 0.0
-    method: str = "water_only"
-    water_weight_g: float = 0.0
-    vegetable_weight_g: float = 0.0
+    method: str  # "cabbage_weight" or "water_weight"
+    source: str
 
 @dataclass
 class DehydrationResult:
@@ -189,16 +218,19 @@ class DehydrationResult:
     temp_max_f: int
     time_hours: float
     condition: str
+    preheat_step: str | None
+    source: str
 
 @dataclass
 class RootCellarResult:
     """Result of a root-cellar curing guide."""
     crop: str
-    temp_min_f: int
-    temp_max_f: int
-    humidity_min_pct: int
-    humidity_max_pct: int
-    storage_days: int
+    temp_min_f: int | None
+    temp_max_f: int | None
+    humidity_min_pct: int | None
+    humidity_max_pct: int | None
+    storage_days: int | None
+    source: str
 
 @dataclass
 class ChecklistStep:
@@ -558,10 +590,12 @@ def rule_of_thumb_processing(
         raise ValueError(f"Rule of thumb only applies up to {RULE_OF_THUMB_MAX_ALT_FT} ft altitude; got {altitude_ft:.0f} ft. Use a tested recipe instead.")
 
     # 1 min per 1000 ft above 1000, rounded UP to the next whole 1000 ft.
+    # ALWAYS round UP: 12.5 minutes becomes 13, not 12.
     blocks_above_1000 = 0
     if altitude_ft > 1000:
         blocks_above_1000 = math.ceil((altitude_ft - 1000) / 1000.0)
-    adjusted = int(sea_level_time_min + blocks_above_1000)
+    base_min = math.ceil(sea_level_time_min)
+    adjusted = base_min + blocks_above_1000
 
     source = "Rule of thumb (not a published USDA/NCHFP time). Label: 'Rule of thumb, not a published time'."
     band = _get_bw_altitude_band(altitude_ft) or "unknown"
@@ -572,7 +606,7 @@ def rule_of_thumb_processing(
         jar_size="pint",
         altitude_ft=altitude_ft,
         altitude_band=band,
-        base_processing_min=int(sea_level_time_min),
+        base_processing_min=base_min,
         adjusted_processing_min=adjusted,
         acidification_needed=False,
         acid_type="none",
@@ -700,38 +734,65 @@ def oxymel_ratio(herb: str, honey_fl_oz: float) -> OxymelResult:
 
 def glycerite_ratio(
     herb: str,
+    herb_form: str,
     herb_weight_oz: float,
 ) -> GlyceriteResult:
     """Calculate glycerite ratios.
 
-    Herb : glycerin : water = 1 : 1 : 4 (weight : volume).
+    Dried herb: 1 part herb (oz) to 5 parts liquid (fl oz), liquid = 75% glycerin, 25% water.
+    Fresh herb: 1 part herb (oz) to 2 parts liquid (fl oz), 100% glycerin.
+    Never return a mix under 60% glycerin.
     """
     if not (herb or "").strip():
         raise ValueError("Herb name is required.")
+    if herb_form not in ("dried", "fresh"):
+        raise ValueError(f"Herb form must be 'dried' or 'fresh'; got '{herb_form}'.")
     weight = _guard_weight_oz(herb, herb_weight_oz, "Herb weight")
-    glycerin_fl_oz = weight * GLYCERITE_HERB_RATIO
-    water_fl_oz = weight * GLYCERITE_WATER_RATIO
+
+    if herb_form == "dried":
+        liquid_fl_oz = weight * GLYCERITE_DRIED_LIQUID_RATIO
+        glycerin_fl_oz = liquid_fl_oz * GLYCERITE_DRIED_GLYCERIN_PCT
+        water_fl_oz = liquid_fl_oz * GLYCERITE_DRIED_WATER_PCT
+        glycerin_pct = GLYCERITE_DRIED_GLYCERIN_PCT * 100
+    else:  # fresh
+        liquid_fl_oz = weight * GLYCERITE_FRESH_LIQUID_RATIO
+        glycerin_fl_oz = liquid_fl_oz * GLYCERITE_FRESH_GLYCERIN_PCT
+        water_fl_oz = liquid_fl_oz * GLYCERITE_FRESH_WATER_PCT
+        glycerin_pct = GLYCERITE_FRESH_GLYCERIN_PCT * 100
+
+    # Safety check: never return a mix under 60% glycerin
+    if glycerin_pct < GLYCERITE_MIN_GLYCERIN_PCT * 100:
+        raise ValueError(f"Calculated glycerin percentage ({glycerin_pct:.0f}%) is below the 60% minimum for preservation safety.")
+
     return GlyceriteResult(
         herb=herb.strip(),
+        herb_form=herb_form,
         herb_weight_oz=weight,
         glycerin_fl_oz=round(glycerin_fl_oz, 1),
         water_fl_oz=round(water_fl_oz, 1),
+        glycerin_pct=round(glycerin_pct, 1),
     )
 
 
-def infused_oil_ratio(herb: str, herb_weight_oz: float) -> InfusedOilResult:
+def infused_oil_ratio(herb: str, herb_form: str, herb_weight_oz: float) -> InfusedOilResult:
     """Calculate infused oil ratios.
 
-    Herb : oil = 1:1 (weight : volume).
+    Dried herb: 1 oz herb to 5 fl oz oil (for skin use such as salves).
     """
     if not (herb or "").strip():
         raise ValueError("Herb name is required.")
+    if herb_form not in ("dried", "fresh"):
+        raise ValueError(f"Herb form must be 'dried' or 'fresh'; got '{herb_form}'.")
     weight = _guard_weight_oz(herb, herb_weight_oz, "Herb weight")
-    oil_fl_oz = weight * INFUSED_OIL_RATIO
+
+    oil_fl_oz = weight * INFUSED_OIL_DRIED_RATIO if herb_form == "dried" else weight * INFUSED_OIL_FRESH_RATIO
+
     return InfusedOilResult(
         herb=herb.strip(),
+        herb_form=herb_form,
         herb_weight_oz=weight,
         oil_fl_oz=round(oil_fl_oz, 1),
+        note="For skin use such as salves",
     )
 
 
@@ -781,20 +842,18 @@ def maceration_countdown(
 def brine_calculator(
     vegetable: str,
     water_weight_g: float,
-    brine_strength: str = "medium",
-    include_vegetable_weight: bool = False,
+    brine_strength: str = "brined_vegetables",
     vegetable_weight_g: float = 0.0,
 ) -> BrineResult:
-    """Calculate lacto-fermentation brine amounts.
+    """Calculate lacto-fermentation brine amounts using published recipes.
 
-    Brine strength: low (1.5%), medium (2.5%), high (5%).
-    Salt weight = percent of the weight of water (or of vegetables plus water when that method is chosen), in grams and ounces.
-    Test: 1000 g water at 2.5% = 25 g salt.
+    - Sauerkraut: 2.25-2.5% of CABBAGE weight (NCHFP: 3 tbsp canning salt per 5 lb cabbage).
+      Uses the cabbage weight, not water weight. Midpoint 2.375% used.
+    - Brined vegetables: 5% of WATER weight.
+    Salt type: canning or pickling salt.
     """
-    strength_map = {"low": BRINE_LOW, "medium": BRINE_MEDIUM, "high": BRINE_HIGH}
-    if brine_strength not in strength_map:
-        raise ValueError(f"Unknown brine strength '{brine_strength}'. Must be one of: {', '.join(strength_map)}.")
-    pct = strength_map[brine_strength]
+    if brine_strength not in ("sauerkraut", "brined_vegetables"):
+        raise ValueError(f"Unknown brine strength '{brine_strength}'. Must be 'sauerkraut' or 'brined_vegetables'.")
 
     if not (vegetable or "").strip():
         raise ValueError("Vegetable name is required.")
@@ -811,16 +870,19 @@ def brine_calculator(
     if vegetable_weight_g > MAX_VEGETABLE_WEIGHT_G:
         raise ValueError(f"Vegetable weight is too large ({vegetable_weight_g!s} g). Maximum is {MAX_VEGETABLE_WEIGHT_G} g.")
 
-    include_vegetable_weight = bool(include_vegetable_weight)
-    if include_vegetable_weight and vegetable_weight_g <= 0:
-        raise ValueError("Vegetable weight is required when the vegetable+water method is chosen.")
-
-    if include_vegetable_weight:
-        base_weight_g = water_weight_g + vegetable_weight_g
-        method_name = "vegetable_plus_water"
-    else:
+    if brine_strength == "sauerkraut":
+        if vegetable_weight_g <= 0:
+            raise ValueError("Cabbage weight (vegetable_weight_g) is required for sauerkraut method.")
+        # Use midpoint of 2.25-2.5%
+        pct = (BRINE_SAUERKRAUT_MIN + BRINE_SAUERKRAUT_MAX) / 2.0
+        base_weight_g = vegetable_weight_g
+        method_name = "cabbage_weight"
+        source = "NCHFP: 3 tablespoons canning salt per 5 lb cabbage (2.25-2.5% of cabbage weight)"
+    else:  # brined_vegetables
+        pct = BRINE_BRINED_VEGETABLES
         base_weight_g = water_weight_g
-        method_name = "water_only"
+        method_name = "water_weight"
+        source = "NCHFP: 5% salt by water weight for brined vegetables"
 
     salt_g = base_weight_g * pct / 100.0
     salt_oz = salt_g / 28.3495
@@ -828,15 +890,14 @@ def brine_calculator(
 
     return BrineResult(
         vegetable=vegetable.strip(),
-        vegetable_weight_lbs=vegetable_weight_g / 453.592 if vegetable_weight_g else 0.0,
+        vegetable_weight_g=round(vegetable_weight_g, 1) if vegetable_weight_g > 0 else None,
+        water_weight_g=round(water_weight_g, 1),
         brine_strength=brine_strength,
+        salt_g=round(salt_g, 1),
         salt_oz=round(salt_oz, 2),
         water_cups=round(water_cups, 2),
-        salt_water_ratio=f"{pct}% ({method_name})",
-        salt_g=round(salt_g, 1),
         method=method_name,
-        water_weight_g=round(water_weight_g, 1),
-        vegetable_weight_g=round(vegetable_weight_g, 1),
+        source=source,
     )
 
 # --------------------------------------------------------------------------- dehydration guide
@@ -845,17 +906,33 @@ def dehydration_guide(food_type: str) -> DehydrationResult:
     """Get dehydration temperature and conditioning guide for a food type.
 
     Refuses unknown food types (no guessing).
+    Meat and poultry require a pre-heat step to 160°F internal (poultry 165°F) per USDA FSIS.
     """
     if food_type not in DEHYDRATION_TEMPS:
         raise ValueError(f"Unknown food type '{food_type}'. Must be one of: {', '.join(sorted(DEHYDRATION_TEMPS))}.")
     temp_min, temp_max = DEHYDRATION_TEMPS[food_type]
     time_hours = DEHYDRATION_TIMES[food_type]
+    source = DEHYDRATION_SOURCES.get(food_type, "NCHFP")
+
+    # Pre-heat step for meat and poultry
+    preheat_step = None
+    if food_type == "meat":
+        preheat_step = "CRITICAL SAFETY STEP: Heat meat to 160°F internal temperature BEFORE dehydrating (USDA FSIS 'Jerky and Food Safety'). Then dry at 130-140°F."
+    elif food_type == "poultry":
+        preheat_step = "CRITICAL SAFETY STEP: Heat poultry to 165°F internal temperature BEFORE dehydrating (USDA FSIS 'Jerky and Food Safety'). Then dry at 130-140°F."
+
+    condition = f"Dry at {temp_min}-{temp_max}°F until brittle or leathery"
+    if preheat_step:
+        condition = f"{preheat_step} {condition}"
+
     return DehydrationResult(
         food_type=food_type,
         temp_min_f=temp_min,
         temp_max_f=temp_max,
         time_hours=time_hours,
-        condition=f"Dry at {temp_min}-{temp_max}°F until brittle or leathery",
+        condition=condition,
+        preheat_step=preheat_step,
+        source=source,
     )
 
 # --------------------------------------------------------------------------- root-cellar curing guide
@@ -864,6 +941,7 @@ def root_cellar_guide(crop: str) -> RootCellarResult:
     """Get root-cellar curing conditions for a crop.
 
     Refuses unknown crops (no guessing).
+    Only returns values with named NCHFP sources.
     """
     if crop not in ROOT_CELLAR_CONDITIONS:
         raise ValueError(f"Unknown crop '{crop}'. Must be one of: {', '.join(sorted(ROOT_CELLAR_CONDITIONS))}.")
@@ -871,6 +949,7 @@ def root_cellar_guide(crop: str) -> RootCellarResult:
     temp_f = conditions["temp_f"]
     humidity_pct = conditions["humidity_pct"]
     days = conditions["days"]
+    source = conditions.get("source", "")
     assert isinstance(temp_f, tuple) and len(temp_f) == 2
     assert isinstance(humidity_pct, tuple) and len(humidity_pct) == 2
     assert isinstance(days, int)
@@ -881,6 +960,7 @@ def root_cellar_guide(crop: str) -> RootCellarResult:
         humidity_min_pct=humidity_pct[0],
         humidity_max_pct=humidity_pct[1],
         storage_days=days,
+        source=source,
     )
 
 # --------------------------------------------------------------------------- canning checklist

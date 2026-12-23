@@ -373,29 +373,69 @@ class TestOxymelRatio:
 
 
 class TestGlyceriteRatio:
-    def test_basic_ratio(self):
-        result = glycerite_ratio("chamomile", 2.0)
-        assert result.glycerin_fl_oz == 2.0
-        assert result.water_fl_oz == 8.0
+    def test_dried_herb_ratio(self):
+        # Dried: 1 oz herb to 5 fl oz liquid (75% glycerin, 25% water)
+        result = glycerite_ratio("chamomile", "dried", 2.0)
+        assert result.herb_form == "dried"
+        assert result.herb_weight_oz == 2.0
+        assert result.glycerin_fl_oz == 7.5  # 2 * 5 * 0.75
+        assert result.water_fl_oz == 2.5   # 2 * 5 * 0.25
+        assert result.glycerin_pct == 75.0
 
-    def test_different_weight(self):
-        result = glycerite_ratio("chamomile", 4.0)
-        assert result.glycerin_fl_oz == 4.0
-        assert result.water_fl_oz == 16.0
+    def test_fresh_herb_ratio(self):
+        # Fresh: 1 oz herb to 2 fl oz liquid (100% glycerin)
+        result = glycerite_ratio("chamomile", "fresh", 2.0)
+        assert result.herb_form == "fresh"
+        assert result.herb_weight_oz == 2.0
+        assert result.glycerin_fl_oz == 4.0  # 2 * 2 * 1.0
+        assert result.water_fl_oz == 0.0
+        assert result.glycerin_pct == 100.0
 
     def test_zero_weight_refused(self):
-        with pytest.raises(ValueError):
-            glycerite_ratio("herb", 0.0)
+        with pytest.raises(ValueError, match="greater than zero"):
+            glycerite_ratio("herb", "dried", 0.0)
+
+    def test_negative_weight_refused(self):
+        with pytest.raises(ValueError, match="greater than zero"):
+            glycerite_ratio("herb", "dried", -1.0)
+
+    def test_invalid_form_refused(self):
+        with pytest.raises(ValueError, match="must be 'dried' or 'fresh'"):
+            glycerite_ratio("herb", "invalid", 2.0)
+
+    def test_min_glycerin_pct_enforced(self):
+        # This tests that we never return a mix under 60% glycerin
+        # Both dried (75%) and fresh (100%) are above 60%
+        result_dried = glycerite_ratio("herb", "dried", 1.0)
+        result_fresh = glycerite_ratio("herb", "fresh", 1.0)
+        assert result_dried.glycerin_pct >= 60.0
+        assert result_fresh.glycerin_pct >= 60.0
 
 
 class TestInfusedOilRatio:
-    def test_basic_ratio(self):
-        result = infused_oil_ratio("rosemary", 2.0)
-        assert result.oil_fl_oz == 2.0
+    def test_dried_herb_ratio(self):
+        # Dried: 1 oz herb to 5 fl oz oil (for skin use such as salves)
+        result = infused_oil_ratio("rosemary", "dried", 2.0)
+        assert result.herb_form == "dried"
+        assert result.herb_weight_oz == 2.0
+        assert result.oil_fl_oz == 10.0  # 2 * 5
+        assert result.note == "For skin use such as salves"
+
+    def test_fresh_herb_ratio(self):
+        # Fresh: 1 oz herb to 1 fl oz oil (kept for API compatibility)
+        result = infused_oil_ratio("rosemary", "fresh", 2.0)
+        assert result.herb_form == "fresh"
+        assert result.herb_weight_oz == 2.0
+        assert result.oil_fl_oz == 2.0  # 2 * 1
+        assert result.note == "For skin use such as salves"
 
     def test_zero_weight_refused(self):
-        with pytest.raises(ValueError):
-            infused_oil_ratio("herb", 0.0)
+        with pytest.raises(ValueError, match="greater than zero"):
+            infused_oil_ratio("herb", "dried", 0.0)
+
+    def test_invalid_form_refused(self):
+        with pytest.raises(ValueError, match="must be 'dried' or 'fresh'"):
+            infused_oil_ratio("herb", "invalid", 2.0)
 
 
 class TestSalveRatio:
@@ -447,28 +487,26 @@ class TestMacerationCountdown:
 
 
 class TestBrineCalculator:
-    def test_medium_brine_1000g_water(self):
-        """Brief test: 1000 g water at 2.5% = 25 g salt."""
-        result = brine_calculator("cucumber", 1000.0, "medium")
-        assert result.salt_g == 25.0
-        assert abs(result.salt_oz - 0.88) < 0.02
-        assert result.method == "water_only"
-        assert result.brine_strength == "medium"
+    def test_sauerkraut_cabbage_weight(self):
+        """Sauerkraut: 2.25-2.5% of CABBAGE weight (NCHFP: 3 tbsp canning salt per 5 lb).
+        Using midpoint 2.375%: 5 lb = 2268g cabbage -> 2268 * 2.375% = 53.86g salt"""
+        result = brine_calculator("cabbage", 1000.0, "sauerkraut", vegetable_weight_g=2268.0)
+        assert result.brine_strength == "sauerkraut"
+        assert result.method == "cabbage_weight"
+        assert result.vegetable_weight_g == 2268.0
+        # Midpoint of 2.25% and 2.5% = 2.375%
+        expected_salt = 2268.0 * 2.375 / 100.0
+        assert result.salt_g == pytest.approx(expected_salt, rel=0.01)
+        assert "cabbage weight" in result.source.lower() or "NCHFP" in result.source
 
-    def test_low_brine_1000g_water(self):
-        result = brine_calculator("cucumber", 1000.0, "low")
-        assert result.salt_g == 15.0
-
-    def test_high_brine_1000g_water(self):
-        result = brine_calculator("cucumber", 1000.0, "high")
-        assert result.salt_g == 50.0
-
-    def test_include_vegetable_weight(self):
-        # 1000g water + 500g vegetable = 1500g base at 2.5% = 37.5g salt
-        result = brine_calculator("cucumber", 1000.0, "medium", include_vegetable_weight=True, vegetable_weight_g=500.0)
-        assert result.salt_g == 37.5
-        assert result.method == "vegetable_plus_water"
-        assert result.vegetable_weight_lbs == pytest.approx(500.0 / 453.592, rel=0.01)
+    def test_brined_vegetables_water_weight(self):
+        """Brined vegetables: 5% of WATER weight"""
+        result = brine_calculator("cucumber", 1000.0, "brined_vegetables")
+        assert result.brine_strength == "brined_vegetables"
+        assert result.method == "water_weight"
+        assert result.vegetable_weight_g is None
+        assert result.salt_g == 50.0  # 1000 * 5%
+        assert "water weight" in result.source.lower()
 
     def test_unknown_strength_refused(self):
         with pytest.raises(ValueError, match="Unknown brine strength"):
@@ -476,22 +514,19 @@ class TestBrineCalculator:
 
     def test_zero_water_refused(self):
         with pytest.raises(ValueError, match="positive"):
-            brine_calculator("cucumber", 0.0, "medium")
+            brine_calculator("cucumber", 0.0, "brined_vegetables")
 
-    def test_vegetable_weight_required_when_included(self):
-        with pytest.raises(ValueError, match="Vegetable weight"):
-            brine_calculator("cucumber", 1000.0, "medium", include_vegetable_weight=True, vegetable_weight_g=0.0)
+    def test_sauerkraut_requires_cabbage_weight(self):
+        with pytest.raises(ValueError, match="Cabbage weight"):
+            brine_calculator("cabbage", 1000.0, "sauerkraut", vegetable_weight_g=0.0)
 
     def test_water_cups_calculation(self):
-        result = brine_calculator("cucumber", 1000.0, "medium")
+        result = brine_calculator("cucumber", 1000.0, "brined_vegetables")
         assert result.water_cups == pytest.approx(1000.0 / 236.588, rel=0.01)
 
-    def test_salt_water_ratio_string(self):
-        result = brine_calculator("cucumber", 1000.0, "medium")
-        assert result.salt_water_ratio == "2.5% (water_only)"
-
-        result2 = brine_calculator("cucumber", 1000.0, "medium", include_vegetable_weight=True, vegetable_weight_g=500.0)
-        assert result2.salt_water_ratio == "2.5% (vegetable_plus_water)"
+    def test_salt_calculation_brined_vegetables(self):
+        result = brine_calculator("cucumber", 2000.0, "brined_vegetables")
+        assert result.salt_g == 100.0  # 2000 * 5%
 
 
 class TestDehydrationGuide:

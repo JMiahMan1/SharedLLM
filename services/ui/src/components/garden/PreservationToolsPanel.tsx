@@ -721,6 +721,7 @@ function OxymelRatio() {
 
 function GlyceriteRatio() {
   const [herb, setHerb] = useState('chamomile');
+  const [form, setForm] = useState<'dried' | 'fresh'>('dried');
   const [weight, setWeight] = useState(2);
   const [result, setResult] = useState<GlyceriteRatioResult | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -739,19 +740,29 @@ function GlyceriteRatio() {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    mutate.mutate({ herb, herb_weight_oz: weight });
+    mutate.mutate({ herb, herb_form: form, herb_weight_oz: weight });
   };
 
   return (
     <section className={cardClass} aria-labelledby="glycerite-heading">
       <h3 id="glycerite-heading" className="text-sm font-semibold text-slate-200 inline-flex items-center gap-2 mb-4">
-        <Leaf size={16} /> Glycerite Ratio (herb : glycerin : water = 1:1:4)
+        <Leaf size={16} /> Glycerite Ratio
       </h3>
+      <p className="text-xs text-slate-400 mb-4">
+        Dried: 1 oz herb to 5 fl oz liquid (75% glycerin / 25% water). Fresh: 1 oz herb to 2 fl oz liquid (100% glycerin). Never under 60% glycerin.
+      </p>
       <form onSubmit={handleSubmit} className="space-y-3">
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <label className={labelClass} htmlFor="glycerite-herb">
             Herb
             <input id="glycerite-herb" className={inputClass} value={herb} onChange={(e) => setHerb(e.target.value)} placeholder="Chamomile" required />
+          </label>
+          <label className={labelClass} htmlFor="glycerite-form">
+            Form
+            <select id="glycerite-form" className={selectClass} value={form} onChange={(e) => setForm(e.target.value as 'dried' | 'fresh')}>
+              <option value="dried">Dried</option>
+              <option value="fresh">Fresh</option>
+            </select>
           </label>
           <label className={labelClass} htmlFor="glycerite-weight">
             Herb weight (oz)
@@ -769,11 +780,15 @@ function GlyceriteRatio() {
       )}
       {result && (
         <div className="mt-4 rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3">
+          <div className="flex flex-wrap items-center gap-2 mb-2">
+            <span className="font-semibold text-white">{result.herb} ({result.herb_form})</span>
+            <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300">{result.glycerin_pct.toFixed(0)}% glycerin</span>
+          </div>
           <div className="text-lg font-bold text-white">
             Glycerin: <span className="text-emerald-300">{result.glycerin_fl_oz} fl oz</span> | Water: <span className="text-emerald-300">{result.water_fl_oz} fl oz</span>
           </div>
           <div className="mt-2 flex flex-wrap gap-2">
-            <button type="button" onClick={() => copyToClipboard(`${result.herb}: ${result.herb_weight_oz} oz herb : ${result.glycerin_fl_oz} fl oz glycerin : ${result.water_fl_oz} fl oz water (1:1:4)`)} className="text-xs px-2 py-1 bg-white/5 border border-white/10 rounded hover:bg-white/10">
+            <button type="button" onClick={() => copyToClipboard(`${result.herb} (${result.herb_form}): ${result.herb_weight_oz} oz herb : ${result.glycerin_fl_oz} fl oz glycerin : ${result.water_fl_oz} fl oz water (${result.glycerin_pct.toFixed(0)}% glycerin)`)} className="text-xs px-2 py-1 bg-white/5 border border-white/10 rounded hover:bg-white/10">
               <Copy size={12} className="inline" /> Copy
             </button>
           </div>
@@ -785,6 +800,7 @@ function GlyceriteRatio() {
 
 function InfusedOilRatio() {
   const [herb, setHerb] = useState('rosemary');
+  const [form, setForm] = useState<'dried' | 'fresh'>('dried');
   const [weight, setWeight] = useState(2);
   const [result, setResult] = useState<InfusedOilRatioResult | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -803,19 +819,29 @@ function InfusedOilRatio() {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    mutate.mutate({ herb, herb_weight_oz: weight });
+    mutate.mutate({ herb, herb_form: form, herb_weight_oz: weight });
   };
 
   return (
     <section className={cardClass} aria-labelledby="infused-oil-heading">
       <h3 id="infused-oil-heading" className="text-sm font-semibold text-slate-200 inline-flex items-center gap-2 mb-4">
-        <Sun size={16} /> Infused Oil Ratio (herb : oil = 1:1)
+        <Sun size={16} /> Infused Oil Ratio
       </h3>
+      <p className="text-xs text-slate-400 mb-4">
+        Dried herb: 1 oz herb to 5 fl oz oil. For skin use such as salves.
+      </p>
       <form onSubmit={handleSubmit} className="space-y-3">
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <label className={labelClass} htmlFor="infused-herb">
             Herb
             <input id="infused-herb" className={inputClass} value={herb} onChange={(e) => setHerb(e.target.value)} placeholder="Rosemary" required />
+          </label>
+          <label className={labelClass} htmlFor="infused-form">
+            Form
+            <select id="infused-form" className={selectClass} value={form} onChange={(e) => setForm(e.target.value as 'dried' | 'fresh')}>
+              <option value="dried">Dried</option>
+              <option value="fresh">Fresh</option>
+            </select>
           </label>
           <label className={labelClass} htmlFor="infused-weight">
             Herb weight (oz)
@@ -833,11 +859,15 @@ function InfusedOilRatio() {
       )}
       {result && (
         <div className="mt-4 rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3">
+          <div className="flex flex-wrap items-center gap-2 mb-2">
+            <span className="font-semibold text-white">{result.herb} ({result.herb_form})</span>
+            <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300">{result.note}</span>
+          </div>
           <div className="text-lg font-bold text-white">
             Oil: <span className="text-emerald-300">{result.oil_fl_oz} fl oz</span>
           </div>
           <div className="mt-2 flex flex-wrap gap-2">
-            <button type="button" onClick={() => copyToClipboard(`${result.herb}: ${result.herb_weight_oz} oz herb + ${result.oil_fl_oz} fl oz oil (1:1)`)} className="text-xs px-2 py-1 bg-white/5 border border-white/10 rounded hover:bg-white/10">
+            <button type="button" onClick={() => copyToClipboard(`${result.herb} (${result.herb_form}): ${result.herb_weight_oz} oz herb + ${result.oil_fl_oz} fl oz oil (${result.note})`)} className="text-xs px-2 py-1 bg-white/5 border border-white/10 rounded hover:bg-white/10">
               <Copy size={12} className="inline" /> Copy
             </button>
           </div>
@@ -983,11 +1013,10 @@ function MacerationCountdown() {
 /* ------------------------------ Brine Calculator ------------------------------ */
 
 function BrineCalculator() {
-  const [vegetable, setVegetable] = useState('cucumber');
+  const [vegetable, setVegetable] = useState('cabbage');
   const [waterWeight, setWaterWeight] = useState(1000);
-  const [vegWeight, setVegWeight] = useState(0);
-  const [includeVeg, setIncludeVeg] = useState(false);
-  const [strength, setStrength] = useState<'low' | 'medium' | 'high'>('medium');
+  const [vegWeight, setVegWeight] = useState(2270); // 5 lb cabbage for sauerkraut
+  const [strength, setStrength] = useState<'sauerkraut' | 'brined_vegetables'>('sauerkraut');
   const [result, setResult] = useState<BrineCalculatorResult | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -1009,8 +1038,7 @@ function BrineCalculator() {
       vegetable,
       water_weight_g: waterWeight,
       brine_strength: strength,
-      include_vegetable_weight: includeVeg,
-      vegetable_weight_g: includeVeg ? vegWeight : 0,
+      vegetable_weight_g: strength === 'sauerkraut' ? vegWeight : 0,
     });
   };
 
@@ -1020,34 +1048,29 @@ function BrineCalculator() {
         <Waves size={16} /> Lacto-Fermentation Brine Calculator
       </h3>
       <p className="text-xs text-slate-400 mb-4">
-        Salt weight = % of water weight (or water + vegetables). Test: 1000 g water at 2.5% = 25 g salt.
+        Sauerkraut: 2.25–2.5% of CABBAGE weight (NCHFP: 3 tbsp canning salt per 5 lb). Brined vegetables: 5% of WATER weight. Use canning or pickling salt.
       </p>
       <form onSubmit={handleSubmit} className="space-y-3">
-        <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <label className={labelClass} htmlFor="brine-veg">
             Vegetable
-            <input id="brine-veg" className={inputClass} value={vegetable} onChange={(e) => setVegetable(e.target.value)} placeholder="Cucumber" required />
+            <input id="brine-veg" className={inputClass} value={vegetable} onChange={(e) => setVegetable(e.target.value)} placeholder="Cabbage" required />
           </label>
           <label className={labelClass} htmlFor="brine-water">
             Water weight (g)
             <input id="brine-water" type="number" min="0" step="1" className={inputClass} value={waterWeight} onChange={(e) => setWaterWeight(Number(e.target.value))} required />
           </label>
           <label className={labelClass} htmlFor="brine-strength">
-            Strength
-            <select id="brine-strength" className={selectClass} value={strength} onChange={(e) => setStrength(e.target.value as 'low' | 'medium' | 'high')}>
-              <option value="low">Low (1.5%)</option>
-              <option value="medium">Medium (2.5%)</option>
-              <option value="high">High (5%)</option>
+            Method
+            <select id="brine-strength" className={selectClass} value={strength} onChange={(e) => setStrength(e.target.value as 'sauerkraut' | 'brined_vegetables')}>
+              <option value="sauerkraut">Sauerkraut (cabbage weight)</option>
+              <option value="brined_vegetables">Brined vegetables (water weight)</option>
             </select>
           </label>
         </div>
-        <label className={labelClass}>
-          <input type="checkbox" className="rounded bg-slate-800 border-slate-600 text-purple-600 focus:ring-purple-500" checked={includeVeg} onChange={(e) => setIncludeVeg(e.target.checked)} />
-          Include vegetable weight in salt base
-        </label>
-        {includeVeg && (
+        {strength === 'sauerkraut' && (
           <label className={labelClass} htmlFor="brine-veg-weight">
-            Vegetable weight (g)
+            Cabbage weight (g)
             <input id="brine-veg-weight" type="number" min="0" step="1" className={inputClass} value={vegWeight} onChange={(e) => setVegWeight(Number(e.target.value))} required />
           </label>
         )}
@@ -1065,16 +1088,18 @@ function BrineCalculator() {
           <div className="flex flex-wrap items-center gap-2 mb-2">
             <span className="font-semibold text-white">{result.vegetable}</span>
             <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300">{result.brine_strength}</span>
-            <span className="text-[10px] px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300">{result.salt_water_ratio}</span>
-            <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300">{result.method === 'vegetable_plus_water' ? 'Vegetables + water' : 'Water only'}</span>
+            <span className="text-[10px] px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300">{result.method === 'cabbage_weight' ? 'Cabbage weight' : 'Water weight'}</span>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-sm">
             <div><span className="text-slate-400">Salt:</span> <span className="text-white ml-1">{result.salt_g.toFixed(1)} g ({result.salt_oz.toFixed(2)} oz)</span></div>
-            <div><span className="text-slate-400">Water:</span> <span className="text-white ml-1">{result.water_weight_g.toFixed(0)} g ({result.water_cups.toFixed(2)} cups)</span></div>
-            {result.vegetable_weight_g > 0 && <div><span className="text-slate-400">Vegetables:</span> <span className="text-white ml-1">{result.vegetable_weight_g.toFixed(0)} g</span></div>}
+            <div><span className="text-slate-400">Water:</span> <span className="text-white ml-1">{result.water_weight_g.toFixed(0)} g</span></div>
+            {result.vegetable_weight_g != null && <div><span className="text-slate-400">Cabbage:</span> <span className="text-white ml-1">{result.vegetable_weight_g.toFixed(0)} g</span></div>}
+          </div>
+          <div className="text-xs text-slate-400 mt-1">
+            Source: {result.source}
           </div>
           <div className="mt-2 flex flex-wrap gap-2">
-            <button type="button" onClick={() => copyToClipboard(`${result.vegetable} brine: ${result.salt_g.toFixed(1)} g salt (${result.salt_oz.toFixed(2)} oz) in ${result.water_cups.toFixed(2)} cups water [${result.salt_water_ratio}]`)} className="text-xs px-2 py-1 bg-white/5 border border-white/10 rounded hover:bg-white/10">
+            <button type="button" onClick={() => copyToClipboard(`${result.vegetable} brine (${result.brine_strength}): ${result.salt_g.toFixed(1)} g salt (${result.salt_oz.toFixed(2)} oz) in ${result.water_weight_g.toFixed(0)} g water [${result.method}] — {result.source}`)} className="text-xs px-2 py-1 bg-white/5 border border-white/10 rounded hover:bg-white/10">
               <Copy size={12} className="inline" /> Copy
             </button>
           </div>
@@ -1091,7 +1116,7 @@ function DehydrationGuide() {
   const [result, setResult] = useState<DehydrationGuideResult | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const foodTypes = ['herbs', 'fruits', 'vegetables', 'meats'];
+  const foodTypes = ['herbs', 'fruits', 'vegetables', 'meat', 'poultry'];
 
   const mutate = useMutation({
     mutationFn: (body: DehydrationGuideIn) => api.gardenDehydrationGuide(body),
@@ -1115,6 +1140,9 @@ function DehydrationGuide() {
       <h3 id="dehydration-heading" className="text-sm font-semibold text-slate-200 inline-flex items-center gap-2 mb-4">
         <Flame size={16} /> Dehydration Temperature & Conditioning Guide
       </h3>
+      <p className="text-xs text-slate-400 mb-4">
+        Meat & poultry require pre-heat step: 160°F internal (poultry 165°F) per USDA FSIS 'Jerky and Food Safety' BEFORE dehydrating at 130–140°F.
+      </p>
       <form onSubmit={handleSubmit} className="space-y-3">
         <label className={labelClass} htmlFor="dehydration-type">
           Food type
@@ -1142,8 +1170,16 @@ function DehydrationGuide() {
           <div className="text-sm text-slate-300 mt-1">
             Time: ~{result.time_hours} hours | {result.condition}
           </div>
+          {result.preheat_step && (
+            <div className="mt-2 p-2 rounded-lg border border-amber-500/40 bg-amber-500/10 text-amber-200 text-xs">
+              <strong>{result.preheat_step}</strong>
+            </div>
+          )}
+          <div className="text-xs text-slate-400 mt-1">
+            Source: {result.source}
+          </div>
           <div className="mt-2 flex flex-wrap gap-2">
-            <button type="button" onClick={() => copyToClipboard(`${result.food_type}: ${result.temp_min_f}-${result.temp_max_f}°F, ~${result.time_hours}h, ${result.condition}`)} className="text-xs px-2 py-1 bg-white/5 border border-white/10 rounded hover:bg-white/10">
+            <button type="button" onClick={() => copyToClipboard(`${result.food_type}: ${result.temp_min_f}-${result.temp_max_f}°F, ~${result.time_hours}h, ${result.condition}${result.preheat_step ? ` | ${result.preheat_step}` : ''} | ${result.source}`)} className="text-xs px-2 py-1 bg-white/5 border border-white/10 rounded hover:bg-white/10">
               <Copy size={12} className="inline" /> Copy
             </button>
           </div>
@@ -1184,6 +1220,9 @@ function RootCellarGuide() {
       <h3 id="root-cellar-heading" className="text-sm font-semibold text-slate-200 inline-flex items-center gap-2 mb-4">
         <Snowflake size={16} /> Root Cellar / Curing Conditions
       </h3>
+      <p className="text-xs text-slate-400 mb-4">
+        Only values with named NCHFP sources are shown.
+      </p>
       <form onSubmit={handleSubmit} className="space-y-3">
         <label className={labelClass} htmlFor="root-cellar-crop">
           Crop
@@ -1210,8 +1249,11 @@ function RootCellarGuide() {
             <div><span className="text-slate-400">Humidity:</span> <span className="text-white ml-1">{result.humidity_min_pct}–{result.humidity_max_pct}%</span></div>
             <div><span className="text-slate-400">Storage:</span> <span className="text-white ml-1">{result.storage_days} days</span></div>
           </div>
+          <div className="text-xs text-slate-400 mt-1">
+            Source: {result.source}
+          </div>
           <div className="mt-2 flex flex-wrap gap-2">
-            <button type="button" onClick={() => copyToClipboard(`${result.crop}: ${result.temp_min_f}-${result.temp_max_f}°F, ${result.humidity_min_pct}-${result.humidity_max_pct}% humidity, up to ${result.storage_days} days`)} className="text-xs px-2 py-1 bg-white/5 border border-white/10 rounded hover:bg-white/10">
+            <button type="button" onClick={() => copyToClipboard(`${result.crop}: ${result.temp_min_f}-${result.temp_max_f}°F, ${result.humidity_min_pct}-${result.humidity_max_pct}% humidity, up to ${result.storage_days} days | ${result.source}`)} className="text-xs px-2 py-1 bg-white/5 border border-white/10 rounded hover:bg-white/10">
               <Copy size={12} className="inline" /> Copy
             </button>
           </div>
