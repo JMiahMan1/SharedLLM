@@ -93,7 +93,7 @@ test.describe('Weekly dinners panel on every form factor', () => {
     await finish(run, findings);
   });
 
-  test('day choice keyboard navigation (arrows, Home, End, Escape)', async ({ page }, info) => {
+  test('day choice keyboard navigation (arrows, Home, End, Escape)', async ({ page }) => {
     const run = await openRecipes(page);
     const findings: string[] = [];
 
