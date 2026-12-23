@@ -126,10 +126,14 @@ Depends on: MDM build channels. Owner: agent.
 ### Wake-word model: training, evaluation, serving (gateway + training box)
 
 Capture shipped (`services/gateway/wake_voice.py`: clips, opt-in turns,
-export). Steps 2–5 of `docs/WAKE_WORD.md` remain: household negatives,
-microWakeWord training on the quiet-window GPU, honest evaluation (held-out
-real clips), and serving the `.tflite` to satellites + phone. Depends on:
-captured positives/negatives. Owner: gateway + training box.
+export). The training pipeline now ships in `services/wake_word/` (dataset
+preparation, synthetic/augmentation, deterministic splits, microWakeWord
+training orchestration with checkpoint/resume + GPU caps, evaluation gating,
+HomeHub export + opt-in publish; hermetic tests in `services/wake_word/tests/`).
+Still pending: a real training run on the quiet-window GPU (RTX 4060, 01:00–06:00
+quiet window), honest evaluation on held-out real child clips, and serving the
+`.tflite` to satellites + phone. Depends on: captured positives/negatives.
+Owner: gateway + training box. See `docs/WAKE_WORD_TRAINING.md`.
 
 ### Video chat UI overhaul, camera switching, and call reliability (ui + gateway + coturn + Android)
 
@@ -267,7 +271,12 @@ existing Nextcloud private calendars need migration.
 ### Faith & Biblical worldview (bible + execution + gateway)
 
 - Bible workspace export (study sessions out of Jarvis). Owner: bible.
-- Jarvis-authored quiz questions (today's banks are curated). Owner: bible.
+- Jarvis-authored quiz questions: **Shipped (2026-12-22):** added
+  `services/bible/quiz_authoring.py`, `AuthoredQuestion` model, `"authored"`
+  game mode in `services/bible/games.py`, and admin endpoints
+  `GET /api/bible/admin/quiz/bank` + `POST /api/bible/admin/quiz/author` that
+  draft questions via Jarvis and mechanically verify every reference, answer,
+  and distractor against the installed Bible corpus before banking.
 - Extra game modes: guess_the_verse, word_find, true_false; plus Talk
   leaderboard cards for game nights. Owner: bible + execution.
 - Scripture-memory quiz nights: schedule via game nights, server-scored from
@@ -325,10 +334,14 @@ existing Nextcloud private calendars need migration.
   shared subscriptions, cache policy/quality/storage/quota, legal/terms
   posture, kids/Guardian policy, notifications, and phone offline downloads.
   Owner: new `video` service + gateway + execution + ui.
-- `@Jarvis steps` chat command (health steps in chat; `docs/ACHIEVEMENTS.md`
-  open item). Depends on: nothing. Owner: execution + health.
-- veg-servings challenge kind (`services/health/challenges.py` KINDS). Owner:
-  health.
+- `@Jarvis steps` chat command: **Shipped (2026-12-22):** fast-path
+  `@Jarvis steps` / `@Jarvis steps @user` command in `services/execution/handlers/talk.py`
+  and `services/gateway/background_worker.py` answering from geo activity
+  summaries and goals (consent-gated for other users).
+- veg-servings challenge kind: **Shipped (2026-12-22):** added `veg_servings`
+  to `services/health/challenges.py` (`KINDS`/`STORE_KINDS`), `FoodEntry.category`
+  + `FoodSeed.search` category export, and USDA/WWEIA vegetable-category counting
+  in `_challenge_member_days`.
 - Household meeting mode: agenda card in family hub (game-night scheduler
   pattern reused), notes to the shared notes service, decisions posted as
   cards. Owner: gateway + ui.
@@ -345,15 +358,22 @@ existing Nextcloud private calendars need migration.
 
 ### Marriage & Beloved (gateway + ui)
 
-- Standalone encrypted Beloved Chat inside `/beloved` (moving the couple's
-  E2EE chat completely out of Family Chat while keeping backend stores
-  strictly separate; in progress in `SharedLLM-beloved-chat-in-app`). Owner:
-  ui + gateway.
-- Voice-accessible private briefings (Beloved content via the voice path,
-  couple-only). Depends on: voice signatures (shipped). Owner: gateway.
-- Couple prayer/devotion plans: the daily-study plumbing exists
-  (`beloved_studies.py`); add a shared plan (reading cadence, prayer pairs,
-  anniversary milestones). Owner: gateway.
+- Standalone encrypted Beloved Chat inside `/beloved`: **Shipped (2026-12-22):**
+  moved the couple's E2EE chat completely into `/beloved` with separate backend
+  storage, redirecting legacy `/family?private=1` and `/family?beloved=...`
+  links directly to `/beloved`.
+- Voice-accessible private briefings: **Shipped (2026-12-22):** "our
+  briefing"/"the beloved briefing" on the voice fast path reads a daily
+  briefing aloud for one of the couple only (`services/gateway/beloved_briefing.py`):
+  today's devotion or the couple's own study, the next queued encouragement
+  for the listener and how many more are waiting (never a sealed record;
+  anyone not one of the couple gets the ordinary chat path, naming nothing;
+  `docs/BELOVED.md`, "Voice briefing").
+- Couple prayer/devotion plans: **Shipped (2026-12-22):** added shared reading
+  cadence plans (`GET/PUT /plan`), shared prayer pairs (`GET/POST /prayer-pairs`,
+  `POST /prayer-pairs/{id}/answer`), and anniversary milestones
+  (`GET/POST/PUT/DELETE /milestones`) with curated prompts/types in
+  `services/gateway/beloved.py`, `beloved_studies.py`, and `beloved_catalog.py`.
 - Date-night planning + reminders: **Shipped (2026-12-22):** added a
   pick-from-ideas planning form in Beloved Dates (`BelovedSections.tsx`) that
   saves directly to the Just us calendar with spouse push notification and

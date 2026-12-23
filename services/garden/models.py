@@ -6,7 +6,7 @@ columns or new tables without migration pain.
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
 
@@ -14,7 +14,7 @@ from sqlmodel import Field, SQLModel
 
 
 def utcnow() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 class GardenProfile(SQLModel, table=True):
@@ -119,6 +119,10 @@ class HarvestLog(SQLModel, table=True):
     unit: str = Field(max_length=32)  # oz | lb | bunch | leaf | pint | quart | piece
     disposition: str = Field(max_length=32)  # fresh | canned | frozen | dried | fermented | shared
     notes: str | None = Field(default=None, max_length=1000)
+    # Phase 9: family taste rating (1-5 stars) for flavor tracking
+    taste_rating: int | None = Field(default=None, ge=1, le=5)
+    # Phase 9: flavor notes for this harvest (free text)
+    flavor_notes: str | None = Field(default=None, max_length=500)
     created_at: str = Field(default_factory=utcnow)
 
 
@@ -433,6 +437,10 @@ class HarvestLogIn(SQLModel):
     unit: str = Field(default="count", max_length=32)  # oz | lb | bunch | pint | quart | piece | count
     disposition: str = Field(default="fresh", max_length=32)  # fresh | canned | frozen | dried | fermented | shared
     notes: str | None = Field(default=None, max_length=1000)
+    # Phase 9: family taste rating (1-5 stars) for flavor tracking
+    taste_rating: int | None = Field(default=None, ge=1, le=5)
+    # Phase 9: flavor notes for this harvest (free text)
+    flavor_notes: str | None = Field(default=None, max_length=500)
 
 
 class HarvestLogOut(SQLModel):
@@ -444,6 +452,8 @@ class HarvestLogOut(SQLModel):
     unit: str
     disposition: str
     notes: str | None
+    taste_rating: int | None = None
+    flavor_notes: str | None = None
     created_at: str
 
 
@@ -864,3 +874,401 @@ class ValveRun(SQLModel, table=True):
     started_at: str = Field(default_factory=utcnow)
     ends_at: str | None = Field(default=None)
     closed_at: str | None = Field(default=None)
+
+
+# ========================= Phase 9: Seed Packet Vault =========================
+
+
+class SeedPacket(SQLModel, table=True):
+    """Household seed vault: every packet owned, wishlisted, or home-saved.
+
+    Includes a species-based viability decay clock, paper-towel germination test
+    logging, and home-saved seed lineage tracking from parent harvests.
+    """
+
+    __tablename__ = "seed_packets"
+
+    id: str = Field(primary_key=True, default_factory=lambda: str(uuid4()))
+    cultivar_name: str = Field(max_length=120)
+    species_ref: str = Field(max_length=120, index=True)
+    retailer: str = Field(max_length=64, index=True)
+    product_url: str | None = Field(default=None, max_length=500)
+    lot_year: str | None = Field(default=None, max_length=20)
+    packet_count: int = Field(default=1, ge=1)
+    seeds_remaining: int = Field(default=1, ge=0)
+    price_cents: int | None = Field(default=None, ge=0)
+    organic: bool = Field(default=False)
+    heirloom: bool = Field(default=False)
+    open_pollinated: bool = Field(default=False)
+    parent_plant_id: str | None = Field(default=None, max_length=128, index=True)
+    generation: int = Field(default=0, ge=0)
+    isolation_notes: str | None = Field(default=None, max_length=1000)
+    viability_test_pct: float | None = Field(default=None, ge=0, le=100)
+    viability_tested_at: str | None = Field(default=None, max_length=32)
+    germ_days_min: int | None = Field(default=None, ge=0)
+    germ_days_max: int | None = Field(default=None, ge=0)
+    germ_temp_min_f: float | None = Field(default=None, ge=32)
+    germ_temp_max_f: float | None = Field(default=None, le=120)
+    sowing_depth_in: float | None = Field(default=None, ge=0)
+    seed_spacing_in: float | None = Field(default=None, ge=0)
+    days_to_maturity: int | None = Field(default=None, ge=0)
+    sun_requirement: str | None = Field(default=None, max_length=32)
+    usda_zone_min: int | None = Field(default=None)
+    usda_zone_max: int | None = Field(default=None)
+    care_tips: str | None = Field(default=None, max_length=2000)
+    harvest_tips: str | None = Field(default=None, max_length=2000)
+    flavor_profile_json: str | None = Field(default=None, max_length=2000)
+    culinary_uses_json: str | None = Field(default=None, max_length=2000)
+    nutrition_highlights_json: str | None = Field(default=None, max_length=2000)
+    retailer_notes: str | None = Field(default=None, max_length=1000)
+    photo_url: str | None = Field(default=None, max_length=500)
+    wishlisted: bool = Field(default=False)
+    watch_stock_price: bool = Field(default=False)
+    source: str = Field(default="manual", max_length=32)
+    reviewed_by: str | None = Field(default=None, max_length=128)
+    reviewed_at: str | None = Field(default=None, max_length=32)
+    created_at: str = Field(default_factory=utcnow)
+    updated_at: str = Field(default_factory=utcnow)
+
+
+class SeedPacketIn(SQLModel):
+    """Create/update request for a seed packet. All fields optional for PATCH."""
+
+    cultivar_name: str | None = None
+    species_ref: str | None = None
+    retailer: str | None = None
+    product_url: str | None = None
+    lot_year: str | None = None
+    packet_count: int | None = Field(default=None, ge=1)
+    seeds_remaining: int | None = Field(default=None, ge=0)
+    price_cents: int | None = Field(default=None, ge=0)
+    organic: bool | None = None
+    heirloom: bool | None = None
+    open_pollinated: bool | None = None
+    parent_plant_id: str | None = None
+    generation: int | None = Field(default=None, ge=0)
+    isolation_notes: str | None = None
+    viability_test_pct: float | None = Field(default=None, ge=0, le=100)
+    viability_tested_at: str | None = None
+    germ_days_min: int | None = Field(default=None, ge=0)
+    germ_days_max: int | None = Field(default=None, ge=0)
+    germ_temp_min_f: float | None = Field(default=None, ge=32)
+    germ_temp_max_f: float | None = Field(default=None, le=120)
+    sowing_depth_in: float | None = Field(default=None, ge=0)
+    seed_spacing_in: float | None = Field(default=None, ge=0)
+    days_to_maturity: int | None = Field(default=None, ge=0)
+    sun_requirement: str | None = None
+    usda_zone_min: int | None = None
+    usda_zone_max: int | None = None
+    care_tips: str | None = None
+    harvest_tips: str | None = None
+    flavor_profile_json: str | None = None
+    culinary_uses_json: str | None = None
+    nutrition_highlights_json: str | None = None
+    retailer_notes: str | None = None
+    photo_url: str | None = None
+    wishlisted: bool | None = None
+    watch_stock_price: bool | None = None
+    source: str | None = None
+
+
+class SeedPacketOut(SQLModel):
+    id: str
+    cultivar_name: str
+    species_ref: str
+    retailer: str
+    product_url: str | None
+    lot_year: str | None
+    packet_count: int
+    seeds_remaining: int
+    price_cents: int | None
+    organic: bool
+    heirloom: bool
+    open_pollinated: bool
+    parent_plant_id: str | None
+    generation: int
+    isolation_notes: str | None
+    viability_test_pct: float | None
+    viability_tested_at: str | None
+    germ_days_min: int | None
+    germ_days_max: int | None
+    germ_temp_min_f: float | None
+    germ_temp_max_f: float | None
+    sowing_depth_in: float | None
+    seed_spacing_in: float | None
+    days_to_maturity: int | None
+    sun_requirement: str | None
+    usda_zone_min: int | None
+    usda_zone_max: int | None
+    care_tips: str | None
+    harvest_tips: str | None
+    flavor_profile_json: str | None
+    culinary_uses_json: str | None
+    nutrition_highlights_json: str | None
+    retailer_notes: str | None
+    photo_url: str | None
+    wishlisted: bool
+    watch_stock_price: bool
+    source: str
+    reviewed_by: str | None
+    reviewed_at: str | None
+    created_at: str
+    updated_at: str
+    species: dict[str, Any] | None = None
+    viability_estimate_pct: float | None = None
+    viability_status: str | None = None
+
+
+# ========================= Phase 9: Seed Reviews =========================
+
+
+class SeedReview(SQLModel, table=True):
+    """A grower's review of a seed variety, kept separate from family taste ratings."""
+
+    __tablename__ = "seed_reviews"
+
+    id: str = Field(primary_key=True, default_factory=lambda: str(uuid4()))
+    species_key: str = Field(max_length=120, index=True)
+    grower: str = Field(max_length=128)
+    rating: int = Field(ge=1, le=5)
+    would_buy_again: bool = Field(default=False)
+    germination_quality: str | None = Field(default=None, max_length=32)
+    days_to_harvest: int | None = Field(default=None, ge=0)
+    seeds_sown: int | None = Field(default=None, ge=1)
+    plants_germinated: int | None = Field(default=None, ge=0)
+    germination_rate_pct: float | None = Field(default=None, ge=0.0, le=100.0)
+    flavor_notes: str | None = Field(default=None, max_length=2000)
+    climate_notes: str | None = Field(default=None, max_length=2000)
+    disease_notes: str | None = Field(default=None, max_length=2000)
+    yield_habit_notes: str | None = Field(default=None, max_length=2000)
+    zone: str | None = Field(default=None, max_length=10)
+    tags: str | None = Field(default=None, max_length=500)
+    created_at: str = Field(default_factory=utcnow)
+    updated_at: str = Field(default_factory=utcnow)
+
+
+class SeedReviewIn(SQLModel):
+    """Create/update request for a seed review."""
+
+    species_key: str | None = None
+    rating: int | None = Field(default=None, ge=1, le=5)
+    would_buy_again: bool | None = None
+    germination_quality: str | None = None
+    days_to_harvest: int | None = Field(default=None, ge=0)
+    seeds_sown: int | None = Field(default=None, ge=1)
+    plants_germinated: int | None = Field(default=None, ge=0)
+    flavor_notes: str | None = Field(default=None, max_length=2000)
+    climate_notes: str | None = Field(default=None, max_length=2000)
+    disease_notes: str | None = Field(default=None, max_length=2000)
+    yield_habit_notes: str | None = Field(default=None, max_length=2000)
+    zone: str | None = Field(default=None, max_length=10)
+    tags: str | None = Field(default=None, max_length=500)
+
+
+class SeedReviewOut(SQLModel):
+    """A seed review as the UI reads it."""
+
+    id: str
+    species_key: str
+    grower: str
+    rating: int
+    would_buy_again: bool
+    germination_quality: str | None
+    days_to_harvest: int | None
+    seeds_sown: int | None
+    plants_germinated: int | None
+    germination_rate_pct: float | None
+    flavor_notes: str | None
+    climate_notes: str | None
+    disease_notes: str | None
+    yield_habit_notes: str | None
+    zone: str | None
+    tags: str | None
+    created_at: str
+    updated_at: str
+
+
+# ========================= Phase 9: Seed Price Checks =========================
+
+
+class SeedPriceCheck(SQLModel, table=True):
+    """A price check for one seed variety at one retailer."""
+
+    __tablename__ = "seed_price_checks"
+
+    id: str = Field(primary_key=True, default_factory=lambda: str(uuid4()))
+    species_key: str = Field(max_length=120, index=True)
+    retailer: str = Field(max_length=120, index=True)
+    sku: str | None = Field(default=None, max_length=200)
+    url: str | None = Field(default=None, max_length=2000)
+    kind: str = Field(default="standard", max_length=32)
+    quantity: int = Field(default=0, ge=0)
+    total_landed_cost: float = Field(default=0.0, ge=0.0)
+    base_price: float = Field(default=0.0, ge=0.0)
+    shipping_cost: float = Field(default=0.0, ge=0.0)
+    shipping_threshold: float = Field(default=0.0, ge=0.0)
+    cost_per_seed: float | None = Field(default=None, ge=0.0)
+    seeds_per_gram: float | None = Field(default=None, ge=0.0)
+    cost_per_gram: float | None = Field(default=None, ge=0.0)
+    status: str = Field(default="in_stock", max_length=32)
+    expected_back_in_stock: str | None = Field(default=None, max_length=10)
+    recommended: bool = Field(default=False)
+    notes: str | None = Field(default=None, max_length=1000)
+    checked_at: str = Field(default_factory=utcnow)
+
+
+class SeedPriceCheckIn(SQLModel):
+    """Create/update request for a seed price check."""
+
+    species_key: str | None = None
+    retailer: str | None = None
+    sku: str | None = None
+    url: str | None = None
+    kind: str | None = None
+    quantity: int | None = Field(default=None, ge=0)
+    total_landed_cost: float | None = Field(default=None, ge=0.0)
+    base_price: float | None = Field(default=None, ge=0.0)
+    shipping_cost: float | None = Field(default=None, ge=0.0)
+    shipping_threshold: float | None = Field(default=None, ge=0.0)
+    seeds_per_gram: float | None = Field(default=None, ge=0.0)
+    status: str | None = None
+    expected_back_in_stock: str | None = None
+    notes: str | None = None
+
+
+class SeedPriceCheckOut(SQLModel):
+    """A price check as the UI reads it."""
+
+    id: str
+    species_key: str
+    retailer: str
+    sku: str | None
+    url: str | None
+    kind: str
+    quantity: int
+    total_landed_cost: float
+    base_price: float
+    shipping_cost: float
+    shipping_threshold: float
+    cost_per_seed: float | None
+    seeds_per_gram: float | None
+    cost_per_gram: float | None
+    status: str
+    expected_back_in_stock: str | None
+    recommended: bool
+    notes: str | None
+    checked_at: str
+
+
+# ========================= Phase 9: Plant Experiments & Journal =========================
+
+
+class PlantExperiment(SQLModel, table=True):
+    """A trial / experiment for testing new cultivars, microclimates, timings, or companion pairings."""
+
+    __tablename__ = "plant_experiments"
+
+    id: str = Field(primary_key=True, default_factory=lambda: str(uuid4()))
+    title: str = Field(max_length=200)
+    experiment_type: str = Field(max_length=32, index=True)
+    hypothesis: str | None = Field(default=None, max_length=1000)
+    status: str = Field(default="planned", max_length=32, index=True)
+    started_at: str | None = Field(default=None, max_length=32)
+    concluded_at: str | None = Field(default=None, max_length=32)
+    outcome: str | None = Field(default=None, max_length=32)
+    lessons_learned: str | None = Field(default=None, max_length=2000)
+    seed_start_id: str | None = Field(default=None, max_length=128)
+    plant_id: str | None = Field(default=None, max_length=128)
+    control_plant_id: str | None = Field(default=None, max_length=128)
+    created_at: str = Field(default_factory=utcnow)
+    updated_at: str = Field(default_factory=utcnow)
+
+
+class PlantJournalEntry(SQLModel, table=True):
+    """A structured, learnable plant/seed/experiment journal entry."""
+
+    __tablename__ = "plant_journal_entries"
+
+    id: str = Field(primary_key=True, default_factory=lambda: str(uuid4()))
+    plant_id: str | None = Field(default=None, max_length=128, index=True)
+    seed_start_id: str | None = Field(default=None, max_length=128, index=True)
+    experiment_id: str | None = Field(default=None, max_length=128, index=True)
+    entry_date: str | None = Field(default=None, max_length=10)
+    entry_type: str = Field(default="observation", max_length=32, index=True)
+    title: str = Field(max_length=200)
+    body: str | None = Field(default=None, max_length=2000)
+    metrics_json: str = Field(default="{}")
+    tags_json: str = Field(default="{}")
+    photo_id: str | None = Field(default=None, max_length=128)
+    weather_snapshot_json: str = Field(default="{}")
+    logged_by: str | None = Field(default=None, max_length=128)
+    created_at: str = Field(default_factory=utcnow)
+    updated_at: str = Field(default_factory=utcnow)
+
+
+class PlantExperimentIn(SQLModel):
+    """Create / update request for a plant experiment. All fields optional for PATCH."""
+
+    title: str | None = None
+    experiment_type: str | None = None
+    hypothesis: str | None = None
+    status: str | None = None
+    started_at: str | None = None
+    concluded_at: str | None = None
+    outcome: str | None = None
+    lessons_learned: str | None = None
+    seed_start_id: str | None = None
+    plant_id: str | None = None
+    control_plant_id: str | None = None
+
+
+class PlantExperimentOut(SQLModel):
+    id: str
+    title: str
+    experiment_type: str
+    hypothesis: str | None = None
+    status: str
+    started_at: str | None = None
+    concluded_at: str | None = None
+    outcome: str | None = None
+    lessons_learned: str | None = None
+    seed_start_id: str | None = None
+    plant_id: str | None = None
+    control_plant_id: str | None = None
+    created_at: str
+    updated_at: str
+
+
+class PlantJournalEntryIn(SQLModel):
+    """Create / update request for a plant journal entry. All fields optional for PATCH."""
+
+    plant_id: str | None = None
+    seed_start_id: str | None = None
+    experiment_id: str | None = None
+    entry_date: str | None = None
+    entry_type: str | None = None
+    title: str | None = None
+    body: str | None = None
+    metrics_json: str | None = None
+    tags_json: str | None = None
+    photo_id: str | None = None
+    weather_snapshot_json: str | None = None
+    logged_by: str | None = None
+
+
+class PlantJournalEntryOut(SQLModel):
+    id: str
+    plant_id: str | None = None
+    seed_start_id: str | None = None
+    experiment_id: str | None = None
+    entry_date: str | None = None
+    entry_type: str | None = None
+    title: str | None = None
+    body: str | None = None
+    metrics_json: str | None = None
+    tags_json: str | None = None
+    photo_id: str | None = None
+    weather_snapshot_json: str | None = None
+    logged_by: str | None = None
+    created_at: str
+    updated_at: str

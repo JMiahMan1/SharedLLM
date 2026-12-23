@@ -43,6 +43,7 @@ from services.execution import (
     ha_client,
     ha_health,
     hardware_router,
+    routines,
 )
 from services.execution.announce_handlers import detect_tv_type as _detect_tv_type
 from services.execution.artifacts import artifact_name, create_artifact
@@ -663,6 +664,8 @@ async def lifespan(app: FastAPI):
     from services.execution.weather import weather_loop
     reminder_tasks.append(asyncio.create_task(weather_loop()))
     reminder_tasks.append(asyncio.create_task(announce_outbox_loop()))
+    if "PYTEST_CURRENT_TEST" not in os.environ:
+        reminder_tasks.append(asyncio.create_task(routines.routine_fire_loop()))
     # Home Assistant's speech-to-text, passed through, recognising who speaks
     from services.execution.wyoming_stt import serve as serve_voice_stt
     voice_stt_task = asyncio.create_task(serve_voice_stt())
@@ -1355,6 +1358,63 @@ async def execute_activity(req: ActivityRequest):
 async def execute_timer(req: TimerRequest):
     return await timer.handle_timer(req)
 
+# --- Positive routines: morning/evening routine cards (timers + announcements + checklist) ---
+
+@app.get("/execute/routines")
+async def list_routine_cards(user: str | None = None):
+    """One member's routine cards (plus household cards), each with today's checklist."""
+    r = await timer.get_redis()
+    cards = await routines.list_routines(r, member=user)
+    return {"status": "SUCCESS", "routines": cards}
+
+
+@app.post("/execute/routines")
+async def save_routine_card(payload: dict):
+    """Create or update one routine card; an ``id`` in the body updates that card."""
+    r = await timer.get_redis()
+    card, err = await routines.save_routine(r, payload or {})
+    if err:
+        raise HTTPException(status_code=400, detail=err)
+    return {"status": "SUCCESS", "routine": card}
+
+
+@app.delete("/execute/routines/{routine_id}")
+async def delete_routine_card(routine_id: str, user: str | None = None):
+    """Remove one routine card (and today's checklist for it)."""
+    r = await timer.get_redis()
+    card = await routines.find_routine(r, user, routine_id)
+    if card is None:
+        raise HTTPException(status_code=404, detail=f"No routine card {routine_id}.")
+    await routines.delete_routine(r, str(card.get("member") or ""), routine_id)
+    return {"status": "SUCCESS", "deleted": routine_id}
+
+
+@app.post("/execute/routines/{routine_id}/check")
+async def check_routine_step(routine_id: str, payload: dict):
+    """Check or uncheck one step of today's checklist: ``{"step_id", "checked"}``."""
+    user = str((payload or {}).get("user") or "") or None
+    step_id = str((payload or {}).get("step_id") or "")
+    checked = bool((payload or {}).get("checked", True))
+    if not step_id:
+        raise HTTPException(status_code=400, detail="step_id is required.")
+    r = await timer.get_redis()
+    card = await routines.find_routine(r, user, routine_id)
+    if card is None:
+        raise HTTPException(status_code=404, detail=f"No routine card {routine_id}.")
+    updated = await routines.toggle_step(r, card, step_id, checked)
+    return {"status": "SUCCESS", "routine": updated}
+
+
+@app.post("/execute/routines/{routine_id}/fire")
+async def fire_routine_card(routine_id: str, user: str | None = None):
+    """Fire one routine now (a "start now" button or a voice request), once per day."""
+    r = await timer.get_redis()
+    card = await routines.find_routine_any_member(r, routine_id, member=user)
+    if card is None:
+        raise HTTPException(status_code=404, detail=f"No routine card {routine_id}.")
+    result = await routines.fire_routine(r, card)
+    return {"status": "SUCCESS" if result.get("fired") else "FAILURE", **result}
+
 @app.post("/execute/drop_in", response_model=ExecutionResult)
 async def execute_drop_in(req: dict, x_internal_secret: str = Header(None)):
     """Start, end, or report native Echo-to-Echo Drop In calls."""
@@ -1785,6 +1845,10 @@ async def execute_trigger(payload: dict[str, Any]):
 
     effective_user = creds.get("user") or str(user_id or "admin")
 
+    # Remember this ring first, so a Stop pressed at once finds who may end it and where it rings.
+    occurrence = str(timer_data.get("expires_at") or "")
+    if occurrence:
+        await timer.store_ring_record(timer_data, occurrence)
     # Always notify on the person's phone (or all family members for household scope).
     await timer.notify_timer_done(effective_user, timer_data)
     # Quiet hours: suppress audible timer/alarm delivery (emergency_bypass preserved).
@@ -2125,6 +2189,39 @@ async def execute_trigger(payload: dict[str, Any]):
     except Exception as e:
         log.error(f"Trigger execution error: {e}")
         return _ok(f"Triggered {timer_data.get('title')} but alert failed: {e}", "automation_trigger")
+
+
+@app.post("/execute/timer/sync", response_model=ExecutionResult)
+async def execute_timer_sync(payload: dict[str, Any], x_internal_secret: str = Header(None)):
+    """Internal endpoint for Automation scheduler to sync a recurring timer's new occurrence."""
+    await _check_internal_secret(x_internal_secret)
+
+    timer_data = payload.get("timer", {})
+    occurrence = payload.get("occurrence")
+    if not timer_data.get("id") or not occurrence:
+        return _ok("Missing timer id or occurrence", "timer_sync")
+
+    # Only sync personal/household timers, alarms, reminders - not internal/system jobs
+    timer_type = str(timer_data.get("type") or "timer").lower()
+    if timer_type not in ("timer", "alarm", "reminder"):
+        return _ok(f"Timer type {timer_type} not synced", "timer_sync")
+
+    user_id = timer_data.get("user_id") or timer_data.get("created_by")
+    scope = timer_data.get("scope", "user")
+    if scope == "household" and not user_id:
+        # Household timer needs a valid owner reference
+        return _ok("Household timer missing owner", "timer_sync")
+
+    # Send timer_sync signal so devices update their local schedule
+    try:
+        r = await timer.get_redis()
+        await timer._sync_timer(r, timer_data, status="active")
+        log.info(f"Timer sync sent for {timer_data.get('id')} occurrence {occurrence}")
+        return _ok(f"Timer {timer_data.get('id')} synced for occurrence {occurrence}", "timer_sync")
+    except Exception as e:
+        log.warning(f"Timer sync failed for {timer_data.get('id')}: {e}")
+        # Never break or delay firing on sync failure
+        return _ok(f"Timer sync failed but firing continues: {e}", "timer_sync")
 
 
 # Ouroboros Autonomous Loop Endpoints

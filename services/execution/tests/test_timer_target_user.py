@@ -246,7 +246,9 @@ async def test_a_child_targeted_alarm_rings_on_the_childs_phone_and_the_parents(
         # One notice per member per firing, however often the scheduler retries.
         assert body["once"].startswith("timer:bus-1:2026-10-19T07:30:00+00:00:")
         stop, snooze, more = body["actions"]
-        assert stop["callback"] == "timer_stop" and stop["params"] == {"id": "bus-1"}
+        assert stop["callback"] == "timer_stop"
+        assert stop["params"]["id"] == "bus-1"
+        assert "occurrence" in stop["params"]
         # A snooze or +1 min from either phone stays the child's alarm.
         assert snooze["params"]["target_user"] == "kid_user"
         assert more["params"]["target_user"] == "kid_user"

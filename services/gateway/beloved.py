@@ -49,7 +49,7 @@ import secrets
 import shutil
 import threading
 import time
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -1332,6 +1332,217 @@ async def delete_encouragement_queue_entry(token: str, entry_id: str, request: R
     user, _chat, _people = await _couple(request, token)
     await asyncio.to_thread(delete_encouragement_entry, token, entry_id, user)
     return {"deleted": entry_id}
+
+
+# --- Couple Prayer/Devotion Plans -----------------------------------------------
+#
+# Reading cadence (plan), shared prayer pairs, and anniversary milestones.
+# All are couple-readable, couple-writable metadata (never sealed).
+
+
+@router.get("/plan")
+async def get_plan(token: str, request: Request):
+    """The couple's reading cadence plan (never any content)."""
+    user, _chat, _people = await _couple(request, token)
+    plan = await asyncio.to_thread(beloved_studies.load_plan, token)
+    return {"me": user, "plan": plan}
+
+
+@router.put("/plan")
+async def put_plan(token: str, request: Request):
+    """Update the couple's reading cadence plan."""
+    _user, _chat, _people = await _couple(request, token)
+    body = await _body(request)
+    current = await asyncio.to_thread(beloved_studies.load_plan, token)
+    next_plan = dict(current)
+
+    if "cadence" in body:
+        cadence = str(body["cadence"]).strip().lower()
+        if cadence not in ("daily", "weekdays", "custom"):
+            raise HTTPException(status_code=422, detail="cadence must be daily, weekdays, or custom.")
+        next_plan["cadence"] = cadence
+
+    if "custom_days" in body:
+        days = body["custom_days"]
+        if not isinstance(days, list):
+            raise HTTPException(status_code=422, detail="custom_days must be a list of integers 0-6.")
+        cleaned = sorted({
+            d for d in days if isinstance(d, int) and not isinstance(d, bool) and 0 <= d <= 6
+        })
+        if not cleaned:
+            raise HTTPException(status_code=422, detail="custom_days must contain at least one valid day (0-6).")
+        next_plan["custom_days"] = cleaned
+
+    for field in ("reminder_hour", "reminder_minute"):
+        if field in body:
+            val = body[field]
+            if isinstance(val, bool) or not isinstance(val, int):
+                raise HTTPException(status_code=422, detail=f"{field} must be an integer.")
+            if field == "reminder_hour" and not (0 <= val <= 23):
+                raise HTTPException(status_code=422, detail="reminder_hour must be 0-23.")
+            if field == "reminder_minute" and not (0 <= val <= 59):
+                raise HTTPException(status_code=422, detail="reminder_minute must be 0-59.")
+            next_plan[field] = val
+
+    if "books" in body:
+        books = body["books"]
+        if not isinstance(books, list):
+            raise HTTPException(status_code=422, detail="books must be a list.")
+        chosen: list[dict[str, Any]] = []
+        seen: set[int] = set()
+        for entry in books:
+            book = beloved_studies.clean_book(entry)
+            if book is None:
+                raise HTTPException(status_code=422, detail="Each book needs an id, a title and an author field.")
+            if book["id"] in seen:
+                continue
+            seen.add(book["id"])
+            chapters_per_session = entry.get("chapters_per_session", 1)
+            if isinstance(chapters_per_session, bool) or not isinstance(chapters_per_session, int) or chapters_per_session < 1:
+                chapters_per_session = 1
+            chosen.append({**book, "chapters_per_session": min(chapters_per_session, 10)})
+            if len(chosen) >= beloved_studies.MAX_STUDY_BOOKS:
+                break
+        next_plan["books"] = chosen
+
+    for field in ("current_book_index", "chapter_offset"):
+        if field in body:
+            val = body[field]
+            if isinstance(val, bool) or not isinstance(val, int) or val < 0:
+                raise HTTPException(status_code=422, detail=f"{field} must be a non-negative integer.")
+            next_plan[field] = val
+
+    if "start_date" in body:
+        start_date = str(body["start_date"] or "").strip()
+        if start_date and not beloved_studies._valid_iso_day(start_date):
+            raise HTTPException(status_code=422, detail="start_date must be YYYY-MM-DD.")
+        next_plan["start_date"] = start_date
+
+    return await asyncio.to_thread(beloved_studies.save_plan, token, next_plan)
+
+
+@router.get("/prayer-pairs")
+async def get_prayer_pairs(token: str, request: Request):
+    """The couple's shared prayer pairs (prompts and answers, never sealed)."""
+    user, _chat, people = await _couple(request, token)
+    data = await asyncio.to_thread(beloved_studies.load_prayer_pairs, token)
+    out = []
+    for pair in data["pairs"]:
+        by = str(pair.get("by") or "")
+        out.append({
+            "id": pair.get("id"),
+            "title": pair.get("title"),
+            "prompt": pair.get("prompt"),
+            "by": by,
+            "by_name": private_chat._display(people.get(by) or {"username": by}),
+            "own": by == user,
+            "for": pair.get("for"),
+            "created_at": pair.get("created_at", 0),
+            "answered_at": pair.get("answered_at"),
+            "answers": pair.get("answers", []),
+        })
+    return {"me": user, "pairs": out, "updated_at": data.get("updated_at", 0)}
+
+
+@router.post("/prayer-pairs")
+async def post_prayer_pair(token: str, request: Request):
+    """Add a new shared prayer pair prompt."""
+    user, _chat, people = await _couple(request, token)
+    body = await _body(request)
+    pair = {
+        "title": body.get("title"),
+        "prompt": body.get("prompt"),
+        "by": user,
+        "for": body.get("for", "both"),
+    }
+    try:
+        created = await asyncio.to_thread(beloved_studies.add_prayer_pair, token, pair)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    by = created["by"]
+    return {
+        "id": created.get("id"),
+        "title": created.get("title"),
+        "prompt": created.get("prompt"),
+        "by": by,
+        "by_name": private_chat._display(people.get(by) or {"username": by}),
+        "own": True,
+        "for": created.get("for"),
+        "created_at": created.get("created_at", 0),
+        "answered_at": created.get("answered_at"),
+        "answers": created.get("answers", []),
+    }
+
+
+@router.post("/prayer-pairs/{pair_id}/answer")
+async def answer_prayer_pair(token: str, pair_id: str, request: Request):
+    """Add an answer to a prayer pair (either spouse can answer)."""
+    user, _chat, _people = await _couple(request, token)
+    body = await _body(request)
+    text = body.get("text")
+    if not isinstance(text, str) or not text.strip():
+        raise HTTPException(status_code=422, detail="Answer text is required.")
+    answered = await asyncio.to_thread(beloved_studies.answer_prayer_pair, token, pair_id, user, text.strip())
+    if not answered:
+        raise HTTPException(status_code=404, detail="No such prayer pair.")
+    return {"answered": True, "pair": answered}
+
+
+@router.get("/milestones")
+async def get_milestones(token: str, request: Request):
+    """The couple's anniversary and special-day milestones (server-side timeline)."""
+    user, _chat, _people = await _couple(request, token)
+    data = await asyncio.to_thread(beloved_studies.load_milestones, token)
+    today = date.today().isoformat()
+    for ms in data["milestones"]:
+        ms["is_past"] = ms["date"] < today
+        ms["is_today"] = ms["date"] == today
+        ms["days_until"] = (date.fromisoformat(ms["date"]) - date.today()).days
+    return {"me": user, "milestones": data["milestones"], "updated_at": data.get("updated_at", 0)}
+
+
+@router.post("/milestones")
+async def post_milestone(token: str, request: Request):
+    """Add a new anniversary/special-day milestone."""
+    _user, _chat, _people = await _couple(request, token)
+    body = await _body(request)
+    milestone = {
+        "title": body.get("title"),
+        "date": body.get("date"),
+        "type": body.get("type", "other"),
+        "years": body.get("years"),
+        "description": body.get("description"),
+    }
+    try:
+        created = await asyncio.to_thread(beloved_studies.add_milestone, token, milestone)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return created
+
+
+@router.put("/milestones/{ms_id}")
+async def put_milestone(token: str, ms_id: str, request: Request):
+    """Update a milestone."""
+    _user, _chat, _people = await _couple(request, token)
+    body = await _body(request)
+    updates = {}
+    for field in ("title", "date", "type", "years", "description", "celebrated"):
+        if field in body:
+            updates[field] = body[field]
+    updated = await asyncio.to_thread(beloved_studies.update_milestone, token, ms_id, updates)
+    if not updated:
+        raise HTTPException(status_code=404, detail="No such milestone.")
+    return updated
+
+
+@router.delete("/milestones/{ms_id}")
+async def delete_milestone(token: str, ms_id: str, request: Request):
+    """Delete a milestone."""
+    _user, _chat, _people = await _couple(request, token)
+    deleted = await asyncio.to_thread(beloved_studies.delete_milestone, token, ms_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="No such milestone.")
+    return {"deleted": ms_id}
 
 
 @router.post("/{kind}")

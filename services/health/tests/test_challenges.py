@@ -99,7 +99,6 @@ class TestPure:
         assert not challenges.is_veg_category("")
         assert not challenges.is_veg_category(None)
 
-
 class TestRoutes:
     def test_adult_creates_and_is_joined(self, client):
         res = client.post("/challenges", json={"kind": "water_days", "day": WEEK_DAY, "target_days": 5}, headers=ADULT)

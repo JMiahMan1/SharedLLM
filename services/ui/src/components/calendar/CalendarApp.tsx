@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import Modal from '../../components/ui/Modal';
+import PasswordField from '../../components/ui/PasswordField';
 import { useDarkModeSync } from '../../hooks/useDarkModeSync';
 import { api } from '../../services/api';
 import { integrationMeta } from './integrationMeta';
@@ -135,6 +136,27 @@ interface CalendarDetail {
   needs_default_choice?: boolean;
   available_defaults?: string[];
 }
+
+/** An owner-only private CalDAV connector (Identity stores the password
+ *  encrypted and returns `has_password` instead of the secret). */
+interface PrivateCalendarEntry {
+  kind: string;
+  base_url: string;
+  username: string;
+  read_only?: boolean;
+  label?: string;
+  password?: string;
+  has_password?: boolean;
+}
+
+/** Connector kinds Identity accepts for private calendars (CalDAV presets;
+ *  Outlook/Graph is an optional follow-up provider). */
+const PRIVATE_CALENDAR_KINDS: Array<{ value: string; label: string }> = [
+  { value: 'nextcloud', label: 'Nextcloud CalDAV' },
+  { value: 'mailcow', label: 'MailCow / SOGo CalDAV' },
+  { value: 'sogo', label: 'SOGo CalDAV' },
+  { value: 'caldav', label: 'Generic CalDAV' },
+];
 
 // Today highlight styles (shared look; colors come from the active theme vars)
 const todayCell = (radius: string) => ({
@@ -674,6 +696,52 @@ const CalendarApp = () => {
     onError: (e: Error) => toast.error(e.message || 'Failed to remove iCal feed'),
   });
 
+  // Per-feed visibility for external iCal subscriptions (docs/CALENDAR.md:
+  // external feeds are household-visible by default, hidden per feed here).
+  const icalVisibility = (settingsData?.settings as { ical_feed_visibility?: Record<string, boolean> } | undefined)?.ical_feed_visibility ?? {};
+  const feedVisibilityMutation = useMutation({
+    mutationFn: ({ url, visible }: { url: string; visible: boolean }) =>
+      mustSucceed(api.updateCalendarSettings({ ical_feed_visibility: { ...icalVisibility, [url]: visible } })),
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['calendar-settings'] }); queryClient.invalidateQueries({ queryKey: ['calendar-app'] }); },
+    onError: (e: Error) => toast.error(e.message || 'Failed to update feed visibility'),
+  });
+
+  // Owner-only private CalDAV connectors. The server encrypts passwords at
+  // rest and never returns them: existing entries round-trip with
+  // `has_password` and no password (the stored secret is kept); only a newly
+  // added connector needs its password sent.
+  const privateCalendars = (settingsData?.settings as { private_calendars?: PrivateCalendarEntry[] } | undefined)?.private_calendars ?? [];
+  const [privateForm, setPrivateForm] = useState({ kind: 'nextcloud', base_url: '', username: '', password: '', read_only: false });
+  const savePrivateMutation = useMutation({
+    mutationFn: () => {
+      const entry: PrivateCalendarEntry = {
+        kind: privateForm.kind,
+        base_url: privateForm.base_url.trim(),
+        username: privateForm.username.trim(),
+        read_only: privateForm.read_only,
+      };
+      if (privateForm.password.trim()) entry.password = privateForm.password.trim();
+      return mustSucceed(api.updateCalendarSettings({ private_calendars: [...privateCalendars, entry] }));
+    },
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['calendar-settings'] }); queryClient.invalidateQueries({ queryKey: ['calendar-app'] }); setPrivateForm({ kind: 'nextcloud', base_url: '', username: '', password: '', read_only: false }); toast.success('Private calendar added'); },
+    onError: (e: Error) => toast.error(e.message || 'Failed to add private calendar'),
+  });
+  const removePrivateMutation = useMutation({
+    mutationFn: (index: number) =>
+      mustSucceed(api.updateCalendarSettings({ private_calendars: privateCalendars.filter((_, i) => i !== index) })),
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['calendar-settings'] }); queryClient.invalidateQueries({ queryKey: ['calendar-app'] }); toast.success('Private calendar removed'); },
+    onError: (e: Error) => toast.error(e.message || 'Failed to remove private calendar'),
+  });
+
+  // Cross-source duplicate collapsing: when on, the highest-priority source's
+  // copy wins and the others are noted; when off, every source's copy shows.
+  const priorityWins = (settingsData?.settings as { priority_wins?: boolean } | undefined)?.priority_wins ?? false;
+  const priorityWinsMutation = useMutation({
+    mutationFn: (wins: boolean) => mustSucceed(api.updateCalendarSettings({ priority_wins: wins })),
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['calendar-settings'] }); queryClient.invalidateQueries({ queryKey: ['calendar-app'] }); },
+    onError: (e: Error) => toast.error(e.message || 'Failed to update duplicate handling'),
+  });
+
   /** "Add something" on an empty day: start the add form on that day. */
   const addOnFocusedDay = () => {
     if (!startInput.trim()) setStartInput(`${ymd(focused)} 9:00`);
@@ -1092,12 +1160,114 @@ ${isDark ? PLANNER_DARK : PLANNER_LIGHT}
               <button onClick={() => { if (!icalUrl.trim()) { toast.error('Enter a .ics URL'); return; } addIcalMutation.mutate(icalUrl.trim()); }} disabled={addIcalMutation.isPending}
                   className="inline-flex min-h-11 items-center gap-1 rounded-xl px-4 text-[10px] font-black uppercase tracking-widest text-[var(--os-on-ember)] disabled:opacity-50" style={{ background: 'var(--os-ember)' }}><Plus size={12} />Add</button>
             </div>
-            {(settingsData?.settings?.ical_urls ?? []).map((u) => (
-              <div key={u} className="mt-2 flex items-center gap-2">
-                <p className="min-w-0 flex-1 truncate text-xs" style={{ color: 'var(--os-ink-soft)' }}>{u}</p>
-                <button onClick={() => removeIcalMutation.mutate(u)} disabled={removeIcalMutation.isPending} aria-label={`Remove ${u}`} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full disabled:opacity-50" style={{ color: 'var(--os-ink-soft)' }}><X size={14} /></button>
+            {(settingsData?.settings?.ical_urls ?? []).map((u) => {
+              const visible = icalVisibility[u] !== false;
+              return (
+                <div key={u} className="mt-2 flex items-center gap-2">
+                  <p className="min-w-0 flex-1 truncate text-xs" style={{ color: 'var(--os-ink-soft)' }}>{u}</p>
+                  <button
+                    onClick={() => feedVisibilityMutation.mutate({ url: u, visible: !visible })}
+                    disabled={feedVisibilityMutation.isPending}
+                    aria-label={`${visible ? 'Hide' : 'Show'} ${u}`}
+                    aria-pressed={visible}
+                    className="min-h-11 shrink-0 rounded-full border px-3 text-[10px] font-bold disabled:opacity-50"
+                    style={{ borderColor: 'var(--os-line)', color: 'var(--os-ink-soft)' }}
+                  >
+                    {visible ? 'Visible' : 'Hidden'}
+                  </button>
+                  <button onClick={() => removeIcalMutation.mutate(u)} disabled={removeIcalMutation.isPending} aria-label={`Remove ${u}`} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full disabled:opacity-50" style={{ color: 'var(--os-ink-soft)' }}><X size={14} /></button>
+                </div>
+              );
+            })}
+            <p className="mt-1 text-[10px]" style={{ color: 'var(--os-ink-faint)' }}>Hidden feeds stay subscribed but leave the household agenda and Daily Brief.</p>
+          </div>
+          <div className="pt-2 border-t" style={{ borderColor: 'var(--os-line)' }}>
+            <p className="mb-1 text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--os-ink-soft)' }}>Duplicate events</p>
+            <label className="flex items-center gap-2 text-xs" style={{ color: 'var(--os-ink-soft)' }}>
+              <input
+                type="checkbox"
+                checked={priorityWins}
+                onChange={(e) => priorityWinsMutation.mutate(e.target.checked)}
+                disabled={priorityWinsMutation.isPending}
+                aria-label="Highest-priority source wins duplicate events"
+              />
+              When the same event appears in more than one source, the highest-priority source wins.
+            </label>
+          </div>
+          <div className="pt-2 border-t" style={{ borderColor: 'var(--os-line)' }}>
+            <p className="mb-2 text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--os-ink-soft)' }}>Private calendars</p>
+            <p className="mb-2 text-[10px]" style={{ color: 'var(--os-ink-faint)' }}>
+              Owner-only CalDAV calendars (Nextcloud, MailCow/SOGo or generic). Only you can see them -- not in the shared agenda or Daily Brief. Passwords are stored encrypted on the server.
+            </p>
+            {privateCalendars.map((c, i) => (
+              <div key={`${c.kind}-${c.base_url}-${i}`} className="mb-2 flex items-center gap-2">
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-xs font-semibold" style={{ color: 'var(--os-ink)' }}>
+                    {c.label || integrationMeta(c.kind).label}
+                    {c.read_only ? ' (read-only)' : ''}
+                  </p>
+                  <p className="truncate text-[10px]" style={{ color: 'var(--os-ink-soft)' }}>{c.base_url} - {c.username}{c.has_password ? '' : ' - no password'}</p>
+                </div>
+                <button onClick={() => removePrivateMutation.mutate(i)} disabled={removePrivateMutation.isPending} aria-label={`Remove private calendar ${c.base_url}`} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full disabled:opacity-50" style={{ color: 'var(--os-ink-soft)' }}><X size={14} /></button>
               </div>
             ))}
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <select
+                aria-label="Private calendar provider"
+                value={privateForm.kind}
+                onChange={(e) => setPrivateForm({ ...privateForm, kind: e.target.value })}
+                className="min-h-11 rounded-xl border px-3 py-2 text-sm outline-none"
+                style={{ borderColor: 'var(--os-line)', background: 'var(--os-input-bg)', color: 'var(--os-ink)' }}
+              >
+                {PRIVATE_CALENDAR_KINDS.map((k) => <option key={k.value} value={k.value}>{k.label}</option>)}
+              </select>
+              <input
+                type="url"
+                value={privateForm.base_url}
+                onChange={(e) => setPrivateForm({ ...privateForm, base_url: e.target.value })}
+                aria-label="Private calendar host"
+                className="min-h-11 rounded-xl border px-3 py-2 text-base outline-none sm:text-sm"
+                style={{ borderColor: 'var(--os-line)', background: 'var(--os-input-bg)', color: 'var(--os-ink)' }}
+                placeholder="https://calendar.example.com"
+              />
+              <input
+                type="text"
+                value={privateForm.username}
+                onChange={(e) => setPrivateForm({ ...privateForm, username: e.target.value })}
+                aria-label="Private calendar username"
+                className="min-h-11 rounded-xl border px-3 py-2 text-base outline-none sm:text-sm"
+                style={{ borderColor: 'var(--os-line)', background: 'var(--os-input-bg)', color: 'var(--os-ink)' }}
+                placeholder="Account username"
+              />
+              <PasswordField
+                value={privateForm.password}
+                onChange={(e) => setPrivateForm({ ...privateForm, password: e.target.value })}
+                aria-label="Private calendar password"
+                className="min-h-11 w-full rounded-xl border px-3 py-2 text-base outline-none sm:text-sm"
+                style={{ borderColor: 'var(--os-line)', background: 'var(--os-input-bg)', color: 'var(--os-ink)' }}
+                placeholder="App password"
+              />
+            </div>
+            <div className="mt-2 flex items-center justify-between gap-2">
+              <label className="flex items-center gap-2 text-xs" style={{ color: 'var(--os-ink-soft)' }}>
+                <input
+                  type="checkbox"
+                  checked={privateForm.read_only}
+                  onChange={(e) => setPrivateForm({ ...privateForm, read_only: e.target.checked })}
+                  aria-label="Private calendar is read-only"
+                />
+                Read-only
+              </label>
+              <button
+                onClick={() => {
+                  if (!privateForm.base_url.trim() || !privateForm.username.trim() || !privateForm.password.trim()) { toast.error('Enter the host, username and password'); return; }
+                  savePrivateMutation.mutate();
+                }}
+                disabled={savePrivateMutation.isPending}
+                className="inline-flex min-h-11 items-center gap-1 rounded-xl px-4 text-[10px] font-black uppercase tracking-widest text-[var(--os-on-ember)] disabled:opacity-50"
+                style={{ background: 'var(--os-ember)' }}
+              ><Plus size={12} />Add private calendar</button>
+            </div>
           </div>
           <div className="border-t pt-4" style={{ borderColor: 'var(--os-line)' }}>
             <p className="mb-3 text-xs font-black uppercase tracking-widest" style={{ color: 'var(--os-ink-faint)' }}>People</p>

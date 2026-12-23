@@ -279,6 +279,7 @@ registerPlugin(CommsPlugin.class);
         configureWebView();
         PushNotifier.appVisible = true;
         applyOverLockScreen();
+        AlarmRingActivity.openIfRinging(this);
         // The web app may have missed a change while in the background.
         GuardPlugin.notifyLockedMode(this);
         offerTimeTile();

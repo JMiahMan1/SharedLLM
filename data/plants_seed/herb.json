@@ -221,7 +221,9 @@
     "pinching_bolting_notes": "Pinch back to prevent flowering; contain in pot to prevent invasiveness.",
     "regrowth_cadence": "cut_and_come_again",
     "herb_preservation_tips": "Dry hanging bundles or freeze leaves in ice cubes.",
-    "source": "curated"
+    "source": "curated",
+    "flavor_profile_json": "[\"minty\", \"sweet\", \"cool\", \"herbaceous\"]",
+    "culinary_uses_json": "[\"tea\", \"dessert\", \"salad\", \"sauce\", \"cocktail\", \"middle_eastern\", \"lamb\"]"
   },
   {
     "key": "thyme",
@@ -333,7 +335,9 @@
     "pinching_bolting_notes": "Trim regularly; flavor strongest just before flowering.",
     "regrowth_cadence": "cut_and_come_again",
     "herb_preservation_tips": "Dry hanging bundles; flavor intensifies when dried.",
-    "source": "curated"
+    "source": "curated",
+    "flavor_profile_json": "[\"earthy\", \"pungent\", \"peppery\", \"bitter\"]",
+    "culinary_uses_json": "[\"sauce\", \"pizza\", \"marinade\", \"roasting\", \"greek\", \"salad\", \"soup\"]"
   },
   {
     "key": "rosemary",
@@ -445,7 +449,9 @@
     "pinching_bolting_notes": "Prune in early spring; harvest before flowering for best flavor.",
     "regrowth_cadence": "cut_and_come_again",
     "herb_preservation_tips": "Dry hanging bundles; crumble leaves from stems.",
-    "source": "curated"
+    "source": "curated",
+    "flavor_profile_json": "[\"earthy\", \"peppery\", \"minty\", \"savory\"]",
+    "culinary_uses_json": "[\"stuffing\", \"roasting\", \"pasta\", \"sausage\", \"butter\", \"soup\", \"tea\"]"
   },
   {
     "key": "dill",
@@ -613,7 +619,9 @@
     "pinching_bolting_notes": "Propagate from cuttings/division only; seed-grown is inferior Russian tarragon.",
     "regrowth_cadence": "cut_and_come_again",
     "herb_preservation_tips": "Freeze leaves or preserve in vinegar; drying loses flavor.",
-    "source": "curated"
+    "source": "curated",
+    "flavor_profile_json": "[\"anise\", \"licorice\", \"sweet\", \"herbaceous\"]",
+    "culinary_uses_json": "[\"sauce\", \"chicken\", \"fish\", \"egg\", \"salad\", \"vinegar\", \"bearnaise\"]"
   },
   {
     "key": "lemongrass",
@@ -949,7 +957,9 @@
     "pinching_bolting_notes": "Prune after flowering to prevent woodiness; harvest flowers just before fully open.",
     "regrowth_cadence": "cut_and_come_again",
     "herb_preservation_tips": "Dry flower spikes in dark, airy place.",
-    "source": "curated"
+    "source": "curated",
+    "flavor_profile_json": "[\"floral\", \"sweet\", \"herbaceous\", \"citrusy\"]",
+    "culinary_uses_json": "[\"tea\", \"dessert\", \"honey\", \"shortbread\", \"syrup\", \"cocktail\", \"herbes_de_provence\"]"
   },
   {
     "key": "bay_laurel",

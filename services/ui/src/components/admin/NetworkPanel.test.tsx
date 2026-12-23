@@ -25,6 +25,7 @@ vi.mock('../../services/api', () => ({
     updateNetworkDevice: vi.fn(async () => ({ status: 'ok' })),
     forgetNetworkDevice: vi.fn(async () => ({ status: 'ok' })),
     getUsers: vi.fn(async () => []),
+    previewOpenWrtChanges: vi.fn(),
   },
 }));
 
@@ -52,6 +53,38 @@ function renderPanel() {
 
 describe('NetworkPanel', () => {
   beforeEach(() => vi.clearAllMocks());
+
+  it('previews a proposed OpenWrt config and shows the diff', async () => {
+    vi.mocked(api.getNetworkStatus).mockResolvedValue(HOGGED);
+    vi.mocked(api.previewOpenWrtChanges).mockResolvedValue({
+      router: 'router', ok: true, diff: '--- network\n+++ network\n@@ -1 +1 @@\n-option old \n+option new',
+      violations: [],
+    });
+    renderPanel();
+    const proposed = await screen.findByLabelText('Proposed config');
+    fireEvent.change(proposed, { target: { value: 'option old \n' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Preview changes' }));
+    await waitFor(() => expect(api.previewOpenWrtChanges).toHaveBeenCalledWith({
+      router: 'router', current: {}, proposed: { network: 'option old \n' },
+    }));
+    expect(await screen.findByTestId('openwrt-result')).toHaveTextContent('Safe to apply');
+    expect(screen.getByTestId('openwrt-result')).toHaveTextContent('option new');
+  });
+
+  it('shows the guard violations for an unsafe config', async () => {
+    vi.mocked(api.getNetworkStatus).mockResolvedValue(HOGGED);
+    vi.mocked(api.previewOpenWrtChanges).mockRejectedValue(Object.assign(new Error('unsafe'), {
+      response: { data: { detail: { message: 'unsafe OpenWrt config change refused', router: 'router', ok: false,
+        diff: '--- network\n+++ network\n', violations: [{ rule: 'lockout', message: 'Drops the only management interface', path: 'network' }] } } },
+    }));
+    renderPanel();
+    const proposed = await screen.findByLabelText('Proposed config');
+    fireEvent.change(proposed, { target: { value: 'option disabled \n' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Preview changes' }));
+    const result = await screen.findByTestId('openwrt-result');
+    expect(result).toHaveTextContent('unsafe OpenWrt config change refused');
+    expect(result).toHaveTextContent('Drops the only management interface (network)');
+  });
 
   it('offers setup before a router is connected', async () => {
     vi.mocked(api.getNetworkStatus).mockResolvedValue({ configured: false, internet: true });

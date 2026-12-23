@@ -8,17 +8,17 @@ how a device-arrival alert is sent.
 """
 from __future__ import annotations
 
-import aiohttp
-import logging
+import asyncio
 import smtplib
-from datetime import datetime, UTC
-from typing import Any
+from datetime import UTC, datetime
+from urllib.parse import quote
 
+import aiohttp
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
 from services.gateway.config import CONTROL_PLANE_URL, IDENTITY_SVC, INTERNAL_SECRET
-from services.gateway.shared import shared_http_client, secret_matches, log
+from services.gateway.shared import log, shared_http_client
 
 router = APIRouter(prefix="/api/email", tags=["email"])
 
@@ -43,24 +43,26 @@ class SendEmailRequest(BaseModel):
     context: dict
 
 
+async def _verified_identity(request: Request) -> dict:
+    from services.gateway import main as gateway
+
+    ident = await gateway._acting_identity(request)
+    if not ident or not ident.get("user"):
+        raise HTTPException(status_code=401, detail="Authentication required")
+    return ident
+
+
 @router.get("/settings")
 async def get_email_settings(request: Request):
     """Get current user's email settings (password masked)."""
-    from services.gateway.main import _resolve_identity_from_request
-    
-    creds = await _resolve_identity_from_request(request)
-    if not creds:
-        raise HTTPException(401, "Unauthorized")
-    
-    user_id = creds.get("user") or creds.get("id")
-    if not user_id:
-        raise HTTPException(400, "Could not determine user")
-    
+    ident = await _verified_identity(request)
+    user = str(ident["user"])
+
     # Try to fetch from Identity
     try:
         async with shared_http_client() as client:
             resp = await client.get(
-                f"{IDENTITY_SVC}/api/users/{user_id}/email-settings",
+                f"{IDENTITY_SVC}/api/users/{quote(user, safe='')}/email-settings",
                 headers={"X-Internal-Secret": INTERNAL_SECRET},
                 timeout=aiohttp.ClientTimeout(total=5),
             )
@@ -73,67 +75,56 @@ async def get_email_settings(request: Request):
             elif resp.status == 404:
                 return {"settings": None}
     except Exception as e:
-        log.error(f"Failed to fetch email settings: {e}")
-    
+        log.warning("Failed to fetch email settings for %s: %s", user, e)
+
     return {"settings": None}
 
 
 @router.post("/settings")
 async def save_email_settings(body: EmailSettings, request: Request):
     """Save email settings (tests connection first)."""
-    from services.gateway.main import _resolve_identity_from_request
-    
-    creds = await _resolve_identity_from_request(request)
-    if not creds:
-        raise HTTPException(401, "Unauthorized")
-    
-    user_id = creds.get("user") or creds.get("id")
-    if not user_id:
-        raise HTTPException(400, "Could not determine user")
-    
+    ident = await _verified_identity(request)
+    user = str(ident["user"])
+
     # Test SMTP connection
+    def _test() -> bool:
+        server = smtplib.SMTP(body.smtp_host, body.smtp_port, timeout=10)
+        if body.use_tls:
+            server.starttls()
+        server.login(body.username, body.password)
+        server.quit()
+        return True
+
     try:
-        import smtplib
-        def _test():
-            server = smtplib.SMTP(body.smtp_host, body.smtp_port, timeout=10)
-            if body.use_tls:
-                server.starttls()
-            server.login(body.username, body.password)
-            server.quit()
-            return True
-        
-        import asyncio
         await asyncio.to_thread(_test)
     except Exception as e:
-        raise HTTPException(400, f"SMTP test failed: {e}")
-    
+        raise HTTPException(400, f"SMTP test failed: {e}") from None
+
     # Save to Identity
     async with shared_http_client() as client:
         resp = await client.post(
-            f"{IDENTITY_SVC}/api/users/{user_id}/email-settings",
+            f"{IDENTITY_SVC}/api/users/{quote(user, safe='')}/email-settings",
             headers={"X-Internal-Secret": INTERNAL_SECRET},
             json=body.model_dump(),
             timeout=aiohttp.ClientTimeout(total=10),
         )
         if resp.status != 200:
             text = await resp.text()
-            raise HTTPException(500, f"Failed to save settings: {text}")
+            raise HTTPException(500, f"Failed to save settings: {text}") from None
         return await resp.json()
 
 
 @router.post("/test")
 async def send_test_email(body: TestEmailRequest, request: Request):
     """Send a test email to verify configuration."""
-    from services.gateway.main import _resolve_identity_from_request
-    
-    creds = await _resolve_identity_from_request(request)
-    if not creds:
-        raise HTTPException(401, "Unauthorized")
-    
-    user_id = body.user_id or creds.get("user") or creds.get("id")
-    if not user_id:
-        raise HTTPException(400, "Could not determine user")
-    
+    ident = await _verified_identity(request)
+    user = str(ident["user"])
+
+    target_user = (body.user_id or "").strip() or user
+    if target_user != user and not ident.get("is_admin"):
+        raise HTTPException(status_code=403, detail="Only admins can send test email as another user")
+    user_id = target_user
+
     # Send test email via email service
     try:
         async with shared_http_client() as client:
@@ -156,13 +147,12 @@ async def send_test_email(body: TestEmailRequest, request: Request):
             )
             if resp.status == 200:
                 return {"success": True, "message": "Test email sent"}
-            else:
-                text = await resp.text()
-                raise HTTPException(500, f"Failed to send test email: {text}")
+            text = await resp.text()
+            raise HTTPException(500, f"Failed to send test email: {text}") from None
     except HTTPException:
         raise
     except Exception as e:
-        raise HTTPException(500, f"Failed to send test email: {e}")
+        raise HTTPException(500, f"Failed to send test email: {e}") from None
 
 
 @router.post("/send")
@@ -170,11 +160,11 @@ async def send_email(body: SendEmailRequest, request: Request):
     """Send an email using a template (for automation/webhooks)."""
     # Check internal secret for service-to-service calls
     from services.gateway.main import secret_matches
-    
+
     internal_secret = request.headers.get("X-Internal-Secret")
     if not secret_matches(internal_secret, INTERNAL_SECRET):
         raise HTTPException(401, "Invalid internal secret")
-    
+
     try:
         async with shared_http_client() as client:
             resp = await client.post(
@@ -185,10 +175,9 @@ async def send_email(body: SendEmailRequest, request: Request):
             )
             if resp.status == 200:
                 return await resp.json()
-            else:
-                text = await resp.text()
-                raise HTTPException(500, f"Failed to send email: {text}")
+            text = await resp.text()
+            raise HTTPException(500, f"Failed to send email: {text}") from None
     except HTTPException:
         raise
     except Exception as e:
-        raise HTTPException(500, f"Failed to send email: {e}")
+        raise HTTPException(500, f"Failed to send email: {e}") from None

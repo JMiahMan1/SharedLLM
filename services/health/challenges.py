@@ -86,7 +86,12 @@ VEG_CATEGORY = "Vegetables and Vegetable Products"
 
 
 def is_veg_category(category: str | None) -> bool:
-    """Whether a USDA food category names vegetables (case/whitespace tolerant)."""
+    """Whether a USDA food category names vegetables (case/whitespace tolerant).
+
+    One normal form is used for every comparison: runs of whitespace collapse
+    to single spaces and the text is lowercased, so "Vegetables  and vegetable
+    combinations" matches just like the SR/Foundation name.
+    """
     normalized = " ".join((category or "").split()).lower()
     return normalized.startswith("vegetable")
 

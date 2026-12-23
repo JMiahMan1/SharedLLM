@@ -81,3 +81,26 @@ async def test_calendar_events_proxy_forwards_the_window_on_screen(monkeypatch):
     captured_payload.clear()
     await main.proxy_read_calendar(MagicMock(spec=Request))
     assert "range_start" not in captured_payload
+
+
+@pytest.mark.asyncio
+async def test_calendar_events_proxy_forwards_scope(monkeypatch):
+    """"shared" scope (Daily Brief/widget) must reach execution: it excludes
+    private calendars server-side. Unset scope stays unset (personal read)."""
+    from services.gateway import main
+
+    captured_payload = {}
+
+    async def mock_proxy_execution(request, path, payload):
+        captured_payload.update(payload)
+        return MagicMock(status_code=200)
+
+    monkeypatch.setattr(main, "_proxy_execution_with_identity", mock_proxy_execution)
+    from fastapi import Request
+
+    await main.proxy_read_calendar(MagicMock(spec=Request), scope="shared")
+    assert captured_payload["scope"] == "shared"
+
+    captured_payload.clear()
+    await main.proxy_read_calendar(MagicMock(spec=Request))
+    assert "scope" not in captured_payload

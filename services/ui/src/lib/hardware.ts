@@ -57,6 +57,16 @@ export interface HardwareDevice {
   /** Hidden from what people and Jarvis browse (a duplicate of a device another integration sees); it still works. */
   hidden?: boolean;
   hidden_by?: string | null;
+  /** Hierarchical sub-categories, e.g. ["lighting", "recessed"]; absent from older hubs. */
+  sub_categories?: string[];
+  /** Cross-room logical groups (breaker/circuit names shared across rooms). */
+  breaker_groups?: string[];
+  /** Portable/RV hardware: preserves stable identity across network changes. */
+  nomadic?: boolean;
+  /** Current connectivity profile for nomadic hardware. */
+  connectivity_profile?: string | null;
+  /** Allowed connectivity profiles for this nomadic device. */
+  connectivity_profiles?: string[];
 }
 
 export type DeviceKind = 'light' | 'media' | 'camera' | 'climate' | 'access' | 'power' | 'sensor' | 'vacuum'

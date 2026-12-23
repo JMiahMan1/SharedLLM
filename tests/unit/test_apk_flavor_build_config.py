@@ -25,14 +25,21 @@ def _read(path: Path) -> str:
 
 
 def test_gradle_declares_expected_flavors_and_dimension():
+    # Flavors are registered from the single-source registry (flavors.json),
+    # not hardcoded in this file, so adding one is a registry + resources change.
     text = _read(BUILD_GRADLE)
-    assert 'flavorDimensions += "app"' in text
-    for flavor in FLAVORS:
-        assert re.search(rf"\b{re.escape(flavor)}\s*\{{", text), flavor
-    # Non-full flavors must have distinct applicationId suffixes.
-    suffixes = re.findall(r'applicationIdSuffix\s+"(\.[a-z0-9._-]+)"', text)
+    assert "flavorRegistry" in text
+    assert "flavorDimensions += flavorRegistry.dimension" in text
+    assert "productFlavors {" in text
+    # Non-full flavors keep distinct applicationId suffixes, declared only in the registry.
+    assert "applicationIdSuffix \"." not in text
+    import json
+    registry = json.loads((ROOT / "services/ui/android/flavors.json").read_text(encoding="utf-8"))
+    assert registry["dimension"] == "app"
+    assert set(registry["flavors"]) == set(FLAVORS)
+    suffixes = [spec["applicationIdSuffix"] for spec in registry["flavors"].values()]
     assert len(suffixes) == len(set(suffixes))
-    assert set(suffixes) == {".beloved", ".family", ".kiosk"}
+    assert set(s for s in suffixes if s) == {".beloved", ".family", ".kiosk"}
 
 
 def test_main_strings_define_flavor_defaults():

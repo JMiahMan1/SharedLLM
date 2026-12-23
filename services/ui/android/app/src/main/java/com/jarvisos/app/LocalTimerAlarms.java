@@ -79,7 +79,8 @@ final class LocalTimerAlarms {
                     String id = plan.armIds.get(i);
                     long at = plan.armAtMs.get(i);
                     try {
-                        arm(am, app, id, at);
+                        LocalTimerRules.Record r = LocalTimerRules.parse(LocalTimerStore.get(app, id));
+                        arm(am, app, id, at, r != null && r.ringsPhone);
                         armed.put(id);
                     } catch (Exception e) {
                         // One bad timer must not leave the rest disarmed.
@@ -102,10 +103,17 @@ final class LocalTimerAlarms {
         }
     }
 
-    private static void arm(AlarmManager am, Context app, String timerId, long at) {
+    private static void arm(AlarmManager am, Context app, String timerId, long at, boolean ringsPhone) {
         PendingIntent pi = fireIntent(app, timerId);
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && am.canScheduleExactAlarms()) {
+            boolean exact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || am.canScheduleExactAlarms();
+            if (exact && ringsPhone) {
+                // Like the phone's own clock app: on time in any power saving, with the alarm
+                // sign in the status bar, which opens Jarvis.
+                PendingIntent show = PendingIntent.getActivity(app, 0, new Intent(app, MainActivity.class),
+                        PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+                am.setAlarmClock(new AlarmManager.AlarmClockInfo(at, show), pi);
+            } else if (exact) {
                 am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
             } else {
                 // Inexact but idle-safe: minutes late at worst, still audible.

@@ -15,6 +15,7 @@ from services.wake_word.cli import (
     cmd_prepare,
     cmd_publish,
     cmd_run_pipeline,
+    cmd_status,
     cmd_train,
     main,
 )
@@ -435,6 +436,163 @@ class TestMainEntryPoint:
         result = main(["--dry-run", "train", "--dataset-dir", "ds", "--output-dir", "out"])
         assert result == 0
         mock_train.assert_called_once()
+
+
+class TestStatus:
+    """Tests for status command."""
+
+    def test_status_missing_output_dir_returns_1(self, tmp_path: Path, capsys):
+        """Missing output dir -> exit 1 with error payload."""
+        result = cmd_status(argparse.Namespace(output_dir=str(tmp_path / "nope")))
+        out = capsys.readouterr().out
+        payload = json.loads(out)
+        assert result == 1
+        assert payload["status"] == "missing"
+        assert "not found" in payload["error"]
+
+    def test_status_reports_stages_and_marks_complete(self, tmp_path: Path, capsys):
+        """A full dry-run pipeline tree reports every stage present."""
+        import tarfile
+
+        from services.wake_word.dataset import DatasetConfig, prepare_dataset
+        from services.wake_word.evaluate import EvaluateConfig, evaluate_model
+        from services.wake_word.export import ExportConfig, export_model
+        from services.wake_word.train import TrainConfig, train_model
+
+        # Build a fixture with one group per region so all splits end non-empty:
+        # alice|normal(2) bob|quiet(2) alice|positive_phone(1) alice|excited(1) + household neg(1)
+        export_dir = tmp_path / "export_root"
+        pos_person = export_dir / "hey_jarvis" / "alice" / "normal"
+        pos_person.mkdir(parents=True)
+        for i in range(2):
+            wav = pos_person / f"20260101T120000{i}Zabc123.wav"
+            _write_silence_wav(wav, 2.0)
+            (pos_person / f"20260101T120000{i}Zabc123.json").write_text(json.dumps({
+                "person": "alice", "label": "positive", "style": "normal",
+                "room": "living_room", "device": "echo_1", "source": "recorder",
+                "created_at": "2026-01-01T12:00:00Z", "seconds": 2.0,
+            }))
+        pos_person2 = export_dir / "hey_jarvis" / "bob" / "quiet"
+        pos_person2.mkdir(parents=True)
+        for i in range(2):
+            wav = pos_person2 / f"20260101T120000{i}Zbob123.wav"
+            _write_silence_wav(wav, 2.0)
+            (pos_person2 / f"20260101T120000{i}Zbob123.json").write_text(json.dumps({
+                "person": "bob", "label": "positive", "style": "quiet",
+                "room": "bedroom", "device": "echo_1", "source": "recorder",
+                "created_at": "2026-01-01T12:00:00Z", "seconds": 2.0,
+            }))
+        phone_dir = export_dir / "positive_phone"
+        phone_dir.mkdir(parents=True)
+        wav = phone_dir / "alice-20260101T120000Zdef456.wav"
+        _write_silence_wav(wav, 2.0)
+        (phone_dir / "alice-20260101T120000Zdef456.json").write_text(json.dumps({
+            "person": "alice", "label": "positive", "style": "positive_phone",
+            "room": "", "device": "phone", "source": "phone",
+            "created_at": "2026-01-01T12:00:00Z", "seconds": 2.0,
+        }))
+        neg_dir = export_dir / "negative_household"
+        neg_dir.mkdir(parents=True)
+        wav = neg_dir / "household-20260101T120000Zghi789.wav"
+        _write_silence_wav(wav, 2.0)
+        (neg_dir / "household-20260101T120000Zghi789.json").write_text(json.dumps({
+            "person": "household", "label": "negative", "style": "household",
+            "room": "kitchen", "device": "recorder", "source": "recorder",
+            "created_at": "2026-01-01T12:00:00Z", "seconds": 2.0,
+        }))
+        export_path = tmp_path / "export.tar.gz"
+        with tarfile.open(export_path, "w:gz") as tar:
+            tar.add(export_dir, arcname=".")
+
+        root = tmp_path / "pipeline"
+        dataset_dir = root / "dataset"
+        prepare_dataset(DatasetConfig(
+            export_path=str(export_path),
+            output_dir=str(dataset_dir),
+            include_synthetic=False,
+            dry_run=True,
+        ))
+        train_dir = root / "train"
+        train = train_model(TrainConfig(
+            dataset_dir=str(dataset_dir),
+            output_dir=str(train_dir),
+            steps=10,
+            checkpoint_every=5,
+            dry_run=True,
+        ))
+        eval_dir = root / "eval"
+        evaluate_model(EvaluateConfig(
+            model_path=train.best_checkpoint,
+            dataset_dir=str(dataset_dir),
+            output_dir=str(eval_dir),
+            gate=False,
+            dry_run=True,
+        ))
+        export_dir = root / "export"
+        export_model(ExportConfig(
+            model_path=train.best_checkpoint,
+            output_dir=str(export_dir),
+            validate_with_hassmic=False,
+            dry_run=True,
+        ))
+
+        result = cmd_status(argparse.Namespace(output_dir=str(root)))
+        out = capsys.readouterr().out
+        payload = json.loads(out)
+
+        assert result == 0
+        assert payload["dataset"]["present"] is True
+        assert payload["dataset"]["manifest"] is True
+        assert payload["train"]["present"] is True
+        assert payload["train"]["train_config"] is True
+        assert payload["train"]["final_model"] is not None
+        assert payload["evaluate"]["present"] is True
+        assert payload["evaluate"]["report"] is True
+        assert payload["export"]["present"] is True
+        assert payload["export"]["export_metadata"] is True
+        assert payload["complete"] is True
+
+    def test_status_incomplete_tree_not_complete(self, tmp_path: Path, capsys):
+        """An incomplete tree reports complete=False."""
+        result = cmd_status(argparse.Namespace(output_dir=str(tmp_path)))
+        payload = json.loads(capsys.readouterr().out)
+        assert result == 0
+        assert payload["complete"] is False
+        assert payload["dataset"]["present"] is False
+        assert payload["train"]["present"] is False
+
+
+class TestDryRunSubcommandFlag:
+    """Tests for --dry-run being accepted after the subcommand name."""
+
+    @patch("services.wake_word.cli.cmd_prepare")
+    def test_dry_run_after_subcommand_is_accepted(self, mock_prepare):
+        """`--dry-run` after the subcommand must not be rejected."""
+        mock_prepare.return_value = 0
+        result = main(["prepare", "--export-path", "x.tar.gz", "--output-dir", "out", "--dry-run"])
+        assert result == 0
+        mock_prepare.assert_called_once()
+        called_args = mock_prepare.call_args[0][0]
+        assert called_args.dry_run is True
+
+    @patch("services.wake_word.cli.cmd_run_pipeline")
+    def test_dry_run_after_run_subcommand_is_accepted(self, mock_run):
+        """The documented `run ... --dry-run` form must parse."""
+        mock_run.return_value = 0
+        result = main(["run", "--export-path", "x.tar.gz", "--output-dir", "out", "--dry-run"])
+        assert result == 0
+        mock_run.assert_called_once()
+        called_args = mock_run.call_args[0][0]
+        assert called_args.dry_run is True
+
+    @patch("services.wake_word.cli.cmd_train")
+    def test_top_level_dry_run_still_applies(self, mock_train):
+        """The legacy top-level `--dry-run` form keeps working."""
+        mock_train.return_value = 0
+        result = main(["--dry-run", "train", "--dataset-dir", "ds", "--output-dir", "out"])
+        assert result == 0
+        called_args = mock_train.call_args[0][0]
+        assert called_args.dry_run is True
 
 
 if __name__ == "__main__":
