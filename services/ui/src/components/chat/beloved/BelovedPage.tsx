@@ -477,7 +477,7 @@ function HoldHeartButton({
           className={`relative fill-current transition-transform duration-200 ${holding ? 'scale-125' : ''} ${sent ? 'motion-safe:animate-[nudge-beat_1.1s_ease-in-out_infinite]' : ''}`}
           aria-hidden
         />
-        <span className="relative">{sent ? 'Sent with love' : holding ? 'Hold to send your love…' : 'Thinking of you'}</span>
+        <span className="relative">{sent ? 'Sent with love' : holding ? 'Hold to send your love...' : 'Thinking of you'}</span>
       </button>
       <p className="mt-1.5 text-center text-[11px] text-[#cdb8a8]">Tap, or press and hold for a little glow.</p>
     </div>
@@ -526,11 +526,11 @@ function HomeSection({
   });
   // What is inside each section, so the main screen answers "where is it?".
   const quick = [
-    { tab: 'today' as const, label: 'Today', unit: 'devotions', count: data.view.devotions.length },
-    { tab: 'notes' as const, label: 'Notes', unit: 'notes', count: data.view.notes.length + data.view.prayers.length },
-    { tab: 'dates' as const, label: 'Dates', unit: 'ideas', count: data.view.ideas.length },
-    { tab: 'days' as const, label: 'Special Days', unit: 'days', count: data.view.days.length },
-    { tab: 'justus' as const, label: 'Just Us', unit: 'plans', count: data.view.plans.length },
+    { tab: 'today' as const, label: 'Today', unit: 'devotion', none: 'Read together', count: data.view.devotions.length },
+    { tab: 'notes' as const, label: 'Notes', unit: 'note', none: 'Write the first one', count: data.view.notes.length + data.view.prayers.length },
+    { tab: 'dates' as const, label: 'Dates', unit: 'idea', none: 'Find an idea', count: data.view.ideas.length },
+    { tab: 'days' as const, label: 'Special Days', unit: 'day', none: 'Add your first', count: upcoming.filter((d) => d.kind !== 'milestone').length },
+    { tab: 'justus' as const, label: 'Just Us', unit: 'plan', none: 'Plan an evening', count: data.view.plans.length },
   ];
 
   // A tip is a fixed pointer to a feature, never to any sealed content.
@@ -625,7 +625,7 @@ function HomeSection({
           {(fromSpouse.length > 0 || latestNote) && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-rose-300/15 bg-rose-500/[0.07] p-3" data-testid="beloved-heart-back-card">
               <p className="min-w-0 flex-1 break-words text-sm text-[#f2e7db]">
-                {fromSpouse.length > 0 ? `A heart from ${spouseName}` : `A note from ${spouseName}`}
+                {fromSpouse.length > 0 ? `A heart from ${spouseName}` : `${spouseName} wrote you a note`}
               </p>
               <HeartBackButton onSend={() => void heart()} busy={sending} />
             </div>
@@ -682,7 +682,7 @@ function HomeSection({
       </div>
 
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5" data-testid="beloved-quick-sections">
-        {quick.map(({ tab, label, count, unit }) => (
+        {quick.map(({ tab, label, count, unit, none }) => (
           <button
             key={tab}
             type="button"
@@ -692,7 +692,7 @@ function HomeSection({
           >
             <span className="block text-sm font-semibold text-[#f2e7db]">{label}</span>
             <span className="mt-0.5 block text-xs text-[#cdb8a8]" data-testid={`beloved-quick-${tab}-count`}>
-              {count ? `${count} ${unit}` : 'Nothing yet'}
+              {count ? `${count} ${unit}${count === 1 ? '' : 's'}` : none}
             </span>
           </button>
         ))}

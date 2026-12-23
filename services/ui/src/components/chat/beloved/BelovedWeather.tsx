@@ -49,7 +49,7 @@ export function BelovedWeather({ day, night = false, compact = false }: { day: Y
             : <MoonStar size={15} aria-hidden className="shrink-0 text-amber-100" />}
           {sky.cloud !== null && (
             <span className={sky.look === 'cloudy' ? 'text-amber-200' : 'text-[#ead9ca]'}>
-              Overnight {sky.cloud}% cloud · {sky.verdict}
+              Overnight {sky.cloud}% cloud | {sky.verdict}
             </span>
           )}
           <span className="whitespace-nowrap" data-testid="beloved-weather-moon">

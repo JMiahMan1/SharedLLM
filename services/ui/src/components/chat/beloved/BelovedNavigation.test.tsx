@@ -98,8 +98,8 @@ describe('finding your way around Beloved', () => {
     expect(hub).toBeTruthy();
     expect(screen.getByTestId('beloved-quick-days-count').textContent).toBe('2 days');
     // An empty section says so rather than showing a zero.
-    expect(screen.getByTestId('beloved-quick-notes-count').textContent).toBe('Nothing yet');
-    expect(screen.getByTestId('beloved-quick-today-count').textContent).toBe('Nothing yet');
+    expect(screen.getByTestId('beloved-quick-notes-count').textContent).toBe('Write the first one');
+    expect(screen.getByTestId('beloved-quick-today-count').textContent).toBe('Read together');
   });
 
   it('a tile opens its section', () => {

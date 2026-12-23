@@ -13,7 +13,7 @@ export interface BelovedConfirm {
 /**
  * Beloved's one confirmation hook. The app's corner toast stack covered the call
  * and settings buttons, and repeated sends piled up; here exactly one line is
- * shown at a time, just above the bottom bar, over nothing a person taps, and
+ * shown at a time, in its own place above the bottom bar, and
  * the same words replace themselves instead of collecting.
  */
 export function useBelovedConfirm() {

@@ -748,32 +748,35 @@ test.describe('Beloved on every form factor', () => {
     const run = await open(page, server);
 
     const beloved = page.getByTestId('beloved');
-    const home = beloved.getByTestId('beloved-home');
-
-    // Trigger a confirmation by sending a heart (via the Think of you button)
-    const heartBtn = home.getByTestId('beloved-heart');
-    await heartBtn.click();
-
-    // Wait for confirmation to appear
     const confirm = beloved.getByTestId('beloved-confirm');
-    await expect(confirm).toBeVisible();
+    // It has a place of its own: neither the page nor a button lies under or over it.
+    const overlap = () => page.evaluate(() => {
+      const c = document.querySelector('[data-testid="beloved-confirm"]')!.getBoundingClientRect();
+      if (c.height < 20) return ['not shown'];
+      const scroller = document.querySelector('[data-testid="beloved-home"], [data-testid="beloved-dates"]')!.closest('.overflow-y-auto')!.getBoundingClientRect();
+      const nav = [...document.querySelectorAll('[data-testid="beloved"] nav button, [data-testid="beloved-back"]')]
+        .map((el) => [el.textContent, el.getBoundingClientRect()] as const)
+        .filter(([, b]) => b.width > 0 && b.left < c.right && b.right > c.left && b.top < c.bottom - 1 && b.bottom > c.top + 1)
+        .map(([text]) => String(text));
+      return scroller.bottom > c.top + 1 ? ['the page', ...nav] : nav;
+    });
 
-    // Check that confirmation appears above any bottom controls by verifying position
-    const viewport = page.viewportSize();
-    if (viewport) {
-      const confirmBox = await confirm.boundingBox();
-      // Confirmation should be within viewport (not off-screen)
-      expect(confirmBox && confirmBox.y >= 0, 'Confirmation should be visible in viewport').toBeTruthy();
-    }
-
-    // Multiple confirmations should not stack - verify the same text doesn't duplicate
-    // Trigger another same confirmation quickly
-    await heartBtn.click();
-
-    // After second click, should still have exactly one confirmation visible
-    const confirms = beloved.locator('[data-testid="beloved-confirm"]');
-    await expect(confirms).toHaveCount(1);
-
+    // Surprise us: a mood, a turn of the card, an idea that fits the card.
+    await goBelovedTab(page, beloved, 'dates');
+    const card = beloved.getByTestId('beloved-surprise');
+    await card.getByTestId('beloved-surprise-mood-outdoors').click();
+    await card.getByTestId('beloved-surprise-shuffle').click();
+    const first = await card.getByTestId('beloved-surprise-title').textContent();
+    await card.getByTestId('beloved-surprise-shuffle').click();
+    await expect(card.getByTestId('beloved-surprise-title')).not.toHaveText(first!);
+    await page.waitForTimeout(700);
+    await check(page, info, run, 'beloved surprise us', beloved);
+    await card.getByTestId('beloved-surprise-suggest').click();
+    await expect(confirm).toContainText('Suggested');
+    expect(await overlap()).toEqual([]);
+    // The same words again replace themselves instead of piling up.
+    await beloved.getByTestId('beloved-idea-suggest').first().click();
+    await expect(confirm.getByRole('status')).toHaveCount(1);
     await check(page, info, run, 'beloved confirmations no overlap or stack', beloved);
     done(run);
   });
