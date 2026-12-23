@@ -1,3 +1,4 @@
+import AutoScrollControl from '../components/reading/AutoScrollControl';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -609,8 +610,6 @@ function BibleReaderPane({
             setInput(term);
             setSearchTerm(term);
           }}
-          scrollTarget={() => scrollParent(surfaceRef.current)}
-          activeVerse={activeVerse}
         />
       </div>
       {passage?.reference && !searching ? (
@@ -663,6 +662,11 @@ function BibleReaderPane({
               {passage?.version && (
                 <p className="mt-1 text-sm text-[var(--page-muted)]">
                   {passage.version}
+                  {passage.offline && (
+                    <span data-testid="bible-offline-copy" title="The server could not be reached; this is the copy saved on this device.">
+                      {' '}| Offline copy
+                    </span>
+                  )}
                 </p>
               )}
             </header>
@@ -809,7 +813,18 @@ function BibleReaderPane({
         />
       )}
 
-      {/* Focus mode has its own auto-scroll control; toolbar compact mode handles the main reader. */}
+      {/* Two linked panes scroll themselves; focus mode has its own control. */}
+      {passage && !searching && !parallel && !focusing ? (
+        <>
+          {/* Room under the last verse, so the floating control never covers it. */}
+          <div aria-hidden className="h-14" />
+          <AutoScrollControl
+            target={() => scrollParent(surfaceRef.current)}
+            paused={Boolean(activeVerse)}
+            testId="bible-auto-scroll"
+          />
+        </>
+      ) : null}
 
       {activeVerse && (
         <VerseActionSheet
