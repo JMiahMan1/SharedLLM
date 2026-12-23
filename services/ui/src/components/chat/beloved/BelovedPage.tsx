@@ -18,15 +18,18 @@ import UserAvatar from '../../UserAvatar';
 import { MAX_ATTACHMENT_BYTES } from '../chatModel';
 import { errorText } from '../privateChatModel';
 import { noSave, usePrivatePicture } from '../usePrivatePicture';
-import { Lily, Pomegranate, Vine } from './BelovedArt';
+import { Lily, Pomegranate } from './BelovedArt';
 import { BelovedStudyBooks } from './BelovedStudyBooks';
 import { DatesSection, DaysSection, NotesSection, SupportSection, TodaySection } from './BelovedSections';
 import { JustUsSection } from './JustUsSection';
 import { Card, Field } from './BelovedUi';
 import { useBeloved, useVerse, type BelovedData } from './useBeloved';
+import './beloved.css';
 import { dailyTip, type BelovedTipTarget } from '../../../lib/beloved/tips';
 import type { BelovedPrefs } from '../../../lib/beloved/activity';
 import { HeartBackButton, TipCard, TodayStrip } from './BelovedHighlights';
+import { BelovedConfirmStrip } from './BelovedConfirm';
+import { useBelovedConfirm } from './useBelovedConfirm';
 
 export type Tab = 'home' | 'chat' | 'days' | 'today' | 'notes' | 'dates' | 'justus' | 'support';
 
@@ -77,6 +80,7 @@ export default function BelovedPage({
   renderChat?: () => ReactNode;
 }) {
   const data = useBeloved(token, vault);
+  const { confirm, show: showConfirm } = useBelovedConfirm();
   const [tab, setTab] = useState<Tab>(initialTab ?? 'home');
   const [daysSubView, setDaysSubView] = useState<'days' | 'milestones'>('days');
   const supportQuery = useQuery({
@@ -145,6 +149,57 @@ export default function BelovedPage({
 
   const notFound = (data.error as { response?: { status?: number } } | null)?.response?.status === 404;
 
+  const goTab = (next: Tab) => {
+    if (next === 'chat' && !renderChat) { onClose(); return; }
+    if (next === 'days') setDaysSubView('days');
+    setTab(next);
+  };
+
+  const content = notFound ? (
+    <p className="rounded-2xl border border-white/10 bg-white/5 p-4 text-center text-sm text-slate-300" role="alert">
+      Not available.
+    </p>
+  ) : data.error ? (
+    <p className="rounded-2xl border border-amber-400/20 bg-amber-500/10 p-4 text-sm text-amber-100" role="alert">
+      {errorText(data.error, 'Could not open Beloved; try again.')}
+    </p>
+  ) : data.loading ? (
+    <p className="flex items-center justify-center gap-2 py-16 text-sm text-slate-400">
+      <Loader2 size={16} className="animate-spin" /> Opening...
+    </p>
+  ) : tab === 'home' ? (
+    <HomeSection
+      data={data}
+      token={token}
+      vault={vault}
+      onEdit={() => setEditing(true)}
+      onConfirm={showConfirm}
+      onTab={(next) => goTab(next)}
+      onOpenMilestones={() => { setDaysSubView('milestones'); setTab('days'); }}
+      upcoming={days}
+      onOpenChat={renderChat ? () => setTab('chat') : undefined}
+    />
+  ) : tab === 'days' ? (
+    <DaysSection data={data} days={days} reminders={reminders} token={token} initialView={daysSubView} onConfirm={showConfirm} />
+  ) : tab === 'today' ? (
+    <TodaySection data={data} today={today} onConfirm={showConfirm} />
+  ) : tab === 'notes' ? (
+    <NotesSection data={data} onConfirm={showConfirm} />
+  ) : tab === 'dates' ? (
+    <DatesSection data={data} onConfirm={showConfirm} />
+  ) : tab === 'support' ? (
+    <SupportSection token={token} spouseName={data.spouse?.display_name ?? 'your spouse'} />
+  ) : (
+    <JustUsSection
+      data={data}
+      today={today}
+      nudge={nudge}
+      reminders={reminders}
+      onConfirm={showConfirm}
+      onNudge={(after) => { setNudgeAfter(after); setNudge(after); }}
+    />
+  );
+
   return (
     <div
       className="fixed inset-0 z-[85] flex flex-col bg-[var(--ht-bg)]"
@@ -152,16 +207,17 @@ export default function BelovedPage({
       aria-modal="true"
       aria-label="Beloved"
       data-testid="beloved"
+      data-beloved="true"
       {...noSave}
     >
       <div className="flex shrink-0 items-center gap-2 border-b border-rose-300/10 px-2 pb-1 pt-[max(0.5rem,var(--safe-top))]">
         <button type="button" onClick={onClose} aria-label="Back" data-testid="beloved-back"
-          className="flex h-11 shrink-0 items-center gap-1 rounded-xl px-2 text-slate-200 hover:bg-white/10">
+          className="flex h-11 shrink-0 items-center gap-1 rounded-xl px-2 text-[#ead9ca] hover:bg-white/10">
           <ArrowLeft size={20} />
           <span className="text-sm font-semibold">Back</span>
         </button>
-        <h2 className="flex min-w-0 flex-1 items-center gap-1.5 truncate font-serif text-lg font-semibold text-rose-100">
-          <Lily size={18} className="shrink-0 text-rose-200" /> Beloved
+        <h2 className="flex min-w-0 flex-1 items-center gap-1.5 truncate font-serif text-lg font-semibold text-[#f7efe7]">
+          <Lily size={18} className="shrink-0 text-rose-300" /> Beloved
         </h2>
         {onCall && (
           <>
@@ -171,7 +227,7 @@ export default function BelovedPage({
               aria-label="Call spouse"
               title="Call"
               data-testid="chat-call"
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-rose-100 hover:bg-white/10"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-rose-200 hover:bg-white/10"
             >
               <Phone size={18} />
             </button>
@@ -181,7 +237,7 @@ export default function BelovedPage({
               aria-label="Video call spouse"
               title="Video call"
               data-testid="chat-video-call"
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-rose-100 hover:bg-white/10"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-rose-200 hover:bg-white/10"
             >
               <Video size={18} />
             </button>
@@ -194,7 +250,7 @@ export default function BelovedPage({
             aria-label="Add Beloved to home screen"
             title="Add Beloved to home screen"
             data-testid="beloved-home-shortcut"
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-rose-100 hover:bg-white/10"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-rose-200 hover:bg-white/10"
           >
             <Smartphone size={18} />
           </button>
@@ -206,81 +262,61 @@ export default function BelovedPage({
           aria-label="Our details"
           title="Our details"
           data-testid="beloved-settings-open"
-          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-rose-100 hover:bg-white/10 disabled:opacity-40"
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-rose-200 hover:bg-white/10 disabled:opacity-40"
         >
           <Settings2 size={18} />
         </button>
       </div>
-      {tab === 'chat' && renderChat ? (
-        <div
-          className="mx-auto flex min-h-0 w-full max-w-2xl flex-1 flex-col overflow-hidden px-1 sm:px-4"
-          data-testid="beloved-chat"
+
+      <div className="flex min-h-0 flex-1 overflow-hidden">
+        <nav
+          className="hidden shrink-0 border-r border-rose-300/10 bg-[#1a1016]/70 px-2 py-3 md:flex md:w-56 md:flex-col md:gap-1 lg:flex lg:w-56 lg:flex-col lg:gap-1"
+          aria-label="Beloved sections"
+          data-testid="beloved-rail"
         >
-          {renderChat()}
+          {tabs.map(({ id, label, icon: Icon }) => {
+            const on = tab === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => goTab(id)}
+                aria-current={on ? 'page' : undefined}
+                data-testid={`beloved-rail-${id}`}
+                className={`flex min-h-11 w-full items-center gap-3 rounded-2xl px-3 py-2 text-sm font-semibold transition-colors ${
+                  on ? 'bg-rose-500/20 text-[#f7efe7] ring-1 ring-rose-300/25' : 'text-[#cdb8a8] hover:bg-white/5 hover:text-[#f2e7db]'
+                }`}
+              >
+                <Icon size={18} aria-hidden className={on ? 'text-rose-300' : 'text-rose-200/70'} />
+                <span className="truncate">{label}</span>
+              </button>
+            );
+          })}
+        </nav>
+
+        <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+          {tab === 'chat' && renderChat ? (
+            <div
+              className="mx-auto flex min-h-0 w-full max-w-2xl flex-1 flex-col overflow-hidden px-1 md:max-w-3xl lg:max-w-4xl sm:px-4"
+              data-testid="beloved-chat"
+            >
+              {renderChat()}
+            </div>
+          ) : (
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-[max(1.25rem,var(--safe-bottom))] pt-3 sm:px-4">
+              <div className="mx-auto w-full max-w-2xl md:max-w-3xl lg:max-w-5xl xl:max-w-6xl">
+                {content}
+              </div>
+            </div>
+          )}
+          <BelovedConfirmStrip confirm={confirm} />
         </div>
-      ) : (
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-[max(1.25rem,var(--safe-bottom))] pt-3 sm:px-4">
-          <div className="mx-auto w-full max-w-2xl">
-            {notFound ? (
-              <p className="rounded-2xl border border-white/10 bg-white/5 p-4 text-center text-sm text-slate-300" role="alert">
-                Not available.
-              </p>
-            ) : data.error ? (
-              <p className="rounded-2xl border border-amber-400/20 bg-amber-500/10 p-4 text-sm text-amber-100" role="alert">
-                {errorText(data.error, 'Could not open Beloved; try again.')}
-              </p>
-            ) : data.loading ? (
-              <p className="flex items-center justify-center gap-2 py-16 text-sm text-slate-400">
-                <Loader2 size={16} className="animate-spin" /> Opening...
-              </p>
-            ) : tab === 'home' ? (
-              <HomeSection
-                data={data}
-                token={token}
-                vault={vault}
-                onEdit={() => setEditing(true)}
-                onTab={(next) => {
-                  setDaysSubView('days');
-                  setTab(next);
-                }}
-                onOpenMilestones={() => {
-                  setDaysSubView('milestones');
-                  setTab('days');
-                }}
-                upcoming={days}
-                onOpenChat={renderChat ? () => setTab('chat') : undefined}
-              />
-            ) : tab === 'days' ? (
-              <DaysSection data={data} days={days} reminders={reminders} token={token} initialView={daysSubView} />
-            ) : tab === 'today' ? (
-              <TodaySection data={data} today={today} />
-            ) : tab === 'notes' ? (
-              <NotesSection data={data} />
-            ) : tab === 'dates' ? (
-              <DatesSection data={data} />
-            ) : tab === 'support' ? (
-              <SupportSection token={token} spouseName={data.spouse?.display_name ?? 'your spouse'} />
-            ) : (
-              <JustUsSection
-                data={data}
-                today={today}
-                nudge={nudge}
-                reminders={reminders}
-                onNudge={(after) => {
-                  setNudgeAfter(after);
-                  setNudge(after);
-                }}
-              />
-            )}
-          </div>
-        </div>
-      )}
+      </div>
+
       {editing && <ProfileSheet data={data} token={token} vault={vault} reminders={reminders} scheduledCount={scheduledCount} onClose={() => setEditing(false)} />}
 
-      {/* The sections live at the bottom, where a thumb reaches them: six 11px
-          columns across the top were a strip to squint at, not a way around. */}
       <nav
-        className={`grid shrink-0 ${tabs.length === 8 ? "grid-cols-8" : "grid-cols-7"} gap-1.5 border-t border-rose-300/10 bg-slate-950/70 px-1.5 pt-1.5 pb-[max(0.375rem,var(--safe-bottom))] backdrop-blur`}
+        className={`grid shrink-0 ${tabs.length === 8 ? "grid-cols-8" : "grid-cols-7"} gap-1.5 border-t border-rose-300/10 bg-slate-950/70 px-1.5 pt-1.5 pb-[max(0.375rem,var(--safe-bottom))] backdrop-blur md:hidden lg:hidden`}
         aria-label="Beloved sections"
       >
         {tabs.map(({ id, label, icon: Icon }) => {
@@ -289,15 +325,14 @@ export default function BelovedPage({
             <button
               key={id}
               type="button"
-              // Opened on top of the chat, there is no Chat tab to show: the chat is underneath.
-              onClick={() => (id === 'chat' && !renderChat ? onClose() : setTab(id))}
+              onClick={() => goTab(id)}
               aria-current={on ? 'page' : undefined}
               data-testid={`beloved-tab-${id}`}
               className={`flex min-h-12 min-w-0 flex-col items-center justify-center gap-1 rounded-2xl px-1 py-1 text-xs font-semibold transition-colors ${
-                on ? 'bg-rose-500/20 text-rose-100' : 'text-slate-400 hover:bg-white/5 hover:text-slate-200'
+                on ? 'bg-rose-500/20 text-[#f7efe7]' : 'text-[#cdb8a8] hover:bg-white/5 hover:text-[#f2e7db]'
               }`}
             >
-              <Icon size={20} aria-hidden className={on ? 'text-rose-200' : undefined} />
+              <Icon size={20} aria-hidden className={on ? 'text-rose-300' : undefined} />
               <span className="max-w-full truncate">{label}</span>
             </button>
           );
@@ -310,10 +345,10 @@ export default function BelovedPage({
 function Cover({ token, vault, cover }: { token: string; vault: PrivateVault; cover?: ProfileRecord['cover'] }) {
   if (!cover) {
     return (
-      <div className="flex h-36 items-center justify-center gap-4 rounded-3xl border border-rose-300/10 bg-gradient-to-br from-rose-500/20 via-fuchsia-500/10 to-amber-400/10 text-rose-200/70 sm:h-44">
-        <Lily size={34} />
-        <Pomegranate size={34} />
-        <Lily size={34} />
+      <div className="flex h-28 items-center justify-center gap-4 rounded-3xl border border-rose-300/10 bg-gradient-to-br from-[#6a2f45]/40 via-[#7a3a4a]/20 to-[#8a5a3a]/20 text-rose-200/70 sm:h-44">
+        <Lily size={30} />
+        <Pomegranate size={30} />
+        <Lily size={30} />
       </div>
     );
   }
@@ -323,7 +358,7 @@ function Cover({ token, vault, cover }: { token: string; vault: PrivateVault; co
 function CoverPhoto({ token, vault, blob, mime }: { token: string; vault: PrivateVault; blob: string; mime: string }) {
   const { url, failed } = usePrivatePicture(token, blob, mime, vault);
   return (
-    <div className="relative h-40 overflow-hidden rounded-3xl border border-rose-300/10 bg-black/30 sm:h-56">
+    <div className="relative h-32 overflow-hidden rounded-3xl border border-rose-300/10 bg-black/30 sm:h-56">
       {url ? (
         <img src={url} alt="Our cover photo" {...noSave} data-testid="beloved-cover"
           className="pointer-events-none h-full w-full select-none object-cover [-webkit-touch-callout:none]" />
@@ -332,7 +367,119 @@ function CoverPhoto({ token, vault, blob, mime }: { token: string; vault: Privat
           {failed ? 'The cover photo could not be opened.' : <Loader2 size={18} className="animate-spin" />}
         </span>
       )}
-      <span className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-slate-950/80 to-transparent" />
+      <span className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-[#1a0f14]/85 to-transparent" />
+    </div>
+  );
+}
+
+const WARM_TINTS = ['#8b3a5a', '#a45a3a', '#7a4a5a', '#9a5a4a'];
+
+function warmTint(name: string, index: number): string {
+  let hash = 0;
+  for (let i = 0; i < name.length; i += 1) hash = (hash * 31 + name.charCodeAt(i)) >>> 0;
+  return WARM_TINTS[(hash + index) % WARM_TINTS.length];
+}
+
+function HoldHeartButton({
+  onSend,
+  sending,
+  sent,
+}: {
+  onSend: () => void;
+  sending: boolean;
+  sent: boolean;
+}) {
+  const [holding, setHolding] = useState(false);
+  const [bursts, setBursts] = useState<number[]>([]);
+  const holdRef = useRef(false);
+  const sentByPointer = useRef(false);
+  const timerRef = useRef<number | null>(null);
+
+  const trigger = () => {
+    if (sending) return;
+    onSend();
+    // gentle vibration where supported
+    try { navigator.vibrate?.(18); } catch { /* not supported */ }
+    const id = Date.now();
+    setBursts((b) => [...b, id]);
+    window.setTimeout(() => setBursts((b) => b.filter((x) => x !== id)), 1400);
+  };
+
+  const onPointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (sending) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    holdRef.current = true;
+    sentByPointer.current = false;
+    setHolding(true);
+    // A hold sends on release; a quick tap also sends on release.
+    timerRef.current = window.setTimeout(() => {
+      // still holding - the glow is fully grown; keep waiting for release
+    }, 450);
+  };
+
+  const finishHold = (commit: boolean) => {
+    if (timerRef.current !== null) { window.clearTimeout(timerRef.current); timerRef.current = null; }
+    if (!holdRef.current) return;
+    holdRef.current = false;
+    setHolding(false);
+    if (commit && !sentByPointer.current) {
+      sentByPointer.current = true;
+      trigger();
+    }
+  };
+
+  return (
+    <div className="relative">
+      {/* floating hearts */}
+      <div className="pointer-events-none absolute inset-x-0 -top-2 bottom-0 overflow-visible" aria-hidden>
+        {bursts.map((id) => (
+          <span key={id} className="absolute left-1/2 top-0 -translate-x-1/2">
+            <span className="block motion-safe:animate-[beloved-float-up_1.3s_ease-out_forwards] motion-reduce:opacity-0">
+              <Heart size={18} className="fill-rose-300 text-rose-300" />
+            </span>
+            <span className="absolute -left-6 top-1 block motion-safe:animate-[beloved-float-up_1.1s_0.05s_ease-out_forwards] motion-reduce:opacity-0">
+              <Heart size={12} className="fill-amber-200 text-amber-200" />
+            </span>
+            <span className="absolute left-6 top-2 block motion-safe:animate-[beloved-float-up_1.2s_0.1s_ease-out_forwards] motion-reduce:opacity-0">
+              <Heart size={14} className="fill-rose-200 text-rose-200" />
+            </span>
+          </span>
+        ))}
+      </div>
+      <button
+        type="button"
+        onPointerDown={onPointerDown}
+        onPointerUp={() => finishHold(true)}
+        onPointerLeave={() => finishHold(false)}
+        onPointerCancel={() => finishHold(false)}
+        onClick={(e) => {
+          // Keyboard activation comes as click with detail 0; the pointer path
+          // already sent on release. The pointer's own click may never arrive
+          // (the button disables while sending), so never let it gate the keyboard.
+          if (e.detail === 0) trigger();
+          sentByPointer.current = false;
+        }}
+        // No keydown handler: a native button already sends click (detail 0)
+        // for Enter and Space, and handling both fired the heart twice.
+        // Never disabled while sending: a focused button that disables loses
+        // focus, stranding keyboard users; trigger() ignores presses instead.
+        aria-disabled={sending || undefined}
+        data-testid="beloved-heart"
+        aria-label="Thinking of you"
+        aria-pressed={sent}
+        className={`relative flex min-h-14 w-full items-center justify-center gap-2 overflow-hidden rounded-2xl px-4 text-base font-semibold text-[#fff7f2] shadow-lg transition-[transform,box-shadow,filter] duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-200 ${
+          sending ? 'opacity-70' : ''
+        } ${holding ? 'scale-[1.03] shadow-[0_0_0_6px_rgba(201,79,109,0.18),0_12px_28px_rgba(120,30,55,0.45)] brightness-110' : 'shadow-rose-900/30'} ${sent ? 'from-rose-500 to-amber-500' : 'from-[#b84563] to-[#8a3a5f]'} bg-gradient-to-r`}
+      >
+        <span className={`absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(255,230,210,0.35),transparent_60%)] transition-opacity duration-200 ${holding || sent ? 'opacity-100' : 'opacity-0'}`} aria-hidden />
+        <Heart
+          size={22}
+          className={`relative fill-current transition-transform duration-200 ${holding ? 'scale-125' : ''} ${sent ? 'motion-safe:animate-[nudge-beat_1.1s_ease-in-out_infinite]' : ''}`}
+          aria-hidden
+        />
+        <span className="relative">{sent ? 'Sent with love' : holding ? 'Hold to send your love...' : 'Thinking of you'}</span>
+      </button>
+      <p className="mt-1.5 text-center text-[11px] text-[#cdb8a8]">Tap, or press and hold for a little glow.</p>
     </div>
   );
 }
@@ -346,6 +493,7 @@ function HomeSection({
   onOpenMilestones,
   upcoming,
   onOpenChat,
+  onConfirm,
 }: {
   data: BelovedData;
   token: string;
@@ -355,6 +503,7 @@ function HomeSection({
   onOpenMilestones: () => void;
   upcoming: ReturnType<typeof specialDays>;
   onOpenChat?: () => void;
+  onConfirm?: (c: { text: string; tone?: 'love' | 'quiet' }) => void;
 }) {
   const profile = data.view.profile?.record;
   const today = localToday();
@@ -372,13 +521,16 @@ function HomeSection({
   const fromSpouse = data.view.hearts.filter((h) => !h.own);
   const nextDay = upcoming.find((d) => d.kind !== 'milestone') ?? upcoming[0];
   const tip = dailyTip(today);
+  const [tipDismissed, setTipDismissed] = useState<boolean>(() => {
+    try { return localStorage.getItem('beloved-tip-dismissed-v1') === '1'; } catch { return false; }
+  });
   // What is inside each section, so the main screen answers "where is it?".
   const quick = [
-    { tab: 'today' as const, label: 'Today', unit: 'devotions', count: data.view.devotions.length },
-    { tab: 'notes' as const, label: 'Notes', unit: 'notes', count: data.view.notes.length + data.view.prayers.length },
-    { tab: 'dates' as const, label: 'Dates', unit: 'ideas', count: data.view.ideas.length },
-    { tab: 'days' as const, label: 'Special Days', unit: 'days', count: data.view.days.length },
-    { tab: 'justus' as const, label: 'Just Us', unit: 'plans', count: data.view.plans.length },
+    { tab: 'today' as const, label: 'Today', unit: 'devotion', none: 'Read together', count: data.view.devotions.length },
+    { tab: 'notes' as const, label: 'Notes', unit: 'note', none: 'Write the first one', count: data.view.notes.length + data.view.prayers.length },
+    { tab: 'dates' as const, label: 'Dates', unit: 'idea', none: 'Find an idea', count: data.view.ideas.length },
+    { tab: 'days' as const, label: 'Special Days', unit: 'day', none: 'Add your first', count: upcoming.filter((d) => d.kind !== 'milestone').length },
+    { tab: 'justus' as const, label: 'Just Us', unit: 'plan', none: 'Plan an evening', count: data.view.plans.length },
   ];
 
   // A tip is a fixed pointer to a feature, never to any sealed content.
@@ -399,12 +551,13 @@ function HomeSection({
   };
 
   const heart = async () => {
+    if (sending) return;
     setSending(true);
     try {
       const { notified } = await data.save('heart', { b: 'heart' }, { notify: true });
       setSent(true);
       window.setTimeout(() => setSent(false), 1800);
-      toast.success(notified ? `${spouse?.display_name ?? 'Your spouse'} will feel it` : 'Heart sent');
+      onConfirm?.({ text: notified ? `${spouseName} will feel it` : 'Heart sent', tone: 'love' });
     } catch (error) {
       toast.error(errorText(error, 'Could not send the heart'));
     } finally {
@@ -412,76 +565,124 @@ function HomeSection({
     }
   };
 
+  const dismissTip = () => {
+    setTipDismissed(true);
+    try { localStorage.setItem('beloved-tip-dismissed-v1', '1'); } catch { /* private mode */ }
+  };
+
   return (
     <div className="space-y-4" data-testid="beloved-home">
-      <TodayStrip activity={data.activity} me={data.me} spouse={spouse?.username ?? ''} spouseName={spouseName} />
-      <TipCard tip={tip} onOpen={openTip} />
-      <Cover token={token} vault={vault} cover={profile?.cover} />
-      <div className="-mt-12 flex items-end justify-center gap-3 px-2">
-        {me && <UserAvatar username={me.username} avatar={me.avatar} name={me.display_name} size={76} className="ring-4 ring-slate-950" />}
-        <Heart size={26} className="mb-6 shrink-0 fill-rose-500 text-rose-400 motion-safe:animate-[nudge-beat_1.6s_ease-in-out_infinite]" aria-hidden />
-        {spouse && <UserAvatar username={spouse.username} avatar={spouse.avatar} name={spouse.display_name} size={76} className="ring-4 ring-slate-950" />}
-      </div>
-      <div className="text-center">
-        <p className="break-words font-serif text-xl font-semibold text-white" data-testid="beloved-names">
-          {profile?.title || [me?.display_name, spouse?.display_name].filter(Boolean).join(' & ')}
-        </p>
-        {span ? (
-          <div className="mt-2" data-testid="beloved-counter">
-            <p className="text-4xl font-bold tabular-nums text-rose-100">{grouped(span.days)}</p>
-            <p className="text-sm text-rose-200/80">days married | {durationLabel(span)}</p>
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)] lg:items-start">
+        <div className="space-y-4">
+          <div className="overflow-hidden rounded-3xl border border-rose-300/15 bg-[#2a1a22]/70">
+            <Cover token={token} vault={vault} cover={profile?.cover} />
+            <div className="-mt-10 flex items-end justify-center gap-3 px-3">
+              {me && <UserAvatar username={me.username} avatar={me.avatar} name={me.display_name} size={84} tint={warmTint(me.display_name || me.username, 0)} className="ring-4 ring-[#201318]" />}
+              <Heart size={28} className="mb-7 shrink-0 fill-rose-400 text-rose-300 motion-safe:animate-[nudge-beat_1.6s_ease-in-out_infinite]" aria-hidden />
+              {spouse && <UserAvatar username={spouse.username} avatar={spouse.avatar} name={spouse.display_name} size={84} tint={warmTint(spouse.display_name || spouse.username, 1)} className="ring-4 ring-[#201318]" />}
+            </div>
+            <div className="px-4 pb-4 pt-2 text-center">
+              <p className="break-words font-serif text-2xl font-semibold text-[#f7efe7]" data-testid="beloved-names">
+                {profile?.title || [me?.display_name, spouse?.display_name].filter(Boolean).join(' & ')}
+              </p>
+              {span ? (
+                <div className="mt-2" data-testid="beloved-counter">
+                  <p className="text-4xl font-bold tabular-nums text-[#f2d7c9]">{grouped(span.days)}</p>
+                  <p className="mt-0.5 text-sm text-[#d4bcac]">days married | {durationLabel(span)}</p>
+                </div>
+              ) : wedding ? (
+                <p className="mt-2 text-sm text-[#ead9ca]" data-testid="beloved-counter">
+                  Our wedding day: {countdownLabel(dayNumber(wedding) - dayNumber(today))}
+                </p>
+              ) : (
+                <button type="button" onClick={onEdit} data-testid="beloved-add-wedding"
+                  className="mt-3 min-h-11 rounded-full border border-rose-300/30 bg-rose-500/10 px-4 text-sm font-semibold text-[#f2d7c9]">
+                  Add your wedding date
+                </button>
+              )}
+              <p className="mt-2 text-xs italic text-[#d4bcac]">I am my beloved's, and my beloved is mine. Song of Solomon 6:3</p>
+            </div>
           </div>
-        ) : wedding ? (
-          <p className="mt-2 text-sm text-rose-100" data-testid="beloved-counter">
-            Our wedding day: {countdownLabel(dayNumber(wedding) - dayNumber(today))}
-          </p>
-        ) : (
-          <button type="button" onClick={onEdit} data-testid="beloved-add-wedding"
-            className="mt-3 min-h-11 rounded-full border border-rose-300/30 bg-rose-500/10 px-4 text-sm font-semibold text-rose-100">
-            Add your wedding date
-          </button>
-        )}
-        <p className="mt-2 text-xs italic text-rose-200/70">I am my beloved's, and my beloved is mine. Song of Solomon 6:3</p>
-      </div>
-      <Vine className="text-rose-300/40" />
 
-      <button
-        type="button"
-        onClick={() => void heart()}
-        disabled={sending}
-        data-testid="beloved-heart"
-        className="flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-rose-600 to-fuchsia-600 px-4 text-base font-semibold text-white shadow-lg shadow-rose-900/30 disabled:opacity-60"
-      >
-        <Heart size={20} className={`fill-white ${sent ? 'motion-safe:animate-[nudge-beat_1.1s_ease-in-out_infinite]' : ''}`} aria-hidden />
-        {sent ? 'Sent with love' : 'Thinking of you'}
-      </button>
-      {onOpenChat && (
-        <button
-          type="button"
-          onClick={onOpenChat}
-          data-testid="beloved-open-chat"
-          className="flex min-h-11 w-full items-center justify-center gap-2 rounded-2xl border border-rose-300/20 bg-white/[0.04] px-4 text-sm font-semibold text-rose-100 hover:bg-white/[0.08]"
-        >
-          <MessageCircle size={16} aria-hidden />
-          Open our chat
-        </button>
-      )}
-      {fromSpouse.length > 0 && (
-        <p className="text-center text-xs text-rose-200/80" data-testid="beloved-hearts-received">
-          {spouseName} has sent you {fromSpouse.length} {fromSpouse.length === 1 ? 'heart' : 'hearts'}
-        </p>
-      )}
-      {(fromSpouse.length > 0 || latestNote) && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-rose-300/15 bg-rose-500/[0.07] p-3" data-testid="beloved-heart-back-card">
-          <p className="min-w-0 flex-1 break-words text-sm text-rose-50">
-            {fromSpouse.length > 0 ? `A heart from ${spouseName}` : `A note from ${spouseName}`}
-          </p>
-          <HeartBackButton onSend={() => void heart()} busy={sending} />
+          <HoldHeartButton onSend={() => void heart()} sending={sending} sent={sent} />
+
+          {onOpenChat && (
+            <button
+              type="button"
+              onClick={onOpenChat}
+              data-testid="beloved-open-chat"
+              className="flex min-h-11 w-full items-center justify-center gap-2 rounded-2xl border border-rose-300/20 bg-white/[0.04] px-4 text-sm font-semibold text-[#f2e7db] hover:bg-white/[0.08]"
+            >
+              <MessageCircle size={16} aria-hidden />
+              Open our chat
+            </button>
+          )}
+          {fromSpouse.length > 0 && (
+            <p className="text-center text-xs text-[#d4bcac]" data-testid="beloved-hearts-received">
+              {spouseName} has sent you {fromSpouse.length} {fromSpouse.length === 1 ? 'heart' : 'hearts'}
+            </p>
+          )}
+          {(fromSpouse.length > 0 || latestNote) && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-rose-300/15 bg-rose-500/[0.07] p-3" data-testid="beloved-heart-back-card">
+              <p className="min-w-0 flex-1 break-words text-sm text-[#f2e7db]">
+                {fromSpouse.length > 0 ? `A heart from ${spouseName}` : `${spouseName} wrote you a note`}
+              </p>
+              <HeartBackButton onSend={() => void heart()} busy={sending} />
+            </div>
+          )}
         </div>
-      )}
 
-      <div className="grid grid-cols-2 gap-2" data-testid="beloved-quick-sections">
-        {quick.map(({ tab, label, count, unit }) => (
+        <div className="space-y-4">
+          <Card onClick={() => onTab('today')} testId="beloved-verse">
+            <span className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-amber-200/80">
+              <Sparkles size={13} aria-hidden /> Today's one lovely thing
+            </span>
+            <span className="mt-2 block font-serif text-[16px] leading-relaxed text-[#f7efe7]">
+              {verse.loading ? 'Loading...' : verse.failed ? 'Open the Bible to read it today.' : verse.text}
+            </span>
+            <span className="mt-2 block text-xs font-semibold text-rose-200">{content.devotion.ref}</span>
+          </Card>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            {next && (
+              <Card onClick={() => onTab('days')} testId="beloved-next-milestone">
+                <span className="text-xs font-semibold uppercase tracking-wide text-amber-200/80">Next milestone</span>
+                <span className="mt-1 block font-semibold text-[#f7efe7]">{next.label}</span>
+                <span className="block text-sm text-[#d4bcac]">{countdownLabel(next.inDays)} | {dayLabel(next.date)}</span>
+              </Card>
+            )}
+            {nextDay && (
+              <Card onClick={() => onTab('days')} testId="beloved-next-day">
+                <span className="text-xs font-semibold uppercase tracking-wide text-amber-200/80">Coming up</span>
+                <span className="mt-1 block break-words font-semibold text-[#f7efe7]">{nextDay.name}</span>
+                <span className="block text-sm text-[#d4bcac]">{countdownLabel(nextDay.inDays)} | {dayLabel(nextDay.date)}</span>
+              </Card>
+            )}
+          </div>
+
+          {latestNote && (
+            <Card onClick={() => onTab('notes')} testId="beloved-latest-note">
+              <span className="text-xs font-semibold uppercase tracking-wide text-amber-200/80">A note from {latestNote.byName}</span>
+              <span className="mt-1 line-clamp-3 block whitespace-pre-wrap break-words text-sm text-[#ead9ca]">
+                {latestNote.record.b === 'note' ? latestNote.record.text : ''}
+              </span>
+            </Card>
+          )}
+
+          {!tipDismissed && (
+            <div className="space-y-2" data-testid="beloved-tip-area">
+              <TipCard tip={tip} onOpen={openTip} />
+              <button type="button" onClick={dismissTip} data-testid="beloved-tip-dismiss"
+                className="min-h-11 rounded-xl px-2 text-xs font-medium text-[#cdb8a8] underline decoration-rose-300/30 underline-offset-2 hover:text-[#ead9ca]">
+                Hide tips for good
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5" data-testid="beloved-quick-sections">
+        {quick.map(({ tab, label, count, unit, none }) => (
           <button
             key={tab}
             type="button"
@@ -489,57 +690,14 @@ function HomeSection({
             data-testid={`beloved-quick-${tab}`}
             className="min-h-16 rounded-2xl border border-rose-300/15 bg-rose-500/[0.07] px-3 py-2 text-left transition hover:border-rose-300/35 active:bg-rose-500/15"
           >
-            <span className="block text-sm font-semibold text-rose-50">{label}</span>
-            <span className="mt-0.5 block text-xs text-slate-300" data-testid={`beloved-quick-${tab}-count`}>
-              {count ? `${count} ${unit}` : 'Nothing yet'}
+            <span className="block text-sm font-semibold text-[#f2e7db]">{label}</span>
+            <span className="mt-0.5 block text-xs text-[#cdb8a8]" data-testid={`beloved-quick-${tab}-count`}>
+              {count ? `${count} ${unit}${count === 1 ? '' : 's'}` : none}
             </span>
           </button>
         ))}
-        <button
-          type="button"
-          onClick={() => onTab('days')}
-          data-testid="beloved-quick-all"
-          className="min-h-16 rounded-2xl border border-dashed border-rose-300/20 px-3 py-2 text-left text-xs text-rose-200/80 transition hover:border-rose-300/40"
-        >
-          Every section is a tap away below.
-        </button>
       </div>
-
-      <div className="grid gap-3 sm:grid-cols-2">
-        {next && (
-          <Card onClick={() => onTab('days')} testId="beloved-next-milestone">
-            <span className="text-xs font-semibold uppercase tracking-wide text-amber-200/80">Next milestone</span>
-            <span className="mt-1 block font-semibold text-white">{next.label}</span>
-            <span className="block text-sm text-slate-300">{countdownLabel(next.inDays)} | {dayLabel(next.date)}</span>
-          </Card>
-        )}
-        {nextDay && (
-          <Card onClick={() => onTab('days')} testId="beloved-next-day">
-            <span className="text-xs font-semibold uppercase tracking-wide text-amber-200/80">Coming up</span>
-            <span className="mt-1 block break-words font-semibold text-white">{nextDay.name}</span>
-            <span className="block text-sm text-slate-300">{countdownLabel(nextDay.inDays)} | {dayLabel(nextDay.date)}</span>
-          </Card>
-        )}
-      </div>
-
-      <Card onClick={() => onTab('today')} testId="beloved-verse">
-        <span className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-amber-200/80">
-          <Sparkles size={13} aria-hidden /> Today's verse
-        </span>
-        <span className="mt-1 block font-serif text-[15px] leading-relaxed text-rose-50">
-          {verse.loading ? 'Loading...' : verse.failed ? 'Open the Bible to read it today.' : verse.text}
-        </span>
-        <span className="mt-1 block text-xs font-semibold text-rose-200">{content.devotion.ref}</span>
-      </Card>
-
-      {latestNote && (
-        <Card onClick={() => onTab('notes')} testId="beloved-latest-note">
-          <span className="text-xs font-semibold uppercase tracking-wide text-amber-200/80">A note from {latestNote.byName}</span>
-          <span className="mt-1 line-clamp-3 block whitespace-pre-wrap break-words text-sm text-slate-100">
-            {latestNote.record.b === 'note' ? latestNote.record.text : ''}
-          </span>
-        </Card>
-      )}
+      <TodayStrip activity={data.activity} me={data.me} spouse={spouse?.username ?? ''} spouseName={spouseName} />
     </div>
   );
 }
