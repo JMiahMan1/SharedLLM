@@ -214,6 +214,7 @@ const AmbientTimerWidget = ({ settingsButton }: IWidgetProps) => {
       type: string;
       sound?: string;
       emoji?: string;
+      occurrence?: string;
     }) => {
       startRinging(alarm);
     },
@@ -413,7 +414,7 @@ const AmbientTimerWidget = ({ settingsButton }: IWidgetProps) => {
                   prevRinging.some((r) => r.id === t.id) ? prevRinging : [...prevRinging, t]
                 ));
                 if (t.type === 'alarm') {
-                  safeStartLoopingAlarm({ id: t.id, title: t.title, type: t.type, sound: t.sound, emoji: t.emoji });
+                  safeStartLoopingAlarm({ id: t.id, title: t.title, type: t.type, sound: t.sound, emoji: t.emoji, occurrence: t.expiresAt });
                 }
               }
               if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {

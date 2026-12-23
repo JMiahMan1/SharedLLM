@@ -472,7 +472,7 @@ export default function NowPlayingSheet({
                 </div>
               ) : null}
 
-              <div className="flex items-center justify-between gap-2 border-t border-white/10 pt-2">
+              <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-t border-white/10 pt-2">
                 <button
                   type="button"
                   onClick={() => setOutputOpen(true)}

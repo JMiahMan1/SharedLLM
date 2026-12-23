@@ -115,6 +115,13 @@ describe('finding your way around Beloved', () => {
     expect(screen.getByTestId('beloved-tab-notes').getAttribute('aria-current')).toBe('page');
   });
 
+  it('opened on top of the chat, its Chat tab goes back to the chat underneath', () => {
+    const { onClose } = open();
+    fireEvent.click(screen.getByTestId('beloved-tab-chat'));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('beloved-justus')).toBeNull();
+  });
+
   it('moves an already open page to the section a second notice names', async () => {
     const { rerender } = render(
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>

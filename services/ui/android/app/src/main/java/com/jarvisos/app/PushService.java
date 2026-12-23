@@ -19,6 +19,7 @@ import java.net.SocketTimeoutException;
 import java.net.URL;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import org.json.JSONObject;
 
 /**
  * Every Jarvis notification and every UnifiedPush message for this phone,
@@ -400,7 +401,22 @@ public class PushService extends Service {
                 LocalTimerAlarms.reschedule(this);
                 return;
             }
+            if (notice.isRingEnded()) {
+                // Data-only: Stop or Snooze was pressed on some device. End that ring here too.
+                AlarmRings.endedElsewhere(this, notice.timerId, notice.occurrence);
+                return;
+            }
             if (notice.isAlarmRing()) {
+                if (!notice.timerId.isEmpty() && LocalTimerRules.dueMsFromIso(notice.occurrence) > 0) {
+                    // The phone most likely rings this already, or has answered it; if the alarm was
+                    // set too late to reach its own schedule, this notice starts it.
+                    JSONObject again = new JSONObject(notice.snoozeParams());
+                    AlarmRings.offer(this, new AlarmRings.Ring(notice.timerId, notice.occurrence, notice.timerId,
+                            notice.occurrence, again.optString("title", notice.title),
+                            again.optString("type", notice.kind), notice.snoozeMinutes, again,
+                            System.currentTimeMillis()));
+                    return;
+                }
                 FindPhoneService.startAlarm(this, notice.title, notice.body);
             }
             if (notice.isScreenTimeRefresh()) {
