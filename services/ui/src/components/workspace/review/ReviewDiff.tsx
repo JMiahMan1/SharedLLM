@@ -664,7 +664,7 @@ export default function ReviewDiff({
   };
 
   return (
-    <div className="flex-1 min-w-0 flex flex-col min-h-0" data-testid="review-diff">
+    <div className="flex-1 min-w-0 flex flex-col min-h-0 overflow-hidden" data-testid="review-diff">
       <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-white/10 bg-black/20 flex-wrap">
         <div className="min-w-0 flex-1">
           <p className="text-xs text-slate-500 hidden sm:block">File {fileIndex + 1} of {fileCount}</p>
@@ -714,7 +714,7 @@ export default function ReviewDiff({
         ) : null}
       </div>
 
-      <div className="px-3 py-2 border-t border-white/10 text-[11px] text-slate-500 flex items-center gap-2">
+      <div className="px-3 py-2 border-t border-white/10 text-[11px] text-slate-500 flex items-center gap-2 pointer-events-none">
         <MessageSquare size={12} />
         <span>Tap a line number to leave a comment.</span>
       </div>
