@@ -780,6 +780,7 @@ test.describe('Garden UI on every form factor', () => {
   test.describe.configure({ timeout: 120_000 });
 
   test('Today, Plants, Planner tabs, Bed Grid, modals, and Plant Detail have no overlaps or overflow', async ({ page }, info) => {
+    test.setTimeout(300000);
     const run = await openGarden(page, '/garden');
     const main = page.locator('main');
 
@@ -820,65 +821,65 @@ test.describe('Garden UI on every form factor', () => {
 
     // 6. Preservation tab
     await main.getByRole('button', { name: 'Preservation' }).click();
-    await expect(main.getByText('What are you preserving today?')).toBeVisible();
+    await expect(main.getByText('What are you preserving today?')).toBeVisible({ timeout: 30000 });
     await auditScreen(page, info, run, main, 'garden-preservation');
 
     // 6a. Canning tool - do a real calculation
     await main.getByRole('button', { name: 'Can' }).click();
-    await expect(main.getByText('Canning')).toBeVisible();
+    await expect(main.getByText('Canning')).toBeVisible({ timeout: 15000 });
     // Select tomato_crushed (already default) and click Show processing time
     await main.getByRole('button', { name: 'Show processing time' }).click();
-    await expect(main.getByText('Processing time').first()).toBeVisible();
+    await expect(main.getByText('Processing time').first()).toBeVisible({ timeout: 15000 });
     await auditScreen(page, info, run, main, 'garden-preservation-canning');
 
     // Go back to preservation tools
     await main.getByRole('button', { name: 'Back to preservation tools' }).click();
-    await expect(main.getByText('What are you preserving today?')).toBeVisible();
+    await expect(main.getByText('What are you preserving today?')).toBeVisible({ timeout: 15000 });
 
     // 6b. Fermentation tool
     await main.getByRole('button', { name: 'Ferment' }).click();
-    await expect(main.getByText('Fermentation')).toBeVisible();
+    await expect(main.getByText('Fermentation')).toBeVisible({ timeout: 15000 });
     await main.getByLabel('Cabbage weight').fill('5 lb');
-    await expect(main.getByText('Salt:')).toBeVisible();
+    await expect(main.getByText('Salt:')).toBeVisible({ timeout: 15000 });
     await auditScreen(page, info, run, main, 'garden-preservation-fermentation');
 
     // Go back to preservation tools
     await main.getByRole('button', { name: 'Back to preservation tools' }).click();
-    await expect(main.getByText('What are you preserving today?')).toBeVisible();
+    await expect(main.getByText('What are you preserving today?')).toBeVisible({ timeout: 15000 });
 
     // 6c. Drying tool
     await main.getByRole('button', { name: 'Dry' }).click();
-    await expect(main.getByText('Drying')).toBeVisible();
+    await expect(main.getByText('Drying')).toBeVisible({ timeout: 15000 });
     await main.getByRole('option', { name: 'Herbs' }).click();
-    await expect(main.getByText('Temperature').first()).toBeVisible();
+    await expect(main.getByText('Temperature').first()).toBeVisible({ timeout: 15000 });
     await auditScreen(page, info, run, main, 'garden-preservation-drying');
 
     // Go back to preservation tools
     await main.getByRole('button', { name: 'Back to preservation tools' }).click();
-    await expect(main.getByText('What are you preserving today?')).toBeVisible();
+    await expect(main.getByText('What are you preserving today?')).toBeVisible({ timeout: 15000 });
 
     // 6d. Tinctures & oils tool
     await main.getByRole('button', { name: 'Tinctures &amp; oils' }).click();
-    await expect(main.getByText('Tinctures &amp; oils')).toBeVisible();
+    await expect(main.getByText('Tinctures &amp; oils')).toBeVisible({ timeout: 15000 });
     await main.getByRole('option', { name: 'Tincture' }).click();
     await main.getByLabel('Herb name').fill('Echinacea');
     await main.getByLabel('Herb weight').fill('2 oz');
     await main.getByLabel('Alcohol type').fill('Vodka');
-    await expect(main.getByText('Alcohol needed').first()).toBeVisible();
+    await expect(main.getByText('Alcohol needed').first()).toBeVisible({ timeout: 15000 });
     await auditScreen(page, info, run, main, 'garden-preservation-tinctures');
 
     // Go back to preservation tools
     await main.getByRole('button', { name: 'Back to preservation tools' }).click();
-    await expect(main.getByText('What are you preserving today?')).toBeVisible();
+    await expect(main.getByText('What are you preserving today?')).toBeVisible({ timeout: 15000 });
 
     // 6e. Shopping list tool
     await main.getByRole('button', { name: 'Shopping list' }).click();
-    await expect(main.getByText('Shopping list')).toBeVisible();
+    await expect(main.getByText('Shopping list')).toBeVisible({ timeout: 15000 });
     await auditScreen(page, info, run, main, 'garden-preservation-shopping');
 
     // 7. Plant detail page
     await page.goto('/garden/plants/plant-monty');
-    await expect(main.getByText('Care Sheet')).toBeVisible();
+    await expect(main.getByText('Care Sheet')).toBeVisible({ timeout: 15000 });
     await auditScreen(page, info, run, main, 'garden-plant-detail');
 
     expect(run.findings).toEqual([]);

@@ -115,6 +115,7 @@ export function TincturesOilsTool({ onBack }: { onBack: () => void }) {
     Promise.all(promises).catch(() => {});
   }, [
     kind, herb, form, weightGrams, alcohol, honeyFlOz, oilFlOz,
+    needsHerb, needsWeight, needsHoney, needsOil,
     executeDebounced, tinctureRatio, oxymelRatio, glyceriteRatio, infusedOilRatio, salveRatio
   ]);
 
