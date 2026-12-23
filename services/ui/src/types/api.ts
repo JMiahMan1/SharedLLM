@@ -6193,6 +6193,7 @@ export interface GardenSeedStart {
   sowed_date: string;
   method: string;
   seeds_sown: number;
+  seeds_from_packet: number;
   medium: string | null;
   heat_mat: boolean;
   grow_light: boolean;
@@ -6213,6 +6214,12 @@ export interface GardenSeedStart {
   actual_germ_days: number | null;
   expected_germ_days_min: number | null;
   expected_germ_days_max: number | null;
+  // Display fields (point 10)
+  batch_title: string | null;
+  cultivar_name: string | null;
+  plant_name: string | null;
+  packet_category: string | null;
+  location_name: string | null;
 }
 
 export interface GardenSeedStartList {
