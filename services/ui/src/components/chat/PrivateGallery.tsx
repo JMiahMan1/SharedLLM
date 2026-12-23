@@ -38,6 +38,7 @@ import PrivateSlideshow from './PrivateSlideshow';
 import SlideshowStartSheet from '../gallery/SlideshowStartSheet';
 import { defaultChoices, loadChoices, picturesForSource, saveChoices } from '../gallery/slideshowModel';
 import { useReducedMotion } from '../gallery/useReducedMotion';
+import DateScrubber from '../gallery/DateScrubber';
 import OnThisDayCard from '../gallery/OnThisDayCard';
 import { onThisDay } from '../gallery/onThisDay';
 import type { GalleryAlbum, GalleryPicture, SlideshowOrder, SlideshowSettings, SlideshowSource, SlideshowStartOptions } from '../gallery/types';
@@ -264,6 +265,11 @@ export default function PrivateGallery({
   const [slideshow, setSlideshow] = useState<{ items: GalleryItem[]; order: SlideshowOrder; anchorBlob?: string; settings: SlideshowSettings } | null>(null);
   const reducedMotion = useReducedMotion();
 
+  // Date scrubber: jump to month/year and adjust tile size for long galleries.
+  const [dateMonth, setDateMonth] = useState<number>(new Date().getMonth());
+  const [dateYear, setDateYear] = useState<number>(new Date().getFullYear());
+  const [dateTileSize, setDateTileSize] = useState<number>(160);
+
   // "On this day": pictures from this date in earlier years, one gentle card at
   // the top of the grid, put away for the rest of the day when dismissed.
   const [onThisDayAway, setOnThisDayAway] = useState(() => {
@@ -290,7 +296,7 @@ export default function PrivateGallery({
   }, [items, onThisDayAway]);
 
   const [gridRef, width] = useWidth<HTMLDivElement>();
-  const targetHeight = width < 480 ? 116 : width < 900 ? 160 : 200;
+  const targetHeight = dateTileSize === 116 ? 116 : dateTileSize === 160 ? 160 : 200;
 
   const refresh = () => {
     onChanged();
@@ -625,6 +631,12 @@ export default function PrivateGallery({
               />
             </div>
           )}
+          <DateScrubber
+            month={dateMonth}
+            year={dateYear}
+            onMonthChange={(month, year) => { setDateMonth(month); setDateYear(year); }}
+            onTileSizeChange={setDateTileSize}
+          />
           {days.map((day) => {
             const rows = justifyRows(day.items.map(aspectOf), width, targetHeight, GAP);
             const allChosen = day.items.every((item) => selectedSet.has(item.blob));
