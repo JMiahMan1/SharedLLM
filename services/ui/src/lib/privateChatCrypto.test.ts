@@ -321,6 +321,34 @@ describe('gallery membership payloads', () => {
   }, 30_000);
 });
 
+describe('gallery album payloads', () => {
+  const A = 'a1'.repeat(16);
+  const B = 'b2'.repeat(16);
+  const ALBUM = 'ab'.repeat(16);
+
+  it('an album opens checked, its name and membership stay inside, and padding is dropped', async () => {
+    const { key } = await v1Chat('payload payload');
+    const wire = await sealMessage(key, { t: 'gallery_album', id: ALBUM, name: 'Holiday', cover: B, pictures: [A, B], updated_at: 5 });
+    expect(wire).not.toContain('Holiday');
+    expect(await openMessage(key, wire)).toEqual({ t: 'gallery_album', id: ALBUM, name: 'Holiday', cover: B, pictures: [A, B], updated_at: 5 });
+    const removed = await sealMessage(key, { t: 'gallery_album', id: ALBUM, name: '', pictures: [], p: '    ' } as unknown as PrivatePayload);
+    expect(await openMessage(key, removed)).toEqual({ t: 'gallery_album', id: ALBUM, name: '', pictures: [] });
+  }, 30_000);
+
+  it('a malformed album is refused', async () => {
+    const { key } = await v1Chat('payload payload');
+    for (const bad of [
+      { t: 'gallery_album', id: 'nope', name: 'x', pictures: [] },
+      { t: 'gallery_album', id: ALBUM, name: 'x', pictures: 'nope' },
+      { t: 'gallery_album', id: ALBUM, name: 'x', pictures: ['nope'] },
+      { t: 'gallery_album', id: ALBUM, pictures: [] },
+      { t: 'gallery_album', id: ALBUM, name: 'x'.repeat(121), pictures: [] },
+    ]) {
+      expect(await openMessage(key, await sealMessage(key, bad as unknown as PrivatePayload))).toBeNull();
+    }
+  }, 30_000);
+});
+
 describe('a text message with a link preview', () => {
   // A real JPEG's first bytes, so the thumbnail check sees a JPEG.
   const JPEG = `data:image/jpeg;base64,${btoa(String.fromCharCode(0xff, 0xd8, 0xff, 0xe0, 0, 16, 74, 70, 73, 70))}`;

@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { TalkMessage } from './chatModel';
 import type { AudioPayload } from '../../lib/privateChatCrypto';
 import {
+  albumRecord,
+  buildAlbums,
   buildGallery,
   clampAspect,
   commandOf,
