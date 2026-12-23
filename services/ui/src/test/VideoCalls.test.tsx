@@ -733,6 +733,30 @@ describe('video calls', () => {
     expect(slot.style.top).not.toBe('');
   });
 
+  it('a dragged self view is re-clamped when the window is resized', async () => {
+    FakeSocket.welcomePeers = [{ id: 'dad-1', username: 'dad', name: 'Dad', muted: false, camera: true }];
+    await ready();
+    await act(async () => { await calls!.startCall('room-1', 'Dad', { video: true }); });
+    await waitFor(() => expect(calls!.cameraOn).toBe(true));
+
+    const pip = await screen.findByTestId('call-local-pip');
+    const slot = pip.parentElement as HTMLElement;
+
+    // Drag to fix a position.
+    fireEvent.pointerDown(pip, { clientX: 120, clientY: 200, pointerId: 2 });
+    fireEvent.pointerMove(window, { clientX: 260, clientY: 340, pointerId: 2 });
+    await waitFor(() => expect(slot.style.left).not.toBe(''));
+    fireEvent.pointerUp(window, { clientX: 260, clientY: 340, pointerId: 2 });
+    expect(slot.style.left).not.toBe('');
+    expect(slot.style.top).not.toBe('');
+
+    // A resize (and the same clamp path runs on bar show/height change) keeps
+    // the dragged PiP clamped instead of letting it sit under the control bar.
+    await act(async () => { window.dispatchEvent(new Event('resize')); });
+    expect(slot.style.left).not.toBe('');
+    expect(slot.style.top).not.toBe('');
+  });
+
   it('the stage, the swapped self view and the tiles all use the directory name', async () => {
     rang.directory = [{ username: 'dad', display_name: 'Dadliest Dad', nextcloud_user: null, avatar: null }];
     FakeSocket.welcomePeers = [{ id: 'dad-1', username: 'dad', name: 'Dad', muted: false, camera: false }];
