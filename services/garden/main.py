@@ -106,7 +106,6 @@ from services.garden.models import (
     SeedReviewIn,
     SeedStart,
     SeedStartIn,
-    SeedStartOut,
     ValveRun,
     ValveRunIn,
     utcnow,
@@ -123,6 +122,18 @@ from services.garden.planner import (
     season_length_days,
     simple_sizing,
 )
+from services.garden.seed_advisor import (
+    SOWING_METHODS,
+    STAGE_ORDER,
+    advance_seed_start_stage,
+    create_seed_start,
+    get_advisor_summary,
+    get_new_cultivar_recommendations,
+    get_sow_next_suggestions,
+    get_sow_now_suggestions,
+    promote_seed_start_to_plant,
+    seed_start_to_out,
+)
 from services.garden.skylight_sync import mirror_care_log
 from services.garden.species_lookup import (
     handle_species_custom,
@@ -138,20 +149,6 @@ from services.garden.weather_care import (
     handle_weather_webhook,
     pause_watering,
     weather_poller,
-)
-from services.garden.seed_advisor import (
-    SOWING_METHODS,
-    STAGE_ORDER,
-    create_seed_start,
-    update_seed_start,
-    advance_seed_start_stage,
-    promote_seed_start_to_plant,
-    seed_start_to_out,
-    get_advisor_summary,
-    compute_germination_stats,
-    get_sow_now_suggestions,
-    get_sow_next_suggestions,
-    get_new_cultivar_recommendations,
 )
 from services.shared.info_endpoint import info_router
 
@@ -5041,11 +5038,11 @@ def patch_seed_start(
             raise HTTPException(status_code=422, detail="sprouted_count cannot exceed seeds_sown")
     # Validate date formats
     for date_field in ("sowed_date", "expected_germ_start", "expected_germ_end", "first_sprout_date", "potted_up_date", "harden_off_start", "transplanted_date"):
-        if date_field in fields and fields[date_field]:
+        if fields.get(date_field):
             try:
                 datetime.strptime(str(fields[date_field])[:10], "%Y-%m-%d")
             except (ValueError, TypeError):
-                raise HTTPException(status_code=422, detail=f"{date_field} must be an ISO date (YYYY-MM-DD)")
+                raise HTTPException(status_code=422, detail=f"{date_field} must be an ISO date (YYYY-MM-DD)") from None
 
     # Handle stage advancement specially
     new_stage = fields.pop("stage", None)
@@ -5110,7 +5107,7 @@ async def promote_seed_start(
     try:
         body = await request.json()
     except ValueError:
-        raise HTTPException(status_code=422, detail="Invalid JSON body")
+        raise HTTPException(status_code=422, detail="Invalid JSON body") from None
 
     # Validate plant data
     try:

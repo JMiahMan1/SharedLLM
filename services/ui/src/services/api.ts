@@ -20,6 +20,8 @@ import type {
   GardenTodaySummary, GardenCareLog, GardenCareRule,
   GardenAssignBody, GardenStreaks, GardenNoticeTest, GardenSkylightOptions,
   GardenCustomSpeciesIn,
+  GardenSeedStart, GardenSeedStartList, GardenSeedAdvisorSummary,
+  GardenSowNowSuggestion, GardenSowNextSuggestion, GardenNewCultivarRecommendation,
 } from '../types/api';
 import type {
   MyWeatherPrefs, WeatherAlert, WeatherCorrelations, WeatherEnergyReport, WeatherIntegrations, WeatherReminder, WeatherResponse,
