@@ -1016,7 +1016,8 @@ describe('Garden Planner tab (Phase 5)', () => {
 
   const openPlanner = async () => {
     render(<Garden />, { wrapper });
-    fireEvent.click(screen.getByText('Planner'));
+    // The section switcher is a tab row now; the planning tab is the short word "Plan".
+    fireEvent.click(screen.getByRole('tab', { name: 'Plan' }));
     await screen.findByText('Household Climate');
   };
 
@@ -1431,7 +1432,7 @@ describe('Garden Pantry tab (Phase 6)', () => {
   const openPantry = async () => {
     const wrapper = createWrapper();
     render(<Garden />, { wrapper });
-    fireEvent.click(screen.getByRole('button', { name: 'Pantry' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Pantry' }));
     await screen.findByRole('heading', { name: 'Coming Ready Soon' });
   };
 
