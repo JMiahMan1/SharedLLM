@@ -554,8 +554,6 @@ import type {
   BrineCalculatorResult,
   DehydrationGuideIn,
   DehydrationGuideResult,
-  RootCellarGuideIn,
-  RootCellarGuideResult,
   PreservationSupply,
 } from '../types/api';
 
@@ -3993,11 +3991,6 @@ export const api = {
 
   async gardenDehydrationGuide(body: DehydrationGuideIn): Promise<DehydrationGuideResult> {
     const resp = await apiClient.post('/api/garden/preservation/dehydration', body);
-    return resp.data;
-  },
-
-  async gardenRootCellarGuide(body: RootCellarGuideIn): Promise<RootCellarGuideResult> {
-    const resp = await apiClient.post('/api/garden/preservation/root-cellar', body);
     return resp.data;
   },
 

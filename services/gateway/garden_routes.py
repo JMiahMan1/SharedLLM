@@ -1171,14 +1171,6 @@ async def garden_dehydration_guide(request: Request):
     return await _call("POST", "/preservation/dehydration", json=body, headers=headers)
 
 
-@router.post("/preservation/root-cellar")
-async def garden_root_cellar_guide(request: Request):
-    """Get root-cellar curing conditions for a crop."""
-    headers = await _verified_headers(request)
-    body = await _json_body(request)
-    return await _call("POST", "/preservation/root-cellar", json=body, headers=headers)
-
-
 @router.get("/preservation/supplies")
 async def garden_preservation_supplies(request: Request):
     """Export supplies and tools from the preservation catalog."""

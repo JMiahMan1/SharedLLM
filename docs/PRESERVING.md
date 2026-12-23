@@ -101,11 +101,11 @@ Sterilize jars **only when processing is under 10 minutes**:
 ## Fermentation
 
 ### Lacto-Fermentation Brine Calculator
-- **Sauerkraut**: about 2.25-2.5% of the **CABBAGE weight** (NCHFP: 3 tablespoons canning salt per 5 lb cabbage)
-- **Brined vegetables**: 5% of the **water weight**
+- **Sauerkraut**: about 2.25-2.5% of the **CABBAGE weight** (NCHFP: 3 tablespoons canning salt per 5 lb cabbage) — https://nchfp.uga.edu/how/ferment/recipes/sauerkraut/
+- **Dill pickles**: per 4 lb pickling cucumbers, 1/2 cup salt, 1/4 cup vinegar (5%), 8 cups water (NCHFP) — https://nchfp.uga.edu/how/ferment/recipes/dill-pickles/
 - Salt type: **canning or pickling salt**
 - Results in grams, ounces, and cups
-- Method named in output: "cabbage_weight" or "water_weight"
+- Method named in output: "cabbage_weight" (sauerkraut) or "dill_pickle_recipe" (dill pickles)
 
 ---
 
@@ -113,29 +113,20 @@ Sterilize jars **only when processing is under 10 minutes**:
 
 | Food Type | Temperature Range | Typical Time | Source |
 |-----------|------------------|--------------|--------|
-| Herbs | 95-115°F | 4 hours | NCHFP "Drying Herbs" |
-| Fruits | 125-135°F | 8 hours | NCHFP "Drying Fruits" |
-| Vegetables | 125-135°F | 6 hours | NCHFP "Drying Vegetables" |
-| **Meat (beef, venison, etc.)** | **130-140°F** | **12 hours** | **USDA FSIS "Jerky and Food Safety", NCHFP "Making Jerky"** |
-| **Poultry** | **130-140°F** | **12 hours** | **USDA FSIS "Jerky and Food Safety" (poultry 165°F internal)** |
+| Herbs | 95-115°F (up to 125°F in humid areas) | 1-4 hours | NCHFP "Drying Herbs" (https://nchfp.uga.edu/how/dry/recipes/herbs/) |
+| Fruits | **Follow NCHFP page** - varies by specific food | Varies | NCHFP "Drying Fruits and Vegetables" (https://nchfp.uga.edu/how/dry/drying-general/drying-fruits-and-vegetables/) |
+| Vegetables | **Follow NCHFP page** - varies by specific food | Varies | NCHFP "Drying Fruits and Vegetables" (https://nchfp.uga.edu/how/dry/drying-general/drying-fruits-and-vegetables/) |
+| **Meat (beef, venison, etc.)** | **140°F** (dryer temp) | **10-24 hours** (less if heated in marinade; first check after 3 hrs) | **NCHFP "Making Jerky" (https://nchfp.uga.edu/how/dry/recipes/jerky/); USDA FSIS "Jerky and Food Safety"** |
+| **Poultry** | **140°F** (dryer temp) | **10-24 hours** (less if heated in marinade; first check after 3 hrs) | **NCHFP "Making Jerky" (https://nchfp.uga.edu/how/dry/recipes/jerky/); USDA FSIS "Jerky and Food Safety" (poultry 165°F internal)** |
 
 ### Critical Safety Step for Meat & Poultry
-**Meat and poultry must first be heated to 160°F internal temperature (poultry 165°F) before dehydrating.** This is a required safety step per USDA FSIS "Jerky and Food Safety" and NCHFP jerky guidelines. The dehydrator temperature of 130-140°F is for drying **after** the pre-heat step.
+**Meat:** Heat strips in marinade before drying, OR heat in 275°F oven for 10 minutes after drying (strips up to 1/4 inch) to 160°F internal (USDA FSIS "Jerky and Food Safety"; NCHFP "Making Jerky"). Then dry at 140°F.
+**Poultry:** Heat to 165°F internal temperature BEFORE dehydrating (USDA FSIS "Jerky and Food Safety"). Then dry at 140°F.
 
-Condition until brittle or leathery. Store in airtight containers.
-
----
-
-## Root Cellar / Curing
-
-| Crop | Temperature | Humidity | Storage Time | Source |
-|------|-------------|----------|--------------|--------|
-| Potatoes | 31-40°F | 85-95% | 180 days | NCHFP "Storing Potatoes" |
-| Carrots | 32-40°F | 90-95% | 150 days | NCHFP "Storing Carrots" |
-| Cabbage | 32-40°F | 90-95% | 180 days | NCHFP "Storing Cabbage" |
-| Onions | 32-50°F | 65-70% | 180 days | NCHFP "Storing Onions" |
-| Garlic | 32-40°F | 60-70% | 180 days | NCHFP "Storing Garlic" |
-| Apples | 30-36°F | 90-95% | 210 days | NCHFP "Storing Apples" |
+### Doneness Tests
+- **Herbs:** Crumble easily and stems snap
+- **Meat & Poultry (jerky):** Test piece cracks but does not break when bent; keeps 2 weeks at room temperature in sealed container
+- **Fruits & Vegetables:** Follow the NCHFP page for the specific food's doneness test
 
 ---
 
@@ -167,7 +158,6 @@ The Garden page includes a **Preservation** tab with interactive calculators for
 #### Fermentation & Storage
 - **Brine Calculator**: Lacto-fermentation salt amounts (sauerkraut 2.25-2.5% cabbage weight, brined vegetables 5% water weight)
 - **Dehydration Guide**: Temperature and time by food type (meat/poultry require pre-heat step)
-- **Root Cellar Guide**: Curing conditions by crop
 
 #### Supplies
 - **Preservation Supplies**: Categorized list (Jars & lids, Acid & safety, Freezer, etc.) with checkboxes to add to family shopping list
@@ -218,7 +208,6 @@ POST /api/garden/preservation/maceration    { start_date?, days? }
 POST /api/garden/preservation/brine         { vegetable, water_weight_g, brine_strength?,
                                                include_vegetable_weight?, vegetable_weight_g? }
 POST /api/garden/preservation/dehydration   { food_type }   (refused for unknown food types)
-POST /api/garden/preservation/root-cellar   { crop }      (refused for unknown crops)
 ```
 
 ### Supplies
@@ -262,7 +251,7 @@ python -m pytest tests/unit/test_preservation_tools.py -v
 Covers:
 - Every cell of every published table above (water-bath: 10 foods × 2 jars × 4 bands; pressure: 7 foods × 2 jars)
 - Each band boundary (1000/1001, 3000/3001, 6000/6001, 2000/2001, 8000/8001, 1000/1001 weighted)
-- Every refusal (unknown food, low-acid for water-bath, altitude out of range, invalid jar, half-pint jar sizes, unknown brine strength, zero/negative/NaN/huge inputs, unknown dehydration/root-cellar types)
+- Every refusal (unknown food, low-acid for water-bath, altitude out of range, invalid jar, half-pint jar sizes, unknown brine strength, zero/negative/NaN/huge inputs, unknown dehydration types)
 - Brine and ratio numbers (1000 g water at 2.5% = 25 g salt) — updated for cabbage weight method
 - Rule-of-thumb for high-acid-kind BW recipes NOT in the table (refusals, rounding **UP**, label)
 - Checklist uses looked-up time, correct method, headspace, timers, 24h seal check set from processing-finished-at

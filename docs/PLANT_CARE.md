@@ -462,13 +462,13 @@ year-over-year learning**:
      - Tracks active maceration jars with gentle shake reminders and a *"Ready to strain &
        bottle"* alert that logs finished amber dropper bottles into `herbal_batches` / Put-Up
        Pantry with shelf-life dates.
-   - **Dehydrating, Fermentation Brine & Root-Cellar Curing Tools:**
-     - **Lacto-fermentation brine % calculator** (exact grams of non-iodized salt for 2%-5% brine
-       by weight), **dehydration temp/time guide** (low temp for delicate herbs to preserve
-       essential oils + jar conditioning check), **freezing blanching timer**, **root-cellar
-       curing tracker** (garlic, onions, winter squash, potatoes), and one-tap **Supplies &
-       Tools -> Shopping List** export (jars, new lids, jar lifter, citric acid, amber dropper
-       bottles, cheesecloth, beeswax, carrier oils, pickling salt, mylar/oxygen absorbers).
+   - **Dehydrating & Fermentation Brine Tools:**
+     - **Lacto-fermentation brine calculator** (salt by cabbage weight, or by water weight for
+       brined vegetables), **dehydration temperature/time guide** (low temp for delicate herbs to
+       preserve essential oils + jar conditioning check), **freezing blanching timer**, and
+       one-tap **Supplies & Tools -> Shopping List** export (jars, new lids, jar lifter, citric
+       acid, amber dropper bottles, cheesecloth, beeswax, carrier oils, pickling salt, mylar/
+       oxygen absorbers).
 
 ## 5. Mobile-First UI Design (`/garden`)
 

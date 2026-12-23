@@ -112,7 +112,6 @@
     "freeze": "freezing",
     "frozen": "freezing",
     "cure": "cold_storage",
-    "root_cellar": "cold_storage",
     "oil_cubes": "oil_herb_cubes",
     "herb_cubes": "oil_herb_cubes"
   },
