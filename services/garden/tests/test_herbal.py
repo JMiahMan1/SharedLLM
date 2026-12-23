@@ -1086,3 +1086,118 @@ def test_herbal_batches_patch_null_required_field_no_silent_write(client):
     assert batch["qty_initial"] == 10
     assert batch["unit"] == "cups"
 
+
+# --------------------------------------------------------------------------- Food safety: infused oils and salves must use dried herb only
+
+
+def test_catalog_infused_oil_safety_requires_dried_herb(client):
+    """Every infused_oil preparation must specify dried herb only (no fresh plant material)."""
+    resp = client.get("/herbal/catalog", headers=ADMIN_HEADERS)
+    assert resp.status_code == 200
+    catalog = resp.json()
+    herbs = catalog.get("herbs", {})
+
+    for herb_key, herb in herbs.items():
+        for prep in herb.get("preparations", []):
+            if prep["method"] == "infused_oil":
+                # Steps should mention drying or dried herb, not fresh
+                steps_text = " ".join(prep.get("steps", []))
+                safety_notes = prep.get("safety", {}).get("notes", "")
+                combined = (steps_text + " " + safety_notes).lower()
+
+                # Must mention drying or dried
+                assert any(
+                    word in combined for word in ["dry", "dried", "completely"]
+                ), f"{herb_key} infused_oil missing dried herb requirement"
+
+                # Must not suggest fresh plant material in oil
+                assert "fresh" not in combined or "fresh" in combined and "risk" in combined or "botulism" in combined, \
+                    f"{herb_key} infused_oil mentions fresh without botulism warning"
+
+
+def test_catalog_salve_safety_requires_dried_herb(client):
+    """Every salve preparation must specify dried herb only (via infused oil)."""
+    resp = client.get("/herbal/catalog", headers=ADMIN_HEADERS)
+    assert resp.status_code == 200
+    catalog = resp.json()
+    herbs = catalog.get("herbs", {})
+
+    for herb_key, herb in herbs.items():
+        for prep in herb.get("preparations", []):
+            if prep["method"] == "salve":
+                steps_text = " ".join(prep.get("steps", []))
+                safety_notes = prep.get("safety", {}).get("notes", "")
+                combined = (steps_text + " " + safety_notes).lower()
+
+                # Must mention drying or dried
+                assert any(
+                    word in combined for word in ["dry", "dried", "completely"]
+                ), f"{herb_key} salve missing dried herb requirement"
+
+
+def test_catalog_glycerite_preparation_method_updated(client):
+    """Glycerite method should specify correct ratios and minimum 60% glycerin."""
+    resp = client.get("/herbal/catalog", headers=ADMIN_HEADERS)
+    assert resp.status_code == 200
+    catalog = resp.json()
+    methods = catalog.get("preparation_methods", {})
+
+    assert "glycerite" in methods
+    glycerite = methods["glycerite"]
+    notes = glycerite.get("notes", "").lower()
+    safety = glycerite.get("safety_note", "").lower()
+
+    # Check for correct ratios
+    assert "1 oz" in notes or "1 oz" in glycerite.get("notes", ""), "Glycerite missing dried herb ratio (1 oz to 5 fl oz)"
+    assert "75%" in notes or "75%" in glycerite.get("notes", ""), "Glycerite missing 75% glycerin for dried herb"
+    assert "100%" in notes or "100%" in glycerite.get("notes", ""), "Glycerite missing 100% glycerin for fresh herb"
+    assert "60%" in safety, "Glycerite safety note missing 60% minimum"
+
+
+def test_ginger_syrup_shelf_life_consistency(client):
+    """Ginger syrup shelf_life_days and safety notes should agree (90 days)."""
+    resp = client.get("/herbal/catalog", headers=ADMIN_HEADERS)
+    assert resp.status_code == 200
+    catalog = resp.json()
+    herbs = catalog.get("herbs", {})
+
+    ginger = herbs.get("ginger")
+    assert ginger is not None
+
+    for prep in ginger.get("preparations", []):
+        if prep["method"] == "syrup":
+            shelf_life = prep.get("shelf_life_days")
+            safety_notes = prep.get("safety", {}).get("notes", "").lower()
+
+            assert shelf_life == 90, f"Ginger syrup shelf_life_days should be 90, got {shelf_life}"
+            assert "90 day" in safety_notes or "90-day" in safety_notes, \
+                f"Ginger syrup safety notes should mention 90 days, got: {safety_notes}"
+
+
+def test_catalog_sources_are_verifiable(client):
+    """Sources should be real URLs or 'Traditional use, no published source'."""
+    resp = client.get("/herbal/catalog", headers=ADMIN_HEADERS)
+    assert resp.status_code == 200
+    catalog = resp.json()
+    herbs = catalog.get("herbs", {})
+
+    forbidden_sources = [
+        "greville, herbal skin care",
+        "grounds, the herbal home remedy book",
+        "tisserand & young, essential oil safety",
+    ]
+
+    for herb_key, herb in herbs.items():
+        for prep in herb.get("preparations", []):
+            source = prep.get("safety", {}).get("source", "").lower()
+            # Check that forbidden sources are not present
+            for forbidden in forbidden_sources:
+                assert forbidden not in source, \
+                    f"{herb_key} {prep['method']} still uses unverified source: {source}"
+
+            # Source should be a URL or the traditional use phrase
+            assert (
+                source.startswith("http") or
+                source == "traditional use, no published source"
+            ), f"{herb_key} {prep['method']} has invalid source: {source}"
+

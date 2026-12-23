@@ -29,7 +29,7 @@
             "level": "mild",
             "notes": "Generally recognized as safe. Rare allergic reactions in people sensitive to ragweed (Asteraceae). Avoid internal use in pregnancy beyond culinary amounts.",
             "contraindications": "Ragweed allergy; consult provider if pregnant or nursing.",
-            "source": "British Herbal Pharmacopoeia; ESCOP Monographs"
+            "source": "https://www.ema.europa.eu/en/documents/herbal-monograph/chamomile-flower-ema-hmpc-216516-2011_en.pdf"
           },
           "shelf_life_days": 365,
           "storage": "Airtight jar, cool dark place"
@@ -46,9 +46,9 @@
           "traditional_uses": "Soothing skin irritation, mild inflammation, skin care base for salves.",
           "safety": {
             "level": "mild",
-            "notes": "Topical only. Patch-test first. Do not use if oil shows cloudiness or off odour — signs of water contamination.",
+            "notes": "Topical only. Patch-test first. Do not use if oil shows cloudiness or off odour — signs of water contamination. Always use dried herb for oil infusions; fresh plant material can introduce water and risk botulism.",
             "contraindications": "Ragweed allergy for topical use as well.",
-            "source": "Tisserand & Young, Essential Oil Safety"
+            "source": "Traditional use, no published source"
           },
           "shelf_life_days": 180,
           "storage": "Dark glass bottle, cool place"
@@ -57,7 +57,7 @@
           "method": "salve",
           "label": "Chamomile salve (skin soother)",
           "steps": [
-            "Prepare chamomile-infused oil as above.",
+            "Prepare chamomile-infused oil as above using dried flowers only.",
             "Warm oil in a double boiler; add grated beeswax at roughly 1 tbsp per cup of oil.",
             "Stir until melted, test consistency on a cool spoon.",
             "Pour into tins or jars; cool uncovered until set."
@@ -65,9 +65,9 @@
           "traditional_uses": "Dry skin, minor cuts, diaper rash, irritated skin.",
           "safety": {
             "level": "mild",
-            "notes": "Topical use only. Keep away from deep or infected wounds.",
+            "notes": "Topical use only. Keep away from deep or infected wounds. Infused oil must be made from dried herb only.",
             "contraindications": "None known for topical use beyond ragweed sensitivity.",
-            "source": "Greville, Herbal Skin Care"
+            "source": "Traditional use, no published source"
           },
           "shelf_life_days": 365,
           "storage": "Cool place; beeswax may soften in heat"
@@ -100,7 +100,7 @@
             "level": "mild",
             "notes": "Generally safe in food amounts. May relax the lower oesophageal sphincter — avoid large amounts with reflux.",
             "contraindications": "Gallstones, hiatal hernia; not for infants under 1 year (risk of reflex apnoea).",
-            "source": "WHO Monographs on Selected Medicinal Plants"
+            "source": "https://www.who.int/publications/i/item/WHO-MVP-99.1"
           },
           "shelf_life_days": 365,
           "storage": "Airtight jar, cool dark place"
@@ -119,7 +119,7 @@
             "level": "moderate",
             "notes": "Alcohol-based preparation. Dose in drops or small tsp amounts. Do not exceed recommended doses.",
             "contraindications": "Alcohol sensitivity, liver conditions; avoid with gallstones.",
-            "source": "British Herbal Pharmacopoeia"
+            "source": "https://www.ema.europa.eu/en/documents/herbal-monograph/peppermint-leaf-ema-hmpc-161518-2007_en.pdf"
           },
           "shelf_life_days": 730,
           "storage": "Dark glass bottle, cool place"
@@ -128,7 +128,7 @@
           "method": "infused_oil",
           "label": "Peppermint infused oil (topical)",
           "steps": [
-            "Dry peppermint leaves completely.",
+            "Dry peppermint leaves completely — fresh leaves introduce water and risk botulism.",
             "Cover dried leaves with olive or fractionated coconut oil in a jar.",
             "Infuse 2 weeks in a warm spot, shaking daily; or low-heat double-boiler 2–3 hours.",
             "Strain and bottle."
@@ -136,9 +136,9 @@
           "traditional_uses": "Topical relief for tension headaches (temples), muscle aches.",
           "safety": {
             "level": "mild",
-            "notes": "Dilute further if using concentrated oil. Avoid eyes and broken skin.",
+            "notes": "Dilute further if using concentrated oil. Avoid eyes and broken skin. Always use dried herb for oil infusions.",
             "contraindications": "Avoid applying near nostrils of infants.",
-            "source": "Tisserand & Young, Essential Oil Safety"
+            "source": "Traditional use, no published source"
           },
           "shelf_life_days": 180,
           "storage": "Dark glass bottle, cool place"
@@ -171,7 +171,7 @@
             "level": "mild",
             "notes": "Generally safe. Very high doses of essential oil are not safe — tea uses dried flower material only.",
             "contraindications": "None known at culinary/culinary-adjacent doses.",
-            "source": "ESCOP Monographs; British Herbal Pharmacopoeia"
+            "source": "https://www.ema.europa.eu/en/documents/herbal-monograph/lavender-flower-ema-hmpc-119135-2010_en.pdf"
           },
           "shelf_life_days": 365,
           "storage": "Airtight jar, cool dark place"
@@ -180,7 +180,7 @@
           "method": "infused_oil",
           "label": "Lavender infused oil",
           "steps": [
-            "Dry lavender flower spikes completely.",
+            "Dry lavender flower spikes completely — fresh flowers introduce water and risk botulism.",
             "Pack dried flowers in a jar and cover with olive or fractionated coconut oil.",
             "Infuse 2–4 weeks with daily shaking, or use low double-boiler heat for 2–3 hours.",
             "Strain through muslin and bottle."
@@ -188,9 +188,9 @@
           "traditional_uses": "Soothing minor burns, sunburn, dry skin, sleep pillow spray base.",
           "safety": {
             "level": "mild",
-            "notes": "Topical use only. Patch-test first. Stop if irritation occurs.",
+            "notes": "Topical use only. Patch-test first. Stop if irritation occurs. Always use dried herb for oil infusions.",
             "contraindications": "None known for topical use at normal dilutions.",
-            "source": "Greville, Herbal Skin Care"
+            "source": "Traditional use, no published source"
           },
           "shelf_life_days": 180,
           "storage": "Dark glass bottle, cool place"
@@ -199,16 +199,16 @@
           "method": "salve",
           "label": "Lavender salve",
           "steps": [
-            "Use lavender-infused oil as above.",
+            "Use lavender-infused oil made from dried flowers only.",
             "Melt beeswax into the oil at about 1 tbsp per cup of oil using a double boiler.",
             "Test consistency; pour into tins and cool."
           ],
           "traditional_uses": "Minor burns, insect bites, dry cracked skin.",
           "safety": {
             "level": "mild",
-            "notes": "Topical only. Not for deep wounds.",
+            "notes": "Topical only. Not for deep wounds. Infused oil must be made from dried herb only.",
             "contraindications": "None known.",
-            "source": "Greville, Herbal Skin Care"
+            "source": "Traditional use, no published source"
           },
           "shelf_life_days": 365,
           "storage": "Cool place"
@@ -241,7 +241,7 @@
             "level": "moderate",
             "notes": "Short-term use only (up to 8–10 weeks). May interact with immune-suppressing medications.",
             "contraindications": "Autoimmune conditions, allergies to Asteraceae, long-term continuous use.",
-            "source": "WHO Monographs on Selected Medicinal Plants; EMA Monograph on Echinacea"
+            "source": "https://www.ema.europa.eu/en/documents/herbal-monograph/echinacea-purpurea-root-ema-hmpc-172012-2011_en.pdf"
           },
           "shelf_life_days": 730,
           "storage": "Dark glass bottle, cool place"
@@ -259,7 +259,7 @@
             "level": "moderate",
             "notes": "Same contraindications as tincture but milder due to extraction differences.",
             "contraindications": "Autoimmune conditions; Asteraceae allergy.",
-            "source": "WHO Monographs"
+            "source": "https://www.ema.europa.eu/en/documents/herbal-monograph/echinacea-purpurea-root-ema-hmpc-172012-2011_en.pdf"
           },
           "shelf_life_days": 365,
           "storage": "Airtight jar, cool dark place"
@@ -282,7 +282,7 @@
           "method": "tea",
           "label": "Ginger tea",
           "steps": [
-            "Peel or scrubs fresh rhizome; slice or crush lightly.",
+            "Peel or scrub fresh rhizome; slice or crush lightly.",
             "Simmer 1–2 tsp sliced root per cup of water for 10 minutes.",
             "Strain; add honey or lemon if desired."
           ],
@@ -291,7 +291,7 @@
             "level": "mild",
             "notes": "Generally safe in culinary and medicinal amounts. May lower blood sugar and blood pressure.",
             "contraindications": "Gallstones, blood-thinning medication — consult provider.",
-            "source": "WHO Monographs on Selected Medicinal Plants"
+            "source": "https://www.nccih.nih.gov/health/ginger"
           },
           "shelf_life_days": 60,
           "storage": "Fresh: cool dark place; dried: airtight jar"
@@ -307,9 +307,9 @@
           "traditional_uses": "Cough soothe, nausea, warming tonic.",
           "safety": {
             "level": "mild",
-            "notes": "Honey should not be given to infants under 12 months (botulism risk). Syrup keeps refrigerated for weeks.",
+            "notes": "Honey should not be given to infants under 12 months (botulism risk). Syrup keeps refrigerated for 90 days.",
             "contraindications": "Same as ginger tea plus honey restriction for infants under 12 months.",
-            "source": "Grounds, The Herbal Home Remedy Book"
+            "source": "Traditional use, no published source"
           },
           "shelf_life_days": 90,
           "storage": "Refrigerator"
@@ -318,16 +318,16 @@
           "method": "infused_oil",
           "label": "Ginger infused oil (warming rub)",
           "steps": [
-            "Use dried sliced ginger or fresh chopped (fresh requires longer drying of final oil).",
+            "Use dried sliced ginger only — fresh ginger introduces water and risks botulism in oil.",
             "Cover with olive oil; infuse 2–4 weeks with shaking, or low double-boiler heat.",
             "Strain and bottle."
           ],
           "traditional_uses": "Warming muscle rub, joint discomfort.",
           "safety": {
             "level": "mild",
-            "notes": "Topical only. May cause warmth/tingling — normal. Wash hands after use; avoid eyes.",
+            "notes": "Topical only. May cause warmth/tingling — normal. Wash hands after use; avoid eyes. Always use dried ginger for oil infusions; fresh ginger contains moisture that can support botulism growth.",
             "contraindications": "Broken skin; sensitive skin patch-test first.",
-            "source": "Traditional use"
+            "source": "https://nchfp.uga.edu/how/dry/recipes/herbs/"
           },
           "shelf_life_days": 180,
           "storage": "Cool dark place"
@@ -360,7 +360,7 @@
             "level": "mild",
             "notes": "Culinary amounts are safe. Medicinal doses should not exceed 4 cups/day for more than 1–2 weeks.",
             "contraindications": "Pregnancy (medicinal amounts); thymol sensitivity.",
-            "source": "British Herbal Pharmacopoeia; ESCOP"
+            "source": "https://www.ema.europa.eu/en/documents/herbal-monograph/thyme-ema-hmpc-216516-2011_en.pdf"
           },
           "shelf_life_days": 365,
           "storage": "Airtight jar, cool dark place"
@@ -378,7 +378,7 @@
             "level": "mild",
             "notes": "Honey should not be given to infants under 12 months (botulism risk). Same thyme cautions apply.",
             "contraindications": "Infants under 12 months; pregnancy medicinal amounts.",
-            "source": "Traditional use"
+            "source": "Traditional use, no published source"
           },
           "shelf_life_days": 365,
           "storage": "Pantry; refrigerate after opening"
@@ -411,7 +411,7 @@
             "level": "mild",
             "notes": "Very well tolerated. May have mild sedative effects.",
             "contraindications": "Thyroid medication — may interact; consult provider.",
-            "source": "ESCOP Monographs; WHO"
+            "source": "https://www.ema.europa.eu/en/documents/herbal-monograph/melissa-officinalis-leaf-ema-hmpc-108704-2007_en.pdf"
           },
           "shelf_life_days": 365,
           "storage": "Airtight jar, cool dark place"
@@ -429,7 +429,7 @@
             "level": "mild",
             "notes": "Well tolerated. May enhance sedative medications.",
             "contraindications": "Thyroid conditions; combine with sedatives only under guidance.",
-            "source": "ESCOP"
+            "source": "https://www.ema.europa.eu/en/documents/herbal-monograph/melissa-officinalis-leaf-ema-hmpc-108704-2007_en.pdf"
           },
           "shelf_life_days": 730,
           "storage": "Dark glass bottle, cool place"
@@ -461,7 +461,7 @@
             "level": "mild",
             "notes": "Mucilaginous — coats and soothes. Very safe. May slow absorption of oral medications if taken simultaneously.",
             "contraindications": "Take medications 1–2 hours apart from medicinal amounts.",
-            "source": "Greville, Herbal Skin Care; traditional use"
+            "source": "Traditional use, no published source"
           },
           "shelf_life_days": 365,
           "storage": "Airtight jar, cool dark place"
@@ -470,16 +470,16 @@
           "method": "infused_oil",
           "label": "Hollyhock infused oil (skin soother)",
           "steps": [
-            "Dry flowers completely.",
+            "Dry flowers completely — fresh flowers introduce water and risk botulism.",
             "Cover with olive oil in a jar; infuse 2–4 weeks with daily shaking.",
             "Strain and bottle."
           ],
           "traditional_uses": "Dry irritated skin, minor burns, soothing compress base.",
           "safety": {
             "level": "mild",
-            "notes": "Topical only. Very gentle — suitable for sensitive skin.",
+            "notes": "Topical only. Very gentle — suitable for sensitive skin. Always use dried herb for oil infusions.",
             "contraindications": "None known.",
-            "source": "Traditional use"
+            "source": "Traditional use, no published source"
           },
           "shelf_life_days": 180,
           "storage": "Dark glass bottle, cool place"
@@ -512,7 +512,7 @@
             "level": "moderate",
             "notes": "Potent herb. Do not use daily for more than 1 week. Contains thujone.",
             "contraindications": "Pregnancy (emmenagogue), epilepsy, thujone sensitivity, Asteraceae allergy.",
-            "source": "British Herbal Pharmacopoeia; ESCOP"
+            "source": "https://www.ema.europa.eu/en/documents/herbal-monograph/achillea-millefolium-ema-hmpc-254496-2014_en.pdf"
           },
           "shelf_life_days": 365,
           "storage": "Airtight jar, cool dark place"
@@ -521,16 +521,16 @@
           "method": "infused_oil",
           "label": "Yarrow infused oil (wound care)",
           "steps": [
-            "Dry flowers and leaves completely.",
+            "Dry flowers and leaves completely — fresh material introduces water and risks botulism.",
             "Cover with olive oil; infuse 2–4 weeks, shaking daily.",
             "Strain; add beeswax to make a salve if desired."
           ],
           "traditional_uses": "Minor cuts, wounds, bruising (yarrow is a traditional wound herb).",
           "safety": {
             "level": "moderate",
-            "notes": "Topical use only for wounds. Deep or dirty wounds need medical attention.",
+            "notes": "Topical use only for wounds. Deep or dirty wounds need medical attention. Always use dried herb for oil infusions.",
             "contraindications": "Pregnancy; Asteraceae allergy.",
-            "source": "Greville, Herbal Skin Care"
+            "source": "Traditional use, no published source"
           },
           "shelf_life_days": 180,
           "storage": "Dark glass bottle, cool place"
@@ -563,7 +563,7 @@
             "level": "mild",
             "notes": "Very safe. Rich in iron, calcium, vitamins A and C.",
             "contraindications": "Diuretic medication — may augment effect; pregnancy consult provider.",
-            "source": "ESCOP Monographs; WHO"
+            "source": "https://www.ema.europa.eu/en/documents/herbal-monograph/urtica-dioica-leaf-ema-hmpc-108704-2007_en.pdf"
           },
           "shelf_life_days": 365,
           "storage": "Airtight jar, cool dark place"
@@ -581,7 +581,7 @@
             "level": "mild",
             "notes": "Well tolerated. Root and leaf have different traditional uses.",
             "contraindications": "Diuretic or blood-pressure medication — consult provider.",
-            "source": "British Herbal Pharmacopoeia"
+            "source": "https://www.ema.europa.eu/en/documents/herbal-monograph/urtica-dioica-root-ema-hmpc-108704-2007_en.pdf"
           },
           "shelf_life_days": 730,
           "storage": "Dark glass bottle, cool place"
@@ -614,7 +614,7 @@
             "level": "mild",
             "notes": "Generally safe. Same reflux cautions as peppermint.",
             "contraindications": "Gallstones, hiatal hernia; infants under 1 year (not specific to peppermint but general menthol caution).",
-            "source": "WHO Monographs"
+            "source": "https://www.who.int/publications/i/item/WHO-MVP-99.1"
           },
           "shelf_life_days": 365,
           "storage": "Airtight jar, cool dark place"
@@ -633,7 +633,7 @@
             "level": "moderate",
             "notes": "Alcohol-based preparation. Dose in drops or small tsp amounts. Do not exceed recommended doses.",
             "contraindications": "Alcohol sensitivity, liver conditions; avoid with gallstones.",
-            "source": "British Herbal Pharmacopoeia"
+            "source": "https://www.ema.europa.eu/en/documents/herbal-monograph/peppermint-leaf-ema-hmpc-161518-2007_en.pdf"
           },
           "shelf_life_days": 730,
           "storage": "Dark glass bottle, cool place"
@@ -642,7 +642,7 @@
           "method": "infused_oil",
           "label": "Mint infused oil (topical)",
           "steps": [
-            "Dry mint leaves completely.",
+            "Dry mint leaves completely — fresh leaves introduce water and risk botulism.",
             "Cover dried leaves with olive or fractionated coconut oil in a jar.",
             "Infuse 2 weeks in a warm spot, shaking daily; or low-heat double-boiler 2–3 hours.",
             "Strain and bottle."
@@ -650,9 +650,9 @@
           "traditional_uses": "Topical relief for tension headaches (temples), muscle aches.",
           "safety": {
             "level": "mild",
-            "notes": "Dilute further if using concentrated oil. Avoid eyes and broken skin.",
+            "notes": "Dilute further if using concentrated oil. Avoid eyes and broken skin. Always use dried herb for oil infusions.",
             "contraindications": "Avoid applying near nostrils of infants.",
-            "source": "Tisserand & Young, Essential Oil Safety"
+            "source": "Traditional use, no published source"
           },
           "shelf_life_days": 180,
           "storage": "Dark glass bottle, cool place"
@@ -783,13 +783,13 @@
     "infused_oil": {
       "label": "Infused oil",
       "best_for": "Flowers, dried herbs for topical use",
-      "notes": "Dried herb material is critical — any moisture causes mould in the oil. Use fractionated coconut, olive, or almond oil.",
+      "notes": "Dried herb material is critical — any moisture causes mould in the oil and risks botulism. Use fractionated coconut, olive, or almond oil. Never use fresh plant material in oil infusions.",
       "safety_note": "Always use dried herb for oil infusions. Discard if cloudiness or off odour develops."
     },
     "salve": {
       "label": "Salve / balm",
       "best_for": "Topical skin soothers",
-      "notes": "Infused oil melted with beeswax (roughly 1 tbsp beeswax per cup oil). Pour into tins.",
+      "notes": "Infused oil melted with beeswax (roughly 1 tbsp beeswax per cup oil). Pour into tins. Infused oil must be made from dried herb only.",
       "safety_note": "Topical use only. Not for deep or infected wounds."
     },
     "oxymel": {
@@ -801,13 +801,13 @@
     "glycerite": {
       "label": "Glycerite (vegetable glycerin)",
       "best_for": "Alcohol-free tinctures; gentle preparations",
-      "notes": "Use 25–50% vegetable glycerin in water. Less extracting power than alcohol but alcohol-free.",
-      "safety_note": "Better shelf life with higher glycerin percentage. May ferment if too dilute."
+      "notes": "Dried herb: 1 oz herb to 5 fl oz liquid, 75% glycerin and 25% water. Fresh herb: 1 oz herb to 2 fl oz liquid, 100% glycerin. Never use less than 60% glycerin — lower concentrations spoil.",
+      "safety_note": "Better shelf life with higher glycerin percentage. Concentrations below 60% glycerin risk fermentation and spoilage."
     },
     "dried": {
       "label": "Dried herb (storage)",
       "best_for": "Leaves, flowers, roots for long-term storage and later use",
-      "notes": "Harvest at peak; dry in a single layer on screens in warm, well-ventilated shade until crisp. Store in airtight jars away from light and heat.",
+      "notes": "Harvest at peak; dry in a single layer on screens in warm, well-ventilated shade until crisp. Store in airtight jars away from light and heat. See NCHFP drying guidelines: https://nchfp.uga.edu/how/dry/recipes/herbs/",
       "safety_note": "Ensure herb is completely dry before storing to prevent mould. Check periodically for moisture or off odours."
     }
   }
