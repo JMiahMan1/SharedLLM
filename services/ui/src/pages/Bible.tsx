@@ -1086,7 +1086,7 @@ const { user } = useAuth();
               data-testid={`bible-tab-${id}`}
               className={`flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-2xl px-1 text-[10px] leading-tight min-[380px]:text-[11px] transition-colors sm:text-xs lg:@2xl:min-h-11 lg:@2xl:flex-row lg:@2xl:gap-1.5 lg:@2xl:rounded-full lg:@2xl:px-3.5 lg:@2xl:text-sm ${
                 tab === id
-                  ? 'bg-amber-500/15 border border-amber-400/30 text-amber-100 font-semibold'
+                  ? 'bg-amber-500/20 border border-amber-400/30 text-amber-100 font-medium'
                   : 'text-slate-300 hover:bg-white/10 hover:text-white'
               }`}
             >
