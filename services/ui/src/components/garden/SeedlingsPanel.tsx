@@ -6,7 +6,7 @@ import { toast } from 'react-hot-toast';
 import { api } from '../../services/api';
 import { failureText } from '../../lib/discoveredDevices';
 import { formatLocalDate } from '../../lib/utils';
-import type { GardenLocation, GardenSeedStart, GardenSowNowSuggestion, GardenSowNextSuggestion, GardenNewCultivarRecommendation, GardenSpeciesSearchResult } from '../../types/api';
+import type { GardenLocation, GardenSeedStart, GardenSowNowSuggestion, GardenSowNextSuggestion, GardenNewCultivarRecommendation, GardenSpecies } from '../../types/api';
 
 const STAGE_ORDER = [
   'sown',
@@ -211,7 +211,7 @@ export function SeedlingsTab({ canEdit, locations }: SeedlingsTabProps) {
       // Batch has a packet - use its species and category (point 9).
       const packet = packets.find((p) => p.id === start.seed_packet_id);
       const speciesRef = (start.packet_species_ref || packet?.species_ref || '').trim();
-      const category = start.packet_category || packet?.category || 'vegetable';
+      const category = start.packet_category || 'vegetable';
       if (speciesRef) {
         promoteMutation.mutate({
           id: start.id,
@@ -232,13 +232,15 @@ export function SeedlingsTab({ canEdit, locations }: SeedlingsTabProps) {
     setPromoteStart(start);
   };
 
-  const handlePromoteConfirm = (species: GardenSpeciesSearchResult, quantity: number, locationId: string) => {
+  const handlePromoteConfirm = (species: GardenSpecies, quantity: number, locationId: string) => {
     if (!promoteStart) return;
     promoteMutation.mutate({
       id: promoteStart.id,
       body: {
         category: species.category,
-        species_ref: species.species_ref || species.key,
+        species_ref: (typeof (species as Record<string, unknown>).species_ref === 'string' && (species as Record<string, unknown>).species_ref)
+        ? ((species as Record<string, unknown>).species_ref as string)
+        : species.key,
         location_id: locationId || null,
         quantity,
       },
@@ -955,19 +957,19 @@ function PromoteModal({
   open: boolean;
   onClose: () => void;
   start: GardenSeedStart | null;
-  onConfirm: (species: GardenSpeciesSearchResult, quantity: number, locationId: string) => void;
+  onConfirm: (species: GardenSpecies, quantity: number, locationId: string) => void;
   isPending: boolean;
   locations: GardenLocation[];
 }) {
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedSpecies, setSelectedSpecies] = useState<GardenSpeciesSearchResult | null>(null);
+  const [selectedSpecies, setSelectedSpecies] = useState<GardenSpecies | null>(null);
   const [quantity, setQuantity] = useState(start?.sprouted_count || 1);
   const [locationId, setLocationId] = useState(start?.location_id || '');
 
   // Search for species using the same API as the Garden page
   const searchQueryObj = useQuery({
     queryKey: ['garden-species-search', searchQuery],
-    queryFn: () => api.gardenSearchSpecies({ q: searchQuery, limit: 10 }),
+    queryFn: () => api.gardenSearch({ q: searchQuery, limit: 10 }),
     enabled: searchQuery.length >= 2,
     staleTime: 60_000,
   });
@@ -1014,7 +1016,7 @@ function PromoteModal({
           )}
           {results.length > 0 && (
             <ul className="mt-2 max-h-48 overflow-y-auto bg-slate-800/50 border border-white/10 rounded-lg">
-              {results.map((species) => (
+              {results.map((species: GardenSpecies) => (
                 <li key={species.key}>
                   <button
                     type="button"
