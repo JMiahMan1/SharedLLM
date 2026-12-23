@@ -64,7 +64,7 @@ export default function ReadingLevelPicker({
       queryClient.invalidateQueries({ queryKey: ['family-directory'] });
       queryClient.invalidateQueries({ queryKey: ['users'] });
       queryClient.invalidateQueries({ queryKey: ['family-member', targetUsername] });
-      toast.success('Reading level cleared to no instruction');
+      toast.success('Reading level is back to the household default');
     },
     onError: (e) => toast.error(errorText(e, 'That did not work')),
   });
@@ -74,7 +74,7 @@ export default function ReadingLevelPicker({
   // "Household default" (no instruction) is the first choice of the same group,
   // shown selected when nothing is set - not a separate clear button.
   const options: Array<{ id: string | null; label: string; description: string; sample?: string }> = [
-    { id: null, label: 'Household default', description: 'No instruction: Jarvis uses the level the family chose' },
+    { id: null, label: 'Household default', description: 'Jarvis talks the way it does with everyone' },
     ...READING_LEVEL_OPTIONS.map(l => ({ id: l.id, label: l.label, description: l.description, sample: l.sample })),
   ];
 
