@@ -1,41 +1,38 @@
 import { useEffect, useRef, useState } from 'react';
 
-/**
- * Tracks which files the person has actually looked at.
- *
- * A file only counts as viewed after the person has been on it for two
- * seconds, or after they moved on to another file — opening the page and
- * landing on a file does not count on its own.
- */
-export function useViewedFiles(selectedPath: string): Set<string> {
-  const [viewed, setViewed] = useState<Set<string>>(() => new Set());
-  const lastPathRef = useRef<string>('');
+export function useViewedFiles(selectedPath: string | null): Set<string> {
 
-  // Moving from one file to another means the file left behind was seen.
+  const [viewed, setViewed] = useState<Set<string>>(new Set());
+  const lastRef = useRef<string | null>(null);
+  const timeoutRef = useRef<number | null>(null);
+
+  // When selectedPath changes, mark the PREVIOUS path as viewed (moved-on rule)
   useEffect(() => {
-    const previous = lastPathRef.current;
-    lastPathRef.current = selectedPath;
-    if (!previous || previous === selectedPath) return;
-    setViewed((prev) => {
-      if (prev.has(previous)) return prev;
-      const next = new Set(prev);
-      next.add(previous);
-      return next;
-    });
+    if (lastRef.current && lastRef.current !== selectedPath && lastRef.current?.trim()) {
+      setViewed((prev) => new Set(prev).add(lastRef.current));
+    }
+    lastRef.current = selectedPath;
   }, [selectedPath]);
 
-  // Staying on a file for two seconds counts as seen, too.
+  // When selectedPath changes, set a 2s timeout to mark the current path as viewed
   useEffect(() => {
-    if (!selectedPath) return;
-    const timer = window.setTimeout(() => {
-      setViewed((prev) => {
-        if (prev.has(selectedPath)) return prev;
-        const next = new Set(prev);
-        next.add(selectedPath);
-        return next;
-      });
-    }, 2000);
-    return () => window.clearTimeout(timer);
+    // Cleanup any existing timeout
+    if (timeoutRef.current !== null) {
+      clearTimeout(timeoutRef.current);
+    }
+    // Mark current path after 2 seconds (only if path is not empty)
+    if (selectedPath?.trim()) {
+      timeoutRef.current = window.setTimeout(() => {
+        setViewed((prev) => new Set(prev).add(selectedPath));
+        timeoutRef.current = null;
+      }, 2000);
+    }
+    return () => {
+      if (timeoutRef.current !== null) {
+        clearTimeout(timeoutRef.current);
+        timeoutRef.current = null;
+      }
+    };
   }, [selectedPath]);
 
   return viewed;

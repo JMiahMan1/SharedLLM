@@ -1,5 +1,5 @@
 import { Fragment, useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, MessageSquare, MessageSquarePlus, RefreshCw } from 'lucide-react';
+import { ChevronLeft, ChevronRight, MessageSquare, MessageSquarePlus, RefreshCw, FileText } from 'lucide-react';
 import type { CuratorComment, CuratorFileDiffResponse } from '../../../types/curator';
 import ReviewCommentBox from './ReviewComment';
 
@@ -26,6 +26,8 @@ function highlightCode(text: string, language: string): React.ReactNode {
 }
 
 interface Token { type: string; value: string; }
+
+export type ReviewDiffHeaderAction = 'openFileList' | 'prevFile' | 'nextFile' | 'comment' | 'none';
 
 function tokenize(text: string, language: string): Token[] {
   const rules: Record<string, RegExp[]> = {
@@ -278,6 +280,7 @@ export default function ReviewDiff({
   onSetActiveComment,
   onPrevFile,
   onNextFile,
+  onOpenFileList,
   fileIndex,
   fileCount,
 }: {
@@ -294,6 +297,7 @@ export default function ReviewDiff({
   onSetActiveComment: (c: ActiveComment | null) => void;
   onPrevFile: () => void;
   onNextFile: () => void;
+  onOpenFileList?: () => void;
   fileIndex: number;
   fileCount: number;
 }) {
@@ -664,11 +668,22 @@ export default function ReviewDiff({
   };
 
   return (
-    <div className="flex-1 min-w-0 flex flex-col min-h-0 overflow-hidden" data-testid="review-diff">
+    <div className="flex-1 min-w-0 flex flex-col min-h-0" data-testid="review-diff">
       <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-white/10 bg-black/20 flex-wrap">
-        <div className="min-w-0 flex-1">
-          <p className="text-xs text-slate-500 hidden sm:block">File {fileIndex + 1} of {fileCount}</p>
-          <h2 className="text-sm sm:text-base font-semibold text-white truncate font-mono" title={file.path}>
+        <div className="min-w-0 flex-1 flex items-center">
+          {/* Mobile: show 'Files' button; desktop: hidden */}
+          {onOpenFileList ? (
+            <button
+              type="button"
+              className="hidden md:inline-flex items-center justify-center rounded-lg border border-white/10 bg-white/5 p-2 text-slate-200 hover:bg-white/10 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+              aria-label="Open file list"
+              onClick={onOpenFileList}
+            >
+              <FileText size={15} /> Files
+            </button>
+          ) : null}
+          <p className="text-xs text-slate-500 hidden sm:block ml-2">File {fileIndex + 1} of {fileCount}</p>
+          <h2 className="text-sm sm:text-base font-semibold text-white truncate font-mono ml-2" title={file.path}>
             {file.path}
           </h2>
         </div>
@@ -714,7 +729,7 @@ export default function ReviewDiff({
         ) : null}
       </div>
 
-      <div className="px-3 py-2 border-t border-white/10 text-[11px] text-slate-500 flex items-center gap-2 pointer-events-none">
+      <div className="px-3 py-2 border-t border-white/10 text-[11px] text-slate-500 flex items-center gap-2">
         <MessageSquare size={12} />
         <span>Tap a line number to leave a comment.</span>
       </div>

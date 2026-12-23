@@ -90,7 +90,7 @@ export default function ReviewFileList({
   };
 
   return (
-    <div className="flex flex-1 flex-col min-h-0" data-testid="review-file-list">
+    <div className="flex flex-col min-h-0" data-testid="review-file-list">
       <div className="px-3 py-3 border-b border-white/10">
         <p className="text-[10px] font-black uppercase tracking-widest text-slate-500">Files in this change</p>
         <p className="text-xs text-slate-400 mt-1" aria-live="polite">
