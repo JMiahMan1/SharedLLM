@@ -5019,7 +5019,7 @@ def patch_seed_start(
     session: Session = Depends(get_session),
 ):
     """Update a seed start batch (including stage progression)."""
-    _require_admin_or_adult(request)
+    _user(request)
     row = session.get(SeedStart, start_id)
     if row is None:
         raise HTTPException(status_code=404, detail="Seed start not found")
@@ -5080,7 +5080,7 @@ def advance_seed_start_stage_endpoint(
     session: Session = Depends(get_session),
 ):
     """Advance a seed start to the next stage with automatic date stamping."""
-    _require_admin_or_adult(request)
+    _user(request)
     if stage not in STAGE_ORDER:
         raise HTTPException(status_code=422, detail=f"Invalid stage: {stage}")
     try:
@@ -5143,7 +5143,7 @@ def delete_seed_start(
     session: Session = Depends(get_session),
 ):
     """Delete a seed start batch."""
-    _require_admin_or_adult(request)
+    _user(request)
     row = session.get(SeedStart, start_id)
     if row is None:
         raise HTTPException(status_code=404, detail="Seed start not found")
