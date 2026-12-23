@@ -91,152 +91,162 @@ export default function Garden() {
   const streak = streaks?.current_streak ?? 0;
 
   return (
-    <div className="flex flex-col h-full w-full bg-slate-950 text-slate-200">
-      <div className="flex-1 overflow-y-auto p-4 md:p-6">
-        {tagId && (
-          <TagScanCard
-            tagId={tagId}
-            onDismiss={() => {
-              const next = new URLSearchParams(searchParams);
-              next.delete('tag');
-              setSearchParams(next, { replace: true });
-            }}
-          />
-        )}
-        <div className="mb-6 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-          <div className="space-y-1">
-            <div className="flex flex-wrap items-center gap-3">
-              <h1 className="text-2xl font-bold text-white">Garden</h1>
-              {streak > 0 && (
-                <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/10 border border-amber-500/20">
-                  <Zap size={12} className="text-amber-400" />
-                  <span className="text-xs font-semibold text-amber-300">{streak}-day streak</span>
-                </div>
-              )}
-            </div>
-            <p className="text-slate-400 text-sm">
-              {plants.length} plant{plants.length !== 1 ? 's' : ''} | {today?.due_count ?? 0} due today
-            </p>
-          </div>
-          <div className="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-hide snap-x snap-mandatory" role="tablist" aria-label="Garden sections">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === 'today'}
-              onClick={() => setTab('today')}
-              className={`inline-flex items-center gap-1.5 px-4 py-2 min-h-11 rounded-lg text-sm font-medium transition-all shrink-0 snap-start ${
-                tab === 'today'
-                  ? 'bg-purple-600 text-white shadow-lg shadow-purple-500/20'
-                  : 'bg-white/5 text-slate-300 hover:bg-white/10'
-              }`}
-            >
-              <Sun size={16} /> Today
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === 'plants'}
-              onClick={() => setTab('plants')}
-              className={`inline-flex items-center gap-1.5 px-4 py-2 min-h-11 rounded-lg text-sm font-medium transition-all shrink-0 ${
-                tab === 'plants'
-                  ? 'bg-purple-600 text-white shadow-lg shadow-purple-500/20'
-                  : 'bg-white/5 text-slate-300 hover:bg-white/10'
-              }`}
-            >
-              <Leaf size={16} /> Plants
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === 'planner'}
-              onClick={() => setTab('planner')}
-              className={`inline-flex items-center gap-1.5 px-4 py-2 min-h-11 rounded-lg text-sm font-medium transition-all shrink-0 ${
-                tab === 'planner'
-                  ? 'bg-purple-600 text-white shadow-lg shadow-purple-500/20'
-                  : 'bg-white/5 text-slate-300 hover:bg-white/10'
-              }`}
-            >
-              <Scissors size={16} /> Planner
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === 'pantry'}
-              onClick={() => setTab('pantry')}
-              className={`inline-flex items-center gap-1.5 px-4 py-2 min-h-11 rounded-lg text-sm font-medium transition-all shrink-0 ${
-                tab === 'pantry'
-                  ? 'bg-purple-600 text-white shadow-lg shadow-purple-500/20'
-                  : 'bg-white/5 text-slate-300 hover:bg-white/10'
-              }`}
-            >
-              <ShoppingCart size={16} /> Pantry
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === 'herbal'}
-              onClick={() => setTab('herbal')}
-              className={`inline-flex items-center gap-1.5 px-4 py-2 min-h-11 rounded-lg text-sm font-medium transition-all shrink-0 snap-end ${
-                tab === 'herbal'
-                  ? 'bg-purple-600 text-white shadow-lg shadow-purple-500/20'
-                  : 'bg-white/5 text-slate-300 hover:bg-white/10'
-              }`}
-            >
-              <Leaf size={16} className="text-green-400" /> Herbal
-            </button>
-            {tab !== 'planner' && tab !== 'pantry' && tab !== 'herbal' && (
-              <div className="inline-flex items-center shrink-0 border border-white/10 rounded-lg overflow-hidden">
-                <button
-                  type="button"
-                  onClick={() => setMineOnly(false)}
-                  className={`px-3 py-2 min-h-11 text-xs font-medium transition-all ${
-                    !mineOnly
-                      ? 'bg-purple-600/30 text-white'
-                      : 'text-slate-300 hover:bg-white/10'
-                  }`}
-                >
-                  All
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setMineOnly(true)}
-                  className={`px-3 py-2 min-h-11 text-xs font-medium transition-all ${
-                    mineOnly
-                      ? 'bg-purple-600/30 text-white'
-                      : 'text-slate-300 hover:bg-white/10'
-                  }`}
-                >
-                  Mine
-                </button>
+    <div className="flex flex-col gap-4 p-4 md:p-6">
+      {tagId && (
+        <TagScanCard
+          tagId={tagId}
+          onDismiss={() => {
+            const next = new URLSearchParams(searchParams);
+            next.delete('tag');
+            setSearchParams(next, { replace: true });
+          }}
+        />
+      )}
+
+      {/* Row 1: Title, streak, Mine/All toggle, Add Plant, Digest settings */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div className="space-y-1">
+          <div className="flex flex-wrap items-center gap-3">
+            <h1 className="text-2xl font-bold text-white">Garden</h1>
+            {streak > 0 && (
+              <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/10 border border-amber-500/20">
+                <Zap size={12} className="text-amber-400" />
+                <span className="text-xs font-semibold text-amber-300">{streak}-day streak</span>
               </div>
             )}
-            {isAdult && tab !== 'herbal' && (
-              <button
-                type="button"
-                onClick={() => setAddOpen(true)}
-                aria-label="Add plant"
-                title="Add plant"
-                className="inline-flex items-center justify-center p-2 min-h-11 min-w-11 bg-purple-600 hover:bg-purple-500 text-white rounded-xl transition-colors shadow-lg shadow-purple-500/25 shrink-0"
-              >
-                <Plus size={18} />
-                <span className="sr-only">Add plant</span>
-              </button>
-            )}
-            {isParent && tab !== 'herbal' && (
-              <button
-                type="button"
-                onClick={() => setDigestOpen(true)}
-                aria-label="Digest settings"
-                title="Digest settings"
-                className="inline-flex items-center justify-center px-3 py-2 min-h-11 min-w-11 bg-white/10 hover:bg-white/20 text-slate-300 rounded-xl transition-colors border border-white/10 shrink-0"
-              >
-                <Settings size={18} />
-              </button>
-            )}
           </div>
+          <p className="text-slate-400 text-sm">
+            {plants.length} plant{plants.length !== 1 ? 's' : ''} | {today?.due_count ?? 0} due today
+          </p>
         </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {tab !== 'planner' && tab !== 'pantry' && tab !== 'herbal' && (
+            <div className="inline-flex items-center border border-white/10 rounded-lg overflow-hidden">
+              <button
+                type="button"
+                onClick={() => setMineOnly(false)}
+                className={`px-3 py-2 min-h-11 text-xs font-medium transition-all ${
+                  !mineOnly
+                    ? 'bg-purple-600/30 text-white'
+                    : 'text-slate-300 hover:bg-white/10'
+                }`}
+              >
+                All
+              </button>
+              <button
+                type="button"
+                onClick={() => setMineOnly(true)}
+                className={`px-3 py-2 min-h-11 text-xs font-medium transition-all ${
+                  mineOnly
+                    ? 'bg-purple-600/30 text-white'
+                    : 'text-slate-300 hover:bg-white/10'
+                }`}
+              >
+                Mine
+              </button>
+            </div>
+          )}
+          {isAdult && tab !== 'herbal' && (
+            <button
+              type="button"
+              onClick={() => setAddOpen(true)}
+              aria-label="Add plant"
+              title="Add plant"
+              className="inline-flex items-center justify-center p-2 min-h-11 min-w-11 bg-purple-600 hover:bg-purple-500 text-white rounded-xl transition-colors shadow-lg shadow-purple-500/25 shrink-0"
+            >
+              <Plus size={18} />
+              <span className="sr-only">Add plant</span>
+            </button>
+          )}
+          {isParent && tab !== 'herbal' && (
+            <button
+              type="button"
+              onClick={() => setDigestOpen(true)}
+              aria-label="Digest settings"
+              title="Digest settings"
+              className="inline-flex items-center justify-center px-3 py-2 min-h-11 min-w-11 bg-white/10 hover:bg-white/20 text-slate-300 rounded-xl transition-colors border border-white/10 shrink-0"
+            >
+              <Settings size={18} />
+            </button>
+          )}
+        </div>
+      </div>
 
-        {tab === 'today' ? (
+      {/* Row 2: Tab list - 5 tabs, no overflow, single label each */}
+      <div className="flex gap-1" role="tablist" aria-label="Garden sections">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'today'}
+          onClick={() => setTab('today')}
+          className={`flex flex-1 min-w-0 flex-col items-center gap-1 px-1 py-2 min-h-[60px] rounded-lg text-[11px] sm:text-xs font-medium transition-all ${
+            tab === 'today'
+              ? 'bg-purple-600 text-white shadow-lg shadow-purple-500/20'
+              : 'bg-white/5 text-slate-300 hover:bg-white/10'
+          }`}
+        >
+          <Sun size={20} />
+          <span>Today</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'plants'}
+          onClick={() => setTab('plants')}
+          className={`flex flex-1 min-w-0 flex-col items-center gap-1 px-1 py-2 min-h-[60px] rounded-lg text-[11px] sm:text-xs font-medium transition-all ${
+            tab === 'plants'
+              ? 'bg-purple-600 text-white shadow-lg shadow-purple-500/20'
+              : 'bg-white/5 text-slate-300 hover:bg-white/10'
+          }`}
+        >
+          <Leaf size={20} />
+          <span>Plants</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'planner'}
+          onClick={() => setTab('planner')}
+          className={`flex flex-1 min-w-0 flex-col items-center gap-1 px-1 py-2 min-h-[60px] rounded-lg text-[11px] sm:text-xs font-medium transition-all ${
+            tab === 'planner'
+              ? 'bg-purple-600 text-white shadow-lg shadow-purple-500/20'
+              : 'bg-white/5 text-slate-300 hover:bg-white/10'
+          }`}
+        >
+          <Scissors size={20} />
+          <span>Plan</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'pantry'}
+          onClick={() => setTab('pantry')}
+          className={`flex flex-1 min-w-0 flex-col items-center gap-1 px-1 py-2 min-h-[60px] rounded-lg text-[11px] sm:text-xs font-medium transition-all ${
+            tab === 'pantry'
+              ? 'bg-purple-600 text-white shadow-lg shadow-purple-500/20'
+              : 'bg-white/5 text-slate-300 hover:bg-white/10'
+          }`}
+        >
+          <ShoppingCart size={20} />
+          <span>Pantry</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'herbal'}
+          onClick={() => setTab('herbal')}
+          className={`flex flex-1 min-w-0 flex-col items-center gap-1 px-1 py-2 min-h-[60px] rounded-lg text-[11px] sm:text-xs font-medium transition-all ${
+            tab === 'herbal'
+              ? 'bg-purple-600 text-white shadow-lg shadow-purple-500/20'
+              : 'bg-white/5 text-slate-300 hover:bg-white/10'
+          }`}
+        >
+          <Leaf size={20} className="text-green-400" />
+          <span>Herbal</span>
+        </button>
+      </div>
+
+      {tab === 'today' ? (
           <TodayTab
             today={today}
             locations={locations}
@@ -287,7 +297,6 @@ export default function Garden() {
             plant={harvestOpen}
           />
         )}
-      </div>
     </div>
   );
 }

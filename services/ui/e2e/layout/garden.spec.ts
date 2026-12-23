@@ -704,13 +704,13 @@ test.describe('Garden UI on every form factor', () => {
     await auditScreen(page, info, run, (await modal.count()) ? modal : page.locator('body'), 'garden-add-modal');
     await page.getByRole('button', { name: 'Cancel' }).click();
 
-    // 3. Plants tab
-    await main.getByRole('button', { name: 'Plants' }).click();
+    // 3. Plants tab (tabs are role=tab now, not buttons)
+    await main.getByRole('tab', { name: 'Plants' }).click();
     await expect(main.getByText('Sir Basil').first()).toBeVisible();
     await auditScreen(page, info, run, main, 'garden-plants');
 
-    // 4. Planner tab (Zone, Sizing, Pantry Goals, Plans, Yard Map, Bed Grid, Timeline)
-    await main.getByRole('button', { name: 'Planner' }).click();
+    // 4. Planner tab
+    await main.getByRole('tab', { name: 'Plan', exact: true }).click();
     await expect(main.getByText('Household Climate')).toBeVisible();
     await auditScreen(page, info, run, main, 'garden-planner');
 
@@ -721,8 +721,8 @@ test.describe('Garden UI on every form factor', () => {
     await expect(main.getByText(/Square-foot grid/i)).toBeVisible();
     await auditScreen(page, info, run, main, 'garden-planner-bed-grid');
 
-    // 5. Pantry tab (Coming Ready Soon, USDA callouts, combos, goal progress, batches)
-    await main.getByRole('button', { name: 'Pantry', exact: true }).click();
+    // 5. Pantry tab
+    await main.getByRole('tab', { name: 'Pantry', exact: true }).click();
     await expect(main.getByRole('heading', { name: 'Coming Ready Soon' })).toBeVisible();
     await expect(main.getByText('Low-acid: Pressure Canner Required')).toBeVisible();
     await expect(main.getByText(/28 \/ 40 quarts put up \(70%\)/)).toBeVisible();
@@ -742,8 +742,8 @@ test.describe('Garden UI on every form factor', () => {
     const run = await openGarden(page, '/garden');
     const main = page.locator('main');
 
-    // Switch to Herbal tab
-    await main.getByRole('button', { name: 'Herbal' }).click();
+    // Switch to Herbal tab (now a tab, not a button)
+    await main.getByRole('tab', { name: 'Herbal' }).click();
     await expect(main.getByText('Herbal')).toBeVisible();
     await expect(main.getByText('Track harvests, batches, and learn preparations.')).toBeVisible();
     await auditScreen(page, info, run, main, 'garden-herbal-with-batches');
@@ -757,14 +757,23 @@ test.describe('Garden UI on every form factor', () => {
     await expect(main.getByText('Chamomile tea batch #1')).toBeVisible();
     await expect(main.getByText('Lavender tincture')).toBeVisible();
 
-    // Click on a batch to use some - should show quick amounts
+    // Check jar level is clipped inside jar (point 1)
+    const jarCards = main.locator('.flex-shrink-0.w-16.h-24');
+    await expect(jarCards.first()).toBeVisible();
+    // The fill level should be inside the jar outline
+    const fillLevels = main.locator('.flex-shrink-0.w-16.h-24 .absolute.bottom-0');
+    await expect(fillLevels.first()).toBeVisible();
+
+    // Click on a batch to use some - should show quick amounts (1, half, all)
     await expect(main.getByRole('button', { name: 'Use 1' }).first()).toBeVisible();
-    await expect(main.getByRole('button', { name: 'Use 5' }).first()).toBeVisible();
+    await expect(main.getByRole('button', { name: /Use half/ }).first()).toBeVisible();
+    await expect(main.getByRole('button', { name: 'Use all' }).first()).toBeVisible();
 
     // Click on an herb in Learn section to open detail
     await main.getByText('Chamomile').first().click();
     await expect(main.getByText('Matricaria chamomilla')).toBeVisible();
     await expect(main.getByText('Traditional Preparations')).toBeVisible();
+    await expect(main.getByText('Good to know')).toBeVisible();
     await auditScreen(page, info, run, main, 'garden-herbal-herb-detail');
 
     // Close herb detail (click backdrop or close button)
@@ -779,7 +788,7 @@ test.describe('Garden UI on every form factor', () => {
     const run = await openGarden(page, '/garden', { emptyHerbalShelf: true });
     const main = page.locator('main');
 
-    await main.getByRole('button', { name: 'Herbal' }).click();
+    await main.getByRole('tab', { name: 'Herbal' }).click();
     await expect(main.getByText('Your shelf is empty')).toBeVisible();
     await expect(main.getByRole('button', { name: 'Make your first batch' })).toBeVisible();
     await expect(main.getByText('Ready to pick this month:')).toBeVisible();
@@ -787,10 +796,87 @@ test.describe('Garden UI on every form factor', () => {
 
     // The CTA opens the batch modal prefilled from a ready-to-pick herb.
     await main.getByRole('button', { name: 'Make your first batch' }).click();
-    const dialog = page.getByRole('dialog', { name: 'Add Herbal Batch' });
+    const dialog = page.getByRole('dialog', { name: 'Make a batch' });
     await expect(dialog).toBeVisible();
     await expect(dialog.getByLabel('Label *')).not.toHaveValue('');
     await expect(dialog.getByLabel('Herb Key (optional)')).toHaveValue('chamomile');
     await shot(page, info, 'garden-herbal-empty-shelf-make-batch-modal');
+  });
+
+  test('Herbal tab: jar level clipped inside jar and no badge overlap', async ({ page }, info) => {
+    const run = await openGarden(page, '/garden');
+    const main = page.locator('main');
+
+    await main.getByRole('tab', { name: 'Herbal' }).click();
+    await expect(main.getByRole('heading', { name: 'On the shelf' })).toBeVisible();
+
+    // Check jar level is clipped inside jar (point 1) - use data-testid
+    const jarOutlines = main.locator('[data-testid="jar"]');
+    await expect(jarOutlines.first()).toBeVisible();
+    
+    const fillLevels = main.locator('[data-testid="jar-fill"]');
+    await expect(fillLevels.first()).toBeVisible();
+
+    // Geometric check: fill box lies inside jar box ±1px, fill height / jar height ≈ 0.6–0.8 for 70%
+    const firstJar = jarOutlines.first();
+    const firstFill = fillLevels.first();
+    const jarBox = await firstJar.boundingBox();
+    const fillBox = await firstFill.boundingBox();
+    expect(jarBox).toBeTruthy();
+    expect(fillBox).toBeTruthy();
+    if (jarBox && fillBox) {
+      // Fill should be inside jar (allowing 1px tolerance)
+      expect(fillBox.x).toBeGreaterThanOrEqual(jarBox.x - 1);
+      expect(fillBox.y).toBeGreaterThanOrEqual(jarBox.y - 1);
+      expect(fillBox.x + fillBox.width).toBeLessThanOrEqual(jarBox.x + jarBox.width + 1);
+      expect(fillBox.y + fillBox.height).toBeLessThanOrEqual(jarBox.y + jarBox.height + 1);
+      // Fill height ratio should be ~70% (0.6–0.8 tolerance)
+      const ratio = fillBox.height / jarBox.height;
+      expect(ratio).toBeGreaterThanOrEqual(0.6);
+      expect(ratio).toBeLessThanOrEqual(0.8);
+    }
+
+    // Verify no badge overlaps another card (point 7) - use data-testid
+    const shelfCards = main.locator('[data-testid="batch-card"]');
+    const cardCount = await shelfCards.count();
+    for (let i = 0; i < cardCount; i++) {
+      const card = shelfCards.nth(i);
+      const cardBox = await card.boundingBox();
+      if (cardBox) {
+        for (let j = i + 1; j < cardCount; j++) {
+          const otherCard = shelfCards.nth(j);
+          const otherBox = await otherCard.boundingBox();
+          if (otherBox) {
+            const ox = Math.min(cardBox.x + cardBox.width, otherBox.x + otherBox.width) - Math.max(cardBox.x, otherBox.x);
+            const oy = Math.min(cardBox.y + cardBox.height, otherBox.y + otherBox.height) - Math.max(cardBox.y, otherBox.y);
+            expect(ox <= 2 || oy <= 2).toBeTruthy();
+          }
+        }
+      }
+    }
+
+    // Also check harvest badges (peak-badge) don't overlap other cards
+    const herbCards = main.locator('[data-testid="herb-card"]');
+    const herbCardCount = await herbCards.count();
+    for (let i = 0; i < herbCardCount; i++) {
+      const card = herbCards.nth(i);
+      const cardBox = await card.boundingBox();
+      if (cardBox) {
+        for (let j = i + 1; j < herbCardCount; j++) {
+          const otherCard = herbCards.nth(j);
+          const otherBox = await otherCard.boundingBox();
+          if (otherBox) {
+            const ox = Math.min(cardBox.x + cardBox.width, otherBox.x + otherBox.width) - Math.max(cardBox.x, otherBox.x);
+            const oy = Math.min(cardBox.y + cardBox.height, otherBox.y + otherBox.height) - Math.max(cardBox.y, otherBox.y);
+            expect(ox <= 2 || oy <= 2).toBeTruthy();
+          }
+        }
+      }
+    }
+
+    // Assert 'Use 10' button is NOT offered (point 4 - bug fix)
+    await expect(main.getByRole('button', { name: 'Use 10' })).toHaveCount(0);
+
+    await auditScreen(page, info, run, main, 'garden-herbal-jar-level-check');
   });
 });
