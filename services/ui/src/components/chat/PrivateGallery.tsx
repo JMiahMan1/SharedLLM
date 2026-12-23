@@ -35,11 +35,18 @@ import { knownFrom } from '../../lib/galleryImport';
 import PrivateGalleryImport from './PrivateGalleryImport';
 import PrivateGalleryViewer from './PrivateGalleryViewer';
 import PrivateSlideshow from './PrivateSlideshow';
+import SlideshowStartSheet from '../gallery/SlideshowStartSheet';
+import { defaultChoices, loadChoices, picturesForSource, saveChoices } from '../gallery/slideshowModel';
+import { useReducedMotion } from '../gallery/useReducedMotion';
+import type { GalleryAlbum, GalleryPicture, SlideshowOrder, SlideshowSettings, SlideshowSource, SlideshowStartOptions } from '../gallery/types';
 import { errorText } from './privateChatModel';
 import { noSave, useNearScreen, usePrivatePicture } from './usePrivatePicture';
 
 /** The gateway answers at most this many messages a page; the gallery reads one page. */
 const GALLERY_HISTORY = 200;
+
+/** Where this device remembers the slideshow choices (only the choices, never the pictures). */
+const SLIDESHOW_CHOICES_KEY = 'private-slideshow-choices';
 
 function detailMessages(response: unknown): TalkMessage[] {
   const detail = (response as { detail?: { messages?: unknown } } | undefined)?.detail;
@@ -236,7 +243,13 @@ export default function PrivateGallery({
   };
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [slideshow, setSlideshow] = useState<{ items: GalleryItem[]; start: number } | null>(null);
+  // The start sheet and the show it chooses: whether the sheet is open, where
+  // it was opened from, and the show's own list, order and choices.
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const [sheetFrom, setSheetFrom] = useState<GalleryItem | null>(null);
+  const [sheetHint, setSheetHint] = useState<SlideshowSource | null>(null);
+  const [slideshow, setSlideshow] = useState<{ items: GalleryItem[]; order: SlideshowOrder; anchorBlob?: string; settings: SlideshowSettings } | null>(null);
+  const reducedMotion = useReducedMotion();
 
   const [gridRef, width] = useWidth<HTMLDivElement>();
   const targetHeight = width < 480 ? 116 : width < 900 ? 160 : 200;
@@ -366,24 +379,67 @@ export default function PrivateGallery({
     }
   };
 
-  const startSlideshow = (list: GalleryItem[], from?: GalleryItem) => {
+  /** The gallery's pictures as plain facts for the start sheet: never the image data itself. */
+  const pictures = useMemo<GalleryPicture[]>(
+    () =>
+      items.map((item) => ({
+        id: item.blob,
+        blob: item.blob,
+        mime: shownPicture(item).mime,
+        name: item.name,
+        caption: item.caption,
+        takenAt: item.takenAt,
+        addedAt: item.when,
+        isVideo: Boolean(item.video),
+        isAudio: Boolean(item.audio),
+        own: item.own,
+        actorName: item.actorName,
+        favourited: Boolean(galleryStats[item.blob]?.favourited),
+        viewCount: galleryStats[item.blob]?.total_views ?? 0,
+      })),
+    [items, galleryStats],
+  );
+  // Named albums arrive with the album work; until then the sheet offers no album source.
+  const albums: GalleryAlbum[] = [];
+
+  const openSheet = (from?: GalleryItem, hint?: SlideshowSource) => {
+    if (!items.length) return;
+    setSheetFrom(from ?? null);
+    setSheetHint(hint ?? null);
+    setSheetOpen(true);
+  };
+
+  const rememberedChoices = useMemo(() => loadChoices(SLIDESHOW_CHOICES_KEY), []);
+  const sheetInitial = useMemo<SlideshowStartOptions>(() => {
+    const base = rememberedChoices ?? defaultChoices();
+    // Opened from the selection bar means "these pictures", so that source wins the first tap.
+    return sheetHint ? { ...base, source: sheetHint } : base;
+  }, [rememberedChoices, sheetHint]);
+
+  const startShow = (options: SlideshowStartOptions) => {
+    saveChoices(SLIDESHOW_CHOICES_KEY, options);
+    const album = albums.find((entry) => entry.id === options.albumId);
+    const chosen = picturesForSource(pictures, options.source, { selectedIds: selected, album, dateRange: options.dateRange });
+    const byBlob = new Map(items.map((item) => [item.blob, item]));
+    const list = chosen.map((picture) => byBlob.get(picture.id)).filter((item): item is GalleryItem => Boolean(item));
+    setSheetOpen(false);
     if (!list.length) return;
-    const start = from ? Math.max(0, list.findIndex((item) => item.blob === from.blob)) : 0;
-    setSlideshow({ items: list, start });
+    const anchorBlob = options.order === 'from-current' && sheetFrom && list.some((item) => item.blob === sheetFrom.blob) ? sheetFrom.blob : undefined;
+    setSlideshow({ items: list, order: options.order, anchorBlob, settings: options.settings });
   };
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       // The slideshow or viewer closed on this same press; the selection under it stays.
       if (event.defaultPrevented) return;
-      if (event.key !== 'Escape' || chosen || importing || slideshow || editGate.open) return;
+      if (event.key !== 'Escape' || chosen || importing || slideshow || sheetOpen || editGate.open) return;
       if (confirmDelete) setConfirmDelete(false);
       else if (selecting) stopSelecting();
       else onClose();
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [chosen, importing, slideshow, confirmDelete, selecting, onClose, editGate.open]);
+  }, [chosen, importing, slideshow, sheetOpen, confirmDelete, selecting, onClose, editGate.open]);
 
   const filters: Array<{ value: GalleryFilter; label: string; count: number }> = [
     { value: 'all', label: 'All', count: items.length },
@@ -428,7 +484,7 @@ export default function PrivateGallery({
               <>
                 <button
                   type="button"
-                  onClick={() => startSlideshow(shown)}
+                  onClick={() => openSheet(undefined, 'current-filter')}
                   aria-label="Play a slideshow"
                   title="Slideshow"
                   data-testid="private-gallery-slideshow"
@@ -590,7 +646,7 @@ export default function PrivateGallery({
         >
           <button
             type="button"
-            onClick={() => startSlideshow(chosenItems)}
+            onClick={() => openSheet(undefined, 'selected')}
             data-testid="private-gallery-selection-slideshow"
             className="flex min-h-11 items-center gap-1.5 rounded-2xl bg-rose-600 px-4 text-sm font-semibold text-white shadow-lg shadow-rose-900/30 hover:bg-rose-500"
           >
@@ -681,8 +737,21 @@ export default function PrivateGallery({
           }}
           onSlideshow={(item) => {
             setChosen(undefined);
-            startSlideshow(viewList, item);
+            openSheet(item);
           }}
+        />
+      )}
+      {sheetOpen && (
+        <SlideshowStartSheet
+          pictures={pictures}
+          initial={sheetInitial}
+          selectedIds={selected}
+          albums={albums}
+          currentFilterCount={shown.length}
+          fromPicture={sheetFrom ? { id: sheetFrom.blob, label: sheetFrom.caption || sheetFrom.name || 'Picture' } : null}
+          reducedMotion={reducedMotion}
+          onStart={startShow}
+          onClose={() => setSheetOpen(false)}
         />
       )}
       {slideshow && (
@@ -690,7 +759,12 @@ export default function PrivateGallery({
           token={token}
           vault={vault}
           items={slideshow.items}
-          startIndex={slideshow.start}
+          order={slideshow.order}
+          anchorBlob={slideshow.anchorBlob}
+          settings={slideshow.settings}
+          onSettingsChange={(settings) => setSlideshow((current) => (current ? { ...current, settings } : current))}
+          onOrderChange={(order) => setSlideshow((current) => (current ? { ...current, order } : current))}
+          stats={galleryStats}
           onClose={(last) => {
             setSlideshow(null);
             // Back on the grid where the show stopped: the picture last on screen, in view and focused,

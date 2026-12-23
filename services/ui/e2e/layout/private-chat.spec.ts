@@ -1605,6 +1605,9 @@ test.describe('private chat on every form factor', () => {
     await expect(tiles.nth(1)).toHaveAttribute('aria-pressed', 'true');
     await check(page, info, run, 'private gallery selecting', gallery);
     await gallery.getByTestId('private-gallery-selection-slideshow').click();
+    const startSheet = page.getByTestId('gallery-start-sheet');
+    await expect(startSheet.getByTestId('gallery-start-count')).toHaveText('2 pictures, about 10 seconds');
+    await startSheet.getByTestId('gallery-start-play').click();
     const show = page.getByTestId('private-slideshow');
     await expect(show.getByTestId('private-slideshow-position')).toHaveText('1 of 2');
     await page.keyboard.press('Escape');
@@ -1639,9 +1642,13 @@ test.describe('private chat on every form factor', () => {
     await fit.click();
     await expect(fit).toHaveCount(0);
 
-    // A slideshow from this picture: it plays, its settings change, it pauses and skips, and Esc leaves it.
+    // A slideshow from this picture: the start sheet offers From this picture,
+    // the show plays, its settings change, it pauses and skips, and Esc leaves it.
     await viewer.getByTestId('private-gallery-viewer-slideshow').click();
     await expect(viewer).toHaveCount(0);
+    const startSheet = page.getByTestId('gallery-start-sheet');
+    await startSheet.getByTestId('gallery-start-order-from-current').click();
+    await startSheet.getByTestId('gallery-start-play').click();
     await expect(show).toHaveAttribute('data-playing', 'true');
     await expect(show.getByTestId('private-slideshow-position')).toHaveText('1 of 5');
     await expect(show.getByTestId('private-slideshow-current')).toHaveAttribute('data-blob', String(3).padStart(32, 'a'));
@@ -1649,17 +1656,17 @@ test.describe('private chat on every form factor', () => {
     await expect(show).toHaveAttribute('data-playing', 'false');
     await show.getByTestId('private-slideshow-settings-open').click();
     const settings = show.getByTestId('private-slideshow-settings');
-    await settings.getByRole('button', { name: '3s' }).click();
-    await settings.getByRole('button', { name: 'Crossfade' }).click();
-    await settings.getByRole('button', { name: 'Loop' }).click();
-    await expect(settings.getByRole('button', { name: '3s' })).toHaveAttribute('aria-pressed', 'true');
-    await expect(settings.getByRole('button', { name: 'Loop' })).toHaveAttribute('aria-pressed', 'false');
+    await settings.getByTestId('private-slideshow-settings-interval').fill('3');
+    await settings.getByRole('button', { name: 'Fade' }).click();
+    await settings.getByRole('button', { name: 'Repeat' }).click();
+    await expect(settings.getByTestId('private-slideshow-settings-interval-label')).toHaveText('3 seconds');
+    await expect(settings.getByRole('button', { name: 'Fade' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(settings.getByRole('button', { name: 'Repeat' })).toHaveAttribute('aria-pressed', 'false');
     await check(page, info, run, 'private slideshow settings', show);
-    await settings.getByRole('button', { name: 'Shuffle' }).click();
-    // Shuffling keeps the picture on screen first.
+    await settings.getByRole('button', { name: 'Shuffled' }).click();
     await expect(show.getByTestId('private-slideshow-position')).toHaveText('1 of 5 | shuffled');
+    await settings.getByRole('button', { name: 'From this picture' }).click();
     await expect(show.getByTestId('private-slideshow-current')).toHaveAttribute('data-blob', String(3).padStart(32, 'a'));
-    await settings.getByRole('button', { name: 'Shuffle' }).click();
     await show.getByTestId('private-slideshow-settings-open').click();
     await expect(settings).toHaveCount(0);
     await page.keyboard.press('ArrowRight');
@@ -1723,6 +1730,8 @@ test.describe('private chat on every form factor', () => {
     await gallery.getByRole('button', { name: /^Video from/ }).click();
     const viewer = page.getByTestId('private-gallery-viewer');
     await viewer.getByTestId('private-gallery-viewer-slideshow').click();
+    const startSheet = page.getByTestId('gallery-start-sheet');
+    await startSheet.getByTestId('gallery-start-play').click();
     const show = page.getByTestId('private-slideshow');
     await expect(show.getByTestId('private-slideshow-position')).toHaveText('1 of 2');
     const note = show.getByTestId('private-slideshow-video-failed');
