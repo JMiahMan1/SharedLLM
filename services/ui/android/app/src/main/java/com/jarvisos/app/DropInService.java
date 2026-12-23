@@ -27,7 +27,6 @@ public class DropInService extends Service {
     private static final String TAG = "DropInService";
     private static final int NOTIFICATION_ID = 0x0D1C;
     private static final String ACTION_HANGUP = "hangup";
-    private static final String ACTION_ANSWER = "answer";
     private static final String ACTION_DECLINE = "decline";
 
     static void start(Context context, String room, String name) {
@@ -101,27 +100,6 @@ public class DropInService extends Service {
             stopSelf();
             return START_NOT_STICKY;
         }
-        if (intent != null && ACTION_ANSWER.equals(intent.getAction())) {
-            // Answer action from notification: start the FGS and let the web app join.
-            String room = intent.getStringExtra(DropInCall.EXTRA_ROOM);
-            String name = intent.getStringExtra(DropInCall.EXTRA_NAME);
-            if (room != null) {
-                Intent serviceIntent = new Intent(this, DropInService.class)
-                        .putExtra(DropInCall.EXTRA_ROOM, room)
-                        .putExtra(DropInCall.EXTRA_NAME, name);
-                try {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        startForegroundService(serviceIntent);
-                    } else {
-                        startService(serviceIntent);
-                    }
-                } catch (Exception e) {
-                    Log.w(TAG, "could not start FGS from answer action: " + e.getMessage());
-                }
-            }
-            stopSelf();
-            return START_NOT_STICKY;
-        }
         if (intent != null && ACTION_DECLINE.equals(intent.getAction())) {
             String room = intent.getStringExtra(DropInCall.EXTRA_ROOM);
             if (room != null) {
@@ -177,11 +155,9 @@ public class DropInService extends Service {
         PendingIntent open = PendingIntent.getActivity(context, NOTIFICATION_ID,
                 DropInCall.openIntent(context, room),
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        PendingIntent answer = PendingIntent.getService(context, NOTIFICATION_ID,
-                new Intent(context, DropInService.class)
-                        .setAction(ACTION_ANSWER)
-                        .putExtra(DropInCall.EXTRA_ROOM, room)
-                        .putExtra(DropInCall.EXTRA_NAME, name),
+        // Answer opens the call page; the page joins the room (no trampoline/service).
+        PendingIntent answer = PendingIntent.getActivity(context, NOTIFICATION_ID + 1,
+                DropInCall.openIntent(context, room),
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         PendingIntent decline = PendingIntent.getService(context, NOTIFICATION_ID,
                 new Intent(context, DropInService.class)
