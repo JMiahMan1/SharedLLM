@@ -560,7 +560,7 @@ describe('video calls', () => {
     await act(async () => { await calls!.startCall('room-1', 'Dad', { video: true }); });
     await waitFor(() => expect(calls!.cameraOn).toBe(true));
 
-    const swap = await screen.findByLabelText('Swap self view and main stage');
+    const swap = await screen.findByTestId('call-swap-stage-mobile');
     fireEvent.click(swap);
 
     const pip = await screen.findByTestId('call-local-pip-mobile');
@@ -569,7 +569,7 @@ describe('video calls', () => {
     expect(screen.getByTestId('call-main-stage').textContent).toContain('You');
     expect(pip.textContent).toContain('Dad');
     // Exit the swap via the dedicated swap-back control.
-    fireEvent.click(screen.getByLabelText('Swap back to self view'));
+    fireEvent.click(screen.getByTestId('call-swap-back-mobile'));
     await waitFor(() => expect(screen.getByTestId('call-local-pip-mobile')).toHaveAttribute('data-pip-swapped', 'false'));
     expect(screen.getByTestId('call-main-stage').textContent).toContain('Dad');
   });
