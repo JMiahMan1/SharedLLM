@@ -33,27 +33,26 @@ export function BelovedWeather({ day, night = false, compact = false }: { day: Y
   }
 
   return (
-    <span className="mt-1.5 block space-y-1 text-xs text-slate-300" data-testid="beloved-weather">
+    <span className="mt-1.5 block space-y-1 text-xs text-[#d4bcac]" data-testid="beloved-weather">
       {forecast && (
         <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5" data-testid="beloved-weather-day">
           {createElement(weatherIcon(forecast.icon), { size: 15, 'aria-hidden': true, className: 'shrink-0 text-amber-200' })}
           <span>{forecast.label}</span>
-          <span className="text-slate-100">{round(forecast.high)}{unit}</span>
-          <span>/ {round(forecast.low)}{unit}</span>
-          {(forecast.precip_prob ?? 0) >= 20 && <span className="text-sky-300">{round(forecast.precip_prob)}% rain</span>}
+          <span className="whitespace-nowrap text-[#f2e7db]">{round(forecast.high)}{unit} / {round(forecast.low)}{unit}</span>
+          {(forecast.precip_prob ?? 0) >= 20 && <span className="text-sky-200">{round(forecast.precip_prob)}% rain</span>}
         </span>
       )}
       {sky && (
         <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5" data-testid="beloved-weather-night" data-look={sky.look ?? undefined}>
           {sky.look === 'clear'
-            ? <Sparkles size={15} aria-hidden className="shrink-0 text-indigo-200" />
-            : <MoonStar size={15} aria-hidden className="shrink-0 text-indigo-200" />}
+            ? <Sparkles size={15} aria-hidden className="shrink-0 text-amber-100" />
+            : <MoonStar size={15} aria-hidden className="shrink-0 text-amber-100" />}
           {sky.cloud !== null && (
-            <span className={sky.look === 'cloudy' ? 'text-amber-200' : 'text-indigo-100'}>
-              Overnight {sky.cloud}% cloud | {sky.verdict}
+            <span className={sky.look === 'cloudy' ? 'text-amber-200' : 'text-[#ead9ca]'}>
+              Overnight {sky.cloud}% cloud · {sky.verdict}
             </span>
           )}
-          <span data-testid="beloved-weather-moon">
+          <span className="whitespace-nowrap" data-testid="beloved-weather-moon">
             {sky.moon.name} ({Math.round(sky.moon.lit * 100)}% lit)
           </span>
         </span>
