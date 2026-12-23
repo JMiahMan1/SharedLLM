@@ -22,6 +22,7 @@ vi.mock('../../services/api', () => ({
     getPrivateChat: (...a: unknown[]) => getPrivateChat(...a),
     getPrivateChatReminders: (...a: unknown[]) => getPrivateChatReminders(...(a as [])),
     setPrivateChatReminders: (...a: unknown[]) => setPrivateChatReminders(...a),
+    markPrivateChatRead: async () => undefined,
     flagPrivateChatExpectsReply: (...a: unknown[]) => flagPrivateChatExpectsReply(...(a as [])),
   },
 }));

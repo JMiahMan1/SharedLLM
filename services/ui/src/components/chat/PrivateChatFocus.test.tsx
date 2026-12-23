@@ -23,6 +23,7 @@ import type { DeviceUnlockPluginInterface } from '../../plugins/deviceUnlock';
 vi.mock('../../services/api', () => ({
   api: {
     getMe: vi.fn(async () => ({ username: 'alex', display_name: 'Alex', role: 'user', avatar: null })),
+    markPrivateChatRead: async () => undefined,
     getPrivateChatMarks: vi.fn(async () => ({ marks: [] })),
     markPrivateReactionsSeen: vi.fn(async () => ({ seen: [] })),
     sendPrivateMessage: vi.fn(async () => ({ status: 'SUCCESS' })),

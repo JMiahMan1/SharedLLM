@@ -650,6 +650,22 @@ function UnlockedChat({ partnerName, partner, token, conversation, messages, ope
   const myLatest = mine[mine.length - 1];
   const nudgeable = canNudge(visible.filter((m) => !isSystemMessage(m)), myActorIds, conversation.last_common_read);
 
+  // Read receipts: with the chat on the screen, everything up to the other parent's newest message is read.
+  // Sent once per newest message; one that fails is sent again with the next message or visit.
+  const newestTheirs = visible.reduce(
+    (max, m) => (isSystemMessage(m) || isMine(m, myActorIds) ? max : Math.max(max, Number(m.id) || 0)),
+    0,
+  );
+  const alreadyRead = conversation.last_read ?? 0;
+  const readSent = useRef(0);
+  useEffect(() => {
+    if (!pageVisible || newestTheirs <= Math.max(alreadyRead, readSent.current)) return;
+    readSent.current = newestTheirs;
+    void api.markPrivateChatRead(token, newestTheirs).catch(() => {
+      if (readSent.current === newestTheirs) readSent.current = 0;
+    });
+  }, [pageVisible, newestTheirs, alreadyRead, token]);
+
   // Reply reminders: whether the other parent's last messages ask something is decided here, from the text
   // this device holds, and only that one bit goes to the server, once per message (lib/privateChatReminders.ts).
   // Sent (the server has it) and on their way: a message is only done once the server took it,
