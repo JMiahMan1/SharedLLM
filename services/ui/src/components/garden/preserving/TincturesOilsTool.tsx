@@ -59,7 +59,9 @@ export function TincturesOilsTool({ onBack }: { onBack: () => void }) {
   const [glyceriteResult, setGlyceriteResult] = useState<GlyceriteRatioResult | null>(null);
   const [infusedOilResult, setInfusedOilResult] = useState<InfusedOilRatioResult | null>(null);
   const [salveResult, setSalveResult] = useState<SalveRatioResult | null>(null);
+  const [resultKey, setResultKey] = useState<string | null>(null);
   const [macerationResult, setMacerationResult] = useState<MacerationCountdownResult | null>(null);
+  const [macerationResultKey, setMacerationResultKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showWeightHelp, setShowWeightHelp] = useState(false);
   const [showMaceration, setShowMaceration] = useState(false);
@@ -74,67 +76,65 @@ export function TincturesOilsTool({ onBack }: { onBack: () => void }) {
   const needsOil = kind === 'salve';
   const supportsFresh = kind === 'tincture' || kind === 'glycerite';
 
+  const calcKey = JSON.stringify({ kind, herb, form, weightGrams, alcohol, honeyFlOz, oilFlOz, needsHerb, needsWeight, needsHoney, needsOil });
+
   // Debounced calculations
   useEffect(() => {
-    // Clear stale results when inputs change.
-    setTinctureResult(null);
-    setOxymelResult(null);
-    setGlyceriteResult(null);
-    setInfusedOilResult(null);
-    setSalveResult(null);
-
     if (!needsHerb || !herb.trim()) return;
     if (needsWeight && (!weightGrams || weightGrams <= 0)) return;
     if (needsHoney && (!honeyFlOz || honeyFlOz <= 0)) return;
     if (needsOil && (!oilFlOz || oilFlOz <= 0)) return;
 
     let cancelled = false;
+    const key = calcKey;
     const promises: Promise<unknown>[] = [];
 
     if (kind === 'tincture') {
       promises.push(
         executeDebounced(tinctureRatio, { herb, herb_form: form, herb_weight_oz: gramsToOz(weightGrams!), alcohol_type: alcohol })
-          .then(data => { if (!cancelled && data) setTinctureResult(data); })
+          .then(data => { if (!cancelled && data) { setTinctureResult(data); setResultKey(key); } })
       );
     } else if (kind === 'oxymel') {
       promises.push(
         executeDebounced(oxymelRatio, { herb, honey_fl_oz: honeyFlOz! })
-          .then(data => { if (!cancelled && data) setOxymelResult(data); })
+          .then(data => { if (!cancelled && data) { setOxymelResult(data); setResultKey(key); } })
       );
     } else if (kind === 'glycerite') {
       promises.push(
         executeDebounced(glyceriteRatio, { herb, herb_form: form, herb_weight_oz: gramsToOz(weightGrams!) })
-          .then(data => { if (!cancelled && data) setGlyceriteResult(data); })
+          .then(data => { if (!cancelled && data) { setGlyceriteResult(data); setResultKey(key); } })
       );
     } else if (kind === 'oil') {
       if (form === 'dried') {
         promises.push(
           executeDebounced(infusedOilRatio, { herb, herb_form: 'dried' as const, herb_weight_oz: gramsToOz(weightGrams!) })
-            .then(data => { if (!cancelled && data) setInfusedOilResult(data); })
+            .then(data => { if (!cancelled && data) { setInfusedOilResult(data); setResultKey(key); } })
         );
       }
     } else if (kind === 'salve') {
       promises.push(
         executeDebounced(salveRatio, { oil_fl_oz: oilFlOz! })
-          .then(data => { if (!cancelled && data) setSalveResult(data); })
+          .then(data => { if (!cancelled && data) { setSalveResult(data); setResultKey(key); } })
       );
     }
 
     Promise.all(promises).catch(() => {});
     return () => { cancelled = true; };
   }, [
-    kind, herb, form, weightGrams, alcohol, honeyFlOz, oilFlOz,
+    calcKey, kind, herb, form, weightGrams, alcohol, honeyFlOz, oilFlOz,
     needsHerb, needsWeight, needsHoney, needsOil,
     executeDebounced, tinctureRatio, oxymelRatio, glyceriteRatio, infusedOilRatio, salveRatio
   ]);
 
+  const macerationKey = `${showMaceration}|${macerationStartDate}|${macerationDays}`;
+
   // Maceration countdown
   useEffect(() => {
-    if (!showMaceration) { setMacerationResult(null); return; }
-    setMacerationResult(null);
+    if (!showMaceration) return;
     let cancelled = false;
+    const key = `${showMaceration}|${macerationStartDate}|${macerationDays}`;
     executeDebounced(macerationCountdown, { start_date: macerationStartDate, days: macerationDays })
-      .then(data => { if (!cancelled && data) setMacerationResult(data); });
+      .then(data => { if (!cancelled && data) { setMacerationResult(data); setMacerationResultKey(key); } });
     return () => { cancelled = true; };
   }, [showMaceration, macerationStartDate, macerationDays, executeDebounced, macerationCountdown]);
 
@@ -193,27 +193,28 @@ export function TincturesOilsTool({ onBack }: { onBack: () => void }) {
   };
 
   const renderResult = () => {
-    if (kind === 'tincture' && tinctureResult) {
+    const tincture = displayTincture;
+    if (kind === 'tincture' && tincture) {
       return (
         <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4" role="region" aria-live="polite" aria-label="Tincture result">
           <div className="flex flex-wrap items-center gap-2 mb-3">
-            <span className="font-semibold text-white">{tinctureResult.herb} ({tinctureResult.herb_form})</span>
-            <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300">{tinctureResult.ratio_label}</span>
+            <span className="font-semibold text-white">{tincture.herb} ({tincture.herb_form})</span>
+            <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300">{tincture.ratio_label}</span>
           </div>
           <div className="text-center mb-4">
             <div className="text-[10px] text-slate-400 uppercase tracking-wider mb-1">Alcohol needed</div>
             <div className="text-4xl sm:text-5xl font-bold text-emerald-300">
-              {tinctureResult.alcohol_volume_fl_oz.toFixed(1)} fl oz
+              {tincture.alcohol_volume_fl_oz.toFixed(1)} fl oz
             </div>
-            <div className="text-sm text-slate-300">{tinctureResult.alcohol_type}</div>
+            <div className="text-sm text-slate-300">{tincture.alcohol_type}</div>
           </div>
           <div className="text-xs text-slate-400 mb-3">
-            Ratio: {tinctureResult.ratio_label} · Herb weight: {tinctureResult.herb_weight_oz.toFixed(1)} oz
+            Ratio: {tincture.ratio_label} · Herb weight: {tincture.herb_weight_oz.toFixed(1)} oz
           </div>
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              onClick={() => copyToClipboard(`${tinctureResult.herb} (${tinctureResult.herb_form}) ${tinctureResult.herb_weight_oz.toFixed(1)} oz : ${tinctureResult.alcohol_volume_fl_oz.toFixed(1)} fl oz ${tinctureResult.alcohol_type} [${tinctureResult.ratio_label}]`)}
+              onClick={() => copyToClipboard(`${tincture.herb} (${tincture.herb_form}) ${tincture.herb_weight_oz.toFixed(1)} oz : ${tincture.alcohol_volume_fl_oz.toFixed(1)} fl oz ${tincture.alcohol_type} [${tincture.ratio_label}]`)}
               className={`${buttonClass} flex-1 min-w-[140px]`}
             >
               <Copy size={12} className="mr-1" /> Copy details
@@ -230,22 +231,23 @@ export function TincturesOilsTool({ onBack }: { onBack: () => void }) {
       );
     }
 
-    if (kind === 'oxymel' && oxymelResult) {
+    const oxymel = displayOxymel;
+    if (kind === 'oxymel' && oxymel) {
       return (
         <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4" role="region" aria-live="polite" aria-label="Oxymel result">
           <div className="text-center mb-4">
             <div className="text-[10px] text-slate-400 uppercase tracking-wider mb-1">Honey &amp; vinegar (1:1)</div>
             <div className="text-3xl font-bold text-emerald-300">
-              {oxymelResult.honey_fl_oz.toFixed(1)} fl oz each
+              {oxymel.honey_fl_oz.toFixed(1)} fl oz each
             </div>
           </div>
           <div className="text-xs text-slate-400 mb-3">
-            Herb: {oxymelResult.herb} · Honey: {oxymelResult.honey_fl_oz.toFixed(1)} fl oz · Vinegar: {oxymelResult.vinegar_fl_oz.toFixed(1)} fl oz
+            Herb: {oxymel.herb} · Honey: {oxymel.honey_fl_oz.toFixed(1)} fl oz · Vinegar: {oxymel.vinegar_fl_oz.toFixed(1)} fl oz
           </div>
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              onClick={() => copyToClipboard(`${oxymelResult.herb}: ${oxymelResult.honey_fl_oz.toFixed(1)} fl oz honey + ${oxymelResult.vinegar_fl_oz.toFixed(1)} fl oz vinegar (1:1)`)}
+              onClick={() => copyToClipboard(`${oxymel.herb}: ${oxymel.honey_fl_oz.toFixed(1)} fl oz honey + ${oxymel.vinegar_fl_oz.toFixed(1)} fl oz vinegar (1:1)`)}
               className={`${buttonClass} flex-1 min-w-[140px]`}
             >
               <Copy size={12} className="mr-1" /> Copy details
@@ -262,30 +264,31 @@ export function TincturesOilsTool({ onBack }: { onBack: () => void }) {
       );
     }
 
-    if (kind === 'glycerite' && glyceriteResult) {
+    const glycerite = displayGlycerite;
+    if (kind === 'glycerite' && glycerite) {
       return (
         <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4" role="region" aria-live="polite" aria-label="Glycerite result">
           <div className="flex flex-wrap items-center gap-2 mb-3">
-            <span className="font-semibold text-white">{glyceriteResult.herb} ({glyceriteResult.herb_form})</span>
-            <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300">{glyceriteResult.glycerin_pct.toFixed(0)}% glycerin</span>
+            <span className="font-semibold text-white">{glycerite.herb} ({glycerite.herb_form})</span>
+            <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300">{glycerite.glycerin_pct.toFixed(0)}% glycerin</span>
           </div>
           <div className="grid grid-cols-2 gap-3 mb-4 text-center">
             <div>
               <div className="text-[10px] text-slate-400 uppercase tracking-wider mb-1">Glycerin</div>
-              <div className="text-2xl font-bold text-emerald-300">{glyceriteResult.glycerin_fl_oz.toFixed(1)} fl oz</div>
+              <div className="text-2xl font-bold text-emerald-300">{glycerite.glycerin_fl_oz.toFixed(1)} fl oz</div>
             </div>
             <div>
               <div className="text-[10px] text-slate-400 uppercase tracking-wider mb-1">Water</div>
-              <div className="text-2xl font-bold text-emerald-300">{glyceriteResult.water_fl_oz.toFixed(1)} fl oz</div>
+              <div className="text-2xl font-bold text-emerald-300">{glycerite.water_fl_oz.toFixed(1)} fl oz</div>
             </div>
           </div>
           <div className="text-xs text-slate-400 mb-3">
-            Herb: {glyceriteResult.herb} ({glyceriteResult.herb_form}) {glyceriteResult.herb_weight_oz.toFixed(1)} oz · Ratio 1:{glyceriteResult.herb_form === 'dried' ? 5 : 2}
+            Herb: {glycerite.herb} ({glycerite.herb_form}) {glycerite.herb_weight_oz.toFixed(1)} oz · Ratio 1:{glycerite.herb_form === 'dried' ? 5 : 2}
           </div>
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              onClick={() => copyToClipboard(`${glyceriteResult.herb} (${glyceriteResult.herb_form}): ${glyceriteResult.herb_weight_oz.toFixed(1)} oz herb : ${glyceriteResult.glycerin_fl_oz.toFixed(1)} fl oz glycerin : ${glyceriteResult.water_fl_oz.toFixed(1)} fl oz water (${glyceriteResult.glycerin_pct.toFixed(0)}% glycerin)`)}
+              onClick={() => copyToClipboard(`${glycerite.herb} (${glycerite.herb_form}): ${glycerite.herb_weight_oz.toFixed(1)} oz herb : ${glycerite.glycerin_fl_oz.toFixed(1)} fl oz glycerin : ${glycerite.water_fl_oz.toFixed(1)} fl oz water (${glycerite.glycerin_pct.toFixed(0)}% glycerin)`)}
               className={`${buttonClass} flex-1 min-w-[140px]`}
             >
               <Copy size={12} className="mr-1" /> Copy details
@@ -302,26 +305,27 @@ export function TincturesOilsTool({ onBack }: { onBack: () => void }) {
       );
     }
 
-    if (kind === 'oil' && infusedOilResult) {
+    const infusedOil = displayInfusedOil;
+    if (kind === 'oil' && infusedOil) {
       return (
         <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4" role="region" aria-live="polite" aria-label="Infused oil result">
           <div className="flex flex-wrap items-center gap-2 mb-3">
-            <span className="font-semibold text-white">{infusedOilResult.herb} (dried)</span>
-            <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300">{infusedOilResult.note}</span>
+            <span className="font-semibold text-white">{infusedOil.herb} (dried)</span>
+            <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300">{infusedOil.note}</span>
           </div>
           <div className="text-center mb-4">
             <div className="text-[10px] text-slate-400 uppercase tracking-wider mb-1">Oil needed</div>
             <div className="text-4xl sm:text-5xl font-bold text-emerald-300">
-              {infusedOilResult.oil_fl_oz.toFixed(1)} fl oz
+              {infusedOil.oil_fl_oz.toFixed(1)} fl oz
             </div>
           </div>
           <div className="text-xs text-slate-400 mb-3">
-            Herb: {infusedOilResult.herb} {infusedOilResult.herb_weight_oz.toFixed(1)} oz · Ratio 1:5 (dried only)
+            Herb: {infusedOil.herb} {infusedOil.herb_weight_oz.toFixed(1)} oz · Ratio 1:5 (dried only)
           </div>
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              onClick={() => copyToClipboard(`${infusedOilResult.herb} (dried): ${infusedOilResult.herb_weight_oz.toFixed(1)} oz herb + ${infusedOilResult.oil_fl_oz.toFixed(1)} fl oz oil (${infusedOilResult.note})`)}
+              onClick={() => copyToClipboard(`${infusedOil.herb} (dried): ${infusedOil.herb_weight_oz.toFixed(1)} oz herb + ${infusedOil.oil_fl_oz.toFixed(1)} fl oz oil (${infusedOil.note})`)}
               className={`${buttonClass} flex-1 min-w-[140px]`}
             >
               <Copy size={12} className="mr-1" /> Copy details
@@ -331,21 +335,22 @@ export function TincturesOilsTool({ onBack }: { onBack: () => void }) {
       );
     }
 
-    if (kind === 'salve' && salveResult) {
+    const salve = displaySalve;
+    if (kind === 'salve' && salve) {
       return (
         <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4" role="region" aria-live="polite" aria-label="Salve result">
           <div className="grid grid-cols-3 gap-3 mb-4 text-center">
             <div>
               <div className="text-[10px] text-slate-400 uppercase tracking-wider mb-1">Beeswax</div>
-              <div className="text-2xl font-bold text-emerald-300">{salveResult.beeswax_oz.toFixed(1)} oz</div>
+              <div className="text-2xl font-bold text-emerald-300">{salve.beeswax_oz.toFixed(1)} oz</div>
             </div>
             <div>
               <div className="text-[10px] text-slate-400 uppercase tracking-wider mb-1">Essential oils</div>
-              <div className="text-2xl font-bold text-emerald-300">{salveResult.essential_oils_fl_oz.toFixed(2)} fl oz</div>
+              <div className="text-2xl font-bold text-emerald-300">{salve.essential_oils_fl_oz.toFixed(2)} fl oz</div>
             </div>
             <div>
               <div className="text-[10px] text-slate-400 uppercase tracking-wider mb-1">Infused oil</div>
-              <div className="text-2xl font-bold text-emerald-300">{salveResult.oil_fl_oz.toFixed(1)} fl oz</div>
+              <div className="text-2xl font-bold text-emerald-300">{salve.oil_fl_oz.toFixed(1)} fl oz</div>
             </div>
           </div>
           <div className="text-xs text-slate-400 mb-3">
@@ -354,7 +359,7 @@ export function TincturesOilsTool({ onBack }: { onBack: () => void }) {
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              onClick={() => copyToClipboard(`${salveResult.oil_fl_oz.toFixed(1)} fl oz oil : ${salveResult.beeswax_oz.toFixed(1)} oz beeswax : ${salveResult.essential_oils_fl_oz.toFixed(2)} fl oz essential oils (4:1 + 5%)`)}
+              onClick={() => copyToClipboard(`${salve.oil_fl_oz.toFixed(1)} fl oz oil : ${salve.beeswax_oz.toFixed(1)} oz beeswax : ${salve.essential_oils_fl_oz.toFixed(2)} fl oz essential oils (4:1 + 5%)`)}
               className={`${buttonClass} flex-1 min-w-[140px]`}
             >
               <Copy size={12} className="mr-1" /> Copy details
@@ -392,17 +397,17 @@ export function TincturesOilsTool({ onBack }: { onBack: () => void }) {
           </label>
         </div>
 
-        {macerationResult && (
+        {displayMaceration && (
           <div className="space-y-3">
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-sm">
-              <div><span className="text-slate-400">Start:</span> <span className="text-white ml-1">{macerationResult.start_date}</span></div>
-              <div><span className="text-slate-400">End:</span> <span className="text-white ml-1">{macerationResult.end_date}</span></div>
-              <div><span className="text-slate-400">Strain:</span> <span className="text-white ml-1">{macerationResult.strain_date}</span></div>
+              <div><span className="text-slate-400">Start:</span> <span className="text-white ml-1">{displayMaceration.start_date}</span></div>
+              <div><span className="text-slate-400">End:</span> <span className="text-white ml-1">{displayMaceration.end_date}</span></div>
+              <div><span className="text-slate-400">Strain:</span> <span className="text-white ml-1">{displayMaceration.strain_date}</span></div>
             </div>
             <div>
               <p className="text-xs text-slate-400">Daily shake reminders:</p>
               <div className="flex flex-wrap gap-1 mt-1">
-                {macerationResult.shake_reminders.map((d, i) => (
+                {displayMaceration.shake_reminders.map((d, i) => (
                   <span key={i} className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300">Day {i + 1}: {d}</span>
                 ))}
               </div>
@@ -410,7 +415,7 @@ export function TincturesOilsTool({ onBack }: { onBack: () => void }) {
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
-                onClick={() => copyToClipboard(`Maceration: ${macerationResult.start_date} to ${macerationResult.end_date} (${macerationResult.days} days). Shake on: ${macerationResult.shake_reminders.join(', ')}. Strain: ${macerationResult.strain_date}`)}
+                onClick={() => copyToClipboard(`Maceration: ${displayMaceration.start_date} to ${displayMaceration.end_date} (${displayMaceration.days} days). Shake on: ${displayMaceration.shake_reminders.join(', ')}. Strain: ${displayMaceration.strain_date}`)}
                 className={`${buttonClass} flex-1 min-w-[140px]`}
               >
                 <Copy size={12} className="mr-1" /> Copy details
@@ -421,6 +426,14 @@ export function TincturesOilsTool({ onBack }: { onBack: () => void }) {
       </div>
     );
   };
+
+  const showResult = resultKey === calcKey;
+  const displayTincture = showResult ? tinctureResult : null;
+  const displayOxymel = showResult ? oxymelResult : null;
+  const displayGlycerite = showResult ? glyceriteResult : null;
+  const displayInfusedOil = showResult ? infusedOilResult : null;
+  const displaySalve = showResult ? salveResult : null;
+  const displayMaceration = (showMaceration && macerationResultKey === macerationKey) ? macerationResult : null;
 
   return (
     <section className={cardClass} aria-labelledby="tinctures-heading">

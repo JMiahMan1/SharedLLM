@@ -39,17 +39,17 @@ export function FermentationTool({ onBack }: { onBack: () => void }) {
   const [weightInput, setWeightInput] = useState('');
   const [weightGrams, setWeightGrams] = useState<number | null>(null);
   const [result, setResult] = useState<BrineCalculatorResult | null>(null);
+  const [resultKey, setResultKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showWeightHelp, setShowWeightHelp] = useState(false);
 
+  const requestKey = weightGrams && weightGrams > 0 ? `${vegetable}|${method}|${weightGrams}` : null;
+
   // Debounced calculation
   useEffect(() => {
-    if (!weightGrams || weightGrams <= 0) {
-      setResult(null);
-      return;
-    }
-    setResult(null);
+    if (!weightGrams || weightGrams <= 0) return;
     let cancelled = false;
+    const key = `${vegetable}|${method}|${weightGrams}`;
     executeDebounced(brineCalculator, {
       vegetable,
       brine_strength: method,
@@ -58,6 +58,7 @@ export function FermentationTool({ onBack }: { onBack: () => void }) {
       if (cancelled) return;
       if (data) {
         setResult(data);
+        setResultKey(key);
         setError(null);
       }
     });
@@ -72,15 +73,16 @@ export function FermentationTool({ onBack }: { onBack: () => void }) {
       setError(null);
     } else {
       setWeightGrams(null);
-      setResult(null);
     }
   };
+
+  const displayResult = requestKey && resultKey === requestKey ? result : null;
 
   const handleMethodChange = (newMethod: 'sauerkraut' | 'dill_pickles') => {
     setMethod(newMethod);
     setWeightInput('');
     setWeightGrams(null);
-    setResult(null);
+    setResultKey(null);
     setError(null);
   };
 
@@ -158,64 +160,64 @@ export function FermentationTool({ onBack }: { onBack: () => void }) {
           </div>
         )}
 
-        {result && (
+        {displayResult && (
           <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4" role="region" aria-live="polite" aria-label="Brine calculation result">
             <div className="flex flex-wrap items-center gap-2 mb-3">
-              <span className="font-semibold text-white capitalize">{result.vegetable}</span>
-              <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300">{result.brine_strength === 'dill_pickles' ? 'Dill pickles' : 'Sauerkraut'}</span>
-              <span className="text-[10px] px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300">{result.method === 'cabbage_weight' ? 'Cabbage weight method' : 'Dill pickle recipe'}</span>
+              <span className="font-semibold text-white capitalize">{displayResult.vegetable}</span>
+              <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300">{displayResult.brine_strength === 'dill_pickles' ? 'Dill pickles' : 'Sauerkraut'}</span>
+              <span className="text-[10px] px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300">{displayResult.method === 'cabbage_weight' ? 'Cabbage weight method' : 'Dill pickle recipe'}</span>
             </div>
 
             <div className="space-y-2 text-sm">
               {/* Salt */}
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-slate-400 shrink-0">Salt:</span>
-                {result.brine_strength === 'sauerkraut' && result.salt_tbsp != null && (
-                  <span className="text-white font-medium">{formatKitchenMeasure(result.salt_tbsp, 'tbsp')}</span>
+                {displayResult.brine_strength === 'sauerkraut' && displayResult.salt_tbsp != null && (
+                  <span className="text-white font-medium">{formatKitchenMeasure(displayResult.salt_tbsp, 'tbsp')}</span>
                 )}
-                {result.brine_strength === 'dill_pickles' && result.salt_cups != null && (
-                  <span className="text-white font-medium">{formatKitchenMeasure(result.salt_cups, 'cup')}</span>
+                {displayResult.brine_strength === 'dill_pickles' && displayResult.salt_cups != null && (
+                  <span className="text-white font-medium">{formatKitchenMeasure(displayResult.salt_cups, 'cup')}</span>
                 )}
-                <span className="text-slate-400">({result.salt_g.toFixed(1)} g, {result.salt_oz.toFixed(2)} oz)</span>
+                <span className="text-slate-400">({displayResult.salt_g.toFixed(1)} g, {displayResult.salt_oz.toFixed(2)} oz)</span>
               </div>
 
               {/* Vinegar for dill pickles */}
-              {result.brine_strength === 'dill_pickles' && result.vinegar_cups != null && (
+              {displayResult.brine_strength === 'dill_pickles' && displayResult.vinegar_cups != null && (
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-slate-400 shrink-0">Vinegar (5%):</span>
-                  <span className="text-white font-medium">{formatKitchenMeasure(result.vinegar_cups, 'cup')}</span>
-                  <span className="text-slate-400">({(result.vinegar_cups * 236.588).toFixed(0)} ml)</span>
+                  <span className="text-white font-medium">{formatKitchenMeasure(displayResult.vinegar_cups, 'cup')}</span>
+                  <span className="text-slate-400">({(displayResult.vinegar_cups * 236.588).toFixed(0)} ml)</span>
                 </div>
               )}
 
               {/* Water - only for dill pickles */}
-              {result.brine_strength === 'dill_pickles' && (
+              {displayResult.brine_strength === 'dill_pickles' && (
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-slate-400 shrink-0">Water:</span>
-                  <span className="text-white font-medium">{result.water_cups.toFixed(2)} cups</span>
-                  <span className="text-slate-400">({result.water_weight_g.toFixed(0)} g)</span>
+                  <span className="text-white font-medium">{displayResult.water_cups.toFixed(2)} cups</span>
+                  <span className="text-slate-400">({displayResult.water_weight_g.toFixed(0)} g)</span>
                 </div>
               )}
 
-              {result.vegetable_weight_g != null && (
+              {displayResult.vegetable_weight_g != null && (
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-slate-400 shrink-0">{method === 'sauerkraut' ? 'Cabbage' : 'Cucumbers'}:</span>
-                  <span className="text-white">{result.vegetable_weight_g.toFixed(0)} g</span>
+                  <span className="text-white">{displayResult.vegetable_weight_g.toFixed(0)} g</span>
                 </div>
               )}
             </div>
 
             <div className="text-xs text-slate-400 mt-3">
-              Source: {result.source}
+              Source: {displayResult.source}
             </div>
 
             <div className="mt-3 flex flex-wrap gap-2">
               <button
                 type="button"
                 onClick={() => copyToClipboard(
-                  `${result.vegetable} brine (${result.brine_strength}): ${result.salt_g.toFixed(1)} g salt` +
-                  `${result.brine_strength === 'dill_pickles' && result.vinegar_cups ? `, ${formatKitchenMeasure(result.vinegar_cups, 'cup')} vinegar` : ''}` +
-                  `${result.brine_strength === 'dill_pickles' ? `, ${result.water_cups.toFixed(2)} cups water` : ''} — ${result.source}`
+                  `${displayResult.vegetable} brine (${displayResult.brine_strength}): ${displayResult.salt_g.toFixed(1)} g salt` +
+                  `${displayResult.brine_strength === 'dill_pickles' && displayResult.vinegar_cups ? `, ${formatKitchenMeasure(displayResult.vinegar_cups, 'cup')} vinegar` : ''}` +
+                  `${displayResult.brine_strength === 'dill_pickles' ? `, ${displayResult.water_cups.toFixed(2)} cups water` : ''} — ${displayResult.source}`
                 )}
                 className={`${buttonClass} flex-1 min-w-[140px]`}
               >
@@ -225,7 +227,7 @@ export function FermentationTool({ onBack }: { onBack: () => void }) {
           </div>
         )}
 
-        {!result && weightGrams && weightGrams > 0 && (
+        {!displayResult && weightGrams && weightGrams > 0 && (
           <div className="text-center text-slate-500 py-4">
             Calculating…
           </div>

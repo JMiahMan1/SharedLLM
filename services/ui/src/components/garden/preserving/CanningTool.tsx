@@ -72,8 +72,11 @@ export function CanningTool({ onBack }: { onBack: () => void }) {
   const [ruleOfThumbSeaLevelTime, setRuleOfThumbSeaLevelTime] = useState(10);
 
   const [altitudeResult, setAltitudeResult] = useState<CanningAltitudeAdjustedResult | null>(null);
+  const [altitudeResultKey, setAltitudeResultKey] = useState<string | null>(null);
   const [ruleOfThumbResult, setRuleOfThumbResult] = useState<CanningRuleOfThumbResult | null>(null);
+  const [ruleOfThumbResultKey, setRuleOfThumbResultKey] = useState<string | null>(null);
   const [checklistResult, setChecklistResult] = useState<CanningChecklistResult | null>(null);
+  const [checklistForKey, setChecklistForKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const requestSeq = useRef(0);
 
@@ -85,9 +88,9 @@ export function CanningTool({ onBack }: { onBack: () => void }) {
   }, [altitude, storedAltitude, setStoredAltitude]);
 
   const clearResults = () => {
-    setAltitudeResult(null);
-    setRuleOfThumbResult(null);
-    setChecklistResult(null);
+    setAltitudeResultKey(null);
+    setRuleOfThumbResultKey(null);
+    setChecklistForKey(null);
     setError(null);
   };
 
@@ -122,12 +125,14 @@ export function CanningTool({ onBack }: { onBack: () => void }) {
     clearResults();
   };
 
+  const tableKey = `${mode}|${food}|${method}|${jarSize}|${altitude}|${gaugeType}`;
+  const ruleKey = `${mode}|${ruleOfThumbKind}|${ruleOfThumbSeaLevelTime}|${altitude}`;
+
   // Debounced altitude-adjusted calculation (table mode)
   useEffect(() => {
     if (step !== 'jar-altitude' || mode !== 'table' || !food) return;
     const seq = ++requestSeq.current;
     const key = `${mode}|${food}|${method}|${jarSize}|${altitude}|${gaugeType}`;
-    clearResults();
     executeDebounced(canningAltitudeAdjusted, {
       food,
       method,
@@ -138,22 +143,20 @@ export function CanningTool({ onBack }: { onBack: () => void }) {
       if (seq !== requestSeq.current) return;
       if (data) {
         setAltitudeResult(data);
+        setAltitudeResultKey(key);
         setError(null);
         if (data.acidification_needed) {
           executeDebounced(canningAcidification, { food, jar_size: jarSize, batch_jars: 1 });
         }
-      } else {
-        // keep null result; mutation error state is shown by hook consumers if needed
       }
     });
-    return () => { /* seq guard prevents stale apply */ void key; };
   }, [step, mode, food, method, jarSize, altitude, gaugeType, executeDebounced, canningAltitudeAdjusted, canningAcidification]);
 
   // Debounced rule of thumb calculation (rule-of-thumb mode only)
   useEffect(() => {
     if (step !== 'jar-altitude' || mode !== 'rule_of_thumb' || !ruleOfThumbKind) return;
     const seq = ++requestSeq.current;
-    clearResults();
+    const key = `${mode}|${ruleOfThumbKind}|${ruleOfThumbSeaLevelTime}|${altitude}`;
     executeDebounced(canningRuleOfThumb, {
       kind: ruleOfThumbKind,
       sea_level_time_min: ruleOfThumbSeaLevelTime,
@@ -162,23 +165,29 @@ export function CanningTool({ onBack }: { onBack: () => void }) {
       if (seq !== requestSeq.current) return;
       if (data) {
         setRuleOfThumbResult(data);
+        setRuleOfThumbResultKey(key);
         setError(null);
       }
     });
   }, [step, mode, ruleOfThumbKind, ruleOfThumbSeaLevelTime, altitude, executeDebounced, canningRuleOfThumb]);
 
   const handleStartChecklist = () => {
-    if (!altitudeResult) return;
+    const current = (mode === 'table' && altitudeResultKey === tableKey) ? altitudeResult : null;
+    if (!current) return;
     const seq = ++requestSeq.current;
+    const key = tableKey;
     executeDebounced(canningChecklist, {
-      method: altitudeResult.method,
-      food: altitudeResult.food,
-      jar_size: altitudeResult.jar_size,
-      altitude_ft: altitudeResult.altitude_ft,
-      gauge_type: altitudeResult.gauge_type as 'dial' | 'weighted' | undefined,
+      method: current.method,
+      food: current.food,
+      jar_size: current.jar_size,
+      altitude_ft: current.altitude_ft,
+      gauge_type: current.gauge_type as 'dial' | 'weighted' | undefined,
     }).then((data) => {
       if (seq !== requestSeq.current) return;
-      if (data) setChecklistResult(data);
+      if (data) {
+        setChecklistResult(data);
+        setChecklistForKey(key);
+      }
     });
   };
 
@@ -285,9 +294,13 @@ export function CanningTool({ onBack }: { onBack: () => void }) {
     </div>
   );
 
+  const displayAltitudeResult = (mode === 'table' && altitudeResultKey === tableKey) ? altitudeResult : null;
+  const displayRuleOfThumbResult = (mode === 'rule_of_thumb' && ruleOfThumbResultKey === ruleKey) ? ruleOfThumbResult : null;
+  const displayChecklist = (checklistForKey === tableKey) ? checklistResult : null;
+
   const renderResult = () => {
     const isRuleOfThumb = mode === 'rule_of_thumb';
-    const result = isRuleOfThumb ? ruleOfThumbResult : altitudeResult;
+    const result = isRuleOfThumb ? displayRuleOfThumbResult : displayAltitudeResult;
     if (!result) return null;
 
     const foodInfo = CANNING_FOODS.find(f => f.key === result.food);
@@ -307,7 +320,7 @@ export function CanningTool({ onBack }: { onBack: () => void }) {
           </div>
           <div className="text-sm text-slate-300 mt-2">
             {foodLabel} · {result.jar_size || 'jar size not specified'} · {result.altitude_ft} ft
-            {!isRuleOfThumb && altitudeResult?.pressure_psi && <span> · {altitudeResult.pressure_psi} psi ({altitudeResult.gauge_type} gauge)</span>}
+            {!isRuleOfThumb && displayAltitudeResult?.pressure_psi && <span> · {displayAltitudeResult?.pressure_psi} psi ({displayAltitudeResult?.gauge_type} gauge)</span>}
           </div>
         </div>
 
@@ -321,13 +334,13 @@ export function CanningTool({ onBack }: { onBack: () => void }) {
             <li>Prepare the food: wash, peel, chop as your recipe requires.</li>
             <li>Heat the food to the temperature your recipe specifies.</li>
             <li>Fill jars, leaving {headspace} inch headspace.</li>
-            {!isRuleOfThumb && altitudeResult?.acidification_needed && (
-              <li>Add acid: {altitudeResult.acid_type} — {altitudeResult.acid_amount}.</li>
+            {!isRuleOfThumb && displayAltitudeResult?.acidification_needed && (
+              <li>Add acid: {displayAltitudeResult?.acid_type ?? ''} — {displayAltitudeResult?.acid_amount ?? ''}.</li>
             )}
             <li>Wipe rims, apply lids and bands (finger-tight).</li>
             <li>
               Process in {methodLabel(result.method)} at {result.altitude_ft} ft altitude
-              {!isRuleOfThumb && altitudeResult?.pressure_psi ? ` at ${altitudeResult.pressure_psi} psi` : ''} for {result.adjusted_processing_min} minutes.
+              {!isRuleOfThumb && displayAltitudeResult?.pressure_psi ? ` at ${displayAltitudeResult?.pressure_psi} psi` : ''} for {result.adjusted_processing_min} minutes.
             </li>
             <li>Remove jars, cool undisturbed 12–24 hours. Check seals: press center of lid — should not flex.</li>
           </ol>
@@ -346,12 +359,12 @@ export function CanningTool({ onBack }: { onBack: () => void }) {
           </div>
         )}
 
-        {!isRuleOfThumb && altitudeResult?.acidification_needed && (
+        {!isRuleOfThumb && displayAltitudeResult?.acidification_needed && (
           <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4">
             <div className="flex items-start gap-2">
               <AlertTriangle size={18} className="text-amber-400 shrink-0 mt-0.5" />
               <div className="text-sm text-amber-200">
-                <strong>Acidification required:</strong> {altitudeResult.acid_type} — {altitudeResult.acid_amount}.
+                <strong>Acidification required:</strong> {displayAltitudeResult?.acid_type ?? ''} — {displayAltitudeResult?.acid_amount ?? ''}.
                 This food must be acidified for water-bath canning safety.
               </div>
             </div>
@@ -368,13 +381,13 @@ export function CanningTool({ onBack }: { onBack: () => void }) {
           <button
             type="button"
             onClick={() => copyToClipboard(
-              `${methodLabel(result.method)} ${foodLabel}, ${result.jar_size || ''}, ${result.altitude_ft} ft: ${result.adjusted_processing_min} min${!isRuleOfThumb && altitudeResult?.acidification_needed ? ` | Acid: ${altitudeResult.acid_amount}` : ''}`
+              `${methodLabel(result.method)} ${foodLabel}, ${result.jar_size || ''}, ${result.altitude_ft} ft: ${result.adjusted_processing_min} min${!isRuleOfThumb && displayAltitudeResult?.acidification_needed ? ` | Acid: ${displayAltitudeResult?.acid_amount ?? ''}` : ''}`
             )}
             className={`${buttonClass} flex-1 min-w-[140px]`}
           >
             <Copy size={12} className="mr-1" /> Copy details
           </button>
-          {!isRuleOfThumb && !checklistResult && (
+          {!isRuleOfThumb && !displayChecklist && (
             <button
               type="button"
               onClick={handleStartChecklist}
@@ -386,13 +399,13 @@ export function CanningTool({ onBack }: { onBack: () => void }) {
         </div>
 
         {/* Checklist */}
-        {checklistResult && (
+        {displayChecklist && (
           <div className="rounded-xl border border-purple-500/30 bg-purple-500/10 p-4" role="region" aria-live="polite" aria-label="Canning checklist">
             <h4 className="text-sm font-semibold text-slate-200 mb-3 flex items-center gap-2">
               <CheckCircle size={14} className="text-purple-300" /> Step-by-step checklist
             </h4>
             <ol className="space-y-3">
-              {checklistResult.steps.map((s: ChecklistStepResult) => (
+              {displayChecklist.steps.map((s: ChecklistStepResult) => (
                 <li key={s.step_number} className="flex items-start gap-3 p-3 rounded-lg bg-white/5 border border-white/10">
                   <span className="flex-shrink-0 w-8 h-8 rounded-full bg-purple-600 text-white text-xs font-bold flex items-center justify-center">
                     {s.step_number}
@@ -417,9 +430,9 @@ export function CanningTool({ onBack }: { onBack: () => void }) {
                 </li>
               ))}
             </ol>
-            {checklistResult.seal_check_date && (
+            {displayChecklist.seal_check_date && (
               <div className="mt-3 text-xs text-slate-400">
-                Seal check due: <span className="text-white">{new Date(checklistResult.seal_check_date).toLocaleString()}</span>
+                Seal check due: <span className="text-white">{new Date(displayChecklist.seal_check_date).toLocaleString()}</span>
               </div>
             )}
           </div>

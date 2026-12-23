@@ -23,16 +23,17 @@ export function DryingTool({ onBack }: { onBack: () => void }) {
 
   const [foodType, setFoodType] = useState<'herbs' | 'fruits' | 'vegetables' | 'meat' | 'poultry'>('herbs');
   const [result, setResult] = useState<DehydrationGuideResult | null>(null);
+  const [resultFor, setResultFor] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   // Debounced calculation
   useEffect(() => {
-    setResult(null);
     let cancelled = false;
     executeDebounced(dehydrationGuide, { food_type: foodType }).then((data) => {
       if (cancelled) return;
       if (data) {
         setResult(data);
+        setResultFor(foodType);
         setError(null);
       }
     });
@@ -41,9 +42,10 @@ export function DryingTool({ onBack }: { onBack: () => void }) {
 
   const handleFoodTypeChange = (newType: typeof foodType) => {
     setFoodType(newType);
-    setResult(null);
     setError(null);
   };
+
+  const displayResult = resultFor === foodType ? result : null;
 
   return (
     <section className={cardClass} aria-labelledby="drying-heading">
@@ -88,24 +90,24 @@ export function DryingTool({ onBack }: { onBack: () => void }) {
           ))}
         </div>
 
-        {result && (
+        {displayResult && (
           <div className="space-y-4" role="region" aria-live="polite" aria-label="Drying result">
             <div className="rounded-xl border-2 border-purple-500/50 bg-purple-500/10 p-6 text-center">
               <div className="text-[10px] text-slate-400 uppercase tracking-wider mb-1">Drying temperature</div>
-              {result.temp_min_f != null && result.temp_max_f != null ? (
+              {displayResult.temp_min_f != null && displayResult.temp_max_f != null ? (
                 <div className="text-4xl sm:text-5xl font-bold text-white">
-                  {result.temp_min_f === result.temp_max_f
-                    ? `${result.temp_min_f}°F`
-                    : `${result.temp_min_f}–${result.temp_max_f}°F`}
+                  {displayResult.temp_min_f === displayResult.temp_max_f
+                    ? `${displayResult.temp_min_f}°F`
+                    : `${displayResult.temp_min_f}–${displayResult.temp_max_f}°F`}
                 </div>
               ) : (
                 <div className="text-lg font-medium text-slate-300">See the source link for the exact temperature</div>
               )}
               <div className="text-sm text-slate-300 mt-2">
-                {result.time_min_hours != null && result.time_max_hours != null
-                  ? (result.time_min_hours === result.time_max_hours
-                      ? `${result.time_min_hours} hours`
-                      : `${result.time_min_hours}–${result.time_max_hours} hours`)
+                {displayResult.time_min_hours != null && displayResult.time_max_hours != null
+                  ? (displayResult.time_min_hours === displayResult.time_max_hours
+                      ? `${displayResult.time_min_hours} hours`
+                      : `${displayResult.time_min_hours}–${displayResult.time_max_hours} hours`)
                   : 'Time depends on the food — see the source link'}
               </div>
             </div>
@@ -113,28 +115,28 @@ export function DryingTool({ onBack }: { onBack: () => void }) {
             <div className="rounded-xl border border-white/10 bg-white/5 p-4">
               <h4 className="text-sm font-semibold text-slate-200 mb-3">What to do</h4>
               <ol className="space-y-2 text-sm text-slate-300">
-                <li>Prepare the {result.food_type}: wash, trim, and cut into even pieces.</li>
-                <li>Dry at {result.temp_min_f != null && result.temp_max_f != null
-                  ? (result.temp_min_f === result.temp_max_f ? `${result.temp_min_f}°F` : `${result.temp_min_f}–${result.temp_max_f}°F`)
+                <li>Prepare the {displayResult.food_type}: wash, trim, and cut into even pieces.</li>
+                <li>Dry at {displayResult.temp_min_f != null && displayResult.temp_max_f != null
+                  ? (displayResult.temp_min_f === displayResult.temp_max_f ? `${displayResult.temp_min_f}°F` : `${displayResult.temp_min_f}–${displayResult.temp_max_f}°F`)
                   : 'the temperature shown in the source'} until done.</li>
-                <li>Check for doneness: {result.condition}</li>
+                <li>Check for doneness: {displayResult.condition}</li>
               </ol>
             </div>
 
             {/* Safety pre-heat step for meat/poultry */}
-            {result.preheat_step && (
+            {displayResult.preheat_step && (
               <div className="rounded-xl border-2 border-amber-500/50 bg-amber-500/10 p-4" role="alert">
                 <div className="flex items-start gap-2">
                   <AlertTriangle size={18} className="text-amber-400 shrink-0 mt-0.5" />
                   <div className="text-sm text-amber-200">
-                    <strong>Safety step before drying:</strong> {result.preheat_step}
+                    <strong>Safety step before drying:</strong> {displayResult.preheat_step}
                   </div>
                 </div>
               </div>
             )}
 
             <div className="text-[11px] text-slate-500">
-              Source: {result.source}
+              Source: {displayResult.source}
             </div>
 
             {/* Copy button */}
@@ -142,13 +144,13 @@ export function DryingTool({ onBack }: { onBack: () => void }) {
               <button
                 type="button"
                 onClick={() => copyToClipboard(
-                  `${result.food_type}: ${result.temp_min_f != null && result.temp_max_f != null
-                    ? `${result.temp_min_f === result.temp_max_f ? result.temp_min_f : `${result.temp_min_f}–${result.temp_max_f}`}°F`
+                  `${displayResult.food_type}: ${displayResult.temp_min_f != null && displayResult.temp_max_f != null
+                    ? `${displayResult.temp_min_f === displayResult.temp_max_f ? displayResult.temp_min_f : `${displayResult.temp_min_f}–${displayResult.temp_max_f}`}°F`
                     : 'temp: follow page'}, ` +
-                  `${result.time_min_hours != null && result.time_max_hours != null
-                    ? `${result.time_min_hours === result.time_max_hours ? result.time_min_hours : `${result.time_min_hours}–${result.time_max_hours}`}h`
+                  `${displayResult.time_min_hours != null && displayResult.time_max_hours != null
+                    ? `${displayResult.time_min_hours === displayResult.time_max_hours ? displayResult.time_min_hours : `${displayResult.time_min_hours}–${displayResult.time_max_hours}`}h`
                     : 'time: follow page'}, ` +
-                  `${result.condition}${result.preheat_step ? ` | ${result.preheat_step}` : ''} | ${result.source}`
+                  `${displayResult.condition}${displayResult.preheat_step ? ` | ${displayResult.preheat_step}` : ''} | ${displayResult.source}`
                 )}
                 className={`${buttonClass} flex-1 min-w-[140px]`}
               >
@@ -158,7 +160,7 @@ export function DryingTool({ onBack }: { onBack: () => void }) {
           </div>
         )}
 
-        {!result && (
+        {!displayResult && (
           <div className="text-center text-slate-500 py-8">
             Select a food type above to see the temperature and time guide.
           </div>
