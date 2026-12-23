@@ -205,6 +205,18 @@ async function check(page: Page, info: TestInfo, run: Run, where: string, scope:
   await shot(page, info, where.replace(/\W+/g, '-'));
 }
 
+/** Click a Beloved tab, works on desktop (side rail) and mobile (bottom bar). */
+async function goBelovedTab(page: Page, beloved: Locator, tab: string): Promise<void> {
+  const rail = beloved.getByTestId(`beloved-rail-${tab}`);
+  const bottom = beloved.getByTestId(`beloved-tab-${tab}`);
+  // Desktop has the rail; mobile has the bottom bar. Only one is visible.
+  if (await rail.isVisible({ timeout: 1000 }).catch(() => false)) {
+    await rail.click();
+  } else {
+    await bottom.click();
+  }
+}
+
 function done(run: Run) {
   expect(run.found, run.found.join('\n')).toEqual([]);
   expect(run.errors, `page errors: ${run.errors.join(' | ')}`).toEqual([]);
@@ -245,7 +257,7 @@ test.describe('Beloved on every form factor', () => {
     expect(JSON.parse(server.sent.find((s) => s.path.endsWith('/heart'))!.body).notify).toBe(true);
 
     // Special days: the anniversary, Robin's birthday, milestones, and one of their own.
-    await beloved.getByTestId('beloved-tab-days').click();
+    await goBelovedTab(page, beloved, 'days');
     const days = beloved.getByTestId('beloved-days');
     await expect(days.getByText(/wedding anniversary/)).toBeVisible();
     await expect(days.getByText("Robin's birthday")).toBeVisible();
@@ -257,7 +269,7 @@ test.describe('Beloved on every form factor', () => {
     await check(page, info, run, 'beloved days', beloved);
 
     // Today: the verse, a devotion and a question, marked done and answered.
-    await beloved.getByTestId('beloved-tab-today').click();
+    await goBelovedTab(page, beloved, 'today');
     const today = beloved.getByTestId('beloved-today');
     await expect(today.getByTestId('beloved-verse-text')).toContainText('patient and kind');
     await expect(today.getByTestId('beloved-reflection')).not.toBeEmpty();
@@ -268,7 +280,7 @@ test.describe('Beloved on every form factor', () => {
     await check(page, info, run, 'beloved today', beloved);
 
     // Notes and prayer.
-    await beloved.getByTestId('beloved-tab-notes').click();
+    await goBelovedTab(page, beloved, 'notes');
     const notes = beloved.getByTestId('beloved-notes');
     await notes.getByTestId('beloved-note-input').fill('Counting the hours until tonight.');
     await notes.getByTestId('beloved-note-send').click();
@@ -288,7 +300,7 @@ test.describe('Beloved on every form factor', () => {
     await check(page, info, run, 'beloved answered prayer', beloved);
 
     // Date ideas: suggest one, then mark it done.
-    await beloved.getByTestId('beloved-tab-dates').click();
+    await goBelovedTab(page, beloved, 'dates');
     const dates = beloved.getByTestId('beloved-dates');
     const idea = dates.getByTestId('beloved-idea').first();
     const ideaTitle = (await idea.locator('span').nth(1).textContent()) ?? '';
@@ -417,7 +429,7 @@ test.describe('Beloved on every form factor', () => {
     await beloved.getByTestId('beloved-tab-justus').click();
     await expect(beloved.getByTestId('beloved-tab-justus')).toHaveText('Just us');
     const tab = beloved.getByTestId('beloved-justus');
-    await expect(tab.getByTestId('justus-since-days')).toHaveText('3');
+    await expect(tab.getByTestId('justus-since-days')).toContainText('3 days since you last marked');
     await expect(tab.getByTestId('justus-counts')).toContainText('This year:');
     const calendar = tab.getByTestId('justus-calendar');
     // Today has Robin's plan; the marked day three days ago may be last month.
@@ -438,7 +450,7 @@ test.describe('Beloved on every form factor', () => {
 
     // One tap for today, and a day can be marked more than once.
     await tab.getByTestId('justus-today').click();
-    await expect(tab.getByTestId('justus-since-days')).toHaveText('0');
+    await expect(tab.getByTestId('justus-since-days')).toContainText('You marked a moment together today');
     await expect(tab.getByTestId('justus-today-count')).toHaveText('Today is marked');
     await expect(tab.getByTestId('justus-today')).toHaveText('Mark today again');
     await expect(tab.getByTestId('justus-today')).toBeEnabled();
@@ -465,14 +477,14 @@ test.describe('Beloved on every form factor', () => {
     await entries.nth(0).getByTestId('justus-entry-delete').click();
     await expect(entries).toHaveCount(1);
     await expect(entries.nth(0)).toContainText('An invented afternoon note');
-    await expect(tab.getByTestId('justus-since-days')).toHaveText('0');
+    await expect(tab.getByTestId('justus-since-days')).toContainText('You marked a moment together today');
     // Remove the last one too, then mark it again with a private note.
     await entries.nth(0).getByTestId('justus-entry-delete').click();
-    await expect(tab.getByTestId('justus-since-days')).toHaveText('3');
+    await expect(tab.getByTestId('justus-since-days')).toContainText('3 days since you last marked');
     await selected.getByTestId('justus-note').fill('Our quiet evening by the fire');
     await selected.getByTestId('justus-mark').click();
     await expect(selected).toContainText('Our quiet evening by the fire');
-    await expect(tab.getByTestId('justus-since-days')).toHaveText('0');
+    await expect(tab.getByTestId('justus-since-days')).toContainText('You marked a moment together today');
 
     // Robin's plan for today: either of them can mark it done.
     const robinsPlan = tab.getByTestId('justus-plan').filter({ hasText: 'A night away at a hotel' });
