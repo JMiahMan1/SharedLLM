@@ -32,6 +32,7 @@ const rang = vi.hoisted(() => ({
   signedIn: false,
   list: [] as unknown[],
   videoDropIn: false,
+  directory: [] as { username: string; display_name: string; nextcloud_user: string | null; avatar: string | null }[],
 }));
 vi.mock('../services/api', async (original) => {
   const real = await original<typeof import('../services/api')>();
@@ -44,7 +45,7 @@ vi.mock('../services/api', async (original) => {
         return Promise.resolve({ ringing: ['dad'] });
       },
       getCallList: () => Promise.resolve({ calls: rang.list, deviceDropIn: true, deviceDropInVideo: rang.videoDropIn }),
-      getFamilyDirectory: () => Promise.resolve([]),
+      getFamilyDirectory: () => Promise.resolve(rang.directory),
       getMe: () => { rang.signedIn = true; return Promise.resolve({ username: 'mom', is_admin: true }); },
     },
   };
@@ -183,6 +184,7 @@ describe('video calls', () => {
     rang.signedIn = false;
     rang.list = [];
     rang.videoDropIn = false;
+    rang.directory = [];
     vi.stubGlobal('WebSocket', FakeSocket);
     vi.stubGlobal('RTCPeerConnection', FakePeerConnection);
     const getUserMedia = vi.fn((constraints: { video?: unknown }) => {
@@ -701,5 +703,90 @@ describe('video calls', () => {
     expect(screen.getByTestId('call-local-pip').querySelectorAll('video')).toHaveLength(1);
     expect(screen.getByTestId('call-other-peers').querySelectorAll('video')).toHaveLength(1);
     expect(document.querySelectorAll('video')).toHaveLength(3);
+  });
+
+  it('a plain tap on the self view never fixes its position, a real drag does', async () => {
+    FakeSocket.welcomePeers = [{ id: 'dad-1', username: 'dad', name: 'Dad', muted: false, camera: true }];
+    await ready();
+    await act(async () => { await calls!.startCall('room-1', 'Dad', { video: true }); });
+    await waitFor(() => expect(calls!.cameraOn).toBe(true));
+
+    const pip = await screen.findByTestId('call-local-pip');
+    const slot = pip.parentElement as HTMLElement;
+    // Default corner: positioned with right/bottom, never left/top.
+    expect(slot.style.right).not.toBe('');
+    expect(slot.style.left).toBe('');
+
+    // A tap is a press with no travel: the position must stay at the default
+    // corner, so showing the control bar again cannot bury it under the bar.
+    fireEvent.pointerDown(pip, { clientX: 120, clientY: 200, pointerId: 1 });
+    fireEvent.pointerUp(pip, { clientX: 121, clientY: 201, pointerId: 1 });
+    expect(slot.style.left).toBe('');
+    expect(slot.style.top).toBe('');
+
+    // A real drag (over 4px) fixes the position and keeps it after release.
+    fireEvent.pointerDown(pip, { clientX: 120, clientY: 200, pointerId: 2 });
+    fireEvent.pointerMove(window, { clientX: 260, clientY: 340, pointerId: 2 });
+    await waitFor(() => expect(slot.style.left).not.toBe(''));
+    fireEvent.pointerUp(window, { clientX: 260, clientY: 340, pointerId: 2 });
+    expect(slot.style.left).not.toBe('');
+    expect(slot.style.top).not.toBe('');
+  });
+
+  it('the stage, the swapped self view and the tiles all use the directory name', async () => {
+    rang.directory = [{ username: 'dad', display_name: 'Dadliest Dad', nextcloud_user: null, avatar: null }];
+    FakeSocket.welcomePeers = [{ id: 'dad-1', username: 'dad', name: 'Dad', muted: false, camera: false }];
+    await ready();
+    await act(async () => { await calls!.startCall('room-1', 'Dad', { video: true }); });
+    await waitFor(() => expect(calls!.cameraOn).toBe(true));
+
+    // The main stage uses the family directory's display name, not the call's own.
+    await waitFor(() => expect(screen.getByTestId('call-main-stage')).toHaveTextContent('Dadliest Dad'));
+    // Swap: the remote peer moves to the corner PiP, which must use the same lookup.
+    fireEvent.click(await screen.findByTestId('call-swap-stage'));
+    await waitFor(() => expect(screen.getByTestId('call-local-pip')).toHaveAttribute('data-pip-swapped', 'true'));
+    expect(screen.getByTestId('call-local-pip')).toHaveTextContent('Dadliest Dad');
+    // And back: the stage shows the directory name again.
+    fireEvent.click(screen.getByTestId('call-swap-back'));
+    await waitFor(() => expect(screen.getByTestId('call-main-stage')).toHaveTextContent('Dadliest Dad'));
+  });
+
+  it('packet loss counts only the change since the last sample', async () => {
+    FakePeerConnection.stats = [
+      { id: 'pair1', type: 'candidate-pair', state: 'succeeded', nominated: true, currentRoundTripTime: 0.042, localCandidateId: 'lc1' },
+      { id: 'lc1', type: 'local-candidate', candidateType: 'host' },
+      { id: 'inbound1', type: 'inbound-rtp', packetsReceived: 80, packetsLost: 20 },
+    ];
+    FakeSocket.welcomePeers = [{ id: 'dad-1', username: 'dad', name: 'Dad', muted: false, camera: false }];
+    await ready();
+    await act(async () => { await calls!.startCall('room-1', 'Dad'); });
+    await waitFor(() => expect(screen.getByTestId('call-quality-badge')).toHaveTextContent('20% loss'));
+
+    // The call recovered: the next sample brings 100 more received and 2 more
+    // lost. The counters run from the start of the call, so only the change
+    // since the last sample counts — one bad minute must not mark the call
+    // poor for good.
+    FakePeerConnection.stats = [
+      { id: 'pair1', type: 'candidate-pair', state: 'succeeded', nominated: true, currentRoundTripTime: 0.042, localCandidateId: 'lc1' },
+      { id: 'lc1', type: 'local-candidate', candidateType: 'host' },
+      { id: 'inbound1', type: 'inbound-rtp', packetsReceived: 180, packetsLost: 22 },
+    ];
+    await waitFor(() => expect(screen.getByTestId('call-quality-badge')).toHaveTextContent('2% loss'), { timeout: 8000 });
+    expect(screen.getByTestId('call-quality-badge')).not.toHaveTextContent('Poor');
+  }, 20000);
+
+  it('ignores remote-inbound-rtp reports that carry no packetsReceived', async () => {
+    // A remote-inbound-rtp report has packetsLost but no packetsReceived;
+    // counting it would inflate the loss figure out of all proportion.
+    FakePeerConnection.stats = [
+      { id: 'pair1', type: 'candidate-pair', state: 'succeeded', nominated: true, currentRoundTripTime: 0.042, localCandidateId: 'lc1' },
+      { id: 'lc1', type: 'local-candidate', candidateType: 'host' },
+      { id: 'rinbound1', type: 'remote-inbound-rtp', packetsLost: 40 },
+    ];
+    FakeSocket.welcomePeers = [{ id: 'dad-1', username: 'dad', name: 'Dad', muted: false, camera: false }];
+    await ready();
+    await act(async () => { await calls!.startCall('room-1', 'Dad'); });
+    await waitFor(() => expect(screen.getByTestId('call-quality-badge')).toHaveTextContent('Good'));
+    expect(screen.getByTestId('call-quality-badge')).not.toHaveTextContent('loss');
   });
 });
