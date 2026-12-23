@@ -23,6 +23,7 @@ function entry(overrides: Partial<FoodEntry> = {}): FoodEntry {
     recipe_path: 'Recipes/Chicken Chili.md',
     source: 'recipe',
     external_id: null,
+    category: null,
     created_at: '',
     density: null,
     ...overrides,

@@ -16,6 +16,7 @@ class TestFoodSeed:
         assert hit["brand"] == ""
         assert hit["image"] is None
         assert hit["source"] == "usda_fdc"
+        assert hit["category"] == "Vegetables and Vegetable Products"
         assert hit["per_100g"]["calories"] == 34.0
         assert hit["per_100g"]["protein_g"] == 2.8
         assert hit["per_100g"]["sodium_mg"] is None  # missing stays missing, never zero
@@ -64,3 +65,13 @@ class TestFoodSeed:
         seed = FoodSeed(mini_seed_path)
         assert seed.search("!!!", 5) == []
         assert seed.search("", 5) == []
+
+    def test_category_is_read_by_seed_key(self, mini_seed_path):
+        seed = FoodSeed(mini_seed_path)
+        assert seed.category("foundation:1111") == "Vegetables and Vegetable Products"
+        assert seed.category("sr_legacy:3333") == "Cereal Grains and Pasta"
+        assert seed.category("foundation:9999") is None
+        assert seed.category("") is None
+
+    def test_category_of_an_absent_seed_is_none(self, tmp_path):
+        assert FoodSeed(tmp_path / "nope.db").category("foundation:1111") is None

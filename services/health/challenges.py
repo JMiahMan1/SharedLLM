@@ -30,7 +30,9 @@ __all__ = [
     "GEO_KINDS",
     "KINDS",
     "STORE_KINDS",
+    "VEG_CATEGORY",
     "day_counts",
+    "is_veg_category",
     "leaderboard",
     "progress",
     "step_progress",
@@ -76,16 +78,42 @@ def week_days(start: date) -> list[str]:
     return [(start + timedelta(days=offset)).isoformat() for offset in range(7)]
 
 
-# USDA category that identifies vegetable foods.
+# USDA category that identifies vegetable foods in Foundation and SR Legacy.
 VEG_CATEGORY = "Vegetables and Vegetable Products"
+
+# FNDDS survey foods carry WWEIA names instead, and most of those do not say
+# "vegetable" ("Carrots") while one that does is not one ("Salad dressings and
+# vegetable oils"). So they are listed, not guessed from the text.
+_VEG_CATEGORIES = frozenset(
+    name.lower()
+    for name in (
+        VEG_CATEGORY,
+        "Baby food: vegetables",
+        "Broccoli",
+        "Cabbage",
+        "Carrots",
+        "Coleslaw, non-lettuce salads",
+        "Corn",
+        "Fried vegetables",
+        "Lettuce and lettuce salads",
+        "Onions",
+        "Other dark green vegetables",
+        "Other red and orange vegetables",
+        "Other starchy vegetables",
+        "Other vegetables and combinations",
+        "Spinach",
+        "String beans",
+        "Tomatoes",
+        "Vegetable dishes",
+        "Vegetable juice",
+        "Vegetables on a sandwich",
+    )
+)
 
 
 def is_veg_category(category: str | None) -> bool:
-    """True for USDA SR/Foundation and FNDDS WWEIA vegetable categories."""
-    if not category:
-        return False
-    low = category.strip().lower()
-    return low == VEG_CATEGORY.lower() or "vegetable" in low
+    """Whether a USDA food category names vegetables (case/whitespace tolerant)."""
+    return " ".join((category or "").split()).lower() in _VEG_CATEGORIES
 
 
 def day_counts(
