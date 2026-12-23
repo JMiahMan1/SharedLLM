@@ -7,6 +7,50 @@ Beloved is a couples page inside the parents' private chat, in the spirit of the
 **Beloved** button (a lily) in the private chat's bar, next to Gallery, once the
 chat is unlocked.
 
+## Look and feel
+
+Beloved wears a warm, candlelit look: deep plum and rose surfaces, gold for
+the warm highlights, cream text throughout (every step of text stays at least
+4.5 to 1 against what sits behind it), at least 44px touch targets, and
+system fonts scaled a little larger than the phone default. It is read as
+two phones sharing something calm, not as a dashboard.
+
+- **One clear focus per screen** and one confirmation line at a time: a
+  save, a notice or a kind word appears in a single quiet strip at the bottom
+  of the page, never over a control and never stacked.
+- **Wide screens use a side rail** (from about 768px up): the Us tab, Days,
+  Today, Notes, Dates and Just us along the left edge, with the content on
+  the right. Phone widths keep the bottom bar. Tablets use the same width
+  layout — the rail is there on a portrait tablet as well, so the content
+  stays readable at 820px, and wider tablets spread the two columns out.
+- **Four friendly ways to say a day**: "Tonight, 11:30 PM", "Yesterday",
+  "Saturday" (any day within the week), then a short date for anything
+  further back. No "Dec 22, 2026 at 11:30 PM" strings anywhere.
+- **Us leads with the couple**: the two pictures, their names, how many days
+  they have been married, and one lovely thing today; the reminders and tips
+  sit lower and can be dismissed.
+- **A phone always reaches for love**: the **Thinking of you** button stays in
+  reach at 375x667 — hold to glow, release to send (one tap or the Enter/Space
+  key sends once), hearts drift up, a gentle vibration, and a clear sent
+  state.
+- The **Today** tab flows in order — read, talk, answer, done — with a quiet
+  "Saved" line as the answer writes itself down (the text is kept even if the
+  write fails) and both answers revealed together once both are in, with a
+  small delight.
+- **Notes** read like letters between two people, and **prayers** like a
+  shared list with one clear "I prayed" action.
+- **Dates** open with a "Surprise us" card (shuffle, flip, a mood filter)
+  above the ordinary list; Suggest and Plan it stay.
+- **Just us** shows one soft sentence (not a bare number), with the month and
+  year counts behind a tap, and either marking (heart) or planning (outline
+  and a dot) reads by shape, not only colour.
+- The **plan form is not always open**: Just us shows a calm empty state with
+  one button, and the form opens in a sheet instead. Weather and the moon sit
+  inside that evening forecast line.
+- Pages slide in softly, content does not jump as it loads, loading states are
+  shaped placeholders, and every empty state says something kind and one
+  next step.
+
 ## What is in it
 
 | Section | What it does |
@@ -15,7 +59,7 @@ chat is unlocked.
 | **Days** | The wedding anniversary, both birthdays, their children's birthdays ("Sky's 9th birthday"), the first date, and any days of their own (yearly or once), each with a countdown and, for the coming week, that day's weather. Milestones are added automatically: every 100 days to 1,000, every 500 to 10,000, then every 1,000, plus every yearly anniversary. A 29 February date is kept on 28 February in other years. |
 | **Today** | A verse (fetched from the family's Bible service), a short devotion and prayer, and a question to talk about together. Each spouse can mark it done and write an answer the other can read. The same content shows on both phones for a given calendar day. With the optional daily study on, Today also carries a short study from the books the couple chose (see below). |
 | **Cycle support** | When the wife has cycle tracking enabled in Health Hub, the husband's Beloved page shows a gentle daily summary - phase and tips only, never raw logs, and opt-in on her side (see below). |
-| **Notes** | Love notes (the other spouse is told one arrived) and prayer requests for each other, with "Prayed for this" counts and answered-prayer tracking (with how it was answered). |
+| **Notes** | Love notes (the other spouse is told one arrived) and prayer requests for each other, with an "I prayed" button and a count and answered-prayer tracking (with how it was answered). |
 | **Dates** | 54 date night ideas (at home, out, outdoors, serving together, faith), a fresh handful each day; tap one to suggest it to your spouse, mark it done, or suggest your own. |
 | **Goals** | Shared goals the couple keeps together (sealed records, E2EE like every other record). Either spouse can add or update a goal; the other is told only that a goal was shared/updated (never the content). |
 | **Repair** | Curated conflict-repair prompts (gentle, practical steps for repairing after conflict). Served by the gateway only to the couple; never personal data and never shown outside the sealed boundary. |
@@ -238,10 +282,12 @@ Beloved's home page, on the chat bar's heart, in a notice or in a reminder.
   marks (each of them, or more than once): every mark is its own record, the
   day shows a heart with the number of marks, and opening the day lists each
   one to edit or remove on its own.
-- **Last time**: how many days since the last marked day, and how many days
-  were marked this month and this year (a day marked more than once counts
-  once). A month calendar (arrows, or swipe on a phone) shows a small heart on
-  marked days and an outline on planned ones. No charts.
+- **Last time**: one soft sentence about how close they have been to each
+  other ("Today", "Yesterday", "N days ago", ...), and the month and year
+  counts (a day marked more than once counts once) behind a tap. A month
+  calendar (arrows, or swipe on a phone) shows a small heart on marked days
+  and an outline with an amber dot on planned ones - the two read by shape,
+  not only by colour. No charts.
 - **Plan an evening**: a day, an optional time, an optional idea (a candlelit
   dinner at home, a night away at a hotel, a no-phones evening and a few
   more, nothing explicit) and an optional note. The other spouse is told

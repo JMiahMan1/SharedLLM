@@ -79,6 +79,14 @@ export async function expectNavFor(page: Page, admin: boolean): Promise<void> {
 
 /** A sheet or dialog sits inside the screen; when its content is longer, it scrolls inside. */
 export async function expectFits(page: Page, panel: Locator): Promise<void> {
+  // A sheet slides up from below: measure where it comes to rest.
+  let last = NaN;
+  await expect.poll(async () => {
+    const y = (await panel.boundingBox())?.y ?? NaN;
+    const rests = y === last;
+    last = y;
+    return rests;
+  }, { message: 'the panel never comes to rest', intervals: [100] }).toBe(true);
   const r = await panel.evaluate((el) => {
     const b = el.getBoundingClientRect();
     const scrollers = [el, ...Array.from(el.querySelectorAll<HTMLElement>('*'))]
