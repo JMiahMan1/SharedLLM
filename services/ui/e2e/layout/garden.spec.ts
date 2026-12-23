@@ -825,7 +825,7 @@ test.describe('Garden UI on every form factor', () => {
     await auditScreen(page, info, run, main, 'garden-preservation');
 
     // 6a. Canning tool - do a real calculation
-    await main.getByRole('button', { name: 'Can' }).click();
+    await main.getByRole('option', { name: /Can/ }).click();
     await expect(main.getByText('Canning')).toBeVisible({ timeout: 15000 });
     // Pick a food; the answer updates automatically (no Calculate button).
     await main.getByRole('option', { name: /Tomato, crushed/ }).click();
@@ -838,7 +838,7 @@ test.describe('Garden UI on every form factor', () => {
     await expect(main.getByText('What are you preserving today?')).toBeVisible({ timeout: 15000 });
 
     // 6b. Fermentation tool
-    await main.getByRole('button', { name: 'Ferment' }).click();
+    await main.getByRole('option', { name: /Ferment/ }).click();
     await expect(main.getByText('Fermentation')).toBeVisible({ timeout: 15000 });
     await main.getByLabel('Cabbage weight').fill('5 lb');
     await expect(main.getByText('Salt:')).toBeVisible({ timeout: 15000 });
@@ -849,7 +849,7 @@ test.describe('Garden UI on every form factor', () => {
     await expect(main.getByText('What are you preserving today?')).toBeVisible({ timeout: 15000 });
 
     // 6c. Drying tool
-    await main.getByRole('button', { name: 'Dry' }).click();
+    await main.getByRole('option', { name: /Dry/ }).click();
     await expect(main.getByText('Drying')).toBeVisible({ timeout: 15000 });
     await main.getByRole('option', { name: 'Herbs' }).click();
     await expect(main.getByText('Temperature').first()).toBeVisible({ timeout: 15000 });
@@ -860,7 +860,7 @@ test.describe('Garden UI on every form factor', () => {
     await expect(main.getByText('What are you preserving today?')).toBeVisible({ timeout: 15000 });
 
     // 6d. Tinctures & oils tool
-    await main.getByRole('button', { name: 'Tinctures &amp; oils' }).click();
+    await main.getByRole('option', { name: /Tinctures/ }).click();
     await expect(main.getByText('Tinctures &amp; oils')).toBeVisible({ timeout: 15000 });
     await main.getByRole('option', { name: 'Tincture' }).click();
     await main.getByLabel('Herb name').fill('Echinacea');
@@ -874,7 +874,7 @@ test.describe('Garden UI on every form factor', () => {
     await expect(main.getByText('What are you preserving today?')).toBeVisible({ timeout: 15000 });
 
     // 6e. Shopping list tool
-    await main.getByRole('button', { name: 'Shopping list' }).click();
+    await main.getByRole('option', { name: /Shopping list/ }).click();
     await expect(main.getByText('Shopping list')).toBeVisible({ timeout: 15000 });
     await auditScreen(page, info, run, main, 'garden-preservation-shopping');
 
