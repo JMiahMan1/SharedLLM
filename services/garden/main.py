@@ -4170,6 +4170,7 @@ def preservation_brine_calculator(
     Sauerkraut: 2.25-2.5% of CABBAGE weight (NCHFP: 3 tbsp canning salt per 5 lb cabbage).
     Dill pickles: per 4 lb pickling cucumbers, 1/2 cup salt, 1/4 cup vinegar (5%), 8 cups water (NCHFP).
     Salt: canning or pickling salt. Water weight is optional for sauerkraut (used only for volume reporting).
+    Returns kitchen measures first (cups/tbsp), then grams/oz.
     """
     _user(request)
     result = preservation_tools.brine_calculator(
@@ -4185,6 +4186,9 @@ def preservation_brine_calculator(
         "brine_strength": result.brine_strength,
         "salt_g": result.salt_g,
         "salt_oz": result.salt_oz,
+        "salt_cups": result.salt_cups,
+        "salt_tbsp": result.salt_tbsp,
+        "vinegar_cups": result.vinegar_cups,
         "water_cups": result.water_cups,
         "method": result.method,
         "source": result.source,
@@ -4198,6 +4202,7 @@ def preservation_dehydration_guide(
 ):
     """Get dehydration temperature and conditioning guide.
     Meat and poultry require pre-heat step per USDA FSIS 'Jerky and Food Safety'.
+    Returns time range (min/max hours) instead of a single midpoint value.
     """
     _user(request)
     result = preservation_tools.dehydration_guide(
@@ -4207,7 +4212,8 @@ def preservation_dehydration_guide(
         "food_type": result.food_type,
         "temp_min_f": result.temp_min_f,
         "temp_max_f": result.temp_max_f,
-        "time_hours": result.time_hours,
+        "time_min_hours": result.time_min_hours,
+        "time_max_hours": result.time_max_hours,
         "condition": result.condition,
         "preheat_step": result.preheat_step,
         "source": result.source,

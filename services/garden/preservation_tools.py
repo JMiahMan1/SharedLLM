@@ -207,6 +207,10 @@ class BrineResult:
     water_cups: float
     method: str  # "cabbage_weight" or "dill_pickle_recipe"
     source: str
+    # Kitchen measures (shown first, grams/oz second)
+    salt_cups: float | None = None
+    salt_tbsp: float | None = None
+    vinegar_cups: float | None = None
 
 @dataclass
 class DehydrationResult:
@@ -214,7 +218,8 @@ class DehydrationResult:
     food_type: str
     temp_min_f: int | None
     temp_max_f: int | None
-    time_hours: float | None
+    time_min_hours: float | None
+    time_max_hours: float | None
     condition: str
     preheat_step: str | None
     source: str
@@ -854,9 +859,8 @@ def brine_calculator(
             raise ValueError("Cabbage weight (vegetable_weight_g) is required for sauerkraut method.")
         if not math.isfinite(vegetable_weight_g) or vegetable_weight_g > MAX_VEGETABLE_WEIGHT_G:
             raise ValueError(f"Cabbage weight must be a finite positive number up to {MAX_VEGETABLE_WEIGHT_G} g.")
-        # Use midpoint of 2.25-2.5%
-        pct = (BRINE_SAUERKRAUT_MIN + BRINE_SAUERKRAUT_MAX) / 2.0
-        base_weight_g = vegetable_weight_g
+        # NCHFP https://nchfp.uga.edu/how/ferment/recipes/sauerkraut/ 2.25-2.5% of cabbage weight (midpoint 2.375%) for salt weight
+        # AND 3 tablespoons canning salt per 5 lb cabbage for kitchen measure
         method_name = "cabbage_weight"
         source = "NCHFP: 3 tablespoons canning salt per 5 lb cabbage (2.25-2.5% of cabbage weight)"
         # Water weight is optional for sauerkraut; if provided, use for volume reporting
@@ -866,9 +870,18 @@ def brine_calculator(
             water_cups = water_weight_g / 236.588
         else:
             water_cups = 0.0
-        salt_g = base_weight_g * pct / 100.0
+        # Salt weight from percentage (midpoint 2.375%)
+        pct = (BRINE_SAUERKRAUT_MIN + BRINE_SAUERKRAUT_MAX) / 2.0
+        salt_g = vegetable_weight_g * pct / 100.0
         salt_oz = salt_g / 28.3495
+        # Salt in tablespoons from NCHFP recipe https://nchfp.uga.edu/how/ferment/recipes/sauerkraut/ 3 tbsp per 5 lb (2268g) cabbage
+        SALT_TBSP_PER_5LB_CABBAGE = 3.0
+        CABBAGE_5LB_G = 2268.0
+        salt_tbsp = (vegetable_weight_g / CABBAGE_5LB_G) * SALT_TBSP_PER_5LB_CABBAGE
         vegetable_weight_out = round(vegetable_weight_g, 1)
+        # Return salt_cups and salt_tbsp for kitchen measures; vinegar is None for sauerkraut
+        salt_cups = salt_g / SALT_CUP_TO_GRAMS
+        vinegar_cups = None
     else:  # dill_pickles
         if vegetable_weight_g <= 0:
             raise ValueError("Cucumber weight (vegetable_weight_g) is required for dill pickles method.")
@@ -879,10 +892,13 @@ def brine_calculator(
         salt_g = DILL_PICKLE_SALT_CUPS * SALT_CUP_TO_GRAMS * scale
         salt_oz = salt_g / 28.3495
         water_cups = DILL_PICKLE_WATER_CUPS * scale
-        _ = DILL_PICKLE_VINEGAR_CUPS * scale  # vinegar_cups (not returned but part of recipe)
+        vinegar_cups = DILL_PICKLE_VINEGAR_CUPS * scale
         method_name = "dill_pickle_recipe"
         source = "NCHFP: Dill pickles - per 4 lb pickling cucumbers, 1/2 cup salt, 1/4 cup vinegar (5%), 8 cups water"
         vegetable_weight_out = round(vegetable_weight_g, 1)
+        # Dill pickles: salt in cups; vinegar in cups
+        salt_cups = DILL_PICKLE_SALT_CUPS * scale
+        salt_tbsp = None
 
     return BrineResult(
         vegetable=vegetable.strip(),
@@ -894,6 +910,9 @@ def brine_calculator(
         water_cups=round(water_cups, 2),
         method=method_name,
         source=source,
+        salt_cups=round(salt_cups, 3) if salt_cups is not None else None,
+        salt_tbsp=round(salt_tbsp, 2) if salt_tbsp is not None else None,
+        vinegar_cups=round(vinegar_cups, 3) if vinegar_cups is not None else None,
     )
 
 # --------------------------------------------------------------------------- dehydration guide
@@ -914,7 +933,7 @@ def dehydration_guide(food_type: str) -> DehydrationResult:
     # Pre-heat step for meat and poultry (jerky)
     preheat_step = None
     if food_type == "meat":
-        preheat_step = "CRITICAL SAFETY STEP: Heat meat strips in marinade before drying, or heat in 275°F oven for 10 minutes after drying (strips up to 1/4 inch) to 160°F internal (USDA FSIS 'Jerky and Food Safety'; NCHFP 'Making Jerky'). Then dry at 140°F."
+        preheat_step = "CRITICAL SAFETY STEP: Heat meat strips in marinade before drying, OR heat in 275°F oven for 10 minutes after drying (strips up to 1/4 inch) to 160°F internal (USDA FSIS 'Jerky and Food Safety'; NCHFP 'Making Jerky'). Then dry at 140°F."
     elif food_type == "poultry":
         preheat_step = "CRITICAL SAFETY STEP: Heat poultry to 165°F internal temperature BEFORE dehydrating (USDA FSIS 'Jerky and Food Safety'). Then dry at 140°F."
 
@@ -930,10 +949,12 @@ def dehydration_guide(food_type: str) -> DehydrationResult:
     else:
         condition = f"Dry at {temp_min}-{temp_max}°F"
 
-    # For time_hours: use midpoint of range for herbs/meat/poultry; None for fruits/vegetables
-    time_hours: float | None = None
+    # Return time range (min, max) instead of midpoint
+    time_min_hours: float | None = None
+    time_max_hours: float | None = None
     if isinstance(time_range, tuple):
-        time_hours = (time_range[0] + time_range[1]) / 2.0
+        time_min_hours = time_range[0]
+        time_max_hours = time_range[1]
 
     # For fruits/vegetables with (0, 0) temp range, return None for temps to signal "follow the page"
     if food_type in ("fruits", "vegetables"):
@@ -943,7 +964,8 @@ def dehydration_guide(food_type: str) -> DehydrationResult:
         food_type=food_type,
         temp_min_f=temp_min,
         temp_max_f=temp_max,
-        time_hours=time_hours,
+        time_min_hours=time_min_hours,
+        time_max_hours=time_max_hours,
         condition=condition,
         preheat_step=preheat_step,
         source=source,

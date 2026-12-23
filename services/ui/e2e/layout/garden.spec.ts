@@ -595,15 +595,17 @@ async function openGarden(page: Page, path = '/garden'): Promise<Run> {
     if (p === '/api/garden/preservation/brine' && method === 'POST') {
       return json({
         vegetable: 'cucumber',
-        vegetable_weight_lbs: 0,
-        vegetable_weight_g: 0,
-        water_weight_g: 1000,
-        brine_strength: 'medium',
-        salt_oz: 0.88,
-        salt_g: 25.0,
-        water_cups: 4.23,
-        salt_water_ratio: '2.5% (water_only)',
-        method: 'water_only',
+        vegetable_weight_g: 1814.37,
+        water_weight_g: 1893.0,
+        brine_strength: 'dill_pickles',
+        salt_g: 136.5,
+        salt_oz: 4.81,
+        salt_cups: 0.5,
+        salt_tbsp: null,
+        vinegar_cups: 0.25,
+        water_cups: 8.0,
+        method: 'dill_pickle_recipe',
+        source: 'NCHFP: Dill pickles - per 4 lb pickling cucumbers, 1/2 cup salt, 1/4 cup vinegar (5%), 8 cups water',
       });
     }
     if (p === '/api/garden/preservation/dehydration' && method === 'POST') {
@@ -611,8 +613,11 @@ async function openGarden(page: Page, path = '/garden'): Promise<Run> {
         food_type: 'herbs',
         temp_min_f: 95,
         temp_max_f: 115,
-        time_hours: 4.0,
-        condition: 'Dry at 95-115°F until brittle or leathery',
+        time_min_hours: 1.0,
+        time_max_hours: 4.0,
+        condition: 'Dry at 95-115°F (up to 125°F in humid areas) for 1-4 hours until herbs crumble easily and stems snap.',
+        preheat_step: null,
+        source: "NCHFP 'Drying Herbs' (https://nchfp.uga.edu/how/dry/recipes/herbs/)",
       });
     }
     if (p === '/api/garden/preservation/supplies') {
