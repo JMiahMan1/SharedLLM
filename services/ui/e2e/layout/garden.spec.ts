@@ -820,8 +820,8 @@ test.describe('Garden UI on every form factor', () => {
     await auditScreen(page, info, run, main, 'garden-pantry');
 
     // 6. Preservation tab
-    await main.getByRole('button', { name: 'Preservation' }).click();
-    await expect(main.getByText('What are you preserving today?')).toBeVisible({ timeout: 30000 });
+    await page.getByRole('button', { name: 'Preservation' }).click();
+    await expect(page.getByText('What are you preserving today?')).toBeVisible({ timeout: 30000 });
     await auditScreen(page, info, run, main, 'garden-preservation');
 
     // 6a. Canning tool - do a real calculation
