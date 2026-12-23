@@ -1,7 +1,7 @@
 /**
  * PersonaPicker tests:
  * - A child without a persona shows none selected even when the parent has one
- * - Saving sends the child's username (not the parent's)
+ * - Saving sends the username of the target user (not the parent user)
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
