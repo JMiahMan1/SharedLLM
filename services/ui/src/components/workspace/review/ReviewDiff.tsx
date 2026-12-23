@@ -1,5 +1,5 @@
 import { Fragment, useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, MessageSquare, MessageSquarePlus } from 'lucide-react';
+import { ChevronLeft, ChevronRight, MessageSquare, MessageSquarePlus, RefreshCw } from 'lucide-react';
 import type { CuratorComment, CuratorFileDiffResponse } from '../../../types/curator';
 import ReviewCommentBox from './ReviewComment';
 
@@ -357,6 +357,32 @@ export default function ReviewDiff({
         <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-rose-100">
           <p className="font-semibold">Could not load this file</p>
           <p className="text-sm mt-1 text-rose-200">{error}</p>
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="mt-3 inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white/10 border border-white/15 text-white font-semibold hover:bg-white/15 pointer-coarse:min-h-11"
+          >
+            <RefreshCw size={15} /> Try again
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // Handle missing hunks (malformed response)
+  if (!fileDiff?.hunks) {
+    return (
+      <div className="flex-1 p-6">
+        <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-rose-100">
+          <p className="font-semibold">Could not load this file</p>
+          <p className="text-sm mt-1 text-rose-200">The file diff data is incomplete.</p>
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="mt-3 inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white/10 border border-white/15 text-white font-semibold hover:bg-white/15 pointer-coarse:min-h-11"
+          >
+            <RefreshCw size={15} /> Try again
+          </button>
         </div>
       </div>
     );
