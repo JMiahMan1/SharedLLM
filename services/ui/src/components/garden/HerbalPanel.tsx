@@ -14,7 +14,7 @@ import { toast } from 'react-hot-toast';
 import { api } from '../../services/api';
 import { invalidateGarden } from '../../lib/gardenInvalidate';
 import type { HerbalBatch, HerbalBatchIn, HerbalBatchPatch } from '../../types/api';
-import { getHerbIllustration, DefaultHerbIllustration } from '../../lib/herbIllustrations';
+import { herbIllustrations, DefaultHerbIllustration } from '../../lib/herbIllustrations';
 
 interface HerbCatalogEntry {
   key: string;
@@ -121,7 +121,11 @@ function formatDaysLeftHuman(days: number | null | undefined): string {
 
 export function HerbalPanel({ canEdit }: { canEdit: boolean }) {
   const queryClient = useQueryClient();
-  const [selectedHerb, setSelectedHerb] = useState<HerbCatalogEntry | null>(null);
+  // The herb the user picked, if any. The right column falls back to the first
+  // ready herb so a desktop never opens onto an empty "select an herb" box;
+  // closing the panel keeps it closed until something is picked again.
+  const [pickedHerb, setPickedHerb] = useState<HerbCatalogEntry | null>(null);
+  const [autoClosed, setAutoClosed] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [showMakeBatch, setShowMakeBatch] = useState<string | null>(null);
   const [undoState, setUndoState] = useState<UndoState | null>(null);
@@ -312,19 +316,12 @@ export function HerbalPanel({ canEdit }: { canEdit: boolean }) {
     );
   });
 
-  // Auto-select the first ready herb on desktop, once, so the right panel is
-  // never an empty "select an herb" box on open. This effect must stay above
-  // any early return: hook order may never change between renders.
-  const [autoPicked, setAutoPicked] = useState(false);
-  useEffect(() => {
-    if (isWide && !autoPicked && !selectedHerb && readyToPick.length > 0) {
-      const firstHerb = allHerbs[readyToPick[0].herb_key];
-      if (firstHerb) {
-        setSelectedHerb(firstHerb);
-        setAutoPicked(true);
-      }
-    }
-  }, [isWide, autoPicked, selectedHerb, readyToPick, allHerbs, setSelectedHerb]);
+  // Desktop auto-opens the first ready herb so the right column is never an
+  // empty "select an herb" box; derived during render, not set in an effect.
+  const firstReadyHerb = (isWide && readyToPick.length > 0)
+    ? (allHerbs[readyToPick[0].herb_key] ?? null)
+    : null;
+  const selectedHerb = pickedHerb ?? (autoClosed ? null : firstReadyHerb);
 
   // Loading state for initial batches query
   if (batchesQuery.isLoading) {
@@ -375,7 +372,7 @@ export function HerbalPanel({ canEdit }: { canEdit: boolean }) {
             <HarvestSection
               readyToPick={readyToPick}
               allHerbs={allHerbs}
-              onSelectHerb={setSelectedHerb}
+              onSelectHerb={setPickedHerb}
             />
             <ShelfSection
               activeBatches={activeBatches}
@@ -390,7 +387,7 @@ export function HerbalPanel({ canEdit }: { canEdit: boolean }) {
             <LearnSection
               filteredHerbs={filteredHerbs}
               catalogQuery={catalogQuery}
-              onSelectHerb={setSelectedHerb}
+              onSelectHerb={setPickedHerb}
             />
           </div>
           {/* Right column: detail panel */}
@@ -398,7 +395,7 @@ export function HerbalPanel({ canEdit }: { canEdit: boolean }) {
             {selectedHerb ? (
               <HerbDetailPanel
                 herb={selectedHerb}
-                onClose={() => setSelectedHerb(null)}
+                onClose={() => { setPickedHerb(null); setAutoClosed(true); }}
                 reducedMotion={reducedMotion}
                 seedSuggestion={seedByKey.get(selectedHerb.key)}
                 remedies={remediesByHerb.get(selectedHerb.key) || []}
@@ -418,7 +415,7 @@ export function HerbalPanel({ canEdit }: { canEdit: boolean }) {
           <HarvestSection
             readyToPick={readyToPick}
             allHerbs={allHerbs}
-            onSelectHerb={setSelectedHerb}
+            onSelectHerb={setPickedHerb}
           />
           <ShelfSection
             activeBatches={activeBatches}
@@ -433,13 +430,13 @@ export function HerbalPanel({ canEdit }: { canEdit: boolean }) {
           <LearnSection
             filteredHerbs={filteredHerbs}
             catalogQuery={catalogQuery}
-            onSelectHerb={setSelectedHerb}
+            onSelectHerb={setPickedHerb}
           />
           {/* Selected Herb Detail Modal (phone only) */}
           {selectedHerb && (
             <HerbDetailModal
               herb={selectedHerb}
-              onClose={() => setSelectedHerb(null)}
+              onClose={() => { setPickedHerb(null); setAutoClosed(true); }}
               reducedMotion={reducedMotion}
               seedSuggestion={seedByKey.get(selectedHerb.key)}
               remedies={remediesByHerb.get(selectedHerb.key) || []}
@@ -555,8 +552,7 @@ function HarvestSection({
                     <span className="text-white text-right">{formatDateRangeHuman(window.peak_start, window.peak_end)}</span>
                   </div>
                   {window.days_to_peak !== null && window.days_to_peak !== undefined && (
-                    <div className="flex justify-between gap-2">
-                      <span>Picked:</span>
+                    <div className="flex justify-end gap-2">
                       <span className="text-white font-medium">
                         {formatDaysLeftHuman(window.days_to_peak)}
                       </span>
@@ -730,7 +726,7 @@ function BatchJarCard({
         : 'text-slate-300';
   const prepColor = PREP_COLORS[batch.method] || '#34d399';
   // A forwardRef component is an object, not callable: render it as JSX.
-  const Illustration = batch.herb_key ? getHerbIllustration(batch.herb_key) : DefaultHerbIllustration;
+  const Illustration = (batch.herb_key && herbIllustrations[batch.herb_key]) || DefaultHerbIllustration;
   const [showMore, setShowMore] = useState(false);
   const [showOwn, setShowOwn] = useState(false);
   const [ownQty, setOwnQty] = useState('');
@@ -745,7 +741,7 @@ function BatchJarCard({
     return amounts;
   }, [batch.qty_remaining]);
 
-  const useOwnAmount = () => {
+  const applyOwnAmount = () => {
     const qty = Number(ownQty);
     if (Number.isFinite(qty) && qty > 0) {
       onUse(batch.id, Math.min(qty, batch.qty_remaining));
@@ -814,7 +810,7 @@ function BatchJarCard({
               key={a.qty}
               type="button"
               onClick={() => onUse(batch.id, a.qty)}
-              className="px-3 py-1.5 min-h-10 text-sm font-medium rounded-lg border transition-colors"
+              className="px-3 py-1.5 min-h-11 text-sm font-medium rounded-lg border transition-colors"
               style={{
                 backgroundColor: `${prepColor}33`,
                 color: prepColor,
@@ -829,13 +825,13 @@ function BatchJarCard({
             type="button"
             onClick={() => setShowOwn((v) => !v)}
             aria-expanded={showOwn}
-            className="px-3 py-1.5 min-h-10 text-sm font-medium rounded-lg border border-white/10 bg-white/5 text-slate-300 hover:bg-white/10 transition-colors"
+            className="px-3 py-1.5 min-h-11 text-sm font-medium rounded-lg border border-white/10 bg-white/5 text-slate-300 hover:bg-white/10 transition-colors"
           >
             Own amount…
           </button>
           {showOwn && (
             <form
-              onSubmit={(e) => { e.preventDefault(); useOwnAmount(); }}
+              onSubmit={(e) => { e.preventDefault(); applyOwnAmount(); }}
               className="flex items-center gap-2"
             >
               <input
@@ -848,11 +844,11 @@ function BatchJarCard({
                 onChange={(e) => setOwnQty(e.target.value)}
                 placeholder={`Max ${batch.qty_remaining}`}
                 aria-label={`Own amount of ${batch.label} (${batch.unit}, at most ${batch.qty_remaining})`}
-                className="w-24 px-2 py-1.5 min-h-10 text-sm bg-white/5 border border-white/10 rounded-lg text-white placeholder-slate-500"
+                className="w-24 px-2 py-1.5 min-h-11 text-sm bg-white/5 border border-white/10 rounded-lg text-white placeholder-slate-500"
               />
               <button
                 type="submit"
-                className="px-3 py-1.5 min-h-10 text-sm font-medium rounded-lg border transition-colors"
+                className="px-3 py-1.5 min-h-11 text-sm font-medium rounded-lg border transition-colors"
                 style={{
                   backgroundColor: `${prepColor}33`,
                   color: prepColor,
@@ -873,7 +869,7 @@ function BatchJarCard({
             <button
               type="button"
               onClick={() => setShowMore(!showMore)}
-              className="p-2 min-h-10 min-w-10 rounded-lg bg-white/5 text-slate-400 hover:bg-white/10 hover:text-white border border-white/10 transition-colors"
+              className="p-2 min-h-11 min-w-11 rounded-lg bg-white/5 text-slate-400 hover:bg-white/10 hover:text-white border border-white/10 transition-colors"
               aria-label="More options"
               aria-expanded={showMore}
             >
@@ -893,7 +889,7 @@ function BatchJarCard({
                   <button
                     type="button"
                     onClick={() => {
-                      if (window.confirm('Delete this herbal batch? This can be undone.')) {
+                      if (window.confirm('Delete this herbal batch? This cannot be undone.')) {
                         onDelete(batch.id);
                       }
                       setShowMore(false);
@@ -921,7 +917,7 @@ function HerbGuideCard({
   herb: HerbCatalogEntry;
   onClick: () => void;
 }) {
-  const Illustration = getHerbIllustration(herb.key) || DefaultHerbIllustration;
+  const Illustration = (herb.key && herbIllustrations[herb.key]) || DefaultHerbIllustration;
   return (
     <button
       type="button"
@@ -966,7 +962,7 @@ function HerbDetailPanel({
   seedSuggestion?: { key: string; common_name: string; why: string; difficulty?: string; sowing_notes?: string; container_friendly?: boolean; perennial?: boolean };
   remedies: Array<{ herb_key: string; common_name: string; preparation: string; label: string; traditional_uses: string; source?: string }>;
 }) {
-  const Illustration = getHerbIllustration(herb.key) || DefaultHerbIllustration;
+  const Illustration = (herb.key && herbIllustrations[herb.key]) || DefaultHerbIllustration;
   
   // Helper to format source as named link
   const formatSource = (source: string | undefined) => {
@@ -1124,7 +1120,7 @@ function HerbDetailModal({
   seedSuggestion?: { key: string; common_name: string; why: string; difficulty?: string; sowing_notes?: string; container_friendly?: boolean; perennial?: boolean };
   remedies: Array<{ herb_key: string; common_name: string; preparation: string; label: string; traditional_uses: string; source?: string }>;
 }) {
-  const Illustration = getHerbIllustration(herb.key) || DefaultHerbIllustration;
+  const Illustration = (herb.key && herbIllustrations[herb.key]) || DefaultHerbIllustration;
   
   // Helper to format source as named link
   const formatSource = (source: string | undefined) => {
