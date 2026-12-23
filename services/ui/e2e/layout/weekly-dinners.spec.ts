@@ -47,11 +47,10 @@ test.describe('Weekly dinners panel on every form factor', () => {
   test('the panel, the day choice menu/sheet, loading, empty, and error states', async ({ page }, info) => {
     const run = await openRecipes(page);
     const findings: string[] = [];
-    const main = page.locator('main');
 
     // Open the Weekly Dinners panel
-    await main.getByTestId('recipe-weekly-suggestions-toggle').click();
-    const panel = main.getByTestId('recipe-weekly-suggestions');
+    await page.getByTestId('recipe-weekly-suggestions-toggle').click();
+    const panel = page.getByTestId('recipe-weekly-suggestions');
     await expect(panel).toBeVisible();
     await check(page, info, panel, 'weekly-dinners-panel', findings);
 
@@ -96,10 +95,9 @@ test.describe('Weekly dinners panel on every form factor', () => {
   test('day choice keyboard navigation (arrows, Home, End, Escape)', async ({ page }, info) => {
     const run = await openRecipes(page);
     const findings: string[] = [];
-    const main = page.locator('main');
 
-    await main.getByTestId('recipe-weekly-suggestions-toggle').click();
-    const panel = main.getByTestId('recipe-weekly-suggestions');
+    await page.getByTestId('recipe-weekly-suggestions-toggle').click();
+    const panel = page.getByTestId('recipe-weekly-suggestions');
     await expect(panel).toBeVisible();
 
     await panel.getByTestId('recipe-weekly-plan-0').click();
