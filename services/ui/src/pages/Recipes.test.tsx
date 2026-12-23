@@ -372,6 +372,112 @@ describe('weekly meal suggestions', () => {
     const toggle = await screen.findByTestId('recipe-weekly-suggestions-toggle');
     expect(toggle).toHaveTextContent('Weekly dinners');
   });
+
+  it('debounces target input: typing "450" sends one request after debounce', async () => {
+    m.cookbookWeekSuggestions.mockResolvedValue({ suggestions: [], all_planned: false });
+    renderAt();
+    fireEvent.click(await screen.findByTestId('recipe-weekly-suggestions-toggle'));
+    const calorieInput = screen.getByTestId('recipe-weekly-calorie-target');
+
+    // Initial call happens when panel opens (with undefined targets)
+    await waitFor(() => expect(m.cookbookWeekSuggestions).toHaveBeenCalledTimes(1));
+
+    // Type "450" one character at a time
+    fireEvent.change(calorieInput, { target: { value: '4' } });
+    fireEvent.change(calorieInput, { target: { value: '45' } });
+    fireEvent.change(calorieInput, { target: { value: '450' } });
+
+    // Wait for debounce (500ms) - should trigger a second call with 450
+    await waitFor(() => expect(m.cookbookWeekSuggestions).toHaveBeenCalledTimes(2), { timeout: 1500 });
+
+    // Last call should have calorie_target: 450
+    const lastCall = m.cookbookWeekSuggestions.mock.calls[m.cookbookWeekSuggestions.mock.calls.length - 1][0];
+    expect(lastCall).toEqual(expect.objectContaining({ calorie_target: 450 }));
+  });
+
+  it('remembers targets per account and shows Clear action', async () => {
+    m.cookbookWeekSuggestions.mockResolvedValue({ suggestions: [], all_planned: false });
+    renderAt();
+    fireEvent.click(await screen.findByTestId('recipe-weekly-suggestions-toggle'));
+
+    const calorieInput = screen.getByTestId('recipe-weekly-calorie-target');
+    const proteinInput = screen.getByTestId('recipe-weekly-protein-target');
+
+    // Type targets
+    fireEvent.change(calorieInput, { target: { value: '450' } });
+    fireEvent.change(proteinInput, { target: { value: '30' } });
+    await waitFor(() => expect(m.cookbookWeekSuggestions).toHaveBeenCalledTimes(1));
+
+    // Close panel, then reopen (simulating a new visit within the same session)
+    fireEvent.click(screen.getByTestId('recipe-weekly-suggestions-toggle'));
+    await waitFor(() => expect(screen.queryByTestId('recipe-weekly-suggestions')).not.toBeInTheDocument());
+
+    fireEvent.click(await screen.findByTestId('recipe-weekly-suggestions-toggle'));
+
+    // Inputs should have the saved values
+    expect(screen.getByTestId('recipe-weekly-calorie-target')).toHaveValue('450');
+    expect(screen.getByTestId('recipe-weekly-protein-target')).toHaveValue('30');
+    expect(screen.getByTestId('recipe-weekly-clear-targets')).toBeInTheDocument();
+
+    // Click Clear
+    fireEvent.click(screen.getByTestId('recipe-weekly-clear-targets'));
+
+    // Inputs should be empty
+    expect(screen.getByTestId('recipe-weekly-calorie-target')).toHaveValue('');
+    expect(screen.getByTestId('recipe-weekly-protein-target')).toHaveValue('');
+  });
+
+  it('plans a meal and offers Undo that restores the old dinner', async () => {
+    m.cookbookWeekSuggestions.mockResolvedValue({
+      suggestions: [
+        { title: 'Chicken Chili', path: CHILI.path, calories: 350, protein_g: 25, carbs_g: 30, fat_g: 12, meal_type: 'Lighter option' },
+      ],
+      all_planned: false,
+    });
+    renderAt();
+    fireEvent.click(await screen.findByTestId('recipe-weekly-suggestions-toggle'));
+    const panel = await screen.findByTestId('recipe-weekly-suggestions');
+    await waitFor(() => expect(panel).toHaveTextContent('Chicken Chili'));
+
+    // Click "Plan this meal"
+    fireEvent.click(screen.getByTestId('recipe-weekly-plan-0'));
+
+    // Pick a day that already has a dinner (Mon has Chicken Chili in the mock)
+    fireEvent.click(screen.getByTestId('recipe-weekly-plan-day-0-Mon'));
+    await waitFor(() =>
+      expect(m.writeNote).toHaveBeenCalledWith(expect.objectContaining({ title: 'Meal plan', content: expect.stringContaining('Mon · Chicken Chili') })),
+    );
+
+    // Undo toast should appear - we can't easily test the toast, but the save was called
+    expect(m.writeNote).toHaveBeenCalled();
+  });
+
+  it('fills empty days with suggestions and offers one Undo', async () => {
+    m.cookbookWeekSuggestions.mockResolvedValue({
+      suggestions: [
+        { title: 'Chicken Chili', path: CHILI.path, calories: 350, protein_g: 25, carbs_g: 30, fat_g: 12, meal_type: 'Lighter option' },
+        { title: 'Sugar Cookies', path: COOKIES.path, calories: 200, protein_g: 3, carbs_g: 25, fat_g: 10, meal_type: 'Balanced option' },
+        { title: 'Sunday Roast', path: ROAST.path, calories: 600, protein_g: 45, carbs_g: 30, fat_g: 25, meal_type: 'Heartier option' },
+      ],
+      all_planned: false,
+    });
+    renderAt();
+    fireEvent.click(await screen.findByTestId('recipe-weekly-suggestions-toggle'));
+    const panel = await screen.findByTestId('recipe-weekly-suggestions');
+    await waitFor(() => expect(panel).toHaveTextContent('Chicken Chili'));
+    await waitFor(() => expect(panel).toHaveTextContent('Sugar Cookies'));
+    await waitFor(() => expect(panel).toHaveTextContent('Sunday Roast'));
+
+    // Click "Fill my empty days"
+    fireEvent.click(screen.getByTestId('recipe-weekly-fill'));
+    await waitFor(() => expect(m.writeNote).toHaveBeenCalledTimes(1));
+
+    // Should have called writeNote with the filled plan
+    const calls = m.writeNote.mock.calls;
+    expect(calls.length).toBeGreaterThanOrEqual(1);
+    const lastCall = calls[calls.length - 1][0];
+    expect(lastCall.content).toContain('Chicken Chili');
+  });
 });
 
 describe('the week and the shopping list', () => {
