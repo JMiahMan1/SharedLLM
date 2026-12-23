@@ -5,6 +5,7 @@ import { mockFamilyPages } from '../fixtures/familyPagesMocks';
 import { openAllDetails, screenFindings, settle, shot, type Allowed } from '../fixtures/pageAudit';
 
 const expect = baseExpect.configure({ timeout: 15_000 });
+const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const;
 
 /** Deliberate designs the audit would otherwise report (each says why). */
 const ALLOWED: Allowed[] = [
@@ -32,6 +33,26 @@ async function check(page: Page, info: TestInfo, scope: Locator, where: string, 
   await openAllDetails(scope);
   out.push(...await screenFindings(page, scope, where, ALLOWED));
   await shot(page, info, where.replace(/\W+/g, '-'));
+}
+
+async function assertDaysTopmost(page: Page, container: Locator) {
+  for (const day of DAYS) {
+    const item = container.getByRole('menuitem', { name: new RegExp(`^${day}\\b`) });
+    await expect(item).toBeVisible();
+    const box = await item.boundingBox();
+    expect(box, `${day} has no box`).not.toBeNull();
+    const cx = box!.x + box!.width / 2;
+    const cy = box!.y + box!.height / 2;
+    const isTop = await page.evaluate(({ x, y, label }) => {
+      const el = document.elementFromPoint(x, y);
+      if (!el) return { ok: false, got: 'null' };
+      // The day row itself or any descendant (e.g. the title span) is acceptable.
+      const item = el.closest('[role="menuitem"]');
+      const text = (item?.textContent ?? el.textContent ?? '').trim();
+      return { ok: text.startsWith(label), got: text.slice(0, 40) };
+    }, { x: cx, y: cy, label: day });
+    expect(isTop.ok, `${day} not topmost at its centre (got "${isTop.got}")`).toBe(true);
+  }
 }
 
 async function finish(run: Awaited<ReturnType<typeof openRecipes>>, findings: string[]) {
@@ -64,14 +85,19 @@ test.describe('Weekly dinners panel on every form factor', () => {
     if (isPhone) {
       const sheet = page.getByRole('dialog', { name: 'Which day?' });
       await expect(sheet).toBeVisible();
+      // Point 2: every day in the list is the topmost element at its own centre.
+      await assertDaysTopmost(page, sheet);
       await check(page, info, sheet, 'weekly-dinners-day-sheet', findings);
       await page.keyboard.press('Escape');
       await expect(sheet).toHaveCount(0);
     } else {
-      const menu = page.getByRole('menu');
+      const menu = page.getByRole('menu', { name: 'Choose a day' });
       await expect(menu).toBeVisible();
+      // Point 2: every day in the list is the topmost element at its own centre.
+      await assertDaysTopmost(page, menu);
       await check(page, info, menu, 'weekly-dinners-day-menu', findings);
-      await page.keyboard.press('Escape');
+      // Close by tapping outside (point 2).
+      await page.locator('body').click({ position: { x: 5, y: 5 } });
       await expect(menu).toHaveCount(0);
     }
 
@@ -80,16 +106,57 @@ test.describe('Weekly dinners panel on every form factor', () => {
     await expect(panel).toHaveCount(0);
     await settle(page);
 
-    // Test loading state: mock a slow response
-    // We can't easily mock a slow response in this setup without more infrastructure,
-    // so we'll test the skeleton appearance by checking the test-id exists in the panel
-    // when isLoading is true. For now, we just verify the panel opens cleanly.
+    // --- Loading state (route override) ---
+    let releaseLoading!: () => void;
+    const loadingGate = new Promise<void>((r) => { releaseLoading = r; });
+    await page.route('**/api/recipes/cookbook/week-suggestions', async (route) => {
+      await loadingGate;
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ status: 'SUCCESS', detail: { suggestions: [], all_planned: false } }),
+      });
+    });
+    await page.goto('/recipes');
+    await expect(page.getByTestId(`recipe-tile-Recipes/Grandmother's slow-cooked chicken and vegetable stew with herb dumplings.md`)).toBeVisible({ timeout: 30_000 });
+    await page.getByRole('button', { name: 'View weekly dinners' }).click();
+    const loadingPanel = page.getByTestId('recipe-weekly-suggestions');
+    await expect(loadingPanel).toBeVisible();
+    await expect(loadingPanel.getByTestId('recipe-weekly-loading')).toBeVisible();
+    await shot(page, info, 'weekly-dinners-loading');
+    releaseLoading();
+    await settle(page);
 
-    // Test empty state: mock an empty response
-    // The familyPagesMocks already returns suggestions, so we'd need a separate test
-    // with different mocks. For now, we rely on the vitest tests for those states.
+    // --- Empty state (route override) ---
+    await page.unroute('**/api/recipes/cookbook/week-suggestions');
+    await page.route('**/api/recipes/cookbook/week-suggestions', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ status: 'SUCCESS', detail: { suggestions: [], all_planned: false } }),
+      });
+    });
+    await page.goto('/recipes');
+    await expect(page.getByTestId(`recipe-tile-Recipes/Grandmother's slow-cooked chicken and vegetable stew with herb dumplings.md`)).toBeVisible({ timeout: 30_000 });
+    await page.getByRole('button', { name: 'View weekly dinners' }).click();
+    const emptyPanel = page.getByTestId('recipe-weekly-suggestions');
+    await expect(emptyPanel.getByTestId('recipe-weekly-empty')).toBeVisible();
+    await expect(emptyPanel.getByTestId('recipe-weekly-empty')).toContainText('No recipe states its nutrition yet.');
+    await shot(page, info, 'weekly-dinners-empty');
 
-    // Test error state: not easily mockable in this framework without route overrides
+    // --- Error state (route override) ---
+    await page.unroute('**/api/recipes/cookbook/week-suggestions');
+    await page.route('**/api/recipes/cookbook/week-suggestions', async (route) => {
+      await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ detail: 'boom' }) });
+    });
+    await page.goto('/recipes');
+    await expect(page.getByTestId(`recipe-tile-Recipes/Grandmother's slow-cooked chicken and vegetable stew with herb dumplings.md`)).toBeVisible({ timeout: 30_000 });
+    await page.getByRole('button', { name: 'View weekly dinners' }).click();
+    const errorPanel = page.getByTestId('recipe-weekly-suggestions');
+    await expect(errorPanel.getByTestId('recipe-weekly-error')).toBeVisible();
+    await expect(errorPanel.getByTestId('recipe-weekly-error')).toContainText("Could not load the week's dishes.");
+    await shot(page, info, 'weekly-dinners-error');
+
     await finish(run, findings);
   });
 
@@ -106,7 +173,7 @@ test.describe('Weekly dinners panel on every form factor', () => {
 
     const isPhone = await page.evaluate(() => window.matchMedia('(max-width: 767px)').matches);
     if (!isPhone) {
-      const menu = page.getByRole('menu');
+      const menu = page.getByRole('menu', { name: 'Choose a day' });
       await expect(menu).toBeVisible();
 
       // Wait for the first menuitem to be focused (the useEffect in DayList focuses it)
