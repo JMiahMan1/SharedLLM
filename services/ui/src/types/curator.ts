@@ -223,6 +223,7 @@ export interface CuratorPostCommentRequest {
   body: string;
   head_sha: string;
   author?: string;
+  suggestion?: string;
 }
 
 export interface CuratorPostCommentResponse {

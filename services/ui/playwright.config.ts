@@ -85,6 +85,7 @@ const projects: PlaywrightTestConfig['projects'] = [
     workers: 4,
     use: {
       ...devices['iPhone 14'],
+      browserName: 'chromium',
       baseURL: HERMETIC_BASE_URL,
     },
   },

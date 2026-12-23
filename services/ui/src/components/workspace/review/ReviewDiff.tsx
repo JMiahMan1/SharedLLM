@@ -1,0 +1,468 @@
+import { Fragment, useMemo, useState } from 'react';
+import { ChevronLeft, ChevronRight, MessageSquare, MessageSquarePlus } from 'lucide-react';
+import type { CuratorComment, CuratorFileDiffResponse } from '../../../types/curator';
+import ReviewCommentBox from './ReviewComment';
+
+type Side = 'old' | 'new';
+
+interface ActiveComment {
+  side: Side;
+  line: number;
+  startLine: number;
+  text: string;
+}
+
+function commonPrefix(a: string, b: string): number {
+  let i = 0;
+  while (i < a.length && i < b.length && a[i] === b[i]) i++;
+  return i;
+}
+function commonSuffix(a: string, b: string, prefix: number): number {
+  let i = 0;
+  while (
+    i < a.length - prefix &&
+    i < b.length - prefix &&
+    a[a.length - 1 - i] === b[b.length - 1 - i]
+  ) i++;
+  return i;
+}
+
+/** Render a line with the changed middle emphasized. */
+function IntraLine({ text, other, kind }: { text: string; other?: string; kind: 'add' | 'del' | 'context' }) {
+  if (kind === 'context' || other === undefined) {
+    return <span>{text || ' '}</span>;
+  }
+  const pre = commonPrefix(text, other);
+  const suf = commonSuffix(text, other, pre);
+  const midEnd = Math.max(pre, text.length - suf);
+  const before = text.slice(0, pre);
+  const mid = text.slice(pre, midEnd);
+  const after = text.slice(midEnd);
+  if (!mid && !before && !after) return <span> </span>;
+  return (
+    <span>
+      {before}
+      {mid ? (
+        <mark
+          className={kind === 'add'
+            ? 'bg-emerald-300/30 text-emerald-50 rounded-[2px] px-0.5 font-semibold'
+            : 'bg-rose-300/30 text-rose-50 rounded-[2px] px-0.5 font-semibold'}
+        >
+          {mid}
+        </mark>
+      ) : null}
+      {after}
+    </span>
+  );
+}
+
+function commentKey(path: string, side: Side, line: number, startLine: number): string {
+  return `${path}:${side}:${line}:${startLine}`;
+}
+
+function CommentThread({ comments }: { comments: CuratorComment[] }) {
+  if (comments.length === 0) return null;
+  return (
+    <div className="mx-2 my-2 space-y-2">
+      {comments.map((c) => (
+        <div
+          key={c.id}
+          className={`rounded-lg border px-3 py-2 text-sm ${
+            c.author_kind === 'ai'
+              ? 'border-amber-500/30 bg-amber-500/10'
+              : 'border-sky-500/30 bg-sky-500/10'
+          }`}
+        >
+          <div className="flex flex-wrap items-center gap-2 text-[11px] mb-1">
+            <span className={`font-semibold ${c.author_kind === 'ai' ? 'text-amber-200' : 'text-sky-200'}`}>
+              {c.author_kind === 'ai' ? 'AI finding' : (c.author || 'Person')}
+            </span>
+            {c.severity ? (
+              <span className={`px-1.5 py-0.5 rounded-full border text-[10px] font-bold uppercase tracking-wide ${
+                c.severity === 'high' ? 'text-rose-200 border-rose-400/40 bg-rose-500/10'
+                  : c.severity === 'medium' ? 'text-amber-200 border-amber-400/40 bg-amber-500/10'
+                  : 'text-slate-200 border-slate-400/30 bg-white/5'
+              }`}>
+                {c.severity}
+              </span>
+            ) : null}
+            {c.outdated ? <span className="text-slate-400">(older code)</span> : null}
+            {c.resolved ? <span className="text-emerald-300">resolved</span> : null}
+          </div>
+          <p className="text-slate-100 whitespace-pre-wrap break-words">{c.body}</p>
+          {c.suggestion ? (
+            <pre className="mt-2 text-xs font-mono text-emerald-100 bg-emerald-950/30 border border-emerald-500/20 rounded p-2 overflow-x-auto whitespace-pre-wrap break-words">
+              {c.suggestion}
+            </pre>
+          ) : null}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export default function ReviewDiff({
+  file,
+  fileDiff,
+  isLoading,
+  error,
+  viewMode,
+  comments,
+  draftComments,
+  onSaveDraft,
+  onCancelDraft,
+  activeComment,
+  onSetActiveComment,
+  onPrevFile,
+  onNextFile,
+  fileIndex,
+  fileCount,
+}: {
+  file: { path: string; status: string } | null;
+  fileDiff: CuratorFileDiffResponse | undefined;
+  isLoading: boolean;
+  error: string | null;
+  viewMode: 'unified' | 'side-by-side';
+  comments: CuratorComment[];
+  draftComments: Record<string, CuratorComment>;
+  onSaveDraft: (path: string, side: Side, line: number, startLine: number, body: string, suggestion?: string) => void;
+  onCancelDraft: (key: string) => void;
+  activeComment: ActiveComment | null;
+  onSetActiveComment: (c: ActiveComment | null) => void;
+  onPrevFile: () => void;
+  onNextFile: () => void;
+  fileIndex: number;
+  fileCount: number;
+}) {
+  const [hoveredKey, setHoveredKey] = useState<string | null>(null);
+
+  const draftsForLine = (path: string, side: Side, line: number | null) => {
+    if (line === null) return [];
+    return Object.values(draftComments).filter((c) => c.path === path && c.side === side && c.line === line);
+  };
+  const commentsForLine = (path: string, side: Side, line: number | null) => {
+    if (line === null) return [];
+    return comments.filter((c) => c.path === path && c.side === side && c.line === line);
+  };
+
+  // Pair deleted/added lines within a hunk for intra-line highlighting.
+  const paired = useMemo(() => {
+    const map = new Map<string, string>(); // key -> other text
+    if (!fileDiff) return map;
+    for (const hunk of fileDiff.hunks) {
+      for (let i = 0; i < hunk.lines.length; i++) {
+        const line = hunk.lines[i];
+        if (line.type === 'del') {
+          // find next add
+          let j = i + 1;
+          while (j < hunk.lines.length && hunk.lines[j].type === 'del') j++;
+          if (j < hunk.lines.length && hunk.lines[j].type === 'add') {
+            map.set(`del:${hunk.header}:${i}`, hunk.lines[j].text);
+            map.set(`add:${hunk.header}:${j}`, line.text);
+          }
+        }
+      }
+    }
+    return map;
+  }, [fileDiff]);
+
+  if (!file) {
+    return (
+      <div className="flex-1 flex items-center justify-center text-slate-400 p-8 text-sm">
+        Pick a file from the list to see its changes.
+      </div>
+    );
+  }
+
+  if (isLoading) {
+    return (
+      <div className="flex-1 p-4 space-y-3 animate-pulse" aria-label="Loading file" role="status">
+        <div className="h-6 w-48 rounded bg-white/10" />
+        <div className="h-4 w-full rounded bg-white/5" />
+        <div className="h-4 w-5/6 rounded bg-white/5" />
+        <div className="h-4 w-4/6 rounded bg-white/5" />
+        <div className="h-4 w-full rounded bg-white/5" />
+        <div className="h-4 w-3/4 rounded bg-white/5" />
+        <span className="sr-only">Loading changes</span>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="flex-1 p-6">
+        <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-rose-100">
+          <p className="font-semibold">Could not load this file</p>
+          <p className="text-sm mt-1 text-rose-200">{error}</p>
+        </div>
+      </div>
+    );
+  }
+
+  const openComment = (side: Side, line: number | null, text: string) => {
+    if (line === null) return;
+    onSetActiveComment({ side, line, startLine: line, text });
+  };
+
+  const renderLineButton = (side: Side, line: number | null, text: string) => {
+    const key = line === null ? '' : `${side}:${line}`;
+    const isHovered = hoveredKey === key;
+    return (
+      <button
+        type="button"
+        onClick={() => openComment(side, line, text)}
+        onMouseEnter={() => setHoveredKey(key)}
+        onMouseLeave={() => setHoveredKey((k) => (k === key ? null : k))}
+        className="group/ln relative w-full text-right px-2 py-0.5 text-slate-500 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/70 tabular-nums"
+        aria-label={line === null ? 'No line' : `Comment on ${side === 'old' ? 'old' : 'new'} line ${line}`}
+        disabled={line === null}
+        data-line-number={line ?? undefined}
+        data-line-side={side}
+      >
+        <span>{line ?? ''}</span>
+        {line !== null && (isHovered) ? (
+          <MessageSquarePlus size={12} className="absolute left-0.5 top-1 text-indigo-300" aria-hidden="true" />
+        ) : null}
+      </button>
+    );
+  };
+
+  const renderActiveBox = (side: Side, line: number | null) => {
+    if (!activeComment || line === null) return null;
+    if (activeComment.side !== side || activeComment.line !== line) return null;
+    const key = commentKey(file.path, side, line, activeComment.startLine);
+    const existing = draftComments[key];
+    return (
+      <tr>
+        <td colSpan={viewMode === 'side-by-side' ? 4 : 3} className="bg-slate-950/60">
+          <ReviewCommentBox
+            lineText={activeComment.text}
+            initialBody={existing?.body ?? ''}
+            initialSuggestion={existing?.suggestion ?? (existing ? undefined : undefined)}
+            onSave={(body, suggestion) => onSaveDraft(file.path, side, line, activeComment.startLine, body, suggestion)}
+            onCancel={() => { onCancelDraft(key); onSetActiveComment(null); }}
+          />
+        </td>
+      </tr>
+    );
+  };
+
+  const renderUnified = () => (
+    <table className="w-full border-collapse text-[13px] leading-6 font-mono min-w-[640px]">
+      <colgroup>
+        <col className="w-[56px]" />
+        <col className="w-[56px]" />
+        <col />
+      </colgroup>
+      <tbody>
+        {(fileDiff?.hunks ?? []).map((hunk, hunkIdx) => (
+          <Fragment key={`${hunk.header}-${hunkIdx}`}>
+            <tr className="bg-sky-950/40 text-sky-200/90">
+              <td colSpan={3} className="px-3 py-1.5 text-xs border-y border-sky-500/10 select-none">
+                {hunk.header}
+              </td>
+            </tr>
+            {hunk.lines.map((line, lineIdx) => {
+              const side: Side = line.type === 'del' ? 'old' : 'new';
+              const lineNo = line.type === 'del' ? line.old : line.new;
+              const other = paired.get(`${line.type}:${hunk.header}:${lineIdx}`);
+              const lineComments = commentsForLine(file.path, side, lineNo);
+              const lineDrafts = draftsForLine(file.path, side, lineNo);
+              const rowBg = line.type === 'add'
+                ? 'bg-emerald-950/40'
+                : line.type === 'del'
+                  ? 'bg-rose-950/40'
+                  : '';
+              const textColor = line.type === 'add'
+                ? 'text-emerald-50'
+                : line.type === 'del'
+                  ? 'text-rose-50'
+                  : 'text-slate-200';
+              const sign = line.type === 'add' ? '+' : line.type === 'del' ? '−' : ' ';
+              const signColor = line.type === 'add' ? 'text-emerald-300' : line.type === 'del' ? 'text-rose-300' : 'text-slate-600';
+              return (
+                <Fragment key={`${hunkIdx}-${lineIdx}`}>
+                  <tr className={`${rowBg} hover:brightness-110`}>
+                    <td className="align-top border-r border-white/5 select-none text-xs p-0">
+                      {renderLineButton('old', line.old, line.text)}
+                    </td>
+                    <td className="align-top border-r border-white/5 select-none text-xs p-0">
+                      {renderLineButton('new', line.new, line.text)}
+                    </td>
+                    <td className={`align-top px-3 py-0.5 whitespace-pre ${textColor}`}>
+                      <span className={`inline-block w-4 select-none ${signColor}`} aria-hidden="true">{sign}</span>
+                      <IntraLine text={line.text} other={other} kind={line.type} />
+                    </td>
+                  </tr>
+                  {lineComments.length > 0 || lineDrafts.length > 0 ? (
+                    <tr>
+                      <td colSpan={3} className="bg-slate-950/50 border-y border-white/5">
+                        <CommentThread comments={[...lineComments, ...lineDrafts]} />
+                      </td>
+                    </tr>
+                  ) : null}
+                  {renderActiveBox(side, lineNo)}
+                </Fragment>
+              );
+            })}
+          </Fragment>
+        ))}
+      </tbody>
+    </table>
+  );
+
+  const renderSideBySide = () => {
+    // Build row pairs: context -> same row, del/add -> paired rows
+    type Row = { left: { n: number | null; text: string; type: 'context' | 'del' | 'empty'; other?: string }; right: { n: number | null; text: string; type: 'context' | 'add' | 'empty'; other?: string }; hunkHeader?: string; key: string };
+    const rows: Row[] = [];
+    for (const hunk of fileDiff?.hunks ?? []) {
+      rows.push({ hunkHeader: hunk.header, left: { n: null, text: '', type: 'empty' }, right: { n: null, text: '', type: 'empty' }, key: `h-${hunk.header}` });
+      let i = 0;
+      while (i < hunk.lines.length) {
+        const l = hunk.lines[i];
+        if (l.type === 'context') {
+          rows.push({ left: { n: l.old, text: l.text, type: 'context' }, right: { n: l.new, text: l.text, type: 'context' }, key: `c-${hunk.header}-${i}` });
+          i++;
+        } else if (l.type === 'del') {
+          const dels: typeof hunk.lines = [];
+          while (i < hunk.lines.length && hunk.lines[i].type === 'del') { dels.push(hunk.lines[i]); i++; }
+          const adds: typeof hunk.lines = [];
+          while (i < hunk.lines.length && hunk.lines[i].type === 'add') { adds.push(hunk.lines[i]); i++; }
+          const max = Math.max(dels.length, adds.length);
+          for (let k = 0; k < max; k++) {
+            const d = dels[k];
+            const a = adds[k];
+            rows.push({
+              left: d ? { n: d.old, text: d.text, type: 'del', other: a?.text } : { n: null, text: '', type: 'empty' },
+              right: a ? { n: a.new, text: a.text, type: 'add', other: d?.text } : { n: null, text: '', type: 'empty' },
+              key: `p-${hunk.header}-${i}-${k}`,
+            });
+          }
+        } else {
+          // add without preceding del
+          rows.push({ left: { n: null, text: '', type: 'empty' }, right: { n: l.new, text: l.text, type: 'add' }, key: `a-${hunk.header}-${i}` });
+          i++;
+        }
+      }
+    }
+
+    return (
+      <table className="w-full border-collapse text-[13px] leading-6 font-mono min-w-[860px]">
+        <colgroup>
+          <col className="w-[56px]" />
+          <col />
+          <col className="w-[56px]" />
+          <col />
+        </colgroup>
+        <thead>
+          <tr className="text-xs text-slate-400 bg-black/20">
+            <th className="text-left px-2 py-2 border-b border-white/10 font-medium" colSpan={2}>Before</th>
+            <th className="text-left px-2 py-2 border-b border-white/10 font-medium border-l border-white/10" colSpan={2}>After</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => {
+            if (row.hunkHeader) {
+              return (
+                <tr key={row.key} className="bg-sky-950/40 text-sky-200/90">
+                  <td colSpan={4} className="px-3 py-1.5 text-xs border-y border-sky-500/10 select-none">{row.hunkHeader}</td>
+                </tr>
+              );
+            }
+            const leftBg = row.left.type === 'del' ? 'bg-rose-950/40' : row.left.type === 'context' ? '' : 'bg-black/10';
+            const rightBg = row.right.type === 'add' ? 'bg-emerald-950/40' : row.right.type === 'context' ? '' : 'bg-black/10';
+            const leftText = row.left.type === 'del' ? 'text-rose-50' : 'text-slate-200';
+            const rightText = row.right.type === 'add' ? 'text-emerald-50' : 'text-slate-200';
+            const leftComments = commentsForLine(file.path, 'old', row.left.n);
+            const leftDrafts = draftsForLine(file.path, 'old', row.left.n);
+            const rightComments = commentsForLine(file.path, 'new', row.right.n);
+            const rightDrafts = draftsForLine(file.path, 'new', row.right.n);
+            const hasComments = leftComments.length + leftDrafts.length + rightComments.length + rightDrafts.length > 0;
+            return (
+              <Fragment key={row.key}>
+                <tr className="hover:brightness-110">
+                  <td className={`align-top border-r border-white/5 select-none text-xs p-0 ${leftBg}`}>{renderLineButton('old', row.left.n, row.left.text)}</td>
+                  <td className={`align-top px-3 py-0.5 whitespace-pre ${leftBg} ${leftText}`}>
+                    {row.left.type === 'del' ? <span className="inline-block w-4 select-none text-rose-300" aria-hidden="true">−</span> : row.left.type === 'context' ? <span className="inline-block w-4 select-none text-slate-600" aria-hidden="true"> </span> : null}
+                    {row.left.type !== 'empty' ? <IntraLine text={row.left.text} other={row.left.other} kind={row.left.type === 'del' ? 'del' : 'context'} /> : null}
+                  </td>
+                  <td className={`align-top border-r border-l border-white/5 select-none text-xs p-0 ${rightBg}`}>{renderLineButton('new', row.right.n, row.right.text)}</td>
+                  <td className={`align-top px-3 py-0.5 whitespace-pre ${rightBg} ${rightText}`}>
+                    {row.right.type === 'add' ? <span className="inline-block w-4 select-none text-emerald-300" aria-hidden="true">+</span> : row.right.type === 'context' ? <span className="inline-block w-4 select-none text-slate-600" aria-hidden="true"> </span> : null}
+                    {row.right.type !== 'empty' ? <IntraLine text={row.right.text} other={row.right.other} kind={row.right.type === 'add' ? 'add' : 'context'} /> : null}
+                  </td>
+                </tr>
+                {hasComments ? (
+                  <tr>
+                    <td colSpan={4} className="bg-slate-950/50 border-y border-white/5">
+                      <CommentThread comments={[...leftComments, ...leftDrafts, ...rightComments, ...rightDrafts]} />
+                    </td>
+                  </tr>
+                ) : null}
+                {renderActiveBox('old', row.left.n)}
+                {renderActiveBox('new', row.right.n)}
+              </Fragment>
+            );
+          })}
+        </tbody>
+      </table>
+    );
+  };
+
+  return (
+    <div className="flex-1 min-w-0 flex flex-col min-h-0" data-testid="review-diff">
+      <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-white/10 bg-black/20">
+        <div className="min-w-0">
+          <p className="text-xs text-slate-500">File {fileIndex + 1} of {fileCount}</p>
+          <h2 className="text-sm sm:text-base font-semibold text-white truncate font-mono" title={file.path}>
+            {file.path}
+          </h2>
+        </div>
+        <div className="flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            onClick={onPrevFile}
+            className="inline-flex items-center justify-center rounded-lg border border-white/10 bg-white/5 p-2 text-slate-200 hover:bg-white/10 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+            aria-label="Previous file"
+            title="Previous file (k)"
+          >
+            <ChevronLeft size={16} />
+          </button>
+          <button
+            type="button"
+            onClick={onNextFile}
+            className="inline-flex items-center justify-center rounded-lg border border-white/10 bg-white/5 p-2 text-slate-200 hover:bg-white/10 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+            aria-label="Next file"
+            title="Next file (j)"
+          >
+            <ChevronRight size={16} />
+          </button>
+        </div>
+      </div>
+
+      <div className="flex-1 overflow-auto min-h-0" tabIndex={0} aria-label="Code changes" role="region">
+        {fileDiff?.too_large ? (
+          <div className="p-4 text-sm text-amber-200 bg-amber-500/10 border-b border-amber-500/20">
+            This file is large. Showing the first part of the change.
+          </div>
+        ) : null}
+        {fileDiff?.binary ? (
+          <div className="p-6 text-sm text-slate-400">This file is binary, so there is no text difference to show.</div>
+        ) : null}
+        {!fileDiff?.binary && (fileDiff?.hunks?.length ?? 0) === 0 ? (
+          <div className="p-6 text-sm text-slate-400">No text changes to show for this file.</div>
+        ) : null}
+        {!fileDiff?.binary && (fileDiff?.hunks?.length ?? 0) > 0 ? (
+          <div className="min-w-0">
+            {viewMode === 'side-by-side' ? renderSideBySide() : renderUnified()}
+          </div>
+        ) : null}
+      </div>
+
+      <div className="px-3 py-2 border-t border-white/10 text-[11px] text-slate-500 flex items-center gap-2">
+        <MessageSquare size={12} />
+        <span>Tap a line number to leave a comment.</span>
+      </div>
+    </div>
+  );
+}
