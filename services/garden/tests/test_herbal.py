@@ -1484,3 +1484,132 @@ def test_catalog_sources_are_verifiable(client):
                 source == "traditional use, no published source"
             ), f"{herb_key} {prep['method']} has invalid source: {source}"
 
+
+def test_catalog_uses_only_allowed_sources(client):
+    """Verify that only the explicitly allowed sources from the verified list are used.
+    No two herbs should share a source unless it's the drying guide.
+    """
+    resp = client.get("/herbal/catalog", headers=ADMIN_HEADERS)
+    assert resp.status_code == 200
+    catalog = resp.json()
+    herbs = catalog.get("herbs", {})
+    prep_methods = catalog.get("preparation_methods", {})
+
+    # The exact allowed sources from the verified list (case-insensitive comparison)
+    ALLOWED_SOURCES = {
+        # chamomile
+        "https://www.ema.europa.eu/en/medicines/herbal/matricariae-flos",
+        "https://www.nccih.nih.gov/health/chamomile",
+        # lavender
+        "https://www.ema.europa.eu/en/medicines/herbal/lavandulae-flos",
+        "https://www.nccih.nih.gov/health/lavender",
+        # peppermint
+        "https://www.ema.europa.eu/en/medicines/herbal/menthae-piperitae-folium",
+        "https://www.nccih.nih.gov/health/peppermint-oil",
+        # lemon balm
+        "https://www.ema.europa.eu/en/medicines/herbal/melissae-folium",
+        # echinacea (herb, not root)
+        "https://www.ema.europa.eu/en/medicines/herbal/echinaceae-purpureae-herba",
+        "https://www.nccih.nih.gov/health/echinacea",
+        # ginger
+        "https://www.nccih.nih.gov/health/ginger",
+        # thyme
+        "https://www.ema.europa.eu/en/medicines/herbal/thymi-herba",
+        # yarrow
+        "https://www.ema.europa.eu/en/medicines/herbal/millefolii-herba",
+        # nettle leaf
+        "https://www.ema.europa.eu/en/medicines/herbal/urticae-folium",
+        # nettle root
+        "https://www.ema.europa.eu/en/medicines/herbal/urticae-radix",
+        # drying any herb (shared)
+        "https://nchfp.uga.edu/how/dry/recipes/herbs/",
+    }
+
+    # Track which sources are used by which herbs (for duplicate detection)
+    source_to_herbs: dict[str, set[str]] = {}
+
+    # Check herb preparations
+    for herb_key, herb in herbs.items():
+        for prep in herb.get("preparations", []):
+            source = prep.get("safety", {}).get("source", "")
+            if not source:
+                continue
+            source_lower = source.lower()
+            if source_lower == "traditional use, no published source":
+                continue
+            # Must be in allowed list
+            assert source in ALLOWED_SOURCES, \
+                f"{herb_key} {prep['method']} uses disallowed source: {source}"
+            # Track usage
+            source_to_herbs.setdefault(source, set()).add(herb_key)
+
+    # Check preparation methods (drying guide)
+    for method_key, method in prep_methods.items():
+        source = method.get("notes", "")
+        if not source:
+            continue
+        # Extract URL from notes if present
+        import re
+        urls = re.findall(r'https?://[^\s)]+', source)
+        for url in urls:
+            assert url in ALLOWED_SOURCES, \
+                f"preparation_methods.{method_key} uses disallowed source: {url}"
+            source_to_herbs.setdefault(url, set()).add(f"prep_methods.{method_key}")
+
+    # Verify no source is shared by multiple herbs (except drying guide)
+    for source, herb_set in source_to_herbs.items():
+        if source == "https://nchfp.uga.edu/how/dry/recipes/herbs/":
+            continue  # drying guide is allowed to be shared
+        assert len(herb_set) == 1, \
+            f"Source {source} is shared by multiple herbs: {sorted(herb_set)}"
+
+
+def test_catalog_sources_allowed_list(client):
+    """Only the exact allowed links list may appear in the catalog.
+    No two herbs share a link unless it is the drying guide.
+    """
+    resp = client.get("/herbal/catalog", headers=ADMIN_HEADERS)
+    assert resp.status_code == 200
+    catalog = resp.json()
+    herbs = catalog.get("herbs", {})
+
+    # Exact allowed links from the brief (verified working pages)
+    allowed_links = {
+        "https://www.ema.europa.eu/en/medicines/herbal/matricariae-flos": {"chamomile"},
+        "https://www.nccih.nih.gov/health/chamomile": {"chamomile"},
+        "https://www.ema.europa.eu/en/medicines/herbal/lavandulae-flos": {"lavender"},
+        "https://www.nccih.nih.gov/health/lavender": {"lavender"},
+        "https://www.ema.europa.eu/en/medicines/herbal/menthae-piperitae-folium": {"peppermint"},
+        "https://www.nccih.nih.gov/health/peppermint-oil": {"peppermint"},
+        "https://www.ema.europa.eu/en/medicines/herbal/melissae-folium": {"lemon_balm"},
+        "https://www.ema.europa.eu/en/medicines/herbal/echinaceae-purpureae-herba": {"echinacea"},
+        "https://www.nccih.nih.gov/health/echinacea": {"echinacea"},
+        "https://www.nccih.nih.gov/health/ginger": {"ginger"},
+        "https://www.ema.europa.eu/en/medicines/herbal/thymi-herba": {"thyme"},
+        "https://www.ema.europa.eu/en/medicines/herbal/millefolii-herba": {"yarrow"},
+        "https://www.ema.europa.eu/en/medicines/herbal/urticae-folium": {"nettle"},
+        "https://www.ema.europa.eu/en/medicines/herbal/urticae-radix": {"nettle"},
+        # The drying guide is shared across herbs
+        "https://nchfp.uga.edu/how/dry/recipes/herbs/": {"chamomile", "peppermint", "lavender", "echinacea", "ginger", "thyme", "lemon_balm", "hollyhock", "yarrow", "nettle", "mint_generic"},
+    }
+
+    # Track which herbs use which links
+    link_to_herbs: dict[str, set[str]] = {}
+
+    for herb_key, herb in herbs.items():
+        for prep in herb.get("preparations", []):
+            source = prep.get("safety", {}).get("source", "")
+            if source == "Traditional use, no published source":
+                continue
+            # Must be in allowed list
+            assert source in allowed_links, f"{herb_key} {prep['method']} uses disallowed source: {source}"
+            # Herb must be in the allowed set for this link
+            assert herb_key in allowed_links[source], f"{herb_key} {prep['method']} uses link not allowed for this herb: {source}"
+            # Track for sharing check
+            link_to_herbs.setdefault(source, set()).add(herb_key)
+
+    # Verify no two herbs share a link unless it's the drying guide
+    for link, herb_set in link_to_herbs.items():
+        if "nchfp.uga.edu" not in link:
+            assert len(herb_set) == 1, f"Link {link} is shared by multiple herbs: {herb_set}"
+

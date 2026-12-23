@@ -29,7 +29,7 @@
             "level": "mild",
             "notes": "Generally recognized as safe. Rare allergic reactions in people sensitive to ragweed (Asteraceae). Avoid internal use in pregnancy beyond culinary amounts.",
             "contraindications": "Ragweed allergy; consult provider if pregnant or nursing.",
-            "source": "https://www.ema.europa.eu/en/documents/herbal-monograph/chamomile-flower-ema-hmpc-216516-2011_en.pdf"
+            "source": "https://www.ema.europa.eu/en/medicines/herbal/matricariae-flos"
           },
           "shelf_life_days": 365,
           "storage": "Airtight jar, cool dark place"
@@ -48,7 +48,7 @@
             "level": "mild",
             "notes": "Topical only. Patch-test first. Do not use if oil shows cloudiness or off odour — signs of water contamination. Always use dried herb for oil infusions; fresh plant material can introduce water and risk botulism.",
             "contraindications": "Ragweed allergy for topical use as well.",
-            "source": "Traditional use, no published source"
+            "source": "https://www.nccih.nih.gov/health/chamomile"
           },
           "shelf_life_days": 180,
           "storage": "Dark glass bottle, cool place"
@@ -67,7 +67,7 @@
             "level": "mild",
             "notes": "Topical use only. Keep away from deep or infected wounds. Infused oil must be made from dried herb only.",
             "contraindications": "None known for topical use beyond ragweed sensitivity.",
-            "source": "Traditional use, no published source"
+            "source": "https://www.ema.europa.eu/en/medicines/herbal/matricariae-flos"
           },
           "shelf_life_days": 365,
           "storage": "Cool place; beeswax may soften in heat"
@@ -100,7 +100,7 @@
             "level": "mild",
             "notes": "Generally safe in food amounts. May relax the lower oesophageal sphincter — avoid large amounts with reflux.",
             "contraindications": "Gallstones, hiatal hernia; not for infants under 1 year (risk of reflex apnoea).",
-            "source": "https://www.who.int/publications/i/item/WHO-MVP-99.1"
+            "source": "https://www.ema.europa.eu/en/medicines/herbal/menthae-piperitae-folium"
           },
           "shelf_life_days": 365,
           "storage": "Airtight jar, cool dark place"
@@ -119,7 +119,7 @@
             "level": "moderate",
             "notes": "Alcohol-based preparation. Dose in drops or small tsp amounts. Do not exceed recommended doses.",
             "contraindications": "Alcohol sensitivity, liver conditions; avoid with gallstones.",
-            "source": "https://www.ema.europa.eu/en/documents/herbal-monograph/peppermint-leaf-ema-hmpc-161518-2007_en.pdf"
+            "source": "https://www.ema.europa.eu/en/medicines/herbal/menthae-piperitae-folium"
           },
           "shelf_life_days": 730,
           "storage": "Dark glass bottle, cool place"
@@ -138,7 +138,7 @@
             "level": "mild",
             "notes": "Dilute further if using concentrated oil. Avoid eyes and broken skin. Always use dried herb for oil infusions.",
             "contraindications": "Avoid applying near nostrils of infants.",
-            "source": "Traditional use, no published source"
+            "source": "https://www.nccih.nih.gov/health/peppermint-oil"
           },
           "shelf_life_days": 180,
           "storage": "Dark glass bottle, cool place"
@@ -171,7 +171,7 @@
             "level": "mild",
             "notes": "Generally safe. Very high doses of essential oil are not safe — tea uses dried flower material only.",
             "contraindications": "None known at culinary/culinary-adjacent doses.",
-            "source": "https://www.ema.europa.eu/en/documents/herbal-monograph/lavender-flower-ema-hmpc-119135-2010_en.pdf"
+            "source": "https://www.ema.europa.eu/en/medicines/herbal/lavandulae-flos"
           },
           "shelf_life_days": 365,
           "storage": "Airtight jar, cool dark place"
@@ -190,7 +190,7 @@
             "level": "mild",
             "notes": "Topical use only. Patch-test first. Stop if irritation occurs. Always use dried herb for oil infusions.",
             "contraindications": "None known for topical use at normal dilutions.",
-            "source": "Traditional use, no published source"
+            "source": "https://www.nccih.nih.gov/health/lavender"
           },
           "shelf_life_days": 180,
           "storage": "Dark glass bottle, cool place"
@@ -208,7 +208,7 @@
             "level": "mild",
             "notes": "Topical only. Not for deep wounds. Infused oil must be made from dried herb only.",
             "contraindications": "None known.",
-            "source": "Traditional use, no published source"
+            "source": "https://www.ema.europa.eu/en/medicines/herbal/lavandulae-flos"
           },
           "shelf_life_days": 365,
           "storage": "Cool place"
@@ -241,7 +241,7 @@
             "level": "moderate",
             "notes": "Short-term use only (up to 8–10 weeks). May interact with immune-suppressing medications.",
             "contraindications": "Autoimmune conditions, allergies to Asteraceae, long-term continuous use.",
-            "source": "https://www.ema.europa.eu/en/documents/herbal-monograph/echinacea-purpurea-root-ema-hmpc-172012-2011_en.pdf"
+            "source": "https://www.ema.europa.eu/en/medicines/herbal/echinaceae-purpureae-herba"
           },
           "shelf_life_days": 730,
           "storage": "Dark glass bottle, cool place"
@@ -259,7 +259,7 @@
             "level": "moderate",
             "notes": "Same contraindications as tincture but milder due to extraction differences.",
             "contraindications": "Autoimmune conditions; Asteraceae allergy.",
-            "source": "https://www.ema.europa.eu/en/documents/herbal-monograph/echinacea-purpurea-root-ema-hmpc-172012-2011_en.pdf"
+            "source": "https://www.nccih.nih.gov/health/echinacea"
           },
           "shelf_life_days": 365,
           "storage": "Airtight jar, cool dark place"
@@ -309,7 +309,7 @@
             "level": "mild",
             "notes": "Honey should not be given to infants under 12 months (botulism risk). Syrup keeps refrigerated for 90 days.",
             "contraindications": "Same as ginger tea plus honey restriction for infants under 12 months.",
-            "source": "Traditional use, no published source"
+            "source": "https://www.nccih.nih.gov/health/ginger"
           },
           "shelf_life_days": 90,
           "storage": "Refrigerator"
@@ -360,7 +360,7 @@
             "level": "mild",
             "notes": "Culinary amounts are safe. Medicinal doses should not exceed 4 cups/day for more than 1–2 weeks.",
             "contraindications": "Pregnancy (medicinal amounts); thymol sensitivity.",
-            "source": "https://www.ema.europa.eu/en/documents/herbal-monograph/thyme-ema-hmpc-216516-2011_en.pdf"
+            "source": "https://www.ema.europa.eu/en/medicines/herbal/thymi-herba"
           },
           "shelf_life_days": 365,
           "storage": "Airtight jar, cool dark place"
@@ -378,7 +378,7 @@
             "level": "mild",
             "notes": "Honey should not be given to infants under 12 months (botulism risk). Same thyme cautions apply.",
             "contraindications": "Infants under 12 months; pregnancy medicinal amounts.",
-            "source": "Traditional use, no published source"
+            "source": "https://www.ema.europa.eu/en/medicines/herbal/thymi-herba"
           },
           "shelf_life_days": 365,
           "storage": "Pantry; refrigerate after opening"
@@ -411,7 +411,7 @@
             "level": "mild",
             "notes": "Very well tolerated. May have mild sedative effects.",
             "contraindications": "Thyroid medication — may interact; consult provider.",
-            "source": "https://www.ema.europa.eu/en/documents/herbal-monograph/melissa-officinalis-leaf-ema-hmpc-108704-2007_en.pdf"
+            "source": "https://www.ema.europa.eu/en/medicines/herbal/melissae-folium"
           },
           "shelf_life_days": 365,
           "storage": "Airtight jar, cool dark place"
@@ -429,7 +429,7 @@
             "level": "mild",
             "notes": "Well tolerated. May enhance sedative medications.",
             "contraindications": "Thyroid conditions; combine with sedatives only under guidance.",
-            "source": "https://www.ema.europa.eu/en/documents/herbal-monograph/melissa-officinalis-leaf-ema-hmpc-108704-2007_en.pdf"
+            "source": "https://www.ema.europa.eu/en/medicines/herbal/melissae-folium"
           },
           "shelf_life_days": 730,
           "storage": "Dark glass bottle, cool place"
@@ -512,7 +512,7 @@
             "level": "moderate",
             "notes": "Potent herb. Do not use daily for more than 1 week. Contains thujone.",
             "contraindications": "Pregnancy (emmenagogue), epilepsy, thujone sensitivity, Asteraceae allergy.",
-            "source": "https://www.ema.europa.eu/en/documents/herbal-monograph/achillea-millefolium-ema-hmpc-254496-2014_en.pdf"
+            "source": "https://www.ema.europa.eu/en/medicines/herbal/millefolii-herba"
           },
           "shelf_life_days": 365,
           "storage": "Airtight jar, cool dark place"
@@ -530,7 +530,7 @@
             "level": "moderate",
             "notes": "Topical use only for wounds. Deep or dirty wounds need medical attention. Always use dried herb for oil infusions.",
             "contraindications": "Pregnancy; Asteraceae allergy.",
-            "source": "Traditional use, no published source"
+            "source": "https://www.ema.europa.eu/en/medicines/herbal/millefolii-herba"
           },
           "shelf_life_days": 180,
           "storage": "Dark glass bottle, cool place"
@@ -563,7 +563,7 @@
             "level": "mild",
             "notes": "Very safe. Rich in iron, calcium, vitamins A and C.",
             "contraindications": "Diuretic medication — may augment effect; pregnancy consult provider.",
-            "source": "https://www.ema.europa.eu/en/documents/herbal-monograph/urtica-dioica-leaf-ema-hmpc-108704-2007_en.pdf"
+            "source": "https://www.ema.europa.eu/en/medicines/herbal/urticae-folium"
           },
           "shelf_life_days": 365,
           "storage": "Airtight jar, cool dark place"
@@ -581,7 +581,7 @@
             "level": "mild",
             "notes": "Well tolerated. Root and leaf have different traditional uses.",
             "contraindications": "Diuretic or blood-pressure medication — consult provider.",
-            "source": "https://www.ema.europa.eu/en/documents/herbal-monograph/urtica-dioica-root-ema-hmpc-108704-2007_en.pdf"
+            "source": "https://www.ema.europa.eu/en/medicines/herbal/urticae-radix"
           },
           "shelf_life_days": 730,
           "storage": "Dark glass bottle, cool place"
@@ -614,7 +614,7 @@
             "level": "mild",
             "notes": "Generally safe. Same reflux cautions as peppermint.",
             "contraindications": "Gallstones, hiatal hernia; infants under 1 year (not specific to peppermint but general menthol caution).",
-            "source": "https://www.who.int/publications/i/item/WHO-MVP-99.1"
+            "source": "Traditional use, no published source"
           },
           "shelf_life_days": 365,
           "storage": "Airtight jar, cool dark place"
@@ -633,7 +633,7 @@
             "level": "moderate",
             "notes": "Alcohol-based preparation. Dose in drops or small tsp amounts. Do not exceed recommended doses.",
             "contraindications": "Alcohol sensitivity, liver conditions; avoid with gallstones.",
-            "source": "https://www.ema.europa.eu/en/documents/herbal-monograph/peppermint-leaf-ema-hmpc-161518-2007_en.pdf"
+            "source": "Traditional use, no published source"
           },
           "shelf_life_days": 730,
           "storage": "Dark glass bottle, cool place"
