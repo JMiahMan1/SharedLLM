@@ -471,7 +471,7 @@ describe('video calls', () => {
     await act(async () => { await calls!.startCall('room-1', 'Dad', { video: true }); });
     await waitFor(() => expect(calls!.cameraOn).toBe(true));
 
-    const pip = await screen.findByTestId('call-local-pip');
+    const pip = await screen.findByTestId('call-local-pip-mobile');
     expect(pip.tagName.toLowerCase()).toBe('button');
     expect(pip).toHaveAttribute('data-pip-minimized', 'false');
     expect(pip).toHaveAttribute('aria-label', 'Minimize self view');
@@ -480,14 +480,14 @@ describe('video calls', () => {
     expect(pip.className).toMatch(/min-w-16/);
 
     fireEvent.click(pip);
-    const minimized = await screen.findByTestId('call-local-pip');
+    const minimized = await screen.findByTestId('call-local-pip-mobile');
     expect(minimized).toHaveAttribute('data-pip-minimized', 'true');
     expect(minimized).toHaveAttribute('aria-label', 'Expand self view');
     expect(minimized.className).toMatch(/min-h-11/);
     expect(minimized.className).toMatch(/min-w-11/);
 
     fireEvent.click(minimized);
-    await waitFor(() => expect(screen.getByTestId('call-local-pip')).toHaveAttribute('data-pip-minimized', 'false'));
+    await waitFor(() => expect(screen.getByTestId('call-local-pip-mobile')).toHaveAttribute('data-pip-minimized', 'false'));
   });
 
   it('tapping the call stage toggles the bottom control bar during a video call', async () => {
@@ -563,14 +563,14 @@ describe('video calls', () => {
     const swap = await screen.findByLabelText('Swap self view and main stage');
     fireEvent.click(swap);
 
-    const pip = await screen.findByTestId('call-local-pip');
+    const pip = await screen.findByTestId('call-local-pip-mobile');
     expect(pip).toHaveAttribute('data-pip-swapped', 'true');
     // The main stage now shows the self view, and the corner PiP shows the remote peer.
     expect(screen.getByTestId('call-main-stage').textContent).toContain('You');
     expect(pip.textContent).toContain('Dad');
     // Exit the swap via the dedicated swap-back control.
     fireEvent.click(screen.getByLabelText('Swap back to self view'));
-    await waitFor(() => expect(screen.getByTestId('call-local-pip')).toHaveAttribute('data-pip-swapped', 'false'));
+    await waitFor(() => expect(screen.getByTestId('call-local-pip-mobile')).toHaveAttribute('data-pip-swapped', 'false'));
     expect(screen.getByTestId('call-main-stage').textContent).toContain('Dad');
   });
 
