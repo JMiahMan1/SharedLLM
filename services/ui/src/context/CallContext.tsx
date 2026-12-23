@@ -1928,7 +1928,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
   /** The last call list, for a drop-in Android answered before React saw it ring. */
   const activeCallsRef = useRef<ActiveCall[]>([]);
   /** The reason the last peer left (when we became alone), to distinguish hangup from lost connection. */
-  const lastPeerLeftReasonRef = useRef<'hangup' | 'lost' | 'unknown'>('unknown');
+  const lastPeerLeftReasonRef = useRef<'hangup' | 'lost' | 'unknown' | 'none'>('none');
   /** The name of the last peer when we became alone, for "Reconnecting to <name>". */
   const lastPeerNameRef = useRef<string>('');
   const [now, setNow] = useState(() => Date.now());
@@ -2188,9 +2188,17 @@ export function CallProvider({ children }: { children: ReactNode }) {
     setCameraOn(false);
     mutedRef.current = false;
     cameraRef.current = false;
+    lastPeerLeftReasonRef.current = 'none';
+    lastPeerNameRef.current = '';
 
     const session = new CallSession(apiToken, room, name, {
-      onPeers: setPeers,
+      onPeers: (next) => {
+        setPeers(next);
+        if (next.length > 0) {
+          lastPeerLeftReasonRef.current = 'none';
+          lastPeerNameRef.current = '';
+        }
+      },
       onLocalStream: setLocalStream,
       onEnded: (message, problem) => {
         if (sessionRef.current === session) sessionRef.current = null;
