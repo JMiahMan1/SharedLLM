@@ -7,7 +7,7 @@ import { api } from '../services/api';
 import { errorText } from '../lib/errorText';
 import { isKidMode } from '../lib/healthSwitches';
 import type { CookbookRecipe, ExecutionResponse, RecipeMatch, RecipeDraftResponse } from '../types/api';
-import type { PlanDay } from '../lib/mealPlan';
+import { type PlanDay } from '../lib/mealPlan';
 import SendAsSelector from '../components/chat/SendAsSelector';
 import { useSendAsPref } from '../components/chat/sendAsPref';
 import ShareToChatSheet from '../components/bible/ShareToChatSheet';
@@ -20,6 +20,7 @@ import WeekPlan from '../components/recipes/WeekPlan';
 import ShoppingList from '../components/recipes/ShoppingList';
 import SuggestionsPanel from '../components/recipes/SuggestionsPanel';
 import { usePlan } from '../components/recipes/usePlan';
+import WeeklyDinners from '../components/recipes/WeeklyDinners';
 
 export const RECIPES_DIR = 'Recipes';
 
@@ -64,6 +65,7 @@ export default function Recipes() {
   const [logRequest, setLogRequest] = useState<LogRequest | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [suggestionsOpen, setSuggestionsOpen] = useState(false);
+  const [weeklyDinnersOpen, setWeeklyDinnersOpen] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
 
   const { data: me } = useQuery({ queryKey: ['me'], queryFn: () => api.getMe(), staleTime: 300_000 });
@@ -421,6 +423,31 @@ export default function Recipes() {
                 refreshCatalog();
                 void queryClient.invalidateQueries({ queryKey: ['recipe-body', path] });
               }}
+            />
+          )}
+          {/* Weekly dinners button - always visible */}
+          <button
+            type="button"
+            onClick={() => setWeeklyDinnersOpen((open) => !open)}
+            className={`glass-button min-h-11 px-3 text-xs ${weeklyDinnersOpen ? 'ring-1 ring-amber-400/60' : ''}`}
+            aria-pressed={weeklyDinnersOpen}
+            aria-label="View weekly dinners"
+            data-testid="recipe-weekly-suggestions-toggle"
+          >
+            <CalendarDays size={14} className="mr-1" />
+            Weekly dinners
+          </button>
+          {weeklyDinnersOpen && (
+            <WeeklyDinners
+              key="weekly-dinners"
+              asUser={asUser}
+              plan={plan}
+              onSave={savePlan}
+              onOpenRecipe={(suggestion) => {
+                const path = suggestion.path;
+                go({ recipe: path, tab: null, edit: null, add: null });
+              }}
+              onClose={() => setWeeklyDinnersOpen(false)}
             />
           )}
         </header>
