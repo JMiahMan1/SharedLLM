@@ -23,6 +23,7 @@ The checks run against a real temporary git repo with fake ``ssh`` and
 
 from __future__ import annotations
 
+import os
 import subprocess
 from pathlib import Path
 
@@ -57,7 +58,6 @@ def repo(tmp_path: Path) -> dict[str, str]:
     homehub changed; gateway and execution did not.
     """
     work = tmp_path / "repo"
-    _git(work.parent, "init", "-q") if False else None
     work.mkdir()
     _git(work, "init", "-q")
     _git(work, "config", "user.email", "test@example.com")
@@ -210,8 +210,8 @@ def test_the_check_uses_built_from_and_no_second_service_list():
 
 # ---------------------------------------------------------------- point 2
 
-def test_caddy_still_old_after_the_deploy_fails_the_deploy(repo, fakebin):
-    # The deploy finished but the container still serves the old Caddyfile.
+def _run_verify_caddyfile(repo: dict[str, str], fakebin: Path) -> subprocess.CompletedProcess:
+    """Run the script's own verify_running_caddyfile in its default (fail) mode."""
     harness = (
         "set -euo pipefail\n"
         f"export PATH='{fakebin}':$PATH\n"
@@ -219,22 +219,20 @@ def test_caddy_still_old_after_the_deploy_fails_the_deploy(repo, fakebin):
         + _source("verify_running_caddyfile") + "\n"
         + "verify_running_caddyfile host\n"
     )
-    out = subprocess.run(["bash", "-c", harness], cwd=repo["dir"], capture_output=True, text=True)
+    return subprocess.run(["bash", "-c", harness], cwd=repo["dir"], capture_output=True, text=True)
+
+
+def test_caddy_still_old_after_the_deploy_fails_the_deploy(repo, fakebin):
+    # The deploy finished but the container still serves the old Caddyfile.
+    out = _run_verify_caddyfile(repo, fakebin)
     assert out.returncode != 0, out.stdout + out.stderr
     assert "Caddyfile" in out.stdout + out.stderr
 
 
-def test_caddy_serving_the_new_file_passes(repo, fakebin, request):
+def test_caddy_serving_the_new_file_passes(repo, fakebin):
     # Same fixtures, but the container serves what HEAD has.
     (fakebin.parent / "fixtures" / "running_caddyfile").write_text("new routes\n")
-    harness = (
-        "set -euo pipefail\n"
-        f"export PATH='{fakebin}':$PATH\n"
-        "SSH_OPTS=\"-o BatchMode=yes\"\n"
-        + _source("verify_running_caddyfile") + "\n"
-        + "verify_running_caddyfile host\n"
-    )
-    out = subprocess.run(["bash", "-c", harness], cwd=repo["dir"], capture_output=True, text=True)
+    out = _run_verify_caddyfile(repo, fakebin)
     assert out.returncode == 0, out.stdout + out.stderr
 
 
@@ -251,30 +249,18 @@ def test_the_verdict_checks_the_running_caddy_before_ok():
 # ---------------------------------------------------------------- --dry-run tests
 
 def _run_dry_run(repo: dict[str, str], fakebin: Path, services: str) -> subprocess.CompletedProcess:
-    """Run the script with --dry-run flag."""
-    harness = (
-        "#!/bin/bash\n"
-        f"set -euo pipefail\n"
-        f"export PATH='{fakebin}':$PATH\n"
-        "SSH_OPTS=\"-o BatchMode=yes\"\n"
-        f"cd '{repo['dir']}'\n"
-        + _source("built_from") + "\n"
-        + _source("check_changed_services") + "\n"
-        + _source("verify_running_caddyfile") + "\n"
-        + f"SERVICES='{services}'\n"
-        + 'HOST="host"\n'
-        + 'DIR="dir"\n'
-        # Simulate the dry-run section of the script
-        + 'check_changed_services "$HOST" "$DIR"\n'
-        + 'verify_running_caddyfile "$HOST" report\n'
-        + 'echo "[OK] Dry run: services that would deploy: $SERVICES"\n'
-        + 'if [ -n "${CHANGED_NOT_DEPLOYED:-}" ]; then\n'
-        + '    echo "[WARN] Changed but not deployed: $CHANGED_NOT_DEPLOYED"\n'
-        + 'fi\n'
-        + 'echo "[OK] Dry run complete; nothing was changed on ${HOST}."\n'
-    )
+    """Run the real script with --dry-run against the fake host.
+
+    The script itself is invoked (not a reconstruction of its dry-run
+    section), so the test pins the mode the operator gets: both checks are
+    shown and nothing on the host is touched. Every remote command the run
+    attempts is logged to calls.log by the fake ssh, so a test can prove no
+    mutating command was ever sent.
+    """
+    env = {**os.environ, "PATH": f"{fakebin}:{os.environ['PATH']}"}
     return subprocess.run(
-        ["bash", "-c", harness], capture_output=True, text=True,
+        ["bash", str(SCRIPT), "--dry-run", "host", "dir", *services.split()],
+        cwd=repo["dir"], capture_output=True, text=True, env=env,
     )
 
 
@@ -286,6 +272,12 @@ def test_dry_run_shows_caddyfile_changed_warning(repo, fakebin):
     assert "adding caddy to the deploy" in out.stdout
     # The SERVICES should now include caddy (the check adds it)
     assert "gateway caddy" in out.stdout
+    # ...and it must have changed nothing on the host: every remote command the
+    # fake ssh saw is logged, and none of them may be a mutating deploy step.
+    calls = _calls(fakebin)
+    assert calls, "the dry run should have read the host's state over ssh"
+    for mutating in ("compose", "mkdir", "rm ", "cat >"):
+        assert mutating not in calls, f"--dry-run sent a mutating command: {mutating!r}"
 
 
 def test_dry_run_shows_other_changed_services(repo, fakebin):
