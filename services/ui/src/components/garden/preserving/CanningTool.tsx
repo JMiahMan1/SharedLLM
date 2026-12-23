@@ -5,9 +5,9 @@ import { usePreservationAltitude } from './usePreservationStorage';
 import type { CanningAltitudeAdjustedResult, CanningRuleOfThumbResult, CanningChecklistResult, ChecklistStepResult } from '../../../types/api';
 
 const cardClass = 'rounded-xl border border-white/10 bg-white/5 p-4';
-const inputClass = 'w-full px-3 py-2 min-h-11 bg-white/5 border border-white/10 rounded-lg text-white placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-purple-500 text-sm';
+const inputClass = 'w-full px-3 py-2 min-h-14 bg-white/5 border border-white/10 rounded-lg text-white placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-purple-500 text-sm';
 const labelClass = 'flex flex-col gap-1 text-[10px] text-slate-400';
-const buttonClass = 'inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-11 rounded-lg bg-white/5 border border-white/10 text-slate-300 hover:bg-white/10 text-xs transition-colors disabled:opacity-50';
+const buttonClass = 'inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-14 rounded-lg bg-white/5 border border-white/10 text-slate-300 hover:bg-white/10 text-xs transition-colors disabled:opacity-50';
 const selectClass = inputClass;
 
 type Step = 'food' | 'jar-altitude' | 'result';
