@@ -26,6 +26,7 @@ import ReviewHeader from './ReviewHeader';
 import ReviewFileList from './ReviewFileList';
 import ReviewDiff from './ReviewDiff';
 import ReviewDecisionBar from './ReviewDecisionBar';
+import { useViewedFiles } from './useViewedFiles';
 
 type ViewMode = 'unified' | 'side-by-side';
 
@@ -56,7 +57,6 @@ export default function WorkspaceReviewView({
   const queryClient = useQueryClient();
   const [selectedPath, setSelectedPath] = useState('');
   const [viewMode, setViewMode] = useState<ViewMode>('unified');
-  const [viewed, setViewed] = useState<Set<string>>(new Set());
   const [showFileListDesktop, setShowFileListDesktop] = useState(true);
   const [showFileListMobile, setShowFileListMobile] = useState(false);
   const [showFolded, setShowFolded] = useState(false);
@@ -112,6 +112,10 @@ export default function WorkspaceReviewView({
     if (files.length === 0) return null;
     return files.find((f) => f.path === selectedPath) ?? files[0];
   }, [files, selectedPath]);
+
+  // A file only counts as viewed after the person has been on it for two
+  // seconds or moved on to another one — not when the page opens on it.
+  const viewed = useViewedFiles(selectedFile?.path ?? '');
 
   const selectedIndex = useMemo(() => {
     if (!selectedFile) return 0;

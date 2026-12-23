@@ -312,15 +312,18 @@ export default function ReviewDiff({
   const paired = useMemo(() => {
     const map = new Map<string, string>(); // key -> other text
     if (!fileDiff) return map;
-    for (const hunk of fileDiff.hunks) {
-      for (let i = 0; i < hunk.lines.length; i++) {
-        const line = hunk.lines[i];
+    // A wrong or truncated answer may carry no hunks at all; the guard below
+    // then shows "Could not load this file" instead of crashing here.
+    for (const hunk of fileDiff.hunks ?? []) {
+      const lines = hunk.lines ?? [];
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
         if (line.type === 'del') {
           // find next add
           let j = i + 1;
-          while (j < hunk.lines.length && hunk.lines[j].type === 'del') j++;
-          if (j < hunk.lines.length && hunk.lines[j].type === 'add') {
-            map.set(`del:${hunk.header}:${i}`, hunk.lines[j].text);
+          while (j < lines.length && lines[j].type === 'del') j++;
+          if (j < lines.length && lines[j].type === 'add') {
+            map.set(`del:${hunk.header}:${i}`, lines[j].text);
             map.set(`add:${hunk.header}:${j}`, line.text);
           }
         }
