@@ -49,7 +49,9 @@ export async function screenFindings(page: Page, scope: Locator, where: string, 
   // dialog's visible box and check document.elementFromPoint lands inside the
   // dialog. The dialog's own box must also sit fully inside the screen.
   const role = await scope.getAttribute('role').catch(() => null);
-  if (role === 'dialog') {
+  // A panel that opens inside the page (no aria-modal) scrolls with it and is no window.
+  const modal = await scope.getAttribute('aria-modal').catch(() => null);
+  if (role === 'dialog' && modal === 'true') {
     out.push(...(await dialogCoverageFindings(page, scope, where)));
   }
   return out.filter((line) => !allowed.some((a) => a.where.test(where) && a.finding.test(line)));
@@ -78,7 +80,7 @@ async function dialogCoverageFindings(page: Page, dialog: Locator, where: string
     const w = b.width;
     const h = b.height;
     if (w < 8 || h < 8) return out;
-    const pad = 6;
+    const pad = 12; // inside the curve of a 24px corner
     const xs = [b.left + pad, b.left + w / 4, b.left + w / 2, b.left + (3 * w) / 4, b.right - pad];
     const ys = [b.top + pad, b.top + h / 4, b.top + h / 2, b.top + (3 * h) / 4, b.bottom - pad];
     for (const y of ys) {
