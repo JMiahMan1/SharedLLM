@@ -692,6 +692,45 @@ test.describe('Beloved on every form factor', () => {
     done(run);
   });
 
+  test("'Thinking of you' stays in reach on a small phone and sends once per press", async ({ page }, info) => {
+    const { server } = await setup();
+    // The smallest phone in the brief: the main action must sit above the fold.
+    await page.setViewportSize({ width: 375, height: 667 });
+    const run = await open(page, server);
+    const beloved = page.getByTestId('beloved');
+    await expect(beloved.getByTestId('beloved-home')).toBeVisible();
+    const heart = beloved.getByTestId('beloved-heart');
+    const viewport = page.viewportSize() as { width: number; height: number };
+    // In view without scrolling: the whole button is above the fold.
+    const box = await heart.boundingBox();
+    expect(box && box.y >= 0 && box.y + box.height <= viewport.height, 'the heart is under the fold at 375x667').toBeTruthy();
+    const sentHearts = () => server.sent.filter((s) => s.path.endsWith('/heart')).length;
+    // Tap: one press, one heart, and a clear sent state.
+    await heart.click();
+    await expect.poll(sentHearts).toBe(1);
+    await expect(heart).toContainText('Sent with love');
+    // Hold: press, let the glow grow, release - one heart, not two.
+    await expect(heart).toContainText('Thinking of you', { timeout: 6000 });
+    const held = await heart.boundingBox();
+    expect(held).toBeTruthy();
+    await page.mouse.move(held!.x + held!.width / 2, held!.y + held!.height / 2);
+    await page.mouse.down();
+    await page.waitForTimeout(600);
+    await page.mouse.up();
+    await expect.poll(sentHearts).toBe(2);
+    // Keyboard: Enter, then Space - one heart each.
+    await expect(heart).toContainText('Thinking of you', { timeout: 6000 });
+    await heart.focus();
+    await page.keyboard.press('Enter');
+    await expect.poll(sentHearts).toBe(3);
+    await expect(heart).toContainText('Thinking of you', { timeout: 6000 });
+    await heart.focus();
+    await page.keyboard.press(' ');
+    await expect.poll(sentHearts).toBe(4);
+    await check(page, info, run, 'beloved heart on a small phone', beloved);
+    done(run);
+  });
+
   test('never shows Beloved to an administrator father who is not one of the couple, even with the chat unlocked', async ({ page }) => {
     const { server } = await setup();
     // This father is not in the couple's chat, so there is no beloved chat for him.

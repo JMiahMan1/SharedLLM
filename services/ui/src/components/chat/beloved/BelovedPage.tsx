@@ -453,22 +453,23 @@ function HoldHeartButton({
         onPointerLeave={() => finishHold(false)}
         onPointerCancel={() => finishHold(false)}
         onClick={(e) => {
-          // Keyboard activation comes as click with detail 0; pointer path already handled.
-          if (sentByPointer.current) { sentByPointer.current = false; return; }
+          // Keyboard activation comes as click with detail 0; the pointer path
+          // already sent on release. The pointer's own click may never arrive
+          // (the button disables while sending), so never let it gate the keyboard.
           if (e.detail === 0) trigger();
+          sentByPointer.current = false;
         }}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            trigger();
-          }
-        }}
-        disabled={sending}
+        // No keydown handler: a native button already sends click (detail 0)
+        // for Enter and Space, and handling both fired the heart twice.
+        // Never disabled while sending: a focused button that disables loses
+        // focus, stranding keyboard users; trigger() ignores presses instead.
+        aria-disabled={sending || undefined}
         data-testid="beloved-heart"
         aria-label="Thinking of you"
         aria-pressed={sent}
-        className={`relative flex min-h-14 w-full items-center justify-center gap-2 overflow-hidden rounded-2xl px-4 text-base font-semibold text-[#fff7f2] shadow-lg transition-[transform,box-shadow,filter] duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-200 disabled:opacity-70 ${
-          holding ? 'scale-[1.03] shadow-[0_0_0_6px_rgba(201,79,109,0.18),0_12px_28px_rgba(120,30,55,0.45)] brightness-110' : 'shadow-rose-900/30'
-        } ${sent ? 'from-rose-500 to-amber-500' : 'from-[#b84563] to-[#8a3a5f]'} bg-gradient-to-r`}
+        className={`relative flex min-h-14 w-full items-center justify-center gap-2 overflow-hidden rounded-2xl px-4 text-base font-semibold text-[#fff7f2] shadow-lg transition-[transform,box-shadow,filter] duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-200 ${
+          sending ? 'opacity-70' : ''
+        } ${holding ? 'scale-[1.03] shadow-[0_0_0_6px_rgba(201,79,109,0.18),0_12px_28px_rgba(120,30,55,0.45)] brightness-110' : 'shadow-rose-900/30'} ${sent ? 'from-rose-500 to-amber-500' : 'from-[#b84563] to-[#8a3a5f]'} bg-gradient-to-r`}
       >
         <span className={`absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(255,230,210,0.35),transparent_60%)] transition-opacity duration-200 ${holding || sent ? 'opacity-100' : 'opacity-0'}`} aria-hidden />
         <Heart
