@@ -72,6 +72,8 @@ export interface CallPeer extends CallParticipant {
   stream: MediaStream | null;
   hasVideo: boolean;
   connection: RTCPeerConnectionState;
+  /** Was connected before in this call: losing it is a reconnect, not a first connect. */
+  wasConnected?: boolean;
   /** A private chat call: this peer proved its connection with the chat's key. */
   verified?: boolean;
 }
@@ -270,6 +272,7 @@ interface PeerConnection {
   makingOffer: boolean;
   ignoreOffer: boolean;
   connection: RTCPeerConnectionState;
+  wasConnected: boolean;
   stream: MediaStream | null;
   pc: RTCPeerConnection;
   pendingIce: RTCIceCandidateInit[];
@@ -1082,6 +1085,7 @@ export class CallSession {
       makingOffer: false,
       ignoreOffer: false,
       connection: pc.connectionState,
+      wasConnected: false,
       stream: null,
       pc,
       pendingIce: [],
@@ -1132,6 +1136,7 @@ export class CallSession {
 
     pc.onconnectionstatechange = () => {
       peer.connection = pc.connectionState;
+      if (peer.connection === 'connected') peer.wasConnected = true;
       this.emitPeers();
     };
 
@@ -1243,6 +1248,7 @@ export class CallSession {
           stream,
           hasVideo: Boolean(stream?.getVideoTracks().some((track) => track.readyState === 'live' && !track.muted)),
           connection: peer.connection,
+          wasConnected: peer.wasConnected,
           ...(peer.verifier ? { verified: peer.verifier.verified } : {}),
         };
       }),
@@ -1374,6 +1380,15 @@ function CallVideo({ stream, muted = false, className }: { stream: MediaStream; 
  * drift into half-copied copies of the same button; `extraClass` carries the
  * one layout difference (top margin inside the avatar column).
  */
+/** Red ends a call and green answers it in every theme. Written as plain values on purpose:
+    the site themes repaint the named colours (rose, emerald) in their own accent, which made
+    Hang up look like the camera button and Accept like Decline. */
+const END_COLOUR = 'bg-[#e11d48] hover:bg-[#be123c]';
+const ANSWER_COLOUR = 'bg-[#059669] hover:bg-[#047857]';
+
+/** Where the Reconnecting banner starts: under the header, also below a notch. */
+const BANNER_TOP = 'max(5.5rem, calc(var(--safe-top) + 4.5rem))';
+
 function PinToggleButton({ peerId, pinned, onPin, extraClass = '' }: { peerId: string; pinned: boolean; onPin: (e: React.MouseEvent<HTMLButtonElement>) => void; extraClass?: string }) {
   return (
     <button
@@ -1397,7 +1412,7 @@ function PeerTile({ peer, large = false, onPin, pinned = false }: { peer: CallPe
   const name = person?.display_name || peer.name;
   return (
     <div
-      className={`relative shrink-0 overflow-hidden rounded-2xl border border-white/10 bg-slate-900 ${large ? 'aspect-[4/5] min-h-[16rem] sm:aspect-video' : 'h-32 w-40 lg:aspect-square lg:h-auto lg:w-auto'}`}
+      className={`relative shrink-0 overflow-hidden rounded-2xl border border-white/10 bg-slate-900 ${large ? 'aspect-[4/5] min-h-[16rem] sm:aspect-video' : 'h-32 w-40 xl:aspect-square xl:h-auto xl:w-auto'}`}
       data-testid={`call-peer-${peer.id}`}
     >
       {peer.stream && (
@@ -1572,7 +1587,7 @@ function CallPipBody({
 }
 
 /**
- * The corner PiP slot. One wrapper, one body — the PiP is rendered exactly
+ * The corner PiP slot. One wrapper, one body - the PiP is rendered exactly
  * once and lives inside the same section the drag math measures, so its
  * coordinate space and the drag space cannot drift apart.
  */
@@ -1678,7 +1693,9 @@ function CallOverlay({
   const calling = call.status === 'connected' && call.outgoing && peers.length === 0;
   const unanswered = calling && now - call.startedAt >= RING_MAX_MS;
   const label = call.name || (call.private ? 'Call' : 'Family call');
-  const connectionLabel = reconnecting
+  const anyReconnecting = peers.some((peer) => peer.wasConnected && peer.connection !== 'connected');
+  const joining = !anyReconnecting && peers.some((peer) => peer.connection !== 'connected');
+  const connectionLabel = reconnecting || (call.status === 'connected' && anyReconnecting)
     ? 'Reconnecting'
     : call.status === 'connecting'
     ? 'Connecting'
@@ -1722,7 +1739,6 @@ function CallOverlay({
                 : '';
 
   // Reconnecting banner: show when any peer is not yet connected.
-  const anyReconnecting = peers.some((peer) => peer.connection !== 'connected');
 
   // PiP state: null position means the default bottom-right corner (via right/bottom CSS).
   const [pipPosition, setPipPosition] = useState<{ x: number; y: number } | null>(null);
@@ -1798,7 +1814,7 @@ function CallOverlay({
     return () => observer.disconnect();
   }, []);
 
-  // Detach any live PiP window listeners on unmount — a drag that outlives the
+  // Detach any live PiP window listeners on unmount - a drag that outlives the
   // overlay must never leave a stray pointer listener behind.
   useEffect(() => {
     return () => {
@@ -1828,7 +1844,7 @@ function CallOverlay({
   // Uses pointer capture so moves/up/cancel are delivered to the button even
   // when the pointer leaves its bounds. Coordinates are in the stageRef's
   // client space (the section), which is the same space the PiP uses for
-  // absolute positioning — one coordinate space, no drift.
+  // absolute positioning - one coordinate space, no drift.
   const clampPipToStage = useCallback((x: number, y: number, width: number, height: number, stageRect: DOMRect) => {
     const maxX = Math.max(8, stageRect.width - width - 8);
     const maxY = Math.max(8, stageRect.height - height - 8 - (controlsVisible ? controlsHeight : 0));
@@ -1920,7 +1936,7 @@ function CallOverlay({
       pointerCancel: handlePipPointerCancel,
     };
     pipDragRef.current = drag;
-    // Do NOT set position here — a plain tap must not "fix" the PiP.
+    // Do NOT set position here - a plain tap must not "fix" the PiP.
     // Position is set in handlePipPointerMove once the pointer has moved > 4px.
     // Capture pointer so all subsequent moves/up/cancel go to this button.
     try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* ignore */ }
@@ -1977,7 +1993,7 @@ function CallOverlay({
     setPipMinimized(false);
   }, []);
 
-  // Pin/unpin peer — stopPropagation so the tap doesn't also toggle the control bar.
+  // Pin/unpin peer - stopPropagation so the tap doesn't also toggle the control bar.
   const handlePinPeer = useCallback((event: React.MouseEvent<HTMLButtonElement>, peerId: string) => {
     event.stopPropagation();
     setPinnedPeerId((prev) => (prev === peerId ? null : peerId));
@@ -1994,7 +2010,7 @@ function CallOverlay({
     return peers.find((p) => p.hasVideo) || peers[0] || null;
   }, [peers, pinnedPeerId]);
 
-  // The main stage peer's picture and display name from the family directory —
+  // The main stage peer's picture and display name from the family directory -
   // the same lookup PeerTile and the corner PiP use, so all three agree.
   const mainStagePerson = mainStagePeer ? getPerson(mainStagePeer.username || mainStagePeer.name) : undefined;
   const mainStageName = mainStagePerson?.display_name || mainStagePeer?.name || '';
@@ -2009,11 +2025,15 @@ function CallOverlay({
     return peers.slice(1);
   }, [peers, mainStagePeer]);
 
+  // While the call itself is being set up the header and the middle of the screen say so already.
+  const bannerShown = !finished && call.status === 'connected' && (anyReconnecting || joining);
+  const stageShown = !finished && !connecting && call.status === 'connected';
+
   return (
-    <div className="fixed inset-0 z-[120] flex h-[100dvh] w-full items-stretch justify-center bg-slate-950/80 lg:pointer-events-none lg:h-auto lg:items-end lg:justify-end lg:bg-transparent lg:p-5">
+    <div className="fixed inset-0 z-[120] flex h-[100dvh] w-full items-stretch justify-center bg-slate-950/80 xl:pointer-events-none xl:h-auto xl:items-end xl:justify-end xl:bg-transparent xl:p-5">
       <section
         ref={stageRef}
-        className="relative flex h-full max-h-[100dvh] w-full flex-col overflow-hidden border-white/10 bg-slate-950 shadow-2xl lg:pointer-events-auto lg:h-auto lg:max-h-[calc(100dvh-2.5rem)] lg:rounded-3xl lg:border lg:w-[min(520px,calc(100vw-2.5rem))]"
+        className="relative flex h-full max-h-[100dvh] w-full flex-col overflow-hidden border-white/10 bg-slate-950 shadow-2xl xl:pointer-events-auto xl:h-auto xl:max-h-[calc(100dvh-2.5rem)] xl:rounded-3xl xl:border xl:w-[min(520px,calc(100vw-2.5rem))]"
         data-testid="call-overlay"
         role="dialog"
         aria-modal="true"
@@ -2021,10 +2041,10 @@ function CallOverlay({
       >
         {/* ONE main stage: full-bleed (phone+tablet, below xl) behind header/controls/PiP;
             a bounded aspect-video card on xl+. Renders the self view when swapped, else the
-            main stage peer — the same content the grid uses, mounted exactly once. */}
-        {!finished && !connecting && call.status === 'connected' && (
+            main stage peer - the same content the grid uses, mounted exactly once. */}
+        {stageShown && (
           <div
-            className="absolute inset-0 z-0 overflow-hidden bg-slate-900 lg:static lg:z-auto lg:mb-3 lg:rounded-2xl lg:border lg:aspect-video lg:min-h-[12rem]"
+            className="absolute inset-0 z-0 overflow-hidden bg-slate-900 xl:static xl:z-auto xl:mb-3 xl:rounded-2xl xl:border xl:aspect-video xl:min-h-[12rem] xl:shrink-0"
             data-testid="call-main-stage"
             onClick={handleStageTap}
           >
@@ -2085,24 +2105,28 @@ function CallOverlay({
           </div>
         )}
 
-        {/* Main stage name & pin overlay — a layer above the control bar (z-30) that
+        {/* Main stage name & pin overlay - a layer above the control bar (z-30) that
             receives taps, so with three people the pin is not buried under the stage
             (z-0), the scroll layer (z-10) or the bar (z-20). Shown whenever the stage
             carries a remote peer and there is more than one person to pin. */}
         {!finished && !connecting && call.status === 'connected' && mainStagePeer && !pipSwapped && peers.length > 1 && (
           <div
-            className="pointer-events-auto absolute bottom-0 left-0 right-0 z-30 px-3 pb-2"
-            style={{ paddingBottom: controlsVisible ? controlsHeight + 12 : 16 }}
+            // Only its button takes taps: a full-width layer here once covered
+            // Hang up in every call of three.
+            // On the desktop panel it has the size of the stage card and sits in it.
+            className="pointer-events-none absolute inset-x-0 bottom-[var(--stage-name-bottom)] z-30 px-3 xl:bottom-auto xl:top-0 xl:flex xl:aspect-video xl:min-h-[12rem] xl:flex-col xl:justify-end xl:px-0"
+            style={{ '--stage-name-bottom': `${controlsVisible ? controlsHeight + 12 : 16}px` } as React.CSSProperties}
             data-testid="call-main-stage-overlay"
           >
-            <div className="pointer-events-none flex items-center justify-between gap-2 bg-gradient-to-t from-slate-950/90 to-transparent px-3 py-2">
+            {/* Room on the right for the self view, which floats over this corner. */}
+            <div className="pointer-events-none flex items-center gap-2 w-fit max-w-[calc(100%-9rem)] rounded-full bg-slate-950/70 py-1 pl-1 pr-4 xl:w-full xl:max-w-none xl:rounded-none xl:bg-transparent xl:bg-gradient-to-t xl:from-slate-950/90 xl:to-transparent xl:px-3 xl:py-2">
               <PinToggleButton
                 peerId={mainStagePeer.id}
                 pinned={pinnedPeerId === mainStagePeer.id}
                 onPin={(e) => handlePinPeer(e, mainStagePeer.id)}
                 extraClass="pointer-events-auto"
               />
-              <span className="pointer-events-none block min-w-0 truncate text-xs font-semibold text-white">{mainStageName}</span>
+              <span className="pointer-events-none block min-w-0 truncate text-sm font-semibold text-white" data-testid="call-main-stage-name">{mainStageName}</span>
               {mainStagePeer.muted && (
                 <span className="pointer-events-none shrink-0 rounded-full bg-slate-950/80 p-1 text-rose-200" title={`${mainStageName} is muted`}>
                   <MicOff size={12} />
@@ -2149,28 +2173,32 @@ function CallOverlay({
           </button>
         </header>
 
-        {/* Reconnecting/connecting banner — shows during first connect and when peers reconnect.
+        {/* Reconnecting/connecting banner - shows during first connect and when peers reconnect.
             Placed below the header (top offset clears the header pill) and above it in z-order
             (z-30 > header z-20) so it is never hidden behind the pill. pointer-events-none so it
             never blocks the header buttons. One message only. */}
-        {(anyReconnecting || call.status === 'connecting') && !finished && (
+        {bannerShown && (
           <div
             className="pointer-events-none absolute left-0 right-0 z-30 flex items-center justify-center px-4"
-            style={{ top: 'max(5.5rem, calc(var(--safe-top) + 4.5rem))' }}
+            style={{ top: BANNER_TOP }}
             data-testid="call-reconnecting-banner"
             role="status"
             aria-live="polite"
           >
-            <div className="flex items-center gap-2 rounded-full border border-amber-400/30 bg-amber-500/10 px-3 py-1.5 text-xs font-medium text-amber-200 backdrop-blur-sm shadow-lg">
+            <div className="flex items-center gap-2 rounded-full border border-amber-400/40 bg-slate-950/85 px-3 py-1.5 text-xs font-medium text-amber-200 backdrop-blur-sm shadow-lg">
               <Loader2 size={12} className="animate-spin" aria-hidden />
-              {call.status === 'connecting' ? 'Connecting...' : 'Reconnecting...'}
+              {anyReconnecting ? 'Reconnecting...' : 'Connecting...'}
             </div>
           </div>
         )}
 
         <div
-          className="relative z-10 min-h-0 flex-1 overflow-y-auto px-4 pt-20"
-          style={{ paddingBottom: controlsVisible ? controlsHeight + 12 : 16 }}
+          className={`relative z-10 min-h-0 flex-1 overflow-y-auto px-4 pt-[var(--call-content-top)] ${stageShown ? 'xl:pt-2' : ''}`}
+          style={{
+            paddingBottom: controlsVisible ? controlsHeight + 12 : 16,
+            // Below the header, and below the banner while there is one.
+            '--call-content-top': bannerShown ? `calc(${BANNER_TOP} + 2.75rem)` : 'max(5rem, calc(var(--safe-top) + 4rem))',
+          } as React.CSSProperties}
           onClick={handleStageTap}
           data-testid="call-stage"
         >
@@ -2240,7 +2268,7 @@ function CallOverlay({
                 </p>
               )}
 
-              <div className="mb-3 flex flex-wrap items-center justify-center gap-2 text-[11px]" data-testid="call-state-indicators">
+              <div className="mx-auto mb-3 flex w-fit max-w-full flex-wrap items-center justify-center gap-2 rounded-2xl bg-slate-950/70 p-1 text-[11px]" data-testid="call-state-indicators">
                 <span
                   className={`inline-flex min-h-7 items-center gap-1.5 rounded-full px-2.5 font-medium ${
                     muted ? 'bg-rose-500/15 text-rose-200' : 'bg-emerald-500/15 text-emerald-200'
@@ -2277,7 +2305,7 @@ function CallOverlay({
               </div>
 
               {/* Other peers: compact horizontal strip on phones/tablets, 2-col grid on xl+ */}
-              <div className="mb-3 flex gap-2 overflow-x-auto lg:grid lg:grid-cols-2 lg:overflow-visible" data-testid="call-other-peers">
+              <div className="mb-3 flex gap-2 overflow-x-auto xl:grid xl:grid-cols-2 xl:overflow-visible" data-testid="call-other-peers">
                 {otherPeers.map((peer) => (
                   <PeerTile key={peer.id} peer={peer} large={false} onPin={(e) => handlePinPeer(e, peer.id)} pinned={pinnedPeerId === peer.id} />
                 ))}
@@ -2285,7 +2313,7 @@ function CallOverlay({
 
               {call.private ? (
                 <p
-                  className={`mt-3 flex items-center justify-center gap-1.5 text-center text-[11px] ${allVerified ? 'text-emerald-300' : 'text-slate-400'}`}
+                  className={`mx-auto mt-3 flex w-fit items-center justify-center gap-1.5 rounded-2xl bg-slate-950/70 px-3 py-1 text-center text-[11px] ${allVerified ? 'text-emerald-300' : 'text-slate-300'}`}
                   data-testid="call-private-status"
                 >
                   {allVerified ? <ShieldCheck size={13} aria-hidden /> : <Loader2 size={13} className="animate-spin" aria-hidden />}
@@ -2294,7 +2322,7 @@ function CallOverlay({
                     : peers.length > 0 ? 'Checking this call with your private chat key...' : 'Private chat call. Nothing is recorded.'}
                 </p>
               ) : talking && (
-                <p className="mt-3 text-center text-[11px] text-slate-500">
+                <p className="mx-auto mt-3 w-fit rounded-full bg-slate-950/70 px-3 py-1 text-center text-[11px] text-slate-300">
                   Audio runs directly between your devices. Nothing is recorded.
                 </p>
               )}
@@ -2302,7 +2330,7 @@ function CallOverlay({
           )}
         </div>
 
-        {/* Corner PiP — a direct child of the section so the drag handlers,
+        {/* Corner PiP - a direct child of the section so the drag handlers,
             the coordinate space and the absolute positioning all agree. */}
         {((cameraOn && localStream && !pipSwapped) || (pipSwapped && mainStagePeer)) && (
           <CallPip
@@ -2396,7 +2424,7 @@ function CallOverlay({
                   onClick={onHangup}
                   aria-label="Hang up"
                   data-testid="call-hangup"
-                  className="flex h-12 min-h-11 w-14 min-w-11 items-center justify-center rounded-full bg-rose-500 text-white hover:bg-rose-400"
+                  className={`flex h-12 min-h-11 w-14 min-w-11 items-center justify-center rounded-full ${END_COLOUR} text-white`}
                 >
                   <PhoneOff size={20} />
                 </button>
@@ -2447,7 +2475,7 @@ function IncomingCall({ call, onAnswer, onDecline }: { call: ActiveCall; onAnswe
       </div>
       <div className="flex w-full max-w-xs items-start justify-around gap-2 sm:mt-6">
         <button type="button" onClick={onDecline} aria-label="Decline" className="flex flex-col items-center gap-2 text-xs font-semibold text-slate-300">
-          <span className={`${round} bg-rose-500 hover:bg-rose-400`}><PhoneOff size={26} /></span>
+          <span className={`${round} ${END_COLOUR}`}><PhoneOff size={26} /></span>
           Decline
         </button>
         {video && (
@@ -2459,7 +2487,7 @@ function IncomingCall({ call, onAnswer, onDecline }: { call: ActiveCall; onAnswe
         )}
         <button type="button" onClick={() => onAnswer(video)} aria-label={video ? 'Answer with video' : 'Answer'}
           className="flex flex-col items-center gap-2 text-xs font-semibold text-slate-300" data-testid="incoming-call-answer">
-          <span className={`${round} animate-bounce bg-emerald-500 hover:bg-emerald-400`}>
+          <span className={`${round} animate-bounce ${ANSWER_COLOUR}`}>
             {video ? <Video size={26} /> : <Phone size={26} />}
           </span>
           Answer

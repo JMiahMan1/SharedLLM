@@ -4,12 +4,8 @@ import { mockHealth } from '../fixtures/healthMocks';
 import { mockFamilyPages } from '../fixtures/familyPagesMocks';
 import { expectNoHorizontalOverflow, expectTapTargets } from '../fixtures/layoutChecks';
 
-const sizes = [
-  { name: 'phone', width: 390, height: 844 },
-  { name: 'tablet-portrait', width: 820, height: 1180 },
-  { name: 'tablet-landscape', width: 1180, height: 820 },
-  { name: 'desktop', width: 1440, height: 900 },
-] as const;
+/** The floating panel starts at Tailwind's xl; below that a call fills the screen. */
+const PANEL_FROM = 1280;
 
 /** True when the element is the topmost hit target at its visual centre. */
 const isTopmostAtCenter = async (page: Page, selector: string) =>
@@ -135,6 +131,14 @@ async function setupCall(page: Page, participantCount: 1 | 2) {
 }
 
 async function verifyAllControlsTopmost(page: Page, participantCount: 1 | 2) {
+  // Every button of the call, not only the ones listed below, can be tapped.
+  await expect.poll(() => page.evaluate(() => [...document.querySelectorAll<HTMLElement>('[data-testid="call-overlay"] button')]
+    .filter((el) => {
+      const r = el.getBoundingClientRect();
+      const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+      return r.width > 0 && !el.contains(hit);
+    })
+    .map((el) => el.getAttribute('aria-label') || el.textContent)), { timeout: 10_000 }).toEqual([]);
   await expectTopmost(page, '[data-testid="call-hangup"]');
   await expectTopmost(page, '[data-testid="call-mute-toggle"]');
   await expectTopmost(page, '[data-testid="call-camera-toggle"]');
@@ -148,18 +152,19 @@ async function verifyAllControlsTopmost(page: Page, participantCount: 1 | 2) {
   }
 }
 
-for (const size of sizes) {
-  test.describe(`video call layout @ ${size.name}`, () => {
-    test.use({ viewport: { width: size.width, height: size.height } });
+{
+  test.describe('video call layout', () => {
 
     test('controls reachable, stage fills viewport on small screens, desktop panel bounded', async ({ page }) => {
       test.setTimeout(120_000);
+      const size = page.viewportSize()!;
+      const panel = size.width >= PANEL_FROM;
       await setupCall(page, 2);
 
       // Stage fills the screen on phone and tablet; desktop is a bounded floating panel.
       const stageBox = (await page.locator('[data-testid="call-main-stage"]').boundingBox())!;
       const overlayBox = (await page.locator('[data-testid="call-overlay"]').boundingBox())!;
-      if (size.name !== 'desktop') {
+      if (!panel) {
         expect(stageBox.width).toBeGreaterThanOrEqual(size.width * 0.95);
         expect(stageBox.height).toBeGreaterThanOrEqual(size.height * 0.8);
         // The overlay itself fills the viewport on phone/tablet.
@@ -187,6 +192,18 @@ for (const size of sizes) {
       await page.mouse.click(stageForTap.x + stageForTap.width / 2, stageForTap.y + Math.min(80, stageForTap.height / 2));
       await expect(page.getByTestId('call-controls')).toHaveAttribute('data-visible', 'true', { timeout: 5000 });
 
+      // Hang up is red in every theme, not the accent colour of the camera button.
+      await expect(page.getByTestId('call-hangup')).toHaveCSS('background-color', 'rgb(225, 29, 72)');
+
+      // The big picture's name and Pin stay on it, clear of the self view.
+      const inside = (await page.getByTestId('call-main-stage').boundingBox())!;
+      const nameBox = (await page.getByTestId('call-main-stage-name').boundingBox())!;
+      const selfBox = (await pip.boundingBox())!;
+      expect(nameBox.width).toBeGreaterThan(10);
+      expect(nameBox.y + nameBox.height).toBeLessThanOrEqual(inside.y + inside.height + 1);
+      const apart = nameBox.x + nameBox.width <= selfBox.x || nameBox.y + nameBox.height <= selfBox.y || nameBox.y >= selfBox.y + selfBox.height;
+      expect(apart, 'the self view does not cover the name').toBe(true);
+
       // After point 3 steps every control is still topmost at its centre.
       await verifyAllControlsTopmost(page, 2);
 
@@ -201,19 +218,27 @@ for (const size of sizes) {
       const bannerBox = (await banner.boundingBox())!;
       expect(bannerBox.y).toBeGreaterThanOrEqual(headerBox.y + headerBox.height - 2);
 
-      // Banner itself is the topmost element at its centre (not hidden behind header).
+      const chips = (await page.getByTestId('call-state-indicators').boundingBox())!;
+      if (!panel) expect(chips.y, 'the banner does not cover the status chips').toBeGreaterThanOrEqual(bannerBox.y + bannerBox.height);
+
+      // Nothing is painted over the banner. It lets taps through by design, so the
+      // hit test needs it to take them for a moment.
+      await page.addStyleTag({ content: '[data-testid="call-reconnecting-banner"] > div { pointer-events: auto; }' });
       await expectTopmost(page, '[data-testid="call-reconnecting-banner"] > div');
 
       await expectTapTargets(page.getByTestId('call-overlay'));
+      await page.screenshot({ path: test.info().outputPath('call-of-three.png') });
     });
 
     test('single peer: controls reachable and layout correct', async ({ page }) => {
       test.setTimeout(120_000);
+      const size = page.viewportSize()!;
+      const panel = size.width >= PANEL_FROM;
       await setupCall(page, 1);
 
       const stageBox = (await page.locator('[data-testid="call-main-stage"]').boundingBox())!;
       const overlayBox = (await page.locator('[data-testid="call-overlay"]').boundingBox())!;
-      if (size.name !== 'desktop') {
+      if (!panel) {
         expect(stageBox.width).toBeGreaterThanOrEqual(size.width * 0.95);
         expect(stageBox.height).toBeGreaterThanOrEqual(size.height * 0.8);
       } else {

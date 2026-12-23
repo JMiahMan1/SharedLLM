@@ -788,7 +788,7 @@ describe('video calls', () => {
 
     // The call recovered: the next sample brings 100 more received and 2 more
     // lost. The counters run from the start of the call, so only the change
-    // since the last sample counts — one bad minute must not mark the call
+    // since the last sample counts - one bad minute must not mark the call
     // poor for good.
     FakePeerConnection.stats = [
       { id: 'pair1', type: 'candidate-pair', state: 'succeeded', nominated: true, currentRoundTripTime: 0.042, localCandidateId: 'lc1' },
