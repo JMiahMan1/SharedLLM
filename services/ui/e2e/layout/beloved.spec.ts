@@ -637,7 +637,9 @@ test.describe('Beloved on every form factor', () => {
 
     // Special days: Sky turns 9 in two days, with that day's weather beside it.
     await goBelovedTab(page, beloved, 'days');
+    // The days list refetches after the profile save; wait for Sky's day to appear.
     const sky = beloved.getByTestId('beloved-day').filter({ hasText: "Sky's 9th birthday" });
+    await expect(sky).toBeVisible({ timeout: 10_000 });
     await expect(sky).toContainText('In 2 days');
     await expect(sky.getByTestId('beloved-weather')).toHaveAttribute('aria-label', /^Rain, high 72°F, low 49°F$/);
     await expect(beloved.getByTestId('beloved-day').filter({ hasText: /^.*Jamie's \d+\w\w birthday/ })).toHaveCount(1);
@@ -647,17 +649,19 @@ test.describe('Beloved on every form factor', () => {
     // The plan form lives in a sheet now (fault 13): open it with the one button.
     await goBelovedTab(page, beloved, 'justus');
     const tab = beloved.getByTestId('beloved-justus');
-    await tab.getByTestId('justus-plan-open').click();
-    const sheet = page.getByTestId('justus-plan-sheet');
-    await sheet.getByTestId('justus-plan-day').fill(soon);
-    await sheet.getByTestId('justus-idea').filter({ hasText: 'Stargazing' }).click();
-    const preview = sheet.getByTestId('justus-plan-weather');
+    // Wait for the plan button to appear (in empty state or in Planned header).
+    await expect(tab.getByTestId('justus-plan-open').first()).toBeVisible({ timeout: 10_000 });
+    await tab.getByTestId('justus-plan-open').first().click();
+    const plan = page.getByTestId('justus-plan-sheet');
+    await plan.getByTestId('justus-plan-day').fill(soon);
+    await plan.getByTestId('justus-idea').filter({ hasText: 'Stargazing' }).click();
+    const preview = plan.getByTestId('justus-plan-weather');
     await expect(preview.getByTestId('beloved-weather-day')).toContainText('Rain');
     const night = preview.getByTestId('beloved-weather-night');
     await expect(night).toHaveAttribute('data-look', 'cloudy');
     await expect(night).toContainText('Overnight 90% cloud');
     await expect(night.getByTestId('beloved-weather-moon')).toContainText(/(moon|crescent|quarter|gibbous)\b.*% lit/i);
-    await sheet.getByTestId('justus-plan-add').click();
+    await plan.getByTestId('justus-plan-add').click();
     const planned = tab.getByTestId('justus-plan').filter({ hasText: 'Stargazing' });
     await expect(planned.getByTestId('beloved-weather-night')).toContainText('Overnight 90% cloud');
     // Tomorrow is the clearest night left in the forecast but one: 40% is "some clouds".

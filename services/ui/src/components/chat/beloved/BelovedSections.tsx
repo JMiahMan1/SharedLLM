@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { ArrowRight, BellRing, BookOpen, CalendarHeart, Check, CheckCircle2, HandHeart, Heart, Loader2, Plus, RefreshCw, Send, Shuffle, Trash2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { api } from '../../../services/api';
-import { dayLabel, formatDay, localToday, type Ymd } from '../../../lib/beloved/dates';
+import { countdownLabel, dayLabel, formatDay, localToday, type Ymd } from '../../../lib/beloved/dates';
 import { DATE_IDEAS, dailyContent, dateIdea } from '../../../lib/beloved/content';
 import type { BelovedStudyQueued, BelovedTodayStudy } from '../../../lib/beloved/studies';
 import type { SpecialDay } from '../../../lib/beloved/days';
@@ -132,7 +132,7 @@ export function DaysSection({
             </span>
             <span className="min-w-0 flex-1">
               <span className="block break-words font-semibold text-white">{day.name}</span>
-              <span className="block text-xs text-[#cdb8a8]">{dayLabel(day.date)}</span>
+              <span className="block text-xs text-[#cdb8a8]">{countdownLabel(day.inDays)} · {dayLabel(day.date)}</span>
             </span>
             <BelovedWeather day={day.date} compact />
             {day.recordId && (
