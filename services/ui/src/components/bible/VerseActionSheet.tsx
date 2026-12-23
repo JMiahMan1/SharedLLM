@@ -6,6 +6,7 @@ import {
   BookMarked,
   Brain,
   ExternalLink,
+  Headphones,
   Highlighter,
   ImageIcon,
   Languages,
@@ -49,6 +50,8 @@ interface VerseActionSheetProps {
   onShared?: (target: 'clipboard' | 'system' | 'chat') => void;
   /** Open a passage in the reader (from a reference Jarvis names). */
   onOpenRef?: (ref: string) => void;
+  /** Start reading aloud from this verse. */
+  onListen?: () => void;
 }
 
 const COLORS: Array<{ id: string; label: string; className: string }> = [
@@ -90,6 +93,7 @@ export default function VerseActionSheet({
   onNoteSaved,
   onShared,
   onOpenRef,
+  onListen,
 }: VerseActionSheetProps) {
   const [color, setColor] = useState('yellow');
   const [status, setStatus] = useState<string | null>(null);
@@ -387,6 +391,23 @@ export default function VerseActionSheet({
             <Brain size={18} className="text-fuchsia-300" />
             <span>Memorise this verse</span>
           </button>
+
+          {onListen && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                void trigger('light');
+                onListen();
+                onClose();
+              }}
+              className={ACTION_CLASS}
+              data-testid="bible-action-listen"
+            >
+              <Headphones size={18} className="text-sky-300" />
+              <span>Listen from here</span>
+            </button>
+          )}
 
           <button
             type="button"

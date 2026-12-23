@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { BookOpen, Loader2 } from 'lucide-react';
+import { BookOpen, Loader2, Play } from 'lucide-react';
 
 import { api } from '../../services/api';
 import type { BibleImportedBook, BiblePreferences } from '../../types/api';
@@ -133,7 +133,7 @@ export default function BibleStudyBooks({
   }
 
   return (
-    <section className="space-y-2" data-testid="bible-study-books">
+    <section className="space-y-3" data-testid="bible-study-books">
       <h2 className="flex items-center gap-2 text-sm font-bold text-white">
         <BookOpen size={16} className="text-amber-300" />
         Study books
@@ -141,26 +141,41 @@ export default function BibleStudyBooks({
       {books.isLoading ? (
         <p className="text-xs text-slate-500">Loading...</p>
       ) : studyBooks.length === 0 ? (
-        <p className="text-xs text-slate-500">No study books yet. Import one in Admin &gt; Bible.</p>
+        <div className="glass-panel rounded-2xl p-6 border border-white/10 text-center">
+          <BookOpen size={32} className="mx-auto text-slate-500" />
+          <h3 className="mt-3 text-lg font-semibold text-white">No study books yet</h3>
+          <p className="mt-1 text-sm text-slate-400">Import one in Admin &gt; Bible to start reading.</p>
+        </div>
       ) : (
-        <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+        <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3" data-testid="bible-study-books-shelf">
           {studyBooks.map((item) => (
             <li key={item.id}>
               <button
                 type="button"
                 onClick={() => setBook(item)}
-                className="flex w-full items-center gap-3 rounded-xl border border-white/5 bg-white/[0.02] p-3 text-left transition-colors hover:border-amber-400/30 hover:bg-white/[0.04]"
+                className="group flex flex-col h-full overflow-hidden rounded-2xl border border-white/5 bg-white/[0.02] transition-colors hover:border-amber-400/30 hover:bg-white/[0.04]"
               >
-                <span className="flex h-11 w-9 shrink-0 items-center justify-center rounded-md border border-amber-400/20 bg-gradient-to-b from-amber-500/20 to-amber-900/10 text-amber-200">
-                  <BookOpen size={17} />
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-xs text-slate-200">{item.title}</span>
-                  <span className="block truncate text-[10px] text-slate-500">
-                    {item.author.trim() ? `${item.author.trim()} | ` : ''}
-                    {item.chapter_count} sections
-                  </span>
-                </span>
+                {/* Cover art area */}
+                <div className="relative aspect-[2/3] overflow-hidden bg-gradient-to-br from-amber-900/30 via-amber-800/10 to-slate-900">
+                  <div className="flex h-full w-full items-center justify-center">
+                    <BookOpen size={32} className="text-amber-400/40" />
+                  </div>
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent" aria-hidden />
+                </div>
+                <div className="flex flex-1 flex-col p-3">
+                  <h3 className="font-semibold text-white line-clamp-1">{item.title}</h3>
+                  {item.author && item.author.trim() && (
+                    <p className="mt-0.5 text-sm text-slate-500 line-clamp-1">{item.author.trim()}</p>
+                  )}
+                  <div className="mt-auto flex items-center justify-between pt-2">
+                    <span className="text-xs text-slate-500">
+                      {item.chapter_count} section{item.chapter_count === 1 ? '' : 's'}
+                    </span>
+                    <span className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500/15 px-3 py-1 text-xs font-medium text-amber-200">
+                      <Play size={12} /> Continue
+                    </span>
+                  </div>
+                </div>
               </button>
             </li>
           ))}

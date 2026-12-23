@@ -128,7 +128,7 @@ function GameLobby({
   const played = daily?.played_today;
 
   return (
-    <div className="space-y-4" data-testid="bible-games">
+    <div className="space-y-5" data-testid="bible-games">
       {(error || catalogueError) && (
         <p className="glass-panel rounded-2xl p-4 text-sm text-amber-300/90 leading-relaxed" role="alert">
           {error ?? errorText(catalogueError)}
@@ -136,7 +136,7 @@ function GameLobby({
       )}
 
       {dailyInfo && (
-        <section className="relative overflow-hidden rounded-3xl border border-amber-400/35 bg-gradient-to-br from-amber-500/25 via-orange-500/15 to-slate-900 p-5 sm:p-6 shadow-lg">
+        <section className="relative overflow-hidden rounded-3xl border border-amber-400/35 bg-gradient-to-br from-amber-500/25 via-orange-500/15 to-slate-900 p-5 sm:p-6 shadow-lg" data-testid="bible-daily-game">
           <div className="pointer-events-none absolute -right-10 -top-10 h-36 w-36 rounded-full bg-amber-400/15 blur-3xl" aria-hidden />
           <div className="relative flex items-start gap-3.5">
             <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-amber-300/30 bg-amber-400/20 text-amber-200 shadow-inner">
@@ -191,13 +191,13 @@ function GameLobby({
                   data-testid={`bible-leaderboard-${e.username}`}
                   className={`w-full min-h-11 flex items-center gap-3 rounded-xl px-3 py-2 text-left hover:border-amber-400/50 ${e.you ? 'bg-amber-500/10 border border-amber-400/30' : 'bg-white/[0.03] border border-transparent'}`}
                 >
-                <span className="w-6 text-center text-sm font-bold text-slate-400">{i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : i + 1}</span>
-                <span className="flex-1 truncate text-sm text-slate-100 capitalize">{e.you ? `${e.username} (you)` : e.username}</span>
-                <span className="text-sm font-semibold text-white tabular-nums">
-                  {e.correct}/{e.total}
-                </span>
-                <span className="w-14 text-right text-xs text-slate-500 tabular-nums">{seconds(e.duration_ms)}</span>
-                <ChevronRight size={14} className="text-slate-500 shrink-0" />
+                  <span className="w-7 text-center text-sm font-bold text-slate-400 shrink-0">{i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : i + 1}</span>
+                  <span className="flex-1 min-w-0 text-sm text-slate-100 capitalize truncate">{e.you ? `${e.username} (you)` : e.username}</span>
+                  <span className="text-sm font-semibold text-white tabular-nums shrink-0">
+                    {e.correct}/{e.total}
+                  </span>
+                  <span className="w-16 text-right text-xs text-slate-500 tabular-nums shrink-0">{seconds(e.duration_ms)}</span>
+                  <ChevronRight size={14} className="text-slate-500 shrink-0" />
                 </button>
               </li>
             ))}
@@ -210,11 +210,15 @@ function GameLobby({
         <AttemptReview attemptId={reviewing.id} mine={reviewing.mine} page={page} onClose={() => setReviewing(null)} />
       )}
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {others.map((m) => (
-          <ModeCard key={m.mode} info={m} loading={loading === m.mode} disabled={loading !== null} onStart={() => onStart(m.mode)} />
-        ))}
-      </div>
+      {/* Games shelf with art */}
+      <section className="space-y-3" data-testid="bible-games-shelf">
+        <h2 className="text-sm font-bold text-white">Practice games</h2>
+        <div className="flex gap-3 overflow-x-auto pb-2 snap-x sm:grid sm:grid-cols-2 lg:grid-cols-3 sm:snap-none">
+          {others.map((m) => (
+            <ModeCard key={m.mode} info={m} loading={loading === m.mode} disabled={loading !== null} onStart={() => onStart(m.mode)} />
+          ))}
+        </div>
+      </section>
     </div>
   );
 }
@@ -227,21 +231,21 @@ function ModeCard({ info, loading, disabled, onStart }: { info: BibleGameInfo; l
       onClick={onStart}
       disabled={disabled}
       data-testid={`bible-game-start-${info.mode}`}
-      className="group glass-panel flex min-h-14 flex-col justify-between rounded-2xl border border-white/10 p-4 text-left transition-all hover:border-purple-400/40 hover:bg-white/[0.04] disabled:opacity-60"
+      className="group glass-panel flex min-w-[180px] max-w-[240px] flex-col justify-between rounded-2xl border border-white/10 p-4 text-left transition-all hover:border-purple-400/40 hover:bg-white/[0.04] disabled:opacity-60 snap-center sm:flex-1 sm:min-w-0"
     >
-      <span className="flex w-full items-center gap-2.5">
+      <div className="space-y-2">
         <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-purple-400/25 bg-purple-500/15 text-purple-200 transition-transform group-hover:scale-105">
           {loading ? <Loader2 size={18} className="animate-spin" /> : <Icon size={18} />}
         </span>
-        <span className="font-bold text-white">{info.name}</span>
+        <span className="font-bold text-white truncate">{info.name}</span>
         {info.seconds ? (
-          <span className="ml-auto flex items-center gap-1 rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-[11px] font-medium text-slate-300">
+          <span className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-[11px] font-medium text-slate-300">
             <Timer size={12} /> {info.seconds}s
           </span>
         ) : (
-          <span className="ml-auto rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-[11px] text-slate-400">{info.count} questions</span>
+          <span className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-[11px] text-slate-400">{info.count} questions</span>
         )}
-      </span>
+      </div>
       <span className="mt-2.5 block text-xs leading-relaxed text-slate-400">{info.blurb}</span>
     </button>
   );

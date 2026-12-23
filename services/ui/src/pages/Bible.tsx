@@ -21,7 +21,6 @@ import { looksLikeReference } from '../components/bible/references';
 import ChapterReader from '../components/bible/ChapterReader';
 import ParallelReader from '../components/bible/ParallelReader';
 import FocusReader from '../components/bible/FocusReader';
-import AutoScrollControl from '../components/reading/AutoScrollControl';
 import { pageStyle, toneOf } from '../components/bible/readingPage';
 import { anchorAt, measureVerses, scrollTopFor } from '../components/bible/verseAnchor';
 import { useSwipe } from '../lib/useSwipe';
@@ -202,6 +201,7 @@ function BibleReaderPane({
   const surfaceRef = useRef<HTMLElement>(null);
   const lastSavedVerse = useRef<number | null>(null);
   const lastScrollTop = useRef(0);
+  const [scrollProgress, setScrollProgress] = useState(0);
   useEffect(() => {
     if (!isPhone) return undefined;
     const onScroll = (event: Event) => {
@@ -414,6 +414,10 @@ function BibleReaderPane({
         frame = 0;
         const anchor = anchorAt(measureVerses(container), container.scrollTop + READER_TOP_INSET);
         if (!anchor) return;
+        // Update scroll progress for the progress line (verse-based)
+        const totalVerses = passage?.verses.length ?? 1;
+        const progress = Math.max(0, Math.min(1, (anchor.verse - 1) / Math.max(1, totalVerses - 1)));
+        setScrollProgress(progress);
         resumePositionRef.current = { book: shownChapter.book, chapter: anchor.chapter, verse: anchor.verse, fraction: anchor.fraction };
         if (anchor.chapter !== shownChapter.chapter_start) return;
         if (anchor.verse === lastSavedVerse.current) return;
@@ -439,7 +443,7 @@ function BibleReaderPane({
     // `resumePositionRef` is a ref (written as the reader scrolls, never a
     // dependency), so scrolling does not re-subscribe the listener.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shownChapter, parallel]);
+  }, [shownChapter, parallel, passage?.verses.length]);
 
   // Away from the reading: another Jarvis page unmounts this pane, and another
   // app hides the document. Either way the place must be written now, not
@@ -576,7 +580,7 @@ function BibleReaderPane({
     <>
       {/* Solid toolbar: opaque background, hides on scroll down, shows on scroll up or tap */}
       <div
-        className="sticky top-2 z-30 rounded-full bg-slate-950/95 backdrop-blur-sm border border-white/10 px-1.5 py-1 shadow-lg transition-all duration-200"
+        className="sticky top-2 z-30 rounded-full bg-slate-950 border border-white/10 px-1.5 py-1 shadow-lg transition-all duration-200"
         style={
           isPhone && !toolbarVisible && !activeVerse
             ? { transform: 'translateY(-120%)', opacity: 0 }
@@ -605,6 +609,8 @@ function BibleReaderPane({
             setInput(term);
             setSearchTerm(term);
           }}
+          scrollTarget={() => scrollParent(surfaceRef.current)}
+          activeVerse={activeVerse}
         />
       </div>
       {passage?.reference && !searching ? (
@@ -663,6 +669,17 @@ function BibleReaderPane({
                 )}
               </p>
             </header>
+            {/* Progress line: thin bar showing scroll progress through the chapter */}
+            <div
+              className="mb-4 h-0.5 w-full bg-[var(--page-rule)] overflow-hidden"
+              aria-hidden="true"
+              data-testid="bible-progress-line"
+            >
+              <div
+                className="h-full bg-amber-400/70 transition-all duration-300 ease-out"
+                style={{ width: `${scrollProgress * 100}%` }}
+              />
+            </div>
             {compareFailure && !parallel && (
               <div
                 className="mb-3 flex flex-wrap items-center gap-2 text-[12px] text-[var(--page-muted)]"
@@ -799,18 +816,7 @@ function BibleReaderPane({
         />
       )}
 
-      {/* Two linked panes scroll themselves; focus mode has its own control. */}
-      {passage && !searching && !parallel && !focusing ? (
-        <>
-          {/* Room under the last verse, so the floating control never covers it. */}
-          <div aria-hidden className="h-14" />
-          <AutoScrollControl
-            target={() => scrollParent(surfaceRef.current)}
-            paused={Boolean(activeVerse)}
-            testId="bible-auto-scroll"
-          />
-        </>
-      ) : null}
+      {/* Focus mode has its own auto-scroll control; toolbar compact mode handles the main reader. */}
 
       {activeVerse && (
         <VerseActionSheet
@@ -834,6 +840,11 @@ function BibleReaderPane({
           onShared={(target) => {
             void trigger('success');
             void api.recordBibleEvent('share_tap', activeVerse.reference, target === 'system' ? 1 : 0);
+          }}
+          onListen={() => {
+            setListening(true);
+            // The BibleReadAloud component will start from the beginning of the chapter
+            // but we could scroll to the verse first if needed
           }}
         />
       )}
@@ -1074,7 +1085,9 @@ const { user } = useAuth();
               }}
               data-testid={`bible-tab-${id}`}
               className={`flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-2xl px-1 text-[10px] leading-tight min-[380px]:text-[11px] transition-colors sm:text-xs lg:@2xl:min-h-11 lg:@2xl:flex-row lg:@2xl:gap-1.5 lg:@2xl:rounded-full lg:@2xl:px-3.5 lg:@2xl:text-sm ${
-                tab === id ? 'bg-slate-100 font-semibold text-slate-900' : 'text-slate-300 hover:bg-white/10 hover:text-white'
+                tab === id
+                  ? 'bg-amber-500/15 border border-amber-400/30 text-amber-100 font-semibold'
+                  : 'text-slate-300 hover:bg-white/10 hover:text-white'
               }`}
             >
               <Icon size={16} aria-hidden className="shrink-0" />

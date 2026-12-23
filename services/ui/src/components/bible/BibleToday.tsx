@@ -1,8 +1,7 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import {
-  AlertTriangle,
   Bell,
   BellOff,
   BookOpen,
@@ -12,13 +11,10 @@ import {
   ExternalLink,
   Flame,
   Sparkles,
-  Shield,
-  Star,
 } from 'lucide-react';
 import { api } from '../../services/api';
 import { useHaptics } from '../../hooks/useHaptics';
 import type { BibleVerseOfDay } from '../../types/api';
-import BiblePlans from './BiblePlans';
 import VerseContextPanel from './VerseContextPanel';
 import { pageStyle } from './readingPage';
 
@@ -77,72 +73,11 @@ export default function BibleToday({
   const verse = vod && !('error' in vod) ? vod : null;
   const verseError = vod && 'error' in vod ? vod.error : null;
   const entry = data?.devotional?.entry ?? null;
-  const skipped = data?.devotional?.skipped ?? [];
-  const streaks = data?.streaks;
-  const graceDayAvailable = streaks && streaks.read_streak_current > 0 && streaks.read_streak_current < 100 && streaks.grace_day_used !== true;
 
-  // Welcome-back verse: show when returning after a break (streak is 0 but days_read > 0)
-  const showWelcomeBack = streaks && streaks.read_streak_current === 0 && streaks.days_read > 0;
-  const { data: welcomeBackVerse } = useQuery({
-    queryKey: ['bible-welcome-back'],
-    queryFn: () => api.getBibleWelcomeBackVerse(),
-    enabled: showWelcomeBack,
-    staleTime: 24 * 60 * 60 * 1000, // 24 hours
-  });
-
-  // Streak milestone verse: show when hitting a milestone (3, 7, 14, 30, 100)
-  const currentStreak = streaks?.read_streak_current ?? 0;
-  const milestones = [1, 3, 7, 14, 30, 100];
-  const hitMilestone = milestones.includes(currentStreak);
-  const { data: milestoneVerse } = useQuery({
-    queryKey: ['bible-streak-milestone', currentStreak],
-    queryFn: () => api.getBibleStreakMilestoneVerse(currentStreak),
-    enabled: hitMilestone,
-    staleTime: 24 * 60 * 60 * 1000,
-  });
-
-  // Grace day mutation
-  const queryClient = useQueryClient();
-  const useGraceDayMutation = useMutation({
-    mutationFn: () => api.useBibleGraceDay(),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['bible-daily'] });
-      queryClient.invalidateQueries({ queryKey: ['bible-stats'] });
-    },
-  });
-
-  // Daily encouragement verse for the reminder section
-  const { data: dailyEncouragement } = useQuery({
-    queryKey: ['bible-daily-encouragement'],
-    queryFn: () => api.getBibleDailyEncouragement(),
-    staleTime: 24 * 60 * 60 * 1000,
-  });
-
-  // The verse card's press-and-hold menu. `longPressed` is read by the click
-  // that follows a release so opening the menu never also opens the passage.
+  // The verse card's press-and-hold menu.
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [contextVerse, setContextVerse] = useState<BibleVerseOfDay | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
-  const pressTimer = useRef<number | null>(null);
-  const pressReset = useRef<number | null>(null);
-  const pressStart = useRef<{ x: number; y: number } | null>(null);
-  const longPressed = useRef(false);
-
-  const clearPressTimer = () => {
-    if (pressTimer.current !== null) {
-      window.clearTimeout(pressTimer.current);
-      pressTimer.current = null;
-    }
-    pressStart.current = null;
-  };
-
-  useEffect(
-    () => () => {
-      if (pressTimer.current !== null) window.clearTimeout(pressTimer.current);
-      if (pressReset.current !== null) window.clearTimeout(pressReset.current);
-    },
-    [],
-  );
 
   useEffect(() => {
     if (!menu) return;
@@ -165,8 +100,6 @@ export default function BibleToday({
   }, [menu]);
 
   const openMenuAt = (x: number, y: number) => {
-    // First-paint clamp: three actions are about 180px tall, and a phone's
-    // bottom edge must not cut the last one off.
     const width = 216;
     const height = 190;
     setMenu({
@@ -175,181 +108,90 @@ export default function BibleToday({
     });
   };
 
-  const startPress = (event: ReactPointerEvent<HTMLButtonElement>) => {
-    if (event.pointerType === 'mouse' && event.button !== 0) return;
-    clearPressTimer();
-    longPressed.current = false;
-    pressStart.current = { x: event.clientX, y: event.clientY };
-    pressTimer.current = window.setTimeout(() => {
-      pressTimer.current = null;
-      longPressed.current = true;
-      void trigger('medium');
-      openMenuAt(event.clientX, event.clientY);
-    }, 500);
-  };
-
-  const movePress = (event: ReactPointerEvent<HTMLButtonElement>) => {
-    const start = pressStart.current;
-    if (!start) return;
-    if (Math.hypot(event.clientX - start.x, event.clientY - start.y) > 10) clearPressTimer();
-  };
-
-  const endPress = () => {
-    clearPressTimer();
-    if (!longPressed.current) return;
-    // Clear after the click that follows this release has been suppressed. The
-    // timer is a fallback for browsers that do not send that click at all.
-    pressReset.current = window.setTimeout(() => {
-      longPressed.current = false;
-      pressReset.current = null;
-    }, 400);
-  };
-
   return (
     <div className="space-y-4" data-testid="bible-today">
-      <section className="glass-panel rounded-2xl p-4 sm:p-5 border border-amber-400/15">
-        <div className="flex items-center gap-2 mb-3">
-          <BookOpen size={16} className="text-amber-300" />
-          <h2 className="text-sm font-bold text-white">Verse of the Day</h2>
-          {data?.streaks && (
-            <span className="ml-auto inline-flex items-center gap-1.5 text-xs text-slate-400">
-              <Flame
-                size={13}
-                className={data.streaks.read_streak_current ? 'text-orange-400' : 'text-slate-600'}
-              />
-              {data.streaks.read_streak_current} day streak
-            </span>
-          )}
-        </div>
-
-        {isLoading ? (
-          <div className="space-y-2">
-            <div className="skeleton h-3 w-28 rounded" />
-            <div className="skeleton h-4 w-full rounded" />
-            <div className="skeleton h-4 w-3/4 rounded" />
-          </div>
-        ) : failure || verseError ? (
-          <p className="text-sm text-amber-300/90 leading-relaxed">{failure ?? verseError}</p>
-        ) : verse ? (
-          <button
-            type="button"
-            data-testid="bible-votd"
-            aria-haspopup="menu"
-            title="Press and hold for verse options"
-            onPointerDown={startPress}
-            onPointerMove={movePress}
-            onPointerUp={endPress}
-            onPointerCancel={endPress}
-            onPointerLeave={clearPressTimer}
-            onContextMenu={(event) => {
-              event.preventDefault();
-              clearPressTimer();
-              openMenuAt(event.clientX, event.clientY);
-            }}
-            onClick={() => {
-              if (longPressed.current) {
-                longPressed.current = false;
-                if (pressReset.current !== null) {
-                  window.clearTimeout(pressReset.current);
-                  pressReset.current = null;
-                }
-                return;
-              }
-              void trigger('light');
-              onOpenRef(verse.reference);
-            }}
-            className="w-full text-left min-h-11 pointer-coarse:min-h-11 rounded-xl px-4 py-3 border border-[var(--page-rule)] transition-colors select-none"
-            style={pageStyle(page)}
-          >
-            <p className="text-xs font-semibold text-[var(--page-number)]">{verse.reference}</p>
-            <p className="mt-2 font-serif text-lg sm:text-xl leading-relaxed text-[var(--page-ink)]">{verse.text}</p>
-          </button>
-        ) : (
-          <p className="text-sm text-slate-400">No verse available for today.</p>
-        )}
-      </section>
-
-      {/* Welcome-back verse: shown when returning after a break */}
-      {welcomeBackVerse && (
-        <section className="glass-panel rounded-2xl p-4 sm:p-5 border border-green-400/15" data-testid="bible-welcome-back">
-          <div className="flex items-center gap-2 mb-3">
-            <Star size={16} className="text-green-300" />
-            <h2 className="text-sm font-bold text-white">Welcome back</h2>
-          </div>
-          <div className="space-y-2">
-            <p className="text-sm text-green-200/90 leading-relaxed">
-              You&apos;ve read {streaks?.days_read} day{streaks?.days_read !== 1 ? 's' : ''} before. Starting again is the bravest part.
-            </p>
-            <button
-              type="button"
-              data-testid="bible-welcome-back-verse"
-              onClick={() => onOpenRef(welcomeBackVerse.reference)}
-              className="w-full text-left min-h-11 pointer-coarse:min-h-11 rounded-xl px-4 py-3 border border-[var(--page-rule)] transition-colors"
-              style={pageStyle(page)}
-            >
-              <p className="text-xs font-semibold text-[var(--page-number)]">{welcomeBackVerse.reference}</p>
-              <p className="mt-2 font-serif text-base sm:text-lg leading-relaxed text-[var(--page-ink)]">&ldquo;{welcomeBackVerse.text}&rdquo;</p>
-            </button>
-          </div>
-        </section>
-      )}
-
-      {/* Streak milestone celebration */}
-      {milestoneVerse && (
-        <section className="glass-panel rounded-2xl p-4 sm:p-5 border border-amber-400/15" data-testid="bible-streak-milestone">
-          <div className="flex items-center gap-2 mb-3">
-            <Flame size={16} className="text-amber-300" />
-            <h2 className="text-sm font-bold text-white">{currentStreak} day{currentStreak !== 1 ? 's' : ''}!</h2>
-          </div>
-          <div className="space-y-2">
-            <p className="text-sm text-amber-200/90 leading-relaxed">
-              {currentStreak === 1 ? 'Your first day in the Word.' :
-               currentStreak === 3 ? 'Three days, a cord not quickly broken.' :
-               currentStreak === 7 ? 'A full week of faithfulness.' :
-               currentStreak === 14 ? 'Two weeks, steadfast and growing.' :
-               currentStreak === 30 ? 'A month of daily bread.' :
-               'One hundred days, a testimony of grace.'}
-            </p>
-            <button
-              type="button"
-              data-testid="bible-streak-milestone-verse"
-              onClick={() => onOpenRef(milestoneVerse.reference)}
-              className="w-full text-left min-h-11 pointer-coarse:min-h-11 rounded-xl px-4 py-3 border border-[var(--page-rule)] transition-colors"
-              style={pageStyle(page)}
-            >
-              <p className="text-xs font-semibold text-[var(--page-number)]">{milestoneVerse.reference}</p>
-              <p className="mt-2 font-serif text-base sm:text-lg leading-relaxed text-[var(--page-ink)]">&ldquo;{milestoneVerse.text}&rdquo;</p>
-            </button>
-          </div>
-        </section>
-      )}
-
-      {/* Grace day offer: shown when streak > 0 but no reading today and grace day not used */}
-      {graceDayAvailable && (
-        <section className="glass-panel rounded-2xl p-4 sm:p-5 border border-blue-400/15" data-testid="bible-grace-day">
-          <div className="flex items-center gap-2 mb-3">
-            <Shield size={16} className="text-blue-300" />
-            <h2 className="text-sm font-bold text-white">Grace day available</h2>
-          </div>
-          <div className="space-y-2">
-            <p className="text-sm text-blue-200/90 leading-relaxed">
-              You have a {streaks?.read_streak_current}-day streak. Missed today? Use your one grace day to keep it going. It covers one missed day.
-            </p>
-            <button
-              type="button"
-              onClick={() => useGraceDayMutation.mutate()}
-              disabled={useGraceDayMutation.isPending}
-              className="w-full min-h-11 pointer-coarse:min-h-11 rounded-xl px-4 py-2.5 bg-blue-400/10 border border-blue-400/30 text-blue-200 font-medium transition-colors hover:bg-blue-400/20 disabled:opacity-50"
-            >
-              {useGraceDayMutation.isPending ? 'Applying grace day...' : 'Use grace day'}
-            </button>
-            {useGraceDayMutation.isError && (
-              <p className="text-xs text-red-300">{useGraceDayMutation.error instanceof Error ? useGraceDayMutation.error.message : 'Could not apply grace day'}</p>
+      {/* Verse of the Day as hero card with single Read action */}
+      <section className="relative overflow-hidden rounded-3xl p-5 sm:p-8" style={pageStyle(page)} data-testid="bible-votd-hero">
+        {/* Subtle background pattern */}
+        <div className="absolute inset-0 bg-gradient-to-br from-amber-500/10 via-transparent to-purple-500/10" aria-hidden />
+        
+        <div className="relative z-10 space-y-4">
+          {/* Header with streak */}
+          <div className="flex items-center gap-2">
+            <BookOpen size={18} className="text-amber-300" />
+            <h2 className="text-base font-bold text-white sm:text-lg">Verse of the Day</h2>
+            {data?.streaks && data.streaks.read_streak_current > 0 && (
+              <span className="ml-auto inline-flex items-center gap-1.5 text-xs text-slate-300">
+                <Flame size={13} className="text-orange-400" />
+                {data.streaks.read_streak_current} day streak
+              </span>
             )}
           </div>
-        </section>
-      )}
 
+          {isLoading ? (
+            <div className="space-y-3">
+              <div className="skeleton h-4 w-32 rounded" />
+              <div className="skeleton h-6 w-full rounded" />
+              <div className="skeleton h-6 w-3/4 rounded" />
+            </div>
+          ) : failure || verseError ? (
+            <div className="text-center py-4">
+              <p className="text-sm text-amber-300/90 leading-relaxed">{failure ?? verseError}</p>
+            </div>
+          ) : verse ? (
+            <div className="space-y-4">
+              {/* Verse reference */}
+              <p className="text-xs font-semibold uppercase tracking-wider text-amber-300/90">{verse.reference}</p>
+              
+              {/* Verse text - hero size, with context menu for verse actions */}
+              <blockquote
+                className="font-serif text-xl sm:text-2xl md:text-3xl leading-relaxed text-[var(--page-ink)]"
+                onContextMenu={(event) => {
+                  event.preventDefault();
+                  openMenuAt(event.clientX, event.clientY);
+                }}
+              >
+                &ldquo;{verse.text}&rdquo;
+              </blockquote>
+              
+              {/* Single Read action button */}
+              <button
+                type="button"
+                onClick={() => {
+                  void trigger('light');
+                  onOpenRef(verse.reference);
+                }}
+                data-testid="bible-votd-read"
+                className="w-full sm:w-auto mx-auto min-h-12 pointer-coarse:min-h-12 rounded-xl bg-amber-400 px-6 py-3 text-base font-semibold text-slate-900 hover:bg-amber-300 transition-colors flex items-center justify-center gap-2"
+              >
+                <BookOpenText size={16} />
+                <span>Read {verse.reference}</span>
+              </button>
+              
+              {/* Quiet streak encouragement */}
+              {data?.streaks && data.streaks.read_streak_current > 0 && (
+                <p className="text-xs text-slate-400 text-center">
+                  {data.streaks.read_streak_current === 1
+                    ? 'Day one — a strong start.'
+                    : data.streaks.read_streak_current < 7
+                    ? 'Building a rhythm, one day at a time.'
+                    : data.streaks.read_streak_current < 30
+                    ? 'A cord of three strands is not quickly broken.'
+                    : data.streaks.read_streak_current < 100
+                    ? 'Faithful in the daily discipline.'
+                    : 'A hundred days — a testimony of grace.'}
+                </p>
+              )}
+            </div>
+          ) : (
+            <div className="text-center py-4">
+              <p className="text-sm text-slate-400">No verse available for today.</p>
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* Continue reading - quiet secondary action */}
       {data?.position?.reference && (
         <button
           type="button"
@@ -358,7 +200,7 @@ export default function BibleToday({
             onOpenRef(data.position?.reference ?? '');
           }}
           data-testid="bible-continue"
-          className="w-full glass-panel rounded-2xl p-4 border border-white/10 flex items-center gap-3 text-left min-h-11 hover:border-amber-400/40"
+          className="w-full glass-panel rounded-2xl p-4 border border-white/10 flex items-center gap-3 text-left min-h-11 hover:border-amber-400/40 transition-colors"
         >
           <BookOpenText size={18} className="text-amber-300 shrink-0" />
           <span className="min-w-0 flex-1">
@@ -369,10 +211,8 @@ export default function BibleToday({
         </button>
       )}
 
-      <BiblePlans onOpenRef={onOpenRef} />
-
+      {/* Reminder setting - compact */}
       {onReminderTime && (
-        // On a phone: what it is on top, the time and its off switch in a row under it; side by side from a tablet up.
         <section className="glass-panel rounded-2xl border border-white/10 p-4 sm:flex sm:items-center sm:gap-4" data-testid="bible-reminder">
           <div className="flex min-w-0 items-start gap-3 sm:flex-1">
             <span className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${reminderTime ? 'bg-amber-500/15 text-amber-300' : 'bg-white/5 text-slate-500'}`}>
@@ -385,11 +225,6 @@ export default function BibleToday({
                   ? "If you haven't read by then, Jarvis sends one nudge with today's reading."
                   : 'Off. Pick a time to get one nudge on days you have not read yet.'}
               </p>
-              {dailyEncouragement && reminderTime && (
-                <p className="text-xs leading-relaxed text-amber-200/80 mt-2 italic">
-                  &ldquo;{dailyEncouragement.text}&rdquo; - {dailyEncouragement.reference}
-                </p>
-              )}
             </div>
           </div>
           <div className="mt-3 flex items-center gap-2 sm:mt-0 sm:shrink-0">
@@ -415,7 +250,8 @@ export default function BibleToday({
         </section>
       )}
 
-      <section className="glass-panel rounded-2xl p-4 sm:p-5 border border-white/10">
+      {/* Devotional work selector - minimal */}
+      <section className="glass-panel rounded-2xl p-4 border border-white/10">
         <div className="flex items-center gap-2 mb-3">
           <Sparkles size={16} className="text-purple-300" />
           <h2 className="text-sm font-bold text-white">Today's devotional</h2>
@@ -472,24 +308,13 @@ export default function BibleToday({
             )}
           </div>
         ) : (
-          <div className="space-y-2">
-            <p className="text-sm text-slate-400">
-              {data?.devotional.reason ?? 'No devotional is available for today.'}
-            </p>
-            {skipped.length > 0 && (
-              <ul className="space-y-1" data-testid="bible-devotional-skipped">
-                {skipped.map((s) => (
-                  <li key={s.source} className="text-xs text-slate-500 flex items-start gap-1.5">
-                    <AlertTriangle size={12} className="mt-0.5 shrink-0 text-amber-400/70" />
-                    {s.reason}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
+          <p className="text-sm text-slate-400">
+            {data?.devotional.reason ?? 'No devotional is available for today.'}
+          </p>
         )}
       </section>
 
+      {/* Verse action menu (press and hold) */}
       {menu &&
         verse &&
         createPortal(
