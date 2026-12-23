@@ -6699,6 +6699,215 @@ export interface PantryViewResponse {
   goal_progress: PantryGoalProgress[];
 }
 
+export interface PantryBatchIn {
+  label: string;
+  goal_id?: string | null;
+  method: string;
+  batch_date?: string | null;
+  qty_initial: number;
+  qty_remaining?: number | null;
+  unit: string;
+  storage_location?: string | null;
+  use_by_date?: string | null;
+  notes?: string | null;
+}
+
+/* ---------- Photo journal, Plant ID & Plant Doctor (Phase 7) ---------- */
+
+export interface GardenPlantPhoto {
+  id: string;
+  plant_id: string;
+  nextcloud_path: string | null;
+  thumb_path: string | null;
+  taken_at: string;
+  taken_by: string | null;
+  kind: 'progress' | 'id' | 'diagnosis' | string;
+  ai_summary_json: string | null;
+  notes: string | null;
+  created_at: string;
+}
+
+export interface GardenPhotoList {
+  plant_id: string;
+  count: number;
+  photos: GardenPlantPhoto[];
+}
+
+/** What the vision model saw, plus the catalog rows it matched. */
+export interface GardenIdentification {
+  common_name: string;
+  scientific_name: string;
+  category: string | null;
+  confidence: 'high' | 'medium' | 'low' | string;
+  is_seed_packet: boolean;
+  notes: string | null;
+  description: string | null;
+}
+
+export interface GardenIdentifyResult {
+  status: string;
+  identified: GardenIdentification;
+  matches: GardenSpecies[];
+  in_catalog: boolean;
+  can_draft_profile: boolean;
+  uncertain: string[];
+}
+
+export interface GardenDiagnosisCause {
+  cause: string;
+  confidence: string;
+  why: string | null;
+}
+
+export interface GardenDiagnosis {
+  likely_causes: GardenDiagnosisCause[];
+  confidence: string;
+  urgency: 'low' | 'medium' | 'high' | string;
+  recovery_steps: string[];
+  care_adjustments: string[];
+  summary: string;
+  uncertain?: string[];
+  context?: string;
+}
+
+export interface GardenDiagnoseResult {
+  diagnosis: GardenDiagnosis;
+  photo: GardenPlantPhoto;
+  nextcloud_warning: string | null;
+}
+
+export interface GardenPhotoUploadResult {
+  photo: GardenPlantPhoto;
+  nextcloud_warning: string | null;
+}
+
+/* ---------- Home Hub hardware: sensors, valves, grow lights, tags (Phase 8) ---------- */
+
+export interface GardenHubEntity {
+  entity_id: string;
+  friendly_name: string | null;
+  device_class: string | null;
+  unit: string | null;
+  state: string | null;
+}
+
+export interface GardenHubTag {
+  tag_id: string;
+  name: string | null;
+  last_scanned: string | null;
+}
+
+export interface GardenHardwareDiscovery {
+  available: boolean;
+  has_any_hardware: boolean;
+  moisture_sensors: GardenHubEntity[];
+  temperature_sensors: GardenHubEntity[];
+  humidity_sensors: GardenHubEntity[];
+  lux_sensors: GardenHubEntity[];
+  valves: GardenHubEntity[];
+  grow_lights: GardenHubEntity[];
+  tags: GardenHubTag[];
+}
+
+export interface GardenBindingReadings {
+  moisture_pct?: number | null;
+  temperature?: number | null;
+  temperature_unit?: string | null;
+  humidity_pct?: number | null;
+  lux?: number | null;
+  unavailable?: string[];
+  bound?: boolean;
+}
+
+export type GardenValveMode = 'notify_only' | 'confirm' | 'auto';
+
+export interface GardenHomeHubBinding {
+  id: string;
+  target_kind: 'plant' | 'location';
+  target_id: string;
+  target_name: string | null;
+  moisture_entity_id: string | null;
+  temperature_entity_id: string | null;
+  humidity_entity_id: string | null;
+  lux_entity_id: string | null;
+  grow_light_entity_id: string | null;
+  grow_light_on_time: string | null;
+  grow_light_off_time: string | null;
+  grow_light_enabled: boolean;
+  valve_entity_id: string | null;
+  valve_mode: GardenValveMode;
+  moisture_override_enabled: boolean;
+  moisture_threshold_pct: number;
+  max_run_minutes: number;
+  daily_max_runs: number;
+  rain_interlock: boolean;
+  active_run_started_at: string | null;
+  active_run_ends_at: string | null;
+  nfc_tag_id: string | null;
+  readings: GardenBindingReadings;
+  runs_today: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface GardenBindingList {
+  count: number;
+  bindings: GardenHomeHubBinding[];
+}
+
+export interface GardenBindingIn {
+  moisture_entity_id?: string | null;
+  temperature_entity_id?: string | null;
+  humidity_entity_id?: string | null;
+  lux_entity_id?: string | null;
+  grow_light_entity_id?: string | null;
+  grow_light_on_time?: string | null;
+  grow_light_off_time?: string | null;
+  grow_light_enabled?: boolean;
+  valve_entity_id?: string | null;
+  valve_mode?: GardenValveMode;
+  moisture_override_enabled?: boolean;
+  moisture_threshold_pct?: number;
+  max_run_minutes?: number;
+  daily_max_runs?: number;
+  rain_interlock?: boolean;
+  nfc_tag_id?: string | null;
+}
+
+export interface GardenValveRun {
+  binding_id: string;
+  valve_entity_id?: string;
+  minutes: number;
+  opened_at?: string;
+  closes_at?: string;
+  runs_today: number;
+  daily_max_runs: number;
+  watered_count?: number;
+  next_due_at?: string | null;
+  care_log_id?: string;
+}
+
+export interface GardenTagScan {
+  matched: boolean;
+  tag_id: string;
+  target_kind: 'plant' | 'location';
+  target_id: string;
+  target_name: string | null;
+  plant: { id: string; nickname: string | null; species_ref: string | null; category: string; location_id: string | null; status: string } | null;
+  location: { id: string; name: string; kind: string; plant_count: number } | null;
+  readings: GardenBindingReadings;
+  moisture: { applies?: boolean; due?: boolean; hold?: boolean; reason?: string | null; moisture_pct?: number | null };
+  next_due_at: string | null;
+  due_today: boolean;
+  actions: string[];
+}
+
+/* ---------- end Home Hub hardware (Phase 8) ---------- */
+
+/* ---------- end Photo journal, Plant ID & Plant Doctor (Phase 7) ---------- */
+
+/* ---------- end Harvest forecast, preservation & Put-Up Pantry (Phase 6) ---------- */
+
 /* ---------- Preservation Tools (Phase 9) ---------- */
 
 export interface CanningAltitudeAdjustedIn {
@@ -6828,25 +7037,31 @@ export interface OxymelRatioResult {
 
 export interface GlyceriteRatioIn {
   herb: string;
+  herb_form: 'dried' | 'fresh';
   herb_weight_oz: number;
 }
 
 export interface GlyceriteRatioResult {
   herb: string;
+  herb_form: string;
   herb_weight_oz: number;
   glycerin_fl_oz: number;
   water_fl_oz: number;
+  glycerin_pct: number;
 }
 
 export interface InfusedOilRatioIn {
   herb: string;
+  herb_form: 'dried' | 'fresh';
   herb_weight_oz: number;
 }
 
 export interface InfusedOilRatioResult {
   herb: string;
+  herb_form: string;
   herb_weight_oz: number;
   oil_fl_oz: number;
+  note: string;
 }
 
 export interface SalveRatioIn {
@@ -6875,22 +7090,20 @@ export interface MacerationCountdownResult {
 export interface BrineCalculatorIn {
   vegetable: string;
   water_weight_g: number;
-  brine_strength?: 'low' | 'medium' | 'high';
-  include_vegetable_weight?: boolean;
+  brine_strength?: 'sauerkraut' | 'brined_vegetables';
   vegetable_weight_g?: number;
 }
 
 export interface BrineCalculatorResult {
   vegetable: string;
-  vegetable_weight_lbs: number;
-  vegetable_weight_g: number;
+  vegetable_weight_g: number | null;
   water_weight_g: number;
   brine_strength: string;
-  salt_oz: number;
   salt_g: number;
+  salt_oz: number;
   water_cups: number;
-  salt_water_ratio: string;
   method: string;
+  source: string;
 }
 
 export interface DehydrationGuideIn {
@@ -6903,6 +7116,8 @@ export interface DehydrationGuideResult {
   temp_max_f: number;
   time_hours: number;
   condition: string;
+  preheat_step?: string;
+  source: string;
 }
 
 export interface RootCellarGuideIn {
@@ -6911,11 +7126,12 @@ export interface RootCellarGuideIn {
 
 export interface RootCellarGuideResult {
   crop: string;
-  temp_min_f: number;
-  temp_max_f: number;
-  humidity_min_pct: number;
-  humidity_max_pct: number;
-  storage_days: number;
+  temp_min_f: number | null;
+  temp_max_f: number | null;
+  humidity_min_pct: number | null;
+  humidity_max_pct: number | null;
+  storage_days: number | null;
+  source: string;
 }
 
 export interface PreservationSupply {
@@ -6927,7 +7143,7 @@ export interface PreservationSupply {
   label?: string;
 }
 
-/* ---------- end Harvest forecast, preservation & Put-Up Pantry (Phase 6) ---------- */
+/* ---------- end Preservation Tools (Phase 9) ---------- */
 
 
 /** Something a sign-in reset cannot re-key by itself: a person has to enrol it again. */
