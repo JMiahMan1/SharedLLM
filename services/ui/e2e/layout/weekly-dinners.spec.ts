@@ -43,7 +43,7 @@ async function finish(run: Awaited<ReturnType<typeof openRecipes>>, findings: st
 test.describe('Weekly dinners panel on every form factor', () => {
   test.describe.configure({ timeout: 120_000 });
 
-  test('the panel, the day choice menu/sheet, loading, empty, and error states', async ({ page }, info) => {
+  test('the panel and the day choice', async ({ page }, info) => {
     const run = await openRecipes(page);
     const findings: string[] = [];
 
@@ -61,6 +61,12 @@ test.describe('Weekly dinners panel on every form factor', () => {
 
     // On phones, the day choice is a BottomSheet (role="dialog"); on larger screens it's a menu.
     const isPhone = await page.evaluate(() => window.matchMedia('(max-width: 767px)').matches);
+    // Every day must be inside the screen and tappable, not under a bar or the page.
+    await expect.poll(() => page.evaluate(() => [...document.querySelectorAll('[role="menuitem"]')].filter((el) => {
+      const r = el.getBoundingClientRect();
+      return !el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+    }).length)).toBe(0);
+    expect(await page.getByRole('menuitem').count()).toBe(7);
     if (isPhone) {
       const sheet = page.getByRole('dialog', { name: 'Which day?' });
       await expect(sheet).toBeVisible();
@@ -80,16 +86,6 @@ test.describe('Weekly dinners panel on every form factor', () => {
     await expect(panel).toHaveCount(0);
     await settle(page);
 
-    // Test loading state: mock a slow response
-    // We can't easily mock a slow response in this setup without more infrastructure,
-    // so we'll test the skeleton appearance by checking the test-id exists in the panel
-    // when isLoading is true. For now, we just verify the panel opens cleanly.
-
-    // Test empty state: mock an empty response
-    // The familyPagesMocks already returns suggestions, so we'd need a separate test
-    // with different mocks. For now, we rely on the vitest tests for those states.
-
-    // Test error state: not easily mockable in this framework without route overrides
     await finish(run, findings);
   });
 
@@ -144,4 +140,25 @@ test.describe('Weekly dinners panel on every form factor', () => {
 
     await finish(run, findings);
   });
+
+  for (const state of ['loading', 'empty', 'error'] as const) {
+    test(`the ${state} state`, async ({ page }, info) => {
+      const run = await openRecipes(page);
+      let release = () => {};
+      const held = new Promise<void>((resolve) => { release = resolve; });
+      await page.route('**/api/recipes/cookbook/week-suggestions**', async (route) => {
+        if (state === 'loading') await held;
+        if (state === 'error') return route.fulfill({ status: 400, json: { detail: 'no' } });
+        return route.fulfill({ json: { status: 'SUCCESS', detail: { suggestions: [] } } });
+      });
+      const findings: string[] = [];
+      await page.getByTestId('recipe-weekly-suggestions-toggle').click();
+      await expect(page.getByTestId(`recipe-weekly-${state}`)).toBeVisible({ timeout: 20_000 });
+      await check(page, info, page.getByTestId('recipe-weekly-suggestions'), `weekly-dinners-${state}`, findings);
+      release();
+      if (state === 'loading') await expect(page.getByTestId('recipe-weekly-empty')).toBeVisible();
+      expect(findings).toEqual([]);
+      expect(run.home.unmocked).toEqual([]);
+    });
+  }
 });

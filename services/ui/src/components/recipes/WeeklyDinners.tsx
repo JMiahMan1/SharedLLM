@@ -24,6 +24,9 @@ export const TARGET_DEBOUNCE_MS = 500;
 const MENU_ITEM_SELECTOR = '[role="menuitem"]';
 
 /** "Lighter option" reads on the card as "Lighter". */
+/** Room the seven days need below a button, with the phone and tablet bar along the bottom. */
+const MENU_ROOM = 420;
+
 function shortTag(mealType: string): string {
   const text = mealType.toLowerCase();
   if (text.includes('light')) return 'Lighter';
@@ -58,13 +61,11 @@ function DayList({
   onPick,
   onDismiss,
   testIdPrefix,
-  openUpwards,
 }: {
   plan: WeeklyPlan;
   onPick: (day: PlanDay) => void;
   onDismiss: () => void;
   testIdPrefix: string;
-  openUpwards?: boolean;
 }) {
   const listRef = useRef<HTMLDivElement | null>(null);
 
@@ -93,18 +94,12 @@ function DayList({
     return () => document.removeEventListener('keydown', handleKeys);
   }, [onDismiss]);
 
-  const menuStyles: React.CSSProperties = {
-    maxHeight: 'min(60vh, 320px)',
-    ...(openUpwards ? { bottom: '100%', marginBottom: '8px' } : { top: '100%', marginTop: '8px' }),
-  };
-
   return (
     <div
       ref={listRef}
       role="menu"
       aria-label="Choose a day"
       className="p-1"
-      style={menuStyles}
     >
       {PLAN_DAYS.map((day) => {
         const planned = plan[day].title;
@@ -162,21 +157,20 @@ function DayMenuPortal({
 
   return createPortal(
     <div
-      className="fixed z-[60] pointer-events-none"
+      className="fixed z-[60]"
       style={{
-        left: triggerRect?.left ?? 0,
-        top: triggerRect?.bottom ?? 0,
-        width: triggerRect?.width ?? 224,
+        left: Math.max(8, Math.min(triggerRect?.left ?? 8, window.innerWidth - 232)),
+        ...(openUpwards
+          ? { bottom: window.innerHeight - (triggerRect?.top ?? 0) + 8 }
+          : { top: (triggerRect?.bottom ?? 0) + 8 }),
       }}
-      aria-hidden="false"
     >
-      <div className="pointer-events-auto glass-menu w-56 rounded-xl border border-white/10 bg-slate-900/95 shadow-xl backdrop-blur overflow-hidden">
+      <div className="glass-menu max-h-[60vh] w-56 overflow-y-auto rounded-xl border border-white/10 bg-slate-900/95 shadow-xl backdrop-blur">
         <DayList
           plan={plan}
           testIdPrefix={testIdPrefix}
           onPick={onPick}
           onDismiss={onDismiss}
-          openUpwards={openUpwards}
         />
       </div>
     </div>,
@@ -385,12 +379,19 @@ export default function WeeklyDinners({
     );
   }, [save, refresh, undoDays, suggestions]);
 
+  // On a phone the page's own header fills half the screen: bring the dishes up.
+  const panelRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (phone) panelRef.current?.scrollIntoView?.({ block: 'start' });
+  }, [phone]);
+
   const dismissMenu = (dishKey: string) => {
     setOpenMenuFor(null);
     triggerRefs.current[dishKey]?.focus();
   };
 
   const showSkeletons = weekQuery.isLoading;
+  const targetsClosed = !hasTarget && !targetsExpanded && targets.calories === '' && targets.protein === '';
   const updating = weekQuery.isFetching && !weekQuery.isLoading;
 
   const handlePlanButtonClick = (key: string) => {
@@ -413,11 +414,12 @@ export default function WeeklyDinners({
 
   return (
     <section
-      className="glass-panel space-y-4 rounded-3xl p-4"
+      ref={panelRef}
+      className="glass-panel scroll-mt-20 space-y-3 rounded-3xl p-3 sm:space-y-4 sm:p-4"
       aria-label="Weekly dinner suggestions"
       data-testid="recipe-weekly-suggestions"
     >
-      <div className="flex flex-wrap items-start justify-between gap-2">
+      <div className="flex items-center justify-between gap-2">
         <div>
           <p className="mt-0.5 text-xs text-slate-400">
             {hasTarget ? 'Dishes closest to your targets this week' : 'Dishes across the cookbook, light to heartier'}
@@ -438,17 +440,16 @@ export default function WeeklyDinners({
 
       {/* Week strip at top */}
       <div
-        className="flex items-center gap-1 overflow-x-auto pb-1 px-1 -mx-1"
+        className="grid grid-cols-7 gap-1 sm:gap-2"
         role="group"
         aria-label="This week's plan"
         data-testid="recipe-weekly-week-strip"
       >
         {weekStripDays.map(({ day, title, cooked, isEmpty }) => (
-          <button
+          <div
             key={day}
-            type="button"
-            disabled
-            className={`flex min-w-[44px] shrink-0 flex-col items-center gap-1 rounded-xl px-2 py-1.5 text-[10px] transition ${
+            role="img"
+            className={`relative flex min-w-0 flex-col items-center gap-1 rounded-xl px-2 py-1.5 text-[10px] transition ${
               isEmpty
                 ? 'bg-white/5 text-slate-500 border border-white/10'
                 : cooked
@@ -465,12 +466,12 @@ export default function WeeklyDinners({
             {justFilledDay === day && !prefersReducedMotion && (
               <span className="absolute -top-1 -right-1 h-2 w-2 rounded-full bg-emerald-400 animate-pulse" aria-hidden />
             )}
-          </button>
+          </div>
         ))}
       </div>
 
-      {/* Targets row - collapsed when empty */}
-      <div className="space-y-2">
+      {/* Targets and the fill button share one row until the targets are opened */}
+      <div className={targetsClosed ? 'flex gap-2' : 'space-y-2'}>
         {/* Targets row - expanded when has targets or user opened it */}
         {(hasTarget || targetsExpanded) && (
           <div className="flex items-end gap-2">
@@ -540,11 +541,11 @@ export default function WeeklyDinners({
         )}
 
         {/* Collapsed targets row when empty and not expanded */}
-        {!hasTarget && !targetsExpanded && targets.calories === '' && targets.protein === '' && (
+        {targetsClosed && (
           <button
             type="button"
             onClick={() => setTargetsExpanded(true)}
-            className="flex items-center gap-2 w-full min-h-11 px-3 rounded-xl border border-white/10 bg-black/20 text-sm text-slate-400 hover:border-white/20 hover:text-slate-300"
+            className="flex items-center gap-2 min-w-0 flex-1 min-h-11 px-3 rounded-xl border border-white/10 bg-black/20 text-sm text-slate-400 hover:border-white/20 hover:text-slate-300"
             data-testid="recipe-weekly-targets-collapsed"
           >
             <CalendarDays size={14} className="text-slate-500" />
@@ -552,20 +553,20 @@ export default function WeeklyDinners({
             <ChevronDown size={14} className="text-slate-500" />
           </button>
         )}
-      </div>
 
-      {/* Fill button - strong action */}
-      {!showSkeletons && !weekQuery.isError && suggestions.length > 0 && emptyDays.length > 0 && (
-        <button
-          type="button"
-          onClick={() => void fillEmptyDays()}
-          className="glass-button min-h-11 w-full px-3 text-xs bg-purple-500/20 border-purple-400/30 text-purple-200 hover:bg-purple-500/30 hover:border-purple-400/50 font-medium"
-          data-testid="recipe-weekly-fill"
-        >
-          <Sparkles size={13} className="mr-1" />
-          Fill my empty days
-        </button>
-      )}
+        {/* Fill button - strong action */}
+        {!showSkeletons && !weekQuery.isError && suggestions.length > 0 && emptyDays.length > 0 && (
+          <button
+            type="button"
+            onClick={() => void fillEmptyDays()}
+            className={`glass-button min-h-11 ${targetsClosed ? 'flex-[2]' : 'w-full'} px-3 text-xs bg-purple-500/20 border-purple-400/30 text-purple-200 hover:bg-purple-500/30 hover:border-purple-400/50 font-semibold`}
+            data-testid="recipe-weekly-fill"
+          >
+            <Sparkles size={13} className="mr-1" />
+            Fill my empty days
+          </button>
+        )}
+      </div>
 
       {/* Loading / Error / Empty / Content */}
       {showSkeletons ? (
@@ -617,7 +618,7 @@ export default function WeeklyDinners({
             return (
               <article
                 key={`${suggestion.path}-${index}`}
-                className="grid grid-cols-1 gap-2 rounded-2xl border border-white/10 bg-black/20 p-3 min-h-[320px]"
+                className="grid grid-cols-1 gap-2 rounded-2xl border border-white/10 bg-black/20 p-3"
                 role="listitem"
                 data-testid={`recipe-weekly-dish-${index}`}
               >
@@ -625,7 +626,7 @@ export default function WeeklyDinners({
                 <button
                   type="button"
                   onClick={() => onOpenRecipe(suggestion)}
-                  className="relative aspect-[4/3] rounded-xl overflow-hidden border border-white/10 bg-black/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-purple-400"
+                  className="relative aspect-[2/1] rounded-xl text-left sm:aspect-[4/3] overflow-hidden border border-white/10 bg-black/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-purple-400"
                   aria-label={`View recipe: ${suggestion.title}`}
                 >
                   {suggestion.image ? (
@@ -636,17 +637,15 @@ export default function WeeklyDinners({
                       aria-hidden="true"
                     />
                   ) : (
-                    <>
-                      <div className="absolute inset-0 flex items-center justify-center bg-gradient-to-br from-purple-500/30 to-indigo-600/20">
-                        <Image size={32} className="text-white/30" aria-hidden />
-                      </div>
-                      <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-transparent" aria-hidden />
-                    </>
+                    <div className="absolute inset-0 flex items-center justify-center bg-gradient-to-br from-purple-500/30 to-indigo-600/20">
+                      <Image size={32} className="text-white/30" aria-hidden />
+                    </div>
                   )}
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/20 to-transparent" aria-hidden />
                   <div className="absolute inset-x-0 bottom-0 p-3">
                     <span className="line-clamp-2 text-sm font-semibold leading-tight text-white drop-shadow">{suggestion.title}</span>
                   </div>
-                  <Tags suggestion={suggestion} />
+                  <Tags suggestion={suggestion} className="absolute left-3 top-3 backdrop-blur-md" />
                 </button>
 
                 <div className="mt-2 flex items-baseline gap-1">
@@ -696,7 +695,7 @@ export default function WeeklyDinners({
           onPick={(day) => void planOn(suggestions[Number(openMenuFor)], day)}
           onDismiss={() => dismissMenu(openMenuFor)}
           triggerRect={menuTriggerRect}
-          openUpwards={menuTriggerRect ? menuTriggerRect.bottom + 320 > window.innerHeight : false}
+          openUpwards={menuTriggerRect ? menuTriggerRect.bottom + MENU_ROOM > window.innerHeight : false}
           isOpen={true}
         />
       )}
