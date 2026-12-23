@@ -183,7 +183,7 @@ export function MilestonesSection({ token }: { token: string }) {
   }
   if (error) {
     return (
-      <p className="rounded-2xl border border-amber-400/20 bg-amber-500/10 p-4 text-sm text-amber-100" role="alert">
+      <p className="rounded-2xl border border-amber-400/20 bg-amber-500/10 p-4 text-sm text-[var(--site-accent-text)]" role="alert">
         Could not load milestones.
       </p>
     );
@@ -197,7 +197,7 @@ export function MilestonesSection({ token }: { token: string }) {
           <button
             type="button"
             onClick={() => setShowForm(true)}
-            className="flex h-11 min-w-0 items-center gap-1.5 rounded-xl bg-rose-600 px-3 text-sm font-semibold text-white"
+            className="flex h-11 min-w-0 items-center gap-1.5 rounded-xl bg-[var(--site-accent)] px-3 text-sm font-semibold text-[var(--site-on-accent)]"
             data-testid="beloved-milestone-add-btn"
           >
             <Plus size={15} /> Add milestone
@@ -274,7 +274,7 @@ export function MilestonesSection({ token }: { token: string }) {
               disabled={isSubmitting || !name.trim() || !date}
               data-testid="beloved-milestone-submit"
               className={`flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-xl px-3 text-sm font-semibold ${
-                isSubmitting ? 'bg-white/10 text-slate-400' : 'bg-rose-600 text-white'
+                isSubmitting ? 'bg-white/10 text-slate-400' : 'bg-[var(--site-accent)] text-[var(--site-on-accent)]'
               }`}
             >
               {isSubmitting ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />}
@@ -322,7 +322,7 @@ export function MilestonesSection({ token }: { token: string }) {
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span className="break-words font-semibold text-white">{ms.title}</span>
                   {ms.years != null && ms.years > 0 && (
-                    <span className="text-xs text-amber-200/80">({ms.years} {ms.years === 1 ? 'year' : 'years'})</span>
+                    <span className="text-xs text-[var(--site-accent-text)]">({ms.years} {ms.years === 1 ? 'year' : 'years'})</span>
                   )}
                   {typeIcon(ms.type)}
                 </div>

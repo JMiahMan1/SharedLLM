@@ -7,6 +7,7 @@ import {
   resolveThemeScheme,
   THEME_PRESETS,
 } from '../themes/siteTheme';
+import { belovedAppThemeId, BELOVED_PRESETS, chooseBelovedAppTheme, detectBelovedApp, isBelovedApp } from '../themes/belovedApp';
 
 type ThemeMode = 'light' | 'dark' | 'system';
 
@@ -49,6 +50,7 @@ export function useDarkModeSync() {
     let cancelled = false;
     const reconcile = async () => {
       const saved = await storageGet(LS_MODE);
+      if (await detectBelovedApp()) return; // it follows the phone by itself
       if (cancelled || saved !== 'system') return;
       if (systemPrefersDark()) return; // dark is already the default pack
       applySiteTheme(THEME_PRESETS.light);
@@ -64,7 +66,7 @@ export function useDarkModeSync() {
   useEffect(() => {
     const mq = window.matchMedia('(prefers-color-scheme: dark)');
     const handler = () => {
-      if (mode === 'system') applySiteTheme(mq.matches ? THEME_PRESETS.dark : THEME_PRESETS.light);
+      if (mode === 'system' && !isBelovedApp()) applySiteTheme(mq.matches ? THEME_PRESETS.dark : THEME_PRESETS.light);
     };
     mq.addEventListener('change', handler);
     return () => mq.removeEventListener('change', handler);
@@ -73,6 +75,11 @@ export function useDarkModeSync() {
   const setThemeMode = useCallback(async (next: ThemeMode) => {
     setMode(next);
     await storageSet(LS_MODE, next);
+    if (isBelovedApp()) {
+      chooseBelovedAppTheme(next === 'system' ? null : BELOVED_PRESETS[next]);
+      applySiteTheme(belovedAppThemeId());
+      return;
+    }
     const id =
       next === 'system'
         ? systemPrefersDark()
