@@ -130,7 +130,7 @@ beforeEach(() => {
   m.cookbookSave.mockResolvedValue(ok('saved', { path: CHILI.path }));
   m.cookbookSuggestions.mockResolvedValue([]);
   m.cookbookPersonal.mockResolvedValue([]);
-  m.cookbookWeekSuggestions.mockResolvedValue([]);
+  m.cookbookWeekSuggestions.mockResolvedValue({ suggestions: [], all_planned: false });
   m.recipeSources.mockResolvedValue([]);
   m.readNote.mockImplementation(async (title: string) =>
     title === 'Meal plan' ? ({ status: 'SUCCESS', message: PLAN, service: 'note_read' }) : ({ status: 'FAILURE', message: 'not found', service: 'note_read' }),
@@ -346,9 +346,12 @@ describe('adding a recipe', () => {
 
 describe('weekly meal suggestions', () => {
   it('shows weekly suggestions and plans one into a chosen day', async () => {
-    m.cookbookWeekSuggestions.mockResolvedValue([
-      { title: 'Chicken Chili', path: CHILI.path, calories: 350, protein_g: 25, carbs_g: 30, fat_g: 12, meal_type: 'Lighter option' },
-    ]);
+    m.cookbookWeekSuggestions.mockResolvedValue({
+      suggestions: [
+        { title: 'Chicken Chili', path: CHILI.path, calories: 350, protein_g: 25, carbs_g: 30, fat_g: 12, meal_type: 'Lighter option' },
+      ],
+      all_planned: false,
+    });
     renderAt();
     fireEvent.click(await screen.findByTestId('recipe-weekly-suggestions-toggle'));
     const panel = await screen.findByTestId('recipe-weekly-suggestions');

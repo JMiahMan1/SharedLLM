@@ -10397,7 +10397,7 @@ async def cookbook_week_suggestions(request: Request):
     If not provided, no target-based filtering is applied.
     """
     body = await _request_json_object(request)
-    caller = await _cookbook_caller(request)
+    caller = await _cookbook_caller(request, body.get("as_user"))
     calorie_target = body.get("calorie_target")
     protein_target = body.get("protein_target")
 

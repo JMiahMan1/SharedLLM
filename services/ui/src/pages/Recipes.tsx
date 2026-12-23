@@ -65,6 +65,10 @@ export default function Recipes() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [suggestionsOpen, setSuggestionsOpen] = useState(false);
   const [weeklySuggestionsOpen, setWeeklySuggestionsOpen] = useState(false);
+  // Optional per-serving nutrition targets: empty means no target, so nothing
+  // is ranked against one and the panel does not mention targets.
+  const [calorieTarget, setCalorieTarget] = useState('');
+  const [proteinTarget, setProteinTarget] = useState('');
   const [planningFor, setPlanningFor] = useState<number | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   // Single ref for the currently open day menu wrapper (button + menu)
@@ -83,13 +87,20 @@ export default function Recipes() {
   const suggestions = suggestionsQuery.data ?? [];
   const toReview = suggestions.filter((s) => s.can_review).length;
   const weekSuggestionsQuery = useQuery({
-    queryKey: ['recipe-week-suggestions'],
-    queryFn: () => api.cookbookWeekSuggestions(),
+    queryKey: ['recipe-week-suggestions', asUser ?? 'me', calorieTarget, proteinTarget],
+    queryFn: () =>
+      api.cookbookWeekSuggestions({
+        as_user: asUser,
+        calorie_target: calorieTarget.trim() === '' ? undefined : Number(calorieTarget),
+        protein_target: proteinTarget.trim() === '' ? undefined : Number(proteinTarget),
+      }),
     staleTime: 60_000,
     retry: false,
     enabled: weeklySuggestionsOpen,
   });
-  const weekSuggestions = weekSuggestionsQuery.data ?? [];
+  const weekSuggestions = weekSuggestionsQuery.data?.suggestions ?? [];
+  const weekSuggestionsAllPlanned = weekSuggestionsQuery.data?.all_planned === true;
+  const hasNutritionTarget = calorieTarget.trim() !== '' || proteinTarget.trim() !== '';
   const personalQuery = useQuery({ queryKey: ['recipe-personal'], queryFn: () => api.cookbookPersonal(), staleTime: 300_000, retry: false });
   const personal = personalQuery.data ?? [];
   const skylightQuery = useQuery({ queryKey: ['skylight-meals'], queryFn: () => api.getSkylightMeals(), staleTime: 300_000, retry: false });
@@ -479,7 +490,41 @@ export default function Recipes() {
           {weeklySuggestionsOpen && (
             <div className="glass-panel space-y-3 rounded-3xl border border-white/5 p-4" data-testid="recipe-weekly-suggestions">
               <h2 className="text-sm font-semibold text-slate-200">Weekly meal suggestions</h2>
-              <p className="text-xs text-slate-400">Suggestions based on nutrition targets and cookbook recipes</p>
+              <p className="text-xs text-slate-400">
+                {hasNutritionTarget
+                  ? 'Suggestions based on your nutrition targets and cookbook recipes'
+                  : 'Suggestions from your cookbook recipes'}
+              </p>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <label className="flex flex-col gap-1 text-xs text-slate-300">
+                  Calories per serving
+                  <input
+                    type="number"
+                    min={1}
+                    inputMode="numeric"
+                    value={calorieTarget}
+                    onChange={(e) => setCalorieTarget(e.target.value)}
+                    placeholder="Any"
+                    aria-label="Calories per serving"
+                    data-testid="recipe-weekly-calorie-target"
+                    className="min-h-11 w-full rounded-xl border border-white/10 bg-black/30 px-3 text-sm text-slate-100"
+                  />
+                </label>
+                <label className="flex flex-col gap-1 text-xs text-slate-300">
+                  Protein per serving (g)
+                  <input
+                    type="number"
+                    min={1}
+                    inputMode="numeric"
+                    value={proteinTarget}
+                    onChange={(e) => setProteinTarget(e.target.value)}
+                    placeholder="Any"
+                    aria-label="Protein per serving (g)"
+                    data-testid="recipe-weekly-protein-target"
+                    className="min-h-11 w-full rounded-xl border border-white/10 bg-black/30 px-3 text-sm text-slate-100"
+                  />
+                </label>
+              </div>
               {weekSuggestionsQuery.isLoading ? (
                 <div className="flex items-center justify-center py-4">
                   <Loader2 size={20} className="animate-spin text-slate-400" />
@@ -497,7 +542,14 @@ export default function Recipes() {
                   </button>
                 </div>
               ) : weekSuggestions.length === 0 ? (
-                <p className="text-xs text-slate-400 text-center py-4">No recipes with nutrition data found</p>
+                <p
+                  className="text-xs text-slate-400 text-center py-4"
+                  data-testid="recipe-weekly-empty"
+                >
+                  {weekSuggestionsAllPlanned
+                    ? 'Every recipe with nutrition data is already on this week\'s plan'
+                    : 'No recipes with nutrition data found'}
+                </p>
               ) : (
                 <div className="space-y-2">
                   {weekSuggestions.map((s: WeekSuggestion, index) => (
@@ -539,6 +591,9 @@ export default function Recipes() {
                                 onClick={() => {
                                   setDay(day, s.title);
                                   setPlanningFor(null);
+                                  // Planning changes which dishes are already on the
+                                  // week, so the suggestions list is now out of date.
+                                  void queryClient.invalidateQueries({ queryKey: ['recipe-week-suggestions'] });
                                   toast.success(`${s.title} is ${day}'s dinner`);
                                 }}
                                 className="flex min-h-[44px] w-full items-center justify-between rounded-lg px-3 text-left text-xs text-slate-200 hover:bg-white/10"
