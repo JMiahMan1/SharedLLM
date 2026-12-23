@@ -827,9 +827,10 @@ test.describe('Garden UI on every form factor', () => {
     // 6a. Canning tool - do a real calculation
     await main.getByRole('button', { name: 'Can' }).click();
     await expect(main.getByText('Canning')).toBeVisible({ timeout: 15000 });
-    // Select tomato_crushed (already default) and click Show processing time
-    await main.getByRole('button', { name: 'Show processing time' }).click();
+    // Pick a food; the answer updates automatically (no Calculate button).
+    await main.getByRole('option', { name: /Tomato, crushed/ }).click();
     await expect(main.getByText('Processing time').first()).toBeVisible({ timeout: 15000 });
+    await expect(main.getByText('40 minutes').first()).toBeVisible({ timeout: 15000 });
     await auditScreen(page, info, run, main, 'garden-preservation-canning');
 
     // Go back to preservation tools
