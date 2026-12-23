@@ -79,6 +79,8 @@ final class DropInCall {
     private static final long FOREGROUND_POLL_MS = 250;
     /** The room the app said it is in (DropInPlugin.joined); null when none. */
     static volatile String joinedRoom;
+    /** The room this device is answering as a Drop In (safety net target). */
+    static volatile String answeringRoom;
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static Runnable pendingSafetyRing;
 
@@ -86,6 +88,13 @@ final class DropInCall {
         Runnable pending = pendingSafetyRing;
         pendingSafetyRing = null;
         if (pending != null) MAIN.removeCallbacks(pending);
+    }
+
+    /** Runs the pending safety-ring task now (rings the call) if one exists. */
+    private static void runSafetyRingNow() {
+        Runnable task = pendingSafetyRing;
+        cancelSafetyRing();
+        if (task != null) task.run();
     }
 
     /**
@@ -132,6 +141,7 @@ final class DropInCall {
             end(context);
         }
         joinedRoom = null;
+        answeringRoom = room;
         String name = notice.title == null ? "Family call" : notice.title;
         String how = "sharedllm";
         join(context, room, name);
@@ -162,9 +172,14 @@ final class DropInCall {
     }
 
     /** The app is in the Drop In (DropInPlugin.joined). */
-    static void markJoined(String room) {
-        joinedRoom = room;
+    static void markJoined(Context context, String room, String name) {
+        if (room == null) return;
+        joinedRoom = room; // every call counts as "in a call", also an ordinary one
+        if (!room.equals(answeringRoom)) return;
         cancelSafetyRing();
+        if (name != null && !name.isEmpty()) {
+            DropInService.postOngoingNotification(context.getApplicationContext(), room, name);
+        }
     }
 
     private static boolean isLocked(Context context) {
@@ -200,15 +215,19 @@ final class DropInCall {
     }
 
     private static void joinNow(Context context, String room, String name) {
+        if (!room.equals(answeringRoom)) return; // declined or ended during the alert
         if (PushNotifier.appVisible) {
             answerNow(context, room, name);
             return;
         }
-        // Android refuses a microphone foreground service started while the app is in the
-        // background (Android 17 reports the refusal as microphone_refused), and a call answered
-        // without the service loses its microphone as soon as the screen goes off: the caller then
-        // hears nothing until the person calls back from the foreground. Bring the call page up
-        // first, the way an incoming call does, and answer once the Activity is really in front.
+        // Android refuses a microphone/phone-call foreground service started while the
+        // app is in the background (Android 14+/target 36 reports the refusal as
+        // microphone_refused / SecurityException), and a call answered without the
+        // service loses its microphone as soon as the screen goes off. Post a
+        // full-screen incoming-call intent notification to bring the Activity up
+        // (works on a locked screen), then answer only once the Activity is really
+        // in front so mic/camera capture starts in the foreground.
+        DropInService.postIncomingNotification(context.getApplicationContext(), room, name);
         openCallPage(context.getApplicationContext(), room);
         awaitForegroundThenAnswer(context.getApplicationContext(), room, name, 0);
     }
@@ -222,14 +241,31 @@ final class DropInCall {
     }
 
     /**
-     * Wait for the call page to reach the foreground, then answer. If the page never comes up
-     * (Android blocks opening over another app without "Display over other apps") the answer goes
-     * ahead once the wait runs out, as before: the call then works while the screen stays on, and
-     * the safety net rings it if the join never confirms.
+     * Wait for the call page to reach the foreground, then answer. Starting a
+     * microphone/phone-call foreground service from the background is refused on
+     * Android 14+/target 36 (the SecurityException reported as microphone_refused),
+     * so we only start capture once the Activity is actually in front. If the page
+     * never comes up (e.g. "Display over other apps" not granted on an unlocked
+     * device), we do NOT start the FGS in the background: run the safety net now so
+     * the call rings as an ordinary call and the incoming notification is cleared.
      */
     private static void awaitForegroundThenAnswer(Context context, String room, String name, long waitedMs) {
-        if (PushNotifier.appVisible || waitedMs >= FOREGROUND_WAIT_MS) {
+        DropInForegroundRules.Action action = DropInForegroundRules.decide(
+                room.equals(answeringRoom), PushNotifier.appVisible, waitedMs, FOREGROUND_WAIT_MS);
+        if (action == DropInForegroundRules.Action.STOP) return;
+        if (action == DropInForegroundRules.Action.ANSWER_NOW) {
             answerNow(context, room, name);
+            return;
+        }
+        if (action == DropInForegroundRules.Action.RING_NOW) {
+            // Foreground never arrived; starting a mic/phone-call FGS here would be
+            // refused by Android. Run the safety net now so the call rings as an
+            // ordinary call (and its notification is cleared) instead of stranding it.
+            Log.w(TAG, "call page did not reach foreground for " + room + "; ringing now");
+            DropInReport.send(context, room, "foreground_not_reached",
+                    "call page did not reach foreground within " + FOREGROUND_WAIT_MS
+                            + " ms; ringing the call instead");
+            runSafetyRingNow();
             return;
         }
         new Handler(Looper.getMainLooper()).postDelayed(
@@ -328,8 +364,12 @@ final class DropInCall {
     /** The call is over (hung up here, in the app, or from the notification). */
     static void end(Context context) {
         joinedRoom = null;
+        answeringRoom = null;
         cancelSafetyRing();
         DropInService.stop(context);
+        // Also clears the incoming-call full-screen notification if it was posted
+        // without the FGS being started (foreground never arrived).
+        DropInService.cancelIncomingNotification(context);
     }
 
     /** Hang up from the notification: leave the room, then end the call. */

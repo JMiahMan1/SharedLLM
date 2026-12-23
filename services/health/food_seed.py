@@ -98,6 +98,19 @@ class FoodSeed:
             for row in rows
         ]
 
+    def category(self, key: str) -> str | None:
+        """The USDA food category for one seed key, or None when it is unknown.
+
+        The key is the ``code`` a search hit carries (``foundation:1111``). The
+        health service resolves a logged food's category from this record, so a
+        caller can never claim a food is a vegetable by posting a category.
+        """
+        conn = self._connect()
+        if conn is None or not key:
+            return None
+        row = conn.execute("SELECT category FROM foods WHERE key = ?", (key,)).fetchone()
+        return (row["category"] or None) if row is not None else None
+
     @staticmethod
     def _portions(conn: sqlite3.Connection, keys: list[str]) -> dict[str, list[dict]]:
         if not keys:

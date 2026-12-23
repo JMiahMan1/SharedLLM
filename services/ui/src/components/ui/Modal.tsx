@@ -1,4 +1,5 @@
 import { FC, ReactNode, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { focusableIn, trapTab } from '../../lib/focusTrap';
@@ -37,10 +38,16 @@ const SIZE_MAP: Record<string, string> = {
  * Also adds Escape-to-close and a body scroll lock, which the old version
  * lacked: Escape is an expected affordance on desktop, and without a scroll lock
  * the page behind scrolls under an open dialog.
+ *
+ * Renders via createPortal to document.body so the dialog always sits above all
+ * page content regardless of ancestor stacking contexts (e.g. a backdrop-filter
+ * card). Keeps focus management, Tab trap, Escape-to-close, scroll lock, exit
+ * animation, and z-order when a dialog opens another dialog.
  */
 const Modal: FC<ModalProps> = ({ isOpen, onClose, title, children, size, fullScreen = false }) => {
   const maxWClass = SIZE_MAP[size || ''] || 'max-w-2xl';
   const panelRef = useRef<HTMLDivElement | null>(null);
+  const overlayRef = useRef<HTMLDivElement | null>(null);
 
   // Callers pass an inline arrow, so `onClose` is a new function every render.
   // Depending on it re-ran this effect on each keystroke, and the cleanup then
@@ -76,51 +83,52 @@ const Modal: FC<ModalProps> = ({ isOpen, onClose, title, children, size, fullScr
     };
   }, [isOpen]);
 
-  return (
+  const modalContent = isOpen ? (
     <AnimatePresence>
-      {isOpen && (
-        // `items-end` + `p-0` on phones, centred with padding from `sm` up.
-        <div className={`fixed inset-0 z-50 flex ${fullScreen ? '' : 'items-end sm:items-center sm:justify-center sm:p-4'}`}>
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onClick={onClose}
-            className="absolute inset-0 bg-black/70 backdrop-blur-md"
-          />
-          <motion.div
-            ref={panelRef}
-            tabIndex={-1}
-            role="dialog"
-            aria-modal="true"
-            aria-label={title}
-            initial={{ opacity: 0, y: 24, scale: 1 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 24 }}
-            className={
-              fullScreen
-                ? 'glass-panel relative z-10 flex h-[100dvh] max-h-[100dvh] w-full flex-col overflow-hidden rounded-none shadow-2xl shadow-black/50 safe-area-top safe-area-bottom'
-                : `glass-panel w-full ${maxWClass} max-h-[90dvh] overflow-hidden flex flex-col relative z-10 shadow-2xl shadow-black/50 rounded-t-2xl sm:rounded-2xl safe-area-bottom`
-            }
-          >
-            <div className={`border-b border-white/5 flex items-center justify-between bg-white/5 ${fullScreen ? 'px-3 py-2' : 'p-4 sm:p-6'}`}>
-              <h3 className="text-lg sm:text-xl font-bold text-white tracking-tight">{title}</h3>
-              <button
-                onClick={onClose}
-                aria-label="Close dialog"
-                className="flex items-center justify-center h-9 w-9 shrink-0 text-slate-400 hover:text-white hover:bg-white/5 rounded-xl transition-all pointer-coarse:h-11 pointer-coarse:w-11"
-              >
-                <X size={22} />
-              </button>
-            </div>
-            <div className={fullScreen ? 'flex min-h-0 flex-1 flex-col overflow-hidden p-0 sm:p-2' : 'p-4 sm:p-6 overflow-y-auto flex-1'}>
-              {children}
-            </div>
-          </motion.div>
-        </div>
-      )}
+      {/* `items-end` + `p-0` on phones, centred with padding from `sm` up. */}
+      <div className={`fixed inset-0 z-50 flex ${fullScreen ? '' : 'items-end sm:items-center sm:justify-center sm:p-4'}`}>
+        <motion.div
+          ref={overlayRef}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          onClick={onClose}
+          className="absolute inset-0 bg-black/70 backdrop-blur-md"
+        />
+        <motion.div
+          ref={panelRef}
+          tabIndex={-1}
+          role="dialog"
+          aria-modal="true"
+          aria-label={title}
+          initial={{ opacity: 0, y: 24, scale: 1 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          exit={{ opacity: 0, y: 24 }}
+          className={
+            fullScreen
+              ? 'dialog-panel relative z-10 flex h-[100dvh] max-h-[100dvh] w-full flex-col overflow-hidden rounded-none shadow-2xl shadow-black/50 safe-area-top safe-area-bottom'
+              : `dialog-panel w-full ${maxWClass} max-h-[90dvh] overflow-hidden flex flex-col relative z-10 shadow-2xl shadow-black/50 rounded-t-2xl sm:rounded-2xl safe-area-bottom`
+          }
+        >
+          <div className={`border-b border-white/5 flex items-center justify-between bg-white/5 ${fullScreen ? 'px-3 py-2' : 'p-4 sm:p-6'}`}>
+            <h3 className="text-lg sm:text-xl font-bold text-white tracking-tight">{title}</h3>
+            <button
+              onClick={onClose}
+              aria-label="Close dialog"
+              className="flex items-center justify-center h-9 w-9 shrink-0 text-slate-400 hover:text-white hover:bg-white/5 rounded-xl transition-all pointer-coarse:h-11 pointer-coarse:w-11"
+            >
+              <X size={22} />
+            </button>
+          </div>
+          <div className={fullScreen ? 'flex min-h-0 flex-1 flex-col overflow-hidden p-0 sm:p-2' : 'p-4 sm:p-6 overflow-y-auto flex-1'}>
+            {children}
+          </div>
+        </motion.div>
+      </div>
     </AnimatePresence>
-  );
+  ) : null;
+
+  return modalContent ? createPortal(modalContent, document.body) : null;
 };
 
 export default Modal;
