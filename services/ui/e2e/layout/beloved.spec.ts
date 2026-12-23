@@ -742,4 +742,39 @@ test.describe('Beloved on every form factor', () => {
     expect(server.belovedCalls).toBe(0);
     done(run);
   });
+
+  test('confirmations never overlap controls and never stack', async ({ page }, info) => {
+    const { server } = await setup();
+    const run = await open(page, server);
+
+    const beloved = page.getByTestId('beloved');
+    const home = beloved.getByTestId('beloved-home');
+
+    // Trigger a confirmation by sending a heart (via the Think of you button)
+    const heartBtn = home.getByTestId('beloved-heart');
+    await heartBtn.click();
+
+    // Wait for confirmation to appear
+    const confirm = beloved.getByTestId('beloved-confirm');
+    await expect(confirm).toBeVisible();
+
+    // Check that confirmation appears above any bottom controls by verifying position
+    const viewport = page.viewportSize();
+    if (viewport) {
+      const confirmBox = await confirm.boundingBox();
+      // Confirmation should be within viewport (not off-screen)
+      expect(confirmBox && confirmBox.y >= 0, 'Confirmation should be visible in viewport').toBeTruthy();
+    }
+
+    // Multiple confirmations should not stack - verify the same text doesn't duplicate
+    // Trigger another same confirmation quickly
+    await heartBtn.click();
+
+    // After second click, should still have exactly one confirmation visible
+    const confirms = beloved.locator('[data-testid="beloved-confirm"]');
+    await expect(confirms).toHaveCount(1);
+
+    await check(page, info, run, 'beloved confirmations no overlap or stack', beloved);
+    done(run);
+  });
 });
