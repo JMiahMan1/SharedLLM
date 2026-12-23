@@ -4,8 +4,9 @@ import { Check, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { api } from '../services/api';
 import type { UserProfile, FamilyRecord } from '../types/api';
-import { errorText } from '../lib/errorText';
 import { READING_LEVEL_OPTIONS } from './ReadingLevelConstants';
+import UserAvatar from './UserAvatar';
+import { errorText } from '../lib/errorText';
 import Modal from '../components/ui/Modal';
 
 /**
@@ -27,8 +28,9 @@ export default function ReadingLevelPicker({
   const [busy, setBusy] = useState(false);
   // When targetUser is given (parent viewing the child), use ONLY the target's data.
   const current = targetUser ? targetUser.reading_level ?? null : user.reading_level ?? null;
-  const displayName = (targetUser ?? user).display_name ?? (targetUser ?? user).username;
-  const targetUsername = (targetUser ?? user).username;
+  const source = targetUser ?? user;
+  const displayName = source.display_name ?? (source as UserProfile).full_name ?? source.username;
+  const targetUsername = source.username;
   const isMinor = targetUser?.is_minor ?? user.is_minor;
   const canChange = !isMinor || isParentView;
 
@@ -73,26 +75,32 @@ export default function ReadingLevelPicker({
   return (
     <Modal isOpen={true} onClose={onClose} title="Reading Level" size="lg">
       <div className="space-y-5">
-        <p className="text-xs text-slate-400">
-          {isMinor && !isParentView
-            ? 'Your parents choose your reading level.'
-            : isParentView
-            ? `Choose ${displayName}'s reading level.`
-            : 'Set vocabulary and sentence complexity for Jarvis replies.'}
-        </p>
+        <div className="flex items-center gap-4">
+          <UserAvatar username={targetUsername} avatar={source.avatar} name={displayName} size={72} />
+          <div className="min-w-0 flex-1">
+            <h2 className="text-lg font-bold text-white">Reading Level</h2>
+            <p className="text-xs text-slate-400">
+              {isMinor && !isParentView
+                ? 'Your parents choose your reading level.'
+                : isParentView
+                ? `Choose ${displayName}'s reading level.`
+                : 'Set vocabulary and sentence complexity for Jarvis replies.'}
+            </p>
+          </div>
+        </div>
 
-        <div className="flex flex-wrap gap-2">
+        <div className="mt-4 flex flex-wrap gap-2">
           <button
             type="button"
             disabled={busy || !canChange || !current}
-            onClick={() => { setBusy(true); clear.mutate(); }}
+            onClick={() => clear.mutate()}
             className="min-h-11 rounded-xl border border-white/10 px-4 text-sm text-slate-300 flex items-center gap-2 disabled:opacity-60"
           >
             <X size={14} /> No instruction (use default)
           </button>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3" data-testid="reading-level-options">
+        <div className="mt-5 grid grid-cols-1 sm:grid-cols-3 gap-3" data-testid="reading-level-options">
           {READING_LEVEL_OPTIONS.map((option) => {
             const selected = current === option.id;
             return (
@@ -104,7 +112,7 @@ export default function ReadingLevelPicker({
                 aria-pressed={selected}
                 aria-label={`${option.label}: ${option.description}`}
                 data-testid={`reading-level-${option.id}`}
-                className={`relative flex flex-col items-center gap-1.5 rounded-2xl p-4 text-center transition min-h-[120px] min-w-[80px] ${
+                className={`relative flex flex-col items-center gap-1.5 rounded-2xl p-4 text-center transition ${
                   selected ? 'bg-purple-500/20 ring-2 ring-purple-400' : 'hover:bg-white/5 disabled:opacity-50'
                 }`}
               >
