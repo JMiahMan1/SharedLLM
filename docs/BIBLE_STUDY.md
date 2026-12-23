@@ -114,6 +114,48 @@ differs from the plan below:
   authenticated username only and preserves the bible service's status codes,
   including its 404 for an undefined milestone.
 
+### The reading screens, December 2026 pass
+
+A design pass over the six Bible sections, checked at phone, tablet and
+desktop sizes with the system font enlarged and with reduced motion on:
+
+- **Read.** The passage bar over the text is solid, so the first line never
+  shows through it. It slides away when you scroll down and comes back on
+  scrolling up or a tap. The auto-scroll control lives in the bar (a compact
+  icon on phones), not as a pill lying on the text. The chapter opens with
+  the book and chapter named plainly and the translation as quiet text under
+  it. The chosen reading theme fills the reading area instead of a grey box
+  on a dark page, the line length is kept comfortable, and a thin progress
+  line tracks the chapter. Tapping a verse brings up one small bar of
+  actions near it — highlight colours, note, share, memorise, listen — and
+  the chapters turn by swipe as well as by button.
+- **Today.** The verse of the day is the hero: its text large, one Read
+  action, and at most one streak message at a time. The old stacked
+  "welcome back", milestone and grace-day cards could contradict each other
+  ("3 day streak" beside "Starting again..."); now only the true one shows —
+  welcome back when the streak is truly paused, the milestone card on a
+  milestone day, the grace-day offer when a streak is at risk and not a
+  milestone day. Press-and-hold (or right-click) on the verse still opens
+  its options menu, and a normal tap still opens the passage.
+- **Play.** The games sit on a shelf with art instead of one lonely card,
+  and the family leaderboard gives names room so they are not cut off.
+- **Memorize.** With nothing due, the tab offers something to do now
+  (practise early, or add a verse) instead of a disabled button, and the
+  memory-sets list has a real empty state that says what to do next.
+- **Studies.** Study books get covers, progress and a Continue action. A
+  link that names a book (with or without a section and a paragraph
+  anchor) opens the book itself, not just the list.
+- **Progress.** Leads with a calendar of days read and one encouraging
+  line; empty sections stay hidden or say plainly what to do next, and the
+  numbers stay small.
+- **All sections.** The selected section uses the app's own selected
+  style, the same everywhere.
+
+A layout spec (`every-page-bible` in the screen tests) walks all six
+sections, an open study book, and the verse and passage panels at every
+form factor, checking nothing overflows, nothing is cut off and tap
+targets are large enough.
+
 ## Principles
 
 1. **Reading is the product.** Everything else is a satellite. No surface
