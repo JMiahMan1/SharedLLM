@@ -1272,3 +1272,72 @@ class PlantJournalEntryOut(SQLModel):
     logged_by: str | None = None
     created_at: str
     updated_at: str
+
+
+# ========================= Herbal Batches =========================
+
+
+class HerbalBatch(SQLModel, table=True):
+    """One stored herbal preparation batch."""
+
+    __tablename__ = "herbal_batches"
+
+    id: str = Field(primary_key=True, default_factory=lambda: str(uuid4()))
+    herb_key: str = Field(default="", max_length=120)
+    label: str = Field(max_length=120)
+    method: str = Field(max_length=32)  # tea | tincture | syrup | infused_oil | salve | oxymel | glycerite
+    batch_date: str = Field(default="", max_length=10)  # ISO YYYY-MM-DD
+    qty_initial: float = Field(default=0.0, ge=0)
+    qty_remaining: float = Field(default=0.0, ge=0)
+    unit: str = Field(max_length=32)  # cups | ml | oz | jars | tins | bottles
+    storage_location: str | None = Field(default=None, max_length=120)
+    use_by_date: str | None = Field(default=None, max_length=10)
+    notes: str | None = Field(default=None, max_length=1000)
+    created_at: str = Field(default_factory=utcnow)
+    updated_at: str = Field(default_factory=utcnow)
+
+
+class HerbalBatchIn(SQLModel):
+    herb_key: str | None = Field(default=None, max_length=120)
+    label: str = Field(max_length=120)
+    method: str = Field(max_length=32)
+    batch_date: str | None = Field(default=None, max_length=10)
+    qty_initial: float = Field(default=0.0, ge=0)
+    qty_remaining: float | None = Field(default=None, ge=0)
+    unit: str = Field(max_length=32)
+    storage_location: str | None = Field(default=None, max_length=120)
+    use_by_date: str | None = Field(default=None, max_length=10)
+    notes: str | None = Field(default=None, max_length=1000)
+
+
+class HerbalBatchOut(SQLModel):
+    id: str
+    herb_key: str
+    label: str
+    method: str
+    batch_date: str
+    qty_initial: float
+    qty_remaining: float
+    unit: str
+    storage_location: str | None
+    use_by_date: str | None
+    notes: str | None
+    created_at: str
+    updated_at: str
+
+
+class HerbalBatchPatch(SQLModel):
+    herb_key: str | None = Field(default=None, max_length=120)
+    label: str | None = Field(default=None, max_length=120)
+    method: str | None = Field(default=None, max_length=32)
+    batch_date: str | None = Field(default=None, max_length=10)
+    qty_initial: float | None = Field(default=None, ge=0)
+    qty_remaining: float | None = Field(default=None, ge=0)
+    unit: str | None = Field(default=None, max_length=32)
+    storage_location: str | None = Field(default=None, max_length=120)
+    use_by_date: str | None = Field(default=None, max_length=10)
+    notes: str | None = Field(default=None, max_length=1000)
+
+
+class HerbalBatchUseIn(SQLModel):
+    qty_used: float = Field(default=1.0, ge=0)

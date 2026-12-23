@@ -152,3 +152,18 @@ def test_forget_user_drops_the_row(session):
 def test_the_account_cleanup_registry_includes_the_setting():
     assert "useralarmsetting" in {entry.table for entry in user_cleanup.USER_TABLES}
     assert user_cleanup.registry_gaps() == []
+
+
+@pytest.mark.parametrize("setting", ["alarm-settings", "nearby-settings", "wake-voice"])
+def test_me_is_the_caller(as_user, setting):
+    """The app asks for ``/api/users/me/...``; alarm settings answered 404, so no one could snooze on a display."""
+    resp = as_user("casey").get(f"/api/users/me/{setting}")
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["username"] == "casey"
+
+
+def test_me_saves_the_callers_own_and_a_child_still_cannot(as_user, session):
+    body = {"default_snooze_minutes": 12, "music": {}}
+    assert as_user("casey").put("/api/users/me/alarm-settings", json=body).json()["settings"]["default_snooze_minutes"] == 12
+    assert session.get(UserAlarmSetting, "casey").updated_by == "casey"
+    assert as_user("robin").put("/api/users/me/alarm-settings", json=body).status_code == 403

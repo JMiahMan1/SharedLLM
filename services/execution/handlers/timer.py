@@ -793,7 +793,15 @@ async def snooze_minutes_for(user: str, timer_data: dict) -> int:
 
 
 async def _resolve_timer_audience(timer_data: dict, caller: str) -> list[str]:
-    """Resolve the audience for a timer notification/sync."""
+    """The people a timer notification/sync goes to.
+
+    A service keeps its own bus timers under a bucket such as ``__health__``
+    (services/health/coaching.py). That is nobody's phone: it gets no notice.
+    """
+    return [m for m in await _timer_members(timer_data, caller) if not m.startswith("__")]
+
+
+async def _timer_members(timer_data: dict, caller: str) -> list[str]:
     from services.common import notify
 
     scope = timer_data.get("scope")
@@ -1086,7 +1094,8 @@ async def _send_timer_ring_ended(timer_data: dict, occurrence: str) -> None:
         recipients = await _resolve_timer_audience(timer_data, owner or "")
         for member in recipients:
             await notify.send(notify.notice(
-                member, "timers", "", "",
+                # The title is never shown (signal), but telemetry refuses a notice without one.
+                member, "timers", "Timer ended", "",
                 link=timer_link("/family?tab=announce"),
                 kind=TIMER_RING_ENDED_KIND, priority=1,
                 tag=f"timer-ring-ended:{timer_id}:{occurrence}",

@@ -467,6 +467,98 @@ year-over-year learning**:
        Tools -> Shopping List** export (jars, new lids, jar lifter, citric acid, amber dropper
        bottles, cheesecloth, beeswax, carrier oils, pickling salt, mylar/oxygen absorbers).
 
+## 4.9. Herb Tracker & Traditional Herbal Remedy Guide API
+
+The Herbal Tracker adds a **Herbal** tab to `/garden` with full CRUD for stored herbal preparations
+and a traditional remedy suggestion engine matched to what the household is growing or has stored.
+
+### Data Model: `herbal_batches` Table
+
+| Column | Type | Description |
+| --- | --- | --- |
+| `id` | UUID (PK) | Unique batch identifier |
+| `herb_key` | string | Key matching `herbal_remedies.json` catalog (e.g., `chamomile`) |
+| `label` | string | Human-readable batch name (e.g., *Chamomile tea batch #1*) |
+| `method` | string | Preparation method: `tea`, `tincture`, `syrup`, `infused_oil`, `salve`, `oxymel`, `glycerite` |
+| `batch_date` | date (ISO) | Date the batch was made |
+| `qty_initial` | float | Initial quantity made |
+| `qty_remaining` | float | Current quantity remaining (decremented on use) |
+| `unit` | string | Unit of measure: `cups`, `ml`, `oz`, `jars`, `tins`, `bottles`, etc. |
+| `storage_location` | string | Where the batch is stored (e.g., *Pantry shelf A*) |
+| `use_by_date` | date (ISO) | Optional shelf-life expiry |
+| `notes` | string | Free-form notes |
+| `created_at` | datetime (ISO) | Server timestamp |
+| `updated_at` | datetime (ISO) | Server timestamp |
+
+### Garden Service Endpoints (`services/garden` port 8012)
+
+#### Herbal Batches CRUD
+
+| Method | Path | Auth | Description |
+| --- | --- | --- | --- |
+| `GET` | `/herbal-batches` | User | List batches; `?herb_key=` filter; `?include_empty=true` shows depleted |
+| `POST` | `/herbal-batches` | Adult/Admin | Create a new batch |
+| `PATCH` | `/herbal-batches/{batch_id}` | Adult/Admin | Edit batch fields |
+| `POST` | `/herbal-batches/{batch_id}/use` | Any role | Decrement `qty_remaining` (defaults to 1 unit) |
+| `DELETE` | `/herbal-batches/{batch_id}` | Adult/Admin | Delete a batch |
+
+#### Herbal Guide (Catalog, Harvest Windows, Remedies)
+
+| Method | Path | Auth | Description |
+| --- | --- | --- | --- |
+| `GET` | `/herbal/catalog` | User | Full remedy catalog (herbs, preparations, seed suggestions) |
+| `GET` | `/herbal/herbs/{key}` | User | Single herb entry from catalog |
+| `GET` | `/herbal/harvest-windows` | User | Peak-oil harvest window status; `?herb_keys=key1&herb_keys=key2` |
+| `GET` | `/herbal/seed-suggestions` | User | Herb seed suggestions from catalog |
+| `GET` | `/herbal/preparation-methods` | User | Preparation method descriptions |
+| `GET` | `/herbal/remedies/suggest` | User | Suggest remedies matched to household herbs & batches; `?max_results=10&include_stored=true` |
+
+### Gateway Proxy Endpoints (`/api/garden/*`)
+
+All endpoints are proxied through the Gateway at `/api/garden/*` with Bearer token auth:
+
+| Method | Path | Description |
+| --- | --- | --- |
+| `GET` | `/api/garden/herbal-batches` | List herbal batches |
+| `POST` | `/api/garden/herbal-batches` | Create herbal batch |
+| `PATCH` | `/api/garden/herbal-batches/{batch_id}` | Update herbal batch |
+| `POST` | `/api/garden/herbal-batches/{batch_id}/use` | Use herbal batch (any role) |
+| `DELETE` | `/api/garden/herbal-batches/{batch_id}` | Delete herbal batch |
+| `GET` | `/api/garden/herbal/catalog` | Full herbal catalog |
+| `GET` | `/api/garden/herbal/herbs/{key}` | Single herb entry |
+| `GET` | `/api/garden/herbal/harvest-windows` | Harvest window status |
+| `GET` | `/api/garden/herbal/seed-suggestions` | Seed suggestions |
+| `GET` | `/api/garden/herbal/preparation-methods` | Preparation methods |
+| `GET` | `/api/garden/herbal/remedies/suggest` | Remedy suggestions |
+
+### UI: Herbal Tab (`/garden?tab=herbal`)
+
+The **Herbal** tab in `/garden` provides:
+- List of all herbal batches with herb name, label, method, quantity remaining, and use-by date
+- **Add Batch** modal (adults/admins): herb key, label, method, batch date, quantity, unit, storage location, use-by date, notes
+- **Edit** button per batch (adults/admins): modify label, quantity remaining, storage location
+- **Use** button per batch (all roles): decrement quantity by 1 (or custom amount)
+- **Delete** button per batch (adults/admins): remove batch with confirmation
+- Responsive layout works at desktop, tablet, and phone widths with 44 px touch targets
+
+### Traditional Remedy Suggestions
+
+`GET /herbal/remedies/suggest` matches the household's:
+- **Growing herbs** (plants with `category="herb"` and `status="active"` or `"harvesting"`)
+- **Stored batches** (`herbal_batches` with `qty_remaining > 0`)
+
+Against the `herbal_remedies.json` catalog to return feasible preparations with:
+- Herb common name and key
+- Preparation method and label
+- Step-by-step instructions
+- Traditional uses (educational, not medical claims)
+- Factual safety notes (contraindications, pregnancy/nursing warnings, allergen alerts)
+- Shelf life and storage guidance
+- Current harvest window status
+- Source: `growing`, `stored`, or `matched` (token-based fuzzy match)
+
+All suggestions are presented as **traditional use only**, not proven cures. No citations are invented.
+
 ## 5. Mobile-First UI Design (`/garden`)
 
 Follows Jarvis's **Glance -> Focus -> Explore** mobile layout (44 px minimum touch targets):
