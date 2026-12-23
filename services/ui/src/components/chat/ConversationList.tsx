@@ -150,12 +150,24 @@ export default function ConversationList({
           );
         })}
         {visible.length === 0 && (
-          <li className="px-4 py-8 text-center text-sm text-slate-500">
-            {loading
-              ? 'Loading conversations...'
-              : query
-                ? `No chats match "${query}".`
-                : 'No conversations yet. Start one with the pencil above.'}
+          <li className="px-4 py-10 text-center text-sm text-slate-500">
+            {loading ? (
+              'Loading conversations...'
+            ) : query ? (
+              `No chats match "${query}".`
+            ) : (
+              <div className="flex flex-col items-center">
+                <svg width="72" height="72" viewBox="0 0 72 72" fill="none" aria-hidden="true" className="mb-3 text-purple-300/80">
+                  <circle cx="36" cy="36" r="32" stroke="currentColor" strokeWidth="2" opacity="0.25" />
+                  <path d="M24 28.5A4.5 4.5 0 0 1 28.5 24h15a4.5 4.5 0 0 1 4.5 4.5v9a4.5 4.5 0 0 1-4.5 4.5H33l-6.5 6v-6H28.5A4.5 4.5 0 0 1 24 37.5v-9Z" fill="currentColor" fillOpacity="0.12" stroke="currentColor" strokeWidth="1.8" />
+                  <circle cx="31.5" cy="33" r="1.5" fill="currentColor" />
+                  <circle cx="36" cy="33" r="1.5" fill="currentColor" />
+                  <circle cx="40.5" cy="33" r="1.5" fill="currentColor" />
+                </svg>
+                <p className="font-medium text-slate-200">No chats yet</p>
+                <p className="mt-1 max-w-[14rem] text-sm text-slate-400">Start a conversation with the pencil button above.</p>
+              </div>
+            )}
           </li>
         )}
       </ul>

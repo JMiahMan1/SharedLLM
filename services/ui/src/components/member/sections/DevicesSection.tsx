@@ -216,7 +216,7 @@ function TamperCard({ username, name, tamper }: { username: string; name: string
             type="button"
             onClick={() => void askClear()}
             disabled={clear.isPending}
-            className="rounded-lg border border-amber-400/25 px-2.5 py-1.5 text-xs font-medium text-amber-300 hover:bg-amber-400/10 disabled:opacity-50"
+            className="inline-flex min-h-11 items-center rounded-lg border border-amber-400/25 px-2.5 py-1.5 text-xs font-medium text-amber-300 hover:bg-amber-400/10 disabled:opacity-50"
             data-testid="member-tamper-clear"
           >
             Clear all

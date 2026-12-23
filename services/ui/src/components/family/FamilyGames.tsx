@@ -74,12 +74,12 @@ function VoteStars({ game }: { game: FamilyGameCard }) {
 }
 
 /** A big, friendly shelf card: the whole art panel is the Play button. */
-function ShelfCard({ game, playBase, onPlay }: { game: FamilyGameCard; playBase?: string; onPlay: () => void }) {
+function ShelfCard({ game, playBase, onPlay, className = '' }: { game: FamilyGameCard; playBase?: string; onPlay: () => void; className?: string }) {
   const top = game.top_score;
   const tvHref = game.party && playBase ? `${playBase.replace(/\/$/, '')}${game.tv_path || '/tv'}` : null;
   return (
     <article
-      className="group glass-panel flex flex-col overflow-hidden rounded-3xl border border-white/10 transition-all hover:border-white/20 hover:shadow-xl"
+      className={`group glass-panel flex flex-col overflow-hidden rounded-3xl border border-white/10 transition-all hover:border-white/20 hover:shadow-xl ${className}`.trim()}
       data-testid={`family-game-${game.slug}`}
     >
       <button
@@ -1014,9 +1014,9 @@ export default function FamilyGames() {
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-3" data-testid="family-shelf">
+        <div className="flex gap-3.5 overflow-x-auto pb-2 snap-x snap-mandatory -mx-1 px-1 sm:grid sm:grid-cols-2 xl:grid-cols-3 sm:overflow-visible sm:mx-0 sm:px-0 sm:pb-0" data-testid="family-shelf">
           {data.games.map((game) => (
-            <ShelfCard key={game.slug} game={game} playBase={data.play_base} onPlay={() => open(game)} />
+            <ShelfCard key={game.slug} game={game} playBase={data.play_base} onPlay={() => open(game)} className="shrink-0 snap-center sm:snap-none" />
           ))}
         </div>
       )}

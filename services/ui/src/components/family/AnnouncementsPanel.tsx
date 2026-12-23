@@ -249,7 +249,7 @@ const AnnouncementsPanel = () => {
   return (
     <div className="space-y-5 md:space-y-6 pb-2">
       <header>
-        <h2 className="text-xl font-black tracking-tighter text-white uppercase md:text-2xl">Timers &amp; announcements</h2>
+        <h2 className="text-xl font-bold text-white md:text-2xl">Timers &amp; announcements</h2>
         <p className="mt-2 text-sm text-slate-400">Timers, alarms, household reminders, and spoken announcements around the house.</p>
       </header>
 
@@ -393,7 +393,7 @@ const AnnouncementsPanel = () => {
                     aria-label="Alarm recurrence"
                     value={recurrence}
                     onChange={(e) => setRecurrence(e.target.value)}
-                    className="glass-input px-2.5 py-1.5 text-xs bg-black/40"
+                    className="glass-input min-h-11 w-full px-2.5 text-xs bg-black/40"
                   >
                     <option value="">One-time</option>
                     <option value="daily">Daily</option>
