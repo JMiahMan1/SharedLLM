@@ -1109,6 +1109,10 @@ class SeedStart(SQLModel, table=True):
     sowed_date: str = Field(max_length=10)  # ISO YYYY-MM-DD
     method: str = Field(max_length=32)  # indoor_tray | winter_sow | direct_sow
     seeds_sown: int = Field(default=1, ge=1)
+    #: How many of seeds_sown were really taken out of the linked packet. The
+    #: packet's seeds_remaining is often clamped at 0, so this is the only
+    #: honest record for giving seeds back when the batch shrinks or moves.
+    seeds_from_packet: int = Field(default=0, ge=0)
     medium: str | None = Field(default=None, max_length=120)  # e.g., "seed starting mix", "vermiculite"
     # Equipment flags
     heat_mat: bool = Field(default=False)
@@ -1141,6 +1145,7 @@ class SeedStartIn(SQLModel):
     sowed_date: str | None = Field(default=None, max_length=10)
     method: str | None = Field(default=None, max_length=32)
     seeds_sown: int | None = Field(default=None, ge=1)
+    seeds_from_packet: int | None = Field(default=None, ge=0)
     medium: str | None = Field(default=None, max_length=120)
     heat_mat: bool | None = None
     grow_light: bool | None = None
@@ -1166,6 +1171,7 @@ class SeedStartOut(SQLModel):
     sowed_date: str
     method: str
     seeds_sown: int
+    seeds_from_packet: int = 0
     medium: str | None
     heat_mat: bool
     grow_light: bool
