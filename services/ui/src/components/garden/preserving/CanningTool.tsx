@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { ChefHat, ArrowLeft, Copy, AlertTriangle, CheckCircle, Timer, RotateCw } from 'lucide-react';
 import { usePreservationApi } from './usePreservationApi';
 import { usePreservationAltitude } from './usePreservationStorage';
-import type { CanningAltitudeAdjustedResult, CanningRuleOfThumbResult, CanningChecklistResult, ChecklistStepResult } from '../../types/api';
+import type { CanningAltitudeAdjustedResult, CanningRuleOfThumbResult, CanningChecklistResult, ChecklistStepResult } from '../../../types/api';
 
 const cardClass = 'rounded-xl border border-white/10 bg-white/5 p-4';
 const inputClass = 'w-full px-3 py-2 min-h-11 bg-white/5 border border-white/10 rounded-lg text-white placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-purple-500 text-sm';
@@ -58,7 +58,7 @@ export function CanningTool({ onBack }: { onBack: () => void }) {
 
   const [step, setStep] = useState<Step>('food');
   const [method, setMethod] = useState<'water_bath_canning' | 'pressure_canning'>('water_bath_canning');
-  const [food, setFood] = useState<string>('');
+  const [food, setFood] = useState<string>(WATER_BATH_FOODS[0].key);
   const [jarSize, setJarSize] = useState<'pint' | 'quart'>('pint');
   const [altitude, setAltitude] = useState(storedAltitude);
   const [gaugeType, setGaugeType] = useState<'dial' | 'weighted'>('dial');
@@ -73,31 +73,6 @@ export function CanningTool({ onBack }: { onBack: () => void }) {
   const lastAltitudeRequestRef = useRef<{ food: string; method: string; jarSize: string; altitude: number; gaugeType: string } | null>(null);
   const lastRuleOfThumbRequestRef = useRef<{ kind: string; seaLevelTime: number; altitude: number } | null>(null);
 
-  // Initialize food on mount based on method
-  useEffect(() => {
-    if (!food) {
-      const foods = method === 'water_bath_canning' ? WATER_BATH_FOODS : PRESSURE_FOODS;
-      if (foods.length > 0) {
-        setFood(foods[0].key);
-      }
-    }
-  }, []);
-
-  // Sync altitude with storage (one-way: storage -> state)
-  useEffect(() => {
-    setAltitude(storedAltitude);
-  }, [storedAltitude]);
-
-  // Reset food when method changes
-  useEffect(() => {
-    const foods = method === 'water_bath_canning' ? WATER_BATH_FOODS : PRESSURE_FOODS;
-    setFood(foods[0]?.key || '');
-    setAltitudeResult(null);
-    setRuleOfThumbResult(null);
-    setChecklistResult(null);
-    setError(null);
-  }, [method]);
-
   // Persist altitude to storage when changed by user
   useEffect(() => {
     if (altitude !== storedAltitude) {
@@ -105,7 +80,54 @@ export function CanningTool({ onBack }: { onBack: () => void }) {
     }
   }, [altitude, storedAltitude, setStoredAltitude]);
 
+  // Reset food and clear results when method changes
+  const handleMethodChange = (newMethod: 'water_bath_canning' | 'pressure_canning') => {
+    setMethod(newMethod);
+    const foods = newMethod === 'water_bath_canning' ? WATER_BATH_FOODS : PRESSURE_FOODS;
+    setFood(foods[0]?.key || '');
+    setStep('food');
+    setAltitudeResult(null);
+    setRuleOfThumbResult(null);
+    setChecklistResult(null);
+    setError(null);
+  };
+
   const filteredFoods = method === 'water_bath_canning' ? WATER_BATH_FOODS : PRESSURE_FOODS;
+
+  const handleFoodSelect = (newFood: string) => {
+    setFood(newFood);
+    setStep('jar-altitude');
+    setAltitudeResult(null);
+    setRuleOfThumbResult(null);
+    setChecklistResult(null);
+    setError(null);
+  };
+
+  const handleContinueToResult = () => {
+    if (!food) return;
+    setStep('result');
+  };
+
+  const handleBackToFood = () => {
+    setStep('food');
+  };
+
+  const handleBackToJarAltitude = () => {
+    setStep('jar-altitude');
+  };
+
+  const handleStartChecklist = () => {
+    if (!altitudeResult) return;
+    executeDebounced(canningChecklist, {
+      method: altitudeResult.method,
+      food: altitudeResult.food,
+      jar_size: altitudeResult.jar_size,
+      altitude_ft: altitudeResult.altitude_ft,
+      gauge_type: altitudeResult.gauge_type as 'dial' | 'weighted' | undefined,
+    }).then((data) => {
+      if (data) setChecklistResult(data);
+    });
+  };
 
   // Debounced altitude-adjusted calculation
   useEffect(() => {
@@ -122,7 +144,7 @@ export function CanningTool({ onBack }: { onBack: () => void }) {
     lastAltitudeRequestRef.current = key;
 
     if (method === 'pressure_canning' && !PRESSURE_FOODS.find(f => f.key === food)) {
-      setError('This food is not in the USDA pressure-canning table. Pressure canning is for low-acid foods only.');
+      // Don't set error in effect - validation happens on submit
       return;
     }
 
@@ -167,54 +189,6 @@ export function CanningTool({ onBack }: { onBack: () => void }) {
       }
     });
   }, [step, ruleOfThumbKind, ruleOfThumbSeaLevelTime, altitude, executeDebounced, canningRuleOfThumb]);
-
-  const handleFoodSelect = (newFood: string) => {
-    setFood(newFood);
-    setStep('jar-altitude');
-    setAltitudeResult(null);
-    setRuleOfThumbResult(null);
-    setChecklistResult(null);
-    setError(null);
-  };
-
-  const handleMethodChange = (newMethod: 'water_bath_canning' | 'pressure_canning') => {
-    setMethod(newMethod);
-    const foods = newMethod === 'water_bath_canning' ? WATER_BATH_FOODS : PRESSURE_FOODS;
-    if (foods.length > 0) {
-      setFood(foods[0].key);
-    }
-    setStep('food');
-    setAltitudeResult(null);
-    setRuleOfThumbResult(null);
-    setChecklistResult(null);
-    setError(null);
-  };
-
-  const handleContinueToResult = () => {
-    if (!food) return;
-    setStep('result');
-  };
-
-  const handleBackToFood = () => {
-    setStep('food');
-  };
-
-  const handleBackToJarAltitude = () => {
-    setStep('jar-altitude');
-  };
-
-  const handleStartChecklist = () => {
-    if (!altitudeResult) return;
-    executeDebounced(canningChecklist, {
-      method: altitudeResult.method,
-      food: altitudeResult.food,
-      jar_size: altitudeResult.jar_size,
-      altitude_ft: altitudeResult.altitude_ft,
-      gauge_type: altitudeResult.gauge_type || undefined,
-    }).then((data) => {
-      if (data) setChecklistResult(data);
-    });
-  };
 
   const renderFoodCards = () => (
     <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3" role="listbox" aria-label="Choose a food">
@@ -287,11 +261,11 @@ export function CanningTool({ onBack }: { onBack: () => void }) {
   );
 
   const renderResult = () => {
-    const result = altitudeResult || ruleOfThumbResult;
+    const isRuleOfThumb = !!ruleOfThumbResult;
+    const result = isRuleOfThumb ? ruleOfThumbResult : altitudeResult;
     if (!result) return null;
 
     const foodInfo = CANNING_FOODS.find(f => f.key === result.food);
-    const isRuleOfThumb = !!ruleOfThumbResult;
 
     return (
       <div className="space-y-4" role="region" aria-live="polite" aria-label="Canning result">
@@ -305,7 +279,7 @@ export function CanningTool({ onBack }: { onBack: () => void }) {
           </div>
           <div className="text-sm text-slate-300 mt-2">
             {foodInfo?.label || result.food} · {result.jar_size || 'jar size not specified'} · {result.altitude_ft} ft
-            {result.pressure_psi && <span> · {result.pressure_psi} psi ({result.gauge_type} gauge)</span>}
+            {!isRuleOfThumb && altitudeResult?.pressure_psi && <span> · {altitudeResult.pressure_psi} psi ({altitudeResult.gauge_type} gauge)</span>}
           </div>
         </div>
 
@@ -319,13 +293,13 @@ export function CanningTool({ onBack }: { onBack: () => void }) {
             <li>Prepare the food: wash, peel, chop as your recipe requires.</li>
             <li>Heat the food to the temperature your recipe specifies.</li>
             <li>Fill jars, leaving {result.headspace_inches ?? foodInfo?.headspace ?? 0.5} inch headspace.</li>
-            {result.acidification_needed && (
-              <li>Add acid: {result.acid_type} — {result.acid_amount}.</li>
+            {!isRuleOfThumb && altitudeResult?.acidification_needed && (
+              <li>Add acid: {altitudeResult.acid_type} — {altitudeResult.acid_amount}.</li>
             )}
             <li>Wipe rims, apply lids and bands (finger-tight).</li>
             <li>
               Process in {methodLabel(result.method)} at {result.altitude_ft} ft altitude
-              {result.pressure_psi ? ` at ${result.pressure_psi} psi` : ''} for {result.adjusted_processing_min} minutes.
+              {!isRuleOfThumb && altitudeResult?.pressure_psi ? ` at ${altitudeResult.pressure_psi} psi` : ''} for {result.adjusted_processing_min} minutes.
             </li>
             <li>Remove jars, cool undisturbed 12–24 hours. Check seals: press center of lid — should not flex.</li>
           </ol>
@@ -344,12 +318,12 @@ export function CanningTool({ onBack }: { onBack: () => void }) {
           </div>
         )}
 
-        {result.acidification_needed && !isRuleOfThumb && (
+        {!isRuleOfThumb && altitudeResult?.acidification_needed && (
           <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4">
             <div className="flex items-start gap-2">
               <AlertTriangle size={18} className="text-amber-400 shrink-0 mt-0.5" />
               <div className="text-sm text-amber-200">
-                <strong>Acidification required:</strong> {result.acid_type} — {result.acid_amount}.
+                <strong>Acidification required:</strong> {altitudeResult.acid_type} — {altitudeResult.acid_amount}.
                 This food must be acidified for water-bath canning safety.
               </div>
             </div>
@@ -366,7 +340,7 @@ export function CanningTool({ onBack }: { onBack: () => void }) {
           <button
             type="button"
             onClick={() => copyToClipboard(
-              `${methodLabel(result.method)} ${foodInfo?.label || result.food}, ${result.jar_size || ''}, ${result.altitude_ft} ft: ${result.adjusted_processing_min} min${result.acidification_needed ? ` | Acid: ${result.acid_amount}` : ''}`
+              `${methodLabel(result.method)} ${foodInfo?.label || result.food}, ${result.jar_size || ''}, ${result.altitude_ft} ft: ${result.adjusted_processing_min} min${!isRuleOfThumb && altitudeResult?.acidification_needed ? ` | Acid: ${altitudeResult.acid_amount}` : ''}`
             )}
             className={`${buttonClass} flex-1 min-w-[140px]`}
           >
@@ -441,6 +415,7 @@ export function CanningTool({ onBack }: { onBack: () => void }) {
           <div className="text-sm text-amber-200">
             <strong>Use this only when your recipe is not in the USDA tables.</strong>
             For jam, jelly, fruit preserves, or vinegar pickles with a sea-level time of 20 minutes or less.
+            This gives an estimate, not a tested time.
           </div>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -483,7 +458,7 @@ export function CanningTool({ onBack }: { onBack: () => void }) {
       </div>
 
       <p className="text-xs text-slate-400 mb-4">
-        USDA / NCHFP tabulated values only. No estimates. Low-acid foods rejected for water-bath canning.
+        USDA / NCHFP published values only. Low-acid foods need pressure canning.
       </p>
 
       {error && (
@@ -506,7 +481,7 @@ export function CanningTool({ onBack }: { onBack: () => void }) {
           <h3 className="text-sm font-medium text-slate-300 mb-3">What are you canning?</h3>
           {renderFoodCards()}
           <div className="mt-4 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3">
-            <p className="text-sm text-amber-200"><strong>Recipe not in the table?</strong> Use the rule of thumb for jam, jelly, fruit preserves, or vinegar pickles (sea-level time ≤ 20 min).</p>
+            <p className="text-sm text-amber-200"><strong>Recipe not in the USDA tables?</strong> Use the rule of thumb for jam, jelly, fruit preserves, or vinegar pickles (sea-level time 20 minutes or less).</p>
             <button type="button" onClick={() => { setStep('jar-altitude'); setMethod('water_bath_canning'); }} className="mt-2 inline-flex items-center gap-1.5 px-3 py-2 min-h-11 rounded-lg bg-amber-500/20 text-amber-200 hover:bg-amber-500/30 text-xs font-medium">
               Use rule of thumb instead
             </button>

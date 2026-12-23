@@ -1,13 +1,10 @@
 import { useState, useEffect } from 'react';
 import { Flame, ArrowLeft, Copy, AlertTriangle, Sun } from 'lucide-react';
 import { usePreservationApi } from './usePreservationApi';
-import { usePreservationAltitude, usePreservationUnits } from './usePreservationStorage';
-import type { DehydrationGuideResult } from '../../types/api';
+import type { DehydrationGuideResult } from '../../../types/api';
 
 const cardClass = 'rounded-xl border border-white/10 bg-white/5 p-4';
-const inputClass = 'w-full px-3 py-2 min-h-11 bg-white/5 border border-white/10 rounded-lg text-white placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-purple-500 text-sm';
 const buttonClass = 'inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-11 rounded-lg bg-white/5 border border-white/10 text-slate-300 hover:bg-white/10 text-xs transition-colors disabled:opacity-50';
-const selectClass = inputClass;
 
 const FOOD_TYPES = [
   { key: 'herbs', label: 'Herbs', icon: Sun },

@@ -818,7 +818,65 @@ test.describe('Garden UI on every form factor', () => {
     await expect(main.getByText(/28 \/ 40 quarts put up \(70%\)/)).toBeVisible();
     await auditScreen(page, info, run, main, 'garden-pantry');
 
-    // 6. Plant detail page
+    // 6. Preservation tab
+    await main.getByRole('button', { name: 'Preservation' }).click();
+    await expect(main.getByText('What are you preserving today?')).toBeVisible();
+    await auditScreen(page, info, run, main, 'garden-preservation');
+
+    // 6a. Canning tool - do a real calculation
+    await main.getByRole('button', { name: 'Can' }).click();
+    await expect(main.getByText('Canning')).toBeVisible();
+    // Select tomato_crushed (already default) and click Show processing time
+    await main.getByRole('button', { name: 'Show processing time' }).click();
+    await expect(main.getByText('Processing time').first()).toBeVisible();
+    await auditScreen(page, info, run, main, 'garden-preservation-canning');
+
+    // Go back to preservation tools
+    await main.getByRole('button', { name: 'Back to preservation tools' }).click();
+    await expect(main.getByText('What are you preserving today?')).toBeVisible();
+
+    // 6b. Fermentation tool
+    await main.getByRole('button', { name: 'Ferment' }).click();
+    await expect(main.getByText('Fermentation')).toBeVisible();
+    await main.getByLabel('Cabbage weight').fill('5 lb');
+    await expect(main.getByText('Salt:')).toBeVisible();
+    await auditScreen(page, info, run, main, 'garden-preservation-fermentation');
+
+    // Go back to preservation tools
+    await main.getByRole('button', { name: 'Back to preservation tools' }).click();
+    await expect(main.getByText('What are you preserving today?')).toBeVisible();
+
+    // 6c. Drying tool
+    await main.getByRole('button', { name: 'Dry' }).click();
+    await expect(main.getByText('Drying')).toBeVisible();
+    await main.getByRole('option', { name: 'Herbs' }).click();
+    await expect(main.getByText('Temperature').first()).toBeVisible();
+    await auditScreen(page, info, run, main, 'garden-preservation-drying');
+
+    // Go back to preservation tools
+    await main.getByRole('button', { name: 'Back to preservation tools' }).click();
+    await expect(main.getByText('What are you preserving today?')).toBeVisible();
+
+    // 6d. Tinctures & oils tool
+    await main.getByRole('button', { name: 'Tinctures &amp; oils' }).click();
+    await expect(main.getByText('Tinctures &amp; oils')).toBeVisible();
+    await main.getByRole('option', { name: 'Tincture' }).click();
+    await main.getByLabel('Herb name').fill('Echinacea');
+    await main.getByLabel('Herb weight').fill('2 oz');
+    await main.getByLabel('Alcohol type').fill('Vodka');
+    await expect(main.getByText('Alcohol needed').first()).toBeVisible();
+    await auditScreen(page, info, run, main, 'garden-preservation-tinctures');
+
+    // Go back to preservation tools
+    await main.getByRole('button', { name: 'Back to preservation tools' }).click();
+    await expect(main.getByText('What are you preserving today?')).toBeVisible();
+
+    // 6e. Shopping list tool
+    await main.getByRole('button', { name: 'Shopping list' }).click();
+    await expect(main.getByText('Shopping list')).toBeVisible();
+    await auditScreen(page, info, run, main, 'garden-preservation-shopping');
+
+    // 7. Plant detail page
     await page.goto('/garden/plants/plant-monty');
     await expect(main.getByText('Care Sheet')).toBeVisible();
     await auditScreen(page, info, run, main, 'garden-plant-detail');

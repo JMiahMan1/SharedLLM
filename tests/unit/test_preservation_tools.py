@@ -799,7 +799,7 @@ class TestSourceURLs:
     def test_preservation_panel_urls(self):
         """All URLs in PreservationToolsPanel.tsx must be in the allowlist."""
         import os
-        filepath = os.path.join(os.path.dirname(__file__), "..", "..", "services", "ui", "src", "components", "garden", "PreservationToolsPanel.tsx")
+        filepath = os.path.join(os.path.dirname(__file__), "..", "..", "services", "ui", "src", "components", "garden", "preserving", "PreservationToolsPanel.tsx")
         urls = self._extract_urls_from_file(filepath)
         unexpected = urls - self.ALLOWED_URLS
         assert not unexpected, f"Unexpected URLs in PreservationToolsPanel.tsx: {sorted(unexpected)}. Add to ALLOWED_URLS only after manual verification."

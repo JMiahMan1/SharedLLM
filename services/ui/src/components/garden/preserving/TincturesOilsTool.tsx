@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
-import { FlaskConical, ArrowLeft, Copy, AlertTriangle, Leaf, Sun, Flame, Droplets, RotateCw } from 'lucide-react';
+import { FlaskConical, ArrowLeft, Copy, Leaf, Sun, Flame, Droplets, RotateCw } from 'lucide-react';
 import { usePreservationApi } from './usePreservationApi';
-import { usePreservationAltitude, usePreservationUnits, parseWeightToGrams, formatWeight, gramsToOz } from './usePreservationStorage';
+import { usePreservationUnits, parseWeightToGrams, formatWeight, gramsToOz } from './usePreservationStorage';
 import type {
   TinctureRatioResult,
   OxymelRatioResult,
@@ -9,7 +9,7 @@ import type {
   InfusedOilRatioResult,
   SalveRatioResult,
   MacerationCountdownResult,
-} from '../../types/api';
+} from '../../../types/api';
 
 const cardClass = 'rounded-xl border border-white/10 bg-white/5 p-4';
 const inputClass = 'w-full px-3 py-2 min-h-11 bg-white/5 border border-white/10 rounded-lg text-white placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-purple-500 text-sm';
@@ -41,6 +41,7 @@ export function TincturesOilsTool({ onBack }: { onBack: () => void }) {
     macerationCountdown,
     executeDebounced,
   } = usePreservationApi();
+  const [units] = usePreservationUnits();
 
   const [kind, setKind] = useState<PreparationKind>('tincture');
   const [herb, setHerb] = useState('');
@@ -80,38 +81,34 @@ export function TincturesOilsTool({ onBack }: { onBack: () => void }) {
     if (needsHoney && (!honeyFlOz || honeyFlOz <= 0)) return;
     if (needsOil && (!oilFlOz || oilFlOz <= 0)) return;
 
-    setError(null);
-
-    const promises: Promise<void>[] = [];
+    const promises: Promise<unknown>[] = [];
 
     if (kind === 'tincture') {
       promises.push(
         executeDebounced(tinctureRatio, { herb, herb_form: form, herb_weight_oz: gramsToOz(weightGrams!), alcohol_type: alcohol })
-          .then(data => data && setTinctureResult(data))
+          .then(data => { if (data) setTinctureResult(data); })
       );
     } else if (kind === 'oxymel') {
       promises.push(
         executeDebounced(oxymelRatio, { herb, honey_fl_oz: honeyFlOz! })
-          .then(data => data && setOxymelResult(data))
+          .then(data => { if (data) setOxymelResult(data); })
       );
     } else if (kind === 'glycerite') {
       promises.push(
         executeDebounced(glyceriteRatio, { herb, herb_form: form, herb_weight_oz: gramsToOz(weightGrams!) })
-          .then(data => data && setGlyceriteResult(data))
+          .then(data => { if (data) setGlyceriteResult(data); })
       );
     } else if (kind === 'oil') {
-      if (form !== 'dried') {
-        setError('Infused oil only supports dried herbs (fresh herbs pose botulism risk in oil).');
-        return;
+      if (form === 'dried') {
+        promises.push(
+          executeDebounced(infusedOilRatio, { herb, herb_form: 'dried' as const, herb_weight_oz: gramsToOz(weightGrams!) })
+            .then(data => { if (data) setInfusedOilResult(data); })
+        );
       }
-      promises.push(
-        executeDebounced(infusedOilRatio, { herb, herb_form: 'dried', herb_weight_oz: gramsToOz(weightGrams!) })
-          .then(data => data && setInfusedOilResult(data))
-      );
     } else if (kind === 'salve') {
       promises.push(
         executeDebounced(salveRatio, { oil_fl_oz: oilFlOz! })
-          .then(data => data && setSalveResult(data))
+          .then(data => { if (data) setSalveResult(data); })
       );
     }
 
@@ -157,6 +154,14 @@ export function TincturesOilsTool({ onBack }: { onBack: () => void }) {
     if (!isNaN(num) && num > 0) {
       setOilFlOz(num);
       setError(null);
+    }
+  };
+
+  const handleFormChange = (newForm: 'dried' | 'fresh') => {
+    setForm(newForm);
+    setError(null);
+    if (kind === 'oil' && newForm !== 'dried') {
+      setError('Infused oil only supports dried herbs (fresh herbs pose botulism risk in oil).');
     }
   };
 
@@ -487,7 +492,7 @@ export function TincturesOilsTool({ onBack }: { onBack: () => void }) {
           {supportsFresh && (
             <label className={labelClass} htmlFor="herb-form">
               Herb form
-              <select id="herb-form" className={selectClass} value={form} onChange={(e) => setForm(e.target.value as 'dried' | 'fresh')}>
+              <select id="herb-form" className={selectClass} value={form} onChange={(e) => handleFormChange(e.target.value as 'dried' | 'fresh')}>
                 <option value="dried">Dried</option>
                 <option value="fresh">Fresh</option>
               </select>

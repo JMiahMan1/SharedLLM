@@ -1,8 +1,8 @@
 import { useState, useEffect } from 'react';
 import { Waves, ArrowLeft, Copy } from 'lucide-react';
 import { usePreservationApi } from './usePreservationApi';
-import { usePreservationAltitude, usePreservationUnits, parseWeightToGrams, formatWeight } from './usePreservationStorage';
-import type { BrineCalculatorResult } from '../../types/api';
+import { usePreservationUnits, parseWeightToGrams, formatWeight } from './usePreservationStorage';
+import type { BrineCalculatorResult } from '../../../types/api';
 
 const cardClass = 'rounded-xl border border-white/10 bg-white/5 p-4';
 const inputClass = 'w-full px-3 py-2 min-h-11 bg-white/5 border border-white/10 rounded-lg text-white placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-purple-500 text-sm';
@@ -31,8 +31,7 @@ function copyToClipboard(text: string) {
 }
 
 export function FermentationTool({ onBack }: { onBack: () => void }) {
-  const { brineCalculator, executeDebounced, getErrorMessage } = usePreservationApi();
-  const [storedAltitude] = usePreservationAltitude();
+  const { brineCalculator, executeDebounced } = usePreservationApi();
   const [units] = usePreservationUnits();
 
   const [vegetable, setVegetable] = useState('cabbage');
