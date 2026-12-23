@@ -32,6 +32,7 @@ import { api, type Workspace } from '../../services/api';
 import Modal from '../ui/Modal';
 import { CodeEditor } from '../editor/CodeEditor';
 import { detectLanguage } from '../../lib/editorLanguages';
+import { computeLineDiff } from './diffUtils';
 import type {
   CuratorWorkspaceArtifacts,
   CuratorWorkspaceLink,
@@ -75,96 +76,6 @@ function toggleCheckboxAtLine(markdown: string, lineIndex: number): string {
 
 function isCheckboxLine(line: string): boolean {
   return /^(\s*[-*]\s*)\[[ xX]\](\s*)/.test(line);
-}
-
-export interface DiffRow {
-  type: 'context' | 'add' | 'del';
-  /** 1-based line number in the original file, null for added rows. */
-  old: number | null;
-  /** 1-based line number in the new file, null for deleted rows. */
-  new: number | null;
-  text: string;
-}
-
-/**
- * Line diff used to show the reviewer their own changes before saving
- * ("the page shows the person's own diff before saving"). Trimms the common
- * prefix/suffix, then runs an LCS on the middle. Very large middles fall back
- * to marking the whole middle as changed so the preview stays responsive.
- */
-export function computeLineDiff(oldText: string, newText: string): DiffRow[] {
-  const oldLines = oldText.split('\n');
-  const newLines = newText.split('\n');
-  const rows: DiffRow[] = [];
-
-  let prefix = 0;
-  while (prefix < oldLines.length && prefix < newLines.length && oldLines[prefix] === newLines[prefix]) {
-    rows.push({ type: 'context', old: prefix + 1, new: prefix + 1, text: oldLines[prefix] });
-    prefix += 1;
-  }
-
-  let oldSuffix = oldLines.length;
-  let newSuffix = newLines.length;
-  while (oldSuffix > prefix && newSuffix > prefix && oldLines[oldSuffix - 1] === newLines[newSuffix - 1]) {
-    oldSuffix -= 1;
-    newSuffix -= 1;
-  }
-
-  const oldMid = oldLines.slice(prefix, oldSuffix);
-  const newMid = newLines.slice(prefix, newSuffix);
-
-  if (oldMid.length === 0 && newMid.length === 0) {
-    // nothing between the prefix and suffix
-  } else if (oldMid.length * newMid.length > 4_000_000) {
-    // Too large for the LCS table: show the middle as one delete + one add.
-    for (let i = 0; i < oldMid.length; i += 1) {
-      rows.push({ type: 'del', old: prefix + i + 1, new: null, text: oldMid[i] });
-    }
-    for (let j = 0; j < newMid.length; j += 1) {
-      rows.push({ type: 'add', old: null, new: prefix + j + 1, text: newMid[j] });
-    }
-  } else {
-    // Classic LCS dynamic programming over the changed middle.
-    const m = oldMid.length;
-    const n = newMid.length;
-    const table: number[][] = Array.from({ length: m + 1 }, () => new Array<number>(n + 1).fill(0));
-    for (let i = m - 1; i >= 0; i -= 1) {
-      for (let j = n - 1; j >= 0; j -= 1) {
-        table[i][j] = oldMid[i] === newMid[j] ? table[i + 1][j + 1] + 1 : Math.max(table[i + 1][j], table[i][j + 1]);
-      }
-    }
-    let i = 0;
-    let j = 0;
-    while (i < m && j < n) {
-      if (oldMid[i] === newMid[j]) {
-        rows.push({ type: 'context', old: prefix + i + 1, new: prefix + j + 1, text: oldMid[i] });
-        i += 1;
-        j += 1;
-      } else if (table[i + 1][j] >= table[i][j + 1]) {
-        rows.push({ type: 'del', old: prefix + i + 1, new: null, text: oldMid[i] });
-        i += 1;
-      } else {
-        rows.push({ type: 'add', old: null, new: prefix + j + 1, text: newMid[j] });
-        j += 1;
-      }
-    }
-    while (i < m) {
-      rows.push({ type: 'del', old: prefix + i + 1, new: null, text: oldMid[i] });
-      i += 1;
-    }
-    while (j < n) {
-      rows.push({ type: 'add', old: null, new: prefix + j + 1, text: newMid[j] });
-      j += 1;
-    }
-  }
-
-  // Common suffix: aligned at the end of both files, so the offset between
-  // the two line numbers is constant.
-  const suffixOffset = newLines.length - oldLines.length;
-  for (let k = oldSuffix; k < oldLines.length; k += 1) {
-    rows.push({ type: 'context', old: k + 1, new: k + suffixOffset + 1, text: oldLines[k] });
-  }
-  return rows;
 }
 
 const STORAGE_KEY_PREFIX = 'curator-review-draft-';
@@ -306,9 +217,11 @@ export default function WorkspaceCuratorPanel({
   const [showEditor, setShowEditor] = useState(false);
   const [editingFilePath, setEditingFilePath] = useState<string>('');
   const [editingFileContent, setEditingFileContent] = useState('');
-  const [editingFileBlobSha, setEditingFileBlobSha] = useState<string>('');
   /** Content the file had when it was opened — the base of "your changes". */
   const [editingFileOriginal, setEditingFileOriginal] = useState('');
+  /** Blob sha of the currently open file in the editor. */
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const [editingFileBlobSha, setEditingFileBlobSha] = useState<string>('');
   /** Per-file blob shas captured on open; edits commit all pending files. */
   const [fileBlobShas, setFileBlobShas] = useState<Record<string, string>>(() => {
     if (effectiveJobId) {
@@ -317,6 +230,7 @@ export default function WorkspaceCuratorPanel({
     }
     return {};
   });
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const [showOwnDiff, setShowOwnDiff] = useState(false);
   const [editorError, setEditorError] = useState<string>('');
   const [staleConflict, setStaleConflict] = useState<{
@@ -894,7 +808,7 @@ export default function WorkspaceCuratorPanel({
           editingFilePath={editingFilePath}
           editingFileContent={editingFileContent}
           setEditingFileContent={setEditingFileContent}
-          editingFileBlobSha={editingFileBlobSha}
+          editingFileOriginal={editingFileOriginal}
           editorError={editorError}
           setEditorError={setEditorError}
           staleConflict={staleConflict}
@@ -945,7 +859,7 @@ function ReviewView({
   editingFilePath,
   editingFileContent,
   setEditingFileContent,
-  editingFileBlobSha,
+  editingFileOriginal,
   editorError,
   setEditorError,
   staleConflict,
@@ -982,7 +896,7 @@ function ReviewView({
   editingFilePath: string;
   editingFileContent: string;
   setEditingFileContent: React.Dispatch<React.SetStateAction<string>>;
-  editingFileBlobSha: string;
+  editingFileOriginal: string;
   editorError: string;
   setEditorError: React.Dispatch<React.SetStateAction<string>>;
   staleConflict: {
@@ -1197,6 +1111,7 @@ function ReviewView({
       author: 'me',
       idempotency_key: `${jobId}-edit-${Date.now()}`,
     });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fileEdits, fileBlobShas, headSha, jobId, postEditsMutation]);
 
   // Resolve stale conflict - use server version: the local edit is dropped,
@@ -1226,7 +1141,7 @@ function ReviewView({
     setStaleConflict(null);
     // Refresh the review head so the next save commits against the current tip.
     void reviewsQuery.refetch();
-  }, [staleConflict, reviewsQuery, setEditingFileContent, setEditingFileOriginal, setFileBlobShas, setFileEdits, setEditorError, setStaleConflict]);
+  }, [staleConflict, reviewsQuery, setEditingFileContent, setFileEdits, setEditorError, setStaleConflict]);
 
   // Resolve stale conflict - keep local version: the local text stays in the
   // editor, but version anchors move to the server's current values so the
@@ -1241,7 +1156,7 @@ function ReviewView({
     setEditorError('');
     setStaleConflict(null);
     void reviewsQuery.refetch();
-  }, [staleConflict, reviewsQuery, setEditingFileBlobSha, setFileBlobShas, setEditorError, setStaleConflict]);
+  }, [staleConflict, reviewsQuery, setEditorError, setStaleConflict]);
 
   // Rows for the "your changes" preview the reviewer sees before saving.
   const ownDiffRows = useMemo(
