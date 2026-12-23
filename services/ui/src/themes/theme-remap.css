@@ -249,7 +249,6 @@
 [data-site-theme-active] .border-pink-400\/30 { border-color: color-mix(in srgb, var(--site-accent) 30%, transparent) !important; }
 [data-site-theme-active] .border-purple-400 { border-color: var(--site-accent) !important; }
 [data-site-theme-active] .border-purple-400\/20 { border-color: color-mix(in srgb, var(--site-accent) 30%, transparent) !important; }
-[data-site-theme-active] .border-purple-400\/25 { border-color: color-mix(in srgb, var(--site-accent) 30%, transparent) !important; }
 [data-site-theme-active] .border-purple-400\/30 { border-color: color-mix(in srgb, var(--site-accent) 30%, transparent) !important; }
 [data-site-theme-active] .border-purple-400\/40 { border-color: color-mix(in srgb, var(--site-accent) 40%, transparent) !important; }
 [data-site-theme-active] .border-purple-400\/50 { border-color: color-mix(in srgb, var(--site-accent) 50%, transparent) !important; }
@@ -336,6 +335,7 @@
 [data-site-theme-active] .from-fuchsia-500 { --tw-gradient-from: var(--site-accent); }
 [data-site-theme-active] .from-fuchsia-500\/15 { --tw-gradient-from: color-mix(in srgb, var(--site-accent) 15%, transparent); }
 [data-site-theme-active] .from-fuchsia-500\/20 { --tw-gradient-from: color-mix(in srgb, var(--site-accent) 20%, transparent); }
+[data-site-theme-active] .from-indigo-500\/30 { --tw-gradient-from: color-mix(in srgb, var(--site-accent) 30%, transparent); }
 [data-site-theme-active] .from-indigo-600 { --tw-gradient-from: var(--site-accent); }
 [data-site-theme-active] .from-indigo-900\/90 { --tw-gradient-from: color-mix(in srgb, var(--site-accent) 20%, transparent); }
 [data-site-theme-active] .from-indigo-950\/80 { --tw-gradient-from: color-mix(in srgb, var(--site-accent) 20%, transparent); }
@@ -364,6 +364,7 @@
 [data-site-theme-active] .from-sky-900\/40 { --tw-gradient-from: color-mix(in srgb, var(--site-accent) 20%, transparent); }
 [data-site-theme-active] .from-sky-900\/80 { --tw-gradient-from: color-mix(in srgb, var(--site-accent) 20%, transparent); }
 [data-site-theme-active] .from-sky-950\/25 { --tw-gradient-from: color-mix(in srgb, var(--site-accent) 20%, transparent); }
+[data-site-theme-active] .from-violet-500\/30 { --tw-gradient-from: color-mix(in srgb, var(--site-accent) 30%, transparent); }
 [data-site-theme-active] .hover\:bg-blue-400\/20:hover { background-color: color-mix(in srgb, var(--site-accent) 20%, transparent) !important; }
 [data-site-theme-active] .hover\:bg-blue-500:hover { background-color: var(--site-accent) !important; }
 [data-site-theme-active] .hover\:bg-blue-500\/10:hover { background-color: color-mix(in srgb, var(--site-accent) 10%, transparent) !important; }
@@ -594,6 +595,7 @@
 [data-site-theme-active] .to-sky-400 { --tw-gradient-to: var(--site-accent); }
 [data-site-theme-active] .to-sky-400\/\[0\.03\] { --tw-gradient-to: color-mix(in srgb, var(--site-accent) 3%, transparent); }
 [data-site-theme-active] .to-sky-950\/70 { --tw-gradient-to: color-mix(in srgb, var(--site-accent) 20%, transparent); }
+[data-site-theme-active] .via-blue-500\/20 { --tw-gradient-via: color-mix(in srgb, var(--site-accent) 20%, transparent); }
 [data-site-theme-active] .via-cyan-950\/50 { --tw-gradient-via: color-mix(in srgb, var(--site-accent) 20%, transparent); }
 [data-site-theme-active] .via-fuchsia-500\/10 { --tw-gradient-via: color-mix(in srgb, var(--site-accent) 10%, transparent); }
 [data-site-theme-active] .via-indigo-950\/40 { --tw-gradient-via: color-mix(in srgb, var(--site-accent) 20%, transparent); }
@@ -601,11 +603,16 @@
 [data-site-theme-active] .via-indigo-950\/75 { --tw-gradient-via: color-mix(in srgb, var(--site-accent) 20%, transparent); }
 [data-site-theme-active] .via-pink-300 { --tw-gradient-via: var(--site-accent); }
 [data-site-theme-active] .via-purple-500\/10 { --tw-gradient-via: color-mix(in srgb, var(--site-accent) 10%, transparent); }
+[data-site-theme-active] .via-purple-500\/20 { --tw-gradient-via: color-mix(in srgb, var(--site-accent) 20%, transparent); }
 [data-site-theme-active] .via-purple-900\/90 { --tw-gradient-via: color-mix(in srgb, var(--site-accent) 20%, transparent); }
 [data-site-theme-active] .via-rose-400\/20 { --tw-gradient-via: color-mix(in srgb, var(--site-accent) 20%, transparent); }
+[data-site-theme-active] .via-rose-500\/20 { --tw-gradient-via: color-mix(in srgb, var(--site-accent) 20%, transparent); }
 [data-site-theme-active] .via-rose-950\/50 { --tw-gradient-via: color-mix(in srgb, var(--site-accent) 20%, transparent); }
+[data-site-theme-active] .via-sky-500\/20 { --tw-gradient-via: color-mix(in srgb, var(--site-accent) 20%, transparent); }
 [data-site-theme-active] .via-sky-900\/80 { --tw-gradient-via: color-mix(in srgb, var(--site-accent) 20%, transparent); }
 [data-site-theme-active] .via-sky-950\/70 { --tw-gradient-via: color-mix(in srgb, var(--site-accent) 20%, transparent); }
+[data-site-theme-active] .via-teal-500\/20 { --tw-gradient-via: color-mix(in srgb, var(--site-accent) 20%, transparent); }
+[data-site-theme-active] .via-violet-500\/20 { --tw-gradient-via: color-mix(in srgb, var(--site-accent) 20%, transparent); }
 [data-site-theme-active] .via-violet-950\/40 { --tw-gradient-via: color-mix(in srgb, var(--site-accent) 20%, transparent); }
 [data-site-theme-active] .via-violet-950\/70 { --tw-gradient-via: color-mix(in srgb, var(--site-accent) 20%, transparent); }
 [data-site-theme-active] :is(.bg-blue-600, .bg-cyan-500, .bg-cyan-600, .bg-emerald-500, .bg-emerald-500\/90, .bg-emerald-600, .bg-emerald-600\/80, .bg-fuchsia-500, .bg-green-500, .bg-indigo-500, .bg-indigo-500\/80, .bg-indigo-600, .bg-indigo-600\/80, .bg-indigo-600\/90, .bg-purple-500, .bg-purple-600, .bg-purple-600\/80, .bg-rose-500, .bg-rose-500\/80, .bg-rose-600, .bg-rose-600\/80, .bg-rose-600\/90, .bg-sky-500, .bg-sky-500\/90, .bg-sky-600, .bg-sky-700, .bg-violet-500, .from-emerald-600, .from-fuchsia-500, .from-indigo-600, .from-purple-500, .from-purple-600, .from-rose-600, .from-sky-500) { color: var(--site-on-accent) !important; }
@@ -697,6 +704,7 @@
 [data-theme-scheme="dark"] .focus\:bg-black\/40:focus { background-color: var(--site-card-bg) !important; }
 [data-theme-scheme="dark"] .focus\:border-slate-600\/50:focus { border-color: var(--color-border-soft) !important; }
 [data-theme-scheme="dark"] .from-black\/30 { --tw-gradient-from: color-mix(in srgb, var(--ht-surface) 60%, transparent); }
+[data-theme-scheme="dark"] .from-black\/40 { --tw-gradient-from: color-mix(in srgb, var(--ht-surface) 60%, transparent); }
 [data-theme-scheme="dark"] .from-black\/50 { --tw-gradient-from: color-mix(in srgb, var(--ht-surface) 60%, transparent); }
 [data-theme-scheme="dark"] .from-black\/70 { --tw-gradient-from: color-mix(in srgb, var(--ht-surface) 70%, transparent); }
 [data-theme-scheme="dark"] .from-black\/75 { --tw-gradient-from: color-mix(in srgb, var(--ht-surface) 75%, transparent); }
@@ -898,6 +906,7 @@
 [data-theme-scheme="light"] .focus\:border-white\/25:focus { border-color: var(--color-border-soft) !important; }
 [data-theme-scheme="light"] .from-amber-950\/30 { --tw-gradient-from: color-mix(in srgb, oklch(96.2% 0.059 95.617) 60%, transparent); }
 [data-theme-scheme="light"] .from-black\/30 { --tw-gradient-from: color-mix(in srgb, var(--ht-surface) 60%, transparent); }
+[data-theme-scheme="light"] .from-black\/40 { --tw-gradient-from: color-mix(in srgb, var(--ht-surface) 60%, transparent); }
 [data-theme-scheme="light"] .from-black\/50 { --tw-gradient-from: color-mix(in srgb, var(--ht-surface) 60%, transparent); }
 [data-theme-scheme="light"] .from-black\/70 { --tw-gradient-from: color-mix(in srgb, var(--ht-surface) 70%, transparent); }
 [data-theme-scheme="light"] .from-black\/75 { --tw-gradient-from: color-mix(in srgb, var(--ht-surface) 75%, transparent); }

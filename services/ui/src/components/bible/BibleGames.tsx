@@ -192,7 +192,7 @@ function GameLobby({
                   className={`w-full min-h-11 flex items-center gap-3 rounded-xl px-3 py-2 text-left hover:border-amber-400/50 ${e.you ? 'bg-amber-500/10 border border-amber-400/30' : 'bg-white/[0.03] border border-transparent'}`}
                 >
                   <span className="w-7 text-center text-sm font-bold text-slate-400 shrink-0">{i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : i + 1}</span>
-                  <span className="flex-1 min-w-0 text-sm text-slate-100 capitalize truncate">{e.you ? `${e.username} (you)` : e.username}</span>
+                  <span className="flex-1 min-w-0 text-sm text-slate-100 capitalize break-words">{e.you ? `${e.username} (you)` : e.username}</span>
                   <span className="text-sm font-semibold text-white tabular-nums shrink-0">
                     {e.correct}/{e.total}
                   </span>
@@ -210,10 +210,10 @@ function GameLobby({
         <AttemptReview attemptId={reviewing.id} mine={reviewing.mine} page={page} onClose={() => setReviewing(null)} />
       )}
 
-      {/* Games shelf with art */}
+      {/* Games shelf with art - flexible grid that centers when few items */}
       <section className="space-y-3" data-testid="bible-games-shelf">
         <h2 className="text-sm font-bold text-white">Practice games</h2>
-        <div className="flex gap-3 overflow-x-auto pb-2 snap-x sm:grid sm:grid-cols-2 lg:grid-cols-3 sm:snap-none">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3">
           {others.map((m) => (
             <ModeCard key={m.mode} info={m} loading={loading === m.mode} disabled={loading !== null} onStart={() => onStart(m.mode)} />
           ))}
@@ -225,18 +225,34 @@ function GameLobby({
 
 function ModeCard({ info, loading, disabled, onStart }: { info: BibleGameInfo; loading: boolean; disabled: boolean; onStart: () => void }) {
   const Icon = ICONS[info.mode] ?? Gamepad2;
+  // Subtle gradient "art" per game mode for visual identity on the shelf
+  const gradients: Record<string, string> = {
+    verse_race: 'from-orange-500/30 via-red-500/20 to-slate-900',
+    which_book: 'from-sky-500/30 via-blue-500/20 to-slate-900',
+    fill_blank: 'from-emerald-500/30 via-teal-500/20 to-slate-900',
+    next_verse: 'from-violet-500/30 via-purple-500/20 to-slate-900',
+    guess_the_verse: 'from-amber-500/30 via-yellow-500/20 to-slate-900',
+    word_find: 'from-pink-500/30 via-rose-500/20 to-slate-900',
+    true_false: 'from-cyan-500/30 via-sky-500/20 to-slate-900',
+    books: 'from-indigo-500/30 via-purple-500/20 to-slate-900',
+  };
+  const gradient = gradients[info.mode] ?? 'from-purple-500/30 via-violet-500/20 to-slate-900';
   return (
     <button
       type="button"
       onClick={onStart}
       disabled={disabled}
       data-testid={`bible-game-start-${info.mode}`}
-      className="group glass-panel flex min-w-[180px] max-w-[240px] flex-col justify-between rounded-2xl border border-white/10 p-4 text-left transition-all hover:border-purple-400/40 hover:bg-white/[0.04] disabled:opacity-60 snap-center sm:flex-1 sm:min-w-0"
+      className="group glass-panel flex flex-col justify-between rounded-2xl border border-white/10 p-4 text-left transition-all hover:border-purple-400/40 hover:bg-white/[0.04] disabled:opacity-60"
     >
+      {/* Art area with game-specific gradient */}
+      <div className="relative aspect-video overflow-hidden rounded-xl mb-3 bg-gradient-to-br" style={{ background: gradient }}>
+        <div className="absolute inset-0 flex items-center justify-center">
+          {loading ? <Loader2 size={28} className="animate-spin text-white/70" /> : <Icon size={28} className="text-white/80" />}
+        </div>
+        <div className="absolute inset-0 bg-gradient-to-t from-black/40 via-transparent to-transparent" aria-hidden />
+      </div>
       <div className="space-y-2">
-        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-purple-400/25 bg-purple-500/15 text-purple-200 transition-transform group-hover:scale-105">
-          {loading ? <Loader2 size={18} className="animate-spin" /> : <Icon size={18} />}
-        </span>
         <span className="font-bold text-white truncate">{info.name}</span>
         {info.seconds ? (
           <span className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-[11px] font-medium text-slate-300">
