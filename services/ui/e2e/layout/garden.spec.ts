@@ -782,7 +782,7 @@ test.describe('Garden UI on every form factor', () => {
     await expect(detail.getByText('Good to know')).toBeVisible();
     await auditScreen(page, info, run, main, 'garden-herbal-herb-detail');
 
-    // Escape closes the detail — keyboard use, not only the close button.
+    // Escape closes the detail - keyboard use, not only the close button.
     await page.keyboard.press('Escape');
     await expect(detail).not.toBeVisible();
 
@@ -823,7 +823,7 @@ test.describe('Garden UI on every form factor', () => {
     const fillLevels = main.locator('[data-testid="jar-fill"]');
     await expect(fillLevels.first()).toBeVisible();
 
-    // Geometric check: fill box lies inside jar box ±1px, fill height / jar height ≈ 0.6–0.8 for 70%
+    // Geometric check: fill box lies inside jar box ±1px, fill height / jar height ≈ 0.6-0.8 for 70%
     const firstJar = jarOutlines.first();
     const firstFill = fillLevels.first();
     const jarBox = await firstJar.boundingBox();
@@ -836,7 +836,7 @@ test.describe('Garden UI on every form factor', () => {
       expect(fillBox.y).toBeGreaterThanOrEqual(jarBox.y - 1);
       expect(fillBox.x + fillBox.width).toBeLessThanOrEqual(jarBox.x + jarBox.width + 1);
       expect(fillBox.y + fillBox.height).toBeLessThanOrEqual(jarBox.y + jarBox.height + 1);
-      // Fill height ratio should be ~70% (0.6–0.8 tolerance)
+      // Fill height ratio should be ~70% (0.6-0.8 tolerance)
       const ratio = fillBox.height / jarBox.height;
       expect(ratio).toBeGreaterThanOrEqual(0.6);
       expect(ratio).toBeLessThanOrEqual(0.8);

@@ -105,7 +105,7 @@ function formatDateRangeHuman(startMmdd: string, endMmdd: string): string {
   const year = new Date().getFullYear();
   const start = new Date(`${year}-${startMmdd}T00:00:00`);
   const end = new Date(`${year}-${endMmdd}T00:00:00`);
-  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return `${startMmdd} – ${endMmdd}`;
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return `${startMmdd} - ${endMmdd}`;
   const startStr = start.toLocaleDateString(undefined, { day: 'numeric', month: 'long' });
   const endStr = end.toLocaleDateString(undefined, { day: 'numeric', month: 'long' });
   return `${startStr} to ${endStr}`;
@@ -340,7 +340,7 @@ export function HerbalPanel({ canEdit }: { canEdit: boolean }) {
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" size={18} />
           <input
             type="search"
-            placeholder="Search herbs…"
+            placeholder="Search herbs..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             className="w-full px-10 py-2 min-h-11 bg-white/5 border border-white/10 rounded-xl text-white placeholder-slate-500 text-sm"
@@ -614,7 +614,7 @@ function ShelfSection({
           <Leaf size={48} className="mx-auto text-slate-500 mb-4" />
           <p className="text-slate-200 text-lg font-medium">Your shelf is empty</p>
           <p className="text-sm text-slate-400 mt-1 mb-5 max-w-md mx-auto">
-            Pick something ready now and make your first batch. We’ll fill in the details so you can save it quickly.
+            Pick something ready now and make your first batch. We&rsquo;ll fill in the details so you can save it quickly.
           </p>
           {canEdit && (
             <button
@@ -831,7 +831,7 @@ function BatchJarCard({
             aria-expanded={showOwn}
             className="px-3 py-1.5 min-h-11 text-sm font-medium rounded-lg border border-white/10 bg-white/5 text-slate-300 hover:bg-white/10 transition-colors"
           >
-            Own amount…
+            Own amount...
           </button>
           {showOwn && (
             <form
@@ -1085,7 +1085,7 @@ function HerbDetailPanel({
                   {remedies.slice(0, 4).map((r, i) => (
                     <div key={`${r.herb_key}-${r.preparation}-${i}`} className="text-sm text-slate-200">
                       <span className="font-medium text-white">{r.label}</span>
-                      <span className="text-slate-400 ml-2">· {r.preparation.replace('_', ' ')}</span>
+                      <span className="text-slate-400 ml-2">| {r.preparation.replace('_', ' ')}</span>
                       {r.traditional_uses && <p className="text-slate-400 mt-1">{r.traditional_uses}</p>}
                     </div>
                   ))}
@@ -1234,7 +1234,7 @@ function HerbDetailModal({
                     {remedies.slice(0, 4).map((r, i) => (
                       <div key={`${r.herb_key}-${r.preparation}-${i}`} className="text-sm text-slate-200">
                         <span className="font-medium text-white">{r.label}</span>
-                        <span className="text-slate-400 ml-2">· {r.preparation.replace('_', ' ')}</span>
+                        <span className="text-slate-400 ml-2">| {r.preparation.replace('_', ' ')}</span>
                         {r.traditional_uses && <p className="text-slate-400 mt-1">{r.traditional_uses}</p>}
                       </div>
                     ))}
