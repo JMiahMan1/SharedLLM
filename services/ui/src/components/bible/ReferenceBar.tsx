@@ -112,7 +112,8 @@ export default function ReferenceBar({
   activeVerse = null,
 }: ReferenceBarProps) {
   const { trigger } = useHaptics();
-  const isPhone = isPhoneProp ?? useMediaQuery(PHONE_QUERY);
+  const phoneFromMedia = useMediaQuery(PHONE_QUERY);
+  const isPhone = isPhoneProp ?? phoneFromMedia;
   const [panel, setPanel] = useState<Panel | null>(null);
   // Read when the passage panel opens, so a search made a moment ago is listed.
   const [recent, setRecent] = useState<string[]>(recentSearches);

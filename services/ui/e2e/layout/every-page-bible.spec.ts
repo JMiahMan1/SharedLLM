@@ -94,7 +94,7 @@ test.describe('every Bible page on every form factor', () => {
     await check(page, info, run, 'bible today');
 
     // Click the verse of day "Read" action
-    await page.getByTestId('bible-today-read').click();
+    await page.getByTestId('bible-votd-read').click();
     await expect(page.getByTestId('bible-reader-header')).toBeVisible();
     await check(page, info, run, 'bible read from today', page.getByTestId('bible-page-surface'));
 
@@ -203,10 +203,18 @@ test.describe('every Bible page on every form factor', () => {
     done(run);
   });
 
-  test('Bible: deep link to study book opens it', async ({ page }, info) => {
-    const run = await open(page, '/bible?tab=studies&book=7', (p) => p.getByTestId('bible-study-book-reader'));
+  test('Bible: deep link to study book opens it, with and without a # section', async ({ page }, info) => {
+    // Without a section part: the book opens on its first session.
+    const plain = await open(page, '/bible?tab=studies&book=7', (p) => p.getByTestId('bible-study-book-reader'));
     await expect(page.getByTestId('bible-study-book-reader')).toBeVisible();
-    await check(page, info, run, 'bible deep link study book');
-    done(run);
+    await check(page, info, plain, 'bible deep link study book');
+    done(plain);
+
+    // With a section part and a # paragraph anchor: still opens the book.
+    const withSection = await open(page, '/bible?tab=studies&book=7&section=s-lesson-3#p-1a2b3c4d', (p) =>
+      p.getByTestId('bible-study-book-reader'));
+    await expect(page.getByTestId('bible-study-book-reader')).toBeVisible();
+    await check(page, info, withSection, 'bible deep link study book section');
+    done(withSection);
   });
 });
