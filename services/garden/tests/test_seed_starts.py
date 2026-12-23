@@ -1722,8 +1722,8 @@ def test_sow_now_window_boundaries_fixed_clock_cross_year(client, monkeypatch):
     # Spring frost 02-01 makes the indoor-start window cross the year boundary.
     # tomato_cherry indoor start is 6 weeks before last frost with a 21-day window:
     # start 12-21, end 01-11 (wraps). Verify through the real HTTP endpoint.
-    client.patch(
-        "/garden-profile",
+    client.put(
+        "/profile",
         headers=ADMIN_HEADERS,
         json={"hardiness_zone": "7a", "last_spring_frost_mmdd": "02-01", "first_fall_frost_mmdd": "11-15"},
     )
@@ -1736,7 +1736,7 @@ def test_sow_now_window_boundaries_fixed_clock_cross_year(client, monkeypatch):
 
     # Find the actual window by probing sow-now around the expected wrap.
     def _set(d: date):
-        monkeypatch.setattr(clock, "today", lambda at=None: d)
+        monkeypatch.setattr(clock, "today", lambda at=None, d=d: d)
 
     def _sow_now_ids():
         resp = client.get("/seed-advisor/sow-now", headers=ADMIN_HEADERS)
