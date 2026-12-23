@@ -548,7 +548,7 @@ export function NotesSection({ data, onConfirm }: { data: BelovedData; onConfirm
         <ul className="mt-3 space-y-2">
           {data.view.notes.slice(0, 30).map((n) => (
             <li key={n.id} data-testid="beloved-note"
-              className={`min-w-0 rounded-2xl p-3 text-sm ${n.own ? 'ml-6 bg-gradient-to-br from-rose-600/40 to-fuchsia-600/30 text-white' : 'mr-6 border border-rose-300/15 bg-white/[0.04] text-[#f2e7db]'}`}>
+              className={`min-w-0 rounded-2xl p-3 text-sm ${n.own ? 'bg-rose-500/10 text-rose-200' : 'bg-white/[0.04] text-rose-100 border rounded-r-2xl'}`}>
               {n.own ? (
                 <span className="block whitespace-pre-wrap break-words">{n.record.b === 'note' ? n.record.text : ''}</span>
               ) : (
@@ -561,7 +561,7 @@ export function NotesSection({ data, onConfirm }: { data: BelovedData; onConfirm
                 {n.own && <ReadMarker read={hasRead(data.activity, 'note', n.at, spouseUsername)} />}
                 {n.own && (
                   <button type="button" aria-label="Delete note" onClick={() => void run(() => data.remove('note', n.id), 'Could not delete')}
-                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-[#d4bcac] hover:bg-white/10">
+                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-rose-300 hover:bg-white/10">
                     <Trash2 size={14} />
                   </button>
                 )}
