@@ -4,7 +4,6 @@ import {
   readWeeklyTargets,
   writeWeeklyTargets,
   clearWeeklyTargets,
-  NO_TARGETS,
 } from '../lib/weeklyTargets';
 
 // Mock localStorage to isolate tests
@@ -45,7 +44,7 @@ describe('weeklyTargets', () => {
     });
 
     it('returns null for negative number', () => {
-      const result = readTarget('-50', 'protein');
+      const result = readTarget('-50', 'g');
       expect(result).toEqual({ value: null, hint: expect.any(String) });
     });
 
@@ -60,7 +59,7 @@ describe('weeklyTargets', () => {
     });
 
     it('returns right hint for protein', () => {
-      const result = readTarget('0', 'protein');
+      const result = readTarget('0', 'g');
       expect(result.hint).toMatch(/protein/);
     });
 

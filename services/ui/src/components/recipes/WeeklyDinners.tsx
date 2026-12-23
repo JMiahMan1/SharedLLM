@@ -152,10 +152,13 @@ export default function WeeklyDinners({
   const [openMenuFor, setOpenMenuFor] = useState<string | null>(null);
   const triggerRefs = useRef<Record<string, HTMLButtonElement | null>>({});
 
-  // A different account may be sending as Admin: read that account's targets.
-  useEffect(() => {
+  // A different account may be sending as Admin: re-read that account's targets.
+  // Resetting during render (not an effect) avoids a cascading render.
+  const [prevAccount, setPrevAccount] = useState(account);
+  if (account !== prevAccount) {
+    setPrevAccount(account);
     setTargets(readWeeklyTargets(account));
-  }, [account]);
+  }
 
   const caloriesReading = readTarget(targets.calories, 'kcal');
   const proteinReading = readTarget(targets.protein, 'g');
@@ -181,7 +184,7 @@ export default function WeeklyDinners({
     placeholderData: keepPreviousData,
   });
 
-  const suggestions = weekQuery.data?.suggestions ?? [];
+  const suggestions = useMemo(() => weekQuery.data?.suggestions ?? [], [weekQuery.data]);
   const allPlanned = weekQuery.data?.all_planned === true;
   const hasTarget = targets.calories.trim() !== '' || targets.protein.trim() !== '';
 
