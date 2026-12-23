@@ -10387,13 +10387,13 @@ async def cookbook_resolve_suggestion(request: Request):
 @app.post("/api/recipes/cookbook/week-suggestions")
 async def cookbook_week_suggestions(request: Request):
     """Weekly meal suggestions from the cookbook with nutrition targets.
- 
+  
     Returns a week's worth of recipe suggestions ranked by nutrition,
     considering calorie budgets and macro targets for family dinners.
-    Accepts optional calorie_target and protein_target to use the per-dinner targets
+    Accepts optional calorie_target and protein_target to use the per-serving targets
     entered by the person.
     
-    Uses the per-dinner calorie and protein targets provided in the request.
+    Uses the per-serving calorie and protein targets provided in the request.
     If not provided, no target-based filtering is applied.
     """
     body = await _request_json_object(request)

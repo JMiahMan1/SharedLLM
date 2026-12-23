@@ -572,19 +572,19 @@ async def week_suggestions(
     calories, then picks a week's spread of 7 dinners - light, mid and heartier
     options - with their nutrition summaries. Recipes without nutrition are
     left out (nothing is estimated).
- 
-    Uses the per-dinner calorie and protein targets entered by the person.
+
+    Uses the per-serving calorie and protein targets entered by the person.
     Excludes dishes already on this week's plan, prefers ones not planned recently,
     and varies by week deterministically (seed from the ISO week).
     """
-    # Validate calorie_target and protein_target as positive finite numbers
+    # Validate calorie_target and protein_target as positive finite numbers (not booleans, not < 1)
     if calorie_target is not None:
-        if not isinstance(calorie_target, (int, float)) or not math.isfinite(calorie_target) or calorie_target <= 0:
-            return _fail("calorie_target must be a positive finite number", status_code=422)
+        if isinstance(calorie_target, bool) or not isinstance(calorie_target, (int, float)) or not math.isfinite(calorie_target) or calorie_target < 1:
+            return _fail("calorie_target must be a positive finite number >= 1", status_code=422)
         calorie_target = int(calorie_target)
     if protein_target is not None:
-        if not isinstance(protein_target, (int, float)) or not math.isfinite(protein_target) or protein_target <= 0:
-            return _fail("protein_target must be a positive finite number", status_code=422)
+        if isinstance(protein_target, bool) or not isinstance(protein_target, (int, float)) or not math.isfinite(protein_target) or protein_target < 1:
+            return _fail("protein_target must be a positive finite number >= 1", status_code=422)
         protein_target = int(protein_target)
 
     notes, _listing_res = await _listing(run, caller.house_creds, COOKBOOK_DIR)
@@ -707,17 +707,23 @@ async def week_suggestions(
         # Sort light to heartier
         available.sort(key=lambda r: (r["calories"] or 0, r["title"].lower()))
 
-    # Deterministic selection by ISO week using household's timezone if available
-    # For now use UTC as gateway doesn't have household timezone readily available
-    # TODO: Pass household timezone from caller if available
+    # Deterministic selection by ISO week using the household's timezone
     now = datetime.now(household_tz.zoneinfo())
     _iso_year, iso_week, _ = now.isocalendar()
     week_seed = iso_week - 1  # 0-51
 
-    # Pick recipes: split sorted list into 7 equal bands and pick one per band
+    # Pick recipes: with a target, use a window of 14 and rotate 7; without, use bands
     if has_target:
         window_size = min(len(available), 14)
-        picked = _pick_from_bands(available[:window_size], week_seed)
+        window = available[:window_size]
+        if len(window) <= 7:
+            picked = window
+        else:
+            # Rotate which 7 of the 14 by week_seed, then return closest first
+            start = week_seed % len(window)
+            picked_indices = [(start + i) % len(window) for i in range(7)]
+            picked = [window[i] for i in picked_indices]
+            picked.sort(key=target_distance)  # Show closest first
     else:
         picked = _pick_from_bands(available, week_seed)
 
