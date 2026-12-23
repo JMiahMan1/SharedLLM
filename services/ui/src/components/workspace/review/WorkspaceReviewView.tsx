@@ -660,6 +660,6 @@ export default function WorkspaceReviewView({
           </div>
         </div>
       ) : null}
-    </div>
+    </main>
   );
 }
