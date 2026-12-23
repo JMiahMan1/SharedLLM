@@ -41,11 +41,10 @@ from services.garden import clock
 from services.garden.models import (
     HerbalBatch,
     HerbalBatchIn,  # noqa: F401 - re-exported for public API
-    HerbalBatchOut,
+    HerbalBatchOut,  # noqa: F401 - re-exported for public API
     HerbalBatchPatch,  # noqa: F401 - re-exported for public API
     HerbalBatchUseIn,  # noqa: F401 - re-exported for public API
     Plant,
-    utcnow,
 )
 
 log = logging.getLogger("garden.herbal_guide")
@@ -62,21 +61,8 @@ WINDOW_NEVER = "never"
 #: How many days before the peak start the window is considered "approaching".
 APPROACHING_DAYS = 14
 
-#: Months the herb is considered "never" (perennial, no meaningful window).
-#: Not used directly - perennials just have a window that effectively spans
-#: the growing season.
-
-
-def _today_mmdd() -> tuple[int, int]:
-    """Today's month and day as (mm, dd) in the household timezone."""
-    today = clock.today()
-    return (today.month, today.day)
-
-
-def _mmdd_to_dayofyear(mm: int, dd: int) -> int:
-    """Convert a month/day pair to day-of-year (1-366) using the household's current year."""
-    today = clock.today()
-    return date(today.year, mm, dd).timetuple().tm_yday
+#: How many days after the peak end the window is considered "passed".
+PASSED_DAYS = 60
 
 
 def _parse_mmdd(value: str | None) -> tuple[int, int] | None:
@@ -101,71 +87,51 @@ def _parse_mmdd(value: str | None) -> tuple[int, int] | None:
         return None
 
 
-def _day_distance(start_mmdd: tuple[int, int], ref_year: int | None = None) -> int:
-    """Days from today to the given month/day in the reference year (household timezone).
-
-    Negative means the date has already passed in the reference year.
-    If ref_year is None, uses the current household year.
-    """
-    today = clock.today()
-    year = ref_year or today.year
-    try:
-        target = date(year, start_mmdd[0], start_mmdd[1])
-    except ValueError:
-        # Invalid date (shouldn't happen if _parse_mmdd was used) - treat as passed.
-        return -1
-    delta = (target - today).days
-    return delta
+def _next_window_start(start_mmdd: tuple[int, int], today: date) -> date:
+    """Get the next occurrence of the window start date (could be this year or next year)."""
+    this_year_start = date(today.year, start_mmdd[0], start_mmdd[1])
+    if this_year_start >= today:
+        return this_year_start
+    # Window start has passed this year, return next year's start
+    return date(today.year + 1, start_mmdd[0], start_mmdd[1])
 
 
-def _day_distance_cross_year(start_mmdd: tuple[int, int], end_mmdd: tuple[int, int]) -> tuple[int, int]:
-    """Calculate days to peak start and days from peak end, handling cross-year windows.
+def _last_window_end(end_mmdd: tuple[int, int], today: date) -> date:
+    """Get the last occurrence of the window end date (could be this year or last year)."""
+    this_year_end = date(today.year, end_mmdd[0], end_mmdd[1])
+    if this_year_end <= today:
+        return this_year_end
+    # Window end hasn't happened yet this year, return last year's end
+    return date(today.year - 1, end_mmdd[0], end_mmdd[1])
 
-    Returns (days_to_peak_start, days_since_peak_end) where:
-    - days_to_peak_start: positive if in future, 0 if today is start, negative if start passed this cycle
-    - days_since_peak_end: positive if end passed, 0 if today is end, negative if before end
-    """
-    today = clock.today()
-    today_doy = today.timetuple().tm_yday
-    start_doy = date(today.year, start_mmdd[0], start_mmdd[1]).timetuple().tm_yday
-    end_doy = date(today.year, end_mmdd[0], end_mmdd[1]).timetuple().tm_yday
 
-    # Check if window crosses year boundary (e.g., Dec 15 - Mar 15)
-    crosses_year = start_doy > end_doy
+def _window_contains_date(start_mmdd: tuple[int, int], end_mmdd: tuple[int, int], check_date: date) -> bool:
+    """Check if a date falls within the harvest window, handling cross-year windows."""
+    # Create dates in the same year for comparison
+    start = date(check_date.year, start_mmdd[0], start_mmdd[1])
+    end = date(check_date.year, end_mmdd[0], end_mmdd[1])
+
+    crosses_year = start > end
 
     if crosses_year:
         # Window spans year end (e.g., Dec 15 to Mar 15)
         # Active: Dec 15 - Dec 31 AND Jan 1 - Mar 15
-        if today_doy >= start_doy:
-            # We're in the Dec part of the window (Dec 15 - Dec 31)
-            days_to_start = 0
-            # Days until end (Mar 15 next year): negative means before end
-            days_since_end = today_doy - 365 - end_doy
-        elif today_doy <= end_doy:
-            # We're in the Jan-Mar part of the window (Jan 1 - Mar 15)
-            days_to_start = 0
-            # Days until end (Mar 15 this year): negative means before end
-            days_since_end = today_doy - end_doy
-        else:
-            # We're between windows (Mar 16 - Dec 14)
-            days_to_start = start_doy - today_doy  # positive, days until Dec 15
-            days_since_end = today_doy - end_doy  # positive, days since Mar 15
+        return check_date >= start or check_date <= end
     else:
-        # Normal same-year window (e.g., Jun 15 - Aug 15)
-        if today_doy < start_doy:
-            # Before window
-            days_to_start = start_doy - today_doy  # positive, days until start
-            days_since_end = today_doy - end_doy  # negative large, days until end (via next year)
-        elif today_doy > end_doy:
-            # After window
-            days_to_start = start_doy - today_doy + 365  # positive, days until next year's start
-            days_since_end = today_doy - end_doy  # positive, days since end
-        else:
-            # In window
-            days_to_start = 0
-            days_since_end = 0
+        # Normal same-year window
+        return start <= check_date <= end
 
-    return (days_to_start, days_since_end)
+
+def _days_to_next_start(start_mmdd: tuple[int, int], today: date) -> int:
+    """Days from today to the next window start (0 if today is start)."""
+    next_start = _next_window_start(start_mmdd, today)
+    return (next_start - today).days
+
+
+def _days_since_last_end(end_mmdd: tuple[int, int], today: date) -> int:
+    """Days since the last window end (0 if today is end)."""
+    last_end = _last_window_end(end_mmdd, today)
+    return (today - last_end).days
 
 
 @lru_cache(maxsize=1)
@@ -204,6 +170,12 @@ def harvest_window_status(herb_key: str) -> dict:
             "description": str,
             "days_to_peak": int,
         }
+
+    Status rules:
+    - "now": inside the harvest window
+    - "approaching": up to 14 days before window start
+    - "passed": from window end until 60 days after it
+    - "future": otherwise (more than 14 days before start, or more than 60 days after end)
     """
     herb = herb_info(herb_key)
     if not herb:
@@ -226,36 +198,42 @@ def harvest_window_status(herb_key: str) -> dict:
     start = _parse_mmdd(start_raw)
     end = _parse_mmdd(end_raw)
 
-    if start and end:
-        days_to_start, days_since_end = _day_distance_cross_year(start, end)
+    if not start or not end:
+        return {
+            "herb_key": herb_key,
+            "common_name": herb.get("common_name") or herb_key,
+            "status": "never",
+            "part": part,
+            "peak_start": start_raw,
+            "peak_end": end_raw,
+            "description": description,
+            "days_to_peak": None,
+        }
 
-        if days_to_start == 0 and days_since_end <= 0:
-            # Currently in the window
-            status = WINDOW_NOW
-            days_to_peak = 0
-        elif days_to_start > 0 and days_to_start <= APPROACHING_DAYS and days_since_end < 0:
-            # Within the approaching threshold (before window starts)
-            status = WINDOW_APPROACHING
-            days_to_peak = days_to_start
-        elif days_to_start > 0 and days_since_end < 0:
-            # Future window but beyond approaching threshold (before window starts)
-            status = WINDOW_FUTURE
-            days_to_peak = days_to_start
-        elif days_since_end > 0 and days_to_start > 300:
-            # Window has passed (same-year window after end and next year's window far away,
-            # or cross-year window but far into next cycle)
-            # For same-year: days_to_start > 300 means next year's window is far away (>10 months)
-            # For cross-year between windows: days_to_start < 300, so this branch not taken
-            status = WINDOW_PASSED
-            days_to_peak = days_since_end
-        else:
-            # Cross-year window between windows (Mar 16 - Dec 14 for Dec 15 - Mar 15 window)
-            # Both days_to_start > 0 and days_since_end > 0, but days_to_start < 300
-            status = WINDOW_FUTURE
-            days_to_peak = days_to_start
+    today = clock.today()
+
+    # Check if we're in the window
+    in_window = _window_contains_date(start, end, today)
+
+    days_to_start = _days_to_next_start(start, today)
+    days_since_end = _days_since_last_end(end, today)
+
+    if in_window:
+        # Currently in the window
+        status = WINDOW_NOW
+        days_to_peak = 0
+    elif days_to_start > 0 and days_to_start <= APPROACHING_DAYS:
+        # Within approaching threshold (before window starts)
+        status = WINDOW_APPROACHING
+        days_to_peak = days_to_start
+    elif days_since_end > 0 and days_since_end <= PASSED_DAYS:
+        # Window has passed, within passed threshold
+        status = WINDOW_PASSED
+        days_to_peak = days_since_end
     else:
-        status = WINDOW_NEVER
-        days_to_peak = None
+        # Otherwise future (more than 14 days before start, or more than 60 days after end)
+        status = WINDOW_FUTURE
+        days_to_peak = days_to_start if days_to_start > 0 else days_since_end
 
     return {
         "herb_key": herb_key,
@@ -278,7 +256,6 @@ def herb_tokens(species_ref: str | None, nickname: str | None) -> set[str]:
         parts.append(str(nickname))
     if not parts:
         return set()
-    import re
     _TOKEN_SPLIT = re.compile(r"[^a-z0-9]+")
     _TOKEN_STOP = frozenset({
         "the", "and", "with", "for", "fresh", "dry", "dried", "common", "bush",
@@ -316,6 +293,7 @@ def suggest_remedies(
     Matches household plants (herbs) and stored herbal batches against the
     remedy catalog. Returns a list of suggested preparations, each with the
     herb name, the preparation method, steps, and safety notes.
+    Takes one preparation per herb in turn to ensure variety.
     Respects max_results precisely - returns at most max_results suggestions.
     """
 
@@ -375,13 +353,25 @@ def suggest_remedies(
                     break
 
     suggestions: list[dict] = []
-    for herb_data in matched_herbs:
-        herb_key = herb_data.get("key") or ""
-        common_name = herb_data.get("common_name") or herb_key
-        window = harvest_window_status(herb_key)
-        for prep in herb_data.get("preparations") or []:
+    # Take one preparation per herb in turn to ensure variety
+    # Continue cycling through herbs until we hit max_results or run out
+    prep_indices: dict[str, int] = {h.get("key") or "": 0 for h in matched_herbs}
+    while len(suggestions) < max_results:
+        added_this_round = False
+        for herb_data in matched_herbs:
             if len(suggestions) >= max_results:
                 break
+            herb_key = herb_data.get("key") or ""
+            common_name = herb_data.get("common_name") or herb_key
+            window = harvest_window_status(herb_key)
+            preps = herb_data.get("preparations") or []
+            if not preps:
+                continue
+            idx = prep_indices.get(herb_key, 0)
+            if idx >= len(preps):
+                continue
+            prep = preps[idx]
+            prep_indices[herb_key] = idx + 1
             suggestions.append({
                 "herb_key": herb_key,
                 "common_name": common_name,
@@ -395,7 +385,8 @@ def suggest_remedies(
                 "harvest_window": window,
                 "source": "growing" if herb_key in growing_herb_keys else ("stored" if herb_key in stored_herb_keys else "matched"),
             })
-        if len(suggestions) >= max_results:
+            added_this_round = True
+        if not added_this_round:
             break
 
     return suggestions
@@ -423,20 +414,3 @@ def _resolve_species(session: Session, species_ref: str | None) -> dict | None:
     # Reuse the garden seed lookup.
     from services.garden.species_lookup import resolve_species as _resolve_species_seed
     return _resolve_species_seed(session, species_ref)
-
-
-def use_batch(session: Session, batch_id: str, qty: float) -> HerbalBatchOut | None:
-    """Use some of a batch, decrementing qty_remaining."""
-    batch = session.get(HerbalBatch, batch_id)
-    if batch is None:
-        return None
-    if qty <= 0:
-        return HerbalBatchOut.model_validate(batch)
-    if qty > batch.qty_remaining:
-        qty = batch.qty_remaining
-    batch.qty_remaining -= qty
-    batch.updated_at = utcnow()
-    session.add(batch)
-    session.commit()
-    session.refresh(batch)
-    return HerbalBatchOut.model_validate(batch)

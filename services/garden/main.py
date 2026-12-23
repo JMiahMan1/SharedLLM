@@ -3711,7 +3711,7 @@ def _validate_herbal_batch_in(body: herbal_guide.HerbalBatchIn, is_patch: bool =
     else:
         # For PATCH, only validate fields that were explicitly provided in the request
         provided = body.model_fields_set
-        
+
         if "method" in provided:
             if body.method is None:
                 raise HTTPException(status_code=400, detail="method is required and cannot be null")
@@ -3720,7 +3720,7 @@ def _validate_herbal_batch_in(body: herbal_guide.HerbalBatchIn, is_patch: bool =
                     status_code=400,
                     detail=f"Invalid method '{body.method}'. Must be one of: {', '.join(sorted(VALID_HERBAL_METHODS))}",
                 )
-        
+
         # For PATCH, reject explicit null for required fields (NOT NULL columns)
         # These fields cannot be cleared to None when explicitly provided
         required_patch_fields = {
