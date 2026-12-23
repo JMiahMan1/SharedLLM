@@ -597,9 +597,13 @@ export default function WorkspaceCuratorPanel({
       {/* Tab Navigation: the review view is an extra tab; without review
           access (or before a run is selected) the panel looks as before. */}
       {canReview && (
-        <div className="flex border-b border-white/10">
+        <div className="flex border-b border-white/10" role="tablist" aria-label="Curator panel views">
           <button
             type="button"
+            role="tab"
+            id="curator-panel-tab-runs"
+            aria-selected={activeTab === 'runs'}
+            aria-controls="curator-panel-tabpanel"
             onClick={() => setActiveTab('runs')}
             className={`px-4 py-2 pointer-coarse:min-h-11 text-sm font-medium border-b-2 transition-colors ${
               activeTab === 'runs'
@@ -611,6 +615,10 @@ export default function WorkspaceCuratorPanel({
           </button>
           <button
             type="button"
+            role="tab"
+            id="curator-panel-tab-review"
+            aria-selected={activeTab === 'review'}
+            aria-controls="curator-panel-tabpanel"
             onClick={() => setActiveTab('review')}
             className={`px-4 py-2 pointer-coarse:min-h-11 text-sm font-medium border-b-2 transition-colors ${
               activeTab === 'review'
@@ -624,7 +632,7 @@ export default function WorkspaceCuratorPanel({
       )}
 
       {activeTab === 'runs' && (
-        <div className="space-y-3">
+        <div className="space-y-3" role="tabpanel" id="curator-panel-tabpanel" aria-labelledby="curator-panel-tab-runs">
           <p className="text-[10px] font-black uppercase tracking-widest text-slate-500">Linked runs</p>
           {linksQuery.isLoading ? (
             <div className="text-sm text-slate-400 flex items-center gap-2"><Loader2 size={14} className="animate-spin" /> Loading links...</div>
@@ -783,6 +791,7 @@ export default function WorkspaceCuratorPanel({
       )}
 
       {activeTab === 'review' && canReview && (
+        <div role="tabpanel" id="curator-panel-tabpanel" aria-labelledby="curator-panel-tab-review">
         <ReviewView
           jobId={effectiveJobId}
           selectedFilePath={selectedFilePath}
@@ -821,6 +830,7 @@ export default function WorkspaceCuratorPanel({
           reviewsQuery={reviewsQuery}
           busyAction={busyAction}
         />
+        </div>
       )}
 
       {activeTab === 'review' && !canReview && (
