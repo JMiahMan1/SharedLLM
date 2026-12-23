@@ -41,6 +41,22 @@ function copyToClipboard(text: string) {
   toast.success('Copied to clipboard');
 }
 
+/** Make source URLs clickable (open in new tab with noopener noreferrer). */
+function renderSource(source: string) {
+  const urlMatch = source.match(/(https?:\/\/[^\s]+)/);
+  if (!urlMatch) return <span className="text-slate-400">{source}</span>;
+  const url = urlMatch[1];
+  const beforeUrl = source.substring(0, source.indexOf(url));
+  const afterUrl = source.substring(source.indexOf(url) + url.length);
+  return (
+    <span className="text-slate-400">
+      {beforeUrl}
+      <a href={url} target="_blank" rel="noopener noreferrer" className="text-sky-300 hover:underline">{url}</a>
+      {afterUrl}
+    </span>
+  );
+}
+
 /* ------------------------------ Canning Altitude Adjusted ------------------------------ */
 
 function CanningAltitudeAdjusted() {
@@ -1006,7 +1022,6 @@ function MacerationCountdown() {
 
 function BrineCalculator() {
   const [vegetable, setVegetable] = useState('cabbage');
-  const [waterWeight, setWaterWeight] = useState(1000);
   const [vegWeight, setVegWeight] = useState(2270); // 5 lb cabbage for sauerkraut
   const [strength, setStrength] = useState<'sauerkraut' | 'dill_pickles'>('sauerkraut');
   const [result, setResult] = useState<BrineCalculatorResult | null>(null);
@@ -1028,10 +1043,42 @@ function BrineCalculator() {
     e.preventDefault();
     mutate.mutate({
       vegetable,
-      water_weight_g: waterWeight,
+      water_weight_g: 0, // Not used; kept for API compat
       brine_strength: strength,
       vegetable_weight_g: vegWeight,
     });
+  };
+
+  // Helper to format kitchen measure (cups or tbsp) with fraction display
+  const formatKitchenMeasure = (value: number | null, unit: 'cup' | 'tbsp'): string => {
+    if (value == null || value <= 0) return '';
+    const fractions: Record<string, string> = {
+      '0.125': '1/8', '0.25': '1/4', '0.333': '1/3', '0.375': '3/8',
+      '0.5': '1/2', '0.625': '5/8', '0.667': '2/3', '0.75': '3/4', '0.875': '7/8',
+    };
+    const whole = Math.floor(value);
+    const remainder = value - whole;
+    const fracKey = Object.keys(fractions).find(k => Math.abs(parseFloat(k) - remainder) < 0.02);
+    const fracStr = fracKey ? fractions[fracKey] : remainder.toFixed(3).replace(/^0/, '');
+    if (whole > 0 && fracStr) return `${whole} ${fracStr} ${unit}${value > 1 ? 's' : ''}`;
+    if (whole > 0) return `${whole} ${unit}${value > 1 ? 's' : ''}`;
+    return `${fracStr} ${unit}`;
+  };
+
+  // Helper to make source URLs clickable
+  const renderSource = (source: string) => {
+    const urlMatch = source.match(/(https?:\/\/[^\s]+)/);
+    if (!urlMatch) return <span className="text-slate-400">{source}</span>;
+    const url = urlMatch[1];
+    const beforeUrl = source.substring(0, source.indexOf(url));
+    const afterUrl = source.substring(source.indexOf(url) + url.length);
+    return (
+      <span className="text-slate-400">
+        {beforeUrl}
+        <a href={url} target="_blank" rel="noopener noreferrer" className="text-sky-300 hover:underline">{url}</a>
+        {afterUrl}
+      </span>
+    );
   };
 
   return (
@@ -1043,14 +1090,10 @@ function BrineCalculator() {
         Sauerkraut: 2.25–2.5% of CABBAGE weight (NCHFP: 3 tbsp canning salt per 5 lb). Dill pickles: per 4 lb cucumbers, 1/2 cup salt, 1/4 cup vinegar (5%), 8 cups water (NCHFP). Use canning or pickling salt.
       </p>
       <form onSubmit={handleSubmit} className="space-y-3">
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <label className={labelClass} htmlFor="brine-veg">
             Vegetable
             <input id="brine-veg" className={inputClass} value={vegetable} onChange={(e) => setVegetable(e.target.value)} placeholder="Cabbage" required />
-          </label>
-          <label className={labelClass} htmlFor="brine-water">
-            Water weight (g) {strength === 'sauerkraut' && <span className="text-[10px] text-slate-500">(optional)</span>}
-            <input id="brine-water" type="number" min="0" step="1" className={inputClass} value={waterWeight} onChange={(e) => setWaterWeight(Number(e.target.value))} required={strength !== 'sauerkraut'} />
           </label>
           <label className={labelClass} htmlFor="brine-strength">
             Method
@@ -1080,16 +1123,46 @@ function BrineCalculator() {
             <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300">{result.brine_strength}</span>
             <span className="text-[10px] px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300">{result.method === 'cabbage_weight' ? 'Cabbage weight' : 'Dill pickle recipe'}</span>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-sm">
-            <div><span className="text-slate-400">Salt:</span> <span className="text-white ml-1">{result.salt_g.toFixed(1)} g ({result.salt_oz.toFixed(2)} oz)</span></div>
-            <div><span className="text-slate-400">Water:</span> <span className="text-white ml-1">{result.water_weight_g.toFixed(0)} g</span></div>
-            {result.vegetable_weight_g != null && <div><span className="text-slate-400">{strength === 'sauerkraut' ? 'Cabbage' : 'Cucumbers'}:</span> <span className="text-white ml-1">{result.vegetable_weight_g.toFixed(0)} g</span></div>}
+          <div className="space-y-2 text-sm">
+            {/* Salt - kitchen measure first, then grams/oz */}
+            <div>
+              <span className="text-slate-400">Salt:</span>
+              {result.brine_strength === 'sauerkraut' && result.salt_tbsp != null && (
+                <span className="text-white ml-1 font-medium">{formatKitchenMeasure(result.salt_tbsp, 'tbsp')}</span>
+              )}
+              {result.brine_strength === 'dill_pickles' && result.salt_cups != null && (
+                <span className="text-white ml-1 font-medium">{formatKitchenMeasure(result.salt_cups, 'cup')}</span>
+              )}
+              <span className="text-slate-400 ml-2">({result.salt_g.toFixed(1)} g, {result.salt_oz.toFixed(2)} oz)</span>
+            </div>
+            {/* Vinegar for dill pickles */}
+            {result.brine_strength === 'dill_pickles' && result.vinegar_cups != null && (
+              <div>
+                <span className="text-slate-400">Vinegar (5%):</span>
+                <span className="text-white ml-1 font-medium">{formatKitchenMeasure(result.vinegar_cups, 'cup')}</span>
+                <span className="text-slate-400 ml-2">({(result.vinegar_cups * 236.588).toFixed(0)} ml)</span>
+              </div>
+            )}
+            {/* Water - only show for dill pickles (sauerkraut makes its own brine) */}
+            {result.brine_strength === 'dill_pickles' && (
+              <div>
+                <span className="text-slate-400">Water:</span>
+                <span className="text-white ml-1 font-medium">{result.water_cups.toFixed(2)} cups</span>
+                <span className="text-slate-400 ml-2">({result.water_weight_g.toFixed(0)} g)</span>
+              </div>
+            )}
+            {result.vegetable_weight_g != null && (
+              <div>
+                <span className="text-slate-400">{strength === 'sauerkraut' ? 'Cabbage' : 'Cucumbers'}:</span>
+                <span className="text-white ml-1">{result.vegetable_weight_g.toFixed(0)} g</span>
+              </div>
+            )}
           </div>
-          <div className="text-xs text-slate-400 mt-1">
-            Source: {result.source}
+          <div className="text-xs mt-1">
+            Source: {renderSource(result.source)}
           </div>
           <div className="mt-2 flex flex-wrap gap-2">
-            <button type="button" onClick={() => copyToClipboard(`${result.vegetable} brine (${result.brine_strength}): ${result.salt_g.toFixed(1)} g salt (${result.salt_oz.toFixed(2)} oz) in ${result.water_weight_g.toFixed(0)} g water [${result.method}] — {result.source}`)} className="text-xs px-2 py-1 bg-white/5 border border-white/10 rounded hover:bg-white/10">
+            <button type="button" onClick={() => copyToClipboard(`${result.vegetable} brine (${result.brine_strength}): ${result.salt_g.toFixed(1)} g salt${result.brine_strength === 'dill_pickles' && result.vinegar_cups ? `, ${formatKitchenMeasure(result.vinegar_cups, 'cup')} vinegar` : ''}${result.brine_strength === 'dill_pickles' ? `, ${result.water_cups.toFixed(2)} cups water` : ''} [${result.method}] — ${result.source}`)} className="text-xs px-2 py-1 bg-white/5 border border-white/10 rounded hover:bg-white/10">
               <Copy size={12} className="inline" /> Copy
             </button>
           </div>
@@ -1125,13 +1198,29 @@ function DehydrationGuide() {
     mutate.mutate({ food_type: foodType });
   };
 
+  // Helper to make source URLs clickable
+  const renderSource = (source: string) => {
+    const urlMatch = source.match(/(https?:\/\/[^\s]+)/);
+    if (!urlMatch) return <span className="text-slate-400">{source}</span>;
+    const url = urlMatch[1];
+    const beforeUrl = source.substring(0, source.indexOf(url));
+    const afterUrl = source.substring(source.indexOf(url) + url.length);
+    return (
+      <span className="text-slate-400">
+        {beforeUrl}
+        <a href={url} target="_blank" rel="noopener noreferrer" className="text-sky-300 hover:underline">{url}</a>
+        {afterUrl}
+      </span>
+    );
+  };
+
   return (
     <section className={cardClass} aria-labelledby="dehydration-heading">
       <h3 id="dehydration-heading" className="text-sm font-semibold text-slate-200 inline-flex items-center gap-2 mb-4">
         <Flame size={16} /> Dehydration Temperature & Conditioning Guide
       </h3>
       <p className="text-xs text-slate-400 mb-4">
-        Meat & poultry require pre-heat step: 160°F internal (poultry 165°F) per USDA FSIS 'Jerky and Food Safety' BEFORE dehydrating at 140°F.
+        Meat: heat in marinade before drying OR 275°F oven 10 min after drying to 160°F internal (NCHFP). Poultry: 165°F internal BEFORE dehydrating (USDA FSIS). Then dry at 140°F. Herbs: 95-115°F, 1-4 hours.
       </p>
       <form onSubmit={handleSubmit} className="space-y-3">
         <label className={labelClass} htmlFor="dehydration-type">
@@ -1162,7 +1251,10 @@ function DehydrationGuide() {
             </span>
           </div>
           <div className="text-sm text-slate-300 mt-1">
-            {result.time_hours != null ? `Time: ~${result.time_hours} hours` : 'Time: follow the NCHFP page for specific food'} | {result.condition}
+            {result.time_min_hours != null && result.time_max_hours != null
+              ? `Time: ${result.time_min_hours} to ${result.time_max_hours} hours, first check after 3 hours`
+              : 'Time: follow the NCHFP page for specific food'}
+            | {result.condition}
           </div>
           {result.preheat_step && (
             <div className="mt-2 p-2 rounded-lg border border-amber-500/40 bg-amber-500/10 text-amber-200 text-xs">
@@ -1170,10 +1262,10 @@ function DehydrationGuide() {
             </div>
           )}
           <div className="text-xs text-slate-400 mt-1">
-            Source: {result.source}
+            Source: {renderSource(result.source)}
           </div>
           <div className="mt-2 flex flex-wrap gap-2">
-            <button type="button" onClick={() => copyToClipboard(`${result.food_type}: ${result.temp_min_f != null && result.temp_max_f != null ? `${result.temp_min_f}-${result.temp_max_f}°F` : 'temp: follow page'}, ${result.time_hours != null ? `~${result.time_hours}h` : 'time: follow page'}, ${result.condition}${result.preheat_step ? ` | ${result.preheat_step}` : ''} | ${result.source}`)} className="text-xs px-2 py-1 bg-white/5 border border-white/10 rounded hover:bg-white/10">
+            <button type="button" onClick={() => copyToClipboard(`${result.food_type}: ${result.temp_min_f != null && result.temp_max_f != null ? `${result.temp_min_f}-${result.temp_max_f}°F` : 'temp: follow page'}, ${result.time_min_hours != null && result.time_max_hours != null ? `${result.time_min_hours}-${result.time_max_hours}h` : 'time: follow page'}, ${result.condition}${result.preheat_step ? ` | ${result.preheat_step}` : ''} | ${result.source}`)} className="text-xs px-2 py-1 bg-white/5 border border-white/10 rounded hover:bg-white/10">
               <Copy size={12} className="inline" /> Copy
             </button>
           </div>

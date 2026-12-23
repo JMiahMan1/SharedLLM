@@ -7101,6 +7101,9 @@ export interface BrineCalculatorResult {
   brine_strength: string;
   salt_g: number;
   salt_oz: number;
+  salt_cups: number | null;
+  salt_tbsp: number | null;
+  vinegar_cups: number | null;
   water_cups: number;
   method: string;
   source: string;
@@ -7114,7 +7117,8 @@ export interface DehydrationGuideResult {
   food_type: string;
   temp_min_f: number | null;
   temp_max_f: number | null;
-  time_hours: number | null;
+  time_min_hours: number | null;
+  time_max_hours: number | null;
   condition: string;
   preheat_step?: string;
   source: string;

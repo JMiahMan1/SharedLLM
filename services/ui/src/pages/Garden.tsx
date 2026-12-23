@@ -18,7 +18,7 @@ import {
   BedGridEditor, DualSizingPanel, PlansPanel, TimelinePanel, YardMapPanel, ZoneFrostPanel,
 } from '../components/garden/PlannerPanels';
 import { PantryTab } from '../components/garden/PantryPanels';
-import { PreservationToolsPanel } from '../components/garden/PreservationToolsPanel';
+import { PreservationToolsPanel } from '../components/garden/preserving/PreservationToolsPanel';
 import { invalidateGarden } from '../lib/gardenInvalidate';
 import { PhotoInput, PhotoJournalPanel, PlantDoctorModal } from '../components/garden/PhotoJournalPanel';
 import { HomeHubBindingPanel } from '../components/garden/HomeHubBindingPanel';

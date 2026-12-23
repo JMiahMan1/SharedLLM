@@ -505,6 +505,11 @@ class TestBrineCalculator:
         expected_salt = 2268.0 * 2.375 / 100.0
         assert result.salt_g == pytest.approx(expected_salt, rel=0.01)
         assert "cabbage weight" in result.source.lower() or "NCHFP" in result.source
+        # Sauerkraut: salt in tablespoons (3 tbsp per 5 lb cabbage)
+        assert result.salt_tbsp is not None
+        assert result.salt_tbsp == pytest.approx(3.0, rel=0.05)
+        assert result.salt_cups is not None
+        assert result.vinegar_cups is None
 
     def test_dill_pickles_recipe(self):
         """Dill pickles: per 4 lb pickling cucumbers, 1/2 cup salt, 1/4 cup vinegar (5%), 8 cups water (NCHFP)"""
@@ -521,6 +526,12 @@ class TestBrineCalculator:
         assert "1/2 cup salt" in result.source
         assert "1/4 cup vinegar" in result.source
         assert "8 cups water" in result.source
+        # Dill pickles: salt in cups, vinegar in cups
+        assert result.salt_cups is not None
+        assert result.salt_cups == pytest.approx(0.5, rel=0.05)
+        assert result.vinegar_cups is not None
+        assert result.vinegar_cups == pytest.approx(0.25, rel=0.05)
+        assert result.salt_tbsp is None
 
     def test_dill_pickles_scaled(self):
         """Dill pickles scaled to 2 lb cucumbers"""
@@ -528,6 +539,8 @@ class TestBrineCalculator:
         result = brine_calculator("cucumber", 0.0, "dill_pickles", vegetable_weight_g=907.18)
         assert result.salt_g == pytest.approx(68.25, rel=0.05)  # half of 136.5g
         assert result.water_cups == pytest.approx(4.0, rel=0.05)  # half of 8 cups
+        assert result.salt_cups == pytest.approx(0.25, rel=0.05)
+        assert result.vinegar_cups == pytest.approx(0.125, rel=0.05)
 
     def test_unknown_strength_refused(self):
         with pytest.raises(ValueError, match="Unknown brine strength"):
@@ -558,7 +571,8 @@ class TestDehydrationGuide:
         result = dehydration_guide("herbs")
         assert result.temp_min_f == 95
         assert result.temp_max_f == 115
-        assert result.time_hours == 2.5  # midpoint of 1-4 hours
+        assert result.time_min_hours == 1.0
+        assert result.time_max_hours == 4.0
         assert "crumble easily" in result.condition
         assert "stems snap" in result.condition
         assert "NCHFP" in result.source
@@ -568,8 +582,10 @@ class TestDehydrationGuide:
         result = dehydration_guide("meat")
         assert result.temp_min_f == 140
         assert result.temp_max_f == 140
-        assert result.time_hours == 17.0  # midpoint of 10-24 hours
+        assert result.time_min_hours == 10.0
+        assert result.time_max_hours == 24.0
         assert "160°F internal" in result.preheat_step
+        assert "OR heat in 275°F oven" in result.preheat_step
         assert "cracks but does not break" in result.condition
         assert "2 weeks" in result.condition
         assert "NCHFP" in result.source
@@ -579,8 +595,10 @@ class TestDehydrationGuide:
         result = dehydration_guide("poultry")
         assert result.temp_min_f == 140
         assert result.temp_max_f == 140
-        assert result.time_hours == 17.0  # midpoint of 10-24 hours
+        assert result.time_min_hours == 10.0
+        assert result.time_max_hours == 24.0
         assert "165°F internal" in result.preheat_step
+        assert "BEFORE dehydrating" in result.preheat_step
         assert "cracks but does not break" in result.condition
         assert "NCHFP" in result.source
 
@@ -588,7 +606,8 @@ class TestDehydrationGuide:
         result = dehydration_guide("fruits")
         assert result.temp_min_f is None
         assert result.temp_max_f is None
-        assert result.time_hours is None
+        assert result.time_min_hours is None
+        assert result.time_max_hours is None
         assert "Follow the NCHFP page" in result.condition
         assert "No single value" in result.condition
 
@@ -596,7 +615,8 @@ class TestDehydrationGuide:
         result = dehydration_guide("vegetables")
         assert result.temp_min_f is None
         assert result.temp_max_f is None
-        assert result.time_hours is None
+        assert result.time_min_hours is None
+        assert result.time_max_hours is None
         assert "Follow the NCHFP page" in result.condition
 
     def test_unknown_food_type_refused(self):
