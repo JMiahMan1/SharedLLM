@@ -2,7 +2,10 @@
  * Helpers for building deterministic test pictures. Not used by the app.
  */
 
-import type { ImageDataGray } from './types';
+import type { ImageDataGray, RgbaPlane } from './image';
+
+export type { RgbaPlane };
+export { rgbaToGray } from './image';
 
 /** Small deterministic PRNG (mulberry32). */
 export function mulberry32(seed: number): () => number {
@@ -60,13 +63,6 @@ function smooth(t: number): number {
   return t * t * (3 - 2 * t);
 }
 
-export interface RgbaPlane {
-  width: number;
-  height: number;
-  /** 4 values per pixel, 0..1. */
-  data: Float32Array;
-}
-
 /** Colour version of a grayscale texture: each channel gets its own noise. */
 export function makeRgbaTexture(width: number, height: number, seed: number): RgbaPlane {
   const g = makeGrayTexture(width, height, seed);
@@ -81,16 +77,6 @@ export function makeRgbaTexture(width: number, height: number, seed: number): Rg
     data[o + 3] = 1;
   }
   return { width, height, data };
-}
-
-/** Luma of an RGBA plane as a grayscale plane, for flow estimation. */
-export function rgbaToGray(p: RgbaPlane): ImageDataGray {
-  const data = new Float32Array(p.width * p.height);
-  for (let i = 0; i < data.length; i++) {
-    const o = i * 4;
-    data[i] = 0.2126 * p.data[o] + 0.7152 * p.data[o + 1] + 0.0722 * p.data[o + 2];
-  }
-  return { width: p.width, height: p.height, data };
 }
 
 export function grayToRgba(gray: ImageDataGray): RgbaPlane {
