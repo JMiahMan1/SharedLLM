@@ -58,13 +58,11 @@ function DayList({
   onPick,
   onDismiss,
   testIdPrefix,
-  openUpwards,
 }: {
   plan: WeeklyPlan;
   onPick: (day: PlanDay) => void;
   onDismiss: () => void;
   testIdPrefix: string;
-  openUpwards?: boolean;
 }) {
   const listRef = useRef<HTMLDivElement | null>(null);
 
@@ -93,18 +91,13 @@ function DayList({
     return () => document.removeEventListener('keydown', handleKeys);
   }, [onDismiss]);
 
-  const menuStyles: React.CSSProperties = {
-    maxHeight: 'min(60vh, 320px)',
-    ...(openUpwards ? { bottom: '100%', marginBottom: '8px' } : { top: '100%', marginTop: '8px' }),
-  };
-
   return (
     <div
       ref={listRef}
       role="menu"
       aria-label="Choose a day"
-      className="p-1"
-      style={menuStyles}
+      className="p-1 overflow-y-auto"
+      style={{ maxHeight: 'min(60vh, 320px)' }}
     >
       {PLAN_DAYS.map((day) => {
         const planned = plan[day].title;
@@ -154,20 +147,29 @@ function DayMenuPortal({
 
   useEffect(() => {
     if (!isOpen) return;
-    document.addEventListener('mousedown', handleOutsideClick);
-    return () => document.removeEventListener('mousedown', handleOutsideClick);
+    document.addEventListener('pointerdown', handleOutsideClick);
+    return () => document.removeEventListener('pointerdown', handleOutsideClick);
   }, [isOpen, handleOutsideClick]);
 
   if (!isOpen) return null;
 
+  const gap = 8;
+  const style: React.CSSProperties = {
+    left: triggerRect?.left ?? 0,
+    width: triggerRect?.width ?? 224,
+  };
+  if (openUpwards && triggerRect) {
+    // Open upwards: anchor the container's bottom edge just above the trigger.
+    style.bottom = window.innerHeight - triggerRect.top + gap;
+    style.top = 'auto';
+  } else {
+    style.top = (triggerRect?.bottom ?? 0) + gap;
+  }
+
   return createPortal(
     <div
       className="fixed z-[60] pointer-events-none"
-      style={{
-        left: triggerRect?.left ?? 0,
-        top: triggerRect?.bottom ?? 0,
-        width: triggerRect?.width ?? 224,
-      }}
+      style={style}
       aria-hidden="false"
     >
       <div className="pointer-events-auto glass-menu w-56 rounded-xl border border-white/10 bg-slate-900/95 shadow-xl backdrop-blur overflow-hidden">
@@ -176,7 +178,6 @@ function DayMenuPortal({
           testIdPrefix={testIdPrefix}
           onPick={onPick}
           onDismiss={onDismiss}
-          openUpwards={openUpwards}
         />
       </div>
     </div>,
@@ -295,6 +296,22 @@ export default function WeeklyDinners({
 
   /** The last plan the store accepted, used to put the screen back on a failed save. */
   const lastSavedRef = useRef(plan);
+
+  // Sync external plan changes (Week tab / other source) into local state so
+  // saves/undo never overwrite a dinner changed elsewhere. No-op when content
+  // already matches (including our own optimistic save).
+  useEffect(() => {
+    const current = planRef.current;
+    const same = PLAN_DAYS.every(
+      (day) => current[day].title === initialPlan[day].title && current[day].cooked === initialPlan[day].cooked,
+    );
+    if (same) {
+      lastSavedRef.current = initialPlan;
+      return;
+    }
+    setPlan(initialPlan);
+    lastSavedRef.current = initialPlan;
+  }, [initialPlan]);
 
   const save = useCallback(
     async (next: WeeklyPlan) => {
@@ -646,7 +663,7 @@ export default function WeeklyDinners({
                   <div className="absolute inset-x-0 bottom-0 p-3">
                     <span className="line-clamp-2 text-sm font-semibold leading-tight text-white drop-shadow">{suggestion.title}</span>
                   </div>
-                  <Tags suggestion={suggestion} />
+                  <Tags suggestion={suggestion} className="absolute left-2 top-2 z-10" />
                 </button>
 
                 <div className="mt-2 flex items-baseline gap-1">
