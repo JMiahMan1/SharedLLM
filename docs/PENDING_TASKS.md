@@ -105,20 +105,28 @@ deployment and orchestrator pilot evaluation/expansion (slice 4 follow-up).
 The goal: Curator takes work from request to live without a person, asks only
 when a real decision is needed, and gets better from what it missed.
 
-- **One session per job** (first in line, requested 2026-12-23): when a model runs
-  out or fails, the next one goes on in the same session. A session that is too
-  long is compacted, not replaced. A new session is the last resort; it can read
-  the earlier ones and is reminded to, not only once. The session has no size
-  limit: a smaller model gets a compacted copy. The same on OpenCode and PI. Every change of model is
-  counted as kept, compacted or new, with the aim of keeping well over 95 %.
+- **Rejected work says why and is used again** (being built, requested 2026-12-23):
+  a rejection always has a reason, shown with the job. The next job in that place
+  gets the reason and the open comments, goes on in the same session and starts
+  from the code that is there. Rejected work is never the only copy that gets
+  deleted.
+- **More harnesses** (being built, requested 2026-12-23): Claude Code, Cline, Codex
+  and Antigravity beside OpenCode and PI. First one shared list of harnesses and a
+  reader for the earlier sessions of every one of them, so a job can move between
+  them and keep its history. Then running jobs on each: Claude Code and Codex,
+  after that Cline and Antigravity. Free models stay first; a harness that uses a
+  subscription only works when it is switched on.
+- **Which harness is good at what** (being built, requested 2026-12-23): the same
+  small tasks for every harness, Raven included, with the same model, several
+  runs each and hidden checks that decide. The results, together with real jobs,
+  choose the harness for each kind of work. Runs only on free models while
+  nothing else is waiting.
 - **Work done tally** (being built, requested 2026-12-23): features finished and
   work done by hour, day and week. Done means: a finished feature counts once,
   however many rounds it took; sent-back work is shown as sent back; commits,
   lines, time and the models that did the work per period; a list of finished
   features with how long each took; a short notice when a feature is finished
   and a daily and weekly summary.
-- **Cost tracking** (in review): overall spend first, then by week, day, model,
-  provider and project. Free use is never counted as money spent.
 - **Review page and API** (being built): the difference and the changed files as
   on a code host, with exactly four answers: approve, change the code by hand,
   send back with suggestions, disapprove. Workspaces uses the same API.
