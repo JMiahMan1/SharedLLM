@@ -338,9 +338,17 @@ async def _household_unavailable(_request: Request, exc: household.HouseholdUnav
     return JSONResponse(status_code=503, content={"detail": str(exc)})
 
 
-@app.exception_handler(ValueError)
-async def _value_error_handler(_request: Request, exc: ValueError):
-    """Translate ValueError from preservation tools to 422 JSON detail responses."""
+class PreservationError(ValueError):
+    """Error raised by preservation tools that should return 422 to the client.
+    
+    Only PreservationError is converted to 422; other ValueErrors bubble up.
+    """
+    pass
+
+
+@app.exception_handler(PreservationError)
+async def _preservation_error_handler(_request: Request, exc: PreservationError):
+    """Translate PreservationError from preservation tools to 422 JSON detail responses."""
     return JSONResponse(status_code=422, content={"detail": str(exc)})
 
 
@@ -352,10 +360,13 @@ async def _schedule_timer(
     recurrence: str | None = None,
     timer_type: str = "timer",
     url: str | None = None,
+    role: str = "user",
+    is_admin: bool = False,
 ) -> bool:
     """Schedule a timer/reminder via the Execution service.
 
     Best-effort: logs failures but does not raise.
+    Uses the caller's real role and admin status.
     """
     from services import config
 
@@ -372,7 +383,7 @@ async def _schedule_timer(
         "type": timer_type,
         "title": title,
         "target_user": user,
-        "user_context": {"username": user, "role": "admin", "is_admin": True},
+        "user_context": {"username": user, "role": role, "is_admin": is_admin},
     }
     if duration_str:
         payload["duration_str"] = duration_str
@@ -3916,7 +3927,14 @@ async def preservation_canning_checklist(
     body: CanningChecklistIn,
     request: Request,
 ):
-    """Build a guided canning checklist with timer sync and 24h seal-check reminders."""
+    """Build a guided canning checklist. Does NOT start any timers.
+    
+    Each timed step gets its own "Start timer" button via the start-timer endpoint.
+    The processing step button reads "Water is at a full boil, start timing" (water bath)
+    or "Pressure is at N psi, start timing" (pressure).
+    When the processing step is finished, use the processing-finished endpoint to set
+    the 24h seal-check reminder.
+    """
     user = _user(request)
     result = preservation_tools.build_canning_checklist(
         method=body.method,
@@ -3927,20 +3945,127 @@ async def preservation_canning_checklist(
         gauge_type=body.gauge_type,
     )
 
-    # Schedule timers for checklist steps that have timer_minutes
-    for step in result.steps:
-        if step.timer_minutes and step.timer_minutes > 0:
-            await _schedule_timer(
-                user=user,
-                title=f"Canning: {step.instruction[:80]}",
-                duration_str=f"{step.timer_minutes}m",
-                timer_type="timer",
-                url="/garden",
-            )
+    # Determine processing step button text
+    if body.method == "water_bath_canning":
+        processing_button_text = "Water is at a full boil, start timing"
+    else:
+        pressure_psi = result.pressure_psi or 0
+        processing_button_text = f"Pressure is at {pressure_psi} psi, start timing"
 
-    # Schedule 24h seal-check reminder if processing_finished_at was provided
+    return {
+        "method": result.method,
+        "food": result.food,
+        "jar_size": result.jar_size,
+        "altitude_ft": result.altitude_ft,
+        "altitude_band": result.altitude_band,
+        "processing_min": result.processing_min,
+        "headspace_inches": result.headspace_inches,
+        "pressure_psi": result.pressure_psi,
+        "gauge_type": result.gauge_type,
+        "note": result.note,
+        "processing_button_text": processing_button_text,
+        "steps": [
+            {
+                "step_number": step.step_number,
+                "instruction": step.instruction,
+                "timer_minutes": step.timer_minutes,
+                "reminder_24h": step.reminder_24h,
+            }
+            for step in result.steps
+        ],
+        "seal_check_date": result.seal_check_date,
+    }
+
+
+class StartTimerIn(SQLModel):
+    """Request to start a timer for a specific checklist step."""
+    method: str
+    food: str
+    jar_size: str
+    altitude_ft: float
+    step_number: int
+    gauge_type: str = "dial"
+
+
+@app.post("/preservation/canning/checklist/start-timer")
+async def preservation_canning_start_timer(
+    body: StartTimerIn,
+    request: Request,
+):
+    """Start a timer for a specific checklist step.
+    
+    Re-looks up the minutes on the server (never trusts browser minutes).
+    Pressing twice does not create two timers (idempotent via execution service).
+    Returns whether the timer was scheduled.
+    """
+    user = _user(request)
+    role = _role(request)
+    is_admin = _is_admin(request)
+    
+    # Re-build the checklist to get the authoritative timer_minutes for this step
+    result = preservation_tools.build_canning_checklist(
+        method=body.method,
+        food=body.food,
+        jar_size=body.jar_size,
+        altitude_ft=body.altitude_ft,
+        gauge_type=body.gauge_type,
+    )
+    
+    # Find the requested step
+    step = next((s for s in result.steps if s.step_number == body.step_number), None)
+    if not step or not step.timer_minutes or step.timer_minutes <= 0:
+        return {"scheduled": False, "reason": "Step has no timer or does not exist"}
+    
+    # Schedule the timer with the server-verified minutes
+    scheduled = await _schedule_timer(
+        user=user,
+        title=f"Canning: {step.instruction[:80]}",
+        duration_str=f"{step.timer_minutes}m",
+        timer_type="timer",
+        url="/garden",
+        role=role,
+        is_admin=is_admin,
+    )
+    
+    return {"scheduled": scheduled, "timer_minutes": step.timer_minutes}
+
+
+class ProcessingFinishedIn(SQLModel):
+    """Request to mark processing as finished and set 24h seal-check reminder."""
+    method: str
+    food: str
+    jar_size: str
+    altitude_ft: float
+    gauge_type: str = "dial"
+    processing_finished_at: str  # ISO datetime
+
+
+@app.post("/preservation/canning/checklist/processing-finished")
+async def preservation_canning_processing_finished(
+    body: ProcessingFinishedIn,
+    request: Request,
+):
+    """Mark the processing step as finished and schedule the 24h seal-check reminder.
+    
+    The reminder is set 24 hours after the provided processing_finished_at moment
+    (never from today's date).
+    """
+    user = _user(request)
+    role = _role(request)
+    is_admin = _is_admin(request)
+    
+    # Re-build the checklist with the processing_finished_at to get the seal_check_date
+    result = preservation_tools.build_canning_checklist(
+        method=body.method,
+        food=body.food,
+        jar_size=body.jar_size,
+        altitude_ft=body.altitude_ft,
+        processing_finished_at=body.processing_finished_at,
+        gauge_type=body.gauge_type,
+    )
+    
+    seal_check_scheduled = False
     if result.seal_check_date:
-        # Parse the seal_check_date and schedule a reminder for that time
         from datetime import datetime
         try:
             seal_check_dt = datetime.fromisoformat(result.seal_check_date.replace("Z", "+00:00"))
@@ -3955,34 +4080,18 @@ async def preservation_canning_checklist(
                         duration_str=f"{total_minutes}m",
                         timer_type="reminder",
                         url="/garden",
+                        role=role,
+                        is_admin=is_admin,
                     )
+                    seal_check_scheduled = True
         except Exception:
-            # If date parsing fails, log but don't fail the request
             logging.getLogger("garden.preservation").warning(
                 "Failed to schedule seal-check reminder for user %s: invalid date %s",
                 user, result.seal_check_date,
             )
-
+    
     return {
-        "method": result.method,
-        "food": result.food,
-        "jar_size": result.jar_size,
-        "altitude_ft": result.altitude_ft,
-        "altitude_band": result.altitude_band,
-        "processing_min": result.processing_min,
-        "headspace_inches": result.headspace_inches,
-        "pressure_psi": result.pressure_psi,
-        "gauge_type": result.gauge_type,
-        "note": result.note,
-        "steps": [
-            {
-                "step_number": step.step_number,
-                "instruction": step.instruction,
-                "timer_minutes": step.timer_minutes,
-                "reminder_24h": step.reminder_24h,
-            }
-            for step in result.steps
-        ],
+        "seal_check_scheduled": seal_check_scheduled,
         "seal_check_date": result.seal_check_date,
     }
 
