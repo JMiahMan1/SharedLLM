@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { BookOpen, Brain, Check, ChevronRight, Eye, Loader2, Plus, Trash2, Trophy, X } from 'lucide-react';
 import { api } from '../../services/api';
@@ -41,6 +41,8 @@ export default function BibleMemorize({ page }: { page?: string }) {
   const [ref, setRef] = useState('');
   const [status, setStatus] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  // The add-verse input, so "Add a verse" in the hero can take the reader there.
+  const addInputRef = useRef<HTMLInputElement>(null);
 
   const { data, isLoading, error } = useQuery({ queryKey: ['bible-memory'], queryFn: () => api.getBibleMemory() });
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['bible-memory'] });
@@ -124,16 +126,39 @@ export default function BibleMemorize({ page }: { page?: string }) {
             </p>
           </div>
         </div>
-        <button
-          type="button"
-          onClick={() => void startPractice()}
-          disabled={due === 0 || busy !== null}
-          data-testid="bible-memory-practice"
-          className="mt-4 w-full min-h-12 rounded-xl bg-fuchsia-500 text-white font-semibold flex items-center justify-center gap-2 hover:bg-fuchsia-400 disabled:opacity-50"
-        >
-          {busy === 'practice' ? <Loader2 size={16} className="animate-spin" /> : <Brain size={16} />}
-          {due ? `Practise ${due} due verse${due === 1 ? '' : 's'}` : 'Nothing due. Come back tomorrow'}
-        </button>
+        {due > 0 ? (
+          <button
+            type="button"
+            onClick={() => void startPractice()}
+            disabled={busy !== null}
+            data-testid="bible-memory-practice"
+            className="mt-4 w-full min-h-12 rounded-xl bg-fuchsia-500 text-white font-semibold flex items-center justify-center gap-2 hover:bg-fuchsia-400 disabled:opacity-50"
+          >
+            {busy === 'practice' ? <Loader2 size={16} className="animate-spin" /> : <Brain size={16} />}
+            Practise {due} due verse{due === 1 ? '' : 's'}
+          </button>
+        ) : (
+          // Nothing due is not a dead end: say so plainly and offer the next
+          // step, instead of a big disabled button that says "come back".
+          <div
+            className="mt-4 flex flex-col gap-2 rounded-xl border border-white/10 bg-black/20 px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
+            data-testid="bible-memory-nothing-due"
+          >
+            <p className="text-sm text-slate-300 leading-relaxed">
+              {verses.length > 0
+                ? 'Nothing due today — your verses come back on their own schedule.'
+                : 'Your list is empty. Hide a first verse to begin.'}
+            </p>
+            <button
+              type="button"
+              onClick={() => addInputRef.current?.focus()}
+              data-testid="bible-memory-add-now"
+              className="shrink-0 min-h-11 rounded-xl bg-white/10 px-4 text-sm font-medium text-white hover:bg-white/20 transition-colors"
+            >
+              Add a verse
+            </button>
+          </div>
+        )}
       </section>
 
       <form
@@ -144,6 +169,7 @@ export default function BibleMemorize({ page }: { page?: string }) {
         }}
       >
         <input
+          ref={addInputRef}
           value={ref}
           onChange={(e) => setRef(e.target.value)}
           placeholder="Add a verse, e.g. Psalm 119:11"
@@ -164,7 +190,7 @@ export default function BibleMemorize({ page }: { page?: string }) {
         </p>
       )}
 
-      {verses.length > 0 ? (
+      {verses.length > 0 && (
         <section className="glass-panel rounded-2xl p-4 border border-white/10">
           <h2 className="text-sm font-bold text-white mb-2">Your verses</h2>
           <ul className="divide-y divide-white/5">
