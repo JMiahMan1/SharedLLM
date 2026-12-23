@@ -192,3 +192,29 @@ export function durationLabel(span: MarriedFor): string {
   if (span.remainderDays && parts.length < 2) parts.push(`${span.remainderDays} ${span.remainderDays === 1 ? 'day' : 'days'}`);
   return parts.slice(0, 2).join(', ') || 'Today';
 }
+
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+/**
+ * A moment that reads like someone said it, not like a log line:
+ * "Tonight, 11:30 PM", "Yesterday, 9:15 AM", "Saturday, 2 PM",
+ * "Mar 9, 10:30 AM" for anything older. Times keep the locale's clock.
+ */
+export function friendlyStamp(at: number, now = Date.now()): string {
+  const date = new Date(at);
+  const time = date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const startOf = (ms: number) => {
+    const d = new Date(ms);
+    d.setHours(0, 0, 0, 0);
+    return d.getTime();
+  };
+  const days = Math.round((startOf(now) - startOf(at)) / 86_400_000);
+  if (days < 0) return dayLabel({ y: date.getFullYear(), m: date.getMonth() + 1, d: date.getDate() });
+  if (days === 0) {
+    const hour = date.getHours();
+    return `${hour >= 17 || hour < 5 ? 'Tonight' : 'Today'}, ${time}`;
+  }
+  if (days === 1) return `Yesterday, ${time}`;
+  if (days < 7) return `${WEEKDAYS[date.getDay()]}, ${time}`;
+  return `${dayLabel({ y: date.getFullYear(), m: date.getMonth() + 1, d: date.getDate() })}, ${time}`;
+}

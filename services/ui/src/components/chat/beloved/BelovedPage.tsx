@@ -24,6 +24,7 @@ import { DatesSection, DaysSection, NotesSection, SupportSection, TodaySection }
 import { JustUsSection } from './JustUsSection';
 import { Card, Field } from './BelovedUi';
 import { useBeloved, useVerse, type BelovedData } from './useBeloved';
+import './beloved.css';
 import { dailyTip, type BelovedTipTarget } from '../../../lib/beloved/tips';
 import type { BelovedPrefs } from '../../../lib/beloved/activity';
 import { HeartBackButton, TipCard, TodayStrip } from './BelovedHighlights';
@@ -152,6 +153,7 @@ export default function BelovedPage({
       aria-modal="true"
       aria-label="Beloved"
       data-testid="beloved"
+      data-beloved="true"
       {...noSave}
     >
       <div className="flex shrink-0 items-center gap-2 border-b border-rose-300/10 px-2 pb-1 pt-[max(0.5rem,var(--safe-top))]">
