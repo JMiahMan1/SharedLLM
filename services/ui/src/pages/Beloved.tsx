@@ -27,6 +27,22 @@ import { avatarIconPng } from '../lib/avatarIcon';
 import { useFamilyDirectory } from '../components/chat/familyDirectory';
 
 const EMPTY_MESSAGES: TalkMessage[] = [];
+
+/** A page of the chat, with how far each of you has read (the server's markers). */
+interface ThreadPage {
+  messages: TalkMessage[];
+  lastRead?: number;
+  lastCommonRead?: number;
+}
+
+function threadPage(response: ExecutionResponse): ThreadPage {
+  const detail = response.detail as { last_read?: number; last_common_read?: number } | undefined;
+  return {
+    messages: sortMessages(detailList<TalkMessage>(response, 'messages').filter((m) => !isHiddenUpdate(m))),
+    lastRead: detail?.last_read,
+    lastCommonRead: detail?.last_common_read,
+  };
+}
 const waitPrivate: LongPollWait = (token, lastId, wait, signal) => api.waitPrivateMessages(token, lastId, wait, signal);
 
 /**
@@ -201,7 +217,7 @@ export default function Beloved() {
 
   // Fetch/poll the sealed messages once the couple's chat is unlocked.
   const limit = 200;
-  const messagesQuery = useQuery<ExecutionResponse, Error, TalkMessage[]>({
+  const messagesQuery = useQuery<ExecutionResponse, Error, ThreadPage>({
     queryKey: ['talk-messages', token, limit],
     queryFn: async () => {
       const response = await api.getPrivateMessages(token, limit);
@@ -212,9 +228,11 @@ export default function Beloved() {
     },
     enabled: Boolean(token) && unlocked,
     refetchInterval: 15000,
-    select: (response) => sortMessages(detailList<TalkMessage>(response, 'messages').filter((m) => !isHiddenUpdate(m))),
+    select: threadPage,
   });
-  const messages = messagesQuery.data ?? EMPTY_MESSAGES;
+  const messages = messagesQuery.data?.messages ?? EMPTY_MESSAGES;
+  const lastRead = messagesQuery.data?.lastRead;
+  const lastCommonRead = messagesQuery.data?.lastCommonRead;
   const newestId = messages.reduce((max, m) => Math.max(max, Number(m.id) || 0), 0);
   useTalkLongPoll(
     unlocked ? token : '',
@@ -231,8 +249,10 @@ export default function Beloved() {
       type: 1,
       private: true,
       storage: 'store',
+      last_read: lastRead,
+      last_common_read: lastCommonRead,
     } : null,
-    [belovedChat],
+    [belovedChat, lastRead, lastCommonRead],
   );
   const refreshThread = useCallback(() => {
     if (!token) return;
