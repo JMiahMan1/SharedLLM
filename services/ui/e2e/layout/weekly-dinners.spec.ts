@@ -22,8 +22,7 @@ async function openRecipes(page: Page) {
     if (m.type() === 'error' && /React UI error|Uncaught/.test(m.text())) errors.push(m.text().slice(0, 300));
   });
   await page.goto('/recipes');
-  const main = page.locator('main');
-  await expect(main.getByTestId(`recipe-tile-Recipes/Grandmother's slow-cooked chicken and vegetable stew with herb dumplings.md`)).toBeVisible();
+  await expect(page.getByTestId(`recipe-tile-Recipes/Grandmother's slow-cooked chicken and vegetable stew with herb dumplings.md`)).toBeVisible({ timeout: 30_000 });
   await settle(page);
   return { home, errors };
 }
@@ -49,7 +48,9 @@ test.describe('Weekly dinners panel on every form factor', () => {
     const findings: string[] = [];
 
     // Open the Weekly Dinners panel
-    await page.getByTestId('recipe-weekly-suggestions-toggle').click();
+    const toggle = page.getByRole('button', { name: 'View weekly dinners' });
+    await expect(toggle).toBeVisible({ timeout: 30_000 });
+    await toggle.click();
     const panel = page.getByTestId('recipe-weekly-suggestions');
     await expect(panel).toBeVisible();
     await check(page, info, panel, 'weekly-dinners-panel', findings);

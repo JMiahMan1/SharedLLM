@@ -560,6 +560,9 @@ function getBaseUrl(): string {
   if (Capacitor.isNativePlatform()) {
     return 'http://localhost';
   }
+  if (typeof window === 'undefined') {
+    return 'http://localhost';
+  }
   return window.location.origin;
 }
 
