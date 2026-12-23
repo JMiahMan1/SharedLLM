@@ -105,7 +105,7 @@ export default function ReactionChips({
               }`}
             >
               <span aria-hidden>{emoji}</span>
-              <span className="text-[11px] font-semibold tabular-nums" aria-hidden>
+              <span className="text-xs font-semibold tabular-nums" aria-hidden>
                 {count}
               </span>
             </button>
@@ -121,7 +121,7 @@ export default function ReactionChips({
           className="z-20 mt-1 w-max min-w-[11rem] max-w-[min(18rem,80vw)] scroll-mt-3 scroll-mb-3 rounded-2xl border border-white/10 bg-slate-900/95 p-2 text-sm shadow-xl backdrop-blur"
         >
           <div className="flex items-center justify-between gap-2 pl-1">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Reactions</span>
+            <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">Reactions</span>
             <button
               type="button"
               aria-label="Close who reacted"

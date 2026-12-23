@@ -48,7 +48,7 @@ export function AnimationToggle({
         {paused ? (
           <>
             <Play size={13} fill="currentColor" aria-hidden />
-            <span className="text-[11px] font-bold tracking-wide" aria-hidden>
+            <span className="text-xs font-bold tracking-wide" aria-hidden>
               GIF
             </span>
           </>

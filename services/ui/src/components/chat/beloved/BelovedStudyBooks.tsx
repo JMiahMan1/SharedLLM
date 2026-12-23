@@ -132,7 +132,7 @@ export function BelovedStudyBooks({ token }: { token: string }) {
                 <li key={book.id} className="flex min-h-11 items-center gap-2 rounded-xl bg-white/[0.05] px-3 py-1.5" data-testid={`beloved-study-book-${book.id}`}>
                   <span className="min-w-0 flex-1">
                     <span className="block break-words text-sm font-semibold text-white">{book.title}</span>
-                    <span className="block truncate text-xs text-slate-400">{book.authors}</span>
+                    <span className="block break-words text-xs text-slate-400">{book.authors}</span>
                   </span>
                   <button
                     type="button"
@@ -205,9 +205,9 @@ export function BelovedStudyBooks({ token }: { token: string }) {
                     <li key={book.id} className="flex min-h-11 items-center gap-2 rounded-xl border border-white/5 px-3 py-1.5" data-testid={`beloved-calibre-book-${book.id}`}>
                       <span className="min-w-0 flex-1">
                         <span className="block break-words text-sm font-semibold text-white">{book.title}</span>
-                        <span className="block truncate text-xs text-slate-400">{book.authors}</span>
+                        <span className="block break-words text-xs text-slate-400">{book.authors}</span>
                         {book.tags.length > 0 && (
-                          <span className="block truncate text-[11px] text-slate-500">{book.tags.slice(0, 3).join(' | ')}</span>
+                          <span className="block break-words text-xs text-slate-500">{book.tags.slice(0, 3).join(' | ')}</span>
                         )}
                       </span>
                       <button

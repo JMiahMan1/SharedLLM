@@ -20,6 +20,12 @@ least 3 to 1 in all of them and 4.5 to 1 in Beloved's own two. Touch targets
 are at least 44px. It is read as two phones sharing something calm, not as a
 dashboard.
 
+- **Nothing is cut off**: text wraps and is never shortened with dots unless a
+  **Read more** stands beside it. A browser test (`e2e/fixtures/cutText.ts`)
+  opens every screen with long names, notes and plans at 320px and 360px wide,
+  and at 360px with text enlarged to 130%. It fails on text that is cut,
+  covered, off the screen or smaller than 12px. A shortened preview on purpose
+  is marked `data-preview`.
 - **One clear focus per screen** and one confirmation line at a time: a
   save, a notice or a kind word appears in a single quiet strip at the bottom
   of the page, never over a control and never stacked.

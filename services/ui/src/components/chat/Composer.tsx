@@ -358,7 +358,7 @@ export default function Composer({
       {editing && (
         <div className="mb-2 flex items-center gap-2 rounded-xl border-l-2 border-amber-400 bg-white/5 px-3 py-1.5" data-testid="edit-preview">
           <Pencil size={13} className="text-amber-300" />
-          <p className="flex-1 text-[11px] font-semibold text-amber-200">Editing message</p>
+          <p className="flex-1 text-xs font-semibold text-amber-200">Editing message</p>
           <button
             type="button"
             aria-label="Cancel edit"
@@ -376,7 +376,7 @@ export default function Composer({
       {replyTo && !editing && (
         <div className="mb-2 flex items-center gap-2 rounded-xl border-l-2 border-purple-400 bg-white/5 px-3 py-1.5" data-testid="reply-preview">
           <div className="min-w-0 flex-1">
-            <p className="text-[11px] font-semibold text-purple-200">Replying to {replyTo.actor_display_name || 'message'}</p>
+            <p className="text-xs font-semibold text-purple-200">Replying to {replyTo.actor_display_name || 'message'}</p>
             <p className="truncate text-xs text-slate-400">{plainText(replyTo.message)}</p>
           </div>
           <button type="button" aria-label="Cancel reply" className="flex items-center justify-center p-1 pointer-coarse:min-h-11 pointer-coarse:min-w-11 rounded-lg text-slate-400 hover:text-slate-100" onClick={onCancelReply}>
@@ -400,7 +400,7 @@ export default function Composer({
 
       {clip && (
         <div className="mb-2 space-y-2 rounded-2xl border border-white/10 bg-white/5 p-2" data-testid="voice-preview">
-          <p className="text-[11px] text-slate-300">Recorded clip ready</p>
+          <p className="text-xs text-slate-300">Recorded clip ready</p>
           <audio controls src={clip.url} className="h-9 w-full" />
           <input
             value={caption}
@@ -458,12 +458,12 @@ export default function Composer({
                       <Sparkles size={12} />
                     </span>
                   ) : (
-                    <span className="flex h-6 w-6 items-center justify-center rounded-full bg-white/10 text-[10px] font-bold">
+                    <span className="flex h-6 w-6 items-center justify-center rounded-full bg-white/10 text-xs font-bold">
                       {option.label.slice(0, 2).toUpperCase()}
                     </span>
                   )}
                   <span className="flex-1 truncate text-slate-100">{option.label}</span>
-                  {option.jarvis && <span className="text-[10px] text-fuchsia-300">AI assistant</span>}
+                  {option.jarvis && <span className="text-xs text-fuchsia-300">AI assistant</span>}
                 </button>
               </li>
             ))}
@@ -622,7 +622,7 @@ function StagedFile({ file, onRemove, onEdit }: { file: File; onRemove: () => vo
         <div className="flex h-20 w-40 flex-col justify-center rounded-xl bg-white/10 px-3">
           <FileText size={16} className="text-slate-300" />
           <span className="mt-1 truncate text-xs text-slate-100">{file.name}</span>
-          <span className="text-[10px] text-slate-400">{formatBytes(file.size)}</span>
+          <span className="text-xs text-slate-400">{formatBytes(file.size)}</span>
         </div>
       )}
       {onEdit && (
@@ -631,7 +631,7 @@ function StagedFile({ file, onRemove, onEdit }: { file: File; onRemove: () => vo
           aria-label={`Edit ${file.name}`}
           onClick={onEdit}
           data-testid="staged-edit"
-          className="absolute bottom-1 left-1 flex min-h-8 items-center gap-1 rounded-full bg-black/65 px-2 text-[11px] font-semibold text-white shadow pointer-coarse:min-h-11"
+          className="absolute bottom-1 left-1 flex min-h-8 items-center gap-1 rounded-full bg-black/65 px-2 text-xs font-semibold text-white shadow pointer-coarse:min-h-11"
         >
           <Pencil size={11} aria-hidden /> Edit
         </button>

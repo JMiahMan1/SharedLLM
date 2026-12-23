@@ -21,7 +21,7 @@ export function GallerySaveToggle({ checked, onChange, what, testId, disabled }:
   disabled?: boolean;
 }) {
   return (
-    <label className="flex min-h-11 cursor-pointer items-center gap-2.5 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-[11px] text-slate-200">
+    <label className="flex min-h-11 cursor-pointer items-center gap-2.5 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-xs text-slate-200">
       <input
         type="checkbox"
         checked={checked}

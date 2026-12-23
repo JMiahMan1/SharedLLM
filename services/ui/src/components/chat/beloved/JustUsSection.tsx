@@ -190,7 +190,7 @@ export function JustUsSection({
             className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-[var(--site-text)] hover:bg-white/10">
             <ChevronLeft size={18} />
           </button>
-          <h3 className="min-w-0 flex-1 truncate text-center font-serif text-base font-semibold text-[var(--site-text)]" data-testid="justus-month">
+          <h3 className="min-w-0 flex-1 text-center font-serif text-base font-semibold text-[var(--site-text)]" data-testid="justus-month">
             {LONG_MONTHS[month.m - 1]} {month.y}
           </h3>
           <button type="button" onClick={() => step(1)} aria-label="Next month" data-testid="justus-next"
@@ -211,7 +211,7 @@ export function JustUsSection({
             step(end < start ? 1 : -1);
           }}
         >
-          <div className="grid grid-cols-7 text-center text-[11px] font-semibold text-[var(--site-text-muted)]" aria-hidden>
+          <div className="grid grid-cols-7 text-center text-xs font-semibold text-[var(--site-text-muted)]" aria-hidden>
             {WEEKDAYS.map((d, i) => <span key={i}>{d}</span>)}
           </div>
           <div className="grid grid-cols-7 gap-0.5" role="grid">
@@ -236,7 +236,7 @@ export function JustUsSection({
                   <span className="mt-0.5 flex h-3 items-center gap-0.5" aria-hidden>
                     {cell.marks === 1 && <Heart size={9} className="fill-rose-400 text-rose-400" />}
                     {cell.marks > 1 && (
-                      <span className="flex items-center gap-px text-[9px] font-semibold leading-none text-rose-300" data-testid="justus-day-marks">
+                      <span className="flex items-center gap-px text-xs font-semibold leading-none text-rose-300" data-testid="justus-day-marks">
                         <Heart size={9} className="fill-rose-400 text-rose-400" />
                         {cell.marks}
                       </span>
@@ -250,7 +250,7 @@ export function JustUsSection({
             )}
           </div>
         </div>
-        <p className="mt-2 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px] text-[var(--site-text-muted)]">
+        <p className="mt-2 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs text-[var(--site-text-muted)]">
           <span className="flex items-center gap-1"><Heart size={9} className="fill-rose-400 text-rose-400" aria-hidden /> marked</span>
           <span className="flex items-center gap-1"><span className="inline-block h-3 w-3 rounded-sm border border-amber-500" aria-hidden /><span className="inline-block h-1.5 w-1.5 rounded-full bg-amber-500" aria-hidden /> planned</span>
         </p>
@@ -303,7 +303,7 @@ export function JustUsSection({
             ))}
             {plansOnSelected.map((p) => {
               const title = planTitle(p.record.idea) ?? p.record.note ?? 'an evening for the two of you';
-              return <li key={p.id} className="text-sm text-rose-100">Planned: {title}</li>;
+              return <li key={p.id} className="text-sm text-[var(--site-text)]">Planned: {title}</li>;
             })}
             {!onSelected.length && !plansOnSelected.length && <li className="text-sm text-[var(--site-text-muted)]">Nothing on this day.</li>}
           </ul>
@@ -450,7 +450,7 @@ function PlanSheet({
     <div className="fixed inset-0 z-[90] flex items-end justify-center bg-black/60 sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-label="Plan an evening" data-testid="justus-plan-sheet">
       <form onSubmit={(e) => void onSubmit(e)} className="flex max-h-[92dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl border border-rose-300/15 bg-[var(--ht-surface)] sm:rounded-3xl">
         <div className="flex shrink-0 items-center justify-between gap-2 border-b border-white/5 px-3 py-2">
-          <h3 className="min-w-0 flex-1 truncate font-serif text-base font-semibold text-rose-100">Plan a special evening</h3>
+          <h3 className="min-w-0 flex-1 font-serif text-base font-semibold text-[var(--site-text)]">Plan a special evening</h3>
           <button type="button" onClick={onClose} aria-label="Close" className="flex h-11 w-11 items-center justify-center rounded-xl text-slate-300 hover:bg-white/10">
             <X size={18} />
           </button>

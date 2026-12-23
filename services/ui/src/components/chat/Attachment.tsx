@@ -181,7 +181,7 @@ function MediaAttachment({ file, kind, voice = false }: { file: FileParameter; k
         <span className="flex items-center gap-1 text-sm font-medium">
           {voice && <Mic size={13} />} {voice ? 'Voice message' : file.name}
         </span>
-        <span className="block text-[11px] opacity-70">{formatBytes(file.size)}</span>
+        <span className="block text-xs opacity-70">{formatBytes(file.size)}</span>
       </span>
     </span>
   );
@@ -226,7 +226,7 @@ function FileCard({ file }: { file: FileParameter }) {
       </span>
       <span className="min-w-0 flex-1">
         <span className="block truncate text-sm font-medium">{file.name || 'File'}</span>
-        <span className="block text-[11px] opacity-70">{formatBytes(file.size) || (file.mimetype ?? '')}</span>
+        <span className="block text-xs opacity-70">{formatBytes(file.size) || (file.mimetype ?? '')}</span>
       </span>
       {busy ? <Loader2 size={15} className="animate-spin" /> : <Download size={15} className="opacity-70" />}
     </span>

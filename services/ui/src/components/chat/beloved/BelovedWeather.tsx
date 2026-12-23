@@ -43,17 +43,19 @@ export function BelovedWeather({ day, night = false, compact = false }: { day: Y
         </span>
       )}
       {sky && (
-        <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5" data-testid="beloved-weather-night" data-look={sky.look ?? undefined}>
+        <span className="flex items-start gap-x-2" data-testid="beloved-weather-night" data-look={sky.look ?? undefined}>
           {sky.look === 'clear'
             ? <Sparkles size={15} aria-hidden className="shrink-0 text-[var(--site-accent-text)]" />
             : <MoonStar size={15} aria-hidden className="shrink-0 text-[var(--site-accent-text)]" />}
+          <span className="flex min-w-0 flex-wrap gap-x-2">
           {sky.cloud !== null && (
-            <span className={sky.look === 'cloudy' ? 'text-[var(--site-accent-text)]' : 'text-[var(--site-text)]'}>
+            <span className="text-[var(--site-text)]">
               Overnight {sky.cloud}% cloud | {sky.verdict}
             </span>
           )}
           <span className="whitespace-nowrap" data-testid="beloved-weather-moon">
             {sky.moon.name} ({Math.round(sky.moon.lit * 100)}% lit)
+          </span>
           </span>
         </span>
       )}

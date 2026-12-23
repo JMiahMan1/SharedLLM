@@ -210,14 +210,14 @@ export default function BelovedPage({
       data-beloved="true"
       {...noSave}
     >
-      <div className="flex shrink-0 items-center gap-2 border-b border-rose-300/10 px-2 pb-1 pt-[max(0.5rem,var(--safe-top))]">
+      <div className="flex shrink-0 items-center border-b border-rose-300/10 px-1 pb-1 sm:gap-2 sm:px-2 pt-[max(0.5rem,var(--safe-top))]">
         <button type="button" onClick={onClose} aria-label="Back" data-testid="beloved-back"
-          className="flex h-11 shrink-0 items-center gap-1 rounded-xl px-2 text-[var(--site-text)] hover:bg-white/10">
+          className="flex h-11 min-w-11 shrink-0 items-center justify-center gap-1 rounded-xl px-2 text-[var(--site-text)] hover:bg-white/10">
           <ArrowLeft size={20} />
-          <span className="text-sm font-semibold">Back</span>
+          <span className="hidden text-sm font-semibold sm:inline">Back</span>
         </button>
-        <h2 className="flex min-w-0 flex-1 items-center gap-1.5 truncate font-serif text-lg font-semibold text-[var(--site-text)]">
-          <Lily size={18} className="shrink-0 text-rose-300" /> Beloved
+        <h2 className="flex min-w-0 flex-1 items-center gap-1.5 font-serif text-lg font-semibold text-[var(--site-text)]">
+          <Lily size={18} className="hidden shrink-0 text-rose-300 min-[360px]:block" /> Beloved
         </h2>
         {onCall && (
           <>
@@ -288,7 +288,7 @@ export default function BelovedPage({
                 }`}
               >
                 <Icon size={18} aria-hidden className={on ? 'text-rose-300' : 'text-[var(--site-text-muted)]'} />
-                <span className="truncate">{label}</span>
+                <span className="min-w-0 break-words text-left">{label}</span>
               </button>
             );
           })}
@@ -316,7 +316,7 @@ export default function BelovedPage({
       {editing && <ProfileSheet data={data} token={token} vault={vault} reminders={reminders} scheduledCount={scheduledCount} onClose={() => setEditing(false)} />}
 
       <nav
-        className={`grid shrink-0 ${tabs.length === 8 ? "grid-cols-8" : "grid-cols-7"} gap-1.5 border-t border-rose-300/10 bg-[var(--ht-surface)] px-1.5 pt-1.5 pb-[max(0.375rem,var(--safe-bottom))] backdrop-blur md:hidden lg:hidden`}
+        className={`flex shrink-0 overflow-x-auto border-t border-rose-300/10 bg-[var(--ht-surface)] px-1 pt-1.5 [scrollbar-width:none] pb-[max(0.375rem,var(--safe-bottom))] backdrop-blur md:hidden lg:hidden`}
         aria-label="Beloved sections"
       >
         {tabs.map(({ id, label, icon: Icon }) => {
@@ -328,12 +328,12 @@ export default function BelovedPage({
               onClick={() => goTab(id)}
               aria-current={on ? 'page' : undefined}
               data-testid={`beloved-tab-${id}`}
-              className={`flex min-h-12 min-w-0 flex-col items-center justify-center gap-1 rounded-2xl px-1 py-1 text-xs font-semibold transition-colors ${
+              className={`flex min-h-12 min-w-max flex-1 basis-0 flex-col items-center justify-center gap-1 rounded-2xl px-0.5 py-1 text-xs font-semibold transition-colors ${
                 on ? 'bg-rose-500/20 text-[var(--site-text)]' : 'text-[var(--site-text-muted)] hover:bg-white/5 hover:text-[var(--site-text)]'
               }`}
             >
               <Icon size={20} aria-hidden className={on ? 'text-rose-300' : undefined} />
-              <span className="max-w-full truncate">{label}</span>
+              <span className="whitespace-nowrap">{label}</span>
             </button>
           );
         })}
@@ -479,7 +479,7 @@ function HoldHeartButton({
         />
         <span className="relative">{sent ? 'Sent with love' : holding ? 'Hold to send your love...' : 'Thinking of you'}</span>
       </button>
-      <p className="mt-1.5 text-center text-[11px] text-[var(--site-text-muted)]">Tap, or press and hold for a little glow.</p>
+      <p className="mt-1.5 text-center text-xs text-[var(--site-text-muted)]">Tap, or press and hold for a little glow.</p>
     </div>
   );
 }
@@ -663,7 +663,7 @@ function HomeSection({
           {latestNote && (
             <Card onClick={() => onTab('notes')} testId="beloved-latest-note">
               <span className="text-xs font-semibold uppercase tracking-wide text-[var(--site-accent-text)]">A note from {latestNote.byName}</span>
-              <span className="mt-1 line-clamp-3 block whitespace-pre-wrap break-words text-sm text-[var(--site-text)]">
+              <span data-preview className="mt-1 line-clamp-6 whitespace-pre-wrap break-words text-sm text-[var(--site-text)]">
                 {latestNote.record.b === 'note' ? latestNote.record.text : ''}
               </span>
             </Card>
@@ -803,7 +803,7 @@ function ProfileSheet({
         className="flex max-h-[92dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl border border-rose-300/15 bg-[var(--ht-surface)] sm:rounded-3xl"
       >
         <div className="flex shrink-0 items-center gap-2 border-b border-white/5 px-3 py-2">
-          <h3 className="min-w-0 flex-1 truncate font-serif text-base font-semibold text-rose-100">Our details</h3>
+          <h3 className="min-w-0 flex-1 font-serif text-base font-semibold text-[var(--site-text)]">Our details</h3>
           <button type="button" onClick={onClose} aria-label="Close" className="flex h-11 w-11 items-center justify-center rounded-xl text-slate-300 hover:bg-white/10">
             <X size={18} />
           </button>

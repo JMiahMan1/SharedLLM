@@ -209,8 +209,8 @@ export default function PrivateAudioRecorder({
               data-testid="private-audio-preview"
               className="h-9 w-full"
             />
-            <p className="text-[11px] text-slate-400">{audioLength(take.duration)} recorded. Listen, then send it or record again.</p>
-            <label className="block text-[11px] font-semibold text-slate-300">
+            <p className="text-xs text-slate-400">{audioLength(take.duration)} recorded. Listen, then send it or record again.</p>
+            <label className="block text-xs font-semibold text-slate-300">
               A note to go with it (optional)
               <textarea
                 value={caption}
@@ -252,7 +252,7 @@ export default function PrivateAudioRecorder({
         )}
 
         {problem && (
-          <p className="rounded-lg border border-amber-400/30 bg-amber-400/10 px-2.5 py-2 text-[11px] text-amber-200" data-testid="private-audio-problem" role="status">
+          <p className="rounded-lg border border-amber-400/30 bg-amber-400/10 px-2.5 py-2 text-xs text-amber-200" data-testid="private-audio-problem" role="status">
             {problem}
           </p>
         )}

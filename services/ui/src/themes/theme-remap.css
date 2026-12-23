@@ -536,7 +536,6 @@
 [data-site-theme-active] .text-rose-300\/90 { color: color-mix(in srgb, var(--site-accent-text) 90%, transparent) !important; }
 [data-site-theme-active] .text-rose-400 { color: var(--site-accent-text) !important; }
 [data-site-theme-active] .text-rose-50 { color: var(--site-accent-text) !important; }
-[data-site-theme-active] .text-rose-50\/90 { color: color-mix(in srgb, var(--site-accent-text) 90%, transparent) !important; }
 [data-site-theme-active] .text-rose-500 { color: var(--site-accent) !important; }
 [data-site-theme-active] .text-rose-700 { color: var(--site-accent) !important; }
 [data-site-theme-active] .text-sky-100 { color: var(--site-accent-text) !important; }
