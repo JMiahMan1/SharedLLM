@@ -6,7 +6,7 @@ import { BookOpen, CalendarDays, ChefHat, ImagePlus, Inbox, Loader2, MoreHorizon
 import { api } from '../services/api';
 import { errorText } from '../lib/errorText';
 import { isKidMode } from '../lib/healthSwitches';
-import type { CookbookRecipe, ExecutionResponse, RecipeMatch, RecipeDraftResponse, WeekSuggestion } from '../types/api';
+import type { CookbookRecipe, ExecutionResponse, RecipeMatch, RecipeDraftResponse } from '../types/api';
 import { PLAN_DAYS, type PlanDay } from '../lib/mealPlan';
 import SendAsSelector from '../components/chat/SendAsSelector';
 import { useSendAsPref } from '../components/chat/sendAsPref';
@@ -20,6 +20,7 @@ import WeekPlan from '../components/recipes/WeekPlan';
 import ShoppingList from '../components/recipes/ShoppingList';
 import SuggestionsPanel from '../components/recipes/SuggestionsPanel';
 import { usePlan } from '../components/recipes/usePlan';
+import WeeklyDinners from '../components/recipes/WeeklyDinners';
 
 export const RECIPES_DIR = 'Recipes';
 
@@ -64,15 +65,8 @@ export default function Recipes() {
   const [logRequest, setLogRequest] = useState<LogRequest | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [suggestionsOpen, setSuggestionsOpen] = useState(false);
-  const [weeklySuggestionsOpen, setWeeklySuggestionsOpen] = useState(false);
-  // Optional per-serving nutrition targets: empty means no target, so nothing
-  // is ranked against one and the panel does not mention targets.
-  const [calorieTarget, setCalorieTarget] = useState('');
-  const [proteinTarget, setProteinTarget] = useState('');
-  const [planningFor, setPlanningFor] = useState<number | null>(null);
+  const [weeklyDinnersOpen, setWeeklyDinnersOpen] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
-  // Single ref for the currently open day menu wrapper (button + menu)
-  const dayMenuRef = useRef<HTMLDivElement | null>(null);
 
   const { data: me } = useQuery({ queryKey: ['me'], queryFn: () => api.getMe(), staleTime: 300_000 });
   const isAdmin = Boolean(me?.is_admin);
@@ -86,21 +80,6 @@ export default function Recipes() {
   const suggestionsQuery = useQuery({ queryKey: ['recipe-suggestions'], queryFn: () => api.cookbookSuggestions(), staleTime: 30_000, retry: false });
   const suggestions = suggestionsQuery.data ?? [];
   const toReview = suggestions.filter((s) => s.can_review).length;
-  const weekSuggestionsQuery = useQuery({
-    queryKey: ['recipe-week-suggestions', asUser ?? 'me', calorieTarget, proteinTarget],
-    queryFn: () =>
-      api.cookbookWeekSuggestions({
-        as_user: asUser,
-        calorie_target: calorieTarget.trim() === '' ? undefined : Number(calorieTarget),
-        protein_target: proteinTarget.trim() === '' ? undefined : Number(proteinTarget),
-      }),
-    staleTime: 60_000,
-    retry: false,
-    enabled: weeklySuggestionsOpen,
-  });
-  const weekSuggestions = weekSuggestionsQuery.data?.suggestions ?? [];
-  const weekSuggestionsAllPlanned = weekSuggestionsQuery.data?.all_planned === true;
-  const hasNutritionTarget = calorieTarget.trim() !== '' || proteinTarget.trim() !== '';
   const personalQuery = useQuery({ queryKey: ['recipe-personal'], queryFn: () => api.cookbookPersonal(), staleTime: 300_000, retry: false });
   const personal = personalQuery.data ?? [];
   const skylightQuery = useQuery({ queryKey: ['skylight-meals'], queryFn: () => api.getSkylightMeals(), staleTime: 300_000, retry: false });
@@ -130,27 +109,6 @@ export default function Recipes() {
     () => new Set(gardenMatches.map((m) => m.path)),
     [gardenMatches],
   );
-
-  // Close day plan menu on outside click or Escape
-  useEffect(() => {
-    if (planningFor === null) return;
-    const handleClickOutside = (e: MouseEvent) => {
-      if (dayMenuRef.current && !dayMenuRef.current.contains(e.target as Node)) {
-        setPlanningFor(null);
-      }
-    };
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setPlanningFor(null);
-      }
-    };
-    document.addEventListener('mousedown', handleClickOutside);
-    document.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', handleClickOutside);
-      document.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [planningFor]);
 
   // Phase 4: draft review modal state.
   const [draftOpen, setDraftOpen] = useState(false);
@@ -467,149 +425,29 @@ export default function Recipes() {
               }}
             />
           )}
-          {/* Weekly suggestions button - always visible */}
+          {/* Weekly dinners button - always visible */}
           <button
             type="button"
-            onClick={() => setWeeklySuggestionsOpen((open) => !open)}
-            className={`glass-button min-h-11 px-3 text-xs ${weeklySuggestionsOpen ? 'ring-1 ring-amber-400/60' : ''}`}
-            aria-pressed={weeklySuggestionsOpen}
-            aria-label="View weekly meal suggestions"
+            onClick={() => setWeeklyDinnersOpen((open) => !open)}
+            className={`glass-button min-h-11 px-3 text-xs ${weeklyDinnersOpen ? 'ring-1 ring-amber-400/60' : ''}`}
+            aria-pressed={weeklyDinnersOpen}
+            aria-label="View weekly dinners"
             data-testid="recipe-weekly-suggestions-toggle"
           >
             <CalendarDays size={14} className="mr-1" />
-            {weeklySuggestionsOpen ? (
-              <> Weekly dinners </>
-            ) : weekSuggestionsQuery.isLoading ? (
-              <> <Loader2 size={14} className="animate-spin mr-1" /> Loading...</>
-            ) : weekSuggestions.length > 0 ? (
-              <> {weekSuggestions.length} weekly suggestion(s) </>
-            ) : (
-              <> Weekly dinners </>
-            )}
+            Weekly dinners
           </button>
-          {weeklySuggestionsOpen && (
-            <div className="glass-panel space-y-3 rounded-3xl border border-white/5 p-4" data-testid="recipe-weekly-suggestions">
-              <h2 className="text-sm font-semibold text-slate-200">Weekly meal suggestions</h2>
-              <p className="text-xs text-slate-400">
-                {hasNutritionTarget
-                  ? 'Suggestions based on your nutrition targets and cookbook recipes'
-                  : 'Suggestions from your cookbook recipes'}
-              </p>
-              <div className="grid gap-2 sm:grid-cols-2">
-                <label className="flex flex-col gap-1 text-xs text-slate-300">
-                  Calories per serving
-                  <input
-                    type="number"
-                    min={1}
-                    inputMode="numeric"
-                    value={calorieTarget}
-                    onChange={(e) => setCalorieTarget(e.target.value)}
-                    placeholder="Any"
-                    aria-label="Calories per serving"
-                    data-testid="recipe-weekly-calorie-target"
-                    className="min-h-11 w-full rounded-xl border border-white/10 bg-black/30 px-3 text-sm text-slate-100"
-                  />
-                </label>
-                <label className="flex flex-col gap-1 text-xs text-slate-300">
-                  Protein per serving (g)
-                  <input
-                    type="number"
-                    min={1}
-                    inputMode="numeric"
-                    value={proteinTarget}
-                    onChange={(e) => setProteinTarget(e.target.value)}
-                    placeholder="Any"
-                    aria-label="Protein per serving (g)"
-                    data-testid="recipe-weekly-protein-target"
-                    className="min-h-11 w-full rounded-xl border border-white/10 bg-black/30 px-3 text-sm text-slate-100"
-                  />
-                </label>
-              </div>
-              {weekSuggestionsQuery.isLoading ? (
-                <div className="flex items-center justify-center py-4">
-                  <Loader2 size={20} className="animate-spin text-slate-400" />
-                  <span className="ml-2 text-xs text-slate-400">Loading suggestions...</span>
-                </div>
-              ) : weekSuggestionsQuery.isError ? (
-                <div className="text-center py-4">
-                  <p className="text-xs text-rose-400">Failed to load suggestions</p>
-                  <button
-                    type="button"
-                    onClick={() => weekSuggestionsQuery.refetch()}
-                    className="mt-2 glass-button min-h-11 px-3 text-xs"
-                  >
-                    Retry
-                  </button>
-                </div>
-              ) : weekSuggestions.length === 0 ? (
-                <p
-                  className="text-xs text-slate-400 text-center py-4"
-                  data-testid="recipe-weekly-empty"
-                >
-                  {weekSuggestionsAllPlanned
-                    ? 'Every recipe with nutrition data is already on this week\'s plan'
-                    : 'No recipes with nutrition data found'}
-                </p>
-              ) : (
-                <div className="space-y-2">
-                  {weekSuggestions.map((s: WeekSuggestion, index) => (
-                    <div key={s.path} className="rounded-2xl border border-white/10 bg-black/20 p-3">
-                      <p className="text-xs text-slate-300">
-                        <span className="font-semibold text-slate-100">{s.title}</span>
-                        <span className="text-slate-500"> ({s.meal_type}) - {s.calories} kcal</span>
-                      </p>
-                      <p className="text-xs text-slate-400">
-                        {[
-                          s.protein_g != null && `protein: ${s.protein_g}g`,
-                          s.carbs_g != null && `carbs: ${s.carbs_g}g`,
-                          s.fat_g != null && `fat: ${s.fat_g}g`,
-                        ].filter(Boolean).join(' · ')}
-                      </p>
-                      <div className="relative mt-2 inline-block">
-                        <button
-                          type="button"
-                          onClick={() => setPlanningFor(planningFor === index ? null : index)}
-                          aria-expanded={planningFor === index}
-                          data-testid={`recipe-weekly-plan-${index}`}
-                          className="glass-button min-h-11 px-2 text-xs disabled:opacity-60"
-                        >
-                          Plan this meal
-                        </button>
-                        {planningFor === index && (
-                          <div
-                            ref={dayMenuRef}
-                            className="absolute left-0 z-20 mt-1 w-48 rounded-xl border border-white/10 bg-slate-900/95 p-1 shadow-xl backdrop-blur max-h-[calc(100vh-120px)] overflow-y-auto"
-                            role="menu"
-                            style={{ maxWidth: 'calc(100vw - 32px)' }}
-                          >
-                            {PLAN_DAYS.map((day) => (
-                              <button
-                                key={day}
-                                type="button"
-                                role="menuitem"
-                                data-testid={`recipe-weekly-plan-day-${index}-${day}`}
-                                onClick={() => {
-                                  setDay(day, s.title);
-                                  setPlanningFor(null);
-                                  // Planning changes which dishes are already on the
-                                  // week, so the suggestions list is now out of date.
-                                  void queryClient.invalidateQueries({ queryKey: ['recipe-week-suggestions'] });
-                                  toast.success(`${s.title} is ${day}'s dinner`);
-                                }}
-                                className="flex min-h-[44px] w-full items-center justify-between rounded-lg px-3 text-left text-xs text-slate-200 hover:bg-white/10"
-                              >
-                                <span>{day}</span>
-                                <span className="max-w-24 truncate text-[10px] text-slate-500">{plan[day].title ?? ''}</span>
-                              </button>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
+          {weeklyDinnersOpen && (
+            <WeeklyDinners
+              asUser={asUser}
+              plan={plan}
+              onSave={savePlan}
+              onOpenRecipe={(suggestion) => {
+                const path = suggestion.path;
+                go({ recipe: path, tab: null, edit: null, add: null });
+              }}
+              onClose={() => setWeeklyDinnersOpen(false)}
+            />
           )}
         </header>
       )}
