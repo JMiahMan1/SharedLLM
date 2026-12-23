@@ -14,7 +14,7 @@ import { toast } from 'react-hot-toast';
 import { api } from '../../services/api';
 import { invalidateGarden } from '../../lib/gardenInvalidate';
 import type {
-  HerbalBatch, HerbalBatchIn, HerbalBatchPatch, HerbalCatalogHerb, HerbalPreparation,
+  HarvestWindowStatus, HerbalBatch, HerbalBatchIn, HerbalBatchPatch, HerbalCatalogHerb, HerbalPreparation,
 } from '../../types/api';
 import { herbIllustrations, DefaultHerbIllustration } from '../../lib/herbIllustrations';
 
@@ -450,15 +450,7 @@ function HarvestSection({
   allHerbs,
   onSelectHerb,
 }: {
-  readyToPick: Array<{
-    herb_key: string;
-    common_name: string;
-    part: string;
-    peak_start: string;
-    peak_end: string;
-    days_to_peak: number | null;
-    status: string;
-  }>;
+  readyToPick: HarvestWindowStatus[];
   allHerbs: Record<string, HerbalCatalogHerb>;
   onSelectHerb: (herb: HerbalCatalogHerb) => void;
 }) {
@@ -521,7 +513,7 @@ function HarvestSection({
                 <div className="space-y-1 text-sm text-slate-300">
                   <div className="flex justify-between gap-2">
                     <span>Peak:</span>
-                    <span className="text-white text-right">{formatDateRangeHuman(window.peak_start, window.peak_end)}</span>
+                    <span className="text-white text-right">{window.peak_start && window.peak_end ? formatDateRangeHuman(window.peak_start, window.peak_end) : 'Not known'}</span>
                   </div>
                   {window.days_to_peak !== null && window.days_to_peak !== undefined && (
                     <div className="flex justify-end gap-2">
