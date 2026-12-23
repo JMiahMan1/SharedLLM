@@ -99,7 +99,7 @@ BASELINE: dict[str, set[str]] = {
     },
     "seed_starts": {
         "id", "seed_packet_id", "plant_id", "location_id", "sowed_date",
-        "method", "seeds_sown", "medium", "heat_mat", "grow_light",
+        "method", "seeds_sown", "seeds_from_packet", "medium", "heat_mat", "grow_light",
         "humidity_dome", "expected_germ_start", "expected_germ_end",
         "first_sprout_date", "sprouted_count", "potted_up_date",
         "harden_off_start", "transplanted_date", "stage", "notes",

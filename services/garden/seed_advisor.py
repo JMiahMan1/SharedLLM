@@ -634,9 +634,13 @@ def create_seed_start(
     if seed_packet_id:
         packet = session.get(SeedPacket, seed_packet_id)
         if packet:
+            # Record what was really taken: the packet is clamped at 0, so the
+            # remaining count alone cannot say how much to give back later.
+            row.seeds_from_packet = seeds_sown
             packet.seeds_remaining = max(0, packet.seeds_remaining - seeds_sown)
             packet.updated_at = datetime.now(UTC).isoformat()
             session.add(packet)
+            session.add(row)
 
     session.commit()
     session.refresh(row)
