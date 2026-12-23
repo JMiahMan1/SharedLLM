@@ -1,29 +1,29 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
+import type { CuratorDiffResponse } from '../../../types/curator';
 import ReviewHeader from './ReviewHeader';
+
+const diff: CuratorDiffResponse = {
+  job_id: 'job_abc123',
+  title: 'Fix the login button',
+  brief: '',
+  base_sha: 'b',
+  head_sha: 'h',
+  commits: [],
+  files: [],
+  totals: { files: 3, additions: 20, deletions: 5 },
+  uncommitted: false,
+};
 
 describe('ReviewHeader', () => {
   it('shows title, why, question, size and job id as small print', () => {
     render(
       <ReviewHeader
         jobId="job_abc123"
-        review={{
-          job_id: 'job_abc123',
-          title: 'Fix the login button',
-          state: 'waiting',
-          kind: 'backend_agentic',
-          branch: 'b',
-          repo: 'r',
-          why: 'A person needs to confirm the fix is safe.',
-          question: 'Should this go in?',
-          files_changed: 3,
-          additions: 20,
-          deletions: 5,
-          head_sha: 'h',
-          updated_at: '2026-01-01T00:00:00Z',
-          rounds: 1,
-        }}
-        diff={null}
+        title="Fix the login button"
+        why="A person needs to confirm the fix is safe."
+        question="Should this go in?"
+        diff={diff}
       />,
     );
 

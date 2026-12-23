@@ -45,13 +45,48 @@ describe('ReviewDiff', () => {
 
     // The changed middle is highlighted, so match by text content across elements.
     expect(screen.getAllByText((_, el) => el?.textContent === "print('old')" || el?.textContent === "print('new')").length).toBeGreaterThan(0);
-    expect(screen.getByText((_, el) => el?.tagName.toLowerCase() === 'span' && (el.textContent || '').includes("old") && (el.textContent || '').includes("print("))).toBeInTheDocument();
-    expect(screen.getByText((_, el) => el?.tagName.toLowerCase() === 'span' && (el.textContent || '').includes("new") && (el.textContent || '').includes("print("))).toBeInTheDocument();
+    // The highlighter nests spans, so several elements carry the same text.
+    expect(screen.getAllByText((_, el) => el?.tagName.toLowerCase() === 'span' && (el.textContent || '').includes("old") && (el.textContent || '').includes("print(")).length).toBeGreaterThan(0);
+    expect(screen.getAllByText((_, el) => el?.tagName.toLowerCase() === 'span' && (el.textContent || '').includes("new") && (el.textContent || '').includes("print(")).length).toBeGreaterThan(0);
     // signs present
     expect(screen.getAllByText('+').length).toBeGreaterThan(0);
     expect(screen.getAllByText('−').length).toBeGreaterThan(0);
     // line number buttons exist for commenting
     expect(screen.getByLabelText('Comment on old line 2')).toBeInTheDocument();
     expect(screen.getByLabelText('Comment on new line 2')).toBeInTheDocument();
+  });
+
+  it('survives an answer without hunks: says so, offers Try again, never crashes', () => {
+    render(
+      <ReviewDiff
+        file={{ path: 'src/main.py', status: 'modified' }}
+        fileDiff={
+          {
+            path: 'src/main.py',
+            status: 'modified',
+            too_large: false,
+            binary: false,
+            // hunks deliberately missing, like a truncated or wrong answer
+          } as unknown as React.ComponentProps<typeof ReviewDiff>['fileDiff']
+        }
+        isLoading={false}
+        error={null}
+        viewMode="unified"
+        comments={[]}
+        draftComments={{}}
+        onSaveDraft={vi.fn()}
+        onCancelDraft={vi.fn()}
+        activeComment={null}
+        onSetActiveComment={vi.fn()}
+        onPrevFile={vi.fn()}
+        onNextFile={vi.fn()}
+        fileIndex={0}
+        fileCount={1}
+      />,
+    );
+
+    expect(screen.getByText('Could not load this file')).toBeInTheDocument();
+    expect(screen.getByText('The file diff data is incomplete.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /try again/i })).toBeInTheDocument();
   });
 });

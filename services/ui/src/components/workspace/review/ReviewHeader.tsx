@@ -8,21 +8,16 @@ export default function ReviewHeader({
   why,
   question,
   diff,
-  review,
 }: {
   jobId: string;
-  title?: string;
-  why?: string;
-  question?: string;
-  diff?: CuratorDiffResponse | null;
-  review?: CuratorReviewItem | null;
+  title: string;
+  why: string;
+  question: string;
+  diff: CuratorDiffResponse | null;
 }) {
-  const resolvedTitle = review?.title ?? title ?? diff?.title ?? 'Code review';
-  const resolvedWhy = review?.why ?? why ?? diff?.brief ?? 'A change is ready for you to look over before it goes in.';
-  const resolvedQuestion = review?.question ?? question ?? 'Do you want this change to go in as it is?';
-  const files = review?.files_changed ?? diff?.totals.files ?? 0;
-  const additions = review?.additions ?? diff?.totals.additions ?? 0;
-  const deletions = review?.deletions ?? diff?.totals.deletions ?? 0;
+  const files = diff?.totals.files ?? 0;
+  const additions = diff?.totals.additions ?? 0;
+  const deletions = diff?.totals.deletions ?? 0;
   const [showDetails, setShowDetails] = useState(false);
 
   return (
@@ -30,13 +25,13 @@ export default function ReviewHeader({
       <p className="text-[11px] text-slate-500 mb-1">
         Job <span className="font-mono text-slate-400 break-all">{jobId}</span>
       </p>
-      <h1 className="text-xl sm:text-3xl font-bold text-white leading-tight">{resolvedTitle}</h1>
+      <h1 className="text-xl sm:text-3xl font-bold text-white leading-tight">{title}</h1>
       
       {/* Mobile: folded block with question first, details behind "More" */}
       <div className="mt-3 sm:hidden">
         <div className="rounded-xl border border-amber-500/20 bg-amber-500/[0.06] px-3 py-2">
           <p className="text-[10px] font-black uppercase tracking-widest text-amber-300/80">What you need to decide</p>
-          <p className="mt-0.5 text-sm text-amber-50 leading-5">{resolvedQuestion}</p>
+          <p className="mt-0.5 text-sm text-amber-50 leading-5">{question}</p>
         </div>
         <button
           type="button"
@@ -53,7 +48,7 @@ export default function ReviewHeader({
           <div id="review-header-details" className="mt-2 space-y-2 animate-fade-up">
             <div className="rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2">
               <p className="text-[10px] font-black uppercase tracking-widest text-slate-500">Why a person is needed</p>
-              <p className="mt-0.5 text-sm text-slate-200 leading-5">{resolvedWhy}</p>
+              <p className="mt-0.5 text-sm text-slate-200 leading-5">{why}</p>
             </div>
             <div className="rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2">
               <p className="text-[10px] font-black uppercase tracking-widest text-slate-500">How big this change is</p>
@@ -74,11 +69,11 @@ export default function ReviewHeader({
       <div className="mt-3 grid gap-2 sm:gap-3 sm:grid-cols-3 hidden sm:grid">
         <div className="rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 sm:p-3">
           <p className="text-[10px] font-black uppercase tracking-widest text-slate-500">Why a person is needed</p>
-          <p className="mt-0.5 sm:mt-1 text-sm text-slate-200 leading-5 sm:leading-6">{resolvedWhy}</p>
+          <p className="mt-0.5 sm:mt-1 text-sm text-slate-200 leading-5 sm:leading-6">{why}</p>
         </div>
         <div className="rounded-xl border border-amber-500/20 bg-amber-500/[0.06] px-3 py-2 sm:p-3">
           <p className="text-[10px] font-black uppercase tracking-widest text-amber-300/80">What you need to decide</p>
-          <p className="mt-0.5 sm:mt-1 text-sm text-amber-50 leading-5 sm:leading-6">{resolvedQuestion}</p>
+          <p className="mt-0.5 sm:mt-1 text-sm text-amber-50 leading-5 sm:leading-6">{question}</p>
         </div>
         <div className="rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 sm:p-3">
           <p className="text-[10px] font-black uppercase tracking-widest text-slate-500">How big this change is</p>
