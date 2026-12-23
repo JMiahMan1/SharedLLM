@@ -283,6 +283,8 @@ export interface UserProfileRaw {
   book_metadata_status?: BookCatalogues | null;
   /** A partial update of the catalogue settings (PATCH): merged over what is saved; null follows the household. */
   book_metadata?: BookCatalogueSettings | null;
+  /** Reading level vocabulary preset for children/teens, set by parents. Values: "child", "teen", "adult". */
+  reading_level?: 'child' | 'teen' | 'adult' | null;
   [key: string]: unknown;
 }
 
@@ -524,9 +526,39 @@ export interface UserProfile extends UserProfileRaw {
   preferred_tts_voice?: string | null;
   /** The assistant persona/character mode (e.g., "balaams-donkey", "noahs-ark"). */
   persona?: string | null;
+  /** Reading level vocabulary preset for children/teens, set by parents. Values: "child", "teen", "adult". */
+  reading_level?: 'child' | 'teen' | 'adult' | null;
   role: 'admin' | 'user';
   is_admin: boolean;
   voice_id?: string | null;
+}
+
+/** Minimal response from PUT /api/users/{username}/persona */
+export interface PersonaResponse {
+  username: string;
+  persona: string | null;
+  managed_by_parent: boolean;
+  can_change: boolean;
+}
+
+/** Minimal response from PUT /api/users/{username}/reading-level */
+export interface ReadingLevelResponse {
+  username: string;
+  reading_level: 'child' | 'teen' | 'adult' | null;
+}
+
+/** Minimal response from GET /api/users/{username}/persona */
+export interface PersonaGetResponse {
+  username: string;
+  persona: string | null;
+  managed_by_parent: boolean;
+  can_change: boolean;
+}
+
+/** Minimal response from GET /api/users/{username}/reading-level */
+export interface ReadingLevelGetResponse {
+  username: string;
+  reading_level: 'child' | 'teen' | 'adult' | null;
 }
 
 export interface APIKey {
@@ -1680,6 +1712,8 @@ export interface FamilyRecord {
   sharing_locked: boolean;
   is_admin: boolean;
   avatar: string | null;
+  persona: string | null;
+  reading_level: 'child' | 'teen' | 'adult' | null;
 }
 
 /**

@@ -134,6 +134,47 @@ test.describe('every family page on every form factor', () => {
     done(run);
   });
 
+  test('Child member page: Persona picker and Reading Level picker open and layout clean', async ({ page }, info) => {
+    const run = await open(page, '/family/member/jordan', (p) => p.getByTestId('member-header'));
+    await expect(page.getByTestId('member-header')).toContainText('Jordan');
+
+    // Wait for the settings buttons to appear (they render after the status query resolves)
+    await expect(page.getByTestId('member-persona')).toBeVisible({ timeout: 15_000 });
+
+    // Open Persona picker
+    await page.getByTestId('member-persona').click();
+    const personaDialog = page.getByRole('dialog', { name: 'Assistant Persona' });
+    await expect(personaDialog).toBeVisible();
+    await check(page, info, run, 'member persona picker', personaDialog);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+
+    // Open Reading Level picker
+    await page.getByTestId('member-reading-level').click();
+    const readingLevelDialog = page.getByRole('dialog', { name: 'Reading Level' });
+    await expect(readingLevelDialog).toBeVisible();
+    await check(page, info, run, 'member reading level picker', readingLevelDialog);
+
+    // The pick is remembered: choosing a level saves it and the child's page
+    // shows it in the header afterwards.
+    await readingLevelDialog.getByTestId('reading-level-teen').click();
+    await expect(page.getByTestId('member-reading-level')).toContainText('Reading level: Teen');
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page.getByTestId('member-reading-level')).toContainText('Reading level: Teen');
+
+    // The dialog reflects the saved pick and Household default clears it again.
+    await page.getByTestId('member-reading-level').click();
+    await expect(readingLevelDialog).toBeVisible();
+    await expect(readingLevelDialog.getByTestId('reading-level-teen')).toHaveAttribute('aria-checked', 'true');
+    await readingLevelDialog.getByTestId('reading-level-default').click();
+    await expect(page.getByTestId('member-reading-level')).toContainText('Reading level: Household default');
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+
+    done(run);
+  });
+
   test('Wander: presence, places, trips, the trip dialogs and all trips', async ({ page }, info) => {
     const run = await open(page, '/wander', (p) => p.getByTestId('trip-card').first());
     await expect(page.getByTestId('places-panel')).toBeVisible();

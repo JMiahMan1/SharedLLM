@@ -12393,6 +12393,22 @@ async def wake_voice_put(request: Request, username: str):
     return JSONResponse(status_code=status, content=body)
 
 
+@app.get("/api/users/{username}/reading-level")
+async def reading_level_get(request: Request, username: str):
+    """The caller's own reading level (me), or a minor's for that minor's parents (identity decides)."""
+    status, body = await _identity_as_caller(request, "GET", f"/api/users/{username}/reading-level")
+    return JSONResponse(status_code=status, content=body)
+
+
+@app.put("/api/users/{username}/reading-level")
+async def reading_level_put(request: Request, username: str):
+    """A grown member sets their own; a minor's parents set the minor's reading level."""
+    status, body = await _identity_as_caller(
+        request, "PUT", f"/api/users/{username}/reading-level", json=await request.json()
+    )
+    return JSONResponse(status_code=status, content=body)
+
+
 @app.put("/api/screen-time/{username}/notify-level")
 async def screen_time_notify_level(request: Request, username: str):
     """The calling parent's own level for being notified about this child."""

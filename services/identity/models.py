@@ -84,6 +84,10 @@ class User(SQLModel, table=True):  # type: ignore
     # Selected assistant persona/character mode (e.g. "jarvis", "balaams-donkey", "jonahs-whale").
     # None or empty means the default household persona (assistant_persona setting).
     persona: str | None = None
+    # Reading level vocabulary preset for children/teens, set by parents.
+    # Values: "child", "teen", "adult"; null = unset (no instruction added).
+    # Never AI-enforced; only used when explicitly set by parents.
+    reading_level: str | None = Field(default=None, regex="^(child|teen|adult)$")
     # The family chat conversation (Talk token) opened on launch.
     chat_default_token: str | None = None
     # The ntfy topic this person's Jarvis notices go to (docs/PUSH.md):
