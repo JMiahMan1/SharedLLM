@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import { ChefHat, Waves, Flame, FlaskConical, ShoppingCart, ArrowLeft } from 'lucide-react';
 import { CanningTool } from './CanningTool';
 import { FermentationTool } from './FermentationTool';
@@ -8,16 +8,37 @@ import { ShoppingTool } from './ShoppingTool';
 
 type ToolId = 'canning' | 'fermentation' | 'drying' | 'tinctures' | 'shopping';
 
+// Each tool's <h2> carries one of these ids so focus can move into the opened
+// tool and back to the chooser for keyboard and screen reader users.
+const TOOL_HEADING_ID: Record<ToolId, string> = {
+  canning: 'canning-heading',
+  fermentation: 'fermentation-heading',
+  drying: 'drying-heading',
+  tinctures: 'tinctures-heading',
+  shopping: 'shopping-heading',
+};
+
 const TOOL_CARDS: { id: ToolId; icon: typeof ChefHat; title: string; description: string }[] = [
   { id: 'canning', icon: ChefHat, title: 'Can', description: 'Water-bath & pressure canning — altitude-adjusted times, acidification, checklists' },
   { id: 'fermentation', icon: Waves, title: 'Ferment', description: 'Sauerkraut & dill pickles — brine calculator with kitchen measures' },
   { id: 'drying', icon: Flame, title: 'Dry', description: 'Herbs, fruits, vegetables, jerky — temperature & time guides with safety steps' },
-  { id: 'tinctures', icon: FlaskConical, title: 'Tinctures &amp; oils', description: 'Tinctures, oxymels, glycerites, infused oils, salves — ratios & maceration reminders' },
+  { id: 'tinctures', icon: FlaskConical, title: 'Tinctures & oils', description: 'Tinctures, oxymels, glycerites, infused oils, salves — ratios & maceration reminders' },
   { id: 'shopping', icon: ShoppingCart, title: 'Shopping list', description: 'Preservation supplies organized by category — add to your family list' },
 ];
 
 export function PreservationToolsPanel({ onAddSupplies }: { onAddSupplies: (items: string[]) => void }) {
   const [activeTool, setActiveTool] = useState<ToolId | null>(null);
+  const chooserRef = useRef<HTMLDivElement>(null);
+
+  // Move focus with the view: into the opened tool's heading, and back to the
+  // chooser heading when returning, so keyboard and screen reader users land
+  // where the screen changed.
+  useEffect(() => {
+    const target = activeTool
+      ? document.getElementById(TOOL_HEADING_ID[activeTool])
+      : chooserRef.current;
+    target?.focus({ preventScroll: false });
+  }, [activeTool]);
 
   const handleToolSelect = useCallback((toolId: ToolId) => {
     setActiveTool(toolId);
@@ -30,8 +51,8 @@ export function PreservationToolsPanel({ onAddSupplies }: { onAddSupplies: (item
   if (!activeTool) {
     return (
       <div className="space-y-6" role="main" aria-label="Preservation tools">
-        <div className="text-center mb-8">
-          <h1 className="text-2xl sm:text-3xl font-bold text-white mb-2">What are you preserving today?</h1>
+        <div className="text-center mb-8" ref={chooserRef}>
+          <h1 tabIndex={-1} className="text-2xl sm:text-3xl font-bold text-white mb-2 outline-none focus-visible:outline-none">What are you preserving today?</h1>
           <p className="text-slate-400">Choose a tool to get started. Each one guides you step by step.</p>
         </div>
 

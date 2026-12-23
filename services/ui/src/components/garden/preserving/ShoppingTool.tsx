@@ -57,7 +57,7 @@ export function ShoppingTool({ onBack, onAddSupplies }: { onBack: () => void; on
   return (
     <section className={cardClass} aria-labelledby="shopping-heading">
       <div className="flex items-center justify-between mb-4">
-        <h2 id="shopping-heading" className="text-lg font-semibold text-white inline-flex items-center gap-2">
+        <h2 id="shopping-heading" tabIndex={-1} className="text-lg font-semibold text-white inline-flex items-center gap-2">
           <ShoppingCart size={20} /> Shopping list
         </h2>
         <button type="button" onClick={onBack} className={`${buttonClass} min-h-11 min-w-11 p-0`} aria-label="Back to preservation tools">
