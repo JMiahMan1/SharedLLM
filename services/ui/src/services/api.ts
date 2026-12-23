@@ -114,6 +114,8 @@ import type {
   WorkspaceListResponse,
   UserProfileRaw,
   UserProfile,
+  PersonaResponse,
+  ReadingLevelResponse,
   SignInResetPreview,
   SignInResetResult,
   AccountAuditEvent,
@@ -429,6 +431,8 @@ export type {
   SearchResult,
   SmokeTestResult,
   UserProfile,
+  PersonaResponse,
+  ReadingLevelResponse,
   Workspace,
   DeviceAssignment,
   Role,
@@ -1437,9 +1441,15 @@ export const api = {
   },
 
   /** Set another user's persona (parent managing child). */
-  async putPersona(username: string, persona: string): Promise<UserProfile> {
+  async putPersona(username: string, persona: string): Promise<PersonaResponse> {
     const resp = await apiClient.put(`/api/users/${username}/persona`, { persona });
-    return normalizeUser(resp.data);
+    return resp.data;
+  },
+
+  /** Set another user's reading level (parent managing child or self). Pass null to clear. */
+  async putReadingLevel(username: string, readingLevel: string | null): Promise<ReadingLevelResponse> {
+    const resp = await apiClient.put(`/api/users/${username}/reading-level`, { reading_level: readingLevel });
+    return resp.data;
   },
 
   // Admin > Network: the router monitor (docs/NETWORK.md).
