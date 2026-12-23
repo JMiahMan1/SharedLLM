@@ -23,7 +23,6 @@ The checks run against a real temporary git repo with fake ``ssh`` and
 
 from __future__ import annotations
 
-import os
 import subprocess
 from pathlib import Path
 
@@ -158,8 +157,13 @@ def _run_checks(repo: dict[str, str], fakebin: Path, services: str, *extra: str)
     )
 
 
-def _calls(repo: dict[str, str], fakebin: Path) -> str:
+def _calls(fakebin: Path) -> str:
     return (fakebin.parent / "fixtures" / "calls.log").read_text()
+
+
+def _result(out: subprocess.CompletedProcess, prefix: str) -> str:
+    """One RESULT_ line from a check harness run."""
+    return next(line for line in out.stdout.splitlines() if line.startswith(prefix))
 
 
 # ---------------------------------------------------------------- point 1
@@ -168,17 +172,14 @@ def test_caddyfile_changed_and_not_listed_is_added_and_said(repo, fakebin):
     out = _run_checks(repo, fakebin, "gateway")
     assert out.returncode == 0, out.stdout + out.stderr
     assert "adding caddy" in out.stdout
-    assert "RESULT_SERVICES=" in out.stdout
-    services_line = [l for l in out.stdout.splitlines() if l.startswith("RESULT_SERVICES=")][0]
-    assert "caddy" in services_line, out.stdout
+    assert "caddy" in _result(out, "RESULT_SERVICES="), out.stdout
 
 
 def test_caddyfile_changed_and_listed_is_not_added_twice(repo, fakebin):
     out = _run_checks(repo, fakebin, "gateway caddy")
     assert out.returncode == 0, out.stdout + out.stderr
     assert "adding caddy" not in out.stdout
-    services_line = [l for l in out.stdout.splitlines() if l.startswith("RESULT_SERVICES=")][0]
-    assert services_line.count("caddy") == 1, out.stdout
+    assert _result(out, "RESULT_SERVICES=").count("caddy") == 1, out.stdout
 
 
 def test_caddyfile_not_changed_adds_nothing(repo, fakebin):
@@ -196,10 +197,8 @@ def test_another_changed_service_is_warned_about_but_never_added(repo, fakebin):
     out = _run_checks(repo, fakebin, "gateway caddy")
     assert out.returncode == 0, out.stdout + out.stderr
     assert "Changed but not deployed: homehub" in out.stdout
-    services_line = [l for l in out.stdout.splitlines() if l.startswith("RESULT_SERVICES=")][0]
-    assert "homehub" not in services_line, out.stdout
-    changed_line = [l for l in out.stdout.splitlines() if l.startswith("RESULT_CHANGED=")][0]
-    assert changed_line == "RESULT_CHANGED=homehub", out.stdout
+    assert "homehub" not in _result(out, "RESULT_SERVICES="), out.stdout
+    assert _result(out, "RESULT_CHANGED=") == "RESULT_CHANGED=homehub", out.stdout
 
 
 def test_the_check_uses_built_from_and_no_second_service_list():
@@ -207,3 +206,43 @@ def test_the_check_uses_built_from_and_no_second_service_list():
     assert "built_from" in src, "the check must map files to services with built_from()"
     for name in ("homehub", "execution", "identity", "gateway"):
         assert name not in src, f"a hardcoded service list is back: {name!r} in check_changed_services"
+
+
+# ---------------------------------------------------------------- point 2
+
+def test_caddy_still_old_after_the_deploy_fails_the_deploy(repo, fakebin):
+    # The deploy finished but the container still serves the old Caddyfile.
+    harness = (
+        "set -euo pipefail\n"
+        f"export PATH='{fakebin}':$PATH\n"
+        "SSH_OPTS=\"-o BatchMode=yes\"\n"
+        + _source("verify_running_caddyfile") + "\n"
+        + "verify_running_caddyfile host\n"
+    )
+    out = subprocess.run(["bash", "-c", harness], cwd=repo["dir"], capture_output=True, text=True)
+    assert out.returncode != 0, out.stdout + out.stderr
+    assert "Caddyfile" in out.stdout + out.stderr
+
+
+def test_caddy_serving_the_new_file_passes(repo, fakebin, request):
+    # Same fixtures, but the container serves what HEAD has.
+    (fakebin.parent / "fixtures" / "running_caddyfile").write_text("new routes\n")
+    harness = (
+        "set -euo pipefail\n"
+        f"export PATH='{fakebin}':$PATH\n"
+        "SSH_OPTS=\"-o BatchMode=yes\"\n"
+        + _source("verify_running_caddyfile") + "\n"
+        + "verify_running_caddyfile host\n"
+    )
+    out = subprocess.run(["bash", "-c", harness], cwd=repo["dir"], capture_output=True, text=True)
+    assert out.returncode == 0, out.stdout + out.stderr
+
+
+def test_the_verdict_checks_the_running_caddy_before_ok():
+    text = SCRIPT.read_text()
+    verdict = text[text.rindex('DEPLOY_STEP="verifying image revisions"'):]
+    assert "verify_running_caddyfile" in verdict
+    assert verdict.index("verify_running_caddyfile") < verdict.index("[OK] Deployment Verification Successful.")
+    # The changed-but-not-deployed warning is the last line of a good deploy.
+    tail = verdict[:verdict.index("[OK] Deployment Verification Successful.")]
+    assert "Changed but not deployed" in tail
