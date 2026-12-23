@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { BookOpen, CalendarClock, Coins, ListChecks, Star } from 'lucide-react';
@@ -105,6 +106,35 @@ function allowanceDetail(rules: AllowanceRule[]): string {
   if (active.length === 0) return 'Recurring star allowance';
   if (active.length === 1) return allowanceSchedule(active[0]);
   return `${active.length} active rules`;
+}
+
+function StarCount({ value }: { value: number }) {
+  const reduceMotion = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  const [shown, setShown] = useState(value);
+  const raf = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (reduceMotion || typeof requestAnimationFrame !== 'function') return;
+    const duration = 700;
+    let start: number | null = null;
+    const tick = (now: number) => {
+      if (start === null) {
+        start = now;
+        setShown(0);
+      }
+      const t = Math.min(1, (now - (start ?? now)) / duration);
+      const eased = 1 - Math.pow(1 - t, 3);
+      setShown(Math.round(eased * value));
+      if (t < 1) raf.current = requestAnimationFrame(tick);
+    };
+    raf.current = requestAnimationFrame(tick);
+    return () => {
+      if (raf.current !== null) cancelAnimationFrame(raf.current);
+    };
+  }, [value, reduceMotion]);
+
+  const display = reduceMotion ? value : shown;
+  return <>{display} star{display === 1 ? '' : 's'}</>;
 }
 
 export default function FamilyDashboardWidgets() {
@@ -277,21 +307,23 @@ export default function FamilyDashboardWidgets() {
       data-testid="family-dashboard-widgets"
       className="min-w-0 shrink-0"
     >
-      <div className="flex w-full min-w-0 snap-x gap-2 overflow-x-auto px-1 pb-1 [scrollbar-width:none] sm:grid sm:grid-cols-2 sm:overflow-visible sm:px-0 sm:pb-0 lg:grid-cols-5">
+      <div className="flex w-full min-w-0 snap-x snap-proximity gap-2 overflow-x-auto pb-1 [scrollbar-width:none] md:flex md:overflow-x-auto md:pb-1 lg:grid lg:w-full lg:grid-cols-5 lg:overflow-visible lg:pb-0">
         {cards.map(({ key, to, icon: Icon, label, primary, detail, color }) => (
           <Link
             key={key}
             to={to}
             data-testid={`family-widget-${key}`}
-            className="glass-panel group flex min-h-16 min-w-[9.5rem] flex-1 snap-start items-center gap-2.5 rounded-2xl border border-white/10 p-3 transition-all hover:border-purple-400/40 hover:bg-white/[0.04] sm:min-w-0"
+            className="glass-panel group flex min-h-14 min-w-[9.25rem] snap-start items-center gap-2 rounded-2xl border border-white/10 p-2.5 transition-all hover:border-purple-400/40 hover:bg-white/[0.04] sm:min-h-16 sm:min-w-[12rem] sm:gap-2.5 sm:p-3 md:min-w-[11rem] lg:min-w-0"
           >
-            <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-slate-950/50 ${color}`}>
-              <Icon size={17} />
+            <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-slate-950/50 ${color} sm:h-9 sm:w-9`}>
+              <Icon size={16} />
             </span>
             <span className="min-w-0 flex-1">
               <span className="block text-[10px] font-semibold uppercase tracking-wider text-slate-400">{label}</span>
-              <span className="mt-0.5 block truncate text-sm font-bold text-white">{primary}</span>
-              <span className="mt-0.5 block truncate text-xs text-slate-400">{detail}</span>
+              <span className="mt-0.5 line-clamp-2 text-[13px] font-bold leading-snug text-white sm:text-sm">
+                {key === 'stars' && typeof stars === 'number' ? <StarCount value={stars} /> : primary}
+              </span>
+              <span className="line-clamp-2 text-[11px] leading-normal text-slate-400 sm:text-xs">{detail}</span>
             </span>
           </Link>
         ))}

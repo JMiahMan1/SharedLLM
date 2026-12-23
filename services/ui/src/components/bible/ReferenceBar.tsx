@@ -40,6 +40,8 @@ interface ReferenceBarProps {
   readingVersion?: string;
   /** Search again for one of the reader's recent searches. */
   onRecentSearch?: (term: string) => void;
+  /** Whether we're on a phone (for compact auto-scroll). */
+  isPhone?: boolean;
 }
 
 type Panel = 'passage' | 'version' | 'compare' | 'display';
@@ -99,9 +101,11 @@ export default function ReferenceBar({
   onListen,
   readingVersion = '',
   onRecentSearch,
+  isPhone: isPhoneProp,
 }: ReferenceBarProps) {
   const { trigger } = useHaptics();
-  const isPhone = useMediaQuery(PHONE_QUERY);
+  const phoneFromMedia = useMediaQuery(PHONE_QUERY);
+  const isPhone = isPhoneProp ?? phoneFromMedia;
   const [panel, setPanel] = useState<Panel | null>(null);
   // Read when the passage panel opens, so a search made a moment ago is listed.
   const [recent, setRecent] = useState<string[]>(recentSearches);
@@ -120,7 +124,9 @@ export default function ReferenceBar({
   const textIndex = Math.max(0, TEXT_STEPS.indexOf(preferences.font_scale));
   const comparing = Boolean(preferences.compare_version);
   const comparableVersions = versions.filter((v) => v.installed && v.code !== preferences.default_version);
-  const passageLabel = `${book?.name ?? position.book} ${position.chapter}:${position.verse}`;
+  // Passage pill shows book and chapter only (not verse) for a cleaner chapter opening;
+  // the verse is tracked in the reader's heading. Version pill is quieter.
+  const passageLabel = `${book?.name ?? position.book} ${position.chapter}`;
   const versionLabel = (preferences.default_version || readingVersion).toUpperCase() || 'Version';
   const layout = preferences.layout ?? 'flow';
 
@@ -684,11 +690,11 @@ export default function ReferenceBar({
           type="button"
           onClick={() => open('passage')}
           aria-expanded={panel === 'passage'}
-          aria-label={`Choose a passage. Now reading ${passageLabel}.`}
+          aria-label={`Choose a passage. Now reading ${book?.name ?? position.book} ${position.chapter}.`}
           data-testid="bible-browse-open"
-          className={`${PILL} min-w-0 flex-initial !shrink`}
+          className={`${PILL} min-w-0 flex-initial !shrink !px-3 sm:!px-3.5`}
         >
-          <span className="truncate">{passageLabel}</span>
+          <span className="truncate font-medium">{passageLabel}</span>
           <ChevronDown size={15} className="shrink-0 text-slate-400" aria-hidden />
         </button>
         <button
@@ -697,11 +703,11 @@ export default function ReferenceBar({
           aria-expanded={panel === 'version'}
           aria-label={`Translation: ${selectedVersion?.name ?? versionLabel}. Change it`}
           data-testid="bible-version-open"
-          className={`${PILL} min-w-0 max-w-[7.5rem] !shrink`}
+          className={`${PILL} max-w-[7.5rem] !px-2.5 opacity-80 hover:opacity-100 sm:!px-3.5`}
         >
           {isFavorite && <Star size={12} className="shrink-0 fill-amber-300 text-amber-300" aria-hidden />}
-          <span className="truncate tabular-nums">{versionLabel}</span>
-          <ChevronDown size={15} className="shrink-0 text-slate-400" aria-hidden />
+          <span className="truncate tabular-nums text-slate-300">{versionLabel}</span>
+          <ChevronDown size={15} className="hidden shrink-0 text-slate-500 sm:block" aria-hidden />
         </button>
         <div className="ml-auto flex shrink-0 items-center">
           {onListen && (

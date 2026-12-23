@@ -47,8 +47,8 @@ async function cardProblems(page: Page): Promise<string[]> {
     const problems: string[] = [];
     const width = window.innerWidth;
     if (document.documentElement.scrollWidth > width + 1) problems.push(`page scrolls sideways at ${width}px`);
-    const cards = Array.from(document.querySelectorAll<HTMLElement>('[data-testid="bible-progress"] section:nth-of-type(-n+2) > div'));
-    if (cards.length !== 8) problems.push(`expected 8 cards, found ${cards.length}`);
+    const cards = Array.from(document.querySelectorAll<HTMLElement>('[data-testid="bible-progress-stats"] > div'));
+    if (cards.length !== 7) problems.push(`expected 7 cards, found ${cards.length}`);
     for (const card of cards) {
       const b = card.getBoundingClientRect();
       const name = card.innerText.split('\n')[0];

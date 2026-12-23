@@ -1,3 +1,4 @@
+import AutoScrollControl from '../components/reading/AutoScrollControl';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -21,7 +22,6 @@ import { looksLikeReference } from '../components/bible/references';
 import ChapterReader from '../components/bible/ChapterReader';
 import ParallelReader from '../components/bible/ParallelReader';
 import FocusReader from '../components/bible/FocusReader';
-import AutoScrollControl from '../components/reading/AutoScrollControl';
 import { pageStyle, toneOf } from '../components/bible/readingPage';
 import { anchorAt, measureVerses, scrollTopFor } from '../components/bible/verseAnchor';
 import { useSwipe } from '../lib/useSwipe';
@@ -195,25 +195,40 @@ function BibleReaderPane({
   // back on the first scroll up, as in the Bible App, so the text has the
   // whole screen.
   const isPhone = useMediaQuery(PHONE_QUERY);
-  const [scrolledDown, setScrolledDown] = useState(false);
+  const [toolbarVisible, setToolbarVisible] = useState(true);
   // The reading surface, so the verse under the top edge can be measured against
   // the page that actually scrolls it (the shell's `<main>`), and the verse last
   // written to the server, so a settled scroll is not saved twice.
   const surfaceRef = useRef<HTMLElement>(null);
   const lastSavedVerse = useRef<number | null>(null);
+  const lastScrollTop = useRef(0);
+  const [scrollProgress, setScrollProgress] = useState(0);
   useEffect(() => {
     if (!isPhone) return undefined;
-    let last = 0;
     const onScroll = (event: Event) => {
       const target = event.target;
       if (target instanceof Element && target.closest('[role="dialog"]')) return;
       const top = target instanceof HTMLElement ? target.scrollTop : window.scrollY;
-      if (Math.abs(top - last) < 8) return;
-      setScrolledDown(top > last && top > 160);
-      last = top;
+      if (Math.abs(top - lastScrollTop.current) < 8) return;
+      const scrollingDown = top > lastScrollTop.current;
+      // Hide toolbar when scrolling down past the first screen, show on scroll up or near top
+      if (scrollingDown && top > 160) {
+        setToolbarVisible(false);
+      } else if (!scrollingDown || top <= 160) {
+        setToolbarVisible(true);
+      }
+      lastScrollTop.current = top;
+    };
+    const onTouchStart = () => {
+      // Tap anywhere brings the toolbar back
+      setToolbarVisible(true);
     };
     document.addEventListener('scroll', onScroll, { capture: true, passive: true });
-    return () => document.removeEventListener('scroll', onScroll, { capture: true });
+    document.addEventListener('touchstart', onTouchStart, { passive: true } as AddEventListenerOptions);
+    return () => {
+      document.removeEventListener('scroll', onScroll, { capture: true });
+      document.removeEventListener('touchstart', onTouchStart, { passive: true } as EventListenerOptions);
+    };
   }, [isPhone]);
   // A new requested passage (a link, a search hit, a cross-reference, a turned
   // page) replaces the search and fills the passage box. Adjusted during render
@@ -400,6 +415,10 @@ function BibleReaderPane({
         frame = 0;
         const anchor = anchorAt(measureVerses(container), container.scrollTop + READER_TOP_INSET);
         if (!anchor) return;
+        // Update scroll progress for the progress line (verse-based)
+        const totalVerses = passage?.verses.length ?? 1;
+        const progress = Math.max(0, Math.min(1, (anchor.verse - 1) / Math.max(1, totalVerses - 1)));
+        setScrollProgress(progress);
         resumePositionRef.current = { book: shownChapter.book, chapter: anchor.chapter, verse: anchor.verse, fraction: anchor.fraction };
         if (anchor.chapter !== shownChapter.chapter_start) return;
         if (anchor.verse === lastSavedVerse.current) return;
@@ -425,7 +444,7 @@ function BibleReaderPane({
     // `resumePositionRef` is a ref (written as the reader scrolls, never a
     // dependency), so scrolling does not re-subscribe the listener.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shownChapter, parallel]);
+  }, [shownChapter, parallel, passage?.verses.length]);
 
   // Away from the reading: another Jarvis page unmounts this pane, and another
   // app hides the document. Either way the place must be written now, not
@@ -560,13 +579,16 @@ function BibleReaderPane({
 
   return (
     <>
-      {/* Opaque rather than blurred: a backdrop filter would make the header the
-          containing block of its "fixed" click-outside layer. */}
+      {/* Solid toolbar: opaque background, hides on scroll down, shows on scroll up or tap */}
       <div
-        className="sticky top-2 z-30 rounded-full border border-white/10 bg-slate-950/95 px-1.5 py-1 shadow-lg transition-transform duration-200"
-        style={isPhone && scrolledDown && !activeVerse ? { transform: 'translateY(-160%)' } : undefined}
+        className="sticky top-2 z-30 rounded-full bg-slate-950/95 backdrop-blur-sm border border-white/10 px-1.5 py-1 shadow-lg transition-all duration-200"
+        style={
+          isPhone && !toolbarVisible && !activeVerse
+            ? { transform: 'translateY(-120%)', opacity: 0, pointerEvents: 'none' }
+            : undefined
+        }
         data-testid="bible-reader-header"
-        data-hidden={(isPhone && scrolledDown && !activeVerse) || undefined}
+        data-hidden={(isPhone && !toolbarVisible && !activeVerse) || undefined}
       >
         <ReferenceBar
           books={books}
@@ -624,28 +646,41 @@ function BibleReaderPane({
         <div className={notesAlongside ? 'lg:grid lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] lg:gap-4 lg:items-start' : ''}>
           <section
             ref={surfaceRef}
-            className="rounded-3xl px-4 pb-8 pt-8 shadow-lg sm:px-10 sm:pt-12 md:px-16"
+            className="px-4 pb-8 pt-8 sm:px-6 sm:pt-10 md:px-12 lg:px-16 xl:px-20"
             style={pageStyle(preferences.page)}
             data-testid="bible-page-surface"
             data-page={toneOf(preferences.page)}
             {...swipe}
           >
-            <header className="mb-6 text-center sm:mb-8">
+            <header className="mb-6 text-center sm:mb-8 max-w-[65ch] mx-auto">
               <h2
                 className={`text-[1.75rem] font-bold leading-tight text-[var(--page-ink)] sm:text-4xl ${preferences.theme === 'sans' ? 'font-sans' : 'font-serif'}`}
                 data-testid="bible-chapter-heading"
               >
                 {shownChapter ? `${shownChapter.book_name} ${shownChapter.chapter_start}` : 'Reading'}
               </h2>
-              <p className="mt-1.5 text-[11px] uppercase tracking-[0.18em] text-[var(--page-muted)]">
-                {passage?.version}
-                {passage?.offline && (
-                  <span data-testid="bible-offline-copy" title="The server could not be reached; this is the copy saved on this device.">
-                    {' '}| Offline copy
-                  </span>
-                )}
-              </p>
+              {passage?.version && (
+                <p className="mt-1 text-sm text-[var(--page-muted)]">
+                  {passage.version}
+                  {passage.offline && (
+                    <span data-testid="bible-offline-copy" title="The server could not be reached; this is the copy saved on this device.">
+                      {' '}| Offline copy
+                    </span>
+                  )}
+                </p>
+              )}
             </header>
+            {/* Progress line: thin bar showing scroll progress through the chapter */}
+            <div
+              className="mb-4 h-0.5 w-full max-w-[65ch] mx-auto bg-[var(--page-rule)] overflow-hidden"
+              aria-hidden="true"
+              data-testid="bible-progress-line"
+            >
+              <div
+                className="h-full bg-amber-400/70 transition-all duration-300 ease-out"
+                style={{ width: `${scrollProgress * 100}%` }}
+              />
+            </div>
             {compareFailure && !parallel && (
               <div
                 className="mb-3 flex flex-wrap items-center gap-2 text-[12px] text-[var(--page-muted)]"
@@ -715,21 +750,17 @@ function BibleReaderPane({
                 selectedKey={activeVerse ? `${activeVerse.chapter}:${activeVerse.verse}` : highlightedKey}
               />
             )}
-            {/* Turning the page never covers the words. From a tablet up the
-                round arrows float in the page's own side margin (md:px-16),
-                which the text never enters. On a phone there is no margin to
-                spare, so they sit after the last verse instead; swiping still
-                turns the page from anywhere. */}
+            {/* Chapter navigation: swipe anywhere, or tap the buttons at the bottom. */}
             <nav
               aria-label="Chapters"
-              className="mt-10 flex justify-between gap-3 md:pointer-events-none md:sticky md:bottom-6 md:z-20 md:-mx-14 md:mt-8"
+              className="mt-10 flex justify-between gap-3 max-w-[65ch] mx-auto"
             >
               <button
                 type="button"
                 onClick={() => step(-1)}
                 aria-label="Previous chapter"
                 data-testid="bible-prev-chapter"
-                className="pointer-events-auto flex min-h-11 items-center gap-1.5 rounded-full border border-[var(--page-rule)] px-4 text-sm text-[var(--page-ink)] hover:bg-[var(--page-hover)] md:h-12 md:w-12 md:justify-center md:bg-[var(--page-paper)] md:px-0 md:shadow-lg"
+                className="flex min-h-11 items-center gap-1.5 rounded-full border border-[var(--page-rule)] px-4 text-sm text-[var(--page-ink)] hover:bg-[var(--page-hover)] md:h-12 md:w-12 md:justify-center md:px-0 bg-[var(--page-paper)]"
               >
                 <ChevronLeft size={20} aria-hidden />
                 <span className="md:sr-only">Previous</span>
@@ -739,7 +770,7 @@ function BibleReaderPane({
                 onClick={() => step(1)}
                 aria-label="Next chapter"
                 data-testid="bible-next-chapter"
-                className="pointer-events-auto flex min-h-11 items-center gap-1.5 rounded-full border border-[var(--page-rule)] px-4 text-sm text-[var(--page-ink)] hover:bg-[var(--page-hover)] md:h-12 md:w-12 md:justify-center md:bg-[var(--page-paper)] md:px-0 md:shadow-lg"
+                className="flex min-h-11 items-center gap-1.5 rounded-full border border-[var(--page-rule)] px-4 text-sm text-[var(--page-ink)] hover:bg-[var(--page-hover)] md:h-12 md:w-12 md:justify-center md:px-0 bg-[var(--page-paper)]"
               >
                 <span className="md:sr-only">Next</span>
                 <ChevronRight size={20} aria-hidden />
@@ -817,6 +848,11 @@ function BibleReaderPane({
           onShared={(target) => {
             void trigger('success');
             void api.recordBibleEvent('share_tap', activeVerse.reference, target === 'system' ? 1 : 0);
+          }}
+          onListen={() => {
+            setListening(true);
+            // The BibleReadAloud component will start from the beginning of the chapter
+            // but we could scroll to the verse first if needed
           }}
         />
       )}
@@ -1057,7 +1093,9 @@ const { user } = useAuth();
               }}
               data-testid={`bible-tab-${id}`}
               className={`flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-2xl px-1 text-[10px] leading-tight min-[380px]:text-[11px] transition-colors sm:text-xs lg:@2xl:min-h-11 lg:@2xl:flex-row lg:@2xl:gap-1.5 lg:@2xl:rounded-full lg:@2xl:px-3.5 lg:@2xl:text-sm ${
-                tab === id ? 'bg-slate-100 font-semibold text-slate-900' : 'text-slate-300 hover:bg-white/10 hover:text-white'
+                tab === id
+                  ? 'bg-gradient-to-br from-purple-500 to-indigo-600 text-white font-semibold shadow'
+                  : 'text-slate-300 hover:bg-white/10 hover:text-white'
               }`}
             >
               <Icon size={16} aria-hidden className="shrink-0" />
