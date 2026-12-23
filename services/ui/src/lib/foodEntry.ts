@@ -10,7 +10,7 @@ import type { FoodEntry, FoodSearchItem } from '../types/api';
 export function foodEntryFromSearch(
   item: FoodSearchItem,
   { grams, servings, day, meal, source }: { grams: number; servings: number; day: string; meal: FoodEntry['meal']; source?: string },
-): Partial<FoodEntry> & { day: string; name: string; meal: FoodEntry['meal'] } {
+): Partial<FoodEntry> & { day: string; name: string; meal: FoodEntry['meal']; seed_key?: string } {
   const per100 = item.per_100g;
   if (per100.calories === null) throw new Error(`${item.name} has no calorie data`);
   if (!Number.isFinite(grams) || grams <= 0) throw new Error('Enter a portion in grams');
@@ -31,6 +31,9 @@ export function foodEntryFromSearch(
     servings,
     serving_grams: grams,
     barcode: fromSeed ? null : item.code,
+    // The server resolves the USDA category from this key; a client-sent
+    // category is ignored, so veg days cannot be claimed for arbitrary foods.
+    ...(fromSeed ? { seed_key: item.code } : {}),
     source: source ?? (fromSeed ? 'usda_fdc' : 'openfoodfacts'),
   };
 }

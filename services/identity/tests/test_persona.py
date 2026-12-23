@@ -16,6 +16,9 @@ def session_fixture():
     with Session(engine) as session:
         session.add(User(id=1, username="default", display_name="Admin", is_admin=True, is_system_default=True))
         session.add(User(id=2, username="sam", display_name="Sam", family_role="adult_child"))
+        # Parent and minor for reading level authorization tests
+        session.add(User(id=3, username="alex", display_name="Alex", family_role="father"))
+        session.add(User(id=4, username="casey", display_name="Casey", family_role="child", mother_username="alex"))
         session.commit()
         yield session
 
@@ -31,6 +34,24 @@ def _act_as(username: str) -> None:
 def client_fixture(session: Session):
     identity_main.engine = session.bind
     _act_as("sam")
+    yield TestClient(app)
+    app.dependency_overrides = {}
+
+
+@pytest.fixture(name="client_as_alex")
+def client_as_alex_fixture(session: Session):
+    """Client authenticated as Alex (father of Casey)."""
+    identity_main.engine = session.bind
+    _act_as("alex")
+    yield TestClient(app)
+    app.dependency_overrides = {}
+
+
+@pytest.fixture(name="client_as_casey")
+def client_as_casey_fixture(session: Session):
+    """Client authenticated as Casey (child of Alex)."""
+    identity_main.engine = session.bind
+    _act_as("casey")
     yield TestClient(app)
     app.dependency_overrides = {}
 
@@ -74,3 +95,123 @@ def test_persona_in_family_directory(client):
     assert response.status_code == 200
     people = {p["username"]: p for p in response.json()}
     assert people["sam"]["persona"] == "noahs-ark"
+
+
+def test_reading_level_get_mine(client):
+    """The caller's own reading level is returned (null when unset)."""
+    response = client.get("/api/users/me/reading-level")
+    assert response.status_code == 200
+    data = response.json()
+    assert "username" in data
+    assert data["reading_level"] in ("child", "teen", "adult", None)
+
+
+def test_reading_level_get_member(client):
+    """A member's reading level is returned for authorized viewers (null when unset)."""
+    response = client.get("/api/users/sam/reading-level")
+    assert response.status_code == 200
+    data = response.json()
+    assert data["username"] == "sam"
+    assert data["reading_level"] in ("child", "teen", "adult", None)
+
+
+def test_reading_level_put_mine(client):
+    """The caller can set their own reading level."""
+    client.put("/api/users/me/persona", json={"persona": "balaams-donkey"})
+    response = client.put(
+        "/api/users/me/reading-level",
+        json={"reading_level": "child"},
+    )
+    assert response.status_code == 200
+    data = response.json()
+    assert data["reading_level"] == "child"
+
+
+def test_reading_level_put_mine_invalid(client):
+    """Invalid reading level is rejected."""
+    response = client.put(
+        "/api/users/me/reading-level",
+        json={"reading_level": "invalid"},
+    )
+    assert response.status_code == 422
+
+def test_reading_level_parent_sets_minor(client_as_alex, session):
+    """A parent can set their minor child's reading level."""
+    # Verify Casey is a minor
+    casey = session.exec(select(User).where(User.username == "casey")).first()
+    assert casey.family_role == "child"
+
+    # Alex (father) sets Casey's reading level
+    response = client_as_alex.put(
+        "/api/users/casey/reading-level",
+        json={"reading_level": "teen"},
+    )
+    assert response.status_code == 200
+    data = response.json()
+    assert data["username"] == "casey"
+    assert data["reading_level"] == "teen"
+
+    # Verify it persisted
+    session.refresh(casey)
+    assert casey.reading_level == "teen"
+
+
+def test_reading_level_parent_sets_minor_invalid_level_rejected(client_as_alex):
+    """Invalid reading level is rejected when parent sets minor's reading level."""
+    response = client_as_alex.put(
+        "/api/users/casey/reading-level",
+        json={"reading_level": "invalid"},
+    )
+    assert response.status_code == 422
+
+
+def test_reading_level_parent_sets_minor_missing_level_rejected(client_as_alex):
+    """Missing reading_level key is rejected (422) when parent sets minor's reading level."""
+    response = client_as_alex.put(
+        "/api/users/casey/reading-level",
+        json={},
+    )
+    assert response.status_code == 422
+    assert "reading_level is required" in response.json().get("detail", "")
+
+
+def test_reading_level_unrelated_caller_gets_403(client, session):
+    """An unrelated caller (Sam) cannot set Casey's reading level."""
+    # Sam is an adult_child, not a parent of Casey
+    response = client.put(
+        "/api/users/casey/reading-level",
+        json={"reading_level": "child"},
+    )
+    assert response.status_code == 403
+    assert "Only this child's parents can change this reading level" in response.json().get("detail", "")
+
+
+def test_reading_level_minor_cannot_set_own(client_as_casey):
+    """A minor cannot set their own reading level."""
+    response = client_as_casey.put(
+        "/api/users/me/reading-level",
+        json={"reading_level": "teen"},
+    )
+    assert response.status_code == 403
+    assert "A parent manages this for a child" in response.json().get("detail", "")
+
+
+def test_reading_level_grown_member_sets_own(client):
+    """A grown member (Sam) can set their own reading level."""
+    response = client.put(
+        "/api/users/me/reading-level",
+        json={"reading_level": "teen"},
+    )
+    assert response.status_code == 200
+    data = response.json()
+    assert data["reading_level"] == "teen"
+
+
+def test_reading_level_grown_member_cannot_set_other_grown(client):
+    """A grown member cannot set another grown member's reading level."""
+    response = client.put(
+        "/api/users/alex/reading-level",
+        json={"reading_level": "child"},
+    )
+    assert response.status_code == 403
+    assert "Grown members set this themselves" in response.json().get("detail", "")

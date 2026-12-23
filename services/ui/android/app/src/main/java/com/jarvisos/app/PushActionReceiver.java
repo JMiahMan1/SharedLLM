@@ -60,18 +60,18 @@ public class PushActionReceiver extends BroadcastReceiver {
         final Context app = context.getApplicationContext();
         if (callback.startsWith("timer_")) {
             FindPhoneService.stop(app);
-            // Also stop any locally ringing offline timer for this action (if we know which one).
+            // The server hears of this press below; the phone's own ring ends now.
             String timerId = "";
+            String occurrence = "";
             try {
                 JSONObject p = new JSONObject(params == null || params.isEmpty() ? "{}" : params);
                 timerId = p.optString("id", "");
                 if (timerId.isEmpty()) timerId = p.optString("timer_id", "");
                 if (timerId.isEmpty()) timerId = p.optString("again_of", "");
+                occurrence = p.optString("occurrence", "");
             } catch (Exception ignored) {
             }
-            if (!timerId.isEmpty()) {
-                LocalAlarmRingService.stop(app, timerId);
-            }
+            AlarmRings.endedElsewhere(app, timerId, occurrence);
         }
         final PendingResult pending = goAsync();
         new Thread(() -> {

@@ -89,7 +89,7 @@ export function DaysSection({
               aria-selected={view === 'days'}
               onClick={() => setView('days')}
               data-testid="beloved-days-subtab-days"
-              className={`min-h-9 rounded-lg px-3 text-xs font-semibold transition-colors ${
+              className={`min-h-11 rounded-lg px-3 text-xs font-semibold transition-colors ${
                 view === 'days' ? 'bg-rose-500/25 text-rose-100' : 'text-slate-400 hover:text-slate-200'
               }`}
             >
@@ -101,7 +101,7 @@ export function DaysSection({
               aria-selected={view === 'milestones'}
               onClick={() => setView('milestones')}
               data-testid="beloved-days-subtab-milestones"
-              className={`min-h-9 rounded-lg px-3 text-xs font-semibold transition-colors ${
+              className={`min-h-11 rounded-lg px-3 text-xs font-semibold transition-colors ${
                 view === 'milestones' ? 'bg-rose-500/25 text-rose-100' : 'text-slate-400 hover:text-slate-200'
               }`}
             >

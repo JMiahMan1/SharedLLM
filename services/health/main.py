@@ -653,7 +653,9 @@ class FoodIn(BaseModel):
     recipe_path: str | None = Field(default=None, max_length=500)
     source: str = "manual"
     external_id: str | None = Field(default=None, max_length=128)
-    category: str | None = Field(default=None, max_length=120)
+    # The USDA seed key a search hit carries (``foundation:1111``). Used only to
+    # resolve the food's category server-side; it is never stored.
+    seed_key: str | None = Field(default=None, max_length=128)
 
     @field_validator("meal")
     @classmethod
@@ -1731,6 +1733,11 @@ def add_food(body: FoodIn, request: Request, session: Session = Depends(get_sess
     if body.calories < 0 or body.protein_g < 0 or body.carbs_g < 0 or body.fat_g < 0:
         raise HTTPException(status_code=422, detail="Nutrition values cannot be negative")
     source = _source(body.source)
+    # The veg challenge counts seed foods by their USDA category. Resolve it
+    # from the seed record the client picked -- never from a category string
+    # the client sends, which any caller could claim for any food.
+    # A food logged by voice has its own source but the same seed key.
+    category = _seed().category(body.seed_key) if body.seed_key else None
     if body.external_id:
         existing = session.exec(
             select(FoodEntry).where(
@@ -1760,7 +1767,7 @@ def add_food(body: FoodIn, request: Request, session: Session = Depends(get_sess
         recipe_path=body.recipe_path,
         source=source,
         external_id=body.external_id,
-        category=body.category,
+        category=category,
     )
     session.add(row)
     session.commit()
@@ -2709,11 +2716,14 @@ def _challenge_member_days(session: Session, user: str, start: date) -> tuple[li
         ).all()
         if row.recipe_path
     }
-    # Veg servings: sum servings for foods carrying a USDA/WWEIA vegetable category.
+    # Veg servings: sum servings for foods whose USDA category names
+    # vegetables. The comparison is normalized (case, whitespace, sub-category)
+    # so a seed-format difference cannot silently drop a veg day.
     veg_servings: dict[str, float] = {}
     for row in session.exec(
         select(FoodEntry).where(
             FoodEntry.user_id == user,
+            FoodEntry.category.is_not(None),  # type: ignore[union-attr]
             FoodEntry.day >= start.isoformat(),
             FoodEntry.day < stop,
         )

@@ -123,7 +123,7 @@ public class DropInPlugin extends Plugin {
     /** The web app is in the Drop In call for {@code room}: the native safety net need not ring. */
     @PluginMethod
     public void joined(PluginCall call) {
-        DropInCall.markJoined(call.getString("room"));
+        DropInCall.markJoined(getContext(), call.getString("room"), call.getString("name"));
         call.resolve();
     }
 

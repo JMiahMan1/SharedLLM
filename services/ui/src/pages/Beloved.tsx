@@ -126,8 +126,6 @@ export default function Beloved() {
 
   // Setup/restore when no beloved chat exists yet.
   const [showBackup, setShowBackup] = useState(false);
-  const [createdKey, setCreatedKey] = useState<{ token: string; key: CryptoKey } | null>(null);
-  const forgetCreatedKey = useCallback(() => setCreatedKey(null), []);
 
   // A Beloved home-screen shortcut (Android app): the spouse's picture, opens /beloved.
   const shortcutSupport = useQuery({
@@ -262,9 +260,9 @@ export default function Beloved() {
           names={Object.fromEntries(partners.map((p) => [p.username, p.display_name]))}
           me={user?.username}
           onBack={() => setShowBackup(false)}
-          onClose={back}
+          // The sheet also closes itself after a restore: stay here, where the restored chat appears.
+          onClose={() => setShowBackup(false)}
           onRestored={() => {
-            setShowBackup(false);
             void queryClient.invalidateQueries({ queryKey: ['private-chat', 'status'] });
           }}
         />
@@ -276,7 +274,8 @@ export default function Beloved() {
         onOpenBackup={() => setShowBackup(true)}
         onClose={back}
         onCreated={(chat, key) => {
-          setCreatedKey({ token: chat.token, key });
+          // Its creator just typed the password: the new chat opens unlocked.
+          vaultFor(chat.token).adopt(key);
           void queryClient.invalidateQueries({ queryKey: ['private-chat', 'status'] });
         }}
       />
@@ -304,7 +303,7 @@ export default function Beloved() {
       initialTab={askedTab}
       initialTabSeq={tabSeq}
       onClose={back}
-      onCall={(video) => void startCall(belovedChat.token, belovedChat.partner_name || 'Beloved call', { video, private: true })}
+      onCall={(video) => void startCall(belovedChat.token, belovedChat.partner_name || 'Call', { video, private: true })}
       onAddToHome={shortcutSupport.data ? () => { void addToHome(); } : undefined}
       renderChat={conversation ? () => (
         <PrivateChatThread
@@ -313,8 +312,6 @@ export default function Beloved() {
           info={belovedChat}
           messages={messages}
           myActorIds={myActorIds}
-          adoptKey={createdKey?.token === belovedChat.token ? createdKey.key : undefined}
-          onKeyAdopted={forgetCreatedKey}
           onUnlockedChange={() => undefined}
           onChanged={refreshThread}
           focusSeq={tabSeq}

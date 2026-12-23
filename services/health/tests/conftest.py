@@ -34,7 +34,7 @@ def write_mini_seed(root: Path) -> Path:
         path.write_text("\n".join([header, *rows]) + "\n", encoding="utf-8")
 
     write(foundation / "foundation_food.csv", '"fdc_id","NDB_number","footnote"', ['"111","1111",""', '"222","",""'])
-    write(foundation / "food_category.csv", '"id","description"', ['"11","Vegetables"'])
+    write(foundation / "food_category.csv", '"id","description"', ['"11","Vegetables and Vegetable Products"'])
     write(
         foundation / "food.csv",
         '"fdc_id","data_type","description","food_category_id","publication_date"',
