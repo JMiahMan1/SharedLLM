@@ -56,6 +56,7 @@ CATALOG_PATH = Path(__file__).with_name("herbal_remedies.json")
 WINDOW_NOW = "now"
 WINDOW_APPROACHING = "approaching"
 WINDOW_PASSED = "passed"
+WINDOW_FUTURE = "future"
 WINDOW_NEVER = "never"
 
 #: How many days before the peak start the window is considered "approaching".
@@ -121,8 +122,8 @@ def _day_distance_cross_year(start_mmdd: tuple[int, int], end_mmdd: tuple[int, i
     """Calculate days to peak start and days from peak end, handling cross-year windows.
 
     Returns (days_to_peak_start, days_since_peak_end) where:
-    - days_to_peak_start: positive if in future, 0 if today, negative if passed this cycle
-    - days_since_peak_end: negative if window ended, 0 if today is end day, positive if before end
+    - days_to_peak_start: positive if in future, 0 if today is start, negative if start passed this cycle
+    - days_since_peak_end: positive if end passed, 0 if today is end, negative if before end
     """
     today = clock.today()
     today_doy = today.timetuple().tm_yday
@@ -134,27 +135,33 @@ def _day_distance_cross_year(start_mmdd: tuple[int, int], end_mmdd: tuple[int, i
 
     if crosses_year:
         # Window spans year end (e.g., Dec 15 to Mar 15)
+        # Active: Dec 15 - Dec 31 AND Jan 1 - Mar 15
         if today_doy >= start_doy:
-            # We're in the window (Dec 15 - Dec 31)
+            # We're in the Dec part of the window (Dec 15 - Dec 31)
             days_to_start = 0
-            days_since_end = today_doy - end_doy + 365  # positive means after end
+            # Days until end (Mar 15 next year): negative means before end
+            days_since_end = today_doy - 365 - end_doy
         elif today_doy <= end_doy:
-            # We're in the window (Jan 1 - Mar 15)
-            days_to_start = start_doy - today_doy  # positive, days until Dec start
-            days_since_end = -(end_doy - today_doy)  # negative, days until end
+            # We're in the Jan-Mar part of the window (Jan 1 - Mar 15)
+            days_to_start = 0
+            # Days until end (Mar 15 this year): negative means before end
+            days_since_end = today_doy - end_doy
         else:
             # We're between windows (Mar 16 - Dec 14)
-            days_to_start = start_doy - today_doy
-            days_since_end = today_doy - end_doy
+            days_to_start = start_doy - today_doy  # positive, days until Dec 15
+            days_since_end = today_doy - end_doy  # positive, days since Mar 15
     else:
-        # Normal same-year window
+        # Normal same-year window (e.g., Jun 15 - Aug 15)
         if today_doy < start_doy:
-            days_to_start = start_doy - today_doy
-            days_since_end = -(end_doy - today_doy) + 365  # negative large = before window
+            # Before window
+            days_to_start = start_doy - today_doy  # positive, days until start
+            days_since_end = today_doy - end_doy  # negative large, days until end (via next year)
         elif today_doy > end_doy:
-            days_to_start = start_doy - today_doy + 365  # positive large = next year's window
-            days_since_end = today_doy - end_doy
+            # After window
+            days_to_start = start_doy - today_doy + 365  # positive, days until next year's start
+            days_since_end = today_doy - end_doy  # positive, days since end
         else:
+            # In window
             days_to_start = 0
             days_since_end = 0
 
@@ -190,7 +197,7 @@ def harvest_window_status(herb_key: str) -> dict:
         {
             "herb_key": str,
             "common_name": str,
-            "status": "now" | "approaching" | "passed" | "never",
+            "status": "now" | "approaching" | "passed" | "future" | "never",
             "part": str,
             "peak_start": str,
             "peak_end": str,
@@ -222,22 +229,34 @@ def harvest_window_status(herb_key: str) -> dict:
     if start and end:
         days_to_start, days_since_end = _day_distance_cross_year(start, end)
 
-        if days_to_start == 0 and days_since_end == 0:
+        # Determine if this is a cross-year window
+        start_doy = date(clock.today().year, start[0], start[1]).timetuple().tm_yday
+        end_doy = date(clock.today().year, end[0], end[1]).timetuple().tm_yday
+        crosses_year = start_doy > end_doy
+
+        if days_to_start == 0 and days_since_end <= 0:
             # Currently in the window
             status = WINDOW_NOW
             days_to_peak = 0
-        elif days_to_start > 0 and days_to_start <= APPROACHING_DAYS:
-            # Within the approaching threshold
+        elif days_to_start > 0 and days_to_start <= APPROACHING_DAYS and days_since_end < 0:
+            # Within the approaching threshold (before window starts)
             status = WINDOW_APPROACHING
             days_to_peak = days_to_start
-        elif days_to_start > 0:
-            # Future window but beyond approaching threshold
-            status = WINDOW_PASSED  # Will be approaching later, treat as "passed" for now
+        elif days_to_start > 0 and days_since_end < 0:
+            # Future window but beyond approaching threshold (before window starts)
+            status = WINDOW_FUTURE
             days_to_peak = days_to_start
-        else:
-            # Window has passed
+        elif days_since_end > 0 and (not crosses_year or days_to_start > 300):
+            # Window has passed (same-year window after end, or cross-year but far into next cycle)
+            # For same-year: days_to_start > 300 means next year's window is far away
+            # For cross-year between windows: days_to_start < 300, so this branch not taken
             status = WINDOW_PASSED
-            days_to_peak = -days_since_end if days_since_end > 0 else None
+            days_to_peak = days_since_end
+        else:
+            # Cross-year window between windows (Mar 16 - Dec 14 for Dec 15 - Mar 15 window)
+            # Both days_to_start > 0 and days_since_end > 0, but days_to_start < 300
+            status = WINDOW_FUTURE
+            days_to_peak = days_to_start
     else:
         status = WINDOW_NEVER
         days_to_peak = None
