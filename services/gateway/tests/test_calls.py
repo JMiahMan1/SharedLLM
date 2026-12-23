@@ -70,11 +70,11 @@ def test_two_people_join_the_same_room_and_exchange_signals(one_loop_client):
 
             # Send the disconnect while the session is still open: exiting the
             # context manager cancels the server task before its finally block
-            # can tell the other peer.
+            # can tell the other peer. No "leave" was sent, so reason is "lost".
             kid.send({"type": "websocket.disconnect", "code": 1000})
             left = mom.receive_json()
             kid_id = kid_welcome["self"]["id"]
-            assert left == {"type": "peer-left", "from": kid_id, "id": kid_id}
+            assert left == {"type": "peer-left", "from": kid_id, "id": kid_id, "reason": "lost"}
 
 
 def test_rooms_do_not_relay_between_each_other(one_loop_client):
@@ -419,3 +419,64 @@ def test_a_phone_reports_what_it_did_with_a_drop_in(one_loop_client, caplog):
     assert "1234567890" not in caplog.text  # only the start of a device key is logged
     bad = c.post("/api/communication/calls/bad%20room/device-report", json=body, headers=_auth("mom"))
     assert bad.status_code in (404, 422)
+
+
+# --- peer-left reason (hangup vs lost) -----------------------------------------
+
+
+def test_peer_left_reason_hangup_when_client_sends_leave(one_loop_client):
+    """Explicit hangup: client sends 'leave' before closing, server relays reason='hangup'."""
+    c = one_loop_client
+
+    with c.websocket_connect("/api/communication/calls/ws?token=mom-token&room=family&name=Family") as mom:
+        mom_welcome = mom.receive_json()
+        with c.websocket_connect("/api/communication/calls/ws?token=kid-token&room=family&name=Family") as kid:
+            kid_welcome = kid.receive_json()
+            mom.receive_json()  # peer-joined
+
+            # Kid explicitly hangs up by sending 'leave'
+            kid.send_json({"type": "leave"})
+            # The 'leave' handler sends back 'leaving' then closes with code 1000
+            kid.receive_json()  # leaving
+            kid.close()
+
+            left = mom.receive_json()
+            kid_id = kid_welcome["self"]["id"]
+            assert left == {"type": "peer-left", "from": kid_id, "id": kid_id, "reason": "hangup"}
+
+
+def test_peer_left_reason_lost_when_connection_drops(one_loop_client):
+    """Connection drop without 'leave': server relays reason='lost'."""
+    c = one_loop_client
+
+    with c.websocket_connect("/api/communication/calls/ws?token=mom-token&room=family&name=Family") as mom:
+        mom_welcome = mom.receive_json()
+        with c.websocket_connect("/api/communication/calls/ws?token=kid-token&room=family&name=Family") as kid:
+            kid_welcome = kid.receive_json()
+            mom.receive_json()  # peer-joined
+
+            # Kid disconnects without sending 'leave' (network drop)
+            kid.send({"type": "websocket.disconnect", "code": 1000})
+
+            left = mom.receive_json()
+            kid_id = kid_welcome["self"]["id"]
+            assert left == {"type": "peer-left", "from": kid_id, "id": kid_id, "reason": "lost"}
+
+
+def test_peer_left_reason_unknown_for_older_clients(one_loop_client):
+    """Older clients that send nothing get reason='lost' (treated as lost by the app)."""
+    c = one_loop_client
+
+    with c.websocket_connect("/api/communication/calls/ws?token=mom-token&room=family&name=Family") as mom:
+        mom_welcome = mom.receive_json()
+        with c.websocket_connect("/api/communication/calls/ws?token=kid-token&room=family&name=Family") as kid:
+            kid_welcome = kid.receive_json()
+            mom.receive_json()  # peer-joined
+
+            # Simulate an older client that just closes the socket
+            kid.close()
+
+            left = mom.receive_json()
+            kid_id = kid_welcome["self"]["id"]
+            # Older clients don't send 'leave', so reason is 'lost'
+            assert left["reason"] == "lost"

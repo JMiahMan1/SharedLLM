@@ -3377,6 +3377,8 @@ export interface FoodEntry {
   recipe_path: string | null;
   source: string;
   external_id: string | null;
+  /** USDA category resolved server-side from the seed record, if any. */
+  category: string | null;
   created_at: string;
   density: FoodDensity | null;
 }
@@ -3671,6 +3673,8 @@ export interface FoodSearchItem {
   source?: 'usda_fdc' | 'openfoodfacts';
   /** Household measures from the seed ("1 cup, chopped" = 91 g). */
   portions?: Array<{ label: string; grams: number }>;
+  /** USDA food category, only for seed results. */
+  category?: string | null;
   per_100g: {
     calories: number | null;
     protein_g: number | null;
