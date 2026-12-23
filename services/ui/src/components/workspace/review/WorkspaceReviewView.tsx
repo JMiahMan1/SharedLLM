@@ -117,6 +117,9 @@ export default function WorkspaceReviewView({
   // $FlowExpectedError - TypeScript infers the argument as string|null but the hook handles null internally
   const viewed = useViewedFiles(selectedFile?.path ?? '');
 
+  // When review is null, the job is not in the list — show message, hide choices.
+  const reviewNull = review === null;
+
   const selectedIndex = useMemo(() => {
     if (!selectedFile) return 0;
     const i = files.findIndex((f) => f.path === selectedFile.path);
@@ -447,6 +450,8 @@ export default function WorkspaceReviewView({
     );
   }
 
+  // When review is null, the job is not in the review list — show message only,
+  // no decisions can be made.
   const canAct = isAdmin && !readOnlyReason && review !== null;
 
   return (
@@ -551,7 +556,7 @@ export default function WorkspaceReviewView({
           </aside>
         ) : null}
 
-        <section ref={mainRef} className="flex-1 min-w-0 min-h-0 flex flex-col">
+        <section ref={mainRef} className="flex-1 min-w-0 min-h-0 flex flex-col pb-clear-bottom-bar">
           <ReviewDiff
             file={selectedFile ? { path: selectedFile.path, status: selectedFile.status } : null}
             fileDiff={fileDiffQuery.data}
@@ -603,15 +608,17 @@ export default function WorkspaceReviewView({
         </div>
       ) : null}
 
-      <ReviewDecisionBar
-        canAct={canAct}
-        busy={verdictMutation.isPending || editorBusy}
-        openComments={allOpenComments}
-        onApprove={handleApprove}
-        onChangeCode={handleChangeCode}
-        onSendBack={handleSendBack}
-        onDisapprove={handleDisapprove}
-      />
+      {review !== null && (
+        <ReviewDecisionBar
+          canAct={canAct}
+          busy={verdictMutation.isPending || editorBusy}
+          openComments={allOpenComments}
+          onApprove={handleApprove}
+          onChangeCode={handleChangeCode}
+          onSendBack={handleSendBack}
+          onDisapprove={handleDisapprove}
+        />
+      )}
 
       {/* Editor modal */}
       {showEditor ? (
