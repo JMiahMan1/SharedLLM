@@ -210,7 +210,7 @@ export default function MessageThread({
             <Fragment key={run.key}>
               {newDay && (
                 <div className="my-3 flex justify-center" role="separator">
-                  <span className="rounded-full bg-white/5 px-3 py-1 text-[11px] font-medium text-slate-400">
+                  <span className="rounded-full bg-white/5 px-3 py-1 text-xs font-medium text-slate-400">
                     {dayLabel(first.timestamp as number)}
                   </span>
                 </div>
@@ -218,12 +218,12 @@ export default function MessageThread({
               {unreadHere && (
                 <div ref={dividerRef} className="my-3 flex items-center gap-3" role="separator" data-testid="unread-divider">
                   <span className="h-px flex-1 bg-purple-400/40" />
-                  <span className="text-[11px] font-semibold uppercase tracking-wider text-purple-300">New messages</span>
+                  <span className="text-xs font-semibold uppercase tracking-wider text-purple-300">New messages</span>
                   <span className="h-px flex-1 bg-purple-400/40" />
                 </div>
               )}
               {run.system ? (
-                <p className="my-2 text-center text-[11px] text-slate-500">
+                <p className="my-2 text-center text-xs text-slate-500">
                   <EnvelopeBody raw={first.message} fallback={first.system_message} parameters={first.parameters} />
                 </p>
               ) : (
@@ -264,7 +264,7 @@ export default function MessageThread({
                 ))}
               </span>
             </div>
-            <span className="mb-1 text-[11px] text-slate-500">Jarvis is thinking...</span>
+            <span className="mb-1 text-xs text-slate-500">Jarvis is thinking...</span>
           </div>
         )}
 
@@ -369,7 +369,7 @@ function Run({
             style={jarvis ? undefined : { color: nameColour(run.author) }}
           >
             {run.author}
-            {jarvis && <span className="rounded-full bg-fuchsia-500/20 px-1.5 text-[9px] uppercase tracking-wider">AI</span>}
+            {jarvis && <span className="rounded-full bg-fuchsia-500/20 px-1.5 text-xs uppercase tracking-wider">AI</span>}
           </span>
         )}
         {run.messages.map((message, index) => {
@@ -431,7 +431,7 @@ function Run({
                     myActorIds={myActorIds}
                     voice={message.message_type === 'voice-message'}
                   />
-                  {message.last_edit_time && !message.deleted && <span className="ml-1.5 text-[10px] opacity-60">(edited)</span>}
+                  {message.last_edit_time && !message.deleted && <span className="ml-1.5 text-xs opacity-60">(edited)</span>}
                 </div>
                 {canAct && (
                   <span className="hidden shrink-0 items-center gap-0.5 opacity-0 transition group-hover:opacity-100 focus-within:opacity-100 md:flex">
@@ -504,7 +504,7 @@ function Run({
               )}
 
               {message.pending === 'failed' && (
-                <span className="mt-0.5 flex items-center gap-2 text-[11px] text-rose-300">
+                <span className="mt-0.5 flex items-center gap-2 text-xs text-rose-300">
                   Not sent
                   <button type="button" className="inline-flex items-center gap-1 underline" onClick={() => onRetry(message)}>
                     <RotateCcw size={11} /> Retry
@@ -517,7 +517,7 @@ function Run({
             </div>
           );
         })}
-        <span className={`mt-0.5 flex items-center gap-1.5 px-2 text-[10px] text-slate-500 ${mine ? 'justify-end' : ''}`}>
+        <span className={`mt-0.5 flex items-center gap-1.5 px-2 text-xs text-slate-500 ${mine ? 'justify-end' : ''}`}>
           {last.timestamp && last.pending !== 'sending' ? timeLabel(last.timestamp) : ''}
           {mine && receiptMessage && run.messages.includes(receiptMessage) && (
             <Receipt state={receiptFor(receiptMessage, lastCommonRead)} />

@@ -17,14 +17,14 @@ function Words({ preview, compact = false }: { preview: LinkPreview; compact?: b
       {preview.title && <span className={`font-semibold leading-snug ${compact ? 'line-clamp-1 text-sm' : 'line-clamp-2 text-sm'}`}>{preview.title}</span>}
       {preview.description && !compact && <span className="mt-0.5 line-clamp-2 text-xs leading-snug opacity-80">{preview.description}</span>}
       {host && (
-        <span className="mt-0.5 flex min-w-0 items-center gap-1 text-[11px] opacity-70">
+        <span className="mt-0.5 flex min-w-0 items-center gap-1 text-xs opacity-70">
           <Globe size={11} className="shrink-0" aria-hidden />
           <span className="max-w-full shrink-0 truncate font-medium" data-testid="private-link-host">{host}</span>
           {site && <span className="min-w-0 truncate" data-testid="private-link-site">{site}</span>}
         </span>
       )}
       {media && (
-        <span className="mt-0.5 block truncate text-[11px] opacity-70" data-testid="private-link-media-host">
+        <span className="mt-0.5 block truncate text-xs opacity-70" data-testid="private-link-media-host">
           Plays from {media}
         </span>
       )}

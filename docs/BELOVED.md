@@ -9,12 +9,23 @@ chat is unlocked.
 
 ## Look and feel
 
-Beloved wears a warm, candlelit look: deep plum and rose surfaces, gold for
-the warm highlights, cream text throughout (every step of text stays at least
-4.5 to 1 against what sits behind it), at least 44px touch targets, and
-system fonts scaled a little larger than the phone default. It is read as
-two phones sharing something calm, not as a dashboard.
+Beloved has no colours of its own inside Jarvis OS: it follows the person's
+Jarvis theme like every other page. Installed as its own app it has its own
+two themes, **Beloved Day** (soft white, dark plum ink, deep rose) and
+**Beloved Night** (charcoal, clear light text, warm rose), and follows the
+phone's light or dark setting. A theme picked in that app is kept in that app
+only (`src/themes/belovedApp.ts`). Screens use theme variables, never fixed
+colours, and a browser test reads every section in every shipped theme: at
+least 3 to 1 in all of them and 4.5 to 1 in Beloved's own two. Touch targets
+are at least 44px. It is read as two phones sharing something calm, not as a
+dashboard.
 
+- **Nothing is cut off**: text wraps and is never shortened with dots unless a
+  **Read more** stands beside it. A browser test (`e2e/fixtures/cutText.ts`)
+  opens every screen with long names, notes and plans at 320px and 360px wide,
+  and at 360px with text enlarged to 130%. It fails on text that is cut,
+  covered, off the screen or smaller than 12px. A shortened preview on purpose
+  is marked `data-preview`.
 - **One clear focus per screen** and one confirmation line at a time: a
   save, a notice or a kind word appears in a single quiet strip at the bottom
   of the page, never over a control and never stacked.

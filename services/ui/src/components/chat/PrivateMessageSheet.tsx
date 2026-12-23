@@ -63,7 +63,7 @@ export default function PrivateMessageSheet({ mine, editedLabel, onReact, onEdit
       >
         <div className="mx-auto mb-2.5 h-1 w-10 rounded-full bg-white/20 sm:hidden" aria-hidden />
         <ReactionRow mine={mine} onReact={onReact} />
-        {editedLabel && <p className="mt-2.5 px-1 text-center text-[11px] text-slate-400" data-testid="private-edited-at">{editedLabel}</p>}
+        {editedLabel && <p className="mt-2.5 px-1 text-center text-xs text-slate-400" data-testid="private-edited-at">{editedLabel}</p>}
         <div className="mt-2.5 overflow-hidden rounded-2xl bg-white/[0.04]">
           {onEdit && (
             <button

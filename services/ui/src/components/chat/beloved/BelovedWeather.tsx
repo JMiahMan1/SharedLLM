@@ -26,34 +26,36 @@ export function BelovedWeather({ day, night = false, compact = false }: { day: Y
     const label = `${forecast.label}, high ${round(forecast.high)}${unit}, low ${round(forecast.low)}${unit}`;
     return (
       <span className="inline-flex shrink-0 items-center gap-1 text-xs text-slate-300" role="img" aria-label={label} title={label} data-testid="beloved-weather">
-        {createElement(weatherIcon(forecast.icon), { size: 14, 'aria-hidden': true, className: 'text-amber-200' })}
+        {createElement(weatherIcon(forecast.icon), { size: 14, 'aria-hidden': true, className: 'text-[var(--site-accent-text)]' })}
         <span aria-hidden>{round(forecast.high)}°</span>
       </span>
     );
   }
 
   return (
-    <span className="mt-1.5 block space-y-1 text-xs text-[#d4bcac]" data-testid="beloved-weather">
+    <span className="mt-1.5 block space-y-1 text-xs text-[var(--site-text-muted)]" data-testid="beloved-weather">
       {forecast && (
         <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5" data-testid="beloved-weather-day">
-          {createElement(weatherIcon(forecast.icon), { size: 15, 'aria-hidden': true, className: 'shrink-0 text-amber-200' })}
+          {createElement(weatherIcon(forecast.icon), { size: 15, 'aria-hidden': true, className: 'shrink-0 text-[var(--site-accent-text)]' })}
           <span>{forecast.label}</span>
-          <span className="whitespace-nowrap text-[#f2e7db]">{round(forecast.high)}{unit} / {round(forecast.low)}{unit}</span>
+          <span className="whitespace-nowrap text-[var(--site-text)]">{round(forecast.high)}{unit} / {round(forecast.low)}{unit}</span>
           {(forecast.precip_prob ?? 0) >= 20 && <span className="text-sky-200">{round(forecast.precip_prob)}% rain</span>}
         </span>
       )}
       {sky && (
-        <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5" data-testid="beloved-weather-night" data-look={sky.look ?? undefined}>
+        <span className="flex items-start gap-x-2" data-testid="beloved-weather-night" data-look={sky.look ?? undefined}>
           {sky.look === 'clear'
-            ? <Sparkles size={15} aria-hidden className="shrink-0 text-amber-100" />
-            : <MoonStar size={15} aria-hidden className="shrink-0 text-amber-100" />}
+            ? <Sparkles size={15} aria-hidden className="shrink-0 text-[var(--site-accent-text)]" />
+            : <MoonStar size={15} aria-hidden className="shrink-0 text-[var(--site-accent-text)]" />}
+          <span className="flex min-w-0 flex-wrap gap-x-2">
           {sky.cloud !== null && (
-            <span className={sky.look === 'cloudy' ? 'text-amber-200' : 'text-[#ead9ca]'}>
+            <span className="text-[var(--site-text)]">
               Overnight {sky.cloud}% cloud | {sky.verdict}
             </span>
           )}
           <span className="whitespace-nowrap" data-testid="beloved-weather-moon">
             {sky.moon.name} ({Math.round(sky.moon.lit * 100)}% lit)
+          </span>
           </span>
         </span>
       )}

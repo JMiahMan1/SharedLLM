@@ -160,7 +160,7 @@ export default function BelovedPage({
       Not available.
     </p>
   ) : data.error ? (
-    <p className="rounded-2xl border border-amber-400/20 bg-amber-500/10 p-4 text-sm text-amber-100" role="alert">
+    <p className="rounded-2xl border border-amber-400/20 bg-amber-500/10 p-4 text-sm text-[var(--site-accent-text)]" role="alert">
       {errorText(data.error, 'Could not open Beloved; try again.')}
     </p>
   ) : data.loading ? (
@@ -210,14 +210,14 @@ export default function BelovedPage({
       data-beloved="true"
       {...noSave}
     >
-      <div className="flex shrink-0 items-center gap-2 border-b border-rose-300/10 px-2 pb-1 pt-[max(0.5rem,var(--safe-top))]">
+      <div className="flex shrink-0 items-center border-b border-rose-300/10 px-1 pb-1 sm:gap-2 sm:px-2 pt-[max(0.5rem,var(--safe-top))]">
         <button type="button" onClick={onClose} aria-label="Back" data-testid="beloved-back"
-          className="flex h-11 shrink-0 items-center gap-1 rounded-xl px-2 text-[#ead9ca] hover:bg-white/10">
+          className="flex h-11 min-w-11 shrink-0 items-center justify-center gap-1 rounded-xl px-2 text-[var(--site-text)] hover:bg-white/10">
           <ArrowLeft size={20} />
-          <span className="text-sm font-semibold">Back</span>
+          <span className="hidden text-sm font-semibold sm:inline">Back</span>
         </button>
-        <h2 className="flex min-w-0 flex-1 items-center gap-1.5 truncate font-serif text-lg font-semibold text-[#f7efe7]">
-          <Lily size={18} className="shrink-0 text-rose-300" /> Beloved
+        <h2 className="flex min-w-0 flex-1 items-center gap-1.5 font-serif text-lg font-semibold text-[var(--site-text)]">
+          <Lily size={18} className="hidden shrink-0 text-rose-300 min-[360px]:block" /> Beloved
         </h2>
         {onCall && (
           <>
@@ -270,7 +270,7 @@ export default function BelovedPage({
 
       <div className="flex min-h-0 flex-1 overflow-hidden">
         <nav
-          className="hidden shrink-0 border-r border-rose-300/10 bg-[#1a1016]/70 px-2 py-3 md:flex md:w-56 md:flex-col md:gap-1 lg:flex lg:w-56 lg:flex-col lg:gap-1"
+          className="hidden shrink-0 border-r border-rose-300/10 bg-[var(--ht-surface)] px-2 py-3 md:flex md:w-56 md:flex-col md:gap-1 lg:flex lg:w-56 lg:flex-col lg:gap-1"
           aria-label="Beloved sections"
           data-testid="beloved-rail"
         >
@@ -284,11 +284,11 @@ export default function BelovedPage({
                 aria-current={on ? 'page' : undefined}
                 data-testid={`beloved-rail-${id}`}
                 className={`flex min-h-11 w-full items-center gap-3 rounded-2xl px-3 py-2 text-sm font-semibold transition-colors ${
-                  on ? 'bg-rose-500/20 text-[#f7efe7] ring-1 ring-rose-300/25' : 'text-[#cdb8a8] hover:bg-white/5 hover:text-[#f2e7db]'
+                  on ? 'bg-rose-500/20 text-[var(--site-text)] ring-1 ring-rose-300/25' : 'text-[var(--site-text-muted)] hover:bg-white/5 hover:text-[var(--site-text)]'
                 }`}
               >
-                <Icon size={18} aria-hidden className={on ? 'text-rose-300' : 'text-rose-200/70'} />
-                <span className="truncate">{label}</span>
+                <Icon size={18} aria-hidden className={on ? 'text-rose-300' : 'text-[var(--site-text-muted)]'} />
+                <span className="min-w-0 break-words text-left">{label}</span>
               </button>
             );
           })}
@@ -316,7 +316,7 @@ export default function BelovedPage({
       {editing && <ProfileSheet data={data} token={token} vault={vault} reminders={reminders} scheduledCount={scheduledCount} onClose={() => setEditing(false)} />}
 
       <nav
-        className={`grid shrink-0 ${tabs.length === 8 ? "grid-cols-8" : "grid-cols-7"} gap-1.5 border-t border-rose-300/10 bg-slate-950/70 px-1.5 pt-1.5 pb-[max(0.375rem,var(--safe-bottom))] backdrop-blur md:hidden lg:hidden`}
+        className={`flex shrink-0 overflow-x-auto border-t border-rose-300/10 bg-[var(--ht-surface)] px-1 pt-1.5 [scrollbar-width:none] pb-[max(0.375rem,var(--safe-bottom))] backdrop-blur md:hidden lg:hidden`}
         aria-label="Beloved sections"
       >
         {tabs.map(({ id, label, icon: Icon }) => {
@@ -328,12 +328,12 @@ export default function BelovedPage({
               onClick={() => goTab(id)}
               aria-current={on ? 'page' : undefined}
               data-testid={`beloved-tab-${id}`}
-              className={`flex min-h-12 min-w-0 flex-col items-center justify-center gap-1 rounded-2xl px-1 py-1 text-xs font-semibold transition-colors ${
-                on ? 'bg-rose-500/20 text-[#f7efe7]' : 'text-[#cdb8a8] hover:bg-white/5 hover:text-[#f2e7db]'
+              className={`flex min-h-12 min-w-max flex-1 basis-0 flex-col items-center justify-center gap-1 rounded-2xl px-0.5 py-1 text-xs font-semibold transition-colors ${
+                on ? 'bg-rose-500/20 text-[var(--site-text)]' : 'text-[var(--site-text-muted)] hover:bg-white/5 hover:text-[var(--site-text)]'
               }`}
             >
               <Icon size={20} aria-hidden className={on ? 'text-rose-300' : undefined} />
-              <span className="max-w-full truncate">{label}</span>
+              <span className="whitespace-nowrap">{label}</span>
             </button>
           );
         })}
@@ -345,7 +345,7 @@ export default function BelovedPage({
 function Cover({ token, vault, cover }: { token: string; vault: PrivateVault; cover?: ProfileRecord['cover'] }) {
   if (!cover) {
     return (
-      <div className="flex h-28 items-center justify-center gap-4 rounded-3xl border border-rose-300/10 bg-gradient-to-br from-[#6a2f45]/40 via-[#7a3a4a]/20 to-[#8a5a3a]/20 text-rose-200/70 sm:h-44">
+      <div className="flex h-28 items-center justify-center gap-4 rounded-3xl border border-rose-300/10 bg-[var(--site-accent-soft)] text-[var(--site-text-muted)] sm:h-44">
         <Lily size={30} />
         <Pomegranate size={30} />
         <Lily size={30} />
@@ -367,7 +367,7 @@ function CoverPhoto({ token, vault, blob, mime }: { token: string; vault: Privat
           {failed ? 'The cover photo could not be opened.' : <Loader2 size={18} className="animate-spin" />}
         </span>
       )}
-      <span className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-[#1a0f14]/85 to-transparent" />
+      <span className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/60 to-transparent" />
     </div>
   );
 }
@@ -438,7 +438,7 @@ function HoldHeartButton({
               <Heart size={18} className="fill-rose-300 text-rose-300" />
             </span>
             <span className="absolute -left-6 top-1 block motion-safe:animate-[beloved-float-up_1.1s_0.05s_ease-out_forwards] motion-reduce:opacity-0">
-              <Heart size={12} className="fill-amber-200 text-amber-200" />
+              <Heart size={12} className="fill-amber-500 text-[var(--site-accent-text)]" />
             </span>
             <span className="absolute left-6 top-2 block motion-safe:animate-[beloved-float-up_1.2s_0.1s_ease-out_forwards] motion-reduce:opacity-0">
               <Heart size={14} className="fill-rose-200 text-rose-200" />
@@ -467,9 +467,9 @@ function HoldHeartButton({
         data-testid="beloved-heart"
         aria-label="Thinking of you"
         aria-pressed={sent}
-        className={`relative flex min-h-14 w-full items-center justify-center gap-2 overflow-hidden rounded-2xl px-4 text-base font-semibold text-[#fff7f2] shadow-lg transition-[transform,box-shadow,filter] duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-200 ${
+        className={`relative flex min-h-14 w-full items-center justify-center gap-2 overflow-hidden rounded-2xl px-4 text-base font-semibold text-[var(--site-on-accent)] shadow-lg transition-[transform,box-shadow,filter] duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-200 ${
           sending ? 'opacity-70' : ''
-        } ${holding ? 'scale-[1.03] shadow-[0_0_0_6px_rgba(201,79,109,0.18),0_12px_28px_rgba(120,30,55,0.45)] brightness-110' : 'shadow-rose-900/30'} ${sent ? 'from-rose-500 to-amber-500' : 'from-[#b84563] to-[#8a3a5f]'} bg-gradient-to-r`}
+        } ${holding ? 'scale-[1.03] shadow-[0_0_0_6px_var(--site-accent-soft)] brightness-110' : ''} ${sent ? 'brightness-110' : ''} bg-[var(--site-accent)]`}
       >
         <span className={`absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(255,230,210,0.35),transparent_60%)] transition-opacity duration-200 ${holding || sent ? 'opacity-100' : 'opacity-0'}`} aria-hidden />
         <Heart
@@ -479,7 +479,7 @@ function HoldHeartButton({
         />
         <span className="relative">{sent ? 'Sent with love' : holding ? 'Hold to send your love...' : 'Thinking of you'}</span>
       </button>
-      <p className="mt-1.5 text-center text-[11px] text-[#cdb8a8]">Tap, or press and hold for a little glow.</p>
+      <p className="mt-1.5 text-center text-xs text-[var(--site-text-muted)]">Tap, or press and hold for a little glow.</p>
     </div>
   );
 }
@@ -574,33 +574,33 @@ function HomeSection({
     <div className="space-y-4" data-testid="beloved-home">
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)] lg:items-start">
         <div className="space-y-4">
-          <div className="overflow-hidden rounded-3xl border border-rose-300/15 bg-[#2a1a22]/70">
+          <div className="overflow-hidden rounded-3xl border border-rose-300/15 bg-[var(--ht-surface)]">
             <Cover token={token} vault={vault} cover={profile?.cover} />
             <div className="-mt-10 flex items-end justify-center gap-3 px-3">
-              {me && <UserAvatar username={me.username} avatar={me.avatar} name={me.display_name} size={84} tint={warmTint(me.display_name || me.username, 0)} className="ring-4 ring-[#201318]" />}
+              {me && <UserAvatar username={me.username} avatar={me.avatar} name={me.display_name} size={84} tint={warmTint(me.display_name || me.username, 0)} className="ring-4 ring-[var(--ht-surface)]" />}
               <Heart size={28} className="mb-7 shrink-0 fill-rose-400 text-rose-300 motion-safe:animate-[nudge-beat_1.6s_ease-in-out_infinite]" aria-hidden />
-              {spouse && <UserAvatar username={spouse.username} avatar={spouse.avatar} name={spouse.display_name} size={84} tint={warmTint(spouse.display_name || spouse.username, 1)} className="ring-4 ring-[#201318]" />}
+              {spouse && <UserAvatar username={spouse.username} avatar={spouse.avatar} name={spouse.display_name} size={84} tint={warmTint(spouse.display_name || spouse.username, 1)} className="ring-4 ring-[var(--ht-surface)]" />}
             </div>
             <div className="px-4 pb-4 pt-2 text-center">
-              <p className="break-words font-serif text-2xl font-semibold text-[#f7efe7]" data-testid="beloved-names">
+              <p className="break-words font-serif text-2xl font-semibold text-[var(--site-text)]" data-testid="beloved-names">
                 {profile?.title || [me?.display_name, spouse?.display_name].filter(Boolean).join(' & ')}
               </p>
               {span ? (
                 <div className="mt-2" data-testid="beloved-counter">
-                  <p className="text-4xl font-bold tabular-nums text-[#f2d7c9]">{grouped(span.days)}</p>
-                  <p className="mt-0.5 text-sm text-[#d4bcac]">days married | {durationLabel(span)}</p>
+                  <p className="text-4xl font-bold tabular-nums text-[var(--site-text)]">{grouped(span.days)}</p>
+                  <p className="mt-0.5 text-sm text-[var(--site-text-muted)]">days married | {durationLabel(span)}</p>
                 </div>
               ) : wedding ? (
-                <p className="mt-2 text-sm text-[#ead9ca]" data-testid="beloved-counter">
+                <p className="mt-2 text-sm text-[var(--site-text)]" data-testid="beloved-counter">
                   Our wedding day: {countdownLabel(dayNumber(wedding) - dayNumber(today))}
                 </p>
               ) : (
                 <button type="button" onClick={onEdit} data-testid="beloved-add-wedding"
-                  className="mt-3 min-h-11 rounded-full border border-rose-300/30 bg-rose-500/10 px-4 text-sm font-semibold text-[#f2d7c9]">
+                  className="mt-3 min-h-11 rounded-full border border-rose-300/30 bg-rose-500/10 px-4 text-sm font-semibold text-[var(--site-text)]">
                   Add your wedding date
                 </button>
               )}
-              <p className="mt-2 text-xs italic text-[#d4bcac]">I am my beloved's, and my beloved is mine. Song of Solomon 6:3</p>
+              <p className="mt-2 text-xs italic text-[var(--site-text-muted)]">I am my beloved's, and my beloved is mine. Song of Solomon 6:3</p>
             </div>
           </div>
 
@@ -611,20 +611,20 @@ function HomeSection({
               type="button"
               onClick={onOpenChat}
               data-testid="beloved-open-chat"
-              className="flex min-h-11 w-full items-center justify-center gap-2 rounded-2xl border border-rose-300/20 bg-white/[0.04] px-4 text-sm font-semibold text-[#f2e7db] hover:bg-white/[0.08]"
+              className="flex min-h-11 w-full items-center justify-center gap-2 rounded-2xl border border-rose-300/20 bg-white/[0.04] px-4 text-sm font-semibold text-[var(--site-text)] hover:bg-white/[0.08]"
             >
               <MessageCircle size={16} aria-hidden />
               Open our chat
             </button>
           )}
           {fromSpouse.length > 0 && (
-            <p className="text-center text-xs text-[#d4bcac]" data-testid="beloved-hearts-received">
+            <p className="text-center text-xs text-[var(--site-text-muted)]" data-testid="beloved-hearts-received">
               {spouseName} has sent you {fromSpouse.length} {fromSpouse.length === 1 ? 'heart' : 'hearts'}
             </p>
           )}
           {(fromSpouse.length > 0 || latestNote) && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-rose-300/15 bg-rose-500/[0.07] p-3" data-testid="beloved-heart-back-card">
-              <p className="min-w-0 flex-1 break-words text-sm text-[#f2e7db]">
+              <p className="min-w-0 flex-1 break-words text-sm text-[var(--site-text)]">
                 {fromSpouse.length > 0 ? `A heart from ${spouseName}` : `${spouseName} wrote you a note`}
               </p>
               <HeartBackButton onSend={() => void heart()} busy={sending} />
@@ -634,10 +634,10 @@ function HomeSection({
 
         <div className="space-y-4">
           <Card onClick={() => onTab('today')} testId="beloved-verse">
-            <span className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-amber-200/80">
+            <span className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-[var(--site-accent-text)]">
               <Sparkles size={13} aria-hidden /> Today's one lovely thing
             </span>
-            <span className="mt-2 block font-serif text-[16px] leading-relaxed text-[#f7efe7]">
+            <span className="mt-2 block font-serif text-[16px] leading-relaxed text-[var(--site-text)]">
               {verse.loading ? 'Loading...' : verse.failed ? 'Open the Bible to read it today.' : verse.text}
             </span>
             <span className="mt-2 block text-xs font-semibold text-rose-200">{content.devotion.ref}</span>
@@ -646,24 +646,24 @@ function HomeSection({
           <div className="grid gap-3 sm:grid-cols-2">
             {next && (
               <Card onClick={() => onTab('days')} testId="beloved-next-milestone">
-                <span className="text-xs font-semibold uppercase tracking-wide text-amber-200/80">Next milestone</span>
-                <span className="mt-1 block font-semibold text-[#f7efe7]">{next.label}</span>
-                <span className="block text-sm text-[#d4bcac]">{countdownLabel(next.inDays)} | {dayLabel(next.date)}</span>
+                <span className="text-xs font-semibold uppercase tracking-wide text-[var(--site-accent-text)]">Next milestone</span>
+                <span className="mt-1 block font-semibold text-[var(--site-text)]">{next.label}</span>
+                <span className="block text-sm text-[var(--site-text-muted)]">{countdownLabel(next.inDays)} | {dayLabel(next.date)}</span>
               </Card>
             )}
             {nextDay && (
               <Card onClick={() => onTab('days')} testId="beloved-next-day">
-                <span className="text-xs font-semibold uppercase tracking-wide text-amber-200/80">Coming up</span>
-                <span className="mt-1 block break-words font-semibold text-[#f7efe7]">{nextDay.name}</span>
-                <span className="block text-sm text-[#d4bcac]">{countdownLabel(nextDay.inDays)} | {dayLabel(nextDay.date)}</span>
+                <span className="text-xs font-semibold uppercase tracking-wide text-[var(--site-accent-text)]">Coming up</span>
+                <span className="mt-1 block break-words font-semibold text-[var(--site-text)]">{nextDay.name}</span>
+                <span className="block text-sm text-[var(--site-text-muted)]">{countdownLabel(nextDay.inDays)} | {dayLabel(nextDay.date)}</span>
               </Card>
             )}
           </div>
 
           {latestNote && (
             <Card onClick={() => onTab('notes')} testId="beloved-latest-note">
-              <span className="text-xs font-semibold uppercase tracking-wide text-amber-200/80">A note from {latestNote.byName}</span>
-              <span className="mt-1 line-clamp-3 block whitespace-pre-wrap break-words text-sm text-[#ead9ca]">
+              <span className="text-xs font-semibold uppercase tracking-wide text-[var(--site-accent-text)]">A note from {latestNote.byName}</span>
+              <span data-preview className="mt-1 line-clamp-6 whitespace-pre-wrap break-words text-sm text-[var(--site-text)]">
                 {latestNote.record.b === 'note' ? latestNote.record.text : ''}
               </span>
             </Card>
@@ -673,7 +673,7 @@ function HomeSection({
             <div className="space-y-2" data-testid="beloved-tip-area">
               <TipCard tip={tip} onOpen={openTip} />
               <button type="button" onClick={dismissTip} data-testid="beloved-tip-dismiss"
-                className="min-h-11 rounded-xl px-2 text-xs font-medium text-[#cdb8a8] underline decoration-rose-300/30 underline-offset-2 hover:text-[#ead9ca]">
+                className="min-h-11 rounded-xl px-2 text-xs font-medium text-[var(--site-text-muted)] underline decoration-rose-300/30 underline-offset-2 hover:text-[var(--site-text)]">
                 Hide tips for good
               </button>
             </div>
@@ -690,8 +690,8 @@ function HomeSection({
             data-testid={`beloved-quick-${tab}`}
             className="min-h-16 rounded-2xl border border-rose-300/15 bg-rose-500/[0.07] px-3 py-2 text-left transition hover:border-rose-300/35 active:bg-rose-500/15"
           >
-            <span className="block text-sm font-semibold text-[#f2e7db]">{label}</span>
-            <span className="mt-0.5 block text-xs text-[#cdb8a8]" data-testid={`beloved-quick-${tab}-count`}>
+            <span className="block text-sm font-semibold text-[var(--site-text)]">{label}</span>
+            <span className="mt-0.5 block text-xs text-[var(--site-text-muted)]" data-testid={`beloved-quick-${tab}-count`}>
               {count ? `${count} ${unit}${count === 1 ? '' : 's'}` : none}
             </span>
           </button>
@@ -800,10 +800,10 @@ function ProfileSheet({
     <div className="fixed inset-0 z-[90] flex items-end justify-center bg-black/60 sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-label="Our details" data-testid="beloved-settings">
       <form
         onSubmit={(event) => void submit(event)}
-        className="flex max-h-[92dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl border border-rose-300/15 bg-slate-900 sm:rounded-3xl"
+        className="flex max-h-[92dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl border border-rose-300/15 bg-[var(--ht-surface)] sm:rounded-3xl"
       >
         <div className="flex shrink-0 items-center gap-2 border-b border-white/5 px-3 py-2">
-          <h3 className="min-w-0 flex-1 truncate font-serif text-base font-semibold text-rose-100">Our details</h3>
+          <h3 className="min-w-0 flex-1 font-serif text-base font-semibold text-[var(--site-text)]">Our details</h3>
           <button type="button" onClick={onClose} aria-label="Close" className="flex h-11 w-11 items-center justify-center rounded-xl text-slate-300 hover:bg-white/10">
             <X size={18} />
           </button>
@@ -869,7 +869,7 @@ function ProfileSheet({
                   </button>
                 </div>
                 {isIncomplete(row) && (
-                  <p className="text-xs text-amber-200" data-testid="beloved-child-incomplete">
+                  <p className="text-xs text-[var(--site-accent-text)]" data-testid="beloved-child-incomplete">
                     {row.name.trim() ? 'Add the birthday to keep this one.' : 'Add a name to keep this one.'}
                   </p>
                 )}
@@ -1027,7 +1027,7 @@ function ProfileSheet({
         </div>
         <div className="shrink-0 border-t border-white/5 p-3 pb-[max(0.75rem,var(--safe-bottom))]">
           <button type="submit" disabled={busy} data-testid="beloved-settings-save"
-            className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-rose-600 text-sm font-semibold text-white disabled:opacity-50">
+            className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-[var(--site-accent)] text-sm font-semibold text-[var(--site-on-accent)] disabled:opacity-50">
             {busy && <Loader2 size={15} className="animate-spin" />} Save
           </button>
         </div>

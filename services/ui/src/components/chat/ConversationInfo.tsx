@@ -153,7 +153,7 @@ export default function ConversationInfo({
                     {m.display_name}
                     {isMe(m) ? ' (you)' : ''}
                   </span>
-                  {m.is_moderator && <span className="block text-[11px] text-slate-500">Admin</span>}
+                  {m.is_moderator && <span className="block text-xs text-slate-500">Admin</span>}
                 </span>
                 {manage && !isMe(m) && m.actor_type === 'users' && (
                   <button
