@@ -299,6 +299,17 @@ body {
     box-shadow: 0 16px 48px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.04);
   }
 
+  /* Dialog panels: modal dialogs that must be fully opaque and sit above all content.
+     Uses a solid background from the theme so nothing behind can be read through it. */
+  .dialog-panel {
+    background: linear-gradient(135deg, var(--site-menu-a) 0%, var(--site-menu-b) 100%), var(--color-bg-base);
+    -webkit-backdrop-filter: blur(24px) saturate(180%);
+    backdrop-filter: blur(24px) saturate(180%);
+    border: 1px solid var(--color-border-mid);
+    border-radius: var(--radius-panel);
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.7), 0 0 0 1px rgba(255, 255, 255, 0.05);
+  }
+
   /* Cards: widget inner cards */
   .glass-card {
     background: var(--site-card-bg);
@@ -643,6 +654,10 @@ input[type="range"] {
 /* A near-opaque dark menu would be a black rectangle on a light page. */
 [data-theme-scheme="light"] .glass-menu {
   box-shadow: 0 12px 40px rgba(17, 24, 39, 0.18), 0 0 0 1px rgba(17, 24, 39, 0.06);
+}
+
+[data-theme-scheme="light"] .dialog-panel {
+  box-shadow: 0 16px 48px rgba(17, 24, 39, 0.22), 0 0 0 1px rgba(17, 24, 39, 0.08);
 }
 
 [data-theme-scheme="light"] .glass-card:hover {

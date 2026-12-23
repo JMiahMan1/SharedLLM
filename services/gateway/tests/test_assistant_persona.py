@@ -4,6 +4,9 @@ At the top of a ~20K-character system message the model followed the tool guide 
 ignored the character, so the persona is appended last. It must be the same text for
 every question (the model server keeps that prefix warm) and only the assistant path
 gets it.
+
+Reading level (vocabulary/sentence complexity) is appended alongside the persona when
+a parent has explicitly set it for a child/teen, or when a grown member sets their own.
 """
 from __future__ import annotations
 
@@ -17,9 +20,13 @@ PERSONA = "# Jarvis: Who You Are\nA cheerful dad-like character."
 CHILD_PERSONA = "# Noah's Ark: Who You Are\nA gentle animal-loving character."
 TEEN_PERSONA = "# David's Slingshot: Who You Are\nA brave young hero character."
 
+CHILD_READING = "Use simple words and short sentences. Keep explanations brief and concrete."
+TEEN_READING = "Use clear, accessible language. Favor shorter sentences and everyday vocabulary."
+ADULT_READING = "Use full adult vocabulary and sentence complexity."
 
-def _creds(role: str = "adult", is_minor: bool = False, persona: str | None = None):
-    return orchestrator.ResolvedCredentials(user="tester", family_role=role, is_minor=is_minor, persona=persona)
+
+def _creds(role: str = "adult", is_minor: bool = False, persona: str | None = None, reading_level: str | None = None):
+    return orchestrator.ResolvedCredentials(user="tester", family_role=role, is_minor=is_minor, persona=persona, reading_level=reading_level)
 
 
 @pytest.fixture
@@ -125,3 +132,64 @@ async def test_parent_set_explicit_persona_is_loaded(captured):
     prompts["persona_jonahs-whale"] = "# Jonah's Whale: Who You Are\nA big fish character."
     await _ask("Hello", persona=True, creds=_creds(role="child", is_minor=True, persona="jonahs-whale"))
     assert "Jonah's Whale" in systems[0]
+
+
+# --- Reading Level Tests ---
+
+
+async def test_reading_level_child_adds_instruction(captured):
+    """When reading_level='child', the child vocabulary instruction is appended."""
+    systems, _, _ = captured
+    await _ask("Hello", persona=True, creds=_creds(reading_level="child"))
+    assert systems[0].rstrip().endswith(CHILD_READING)
+
+
+async def test_reading_level_teen_adds_instruction(captured):
+    """When reading_level='teen', the teen vocabulary instruction is appended."""
+    systems, _, _ = captured
+    await _ask("Hello", persona=True, creds=_creds(reading_level="teen"))
+    assert systems[0].rstrip().endswith(TEEN_READING)
+
+
+async def test_reading_level_adult_adds_instruction(captured):
+    """When reading_level='adult', the adult vocabulary instruction is appended."""
+    systems, _, _ = captured
+    await _ask("Hello", persona=True, creds=_creds(reading_level="adult"))
+    assert systems[0].rstrip().endswith(ADULT_READING)
+
+
+async def test_reading_level_unset_adds_no_instruction(captured):
+    """When reading_level is None (unset), no instruction is added."""
+    systems, _, _ = captured
+    await _ask("Hello", persona=True, creds=_creds(reading_level=None))
+    # Should end with the household persona, not a reading level instruction
+    assert systems[0].rstrip().endswith(PERSONA)
+    assert CHILD_READING not in systems[0]
+    assert TEEN_READING not in systems[0]
+    assert ADULT_READING not in systems[0]
+
+
+async def test_reading_level_cleared_adds_no_instruction(captured):
+    """When reading_level is explicitly cleared (None), no instruction is added."""
+    systems, _, _ = captured
+    await _ask("Hello", persona=True, creds=_creds(reading_level=None))
+    assert systems[0].rstrip().endswith(PERSONA)
+
+
+async def test_reading_level_and_persona_both_present(captured):
+    """When both persona and reading_level are set, both are appended (persona first, then reading level)."""
+    systems, prompts, _ = captured
+    prompts["persona_noahs-ark"] = CHILD_PERSONA
+    await _ask("Hello", persona=True, creds=_creds(persona="noahs-ark", reading_level="child"))
+    # Persona comes first, then reading level
+    assert systems[0].index(CHILD_PERSONA) < systems[0].index(CHILD_READING)
+    assert systems[0].rstrip().endswith(CHILD_READING)
+
+
+async def test_reading_level_not_added_when_persona_false(captured):
+    """Reading level instruction is only added when persona=True (assistant path)."""
+    systems, _, _ = captured
+    await _ask("Fix this function", persona=False, creds=_creds(reading_level="child"))
+    assert CHILD_READING not in systems[0]
+    assert TEEN_READING not in systems[0]
+    assert ADULT_READING not in systems[0]

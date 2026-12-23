@@ -215,6 +215,9 @@ class Peer:
     websocket: WebSocket
     muted: bool = False
     camera: bool = False
+    # Set only when the app itself says it is hanging up ("leave"); a dropped
+    # connection leaves it False and is reported as "lost".
+    leaving: bool = False
     joined_at: float = field(default_factory=time.time)
     send_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
@@ -1044,6 +1047,13 @@ async def calls_websocket(
                 continue
 
             kind = message.get("type")
+            if kind == "leave":
+                # An explicit hang-up: the app says so before it closes, so a brief
+                # connection drop (Wi-Fi to mobile) is told apart from a real hang-up.
+                peer.leaving = True
+                await _send(peer, {"type": "leaving"})
+                await websocket.close(code=1000)
+                break
             if kind in ("offer", "answer", "ice", "auth"):
                 await hub.relay(peer, message)
             elif kind == "state":
@@ -1056,5 +1066,10 @@ async def calls_websocket(
         log.warning(f"[calls] {peer.name} signalling failed: {type(e).__name__}: {e}")
     finally:
         remaining = await hub.leave(peer)
-        await hub.broadcast(remaining, {"type": "peer-left", "from": peer.id, "id": peer.id})
-        log.info(f"[calls] {peer.name} left {room} ({len(remaining)} remaining)")
+        # "reason" lets the app hang up at once after a real hang-up but wait through a
+        # short reconnect when the connection was lost. Nothing said means lost.
+        reason = "hangup" if peer.leaving else "lost"
+        await hub.broadcast(
+            remaining, {"type": "peer-left", "from": peer.id, "id": peer.id, "reason": reason},
+        )
+        log.info(f"[calls] {peer.name} left {room} ({len(remaining)} remaining, reason={reason})")

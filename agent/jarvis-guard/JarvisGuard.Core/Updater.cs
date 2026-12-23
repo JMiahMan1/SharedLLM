@@ -21,6 +21,11 @@ public sealed class Updater : IDisposable
     private readonly string _hubUrl;
     private readonly bool _requireCodeSignature;
 
+    /// <summary>
+    /// Test hook to override the file move operation for simulating failures.
+    /// </summary>
+    internal static Action<string, string>? MoveFileOverride = null;
+
     public Updater(
         string hubUrl,
         string currentExePath,
@@ -151,18 +156,38 @@ public sealed class Updater : IDisposable
 
             Log("update: verification passed, replacing exe atomically");
 
-            // Atomic replace: move current to .old, move .new to current.
-            // On Windows, we cannot overwrite a running executable, so we rename
-            // the running exe to .old, move .new into place, and schedule .old
-            // for deletion on next reboot.
+            // Atomic replace: move current to .old, move .new to current. If the
+            // second move fails, restore the original name so the install is not left
+            // without a jarvis-guard.exe.
             var oldPath = _currentExePath + ".old";
             SafeDelete(oldPath);
 
+            // On Windows, a running executable can be renamed but not overwritten.
             if (File.Exists(_currentExePath))
             {
                 File.Move(_currentExePath, oldPath);
             }
-            File.Move(tempPath, _currentExePath);
+            try
+            {
+                if (MoveFileOverride is not null)
+                    MoveFileOverride(tempPath, _currentExePath);
+                else
+                    File.Move(tempPath, _currentExePath);
+            }
+            catch
+            {
+                try
+                {
+                    if (!File.Exists(_currentExePath) && File.Exists(oldPath))
+                        File.Move(oldPath, _currentExePath);
+                }
+                catch (Exception restoreEx)
+                {
+                    Log($"update: failed to restore original exe after swap error: {restoreEx.Message}");
+                }
+                SafeDelete(tempPath);
+                throw;
+            }
 
             if (OperatingSystem.IsWindows() && File.Exists(oldPath))
             {

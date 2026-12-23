@@ -199,6 +199,15 @@ the mother).
   member's own protection card (`PhoneProtectionCard`); this page (a parent
   looking at a child) does not show it.
 
+### Persona & Reading Level (shipped 2026-12-22)
+
+Two new quick actions in the profile header let a parent choose the child's assistant persona and reading level:
+
+- **Persona:** picks a Biblical character that shapes how Jarvis talks to the child (e.g., "Balaam's Talking Donkey", "Noah's Ark"). The list matches the avatar presets. A parent opens the picker from the header; the child's current persona (or "Use household default") is shown as selected. Saving invalidates the family roster cache so the member strip and header update immediately.
+- **Reading Level:** picks a vocabulary/sentence-complexity preset ("Child", "Teen", "Adult") that Jarvis uses when replying to the child. "No instruction (use default)" clears it. The parent-facing text says "Choose <child>'s reading level." Saving invalidates the same caches.
+
+Both pickers use the shared `Modal` component (bottom sheet on phones, centred dialog from `sm` up) with focus trapping, Escape-to-close, and body scroll lock. They are visible exactly to the people the server allows (gated on `status?.can_manage` from screen time, which mirrors the parent-of-minor rule). The buttons are `member-persona` and `member-reading-level` in the profile header; the pickers are opened with `isParentView` and `targetUser={child}`, so the child's own values are used and the save call always targets the child's username. The server endpoints are `PUT /api/users/{username}/persona` and `PUT /api/users/{username}/reading-level` (the same endpoints the Identity page uses for self).
+
 ### Not built (no source yet)
 
 - **Age**: birth year is in the child's private health profile only.

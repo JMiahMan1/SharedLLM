@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { Lock, MapPin, MessageCircle, Pause, Play, PlusCircle, Smartphone } from 'lucide-react';
+import { Lock, MapPin, MessageCircle, Pause, Play, PlusCircle, Smartphone, BookOpen, User } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { isAxiosError } from 'axios';
 import { api } from '../../services/api';
@@ -15,6 +15,10 @@ import { lockedLine } from '../../lib/screenTimeText';
 import { localDay } from '../../lib/healthHub';
 import type { FamilyRecord } from '../../types/api';
 import { useMemberDeviceNoun } from '../../hooks/useDeviceNoun';
+import PersonaPicker from '../PersonaPicker';
+import ReadingLevelPicker from '../ReadingLevelPicker';
+import { AVATAR_PRESETS } from '../../lib/avatarPresets';
+import { READING_LEVEL_OPTIONS } from '../ReadingLevelConstants';
 
 const ROLE_WORDS: Record<string, string> = { child: 'Child', teen: 'Teen' };
 const LOCK_FOR = [30, 60, 120];
@@ -27,6 +31,7 @@ const STATE_DOT: Record<string, string> = {
 /**
  * The top of a child's page (Aura's profile): who, what they are doing and
  * where, and the urgent actions one tap away (pause, bonus time, lock, talk).
+ * Also shows reading level and persona pickers when the viewer can manage them.
  */
 export default function ProfileHeader({ child }: { child: FamilyRecord }) {
   const device = useMemberDeviceNoun(child.username);
@@ -38,6 +43,8 @@ export default function ProfileHeader({ child }: { child: FamilyRecord }) {
   const { data: where } = useQuery({ ...userLocationsQuery, select: (all) => all[username] ?? null });
   const { data: zones } = useQuery({ queryKey: geoZonesQueryKey(), queryFn: () => api.getGeoZones(), retry: false, staleTime: 5 * 60_000 });
   const [open, setOpen] = useState<'lock' | 'bonus' | null>(null);
+  const [pickingPersona, setPickingPersona] = useState(false);
+  const [pickingReadingLevel, setPickingReadingLevel] = useState(false);
 
   const refresh = () => {
     setOpen(null);
@@ -68,7 +75,9 @@ export default function ProfileHeader({ child }: { child: FamilyRecord }) {
   const lastApp = [...(today?.apps ?? [])].filter((a) => a.last_use).sort((a, b) => (b.last_use || 0) - (a.last_use || 0))[0];
   const place = where ? placeAt(where.latitude, where.longitude, zonePlaces(zones)) : null;
   const seen = where ? fixTimeSeconds(where) : 0;
-  const busy = pause.isPending || bonus.isPending;
+  // Busy covers the quick-action mutations AND any open picker (so a second tap
+  // cannot open another dialog or submit while one is in flight).
+  const busy = pause.isPending || bonus.isPending || pickingPersona || pickingReadingLevel;
 
   // On a short phone (a 360x740 Android) the icon sits beside the word, so the
   // tabs still start in the top half of the screen; every button stays 44 px.
@@ -160,6 +169,35 @@ export default function ProfileHeader({ child }: { child: FamilyRecord }) {
               <MessageCircle size={16} /> Talk
             </Link>
           </div>
+          <div className="grid grid-cols-2 gap-1.5 sm:flex sm:flex-wrap sm:gap-2" role="group" aria-label={`Profile settings for ${name}`}>
+            {/* Settings are quieter than the urgent quick actions above: no
+                glass-button fill, a plain edge, and the present value shown so
+                the button says what it changes. */}
+            <button
+              type="button"
+              className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-transparent px-3 text-xs font-semibold text-slate-300 hover:bg-white/5 hover:text-white disabled:opacity-50"
+              disabled={busy}
+              onClick={() => setPickingPersona(true)}
+              data-testid="member-persona"
+            >
+              <User size={14} className="shrink-0 text-slate-400" aria-hidden />
+              <span className="truncate">
+                Persona: {AVATAR_PRESETS.find((p) => p.id === child.persona)?.name ?? 'Household default'}
+              </span>
+            </button>
+            <button
+              type="button"
+              className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-transparent px-3 text-xs font-semibold text-slate-300 hover:bg-white/5 hover:text-white disabled:opacity-50"
+              disabled={busy}
+              onClick={() => setPickingReadingLevel(true)}
+              data-testid="member-reading-level"
+            >
+              <BookOpen size={14} className="shrink-0 text-slate-400" aria-hidden />
+              <span className="truncate">
+                Reading level: {READING_LEVEL_OPTIONS.find((l) => l.id === child.reading_level)?.label ?? 'Household default'}
+              </span>
+            </button>
+          </div>
           {open && (
             <div
               id="member-quick-options"
@@ -200,6 +238,23 @@ export default function ProfileHeader({ child }: { child: FamilyRecord }) {
           )}
           {failure && <p className="text-xs text-amber-300" role="alert">{failure}</p>}
         </div>
+      )}
+
+      {pickingPersona && (
+        <PersonaPicker
+          user={child}
+          onClose={() => setPickingPersona(false)}
+          isParentView={true}
+          targetUser={child}
+        />
+      )}
+      {pickingReadingLevel && (
+        <ReadingLevelPicker
+          user={child}
+          onClose={() => setPickingReadingLevel(false)}
+          isParentView={true}
+          targetUser={child}
+        />
       )}
     </header>
   );
