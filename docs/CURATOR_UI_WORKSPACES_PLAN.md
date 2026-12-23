@@ -125,8 +125,48 @@ Rules:
   `(job_id, event_sequence)`. Job submissions accept `workspace_id` and an
   artifact path; artifacts are versioned and can be archived with the run.
 - Workspaces shows a Curator panel with linked jobs, live status, TODO/progress
-  files, attached chat composer, and review actions using the same backend
+  files, an attached chat composer, and review actions using the same backend
   session/auth contract.
+
+#### Human code review (gateway + Workspaces UI)
+
+The gateway exposes a workspace-scoped review surface that proxies the Curator
+review contract (the gateway is the only component that holds Curator
+credentials; browsers never see them). All review routes live under the
+workspace namespace and are scoped to a workspace that is linked to the job.
+
+- Reading (review list, diff, file diff, context lines, comments, file
+  content) requires an authenticated user with access to the linked workspace.
+- Writing (comment create/update/delete, verdict, file edits) requires an
+  admin; the author is taken from the signed-in user on the server.
+- Upstream failures return a generic error; Curator addresses and tokens never
+  reach a browser. A stale-head conflict is passed through so the client can
+  show both versions. When a Curator deployment does not expose the review
+  endpoints, the gateway answers that the feature is not available rather than
+  crashing.
+
+The reviewer is offered four explicit choices: **Approve**, **Change code
+myself**, **Send back to AI**, and **Disapprove**. Publishing draft comments
+without choosing a verdict remains available as a separate non-verdict action.
+
+- **Approve** records an accepted review decision for the current head; it does
+  not merge, push, or deploy.
+- **Send back to AI** records a review and queues a fix-up run that carries the
+  original brief together with the reviewer's message and unresolved comments
+  (including any suggested replacement text for commented lines). It requires a
+  message, a comment, or a suggestion.
+- **Disapprove** records a rejected decision with a reason and closes the run;
+  the branch and commits are kept.
+- **Change code myself** opens a tracked file in an in-place editor, lets the
+  reviewer stage edits across several files, shows a local diff before saving,
+  and saves them as a single commit on the job branch. Conflicts (moved head,
+  moved file, running job, or uncommitted work in the same file) are reported
+  back so nothing is overwritten.
+
+The Workspaces UI surfaces this as a review view inside the Curator panel and
+as a full-screen review route, with a file list, unified and side-by-side diff,
+line comments, AI findings shown in place, and responsive layouts for phone,
+tablet, and desktop.
 
 #### Slice 3 backend - implementation
 
