@@ -763,7 +763,7 @@ function BibleReaderPane({
                 className="flex min-h-11 items-center gap-1.5 rounded-full border border-[var(--page-rule)] px-4 text-sm text-[var(--page-ink)] hover:bg-[var(--page-hover)] md:h-12 md:w-12 md:justify-center md:px-0 bg-[var(--page-paper)]"
               >
                 <ChevronLeft size={20} aria-hidden />
-                <span className="md:sr-only">Previous</span>
+                <span className="md:hidden">Previous</span>
               </button>
               <button
                 type="button"
@@ -772,7 +772,7 @@ function BibleReaderPane({
                 data-testid="bible-next-chapter"
                 className="flex min-h-11 items-center gap-1.5 rounded-full border border-[var(--page-rule)] px-4 text-sm text-[var(--page-ink)] hover:bg-[var(--page-hover)] md:h-12 md:w-12 md:justify-center md:px-0 bg-[var(--page-paper)]"
               >
-                <span className="md:sr-only">Next</span>
+                <span className="md:hidden">Next</span>
                 <ChevronRight size={20} aria-hidden />
               </button>
             </nav>

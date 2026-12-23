@@ -142,6 +142,14 @@ when a real decision is needed, and gets better from what it missed.
   briefs. Next: look back over merged work when idle and repair what was missed,
   each repair proven by a test that failed before; share the lessons with Raven.
 
+### Garden: preserving that fits what the household has (garden + ui)
+
+Being built, requested 2026-12-23. A household ticks the equipment it already
+owns (vacuum sealer, canners, jars, tools, dehydrator and so on). The shopping
+list leaves those out and adds the parts that go with them, and the advice puts
+ways first that work with what is there. Every way stays available, and a vacuum
+sealer is never required.
+
 ### Sound-event recognition → announcements (homehub + execution)
 
 `sound_guard.py` corroborates sounds (15 s window) but the catalogue is not
