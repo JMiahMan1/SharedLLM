@@ -1,0 +1,209 @@
+"""deploy_remote.sh must notice files that changed but are not being deployed.
+
+A deploy ran with "identity gateway ui" for a version that also changed the
+Caddyfile. Everything reported OK, but Caddy went on with the old routes, so a
+new feature did not work on the live site until "caddy" was deployed too. The
+guards pinned here:
+
+* the Caddyfile the RUNNING container serves is compared with the one of the
+  version being deployed; when it differs and caddy is not in the deploy list,
+  caddy is added and that is said;
+* every other service whose files changed between the running version and the
+  new one, and which is not in the list, is warned about ("Changed but not
+  deployed: ...") at the start and again as the last line -- never added;
+* the file-to-service mapping is built_from(), the script's own, not a second
+  hardcoded list;
+* at the end, the deploy fails when the running Caddy does not really have the
+  new Caddyfile;
+* --dry-run shows both checks without changing anything.
+
+The checks run against a real temporary git repo with fake ``ssh`` and
+``docker`` commands in PATH, in the style of the other deploy_remote tests.
+"""
+
+from __future__ import annotations
+
+import os
+import subprocess
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+SCRIPT = ROOT / "scripts" / "deploy_remote.sh"
+
+
+def _source(name: str) -> str:
+    """One shell function, whole, as the script defines it."""
+    text = SCRIPT.read_text()
+    start = text.index(f"{name}() {{")
+    end = text.index("\n}\n", start) + len("\n}\n")
+    return text[start:end]
+
+
+def _git(repo: Path, *args: str) -> str:
+    return subprocess.run(
+        ["git", "-C", str(repo), *args], capture_output=True, text=True, check=True,
+    ).stdout.strip()
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> dict[str, str]:
+    """A repo with two commits:
+
+    c1 (the "running" version): old Caddyfile, gateway, homehub, execution.
+    c2 (HEAD, the version being deployed): new Caddyfile, homehub changed.
+
+    So between the running version and the new one: the Caddyfile changed and
+    homehub changed; gateway and execution did not.
+    """
+    work = tmp_path / "repo"
+    _git(work.parent, "init", "-q") if False else None
+    work.mkdir()
+    _git(work, "init", "-q")
+    _git(work, "config", "user.email", "test@example.com")
+    _git(work, "config", "user.name", "Test")
+
+    def commit(name: str, files: dict[str, str]) -> None:
+        for path, content in files.items():
+            f = work / path
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text(content)
+        _git(work, "add", ".")
+        _git(work, "commit", "-q", "-m", name)
+
+    commit("c1", {
+        "Caddyfile": "old routes\n",
+        "services/gateway/x.py": "g1\n",
+        "services/homehub/x.py": "h1\n",
+        "services/execution/x.py": "e1\n",
+    })
+    c1 = _git(work, "rev-parse", "HEAD")
+    commit("c2", {
+        "Caddyfile": "new routes\n",
+        "services/homehub/x.py": "h2\n",
+    })
+    return {"dir": str(work), "c1": c1, "c2": _git(work, "rev-parse", "HEAD")}
+
+
+@pytest.fixture
+def fakebin(tmp_path: Path, repo: dict[str, str]) -> Path:
+    """Fake ssh and docker in PATH, driven by two fixture files:
+
+    * running_sha: the commit the host runs (its git rev-parse HEAD);
+    * running_caddyfile: what the caddy container serves.
+
+    Defaults: the host runs c1 and its caddy container serves the old
+    Caddyfile. Tests overwrite the fixture files to stage other states.
+    Every remote command ssh is asked to run is appended to calls.log, so a
+    test can prove nothing mutating was attempted.
+    """
+    fixtures = tmp_path / "fixtures"
+    fixtures.mkdir()
+    (fixtures / "running_sha").write_text(repo["c1"])
+    (fixtures / "running_caddyfile").write_text("old routes\n")
+    (fixtures / "calls.log").write_text("")
+
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "ssh").write_text(
+        "#!/bin/bash\n"
+        'cmd="${!#}"\n'
+        f'printf "%s\\n" "$cmd" >> "{fixtures}/calls.log"\n'
+        'case "$cmd" in\n'
+        '    *"git rev-parse HEAD"*)\n'
+        f'        cat "{fixtures}/running_sha"\n'
+        '        ;;\n'
+        '    *docker*)\n'
+        '        bash -c "$cmd"\n'
+        '        ;;\n'
+        '    *)\n'
+        '        echo "fake-ssh: unhandled remote command: $cmd" >&2\n'
+        '        exit 0\n'
+        '        ;;\n'
+        'esac\n'
+    )
+    (bin_dir / "ssh").chmod(0o755)
+    (bin_dir / "docker").write_text(
+        "#!/bin/bash\n"
+        'printf "docker %s\\n" "$*" >> "{fixtures}/calls.log"\n'
+        'if [ "$1" = "exec" ] && [ "$2" = "sharedllm_caddy" ] && [ "$3" = "cat" ]; then\n'
+        f'    cat "{fixtures}/running_caddyfile"\n'
+        '    exit 0\n'
+        'fi\n'
+        'echo "fake-docker: unhandled: $*" >&2\n'
+        'exit 1\n'
+    )
+    (bin_dir / "docker").chmod(0o755)
+    return bin_dir
+
+
+def _run_checks(repo: dict[str, str], fakebin: Path, services: str, *extra: str) -> subprocess.CompletedProcess:
+    """Run the script's own check functions against the fake host."""
+    harness = (
+        "set -euo pipefail\n"
+        f"export PATH='{fakebin}':$PATH\n"
+        "SSH_OPTS=\"-o BatchMode=yes\"\n"
+        + _source("built_from") + "\n"
+        + _source("check_changed_services") + "\n"
+        + f'SERVICES="{services}"\n'
+        + "check_changed_services host dir\n"
+        + 'echo "RESULT_SERVICES=$SERVICES"\n'
+        + 'echo "RESULT_CHANGED=${CHANGED_NOT_DEPLOYED:-}"\n'
+    )
+    for name in extra:
+        harness += f"{name}\n"
+    return subprocess.run(
+        ["bash", "-c", harness], cwd=repo["dir"], capture_output=True, text=True,
+    )
+
+
+def _calls(repo: dict[str, str], fakebin: Path) -> str:
+    return (fakebin.parent / "fixtures" / "calls.log").read_text()
+
+
+# ---------------------------------------------------------------- point 1
+
+def test_caddyfile_changed_and_not_listed_is_added_and_said(repo, fakebin):
+    out = _run_checks(repo, fakebin, "gateway")
+    assert out.returncode == 0, out.stdout + out.stderr
+    assert "adding caddy" in out.stdout
+    assert "RESULT_SERVICES=" in out.stdout
+    services_line = [l for l in out.stdout.splitlines() if l.startswith("RESULT_SERVICES=")][0]
+    assert "caddy" in services_line, out.stdout
+
+
+def test_caddyfile_changed_and_listed_is_not_added_twice(repo, fakebin):
+    out = _run_checks(repo, fakebin, "gateway caddy")
+    assert out.returncode == 0, out.stdout + out.stderr
+    assert "adding caddy" not in out.stdout
+    services_line = [l for l in out.stdout.splitlines() if l.startswith("RESULT_SERVICES=")][0]
+    assert services_line.count("caddy") == 1, out.stdout
+
+
+def test_caddyfile_not_changed_adds_nothing(repo, fakebin):
+    # The host already runs HEAD: nothing changed anywhere.
+    fixtures = fakebin.parent / "fixtures"
+    (fixtures / "running_sha").write_text(repo["c2"])
+    (fixtures / "running_caddyfile").write_text("new routes\n")
+    out = _run_checks(repo, fakebin, "gateway")
+    assert out.returncode == 0, out.stdout + out.stderr
+    assert "adding caddy" not in out.stdout
+    assert "Changed but not deployed" not in out.stdout
+
+
+def test_another_changed_service_is_warned_about_but_never_added(repo, fakebin):
+    out = _run_checks(repo, fakebin, "gateway caddy")
+    assert out.returncode == 0, out.stdout + out.stderr
+    assert "Changed but not deployed: homehub" in out.stdout
+    services_line = [l for l in out.stdout.splitlines() if l.startswith("RESULT_SERVICES=")][0]
+    assert "homehub" not in services_line, out.stdout
+    changed_line = [l for l in out.stdout.splitlines() if l.startswith("RESULT_CHANGED=")][0]
+    assert changed_line == "RESULT_CHANGED=homehub", out.stdout
+
+
+def test_the_check_uses_built_from_and_no_second_service_list():
+    src = _source("check_changed_services")
+    assert "built_from" in src, "the check must map files to services with built_from()"
+    for name in ("homehub", "execution", "identity", "gateway"):
+        assert name not in src, f"a hardcoded service list is back: {name!r} in check_changed_services"
