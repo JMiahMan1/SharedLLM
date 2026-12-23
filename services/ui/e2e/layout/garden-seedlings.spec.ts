@@ -231,7 +231,7 @@ test('seedlings: flows, dialogs fit, no sideways scroll @layout', async ({ page 
   await homeSavedCard.getByRole('button', { name: 'Promote' }).click();
   await assertDialogFits(page, 'Promote to Plant');
   await page.locator('#promote-species-search').fill('tom');
-  await page.getByText('Tomato', { exact: false }).first().click();
+  await page.getByRole('dialog', { name: 'Promote to Plant' }).getByText('Tomato').first().click();
   await page.getByRole('button', { name: 'Promote' }).last().click();
   await settle(page);
   expect(promoteBodies.length).toBeGreaterThan(1);
