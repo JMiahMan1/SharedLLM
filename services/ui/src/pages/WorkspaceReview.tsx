@@ -126,6 +126,7 @@ export default function WorkspaceReview() {
         <WorkspaceCuratorPanel
           workspace={workspace}
           isAdmin={isAdmin}
+          initialTab="review"
         />
       </div>
     </div>
