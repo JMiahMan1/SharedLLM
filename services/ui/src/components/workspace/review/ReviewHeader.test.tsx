@@ -28,8 +28,10 @@ describe('ReviewHeader', () => {
     );
 
     expect(screen.getByRole('heading', { name: 'Fix the login button' })).toBeInTheDocument();
-    expect(screen.getByText('A person needs to confirm the fix is safe.')).toBeInTheDocument();
-    expect(screen.getByText('Should this go in?')).toBeInTheDocument();
+    // Both mobile (sm:hidden) and desktop (hidden sm:grid) render the same content;
+    // getByText would fail with multiple matches, so use getAllByText and verify at least one.
+    expect(screen.getAllByText('A person needs to confirm the fix is safe.').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Should this go in?').length).toBeGreaterThan(0);
     expect(screen.getByText('3')).toBeInTheDocument();
     expect(screen.getByText('+20')).toBeInTheDocument();
     expect(screen.getByText('-5')).toBeInTheDocument();

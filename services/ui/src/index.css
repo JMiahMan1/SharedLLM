@@ -197,6 +197,16 @@ body {
   --site-glow: rgba(139, 92, 246, 0.20);
   --site-motif: none;
   --site-pattern: none;
+
+  /* Diff colors - not remapped by theme, always green/red for added/removed */
+  --diff-add-bg: rgba(16, 185, 129, 0.15);
+  --diff-add-fg: #34d399;
+  --diff-add-border: rgba(16, 185, 129, 0.30);
+  --diff-del-bg: rgba(244, 63, 94, 0.15);
+  --diff-del-fg: #f87171;
+  --diff-del-border: rgba(244, 63, 94, 0.30);
+  --diff-context-bg: rgba(255, 255, 255, 0.03);
+  --diff-context-fg: #e2e8f0;
 }
 
 /* Base */
