@@ -8,7 +8,7 @@ import type {
   InternetOutage, NetworkDevice, NetworkDeviceFields, NetworkStatus, NetworkUsage, OpenWrtPreviewResult, RouterLogLine,
 } from '../lib/network';
 import type { CameraInfo, CameraRecordings } from '../lib/cameras';
-import type { WindowsInstallerInfo, AppAction, AppPolicy, AppRating, AdminGuardianMetric, GuardianApps, GuardianInsights, GuardianLocks, HubDevice, HubVoiceSettings, NotifyLevel, TtsVoices, VoiceAdminOverview, VoiceCalibration, WhisperModeSettings } from '../types/api';
+import type { WindowsInstallerInfo, AppAction, AppPolicy, AppRating, AdminGuardianMetric, GuardianApps, GuardianInsights, GuardianLocks, HubDevice, HubVoiceSettings, NotifyLevel, TtsVoices, VoiceAdminOverview, VoiceCalibration, WhisperModeSettings, WeekSuggestion, WeekSuggestionsResult } from '../types/api';
 import type {
   SimConsolidateResponse,
   SimHarness,
@@ -562,6 +562,9 @@ declare module 'axios' {
 
 function getBaseUrl(): string {
   if (Capacitor.isNativePlatform()) {
+    return 'http://localhost';
+  }
+  if (typeof window === 'undefined') {
     return 'http://localhost';
   }
   return window.location.origin;
@@ -5007,6 +5010,24 @@ export const api = {
     const resp = await apiClient.post('/api/recipes/cookbook/personal', {}, { timeout: 60_000 });
     const titles = (resp.data?.detail?.titles ?? []) as unknown[];
     return titles.filter((title): title is string => typeof title === 'string');
+  },
+
+  /**
+   * Weekly meal suggestions from the cookbook with optional per-serving nutrition
+   * targets. `as_user` is the page's "Send as" choice: it decides whether the
+   * caller's own week plan or the household account's plan is read.
+   */
+  async cookbookWeekSuggestions(payload: {
+    as_user?: 'admin';
+    calorie_target?: number;
+    protein_target?: number;
+  } = {}): Promise<WeekSuggestionsResult> {
+    const resp = await apiClient.post('/api/recipes/cookbook/week-suggestions', payload, { timeout: 60_000 });
+    const rows = (resp.data?.detail?.suggestions ?? []) as unknown[];
+    const suggestions = rows.filter(
+      (row): row is WeekSuggestion => Boolean(row) && typeof (row as WeekSuggestion).title === 'string',
+    );
+    return { suggestions, all_planned: resp.data?.detail?.all_planned === true };
   },
 
   async cookbookAdopt(): Promise<ExecutionResponse> {
