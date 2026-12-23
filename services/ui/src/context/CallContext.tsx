@@ -2064,15 +2064,16 @@ function CallOverlay({
             style={{ paddingBottom: controlsVisible ? controlsHeight + 12 : 16 }}
             data-testid="call-main-stage-overlay"
           >
-            <div className="pointer-events-auto flex items-center justify-between gap-2 bg-gradient-to-t from-slate-950/90 to-transparent px-3 py-2">
+            <div className="pointer-events-none flex items-center justify-between gap-2 bg-gradient-to-t from-slate-950/90 to-transparent px-3 py-2">
               <PinToggleButton
                 peerId={mainStagePeer.id}
                 pinned={pinnedPeerId === mainStagePeer.id}
                 onPin={(e) => handlePinPeer(e, mainStagePeer.id)}
+                extraClass="pointer-events-auto"
               />
-              <span className="block min-w-0 truncate text-xs font-semibold text-white">{mainStageName}</span>
+              <span className="pointer-events-none block min-w-0 truncate text-xs font-semibold text-white">{mainStageName}</span>
               {mainStagePeer.muted && (
-                <span className="shrink-0 rounded-full bg-slate-950/80 p-1 text-rose-200" title={`${mainStageName} is muted`}>
+                <span className="pointer-events-none shrink-0 rounded-full bg-slate-950/80 p-1 text-rose-200" title={`${mainStageName} is muted`}>
                   <MicOff size={12} />
                 </span>
               )}
@@ -2122,7 +2123,7 @@ function CallOverlay({
         {(anyReconnecting || call.status === 'connecting') && !finished && (
           <div
             className="pointer-events-none absolute left-0 right-0 z-15 flex items-center justify-center px-4"
-            style={{ top: 'max(3.5rem, var(--safe-top) + 2.5rem)' }}
+            style={{ top: 'max(5.5rem, calc(var(--safe-top) + 4.5rem))' }}
             data-testid="call-reconnecting-banner"
             role="status"
             aria-live="polite"
