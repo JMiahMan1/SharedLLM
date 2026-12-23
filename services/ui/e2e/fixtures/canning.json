@@ -1,0 +1,218 @@
+{
+  "tomato_crushed": {
+    "method": "water_bath_canning",
+    "food": "tomato_crushed",
+    "jar_size": "pint",
+    "altitude_ft": 2000,
+    "altitude_band": "1001-3000",
+    "processing_min": 40,
+    "steps": [
+      {
+        "step_number": 1,
+        "instruction": "Wash the jars and lids in hot soapy water and keep the jars hot.",
+        "timer_minutes": null,
+        "reminder_24h": false,
+        "timer_title": "",
+        "timer_button": ""
+      },
+      {
+        "step_number": 2,
+        "instruction": "Put the rack in the canner and heat enough water to cover the filled jars by 1 to 2 inches.",
+        "timer_minutes": null,
+        "reminder_24h": false,
+        "timer_title": "",
+        "timer_button": ""
+      },
+      {
+        "step_number": 3,
+        "instruction": "Prepare the food as your tested recipe says.",
+        "timer_minutes": null,
+        "reminder_24h": false,
+        "timer_title": "",
+        "timer_button": ""
+      },
+      {
+        "step_number": 4,
+        "instruction": "Put the acid in each empty pint jar first: 1 tbsp lemon juice or 1/4 tsp citric acid or 2 tbsp 5% vinegar.",
+        "timer_minutes": null,
+        "reminder_24h": false,
+        "timer_title": "",
+        "timer_button": ""
+      },
+      {
+        "step_number": 5,
+        "instruction": "Fill the jars, leaving 1/2 inch headspace. Remove air bubbles and fill up again if needed.",
+        "timer_minutes": null,
+        "reminder_24h": false,
+        "timer_title": "",
+        "timer_button": ""
+      },
+      {
+        "step_number": 6,
+        "instruction": "Wipe the rims, put on the lids and turn the bands finger-tight.",
+        "timer_minutes": null,
+        "reminder_24h": false,
+        "timer_title": "",
+        "timer_button": ""
+      },
+      {
+        "step_number": 7,
+        "instruction": "Lower the jars into the canner. The water must stand at least 2 inches above the jars.",
+        "timer_minutes": null,
+        "reminder_24h": false,
+        "timer_title": "",
+        "timer_button": ""
+      },
+      {
+        "step_number": 8,
+        "instruction": "Cover, and when the water boils hard, process for 40 minutes. If it stops boiling, bring it back to a boil and start the full time again.",
+        "timer_minutes": 40,
+        "reminder_24h": false,
+        "timer_title": "Process the jars",
+        "timer_button": "The water is boiling hard"
+      },
+      {
+        "step_number": 9,
+        "instruction": "Turn off the heat, take off the lid and wait 5 minutes.",
+        "timer_minutes": 5,
+        "reminder_24h": false,
+        "timer_title": "Take out the jars",
+        "timer_button": "The heat is off"
+      },
+      {
+        "step_number": 10,
+        "instruction": "Lift the jars straight up and let them cool for 12 to 24 hours without touching the bands.",
+        "timer_minutes": null,
+        "reminder_24h": true,
+        "timer_title": "",
+        "timer_button": ""
+      },
+      {
+        "step_number": 11,
+        "instruction": "Press the middle of each lid: it must not spring back. Put a jar that did not seal in the fridge and eat it soon, freeze it, or process it again within 24 hours with a new lid.",
+        "timer_minutes": null,
+        "reminder_24h": false,
+        "timer_title": "",
+        "timer_button": ""
+      }
+    ],
+    "headspace_inches": 0.5,
+    "pressure_psi": null,
+    "gauge_type": null,
+    "note": "Uses USDA/NCHFP tabulated values (USDA Complete Guide to Home Canning (2015) / NCHFP (https://nchfp.uga.edu/how/can)).",
+    "acid_amount": "1 tbsp lemon juice or 1/4 tsp citric acid or 2 tbsp 5% vinegar",
+    "source": "USDA Complete Guide to Home Canning (2015) / NCHFP (https://nchfp.uga.edu/how/can)"
+  },
+  "green_beans": {
+    "method": "pressure_canning",
+    "food": "green_beans",
+    "jar_size": "pint",
+    "altitude_ft": 2000,
+    "altitude_band": "pressure_canning",
+    "processing_min": 20,
+    "steps": [
+      {
+        "step_number": 1,
+        "instruction": "Wash the jars and lids in hot soapy water and keep the jars hot.",
+        "timer_minutes": null,
+        "reminder_24h": false,
+        "timer_title": "",
+        "timer_button": ""
+      },
+      {
+        "step_number": 2,
+        "instruction": "Check that the vent pipe is clear. Put the rack and 2 to 3 inches of hot water in the canner.",
+        "timer_minutes": null,
+        "reminder_24h": false,
+        "timer_title": "",
+        "timer_button": ""
+      },
+      {
+        "step_number": 3,
+        "instruction": "Prepare the food as your tested recipe says.",
+        "timer_minutes": null,
+        "reminder_24h": false,
+        "timer_title": "",
+        "timer_button": ""
+      },
+      {
+        "step_number": 4,
+        "instruction": "Fill the jars, leaving 1 inch headspace. Remove air bubbles and fill up again if needed.",
+        "timer_minutes": null,
+        "reminder_24h": false,
+        "timer_title": "",
+        "timer_button": ""
+      },
+      {
+        "step_number": 5,
+        "instruction": "Wipe the rims, put on the lids and turn the bands finger-tight.",
+        "timer_minutes": null,
+        "reminder_24h": false,
+        "timer_title": "",
+        "timer_button": ""
+      },
+      {
+        "step_number": 6,
+        "instruction": "Set the jars on the rack and lock the lid. Leave the weight off or the petcock open.",
+        "timer_minutes": null,
+        "reminder_24h": false,
+        "timer_title": "",
+        "timer_button": ""
+      },
+      {
+        "step_number": 7,
+        "instruction": "On high heat, wait for a steady stream of steam, then let it flow for 10 minutes. This drives out the air; with air inside, the jars do not get hot enough.",
+        "timer_minutes": 10,
+        "reminder_24h": false,
+        "timer_title": "Vent the canner",
+        "timer_button": "Steam is flowing steadily"
+      },
+      {
+        "step_number": 8,
+        "instruction": "Put the weight on or close the petcock. When the dial shows 11 psi, process for 20 minutes. If the pressure ever falls below 11 psi, bring it back and start the full time again.",
+        "timer_minutes": 20,
+        "reminder_24h": false,
+        "timer_title": "Process the jars",
+        "timer_button": "Pressure is at 11 psi"
+      },
+      {
+        "step_number": 9,
+        "instruction": "Turn off the heat and let the pressure drop to zero by itself. Never cool the canner with water or open the vent early.",
+        "timer_minutes": null,
+        "reminder_24h": false,
+        "timer_title": "",
+        "timer_button": ""
+      },
+      {
+        "step_number": 10,
+        "instruction": "Take off the weight or open the petcock, wait 10 minutes, then open the lid away from your face.",
+        "timer_minutes": 10,
+        "reminder_24h": false,
+        "timer_title": "Open the canner",
+        "timer_button": "Pressure is at zero, weight is off"
+      },
+      {
+        "step_number": 11,
+        "instruction": "Lift the jars straight up and let them cool for 12 to 24 hours without touching the bands.",
+        "timer_minutes": null,
+        "reminder_24h": true,
+        "timer_title": "",
+        "timer_button": ""
+      },
+      {
+        "step_number": 12,
+        "instruction": "Press the middle of each lid: it must not spring back. Put a jar that did not seal in the fridge and eat it soon, freeze it, or process it again within 24 hours with a new lid.",
+        "timer_minutes": null,
+        "reminder_24h": false,
+        "timer_title": "",
+        "timer_button": ""
+      }
+    ],
+    "headspace_inches": 1.0,
+    "pressure_psi": 11,
+    "gauge_type": "dial",
+    "note": "Uses USDA/NCHFP tabulated values (USDA Complete Guide to Home Canning (2015) / NCHFP (https://nchfp.uga.edu/how/can)).",
+    "acid_amount": "",
+    "source": "USDA Complete Guide to Home Canning (2015) / NCHFP (https://nchfp.uga.edu/how/can)"
+  }
+}
