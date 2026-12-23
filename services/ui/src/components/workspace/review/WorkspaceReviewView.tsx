@@ -450,7 +450,7 @@ export default function WorkspaceReviewView({
   const canAct = isAdmin && !readOnlyReason && review !== null;
 
   return (
-    <main className="h-dvh flex flex-col bg-slate-950" data-testid="workspace-review-view">
+    <section className="flex-1 min-h-0 flex flex-col bg-slate-950" data-testid="workspace-review-view">
       <ReviewHeader jobId={jobId} title={title} why={why} question={question} diff={diff} />
 
       {review === null ? (
@@ -664,6 +664,6 @@ export default function WorkspaceReviewView({
           </div>
         </div>
       ) : null}
-    </main>
+    </section>
   );
 }

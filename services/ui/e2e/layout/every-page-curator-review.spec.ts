@@ -30,6 +30,13 @@ async function openCuratorReview(page: Page): Promise<Run> {
   await page.waitForLoadState('networkidle');
   await expect(page).toHaveURL(/review\/job_test0000000001/);
   await expect(page.getByRole('heading', { name: /Fix the greeting/i })).toBeVisible({ timeout: 15_000 });
+  // The review view is a section inside the shell's single <main>. A nested
+  // second <main> broke locator('main') and let the outer main scroll.
+  await expect(page.locator('main')).toHaveCount(1);
+  // The page fills exactly the room the shell leaves: the outer main must not
+  // scroll, so the decision bar can never end up below the fold.
+  const outerOverflow = await page.locator('main').evaluate((el) => el.scrollHeight - el.clientHeight);
+  expect(outerOverflow, 'outer main must not scroll').toBeLessThanOrEqual(1);
   return { mocks, errors, found: [] };
 }
 
