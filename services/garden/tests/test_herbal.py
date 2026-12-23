@@ -362,6 +362,54 @@ def test_herbal_preparation_methods(client):
     assert "glycerite" in data
 
 
+# --------------------------------------------------------------------------- Catalog data completeness
+
+
+def _assert_ascii_only(node: object, where: str) -> None:
+    """Every string in the catalog must be English (typographic dashes are fine)."""
+    if isinstance(node, str):
+        for ch in node:
+            code = ord(ch)
+            if (0x3400 <= code <= 0x4DBF) or (0x4E00 <= code <= 0x9FFF) or (0xF900 <= code <= 0xFAFF):
+                raise AssertionError(f"non-English text at {where}: {node!r}")
+    elif isinstance(node, dict):
+        for key, value in node.items():
+            _assert_ascii_only(value, f"{where}.{key}")
+    elif isinstance(node, list):
+        for index, value in enumerate(node):
+            _assert_ascii_only(value, f"{where}[{index}]")
+
+
+def test_every_catalog_herb_has_a_seed_suggestion(client):
+    """Each herb in the catalog must have a matching seed suggestion."""
+    cat = client.get("/herbal/catalog", headers=ADMIN_HEADERS)
+    assert cat.status_code == 200
+    catalog = cat.json()
+    seeds = client.get("/herbal/seed-suggestions", headers=ADMIN_HEADERS)
+    assert seeds.status_code == 200
+    data = seeds.json()
+    assert {s["key"] for s in data} == set((catalog.get("herbs") or {}).keys())
+
+
+def test_every_catalog_herb_has_multiple_preparations(client):
+    """Each catalog herb offers more than one traditional preparation."""
+    cat = client.get("/herbal/catalog", headers=ADMIN_HEADERS)
+    assert cat.status_code == 200
+    catalog = cat.json()
+    herbs = catalog.get("herbs") or {}
+    assert len(herbs) > 0
+    for key, herb in herbs.items():
+        preps = herb.get("preparations") or []
+        assert len(preps) >= 2, f"herb {key} has only {len(preps)} preparations"
+
+
+def test_catalog_strings_are_english(client):
+    """Catalog copy must not contain corrupted non-English (CJK) text."""
+    cat = client.get("/herbal/catalog", headers=ADMIN_HEADERS)
+    assert cat.status_code == 200
+    _assert_ascii_only(cat.json(), "catalog")
+
+
 # --------------------------------------------------------------------------- Herbal Guide: Remedy Suggestions
 
 
