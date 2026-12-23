@@ -40,7 +40,7 @@ body {
    makes it, else of the system's own bar, plus a margin. Real utilities (not
    component classes) so they win over a p-4 beside them. */
 @utility pb-clear-bottom-bar {
-  padding-bottom: calc(max(var(--bottom-bar), var(--safe-bottom)) + 1rem);
+  padding-bottom: calc(max(var(--bottom-bar, 4rem), var(--safe-bottom, 0px)) + 1rem);
 }
 
 /* The end of a full-screen layer drawn above the bottom bar: only the
