@@ -101,6 +101,7 @@ class ResolvedCredentials(BaseModel):
     preferred_tts_voice: str | None = None
     language: str | None = None
     persona: str | None = None
+    reading_level: str | None = None
     calendar_settings: dict = Field(default_factory=dict)
     credential_sources: dict = Field(default_factory=dict)
     shared_credential_owner: str | None = None

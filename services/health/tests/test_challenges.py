@@ -91,6 +91,18 @@ class TestPure:
         # Missing or zero veg_servings never counts.
         assert challenges.progress("veg_servings", [{"day": "d5"}]) == {"count": 0, "days": []}
 
+    def test_veg_category_comparison_is_normalized(self):
+        assert challenges.is_veg_category("Vegetables and Vegetable Products")
+        assert challenges.is_veg_category("  vegetables   and vegetable products ")
+        # FNDDS survey foods: names as they are in the USDA data.
+        for name in ("Carrots", "Broccoli", "Other dark green vegetables", "Vegetable dishes", "Tomatoes"):
+            assert challenges.is_veg_category(name), name
+        for name in ("Salad dressings and vegetable oils", "Tomato-based condiments", "Vegetable sandwiches/burgers"):
+            assert not challenges.is_veg_category(name), name
+        assert not challenges.is_veg_category("Poultry Products")
+        assert not challenges.is_veg_category("")
+        assert not challenges.is_veg_category(None)
+
 
 class TestRoutes:
     def test_adult_creates_and_is_joined(self, client):
@@ -227,69 +239,52 @@ class TestRoutes:
         exported = client.get("/export").json()
         assert [row["challenge_id"] for row in exported["challenges_joined"]] == [created["id"]]
 
-    def test_veg_servings_challenge_counts_vegetable_days(self, client):
+    def test_veg_servings_challenge_counts_vegetable_days(self, client, mini_seed_path, monkeypatch):
+        monkeypatch.setenv("FDC_SEED_PATH", str(mini_seed_path))
         created = client.post(
             "/challenges", json={"kind": "veg_servings", "day": WEEK_DAY, "target_days": 3}, headers=ADULT
-        ).json()
+        )
+        assert created.status_code == 200, created.text
+        created = created.json()
         assert created["title"] == "Veg serving days"
-        client.post(f"/challenges/{created['id']}/join", headers=_as("emma"))
-        # Log a vegetable (from USDA seed) and a non-vegetable.
-        # The test client uses an in-memory DB, so we need to set the category manually.
-        # We log food with the vegetable category.
-        client.post(
-            "/food",
-            json={
-                "day": "2026-10-19",
-                "meal": "lunch",
-                "name": "Broccoli",
-                "calories": 50,
-                "category": "Vegetables and Vegetable Products",
-                "servings": 1,
-                "source": "usda_fdc",
-            },
-        )
-        client.post(
-            "/food",
-            json={
-                "day": "2026-10-20",
-                "meal": "dinner",
-                "name": "Chicken",
-                "calories": 200,
-                "category": "Poultry Products",
-                "servings": 1,
-                "source": "usda_fdc",
-            },
-        )
-        client.post(
-            "/food",
-            json={
-                "day": "2026-10-21",
-                "meal": "lunch",
-                "name": "Carrots",
-                "calories": 40,
-                "category": "Vegetables and Vegetable Products",
-                "servings": 2,
-                "source": "usda_fdc",
-            },
-        )
-        # Emma logs a vegetable too.
-        client.post(
-            "/food",
-            json={
-                "day": "2026-10-19",
-                "meal": "lunch",
-                "name": "Spinach",
-                "calories": 20,
-                "category": "Vegetables and Vegetable Products",
-                "servings": 1,
-                "source": "usda_fdc",
-            },
-            headers=_as("emma"),
-        )
+        assert client.post(f"/challenges/{created['id']}/join", headers=_as("emma")).status_code == 200
 
-        listing = client.get("/challenges", params={"day": WEEK_DAY}).json()
-        board = listing["challenges"][0]["leaderboard"]
-        # Alex has veg on 10-19 and 10-21 (2 days)
+        def log(day, *, name, seed_key=None, meal="lunch", servings=1, user=None, **extra):
+            res = client.post(
+                "/food",
+                json={
+                    "day": day,
+                    "meal": meal,
+                    "name": name,
+                    "calories": 50,
+                    "servings": servings,
+                    "source": "usda_fdc",
+                    "seed_key": seed_key,
+                    **extra,
+                },
+                headers=_as(user) if user else None,
+            )
+            assert res.status_code == 200, res.text
+            return res.json()
+
+        # The category comes from the seeded USDA record, not from the caller.
+        broccoli = log("2026-10-19", name="Broccoli, raw", seed_key="foundation:1111")
+        assert broccoli["category"] == "Vegetables and Vegetable Products"
+        # A second veg day, with two servings.
+        log("2026-10-21", name="Broccoli, raw", seed_key="foundation:1111", servings=2)
+        # A non-vegetable seed food is not a veg day.
+        rice = log("2026-10-20", name="Rice, white, cooked", seed_key="sr_legacy:3333", meal="dinner")
+        assert rice["category"] == "Cereal Grains and Pasta"
+        # A caller claiming a category without a seed record is ignored.
+        claimed = log("2026-10-22", name="Mystery", category="Vegetables and Vegetable Products")
+        assert claimed["category"] is None
+        # Logged by voice: another source, the same seed record.
+        spoken = log("2026-10-21", name="Broccoli, raw", seed_key="foundation:1111", source="voice")
+        assert spoken["category"] == "Vegetables and Vegetable Products"
+        # Emma logs a vegetable too.
+        log("2026-10-19", name="Broccoli, raw", seed_key="foundation:1111", user="emma")
+
+        board = client.get("/challenges", params={"day": WEEK_DAY}).json()["challenges"][0]["leaderboard"]
         assert board[0] == {
             "user_id": "alex",
             "count": 2,
@@ -297,5 +292,39 @@ class TestRoutes:
             "guideline_goal": False,
             "reached": False,
         }
-        # Emma has veg on 10-19 (1 day)
         assert board[1]["user_id"] == "emma" and board[1]["count"] == 1 and board[1]["reached"] is False
+
+    def test_veg_days_ignore_foods_without_a_category(self, client, mini_seed_path, monkeypatch):
+        """Food logged earlier, or typed by hand, carries no category: never a veg day."""
+        monkeypatch.setenv("FDC_SEED_PATH", str(mini_seed_path))
+        created = client.post(
+            "/challenges", json={"kind": "veg_servings", "day": WEEK_DAY, "target_days": 2}, headers=ADULT
+        )
+        assert created.status_code == 200, created.text
+
+        def log(**body):
+            res = client.post("/food", json=body)
+            assert res.status_code == 200, res.text
+            return res.json()
+
+        # Typed by hand: no category and no seed key. It must not count and
+        # must not break the count for the rest of the week.
+        manual = log(day="2026-10-19", meal="lunch", name="Sandwich", calories=300)
+        assert manual["category"] is None
+        # Logged earlier from another source: stored without a category.
+        earlier = log(day="2026-10-20", meal="snack", name="Crackers", calories=120, source="openfoodfacts")
+        assert earlier["category"] is None
+        # A seed food still counts, next to those rows.
+        veg = log(
+            day="2026-10-21",
+            meal="lunch",
+            name="Broccoli, raw",
+            calories=50,
+            source="usda_fdc",
+            seed_key="foundation:1111",
+        )
+        assert veg["category"] == "Vegetables and Vegetable Products"
+
+        board = client.get("/challenges", params={"day": WEEK_DAY}).json()["challenges"][0]["leaderboard"]
+        assert board[0]["count"] == 1 and board[0]["days"] == ["2026-10-21"]
+        assert board[0]["reached"] is False

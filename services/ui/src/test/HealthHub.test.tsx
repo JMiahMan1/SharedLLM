@@ -618,6 +618,7 @@ describe('Health cards switched off, and kid mode', () => {
                 recipe_path: null,
                 source: 'manual',
                 external_id: null,
+                category: null,
                 created_at: '2026-10-22T08:00:00Z',
                 density: { band: 'orange', label: 'calorie dense', calories_per_100g: 416 },
               },
