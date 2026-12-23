@@ -38,6 +38,8 @@ import PrivateSlideshow from './PrivateSlideshow';
 import SlideshowStartSheet from '../gallery/SlideshowStartSheet';
 import { defaultChoices, loadChoices, picturesForSource, saveChoices } from '../gallery/slideshowModel';
 import { useReducedMotion } from '../gallery/useReducedMotion';
+import OnThisDayCard from '../gallery/OnThisDayCard';
+import { onThisDay } from '../gallery/onThisDay';
 import type { GalleryAlbum, GalleryPicture, SlideshowOrder, SlideshowSettings, SlideshowSource, SlideshowStartOptions } from '../gallery/types';
 import { errorText } from './privateChatModel';
 import { noSave, useNearScreen, usePrivatePicture } from './usePrivatePicture';
@@ -47,6 +49,17 @@ const GALLERY_HISTORY = 200;
 
 /** Where this device remembers the slideshow choices (only the choices, never the pictures). */
 const SLIDESHOW_CHOICES_KEY = 'private-slideshow-choices';
+
+/** Where this device remembers that the On this day card was put away, and for which day. */
+const ON_THIS_DAY_KEY = 'private-gallery-on-this-day';
+
+/** The day a storage date names, in this device's own timezone: 2026-12-23. */
+function todayString(): string {
+  return new Date().toLocaleDateString('en-CA');
+}
+
+/** Seconds since the epoch, read when it is needed (not during render's pure work). */
+const secondsNow = () => Math.floor(Date.now() / 1000);
 
 function detailMessages(response: unknown): TalkMessage[] {
   const detail = (response as { detail?: { messages?: unknown } } | undefined)?.detail;
@@ -250,6 +263,31 @@ export default function PrivateGallery({
   const [sheetHint, setSheetHint] = useState<SlideshowSource | null>(null);
   const [slideshow, setSlideshow] = useState<{ items: GalleryItem[]; order: SlideshowOrder; anchorBlob?: string; settings: SlideshowSettings } | null>(null);
   const reducedMotion = useReducedMotion();
+
+  // "On this day": pictures from this date in earlier years, one gentle card at
+  // the top of the grid, put away for the rest of the day when dismissed.
+  const [onThisDayAway, setOnThisDayAway] = useState(() => {
+    try {
+      return window.localStorage.getItem(ON_THIS_DAY_KEY) === todayString();
+    } catch {
+      return false;
+    }
+  });
+  const dismissOnThisDay = () => {
+    try {
+      window.localStorage.setItem(ON_THIS_DAY_KEY, todayString());
+    } catch {
+      // A private window: the card just comes back next visit.
+    }
+    setOnThisDayAway(true);
+  };
+  const onThisDayEntries = useMemo(() => {
+    if (onThisDayAway) return [];
+    const byBlob = new Map(items.map((item) => [item.blob, item]));
+    return onThisDay(items.map((item) => ({ id: item.blob, takenAt: item.takenAt, addedAt: item.when })), secondsNow())
+      .map((entry) => ({ yearsAgo: entry.yearsAgo, picture: { ...byBlob.get(entry.picture.id)!, id: entry.picture.id } }))
+      .filter((entry): entry is { yearsAgo: number; picture: GalleryItem & { id: string } } => Boolean(entry.picture));
+  }, [items, onThisDayAway]);
 
   const [gridRef, width] = useWidth<HTMLDivElement>();
   const targetHeight = width < 480 ? 116 : width < 900 ? 160 : 200;
@@ -577,6 +615,16 @@ export default function PrivateGallery({
           </p>
         )}
         <div ref={gridRef}>
+          {onThisDayEntries.length > 0 && (
+            <div className="mb-5">
+              <OnThisDayCard
+                entries={onThisDayEntries}
+                thumb={(item) => <OnThisDayThumb token={token} vault={vault} item={item} />}
+                onOpen={(item) => setChosen(item.blob)}
+                onDismiss={dismissOnThisDay}
+              />
+            </div>
+          )}
           {days.map((day) => {
             const rows = justifyRows(day.items.map(aspectOf), width, targetHeight, GAP);
             const allChosen = day.items.every((item) => selectedSet.has(item.blob));
@@ -815,6 +863,14 @@ const GAP = 4;
 const HOLD_MS = 450;
 
 /** The width of an element, kept up to date as the window or the phone turns. */
+/** One decrypted memory for the On this day card (a poster frame for a clip). */
+function OnThisDayThumb({ token, vault, item }: { token: string; vault: PrivateVault; item: GalleryItem }) {
+  const shown = shownPicture(item);
+  const { url } = usePrivatePicture(token, shown.blob, shown.mime, vault);
+  if (!url) return null;
+  return <img src={url} alt="" aria-hidden {...noSave} className="h-full w-full object-cover" />;
+}
+
 /** Bring a picture's tile into view and focus it (after the slideshow closes on it). */
 function landOnTile(blob: string): void {
   const tile = [...document.querySelectorAll<HTMLElement>('[data-testid="private-gallery-tile"]')].find((el) => el.dataset.blob === blob);
