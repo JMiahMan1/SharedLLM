@@ -1,3 +1,4 @@
+import { ONLINE_DOT } from '../../lib/signalColours';
 import { Sparkles, Users } from 'lucide-react';
 import UserAvatar from '../UserAvatar';
 import type { FamilyLookup } from './familyDirectory';
@@ -44,7 +45,7 @@ export default function ConversationAvatar({
             {/* Green ring with dark border for online */}
             <span className="absolute inset-0 rounded-full ring-2 ring-emerald-400 ring-offset-2 ring-offset-slate-950" aria-hidden />
             {/* Green dot at bottom-right with dark border */}
-            <span className="absolute bottom-0 right-0 h-3 w-3 rounded-full border-2 border-slate-950 bg-emerald-400" aria-hidden />
+            <span className={`absolute bottom-0 right-0 h-3 w-3 rounded-full border-2 border-slate-950 ${ONLINE_DOT}`} aria-hidden />
           </>
         )}
         <span className="sr-only">{isOnline ? 'Online' : 'Away'}</span>

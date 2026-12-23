@@ -89,7 +89,7 @@ export default function Family() {
           The first chat stays visible on a phone because this header is short
           and the widget strip scrolls away. */}
       <header
-        className="sticky top-0 z-10 shrink-0 space-y-1 rounded-2xl border border-white/10 bg-slate-900/60 px-2 pb-2 pt-2 sm:space-y-1.5 sm:pb-2 sm:px-3"
+        className="sticky top-0 z-10 shrink-0 space-y-1 rounded-2xl border border-white/10 bg-slate-900/95 px-2 pb-2 pt-2 backdrop-blur sm:space-y-1.5 sm:pb-2 sm:px-3"
       >
         <div className="flex items-center justify-between gap-2">
           <h1 className="shrink-0 text-lg font-bold tracking-tight text-white sm:text-xl">{externalGamesOnly ? 'Games' : 'Family'}</h1>
@@ -110,7 +110,7 @@ export default function Family() {
                 aria-label={label}
                 title={label}
                 onClick={() => changeTab(id)}
-                className={`relative flex min-h-[44px] min-w-0 flex-col items-center justify-center gap-0.5 rounded-full px-1 py-1.5 text-[10px] font-medium leading-tight transition sm:flex-row sm:items-center sm:justify-center sm:gap-1.5 sm:px-3 sm:text-[11px] ${
+                className={`relative flex min-h-[44px] min-w-0 flex-col items-center justify-center gap-0.5 rounded-full px-1 py-1.5 text-[11px] font-medium leading-tight transition sm:flex-row sm:items-center sm:justify-center sm:gap-1.5 sm:px-3 sm:text-sm ${
                   effectiveTab === id ? 'bg-gradient-to-br from-purple-500 to-indigo-600 text-white shadow' : 'text-slate-400 hover:text-slate-200'
                 }`}
               >

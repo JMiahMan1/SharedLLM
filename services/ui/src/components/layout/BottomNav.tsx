@@ -143,7 +143,7 @@ const BottomNav = () => {
       )}
       <nav
         ref={navRef}
-        className="fixed bottom-0 left-0 right-0 z-50 border-t border-white/10 bg-slate-950/98 backdrop-blur-sm shadow-[0_-8px_30px_rgba(0,0,0,0.2)]"
+        className="fixed bottom-0 left-0 right-0 z-50 border-t border-white/10 bg-slate-950 shadow-[0_-8px_30px_rgba(0,0,0,0.2)]"
         style={{ paddingBottom: 'var(--safe-bottom)' }}
       >
         <div className="flex items-center justify-around h-16 w-full max-w-xl mx-auto px-1">
