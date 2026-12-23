@@ -23,15 +23,6 @@ const BIBLE_GAMES = [
   { icon: Brain, name: 'Memory verses', detail: 'Learn verses by heart with spaced review', to: '/bible?tab=memorize' },
 ];
 
-// Short labels for the tab bar at narrow widths (320px)
-const TAB_SHORT_LABELS: Record<Tab, string> = {
-  chat: 'Chats',
-  calls: 'Calls',
-  announce: 'Announce',
-  games: 'Games',
-  create: 'Draw',
-};
-
 const TABS: Array<{ id: Tab; label: string; icon: typeof MessageCircle }> = [
   { id: 'chat', label: 'Chat', icon: MessageCircle },
   { id: 'calls', label: 'Calls', icon: Phone },
@@ -101,7 +92,6 @@ export default function Family() {
           aria-label="Family sections"
         >
           {tabs.map(({ id, label, icon: Icon }) => {
-            const shortLabel = TAB_SHORT_LABELS[id];
             return (
               <button
                 key={id}
@@ -115,7 +105,7 @@ export default function Family() {
                 }`}
               >
                 <Icon size={14} className="shrink-0" aria-hidden />
-                <span className="block w-full truncate text-center sm:w-auto">{shortLabel}</span>
+                <span className="block w-full truncate text-center sm:w-auto">{label}</span>
               </button>
             );
           })}
