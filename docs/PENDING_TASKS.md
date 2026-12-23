@@ -600,14 +600,9 @@ Full design in [`docs/PLANT_CARE.md`](PLANT_CARE.md) (section 4.I & Phase 9 road
   weather & estimated soil-temp stamping, linked photos) plus year-over-year
   household learning summaries and opt-in `garden_journal` RAG recall. Owner:
   garden + gateway + rag + ui.
-- Interactive canning, tincture & long-term storage tools: add
-  `services/garden/preservation_tools.py` with altitude-adjusted canning
-  processing & batch/acidification calculators, guided step-by-step canning
-  checklist synced to Jarvis timers & 24h seal-check reminders, tincture /
-  oxymel / glycerite / infused-oil / salve ratio calculators + maceration
-  shake/strain countdowns, lacto-fermentation brine % calculator, dehydration
-  temp/conditioning & root-cellar curing guides, and supplies/tools export to
-  Shopping List. Owner: garden + gateway + execution + ui.
+- Preserving tools, second part: log a finished batch into the Put-Up Pantry in
+  one tap, jars needed for a harvest weight, shelf-life dates, blanching timer,
+  and a root-cellar curing tracker. Owner: garden + ui.
 
 ## P2 — platform & fun
 
