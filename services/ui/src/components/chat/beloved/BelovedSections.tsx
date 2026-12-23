@@ -321,25 +321,13 @@ export function TodaySection({
   }, [answer, content.day, data, mine]);
 
   const readyToGenerate = !studyLoading && Boolean(studyState?.enabled) && (studyState?.books_count ?? 0) > 0 && !studyState?.study;
-  let fallbackNotice: string | null = null;
-  if (!study && !preferCatalog) {
-    if (studyProblem?.day === content.day) {
-      // A quiet fallback: the regular devotion is still ready below.
-      fallbackNotice = studyProblem.message;
-    }
-    // Book-study setup lives in Settings, not on this page (fault 8).
-  }
+  // Book-study setup lives in Settings, not on this page (fault 8).
 
   return (
     <div className="space-y-4" data-testid="beloved-today">
       {studyQueued && (
         <p role="status" className="rounded-xl bg-amber-500/10 px-3 py-2 text-xs leading-relaxed text-amber-100" data-testid="beloved-study-queued">
           {studyQueued.message}
-        </p>
-      )}
-      {fallbackNotice && (
-        <p role="status" className="rounded-xl bg-amber-500/10 px-3 py-2 text-xs leading-relaxed text-amber-100" data-testid="beloved-study-fallback-notice">
-          {fallbackNotice}
         </p>
       )}
       {readyToGenerate && (

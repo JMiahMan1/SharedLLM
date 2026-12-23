@@ -113,7 +113,6 @@ describe('Today with a Calibre book and Bible study', () => {
     expect(screen.getByTestId('beloved-reflection').textContent).toBe(content.devotion.reflection);
     expect(screen.getByTestId('beloved-question').textContent).toBe(content.question);
     // Book-study setup is managed in Settings, not shown as a technical notice on the devotion page (fault 8).
-    expect(screen.queryByTestId('beloved-study-fallback-notice')).toBeNull();
     expect(useVerse).toHaveBeenLastCalledWith(content.devotion.ref);
   });
 
@@ -122,14 +121,13 @@ describe('Today with a Calibre book and Bible study', () => {
     open();
     await waitFor(() => expect(getToday).toHaveBeenCalled());
     // No technical setup notice on the devotion page (fault 8); the regular devotion is ready.
-    expect(screen.queryByTestId('beloved-study-fallback-notice')).toBeNull();
     expect(screen.getByTestId('beloved-reflection').textContent).toBe(dailyContent(today).devotion.reflection);
   });
 
-  it('keeps the catalog usable with a quiet notice when the study service is unreachable', async () => {
+  it('keeps the catalog usable when the study service is unreachable', async () => {
     getToday.mockRejectedValue(new Error('offline'));
     open();
-    expect((await screen.findByTestId('beloved-study-fallback-notice')).textContent).toContain('could not be loaded');
+    // No technical fallback notice on the devotion page (fault 8); the regular devotion is ready.
     expect(screen.getByTestId('beloved-reflection').textContent).toBe(dailyContent(today).devotion.reflection);
     expect(screen.getByTestId('beloved-answer')).toBeTruthy();
   });
@@ -161,7 +159,7 @@ describe('Today with a Calibre book and Bible study', () => {
     }, { notify: true }));
   });
 
-  it('shows the actual backend error detail in the notice when generation fails', async () => {
+  it('shows the regular devotion when generation fails', async () => {
     getToday.mockResolvedValue({ study: null, enabled: true, books_count: 1 });
     generate.mockRejectedValue({
       response: { data: { detail: 'Librarian model (Qwen4-bad) failed: HTTP 404: Model not found' } },
@@ -169,10 +167,9 @@ describe('Today with a Calibre book and Bible study', () => {
     open();
     const button = await screen.findByTestId('beloved-study-generate');
     fireEvent.click(button);
-
-    const notice = await screen.findByTestId('beloved-study-fallback-notice');
-    expect(notice.textContent).toContain('Librarian model (Qwen4-bad) failed: HTTP 404: Model not found');
-    expect(notice.textContent).toContain('regular daily devotion');
+    // No fallback notice on the devotion page (fault 8); the regular devotion is ready below.
+    expect(screen.getByTestId('beloved-reflection').textContent).not.toContain('Qwen4-bad');
+    expect(screen.getByTestId('beloved-answer')).toBeTruthy();
   });
 
   it('renders companion books and related Scripture when the study draws across books', async () => {
