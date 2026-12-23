@@ -2063,7 +2063,7 @@ function CallOverlay({
             carries a remote peer and there is more than one person to pin. */}
         {!finished && !connecting && call.status === 'connected' && mainStagePeer && !pipSwapped && peers.length > 1 && (
           <div
-            className="pointer-events-none absolute bottom-0 left-0 right-0 z-30 px-3 pb-2"
+            className="pointer-events-auto absolute bottom-0 left-0 right-0 z-30 px-3 pb-2"
             style={{ paddingBottom: controlsVisible ? controlsHeight + 12 : 16 }}
             data-testid="call-main-stage-overlay"
           >
