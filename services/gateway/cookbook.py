@@ -20,8 +20,9 @@ import unicodedata
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from services.common import household_tz
 from typing import Any
+
+from services.common import household_tz
 
 # Module-level nutrition cache: bounded, keyed by household + path + etag
 _NUTRITION_CACHE: dict[str, tuple[str, dict | None]] = {}
@@ -567,7 +568,7 @@ async def week_suggestions(
     protein_target: int | None = None,
 ) -> dict:
     """Suggest a week of dinners from the cookbook, with nutrition targets.
- 
+
     Reads every recipe with a stated per-serving nutrition line, ranks them by
     calories, then picks a week's spread of 7 dinners - light, mid and heartier
     options - with their nutrition summaries. Recipes without nutrition are
@@ -695,7 +696,7 @@ async def week_suggestions(
                 dist_prot = float('inf') if protein_target is not None else 0.0
             else:
                 dist_prot = abs(prot - protein_target) / max(protein_target, 1) if protein_target is not None else 0.0
-            
+
             dist = 0.0
             if calorie_target is not None:
                 dist += abs(cal - calorie_target) / max(calorie_target, 1)
