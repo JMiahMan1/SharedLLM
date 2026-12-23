@@ -23,6 +23,15 @@ const BIBLE_GAMES = [
   { icon: Brain, name: 'Memory verses', detail: 'Learn verses by heart with spaced review', to: '/bible?tab=memorize' },
 ];
 
+// Short labels for the tab bar at narrow widths (320px)
+const TAB_SHORT_LABELS: Record<Tab, string> = {
+  chat: 'Chats',
+  calls: 'Calls',
+  announce: 'Announce',
+  games: 'Games',
+  create: 'Draw',
+};
+
 const TABS: Array<{ id: Tab; label: string; icon: typeof MessageCircle }> = [
   { id: 'chat', label: 'Chat', icon: MessageCircle },
   { id: 'calls', label: 'Calls', icon: Phone },
@@ -73,61 +82,62 @@ export default function Family() {
 
   return (
     <div
-      // On a phone the chat tab is exactly the shell's height and only the
-      // conversation list scrolls; the other tabs scroll the page as usual.
-      className={`mx-auto flex w-full min-w-0 max-w-6xl flex-col gap-3 px-1 sm:gap-4 sm:px-0 ${
-        effectiveTab === 'chat' ? 'max-lg:min-h-full lg:pb-28' : 'pb-28'
-      }`}
+      className={`mx-auto flex w-full min-w-0 max-w-6xl flex-col gap-1.5 px-1 pb-clear-bottom-bar sm:gap-3 sm:px-0`}
       data-testid="family-page"
     >
-      {/* One compact row, so the conversations get the screen. */}
-      {/* The tabs sit beside the title when they fit at full size and wrap to
-          a full-width row of their own when they do not. On a phone five
-          labels never fit, so the row shows icons only - the labels return
-          from sm up and the accessible name is the label at every size. */}
-      <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 px-1">
-        <h1 className="shrink-0 text-2xl font-bold tracking-tight text-white">{externalGamesOnly ? 'Games' : 'Family'}</h1>
-        {!isExternal && <SafetyButtons />}
+      {/* Compact sticky header: title + quick actions + tabs in two tight rows.
+          The first chat stays visible on a phone because this header is short
+          and the widget strip scrolls away. */}
+      <header
+        className="sticky top-0 z-10 shrink-0 space-y-1 rounded-2xl border border-white/10 bg-slate-900/95 px-2 pb-2 pt-2 backdrop-blur sm:space-y-1.5 sm:pb-2 sm:px-3"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <h1 className="shrink-0 text-lg font-bold tracking-tight text-white sm:text-xl">{externalGamesOnly ? 'Games' : 'Family'}</h1>
+          {!isExternal && <SafetyButtons compact />}
+        </div>
         <div
-          className="flex grow justify-end"
-        >
-        <div
-          className="flex w-full max-w-sm overflow-x-auto rounded-full border border-white/10 bg-slate-900/80 p-1 [scrollbar-width:none] sm:w-auto sm:max-w-none"
+          className="grid w-full grid-cols-5 gap-0.5"
           role="tablist"
           aria-label="Family sections"
         >
-          {tabs.map(({ id, label, icon: Icon }) => (
-            <button
-              key={id}
-              role="tab"
-              aria-selected={effectiveTab === id}
-              aria-label={label}
-              title={label}
-              onClick={() => changeTab(id)}
-              className={`flex min-h-11 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3 text-[13px] font-medium transition ${
-                effectiveTab === id ? 'bg-gradient-to-br from-purple-500 to-indigo-600 text-white shadow' : 'text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <Icon size={16} className="shrink-0" />
-              <span className="hidden sm:inline">{label}</span>
-            </button>
-          ))}
+          {tabs.map(({ id, label, icon: Icon }) => {
+            const shortLabel = TAB_SHORT_LABELS[id];
+            return (
+              <button
+                key={id}
+                role="tab"
+                aria-selected={effectiveTab === id}
+                aria-label={label}
+                title={label}
+                onClick={() => changeTab(id)}
+                className={`relative flex min-h-[44px] min-w-0 flex-col items-center justify-center gap-0.5 rounded-full px-1 py-1.5 text-[11px] font-medium leading-tight transition sm:flex-row sm:items-center sm:justify-center sm:gap-1.5 sm:px-3 sm:text-sm ${
+                  effectiveTab === id ? 'bg-gradient-to-br from-purple-500 to-indigo-600 text-white shadow' : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <Icon size={14} className="shrink-0" aria-hidden />
+                <span className="block w-full truncate text-center sm:w-auto">{shortLabel}</span>
+              </button>
+            );
+          })}
         </div>
-        </div>
-      </div>
+      </header>
 
       {!isExternal && effectiveTab !== null && <FamilyDashboardWidgets />}
 
-      {effectiveTab === 'chat' && <ChatPanel onOpenTab={changeTab} />}
+      {effectiveTab === 'chat' && (
+        <div key="chat" className="family-tab-in min-h-0">
+          <ChatPanel onOpenTab={changeTab} fillContainer />
+        </div>
+      )}
 
       {effectiveTab === 'calls' && (
-        <div data-testid="family-calls-tab" className="w-full min-w-0 max-w-full">
+        <div key="calls" data-testid="family-calls-tab" className="family-tab-in w-full min-w-0 max-w-full">
           <FamilyCalls />
         </div>
       )}
 
       {effectiveTab === 'games' && (
-        <div className="space-y-4" data-testid="family-games-tab">
+        <div key="games" className="family-tab-in space-y-4" data-testid="family-games-tab">
           <FamilyGames />
           <FamilyMeetings />
           <ArcadeGames />
@@ -153,7 +163,7 @@ export default function Family() {
       )}
 
       {effectiveTab === 'create' && (
-        <div className="space-y-4" data-testid="family-create">
+        <div key="create" className="family-tab-in space-y-4" data-testid="family-create">
           <p className="px-1 text-xs text-slate-400">
             Draw, make a song or keep a recipe. Drawings and songs can be sent straight into a conversation.
           </p>
@@ -163,7 +173,7 @@ export default function Family() {
         </div>
       )}
       {effectiveTab === 'announce' && (
-        <div className="space-y-4" data-testid="family-announce">
+        <div key="announce" className="family-tab-in space-y-4" data-testid="family-announce">
           <AnnouncementsPanel />
         </div>
       )}

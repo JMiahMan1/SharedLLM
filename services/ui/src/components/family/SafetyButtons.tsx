@@ -1,3 +1,4 @@
+import { STOP_SOLID } from '../../lib/signalColours';
 import { useState } from 'react';
 import { Loader2, MapPinCheck, Navigation, Siren } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -24,7 +25,7 @@ function isTooSoon(err: unknown): boolean {
   return (err as { response?: { status?: number } })?.response?.status === 429;
 }
 
-export default function SafetyButtons({ fill = false }: { fill?: boolean }) {
+export default function SafetyButtons({ fill = false, compact = false }: { fill?: boolean; compact?: boolean }) {
   const device = useThisDeviceNoun();
   const [busy, setBusy] = useState<'way' | 'sos' | 'here' | null>(null);
   const [confirming, setConfirming] = useState(false);
@@ -85,30 +86,38 @@ export default function SafetyButtons({ fill = false }: { fill?: boolean }) {
   return (
     // ``fill``: on a phone the three share one full-width row, evenly (Wander).
     <div
-      className={fill ? 'grid w-full min-w-0 grid-cols-3 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:items-center' : 'flex min-w-0 flex-wrap items-center gap-2'}
+      className={fill ? 'grid w-full min-w-0 grid-cols-3 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:items-center' : `flex min-w-0 items-center ${compact ? 'gap-1.5' : 'flex-wrap gap-2'}`}
       data-testid="family-safety"
     >
       <button
         type="button"
         onClick={onMyWay}
         disabled={busy !== null}
-        className="flex min-h-11 min-w-0 items-center justify-center gap-1 whitespace-nowrap rounded-full border border-white/10 bg-slate-900/80 px-2 text-[13px] sm:gap-1.5 sm:px-3 font-medium text-slate-200 hover:border-purple-400/40 disabled:opacity-50"
+        aria-label="On my way"
+        className={`flex min-h-11 min-w-0 items-center justify-center gap-1 whitespace-nowrap rounded-full border border-white/10 bg-slate-900/80 font-medium text-slate-200 hover:border-purple-400/40 disabled:opacity-50 ${compact ? 'h-10 w-10 px-0 sm:w-auto sm:px-3 sm:text-[13px]' : 'px-2 text-[13px] sm:gap-1.5 sm:px-3'}`}
       >
-        {busy === 'way' ? <Loader2 size={14} className="shrink-0 animate-spin" /> : <Navigation size={14} className="shrink-0" />} On my way
+        {busy === 'way' ? <Loader2 size={14} className="shrink-0 animate-spin" /> : <Navigation size={14} className="shrink-0" />}
+        <span className={compact ? 'hidden sm:inline' : ''}>On my way</span>
       </button>
       <button
         type="button"
         onClick={checkIn}
         disabled={busy !== null}
-        className="flex min-h-11 min-w-0 items-center justify-center gap-1 whitespace-nowrap rounded-full border border-white/10 bg-slate-900/80 px-2 text-[13px] sm:gap-1.5 sm:px-3 font-medium text-slate-200 hover:border-purple-400/40 disabled:opacity-50"
+        aria-label="Check in"
+        className={`flex min-h-11 min-w-0 items-center justify-center gap-1 whitespace-nowrap rounded-full border border-white/10 bg-slate-900/80 font-medium text-slate-200 hover:border-purple-400/40 disabled:opacity-50 ${compact ? 'h-10 w-10 px-0 sm:w-auto sm:px-3 sm:text-[13px]' : 'px-2 text-[13px] sm:gap-1.5 sm:px-3'}`}
       >
-        {busy === 'here' ? <Loader2 size={14} className="shrink-0 animate-spin" /> : <MapPinCheck size={14} className="shrink-0" />} Check in
+        {busy === 'here' ? <Loader2 size={14} className="shrink-0 animate-spin" /> : <MapPinCheck size={14} className="shrink-0" />}
+        <span className={compact ? 'hidden sm:inline' : ''}>Check in</span>
       </button>
+      {/* SOS is the one emergency control on the page, so it does not look like
+          the everyday buttons beside it: solid red, a red outline, and a gap
+          wide enough that a thumb reaching for "Check in" cannot land on it. */}
       <button
         type="button"
         onClick={() => setConfirming(true)}
         disabled={busy !== null}
-        className="flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-full bg-rose-600 px-3 text-[13px] font-bold text-white hover:bg-rose-500 disabled:opacity-50"
+        aria-label="SOS"
+        className={`ms-4 flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-full border-2 border-[#fda4af]/70 ${STOP_SOLID} font-bold shadow-[0_0_0_3px_rgba(225,29,72,0.25),0_4px_12px_rgba(225,29,72,0.3)] disabled:opacity-50 transition-shadow ${compact ? 'px-2.5 text-[12px] sm:px-3 sm:text-[13px]' : 'px-3 text-[13px]'}`}
       >
         <Siren size={14} className="shrink-0" /> SOS
       </button>
@@ -130,7 +139,7 @@ export default function SafetyButtons({ fill = false }: { fill?: boolean }) {
             type="button"
             onClick={sendSos}
             disabled={busy !== null}
-            className="flex min-h-11 items-center justify-center gap-2 rounded-xl bg-rose-600 px-4 text-sm font-bold text-white hover:bg-rose-500 disabled:opacity-60"
+            className={`flex min-h-11 items-center justify-center gap-2 rounded-xl px-4 text-sm font-bold ${STOP_SOLID} disabled:opacity-60`}
           >
             {busy === 'sos' ? <Loader2 size={16} className="animate-spin" /> : <Siren size={16} />} Send SOS
           </button>

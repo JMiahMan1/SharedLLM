@@ -297,17 +297,17 @@ export default function ConcernsCard({ username, name, limit = 5 }: { username: 
             <>
               <span className="text-[11px] text-slate-300">Clear all {total} concerns and their images?</span>
               <button type="button" onClick={() => void clearConcerns('all')} disabled={clearing}
-                className="inline-flex min-h-11 items-center sm:min-h-8 gap-1 rounded-md border px-2 py-1 text-[10px] font-semibold transition disabled:cursor-wait disabled:opacity-50 border-red-300/40 bg-red-400/15 text-red-100 hover:border-red-200/70">
+                className="inline-flex min-h-11 items-center gap-1 rounded-md border px-2 py-1 text-[10px] font-semibold transition disabled:cursor-wait disabled:opacity-50 border-red-300/40 bg-red-400/15 text-red-100 hover:border-red-200/70">
                 <Trash2 size={11} /> {clearing ? 'Clearing...' : 'Yes, clear all'}
               </button>
               <button type="button" onClick={() => setConfirmClear(null)} disabled={clearing}
-                className="inline-flex min-h-11 items-center sm:min-h-8 gap-1 rounded-md border px-2 py-1 text-[10px] font-semibold transition disabled:cursor-wait disabled:opacity-50 border-white/10 bg-white/5 text-slate-200 hover:border-sky-300/40">
+                className="inline-flex min-h-11 items-center gap-1 rounded-md border px-2 py-1 text-[10px] font-semibold transition disabled:cursor-wait disabled:opacity-50 border-white/10 bg-white/5 text-slate-200 hover:border-sky-300/40">
                 Cancel
               </button>
             </>
           ) : (
             <button type="button" onClick={() => setConfirmClear('all')} disabled={clearing}
-              className="inline-flex min-h-11 items-center sm:min-h-8 gap-1 rounded-md border px-2 py-1 text-[10px] font-semibold transition disabled:cursor-wait disabled:opacity-50 border-white/10 bg-white/5 text-slate-200 hover:border-red-300/40 hover:text-white">
+              className="inline-flex min-h-11 items-center gap-1 rounded-md border px-2 py-1 text-[10px] font-semibold transition disabled:cursor-wait disabled:opacity-50 border-white/10 bg-white/5 text-slate-200 hover:border-red-300/40 hover:text-white">
               <Trash2 size={11} /> Clear all
             </button>
           )}
