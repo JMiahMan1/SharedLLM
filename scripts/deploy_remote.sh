@@ -902,6 +902,13 @@ then
         echo "[FAIL] Deployment Failed: a stale service address is left over (see the wiring lines above)."
         exit 1
     fi
+    # A page that opens does not prove the services work: refused notices were
+    # only visible in the logs. Every service is read, not only the deployed
+    # ones, because the others call them. The lines go into the admins' notice.
+    DEPLOY_STEP="reading the logs of every service"
+    # shellcheck disable=SC2029,SC2086
+    ssh $SSH_OPTS "$HOST" "cd '$DIR' && python3 scripts/check_service_logs.py --settle 60 --since 3m" | tee -a "$REMOTE_LOG" \
+        || echo "[WARN] logs: the services' logs could not be read"
     # The phone app loads map tiles cross-origin (its pages come from
     # https://localhost). On 2026-12-11 a doubled CORS header made every phone's
     # map black while desktop browsers looked fine; this asks the way the app does.
