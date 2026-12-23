@@ -44,17 +44,24 @@ export function FermentationTool({ onBack }: { onBack: () => void }) {
 
   // Debounced calculation
   useEffect(() => {
-    if (!weightGrams || weightGrams <= 0) return;
+    if (!weightGrams || weightGrams <= 0) {
+      setResult(null);
+      return;
+    }
+    setResult(null);
+    let cancelled = false;
     executeDebounced(brineCalculator, {
       vegetable,
       brine_strength: method,
       vegetable_weight_g: weightGrams,
     }).then((data) => {
+      if (cancelled) return;
       if (data) {
         setResult(data);
         setError(null);
       }
     });
+    return () => { cancelled = true; };
   }, [vegetable, method, weightGrams, executeDebounced, brineCalculator]);
 
   const handleWeightChange = (value: string) => {
@@ -63,6 +70,9 @@ export function FermentationTool({ onBack }: { onBack: () => void }) {
     if (parsed !== null) {
       setWeightGrams(parsed);
       setError(null);
+    } else {
+      setWeightGrams(null);
+      setResult(null);
     }
   };
 
