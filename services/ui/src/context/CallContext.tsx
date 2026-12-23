@@ -1588,7 +1588,7 @@ function CallPip({
   const dragged = pipPosition ? { left: pipPosition.x, top: pipPosition.y } : null;
   return (
     <div
-      className="absolute z-20"
+      className="absolute z-30"
       style={dragged ?? { right: '1rem', bottom: controlsVisible ? controlsHeight + 16 : 16 }}
     >
       <CallPipBody
