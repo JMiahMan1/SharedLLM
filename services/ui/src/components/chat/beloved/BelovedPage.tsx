@@ -28,7 +28,8 @@ import './beloved.css';
 import { dailyTip, type BelovedTipTarget } from '../../../lib/beloved/tips';
 import type { BelovedPrefs } from '../../../lib/beloved/activity';
 import { HeartBackButton, TipCard, TodayStrip } from './BelovedHighlights';
-import { BelovedConfirmStrip, useBelovedConfirm } from './BelovedConfirm';
+import { BelovedConfirmStrip } from './BelovedConfirm';
+import { useBelovedConfirm } from './useBelovedConfirm';
 
 export type Tab = 'home' | 'chat' | 'days' | 'today' | 'notes' | 'dates' | 'justus' | 'support';
 
