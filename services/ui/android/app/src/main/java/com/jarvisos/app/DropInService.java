@@ -103,6 +103,7 @@ public class DropInService extends Service {
         if (intent != null && ACTION_DECLINE.equals(intent.getAction())) {
             String room = intent.getStringExtra(DropInCall.EXTRA_ROOM);
             if (room != null) {
+                PushNotifier.declineCall(this, room);
                 DropInCall.end(this);
                 DropInReport.send(this, room, "declined", "declined from notification");
             }
