@@ -379,7 +379,7 @@ describe('weekly meal suggestions', () => {
     fireEvent.click(screen.getByTestId('recipe-weekly-plan-0'));
     fireEvent.click(screen.getByTestId('recipe-weekly-plan-day-0-Wed'));
     await waitFor(() =>
-      expect(m.writeNote).toHaveBeenCalledWith(expect.objectContaining({ title: 'Meal plan', content: expect.stringContaining('Wed · Chicken Chili') })),
+      expect(m.writeNote).toHaveBeenCalledWith(expect.objectContaining({ title: 'Meal plan', content: expect.stringContaining('Wed \u00b7 Chicken Chili') })),
     );
   });
 
@@ -476,7 +476,7 @@ describe('weekly meal suggestions', () => {
     // Pick a day that already has a dinner (Mon has Chicken Chili in the mock)
     fireEvent.click(screen.getByTestId('recipe-weekly-plan-day-0-Mon'));
     await waitFor(() =>
-      expect(m.writeNote).toHaveBeenCalledWith(expect.objectContaining({ title: 'Meal plan', content: expect.stringContaining('Mon · Chicken Chili') })),
+      expect(m.writeNote).toHaveBeenCalledWith(expect.objectContaining({ title: 'Meal plan', content: expect.stringContaining('Mon \u00b7 Chicken Chili') })),
     );
 
     // Undo toast should appear - we can't easily test the toast, but the save was called

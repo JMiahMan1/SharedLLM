@@ -1,6 +1,6 @@
 """Meal plan parser mirroring services/ui/src/lib/mealPlan.ts.
 
-The plan uses one checklist line per day: "- [ ] Mon · Chicken Chili"
+The plan uses one checklist line per day: "- [ ] Mon \u00b7 Chicken Chili"
 This mirrors the parser in the UI to ensure consistency.
 """
 

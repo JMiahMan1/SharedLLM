@@ -45,7 +45,7 @@ function Macro({ label, value }: { label: string; value: number | null }) {
   return (
     <div className="flex flex-1 flex-col items-center gap-0.5">
       <span className="text-[10px] uppercase tracking-wide text-slate-500">{label}</span>
-      <span className="text-xs font-medium tabular-nums text-slate-400">{value == null ? '—' : `${Math.round(value)} g`}</span>
+      <span className="text-xs font-medium tabular-nums text-slate-400">{value == null ? '-' : `${Math.round(value)} g`}</span>
     </div>
   );
 }
@@ -461,7 +461,7 @@ export default function WeeklyDinners({
           >
             <span className="font-semibold text-slate-100">{day}</span>
             <span className={`truncate w-full text-center ${isEmpty ? 'text-slate-500' : 'text-slate-300'}`}>
-              {title ?? '—'}
+              {title ?? '-'}
             </span>
             {justFilledDay === day && !prefersReducedMotion && (
               <span className="absolute -top-1 -right-1 h-2 w-2 rounded-full bg-emerald-400 animate-pulse" aria-hidden />

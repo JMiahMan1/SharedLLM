@@ -88,7 +88,7 @@ async def test_extract_nutrition_reads_the_pipe_separated_importer_line():
 
 @pytest.mark.asyncio
 async def test_extract_nutrition_reads_a_hand_typed_line():
-    body = "## Nutrition\n*Per serving:* 280 kcal · 9 g fat · 31 g carbs · 21 g protein"
+    body = "## Nutrition\n*Per serving:* 280 kcal \u00b7 9 g fat \u00b7 31 g carbs \u00b7 21 g protein"
     nutrition = cookbook._extract_nutrition(body)
     assert nutrition["calories"] == 280
     assert nutrition["fat_g"] == 9
@@ -97,7 +97,7 @@ async def test_extract_nutrition_reads_a_hand_typed_line():
 
 @pytest.mark.asyncio
 async def test_extract_nutrition_does_not_take_saturated_fat_for_fat():
-    body = "## Nutrition\n*Per serving - foodcom:* 3 g sat fat · 200 kcal · 9 g fat · 10 g carbs · 4 g protein"
+    body = "## Nutrition\n*Per serving - foodcom:* 3 g sat fat \u00b7 200 kcal \u00b7 9 g fat \u00b7 10 g carbs \u00b7 4 g protein"
     nutrition = cookbook._extract_nutrition(body)
     assert nutrition["fat_g"] == 9
 
@@ -249,13 +249,13 @@ async def test_week_suggestions_returns_only_unplanned_even_if_fewer_than_seven(
     # Add a meal plan with 2 dishes planned
     plan_text = (
         "# Meal plan\nCategory: Recipes\n\n#meal-plan\n\n"
-        "- [ ] Mon · Soup\n"
-        "- [ ] Tue · Chili\n"
-        "- [ ] Wed ·\n"
-        "- [ ] Thu ·\n"
-        "- [ ] Fri ·\n"
-        "- [ ] Sat ·\n"
-        "- [ ] Sun ·\n"
+        "- [ ] Mon \u00b7 Soup\n"
+        "- [ ] Tue \u00b7 Chili\n"
+        "- [ ] Wed \u00b7\n"
+        "- [ ] Thu \u00b7\n"
+        "- [ ] Fri \u00b7\n"
+        "- [ ] Sat \u00b7\n"
+        "- [ ] Sun \u00b7\n"
     )
     # The week plan is each person's own note: write it for the member, not the house.
     s.files["sam"] = {"Recipes/Meal plan.md": plan_text}
@@ -294,7 +294,7 @@ async def test_week_suggestions_missing_calorie_never_heartier_option():
     s = Store()
     # Recipe with nutrition but no calories field (only protein)
     s.put("house", "Recipes/NoCal.md", "NoCal",
-          "## Nutrition\n*Per serving:* 25 g protein · 10 g fat · 30 g carbs")
+          "## Nutrition\n*Per serving:* 25 g protein \u00b7 10 g fat \u00b7 30 g carbs")
     result = await cookbook.week_suggestions(s.run, caller())
     suggestions = result["detail"]["suggestions"]
     for s in suggestions:
@@ -330,13 +330,13 @@ async def test_parse_meal_plan_matches_ui_parser():
 
     body = (
         "# Meal plan\nCategory: Recipes\n\n#meal-plan\n\n"
-        "- [ ] Mon · Chicken Chili\n"
-        "- [x] Tue · Soup\n"
-        "- [ ] Wed ·\n"
-        "- [ ] Thu · Steak\n"
-        "- [ ] Fri ·\n"
-        "- [ ] Sat ·\n"
-        "- [ ] Sun ·\n"
+        "- [ ] Mon \u00b7 Chicken Chili\n"
+        "- [x] Tue \u00b7 Soup\n"
+        "- [ ] Wed \u00b7\n"
+        "- [ ] Thu \u00b7 Steak\n"
+        "- [ ] Fri \u00b7\n"
+        "- [ ] Sat \u00b7\n"
+        "- [ ] Sun \u00b7\n"
     )
     plan_gateway = parse_gateway(body)
     plan_cookbook = parse_cookbook(body)
@@ -402,7 +402,7 @@ async def test_week_suggestions_missing_protein_ranked_last():
     s.put("house", "Recipes/HasProtein.md", "HasProtein",
           "## Nutrition\n" + nutrition_line(calories="300", fat="10", carbs="30", protein="25"))
     s.put("house", "Recipes/NoProtein.md", "NoProtein",
-          "## Nutrition\n*Per serving:* 300 kcal · 10 g fat · 30 g carbs")  # No protein
+          "## Nutrition\n*Per serving:* 300 kcal \u00b7 10 g fat \u00b7 30 g carbs")  # No protein
     s.put("house", "Recipes/HasProtein2.md", "HasProtein2",
           "## Nutrition\n" + nutrition_line(calories="300", fat="10", carbs="30", protein="20"))
 
@@ -555,13 +555,13 @@ async def test_week_suggestions_own_plan_dish_excluded():
     # Put a plan in the member's own account
     plan_text = (
         "# Meal plan\nCategory: Recipes\n\n#meal-plan\n\n"
-        "- [ ] Mon · Chili\n"
-        "- [ ] Tue ·\n"
-        "- [ ] Wed ·\n"
-        "- [ ] Thu ·\n"
-        "- [ ] Fri ·\n"
-        "- [ ] Sat ·\n"
-        "- [ ] Sun ·\n"
+        "- [ ] Mon \u00b7 Chili\n"
+        "- [ ] Tue \u00b7\n"
+        "- [ ] Wed \u00b7\n"
+        "- [ ] Thu \u00b7\n"
+        "- [ ] Fri \u00b7\n"
+        "- [ ] Sat \u00b7\n"
+        "- [ ] Sun \u00b7\n"
     )
     s.files["sam"]["Recipes/Meal plan.md"] = plan_text
 
@@ -584,13 +584,13 @@ async def test_week_suggestions_house_plan_not_excluded_for_member():
     # Put a plan in the HOUSE account (not the member's)
     plan_text = (
         "# Meal plan\nCategory: Recipes\n\n#meal-plan\n\n"
-        "- [ ] Mon · Chili\n"
-        "- [ ] Tue ·\n"
-        "- [ ] Wed ·\n"
-        "- [ ] Thu ·\n"
-        "- [ ] Fri ·\n"
-        "- [ ] Sat ·\n"
-        "- [ ] Sun ·\n"
+        "- [ ] Mon \u00b7 Chili\n"
+        "- [ ] Tue \u00b7\n"
+        "- [ ] Wed \u00b7\n"
+        "- [ ] Thu \u00b7\n"
+        "- [ ] Fri \u00b7\n"
+        "- [ ] Sat \u00b7\n"
+        "- [ ] Sun \u00b7\n"
     )
     s.files["house"]["Recipes/Meal plan.md"] = plan_text
 
@@ -615,13 +615,13 @@ async def test_week_suggestions_as_user_admin_uses_household_plan():
     # Put a plan in the HOUSE account (admin acting as house reads this)
     plan_text = (
         "# Meal plan\nCategory: Recipes\n\n#meal-plan\n\n"
-        "- [ ] Mon · Chili\n"
-        "- [ ] Tue · Soup\n"
-        "- [ ] Wed ·\n"
-        "- [ ] Thu ·\n"
-        "- [ ] Fri ·\n"
-        "- [ ] Sat ·\n"
-        "- [ ] Sun ·\n"
+        "- [ ] Mon \u00b7 Chili\n"
+        "- [ ] Tue \u00b7 Soup\n"
+        "- [ ] Wed \u00b7\n"
+        "- [ ] Thu \u00b7\n"
+        "- [ ] Fri \u00b7\n"
+        "- [ ] Sat \u00b7\n"
+        "- [ ] Sun \u00b7\n"
     )
     s.files["house"]["Recipes/Meal plan.md"] = plan_text
 
@@ -648,13 +648,13 @@ async def test_week_suggestions_legacy_meal_plan_fallback():
     # Legacy plan file (old naming convention)
     plan_text = (
         "# Meal plan\nCategory: Recipes\n\n#meal-plan\n\n"
-        "- [ ] Mon · Chili\n"
-        "- [ ] Tue ·\n"
-        "- [ ] Wed ·\n"
-        "- [ ] Thu ·\n"
-        "- [ ] Fri ·\n"
-        "- [ ] Sat ·\n"
-        "- [ ] Sun ·\n"
+        "- [ ] Mon \u00b7 Chili\n"
+        "- [ ] Tue \u00b7\n"
+        "- [ ] Wed \u00b7\n"
+        "- [ ] Thu \u00b7\n"
+        "- [ ] Fri \u00b7\n"
+        "- [ ] Sat \u00b7\n"
+        "- [ ] Sun \u00b7\n"
     )
     # New file is empty/missing, but legacy exists
     s.files["sam"]["Recipes/Meal-plan.md"] = plan_text
