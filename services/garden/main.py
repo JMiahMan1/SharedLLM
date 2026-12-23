@@ -4247,7 +4247,7 @@ def list_herbal_batches(
     return [herbal_guide.HerbalBatchOut.model_validate(b).model_dump() for b in batches]
 
 
-VALID_HERBAL_METHODS = frozenset({"tea", "tincture", "syrup", "infused_oil", "salve", "oxymel", "glycerite"})
+VALID_HERBAL_METHODS = frozenset({"tea", "tincture", "syrup", "infused_oil", "salve", "oxymel", "glycerite", "dried"})
 
 MAX_QTY = 1_000_000.0
 
@@ -4270,6 +4270,16 @@ def _validate_herbal_batch_in(body: herbal_guide.HerbalBatchIn, is_patch: bool =
                 status_code=400,
                 detail=f"Invalid method '{body.method}'. Must be one of: {', '.join(sorted(VALID_HERBAL_METHODS))}",
             )
+        # For PATCH, reject blank required fields (NOT NULL columns)
+        # These fields cannot be cleared to empty/None
+        if body.label is not None and not body.label.strip():
+            raise HTTPException(status_code=400, detail="Label cannot be blank")
+        if body.unit is not None and not body.unit.strip():
+            raise HTTPException(status_code=400, detail="Unit cannot be blank")
+        if body.batch_date is not None and not body.batch_date.strip():
+            raise HTTPException(status_code=400, detail="Batch date cannot be blank")
+        if body.herb_key is not None and not body.herb_key.strip():
+            raise HTTPException(status_code=400, detail="Herb key cannot be blank")
 
     # Validate quantities
     for field_name, value in [
@@ -4365,7 +4375,17 @@ def patch_herbal_batch(
         if key == "qty_remaining" and value is None:
             continue
         if isinstance(value, str):
-            value = value.strip() or None
+            stripped = value.strip()
+            # Only nullable fields can be cleared to None; required fields were validated as non-blank
+            if stripped == "":
+                # Nullable fields: storage_location, use_by_date, notes
+                if key in ("storage_location", "use_by_date", "notes"):
+                    value = None
+                else:
+                    # Required field - validation already caught this, but keep existing value as safety
+                    continue
+            else:
+                value = stripped
         setattr(row, key, value)
     if row.qty_remaining > row.qty_initial:
         row.qty_initial = row.qty_remaining
