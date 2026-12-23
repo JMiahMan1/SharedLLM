@@ -286,3 +286,12 @@ caller.
 - `services/gateway/tests/test_curator_operator_no_hardcoded_models.py` —
   source scans proving no model family/name appears in production code and
   that selection works purely from injected candidates.
+
+## Relation to code review
+
+Human code review for Curator-linked workspace runs (diff, comments, verdict,
+and in-place file edits) is exposed through the workspace-scoped gateway
+surface described in `docs/CURATOR_UI_WORKSPACES_PLAN.md`. Those routes follow
+the same safety rules: server-side Curator access only, admin-gated writes with
+the signed-in user recorded as author, generic upstream errors, and stale-head
+conflicts surfaced to the client instead of overwriting work.
