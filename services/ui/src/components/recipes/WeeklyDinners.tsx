@@ -67,28 +67,31 @@ function DayList({
 
   useEffect(() => {
     listRef.current?.querySelector<HTMLButtonElement>(MENU_ITEM_SELECTOR)?.focus();
-  }, []);
 
-  const onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
-    if (event.key === 'Escape') {
+    const handleKeys = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        onDismiss();
+        return;
+      }
+      if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+      const items = Array.from(listRef.current?.querySelectorAll<HTMLButtonElement>(MENU_ITEM_SELECTOR) ?? []);
+      if (items.length === 0) return;
       event.preventDefault();
-      onDismiss();
-      return;
-    }
-    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
-    const items = Array.from(listRef.current?.querySelectorAll<HTMLButtonElement>(MENU_ITEM_SELECTOR) ?? []);
-    if (items.length === 0) return;
-    event.preventDefault();
-    const current = items.indexOf(document.activeElement as HTMLButtonElement);
-    let next = 0;
-    if (event.key === 'End') next = items.length - 1;
-    else if (event.key === 'ArrowDown') next = current < 0 ? 0 : (current + 1) % items.length;
-    else if (event.key === 'ArrowUp') next = current < 0 ? items.length - 1 : (current - 1 + items.length) % items.length;
-    items[next]?.focus();
-  };
+      const current = items.indexOf(document.activeElement as HTMLButtonElement);
+      let next = 0;
+      if (event.key === 'End') next = items.length - 1;
+      else if (event.key === 'ArrowDown') next = current < 0 ? 0 : (current + 1) % items.length;
+      else if (event.key === 'ArrowUp') next = current < 0 ? items.length - 1 : (current - 1 + items.length) % items.length;
+      items[next]?.focus();
+    };
+
+    document.addEventListener('keydown', handleKeys);
+    return () => document.removeEventListener('keydown', handleKeys);
+  }, [onDismiss]);
 
   return (
-    <div ref={listRef} role="menu" aria-label="Choose a day" onKeyDown={onKeyDown} className="p-1">
+    <div ref={listRef} role="menu" aria-label="Choose a day" className="p-1">
       {PLAN_DAYS.map((day) => {
         const planned = plan[day].title;
         return (
@@ -273,7 +276,7 @@ export default function WeeklyDinners({
               Updating
             </span>
           )}
-          <button type="button" onClick={onClose} className="glass-button min-h-9 px-2 text-[11px]">
+          <button type="button" onClick={onClose} className="glass-button min-h-11 px-3 text-[11px]">
             Close
           </button>
         </div>
