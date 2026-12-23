@@ -247,6 +247,7 @@
 [data-site-theme-active] .border-l-purple-500 { border-left-color: var(--site-accent) !important; }
 [data-site-theme-active] .border-l-purple-500\/40 { border-left-color: color-mix(in srgb, var(--site-accent) 40%, transparent) !important; }
 [data-site-theme-active] .border-pink-400\/30 { border-color: color-mix(in srgb, var(--site-accent) 30%, transparent) !important; }
+[data-site-theme-active] .border-purple-300 { border-color: var(--site-accent) !important; }
 [data-site-theme-active] .border-purple-400 { border-color: var(--site-accent) !important; }
 [data-site-theme-active] .border-purple-400\/20 { border-color: color-mix(in srgb, var(--site-accent) 30%, transparent) !important; }
 [data-site-theme-active] .border-purple-400\/25 { border-color: color-mix(in srgb, var(--site-accent) 30%, transparent) !important; }
@@ -756,6 +757,7 @@
 [data-theme-scheme="dark"] .to-slate-950\/85 { --tw-gradient-to: color-mix(in srgb, var(--ht-surface) 85%, transparent); }
 [data-theme-scheme="dark"] .to-slate-950\/95 { --tw-gradient-to: color-mix(in srgb, var(--ht-surface) 95%, transparent); }
 [data-theme-scheme="dark"] .via-black\/10 { --tw-gradient-via: color-mix(in srgb, var(--ht-surface) 60%, transparent); }
+[data-theme-scheme="dark"] .via-black\/20 { --tw-gradient-via: color-mix(in srgb, var(--ht-surface) 60%, transparent); }
 [data-theme-scheme="dark"] .via-black\/25 { --tw-gradient-via: color-mix(in srgb, var(--ht-surface) 60%, transparent); }
 [data-theme-scheme="dark"] .via-black\/40 { --tw-gradient-via: color-mix(in srgb, var(--ht-surface) 60%, transparent); }
 [data-theme-scheme="dark"] .via-slate-800\/75 { --tw-gradient-via: color-mix(in srgb, var(--ht-surface) 75%, transparent); }
@@ -1051,6 +1053,7 @@
 [data-theme-scheme="light"] .to-slate-950\/95 { --tw-gradient-to: color-mix(in srgb, var(--ht-surface) 95%, transparent); }
 [data-theme-scheme="light"] .via-amber-950\/55 { --tw-gradient-via: color-mix(in srgb, oklch(96.2% 0.059 95.617) 60%, transparent); }
 [data-theme-scheme="light"] .via-black\/10 { --tw-gradient-via: color-mix(in srgb, var(--ht-surface) 60%, transparent); }
+[data-theme-scheme="light"] .via-black\/20 { --tw-gradient-via: color-mix(in srgb, var(--ht-surface) 60%, transparent); }
 [data-theme-scheme="light"] .via-black\/25 { --tw-gradient-via: color-mix(in srgb, var(--ht-surface) 60%, transparent); }
 [data-theme-scheme="light"] .via-black\/40 { --tw-gradient-via: color-mix(in srgb, var(--ht-surface) 60%, transparent); }
 [data-theme-scheme="light"] .via-slate-800\/75 { --tw-gradient-via: color-mix(in srgb, var(--ht-surface) 75%, transparent); }

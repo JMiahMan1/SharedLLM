@@ -10384,6 +10384,28 @@ async def cookbook_resolve_suggestion(request: Request):
     return await cookbook.resolve_suggestion(_cookbook_run, caller, body.get("path"), body.get("decision"))
 
 
+@app.post("/api/recipes/cookbook/week-suggestions")
+async def cookbook_week_suggestions(request: Request):
+    """Weekly meal suggestions from the cookbook with nutrition targets.
+
+    Returns a week's worth of recipe suggestions ranked by nutrition,
+    considering calorie budgets and macro targets for family dinners.
+    Accepts optional calorie_target and protein_target to use the per-serving targets
+    entered by the person.
+
+    Uses the per-serving calorie and protein targets provided in the request.
+    If not provided, no target-based filtering is applied.
+    """
+    body = await _request_json_object(request)
+    caller = await _cookbook_caller(request, body.get("as_user"))
+    calorie_target = body.get("calorie_target")
+    protein_target = body.get("protein_target")
+
+    return await cookbook.week_suggestions(
+        _cookbook_run, caller, calorie_target=calorie_target, protein_target=protein_target
+    )
+
+
 @app.post("/api/recipes/cookbook/personal")
 async def cookbook_personal(request: Request):
     """How many recipes are still in the caller's own folder, from before the cookbook."""
@@ -12390,6 +12412,22 @@ async def wake_voice_put(request: Request, username: str):
     if status == 200 and isinstance(body, dict):
         body = {**body, "retention_days": wake_voice_routes.RETENTION_DAYS,
                 "max_clips_per_person": wake_voice_routes.MAX_CLIPS_PER_PERSON}
+    return JSONResponse(status_code=status, content=body)
+
+
+@app.get("/api/users/{username}/reading-level")
+async def reading_level_get(request: Request, username: str):
+    """The caller's own reading level (me), or a minor's for that minor's parents (identity decides)."""
+    status, body = await _identity_as_caller(request, "GET", f"/api/users/{username}/reading-level")
+    return JSONResponse(status_code=status, content=body)
+
+
+@app.put("/api/users/{username}/reading-level")
+async def reading_level_put(request: Request, username: str):
+    """A grown member sets their own; a minor's parents set the minor's reading level."""
+    status, body = await _identity_as_caller(
+        request, "PUT", f"/api/users/{username}/reading-level", json=await request.json()
+    )
     return JSONResponse(status_code=status, content=body)
 
 

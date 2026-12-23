@@ -1,4 +1,5 @@
 import { FC, ReactNode, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { focusableIn, trapTab } from '../../lib/focusTrap';
@@ -37,6 +38,11 @@ const SIZE_MAP: Record<string, string> = {
  * Also adds Escape-to-close and a body scroll lock, which the old version
  * lacked: Escape is an expected affordance on desktop, and without a scroll lock
  * the page behind scrolls under an open dialog.
+ *
+ * Renders via createPortal to document.body so the dialog always sits above all
+ * page content regardless of ancestor stacking contexts (e.g. a backdrop-filter
+ * card). Keeps focus management, Tab trap, Escape-to-close, scroll lock, exit
+ * animation, and z-order when a dialog opens another dialog.
  */
 const Modal: FC<ModalProps> = ({ isOpen, onClose, title, children, size, fullScreen = false }) => {
   const maxWClass = SIZE_MAP[size || ''] || 'max-w-2xl';
@@ -76,7 +82,8 @@ const Modal: FC<ModalProps> = ({ isOpen, onClose, title, children, size, fullScr
     };
   }, [isOpen]);
 
-  return (
+  // The portal and AnimatePresence stay mounted, so a closing dialog can slide away.
+  return createPortal(
     <AnimatePresence>
       {isOpen && (
         // `items-end` + `p-0` on phones, centred with padding from `sm` up.
@@ -99,8 +106,8 @@ const Modal: FC<ModalProps> = ({ isOpen, onClose, title, children, size, fullScr
             exit={{ opacity: 0, y: 24 }}
             className={
               fullScreen
-                ? 'glass-panel relative z-10 flex h-[100dvh] max-h-[100dvh] w-full flex-col overflow-hidden rounded-none shadow-2xl shadow-black/50 safe-area-top safe-area-bottom'
-                : `glass-panel w-full ${maxWClass} max-h-[90dvh] overflow-hidden flex flex-col relative z-10 shadow-2xl shadow-black/50 rounded-t-2xl sm:rounded-2xl safe-area-bottom`
+                ? 'dialog-panel relative z-10 flex h-[100dvh] max-h-[100dvh] w-full flex-col overflow-hidden rounded-none shadow-2xl shadow-black/50 safe-area-top safe-area-bottom'
+                : `dialog-panel w-full ${maxWClass} max-h-[90dvh] overflow-hidden flex flex-col relative z-10 shadow-2xl shadow-black/50 rounded-t-2xl sm:rounded-2xl safe-area-bottom`
             }
           >
             <div className={`border-b border-white/5 flex items-center justify-between bg-white/5 ${fullScreen ? 'px-3 py-2' : 'p-4 sm:p-6'}`}>
@@ -119,7 +126,8 @@ const Modal: FC<ModalProps> = ({ isOpen, onClose, title, children, size, fullScr
           </motion.div>
         </div>
       )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body,
   );
 };
 

@@ -44,8 +44,57 @@ export async function screenFindings(page: Page, scope: Locator, where: string, 
   ];
   const o = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   if (o > 1) out.push(`${where}: the page scrolls sideways by ${o}px`);
+  // When the screen under audit is a dialog, a card behind it (one with
+  // backdrop-filter, say) must not paint over it: probe points across the
+  // dialog's visible box and check document.elementFromPoint lands inside the
+  // dialog. The dialog's own box must also sit fully inside the screen.
+  const role = await scope.getAttribute('role').catch(() => null);
+  // A panel that opens inside the page (no aria-modal) scrolls with it and is no window.
+  const modal = await scope.getAttribute('aria-modal').catch(() => null);
+  if (role === 'dialog' && modal === 'true') {
+    out.push(...(await dialogCoverageFindings(page, scope, where)));
+  }
   return out.filter((line) => !allowed.some((a) => a.where.test(where) && a.finding.test(line)));
 }
+
+/**
+ * Cover findings for one dialog: points across the dialog's visible box where
+ * document.elementFromPoint does not return the dialog or a descendant (it is
+ * covered by something else), and the parts of its box that lie outside the
+ * screen. The visible box is the intersection with the viewport, so a taller
+ *-than-screen scrollable dialog is judged on what is actually showing.
+ */
+async function dialogCoverageFindings(page: Page, dialog: Locator, where: string): Promise<string[]> {
+  return dialog.evaluate((el, where) => {
+    const b = el.getBoundingClientRect();
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const out: string[] = [];
+    // The dialog box must be inside the screen: nothing of it hangs off any edge.
+    if (b.left < -1 || b.top < -1 || b.right > vw + 1 || b.bottom > vh + 1) {
+      out.push(`${where}: dialog box outside the screen (left ${Math.round(b.left)}, top ${Math.round(b.top)}, right ${Math.round(b.right)}, bottom ${Math.round(b.bottom)} of ${vw}x${vh})`);
+      return out;
+    }
+    // Grid of probe points over the visible box: 5 across, 5 down, padding in
+    // from the edges (corners round off; the centre of each cell is the probe).
+    const w = b.width;
+    const h = b.height;
+    if (w < 8 || h < 8) return out;
+    const pad = 12; // inside the curve of a 24px corner
+    const xs = [b.left + pad, b.left + w / 4, b.left + w / 2, b.left + (3 * w) / 4, b.right - pad];
+    const ys = [b.top + pad, b.top + h / 4, b.top + h / 2, b.top + (3 * h) / 4, b.bottom - pad];
+    for (const y of ys) {
+      for (const x of xs) {
+        const top = document.elementFromPoint(x, y);
+        if (!top) continue;
+        if (top === el || el.contains(top)) continue;
+        out.push(`${where}: covered by <${top.tagName.toLowerCase()}${top.id ? '#' + top.id : ''}> at (${Math.round(x)}, ${Math.round(y)})`);
+      }
+    }
+    return out;
+  }, where);
+}
+
 
 /** Wait for a dialog or sheet to stop moving (its slide-in or fade has finished). */
 export async function settle(page: Page): Promise<void> {

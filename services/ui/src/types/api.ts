@@ -283,6 +283,8 @@ export interface UserProfileRaw {
   book_metadata_status?: BookCatalogues | null;
   /** A partial update of the catalogue settings (PATCH): merged over what is saved; null follows the household. */
   book_metadata?: BookCatalogueSettings | null;
+  /** Reading level vocabulary preset for children/teens, set by parents. Values: "child", "teen", "adult". */
+  reading_level?: 'child' | 'teen' | 'adult' | null;
   [key: string]: unknown;
 }
 
@@ -524,9 +526,39 @@ export interface UserProfile extends UserProfileRaw {
   preferred_tts_voice?: string | null;
   /** The assistant persona/character mode (e.g., "balaams-donkey", "noahs-ark"). */
   persona?: string | null;
+  /** Reading level vocabulary preset for children/teens, set by parents. Values: "child", "teen", "adult". */
+  reading_level?: 'child' | 'teen' | 'adult' | null;
   role: 'admin' | 'user';
   is_admin: boolean;
   voice_id?: string | null;
+}
+
+/** Minimal response from PUT /api/users/{username}/persona */
+export interface PersonaResponse {
+  username: string;
+  persona: string | null;
+  managed_by_parent: boolean;
+  can_change: boolean;
+}
+
+/** Minimal response from PUT /api/users/{username}/reading-level */
+export interface ReadingLevelResponse {
+  username: string;
+  reading_level: 'child' | 'teen' | 'adult' | null;
+}
+
+/** Minimal response from GET /api/users/{username}/persona */
+export interface PersonaGetResponse {
+  username: string;
+  persona: string | null;
+  managed_by_parent: boolean;
+  can_change: boolean;
+}
+
+/** Minimal response from GET /api/users/{username}/reading-level */
+export interface ReadingLevelGetResponse {
+  username: string;
+  reading_level: 'child' | 'teen' | 'adult' | null;
 }
 
 export interface APIKey {
@@ -1680,6 +1712,8 @@ export interface FamilyRecord {
   sharing_locked: boolean;
   is_admin: boolean;
   avatar: string | null;
+  persona: string | null;
+  reading_level: 'child' | 'teen' | 'adult' | null;
 }
 
 /**
@@ -5812,6 +5846,34 @@ export interface CookbookSuggestion {
   owner_label: string;
   mine: boolean;
   can_review: boolean;
+}
+
+/** A weekly meal suggestion from the cookbook with nutrition targets. */
+export interface WeekSuggestion {
+  title: string;
+  /** The recipe note path (e.g. "Recipes/Chicken Chili.md"). */
+  path: string;
+  calories: number;
+  /** Per-serving protein in grams; null when not stated in the recipe. */
+  protein_g: number | null;
+  /** Per-serving carbs in grams; null when not stated in the recipe. */
+  carbs_g: number | null;
+  /** Per-serving fat in grams; null when not stated in the recipe. */
+  fat_g: number | null;
+  /** Human-readable meal type categorisation. */
+  meal_type: string;
+  /** The recipe's cover image link (attachment or web URL), if it has one. */
+  image?: string | null;
+}
+
+/**
+ * The weekly suggestions call's answer: the dinners, plus why the list is empty
+ * (no recipe states nutrition, or every one with nutrition is already planned).
+ */
+export interface WeekSuggestionsResult {
+  suggestions: WeekSuggestion[];
+  /** True when every recipe with nutrition data is already on this week's plan. */
+  all_planned: boolean;
 }
 
 export interface RecipeStapleRank {
