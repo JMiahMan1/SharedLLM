@@ -656,7 +656,7 @@ class TestCanningChecklist:
         assert result.seal_check_date == (finished + __import__("datetime").timedelta(hours=24)).isoformat()
 
     def test_seal_check_date_null_without_finished_at(self):
-        # Reminder is set when processing finishes — never from today's date.
+        # Reminder is set when processing finishes -- never from today's date.
         result = build_canning_checklist("water_bath_canning", "tomato_crushed", "pint", 0)
         assert result.seal_check_date is None
 

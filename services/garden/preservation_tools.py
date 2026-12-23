@@ -350,10 +350,15 @@ def _get_headspace(food: str, method: str) -> float:
             raise ValueError(f"No tabulated headspace for food '{food}'. Refusing to guess.")
         return headspace_map[food]
     else:
-        headspace = tables.get("pressure_canning", {}).get("headspace_inches")
-        if not isinstance(headspace, (int, float)):
-            raise ValueError("No tabulated headspace for pressure canning. Refusing to guess.")
-        return float(headspace)
+        # Pressure canning: look up headspace per food type
+        headspace_map = tables.get("pressure_canning", {}).get("headspace_inches", {})
+        if not isinstance(headspace_map, dict):
+            # Old format: single float for all foods
+            return float(headspace_map)
+        if food in headspace_map:
+            return headspace_map[food]
+        # Default to 1.0 inch for any food not explicitly listed
+        return 1.0
 
 
 def _get_processing_time(food: str, method: str, jar_size: str, altitude_ft: float) -> tuple[int, str, str] | None:
@@ -1032,7 +1037,7 @@ def build_canning_checklist(
         sterilization_timer = 10 + (math.ceil((altitude_ft - 1000) / 1000.0) if altitude_ft > 1000 else 0)
         sterilization_note = (
             f"Sterilize jars: boil 10 min, plus 1 min per additional 1000 ft above 1000 "
-            f"(altitude {altitude_ft:.0f} ft → {sterilization_timer} min)."
+            f"(altitude {altitude_ft:.0f} ft to {sterilization_timer} min)."
         )
     else:
         sterilization_timer = None
@@ -1057,8 +1062,8 @@ def build_canning_checklist(
         ),
         ChecklistStep(
             step_number=3,
-            instruction="Prepare filling: heat food to recommended temperature.",
-            timer_minutes=15,
+            instruction=(f"Add acid if required: {acid_amount}." if acid_needed else "No acid needed per USDA table for this food."),
+            timer_minutes=None,
             reminder_24h=False,
         ),
         ChecklistStep(

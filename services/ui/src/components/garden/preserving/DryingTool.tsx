@@ -59,7 +59,7 @@ export function DryingTool({ onBack }: { onBack: () => void }) {
       </div>
 
       <p className="text-xs text-slate-400 mb-4">
-        Meat and poultry must reach a safe internal temperature before drying. Herbs dry at lower heat (95–115°F).
+        Meat and poultry must reach a safe internal temperature before drying. Herbs dry at lower heat (95-115°F).
       </p>
 
       {error && (
@@ -98,7 +98,7 @@ export function DryingTool({ onBack }: { onBack: () => void }) {
                 <div className="text-4xl sm:text-5xl font-bold text-white">
                   {displayResult.temp_min_f === displayResult.temp_max_f
                     ? `${displayResult.temp_min_f}°F`
-                    : `${displayResult.temp_min_f}–${displayResult.temp_max_f}°F`}
+                    : `${displayResult.temp_min_f}-${displayResult.temp_max_f}°F`}
                 </div>
               ) : (
                 <div className="text-lg font-medium text-slate-300">See the source link for the exact temperature</div>
@@ -107,8 +107,8 @@ export function DryingTool({ onBack }: { onBack: () => void }) {
                 {displayResult.time_min_hours != null && displayResult.time_max_hours != null
                   ? (displayResult.time_min_hours === displayResult.time_max_hours
                       ? `${displayResult.time_min_hours} hours`
-                      : `${displayResult.time_min_hours}–${displayResult.time_max_hours} hours`)
-                  : 'Time depends on the food — see the source link'}
+                      : `${displayResult.time_min_hours}-${displayResult.time_max_hours} hours`)
+                  : 'Time depends on the food -- see the source link'}
               </div>
             </div>
 
@@ -117,7 +117,7 @@ export function DryingTool({ onBack }: { onBack: () => void }) {
               <ol className="space-y-2 text-sm text-slate-300">
                 <li>Prepare the {displayResult.food_type}: wash, trim, and cut into even pieces.</li>
                 <li>Dry at {displayResult.temp_min_f != null && displayResult.temp_max_f != null
-                  ? (displayResult.temp_min_f === displayResult.temp_max_f ? `${displayResult.temp_min_f}°F` : `${displayResult.temp_min_f}–${displayResult.temp_max_f}°F`)
+                  ? (displayResult.temp_min_f === displayResult.temp_max_f ? `${displayResult.temp_min_f}°F` : `${displayResult.temp_min_f}-${displayResult.temp_max_f}°F`)
                   : 'the temperature shown in the source'} until done.</li>
                 <li>Check for doneness: {displayResult.condition}</li>
               </ol>
@@ -145,10 +145,10 @@ export function DryingTool({ onBack }: { onBack: () => void }) {
                 type="button"
                 onClick={() => copyToClipboard(
                   `${displayResult.food_type}: ${displayResult.temp_min_f != null && displayResult.temp_max_f != null
-                    ? `${displayResult.temp_min_f === displayResult.temp_max_f ? displayResult.temp_min_f : `${displayResult.temp_min_f}–${displayResult.temp_max_f}`}°F`
+                    ? `${displayResult.temp_min_f === displayResult.temp_max_f ? displayResult.temp_min_f : `${displayResult.temp_min_f}-${displayResult.temp_max_f}`}°F`
                     : 'temp: follow page'}, ` +
                   `${displayResult.time_min_hours != null && displayResult.time_max_hours != null
-                    ? `${displayResult.time_min_hours === displayResult.time_max_hours ? displayResult.time_min_hours : `${displayResult.time_min_hours}–${displayResult.time_max_hours}`}h`
+                    ? `${displayResult.time_min_hours === displayResult.time_max_hours ? displayResult.time_min_hours : `${displayResult.time_min_hours}-${displayResult.time_max_hours}`}h`
                     : 'time: follow page'}, ` +
                   `${displayResult.condition}${displayResult.preheat_step ? ` | ${displayResult.preheat_step}` : ''} | ${displayResult.source}`
                 )}

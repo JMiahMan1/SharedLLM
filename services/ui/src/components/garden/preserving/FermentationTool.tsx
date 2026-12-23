@@ -102,7 +102,7 @@ export function FermentationTool({ onBack }: { onBack: () => void }) {
 
       <p className="text-xs text-slate-400 mb-4">
         {method === 'sauerkraut'
-          ? 'Sauerkraut: 2.25–2.5% salt by cabbage weight (NCHFP: 3 tbsp canning salt per 5 lb cabbage).'
+          ? 'Sauerkraut: 2.25-2.5% salt by cabbage weight (NCHFP: 3 tbsp canning salt per 5 lb cabbage).'
           : 'Dill pickles: per 4 lb cucumbers, ½ cup salt, ¼ cup vinegar (5%), 8 cups water (NCHFP).'}
       </p>
 
@@ -217,7 +217,7 @@ export function FermentationTool({ onBack }: { onBack: () => void }) {
                 onClick={() => copyToClipboard(
                   `${displayResult.vegetable} brine (${displayResult.brine_strength}): ${displayResult.salt_g.toFixed(1)} g salt` +
                   `${displayResult.brine_strength === 'dill_pickles' && displayResult.vinegar_cups ? `, ${formatKitchenMeasure(displayResult.vinegar_cups, 'cup')} vinegar` : ''}` +
-                  `${displayResult.brine_strength === 'dill_pickles' ? `, ${displayResult.water_cups.toFixed(2)} cups water` : ''} — ${displayResult.source}`
+                  `${displayResult.brine_strength === 'dill_pickles' ? `, ${displayResult.water_cups.toFixed(2)} cups water` : ''} -- ${displayResult.source}`
                 )}
                 className={`${buttonClass} flex-1 min-w-[140px]`}
               >
@@ -229,7 +229,7 @@ export function FermentationTool({ onBack }: { onBack: () => void }) {
 
         {!displayResult && weightGrams && weightGrams > 0 && (
           <div className="text-center text-slate-500 py-4">
-            Calculating…
+            Calculating...
           </div>
         )}
 

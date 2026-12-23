@@ -71,7 +71,7 @@ export function ShoppingTool({ onBack, onAddSupplies }: { onBack: () => void; on
 
       {loading ? (
         <div className="text-center text-slate-400 py-8">
-          Loading supplies…
+          Loading supplies...
         </div>
       ) : (
         <div className="space-y-4">
