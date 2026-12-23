@@ -208,8 +208,12 @@ verify_deployed_revisions() {
 # uses; the service names come from the checkout's services/ directories, so
 # there is no second hardcoded list. Sets CHANGED_NOT_DEPLOYED (comma-
 # separated) for the caller to print again at the end.
+#
+# Each service is compared with the revision of the image it runs. The host's
+# checkout moves on with every deploy, also a partial one, so comparing with
+# that alone would name a skipped service once and never again.
 check_changed_services() {
-    local host="$1" dir="$2" running_sha running_caddyfile deploy_caddyfile svc_dir service changed
+    local host="$1" dir="$2" running_sha running_caddyfile deploy_caddyfile svc_dir service changed revisions since
     CHANGED_NOT_DEPLOYED=""
     running_sha=$(ssh $SSH_OPTS "$host" "cd '$dir' && git rev-parse HEAD 2>/dev/null" || echo "")
     if [ -z "$running_sha" ] || ! git cat-file -e "${running_sha}^{commit}" 2>/dev/null; then
@@ -231,19 +235,45 @@ check_changed_services() {
     # services/common is shared code, not a service: the services built from
     # it are reported individually by the same built_from() mapping.
     [ -d services ] || return 0
+    revisions=$(ssh $SSH_OPTS "$host" "docker ps --format '{{.Names}} {{.Label \"org.opencontainers.image.revision\"}}' 2>/dev/null" || echo "")
     for svc_dir in services/*/; do
         service=$(basename "$svc_dir")
         [ "$service" = "common" ] && continue
         case " $SERVICES " in *" $service "*) continue ;; esac
+        since=$(printf '%s\n' "$revisions" | awk -v name="sharedllm_$service" '$1 == name {print $2; exit}')
+        if [ -z "$since" ] || ! git cat-file -e "${since}^{commit}" 2>/dev/null; then
+            since="$running_sha"
+        fi
         # built_from's paths are word-split on purpose, as in the revision check.
         # shellcheck disable=SC2046
-        changed=$(git diff --name-only "$running_sha" HEAD -- $(built_from "$service") 2>/dev/null || echo "")
+        changed=$(git diff --name-only "$since" HEAD -- $(built_from "$service") 2>/dev/null || echo "")
         if [ -n "$changed" ]; then
             CHANGED_NOT_DEPLOYED="${CHANGED_NOT_DEPLOYED:+$CHANGED_NOT_DEPLOYED, }$service"
         fi
     done
     if [ -n "$CHANGED_NOT_DEPLOYED" ]; then
         echo "[WARN] Changed but not deployed: $CHANGED_NOT_DEPLOYED"
+    fi
+}
+
+# Decide which branch the host gets, in BRANCH, and refuse one GitHub does not
+# have: no image build would ever come for it, and the host could not check it
+# out. A local branch made for the deploy used to wait 15 minutes for a build.
+# A detached HEAD (CI checkout, git worktree) resolves to the literal string
+# "HEAD", which turns every remote git op into a silent no-op and leaves the
+# server on a stale commit, so it falls back to the real branch.
+resolve_deploy_branch() {
+    BRANCH=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo HEAD)
+    if [ -n "${DEPLOY_BRANCH:-}" ]; then
+        BRANCH="$DEPLOY_BRANCH"
+    elif [ "$BRANCH" = "HEAD" ]; then
+        BRANCH=microservices
+        echo "WARN: detached HEAD; deploying branch '$BRANCH' explicitly."
+    fi
+    if ! git ls-remote --exit-code --heads origin "refs/heads/$BRANCH" >/dev/null 2>&1; then
+        echo "[FAIL] Branch '$BRANCH' is not on GitHub (or GitHub cannot be reached), so there is no build to deploy."
+        echo "       To deploy the main line from here: git switch --detach origin/microservices, or set DEPLOY_BRANCH."
+        return 1
     fi
 }
 
@@ -281,6 +311,11 @@ verify_running_caddyfile() {
 # repeatedly on 2026-10-13) used to fail the whole deploy at one ssh call, or
 # leave a remote docker pull running with nobody waiting for it.
 SSH_OPTS="-o StrictHostKeyChecking=accept-new -o BatchMode=yes -o ConnectTimeout=15 -o ConnectionAttempts=4 -o ServerAliveInterval=15 -o ServerAliveCountMax=8"
+
+# Before anything is changed or announced: is this a branch that can be deployed?
+if ! resolve_deploy_branch && [ "$DRY_RUN" = false ]; then
+    exit 1
+fi
 
 # Warn before anything is changed: services whose files moved but that this
 # deploy does not touch (and caddy when its Caddyfile did, which is added).
@@ -391,16 +426,6 @@ fi
 
 echo "Deploying to $HOST:$DIR"
 
-# Detect current branch locally.
-# A detached HEAD (CI checkout, git worktree) resolves to the literal string
-# "HEAD", which turns every remote git op into a silent no-op and leaves the
-# server on a stale commit. Fall back to the real branch in that case.
-if [ "$(git rev-parse --abbrev-ref HEAD 2>/dev/null)" = "HEAD" ]; then
-    BRANCH="${DEPLOY_BRANCH:-microservices}"
-    echo "WARN: detached HEAD; deploying branch '$BRANCH' explicitly."
-else
-    BRANCH=$(git rev-parse --abbrev-ref HEAD)
-fi
 echo "Branch: $BRANCH"
 
 DEPLOY_STEP="waiting for the CI image build"

@@ -101,6 +101,7 @@ def fakebin(tmp_path: Path, repo: dict[str, str]) -> Path:
     fixtures.mkdir()
     (fixtures / "running_sha").write_text(repo["c1"])
     (fixtures / "running_caddyfile").write_text("old routes\n")
+    (fixtures / "revisions").write_text("")
     (fixtures / "calls.log").write_text("")
 
     bin_dir = tmp_path / "bin"
@@ -125,7 +126,11 @@ def fakebin(tmp_path: Path, repo: dict[str, str]) -> Path:
     (bin_dir / "ssh").chmod(0o755)
     (bin_dir / "docker").write_text(
         "#!/bin/bash\n"
-        'printf "docker %s\\n" "$*" >> "{fixtures}/calls.log"\n'
+        f'printf "docker %s\\n" "$*" >> "{fixtures}/calls.log"\n'
+        'if [ "$1" = "ps" ]; then\n'
+        f'    cat "{fixtures}/revisions"\n'
+        '    exit 0\n'
+        'fi\n'
         'if [ "$1" = "exec" ] && [ "$2" = "sharedllm_caddy" ] && [ "$3" = "cat" ]; then\n'
         f'    cat "{fixtures}/running_caddyfile"\n'
         '    exit 0\n'
@@ -199,6 +204,50 @@ def test_another_changed_service_is_warned_about_but_never_added(repo, fakebin):
     assert "Changed but not deployed: homehub" in out.stdout
     assert "homehub" not in _result(out, "RESULT_SERVICES="), out.stdout
     assert _result(out, "RESULT_CHANGED=") == "RESULT_CHANGED=homehub", out.stdout
+
+
+def test_a_service_skipped_by_an_earlier_deploy_is_still_named(repo, fakebin):
+    # The checkout on the host is already on HEAD, the homehub container is not.
+    fixtures = fakebin.parent / "fixtures"
+    (fixtures / "running_sha").write_text(repo["c2"])
+    (fixtures / "running_caddyfile").write_text("new routes\n")
+    (fixtures / "revisions").write_text(f"sharedllm_gateway {repo['c2']}\nsharedllm_homehub {repo['c1']}\n")
+    out = _run_checks(repo, fakebin, "gateway")
+    assert _result(out, "RESULT_CHANGED=") == "RESULT_CHANGED=homehub", out.stdout + out.stderr
+
+
+def test_a_service_already_on_the_new_image_is_not_named(repo, fakebin):
+    fixtures = fakebin.parent / "fixtures"
+    (fixtures / "revisions").write_text(f"sharedllm_homehub {repo['c2']}\n")
+    out = _run_checks(repo, fakebin, "gateway caddy")
+    assert _result(out, "RESULT_CHANGED=") == "RESULT_CHANGED=", out.stdout + out.stderr
+
+
+def _resolve_branch(repo: dict[str, str], **env: str) -> subprocess.CompletedProcess:
+    harness = (
+        "set -euo pipefail\n" + _source("resolve_deploy_branch")
+        + '\nresolve_deploy_branch\necho "RESULT_BRANCH=$BRANCH"\n'
+    )
+    clean = {k: v for k, v in os.environ.items() if k != "DEPLOY_BRANCH"}
+    return subprocess.run(
+        ["bash", "-c", harness], cwd=repo["dir"], capture_output=True, text=True, env={**clean, **env},
+    )
+
+
+def test_a_branch_github_does_not_have_is_refused_at_once(repo, tmp_path):
+    work, origin = Path(repo["dir"]), tmp_path / "origin.git"
+    _git(work, "branch", "-M", "microservices")
+    subprocess.run(["git", "clone", "-q", "--bare", str(work), str(origin)], check=True)
+    _git(work, "remote", "add", "origin", str(origin))
+
+    assert "RESULT_BRANCH=microservices" in _resolve_branch(repo).stdout
+    _git(work, "switch", "-q", "-c", "only-here")
+    refused = _resolve_branch(repo)
+    assert refused.returncode != 0
+    assert "'only-here' is not on GitHub" in refused.stdout
+    assert "RESULT_BRANCH=microservices" in _resolve_branch(repo, DEPLOY_BRANCH="microservices").stdout
+    _git(work, "switch", "-q", "--detach")
+    assert "RESULT_BRANCH=microservices" in _resolve_branch(repo).stdout
 
 
 def test_the_check_uses_built_from_and_no_second_service_list():
