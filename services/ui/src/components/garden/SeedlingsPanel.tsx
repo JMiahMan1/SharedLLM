@@ -254,31 +254,42 @@ export function SeedlingsTab({ canEdit, locations }: SeedlingsTabProps) {
       {/* Header with filters and advisor */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
         <div className="flex flex-wrap gap-2">
-          {['all', ...STAGE_ORDER].map((stage) => (
-            <button
-              key={stage}
-              type="button"
-              onClick={() => setStageFilter(stage)}
-              className={`inline-flex items-center px-3.5 py-2 min-h-11 rounded-full text-sm font-medium transition-all ${
-                stageFilter === stage
-                  ? 'bg-purple-600 text-white'
-                  : 'bg-white/5 text-slate-300 hover:bg-white/10'
-              }`}
-            >
-              {stage === 'all' ? 'All' : getStageLabel(stage)}
-              {(() => {
-                const count = stage === 'all' ? totalCount : (countsByStage[stage] ?? 0);
-                if (count === 0) return null;
-                return (
-                  <span className={`ml-2 px-1.5 py-0.5 rounded-full text-[10px] font-medium ${
-                    stageFilter === stage ? 'bg-white/20 text-white' : 'bg-white/10 text-slate-400'
-                  }`}>
-                    {count}
-                  </span>
-                );
-              })()}
-            </button>
-          ))}
+          {seedStarts.length > 0 ? (
+              <div className="overflow-x-auto">
+                {['all', ...STAGE_ORDER].map((stage) => {
+                  const hasBatches = byStage[stage]?.length > 0;
+                  const showStage = stage !== 'all' ? hasBatches : true;
+                  if (!showStage) return null;
+                  const count = stage === 'all' ? totalCount : (countsByStage[stage] ?? 0);
+                  return (
+                    <button
+                      key={stage}
+                      type="button"
+                      onClick={() => setStageFilter(stage)}
+                      className={`inline-flex items-center px-3.5 py-2 min-h-11 rounded-full text-sm font-medium transition-all ${
+                        stageFilter === stage ? 'bg-purple-600 text-white' : 'bg-white/5 text-slate-300 hover:bg-white/10'
+                      }`}
+                    >
+                      {stage === 'all' ? 'All' : getStageLabel(stage)}
+                      {(() => {
+                        if (stage === 'all') return (
+                          <span className={`ml-2 px-1.5 py-0.5 rounded-full text-[10px] font-medium ${
+                            stageFilter === stage ? 'bg-white/20 text-white' : 'bg-white/10 text-slate-400'
+                          }`}>
+                            {count}
+                          </span>
+                        );
+                        return null;
+                      })()}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+            <div className="flex items-center px-3.5 py-2 min-h-11 rounded-full text-sm font-medium transition-all bg-white/5 text-slate-300 hover:bg-white/10">
+              All
+              <span className="ml-2 px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-white/10 text-slate-400">0</span>
+            </div>)}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {canEdit && (
@@ -666,7 +677,7 @@ function SeedlingCard({
           <button type="button" onClick={() => onEdit(start)} className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-white/5 text-slate-300 hover:bg-white/10 border border-white/10 text-xs font-medium transition-colors">
             Edit
           </button>
-          <button type="button" onClick={() => setFailed(true)} className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-red-500/10 text-red-400 hover:bg-red-500/20 border border-red-500/20 text-xs font-medium transition-colors">
+          <button type="button" onClick={() => {}} className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-red-500/10 text-red-400 hover:bg-red-500/20 border border-red-500/20 text-xs font-medium transition-colors">
             This batch failed
           </button>
         </div>
