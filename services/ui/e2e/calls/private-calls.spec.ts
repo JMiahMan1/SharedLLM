@@ -63,8 +63,8 @@ async function setUp(page: Page): Promise<Signals> {
   await page.route('**/api/communication/calls/*/ring', (route) => route.fulfill({ json: { ringing: ['robin'] } }));
   // A microphone that is only a tone: no device, no prompt.
   await page.addInitScript(() => {
-    const media = navigator.mediaDevices ?? ({} as MediaDevices);
-    media.getUserMedia = async () => {
+    // Replaced as a whole: WebKit drops a function set on the real mediaDevices.
+    const getUserMedia = async () => {
       const context = new AudioContext();
       const tone = context.createOscillator();
       const out = context.createMediaStreamDestination();
@@ -72,7 +72,8 @@ async function setUp(page: Page): Promise<Signals> {
       tone.start();
       return out.stream;
     };
-    if (!navigator.mediaDevices) Object.defineProperty(navigator, 'mediaDevices', { value: media });
+    Object.defineProperty(navigator, 'mediaDevices', { configurable: true,
+      value: { getUserMedia, enumerateDevices: async () => [], addEventListener() {}, removeEventListener() {} } });
   });
   // The gateway's signalling socket: it says the other parent is in the call, then relays nothing back.
   const signals: Signals = { sockets: 0, sent: [] };
