@@ -78,22 +78,42 @@ def week_days(start: date) -> list[str]:
     return [(start + timedelta(days=offset)).isoformat() for offset in range(7)]
 
 
-# USDA category that identifies vegetable foods. Foundation and SR Legacy
-# carry this exact name; FNDDS uses WWEIA names (e.g. "Vegetables and
-# Vegetable Combinations"), so a food is a vegetable when its normalized
-# category starts with "Vegetables", not only when it equals this constant.
+# USDA category that identifies vegetable foods in Foundation and SR Legacy.
 VEG_CATEGORY = "Vegetables and Vegetable Products"
+
+# FNDDS survey foods carry WWEIA names instead, and most of those do not say
+# "vegetable" ("Carrots") while one that does is not one ("Salad dressings and
+# vegetable oils"). So they are listed, not guessed from the text.
+_VEG_CATEGORIES = frozenset(
+    name.lower()
+    for name in (
+        VEG_CATEGORY,
+        "Baby food: vegetables",
+        "Broccoli",
+        "Cabbage",
+        "Carrots",
+        "Coleslaw, non-lettuce salads",
+        "Corn",
+        "Fried vegetables",
+        "Lettuce and lettuce salads",
+        "Onions",
+        "Other dark green vegetables",
+        "Other red and orange vegetables",
+        "Other starchy vegetables",
+        "Other vegetables and combinations",
+        "Spinach",
+        "String beans",
+        "Tomatoes",
+        "Vegetable dishes",
+        "Vegetable juice",
+        "Vegetables on a sandwich",
+    )
+)
 
 
 def is_veg_category(category: str | None) -> bool:
-    """Whether a USDA food category names vegetables (case/whitespace tolerant).
-
-    One normal form is used for every comparison: runs of whitespace collapse
-    to single spaces and the text is lowercased, so "Vegetables  and vegetable
-    combinations" matches just like the SR/Foundation name.
-    """
-    normalized = " ".join((category or "").split()).lower()
-    return normalized.startswith("vegetable")
+    """Whether a USDA food category names vegetables (case/whitespace tolerant)."""
+    return " ".join((category or "").split()).lower() in _VEG_CATEGORIES
 
 
 def day_counts(
