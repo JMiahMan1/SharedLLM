@@ -106,7 +106,7 @@ export function BelovedStudyBooks({ token }: { token: string }) {
           <Loader2 size={14} className="animate-spin" aria-hidden /> Looking at your library...
         </p>
       ) : error && !sources ? (
-        <p className="text-sm text-amber-200" data-testid="beloved-study-books-error">{error}</p>
+        <p className="text-sm text-[var(--site-accent-text)]" data-testid="beloved-study-books-error">{error}</p>
       ) : sources ? (
         <>
           <label className="flex min-h-11 items-start gap-3 text-sm text-slate-200">
@@ -196,8 +196,8 @@ export function BelovedStudyBooks({ token }: { token: string }) {
                 ))}
               </div>
 
-              {reason && <p className="text-xs text-amber-200" data-testid="beloved-calibre-reason">{reason}</p>}
-              {error && <p className="text-xs text-amber-200" data-testid="beloved-calibre-error">{error}</p>}
+              {reason && <p className="text-xs text-[var(--site-accent-text)]" data-testid="beloved-calibre-reason">{reason}</p>}
+              {error && <p className="text-xs text-[var(--site-accent-text)]" data-testid="beloved-calibre-error">{error}</p>}
 
               {books.length > 0 && (
                 <ul className="space-y-1" data-testid="beloved-calibre-results">

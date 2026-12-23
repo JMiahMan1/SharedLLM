@@ -4,6 +4,8 @@ import { mockHealth } from '../fixtures/healthMocks';
 import { mockBible } from '../fixtures/bibleMocks';
 import { mockFamilyPages, CONVERSATIONS } from '../fixtures/familyPagesMocks';
 import { screenFindings, settle, shot, quietHotReload, type Allowed } from '../fixtures/pageAudit';
+import { measureContrast } from '../fixtures/contrast';
+import pack from '../../src/themes/packs/jarvis-default.pack.json' with { type: 'json' };
 import { deriveKey, makeVerifier, openRecord, randomBytes, sealRecord, toBase64, PBKDF2_ITERATIONS } from '../../src/lib/privateChatCrypto';
 
 const expect = baseExpect.configure({ timeout: 20_000 });
@@ -351,6 +353,37 @@ test.describe('Beloved on every form factor', () => {
     expect(await page.locator('img[src^="blob:"]').count()).toBe(0);
     done(run);
   });
+
+  // In Jarvis OS the page follows the person's theme; as its own app it has two of its own.
+  for (const theme of pack.themes.filter((t) => t.scope !== 'android_widget')) {
+    test(`every section is readable in the ${theme.name} theme`, async ({ page }, info) => {
+      const { server } = await setup();
+      await page.addInitScript((id) => localStorage.setItem('jarvis_site_theme_id', id), theme.id);
+      await open(page, server, undefined, false);
+      await expect(page.locator('html')).toHaveAttribute('data-theme-id', theme.id);
+      const least = theme.id.startsWith('beloved-') ? 4.5 : 3;
+      const poor: string[] = [];
+      const read = async (where: string) => {
+        await settle(page);
+        for (const f of await page.evaluate(measureContrast, least)) poor.push(`${where} ${f.ratio} "${f.text}" ${f.fg} on ${f.bg} [${f.cls}]`);
+        await shot(page, info, `theme-${theme.id}-${where}`);
+      };
+      await expect(page.getByTestId('private-lock')).toBeVisible();
+      await read('lock');
+      await page.getByTestId('private-password').fill(PASSWORD);
+      await page.getByTestId('private-unlock').click();
+      const beloved = page.getByTestId('beloved');
+      await expect(beloved).toBeVisible();
+      for (const tab of ['home', 'days', 'today', 'notes', 'dates', 'justus', 'chat']) {
+        await goBelovedTab(page, beloved, tab);
+        await read(tab);
+      }
+      await beloved.getByTestId('beloved-settings-open').click();
+      await expect(page.getByTestId('beloved-settings')).toBeVisible();
+      await read('details');
+      expect(poor, poor.join('\n')).toEqual([]);
+    });
+  }
 
   test('today strip, read markers and reading signals carry metadata only', async ({ page }, info) => {
     const { server, key } = await setup();

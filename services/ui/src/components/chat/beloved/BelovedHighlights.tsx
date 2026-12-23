@@ -27,7 +27,7 @@ export function TodayStrip({
   if (!phrases.length) return null;
   return (
     <section className="rounded-2xl border border-rose-300/15 bg-rose-500/[0.07] p-3" data-testid="beloved-today-strip" aria-label={`Today with ${spouseName}`}>
-      <p className="text-xs font-semibold uppercase tracking-wide text-rose-200/80">Today with {spouseName}</p>
+      <p className="text-xs font-semibold uppercase tracking-wide text-[var(--site-text-muted)]">Today with {spouseName}</p>
       <ul className="mt-1 flex flex-wrap gap-x-2 gap-y-0.5 text-sm text-slate-100">
         {phrases.map((phrase, i) => (
           <li key={`${i}-${phrase}`} className="flex min-w-0 items-center gap-2" data-testid="beloved-today-item">
@@ -49,12 +49,12 @@ export function TipCard({
 }) {
   return (
     <section className="rounded-2xl border border-amber-200/15 bg-amber-400/[0.06] p-3" data-testid="beloved-tip" aria-label="Did you know?">
-      <p className="text-sm leading-relaxed text-amber-50">{tip.text}</p>
+      <p className="text-sm leading-relaxed text-[var(--site-accent-text)]">{tip.text}</p>
       <button
         type="button"
         onClick={() => onOpen(tip.target)}
         data-testid="beloved-tip-link"
-        className="mt-1 flex min-h-11 items-center rounded-xl px-0.5 text-sm font-semibold text-amber-200 underline underline-offset-2 hover:text-amber-100"
+        className="mt-1 flex min-h-11 items-center rounded-xl px-0.5 text-sm font-semibold text-[var(--site-accent-text)] underline underline-offset-2 hover:text-[var(--site-accent-text)]"
       >
         {tip.link}
       </button>
