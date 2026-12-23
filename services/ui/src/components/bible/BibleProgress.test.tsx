@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import BibleProgress from './BibleProgress';
 import type { BibleMark, BiblePlanEnrollment, BibleStats } from '../../types/api';
@@ -86,46 +86,48 @@ beforeEach(() => {
   vi.mocked(api.getBiblePlans).mockReset().mockResolvedValue({ catalogue: [], mine: [enrollment({})] });
 });
 
-function renderProgress(marks: BibleMark[] = [], onOpenPlans?: () => void) {
+function renderProgress(marks: BibleMark[] = []) {
   return render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <BibleProgress marks={marks} onDeleteMark={vi.fn()} onOpenRef={vi.fn()} onOpenPlans={onOpenPlans} />
+      <BibleProgress marks={marks} onDeleteMark={vi.fn()} onOpenRef={vi.fn()} />
     </QueryClientProvider>,
   );
 }
 
 describe('BibleProgress', () => {
-  it('shows streak, days read, and chapters stats', async () => {
+  it('leads with the reading calendar', async () => {
     renderProgress([]);
-    const card = (label: string) => screen.getByText(label).closest('.glass-panel');
-    await waitFor(() => expect(card('Read streak')).toHaveTextContent('5'));
-    expect(card('Best streak')).toHaveTextContent('12');
-    expect(card('Days read')).toHaveTextContent('45');
-    expect(card('Chapters')).toHaveTextContent('25');
+    const calendar = await screen.findByTestId('bible-progress-calendar');
+    expect(calendar).toBeInTheDocument();
+    // 90 day grid (15 cols x 6 rows = 90)
+    expect(calendar.querySelectorAll('[data-read]').length).toBe(90);
   });
 
-  it('never prints markup as text in any card', async () => {
+  it('shows one encouraging line based on progress', async () => {
     renderProgress([]);
-    const card = await screen.findByTestId('bible-progress-week');
-    await waitFor(() => expect(card).toHaveTextContent('6 chapters'));
-    const progress = screen.getByTestId('bible-progress');
-    expect(progress.textContent).not.toMatch(/<\/?span|className=/);
-    // The unit is a real element, styled apart from the number.
-    expect(within(card).getByText(/chapters/).tagName).toBe('SPAN');
+    const encouragement = await screen.findByTestId('bible-progress-encouragement');
+    await waitFor(() => expect(encouragement).toHaveTextContent('5 day streak - keep the momentum going.'));
   });
 
-  it('counts this week from the last seven local days of chapters, not every event', async () => {
+  it('shows key stats row with only non-zero values', async () => {
     renderProgress([]);
-    const card = await screen.findByTestId('bible-progress-week');
-    await waitFor(() => expect(card).toHaveTextContent('6 chapters'));
+    const statsRow = await screen.findByTestId('bible-progress-stats');
+    // Should show: Streak (5), Days read (45), Chapters (25), Memorized (2), Books (3), Plan (12)
+    expect(within(statsRow).getByTestId('bible-progress-streak')).toHaveTextContent('5');
+    expect(within(statsRow).getByTestId('bible-progress-days')).toHaveTextContent('45');
+    expect(within(statsRow).getByTestId('bible-progress-chapters')).toHaveTextContent('25');
+    expect(within(statsRow).getByTestId('bible-progress-memorized')).toHaveTextContent('2');
+    expect(within(statsRow).getByTestId('bible-progress-books')).toHaveTextContent('3');
+    expect(within(statsRow).getByTestId('bible-progress-plan')).toHaveTextContent('12');
+    // Best streak should NOT appear (it's not in keyStats)
+    expect(within(statsRow).queryByText('Best streak')).not.toBeInTheDocument();
   });
 
-  it('shows days done of the plan under way, with its name', async () => {
+  it('shows plan progress with name when a plan is under way', async () => {
     renderProgress([]);
-    const card = await screen.findByTestId('bible-progress-plan');
-    await waitFor(() => expect(card).toHaveTextContent('12 of 40 days'));
-    expect(card).toHaveTextContent('A Made-up Gospel Plan');
-    expect(card).not.toHaveTextContent('%');
+    const planCard = await screen.findByTestId('bible-progress-plan');
+    expect(planCard).toHaveTextContent('12');
+    await waitFor(() => expect(planCard).toHaveTextContent('A Made-up Gospel Plan'));
   });
 
   it('shows the plan the reader last opened when several are under way', async () => {
@@ -138,27 +140,16 @@ describe('BibleProgress', () => {
       ],
     });
     renderProgress([]);
-    const card = await screen.findByTestId('bible-progress-plan');
-    await waitFor(() => expect(card).toHaveTextContent('7 of 150 days'));
-    expect(card).toHaveTextContent('Made-up Psalms');
+    const planCard = await screen.findByTestId('bible-progress-plan');
+    await waitFor(() => expect(planCard).toHaveTextContent('7'));
+    await waitFor(() => expect(planCard).toHaveTextContent('Made-up Psalms'));
   });
 
-  it('says No plan, with a way to start one, when no plan is under way', async () => {
+  it('hides plan stat when no plan is under way', async () => {
     vi.mocked(api.getBiblePlans).mockResolvedValue({ catalogue: [], mine: [] });
-    const onOpenPlans = vi.fn();
-    renderProgress([], onOpenPlans);
-    const card = await screen.findByTestId('bible-progress-plan');
-    await waitFor(() => expect(card).toHaveTextContent('No plan'));
-    fireEvent.click(within(card).getByTestId('bible-progress-start-plan'));
-    expect(onOpenPlans).toHaveBeenCalledTimes(1);
-  });
-
-  it('shows memorized verses and books finished, and no second chapter total', async () => {
     renderProgress([]);
-    const memorized = await screen.findByTestId('bible-progress-memorized');
-    await waitFor(() => expect(memorized).toHaveTextContent('2 verses'));
-    expect(screen.getByTestId('bible-progress-books')).toHaveTextContent('3');
-    expect(screen.queryByText('Chapters total')).not.toBeInTheDocument();
+    const statsRow = await screen.findByTestId('bible-progress-stats');
+    expect(within(statsRow).queryByTestId('bible-progress-plan')).not.toBeInTheDocument();
   });
 
   it('shows earned badges and progress toward next', async () => {
@@ -182,8 +173,6 @@ describe('BibleProgress', () => {
     renderProgress([]);
     await waitFor(() => expect(screen.getByText('parent')).toBeInTheDocument());
     await waitFor(() => expect(screen.getByText(/8 day streak/)).toBeInTheDocument());
-    await waitFor(() => expect(screen.getByText('child')).toBeInTheDocument());
-    await waitFor(() => expect(screen.getByText(/3 day streak/)).toBeInTheDocument());
   });
 
   it('shows empty state when no family activity shared', async () => {

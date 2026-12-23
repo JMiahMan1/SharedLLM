@@ -140,7 +140,7 @@ export default function ChapterReader({
     const fontClass = theme === 'serif' ? 'font-serif' : 'font-sans';
     return (
       <div
-        className={`mx-auto max-w-[36rem] space-y-[0.9em] text-[var(--page-ink)] ${fontClass}`}
+        className={`mx-auto max-w-[65ch] space-y-[0.9em] text-[var(--page-ink)] ${fontClass}`}
         style={{ fontSize: `${1.125 * fontScale}rem`, lineHeight: Math.max(lineHeight, 1.75) }}
         data-testid="bible-reader"
         data-layout="flow"
