@@ -580,10 +580,10 @@ function BibleReaderPane({
     <>
       {/* Solid toolbar: opaque background, hides on scroll down, shows on scroll up or tap */}
       <div
-        className="sticky top-2 z-30 rounded-full bg-slate-950 border border-white/10 px-1.5 py-1 shadow-lg transition-all duration-200"
+        className="sticky top-2 z-30 rounded-full bg-slate-950/95 backdrop-blur-sm border border-white/10 px-1.5 py-1 shadow-lg transition-all duration-200"
         style={
           isPhone && !toolbarVisible && !activeVerse
-            ? { transform: 'translateY(-120%)', opacity: 0 }
+            ? { transform: 'translateY(-120%)', opacity: 0, pointerEvents: 'none' }
             : undefined
         }
         data-testid="bible-reader-header"
@@ -647,13 +647,13 @@ function BibleReaderPane({
         <div className={notesAlongside ? 'lg:grid lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] lg:gap-4 lg:items-start' : ''}>
           <section
             ref={surfaceRef}
-            className="rounded-3xl px-4 pb-8 pt-8 shadow-lg sm:px-10 sm:pt-12 md:px-16"
+            className="px-4 pb-8 pt-8 sm:px-6 sm:pt-10 md:px-12 lg:px-16 xl:px-20"
             style={pageStyle(preferences.page)}
             data-testid="bible-page-surface"
             data-page={toneOf(preferences.page)}
             {...swipe}
           >
-            <header className="mb-6 text-center sm:mb-8">
+            <header className="mb-6 text-center sm:mb-8 max-w-[65ch] mx-auto">
               <h2
                 className={`text-[1.75rem] font-bold leading-tight text-[var(--page-ink)] sm:text-4xl ${preferences.theme === 'sans' ? 'font-sans' : 'font-serif'}`}
                 data-testid="bible-chapter-heading"
@@ -671,7 +671,7 @@ function BibleReaderPane({
             </header>
             {/* Progress line: thin bar showing scroll progress through the chapter */}
             <div
-              className="mb-4 h-0.5 w-full bg-[var(--page-rule)] overflow-hidden"
+              className="mb-4 h-0.5 w-full max-w-[65ch] mx-auto bg-[var(--page-rule)] overflow-hidden"
               aria-hidden="true"
               data-testid="bible-progress-line"
             >
@@ -749,21 +749,17 @@ function BibleReaderPane({
                 selectedKey={activeVerse ? `${activeVerse.chapter}:${activeVerse.verse}` : highlightedKey}
               />
             )}
-            {/* Turning the page never covers the words. From a tablet up the
-                round arrows float in the page's own side margin (md:px-16),
-                which the text never enters. On a phone there is no margin to
-                spare, so they sit after the last verse instead; swiping still
-                turns the page from anywhere. */}
+            {/* Chapter navigation: swipe anywhere, or tap the buttons at the bottom. */}
             <nav
               aria-label="Chapters"
-              className="mt-10 flex justify-between gap-3 md:pointer-events-none md:sticky md:bottom-6 md:z-20 md:-mx-14 md:mt-8"
+              className="mt-10 flex justify-between gap-3 max-w-[65ch] mx-auto"
             >
               <button
                 type="button"
                 onClick={() => step(-1)}
                 aria-label="Previous chapter"
                 data-testid="bible-prev-chapter"
-                className="pointer-events-auto flex min-h-11 items-center gap-1.5 rounded-full border border-[var(--page-rule)] px-4 text-sm text-[var(--page-ink)] hover:bg-[var(--page-hover)] md:h-12 md:w-12 md:justify-center md:bg-[var(--page-paper)] md:px-0 md:shadow-lg"
+                className="flex min-h-11 items-center gap-1.5 rounded-full border border-[var(--page-rule)] px-4 text-sm text-[var(--page-ink)] hover:bg-[var(--page-hover)] md:h-12 md:w-12 md:justify-center md:px-0 bg-[var(--page-paper)]"
               >
                 <ChevronLeft size={20} aria-hidden />
                 <span className="md:sr-only">Previous</span>
@@ -773,7 +769,7 @@ function BibleReaderPane({
                 onClick={() => step(1)}
                 aria-label="Next chapter"
                 data-testid="bible-next-chapter"
-                className="pointer-events-auto flex min-h-11 items-center gap-1.5 rounded-full border border-[var(--page-rule)] px-4 text-sm text-[var(--page-ink)] hover:bg-[var(--page-hover)] md:h-12 md:w-12 md:justify-center md:bg-[var(--page-paper)] md:px-0 md:shadow-lg"
+                className="flex min-h-11 items-center gap-1.5 rounded-full border border-[var(--page-rule)] px-4 text-sm text-[var(--page-ink)] hover:bg-[var(--page-hover)] md:h-12 md:w-12 md:justify-center md:px-0 bg-[var(--page-paper)]"
               >
                 <span className="md:sr-only">Next</span>
                 <ChevronRight size={20} aria-hidden />
@@ -1229,7 +1225,6 @@ const { user } = useAuth();
             await refreshMarks();
           }}
           onOpenRef={openRef}
-          onOpenPlans={() => setTab('today')}
         />
       )}
     </div>
