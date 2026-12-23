@@ -439,6 +439,7 @@ export default function Recipes() {
           </button>
           {weeklyDinnersOpen && (
             <WeeklyDinners
+              key="weekly-dinners"
               asUser={asUser}
               plan={plan}
               onSave={savePlan}

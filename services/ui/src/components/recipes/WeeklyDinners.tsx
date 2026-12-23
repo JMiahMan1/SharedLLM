@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
-import { CalendarDays, Eraser, Loader2, Sparkles, Utensils } from 'lucide-react';
+import { CalendarDays, Eraser, Loader2, Sparkles, Utensils, ChevronDown } from 'lucide-react';
+import RecipePhoto from './RecipePhoto';
 import { api } from '../../services/api';
 import type { WeekSuggestion } from '../../types/api';
-import { PLAN_DAYS, type PlanDay, type WeeklyPlan } from '../../lib/mealPlan';
+import { PLAN_DAYS, type DayPlan, type PlanDay, type WeeklyPlan } from '../../lib/mealPlan';
 import { showUndoToast } from '../../lib/undoToast';
 import { useDebounce } from '../../hooks/useDebounce';
 import { PHONE_QUERY, useMediaQuery } from '../../hooks/useMediaQuery';
@@ -16,6 +17,7 @@ import {
   writeWeeklyTargets,
 } from '../../lib/weeklyTargets';
 import BottomSheet from '../ui/BottomSheet';
+import { createPortal } from 'react-dom';
 
 /** How long typing has to stop before the cookbook is asked again. */
 export const TARGET_DEBOUNCE_MS = 500;
@@ -41,7 +43,7 @@ function Macro({ label, value }: { label: string; value: number | null }) {
   return (
     <div className="flex flex-1 flex-col items-center gap-0.5">
       <span className="text-[10px] uppercase tracking-wide text-slate-500">{label}</span>
-      <span className="text-xs font-medium tabular-nums text-slate-300">{value == null ? '—' : `${Math.round(value)} g`}</span>
+      <span className="text-xs font-medium tabular-nums text-slate-400">{value == null ? '—' : `${Math.round(value)} g`}</span>
     </div>
   );
 }
@@ -57,11 +59,13 @@ function DayList({
   onPick,
   onDismiss,
   testIdPrefix,
+  openUpwards,
 }: {
   plan: WeeklyPlan;
   onPick: (day: PlanDay) => void;
   onDismiss: () => void;
   testIdPrefix: string;
+  openUpwards?: boolean;
 }) {
   const listRef = useRef<HTMLDivElement | null>(null);
 
@@ -90,8 +94,19 @@ function DayList({
     return () => document.removeEventListener('keydown', handleKeys);
   }, [onDismiss]);
 
+  const menuStyles: React.CSSProperties = {
+    maxHeight: 'min(60vh, 320px)',
+    ...(openUpwards ? { bottom: '100%', marginBottom: '8px' } : { top: '100%', marginTop: '8px' }),
+  };
+
   return (
-    <div ref={listRef} role="menu" aria-label="Choose a day" className="p-1">
+    <div
+      ref={listRef}
+      role="menu"
+      aria-label="Choose a day"
+      className="p-1"
+      style={menuStyles}
+    >
       {PLAN_DAYS.map((day) => {
         const planned = plan[day].title;
         return (
@@ -114,6 +129,62 @@ function DayList({
   );
 }
 
+function DayMenuPortal({
+  plan,
+  onPick,
+  onDismiss,
+  testIdPrefix,
+  triggerRect,
+  openUpwards,
+  isOpen,
+}: {
+  plan: WeeklyPlan;
+  onPick: (day: PlanDay) => void;
+  onDismiss: () => void;
+  testIdPrefix: string;
+  triggerRect?: DOMRect | null;
+  openUpwards?: boolean;
+  isOpen: boolean;
+}) {
+  const handleOutsideClick = useCallback((event: MouseEvent) => {
+    const target = event.target as HTMLElement;
+    if (!target.closest('[role="menu"]') && !target.closest('[aria-haspopup="menu"]')) {
+      onDismiss();
+    }
+  }, [onDismiss]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    document.addEventListener('mousedown', handleOutsideClick);
+    return () => document.removeEventListener('mousedown', handleOutsideClick);
+  }, [isOpen, handleOutsideClick]);
+
+  if (!isOpen) return null;
+
+  return createPortal(
+    <div
+      className="fixed z-[60] pointer-events-none"
+      style={{
+        left: triggerRect?.left ?? 0,
+        top: triggerRect?.bottom ?? 0,
+        width: triggerRect?.width ?? 224,
+      }}
+      aria-hidden="false"
+    >
+      <div className="pointer-events-auto glass-menu w-56 rounded-xl border border-white/10 bg-slate-900/95 shadow-xl backdrop-blur overflow-hidden">
+        <DayList
+          plan={plan}
+          testIdPrefix={testIdPrefix}
+          onPick={onPick}
+          onDismiss={onDismiss}
+          openUpwards={openUpwards}
+        />
+      </div>
+    </div>,
+    document.body
+  );
+}
+
 function Tags({ suggestion }: { suggestion: WeekSuggestion }) {
   const tag = shortTag(suggestion.meal_type);
   return (
@@ -131,7 +202,7 @@ function Tags({ suggestion }: { suggestion: WeekSuggestion }) {
  */
 export default function WeeklyDinners({
   asUser,
-  plan,
+  plan: initialPlan,
   onSave,
   onOpenRecipe,
   onClose,
@@ -150,6 +221,11 @@ export default function WeeklyDinners({
 
   const [targets, setTargets] = useState(() => readWeeklyTargets(account));
   const [openMenuFor, setOpenMenuFor] = useState<string | null>(null);
+  const [plan, setPlan] = useState(initialPlan);
+  /** The day the week strip lights up after a fill. */
+  const [justFilledDay, setJustFilledDay] = useState<string | null>(null);
+  const [menuTriggerRect, setMenuTriggerRect] = useState<DOMRect | null>(null);
+  const [targetsExpanded, setTargetsExpanded] = useState(false);
   const triggerRefs = useRef<Record<string, HTMLButtonElement | null>>({});
 
   // A different account may be sending as Admin: re-read that account's targets.
@@ -199,6 +275,7 @@ export default function WeeklyDinners({
   const clearTargets = () => {
     clearWeeklyTargets(account);
     setTargets(NO_TARGETS);
+    setTargetsExpanded(false);
   };
 
   const refresh = useCallback(() => {
@@ -207,46 +284,107 @@ export default function WeeklyDinners({
 
   const emptyDays = PLAN_DAYS.filter((day) => !plan[day].title);
 
+  /**
+   * The plan as it is now, not as it was when a handler was written: every
+   * save and every undo is built on top of this, so a change made in between
+   * is kept instead of being written back over.
+   */
+  const planRef = useRef(plan);
+  useLayoutEffect(() => {
+    planRef.current = plan;
+  }, [plan]);
+
+  /** The last plan the store accepted, used to put the screen back on a failed save. */
+  const lastSavedRef = useRef(plan);
+
+  const save = useCallback(
+    async (next: WeeklyPlan) => {
+      setPlan(next);
+      const saved = await onSave(next);
+      if (!saved) {
+        setPlan(lastSavedRef.current);
+        return false;
+      }
+      lastSavedRef.current = next;
+      return true;
+    },
+    [onSave],
+  );
+
+  /**
+   * Put one day back after an Undo, but only for the days it still owns: a day
+   * someone planned again while the toast was up keeps its new dinner, and the
+   * old dinner comes back with its `cooked` value.
+   */
+  const undoDays = useCallback(
+    async (restore: Partial<Record<PlanDay, DayPlan>>, expect: Partial<Record<PlanDay, string>>) => {
+      const current = planRef.current;
+      const next: WeeklyPlan = { ...current };
+      for (const day of PLAN_DAYS) {
+        const want = restore[day];
+        if (!want) continue;
+        // Only undo where the dish this action set is still the one on the day.
+        if (current[day].title !== expect[day]) continue;
+        next[day] = want;
+      }
+      if (await save(next)) {
+        // Refresh after the save has finished, not next to it.
+        refresh();
+      }
+    },
+    [save, refresh],
+  );
+
   /** Put a dish on a day, remembering the dinner it replaces for Undo. */
   const planOn = useCallback(
     async (suggestion: WeekSuggestion, day: PlanDay) => {
-      const before = plan[day].title;
-      const saved = await onSave({ ...plan, [day]: { title: suggestion.title, cooked: false } });
       setOpenMenuFor(null);
-      if (!saved) return;
+      const before = planRef.current[day];
+      const nextPlan: WeeklyPlan = { ...planRef.current, [day]: { title: suggestion.title, cooked: false } };
+      if (!(await save(nextPlan))) return;
+      // Refresh after the save has finished, not next to it.
       refresh();
       showUndoToast(`${suggestion.title} is ${day}'s dinner`, () => {
-        void onSave({ ...plan, [day]: { title: before, cooked: false } });
-        refresh();
+        void undoDays({ [day]: before }, { [day]: suggestion.title });
       });
     },
-    [onSave, plan, refresh],
+    [save, refresh, undoDays],
   );
 
   /** Give the empty days the suggestions in order, never a planned dinner. */
   const fillEmptyDays = useCallback(async () => {
-    if (emptyDays.length === 0) {
+    const currentPlan = planRef.current;
+    const currentEmptyDays = PLAN_DAYS.filter((day) => !currentPlan[day].title);
+    if (currentEmptyDays.length === 0) {
       toast('Every day this week already has a dinner');
       return;
     }
-    const picked = emptyDays.slice(0, suggestions.length).map((day, index) => [day, suggestions[index]] as const);
+    const currentSuggestions = suggestions;
+    const picked = currentEmptyDays.slice(0, currentSuggestions.length).map((day, index) => [day, currentSuggestions[index]] as const);
     if (picked.length === 0) {
       toast('No suggestions to place yet');
       return;
     }
-    const next: WeeklyPlan = { ...plan };
-    for (const [day, suggestion] of picked) next[day] = { title: suggestion.title, cooked: false };
-    const saved = await onSave(next);
-    if (!saved) return;
+    const nextPlan: WeeklyPlan = { ...currentPlan };
+    const beforeMap: Partial<Record<PlanDay, DayPlan>> = {};
+    const placedMap: Partial<Record<PlanDay, string>> = {};
+    for (const [day, suggestion] of picked) {
+      beforeMap[day] = currentPlan[day];
+      placedMap[day] = suggestion.title;
+      nextPlan[day] = { title: suggestion.title, cooked: false };
+    }
+    if (!(await save(nextPlan))) return;
+    // Refresh after the save has finished, not next to it.
     refresh();
+    setJustFilledDay(picked[0][0]);
+    window.setTimeout(() => setJustFilledDay(null), 2000);
     showUndoToast(
       `Filled ${picked.length === 1 ? 'one day' : `${picked.length} days`} with suggestions`,
       () => {
-        void onSave(plan);
-        refresh();
+        void undoDays(beforeMap, placedMap);
       },
     );
-  }, [emptyDays, onSave, plan, refresh, suggestions]);
+  }, [save, refresh, undoDays, suggestions]);
 
   const dismissMenu = (dishKey: string) => {
     setOpenMenuFor(null);
@@ -255,6 +393,24 @@ export default function WeeklyDinners({
 
   const showSkeletons = weekQuery.isLoading;
   const updating = weekQuery.isFetching && !weekQuery.isLoading;
+
+  const handlePlanButtonClick = (key: string) => {
+    const trigger = triggerRefs.current[key];
+    if (trigger) {
+      setMenuTriggerRect(trigger.getBoundingClientRect());
+    }
+    setOpenMenuFor((prev) => (prev === key ? null : key));
+  };
+
+  // Week strip data
+  const weekStripDays = PLAN_DAYS.map((day) => ({
+    day,
+    title: plan[day].title,
+    cooked: plan[day].cooked,
+    isEmpty: !plan[day].title,
+  }));
+
+  const prefersReducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
 
   return (
     <section
@@ -285,87 +441,140 @@ export default function WeeklyDinners({
         </div>
       </div>
 
-      <div className="flex items-end gap-2">
-        <label className="flex min-w-0 flex-1 flex-col gap-1 text-[11px] text-slate-400">
-          <span className="truncate">Calories</span>
-          <span className="relative block">
-            <input
-              type="text"
-              inputMode="numeric"
-              autoComplete="off"
-              value={targets.calories}
-              onChange={(event) => updateTargets({ calories: event.target.value })}
-              placeholder="Any"
-              aria-label="Calories per serving"
-              aria-invalid={caloriesReading.hint ? true : undefined}
-              aria-describedby={caloriesReading.hint ? 'recipe-weekly-calorie-hint' : undefined}
-              data-testid="recipe-weekly-calorie-target"
-              className="min-h-11 w-full rounded-xl border border-white/10 bg-black/30 pl-3 pr-12 text-sm text-slate-100 placeholder:text-slate-600"
-            />
-            <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-[11px] text-slate-500">
-              kcal
+      {/* Week strip at top */}
+      <div
+        className="flex items-center gap-1 overflow-x-auto pb-1 px-1 -mx-1"
+        role="group"
+        aria-label="This week's plan"
+        data-testid="recipe-weekly-week-strip"
+      >
+        {weekStripDays.map(({ day, title, cooked, isEmpty }) => (
+          <button
+            key={day}
+            type="button"
+            disabled
+            className={`flex min-w-[44px] shrink-0 flex-col items-center gap-1 rounded-xl px-2 py-1.5 text-[10px] transition ${
+              isEmpty
+                ? 'bg-white/5 text-slate-500 border border-white/10'
+                : cooked
+                ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-400/30'
+                : 'bg-purple-500/20 text-purple-200 border border-purple-400/30'
+            }${justFilledDay === day && !prefersReducedMotion ? ' animate-pulse' : ''}`}
+            data-testid={`week-strip-${day}`}
+            aria-label={`${day}: ${title ?? 'No dinner'}${cooked ? ' (cooked)' : ''}`}
+          >
+            <span className="font-semibold text-slate-100">{day}</span>
+            <span className={`truncate w-full text-center ${isEmpty ? 'text-slate-500' : 'text-slate-300'}`}>
+              {title ?? '—'}
             </span>
-          </span>
-        </label>
-        <label className="flex min-w-0 flex-1 flex-col gap-1 text-[11px] text-slate-400">
-          <span className="truncate">Protein</span>
-          <span className="relative block">
-            <input
-              type="text"
-              inputMode="numeric"
-              autoComplete="off"
-              value={targets.protein}
-              onChange={(event) => updateTargets({ protein: event.target.value })}
-              placeholder="Any"
-              aria-label="Protein per serving (g)"
-              aria-invalid={proteinReading.hint ? true : undefined}
-              aria-describedby={proteinReading.hint ? 'recipe-weekly-protein-hint' : undefined}
-              data-testid="recipe-weekly-protein-target"
-              className="min-h-11 w-full rounded-xl border border-white/10 bg-black/30 pl-3 pr-12 text-sm text-slate-100 placeholder:text-slate-600"
-            />
-            <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-[11px] text-slate-500">
-              g
-            </span>
-          </span>
-        </label>
-        {(hasTarget || targets.calories !== '' || targets.protein !== '') && (
+            {justFilledDay === day && !prefersReducedMotion && (
+              <span className="absolute -top-1 -right-1 h-2 w-2 rounded-full bg-emerald-400 animate-pulse" aria-hidden />
+            )}
+          </button>
+        ))}
+      </div>
+
+      {/* Targets row - collapsed when empty */}
+      <div className="space-y-2">
+        {/* Targets row - expanded when has targets or user opened it */}
+        {(hasTarget || targetsExpanded) && (
+          <div className="flex items-end gap-2">
+            <label className="flex min-w-0 flex-1 flex-col gap-1 text-[11px] text-slate-400">
+              <span className="truncate">Calories</span>
+              <span className="relative block">
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  value={targets.calories}
+                  onChange={(event) => updateTargets({ calories: event.target.value })}
+                  placeholder="Any"
+                  aria-label="Calories per serving"
+                  aria-invalid={caloriesReading.hint ? true : undefined}
+                  aria-describedby={caloriesReading.hint ? 'recipe-weekly-calorie-hint' : undefined}
+                  data-testid="recipe-weekly-calorie-target"
+                  className="min-h-11 w-full rounded-xl border border-white/10 bg-black/30 pl-3 pr-12 text-sm text-slate-100 placeholder:text-slate-600"
+                />
+                <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-[11px] text-slate-500">
+                  kcal
+                </span>
+              </span>
+            </label>
+            <label className="flex min-w-0 flex-1 flex-col gap-1 text-[11px] text-slate-400">
+              <span className="truncate">Protein</span>
+              <span className="relative block">
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  value={targets.protein}
+                  onChange={(event) => updateTargets({ protein: event.target.value })}
+                  placeholder="Any"
+                  aria-label="Protein per serving (g)"
+                  aria-invalid={proteinReading.hint ? true : undefined}
+                  aria-describedby={proteinReading.hint ? 'recipe-weekly-protein-hint' : undefined}
+                  data-testid="recipe-weekly-protein-target"
+                  className="min-h-11 w-full rounded-xl border border-white/10 bg-black/30 pl-3 pr-12 text-sm text-slate-100 placeholder:text-slate-600"
+                />
+                <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-[11px] text-slate-500">
+                  g
+                </span>
+              </span>
+            </label>
+            <button
+              type="button"
+              onClick={clearTargets}
+              className="glass-button min-h-11 px-3 text-[11px]"
+              data-testid="recipe-weekly-clear-targets"
+            >
+              <Eraser size={12} />
+              Clear
+            </button>
+          </div>
+        )}
+
+        {caloriesReading.hint && (
+          <p id="recipe-weekly-calorie-hint" className="-mt-2 text-[11px] text-amber-300" data-testid="recipe-weekly-calorie-hint">
+            {caloriesReading.hint}
+          </p>
+        )}
+        {proteinReading.hint && (
+          <p id="recipe-weekly-protein-hint" className="-mt-2 text-[11px] text-amber-300" data-testid="recipe-weekly-protein-hint">
+            {proteinReading.hint}
+          </p>
+        )}
+
+        {/* Collapsed targets row when empty and not expanded */}
+        {!hasTarget && !targetsExpanded && targets.calories === '' && targets.protein === '' && (
           <button
             type="button"
-            onClick={clearTargets}
-            className="glass-button min-h-11 px-3 text-[11px]"
-            data-testid="recipe-weekly-clear-targets"
+            onClick={() => setTargetsExpanded(true)}
+            className="flex items-center gap-2 w-full min-h-11 px-3 rounded-xl border border-white/10 bg-black/20 text-sm text-slate-400 hover:border-white/20 hover:text-slate-300"
+            data-testid="recipe-weekly-targets-collapsed"
           >
-            <Eraser size={12} />
-            Clear
+            <CalendarDays size={14} className="text-slate-500" />
+            <span className="flex-1 text-left">Targets</span>
+            <ChevronDown size={14} className="text-slate-500" />
           </button>
         )}
       </div>
 
-      {caloriesReading.hint && (
-        <p id="recipe-weekly-calorie-hint" className="-mt-2 text-[11px] text-amber-300" data-testid="recipe-weekly-calorie-hint">
-          {caloriesReading.hint}
-        </p>
-      )}
-      {proteinReading.hint && (
-        <p id="recipe-weekly-protein-hint" className="-mt-2 text-[11px] text-amber-300" data-testid="recipe-weekly-protein-hint">
-          {proteinReading.hint}
-        </p>
-      )}
-
+      {/* Fill button - strong action */}
       {!showSkeletons && !weekQuery.isError && suggestions.length > 0 && emptyDays.length > 0 && (
         <button
           type="button"
           onClick={() => void fillEmptyDays()}
-          className="glass-button min-h-11 px-3 text-xs"
+          className="glass-button min-h-11 w-full px-3 text-xs bg-purple-500/20 border-purple-400/30 text-purple-200 hover:bg-purple-500/30 hover:border-purple-400/50 font-medium"
           data-testid="recipe-weekly-fill"
         >
-          <Sparkles size={13} />
+          <Sparkles size={13} className="mr-1" />
           Fill my empty days
         </button>
       )}
 
+      {/* Loading / Error / Empty / Content */}
       {showSkeletons ? (
-        <div className="grid gap-3 md:grid-cols-2 min-[1180px]:grid-cols-3" aria-hidden data-testid="recipe-weekly-loading">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3" aria-hidden data-testid="recipe-weekly-loading">
           {[0, 1, 2].map((n) => (
             <div key={n} className="h-44 animate-pulse rounded-2xl border border-white/10 bg-white/[0.04]" />
           ))}
@@ -397,61 +606,68 @@ export default function WeeklyDinners({
           )}
         </div>
       ) : (
-        <div className="grid gap-3 md:grid-cols-2 min-[1180px]:grid-cols-3">
+        <div
+          className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3"
+          role="list"
+          aria-label="Weekly dinner suggestions"
+          data-testid="recipe-weekly-grid"
+          style={{
+            gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))',
+          }}
+        >
           {suggestions.map((suggestion: WeekSuggestion, index) => {
             const key = String(index);
             const open = openMenuFor === key;
+
             return (
               <article
                 key={`${suggestion.path}-${index}`}
-                className="flex h-full flex-col gap-3 rounded-2xl border border-white/10 bg-black/20 p-3 transition hover:border-purple-400/40"
+                className="grid grid-cols-1 gap-2 rounded-2xl border border-white/10 bg-black/20 p-3 min-h-[320px]"
+                role="listitem"
                 data-testid={`recipe-weekly-dish-${index}`}
               >
+                {/* Recipe image */}
                 <button
                   type="button"
                   onClick={() => onOpenRecipe(suggestion)}
-                  className="flex flex-1 flex-col gap-2 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-purple-400"
+                  className="relative aspect-[4/3] rounded-xl overflow-hidden border border-white/10 bg-black/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-purple-400"
+                  aria-label={`View recipe: ${suggestion.title}`}
                 >
-                  <span className="flex items-start justify-between gap-2">
-                    <span className="text-sm font-semibold leading-snug text-slate-100">{suggestion.title}</span>
-                    <Tags suggestion={suggestion} />
-                  </span>
-                  <span className="flex items-baseline gap-1">
-                    <span className="text-2xl font-semibold tabular-nums text-slate-50">{suggestion.calories}</span>
-                    <span className="text-[11px] text-slate-500"> kcal</span>
-                  </span>
-                  <span className="flex items-center divide-x divide-white/5 rounded-lg bg-white/[0.03] py-1.5">
-                    <Macro label="Protein" value={suggestion.protein_g} />
-                    <Macro label="Carbs" value={suggestion.carbs_g} />
-                    <Macro label="Fat" value={suggestion.fat_g} />
-                  </span>
+                  <RecipePhoto
+                    path={suggestion.image ? suggestion.path : null}
+                    file={suggestion.image}
+                    meal={suggestion.meal_type.replace(' option', '').toLowerCase()}
+                    className="w-full h-full"
+                  />
+                  <div className="absolute inset-x-0 bottom-0 p-3">
+                    <span className="line-clamp-2 text-sm font-semibold leading-tight text-white drop-shadow">{suggestion.title}</span>
+                  </div>
+                  <Tags suggestion={suggestion} className="absolute left-2 top-2" />
                 </button>
-                <div className="relative">
-                  <button
-                    type="button"
-                    ref={(node) => {
-                      triggerRefs.current[key] = node;
-                    }}
-                    onClick={() => setOpenMenuFor(open ? null : key)}
-                    aria-expanded={open}
-                    aria-haspopup="menu"
-                    data-testid={`recipe-weekly-plan-${index}`}
-                    className="glass-button min-h-11 w-full px-2 text-xs"
-                  >
-                    <Utensils size={12} />
-                    Plan this meal
-                  </button>
-                  {open && !phone && (
-                    <div className="glass-menu absolute left-0 z-30 mt-1 w-56 overflow-y-auto" style={{ maxHeight: 'min(60vh, 320px)' }}>
-                      <DayList
-                        plan={plan}
-                        testIdPrefix={`recipe-weekly-plan-day-${index}`}
-                        onPick={(day) => void planOn(suggestion, day)}
-                        onDismiss={() => dismissMenu(key)}
-                      />
-                    </div>
-                  )}
+
+                <div className="mt-2 flex items-baseline gap-1">
+                  <span className="text-2xl font-semibold tabular-nums text-slate-50">{suggestion.calories}</span>
+                  <span className="text-[11px] text-slate-500"> kcal</span>
                 </div>
+                <div className="flex items-center divide-x divide-white/5 rounded-lg bg-white/[0.03] py-1.5">
+                  <Macro label="Protein" value={suggestion.protein_g} />
+                  <Macro label="Carbs" value={suggestion.carbs_g} />
+                  <Macro label="Fat" value={suggestion.fat_g} />
+                </div>
+                <button
+                  type="button"
+                  ref={(node) => {
+                    triggerRefs.current[key] = node;
+                  }}
+                  onClick={() => handlePlanButtonClick(key)}
+                  aria-expanded={open}
+                  aria-haspopup="menu"
+                  data-testid={`recipe-weekly-plan-${index}`}
+                  className="mt-3 glass-button w-full min-h-11 px-2 text-xs text-slate-300 hover:text-slate-100 hover:bg-white/10"
+                >
+                  <Utensils size={12} className="mr-1" />
+                  Plan this meal
+                </button>
                 {open && phone && (
                   <BottomSheet open title="Which day?" onClose={() => dismissMenu(key)} testId="recipe-weekly-day-sheet">
                     <DayList
@@ -466,6 +682,19 @@ export default function WeeklyDinners({
             );
           })}
         </div>
+      )}
+
+      {/* Day menu portal for desktop/tablet - rendered via portal for stacking above other content */}
+      {!phone && openMenuFor && (
+        <DayMenuPortal
+          plan={plan}
+          testIdPrefix={`recipe-weekly-plan-day-${openMenuFor}`}
+          onPick={(day) => void planOn(suggestions[Number(openMenuFor)], day)}
+          onDismiss={() => dismissMenu(openMenuFor)}
+          triggerRect={menuTriggerRect}
+          openUpwards={menuTriggerRect ? menuTriggerRect.bottom + 320 > window.innerHeight : false}
+          isOpen={true}
+        />
       )}
     </section>
   );

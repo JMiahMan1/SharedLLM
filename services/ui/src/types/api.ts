@@ -5828,6 +5828,8 @@ export interface WeekSuggestion {
   fat_g: number | null;
   /** Human-readable meal type categorisation. */
   meal_type: string;
+  /** The recipe's cover image link (attachment or web URL), if it has one. */
+  image?: string | null;
 }
 
 /**
