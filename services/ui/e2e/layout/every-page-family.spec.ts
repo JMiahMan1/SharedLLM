@@ -139,6 +139,11 @@ test.describe('every family page on every form factor', () => {
     await expect(page.getByTestId('member-header')).toContainText('Jordan');
 
     // Wait for the settings buttons to appear (they render after the status query resolves)
+    // A phone keeps these two behind one small button beside the name.
+    await expect(page.getByTestId('member-header')).toBeVisible({ timeout: 15_000 });
+    const settings = page.getByTestId('member-settings-toggle');
+    if (isPhone(page)) await settings.click();
+    else await expect(settings).toBeHidden();
     await expect(page.getByTestId('member-persona')).toBeVisible({ timeout: 15_000 });
 
     // Open Persona picker
