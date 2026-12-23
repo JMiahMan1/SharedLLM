@@ -15,10 +15,19 @@ set -euo pipefail
 # silently, which reads like a hang or, worse, like the last [OK] line.)
 trap 'echo "[FAIL] deploy_remote.sh line $LINENO: command failed (exit $?): $BASH_COMMAND" >&2' ERR
 
+# --dry-run: run the changed-files checks (and the Caddy comparison the end of
+# a deploy would make) and show what a deploy would do, without changing
+# anything: no config sync, no .env merge, no build wait, no containers.
+DRY_RUN=false
+if [ "${1:-}" = "--dry-run" ]; then
+    DRY_RUN=true
+    shift
+fi
+
 ARG_HOST=$1
 if [ -z "$ARG_HOST" ]; then
     echo "ERROR: No host argument provided."
-    echo "Usage: ./deploy_remote.sh [user@machine_ip] [path_to_app]"
+    echo "Usage: ./deploy_remote.sh [--dry-run] [user@machine_ip] [path_to_app]"
     exit 1
 fi
 HOST="$ARG_HOST"
@@ -48,6 +57,9 @@ if [ -z "$SERVICES" ]; then
 fi
 
 echo "[OK] Services to deploy on ${HOST}: $SERVICES"
+if [ "$DRY_RUN" = true ]; then
+    echo "[OK] Dry run: no changes will be made on ${HOST}."
+fi
 
 # Function to wait ONLY for the image build (Build & Push Images) to finish.
 # It does NOT wait for E2E/test pipelines; those run independently and do not
@@ -180,11 +192,150 @@ verify_deployed_revisions() {
     return "$bad"
 }
 
+# When the files a service is built from changed between the version running
+# on the host and the version being deployed, but that service is not in the
+# deploy list, the deploy reports OK while the live site keeps the old
+# version: a new Caddy route worked nowhere until caddy was deployed too.
+#
+# Caddy is the one service added on its own: the running container serves the
+# repository's Caddyfile directly, so its file is read out of the container,
+# not from the host's checkout. Every other changed service is only warned
+# about ("Changed but not deployed: ..."), at the start and again as the last
+# line -- adding services nobody asked for would recreate containers the
+# operator chose not to touch.
+#
+# The file-to-service mapping is built_from(), the same one the revision check
+# uses; the service names come from the checkout's services/ directories, so
+# there is no second hardcoded list. Sets CHANGED_NOT_DEPLOYED (comma-
+# separated) for the caller to print again at the end.
+#
+# Each service is compared with the revision of the image it runs. The host's
+# checkout moves on with every deploy, also a partial one, so comparing with
+# that alone would name a skipped service once and never again. Documents and
+# tests do not change what a service does, so they are left out.
+check_changed_services() {
+    local host="$1" dir="$2" running_sha running_caddyfile deploy_caddyfile svc_dir service changed revisions since
+    CHANGED_NOT_DEPLOYED=""
+    running_sha=$(ssh $SSH_OPTS "$host" "cd '$dir' && git rev-parse HEAD 2>/dev/null" || echo "")
+    if [ -z "$running_sha" ] || ! git cat-file -e "${running_sha}^{commit}" 2>/dev/null; then
+        echo "[WARN] The host's running commit is not known in this checkout; cannot check for changed-but-undeployed services."
+        return 0
+    fi
+    echo "[..] Host runs ${running_sha:0:12}; comparing its files with the version being deployed."
+    running_caddyfile=$(ssh $SSH_OPTS "$host" "docker exec sharedllm_caddy cat /etc/caddy/Caddyfile 2>/dev/null" || echo "")
+    deploy_caddyfile=$(git show HEAD:Caddyfile 2>/dev/null || echo "")
+    if [ -n "$running_caddyfile" ] && [ -n "$deploy_caddyfile" ] && [ "$running_caddyfile" != "$deploy_caddyfile" ]; then
+        case " $SERVICES " in
+            *" caddy "*) ;;
+            *)
+                echo "[WARN] Caddyfile changed since the running version; adding caddy to the deploy."
+                SERVICES="$SERVICES caddy"
+                ;;
+        esac
+    fi
+    # services/common is shared code, not a service: the services built from
+    # it are reported individually by the same built_from() mapping.
+    [ -d services ] || return 0
+    revisions=$(ssh $SSH_OPTS "$host" "docker ps --format '{{.Names}} {{.Label \"org.opencontainers.image.revision\"}}' 2>/dev/null" || echo "")
+    for svc_dir in services/*/; do
+        service=$(basename "$svc_dir")
+        [ "$service" = "common" ] && continue
+        case " $SERVICES " in *" $service "*) continue ;; esac
+        since=$(printf '%s\n' "$revisions" | awk -v name="sharedllm_$service" '$1 == name {print $2; exit}')
+        if [ -z "$since" ] || ! git cat-file -e "${since}^{commit}" 2>/dev/null; then
+            since="$running_sha"
+        fi
+        # built_from's paths are word-split on purpose, as in the revision check.
+        # shellcheck disable=SC2046
+        changed=$(git diff --name-only "$since" HEAD -- $(built_from "$service") \
+            ':(exclude)*.md' ':(exclude)*/tests/*' 2>/dev/null || echo "")
+        if [ -n "$changed" ]; then
+            CHANGED_NOT_DEPLOYED="${CHANGED_NOT_DEPLOYED:+$CHANGED_NOT_DEPLOYED, }$service"
+        fi
+    done
+    if [ -n "$CHANGED_NOT_DEPLOYED" ]; then
+        echo "[WARN] Changed but not deployed: $CHANGED_NOT_DEPLOYED"
+    fi
+}
+
+# Decide which branch the host gets, in BRANCH, and refuse one GitHub does not
+# have: no image build would ever come for it, and the host could not check it
+# out. A local branch made for the deploy used to wait 15 minutes for a build.
+# A detached HEAD (CI checkout, git worktree) resolves to the literal string
+# "HEAD", which turns every remote git op into a silent no-op and leaves the
+# server on a stale commit, so it falls back to the real branch.
+resolve_deploy_branch() {
+    BRANCH=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo HEAD)
+    if [ -n "${DEPLOY_BRANCH:-}" ]; then
+        BRANCH="$DEPLOY_BRANCH"
+    elif [ "$BRANCH" = "HEAD" ]; then
+        BRANCH=microservices
+        echo "WARN: detached HEAD; deploying branch '$BRANCH' explicitly."
+    fi
+    if ! git ls-remote --exit-code --heads origin "refs/heads/$BRANCH" >/dev/null 2>&1; then
+        echo "[FAIL] Branch '$BRANCH' is not on GitHub (or GitHub cannot be reached), so there is no build to deploy."
+        echo "       To deploy the main line from here: git switch --detach origin/microservices, or set DEPLOY_BRANCH."
+        return 1
+    fi
+}
+
+# Prove the container really serves the Caddyfile being deployed. A deploy
+# that recreated caddy from a stale mount -- or one that skipped caddy while
+# its Caddyfile changed -- must not report success: the live routes are what
+# the container serves, read out of the container itself.
+#
+# Third argument "report" (used by --dry-run) warns instead of failing.
+verify_running_caddyfile() {
+    local host="$1" mode="${2:-fail}" running deploy
+    deploy=$(git show HEAD:Caddyfile 2>/dev/null || echo "")
+    if [ -z "$deploy" ]; then
+        echo "[WARN] No Caddyfile in this checkout; cannot verify what the running Caddy serves."
+        return 0
+    fi
+    running=$(ssh $SSH_OPTS "$host" "docker exec sharedllm_caddy cat /etc/caddy/Caddyfile 2>/dev/null" || echo "")
+    if [ "$running" = "$deploy" ]; then
+        echo "[OK] The running Caddy serves the deployed Caddyfile."
+        return 0
+    fi
+    if [ "$mode" = "report" ]; then
+        echo "[WARN] The running Caddy does not serve the deployed Caddyfile."
+        return 0
+    fi
+    echo "[FAIL] The running Caddy does not serve the deployed Caddyfile; the live routes are stale."
+    echo "       The container serves what is at /etc/caddy/Caddyfile (a bind mount of the checkout's"
+    echo "       Caddyfile). Recreate it (docker compose up -d --force-recreate caddy) or find out"
+    echo "       why the new file did not reach it, then deploy again."
+    return 1
+}
+
 # SSH options for robustness: auto-accept new host keys, fail on broken pipe
 # Retry the connection and keep long pulls alive: a brief network drop (seen
 # repeatedly on 2026-10-13) used to fail the whole deploy at one ssh call, or
 # leave a remote docker pull running with nobody waiting for it.
 SSH_OPTS="-o StrictHostKeyChecking=accept-new -o BatchMode=yes -o ConnectTimeout=15 -o ConnectionAttempts=4 -o ServerAliveInterval=15 -o ServerAliveCountMax=8"
+
+# Before anything is changed or announced: is this a branch that can be deployed?
+if ! resolve_deploy_branch && [ "$DRY_RUN" = false ]; then
+    exit 1
+fi
+
+# Warn before anything is changed: services whose files moved but that this
+# deploy does not touch (and caddy when its Caddyfile did, which is added).
+DEPLOY_STEP="checking for changed-but-undeployed files"
+check_changed_services "$HOST" "$DIR"
+
+if [ "$DRY_RUN" = true ]; then
+    # Both end-of-deploy checks, shown without touching anything: what the
+    # running Caddy serves, and the services whose files changed but that are
+    # not in the list. Everything past here would change the host.
+    verify_running_caddyfile "$HOST" report
+    echo "[OK] Dry run: services that would deploy: $SERVICES"
+    if [ -n "${CHANGED_NOT_DEPLOYED:-}" ]; then
+        echo "[WARN] Changed but not deployed: $CHANGED_NOT_DEPLOYED"
+    fi
+    echo "[OK] Dry run complete; nothing was changed on ${HOST}."
+    exit 0
+fi
 
 # Tell admins how the deploy ended, on their phones (scripts/notify_admins.sh,
 # sent to the server and run there). DEPLOY_STEP names the step in progress so
@@ -277,16 +428,6 @@ fi
 
 echo "Deploying to $HOST:$DIR"
 
-# Detect current branch locally.
-# A detached HEAD (CI checkout, git worktree) resolves to the literal string
-# "HEAD", which turns every remote git op into a silent no-op and leaves the
-# server on a stale commit. Fall back to the real branch in that case.
-if [ "$(git rev-parse --abbrev-ref HEAD 2>/dev/null)" = "HEAD" ]; then
-    BRANCH="${DEPLOY_BRANCH:-microservices}"
-    echo "WARN: detached HEAD; deploying branch '$BRANCH' explicitly."
-else
-    BRANCH=$(git rev-parse --abbrev-ref HEAD)
-fi
 echo "Branch: $BRANCH"
 
 DEPLOY_STEP="waiting for the CI image build"
@@ -738,6 +879,13 @@ then
         echo "[FAIL] Deployment Failed: a service is not running the image CI built (see above)."
         exit 1
     fi
+
+    # The live routes are what the caddy container serves: prove it has the
+    # file being deployed before anything is called successful.
+    DEPLOY_STEP="verifying the running Caddy serves the new Caddyfile"
+    if ! verify_running_caddyfile "$HOST"; then
+        exit 1
+    fi
     # A deploy is when the Docker network gets rebuilt, and on 2026-12-10 that
     # left old container addresses in Identity's settings and in the server-only
     # data/execution-resolv.conf: texts and Home Assistant broke with every
@@ -762,6 +910,11 @@ then
     if ! ssh $SSH_OPTS "$HOST" "cd '$DIR' && python3 scripts/check_map_tiles.py" | tee -a "$REMOTE_LOG"; then
         echo "[FAIL] Deployment Failed: phones cannot load the map (see the map tiles lines above)."
         exit 1
+    fi
+    # The last line of a successful deploy: services whose files changed but
+    # that this deploy did not touch (warned about at the start too).
+    if [ -n "${CHANGED_NOT_DEPLOYED:-}" ]; then
+        echo "[WARN] Changed but not deployed: $CHANGED_NOT_DEPLOYED"
     fi
     echo "[OK] Deployment Verification Successful."
 else
