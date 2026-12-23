@@ -3,6 +3,198 @@ import { ChevronLeft, ChevronRight, MessageSquare, MessageSquarePlus } from 'luc
 import type { CuratorComment, CuratorFileDiffResponse } from '../../../types/curator';
 import ReviewCommentBox from './ReviewComment';
 
+/** Lightweight token highlighter for code lines in diff view. */
+function highlightCode(text: string, language: string): React.ReactNode {
+  if (!text.trim() || language === 'plaintext') {
+    return <span>{text || ' '}</span>;
+  }
+
+  const tokens = tokenize(text, language);
+  if (tokens.length === 1 && tokens[0].type === 'text') {
+    return <span>{text || ' '}</span>;
+  }
+
+  return (
+    <span>
+      {tokens.map((t, i) => (
+        <span key={i} className={tokenClass(t.type)}>
+          {t.value}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+interface Token { type: string; value: string; }
+
+function tokenize(text: string, language: string): Token[] {
+  const rules: Record<string, RegExp[]> = {
+    javascript: [
+      /(\/\/.*$)/gm, // comments
+      /(\/\*[\s\S]*?\*\/)/gm, // block comments
+      /("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`)/g, // strings
+      /(\b\d+(?:\.\d+)?\b)/g, // numbers
+      /(\b(const|let|var|function|return|if|else|for|while|switch|case|default|break|continue|try|catch|finally|throw|new|this|super|class|extends|import|export|from|as|await|async|yield|typeof|instanceof|delete|void|in|of|do|with|debugger)\b)/g, // keywords
+      /(\b(true|false|null|undefined)\b)/g, // literals
+      /([{}()[\]];,.])/g, // punctuation
+    ],
+    python: [
+      /(#.*$)/gm, // comments
+      /("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|"""(?:[^"]|\\.)*"""|'''(?:[^']|\\.)*''')/g, // strings
+      /(\b\d+(?:\.\d+)?\b)/g, // numbers
+      /(\b(def|class|if|elif|else|for|while|try|except|finally|raise|return|yield|import|from|as|with|lambda|global|nonlocal|assert|del|pass|break|continue|and|or|not|in|is|async|await)\b)/g, // keywords
+      /(\b(True|False|None)\b)/g, // literals
+      /([{}()[\]];,.@:])/g, // punctuation
+    ],
+    typescript: [
+      /(\/\/.*$)/gm, // comments
+      /(\/\*[\s\S]*?\*\/)/gm, // block comments
+      /("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`)/g, // strings
+      /(\b\d+(?:\.\d+)?\b)/g, // numbers
+      /(\b(const|let|var|function|return|if|else|for|while|switch|case|default|break|continue|try|catch|finally|throw|new|this|super|class|extends|import|export|from|as|await|async|yield|typeof|instanceof|delete|void|in|of|do|with|debugger|interface|type|enum|namespace|abstract|implements|public|private|protected|readonly|static)\b)/g, // keywords
+      /(\b(true|false|null|undefined)\b)/g, // literals
+      /([{}()[\]];,.])/g, // punctuation
+    ],
+    tsx: [
+      /(\/\/.*$)/gm,
+      /(\/\*[\s\S]*?\*\/)/gm,
+      /("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`)/g,
+      /(\b\d+(?:\.\d+)?\b)/g,
+      /(\b(const|let|var|function|return|if|else|for|while|switch|case|default|break|continue|try|catch|finally|throw|new|this|super|class|extends|import|export|from|as|await|async|yield|typeof|instanceof|delete|void|in|of|do|with|debugger|interface|type|enum|namespace|abstract|implements|public|private|protected|readonly|static)\b)/g,
+      /(\b(true|false|null|undefined)\b)/g,
+      /([{}()[\]];,.])/g,
+    ],
+    shell: [
+      /(#.*$)/gm,
+      /("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')/g,
+      /(\b\d+(?:\.\d+)?\b)/g,
+      /(\b(if|then|else|elif|fi|for|while|until|do|done|case|esac|function|return|exit|break|continue|local|export|readonly|declare|set|unset|source|alias|unalias)\b)/g,
+      /([{}()[\]];|&<>])/g,
+    ],
+    json: [
+      /("(?:[^"\\]|\\.)*")\s*:/g, // keys
+      /("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\b\d+(?:\.\d+)?\b|true|false|null)/g, // values
+    ],
+    yaml: [
+      /(#.*$)/gm,
+      /(^[\s]*[\w-]+:)/gm, // keys
+      /("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\b\d+(?:\.\d+)?\b|true|false|null|~)/g, // values
+    ],
+    html: [
+      /(<!--[\s\S]*?-->)/g,
+      /(<[^>]+>)/g, // tags
+      /("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')/g, // attributes
+    ],
+    css: [
+      /(\/\*[\s\S]*?\*\/)/g,
+      /(\.[\w-]+|#[\w-]+|\[[^\]]+\])/g, // selectors
+      /(\b[\w-]+\s*:)/g, // properties
+      /("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|#[0-9a-fA-F]{3,8}|\b\d+(?:\.\d+)?(?:px|em|rem|%|vh|vw|vmin|vmax)?\b)/g, // values
+    ],
+    markdown: [
+      /(^#+\s.+$)/gm, // headings
+      /(\*\*[^*]+\*\*|__[^_]+__)/g, // bold
+      /(\*[^*]+\*|_[^_]+_)/g, // italic
+      /(`[^`]+`)/g, // inline code
+      /(\[[^\]]+\]\([^)]+\))/g, // links
+    ],
+  };
+
+  const langRules = rules[language] ?? [];
+  if (langRules.length === 0) return [{ type: 'text', value: text }];
+
+  // Simple tokenizer: find all matches, sort by position, split
+  const matches: Array<{ start: number; end: number; type: string; value: string }> = [];
+  for (const regex of langRules) {
+    let match;
+    const localRegex = new RegExp(regex.source, regex.flags);
+    while ((match = localRegex.exec(text)) !== null) {
+      matches.push({ start: match.index, end: match.index + match[0].length, type: tokenTypeFromRegex(regex), value: match[0] });
+      if (!regex.global) break;
+    }
+  }
+
+  // Sort by start position, longer matches first for same start
+  matches.sort((a, b) => a.start - b.start || b.end - a.end);
+
+  // Filter overlapping matches (keep first/longest)
+  const filtered: typeof matches = [];
+  for (const m of matches) {
+    const overlaps = filtered.some(f => m.start < f.end && m.end > f.start);
+    if (!overlaps) filtered.push(m);
+  }
+
+  // Build tokens
+  const tokens: Token[] = [];
+  let lastEnd = 0;
+  for (const m of filtered) {
+    if (m.start > lastEnd) tokens.push({ type: 'text', value: text.slice(lastEnd, m.start) });
+    tokens.push({ type: m.type, value: m.value });
+    lastEnd = m.end;
+  }
+  if (lastEnd < text.length) tokens.push({ type: 'text', value: text.slice(lastEnd) });
+
+  return tokens.length > 0 ? tokens : [{ type: 'text', value: text }];
+}
+
+function tokenTypeFromRegex(regex: RegExp): string {
+  const s = regex.source;
+  if (s.includes('comment') || s.startsWith('#') || s.startsWith('<!--') || s.startsWith('/\\*')) return 'comment';
+  if (s.includes('string') || s.includes('"') || s.includes("'") || s.includes('`')) return 'string';
+  if (s.includes('number') || s.includes('\\d')) return 'number';
+  if (s.includes('keyword') || s.includes('const|let|var|function|def|class|if|else|for|while')) return 'keyword';
+  if (s.includes('literal') || s.includes('True|False|None|true|false|null')) return 'literal';
+  if (s.includes('punctuation') || s.includes('[{}\\[\\]();,.]')) return 'punctuation';
+  if (s.includes('selector') || s.includes('\\.\\w') || s.includes('#\\w')) return 'selector';
+  if (s.includes('property') || s.includes('\\w+\\s*:')) return 'property';
+  if (s.includes('heading') || s.includes('#+\\s')) return 'heading';
+  if (s.includes('bold') || s.includes('italic') || s.includes('inline code') || s.includes('link')) return 'markdown';
+  return 'text';
+}
+
+function tokenClass(type: string): string {
+  switch (type) {
+    case 'comment': return 'text-slate-500 italic';
+    case 'string': return 'text-emerald-300';
+    case 'number': return 'text-amber-300';
+    case 'keyword': return 'text-violet-300 font-medium';
+    case 'literal': return 'text-violet-300';
+    case 'punctuation': return 'text-slate-300';
+    case 'selector': return 'text-sky-300';
+    case 'property': return 'text-sky-300';
+    case 'heading': return 'text-amber-300 font-bold';
+    case 'markdown': return 'text-sky-300';
+    default: return 'text-slate-200';
+  }
+}
+
+function languageFromPath(path: string): string {
+  const ext = path.split('.').pop()?.toLowerCase() ?? '';
+  const map: Record<string, string> = {
+    ts: 'typescript',
+    tsx: 'tsx',
+    js: 'javascript',
+    jsx: 'javascript',
+    py: 'python',
+    json: 'json',
+    yaml: 'yaml',
+    yml: 'yaml',
+    html: 'html',
+    htm: 'html',
+    css: 'css',
+    scss: 'css',
+    sass: 'css',
+    md: 'markdown',
+    markdown: 'markdown',
+    sh: 'shell',
+    bash: 'shell',
+    zsh: 'shell',
+    fish: 'shell',
+    txt: 'plaintext',
+  };
+  return map[ext] ?? 'plaintext';
+}
+
 type Side = 'old' | 'new';
 
 interface ActiveComment {
@@ -25,35 +217,6 @@ function commonSuffix(a: string, b: string, prefix: number): number {
     a[a.length - 1 - i] === b[b.length - 1 - i]
   ) i++;
   return i;
-}
-
-/** Render a line with the changed middle emphasized. */
-function IntraLine({ text, other, kind }: { text: string; other?: string; kind: 'add' | 'del' | 'context' }) {
-  if (kind === 'context' || other === undefined) {
-    return <span>{text || ' '}</span>;
-  }
-  const pre = commonPrefix(text, other);
-  const suf = commonSuffix(text, other, pre);
-  const midEnd = Math.max(pre, text.length - suf);
-  const before = text.slice(0, pre);
-  const mid = text.slice(pre, midEnd);
-  const after = text.slice(midEnd);
-  if (!mid && !before && !after) return <span> </span>;
-  return (
-    <span>
-      {before}
-      {mid ? (
-        <mark
-          className={kind === 'add'
-            ? 'bg-emerald-300/30 text-emerald-50 rounded-[2px] px-0.5 font-semibold'
-            : 'bg-rose-300/30 text-rose-50 rounded-[2px] px-0.5 font-semibold'}
-        >
-          {mid}
-        </mark>
-      ) : null}
-      {after}
-    </span>
-  );
 }
 
 function commentKey(path: string, side: Side, line: number, startLine: number): string {
@@ -247,71 +410,105 @@ export default function ReviewDiff({
     );
   };
 
-  const renderUnified = () => (
-    <table className="w-full border-collapse text-[13px] leading-6 font-mono min-w-[640px]">
-      <colgroup>
-        <col className="w-[56px]" />
-        <col className="w-[56px]" />
-        <col />
-      </colgroup>
-      <tbody>
-        {(fileDiff?.hunks ?? []).map((hunk, hunkIdx) => (
-          <Fragment key={`${hunk.header}-${hunkIdx}`}>
-            <tr className="bg-sky-950/40 text-sky-200/90">
-              <td colSpan={3} className="px-3 py-1.5 text-xs border-y border-sky-500/10 select-none">
-                {hunk.header}
-              </td>
-            </tr>
-            {hunk.lines.map((line, lineIdx) => {
-              const side: Side = line.type === 'del' ? 'old' : 'new';
-              const lineNo = line.type === 'del' ? line.old : line.new;
-              const other = paired.get(`${line.type}:${hunk.header}:${lineIdx}`);
-              const lineComments = commentsForLine(file.path, side, lineNo);
-              const lineDrafts = draftsForLine(file.path, side, lineNo);
-              const rowBg = line.type === 'add'
-                ? 'bg-emerald-950/40'
-                : line.type === 'del'
-                  ? 'bg-rose-950/40'
-                  : '';
-              const textColor = line.type === 'add'
-                ? 'text-emerald-50'
-                : line.type === 'del'
-                  ? 'text-rose-50'
-                  : 'text-slate-200';
-              const sign = line.type === 'add' ? '+' : line.type === 'del' ? '−' : ' ';
-              const signColor = line.type === 'add' ? 'text-emerald-300' : line.type === 'del' ? 'text-rose-300' : 'text-slate-600';
-              return (
-                <Fragment key={`${hunkIdx}-${lineIdx}`}>
-                  <tr className={`${rowBg} hover:brightness-110`}>
-                    <td className="align-top border-r border-white/5 select-none text-xs p-0">
-                      {renderLineButton('old', line.old, line.text)}
-                    </td>
-                    <td className="align-top border-r border-white/5 select-none text-xs p-0">
-                      {renderLineButton('new', line.new, line.text)}
-                    </td>
-                    <td className={`align-top px-3 py-0.5 whitespace-pre ${textColor}`}>
-                      <span className={`inline-block w-4 select-none ${signColor}`} aria-hidden="true">{sign}</span>
-                      <IntraLine text={line.text} other={other} kind={line.type} />
-                    </td>
-                  </tr>
-                  {lineComments.length > 0 || lineDrafts.length > 0 ? (
-                    <tr>
-                      <td colSpan={3} className="bg-slate-950/50 border-y border-white/5">
-                        <CommentThread comments={[...lineComments, ...lineDrafts]} />
+  const renderUnified = () => {
+    const lang = languageFromPath(file.path);
+    return (
+      <table className="w-full border-collapse text-[13px] leading-6 font-mono min-w-[640px]">
+        <colgroup>
+          <col className="w-[56px]" />
+          <col className="w-[56px]" />
+          <col />
+        </colgroup>
+        <tbody>
+          {(fileDiff?.hunks ?? []).map((hunk, hunkIdx) => (
+            <Fragment key={`${hunk.header}-${hunkIdx}`}>
+              <tr className="bg-sky-950/40 text-sky-200/90">
+                <td colSpan={3} className="px-3 py-1.5 text-xs border-y border-sky-500/10 select-none">
+                  {hunk.header}
+                </td>
+              </tr>
+              {hunk.lines.map((line, lineIdx) => {
+                const side: Side = line.type === 'del' ? 'old' : 'new';
+                const lineNo = line.type === 'del' ? line.old : line.new;
+                const other = paired.get(`${line.type}:${hunk.header}:${lineIdx}`);
+                const lineComments = commentsForLine(file.path, side, lineNo);
+                const lineDrafts = draftsForLine(file.path, side, lineNo);
+                const rowBg = line.type === 'add'
+                  ? 'bg-emerald-950/60'
+                  : line.type === 'del'
+                    ? 'bg-rose-950/60'
+                    : '';
+                const textColor = line.type === 'add'
+                  ? 'text-emerald-100'
+                  : line.type === 'del'
+                    ? 'text-rose-100'
+                    : 'text-slate-100';
+                const sign = line.type === 'add' ? '+' : line.type === 'del' ? '−' : ' ';
+                const signColor = line.type === 'add' ? 'text-emerald-300' : line.type === 'del' ? 'text-rose-300' : 'text-slate-500';
+                const codeContent = line.type === 'context' || other === undefined
+                  ? <span>{line.text || ' '}</span>
+                  : (
+                    <span>
+                      {(() => {
+                        const pre = commonPrefix(line.text, other);
+                        const suf = commonSuffix(line.text, other, pre);
+                        const midEnd = Math.max(pre, line.text.length - suf);
+                        const before = line.text.slice(0, pre);
+                        const mid = line.text.slice(pre, midEnd);
+                        const after = line.text.slice(midEnd);
+                        if (!mid && !before && !after) return <span> </span>;
+                        return (
+                          <span>
+                            {highlightCode(before, lang)}
+                            {mid ? (
+                              <mark
+                                className={line.type === 'add'
+                                  ? 'bg-emerald-400/40 text-emerald-50 rounded-[2px] px-0.5 font-semibold'
+                                  : 'bg-rose-400/40 text-rose-50 rounded-[2px] px-0.5 font-semibold'}
+                              >
+                                {highlightCode(mid, lang)}
+                              </mark>
+                            ) : null}
+                            {highlightCode(after, lang)}
+                          </span>
+                        );
+                      })()}
+                    </span>
+                  );
+                return (
+                  <Fragment key={`${hunkIdx}-${lineIdx}`}>
+                    <tr className={`${rowBg} hover:brightness-110`}>
+                      <td className="align-top border-r border-white/5 select-none text-xs p-0">
+                        {renderLineButton('old', line.old, line.text)}
+                      </td>
+                      <td className="align-top border-r border-white/5 select-none text-xs p-0">
+                        {renderLineButton('new', line.new, line.text)}
+                      </td>
+                      <td className={`align-top px-3 py-0.5 whitespace-pre ${textColor}`}>
+                        <span className={`inline-block w-4 select-none ${signColor}`} aria-hidden="true">{sign}</span>
+                        {codeContent}
                       </td>
                     </tr>
-                  ) : null}
-                  {renderActiveBox(side, lineNo)}
-                </Fragment>
-              );
-            })}
-          </Fragment>
-        ))}
-      </tbody>
-    </table>
-  );
+                    {lineComments.length > 0 || lineDrafts.length > 0 ? (
+                      <tr>
+                        <td colSpan={3} className="bg-slate-950/50 border-y border-white/5">
+                          <CommentThread comments={[...lineComments, ...lineDrafts]} />
+                        </td>
+                      </tr>
+                    ) : null}
+                    {renderActiveBox(side, lineNo)}
+                  </Fragment>
+                );
+              })}
+            </Fragment>
+          ))}
+        </tbody>
+      </table>
+    );
+  };
 
   const renderSideBySide = () => {
+    const lang = languageFromPath(file.path);
     // Build row pairs: context -> same row, del/add -> paired rows
     type Row = { left: { n: number | null; text: string; type: 'context' | 'del' | 'empty'; other?: string }; right: { n: number | null; text: string; type: 'context' | 'add' | 'empty'; other?: string }; hunkHeader?: string; key: string };
     const rows: Row[] = [];
@@ -346,6 +543,34 @@ export default function ReviewDiff({
       }
     }
 
+    const renderCode = (text: string, other: string | undefined, kind: 'context' | 'del' | 'add') => {
+      if (kind === 'context' || other === undefined) {
+        return highlightCode(text, lang);
+      }
+      const pre = commonPrefix(text, other);
+      const suf = commonSuffix(text, other, pre);
+      const midEnd = Math.max(pre, text.length - suf);
+      const before = text.slice(0, pre);
+      const mid = text.slice(pre, midEnd);
+      const after = text.slice(midEnd);
+      if (!mid && !before && !after) return <span> </span>;
+      return (
+        <span>
+          {highlightCode(before, lang)}
+          {mid ? (
+            <mark
+              className={kind === 'add'
+                ? 'bg-emerald-400/40 text-emerald-50 rounded-[2px] px-0.5 font-semibold'
+                : 'bg-rose-400/40 text-rose-50 rounded-[2px] px-0.5 font-semibold'}
+            >
+              {highlightCode(mid, lang)}
+            </mark>
+          ) : null}
+          {highlightCode(after, lang)}
+        </span>
+      );
+    };
+
     return (
       <table className="w-full border-collapse text-[13px] leading-6 font-mono min-w-[860px]">
         <colgroup>
@@ -369,10 +594,10 @@ export default function ReviewDiff({
                 </tr>
               );
             }
-            const leftBg = row.left.type === 'del' ? 'bg-rose-950/40' : row.left.type === 'context' ? '' : 'bg-black/10';
-            const rightBg = row.right.type === 'add' ? 'bg-emerald-950/40' : row.right.type === 'context' ? '' : 'bg-black/10';
-            const leftText = row.left.type === 'del' ? 'text-rose-50' : 'text-slate-200';
-            const rightText = row.right.type === 'add' ? 'text-emerald-50' : 'text-slate-200';
+            const leftBg = row.left.type === 'del' ? 'bg-rose-950/60' : row.left.type === 'context' ? '' : 'bg-black/10';
+            const rightBg = row.right.type === 'add' ? 'bg-emerald-950/60' : row.right.type === 'context' ? '' : 'bg-black/10';
+            const leftText = row.left.type === 'del' ? 'text-rose-100' : 'text-slate-100';
+            const rightText = row.right.type === 'add' ? 'text-emerald-100' : 'text-slate-100';
             const leftComments = commentsForLine(file.path, 'old', row.left.n);
             const leftDrafts = draftsForLine(file.path, 'old', row.left.n);
             const rightComments = commentsForLine(file.path, 'new', row.right.n);
@@ -384,12 +609,12 @@ export default function ReviewDiff({
                   <td className={`align-top border-r border-white/5 select-none text-xs p-0 ${leftBg}`}>{renderLineButton('old', row.left.n, row.left.text)}</td>
                   <td className={`align-top px-3 py-0.5 whitespace-pre ${leftBg} ${leftText}`}>
                     {row.left.type === 'del' ? <span className="inline-block w-4 select-none text-rose-300" aria-hidden="true">−</span> : row.left.type === 'context' ? <span className="inline-block w-4 select-none text-slate-600" aria-hidden="true"> </span> : null}
-                    {row.left.type !== 'empty' ? <IntraLine text={row.left.text} other={row.left.other} kind={row.left.type === 'del' ? 'del' : 'context'} /> : null}
+                    {row.left.type !== 'empty' ? renderCode(row.left.text, row.left.other, row.left.type === 'del' ? 'del' : 'context') : null}
                   </td>
                   <td className={`align-top border-r border-l border-white/5 select-none text-xs p-0 ${rightBg}`}>{renderLineButton('new', row.right.n, row.right.text)}</td>
                   <td className={`align-top px-3 py-0.5 whitespace-pre ${rightBg} ${rightText}`}>
                     {row.right.type === 'add' ? <span className="inline-block w-4 select-none text-emerald-300" aria-hidden="true">+</span> : row.right.type === 'context' ? <span className="inline-block w-4 select-none text-slate-600" aria-hidden="true"> </span> : null}
-                    {row.right.type !== 'empty' ? <IntraLine text={row.right.text} other={row.right.other} kind={row.right.type === 'add' ? 'add' : 'context'} /> : null}
+                    {row.right.type !== 'empty' ? renderCode(row.right.text, row.right.other, row.right.type === 'add' ? 'add' : 'context') : null}
                   </td>
                 </tr>
                 {hasComments ? (
