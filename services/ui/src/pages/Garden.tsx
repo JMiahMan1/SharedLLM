@@ -118,11 +118,13 @@ export default function Garden() {
               {plants.length} plant{plants.length !== 1 ? 's' : ''} | {today?.due_count ?? 0} due today
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-hide snap-x snap-mandatory" role="tablist" aria-label="Garden sections">
             <button
               type="button"
+              role="tab"
+              aria-selected={tab === 'today'}
               onClick={() => setTab('today')}
-              className={`inline-flex items-center gap-1.5 px-4 py-2 min-h-11 rounded-lg text-sm font-medium transition-all shrink-0 ${
+              className={`inline-flex items-center gap-1.5 px-4 py-2 min-h-11 rounded-lg text-sm font-medium transition-all shrink-0 snap-start ${
                 tab === 'today'
                   ? 'bg-purple-600 text-white shadow-lg shadow-purple-500/20'
                   : 'bg-white/5 text-slate-300 hover:bg-white/10'
@@ -132,6 +134,8 @@ export default function Garden() {
             </button>
             <button
               type="button"
+              role="tab"
+              aria-selected={tab === 'plants'}
               onClick={() => setTab('plants')}
               className={`inline-flex items-center gap-1.5 px-4 py-2 min-h-11 rounded-lg text-sm font-medium transition-all shrink-0 ${
                 tab === 'plants'
@@ -143,6 +147,8 @@ export default function Garden() {
             </button>
             <button
               type="button"
+              role="tab"
+              aria-selected={tab === 'planner'}
               onClick={() => setTab('planner')}
               className={`inline-flex items-center gap-1.5 px-4 py-2 min-h-11 rounded-lg text-sm font-medium transition-all shrink-0 ${
                 tab === 'planner'
@@ -154,6 +160,8 @@ export default function Garden() {
             </button>
             <button
               type="button"
+              role="tab"
+              aria-selected={tab === 'pantry'}
               onClick={() => setTab('pantry')}
               className={`inline-flex items-center gap-1.5 px-4 py-2 min-h-11 rounded-lg text-sm font-medium transition-all shrink-0 ${
                 tab === 'pantry'
@@ -165,8 +173,10 @@ export default function Garden() {
             </button>
             <button
               type="button"
+              role="tab"
+              aria-selected={tab === 'herbal'}
               onClick={() => setTab('herbal')}
-              className={`inline-flex items-center gap-1.5 px-4 py-2 min-h-11 rounded-lg text-sm font-medium transition-all shrink-0 ${
+              className={`inline-flex items-center gap-1.5 px-4 py-2 min-h-11 rounded-lg text-sm font-medium transition-all shrink-0 snap-end ${
                 tab === 'herbal'
                   ? 'bg-purple-600 text-white shadow-lg shadow-purple-500/20'
                   : 'bg-white/5 text-slate-300 hover:bg-white/10'
@@ -200,7 +210,7 @@ export default function Garden() {
                 </button>
               </div>
             )}
-            {isAdult && (
+            {isAdult && tab !== 'herbal' && (
               <button
                 type="button"
                 onClick={() => setAddOpen(true)}
@@ -209,7 +219,7 @@ export default function Garden() {
                 <Plus size={16} /> Add Plant
               </button>
             )}
-            {isParent && (
+            {isParent && tab !== 'herbal' && (
               <button
                 type="button"
                 onClick={() => setDigestOpen(true)}
