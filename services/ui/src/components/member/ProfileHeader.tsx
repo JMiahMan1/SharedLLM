@@ -75,7 +75,9 @@ export default function ProfileHeader({ child }: { child: FamilyRecord }) {
   const lastApp = [...(today?.apps ?? [])].filter((a) => a.last_use).sort((a, b) => (b.last_use || 0) - (a.last_use || 0))[0];
   const place = where ? placeAt(where.latitude, where.longitude, zonePlaces(zones)) : null;
   const seen = where ? fixTimeSeconds(where) : 0;
-  const busy = pause.isPending || bonus.isPending;
+  // Busy covers the quick-action mutations AND any open picker (so a second tap
+  // cannot open another dialog or submit while one is in flight).
+  const busy = pause.isPending || bonus.isPending || pickingPersona || pickingReadingLevel;
 
   // On a short phone (a 360x740 Android) the icon sits beside the word, so the
   // tabs still start in the top half of the screen; every button stays 44 px.
