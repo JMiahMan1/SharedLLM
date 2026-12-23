@@ -586,7 +586,7 @@ describe('Bible page', () => {
 
     expect(await screen.findByText('Day by Day by Grace')).toBeInTheDocument();
     await waitFor(() => expect(screen.getByTestId('bible-today')).toHaveTextContent('John 3:16'));
-    expect(screen.getByTestId('bible-today')).toHaveTextContent('4 day streak');
+    expect(screen.getByTestId('bible-today')).toHaveTextContent('4-day streak');
   });
 
   it('names every devotional source that was skipped instead of showing nothing', async () => {

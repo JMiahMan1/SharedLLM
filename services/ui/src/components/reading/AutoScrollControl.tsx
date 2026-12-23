@@ -10,8 +10,9 @@ interface AutoScrollControlProps {
   /**
    * ``fixed``: floats over the screen, clear of the bottom bar (the reader and focus mode).
    * ``absolute``: floats in the corner of a positioned parent (a reader with its own footer).
+   * ``compact``: renders as a single icon button for the toolbar (phone), expands into a popover.
    */
-  placement?: 'fixed' | 'absolute';
+  placement?: 'fixed' | 'absolute' | 'compact';
   testId?: string;
 }
 
@@ -27,11 +28,17 @@ const POSITION = {
  * The auto scroll button for reading surfaces. Closed, it is one labelled
  * button; once started it opens into play/pause, slower, the speed, faster
  * and close, all thumb-sized. See ``lib/autoScroll`` for how it behaves.
+ *
+ * In ``compact`` mode (for phone toolbars), renders as an icon button that
+ * expands into a popover anchored to the button.
  */
 export default function AutoScrollControl({ target, paused = false, placement = 'fixed', testId = 'auto-scroll' }: AutoScrollControlProps) {
   const scroll = useAutoScroll(target, paused);
   const [open, setOpen] = useState(false);
-  const shell = `${POSITION[placement]} z-30 rounded-full border border-white/15 bg-slate-950/90 shadow-lg backdrop-blur`;
+  const isCompact = placement === 'compact';
+  const shell = isCompact
+    ? 'relative inline-flex'
+    : `${POSITION[placement as 'fixed' | 'absolute']} z-30 rounded-full border border-white/15 bg-slate-950/90 shadow-lg backdrop-blur`;
   // Taps on the control are not the reader taking hold of the page.
   const keep = (event: { stopPropagation(): void }) => event.stopPropagation();
 
@@ -44,27 +51,23 @@ export default function AutoScrollControl({ target, paused = false, placement = 
             setOpen(true);
             scroll.start();
           }}
-          className="flex min-h-11 items-center gap-1.5 rounded-full px-3.5 text-sm font-medium text-slate-100 hover:bg-white/10"
+          className={isCompact
+            ? 'flex min-h-11 min-w-11 items-center justify-center rounded-full text-slate-300 hover:bg-white/10 hover:text-white aria-expanded:bg-white/15 aria-expanded:text-white'
+            : 'flex min-h-11 items-center gap-1.5 rounded-full px-3.5 text-sm font-medium text-slate-100 hover:bg-white/10'}
           data-testid={`${testId}-open`}
+          aria-label="Start auto scroll"
+          aria-expanded={open}
         >
           <ChevronsDown size={17} aria-hidden />
-          Auto scroll
+          {!isCompact && <span className="hidden sm:inline">Auto scroll</span>}
         </button>
       </div>
     );
   }
 
   const state = scroll.ended ? 'End of the text' : !scroll.running ? 'Paused' : scroll.held ? 'Held' : 'Scrolling';
-  return (
-    <div
-      className={`${shell} flex items-center gap-0.5 p-0.5`}
-      role="group"
-      aria-label="Auto scroll"
-      onPointerDown={keep}
-      onTouchStart={keep}
-      data-testid={testId}
-      data-state={state.toLowerCase().replace(/ /g, '-')}
-    >
+  const expandedContent = (
+    <div className="flex items-center gap-0.5 p-1.5 rounded-2xl border border-white/10 bg-slate-950/95 backdrop-blur shadow-lg" role="group" aria-label="Auto scroll">
       <button
         type="button"
         onClick={scroll.toggle}
@@ -103,6 +106,42 @@ export default function AutoScrollControl({ target, paused = false, placement = 
       >
         <X size={16} />
       </button>
+    </div>
+  );
+
+  if (isCompact) {
+    return (
+      <div className="relative inline-flex" data-testid={testId}>
+        <button
+          type="button"
+          onClick={() => setOpen(!open)}
+          aria-expanded={open}
+          aria-label={open ? 'Close auto scroll' : 'Open auto scroll'}
+          className="flex min-h-11 min-w-11 items-center justify-center rounded-full text-slate-300 hover:bg-white/10 hover:text-white aria-expanded:bg-white/15 aria-expanded:text-white"
+          data-testid={`${testId}-open`}
+        >
+          <ChevronsDown size={17} aria-hidden />
+        </button>
+        {open && (
+          <div className="absolute bottom-full right-0 mb-2 z-20 animate-in fade-in-0 zoom-in-95 transform-origin-bottom-right">
+            {expandedContent}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className={`${shell} flex items-center gap-0.5 p-0.5`}
+      role="group"
+      aria-label="Auto scroll"
+      onPointerDown={keep}
+      onTouchStart={keep}
+      data-testid={testId}
+      data-state={state.toLowerCase().replace(/ /g, '-')}
+    >
+      {expandedContent}
     </div>
   );
 }

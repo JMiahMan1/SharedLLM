@@ -7,12 +7,14 @@ import { useHaptics } from '../../hooks/useHaptics';
 import { PHONE_QUERY, useMediaQuery } from '../../hooks/useMediaQuery';
 import { PAGE_TONES, PAGE_TONE_ORDER, TEXT_STEPS, toneOf } from './readingPage';
 import { forgetSearches, recentSearches } from './recentSearches';
+import AutoScrollControl from '../reading/AutoScrollControl';
 import type {
   BibleBookInfo,
   BibleEditionInfo,
   BiblePreferences,
   BiblePosition,
   BibleVersionInfo,
+  BibleVerse,
 } from '../../types/api';
 
 interface ReferenceBarProps {
@@ -40,6 +42,12 @@ interface ReferenceBarProps {
   readingVersion?: string;
   /** Search again for one of the reader's recent searches. */
   onRecentSearch?: (term: string) => void;
+  /** The scrolling surface for auto-scroll (phone compact mode). */
+  scrollTarget?: () => HTMLElement | null;
+  /** Whether we're on a phone (for compact auto-scroll). */
+  isPhone?: boolean;
+  /** Whether a verse action sheet is open (pauses auto-scroll). */
+  activeVerse?: BibleVerse | null;
 }
 
 type Panel = 'passage' | 'version' | 'compare' | 'display';
@@ -99,9 +107,13 @@ export default function ReferenceBar({
   onListen,
   readingVersion = '',
   onRecentSearch,
+  scrollTarget,
+  isPhone: isPhoneProp,
+  activeVerse = null,
 }: ReferenceBarProps) {
   const { trigger } = useHaptics();
-  const isPhone = useMediaQuery(PHONE_QUERY);
+  const phoneFromMedia = useMediaQuery(PHONE_QUERY);
+  const isPhone = isPhoneProp ?? phoneFromMedia;
   const [panel, setPanel] = useState<Panel | null>(null);
   // Read when the passage panel opens, so a search made a moment ago is listed.
   const [recent, setRecent] = useState<string[]>(recentSearches);
@@ -120,7 +132,9 @@ export default function ReferenceBar({
   const textIndex = Math.max(0, TEXT_STEPS.indexOf(preferences.font_scale));
   const comparing = Boolean(preferences.compare_version);
   const comparableVersions = versions.filter((v) => v.installed && v.code !== preferences.default_version);
-  const passageLabel = `${book?.name ?? position.book} ${position.chapter}:${position.verse}`;
+  // Passage pill shows book and chapter only (not verse) for a cleaner chapter opening;
+  // the verse is tracked in the reader's heading. Version pill is quieter.
+  const passageLabel = `${book?.name ?? position.book} ${position.chapter}`;
   const versionLabel = (preferences.default_version || readingVersion).toUpperCase() || 'Version';
   const layout = preferences.layout ?? 'flow';
 
@@ -684,11 +698,11 @@ export default function ReferenceBar({
           type="button"
           onClick={() => open('passage')}
           aria-expanded={panel === 'passage'}
-          aria-label={`Choose a passage. Now reading ${passageLabel}.`}
+          aria-label={`Choose a passage. Now reading ${book?.name ?? position.book} ${position.chapter}.`}
           data-testid="bible-browse-open"
           className={`${PILL} min-w-0 flex-initial !shrink`}
         >
-          <span className="truncate">{passageLabel}</span>
+          <span className="truncate font-medium">{passageLabel}</span>
           <ChevronDown size={15} className="shrink-0 text-slate-400" aria-hidden />
         </button>
         <button
@@ -697,11 +711,11 @@ export default function ReferenceBar({
           aria-expanded={panel === 'version'}
           aria-label={`Translation: ${selectedVersion?.name ?? versionLabel}. Change it`}
           data-testid="bible-version-open"
-          className={`${PILL} min-w-0 max-w-[7.5rem] !shrink`}
+          className={`${PILL} min-w-0 max-w-[7.5rem] !shrink opacity-70 hover:opacity-100`}
         >
           {isFavorite && <Star size={12} className="shrink-0 fill-amber-300 text-amber-300" aria-hidden />}
-          <span className="truncate tabular-nums">{versionLabel}</span>
-          <ChevronDown size={15} className="shrink-0 text-slate-400" aria-hidden />
+          <span className="truncate tabular-nums text-slate-300">{versionLabel}</span>
+          <ChevronDown size={15} className="shrink-0 text-slate-500" aria-hidden />
         </button>
         <div className="ml-auto flex shrink-0 items-center">
           {onListen && (
@@ -733,6 +747,14 @@ export default function ReferenceBar({
             <button type="button" onClick={onFocus} aria-label="Read this chapter without the controls" data-testid="bible-focus-open" className={`${ICON} hidden sm:inline-flex`}>
               <Maximize2 size={16} />
             </button>
+          )}
+          {scrollTarget && isPhone && (
+            <AutoScrollControl
+              target={scrollTarget}
+              paused={Boolean(activeVerse)}
+              placement="compact"
+              testId="bible-auto-scroll-compact"
+            />
           )}
         </div>
       </div>

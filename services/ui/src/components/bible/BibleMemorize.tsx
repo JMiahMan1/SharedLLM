@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Brain, Check, ChevronRight, Eye, Loader2, Plus, Trash2, Trophy, X } from 'lucide-react';
+import { BookOpen, Brain, Check, ChevronRight, Eye, Loader2, Plus, Trash2, Trophy, X } from 'lucide-react';
 import { api } from '../../services/api';
 import { useHaptics } from '../../hooks/useHaptics';
 import type { BibleMemoryVerse, BibleRecallResult } from '../../types/api';
@@ -41,6 +41,8 @@ export default function BibleMemorize({ page }: { page?: string }) {
   const [ref, setRef] = useState('');
   const [status, setStatus] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  // The add-verse input, so "Add a verse" in the hero can take the reader there.
+  const addInputRef = useRef<HTMLInputElement>(null);
 
   const { data, isLoading, error } = useQuery({ queryKey: ['bible-memory'], queryFn: () => api.getBibleMemory() });
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['bible-memory'] });
@@ -106,6 +108,7 @@ export default function BibleMemorize({ page }: { page?: string }) {
 
   const verses = data?.verses ?? [];
   const due = data?.due_count ?? 0;
+  const sets = data?.sets ?? [];
 
   return (
     <div className="space-y-4" data-testid="bible-memorize">
@@ -123,16 +126,49 @@ export default function BibleMemorize({ page }: { page?: string }) {
             </p>
           </div>
         </div>
-        <button
-          type="button"
-          onClick={() => void startPractice()}
-          disabled={due === 0 || busy !== null}
-          data-testid="bible-memory-practice"
-          className="mt-4 w-full min-h-12 rounded-xl bg-fuchsia-500 text-white font-semibold flex items-center justify-center gap-2 hover:bg-fuchsia-400 disabled:opacity-50"
-        >
-          {busy === 'practice' ? <Loader2 size={16} className="animate-spin" /> : <Brain size={16} />}
-          {due ? `Practise ${due} due verse${due === 1 ? '' : 's'}` : 'Nothing due. Come back tomorrow'}
-        </button>
+        {due > 0 ? (
+          <button
+            type="button"
+            onClick={() => void startPractice()}
+            disabled={busy !== null}
+            data-testid="bible-memory-practice"
+            className="mt-4 w-full min-h-12 rounded-xl bg-fuchsia-500 text-white font-semibold flex items-center justify-center gap-2 hover:bg-fuchsia-400 disabled:opacity-50"
+          >
+            {busy === 'practice' ? <Loader2 size={16} className="animate-spin" /> : <Brain size={16} />}
+            Practise {due} due verse{due === 1 ? '' : 's'}
+          </button>
+        ) : (
+          // Nothing due is not a dead end: say so plainly and offer the next
+          // step, instead of a big disabled button that says "come back".
+          <div
+            className="mt-4 flex flex-col gap-2 rounded-xl border border-white/10 bg-black/20 px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
+            data-testid="bible-memory-nothing-due"
+          >
+            <p className="text-sm text-slate-300 leading-relaxed">
+              {verses.length > 0
+                ? 'Nothing due today. Your verses come back on their own schedule.'
+                : 'Your list is empty. Hide a first verse to begin.'}
+            </p>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => void startPractice()}
+                data-testid="bible-memory-practise-anyway"
+                className="shrink-0 min-h-11 rounded-xl bg-white/10 px-4 text-sm font-medium text-white hover:bg-white/20 transition-colors"
+              >
+                Practise
+              </button>
+              <button
+                type="button"
+                onClick={() => addInputRef.current?.focus()}
+                data-testid="bible-memory-add-now"
+                className="shrink-0 min-h-11 rounded-xl bg-white/10 px-4 text-sm font-medium text-white hover:bg-white/20 transition-colors"
+              >
+                Add a verse
+              </button>
+            </div>
+          </div>
+        )}
       </section>
 
       <form
@@ -143,6 +179,7 @@ export default function BibleMemorize({ page }: { page?: string }) {
         }}
       >
         <input
+          ref={addInputRef}
           value={ref}
           onChange={(e) => setRef(e.target.value)}
           placeholder="Add a verse, e.g. Psalm 119:11"
@@ -163,7 +200,7 @@ export default function BibleMemorize({ page }: { page?: string }) {
         </p>
       )}
 
-      {verses.length > 0 && (
+      {verses.length > 0 ? (
         <section className="glass-panel rounded-2xl p-4 border border-white/10">
           <h2 className="text-sm font-bold text-white mb-2">Your verses</h2>
           <ul className="divide-y divide-white/5">
@@ -194,36 +231,52 @@ export default function BibleMemorize({ page }: { page?: string }) {
             })}
           </ul>
         </section>
+      ) : (
+        // Empty state for verses with action
+        <section className="glass-panel rounded-2xl p-6 border border-white/10 text-center">
+          <Brain size={32} className="mx-auto text-slate-500" />
+          <h3 className="mt-3 text-lg font-semibold text-white">No verses yet</h3>
+          <p className="mt-1 text-sm text-slate-400">Add a verse above or pick a memory set below to get started.</p>
+        </section>
       )}
 
       <section>
         <h2 className="text-sm font-bold text-white mb-2 px-1">Memory sets</h2>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          {(data?.sets ?? []).map((s) => {
-            const complete = s.added >= s.count;
-            return (
-              <div key={s.id} className="glass-panel rounded-2xl p-4 border border-white/10">
-                <p className="font-semibold text-white">{s.name}</p>
-                <p className="mt-1 text-sm text-slate-400 leading-relaxed">{s.blurb}</p>
-                <div className="mt-3 flex items-center justify-between">
-                  <span className="text-xs text-slate-500">
-                    {s.added ? `${s.added} of ${s.count} added` : `${s.count} verses`}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => void add({ set_id: s.id }, s.id)}
-                    disabled={complete || busy !== null}
-                    data-testid={`bible-memory-set-${s.id}`}
-                    className="min-h-11 rounded-xl bg-white/10 px-3 text-sm text-white flex items-center gap-1.5 disabled:opacity-40"
-                  >
-                    {busy === s.id ? <Loader2 size={14} className="animate-spin" /> : complete ? <Check size={14} /> : <Plus size={14} />}
-                    {complete ? 'Added' : 'Add set'}
-                  </button>
+        {sets.length > 0 ? (
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {sets.map((s) => {
+              const complete = s.added >= s.count;
+              return (
+                <div key={s.id} className="glass-panel rounded-2xl p-4 border border-white/10">
+                  <p className="font-semibold text-white">{s.name}</p>
+                  <p className="mt-1 text-sm text-slate-400 leading-relaxed">{s.blurb}</p>
+                  <div className="mt-3 flex items-center justify-between">
+                    <span className="text-xs text-slate-500">
+                      {s.added ? `${s.added} of ${s.count} added` : `${s.count} verses`}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void add({ set_id: s.id }, s.id)}
+                      disabled={complete || busy !== null}
+                      data-testid={`bible-memory-set-${s.id}`}
+                      className="min-h-11 rounded-xl bg-white/10 px-3 text-sm text-white flex items-center gap-1.5 disabled:opacity-40"
+                    >
+                      {busy === s.id ? <Loader2 size={14} className="animate-spin" /> : complete ? <Check size={14} /> : <Plus size={14} />}
+                      {complete ? 'Added' : 'Add set'}
+                    </button>
+                  </div>
                 </div>
-              </div>
-            );
-          })}
-        </div>
+              );
+            })}
+          </div>
+        ) : (
+          // Empty state for memory sets: suggest adding a verse instead
+          <div className="glass-panel rounded-2xl p-6 border border-white/10 text-center">
+            <BookOpen size={32} className="mx-auto text-slate-500" />
+            <h3 className="mt-3 text-lg font-semibold text-white">No memory sets yet</h3>
+            <p className="mt-1 text-sm text-slate-400">Add a verse above to start your own collection, or ask an administrator to import a set.</p>
+          </div>
+        )}
       </section>
     </div>
   );

@@ -131,8 +131,18 @@ export async function mockBible(page: Page) {
       ] });
     }
     if (p === '/games/daily') {
-      return json({ mode: 'daily', name: 'Daily Bible Quiz', seed: TODAY, version: 'tst', seconds: null, questions: [],
-        played_today: { correct: 8, total: 10, duration_ms: 95_000 } });
+      return json({
+        mode: 'daily', name: 'Daily Bible Quiz', seed: TODAY, version: 'tst', seconds: null,
+        questions: Array.from({ length: 10 }, (_, i) => ({
+          id: i + 1,
+          prompt: `Question ${i + 1}`,
+          options: ['A', 'B', 'C', 'D'],
+          answer: 'A',
+          text: `Made-up verse ${i + 1}: reference text for the question.`,
+          reference: `Genesis ${i + 1}:${i + 1}`,
+        })),
+        played_today: { correct: 8, total: 10, duration_ms: 95_000 }
+      });
     }
     if (p === '/games/leaderboard') {
       return json({ day: TODAY, entries: [
