@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { Plus, Search, X, Sprout, AlertCircle } from 'lucide-react';
+import { Plus, Search, X, Sprout, AlertCircle, ChevronDown } from 'lucide-react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { useNavigate } from 'react-router-dom';
+
 import { toast } from 'react-hot-toast';
 import { api } from '../../services/api';
 import { failureText } from '../../lib/discoveredDevices';
@@ -304,7 +304,36 @@ export function SeedlingsTab({ canEdit, locations }: SeedlingsTabProps) {
         </div>
       </div>
 
-      {/* Sow Advisor Panel */}
+      {/* Stage Path */}
+      <div className="flex flex-wrap gap-2 mb-4">
+        {seedStarts.length > 0 && (
+          STAGE_ORDER.map((stage) => (
+            <span key={stage} className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded text-[10px] font-medium transition-colors bg-emerald-500/20 text-emerald-400">
+              {getStageLabel(stage)}
+            </span>
+          ))
+        )}
+      </div>
+            {/* Sow Now - always visible per Point 6 */}
+      {advisor && advisor.sow_now.length > 0 && (
+        <div className="bg-white/5 border border-white/10 rounded-lg p-3 mb-4">
+          <h3 className="text-xs font-semibold text-slate-300 mb-1 uppercase tracking-wider">Sow Now</h3>
+          <ul className="space-y-1">
+            {advisor.sow_now.slice(0, 5).map((s) => (
+              <li key={s.seed_packet_id} className="text-xs text-slate-300 flex items-center justify-between gap-2">
+                <span className="truncate">{s.cultivar_name}</span>
+                <span className="text-right shrink-0">
+                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-400">{getMethodLabel(s.recommended_method)}</span>
+                  {s.sow_window_end_mmdd && (
+                    <span className="block text-[10px] text-slate-500 mt-0.5">until {s.sow_window_end_mmdd}</span>
+                  )}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+/* Sow Advisor Panel */
       {advisorOpen && (
         <div className="mb-6 rounded-xl border border-purple-500/30 bg-purple-500/5 p-4">
           <div className="flex items-center justify-between mb-3">
@@ -531,12 +560,11 @@ function SeedlingCard({
   onAdvance: (stage: string) => void;
   onPromote: () => void;
   onDelete: () => void;
-}) {
-  const navigate = useNavigate();
-  // Use API-provided display fields (point 10)
+}) {  // Use API-provided display fields (point 10)
   const displayTitle = start.batch_title || start.cultivar_name || start.plant_name || (start.seed_packet_id ? `Packet ${start.seed_packet_id.slice(0, 8)}` : 'Home-saved');
   const locationName = start.location_name || 'Unplaced';
   const germinationRate = start.germination_rate_pct;
+  const [moreOpen, setMoreOpen] = useState(false);
 
   return (
     <div className="bg-white/5 border border-white/10 rounded-xl p-4 hover:border-purple-500/50 hover:bg-white/10 transition-colors pointer-coarse:min-h-[140px]">
@@ -551,7 +579,7 @@ function SeedlingCard({
           {getStageLabel(start.stage)}
         </span>
       </div>
-      <p className="text-xs text-slate-400 mb-3 truncate">Sowed: {start.sowed_date} | Method: {getMethodLabel(start.method)}</p>
+      <p className="text-xs text-slate-400 mb-3 truncate">Sown</p>
       <div className="flex items-center justify-between text-xs text-slate-500 mb-3">
         <span>{locationName}</span>
         <span>{start.seeds_sown} seeds sown</span>
@@ -572,58 +600,77 @@ function SeedlingCard({
           {start.expected_germ_end && ` - ${start.expected_germ_end}`}
         </div>
       )}
-      <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-white/5">
+      <div className="flex flex-col sm:flex-row gap-2 pt-3 border-t border-white/5">
         {canEdit && (
           <>
-            <button
-              type="button"
-              onClick={() => onEdit(start)}
-              className="inline-flex items-center gap-1 px-3 py-1.5 min-h-11 bg-white/5 text-slate-300 rounded-lg hover:bg-white/10 border border-white/10 text-xs font-medium transition-colors"
-            >
-              Edit
-            </button>
-            {start.stage !== 'transplanted' && start.stage !== 'failed' && (
+            <div className="flex-1 sm-flex-auto">
               <button
                 type="button"
-                onClick={() => {
-                  const currentIdx = STAGE_ORDER.findIndex((s) => s === start.stage);
-                  if (currentIdx >= 0 && currentIdx < STAGE_ORDER.length - 1) {
-                    onAdvance(STAGE_ORDER[currentIdx + 1]);
-                  }
-                }}
-                className="inline-flex items-center gap-1 px-3 py-1.5 min-h-11 bg-emerald-500/10 text-emerald-400 rounded-lg hover:bg-emerald-500/20 border border-emerald-500/20 text-xs font-medium transition-colors"
+                onClick={() => onEdit(start)}
+                className="flex sm:items-center justify-between px-4 py-2 rounded-lg bg-white/5 text-slate-300 hover:bg-white/10 border border-white/10 text-sm font-medium transition-colors"
               >
-                Next Stage
+                {start.stage === 'sown' ? 'Mark as sprouted' : start.stage === 'germinating' ? 'Mark as sprouted' : start.stage === 'sprouted' ? 'Pot up' : start.stage === 'true_leaves' ? 'Transplant' : start.stage === 'potted_up' ? 'Hardening off' : 'Advance stage'}
               </button>
-            )}
-            {start.stage === 'transplanted' && !start.plant_id && (
+            </div>
+            <div className="sm-flex-auto flex flex-col sm:flex-row gap-1 pt-1">
               <button
                 type="button"
-                onClick={onPromote}
-                className="inline-flex items-center gap-1 px-3 py-1.5 min-h-11 bg-blue-500/10 text-blue-400 rounded-lg hover:bg-blue-500/20 border border-blue-500/20 text-xs font-medium transition-colors"
+                onClick={onDelete}
+                className="flex-1 px-2 py-1.5 rounded-lg bg-red-500/10 text-red-400 text-xs font-medium transition-colors"
               >
-                Promote
+                Delete
               </button>
-            )}
-            {start.plant_id && (
               <button
                 type="button"
-                onClick={() => navigate(`/garden/plants/${start.plant_id}`)}
-                className="inline-flex items-center gap-1 px-3 py-1.5 min-h-11 bg-blue-500/10 text-blue-400 rounded-lg hover:bg-blue-500/20 border border-blue-500/20 text-xs font-medium transition-colors"
+                onClick={() => onEdit(start)}
+                className="flex-1 px-2 py-1.5 rounded-lg bg-white/5 text-slate-300 hover:bg-white/10 border border-white/10 text-xs font-medium transition-colors"
               >
-                View plant
+                Edit
               </button>
-            )}
-            <button
-              type="button"
-              onClick={onDelete}
-              className="ml-auto inline-flex items-center gap-1 px-3 py-1.5 min-h-11 bg-red-500/10 text-red-400 rounded-lg hover:bg-red-500/20 border border-red-500/20 text-xs font-medium transition-colors"
-            >
-              Delete
-            </button>
+              {start.stage !== 'transplanted' && start.stage !== 'failed' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const currentIdx = STAGE_ORDER.findIndex((s) => s === start.stage);
+                    if (currentIdx >= 0 && currentIdx < STAGE_ORDER.length - 1) {
+                      onAdvance(STAGE_ORDER[currentIdx + 1]);
+                    }
+                  }}
+                  className="flex-1 px-2 py-1.5 rounded-lg bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/20 border border-emerald-500/20 text-xs font-medium transition-colors"
+                >
+                  Next Stage
+                </button>
+              )}
+              {start.stage === 'transplanted' && !start.plant_id && (
+                <button
+                  type="button"
+                  onClick={onPromote}
+                  className="flex-1 px-2 py-1.5 rounded-lg bg-blue-500/10 text-blue-400 hover:bg-blue-500/20 border border-blue-500/20 text-xs font-medium transition-colors"
+                >
+                  Promote
+                </button>
+              )}
+            </div>
           </>
         )}
+        <button
+          type="button"
+          onClick={() => setMoreOpen(!moreOpen)}
+          className="sm:hidden inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-white/5 text-slate-300 hover:bg-white/10 border border-white/10 text-sm font-medium transition-colors"
+          aria-label="More actions">
+          <ChevronDown size={12} />
+        </button>
       </div>
+      {moreOpen && (
+        <div className="sm:hidden mt-2 rounded-lg border border-white/10 bg-white/5 p-3 min-w-xs text-sm flex flex-col gap-1">
+          <button type="button" onClick={() => onEdit(start)} className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-white/5 text-slate-300 hover:bg-white/10 border border-white/10 text-xs font-medium transition-colors">
+            Edit
+          </button>
+          <button type="button" onClick={() => setFailed(true)} className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-red-500/10 text-red-400 hover:bg-red-500/20 border border-red-500/20 text-xs font-medium transition-colors">
+            This batch failed
+          </button>
+        </div>
+      )}
     </div>
   );
 }
@@ -694,7 +741,7 @@ function AddSeedStartModal({
         className="bg-slate-900 border border-white/20 rounded-2xl p-6 w-full max-w-md max-h-[90vh] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}>
         <div className="flex justify-between items-center mb-4">
-          <h2 className="text-xl font-bold text-white">Add Seed Batch</h2>
+          <h2 className="text-xl font-bold text-white">Sow a batch</h2>
           <button type="button" onClick={onClose} aria-label="Close" className="min-h-11 min-w-11 inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-white">
             <X size={18} />
           </button>
