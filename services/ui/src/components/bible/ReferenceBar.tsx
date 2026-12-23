@@ -1,12 +1,13 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  AlignLeft, ChevronDown, Columns2, Headphones, List, Maximize2, Minus, Plus, Rows2, Search, Star, Type, X,
+  AlignLeft, ChevronDown, ChevronsDown, Columns2, Headphones, List, Maximize2, Minus, Plus, Rows2, Search, Star, Type, X,
 } from 'lucide-react';
 import { useHaptics } from '../../hooks/useHaptics';
 import { PHONE_QUERY, useMediaQuery } from '../../hooks/useMediaQuery';
 import { PAGE_TONES, PAGE_TONE_ORDER, TEXT_STEPS, toneOf } from './readingPage';
 import { forgetSearches, recentSearches } from './recentSearches';
+import AutoScrollControl from '../reading/AutoScrollControl';
 import type {
   BibleBookInfo,
   BibleEditionInfo,
@@ -40,6 +41,8 @@ interface ReferenceBarProps {
   readingVersion?: string;
   /** Search again for one of the reader's recent searches. */
   onRecentSearch?: (term: string) => void;
+  /** The scrolling surface for auto-scroll (phone compact mode). */
+  scrollTarget?: () => HTMLElement | null;
 }
 
 type Panel = 'passage' | 'version' | 'compare' | 'display';
