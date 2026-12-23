@@ -423,7 +423,7 @@ async def trigger_sync(request: Request):
 # --------------------------------------------------------------------------- #
 
 
-async def _review_error_response(exc: Exception) -> HTTPException:
+def _review_error_response(exc: Exception) -> HTTPException:
     """Map Curator review call errors to HTTP responses."""
     if isinstance(exc, CuratorUnavailable):
         log.warning("[curator-workspace] curator unavailable: %s", exc)
