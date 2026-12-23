@@ -1379,7 +1379,7 @@ function PeerTile({ peer, large = false, onPin, pinned = false }: { peer: CallPe
   const name = person?.display_name || peer.name;
   return (
     <div
-      className={`relative shrink-0 overflow-hidden rounded-2xl border border-white/10 bg-slate-900 ${large ? 'aspect-[4/5] min-h-[16rem] sm:aspect-video' : 'h-32 w-40 xl:aspect-square xl:h-auto xl:w-auto'}`}
+      className={`relative shrink-0 overflow-hidden rounded-2xl border border-white/10 bg-slate-900 ${large ? 'aspect-[4/5] min-h-[16rem] sm:aspect-video' : 'h-32 w-40 lg:aspect-square lg:h-auto lg:w-auto'}`}
       data-testid={`call-peer-${peer.id}`}
     >
       {peer.stream && (
@@ -1982,10 +1982,10 @@ function CallOverlay({
   }, [peers, mainStagePeer]);
 
   return (
-    <div className="fixed inset-0 z-[120] flex h-[100dvh] w-full items-stretch justify-center bg-slate-950/80 xl:pointer-events-none xl:h-auto xl:items-end xl:justify-end xl:bg-transparent xl:p-5">
+    <div className="fixed inset-0 z-[120] flex h-[100dvh] w-full items-stretch justify-center bg-slate-950/80 lg:pointer-events-none lg:h-auto lg:items-end lg:justify-end lg:bg-transparent lg:p-5">
       <section
         ref={stageRef}
-        className="relative flex h-full max-h-[100dvh] w-full flex-col overflow-hidden border-white/10 bg-slate-950 shadow-2xl xl:pointer-events-auto xl:h-auto xl:max-h-[calc(100dvh-2.5rem)] xl:rounded-3xl xl:border xl:w-[min(520px,calc(100vw-2.5rem))]"
+        className="relative flex h-full max-h-[100dvh] w-full flex-col overflow-hidden border-white/10 bg-slate-950 shadow-2xl lg:pointer-events-auto lg:h-auto lg:max-h-[calc(100dvh-2.5rem)] lg:rounded-3xl lg:border lg:w-[min(520px,calc(100vw-2.5rem))]"
         data-testid="call-overlay"
         role="dialog"
         aria-modal="true"
@@ -1996,7 +1996,7 @@ function CallOverlay({
             main stage peer — the same content the grid uses, mounted exactly once. */}
         {!finished && !connecting && call.status === 'connected' && (
           <div
-            className="absolute inset-0 z-0 overflow-hidden bg-slate-900 xl:static xl:z-auto xl:mb-3 xl:rounded-2xl xl:border xl:aspect-video xl:min-h-[12rem]"
+            className="absolute inset-0 z-0 overflow-hidden bg-slate-900 lg:static lg:z-auto lg:mb-3 lg:rounded-2xl lg:border lg:aspect-video lg:min-h-[12rem]"
             data-testid="call-main-stage"
             onClick={handleStageTap}
           >
@@ -2243,7 +2243,7 @@ function CallOverlay({
               </div>
 
               {/* Other peers: compact horizontal strip on phones/tablets, 2-col grid on xl+ */}
-              <div className="mb-3 flex gap-2 overflow-x-auto xl:grid xl:grid-cols-2 xl:overflow-visible" data-testid="call-other-peers">
+              <div className="mb-3 flex gap-2 overflow-x-auto lg:grid lg:grid-cols-2 lg:overflow-visible" data-testid="call-other-peers">
                 {otherPeers.map((peer) => (
                   <PeerTile key={peer.id} peer={peer} large={false} onPin={(e) => handlePinPeer(e, peer.id)} pinned={pinnedPeerId === peer.id} />
                 ))}
