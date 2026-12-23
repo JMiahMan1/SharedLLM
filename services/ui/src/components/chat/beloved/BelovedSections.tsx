@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { ArrowRight, BellRing, BookOpen, CalendarHeart, Check, CheckCircle2, HandHeart, Heart, Loader2, Plus, RefreshCw, Send, Shuffle, Trash2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { api } from '../../../services/api';
-import { countdownLabel, dayLabel, formatDay, localToday, type Ymd } from '../../../lib/beloved/dates';
+import { dayLabel, formatDay, localToday, type Ymd } from '../../../lib/beloved/dates';
 import { DATE_IDEAS, dailyContent, dateIdea } from '../../../lib/beloved/content';
 import type { BelovedStudyQueued, BelovedTodayStudy } from '../../../lib/beloved/studies';
 import type { SpecialDay } from '../../../lib/beloved/days';
@@ -132,7 +132,7 @@ export function DaysSection({
             </span>
             <span className="min-w-0 flex-1">
               <span className="block break-words font-semibold text-white">{day.name}</span>
-              <span className="block text-xs text-[#cdb8a8]">{friendlyStamp(day.at)}</span>
+              <span className="block text-xs text-[#cdb8a8]">{dayLabel(day.date)}</span>
             </span>
             <BelovedWeather day={day.date} compact />
             {day.recordId && (
@@ -193,7 +193,6 @@ export function TodaySection({
   const studyState = studyView.day === content.day ? studyView.study : null;
   const studyLoading = studyState === null;
   const [studyBusy, setStudyBusy] = useState(false);
-  const [studyProblem, setStudyProblem] = useState<{ day: string; message: string } | null>(null);
   const [studyQueued, setStudyQueued] = useState<BelovedStudyQueued | null>(null);
   const [catalogChoice, setCatalogChoice] = useState<{ day: string; on: boolean }>({ day: content.day, on: false });
   const preferCatalog = catalogChoice.day === content.day && catalogChoice.on;
@@ -216,7 +215,6 @@ export function TodaySection({
       .then((next) => {
         if (live) {
           setStudyView({ day: content.day, study: next });
-          setStudyProblem(null);
         }
       })
       .catch(() => {
@@ -224,10 +222,6 @@ export function TodaySection({
         // is kinder than a broken Today tab.
         if (live) {
           setStudyView({ day: content.day, study: { study: null, enabled: false, books_count: 0 } });
-          setStudyProblem({
-            day: content.day,
-            message: 'The book study could not be loaded. The regular daily devotion is shown below.',
-          });
         }
       });
     return () => {
@@ -246,7 +240,6 @@ export function TodaySection({
         if (live && next.study) {
           setStudyQueued(null);
           setStudyView({ day: content.day, study: next });
-          setStudyProblem(null);
         }
       } catch {
         // Keep polling; the study may still arrive.
@@ -275,15 +268,10 @@ export function TodaySection({
         return;
       }
       setStudyView({ day: content.day, study: { study: made.study, enabled: true, books_count: studyState?.books_count ?? 1 } });
-      setStudyProblem(null);
       setStudyQueued(null);
       showStudy();
     } catch (error) {
       const detail = errorText(error, 'The book study could not be generated just now.');
-      setStudyProblem({
-        day: content.day,
-        message: `${detail} The regular daily devotion is still available below.`,
-      });
       toast.error(detail);
     } finally {
       setStudyBusy(false);

@@ -3,7 +3,7 @@ import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import BelovedPage from './BelovedPage';
 import { BelovedConfirmStrip } from './BelovedConfirm';
-import { useBelovedConfirm } from './BelovedConfirm';
+import { useBelovedConfirm } from './useBelovedConfirm';
 import { DEFAULT_BELOVED_PREFS } from '../../../lib/beloved/activity';
 
 const save = vi.fn(async () => ({ notified: true }));

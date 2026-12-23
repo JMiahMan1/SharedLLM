@@ -2,9 +2,6 @@ import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import { Heart, Sparkles } from 'lucide-react';
 import type { BelovedConfirm } from './useBelovedConfirm';
 
-export type { BelovedConfirm, BelovedConfirmTone } from './useBelovedConfirm';
-export { useBelovedConfirm } from './useBelovedConfirm';
-
 /**
  * Beloved's one confirmation strip. The app's corner toast stack covered the call
  * and settings buttons, and repeated sends piled up; here exactly one line is
