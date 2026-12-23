@@ -123,7 +123,7 @@ test('seedlings: flows, dialogs fit, no sideways scroll @layout', async ({ page 
   let nextId = 100;
   const promoteBodies: Array<Record<string, unknown>> = [];
 
-  await mockHome(page, 'admin');
+  // Register test-specific routes FIRST so they take precedence over mockHome's catch-all
   await page.route('**/api/garden/locations**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ locations, count: locations.length }) }));
   await page.route('**/api/garden/seed-packets**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ seed_packets: packets, count: packets.length }) }));
   await page.route('**/api/garden/seed-starts/advisor-summary**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ household_zone: '7b', last_spring_frost_mmdd: '04-15', first_fall_frost_mmdd: '10-15', sow_now: [{ seed_packet_id: 'pkt1', cultivar_name: 'Brandywine', recommended_method: 'indoor_tray', sow_window_end_mmdd: '04-01' }], sow_next: [], new_cultivar_recommendations: [], active_starts_by_stage: { sown: 1, sprouted: 1, transplanted: 2 }, total_active_starts: 4, zone_configured: true, frost_dates_configured: true }) }));
@@ -189,6 +189,7 @@ test('seedlings: flows, dialogs fit, no sideways scroll @layout', async ({ page 
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ seed_starts: filtered, count: filtered.length }) });
   });
 
+  await mockHome(page, 'admin');
   await page.goto('/garden');
   await settle(page);
   await page.getByRole('button', { name: 'Seedlings' }).click();
