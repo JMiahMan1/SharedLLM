@@ -303,6 +303,11 @@ export default function PrivateGallery({
   const [dateMonth, setDateMonth] = useState<number>(new Date().getMonth());
   const [dateYear, setDateYear] = useState<number>(new Date().getFullYear());
   const [dateTileSize, setDateTileSize] = useState<number>(160);
+  useEffect(() => {
+    const key = `${dateYear}-${String(dateMonth + 1).padStart(2, '0')}`;
+    const el = gridRef.current?.querySelector<HTMLElement>(`[data-day-key^="${key}"]`);
+    el?.scrollIntoView({ block: 'start', behavior: reducedMotion ? 'auto' : 'smooth' });
+  }, [dateMonth, dateYear, reducedMotion]);
 
   // "On this day": pictures from this date in earlier years, one gentle card at
   // the top of the grid, put away for the rest of the day when dismissed.
@@ -878,7 +883,7 @@ export default function PrivateGallery({
             const rows = justifyRows(day.items.map(aspectOf), width, targetHeight, GAP);
             const allChosen = day.items.every((item) => selectedSet.has(item.blob));
             return (
-              <section key={day.key} className="mb-5" aria-label={day.label}>
+              <section key={day.key} data-day-key={day.key} className="mb-5" aria-label={day.label}>
                 <div className="sticky top-0 z-[1] -mx-2 mb-1.5 flex items-center gap-2 bg-slate-950/85 px-3 py-1.5 backdrop-blur sm:-mx-4 sm:px-5">
                   <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-300">{day.label}</h3>
                   <span className="text-[11px] text-slate-500">{countLabel(day.items)}</span>

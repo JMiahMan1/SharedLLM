@@ -1,10 +1,10 @@
 /* DateScrubber - jump to month and year in a long gallery.
- * Placed along the side of the grid, with month/year buttons
- * and +/- tile-size controls.
+ * Sits above the grid with month/year buttons and tile-size controls.
  * Accessible: aria-label, 44px touch targets, keyboard focus.
  * Reduced-motion safe: no auto-animating transitions.
  */
 
+import { ChevronLeft, ChevronRight, Minus, Plus } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 /** Tile size options in pixels. */
@@ -13,14 +13,10 @@ const TILE_SIZES = [116, 160, 200] as const;
 /** Initial tile size index (middle = 160px). */
 const INITIAL_TILE_SIZE_INDEX = 1;
 
-/** Aria-label for the tile-size decrease button. */
-const DECREASE_TILE_SIZE_LABEL = 'Decrease tile size';
-/** Aria-label for the tile-size increase button. */
-const INCREASE_TILE_SIZE_LABEL = 'Increase tile size';
-/** Aria-label for the previous month button. */
-const PREV_MONTH_LABEL = 'Previous month';
-/** Aria-label for the next month button. */
-const NEXT_MONTH_LABEL = 'Next month';
+const DECREASE_TILE_SIZE_LABEL = 'Make pictures smaller';
+const INCREASE_TILE_SIZE_LABEL = 'Make pictures larger';
+const PREV_MONTH_LABEL = 'Go to previous month';
+const NEXT_MONTH_LABEL = 'Go to next month';
 
 interface DateScrubberProps {
   /** Current month index (0 = January, 11 = December). */
@@ -35,9 +31,11 @@ interface DateScrubberProps {
   onReducedMotionChange?: (reduced: boolean) => void;
 }
 
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
 /**
- * DateScrubber - a vertical sidebar for long galleries that lets the user
- * jump to a particular month/year and adjust the tile size.
+ * DateScrubber - a compact bar that lets the person jump by month and change
+ * how large the picture tiles are.
  */
 export default function DateScrubber({
   month,
@@ -52,106 +50,88 @@ export default function DateScrubber({
   const increaseDisabled = tileSizeIndex >= TILE_SIZES.length - 1;
   const [reduced, setReduced] = useState<boolean>(false);
 
-  // Mark setTileSizeIndex as used to satisfy TS6133
-  useEffect(() => setTileSizeIndex(tileSizeIndex), []);
-
-  // Initial read and listen for system reduced-motion preference changes
   useEffect(() => {
     const query = window.matchMedia('(prefers-reduced-motion: reduce)');
     setReduced(query.matches);
-    if (!query) return;
     const onChange = () => setReduced(query.matches);
     query.addEventListener('change', onChange);
     return () => query.removeEventListener('change', onChange);
   }, []);
 
-  // Prop callback also gets notified
   useEffect(() => {
     if (onReducedMotionChange) {
-      const q = window.matchMedia('(prefers-reduced-motion: reduce)');
-      const handler = () => onReducedMotionChange(q.matches);
-      q.addEventListener('change', handler);
-      return () => q.removeEventListener('change', handler);
+      onReducedMotionChange(reduced);
     }
-  }, [onReducedMotionChange]);
+  }, [onReducedMotionChange, reduced]);
 
-  // Sync tile size from parent callback - parent owns the state
-  useEffect(() => {
-    if (onTileSizeChange) {
-      onTileSizeChange(tileSize);
-    }
-  }, [onTileSizeChange, tileSizeIndex]);
+  const changeTileSize = (nextIndex: number) => {
+    const safe = Math.max(0, Math.min(TILE_SIZES.length - 1, nextIndex));
+    setTileSizeIndex(safe);
+    onTileSizeChange(TILE_SIZES[safe]);
+  };
+
+  const prevMonth = () => onMonthChange(month === 0 ? 11 : month - 1, month === 0 ? year - 1 : year);
+  const nextMonth = () => onMonthChange(month === 11 ? 0 : month + 1, month === 11 ? year + 1 : year);
 
   return (
     <div
-      className="sticky top-0 left-0 flex flex-col h-full bg-slate-950/95 border-r border-white/5 p-3 pt-6"
+      className="mb-3 flex flex-wrap items-center gap-2 rounded-2xl border border-white/10 bg-white/5 px-2 py-2 sm:px-3"
       aria-label="Date navigation and tile size controls"
+      data-testid="gallery-date-scrubber"
     >
-      {/* Month/Year Display */}
-      <div className="mb-6 text-center">
-        <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-300 mb-2">
-          {['January', 'February', 'March', 'April', 'May', 'June',
-            'July', 'August', 'September', 'October', 'November', 'December'][month]}
-        </h3>
-        <p className="text-sm text-slate-500">{year}</p>
+      <div className="flex items-center gap-1">
+        <button
+          type="button"
+          onClick={prevMonth}
+          aria-label={PREV_MONTH_LABEL}
+          data-testid="gallery-date-prev-month"
+          className="flex h-11 w-11 items-center justify-center rounded-xl bg-white/5 text-slate-200 hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-300"
+        >
+          <ChevronLeft size={18} aria-hidden />
+        </button>
+        <p className="min-w-[9rem] text-center text-sm font-semibold text-slate-100" aria-live="polite">
+          {MONTHS[month]} <span className="text-slate-400">{year}</span>
+        </p>
+        <button
+          type="button"
+          onClick={nextMonth}
+          aria-label={NEXT_MONTH_LABEL}
+          data-testid="gallery-date-next-month"
+          className="flex h-11 w-11 items-center justify-center rounded-xl bg-white/5 text-slate-200 hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-300"
+        >
+          <ChevronRight size={18} aria-hidden />
+        </button>
       </div>
 
-      {/* Previous Month Button */}
-      <button
-        onClick={() => onMonthChange(month === 0 ? 11 : month - 1, month === 0 ? year - 1 : year)}
-        aria-label={PREV_MONTH_LABEL}
-        className="w-full mb-3 rounded-md bg-slate-800/50 px-3 py-2 text-sm text-slate-200 hover:bg-slate-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-300 focus-visible:ring-offset-slate-950 disabled:opacity-50 disabled:pointer-events-none"
-      >
-        <svg width={16} height={16} className="fill-current text-slate-300" aria-hidden>
-          <path d="M6 8l6 6 6-6"/>
-        </svg>
-        <span className="sr-only">Previous month</span>
-      </button>
-
-      {/* Next Month Button */}
-      <button
-        onClick={() => onMonthChange(month === 11 ? 0 : month + 1, month === 11 ? year + 1 : year)}
-        aria-label={NEXT_MONTH_LABEL}
-        className="w-full mb-3 rounded-md bg-slate-800/50 px-3 py-2 text-sm text-slate-200 hover:bg-slate-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-300 focus-visible:ring-offset-slate-950 disabled:opacity-50 disabled:pointer-events-none"
-      >
-        <svg width={16} height={16} className="fill-current text-slate-300" aria-hidden>
-          <path d="M6 1l6 6-6 6"/>
-        </svg>
-        <span className="sr-only">Next month</span>
-      </button>
-
-      {/* Tile Size Buttons */}
-      <div className="mb-6">
+      <div className="ml-auto flex items-center gap-1" aria-label="Picture size">
+        <span className="mr-1 text-xs text-slate-400">Picture size</span>
         <button
-          onClick={() => onTileSizeChange(TILE_SIZES[Math.max(0, tileSizeIndex - 1)])}
+          type="button"
+          onClick={() => changeTileSize(tileSizeIndex - 1)}
           aria-label={DECREASE_TILE_SIZE_LABEL}
-          className={`w-full rounded-md bg-slate-800/50 px-3 py-2 text-sm text-slate-200 hover:bg-slate-700 ${
-            tileSizeIndex === 0 ? 'opacity-50 pointer-events-none' : ''
-          } focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-300 focus-visible:ring-offset-slate-950`}
+          data-testid="gallery-tile-size-smaller"
+          className="flex h-11 w-11 items-center justify-center rounded-xl bg-white/5 text-slate-200 hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-300 disabled:opacity-40"
           disabled={decreaseDisabled}
         >
-          -
+          <Minus size={16} aria-hidden />
         </button>
-        <span className="w-8 text-center font-semibold text-slate-100">
-          {tileSize}px
+        <span className="w-12 text-center text-xs font-semibold tabular-nums text-slate-200" data-testid="gallery-tile-size-label">
+          {tileSize}
         </span>
         <button
-          onClick={() => onTileSizeChange(TILE_SIZES[Math.min(TILE_SIZES.length - 1, tileSizeIndex + 1)])}
+          type="button"
+          onClick={() => changeTileSize(tileSizeIndex + 1)}
           aria-label={INCREASE_TILE_SIZE_LABEL}
-          className={`w-full rounded-md bg-slate-800/50 px-3 py-2 text-sm text-slate-200 hover:bg-slate-700 ${
-            tileSizeIndex >= TILE_SIZES.length - 1 ? 'opacity-50 pointer-events-none' : ''
-          } focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-300 focus-visible:ring-offset-slate-950`}
+          data-testid="gallery-tile-size-larger"
+          className="flex h-11 w-11 items-center justify-center rounded-xl bg-white/5 text-slate-200 hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-300 disabled:opacity-40"
           disabled={increaseDisabled}
         >
-          +
+          <Plus size={16} aria-hidden />
         </button>
       </div>
 
-      {/* Reduced-motion note */}
-      {onReducedMotionChange && (
-        <p className="text-xs text-slate-400 text-center mt-4">
-          {reduced ? 'Reduced motion: pictures fade only.' : ''}
-        </p>
+      {onReducedMotionChange && reduced && (
+        <p className="w-full text-xs text-slate-400">Reduced motion is on, so pictures fade instead of sliding.</p>
       )}
     </div>
   );
