@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Plus, Search, X, Sprout, AlertCircle, ChevronDown } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Plus, Search, X, Sprout, AlertCircle, MoreHorizontal, Minus } from 'lucide-react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 
 import { toast } from 'react-hot-toast';
@@ -148,6 +148,12 @@ function attentionRank(start: GardenSeedStart): number {
   return 2;
 }
 
+/** Where a stage sits on the path, for calm tie-breaking inside an attention band. */
+function stageIndex(stage: string): number {
+  const i = (STAGE_ORDER as readonly string[]).indexOf(stage);
+  return i === -1 ? STAGE_ORDER.length : i;
+}
+
 /** "04-01" becomes "1 April": the advisor's window ends, said as people say them. */
 function formatMmdd(mmdd: string | null | undefined): string {
   if (!mmdd) return '';
@@ -231,6 +237,7 @@ export function SeedlingsTab({ canEdit, locations }: SeedlingsTabProps) {
       queryClient.invalidateQueries({ queryKey: ['garden-seed-advisor-summary'] });
       toast.success('Seed batch created');
       setAddOpen(false);
+      setSowPacketId(null);
     },
     onError: (err) => toast.error(failureText(err)),
   });
@@ -255,7 +262,29 @@ export function SeedlingsTab({ canEdit, locations }: SeedlingsTabProps) {
       queryClient.invalidateQueries({ queryKey: ['garden-seed-starts'] });
       queryClient.invalidateQueries({ queryKey: ['garden-seed-packets'] });
       queryClient.invalidateQueries({ queryKey: ['garden-seed-advisor-summary'] });
-      toast.success('Stage advanced');
+    },
+    onError: (err) => toast.error(failureText(err)),
+  });
+
+  // "Mark as sprouted" asks how many came up; the count rides along as a patch.
+  const sproutedCountMutation = useMutation({
+    mutationFn: ({ id, count }: { id: string; count: number }) =>
+      api.gardenPatchSeedStart(id, { sprouted_count: count }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['garden-seed-starts'] });
+    },
+    onError: (err) => toast.error(failureText(err)),
+  });
+
+  // Undo puts the batch back where it was. The service accepts PATCH, so the
+  // offer after a step is real (Point 4).
+  const undoMutation = useMutation({
+    mutationFn: ({ id, body }: { id: string; body: Partial<GardenSeedStart> }) =>
+      api.gardenPatchSeedStart(id, body),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['garden-seed-starts'] });
+      queryClient.invalidateQueries({ queryKey: ['garden-seed-advisor-summary'] });
+      toast.success('Undone');
     },
     onError: (err) => toast.error(failureText(err)),
   });
@@ -294,6 +323,33 @@ export function SeedlingsTab({ canEdit, locations }: SeedlingsTabProps) {
   const seedStarts = seedStartsQuery.data?.seed_starts ?? [];
   const packets = packetsQuery.data?.seed_packets ?? [];
   const advisor = advisorQuery.data;
+
+  // The Undo offer lasts ten seconds, then goes away on its own.
+  useEffect(() => {
+    if (!undoState) return;
+    const timer = setTimeout(() => setUndoState(null), 10_000);
+    return () => clearTimeout(timer);
+  }, [undoState]);
+
+  const handleUndo = () => {
+    if (!undoState) return;
+    undoMutation.mutate({
+      id: undoState.id,
+      body: { stage: undoState.stage, sprouted_count: undoState.sprouted_count },
+    });
+    setUndoState(null);
+  };
+
+  // One place advances a batch: it remembers where the batch was so Undo can
+  // put it back, then moves it one step along the path.
+  const handleAdvance = (start: GardenSeedStart, stage: string, sproutedCount?: number) => {
+    setUndoState({ id: start.id, stage: start.stage, sprouted_count: start.sprouted_count });
+    advanceMutation.mutate({ id: start.id, stage });
+    if (sproutedCount !== undefined) {
+      sproutedCountMutation.mutate({ id: start.id, count: sproutedCount });
+    }
+    toast.success('Stage advanced');
+  };
 
   // Group by stage
   const byStage: Record<string, GardenSeedStart[]> = {};
@@ -435,25 +491,51 @@ export function SeedlingsTab({ canEdit, locations }: SeedlingsTabProps) {
           ))
         )}
       </div>
-            {/* Sow Now - always visible per Point 6 */}
-      {advisor && advisor.sow_now.length > 0 && (
-        <div className="bg-white/5 border border-white/10 rounded-lg p-3 mb-4">
-          <h3 className="text-xs font-semibold text-slate-300 mb-1 uppercase tracking-wider">Sow Now</h3>
-          <ul className="space-y-1">
-            {advisor.sow_now.slice(0, 5).map((s) => (
-              <li key={s.seed_packet_id} className="text-xs text-slate-300 flex items-center justify-between gap-2">
-                <span className="truncate">{s.cultivar_name}</span>
-                <span className="text-right shrink-0">
-                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-400">{getMethodLabel(s.recommended_method)}</span>
-                  {s.sow_window_end_mmdd && (
-                    <span className="block text-[10px] text-slate-500 mt-0.5">until {s.sow_window_end_mmdd}</span>
-                  )}
+      {/* Sow now: a quiet line at the top of the page, never hidden behind a
+          button (Point 6). Loading and error states stay; "Sow it" opens the
+          form with that packet already chosen. */}
+      <div className="mb-4" aria-label="Sow now">
+        {advisorQuery.isLoading ? (
+          <p className="text-sm text-slate-400">Checking what to sow...</p>
+        ) : advisorQuery.isError ? (
+          <div className="flex flex-wrap items-center gap-2 text-sm text-amber-300">
+            <span>The sowing advice could not be loaded.</span>
+            <button
+              type="button"
+              onClick={() => advisorQuery.refetch()}
+              className="px-3 py-1.5 min-h-11 rounded-lg bg-white/5 border border-white/10 text-slate-200 hover:bg-white/10 text-sm font-medium"
+            >
+              Try again
+            </button>
+          </div>
+        ) : advisor && advisor.sow_now.length > 0 ? (
+          <ul className="space-y-2">
+            {advisor.sow_now.slice(0, 3).map((s) => (
+              <li key={s.seed_packet_id} className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl bg-white/5 border border-white/10 px-3 py-2">
+                <span className="text-sm text-slate-200 font-medium truncate">{s.cultivar_name}</span>
+                <span className="text-sm text-slate-400">
+                  {methodWords(s.recommended_method)}
+                  {s.sow_window_end_mmdd ? `, until ${formatMmdd(s.sow_window_end_mmdd)}` : ''}
                 </span>
+                <button
+                  type="button"
+                  onClick={() => { setSowPacketId(s.seed_packet_id); setAddOpen(true); }}
+                  className="ml-auto px-3 py-1.5 min-h-11 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-medium transition-colors"
+                >
+                  Sow it
+                </button>
               </li>
             ))}
           </ul>
-        </div>
-      )}
+        ) : (
+          <p className="text-sm text-slate-400">
+            Nothing to sow now.
+            {advisor && advisor.sow_next.length > 0
+              ? ` ${advisor.sow_next[0].cultivar_name} is next, in ${advisor.sow_next[0].days_until_window} day${advisor.sow_next[0].days_until_window === 1 ? '' : 's'}.`
+              : ' No packets are due yet.'}
+          </p>
+        )}
+      </div>
       {/* Sow Advisor Panel */}
       {advisorOpen && (
         <div className="mb-6 rounded-xl border border-purple-500/30 bg-purple-500/5 p-4">
@@ -550,8 +632,8 @@ export function SeedlingsTab({ canEdit, locations }: SeedlingsTabProps) {
         stageFilter !== 'all' ? (
           <div className="flex flex-col items-center justify-center py-16 text-slate-400">
             <Sprout size={48} className="mb-4 opacity-50" />
-            <h3 className="text-lg font-medium text-slate-300">No batches in this stage</h3>
-            <p className="text-sm text-slate-500 mt-1">
+            <h3 className="text-lg font-medium text-slate-200">No batches in this stage</h3>
+            <p className="text-sm text-slate-400 mt-1">
               Nothing is {getStageLabel(stageFilter).toLowerCase()} right now. Choose another stage or All.
             </p>
             <button
@@ -565,8 +647,8 @@ export function SeedlingsTab({ canEdit, locations }: SeedlingsTabProps) {
         ) : (
         <div className="flex flex-col items-center justify-center py-16 text-slate-400">
           <Sprout size={48} className="mb-4 opacity-50" />
-          <h3 className="text-lg font-medium text-slate-300">No seed batches yet</h3>
-          <p className="text-sm text-slate-500 mt-1">Add your first batch to start tracking germination.</p>
+          <h3 className="text-lg font-medium text-slate-200">No seed batches yet</h3>
+          <p className="text-sm text-slate-400 mt-1">Add your first batch to start tracking germination.</p>
           {canEdit && (
             <button
               type="button"
@@ -579,51 +661,54 @@ export function SeedlingsTab({ canEdit, locations }: SeedlingsTabProps) {
         </div>
         )
       ) : (
-        <div className="space-y-6">
-          {STAGE_ORDER.map((stage) => {
-            const starts = byStage[stage];
-            if (!starts || starts.length === 0) return null;
-            return (
-              <section key={stage} className="mb-6">
-                <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-                  <div className="flex items-center gap-2">
-                    <Sprout size={18} className={getStageColor(stage)} />
-                    <h2 className="text-sm font-semibold text-white uppercase tracking-wider">
-                      {getStageLabel(stage)}
-                    </h2>
-                    <span className="text-xs px-2 py-0.5 rounded-full bg-white/10 text-slate-400">
-                      {starts.length}
-                    </span>
-                  </div>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                  {starts.map((start) => (
-                    <SeedlingCard
-                      key={start.id}
-                      start={start}
-                      canEdit={canEdit}
-                      onEdit={setEditStart}
-                      onAdvance={(stage) => advanceMutation.mutate({ id: start.id, stage })}
-                      onPromote={() => handlePromote(start)}
-                      onDelete={() => setDeletingStart(start)}
-                    />
-                  ))}
-                </div>
-              </section>
-            );
-          })}
-        </div>
+        <>
+          {undoState && (
+            <div className="flex items-center justify-between gap-2 p-3 mb-4 bg-amber-500/10 border border-amber-500/30 rounded-xl" role="alert">
+              <span className="text-amber-200 text-sm">Stage advanced</span>
+              <button
+                type="button"
+                onClick={handleUndo}
+                className="px-3 py-1.5 min-h-11 text-sm font-medium rounded-lg bg-amber-500 text-slate-950 hover:bg-amber-400 transition-colors"
+              >
+                Undo
+              </button>
+            </div>
+          )}
+          {/* One grid over the full width, ordered by what needs attention
+              first (Point 5): late, then due this week, then the rest. No
+              per-stage headings. */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
+            {[...seedStarts]
+              .sort((a, b) => {
+                const rank = attentionRank(a) - attentionRank(b);
+                if (rank !== 0) return rank;
+                return stageIndex(a.stage) - stageIndex(b.stage);
+              })
+              .map((start) => (
+                <SeedlingCard
+                  key={start.id}
+                  start={start}
+                  canEdit={canEdit}
+                  onEdit={setEditStart}
+                  onAdvance={(stage, sproutedCount) => handleAdvance(start, stage, sproutedCount)}
+                  onPromote={() => handlePromote(start)}
+                  onDelete={() => setDeletingStart(start)}
+                />
+              ))}
+          </div>
+        </>
       )}
 
       {/* Add Batch Modal */}
       {addOpen && canEdit && (
         <AddSeedStartModal
           open={addOpen}
-          onClose={() => setAddOpen(false)}
+          onClose={() => { setAddOpen(false); setSowPacketId(null); }}
           packets={packets}
           locations={locations}
           onCreate={createMutation.mutate}
           isPending={createMutation.isPending}
+          initialPacketId={sowPacketId}
         />
       )}
 
@@ -678,118 +763,161 @@ function SeedlingCard({
   start: GardenSeedStart;
   canEdit: boolean;
   onEdit: (start: GardenSeedStart) => void;
-  onAdvance: (stage: string) => void;
+  onAdvance: (stage: string, sproutedCount?: number) => void;
   onPromote: () => void;
   onDelete: () => void;
-}) {  // Use API-provided display fields (point 10)
-  const displayTitle = start.batch_title || start.cultivar_name || start.plant_name || (start.seed_packet_id ? `Packet ${start.seed_packet_id.slice(0, 8)}` : 'Home-saved');
+}) {
+  const displayTitle = start.batch_title || start.cultivar_name || start.plant_name || (start.seed_packet_id ? 'Packet seed' : 'Home-saved');
   const locationName = start.location_name || 'Unplaced';
-  const germinationRate = start.germination_rate_pct;
   const [moreOpen, setMoreOpen] = useState(false);
+  const [pickingSprouted, setPickingSprouted] = useState(false);
+  const [sproutCount, setSproutCount] = useState(start.seeds_sown);
+
+  const stage = start.stage || 'sown';
+  const isFailed = stage === 'failed';
+  const needsPlant = stage === 'transplanted' && !start.plant_id;
+  const asksSprouted = stage === 'sown' || stage === 'germinating';
+  const nextStage = (() => {
+    const i = (STAGE_ORDER as readonly string[]).indexOf(stage);
+    return i >= 0 && i < STAGE_ORDER.length - 1 ? (STAGE_ORDER[i + 1] as string) : null;
+  })();
+  const clampCount = (n: number) => Math.max(0, Math.min(start.seeds_sown, n));
 
   return (
-    <div className="bg-white/5 border border-white/10 rounded-xl p-4 hover:border-purple-500/50 hover:bg-white/10 transition-colors pointer-coarse:min-h-[140px]">
-      <div className="flex items-start justify-between mb-3">
-        <div className="flex items-center gap-2">
-          <Sprout size={18} className="text-slate-400 shrink-0" />
-          <h3 className="font-semibold text-white truncate max-w-[200px]">
-            {displayTitle}
-          </h3>
-        </div>
-        <span className={`text-[10px] px-2 py-0.5 rounded ${getStageColor(start.stage)} border`}>
-          {getStageLabel(start.stage)}
+    <div data-testid="seedling-card" className="bg-white/5 border border-white/10 rounded-xl p-4 hover:border-purple-500/50 hover:bg-white/10 transition-colors">
+      <div className="flex items-start justify-between gap-2 mb-1">
+        <h3 className="font-semibold text-white text-base truncate">{displayTitle}</h3>
+        <span className={`text-xs px-2 py-0.5 rounded border shrink-0 ${getStageColor(stage)}`}>
+          {getStageLabel(stage)}
         </span>
       </div>
-      <p className="text-xs text-slate-400 mb-3 truncate">Sown</p>
-      <div className="flex items-center justify-between text-xs text-slate-500 mb-3">
-        <span>{locationName}</span>
-        <span>{start.seeds_sown} seeds sown</span>
-      </div>
-      {start.sprouted_count > 0 && (
-        <div className="flex items-center gap-2 text-xs text-emerald-400 mb-3">
-          <span>✓ {start.sprouted_count} sprouted</span>
-          {germinationRate !== null && (
-            <span className="px-1.5 py-0.5 rounded text-[10px] bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-              {germinationRate}%
-            </span>
+      {/* One sentence saying what matters now, in words (Point 3): no raw
+          dates, no "Method: ..." prefixes. */}
+      <p className="text-sm text-slate-300 mb-1">{statusSentence(start)}</p>
+      <p className="text-sm text-slate-400 mb-3 truncate">
+        {locationName} · {start.seeds_sown} seed{start.seeds_sown === 1 ? '' : 's'} sown
+      </p>
+
+      {canEdit && (
+        <div className="flex items-center gap-2 pt-3 border-t border-white/5">
+          {pickingSprouted ? (
+            <div role="group" aria-label="How many sprouted" className="flex flex-wrap items-center gap-2 w-full">
+              <button
+                type="button"
+                aria-label="One fewer sprouted"
+                onClick={() => setSproutCount((c) => clampCount(c - 1))}
+                className="min-h-11 min-w-11 inline-flex items-center justify-center rounded-lg bg-white/5 border border-white/10 text-slate-300 hover:bg-white/10 transition-colors"
+              >
+                <Minus size={16} />
+              </button>
+              <input
+                type="number"
+                aria-label="Number sprouted"
+                min={0}
+                max={start.seeds_sown}
+                value={sproutCount}
+                onChange={(e) => setSproutCount(clampCount(Number(e.target.value) || 0))}
+                className="w-16 px-2 py-2 min-h-11 bg-white/5 border border-white/10 rounded-lg text-white text-center text-sm"
+              />
+              <button
+                type="button"
+                aria-label="One more sprouted"
+                onClick={() => setSproutCount((c) => clampCount(c + 1))}
+                className="min-h-11 min-w-11 inline-flex items-center justify-center rounded-lg bg-white/5 border border-white/10 text-slate-300 hover:bg-white/10 transition-colors"
+              >
+                <Plus size={16} />
+              </button>
+              <button
+                type="button"
+                onClick={() => { setPickingSprouted(false); onAdvance('sprouted', sproutCount); }}
+                className="px-4 py-2 min-h-11 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-sm font-medium transition-colors"
+              >
+                Mark {sproutCount} sprouted
+              </button>
+              <button
+                type="button"
+                onClick={() => setPickingSprouted(false)}
+                className="px-3 py-2 min-h-11 rounded-lg text-slate-400 hover:text-white text-sm font-medium transition-colors"
+              >
+                Cancel
+              </button>
+            </div>
+          ) : (
+            <>
+              {!isFailed && (
+                needsPlant ? (
+                  <button
+                    type="button"
+                    onClick={onPromote}
+                    className="flex-1 px-4 py-2.5 min-h-11 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-sm font-medium transition-colors"
+                  >
+                    Add to my plants
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (asksSprouted) {
+                        setSproutCount(start.seeds_sown);
+                        setPickingSprouted(true);
+                        return;
+                      }
+                      if (nextStage) onAdvance(nextStage);
+                    }}
+                    className="flex-1 px-4 py-2.5 min-h-11 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-sm font-medium transition-colors"
+                  >
+                    {nextStepName(stage)}
+                  </button>
+                )
+              )}
+              {/* Edit, "This batch failed" and Delete live behind the More
+                  menu, like the jars in Herbal (Point 4). */}
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setMoreOpen(!moreOpen)}
+                  aria-label="More options"
+                  aria-expanded={moreOpen}
+                  className="p-2 min-h-11 min-w-11 rounded-lg bg-white/5 text-slate-400 hover:bg-white/10 hover:text-white border border-white/10 transition-colors"
+                >
+                  <MoreHorizontal size={18} />
+                </button>
+                {moreOpen && (
+                  <>
+                    <div className="fixed inset-0 z-10" onClick={() => setMoreOpen(false)} />
+                    <div role="menu" className="absolute right-0 top-full mt-1 z-20 bg-slate-900 border border-white/20 rounded-lg shadow-lg py-1 min-w-[170px] animate-fade-up">
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => { onEdit(start); setMoreOpen(false); }}
+                        className="w-full px-4 py-2 min-h-11 text-left text-sm text-slate-300 hover:bg-white/10 transition-colors"
+                      >
+                        Edit
+                      </button>
+                      {!isFailed && (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => { onAdvance('failed'); setMoreOpen(false); }}
+                          className="w-full px-4 py-2 min-h-11 text-left text-sm text-amber-300 hover:bg-amber-500/10 transition-colors"
+                        >
+                          This batch failed
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => { onDelete(); setMoreOpen(false); }}
+                        className="w-full px-4 py-2 min-h-11 text-left text-sm text-red-300 hover:bg-red-500/10 transition-colors"
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  </>
+                )}
+              </div>
+            </>
           )}
-        </div>
-      )}
-      {start.expected_germ_start && (
-        <div className="text-xs text-slate-500 mb-2">
-          Expected germination: {start.expected_germ_start}
-          {start.expected_germ_end && ` - ${start.expected_germ_end}`}
-        </div>
-      )}
-      <div className="flex flex-col sm:flex-row gap-2 pt-3 border-t border-white/5">
-        {canEdit && (
-          <>
-            <div className="flex-1 sm-flex-auto">
-              <button
-                type="button"
-                onClick={() => onEdit(start)}
-                className="flex sm:items-center justify-between px-4 py-2 rounded-lg bg-white/5 text-slate-300 hover:bg-white/10 border border-white/10 text-sm font-medium transition-colors"
-              >
-                {start.stage === 'sown' ? 'Mark as sprouted' : start.stage === 'germinating' ? 'Mark as sprouted' : start.stage === 'sprouted' ? 'Pot up' : start.stage === 'true_leaves' ? 'Transplant' : start.stage === 'potted_up' ? 'Hardening off' : 'Advance stage'}
-              </button>
-            </div>
-            <div className="sm-flex-auto flex flex-col sm:flex-row gap-1 pt-1">
-              <button
-                type="button"
-                onClick={onDelete}
-                className="flex-1 px-2 py-1.5 rounded-lg bg-red-500/10 text-red-400 text-xs font-medium transition-colors"
-              >
-                Delete
-              </button>
-              <button
-                type="button"
-                onClick={() => onEdit(start)}
-                className="flex-1 px-2 py-1.5 rounded-lg bg-white/5 text-slate-300 hover:bg-white/10 border border-white/10 text-xs font-medium transition-colors"
-              >
-                Edit
-              </button>
-              {start.stage !== 'transplanted' && start.stage !== 'failed' && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    const currentIdx = STAGE_ORDER.findIndex((s) => s === start.stage);
-                    if (currentIdx >= 0 && currentIdx < STAGE_ORDER.length - 1) {
-                      onAdvance(STAGE_ORDER[currentIdx + 1]);
-                    }
-                  }}
-                  className="flex-1 px-2 py-1.5 rounded-lg bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/20 border border-emerald-500/20 text-xs font-medium transition-colors"
-                >
-                  Next Stage
-                </button>
-              )}
-              {start.stage === 'transplanted' && !start.plant_id && (
-                <button
-                  type="button"
-                  onClick={onPromote}
-                  className="flex-1 px-2 py-1.5 rounded-lg bg-blue-500/10 text-blue-400 hover:bg-blue-500/20 border border-blue-500/20 text-xs font-medium transition-colors"
-                >
-                  Promote
-                </button>
-              )}
-            </div>
-          </>
-        )}
-        <button
-          type="button"
-          onClick={() => setMoreOpen(!moreOpen)}
-          className="sm:hidden inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-white/5 text-slate-300 hover:bg-white/10 border border-white/10 text-sm font-medium transition-colors"
-          aria-label="More actions">
-          <ChevronDown size={12} />
-        </button>
-      </div>
-      {moreOpen && (
-        <div className="sm:hidden mt-2 rounded-lg border border-white/10 bg-white/5 p-3 min-w-xs text-sm flex flex-col gap-1">
-          <button type="button" onClick={() => onEdit(start)} className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-white/5 text-slate-300 hover:bg-white/10 border border-white/10 text-xs font-medium transition-colors">
-            Edit
-          </button>
-          <button type="button" onClick={() => {}} className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-red-500/10 text-red-400 hover:bg-red-500/20 border border-red-500/20 text-xs font-medium transition-colors">
-            This batch failed
-          </button>
         </div>
       )}
     </div>
@@ -804,6 +932,7 @@ function AddSeedStartModal({
   locations,
   onCreate,
   isPending,
+  initialPacketId,
 }: {
   open: boolean;
   onClose: () => void;
@@ -824,8 +953,10 @@ function AddSeedStartModal({
     notes?: string | null;
   }) => void;
   isPending: boolean;
+  /** "Sow it" opens the form with this packet already chosen (Point 6). */
+  initialPacketId?: string | null;
 }) {
-  const [selectedPacket, setSelectedPacket] = useState<string | null>(null);
+  const [selectedPacket, setSelectedPacket] = useState<string | null>(initialPacketId ?? null);
   const [locationId, setLocationId] = useState<string>('');
   const [sowedDate, setSowedDate] = useState(() => formatLocalDate(new Date()));
   const [method, setMethod] = useState<'indoor_tray' | 'winter_sow' | 'direct_sow'>('indoor_tray');
@@ -911,34 +1042,43 @@ function AddSeedStartModal({
             <input id="seed-start-seeds" type="number" min="1" value={seedsSown} onChange={(e) => setSeedsSown(Number(e.target.value))}
               className="w-full px-3 py-2 min-h-11 bg-white/5 border border-white/10 rounded-lg text-white" required />
           </div>
-          <div>
-            <label htmlFor="seed-start-medium" className="block text-xs text-slate-400 mb-1">Medium (optional)</label>
-            <input id="seed-start-medium" value={medium} onChange={(e) => setMedium(e.target.value)}
-              className="w-full px-3 py-2 min-h-11 bg-white/5 border border-white/10 rounded-lg text-white"
-              placeholder="e.g., seed starting mix, vermiculite" />
-          </div>
-          <div className="grid grid-cols-3 gap-3">
-            <label className="flex items-center gap-2 min-h-11 text-sm text-slate-300">
-              <input type="checkbox" checked={heatMat} onChange={(e) => setHeatMat(e.target.checked)}
-                className="rounded bg-slate-800 border-slate-600 text-purple-600 focus:ring-purple-500" />
-              Heat Mat
-            </label>
-            <label className="flex items-center gap-2 min-h-11 text-sm text-slate-300">
-              <input type="checkbox" checked={growLight} onChange={(e) => setGrowLight(e.target.checked)}
-                className="rounded bg-slate-800 border-slate-600 text-purple-600 focus:ring-purple-500" />
-              Grow Light
-            </label>
-            <label className="flex items-center gap-2 min-h-11 text-sm text-slate-300">
-              <input type="checkbox" checked={humidityDome} onChange={(e) => setHumidityDome(e.target.checked)}
-                className="rounded bg-slate-800 border-slate-600 text-purple-600 focus:ring-purple-500" />
-              Humidity Dome
-            </label>
-          </div>
-          <div>
-            <label htmlFor="seed-start-notes" className="block text-xs text-slate-400 mb-1">Notes</label>
-            <textarea id="seed-start-notes" rows={2} value={notes} onChange={(e) => setNotes(e.target.value)}
-              className="w-full px-3 py-2 bg-white/5 border border-white/10 rounded-lg text-white" />
-          </div>
+          {/* Rarely used fields live under "More" so the save button stays
+              reachable on a small screen (Point 8). */}
+          <details className="rounded-lg border border-white/10 bg-white/5 px-3">
+            <summary className="text-sm font-medium text-slate-300 cursor-pointer min-h-11 flex items-center hover:text-white transition-colors">
+              More
+            </summary>
+            <div className="space-y-3 pb-3">
+              <div>
+                <label htmlFor="seed-start-medium" className="block text-sm text-slate-400 mb-1">Medium</label>
+                <input id="seed-start-medium" value={medium} onChange={(e) => setMedium(e.target.value)}
+                  className="w-full px-3 py-2 min-h-11 bg-white/5 border border-white/10 rounded-lg text-white"
+                  placeholder="e.g., seed starting mix, vermiculite" />
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-1">
+                <label className="flex items-center gap-2 min-h-11 text-sm text-slate-300">
+                  <input type="checkbox" checked={heatMat} onChange={(e) => setHeatMat(e.target.checked)}
+                    className="rounded bg-slate-800 border-slate-600 text-purple-600 focus:ring-purple-500" />
+                  Heat mat
+                </label>
+                <label className="flex items-center gap-2 min-h-11 text-sm text-slate-300">
+                  <input type="checkbox" checked={growLight} onChange={(e) => setGrowLight(e.target.checked)}
+                    className="rounded bg-slate-800 border-slate-600 text-purple-600 focus:ring-purple-500" />
+                  Grow light
+                </label>
+                <label className="flex items-center gap-2 min-h-11 text-sm text-slate-300">
+                  <input type="checkbox" checked={humidityDome} onChange={(e) => setHumidityDome(e.target.checked)}
+                    className="rounded bg-slate-800 border-slate-600 text-purple-600 focus:ring-purple-500" />
+                  Humidity dome
+                </label>
+              </div>
+              <div>
+                <label htmlFor="seed-start-notes" className="block text-sm text-slate-400 mb-1">Notes</label>
+                <textarea id="seed-start-notes" rows={2} value={notes} onChange={(e) => setNotes(e.target.value)}
+                  className="w-full px-3 py-2 bg-white/5 border border-white/10 rounded-lg text-white" />
+              </div>
+            </div>
+          </details>
           <div className="flex gap-3">
             <button type="button" onClick={onClose}
               className="flex-1 px-4 py-2.5 min-h-11 rounded-lg bg-white/5 text-slate-300 hover:bg-white/10 border border-white/10 disabled:opacity-50"
@@ -1275,7 +1415,7 @@ function DeleteConfirmDialog({
 }) {
   if (!open || !start) return null;
 
-  const displayTitle = start.batch_title || start.cultivar_name || start.plant_name || (start.seed_packet_id ? `Packet ${start.seed_packet_id.slice(0, 8)}` : 'Home-saved');
+  const displayTitle = start.batch_title || start.cultivar_name || start.plant_name || (start.seed_packet_id ? 'Packet seed' : 'Home-saved');
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4" onClick={onClose}>
