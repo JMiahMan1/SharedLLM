@@ -81,6 +81,13 @@ jobs:
       working-directory: services/ui
       run: npm run typecheck
 
+    # The browser tests run in their own workflow, about an hour after a push. Loading
+    # them takes seconds and fails on a file that does not parse, which stops them all.
+    - name: Load every browser test
+      if: ${{ !cancelled() }}
+      working-directory: services/ui
+      run: npx playwright test --list --project=hermetic-desktop > /dev/null
+
   # The same suite (`npm run test` = `vitest run`), split by file across four
   # runners. Vitest's --shard takes every Nth test file, so each test runs in
   # exactly one shard and the four together are the whole suite.

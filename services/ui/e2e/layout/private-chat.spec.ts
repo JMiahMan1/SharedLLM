@@ -1646,7 +1646,6 @@ test.describe('private chat on every form factor', () => {
     // the show plays, its settings change, it pauses and skips, and Esc leaves it.
     await viewer.getByTestId('private-gallery-viewer-slideshow').click();
     await expect(viewer).toHaveCount(0);
-    const startSheet = page.getByTestId('gallery-start-sheet');
     await startSheet.getByTestId('gallery-start-order-from-current').click();
     await startSheet.getByTestId('gallery-start-play').click();
     await expect(show).toHaveAttribute('data-playing', 'true');
