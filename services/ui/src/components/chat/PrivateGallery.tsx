@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, ArrowRight, Check, CheckSquare, Flame, FolderPlus, Heart, ImageMinus, ImagePlus, Images, Loader2, MessageSquare, Mic, Pencil, Play, Trash2, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, CheckSquare, Flame, FolderPlus, Heart, ImageMinus, ImagePlus, Images, Loader2, MessageSquare, Mic, Pencil, Play, Trash2, X, Sparkles } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { api } from '../../services/api';
 import type { GalleryItemStats } from '../../lib/beloved/activity';
@@ -41,18 +41,38 @@ import SlideshowStartSheet from '../gallery/SlideshowStartSheet';
 import { defaultChoices, loadChoices, picturesForSource, saveChoices } from '../gallery/slideshowModel';
 import { useReducedMotion } from '../gallery/useReducedMotion';
 import DateScrubber from '../gallery/DateScrubber';
+import { monthsOf, type TileSize } from '../gallery/galleryMonths';
 import ComparePictures from '../gallery/ComparePictures';
 import OnThisDayCard from '../gallery/OnThisDayCard';
 import { onThisDay } from '../gallery/onThisDay';
 import type { GalleryAlbum, GalleryPicture, SlideshowOrder, SlideshowSettings, SlideshowSource, SlideshowStartOptions } from '../gallery/types';
+import { LivingPictureEditor } from '../gallery/living/LivingPictureEditor';
+import type { LivingPictureResult } from '../gallery/living/LivingPictureEditor';
+import { workingSide } from '../../lib/livingPicture/film';
+import type { RgbaPlane } from '../../lib/livingPicture/image';
 import { errorText } from './privateChatModel';
 import { noSave, useNearScreen, usePrivatePicture } from './usePrivatePicture';
 
 /** The gateway answers at most this many messages a page; the gallery reads one page. */
 const GALLERY_HISTORY = 200;
 
+/** A living picture is made of at most this many photos. */
+const MAX_LIVING_PICTURES = 20;
+
 /** Where this device remembers the slideshow choices (only the choices, never the pictures). */
 const SLIDESHOW_CHOICES_KEY = 'private-slideshow-choices';
+
+/** Where this device remembers how large the pictures are, and what each size does to the usual height. */
+const TILE_SIZE_KEY = 'private-gallery-tile-size';
+const TILE_SCALE: Record<TileSize, number> = { small: 0.7, medium: 1, large: 1.7 };
+
+function readStored(key: string): string | null {
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
 
 /** Where this device remembers that the On this day card was put away, and for which day. */
 const ON_THIS_DAY_KEY = 'private-gallery-on-this-day';
@@ -299,15 +319,21 @@ export default function PrivateGallery({
   const [slideshow, setSlideshow] = useState<{ items: GalleryItem[]; order: SlideshowOrder; anchorBlob?: string; settings: SlideshowSettings } | null>(null);
   const reducedMotion = useReducedMotion();
 
-  // Date scrubber: jump to month/year and adjust tile size for long galleries.
-  const [dateMonth, setDateMonth] = useState<number>(new Date().getMonth());
-  const [dateYear, setDateYear] = useState<number>(new Date().getFullYear());
-  const [dateTileSize, setDateTileSize] = useState<number>(160);
-  useEffect(() => {
-    const key = `${dateYear}-${String(dateMonth + 1).padStart(2, '0')}`;
-    const el = document.querySelector<HTMLElement>(`[data-day-key^="${key}"]`);
-    el?.scrollIntoView({ block: 'start', behavior: reducedMotion ? 'auto' : 'smooth' });
-  }, [dateMonth, dateYear, reducedMotion]);
+  const [tileSize, setTileSize] = useState<TileSize>(() => {
+    const stored = readStored(TILE_SIZE_KEY);
+    return stored === 'small' || stored === 'large' ? stored : 'medium';
+  });
+  const changeTileSize = (size: TileSize) => {
+    setTileSize(size);
+    try {
+      window.localStorage.setItem(TILE_SIZE_KEY, size);
+    } catch {
+      // A private window: the size lasts for this visit.
+    }
+  };
+  const jumpToMonth = (month: string) => {
+    document.querySelector<HTMLElement>(`[data-day-key^="${month}"]`)?.scrollIntoView({ block: 'start', behavior: reducedMotion ? 'auto' : 'smooth' });
+  };
 
   // "On this day": pictures from this date in earlier years, one gentle card at
   // the top of the grid, put away for the rest of the day when dismissed.
@@ -333,9 +359,110 @@ export default function PrivateGallery({
       .map((entry) => ({ yearsAgo: entry.yearsAgo, picture: { ...byBlob.get(entry.picture.id)!, id: entry.picture.id } }))
       .filter((entry): entry is { yearsAgo: number; picture: GalleryItem & { id: string } } => Boolean(entry.picture));
   }, [items, onThisDayAway]);
+  const [showLivingPicture, setShowLivingPicture] = useState(false);
+  const [livingImages, setLivingImages] = useState<RgbaPlane[]>([]);
+  const [livingLoading, setLivingLoading] = useState(false);
+  const [livingSaving, setLivingSaving] = useState(false);
+
+  async function loadRgbaFromUrl(url: string, side: number): Promise<RgbaPlane> {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const image = new Image();
+      image.onload = () => resolve(image);
+      image.onerror = () => reject(new Error('Could not load a selected picture.'));
+      image.src = url;
+    });
+    const canvas = document.createElement('canvas');
+    const scale = Math.min(1, side / Math.max(img.naturalWidth, img.naturalHeight));
+    canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Could not read the selected picture.');
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+    const rgba = new Float32Array(canvas.width * canvas.height * 4);
+    for (let i = 0; i < rgba.length; i++) rgba[i] = data[i] / 255;
+    return { width: canvas.width, height: canvas.height, data: rgba };
+  }
+
+  const openLivingPicture = async () => {
+    // The gallery shows the newest first; a film runs the way the day did.
+    const photos = [...livingPhotos].sort((a, b) => (a.takenAt ?? a.when) - (b.takenAt ?? b.when));
+    setLivingLoading(true);
+    try {
+      const planes: RgbaPlane[] = [];
+      for (const item of photos) {
+        const url = await vault.pictureUrl(await api.getPrivateBlob(token, item.blob), item.mime);
+        try {
+          planes.push(await loadRgbaFromUrl(url, workingSide(photos.length)));
+        } finally {
+          vault.revoke(url);
+        }
+      }
+      setLivingImages(planes);
+      setShowLivingPicture(true);
+    } catch (error) {
+      toast.error(errorText(error, 'Could not open those pictures.'));
+    } finally {
+      setLivingLoading(false);
+    }
+  };
+
+  const saveLivingPicture = async (result: LivingPictureResult) => {
+    setLivingSaving(true);
+    try {
+      const now = Math.floor(Date.now() / 1000);
+      if (result.mode === 'gif') {
+        // GIF fallback: store as an encrypted image (animated) in the gallery.
+        const gifBytes = new Uint8Array(await result.blob.arrayBuffer());
+        const sealedGif = await vault.encrypt(gifBytes);
+        const gifId = (await api.uploadPrivateBlob(token, sealedGif)).id;
+        await api.sendPrivateMessage(token, await vault.seal({
+          t: 'image',
+          blob: gifId,
+          mime: 'image/gif',
+          name: 'Living picture.gif',
+          sent_at: now,
+        }), undefined, [gifId]);
+        await recordMembership(token, vault, 'add', [gifId]);
+      } else {
+        const posterId = (await api.uploadPrivateBlob(token, await vault.encrypt(new Uint8Array(await result.poster.arrayBuffer())))).id;
+        const source = new File([result.blob], `living-picture.${result.mode === 'mp4' ? 'mp4' : 'webm'}`, { type: result.mime });
+        const sealed = await vault.encryptVideo(source, (bytes) => api.uploadPrivateBlob(token, bytes).then((r) => r.id));
+        await api.sendPrivateMessage(token, await vault.seal({
+          t: 'video',
+          mime: result.mime,
+          size: sealed.size,
+          duration: result.duration,
+          width: result.width,
+          height: result.height,
+          poster: posterId,
+          chunks: sealed.chunks,
+          clip: sealed.clip,
+          chunk_bytes: sealed.chunk_bytes,
+          name: source.name,
+          sent_at: now,
+          taken_at: now,
+          hasAudio: false,
+        }), undefined, [...sealed.chunks, posterId]);
+        await recordMembership(token, vault, 'add', [posterId]);
+      }
+
+      await refetchEntries();
+      onChanged();
+      setShowLivingPicture(false);
+      setLivingImages([]);
+      stopSelecting();
+      toast.success('Sent, and kept in the gallery.');
+    } catch (error) {
+      throw new Error(errorText(error, 'The film is made but could not be stored.'), { cause: error });
+    } finally {
+      setLivingSaving(false);
+    }
+  };
 
   const [gridRef, width] = useWidth<HTMLDivElement>();
-  const targetHeight = dateTileSize === 116 ? 116 : dateTileSize === 160 ? 160 : 200;
+  const targetHeight = (width < 480 ? 116 : width < 900 ? 160 : 200) * TILE_SCALE[tileSize];
 
   const refresh = () => {
     onChanged();
@@ -383,6 +510,7 @@ export default function PrivateGallery({
   const [takingOut, setTakingOut] = useState(false);
 
   const chosenItems = shown.filter((item) => selectedSet.has(item.blob));
+  const livingPhotos = chosenItems.filter((item) => !item.video && !item.audio);
   const takeOutable = chosenItems.filter(removable);
   const deletable = chosenItems.filter((item) => item.own);
   const deleteSelected = async () => {
@@ -505,7 +633,7 @@ export default function PrivateGallery({
     const id = newAlbumId();
     await saveAlbum({ id, name, cover: picked[0], pictures: picked }, 'Album created.');
     setActiveAlbumId(id);
-    setSelecting(false);
+    stopSelecting();
   };
 
   const addSelectionToAlbum = async (album: GalleryAlbumView) => {
@@ -595,7 +723,7 @@ export default function PrivateGallery({
         const shown = shownPicture(item);
         const bytes = await api.getPrivateBlob(token, shown.blob);
         const src = await vault.pictureUrl(bytes, shown.mime);
-        return { src, label: item.caption || item.name || 'Picture' };
+        return { src, label: item.caption || `${item.own ? 'You' : item.actorName}, ${stampLabel(item.takenAt ?? item.when)}` };
       }));
       setCompare({ left: pair[0], right: pair[1] });
     } catch (error) {
@@ -612,18 +740,25 @@ export default function PrivateGallery({
     setSheetOpen(true);
   };
 
-  const rememberedChoices = useMemo(() => loadChoices(SLIDESHOW_CHOICES_KEY), []);
+  const [rememberedChoices, setRememberedChoices] = useState(() => loadChoices(SLIDESHOW_CHOICES_KEY));
   const sheetInitial = useMemo<SlideshowStartOptions>(() => {
-    const base = rememberedChoices ?? defaultChoices();
+    const remembered = rememberedChoices ?? defaultChoices();
+    // A selection, an album or a starting picture belongs to that one time; the rest is remembered.
+    const base: SlideshowStartOptions = {
+      ...remembered,
+      source: ['selected', 'album'].includes(remembered.source) ? 'all' : remembered.source,
+      order: remembered.order === 'from-current' && !sheetFrom ? 'newest' : remembered.order,
+    };
     // Opened from the selection bar means "these pictures", so that source wins the first tap.
     if (sheetHint === 'album' && activeAlbum) return { ...base, source: 'album', albumId: activeAlbum.id };
     if (sheetHint) return { ...base, source: sheetHint };
     if (activeAlbum) return { ...base, source: 'album', albumId: activeAlbum.id };
     return base;
-  }, [rememberedChoices, sheetHint, activeAlbum]);
+  }, [rememberedChoices, sheetHint, sheetFrom, activeAlbum]);
 
   const startShow = (options: SlideshowStartOptions) => {
     saveChoices(SLIDESHOW_CHOICES_KEY, options);
+    setRememberedChoices(options);
     const album = albums.find((entry) => entry.id === options.albumId);
     const chosen = picturesForSource(pictures, options.source, { selectedIds: selected, album, dateRange: options.dateRange });
     const byBlob = new Map(items.map((item) => [item.blob, item]));
@@ -873,10 +1008,10 @@ export default function PrivateGallery({
           )}
           {!activeAlbum && (
             <DateScrubber
-              month={dateMonth}
-              year={dateYear}
-              onMonthChange={(month, year) => { setDateMonth(month); setDateYear(year); }}
-              onTileSizeChange={setDateTileSize}
+              months={monthsOf(days.map((day) => day.key), new Date().getFullYear())}
+              size={tileSize}
+              onJump={jumpToMonth}
+              onSizeChange={changeTileSize}
             />
           )}
           {days.map((day) => {
@@ -1002,6 +1137,18 @@ export default function PrivateGallery({
           >
             <Play size={15} className="fill-white" aria-hidden /> Slideshow
           </button>
+          {livingPhotos.length >= 2 && livingPhotos.length <= MAX_LIVING_PICTURES && (
+            <button
+              type="button"
+              disabled={livingLoading}
+              onClick={() => void openLivingPicture()}
+              data-testid="private-gallery-selection-bring-to-life"
+              className="flex min-h-11 items-center gap-1.5 rounded-2xl bg-white/10 px-4 text-sm font-semibold text-rose-100 hover:bg-white/15 disabled:opacity-60"
+            >
+              {livingLoading ? <Loader2 size={15} className="animate-spin" aria-hidden /> : <Sparkles size={15} aria-hidden />}
+              {livingLoading ? 'Opening...' : 'Bring to life'}
+            </button>
+          )}
           {selected.length === 2 && (
             <button
               type="button"
@@ -1190,6 +1337,18 @@ export default function PrivateGallery({
           }}
         />
       )}
+      {showLivingPicture && (
+        <LivingPictureEditor
+          images={livingImages}
+          onCancel={() => {
+            if (livingSaving) return;
+            setShowLivingPicture(false);
+            setLivingImages([]);
+          }}
+          note="It is sent in your chat, encrypted, and kept in the gallery."
+          onMake={saveLivingPicture}
+        />
+      )}
       {importing && (
         <PrivateGalleryImport
           token={token}
@@ -1310,6 +1469,7 @@ function Tile({
   const holdTimer = useRef<number | undefined>(undefined);
   const held = useRef(false);
   useEffect(() => () => window.clearTimeout(holdTimer.current), []);
+
   return (
     <button
       ref={ref}

@@ -5,6 +5,7 @@ import type { GalleryItemStats } from '../../lib/beloved/activity';
 import { playVideoWithSoundFallback } from '../../lib/privateVideoMedia';
 import { prepareMediaPlayback } from '../../plugins/mediaSession';
 import { kenBurns, seededRandom, shownPicture, stampLabel, stepSlideshow, type GalleryItem } from './privateGalleryModel';
+import { useBackCloses } from '../../hooks/useBackCloses';
 import { orderPictures, surpriseTransition } from '../gallery/slideshowModel';
 import { SLIDESHOW_ORDERS, SLIDESHOW_TRANSITIONS, SLEEP_TIMER_OPTIONS, type SlideshowOrder, type SlideshowSettings } from '../gallery/types';
 import { useReducedMotion } from '../gallery/useReducedMotion';
@@ -432,23 +433,7 @@ export default function PrivateSlideshow({
   const close = useCallback(() => onClose(item), [onClose, item]);
 
   // The phone's back button closes only the show, not the gallery under it.
-  useEffect(() => {
-    const mark = { privateSlideshow: true };
-    let pushed = false;
-    try {
-      window.history.pushState(mark, '');
-      pushed = true;
-    } catch {
-      // No history to push onto (rare): Esc and the close button still work.
-    }
-    const onPop = () => close();
-    window.addEventListener('popstate', onPop);
-    return () => {
-      window.removeEventListener('popstate', onPop);
-      // Left any other way, put the history entry back where it was.
-      if (pushed && (window.history.state as { privateSlideshow?: boolean } | null)?.privateSlideshow) window.history.back();
-    };
-  }, [close]);
+  useBackCloses(close);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
