@@ -50,7 +50,9 @@
 #                   (default: ghcr.io/jmiahman1/sharedllm-gateway:latest; empty: never use docker)
 #
 # Exit status: 0 all good; 2 a database was copied raw (locked); 3 a private
-# chat could not be backed up encrypted (no key yet, or no way to encrypt).
+# chat could not be backed up encrypted (no key yet, or no way to encrypt);
+# 4 a raw copy of a locked database failed PRAGMA integrity_check (its files
+# were caught half-written, so that archive cannot be trusted to restore it).
 
 set -euo pipefail
 
@@ -94,6 +96,7 @@ fi
 
 count=0
 raw=()
+integrity_fail=()
 for db in "${DBS[@]}"; do
   name="$(basename "$(dirname "$db")")-$(basename "$db")"
   rel="$(realpath --relative-to="$ROOT" "$db" 2>/dev/null || echo "$db")"
@@ -114,6 +117,19 @@ for db in "${DBS[@]}"; do
     done
     raw+=("$rel")
     echo "could not take a clean copy of $rel (locked); saved its files as they are" >&2
+    # Test the copy with SQLite's own integrity check. The path goes as an
+    # argument to sqlite3, never inside the program text.
+    if integrity_check="$(sqlite3 "$STAGE/raw/$name" "PRAGMA integrity_check;" 2>&1)"; then
+      check_rc=0
+    else
+      check_rc=$?
+    fi
+    if [ "$check_rc" -eq 0 ] && [ "$integrity_check" = "ok" ]; then
+      echo "  the raw copy of $rel passed PRAGMA integrity_check"
+    else
+      integrity_fail+=("$rel")
+      echo "  the raw copy of $rel FAILED PRAGMA integrity_check (exit $check_rc): $integrity_check" >&2
+    fi
   fi
 done
 
@@ -182,9 +198,18 @@ if [ "${#raw[@]}" -gt 0 ]; then
   status=2
 fi
 
+# A raw copy that fails the integrity check is the one outcome that makes the
+# archive itself untrustworthy, so it wins over the softer statuses.
+if [ "${#integrity_fail[@]}" -gt 0 ]; then
+  echo "raw copies that failed PRAGMA integrity_check: ${integrity_fail[*]}" >&2
+  status=4
+fi
+
 if [ "$private_status" -ne 0 ]; then
   echo "the private chat was not fully backed up (encrypted); see above" >&2
-  status="$private_status"
+  if [ "$status" -lt 3 ]; then
+    status="$private_status"
+  fi
 fi
 
 exit "$status"

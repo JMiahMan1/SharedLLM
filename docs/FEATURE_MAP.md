@@ -92,6 +92,8 @@ disagree with this map, this map wins.
 | Admin identity switching in chat | Implemented | gateway | `SendAsSelector.tsx` | admin-only |
 | Phone notifications for new messages | Implemented | gateway | `chat_notify.py` | self-hosted ntfy; no outside push service |
 | Offline BLE chat (mesh hand-off) | Implemented | gateway | `family_mesh.py` (`/api/family-mesh/*`), sealed AES-256-GCM envelopes (`common/sealed.py`) | parents' E2EE private chats stay online-only |
+| Offline snapshot for phones that pass it on | Implemented | gateway | `offline_cache.py` (`/api/offline/snapshot`) | sealed per member; sources asked at the same time, one that is down keeps its last good item for a day |
+| Backup watch | Implemented | control_plane | `backup_watch.py`; `scripts/backup_databases.sh` | tells admins when the newest archive is missing, older than 26 hours or half the size |
 | Family safety: On my way / SOS / battery alerts | Implemented | gateway, identity | `family_safety.py`, `battery_alerts.py` (15 % threshold, once/day) | rate-limited (1 SOS/min, 1 On-my-way/5 min) |
 | Family member page + Guardian | Implemented | gateway, identity, ui | `member_page.py`; `FamilyMember.tsx`, `Guardian.tsx`; `docs/FAMILY_MEMBER_PAGE.md` | open items listed in that doc's "Not built" section |
 | Shared calendar (Nextcloud/Skylight/iCal) | Implemented | execution, gateway | `handlers/calendar.py`, `leave_by.py`; `docs/CALENDAR.md` | RECURRENCE-ID per-occurrence overrides not handled; planned Jarvis OS access model (family/member profile permissions, provider-neutral private MailCow/SOGo/Nextcloud/Graph calendars, cross-source dedupe) not yet implemented - see `docs/CALENDAR.md` |

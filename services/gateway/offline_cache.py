@@ -21,6 +21,7 @@ content, so it changes only when the content does and newest wins everywhere.
 """
 from __future__ import annotations
 
+import asyncio
 import base64
 import gzip
 import hashlib
@@ -44,6 +45,13 @@ ITEM_MAX_BYTES = 12 * 1024
 VERSION_TTL_S = 30 * 86400
 #: A member's items, once built, serve every phone asking within this long.
 BUILD_CACHE_S = 60
+#: A source's last good sealed item is kept this long, so a source that fails or is
+#: late answers from it until a rebuild succeeds (and is built again next request).
+LAST_GOOD_TTL_S = 86400
+#: Maximum source calls at once over all members of a snapshot (parallelism limit).
+MAX_PARALLEL_BUILDS = 6
+#: Maximum time (s) to wait for building a single source before keeping its last good item.
+BUILD_TIMEOUT_S = 5
 
 
 def _today_window(now: float) -> tuple[str, str]:
@@ -126,26 +134,96 @@ async def version_of(conn, member: str, key: str, digest: str, now_ms: int) -> i
     return now_ms
 
 
-async def build_for(conn, member: str, api_key: str, now: float) -> list[dict]:
-    """Every item ``member`` may see, sealed for them."""
+class SourceDown(Exception):
+    """A source that was late or broken: it says nothing about what the member may see."""
+
+
+async def _build_one_source(
+    conn, member: str, api_key: str, now: float, key: str,
+    method: str, path: str, body: dict | None,
+) -> dict | None:
+    """One sealed item, or None when there is nothing for this member (not allowed, or too big).
+
+    The item carries only the sealed envelope beside its addressee: the content
+    rides inside the seal, which only that member's phone can open.
+    """
     _, seal_key = offline_relay.derive_keys(api_key)
-    out: list[dict] = []
-    for key, (method, path, body) in sources(now).items():
-        try:
-            code, data = await offline_relay._call_self(method, path, api_key, body or {})
-        except Exception as e:
-            log.info(f"[offline-cache] {key} for {member}: {type(e).__name__}")
-            continue
-        if code != 200 or data is None:
-            continue
-        packed = pack(trim(key, data))
-        if packed is None:
-            continue
-        digest = hashlib.sha256(packed.encode()).hexdigest()
-        version = await version_of(conn, member, key, digest, int(now * 1000))
-        env = offline_relay.seal(seal_key, {"to": member, "key": key, "version": version, "data": packed})
-        out.append({"to": member, "key": key, "version": version, "env": env})
-    return out
+    try:
+        code, data = await asyncio.wait_for(
+            offline_relay._call_self(method, path, api_key, body or {}),
+            timeout=BUILD_TIMEOUT_S,
+        )
+    except Exception as e:
+        raise SourceDown(type(e).__name__) from e
+    if code >= 500:
+        raise SourceDown(f"HTTP {code}")
+    if code != 200 or data is None:
+        return None
+    packed = pack(trim(key, data))
+    if packed is None:
+        return None
+    digest = hashlib.sha256(packed.encode()).hexdigest()
+    version = await version_of(conn, member, key, digest, int(now * 1000))
+    sealed = offline_relay.seal(seal_key, {"to": member, "key": key, "version": version, "data": packed})
+    return {"to": member, "key": key, "version": version, "env": sealed}
+
+
+async def build_for(conn, member: str, api_key: str, now: float,
+                    semaphore: asyncio.Semaphore | None = None,
+                    only: set[str] | None = None) -> tuple[list[dict], set[str]]:
+    """Every item ``member`` may see, sealed for them, plus the keys whose source was down.
+
+    The sources are asked at the same time (the caller shares one semaphore over
+    all members). One that is down answers with the last good item of that member
+    for up to a day. One that says no answers with nothing, and its old item is
+    forgotten: whoever stops sharing something must not be seen for another day.
+    ``only`` builds just those keys, for a retry of what was down.
+    """
+    sem = semaphore if semaphore is not None else asyncio.Semaphore(MAX_PARALLEL_BUILDS)
+    failed: set[str] = set()
+
+    async def _one(key: str, method: str, path: str, body: dict | None) -> dict | None:
+        kept = f"offline_cache:last_good:{member}:{key}"
+        async with sem:
+            try:
+                item = await _build_one_source(conn, member, api_key, now, key, method, path, body)
+            except SourceDown as e:
+                log.info(f"[offline-cache] {key} is down: {e}")
+                failed.add(key)
+                last = await conn.get(kept)
+                return json.loads(last) if last else None
+        if item is None:
+            await conn.delete(kept)
+        else:
+            await conn.set(kept, json.dumps(item), ex=LAST_GOOD_TTL_S)
+        return item
+
+    wanted = {k: v for k, v in sources(now).items() if only is None or k in only}
+    built = await asyncio.gather(*(_one(k, m, p, b) for k, (m, p, b) in wanted.items()))
+    return [item for item in built if item is not None], failed
+
+
+async def _member_items(conn, member: str, now: float, semaphore: asyncio.Semaphore) -> list[dict]:
+    """A member's items: built once a minute at most, what was down is asked again each time."""
+    api_key = await offline_relay._sender_key(member)
+    if not api_key:
+        return []
+    cache_key = f"offline_cache:items:{member}"
+    cached = await conn.get(cache_key)
+    entry = json.loads(cached) if cached else None
+    if not isinstance(entry, dict) or now - entry.get("built_at", 0) >= BUILD_CACHE_S:
+        items, failed = await build_for(conn, member, api_key, now, semaphore)
+        built_at = now
+    elif not entry["failed"]:
+        return entry["items"]
+    else:
+        retry = set(entry["failed"])
+        again, failed = await build_for(conn, member, api_key, now, semaphore, only=retry)
+        items = [i for i in entry["items"] if i["key"] not in retry] + again
+        # Its age stays: a source that stays down must not keep the others from being renewed.
+        built_at = entry["built_at"]
+    await conn.set(cache_key, json.dumps({"items": items, "failed": sorted(failed), "built_at": built_at}), ex=BUILD_CACHE_S)
+    return items
 
 
 async def _household() -> list[str]:
@@ -171,19 +249,9 @@ async def snapshot(request: Request):
     members = await _household()
     if me not in members:
         members.append(me)
-    items: list[dict] = []
+    # At most this many source calls at once over all members of this answer.
+    semaphore = asyncio.Semaphore(MAX_PARALLEL_BUILDS)
     async with _redis() as conn:
-        for member in members:
-            api_key = await offline_relay._sender_key(member)
-            if not api_key:
-                continue
-            # Several phones refreshing together build each member's items once a minute at most.
-            cached = await conn.get(f"offline_cache:items:{member}")
-            if cached:
-                items.extend(json.loads(cached))
-                continue
-            built = await build_for(conn, member, api_key, now)
-            await conn.set(f"offline_cache:items:{member}", json.dumps(built), ex=BUILD_CACHE_S)
-            items.extend(built)
+        per_member = await asyncio.gather(*(_member_items(conn, member, now, semaphore) for member in members))
+    items = [item for member_items in per_member for item in member_items]
     return {"generated_at": int(now * 1000), "items": items}
-
