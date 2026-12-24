@@ -418,10 +418,10 @@ export function SeedlingsTab({ canEdit, locations }: SeedlingsTabProps) {
   return (
     <div className="space-y-6">
       {/* Header with filters and advisor */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
-        <div className="flex flex-wrap gap-2">
+      <div className="flex flex-col-reverse lg:flex-row lg:items-center lg:justify-between gap-4 mb-4">
+        <div className="min-w-0">
           {seedStarts.length > 0 ? (
-              <div className="overflow-x-auto">
+              <div role="group" aria-label="Show batches" className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0">
                 {['all', ...STAGE_ORDER].map((stage) => {
                   const hasBatches = byStage[stage]?.length > 0;
                   const showStage = stage !== 'all' ? hasBatches : true;
@@ -432,21 +432,17 @@ export function SeedlingsTab({ canEdit, locations }: SeedlingsTabProps) {
                       key={stage}
                       type="button"
                       onClick={() => setStageFilter(stage)}
-                      className={`inline-flex items-center px-3.5 py-2 min-h-11 rounded-full text-sm font-medium transition-all ${
+                      aria-pressed={stageFilter === stage}
+                      className={`inline-flex shrink-0 items-center px-3.5 py-2 min-h-11 rounded-full text-sm font-medium transition-all ${
                         stageFilter === stage ? 'bg-purple-600 text-white' : 'bg-white/5 text-slate-300 hover:bg-white/10'
                       }`}
                     >
                       {stage === 'all' ? 'All' : getStageLabel(stage)}
-                      {(() => {
-                        if (stage === 'all') return (
-                          <span className={`ml-2 px-1.5 py-0.5 rounded-full text-[10px] font-medium ${
-                            stageFilter === stage ? 'bg-white/20 text-white' : 'bg-white/10 text-slate-400'
-                          }`}>
-                            {count}
-                          </span>
-                        );
-                        return null;
-                      })()}
+                      <span className={`ml-2 px-1.5 py-0.5 rounded-full text-xs font-medium ${
+                        stageFilter === stage ? 'bg-white/20 text-white' : 'bg-white/10 text-slate-300'
+                      }`}>
+                        {count}
+                      </span>
                     </button>
                   );
                 })}
@@ -454,7 +450,7 @@ export function SeedlingsTab({ canEdit, locations }: SeedlingsTabProps) {
             ) : (
             <div className="flex items-center px-3.5 py-2 min-h-11 rounded-full text-sm font-medium transition-all bg-white/5 text-slate-300 hover:bg-white/10">
               All
-              <span className="ml-2 px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-white/10 text-slate-400">0</span>
+              <span className="ml-2 px-1.5 py-0.5 rounded-full text-xs font-medium bg-white/10 text-slate-400">0</span>
             </div>)}
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -481,16 +477,6 @@ export function SeedlingsTab({ canEdit, locations }: SeedlingsTabProps) {
         </div>
       </div>
 
-      {/* Stage Path */}
-      <div className="flex flex-wrap gap-2 mb-4">
-        {seedStarts.length > 0 && (
-          STAGE_ORDER.map((stage) => (
-            <span key={stage} className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded text-[10px] font-medium transition-colors bg-emerald-500/20 text-emerald-400">
-              {getStageLabel(stage)}
-            </span>
-          ))
-        )}
-      </div>
       {/* Sow now: a quiet line at the top of the page, never hidden behind a
           button (Point 6). Loading and error states stay; "Sow it" opens the
           form with that packet already chosen. */}
@@ -509,24 +495,27 @@ export function SeedlingsTab({ canEdit, locations }: SeedlingsTabProps) {
             </button>
           </div>
         ) : advisor && advisor.sow_now.length > 0 ? (
+          <>
+          <h3 className="mb-2 text-sm font-semibold text-white">Good to sow now</h3>
           <ul className="space-y-2">
             {advisor.sow_now.slice(0, 3).map((s) => (
-              <li key={s.seed_packet_id} className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl bg-white/5 border border-white/10 px-3 py-2">
-                <span className="text-sm text-slate-200 font-medium truncate">{s.cultivar_name}</span>
-                <span className="text-sm text-slate-400">
+              <li key={s.seed_packet_id} className="flex items-center gap-3 rounded-xl bg-white/5 border border-white/10 px-3 py-2">
+                <span className="min-w-0 flex-1 text-sm text-slate-400">
+                  <span className="block break-words font-medium text-slate-200">{s.cultivar_name}</span>
                   {methodWords(s.recommended_method)}
                   {s.sow_window_end_mmdd ? `, until ${formatMmdd(s.sow_window_end_mmdd)}` : ''}
                 </span>
                 <button
                   type="button"
                   onClick={() => { setSowPacketId(s.seed_packet_id); setAddOpen(true); }}
-                  className="ml-auto px-3 py-1.5 min-h-11 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-medium transition-colors"
+                  className="shrink-0 px-4 py-1.5 min-h-11 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-medium transition-colors"
                 >
                   Sow it
                 </button>
               </li>
             ))}
           </ul>
+          </>
         ) : (
           <p className="text-sm text-slate-400">
             Nothing to sow now.
@@ -573,11 +562,11 @@ export function SeedlingsTab({ canEdit, locations }: SeedlingsTabProps) {
                 <ul className="space-y-2">
                   {advisor.sow_now.slice(0, 5).map((s: GardenSowNowSuggestion) => (
                     <li key={s.seed_packet_id} className="text-xs text-slate-300 flex items-center justify-between gap-2">
-                      <span className="truncate">{s.cultivar_name}</span>
+                      <span className="min-w-0 break-words">{s.cultivar_name}</span>
                       <span className="text-right shrink-0">
-                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-400">{getMethodLabel(s.recommended_method)}</span>
+                        <span className="text-xs px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-400">{getMethodLabel(s.recommended_method)}</span>
                         {s.sow_window_end_mmdd && (
-                          <span className="block text-[10px] text-slate-500 mt-0.5">until {s.sow_window_end_mmdd}</span>
+                          <span className="block text-xs text-slate-500 mt-0.5">until {formatMmdd(s.sow_window_end_mmdd)}</span>
                         )}
                       </span>
                     </li>
@@ -594,8 +583,8 @@ export function SeedlingsTab({ canEdit, locations }: SeedlingsTabProps) {
                 <ul className="space-y-2">
                   {advisor.sow_next.slice(0, 5).map((s: GardenSowNextSuggestion) => (
                     <li key={s.seed_packet_id} className="text-xs text-slate-300 flex items-center justify-between gap-2">
-                      <span className="truncate">{s.cultivar_name}</span>
-                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-400 shrink-0">in {s.days_until_window}d</span>
+                      <span className="min-w-0 break-words">{s.cultivar_name}</span>
+                      <span className="text-xs px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-400 shrink-0">in {s.days_until_window} day{s.days_until_window === 1 ? '' : 's'}</span>
                     </li>
                   ))}
                 </ul>
@@ -610,8 +599,8 @@ export function SeedlingsTab({ canEdit, locations }: SeedlingsTabProps) {
                 <ul className="space-y-2">
                   {advisor.new_cultivar_recommendations.slice(0, 5).map((r: GardenNewCultivarRecommendation) => (
                     <li key={r.species_ref} className="text-xs text-slate-300 flex items-center justify-between gap-2">
-                      <span className="truncate">{r.common_name || r.species_ref}</span>
-                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-purple-500/10 text-purple-400 shrink-0 text-right">{r.zone_fit_label}</span>
+                      <span className="min-w-0 break-words">{r.common_name || r.species_ref}</span>
+                      <span className="text-xs px-1.5 py-0.5 rounded bg-purple-500/10 text-purple-400 shrink-0 text-right">{r.zone_fit_label}</span>
                     </li>
                   ))}
                 </ul>
@@ -784,9 +773,9 @@ function SeedlingCard({
   const clampCount = (n: number) => Math.max(0, Math.min(start.seeds_sown, n));
 
   return (
-    <div data-testid="seedling-card" className="bg-white/5 border border-white/10 rounded-xl p-4 hover:border-purple-500/50 hover:bg-white/10 transition-colors">
+    <div data-testid="seedling-card" className="flex flex-col bg-white/5 border border-white/10 rounded-xl p-4 hover:border-purple-500/50 hover:bg-white/10 transition-colors">
       <div className="flex items-start justify-between gap-2 mb-1">
-        <h3 className="font-semibold text-white text-base truncate">{displayTitle}</h3>
+        <h3 className="font-semibold min-w-0 break-words text-white text-base">{displayTitle}</h3>
         <span className={`text-xs px-2 py-0.5 rounded border shrink-0 ${getStageColor(stage)}`}>
           {getStageLabel(stage)}
         </span>
@@ -794,12 +783,12 @@ function SeedlingCard({
       {/* One sentence saying what matters now, in words (Point 3): no raw
           dates, no "Method: ..." prefixes. */}
       <p className="text-sm text-slate-300 mb-1">{statusSentence(start)}</p>
-      <p className="text-sm text-slate-400 mb-3 truncate">
+      <p className="text-sm text-slate-400 mb-3 break-words">
         {locationName} | {start.seeds_sown} seed{start.seeds_sown === 1 ? '' : 's'} sown
       </p>
 
       {canEdit && (
-        <div className="flex items-center gap-2 pt-3 border-t border-white/5">
+        <div className="mt-auto flex items-center gap-2 pt-3 border-t border-white/5">
           {pickingSprouted ? (
             <div role="group" aria-label="How many sprouted" className="flex flex-wrap items-center gap-2 w-full">
               <button
@@ -1003,7 +992,7 @@ function AddSeedStartModal({
             <label htmlFor="seed-start-packet" className="block text-xs text-slate-400 mb-1">Seed Packet (optional)</label>
             <select id="seed-start-packet" value={selectedPacket || ''} onChange={(e) => setSelectedPacket(e.target.value || null)}
               className="w-full px-3 py-2 min-h-11 bg-white/5 border border-white/10 rounded-lg text-white">
-              <option value="">Home-saved / Manual entry</option>
+              <option value="">My own seeds</option>
               {packets.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.cultivar_name} ({p.seeds_remaining} seeds left)
@@ -1021,7 +1010,7 @@ function AddSeedStartModal({
               ))}
             </select>
           </div>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))] gap-3">
             <div>
               <label htmlFor="seed-start-sowed" className="block text-xs text-slate-400 mb-1">Sowed Date</label>
               <input id="seed-start-sowed" type="date" value={sowedDate} onChange={(e) => setSowedDate(e.target.value)}
@@ -1164,7 +1153,7 @@ function EditSeedStartModal({
               ))}
             </select>
           </div>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))] gap-3">
             <div>
               <label htmlFor="seed-edit-sowed" className="block text-xs text-slate-400 mb-1">Sowed Date</label>
               <input id="seed-edit-sowed" type="date" value={sowedDate} onChange={(e) => setSowedDate(e.target.value)}
@@ -1207,7 +1196,7 @@ function EditSeedStartModal({
               Humidity Dome
             </label>
           </div>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))] gap-3">
             <div>
               <label htmlFor="seed-edit-exp-start" className="block text-xs text-slate-400 mb-1">Expected Germ Start</label>
               <input id="seed-edit-exp-start" type="date" value={expectedGermStart} onChange={(e) => setExpectedGermStart(e.target.value)}
@@ -1331,15 +1320,15 @@ function PromoteModal({
                   <button
                     type="button"
                     onClick={() => setSelectedSpecies(species)}
-                    className={`w-full text-left px-3 py-2 text-sm flex items-center justify-between gap-2 ${
+                    className={`w-full text-left px-3 py-2 text-sm flex items-start justify-between gap-2 ${
                       selectedSpecies?.key === species.key
                         ? 'bg-purple-500/20 text-white'
                         : 'text-slate-300 hover:bg-white/5'
                     }`}
                   >
-                    <span className="truncate">
+                    <span className="min-w-0 break-words">
                       {species.common_name || species.scientific_name || species.key}
-                      {species.category && <span className="ml-2 text-[10px] px-1.5 py-0.5 rounded bg-white/10 text-slate-400">{species.category}</span>}
+                      {species.category && <span className="ml-2 text-xs px-1.5 py-0.5 rounded bg-white/10 text-slate-400">{species.category}</span>}
                     </span>
                     {selectedSpecies?.key === species.key && <span className="text-purple-400">✓</span>}
                   </button>
