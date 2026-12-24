@@ -917,11 +917,13 @@ services:
       - HOME=/tmp
       - INTERNAL_SECRET=${INTERNAL_SECRET}
       - NETWORK_MODE=bridge
+      # Asked only for MX and SRV records (automatic mail setup), which the house name service does not answer.
+      - MAIL_RECORD_NAME_SERVERS=${MAIL_RECORD_NAME_SERVERS:-1.1.1.1,8.8.8.8}
       - IDENTITY_SVC_URL=${BRIDGE_IDENTITY_SVC_URL}
       - TZ=${TZ:?TZ must name the household time zone in .env, e.g. America/Denver}
+    # Only the house name service: a household's own mail server has its home address there. A public
+    # name service gives the internet address, where the router usually lets through SMTP but not IMAP.
     dns:
-      - 1.1.1.1
-      - 8.8.8.8
       - 172.27.0.254
     networks:
       - sharedllm

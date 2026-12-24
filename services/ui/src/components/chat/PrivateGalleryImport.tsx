@@ -126,7 +126,7 @@ export default function PrivateGalleryImport({
     <div className="fixed inset-0 z-[95] flex items-end justify-center bg-black/70 sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-label="Add pictures" data-testid="private-gallery-import">
       <div className="flex max-h-[92dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl border border-white/10 bg-slate-900 sm:rounded-3xl">
         <div className="flex shrink-0 items-center gap-2 border-b border-white/5 px-3 py-2">
-          <h2 className="min-w-0 flex-1 truncate pl-1 text-base font-bold text-white">Add pictures</h2>
+          <h2 className="min-w-0 flex-1 pl-1 text-base font-bold text-white">Add pictures</h2>
           <button
             type="button"
             onClick={onClose}
@@ -195,7 +195,7 @@ export default function PrivateGalleryImport({
                 >
                   <FolderArchive size={16} aria-hidden /> Choose Between pictures or zip
                 </button>
-                <p className="mt-2 text-[11px] leading-relaxed text-slate-400">
+                <p className="mt-2 text-xs leading-relaxed text-slate-400">
                   Photos only: videos are left out, since the private chat does not play them. Running it again skips anything already here.
                 </p>
               </section>

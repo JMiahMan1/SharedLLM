@@ -111,3 +111,191 @@ export interface CuratorJobDetail {
   job: Record<string, unknown>;
   recent_events: Array<{ sequence?: number; type?: string; summary?: string; [key: string]: unknown }>;
 }
+
+/** Curator code review types (new API contract) */
+
+export type CuratorVerdict = 'approve' | 'send_back' | 'disapprove' | 'comment';
+
+export interface CuratorReview {
+  job_id: string;
+  title: string;
+  state: string;
+  kind: string;
+  branch: string;
+  repo: string;
+  why: string;
+  question: string;
+  files_changed: number;
+  additions: number;
+  deletions: number;
+  head_sha: string;
+  updated_at: string;
+  rounds: number;
+  ai_verdict?: string;
+  [key: string]: unknown;
+}
+
+export interface CuratorReviewsResponse {
+  reviews: CuratorReview[];
+  total: number;
+}
+
+export interface CuratorDiffFile {
+  path: string;
+  old_path?: string;
+  status: 'added' | 'modified' | 'deleted' | 'renamed' | 'binary';
+  additions: number;
+  deletions: number;
+  generated?: boolean;
+  too_large?: boolean;
+}
+
+export interface CuratorDiffHunkLine {
+  type: 'context' | 'add' | 'del';
+  old: number | null;
+  new: number | null;
+  text: string;
+}
+
+export interface CuratorDiffHunk {
+  header: string;
+  old_start: number;
+  old_lines: number;
+  new_start: number;
+  new_lines: number;
+  lines: CuratorDiffHunkLine[];
+}
+
+export interface CuratorDiffResponse {
+  job_id: string;
+  title: string;
+  brief: string;
+  base_sha: string;
+  head_sha: string;
+  commits: Array<{ sha: string; subject: string; author: string; at: string }>;
+  files: CuratorDiffFile[];
+  totals: { files: number; additions: number; deletions: number };
+  uncommitted: boolean;
+}
+
+export interface CuratorFileDiffResponse {
+  path: string;
+  old_path?: string;
+  status: string;
+  hunks: CuratorDiffHunk[];
+  too_large: boolean;
+  binary: boolean;
+  next_hunk?: number;
+}
+
+export interface CuratorLinesResponse {
+  lines: Array<{ n: number; text: string }>;
+}
+
+export interface CuratorComment {
+  id: string;
+  path: string;
+  side: 'old' | 'new';
+  line: number | null;
+  start_line: number | null;
+  body: string;
+  author: string;
+  author_kind: 'person' | 'ai';
+  severity: 'high' | 'medium' | 'low' | null;
+  head_sha: string;
+  outdated: boolean;
+  resolved: boolean;
+  created_at: string;
+  draft?: boolean;
+  suggestion?: string;
+  [key: string]: unknown;
+}
+
+export interface CuratorCommentsResponse {
+  comments: CuratorComment[];
+}
+
+export interface CuratorPostCommentRequest {
+  path: string;
+  side?: 'old' | 'new';
+  line?: number | null;
+  start_line?: number | null;
+  body: string;
+  head_sha: string;
+  author?: string;
+  suggestion?: string;
+}
+
+export interface CuratorPostCommentResponse {
+  id: string;
+  path: string;
+  side: 'old' | 'new';
+  line: number | null;
+  start_line: number | null;
+  body: string;
+  author: string;
+  author_kind: 'person' | 'ai';
+  head_sha: string;
+  draft: boolean;
+  created_at: string;
+}
+
+export interface CuratorPatchCommentRequest {
+  body?: string;
+  resolved?: boolean;
+}
+
+export interface CuratorFileContentResponse {
+  path: string;
+  content: string;
+  blob_sha: string;
+  head_sha: string;
+  eol: string;
+  final_newline: boolean;
+  size: number;
+}
+
+export interface CuratorEditFile {
+  path: string;
+  content: string | null;
+  blob_sha: string;
+  new_path?: string;
+}
+
+export interface CuratorPostEditsRequest {
+  files: CuratorEditFile[];
+  message: string;
+  head_sha: string;
+  author?: string;
+  idempotency_key: string;
+}
+
+export interface CuratorPostEditsResponse {
+  head_sha: string;
+  commit: string;
+  files_changed: number;
+  warnings?: Array<{ path: string; line: number; text: string }>;
+}
+
+export interface CuratorPostVerdictRequest {
+  verdict: CuratorVerdict;
+  body: string;
+  head_sha: string;
+  author?: string;
+  idempotency_key: string;
+  comments?: CuratorPostCommentRequest[];
+}
+
+export interface CuratorPostVerdictResponse {
+  decision: string;
+  job_id: string;
+  head_sha: string;
+  [key: string]: unknown;
+}
+
+// Type aliases for convenience in components
+export type CuratorDiff = CuratorDiffResponse;
+export type CuratorFileDiff = CuratorFileDiffResponse;
+export type CuratorVerdictRequest = CuratorPostVerdictRequest;
+export type CuratorFileContent = CuratorFileContentResponse;
+export type CuratorEditsRequest = CuratorPostEditsRequest;

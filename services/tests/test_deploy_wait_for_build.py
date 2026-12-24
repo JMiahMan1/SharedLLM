@@ -160,6 +160,8 @@ def test_the_expected_commit_is_resolved_before_the_gate_runs():
 
 def test_the_branch_is_resolved_before_the_gate_runs():
     text = SCRIPT.read_text()
-    branch_at = text.index('BRANCH="${DEPLOY_BRANCH:-microservices}"')
     call_at = text.index('wait_for_build "$BRANCH" "$EXPECT_SHA"')
-    assert branch_at < call_at, "the gate runs before the branch is known"
+    # Every place that decides the branch, however it is written.
+    decided = [m.start() for m in re.finditer(r"^\s*BRANCH=", text, re.M)]
+    assert decided, "nothing decides which branch to wait for"
+    assert max(decided) < call_at, "the gate runs before the branch is known"

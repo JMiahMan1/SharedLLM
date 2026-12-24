@@ -795,7 +795,7 @@ function SeedlingCard({
           dates, no "Method: ..." prefixes. */}
       <p className="text-sm text-slate-300 mb-1">{statusSentence(start)}</p>
       <p className="text-sm text-slate-400 mb-3 truncate">
-        {locationName} · {start.seeds_sown} seed{start.seeds_sown === 1 ? '' : 's'} sown
+        {locationName} | {start.seeds_sown} seed{start.seeds_sown === 1 ? '' : 's'} sown
       </p>
 
       {canEdit && (

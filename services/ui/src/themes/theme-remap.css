@@ -32,6 +32,7 @@
 [data-site-theme-active] .bg-emerald-400\/10 { background-color: color-mix(in srgb, var(--site-accent) 10%, transparent) !important; }
 [data-site-theme-active] .bg-emerald-400\/15 { background-color: color-mix(in srgb, var(--site-accent) 15%, transparent) !important; }
 [data-site-theme-active] .bg-emerald-400\/20 { background-color: color-mix(in srgb, var(--site-accent) 20%, transparent) !important; }
+[data-site-theme-active] .bg-emerald-400\/40 { background-color: color-mix(in srgb, var(--site-accent) 40%, transparent) !important; }
 [data-site-theme-active] .bg-emerald-400\/5 { background-color: color-mix(in srgb, var(--site-accent) 5%, transparent) !important; }
 [data-site-theme-active] .bg-emerald-400\/70 { background-color: color-mix(in srgb, var(--site-accent) 70%, transparent) !important; }
 [data-site-theme-active] .bg-emerald-400\/80 { background-color: color-mix(in srgb, var(--site-accent) 80%, transparent) !important; }
@@ -51,7 +52,9 @@
 [data-site-theme-active] .bg-emerald-600\/30 { background-color: color-mix(in srgb, var(--site-accent) 30%, transparent) !important; }
 [data-site-theme-active] .bg-emerald-600\/80 { background-color: color-mix(in srgb, var(--site-accent) 80%, transparent) !important; }
 [data-site-theme-active] .bg-emerald-900\/35 { background-color: color-mix(in srgb, var(--site-accent) 20%, transparent) !important; }
+[data-site-theme-active] .bg-emerald-950\/20 { background-color: color-mix(in srgb, var(--site-accent) 20%, transparent) !important; }
 [data-site-theme-active] .bg-emerald-950\/30 { background-color: color-mix(in srgb, var(--site-accent) 20%, transparent) !important; }
+[data-site-theme-active] .bg-emerald-950\/40 { background-color: color-mix(in srgb, var(--site-accent) 20%, transparent) !important; }
 [data-site-theme-active] .bg-fuchsia-300 { background-color: var(--site-accent) !important; }
 [data-site-theme-active] .bg-fuchsia-400 { background-color: var(--site-accent) !important; }
 [data-site-theme-active] .bg-fuchsia-400\/20 { background-color: color-mix(in srgb, var(--site-accent) 20%, transparent) !important; }
@@ -79,6 +82,7 @@
 [data-site-theme-active] .bg-indigo-600\/10 { background-color: color-mix(in srgb, var(--site-accent) 10%, transparent) !important; }
 [data-site-theme-active] .bg-indigo-600\/15 { background-color: color-mix(in srgb, var(--site-accent) 15%, transparent) !important; }
 [data-site-theme-active] .bg-indigo-600\/20 { background-color: color-mix(in srgb, var(--site-accent) 20%, transparent) !important; }
+[data-site-theme-active] .bg-indigo-600\/25 { background-color: color-mix(in srgb, var(--site-accent) 25%, transparent) !important; }
 [data-site-theme-active] .bg-indigo-600\/30 { background-color: color-mix(in srgb, var(--site-accent) 30%, transparent) !important; }
 [data-site-theme-active] .bg-indigo-600\/40 { background-color: color-mix(in srgb, var(--site-accent) 40%, transparent) !important; }
 [data-site-theme-active] .bg-indigo-600\/80 { background-color: color-mix(in srgb, var(--site-accent) 80%, transparent) !important; }
@@ -117,6 +121,7 @@
 [data-site-theme-active] .bg-rose-400\/\[0\.06\] { background-color: color-mix(in srgb, var(--site-accent) 6%, transparent) !important; }
 [data-site-theme-active] .bg-rose-400\/10 { background-color: color-mix(in srgb, var(--site-accent) 10%, transparent) !important; }
 [data-site-theme-active] .bg-rose-400\/15 { background-color: color-mix(in srgb, var(--site-accent) 15%, transparent) !important; }
+[data-site-theme-active] .bg-rose-400\/40 { background-color: color-mix(in srgb, var(--site-accent) 40%, transparent) !important; }
 [data-site-theme-active] .bg-rose-400\/5 { background-color: color-mix(in srgb, var(--site-accent) 5%, transparent) !important; }
 [data-site-theme-active] .bg-rose-500 { background-color: var(--site-accent) !important; }
 [data-site-theme-active] .bg-rose-500\/\[0\.06\] { background-color: color-mix(in srgb, var(--site-accent) 6%, transparent) !important; }
@@ -134,6 +139,7 @@
 [data-site-theme-active] .bg-rose-600\/80 { background-color: color-mix(in srgb, var(--site-accent) 80%, transparent) !important; }
 [data-site-theme-active] .bg-rose-600\/90 { background-color: color-mix(in srgb, var(--site-accent) 90%, transparent) !important; }
 [data-site-theme-active] .bg-rose-900\/90 { background-color: color-mix(in srgb, var(--site-accent) 20%, transparent) !important; }
+[data-site-theme-active] .bg-rose-950\/40 { background-color: color-mix(in srgb, var(--site-accent) 20%, transparent) !important; }
 [data-site-theme-active] .bg-sky-200\/70 { background-color: color-mix(in srgb, var(--site-accent) 70%, transparent) !important; }
 [data-site-theme-active] .bg-sky-300 { background-color: var(--site-accent) !important; }
 [data-site-theme-active] .bg-sky-300\/10 { background-color: color-mix(in srgb, var(--site-accent) 10%, transparent) !important; }
@@ -159,10 +165,13 @@
 [data-site-theme-active] .bg-sky-500\/90 { background-color: color-mix(in srgb, var(--site-accent) 90%, transparent) !important; }
 [data-site-theme-active] .bg-sky-600 { background-color: var(--site-accent) !important; }
 [data-site-theme-active] .bg-sky-600\/10 { background-color: color-mix(in srgb, var(--site-accent) 10%, transparent) !important; }
+[data-site-theme-active] .bg-sky-600\/15 { background-color: color-mix(in srgb, var(--site-accent) 15%, transparent) !important; }
 [data-site-theme-active] .bg-sky-600\/20 { background-color: color-mix(in srgb, var(--site-accent) 20%, transparent) !important; }
+[data-site-theme-active] .bg-sky-600\/25 { background-color: color-mix(in srgb, var(--site-accent) 25%, transparent) !important; }
 [data-site-theme-active] .bg-sky-600\/30 { background-color: color-mix(in srgb, var(--site-accent) 30%, transparent) !important; }
 [data-site-theme-active] .bg-sky-700 { background-color: var(--site-accent) !important; }
 [data-site-theme-active] .bg-sky-900\/60 { background-color: color-mix(in srgb, var(--site-accent) 20%, transparent) !important; }
+[data-site-theme-active] .bg-sky-950\/40 { background-color: color-mix(in srgb, var(--site-accent) 20%, transparent) !important; }
 [data-site-theme-active] .bg-sky-950\/70 { background-color: color-mix(in srgb, var(--site-accent) 20%, transparent) !important; }
 [data-site-theme-active] .bg-teal-500\/10 { background-color: color-mix(in srgb, var(--site-accent) 10%, transparent) !important; }
 [data-site-theme-active] .bg-teal-500\/15 { background-color: color-mix(in srgb, var(--site-accent) 15%, transparent) !important; }
@@ -346,7 +355,6 @@
 [data-site-theme-active] .from-purple-500\/70 { --tw-gradient-from: color-mix(in srgb, var(--site-accent) 70%, transparent); }
 [data-site-theme-active] .from-purple-600 { --tw-gradient-from: var(--site-accent); }
 [data-site-theme-active] .from-purple-950\/20 { --tw-gradient-from: color-mix(in srgb, var(--site-accent) 20%, transparent); }
-[data-site-theme-active] .from-rose-500 { --tw-gradient-from: var(--site-accent); }
 [data-site-theme-active] .from-rose-500\/10 { --tw-gradient-from: color-mix(in srgb, var(--site-accent) 10%, transparent); }
 [data-site-theme-active] .from-rose-500\/40 { --tw-gradient-from: color-mix(in srgb, var(--site-accent) 40%, transparent); }
 [data-site-theme-active] .from-rose-600 { --tw-gradient-from: var(--site-accent); }
@@ -392,6 +400,7 @@
 [data-site-theme-active] .hover\:bg-indigo-500\/50:hover { background-color: color-mix(in srgb, var(--site-accent) 50%, transparent) !important; }
 [data-site-theme-active] .hover\:bg-indigo-600:hover { background-color: var(--site-accent) !important; }
 [data-site-theme-active] .hover\:bg-indigo-600\/30:hover { background-color: color-mix(in srgb, var(--site-accent) 30%, transparent) !important; }
+[data-site-theme-active] .hover\:bg-indigo-600\/40:hover { background-color: color-mix(in srgb, var(--site-accent) 40%, transparent) !important; }
 [data-site-theme-active] .hover\:bg-indigo-600\/50:hover { background-color: color-mix(in srgb, var(--site-accent) 50%, transparent) !important; }
 [data-site-theme-active] .hover\:bg-indigo-900\/60:hover { background-color: color-mix(in srgb, var(--site-accent) 20%, transparent) !important; }
 [data-site-theme-active] .hover\:bg-purple-500:hover { background-color: var(--site-accent) !important; }
@@ -411,6 +420,7 @@
 [data-site-theme-active] .hover\:bg-rose-500\/25:hover { background-color: color-mix(in srgb, var(--site-accent) 25%, transparent) !important; }
 [data-site-theme-active] .hover\:bg-rose-500\/30:hover { background-color: color-mix(in srgb, var(--site-accent) 30%, transparent) !important; }
 [data-site-theme-active] .hover\:bg-rose-500\/35:hover { background-color: color-mix(in srgb, var(--site-accent) 35%, transparent) !important; }
+[data-site-theme-active] .hover\:bg-rose-600\/40:hover { background-color: color-mix(in srgb, var(--site-accent) 40%, transparent) !important; }
 [data-site-theme-active] .hover\:bg-sky-300:hover { background-color: var(--site-accent) !important; }
 [data-site-theme-active] .hover\:bg-sky-400:hover { background-color: var(--site-accent) !important; }
 [data-site-theme-active] .hover\:bg-sky-400\/10:hover { background-color: color-mix(in srgb, var(--site-accent) 10%, transparent) !important; }
@@ -422,6 +432,8 @@
 [data-site-theme-active] .hover\:bg-sky-500\/25:hover { background-color: color-mix(in srgb, var(--site-accent) 25%, transparent) !important; }
 [data-site-theme-active] .hover\:bg-sky-500\/30:hover { background-color: color-mix(in srgb, var(--site-accent) 30%, transparent) !important; }
 [data-site-theme-active] .hover\:bg-sky-600\/20:hover { background-color: color-mix(in srgb, var(--site-accent) 20%, transparent) !important; }
+[data-site-theme-active] .hover\:bg-sky-600\/25:hover { background-color: color-mix(in srgb, var(--site-accent) 25%, transparent) !important; }
+[data-site-theme-active] .hover\:bg-sky-600\/35:hover { background-color: color-mix(in srgb, var(--site-accent) 35%, transparent) !important; }
 [data-site-theme-active] .hover\:bg-teal-500\/15:hover { background-color: color-mix(in srgb, var(--site-accent) 15%, transparent) !important; }
 [data-site-theme-active] .hover\:bg-violet-400\/10:hover { background-color: color-mix(in srgb, var(--site-accent) 10%, transparent) !important; }
 [data-site-theme-active] .hover\:border-cyan-500\/30:hover { border-color: color-mix(in srgb, var(--site-accent) 30%, transparent) !important; }
@@ -432,6 +444,7 @@
 [data-site-theme-active] .hover\:border-indigo-400\/70:hover { border-color: color-mix(in srgb, var(--site-accent) 70%, transparent) !important; }
 [data-site-theme-active] .hover\:border-indigo-500\/30:hover { border-color: color-mix(in srgb, var(--site-accent) 30%, transparent) !important; }
 [data-site-theme-active] .hover\:border-indigo-500\/50:hover { border-color: color-mix(in srgb, var(--site-accent) 50%, transparent) !important; }
+[data-site-theme-active] .hover\:border-purple-400:hover { border-color: var(--site-accent) !important; }
 [data-site-theme-active] .hover\:border-purple-400\/30:hover { border-color: color-mix(in srgb, var(--site-accent) 30%, transparent) !important; }
 [data-site-theme-active] .hover\:border-purple-400\/40:hover { border-color: color-mix(in srgb, var(--site-accent) 40%, transparent) !important; }
 [data-site-theme-active] .hover\:border-purple-400\/50:hover { border-color: color-mix(in srgb, var(--site-accent) 50%, transparent) !important; }
@@ -527,7 +540,6 @@
 [data-site-theme-active] .text-rose-100\/80 { color: color-mix(in srgb, var(--site-accent-text) 80%, transparent) !important; }
 [data-site-theme-active] .text-rose-100\/90 { color: color-mix(in srgb, var(--site-accent-text) 90%, transparent) !important; }
 [data-site-theme-active] .text-rose-200 { color: var(--site-accent-text) !important; }
-[data-site-theme-active] .text-rose-200\/70 { color: color-mix(in srgb, var(--site-accent-text) 70%, transparent) !important; }
 [data-site-theme-active] .text-rose-200\/80 { color: color-mix(in srgb, var(--site-accent-text) 80%, transparent) !important; }
 [data-site-theme-active] .text-rose-200\/90 { color: color-mix(in srgb, var(--site-accent-text) 90%, transparent) !important; }
 [data-site-theme-active] .text-rose-300 { color: var(--site-accent-text) !important; }
@@ -538,7 +550,6 @@
 [data-site-theme-active] .text-rose-300\/90 { color: color-mix(in srgb, var(--site-accent-text) 90%, transparent) !important; }
 [data-site-theme-active] .text-rose-400 { color: var(--site-accent-text) !important; }
 [data-site-theme-active] .text-rose-50 { color: var(--site-accent-text) !important; }
-[data-site-theme-active] .text-rose-50\/90 { color: color-mix(in srgb, var(--site-accent-text) 90%, transparent) !important; }
 [data-site-theme-active] .text-rose-500 { color: var(--site-accent) !important; }
 [data-site-theme-active] .text-rose-700 { color: var(--site-accent) !important; }
 [data-site-theme-active] .text-sky-100 { color: var(--site-accent-text) !important; }
@@ -606,9 +617,9 @@
 [data-site-theme-active] .via-violet-500\/20 { --tw-gradient-via: color-mix(in srgb, var(--site-accent) 20%, transparent); }
 [data-site-theme-active] .via-violet-950\/40 { --tw-gradient-via: color-mix(in srgb, var(--site-accent) 20%, transparent); }
 [data-site-theme-active] .via-violet-950\/70 { --tw-gradient-via: color-mix(in srgb, var(--site-accent) 20%, transparent); }
-[data-site-theme-active] :is(.bg-blue-600, .bg-cyan-500, .bg-cyan-600, .bg-emerald-500, .bg-emerald-500\/90, .bg-emerald-600, .bg-emerald-600\/80, .bg-fuchsia-500, .bg-green-500, .bg-indigo-500, .bg-indigo-500\/80, .bg-indigo-600, .bg-indigo-600\/80, .bg-indigo-600\/90, .bg-purple-500, .bg-purple-600, .bg-purple-600\/80, .bg-rose-500, .bg-rose-500\/80, .bg-rose-600, .bg-rose-600\/80, .bg-rose-600\/90, .bg-sky-500, .bg-sky-500\/90, .bg-sky-600, .bg-sky-700, .bg-violet-500, .from-emerald-600, .from-fuchsia-500, .from-purple-500, .from-purple-600, .from-rose-500, .from-rose-600, .from-sky-500) { color: var(--site-on-accent) !important; }
-[data-site-theme-active] :is(.bg-blue-600, .bg-cyan-500, .bg-cyan-600, .bg-emerald-500, .bg-emerald-500\/90, .bg-emerald-600, .bg-emerald-600\/80, .bg-fuchsia-500, .bg-green-500, .bg-indigo-500, .bg-indigo-500\/80, .bg-indigo-600, .bg-indigo-600\/80, .bg-indigo-600\/90, .bg-purple-500, .bg-purple-600, .bg-purple-600\/80, .bg-rose-500, .bg-rose-500\/80, .bg-rose-600, .bg-rose-600\/80, .bg-rose-600\/90, .bg-sky-500, .bg-sky-500\/90, .bg-sky-600, .bg-sky-700, .bg-violet-500, .from-emerald-600, .from-fuchsia-500, .from-purple-500, .from-purple-600, .from-rose-500, .from-rose-600, .from-sky-500):is(.text-white, .text-slate-50, .text-slate-100, .text-slate-200),
-[data-site-theme-active] :is(.bg-blue-600, .bg-cyan-500, .bg-cyan-600, .bg-emerald-500, .bg-emerald-500\/90, .bg-emerald-600, .bg-emerald-600\/80, .bg-fuchsia-500, .bg-green-500, .bg-indigo-500, .bg-indigo-500\/80, .bg-indigo-600, .bg-indigo-600\/80, .bg-indigo-600\/90, .bg-purple-500, .bg-purple-600, .bg-purple-600\/80, .bg-rose-500, .bg-rose-500\/80, .bg-rose-600, .bg-rose-600\/80, .bg-rose-600\/90, .bg-sky-500, .bg-sky-500\/90, .bg-sky-600, .bg-sky-700, .bg-violet-500, .from-emerald-600, .from-fuchsia-500, .from-purple-500, .from-purple-600, .from-rose-500, .from-rose-600, .from-sky-500) :is(.text-white, .text-slate-50, .text-slate-100, .text-slate-200) { color: var(--site-on-accent) !important; }
+[data-site-theme-active] :is(.bg-blue-600, .bg-cyan-500, .bg-cyan-600, .bg-emerald-500, .bg-emerald-500\/90, .bg-emerald-600, .bg-emerald-600\/80, .bg-fuchsia-500, .bg-green-500, .bg-indigo-500, .bg-indigo-500\/80, .bg-indigo-600, .bg-indigo-600\/80, .bg-indigo-600\/90, .bg-purple-500, .bg-purple-600, .bg-purple-600\/80, .bg-rose-500, .bg-rose-500\/80, .bg-rose-600, .bg-rose-600\/80, .bg-rose-600\/90, .bg-sky-500, .bg-sky-500\/90, .bg-sky-600, .bg-sky-700, .bg-violet-500, .from-emerald-600, .from-fuchsia-500, .from-purple-500, .from-purple-600, .from-rose-600, .from-sky-500) { color: var(--site-on-accent) !important; }
+[data-site-theme-active] :is(.bg-blue-600, .bg-cyan-500, .bg-cyan-600, .bg-emerald-500, .bg-emerald-500\/90, .bg-emerald-600, .bg-emerald-600\/80, .bg-fuchsia-500, .bg-green-500, .bg-indigo-500, .bg-indigo-500\/80, .bg-indigo-600, .bg-indigo-600\/80, .bg-indigo-600\/90, .bg-purple-500, .bg-purple-600, .bg-purple-600\/80, .bg-rose-500, .bg-rose-500\/80, .bg-rose-600, .bg-rose-600\/80, .bg-rose-600\/90, .bg-sky-500, .bg-sky-500\/90, .bg-sky-600, .bg-sky-700, .bg-violet-500, .from-emerald-600, .from-fuchsia-500, .from-purple-500, .from-purple-600, .from-rose-600, .from-sky-500):is(.text-white, .text-slate-50, .text-slate-100, .text-slate-200),
+[data-site-theme-active] :is(.bg-blue-600, .bg-cyan-500, .bg-cyan-600, .bg-emerald-500, .bg-emerald-500\/90, .bg-emerald-600, .bg-emerald-600\/80, .bg-fuchsia-500, .bg-green-500, .bg-indigo-500, .bg-indigo-500\/80, .bg-indigo-600, .bg-indigo-600\/80, .bg-indigo-600\/90, .bg-purple-500, .bg-purple-600, .bg-purple-600\/80, .bg-rose-500, .bg-rose-500\/80, .bg-rose-600, .bg-rose-600\/80, .bg-rose-600\/90, .bg-sky-500, .bg-sky-500\/90, .bg-sky-600, .bg-sky-700, .bg-violet-500, .from-emerald-600, .from-fuchsia-500, .from-purple-500, .from-purple-600, .from-rose-600, .from-sky-500) :is(.text-white, .text-slate-50, .text-slate-100, .text-slate-200) { color: var(--site-on-accent) !important; }
 
 /* Dark themes: neutral surfaces follow the theme, dim text is raised. */
 [data-theme-scheme="dark"] .bg-\[\#0a0e1a\] { background-color: var(--ht-surface) !important; }
@@ -620,8 +631,6 @@
 [data-theme-scheme="dark"] .bg-\[\#182044\] { background-color: var(--ht-surface) !important; }
 [data-theme-scheme="dark"] .bg-\[\#1a1f2e\] { background-color: var(--ht-surface) !important; }
 [data-theme-scheme="dark"] .bg-\[\#1e293b\] { background-color: var(--ht-surface) !important; }
-[data-theme-scheme="dark"] .bg-\[\#2c1c24\] { background-color: var(--ht-surface) !important; }
-[data-theme-scheme="dark"] .bg-\[\#3a2029\] { background-color: var(--ht-surface) !important; }
 [data-theme-scheme="dark"] .bg-black\/10 { background-color: var(--site-card-bg) !important; }
 [data-theme-scheme="dark"] .bg-black\/15 { background-color: var(--site-card-bg) !important; }
 [data-theme-scheme="dark"] .bg-black\/20 { background-color: var(--site-card-bg) !important; }
@@ -699,6 +708,7 @@
 [data-theme-scheme="dark"] .from-black\/30 { --tw-gradient-from: color-mix(in srgb, var(--ht-surface) 60%, transparent); }
 [data-theme-scheme="dark"] .from-black\/40 { --tw-gradient-from: color-mix(in srgb, var(--ht-surface) 60%, transparent); }
 [data-theme-scheme="dark"] .from-black\/50 { --tw-gradient-from: color-mix(in srgb, var(--ht-surface) 60%, transparent); }
+[data-theme-scheme="dark"] .from-black\/60 { --tw-gradient-from: color-mix(in srgb, var(--ht-surface) 60%, transparent); }
 [data-theme-scheme="dark"] .from-black\/70 { --tw-gradient-from: color-mix(in srgb, var(--ht-surface) 70%, transparent); }
 [data-theme-scheme="dark"] .from-black\/75 { --tw-gradient-from: color-mix(in srgb, var(--ht-surface) 75%, transparent); }
 [data-theme-scheme="dark"] .from-black\/80 { --tw-gradient-from: color-mix(in srgb, var(--ht-surface) 80%, transparent); }
@@ -782,8 +792,6 @@
 [data-theme-scheme="light"] .bg-\[\#182044\] { background-color: var(--ht-surface) !important; }
 [data-theme-scheme="light"] .bg-\[\#1a1f2e\] { background-color: var(--ht-surface) !important; }
 [data-theme-scheme="light"] .bg-\[\#1e293b\] { background-color: var(--ht-surface) !important; }
-[data-theme-scheme="light"] .bg-\[\#2c1c24\] { background-color: var(--ht-surface) !important; }
-[data-theme-scheme="light"] .bg-\[\#3a2029\] { background-color: var(--ht-surface) !important; }
 [data-theme-scheme="light"] .bg-amber-900\/10 { background-color: color-mix(in srgb, oklch(96.2% 0.059 95.617) 60%, transparent) !important; }
 [data-theme-scheme="light"] .bg-amber-950\/10 { background-color: color-mix(in srgb, oklch(96.2% 0.059 95.617) 60%, transparent) !important; }
 [data-theme-scheme="light"] .bg-amber-950\/40 { background-color: color-mix(in srgb, oklch(96.2% 0.059 95.617) 60%, transparent) !important; }
@@ -905,6 +913,7 @@
 [data-theme-scheme="light"] .from-black\/30 { --tw-gradient-from: color-mix(in srgb, var(--ht-surface) 60%, transparent); }
 [data-theme-scheme="light"] .from-black\/40 { --tw-gradient-from: color-mix(in srgb, var(--ht-surface) 60%, transparent); }
 [data-theme-scheme="light"] .from-black\/50 { --tw-gradient-from: color-mix(in srgb, var(--ht-surface) 60%, transparent); }
+[data-theme-scheme="light"] .from-black\/60 { --tw-gradient-from: color-mix(in srgb, var(--ht-surface) 60%, transparent); }
 [data-theme-scheme="light"] .from-black\/70 { --tw-gradient-from: color-mix(in srgb, var(--ht-surface) 70%, transparent); }
 [data-theme-scheme="light"] .from-black\/75 { --tw-gradient-from: color-mix(in srgb, var(--ht-surface) 75%, transparent); }
 [data-theme-scheme="light"] .from-black\/80 { --tw-gradient-from: color-mix(in srgb, var(--ht-surface) 80%, transparent); }
@@ -962,9 +971,6 @@
 [data-theme-scheme="light"] .hover\:border-white\/20:hover { border-color: var(--color-border-soft) !important; }
 [data-theme-scheme="light"] .hover\:border-white\/30:hover { border-color: var(--color-border-soft) !important; }
 [data-theme-scheme="light"] .hover\:border-white\/5:hover { border-color: var(--color-border-soft) !important; }
-[data-theme-scheme="light"] .hover\:text-\[\#ead9ca\]:hover { color: var(--site-text) !important; }
-[data-theme-scheme="light"] .hover\:text-\[\#f2e7db\]:hover { color: var(--site-text) !important; }
-[data-theme-scheme="light"] .hover\:text-amber-100:hover { color: oklch(55.5% 0.163 48.998) !important; }
 [data-theme-scheme="light"] .hover\:text-amber-200:hover { color: oklch(55.5% 0.163 48.998) !important; }
 [data-theme-scheme="light"] .hover\:text-amber-300:hover { color: oklch(55.5% 0.163 48.998) !important; }
 [data-theme-scheme="light"] .hover\:text-amber-400:hover { color: oklch(55.5% 0.163 48.998) !important; }
@@ -975,15 +981,7 @@
 [data-theme-scheme="light"] .hover\:text-slate-200:hover { color: var(--site-text) !important; }
 [data-theme-scheme="light"] .hover\:text-slate-300:hover { color: var(--site-text) !important; }
 [data-theme-scheme="light"] .hover\:text-white:hover { color: var(--site-text) !important; }
-[data-theme-scheme="light"] .text-\[\#e6c99a\] { color: var(--site-text) !important; }
-[data-theme-scheme="light"] .text-\[\#ead9ca\] { color: var(--site-text) !important; }
 [data-theme-scheme="light"] .text-\[\#ecfdf5\] { color: var(--site-text) !important; }
-[data-theme-scheme="light"] .text-\[\#f2d7c9\] { color: var(--site-text) !important; }
-[data-theme-scheme="light"] .text-\[\#f2e7db\] { color: var(--site-text) !important; }
-[data-theme-scheme="light"] .text-\[\#f7d9e0\] { color: var(--site-text) !important; }
-[data-theme-scheme="light"] .text-\[\#f7e3c0\] { color: var(--site-text) !important; }
-[data-theme-scheme="light"] .text-\[\#f7efe7\] { color: var(--site-text) !important; }
-[data-theme-scheme="light"] .text-\[\#fff7f2\] { color: var(--site-text) !important; }
 [data-theme-scheme="light"] .text-\[\#fffdf8\] { color: var(--site-text) !important; }
 [data-theme-scheme="light"] .text-amber-100 { color: oklch(55.5% 0.163 48.998) !important; }
 [data-theme-scheme="light"] .text-amber-100\/70 { color: color-mix(in srgb, oklch(55.5% 0.163 48.998) 70%, transparent) !important; }
@@ -1078,7 +1076,7 @@
 [data-theme-scheme="light"] .via-slate-950 { --tw-gradient-via: var(--ht-surface); }
 [data-theme-scheme="light"] .via-slate-950\/55 { --tw-gradient-via: color-mix(in srgb, var(--ht-surface) 60%, transparent); }
 [data-theme-scheme="light"] .via-slate-950\/75 { --tw-gradient-via: color-mix(in srgb, var(--ht-surface) 75%, transparent); }
-[data-theme-scheme="light"] :is(.bg-amber-500, .bg-amber-600, .bg-black, .bg-blue-600, .bg-cyan-500, .bg-cyan-600, .bg-emerald-500, .bg-emerald-500\/90, .bg-emerald-600, .bg-emerald-600\/80, .bg-fuchsia-500, .bg-green-500, .bg-indigo-500, .bg-indigo-500\/80, .bg-indigo-600, .bg-indigo-600\/80, .bg-indigo-600\/90, .bg-orange-500, .bg-purple-500, .bg-purple-600, .bg-purple-600\/80, .bg-red-500, .bg-red-600, .bg-red-600\/80, .bg-rose-500, .bg-rose-500\/80, .bg-rose-600, .bg-rose-600\/80, .bg-rose-600\/90, .bg-sky-500, .bg-sky-500\/90, .bg-sky-600, .bg-sky-700, .bg-violet-500, .bg-yellow-500, .from-amber-500, .from-emerald-600, .from-fuchsia-500, .from-purple-500, .from-purple-600, .from-rose-500, .from-rose-600, .from-sky-500):is(.text-white, .text-slate-50, .text-slate-100, .text-slate-200),
-[data-theme-scheme="light"] :is(.bg-amber-500, .bg-amber-600, .bg-black, .bg-blue-600, .bg-cyan-500, .bg-cyan-600, .bg-emerald-500, .bg-emerald-500\/90, .bg-emerald-600, .bg-emerald-600\/80, .bg-fuchsia-500, .bg-green-500, .bg-indigo-500, .bg-indigo-500\/80, .bg-indigo-600, .bg-indigo-600\/80, .bg-indigo-600\/90, .bg-orange-500, .bg-purple-500, .bg-purple-600, .bg-purple-600\/80, .bg-red-500, .bg-red-600, .bg-red-600\/80, .bg-rose-500, .bg-rose-500\/80, .bg-rose-600, .bg-rose-600\/80, .bg-rose-600\/90, .bg-sky-500, .bg-sky-500\/90, .bg-sky-600, .bg-sky-700, .bg-violet-500, .bg-yellow-500, .from-amber-500, .from-emerald-600, .from-fuchsia-500, .from-purple-500, .from-purple-600, .from-rose-500, .from-rose-600, .from-sky-500) :is(.text-white, .text-slate-50, .text-slate-100, .text-slate-200) { color: #fff !important; }
-[data-theme-scheme="light"] :is(.bg-blue-600, .bg-cyan-500, .bg-cyan-600, .bg-emerald-500, .bg-emerald-500\/90, .bg-emerald-600, .bg-emerald-600\/80, .bg-fuchsia-500, .bg-green-500, .bg-indigo-500, .bg-indigo-500\/80, .bg-indigo-600, .bg-indigo-600\/80, .bg-indigo-600\/90, .bg-purple-500, .bg-purple-600, .bg-purple-600\/80, .bg-rose-500, .bg-rose-500\/80, .bg-rose-600, .bg-rose-600\/80, .bg-rose-600\/90, .bg-sky-500, .bg-sky-500\/90, .bg-sky-600, .bg-sky-700, .bg-violet-500, .from-emerald-600, .from-fuchsia-500, .from-purple-500, .from-purple-600, .from-rose-500, .from-rose-600, .from-sky-500):is(.text-white, .text-slate-50, .text-slate-100, .text-slate-200),
-[data-theme-scheme="light"] :is(.bg-blue-600, .bg-cyan-500, .bg-cyan-600, .bg-emerald-500, .bg-emerald-500\/90, .bg-emerald-600, .bg-emerald-600\/80, .bg-fuchsia-500, .bg-green-500, .bg-indigo-500, .bg-indigo-500\/80, .bg-indigo-600, .bg-indigo-600\/80, .bg-indigo-600\/90, .bg-purple-500, .bg-purple-600, .bg-purple-600\/80, .bg-rose-500, .bg-rose-500\/80, .bg-rose-600, .bg-rose-600\/80, .bg-rose-600\/90, .bg-sky-500, .bg-sky-500\/90, .bg-sky-600, .bg-sky-700, .bg-violet-500, .from-emerald-600, .from-fuchsia-500, .from-purple-500, .from-purple-600, .from-rose-500, .from-rose-600, .from-sky-500) :is(.text-white, .text-slate-50, .text-slate-100, .text-slate-200) { color: var(--site-on-accent) !important; }
+[data-theme-scheme="light"] :is(.bg-amber-500, .bg-amber-600, .bg-black, .bg-blue-600, .bg-cyan-500, .bg-cyan-600, .bg-emerald-500, .bg-emerald-500\/90, .bg-emerald-600, .bg-emerald-600\/80, .bg-fuchsia-500, .bg-green-500, .bg-indigo-500, .bg-indigo-500\/80, .bg-indigo-600, .bg-indigo-600\/80, .bg-indigo-600\/90, .bg-orange-500, .bg-purple-500, .bg-purple-600, .bg-purple-600\/80, .bg-red-500, .bg-red-600, .bg-red-600\/80, .bg-rose-500, .bg-rose-500\/80, .bg-rose-600, .bg-rose-600\/80, .bg-rose-600\/90, .bg-sky-500, .bg-sky-500\/90, .bg-sky-600, .bg-sky-700, .bg-violet-500, .bg-yellow-500, .from-amber-500, .from-emerald-600, .from-fuchsia-500, .from-purple-500, .from-purple-600, .from-rose-600, .from-sky-500):is(.text-white, .text-slate-50, .text-slate-100, .text-slate-200),
+[data-theme-scheme="light"] :is(.bg-amber-500, .bg-amber-600, .bg-black, .bg-blue-600, .bg-cyan-500, .bg-cyan-600, .bg-emerald-500, .bg-emerald-500\/90, .bg-emerald-600, .bg-emerald-600\/80, .bg-fuchsia-500, .bg-green-500, .bg-indigo-500, .bg-indigo-500\/80, .bg-indigo-600, .bg-indigo-600\/80, .bg-indigo-600\/90, .bg-orange-500, .bg-purple-500, .bg-purple-600, .bg-purple-600\/80, .bg-red-500, .bg-red-600, .bg-red-600\/80, .bg-rose-500, .bg-rose-500\/80, .bg-rose-600, .bg-rose-600\/80, .bg-rose-600\/90, .bg-sky-500, .bg-sky-500\/90, .bg-sky-600, .bg-sky-700, .bg-violet-500, .bg-yellow-500, .from-amber-500, .from-emerald-600, .from-fuchsia-500, .from-purple-500, .from-purple-600, .from-rose-600, .from-sky-500) :is(.text-white, .text-slate-50, .text-slate-100, .text-slate-200) { color: #fff !important; }
+[data-theme-scheme="light"] :is(.bg-blue-600, .bg-cyan-500, .bg-cyan-600, .bg-emerald-500, .bg-emerald-500\/90, .bg-emerald-600, .bg-emerald-600\/80, .bg-fuchsia-500, .bg-green-500, .bg-indigo-500, .bg-indigo-500\/80, .bg-indigo-600, .bg-indigo-600\/80, .bg-indigo-600\/90, .bg-purple-500, .bg-purple-600, .bg-purple-600\/80, .bg-rose-500, .bg-rose-500\/80, .bg-rose-600, .bg-rose-600\/80, .bg-rose-600\/90, .bg-sky-500, .bg-sky-500\/90, .bg-sky-600, .bg-sky-700, .bg-violet-500, .from-emerald-600, .from-fuchsia-500, .from-purple-500, .from-purple-600, .from-rose-600, .from-sky-500):is(.text-white, .text-slate-50, .text-slate-100, .text-slate-200),
+[data-theme-scheme="light"] :is(.bg-blue-600, .bg-cyan-500, .bg-cyan-600, .bg-emerald-500, .bg-emerald-500\/90, .bg-emerald-600, .bg-emerald-600\/80, .bg-fuchsia-500, .bg-green-500, .bg-indigo-500, .bg-indigo-500\/80, .bg-indigo-600, .bg-indigo-600\/80, .bg-indigo-600\/90, .bg-purple-500, .bg-purple-600, .bg-purple-600\/80, .bg-rose-500, .bg-rose-500\/80, .bg-rose-600, .bg-rose-600\/80, .bg-rose-600\/90, .bg-sky-500, .bg-sky-500\/90, .bg-sky-600, .bg-sky-700, .bg-violet-500, .from-emerald-600, .from-fuchsia-500, .from-purple-500, .from-purple-600, .from-rose-600, .from-sky-500) :is(.text-white, .text-slate-50, .text-slate-100, .text-slate-200) { color: var(--site-on-accent) !important; }

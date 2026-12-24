@@ -48,6 +48,8 @@ NON_EXECUTION_TOOLS = {
     "StudioAssetsRequest",
     "StudioImageRequest",
     "StudioNarrationRequest",
+    "StudioMusicRequest",
+    "StudioAnimationRequest",
     "StudioDeckRequest",
     "StudioGameRequest",
     "StlInspectRequest",

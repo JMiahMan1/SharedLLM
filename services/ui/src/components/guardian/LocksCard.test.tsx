@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { fireEvent, screen } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import LocksCard from './LocksCard';
 import { lockEnding, lockWhen } from './lockHistory';
@@ -89,6 +89,20 @@ describe('LocksCard', () => {
     expect(await screen.findByTestId('locks-sheet')).toHaveTextContent("Kid's locks");
     expect(screen.getByTestId('locks-sheet')).toHaveTextContent('Daily limit');
   });
+
+  it('stops saying still locked once the device reports the unlock', async () => {
+    let unlocked = false;
+    server.use(http.get('*/api/guardian/locks/kid', () => HttpResponse.json(history({
+      sessions: [unlocked
+        ? session({ id: 'L3', start: at(0.05), end: now.toISOString(), reason: 'limit' })
+        : session({ id: 'L3', start: at(0.05), end: null, reason: 'limit', how: null, unlocked_by: null, unlocked_kind: null, open: true })],
+    }))));
+    renderWithProviders(<LocksCard username="kid" name="Kid" />);
+    expect((await screen.findAllByText(/still locked/)).length).toBeGreaterThan(0);
+    unlocked = true;
+    await waitFor(() => expect(screen.queryByText(/still locked/)).toBeNull(), { timeout: 8000 });
+    expect(screen.getAllByText(/ended: Dad gave/).length).toBeGreaterThan(0);
+  }, 12000);
 
   it('says nothing locked rather than inventing a chart', async () => {
     server.use(http.get('*/api/guardian/locks/kid', () => HttpResponse.json(history({

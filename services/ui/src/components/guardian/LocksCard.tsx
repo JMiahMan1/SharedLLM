@@ -12,6 +12,7 @@ import BottomSheet from '../ui/BottomSheet';
 import type { GuardianLocks, GuardianLockSession, GuardianUnlockRecord } from '../../types/api';
 import { LOCK_REASONS, UNLOCK_KIND_WORDS, chartRows, lockEnding, lockWhen, reasonWord } from './lockHistory';
 
+const OPEN_LOCK_REFRESH_MS = 5000;
 const SHOWN_SESSIONS = 6;
 const MUTED = '#94a3b8';
 const BUTTON = 'min-h-9 pointer-coarse:min-h-11 rounded-xl border border-white/10 bg-white/5 px-3 text-xs font-semibold text-slate-200 hover:bg-white/10';
@@ -126,10 +127,13 @@ export default function LocksCard({ username, name }: { username: string; name: 
   const noun = useMemberDeviceNoun(username);
   const [all, setAll] = useState(false);
   const { data, isLoading, error } = useQuery({
-    queryKey: ['guardian-locks', username, 7],
+    // Under 'screen-time', so giving time, pausing or changing a rule reloads this too.
+    queryKey: ['screen-time', username, 'locks', 7],
     queryFn: () => api.getGuardianLocks(username, 7),
     retry: false,
     staleTime: 60 * 1000,
+    // The device reports its own unlock a moment after the parent's tap, so an open lock is asked about again.
+    refetchInterval: (query) => (query.state.data?.sessions.some((s) => s.open && !s.end) ? OPEN_LOCK_REFRESH_MS : false),
   });
   const health = useQuery({
     queryKey: ['guardian-collector-health', username],

@@ -22,7 +22,8 @@ import type {
   GardenCustomSpeciesIn,
   GardenSeedStart, GardenSeedStartList, GardenSeedAdvisorSummary,
   GardenSowNowSuggestion, GardenSowNextSuggestion, GardenNewCultivarRecommendation,
-  HerbalBatch, HerbalBatchIn, HerbalBatchPatch,
+  HarvestWindowStatus, HerbalBatch, HerbalBatchIn, HerbalBatchPatch, HerbalCatalog, HerbalCatalogHerb,
+  HerbalPreparationMethod, HerbalSeedSuggestion, RemedySuggestion,
 } from '../types/api';
 import type {
   MyWeatherPrefs, WeatherAlert, WeatherCorrelations, WeatherEnergyReport, WeatherIntegrations, WeatherReminder, WeatherResponse,
@@ -537,6 +538,26 @@ import type {
   HarvestLogOut,
   HarvestReadyItem,
   RecipeMatch,
+  CanningRuleOfThumbIn,
+  CanningRuleOfThumbResult,
+  CanningAltitude,
+  CanningChecklistIn,
+  CanningChecklistResult,
+  TinctureRatioIn,
+  TinctureRatioResult,
+  OxymelRatioIn,
+  OxymelRatioResult,
+  GlyceriteRatioIn,
+  GlyceriteRatioResult,
+  InfusedOilRatioIn,
+  InfusedOilRatioResult,
+  SalveRatioIn,
+  SalveRatioResult,
+  BrineCalculatorIn,
+  BrineCalculatorResult,
+  DehydrationGuideIn,
+  DehydrationGuideResult,
+  PreservationSupplies,
 } from '../types/api';
 
 declare module 'axios' {
@@ -4023,6 +4044,76 @@ export const api = {
     return resp.data;
   },
 
+  // --- Preservation Tools (Phase 9) ----
+  async gardenCanningRuleOfThumb(body: CanningRuleOfThumbIn): Promise<CanningRuleOfThumbResult> {
+    const resp = await apiClient.post('/api/garden/preservation/canning/rule-of-thumb', body);
+    return resp.data;
+  },
+
+  async gardenCanningChecklist(body: CanningChecklistIn): Promise<CanningChecklistResult> {
+    const resp = await apiClient.post('/api/garden/preservation/canning/checklist', body);
+    return resp.data;
+  },
+
+  async gardenCanningAltitude(): Promise<CanningAltitude> {
+    return (await apiClient.get('/api/garden/preservation/altitude')).data;
+  },
+
+  /** Start the timer of one canning step. */
+  async gardenCanningStartTimer(body: CanningChecklistIn & { step_number: number }): Promise<{ scheduled: boolean; timer_minutes: number }> {
+    return (await apiClient.post('/api/garden/preservation/canning/checklist/start-timer', body)).data;
+  },
+
+  /** Remind me in 24 hours to check that the jars sealed. */
+  async gardenCanningSealCheck(): Promise<{ scheduled: boolean }> {
+    return (await apiClient.post('/api/garden/preservation/canning/seal-check', {})).data;
+  },
+
+  async gardenTinctureRatio(body: TinctureRatioIn): Promise<TinctureRatioResult> {
+    const resp = await apiClient.post('/api/garden/preservation/tincture', body);
+    return resp.data;
+  },
+
+  async gardenOxymelRatio(body: OxymelRatioIn): Promise<OxymelRatioResult> {
+    const resp = await apiClient.post('/api/garden/preservation/oxymel', body);
+    return resp.data;
+  },
+
+  async gardenGlyceriteRatio(body: GlyceriteRatioIn): Promise<GlyceriteRatioResult> {
+    const resp = await apiClient.post('/api/garden/preservation/glycerite', body);
+    return resp.data;
+  },
+
+  async gardenInfusedOilRatio(body: InfusedOilRatioIn): Promise<InfusedOilRatioResult> {
+    const resp = await apiClient.post('/api/garden/preservation/infused-oil', body);
+    return resp.data;
+  },
+
+  async gardenSalveRatio(body: SalveRatioIn): Promise<SalveRatioResult> {
+    const resp = await apiClient.post('/api/garden/preservation/salve', body);
+    return resp.data;
+  },
+
+  /** Remind me when a tincture or oil is ready to strain. */
+  async gardenStrainReminder(body: { name: string; days: number }): Promise<{ scheduled: boolean }> {
+    return (await apiClient.post('/api/garden/preservation/strain-reminder', body)).data;
+  },
+
+  async gardenBrineCalculator(body: BrineCalculatorIn): Promise<BrineCalculatorResult> {
+    const resp = await apiClient.post('/api/garden/preservation/brine', body);
+    return resp.data;
+  },
+
+  async gardenDehydrationGuide(body: DehydrationGuideIn): Promise<DehydrationGuideResult> {
+    const resp = await apiClient.post('/api/garden/preservation/dehydration', body);
+    return resp.data;
+  },
+
+  async gardenPreservationSupplies(): Promise<PreservationSupplies> {
+    const resp = await apiClient.get('/api/garden/preservation/supplies');
+    return resp.data;
+  },
+
   async gardenListPantryBatches(params?: { goal_id?: string | null; include_empty?: boolean }): Promise<PantryViewResponse> {
     const resp = await apiClient.get('/api/garden/pantry-batches', { params });
     return resp.data;
@@ -4078,42 +4169,38 @@ export const api = {
   // --- Herbal Guide (Herbal Tracker) ---
 
   /** Get the full herbal remedy catalog (herbs, preparation methods, seed suggestions). */
-  async gardenGetHerbalCatalog(): Promise<{
-    herbs: Record<string, any>;
-    preparation_methods: Record<string, any>;
-    seed_suggestions: any[];
-  }> {
+  async gardenGetHerbalCatalog(): Promise<HerbalCatalog> {
     const resp = await apiClient.get('/api/garden/herbal/catalog');
     return resp.data;
   },
 
   /** Get a single herb's entry from the catalog. */
-  async gardenGetHerb(key: string): Promise<any> {
+  async gardenGetHerb(key: string): Promise<HerbalCatalogHerb> {
     const resp = await apiClient.get(`/api/garden/herbal/herbs/${encodeURIComponent(key)}`);
     return resp.data;
   },
 
   /** Get harvest window status for herbs. */
-  async gardenGetHarvestWindows(herbKeys?: string[]): Promise<any[]> {
+  async gardenGetHarvestWindows(herbKeys?: string[]): Promise<HarvestWindowStatus[]> {
     const params = herbKeys ? { herb_keys: herbKeys } : undefined;
     const resp = await apiClient.get('/api/garden/herbal/harvest-windows', { params });
     return resp.data;
   },
 
   /** Get herb seed suggestions from the catalog. */
-  async gardenGetSeedSuggestions(): Promise<any[]> {
+  async gardenGetSeedSuggestions(): Promise<HerbalSeedSuggestion[]> {
     const resp = await apiClient.get('/api/garden/herbal/seed-suggestions');
     return resp.data;
   },
 
   /** Get preparation method descriptions from the catalog. */
-  async gardenGetPreparationMethods(): Promise<Record<string, any>> {
+  async gardenGetPreparationMethods(): Promise<Record<string, HerbalPreparationMethod>> {
     const resp = await apiClient.get('/api/garden/herbal/preparation-methods');
     return resp.data;
   },
 
   /** Get remedy suggestions matched to household's growing/stored herbs. */
-  async gardenGetRemedySuggestions(params?: { max_results?: number; include_stored?: boolean }): Promise<any[]> {
+  async gardenGetRemedySuggestions(params?: { max_results?: number; include_stored?: boolean }): Promise<RemedySuggestion[]> {
     const resp = await apiClient.get('/api/garden/herbal/remedies/suggest', { params });
     return resp.data;
   },
@@ -6500,6 +6587,126 @@ export const api = {
 
   async syncCuratorWorkspace(body: { workspace_id: string; job_id?: string }): Promise<Record<string, unknown>> {
     const resp = await apiClient.post('/api/curator-workspace/sync', body);
+    return resp.data;
+  },
+
+  // Curator code review (workspace access for reads; admin for writes)
+  async listCuratorReviews(
+    workspaceId: string,
+    state: 'waiting' | 'all' = 'waiting',
+    limit = 50,
+  ): Promise<import('../types/curator').CuratorReviewsResponse> {
+    const resp = await apiClient.get('/api/curator-workspace/reviews', {
+      params: { workspace_id: workspaceId, state, limit },
+    });
+    return resp.data;
+  },
+
+  async getCuratorJobDiff(
+    workspaceId: string,
+    jobId: string,
+    params?: { base?: string; head?: string; context?: number },
+  ): Promise<import('../types/curator').CuratorDiffResponse> {
+    const resp = await apiClient.get(`/api/curator-workspace/jobs/${encodeURIComponent(jobId)}/diff`, {
+      params: { workspace_id: workspaceId, ...params },
+    });
+    return resp.data;
+  },
+
+  async getCuratorJobDiffFile(
+    workspaceId: string,
+    jobId: string,
+    params: { path: string; base?: string; head?: string; context?: number; from_hunk?: number },
+  ): Promise<import('../types/curator').CuratorFileDiffResponse> {
+    const resp = await apiClient.get(`/api/curator-workspace/jobs/${encodeURIComponent(jobId)}/diff/file`, {
+      params: { workspace_id: workspaceId, ...params },
+    });
+    return resp.data;
+  },
+
+  async getCuratorJobDiffLines(
+    workspaceId: string,
+    jobId: string,
+    params: { path: string; side: 'old' | 'new'; start: number; end: number },
+  ): Promise<import('../types/curator').CuratorLinesResponse> {
+    const resp = await apiClient.get(`/api/curator-workspace/jobs/${encodeURIComponent(jobId)}/diff/lines`, {
+      params: { workspace_id: workspaceId, ...params },
+    });
+    return resp.data;
+  },
+
+  async getCuratorJobComments(
+    workspaceId: string,
+    jobId: string,
+  ): Promise<import('../types/curator').CuratorCommentsResponse> {
+    const resp = await apiClient.get(`/api/curator-workspace/jobs/${encodeURIComponent(jobId)}/comments`, {
+      params: { workspace_id: workspaceId },
+    });
+    return resp.data;
+  },
+
+  async postCuratorJobComment(
+    workspaceId: string,
+    jobId: string,
+    body: import('../types/curator').CuratorPostCommentRequest,
+  ): Promise<import('../types/curator').CuratorPostCommentResponse> {
+    const resp = await apiClient.post(`/api/curator-workspace/jobs/${encodeURIComponent(jobId)}/comments`, body, {
+      params: { workspace_id: workspaceId },
+    });
+    return resp.data;
+  },
+
+  async patchCuratorComment(
+    workspaceId: string,
+    commentId: string,
+    body: import('../types/curator').CuratorPatchCommentRequest,
+  ): Promise<import('../types/curator').CuratorPostCommentResponse> {
+    const resp = await apiClient.patch(`/api/curator-workspace/comments/${encodeURIComponent(commentId)}`, body, {
+      params: { workspace_id: workspaceId },
+    });
+    return resp.data;
+  },
+
+  async deleteCuratorComment(
+    workspaceId: string,
+    commentId: string,
+  ): Promise<Record<string, unknown>> {
+    const resp = await apiClient.delete(`/api/curator-workspace/comments/${encodeURIComponent(commentId)}`, {
+      params: { workspace_id: workspaceId },
+    });
+    return resp.data;
+  },
+
+  async postCuratorJobVerdict(
+    workspaceId: string,
+    jobId: string,
+    body: import('../types/curator').CuratorPostVerdictRequest,
+  ): Promise<import('../types/curator').CuratorPostVerdictResponse> {
+    const resp = await apiClient.post(`/api/curator-workspace/jobs/${encodeURIComponent(jobId)}/verdict`, body, {
+      params: { workspace_id: workspaceId },
+    });
+    return resp.data;
+  },
+
+  async getCuratorJobFile(
+    workspaceId: string,
+    jobId: string,
+    params: { path: string; ref?: string },
+  ): Promise<import('../types/curator').CuratorFileContentResponse> {
+    const resp = await apiClient.get(`/api/curator-workspace/jobs/${encodeURIComponent(jobId)}/file`, {
+      params: { workspace_id: workspaceId, ...params },
+    });
+    return resp.data;
+  },
+
+  async postCuratorJobEdits(
+    workspaceId: string,
+    jobId: string,
+    body: import('../types/curator').CuratorPostEditsRequest,
+  ): Promise<import('../types/curator').CuratorPostEditsResponse> {
+    const resp = await apiClient.post(`/api/curator-workspace/jobs/${encodeURIComponent(jobId)}/edits`, body, {
+      params: { workspace_id: workspaceId },
+    });
     return resp.data;
   },
 

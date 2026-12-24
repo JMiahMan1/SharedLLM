@@ -735,4 +735,7 @@ def test_request_sets_queue_timeout_for_foreground_and_background():
     )
     assert fg_body["queue_timeout"] == 60.0
     assert bg_body["queue_timeout"] == 180.0
+    # A waiting reader goes before other chats; a note written ahead of time does not.
+    assert fg_body["source"] == "shared-llm/bible"
+    assert "source" not in bg_body
     assert bg_body["background"] is True

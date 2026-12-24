@@ -1,0 +1,93 @@
+import type { Page } from '@playwright/test';
+
+/**
+ * Text a person cannot read in full: cut with an ellipsis or a line limit,
+ * hidden behind the edge of a box, off the screen, covered by something else,
+ * a field's hint or value wider than the field, or smaller than 12px. Unlike
+ * the shared audit it does not accept "..." as a design: a deliberate preview
+ * sits inside `[data-preview]`, next to a control that shows all of it.
+ */
+export function findCutText(): string[] {
+  const out = new Set<string>();
+  const short = (t: string) => t.trim().replace(/\s+/g, ' ').slice(0, 60);
+  const root = [...document.querySelectorAll<HTMLElement>('[role="dialog"][aria-modal="true"]')].at(-1) ?? document.body;
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const vw = document.documentElement.clientWidth;
+  const vh = window.innerHeight;
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const text = short(node.textContent ?? '');
+    const el = node.parentElement;
+    if (!text || !el || /^(SCRIPT|STYLE|OPTION|TITLE|TEXTAREA)$/.test(el.tagName) || el.closest('.sr-only, [aria-hidden="true"], svg')) continue;
+    const style = getComputedStyle(el);
+    const box = el.getBoundingClientRect();
+    if (style.visibility === 'hidden' || !box.width || !box.height) continue;
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    const lines = [...range.getClientRects()].filter((r) => r.width > 0 && r.height > 0);
+    if (!lines.length) continue;
+    if (parseFloat(style.fontSize) < 12) out.add(`tiny ${parseFloat(style.fontSize)}px: "${text}"`);
+    const left = Math.min(...lines.map((r) => r.left));
+    const right = Math.max(...lines.map((r) => r.right));
+    const bottom = Math.max(...lines.map((r) => r.bottom));
+    const slides = (() => { for (let up = el.parentElement; up; up = up.parentElement) if (/overflow-x-auto/.test(String(up.className))) return true; return false; })();
+    if (!slides && (left < -1 || right > vw + 1)) out.add(`off the screen: "${text}"`);
+    if (!el.closest('[data-preview]')) {
+      for (let up: HTMLElement | null = el; up && up !== root.parentElement; up = up.parentElement) {
+        const s = getComputedStyle(up);
+        const b = up.getBoundingClientRect();
+        const hides = (o: string) => o === 'hidden' || o === 'clip';
+        if (hides(s.overflowX) && (right > b.right + 1 || left < b.left - 1)) { out.add(`cut at the side: "${text}"`); break; }
+        if (hides(s.overflowY) && bottom > b.bottom + 2 && up.scrollHeight > up.clientHeight + 2) { out.add(`cut at the bottom: "${text}"`); break; }
+        if (/(auto|scroll)/.test(`${s.overflowX} ${s.overflowY}`)) break;
+      }
+    }
+    // Something else drawn over the words (only for words inside the screen and inside their scroller).
+    const line = lines[0];
+    const [x, y] = [line.left + line.width / 2, line.top + line.height / 2];
+    let clip = { top: 0, bottom: vh };
+    for (let up = el.parentElement; up; up = up.parentElement) {
+      if (/(auto|scroll|hidden)/.test(getComputedStyle(up).overflowY)) {
+        const b = up.getBoundingClientRect();
+        clip = { top: Math.max(clip.top, b.top), bottom: Math.min(clip.bottom, b.bottom) };
+      }
+    }
+    if (x > 0 && x < vw && line.top >= clip.top && line.bottom <= clip.bottom && style.pointerEvents !== 'none') {
+      const over = document.elementFromPoint(x, y);
+      if (over && !el.contains(over) && !over.contains(el) && !over.closest('label')?.contains(el)) out.add(`covered by <${over.tagName.toLowerCase()}> "${short(over.textContent ?? '')}": "${text}"`);
+    }
+  }
+  const pen = document.createElement('canvas').getContext('2d')!;
+  for (const field of root.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="hidden"]):not([type="password"]), textarea')) {
+    if (!field.getBoundingClientRect().width) continue;
+    const s = getComputedStyle(field);
+    const room = field.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight);
+    pen.font = `${s.fontWeight} ${s.fontSize} ${s.fontFamily}`;
+    const rows = field.tagName === 'TEXTAREA' ? Math.max(1, Math.floor(field.clientHeight / parseFloat(s.lineHeight || '20'))) : 1;
+    if (!field.value && field.placeholder && pen.measureText(field.placeholder).width > room * rows + 1) out.add(`hint too long for its field: "${field.placeholder}"`);
+    if (parseFloat(s.fontSize) < 16) out.add(`field under 16px: "${field.placeholder || field.getAttribute('aria-label') || field.type}"`);
+  }
+  for (const select of root.querySelectorAll<HTMLSelectElement>('select')) {
+    const s = getComputedStyle(select);
+    pen.font = `${s.fontWeight} ${s.fontSize} ${s.fontFamily}`;
+    const chosen = select.selectedOptions[0]?.text ?? '';
+    if (select.clientWidth && pen.measureText(chosen).width > select.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight) + 1) out.add(`choice cut: "${chosen}"`);
+  }
+  return [...out];
+}
+
+/** The phone's own "Font size" setting: every text grows, boxes and gaps do not, as in Android's WebView. */
+export async function enlargeText(page: Page, factor: number): Promise<void> {
+  if (factor === 1) return;
+  // A transition would report the old size for a moment, and the text would grow twice.
+  await page.addStyleTag({ content: '*, *::before, *::after { transition: none !important; }' });
+  await page.evaluate((f) => {
+    const all = [...document.querySelectorAll<HTMLElement>('body, body *')].filter((el) => !el.closest('svg'));
+    for (const el of all) if (el.dataset.zoomed) { el.style.removeProperty('font-size'); el.style.removeProperty('line-height'); }
+    const sizes = all.map((el) => [parseFloat(getComputedStyle(el).fontSize), parseFloat(getComputedStyle(el).lineHeight)]);
+    all.forEach((el, i) => {
+      el.dataset.zoomed = '1';
+      el.style.setProperty('font-size', `${sizes[i][0] * f}px`, 'important');
+      if (sizes[i][1]) el.style.setProperty('line-height', `${sizes[i][1] * f}px`, 'important');
+    });
+  }, factor);
+}

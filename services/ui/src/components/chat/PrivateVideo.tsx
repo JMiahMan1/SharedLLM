@@ -38,7 +38,7 @@ export function TapForSoundButton({
 export function NoSoundBadge({ testId = 'private-video-no-sound', className = '' }: { testId?: string; className?: string }) {
   return (
     <span
-      className={`pointer-events-none inline-flex items-center gap-1 rounded-md bg-black/65 px-1.5 py-0.5 text-[11px] font-semibold text-amber-100 ${className}`}
+      className={`pointer-events-none inline-flex items-center gap-1 rounded-md bg-black/65 px-1.5 py-0.5 text-xs font-semibold text-amber-100 ${className}`}
       data-testid={testId}
     >
       <MicOff size={11} aria-hidden />
@@ -111,7 +111,7 @@ export function PrivateVideoBubble({
       </span>
       {statusParts.length > 0 && (
         <span
-          className="pointer-events-none absolute bottom-1.5 left-1.5 max-w-[calc(100%-4rem)] truncate rounded-md bg-black/65 px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-white/95"
+          className="pointer-events-none absolute bottom-1.5 left-1.5 max-w-[calc(100%-4rem)] truncate rounded-md bg-black/65 px-1.5 py-0.5 text-xs font-medium tabular-nums text-white/95"
           data-testid="private-video-status-badge"
         >
           {statusParts.join(' | ')}
@@ -119,7 +119,7 @@ export function PrivateVideoBubble({
       )}
       {video.hasAudio === false && <NoSoundBadge className="absolute left-1.5 top-1.5" />}
       {video.duration > 0 && (
-        <span className="pointer-events-none absolute bottom-1.5 right-1.5 rounded-md bg-black/65 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-white" data-testid="private-video-duration">
+        <span className="pointer-events-none absolute bottom-1.5 right-1.5 rounded-md bg-black/65 px-1.5 py-0.5 text-xs font-semibold tabular-nums text-white" data-testid="private-video-duration">
           {length}
         </span>
       )}

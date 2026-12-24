@@ -118,6 +118,11 @@ HISTORY_ATTRS = "COALESCE(sa.shared_attrs, h.attributes)"
 HISTORY_FROM = "history h LEFT JOIN state_attributes sa ON sa.attributes_id = h.attributes_id"
 #: How many attribute hashes the writer remembers the row id of (a few thousand entities, most stable).
 ATTR_CACHE_SIZE = 20000
+#: A purge: rows looked up at a time, rows deleted in one transaction, and the least pause after each one.
+#: SQLite's waiting writers look again every few milliseconds, so the pause is what lets them in.
+PURGE_ROUND = 50000
+PURGE_BATCH = 500
+PURGE_PAUSE_S = 0.02
 
 
 def canonical_attrs(attrs: dict[str, Any]) -> str:
@@ -498,10 +503,46 @@ class Store:
         """The connection to run on: the caller's own (the writer thread's, unlocked) or this store's, locked."""
         return (db, contextlib.nullcontext()) if db is not None else (self._db, self._lock)
 
+    def _delete_history(self, where: str, args: tuple, db: sqlite3.Connection | None) -> int:
+        """History rows matching ``where`` go, with the attribute rows only they named.
+
+        A few hundred at a time, giving way after each: SQLite lets one connection write at a time, and a
+        writer on the event loop that waits for a long delete holds up every light and lock in the house.
+        Only the attributes of the deleted rows are looked up; no pass over the whole table is needed.
+        """
+        conn, lock = self._using(db)
+        removed = 0
+        while True:
+            with lock:
+                found = conn.execute(f"SELECT id, attributes_id FROM history WHERE {where} LIMIT {PURGE_ROUND}",
+                                     args).fetchall()
+            for i in range(0, len(found), PURGE_BATCH):
+                batch = found[i:i + PURGE_BATCH]
+                attrs = sorted({a for _id, a in batch if a is not None})
+                began = time.monotonic()
+                with lock:
+                    conn.execute("BEGIN IMMEDIATE")
+                    try:
+                        removed += conn.execute("DELETE FROM history WHERE id IN (SELECT value FROM json_each(?))",
+                                                (json.dumps([r[0] for r in batch]),)).rowcount
+                        dropped = conn.execute(
+                            "DELETE FROM state_attributes WHERE attributes_id IN (SELECT value FROM json_each(?)) "
+                            "AND NOT EXISTS (SELECT 1 FROM history h WHERE h.attributes_id = state_attributes.attributes_id)",
+                            (json.dumps(attrs),)).rowcount
+                        if dropped:
+                            self.forget_attribute_ids()
+                        conn.execute("COMMIT")
+                    except Exception:
+                        conn.execute("ROLLBACK")
+                        raise
+                time.sleep(max(PURGE_PAUSE_S, time.monotonic() - began))
+            if len(found) < PURGE_ROUND:
+                return removed
+
     def prune_history(self, keep_days: float, db: sqlite3.Connection | None = None, *,
                       keep_entities: set[str] | None = None,
                       keep_entities_days: float | None = None) -> int:
-        """Rows older than ``keep_days`` go, then the attribute rows nothing names any more.
+        """Rows older than ``keep_days`` go, with the attribute rows nothing names any more.
 
         ``keep_entities`` (covers, locks, door sensors, alarms) are kept longer: their rows go only
         when older than ``keep_entities_days`` (None: never). That keeps a device timeline as long as
@@ -509,28 +550,13 @@ class Store:
         """
         now = datetime.now(UTC)
         cutoff = (now - timedelta(days=keep_days)).timestamp()
-        conn, lock = self._using(db)
-        protected = {e for e in (keep_entities or ()) if e}
-        with lock:
-            if not protected:
-                n = conn.execute("DELETE FROM history WHERE last_updated < ?", (cutoff,)).rowcount
-            else:
-                conn.execute("CREATE TEMP TABLE IF NOT EXISTS keep_device_entities(entity_id TEXT PRIMARY KEY)")
-                conn.execute("DELETE FROM keep_device_entities")
-                conn.executemany("INSERT OR IGNORE INTO keep_device_entities(entity_id) VALUES (?)",
-                                 [(e,) for e in sorted(protected)])
-                if keep_entities_days is None:
-                    n = conn.execute(
-                        "DELETE FROM history WHERE last_updated < ? AND entity_id NOT IN "
-                        "(SELECT entity_id FROM keep_device_entities)", (cutoff,)).rowcount
-                else:
-                    device_cutoff = (now - timedelta(days=max(0.0, keep_entities_days))).timestamp()
-                    n = conn.execute("DELETE FROM history WHERE last_updated < ?", (cutoff,)).rowcount
-                    n += conn.execute(
-                        "DELETE FROM history WHERE last_updated < ? AND entity_id IN "
-                        "(SELECT entity_id FROM keep_device_entities)", (device_cutoff,)).rowcount
-                conn.execute("DROP TABLE IF EXISTS keep_device_entities")
-        self.purge_orphan_attributes(db)
+        protected = json.dumps(sorted(e for e in (keep_entities or ()) if e))
+        n = self._delete_history("last_updated < ? AND entity_id NOT IN (SELECT value FROM json_each(?))",
+                                 (cutoff, protected), db)
+        if keep_entities_days is not None:
+            device_cutoff = (now - timedelta(days=max(0.0, keep_entities_days))).timestamp()
+            n += self._delete_history("last_updated < ? AND entity_id IN (SELECT value FROM json_each(?))",
+                                      (device_cutoff, protected), db)
         return n
 
     def purge_entities(self, match: Callable[[str], bool], keep_days: float = 0,
@@ -540,13 +566,10 @@ class Store:
         conn, lock = self._using(db)
         with lock:
             ids = [r[0] for r in conn.execute("SELECT DISTINCT entity_id FROM history").fetchall() if match(r[0])]
-            n = 0
-            for i in range(0, len(ids), 500):
-                chunk = ids[i:i + 500]
-                n += conn.execute(f"DELETE FROM history WHERE last_updated < ? AND entity_id IN "
-                                  f"({','.join('?' * len(chunk))})", (cutoff, *chunk)).rowcount
-        self.purge_orphan_attributes(db)
-        return n
+        if not ids:
+            return 0
+        return self._delete_history("last_updated < ? AND entity_id IN (SELECT value FROM json_each(?))",
+                                    (cutoff, json.dumps(ids)), db)
 
     def count_history(self, entity_ids: list[str]) -> int:
         """How many history rows these entities have (a deletion preview)."""
@@ -557,14 +580,6 @@ class Store:
             chunk = ids[i:i + 500]
             n += self._fetchone(f"SELECT COUNT(*) FROM history WHERE entity_id IN ({','.join('?' * len(chunk))})",
                                 tuple(chunk))[0]
-        return n
-
-    def purge_orphan_attributes(self, db: sqlite3.Connection | None = None) -> int:
-        conn, lock = self._using(db)
-        with lock:
-            n = conn.execute("DELETE FROM state_attributes WHERE attributes_id NOT IN "
-                             "(SELECT attributes_id FROM history WHERE attributes_id IS NOT NULL)").rowcount
-        self.forget_attribute_ids()
         return n
 
     def repack(self, db: sqlite3.Connection | None = None) -> None:

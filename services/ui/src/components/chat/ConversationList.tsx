@@ -126,7 +126,7 @@ export default function ConversationList({
                     {conversation.token === defaultToken && (
                       <Pin size={12} className="shrink-0 text-purple-300" aria-label="Opens on launch" />
                     )}
-                    <span className={`ml-auto shrink-0 text-[11px] ${showBadge ? 'font-semibold text-purple-300' : 'text-slate-500'}`}>
+                    <span className={`ml-auto shrink-0 text-xs ${showBadge ? 'font-semibold text-purple-300' : 'text-slate-500'}`}>
                       {listTimeLabel(conversation.last_message_timestamp ?? conversation.last_activity)}
                     </span>
                   </span>
@@ -138,7 +138,7 @@ export default function ConversationList({
                       <span
                         data-testid={`unread-badge-${conversation.token}`}
                         aria-label={`${unread} unread`}
-                        className="ml-auto flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-purple-500 px-1.5 text-[11px] font-bold text-white shadow-[0_0_0_2px_rgba(168,85,247,0.18)]"
+                        className="ml-auto flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-purple-500 px-1.5 text-xs font-bold text-white shadow-[0_0_0_2px_rgba(168,85,247,0.18)]"
                       >
                         {conversation.unread_mention ? '@' : unread > 99 ? '99+' : unread}
                       </span>

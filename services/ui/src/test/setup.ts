@@ -4,6 +4,7 @@ import { cleanup, configure } from '@testing-library/react';
 import { setupServer } from 'msw/node';
 import { http, HttpResponse } from 'msw';
 import { mediaHandlers } from './msw/handlers/media';
+import { curatorWorkspaceHandlers } from './msw/handlers/curatorWorkspace';
 import { resetMediaStore } from '../features/media/store/mediaStore';
 import { resetBlobUrlCache } from '../lib/blobUrlCache';
 
@@ -344,6 +345,7 @@ const telemetryNotifications: Array<{
 
 export const server = setupServer(
   ...mediaHandlers,
+  ...curatorWorkspaceHandlers,
   // No deploy under way: Caddy answers 404 when there is no status file.
   http.get('/api/deploy-status', () => new HttpResponse(null, { status: 404 })),
   // The local AI is up: no offline banner (tests that need it down answer this themselves).

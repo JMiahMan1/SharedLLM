@@ -81,8 +81,7 @@ class CameraStateSensorDriver(Driver):
 
     async def async_setup(self) -> None:
         self._load()
-        wanted = {sid: self._ensure_entity(sid, sensor) for sid, sensor in self._sensors.items()}
-        self._drop_stale(set(wanted.values()))
+        self._drop_stale({self._ensure_entity(sid, sensor).entity_id for sid, sensor in self._sensors.items()})
         self._unsub = self.hub.bus.subscribe(self._on_state_changed, "state_changed")
         now = asyncio.get_running_loop().time()
         for sensor_id, sensor in self._sensors.items():

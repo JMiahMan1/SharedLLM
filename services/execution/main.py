@@ -45,7 +45,16 @@ from services.execution import (
     hardware_router,
     routines,
 )
-from services.execution.announce_handlers import detect_tv_type as _detect_tv_type
+from services.execution.announce_handlers import (
+    detect_tv_type as _detect_tv_type,
+)
+from services.execution.announce_handlers import (
+    real_playing,
+    reopen_app,
+    room_alternative,
+    screen_in_use,
+    show_screen_notice,
+)
 from services.execution.artifacts import artifact_name, create_artifact
 from services.execution.handlers import (
     activity_feed,
@@ -3175,6 +3184,44 @@ async def _announce_one(req: AnnouncementRequest) -> ExecutionResult:
         log.info(f"[announce] {target_player} is unavailable; announcing on {stand_in} instead")
         target_player, initial_state = stand_in, by_state.get(stand_in)
 
+    # What is REALLY playing on the target device, from all of its entities (the capability index,
+    # never names): a Music Assistant queue is not the playback when the Cast or Android TV entity
+    # of the same device shows another app (YouTube, Netflix, ...).
+    by_state = {s.get("entity_id"): s for s in all_states if isinstance(s, dict)}
+    really, certain = screen_in_use(target_player, all_states, announce_idx)
+
+    tv_shows_another_app = bool(really.get("is_screen") and really.get("is_streaming_app")
+                                and not really.get("is_ma"))
+    reopen_app_id = ""
+    if tv_shows_another_app and certain and req.emergency_bypass:
+        # Only an emergency may interrupt the video: not through Music Assistant, and the previous
+        # app is reopened after the announcement.
+        reopen_app_id = str(really.get("app_id") or "")
+    elif tv_shows_another_app and not req.emergency_bypass:
+        # A routine announcement does not go to the TV while it really shows another app: another
+        # speaker or voice satellite of the same room (not the TV) speaks instead; with none, the
+        # TV gets an on-screen notice where it can show one, and the phone notification goes as today.
+        alternative = room_alternative(announce_idx, target_player, by_state) \
+            if announce_idx is not None else None
+        if alternative and on_hub_login and not await verify_entity_access(ctx, alternative):
+            alternative = None  # the room's other speaker is not this caller's to use
+        if alternative is not None and alternative != target_player:
+            log.info(f"[announce] {target_player} is showing {really.get('app_id') or 'another app'}; "
+                     f"announcing on {alternative} instead")
+            target_player = alternative
+            initial_state = by_state.get(alternative) or {"entity_id": alternative,
+                                                          "state": "unknown", "attributes": {}}
+        elif certain:
+            notice_shown = await show_screen_notice(ha_url, ha_token, target_player, req.message,
+                                                    announce_idx)
+            name = str(((initial_state or {}).get("attributes") or {}).get("friendly_name") or target_player)
+            return _ok(
+                f"Announcement not spoken on {name}: it is showing "
+                f"{really.get('app_id') or 'another app'}; "
+                f"on-screen notice {'shown' if notice_shown else 'not available'}.",
+                "announce",
+            )
+
     # The attributes every step below reads (the TTS branch rebinding them used to leave the
     # restore path of a non-kokoro announcement with no ``attrs`` at all).
     attrs: dict[str, Any] = dict((initial_state or {}).get("attributes") or {})
@@ -3317,7 +3364,9 @@ async def _announce_one(req: AnnouncementRequest) -> ExecutionResult:
             # Dispatch to TV-specific handler
             log.info(f"[announce] Dispatching: target={target_player}, state={initial_state_str}, attrs_keys={list(attrs.keys())}, _ma_player={attrs.get('_ma_player_entity')}")
             from services.execution.announce_handlers import dispatch_announce
-            result = await dispatch_announce(ha_url, ha_token, target_player, media_url, req.volume or 0.5, initial_state_str, attrs, loaded_components, message=req.message)
+            result = await dispatch_announce(ha_url, ha_token, target_player, media_url, req.volume or 0.5,
+                                             initial_state_str, attrs, loaded_components, message=req.message,
+                                             avoid_music_assistant=bool(reopen_app_id))
             log.info(f"[announce] Dispatch result: {result}")
 
             if req.save_path:
@@ -3473,24 +3522,36 @@ async def _announce_one(req: AnnouncementRequest) -> ExecutionResult:
                     await ha_client.call_service(ha_url, ha_token, "media_player", "select_source", restore_target, {"source": saved_source})
                     await asyncio.sleep(2)
 
-        # Resume playback if device was playing/paused
+        # Resume playback if device was playing/paused -- but only what was really playing.
+        # Music Assistant restores its own queue, and a stale queue (a song left long ago while
+        # the Cast or Android TV entity of the TV shows YouTube, Netflix, ...) is never restarted.
         if initial_state_str in ("playing", "paused"):
-            saved_media = init_attrs.get("media_content_id")
-            saved_position = init_attrs.get("media_position")
-            if saved_media:
-                log.info(f"[announce] Resuming previous media on {restore_target}")
-                await ha_client.call_service(ha_url, ha_token, "media_player", "play_media", restore_target,
-                    {"media_content_id": saved_media, "media_content_type": init_attrs.get("media_content_type", "url")})
-                if saved_position and initial_state_str == "playing":
-                    await asyncio.sleep(2)
-                    await ha_client.call_service(ha_url, ha_token, "media_player", "media_seek", restore_target,
-                        {"seek_position": saved_position})
+            really_now = real_playing(restore_target, all_states, announce_idx)
+            if really_now.get("is_ma"):
+                log.info(f"[announce] Not resuming media on Music Assistant player {restore_target}: "
+                         "it restores its own queue")
+            elif not really_now.get("entity_id"):
+                log.info(f"[announce] Not resuming media on {restore_target}: nothing was really playing")
+            elif really_now.get("is_streaming_app"):
+                log.info(f"[announce] Not resuming media on {restore_target}: "
+                         f"{really_now.get('app_id')} was really playing, not the saved media")
             else:
-                # No media URL saved, just restore play/pause state
-                if initial_state_str == "playing":
-                    await ha_client.call_service(ha_url, ha_token, "media_player", "media_play", restore_target)
-                elif initial_state_str == "paused":
-                    await ha_client.call_service(ha_url, ha_token, "media_player", "media_pause", restore_target)
+                saved_media = init_attrs.get("media_content_id")
+                saved_position = init_attrs.get("media_position")
+                if saved_media:
+                    log.info(f"[announce] Resuming previous media on {restore_target}")
+                    await ha_client.call_service(ha_url, ha_token, "media_player", "play_media", restore_target,
+                        {"media_content_id": saved_media, "media_content_type": init_attrs.get("media_content_type", "url")})
+                    if saved_position and initial_state_str == "playing":
+                        await asyncio.sleep(2)
+                        await ha_client.call_service(ha_url, ha_token, "media_player", "media_seek", restore_target,
+                            {"seek_position": saved_position})
+                else:
+                    # No media URL saved, just restore play/pause state
+                    if initial_state_str == "playing":
+                        await ha_client.call_service(ha_url, ha_token, "media_player", "media_play", restore_target)
+                    elif initial_state_str == "paused":
+                        await ha_client.call_service(ha_url, ha_token, "media_player", "media_pause", restore_target)
 
         # Restore mute state
         saved_muted = init_attrs.get("is_volume_muted")
@@ -3502,6 +3563,13 @@ async def _announce_one(req: AnnouncementRequest) -> ExecutionResult:
                     log.info(f"[announce] Restoring mute state to {saved_muted}")
                     await ha_client.call_service(ha_url, ha_token, "media_player", "volume_mute", restore_target,
                         {"is_volume_muted": saved_muted})
+
+    # An emergency that interrupted a video reopens the previous app once the announcement has played.
+    if reopen_app_id and result.get("ok"):
+        reopened = await reopen_app(ha_url, ha_token, target_player, reopen_app_id, announce_idx)
+        if not reopened:
+            log.warning(f"[announce] Could not reopen {reopen_app_id} on {target_player} "
+                        "after the announcement")
 
     if result.get("ok"):
         if unconfirmed:

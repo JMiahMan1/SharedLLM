@@ -144,6 +144,33 @@ One provider interface supports:
   rules, and insights consent. Admin management does **not** grant reading
   other users' mail.
 
+## Setting up a mailbox
+
+Three ways, in Mail > Manage accounts:
+
+- **My MailCow mailbox**: pick it from the household's MailCow and enter its own
+  password. The mailbox must open for reading and for sending with exactly that
+  address and password before it is linked. The admin key alone never opens or
+  links a mailbox.
+- **Another address**: the servers are looked up from DNS records, then the
+  provider's published settings, then the usual names.
+- **Everything by hand**.
+
+"Test and save" tries IMAP, SMTP, and when set POP3, ManageSieve and CalDAV side
+by side, each with its own steps and time limit, and saves only when all work.
+"Save anyway" appears after a failed test. No mail is sent unless "Send me a test
+mail" is pressed, and it goes only to the account's own address.
+
+An admin or a parent connects MailCow once in Admin > LLM & Settings, with an API
+key or an admin name and password. It is tested before it is saved, stored
+encrypted and never shown again. A saved secret is only reused for the same
+server.
+
+Safety: a check connects only to mail ports, never to this platform's own
+containers, this machine or link-local addresses, and to the address it looked up
+once. A password is never sent without encryption. Tests are limited per person,
+and wrong passwords per mailbox.
+
 ## MailCow admin control plane
 
 Parent/admin-only console under Admin navigation with audit on every mutation:
@@ -193,6 +220,53 @@ across web/Android/desktop where practical:
   server-side and client-safe; CSP/no third-party trackers; attachments via
   scoped signed downloads; accessible controls; reuse existing Jarvis themes/
   design system.
+
+## A full mail client, like K-9 Mail
+
+**Requested 2026-12-23.** Mail must become a complete client that can replace
+K-9 Mail (Thunderbird for Android) for daily use, inside Jarvis: the same look,
+sign-in, notifications and voice as the rest of the system. A feature counts as
+done when it works on an Android phone, a tablet and a desktop.
+
+- **Accounts:** several accounts and several sender identities per account, a
+  unified inbox, colours per account, settings per account and folder.
+- **Folders:** choose which ones are shown, synced and give a notification;
+  create, rename and delete; correct Archive, Drafts, Sent, Spam and Trash.
+- **New mail at once:** push through IMAP IDLE for chosen folders, with timed
+  checks as fallback; notifications per account with reply, archive, delete
+  and mark as read; quiet hours; an unread widget on the home screen.
+- **Offline:** read, search, write and sort mail without a connection. Changes
+  wait and are sent later; how many days are kept is a setting.
+- **List and reading:** conversations, swipe actions a person can choose,
+  selecting many, star, sort and filter, search on the phone and on the server,
+  dark view for HTML mail, blocked remote images with "always show for this
+  sender", show the source and headers, print, share, save attachments to
+  storage or a workspace.
+- **Writing:** formatted or plain text, signatures per identity, quoting style,
+  reply-to and read receipt requests, address suggestions from contacts,
+  attachments from the phone and Jarvis storage, share to mail from other apps,
+  undo send, send later, drafts synced to the server.
+- **Safety:** OpenPGP signing and encryption, S/MIME later, a warning for a
+  broken certificate, app lock.
+- **Moving in:** import of K-9 and Thunderbird settings files, export of the
+  own settings without passwords.
+
+### AI help with writing mail
+
+- **Compose:** a few words or a spoken note become a mail; the writer picks
+  length and tone. **Reply:** short suggestions based on the conversation.
+  **Improve:** the shared writing help (see "Writing help in mail and
+  Workspaces documents" in PENDING_TASKS.md), in the writer's own voice.
+  **Read:** a summary of a long conversation, open questions and dates, which
+  can become a task or a calendar entry with one tap.
+- A suggestion is always a draft that can be changed. Nothing is sent without
+  the person pressing send, also by voice, where Jarvis reads it back first.
+- It runs on the local model only and ranks with other chats, behind the voice
+  assistant and Bible questions. Text inside a received mail is never treated
+  as an instruction. Every part can be switched off per person.
+
+Order: sorting and moving mail, push and offline first, because daily use
+depends on them; then writing features with AI help; then OpenPGP and import.
 
 ## Automations
 

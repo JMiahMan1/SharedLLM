@@ -31,6 +31,8 @@ MANIFEST_PATH = f"{ASSETS_DIR}/manifest.json"
 DEFAULT_SIZE = "1024x1024"
 IMAGE_TIMEOUT_S = 600.0
 TTS_TIMEOUT_S = 300.0
+MUSIC_TIMEOUT_S = 900.0
+ANIMATE_TIMEOUT_S = 300.0
 
 #: The most the Workspace Runtime returns from one read; a larger manifest is
 #: refused rather than read in part.
@@ -47,7 +49,7 @@ class MediaError(RuntimeError):
 
 @dataclass
 class Asset:
-    kind: str  # image | audio
+    kind: str  # image | audio | animation
     path: str
     prompt: str = ""
     model: str = ""
@@ -216,6 +218,87 @@ async def narrate(
     )
     await _record(workspace_id, asset, user)
     return asset
+
+
+def _studio_url() -> str:
+    """The model host's studio pages; not configured is an error that says which setting."""
+    from services.gateway import config
+
+    if not config.ALPACA_WEB_URL:
+        raise MediaError("the studio is not configured (alpaca_web_url)")
+    return str(config.ALPACA_WEB_URL)
+
+
+def _decoded(coded: Any, what: str) -> bytes:
+    """The bytes of a base64 answer, with or without its ``data:`` prefix."""
+    try:
+        data = base64.b64decode(str(coded or "").rpartition(",")[2], validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise MediaError(f"the studio returned {what} that is not base64: {exc}") from exc
+    if not data:
+        raise MediaError(f"the studio returned no {what}")
+    return data
+
+
+async def _keep(workspace_id: str, asset: Asset, data: bytes, user: str) -> Asset:
+    """Write the file, then its record."""
+    await ws.write_bytes(workspace_id, asset.path, data, user=user)
+    asset.bytes = len(data)
+    asset.made_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    await _record(workspace_id, asset, user)
+    return asset
+
+
+async def compose_music(
+    workspace_id: str, prompt: str, *, name: str | None = None, seconds: int = 20, user: str
+) -> Asset:
+    """Compose a piece of music from a description into ``assets/<name>.wav``."""
+    if not (prompt or "").strip():
+        raise MediaError("a prompt is required")
+    body = await _post(
+        _studio_url(),
+        "/api/audio/music",
+        {"prompt": prompt, "duration_s": seconds},
+        MUSIC_TIMEOUT_S,
+        internal=False,
+    )
+    data = _decoded(body.get("audio_b64"), "music")
+    asset = Asset(
+        kind="audio",
+        path=asset_path(name or prompt, suffix=".wav"),
+        prompt=prompt,
+        model=str(body.get("model") or ""),
+    )
+    return await _keep(workspace_id, asset, data, user)
+
+
+async def animate(
+    workspace_id: str, paths: list[str], *, name: str = "animation", kind: str | None = None, user: str
+) -> Asset:
+    """Bring pictures that are already in the workspace into motion (``assets/<name>.webp``)."""
+    if not paths:
+        raise MediaError("name at least one picture in the workspace")
+    kind = kind or ("crossfade" if len(paths) > 1 else "ken_burns")
+    pictures = [await ws.read_bytes(workspace_id, path, user=user) for path in paths]
+    body = await _post(
+        _studio_url(),
+        "/api/image/animate",
+        {
+            "kind": kind,
+            "format": "webp",
+            "artifact_b64": [base64.b64encode(picture).decode("ascii") for picture in pictures],
+        },
+        ANIMATE_TIMEOUT_S,
+        internal=False,
+    )
+    data = _decoded(body.get("data_uri"), "animation")
+    asset = Asset(
+        kind="animation",
+        path=asset_path(name, suffix=".webp"),
+        prompt=f"{kind}: {', '.join(paths)}",
+        size="x".join(str(side) for side in body.get("size") or []),
+    )
+    return await _keep(workspace_id, asset, data, user)
 
 
 async def _read_manifest(workspace_id: str, user: str) -> tuple[str, str]:

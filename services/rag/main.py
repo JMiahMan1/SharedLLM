@@ -572,7 +572,7 @@ _PROTOCOL_LESSONS: list[dict] = [
     {
         "id": "lesson-proto-studio",
         "topic": "Workspace protocol: run, preview and make things with the studio",
-        "rule": "In a workspace never guess a build or test command: the StudioProfileRequest tool names the stack (python, node-vite, node-next, go, rust, java, dotnet, static) and its exact install/test/build/lint/serve steps; StudioRunRequest {action: install|test|build|lint} runs one in the sandbox and returns the exit code and output (a test step that ran no tests is a failure). StudioPreviewRequest starts the dev server, publishes its port and returns a URL (StudioPreviewStopRequest closes it). For media use StudioImageRequest {prompt, name} or StudioNarrationRequest {text, name}, which write into assets/; for written work StudioDeckRequest {markdown with '---' between slides, title} or StudioGameRequest {title, sprites}. An existing deck or game is never overwritten unless you pass replace: true.",
+        "rule": "In a workspace never guess a build or test command: the StudioProfileRequest tool names the stack (python, node-vite, node-next, go, rust, java, dotnet, static) and its exact install/test/build/lint/serve steps; StudioRunRequest {action: install|test|build|lint} runs one in the sandbox and returns the exit code and output (a test step that ran no tests is a failure). StudioPreviewRequest starts the dev server, publishes its port and returns a URL (StudioPreviewStopRequest closes it). For media use StudioImageRequest {prompt, name} StudioNarrationRequest {text, name}, StudioMusicRequest {prompt, name, seconds} or StudioAnimationRequest {images: [assets/path], name}, which write into assets/; for written work StudioDeckRequest {markdown with '---' between slides, title} or StudioGameRequest {title, sprites}. An existing deck or game is never overwritten unless you pass replace: true.",
         "tags": ["protocol", "workspace", "studio", "coding", "media"],
     },
     {
@@ -4127,12 +4127,14 @@ def _rag_orphans(known: set[str]) -> dict[str, list[str]]:
 
 
 @app.post("/internal/users/{username}/purge", dependencies=[Depends(require_internal)])
-def internal_purge_user(username: str):
+async def internal_purge_user(username: str):
+    # async on purpose: the SQLite connection belongs to the event loop's thread,
+    # and a plain def route runs in a worker thread, where every call fails.
     return {"service": "rag", "username": username, "removed": purge_rag_user(username)}
 
 
 @app.post("/internal/orphans", dependencies=[Depends(require_internal)])
-def internal_orphans(body: OrphanRequest):
+async def internal_orphans(body: OrphanRequest):  # async: see internal_purge_user
     known = {name.strip().lower() for name in body.usernames if name and name.strip()}
     orphans = _rag_orphans(known)
     cleaned = 0
