@@ -3,8 +3,12 @@
 Pydantic schemas for all Execution Bridge endpoints.
 Strict validation is the primary defense against malformed gateway payloads.
 """
+import ast
+import json
+import re
 import typing
-from typing import Any, Literal
+from types import UnionType
+from typing import Annotated, Any, Literal, Union, get_args, get_origin
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -14,6 +18,33 @@ def _accepts_none(annotation: Any) -> bool:
     if annotation is Any or annotation is type(None):
         return True
     return type(None) in typing.get_args(annotation)
+
+
+def _structured(text: str, annotation: Any) -> Any:
+    """``text`` as the list or object it spells, for a field that takes one and takes no text; else as it is."""
+    kinds = _kinds(annotation)
+    if str in kinds or Any in kinds or not kinds & {list, dict}:
+        return text
+    for read in (json.loads, ast.literal_eval):
+        try:
+            value = read(text)
+        except (ValueError, SyntaxError, RecursionError, MemoryError):
+            continue
+        return value if type(value) in kinds else text
+    return text
+
+
+def _kinds(annotation: Any) -> set[Any]:
+    """The kinds of value a field takes: ``list[str] | None`` -> {list, NoneType}; a model counts as an object."""
+    origin = get_origin(annotation)
+    if origin is Annotated:
+        return _kinds(get_args(annotation)[0])
+    if origin in (Union, UnionType):
+        return set().union(*(_kinds(a) for a in get_args(annotation)))
+    if origin is Literal:
+        return {type(a) for a in get_args(annotation)}
+    kind = origin or annotation
+    return {dict} if isinstance(kind, type) and issubclass(kind, BaseModel) else {kind}
 
 
 class BaseRequest(BaseModel):
@@ -106,6 +137,12 @@ class BaseRequest(BaseModel):
             # Map 'response_format' to 'format' where applicable
             if "format" in field_names and "format" not in data and "response_format" in data:
                 data["format"] = data["response_format"]
+
+            # A model often sends a list or an object as its JSON text ('["John 3:16", "Psalm 23"]'): read it as meant.
+            for field_name, field_info in cls.model_fields.items():
+                value = data.get(field_name)
+                if isinstance(value, str) and value.lstrip()[:1] in ("[", "{"):
+                    data[field_name] = _structured(value, field_info.annotation)
 
             # Normalize empty strings to None for optional fields only. A field
             # that defaults to "" but cannot hold None (``item: str = ""``) keeps
@@ -1466,6 +1503,15 @@ class BibleRequest(BaseRequest):
     kind: str | None = Field(None, description="Comma-separated note kinds to include for study_notes (for example: commentary, cross_reference)")
     book: str | None = Field(None, description="Restrict action=search to one book name (for example: John)")
     day: str | None = Field(None, description="ISO date for action=votd (for example: 2026-10-07); defaults to today")
+
+    @field_validator("refs", mode="before")
+    @classmethod
+    def refs_in_one_text(cls, value: Any) -> Any:
+        """"John 3:16; Psalm 23": several references in one text."""
+        if isinstance(value, str):
+            return [part.strip() for part in re.split(r"[;\n]+", value) if part.strip()] or None
+        return value
+
     cross_version: bool = Field(False, description="Include notes from other translations in study_notes, labelled with their source edition")
     limit: int = Field(50, ge=1, le=200, description="Max verses returned by action=search")
     scope: Literal["all", "ot", "nt"] = Field("all", description="Book scope for action=votd: all, ot or nt")
