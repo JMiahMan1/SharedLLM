@@ -211,10 +211,8 @@ export default function PrivateGallery({
   const [renamingAlbum, setRenamingAlbum] = useState(false);
   const [reorderAlbum, setReorderAlbum] = useState(false);
   const [albumBusy, setAlbumBusy] = useState(false);
+  // An album that is removed simply stops being found; activeAlbum turns null and the strip shows again.
   const activeAlbum = useMemo(() => albumViews.find((album) => album.id === activeAlbumId) ?? null, [albumViews, activeAlbumId]);
-  useEffect(() => {
-    if (activeAlbumId && !activeAlbum) setActiveAlbumId(null);
-  }, [activeAlbumId, activeAlbum]);
   const albums: GalleryAlbum[] = useMemo(
     () =>
       albumViews.map((album) => ({
