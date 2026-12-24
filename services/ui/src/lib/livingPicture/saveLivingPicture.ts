@@ -1,215 +1,184 @@
 /**
- * Save a living picture: record the canvas as mp4/webm via MediaRecorder,
- * or fall back to an animated GIF with the gifenc package.
- * Runs in a Web Worker with OffscreenCanvas; receives images and returns
- * a blob URL for the main thread to consume.
+ * Save a living picture: render the film frames to a canvas and record
+ * them as mp4/webm via MediaRecorder, or fall back to an animated GIF with
+ * the gifenc package.
+ * Runs on the main thread with an HTMLCanvasElement (OffscreenCanvas has no
+ * captureStream). Returns a blob URL for the caller to consume.
  * No import from beloved/ or private*.
  */
+
+import { GIFEncoder, applyPalette, quantize } from 'gifenc';
+import { phaseForFrame, prepareLivingPicture } from './film';
+import { planeToBytes, type RgbaPlane } from './image';
+import type { LivingPictureOptions } from './types';
+
 type Mode = 'mp4' | 'webm' | 'gif';
 
-interface SaveOptions {
-  /** Width of each frame in pixels. */
-  width: number;
-  /** Height of each frame in pixels. */
-  height: number;
-  /** Number of frames to capture (2..30). */
-  frameCount: number;
-  /** Playback speed multiplier (0.5..2). */
-  speed: number;
-  /** Loop style: 'back-and-forth' or 'round'. */
-  loop: 'back-and-forth' | 'round';
-  /** Shape: 'as-taken', 'square', 'tall', 'wide'. */
-  shape: 'as-taken' | 'square' | 'tall' | 'wide';
-  /** Optional text overlay. */
-  text?: string;
-  /** Optional date label. */
-  date?: string;
+interface SaveResult {
+  mode: Mode;
+  blob: Blob;
+  blobUrl: string;
 }
 
-/** Save the living picture as mp4/webm using MediaRecorder. */
+const EXPORT_FPS = 12;
+const GIF_FPS = 10;
+const MAX_SIDE = 1080;
+
+/** Delay in milliseconds for one frame at the given FPS and speed. */
+function frameDelayMs(fps: number, speed: number): number {
+  return Math.max(10, Math.round(1000 / fps / speed));
+}
+
+/** Encode drawn frames as mp4 or webm using MediaRecorder on the canvas. */
 async function saveAsMp4Webm(
   canvas: HTMLCanvasElement,
   mode: 'mp4' | 'webm',
-  options: SaveOptions
+  frames: RgbaPlane[],
+  width: number,
+  height: number,
+  options: LivingPictureOptions,
+  signal?: AbortSignal
 ): Promise<Blob> {
   const mimeType = mode === 'mp4' ? 'video/mp4' : 'video/webm';
 
-  // Check if the browser supports the requested mime type
   let supports = false;
   try {
-    const isSupported = window.MediaRecorder.isTypeSupported?.(mimeType);
+    const isSupported = (window as { MediaRecorder?: { isTypeSupported?: (mime: string) => boolean } }).MediaRecorder?.isTypeSupported?.(mimeType);
     if (isSupported !== undefined) supports = isSupported;
   } catch {
     supports = false;
   }
+  if (!supports) throw new Error(`${mimeType} recording is not supported by this browser.`);
 
-  if (!supports) {
-    // Try alternative mode: webm if mp4 failed, gif if webm failed
-    return saveAsGif(canvas, options);
-  }
-
-  const stream = canvas.captureStream();
+  const stream = canvas.captureStream(EXPORT_FPS);
   const recorder = new MediaRecorder(stream, { mimeType });
-
   const chunks: Blob[] = [];
-
   recorder.ondataavailable = (event: BlobEvent) => {
-    if (event.data && event.data.size > 0) {
-      chunks.push(event.data);
-    }
+    if (event.data && event.data.size > 0) chunks.push(event.data);
   };
-
-  recorder.onstop = () => {
-    // Combined blob available via chunks
-  };
-
-  const frameDuration = 1000 / options.frameCount * options.speed;
 
   recorder.start();
 
-  return new Promise<Blob>((resolve) => {
-    const frameInterval = setInterval(() => {
-      canvas.toDataURL();
-    }, 50);
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Could not get 2d context for canvas.');
 
-    setTimeout(() => {
-      clearInterval(frameInterval);
-      recorder.stop();
-      const combined = new Blob(chunks, { type: mimeType });
-      resolve(combined);
-    }, frameDuration * options.frameCount + 100);
-  });
-}
-
-/** Save the living picture as an animated GIF using gifenc. */
-async function saveAsGif(
-  canvas: HTMLCanvasElement,
-  options: SaveOptions
-): Promise<Blob> {
-  // $FlowFixMe - GIFEncoder type from npm package
-  let GIFEncoder: unknown = {};
   try {
-    const module = await import('gifenc');
-    GIFEncoder = module.GIFEncoder;
-  } catch {
-    return new Blob(['GIF89a'], { type: 'image/gif' });
+    const delay = frameDelayMs(EXPORT_FPS, options.speed);
+    for (let i = 0; i < frames.length; i++) {
+      if (signal?.aborted) throw new Error('Saving cancelled.');
+      const plane = frames[i];
+      const bytes = planeToBytes(plane);
+      ctx.putImageData(new ImageData(bytes, width, height), 0, 0);
+      await new Promise((resolve) => setTimeout(resolve, delay));
+    }
+  } finally {
+    recorder.stop();
   }
 
-  const width = options.width;
-  const height = options.height;
-  const frameCount = options.frameCount;
-  const speed = options.speed;
-
-  return new Promise<Blob>((resolve) => {
-    try {
-      if (!GIFEncoder) {
-        return resolve(new Blob(['GIF89a'], { type: 'image/gif' }));
+  return new Promise<Blob>((resolve, reject) => {
+    recorder.onstop = () => {
+      if (chunks.length === 0) {
+        reject(new Error(`${mimeType} recording produced no data.`));
+        return;
       }
-      // $FlowFixMe - GIFEncoder constructor type
-      const encoder = new (GIFEncoder as any)(width, height);
-      const chunks: Blob[] = [];
-
-      encoder.onfinish = () => {
-        resolve(new Blob(chunks, { type: 'image/gif' }));
-      };
-
-      encoder.onerror = () => {
-        resolve(new Blob(['GIF89a'], { type: 'image/gif' }));
-      };
-
-      encoder.start();
-      encoder.setRepeat(options.loop === 'round' ? 0 : -1);
-      encoder.setDelay(Math.round(100 / speed));
-
-      for (let i = 0; i < frameCount; i++) {
-        const t = i / Math.max(1, frameCount - 1);
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          return resolve(new Blob(['GIF89a'], { type: 'image/gif' }));
-        }
-
-        ctx.clearRect(0, 0, width, height);
-        ctx.fillStyle = `hsl(${t * 240}, 70%, 50%)`;
-        ctx.fillRect(0, 0, width * t, height / 10);
-
-        encoder.addFrame(canvas);
-      }
-
-      encoder.finish();
-    } catch (_e) {
-      // $FlowFixMe - catch param unused
-      resolve(new Blob(['GIF89a'], { type: 'image/gif' }));
-    }
+      resolve(new Blob(chunks, { type: mimeType }));
+    };
+    recorder.onerror = () => {
+      reject(new Error(`${mimeType} recording failed.`));
+    };
   });
 }
 
-/** Main worker function: save the living picture and return the result. */
-async function saveLivingPicture(
-  offscreenCanvas: OffscreenCanvas,
-  options: SaveOptions
-): Promise<{ mode: Mode; blob: Blob; blobUrl: string }> {
-  const modes: Mode[] = ['mp4', 'webm', 'gif'];
+/** Encode drawn frames as an animated GIF using gifenc's real API. */
+function saveAsGif(
+  frames: RgbaPlane[],
+  width: number,
+  height: number,
+  options: LivingPictureOptions,
+  signal?: AbortSignal
+): Blob {
+  const gif = GIFEncoder();
+  const delay = frameDelayMs(GIF_FPS, options.speed);
+  try {
+    for (let i = 0; i < frames.length; i++) {
+      if (signal?.aborted) throw new Error('Saving cancelled.');
+      const plane = frames[i];
+      const bytes = planeToBytes(plane);
+      const palette = quantize(bytes, 256);
+      const index = applyPalette(bytes, palette);
+      gif.writeFrame(index, width, height, {
+        palette,
+        delay,
+        ...(i === 0 ? { repeat: 0 } : {}),
+      });
+    }
+    gif.finish();
+    const bytes = gif.bytes();
+    return new Blob([bytes as Uint8Array<ArrayBuffer>], { type: 'image/gif' });
+  } catch (error) {
+    if (signal?.aborted) throw new Error('Saving cancelled.');
+    throw new Error(`GIF encoding failed: ${errorText(error)}`);
+  }
+}
 
+function errorText(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  return String(error);
+}
+
+/** Main function: prepare the film, render its frames, encode and return a blob URL. */
+export async function runSaving(
+  images: RgbaPlane[],
+  options: LivingPictureOptions,
+  signal?: AbortSignal
+): Promise<SaveResult> {
+  if (!images.length) throw new Error('Add at least one picture to save.');
+  if (images.length < 2 && options.style === 'moments') {
+    throw new Error('Moments needs at least two pictures. Choose Memory film or add another picture.');
+  }
+
+  // Output size: cover-fit into MAX_SIDE, even dimensions for video codecs.
+  const longSide = Math.max(images[0].width, images[0].height);
+  const scale = Math.min(MAX_SIDE / longSide, 1);
+  const width = Math.max(2, Math.floor(images[0].width * scale / 2) * 2);
+  const height = Math.max(2, Math.floor(images[0].height * scale / 2) * 2);
+
+  const film = prepareLivingPicture(images, options, width, height);
+  if (film.unavailableReason) {
+    throw new Error(film.unavailableReason);
+  }
+
+  const frameCount = Math.max(2, Math.min(30, Math.round(options.duration * EXPORT_FPS)));
+  const frames: RgbaPlane[] = [];
+  for (let i = 0; i < frameCount; i++) {
+    if (signal?.aborted) throw new Error('Saving cancelled.');
+    const phase = phaseForFrame(i, frameCount, options.loop);
+    frames.push(film.renderAt(phase));
+  }
+
+  const modes: Mode[] = ['mp4', 'webm', 'gif'];
+  let lastError: unknown;
   for (const mode of modes) {
+    if (signal?.aborted) throw new Error('Saving cancelled.');
     try {
+      let blob: Blob;
       if (mode !== 'gif') {
-        const canvasEl = offscreenCanvas as unknown as HTMLCanvasElement;
-        const result = await saveAsMp4Webm(canvasEl, mode, options);
-        const blobUrl = URL.createObjectURL(result);
-        return { mode, blob: result, blobUrl };
+        // OffscreenCanvas has no captureStream: use an HTMLCanvasElement for recording.
+        const htmlCanvas = document.createElement('canvas');
+        htmlCanvas.width = width;
+        htmlCanvas.height = height;
+        blob = await saveAsMp4Webm(htmlCanvas, mode, frames, width, height, options, signal);
       } else {
-        const canvasEl = offscreenCanvas as unknown as HTMLCanvasElement;
-        const result = await saveAsGif(canvasEl, options);
-        const blobUrl = URL.createObjectURL(result);
-        return { mode, blob: result, blobUrl };
+        blob = saveAsGif(frames, width, height, options, signal);
       }
-    } catch (e) {
-      // Try next mode
+      const blobUrl = URL.createObjectURL(blob);
+      return { mode, blob, blobUrl };
+    } catch (error) {
+      lastError = error;
+      if (signal?.aborted) throw error;
       continue;
     }
   }
 
-  // Fallback: return a simple placeholder
-  return {
-    mode: 'gif',
-    blob: new Blob(['GIF89a'], { type: 'image/gif' }),
-    blobUrl: URL.createObjectURL(new Blob(['GIF89a'], { type: 'image/gif' })),
-  };
-}
-
-/** Run the saving process with computed dimensions (max 1080px long side). */
-export async function runSaving(
-  imagesWidth: number,
-  imagesHeight: number,
-  frameCount: number,
-  speed: number,
-  loop: 'back-and-forth' | 'round',
-  shape: 'as-taken' | 'square' | 'tall' | 'wide',
-  text?: string,
-  date?: string
-): Promise<{ mode: Mode; blob: Blob; blobUrl: string }> {
-  // Calculate working size: max 1080 px on long side
-  const longSide = Math.max(imagesWidth, imagesHeight);
-  const scale = Math.min(1080 / longSide, 1);
-  const width = Math.floor(imagesWidth * scale);
-  const height = Math.floor(imagesHeight * scale);
-
-  const offscreen = new OffscreenCanvas(width, height);
-  const ctx = offscreen.getContext('2d');
-  if (!ctx) {
-    throw new Error('Could not get 2d context for OffscreenCanvas');
-  }
-
-  const options: SaveOptions = {
-    width,
-    height,
-    frameCount: Math.max(2, Math.min(30, frameCount)),
-    speed: speed ?? 1,
-    loop,
-    shape: shape ?? 'as-taken',
-    text: text ?? '',
-    date: date ?? '',
-  };
-
-  return saveLivingPicture(offscreen, options);
+  throw new Error(`Could not save the living picture: ${errorText(lastError)}`);
 }
