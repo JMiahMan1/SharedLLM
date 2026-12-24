@@ -121,6 +121,12 @@ describe('chat model', () => {
     expect(parts[5]).toMatchObject({ href: 'https://example.com/x' });
   });
 
+  it('shows a file sent with a caption, whose text has no placeholder', () => {
+    const file = { type: 'file', id: '9', name: 'song.wav', mimetype: 'audio/wav' };
+    expect(splitRichText('Our new song', { file })).toEqual([{ kind: 'file', file }, { kind: 'text', text: 'Our new song' }]);
+    expect(splitRichText('{file}', { file })).toEqual([{ kind: 'file', file }]);
+  });
+
   it('knows a Jarvis answer and a Jarvis question', () => {
     expect(isAssistant({ message: 'Hi\n\n```jarvis-envelope\n{"kind":"assistant","title":"Jarvis"}\n```jarvis-envelope' })).toBe(true);
     expect(isAssistant({ message: 'Hi' })).toBe(false);

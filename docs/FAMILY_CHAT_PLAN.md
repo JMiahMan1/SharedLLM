@@ -36,7 +36,8 @@ What prompted it: Talk makes whoever creates a room its owner. That is why a chi
   - **Parents** are admins in every family room: they add or remove people, pin messages, delete, and moderate.
   - **Children** are members. They can start chats, but parents are added to any group a child is in, and children can't remove parents or delete family rooms.
   - **Guests** (extended family and others) see only the rooms they're invited to; see [Guests](#guests).
-- **Media:** photos and videos come straight from the phone gallery. They are **not end-to-end encrypted**; they are stored on the household server in the `storage` service, with thumbnails and an optional "save to my gallery". Voice notes too.
+- **Media:** photos and videos come straight from the phone gallery. They are **not end-to-end encrypted**. Photos, videos, voice notes and files are stored in **Nextcloud with the household account's login**, the way camera recordings are (decided 2026-12-24); the chat service keeps the messages, thumbnails and who may open a file, and hands files out itself, so nobody needs a Nextcloud account of their own to see one. With an optional "save to my gallery".
+- **The private chat is not part of this.** Its messages and files are encrypted on the phone and stay in the gateway's own store. They never go to Nextcloud.
 - **Privacy:** messages are kept on the household server. When an account is deleted, the new service gets the same `POST /internal/users/{username}/purge` endpoint as the other services, so its data is removed with the account and the orphan sweep covers it.
 
 ## Guests
@@ -75,7 +76,7 @@ People outside the household: grandparents, aunts and uncles, cousins, godparent
 ### Notifications and privacy
 
 - **Notifications:** guests get push through their own notification channel, with email as a fallback for people who never open the app. Notifications show the room name and sender only, never message text, unless the guest opts in on their own device.
-- **Media:** stored on the household server. Guests can download what's in their rooms, unless the "view-only photos of the kids" option is on (decision G3).
+- **Media:** stored like the family's (Nextcloud, household account), handed out by the chat service. Guests can download what's in their rooms, unless the "view-only photos of the kids" option is on (decision G3).
 - **When a guest is removed:**
   - **Their messages stay** in the room's history, labeled "(former guest)". A parent can choose to delete them instead (decision G4).
   - **Their account and personal data are deleted.**
