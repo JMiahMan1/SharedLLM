@@ -24,6 +24,8 @@ const room = {
 };
 
 const messages = [
+  { id: 203, actor_id: 'sam', actor_display_name: 'Sam', timestamp: 1715000400, message_type: 'comment', message: 'Listen to this',
+    parameters: { file: { type: 'file', id: '301', name: 'lake.wav', mimetype: 'audio/wav', size: '4355674', path: 'Talk/lake.wav', 'preview-available': 'no' } } },
   { id: 202, actor_id: 'sam', actor_display_name: 'Sam', timestamp: 1715000300, message_type: 'comment', message: '{file}',
     parameters: { file: { type: 'file', id: '300', name: 'pancakes.jpg', mimetype: 'image/jpeg', path: 'Talk/pancakes.jpg', 'preview-available': 'yes' } } },
   { id: 201, actor_id: 'default', actor_display_name: 'Shared/Default User', timestamp: 1715000200, message_type: 'comment',
@@ -92,6 +94,13 @@ describe('family chat features', () => {
   it('shows "Read" under your latest message once everyone has read it', async () => {
     renderWithProviders(<Family />);
     expect(await screen.findByTestId('receipt')).toHaveTextContent('Read');
+  });
+
+  it('shows a recording that was sent with a caption', async () => {
+    renderWithProviders(<Family />);
+    const feed = await loadedFeed();
+    expect(await within(feed).findByRole('button', { name: /lake\.wav/i })).toBeInTheDocument();
+    expect(feed).toHaveTextContent('Listen to this');
   });
 
   it('shows a shared photo instead of the "{file}" placeholder', async () => {
