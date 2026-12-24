@@ -1879,7 +1879,6 @@ async def garden_delete_seed_price(check_id: str, request: Request):
     return await _call("DELETE", f"/seed-prices/{seg(check_id)}", headers=headers)
 
 
-
 # ========================= Phase 9: Plant Experiments & Journal =========================
 
 
@@ -1955,3 +1954,87 @@ async def garden_patch_plant_journal_entry(entry_id: str, request: Request):
 async def garden_delete_plant_journal_entry(entry_id: str, request: Request):
     headers = await _verified_headers(request)
     return await _call("DELETE", f"/plant-journal-entries/{seg(entry_id)}", headers=headers)
+
+
+# --- Planted Seed/Seedling Batch Tracker (seed_starts) ---
+
+
+@router.get("/seed-starts")
+async def garden_list_seed_starts(request: Request):
+    headers = await _verified_headers(request)
+    params = {
+        k: v
+        for k, v in request.query_params.items()
+        if k in ("seed_packet_id", "location_id", "stage")
+    }
+    return await _call("GET", "/seed-starts", params=params, headers=headers)
+
+
+@router.post("/seed-starts")
+async def garden_create_seed_start(request: Request):
+    headers = await _verified_headers(request)
+    body = await _json_body(request)
+    return await _call("POST", "/seed-starts", json=body, headers=headers)
+
+
+@router.get("/seed-starts/{start_id}")
+async def garden_get_seed_start(start_id: str, request: Request):
+    headers = await _verified_headers(request)
+    return await _call("GET", f"/seed-starts/{seg(start_id)}", headers=headers)
+
+
+@router.patch("/seed-starts/{start_id}")
+async def garden_patch_seed_start(start_id: str, request: Request):
+    headers = await _verified_headers(request)
+    body = await _json_body(request)
+    return await _call("PATCH", f"/seed-starts/{seg(start_id)}", json=body, headers=headers)
+
+
+@router.post("/seed-starts/{start_id}/advance-stage")
+async def garden_advance_seed_start_stage(start_id: str, request: Request):
+    headers = await _verified_headers(request)
+    params = dict(request.query_params)
+    return await _call("POST", f"/seed-starts/{seg(start_id)}/advance-stage", params=params, headers=headers)
+
+
+@router.post("/seed-starts/{start_id}/promote")
+async def garden_promote_seed_start(start_id: str, request: Request):
+    headers = await _verified_headers(request)
+    body = await _json_body(request)
+    return await _call("POST", f"/seed-starts/{seg(start_id)}/promote", json=body, headers=headers)
+
+
+@router.delete("/seed-starts/{start_id}")
+async def garden_delete_seed_start(start_id: str, request: Request):
+    headers = await _verified_headers(request)
+    return await _call("DELETE", f"/seed-starts/{seg(start_id)}", headers=headers)
+
+
+# --- Zone-Aware Seed Advisor ---
+
+
+@router.get("/seed-advisor/summary")
+async def garden_seed_advisor_summary(request: Request):
+    headers = await _verified_headers(request)
+    return await _call("GET", "/seed-advisor/summary", headers=headers)
+
+
+@router.get("/seed-advisor/sow-now")
+async def garden_seed_advisor_sow_now(request: Request):
+    headers = await _verified_headers(request)
+    params = {k: v for k, v in request.query_params.items() if k in ("limit",)}
+    return await _call("GET", "/seed-advisor/sow-now", params=params, headers=headers)
+
+
+@router.get("/seed-advisor/sow-next")
+async def garden_seed_advisor_sow_next(request: Request):
+    headers = await _verified_headers(request)
+    params = {k: v for k, v in request.query_params.items() if k in ("weeks_ahead", "limit")}
+    return await _call("GET", "/seed-advisor/sow-next", params=params, headers=headers)
+
+
+@router.get("/seed-advisor/new-cultivars")
+async def garden_seed_advisor_new_cultivars(request: Request):
+    headers = await _verified_headers(request)
+    params = {k: v for k, v in request.query_params.items() if k in ("limit",)}
+    return await _call("GET", "/seed-advisor/new-cultivars", params=params, headers=headers)

@@ -1091,6 +1091,112 @@ class SeedReviewOut(SQLModel):
     updated_at: str
 
 
+# ========================= Phase 9: Planted Seed/Seedling Batch Tracker =========================
+
+
+class SeedStart(SQLModel, table=True):
+    """A planted seed/seedling batch: from sowing through transplant.
+
+    Links to a seed_packet (the source seeds) and optionally promotes to a
+    Plant row when transplanted. Tracks germination performance vs packet
+    estimates and stage progression.
+    """
+
+    __tablename__ = "seed_starts"
+
+    id: str = Field(primary_key=True, default_factory=lambda: str(uuid4()))
+    seed_packet_id: str | None = Field(default=None, max_length=128, index=True)  # seed_packets.id
+    plant_id: str | None = Field(default=None, max_length=128, index=True)  # plants.id (after promotion)
+    location_id: str | None = Field(default=None, max_length=128, index=True)  # where it's growing now
+    # Sowing details
+    sowed_date: str = Field(max_length=10)  # ISO YYYY-MM-DD
+    method: str = Field(max_length=32)  # indoor_tray | winter_sow | direct_sow
+    seeds_sown: int = Field(default=1, ge=1)
+    #: How many of seeds_sown were really taken out of the linked packet. The
+    #: packet's seeds_remaining is often clamped at 0, so this is the only
+    #: honest record for giving seeds back when the batch shrinks or moves.
+    seeds_from_packet: int = Field(default=0, ge=0)
+    medium: str | None = Field(default=None, max_length=120)  # e.g., "seed starting mix", "vermiculite"
+    # Equipment flags
+    heat_mat: bool = Field(default=False)
+    grow_light: bool = Field(default=False)
+    humidity_dome: bool = Field(default=False)
+    # Expected germination window from packet (or species data)
+    expected_germ_start: str | None = Field(default=None, max_length=10)  # ISO YYYY-MM-DD
+    expected_germ_end: str | None = Field(default=None, max_length=10)
+    # Actual germination tracking
+    first_sprout_date: str | None = Field(default=None, max_length=10)  # ISO YYYY-MM-DD
+    sprouted_count: int = Field(default=0, ge=0)
+    # Progression dates
+    potted_up_date: str | None = Field(default=None, max_length=10)
+    harden_off_start: str | None = Field(default=None, max_length=10)
+    transplanted_date: str | None = Field(default=None, max_length=10)
+    # Stage: sown | germinating | sprouted | true_leaves | potted_up | hardening_off | transplanted | failed
+    stage: str = Field(default="sown", max_length=32)
+    # Notes
+    notes: str | None = Field(default=None, max_length=2000)
+    created_at: str = Field(default_factory=utcnow)
+    updated_at: str = Field(default_factory=utcnow)
+
+
+class SeedStartIn(SQLModel):
+    """Create/update request for a seed start batch. All fields optional for PATCH."""
+
+    seed_packet_id: str | None = Field(default=None, max_length=128)
+    plant_id: str | None = Field(default=None, max_length=128)
+    location_id: str | None = Field(default=None, max_length=128)
+    sowed_date: str | None = Field(default=None, max_length=10)
+    method: str | None = Field(default=None, max_length=32)
+    seeds_sown: int | None = Field(default=None, ge=1)
+    seeds_from_packet: int | None = Field(default=None, ge=0)
+    medium: str | None = Field(default=None, max_length=120)
+    heat_mat: bool | None = None
+    grow_light: bool | None = None
+    humidity_dome: bool | None = None
+    expected_germ_start: str | None = Field(default=None, max_length=10)
+    expected_germ_end: str | None = Field(default=None, max_length=10)
+    first_sprout_date: str | None = Field(default=None, max_length=10)
+    sprouted_count: int | None = Field(default=None, ge=0)
+    potted_up_date: str | None = Field(default=None, max_length=10)
+    harden_off_start: str | None = Field(default=None, max_length=10)
+    transplanted_date: str | None = Field(default=None, max_length=10)
+    stage: str | None = Field(default=None, max_length=32)
+    notes: str | None = Field(default=None, max_length=2000)
+
+
+class SeedStartOut(SQLModel):
+    """A seed start batch as the UI reads it."""
+
+    id: str
+    seed_packet_id: str | None
+    plant_id: str | None
+    location_id: str | None
+    sowed_date: str
+    method: str
+    seeds_sown: int
+    seeds_from_packet: int = 0
+    medium: str | None
+    heat_mat: bool
+    grow_light: bool
+    humidity_dome: bool
+    expected_germ_start: str | None
+    expected_germ_end: str | None
+    first_sprout_date: str | None
+    sprouted_count: int
+    potted_up_date: str | None
+    harden_off_start: str | None
+    transplanted_date: str | None
+    stage: str
+    notes: str | None
+    created_at: str
+    updated_at: str
+    # Computed fields
+    germination_rate_pct: float | None = None
+    actual_germ_days: int | None = None
+    expected_germ_days_min: int | None = None
+    expected_germ_days_max: int | None = None
+
+
 # ========================= Phase 9: Seed Price Checks =========================
 
 

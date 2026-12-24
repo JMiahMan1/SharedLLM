@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
   Plus, Sun, Droplets, Leaf, X, ChevronRight,
   ShieldAlert, RotateCw, Flower, User, Zap, Settings, Search,
-  Scissors, ShoppingCart, HeartPulse, ChefHat,
+  Scissors, ShoppingCart, HeartPulse, ChefHat, Sprout,
 } from 'lucide-react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'react-hot-toast';
@@ -18,6 +18,7 @@ import {
   BedGridEditor, DualSizingPanel, PlansPanel, TimelinePanel, YardMapPanel, ZoneFrostPanel,
 } from '../components/garden/PlannerPanels';
 import { PantryTab } from '../components/garden/PantryPanels';
+import { SeedlingsTab } from '../components/garden/SeedlingsPanel';
 import { HerbalPanel } from '../components/garden/HerbalPanel';
 import { PreservationToolsPanel } from '../components/garden/preserving/PreservationToolsPanel';
 import { invalidateGarden } from '../lib/gardenInvalidate';
@@ -28,13 +29,24 @@ import type { GardenPlant, GardenTodayTask, GardenTodaySummary, GardenSpecies, G
 
 /* ========================= Garden Page ========================= */
 
+const GARDEN_TABS = [
+  { id: 'today', label: 'Today', Icon: Sun, tint: undefined },
+  { id: 'plants', label: 'Plants', Icon: Leaf, tint: undefined },
+  { id: 'planner', label: 'Plan', Icon: Scissors, tint: undefined },
+  { id: 'seedlings', label: 'Seeds', Icon: Sprout, tint: undefined },
+  { id: 'pantry', label: 'Pantry', Icon: ShoppingCart, tint: undefined },
+  { id: 'preserve', label: 'Preserve', Icon: ChefHat, tint: undefined },
+  { id: 'herbal', label: 'Herbal', Icon: Leaf, tint: 'text-green-400' },
+] as const;
+type GardenTabId = (typeof GARDEN_TABS)[number]['id'];
+
 export default function Garden() {
   const { user } = useAuth();
   const navigate = useNavigate();
   const isParent = Boolean(user?.is_admin || user?.family_role === 'mother' || user?.family_role === 'father');
   // Adults and admins log and edit pantry batches; everyone may take one out.
   const isAdult = Boolean(user?.is_admin || ['mother', 'father', 'adult_child'].includes(user?.family_role ?? ''));
-  const [tab, setTab] = useState<'today' | 'plants' | 'planner' | 'pantry' | 'preserve' | 'herbal'>('today');
+  const [tab, setTab] = useState<GardenTabId>('today');
   const [mineOnly, setMineOnly] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [digestOpen, setDigestOpen] = useState(false);
@@ -121,7 +133,7 @@ export default function Garden() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {tab !== 'planner' && tab !== 'pantry' && tab !== 'preserve' && tab !== 'herbal' && (
+          {tab !== 'planner' && tab !== 'pantry' && tab !== 'preserve' && tab !== 'seedlings' && tab !== 'herbal' && (
             <div className="inline-flex items-center border border-white/10 rounded-lg overflow-hidden">
               <button
                 type="button"
@@ -147,7 +159,7 @@ export default function Garden() {
               </button>
             </div>
           )}
-          {isAdult && tab !== 'preserve' && tab !== 'herbal' && (
+          {isAdult && tab !== 'preserve' && tab !== 'seedlings' && tab !== 'herbal' && (
             <button
               type="button"
               onClick={() => setAddOpen(true)}
@@ -159,7 +171,7 @@ export default function Garden() {
               <span className="sr-only">Add plant</span>
             </button>
           )}
-          {isParent && tab !== 'preserve' && tab !== 'herbal' && (
+          {isParent && tab !== 'preserve' && tab !== 'seedlings' && tab !== 'herbal' && (
             <button
               type="button"
               onClick={() => setDigestOpen(true)}
@@ -174,91 +186,25 @@ export default function Garden() {
       </div>
 
       {/* Row 2: Tab list - 6 tabs, no overflow, single label each */}
-      <div className="flex gap-1" role="tablist" aria-label="Garden sections">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === 'today'}
-          onClick={() => setTab('today')}
-          className={`flex flex-auto flex-col items-center gap-1 px-0.5 py-2 min-h-[60px] rounded-lg text-[11px] sm:text-xs font-medium transition-all ${
-            tab === 'today'
-              ? 'bg-purple-600 text-white shadow-lg shadow-purple-500/20'
-              : 'bg-white/5 text-slate-300 hover:bg-white/10'
-          }`}
-        >
-          <Sun size={20} />
-          <span>Today</span>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === 'plants'}
-          onClick={() => setTab('plants')}
-          className={`flex flex-auto flex-col items-center gap-1 px-0.5 py-2 min-h-[60px] rounded-lg text-[11px] sm:text-xs font-medium transition-all ${
-            tab === 'plants'
-              ? 'bg-purple-600 text-white shadow-lg shadow-purple-500/20'
-              : 'bg-white/5 text-slate-300 hover:bg-white/10'
-          }`}
-        >
-          <Leaf size={20} />
-          <span>Plants</span>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === 'planner'}
-          onClick={() => setTab('planner')}
-          className={`flex flex-auto flex-col items-center gap-1 px-0.5 py-2 min-h-[60px] rounded-lg text-[11px] sm:text-xs font-medium transition-all ${
-            tab === 'planner'
-              ? 'bg-purple-600 text-white shadow-lg shadow-purple-500/20'
-              : 'bg-white/5 text-slate-300 hover:bg-white/10'
-          }`}
-        >
-          <Scissors size={20} />
-          <span>Plan</span>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === 'pantry'}
-          onClick={() => setTab('pantry')}
-          className={`flex flex-auto flex-col items-center gap-1 px-0.5 py-2 min-h-[60px] rounded-lg text-[11px] sm:text-xs font-medium transition-all ${
-            tab === 'pantry'
-              ? 'bg-purple-600 text-white shadow-lg shadow-purple-500/20'
-              : 'bg-white/5 text-slate-300 hover:bg-white/10'
-          }`}
-        >
-          <ShoppingCart size={20} />
-          <span>Pantry</span>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === 'preserve'}
-          onClick={() => setTab('preserve')}
-          className={`flex flex-auto flex-col items-center gap-1 px-0.5 py-2 min-h-[60px] rounded-lg text-[11px] sm:text-xs font-medium transition-all ${
-            tab === 'preserve'
-              ? 'bg-purple-600 text-white shadow-lg shadow-purple-500/20'
-              : 'bg-white/5 text-slate-300 hover:bg-white/10'
-          }`}
-        >
-          <ChefHat size={20} />
-          <span>Preserve</span>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === 'herbal'}
-          onClick={() => setTab('herbal')}
-          className={`flex flex-auto flex-col items-center gap-1 px-0.5 py-2 min-h-[60px] rounded-lg text-[11px] sm:text-xs font-medium transition-all ${
-            tab === 'herbal'
-              ? 'bg-purple-600 text-white shadow-lg shadow-purple-500/20'
-              : 'bg-white/5 text-slate-300 hover:bg-white/10'
-          }`}
-        >
-          <Leaf size={20} className="text-green-400" />
-          <span>Herbal</span>
-        </button>
+      {/* Two rows on a phone: seven names do not fit beside each other at a size anyone can read. */}
+      <div className="grid grid-cols-4 gap-1 sm:grid-cols-7" role="tablist" aria-label="Garden sections">
+        {GARDEN_TABS.map(({ id, label, Icon, tint }) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={tab === id}
+            onClick={() => setTab(id)}
+            className={`flex min-w-0 flex-col items-center gap-1 px-0.5 py-2 min-h-[56px] rounded-lg text-xs font-medium transition-all ${
+              tab === id
+                ? 'bg-purple-600 text-white shadow-lg shadow-purple-500/20'
+                : 'bg-white/5 text-slate-300 hover:bg-white/10'
+            }`}
+          >
+            <Icon size={20} className={tab === id ? undefined : tint} />
+            <span>{label}</span>
+          </button>
+        ))}
       </div>
 
       {tab === 'today' ? (
@@ -282,6 +228,11 @@ export default function Garden() {
             canEdit={isAdult}
             onAddSupplies={setPantrySupplies}
             onOpenRecipes={() => navigate('/recipes')}
+          />
+        ) : tab === 'seedlings' ? (
+          <SeedlingsTab
+            canEdit={isAdult}
+            locations={locations}
           />
         ) : (
           <HerbalPanel canEdit={isAdult} />
