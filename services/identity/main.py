@@ -46,6 +46,7 @@ from services.common.screen_time import (
 )
 from services.common.secrets import secret_matches
 from services.common.sqlite import apply_sqlite_pragmas
+from services.common.task_permissions import HOUSEHOLD_TASKS
 from services.config import (
     HOUSEHOLD_PHONE_COUNTRY_CODE,
     IDENTITY_CORS_ORIGINS,
@@ -61,6 +62,7 @@ from services.identity import (
     book_metadata_check,
     device_archive,
     device_identity,
+    household_account,
     hub_devices,
     music_assistant,
     nearby_settings,
@@ -467,8 +469,8 @@ HOUSEHOLD_DEFAULT_SERVICES = (abuse_ch.SERVICE, book_metadata.KEY_SERVICE)
 
 
 #: The identity a kiosk or voice satellite acts as when it names no person
-#: (resolve_credentials' household mode). It has no User row.
-HOUSEHOLD_IDENTITY = "household"
+#: (resolve_identity's household mode), and the account that holds its shared logins (household_account.py).
+HOUSEHOLD_IDENTITY = household_account.HOUSEHOLD
 
 #: household_device_access values (Admin > Users & Devices > Voice satellites).
 HOUSEHOLD_ACCESS_CHOICES = ("unlocked", "none")
@@ -483,6 +485,11 @@ def household_device_access(session: Session) -> str:
                   ", ".join(HOUSEHOLD_ACCESS_CHOICES))
         return "none"
     return value
+
+
+def _not_a_person(user: User) -> bool:
+    """A test account or the household account: never listed, counted or notified as a member."""
+    return bool(getattr(user, "is_test_account", False)) or household_account.is_household(user)
 
 
 def _is_system_default_user(user: User | None) -> bool:
@@ -685,7 +692,7 @@ def _ma_provision_lock(username: str) -> threading.Lock:
 def _ma_never_provisioned(user: User) -> bool:
     """Accounts that never get a Music Assistant account of their own: the household (system default)
     account, which is not a person, and dedicated test accounts."""
-    return _is_system_default_user(user) or bool(getattr(user, "is_test_account", False))
+    return _is_system_default_user(user) or _not_a_person(user)
 
 
 def _ma_reload_login(session: Session, user: User) -> None:
@@ -900,7 +907,7 @@ def _warn_about_sign_in(session: Session) -> None:
     passwordless = [
         user.username
         for user in session.exec(select(User)).all()
-        if not user.password_hash and not user.is_system_default
+        if not user.password_hash and not user.is_system_default and not household_account.is_household(user)
     ]
     if passwordless:
         log.warning(
@@ -961,6 +968,7 @@ async def lifespan(app: FastAPI):
             auto_synced = roles.sync_auto_roles(session, existing) or auto_synced
         if family_synced or auto_synced:
             session.commit()
+        household_account.ensure(session, _system_default_user(session))
     # Registered devices that stopped checking in are archived, and deleted a year later (device_archive.py).
     archive_task = asyncio.create_task(device_archive.run(engine), name="device-archive")
     # HomeHub's voice satellites, speakers and TVs, for assigning to people (hub_devices.py).
@@ -1192,6 +1200,7 @@ def admin_set_password(username: str, req: dict, request: Request, session: Sess
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
 
+    household_account.refuse_sign_in(user)
     user.password_hash = hash_password(new_password)
     # Rotate the session key, the same way changing your own password does.
     # Without this a reset left the old phone signed in and still reporting:
@@ -1355,6 +1364,11 @@ def resolve_identity(req: ResolveRequest, session: Session = Depends(get_session
             status_code=400, detail="anonymous and household are mutually exclusive"
         )
 
+    if not req.api_key and HOUSEHOLD_IDENTITY in (
+        (req.rag_user or "").strip().lower(), (req.voice_id or "").strip().lower(),
+    ):
+        # Asked for by name (a timer or a reminder set by the household): the same limited identity.
+        req = ResolveRequest(household=True)
     user = None
     log.debug(f"[resolve] Input: user_id={req.user_id}, api_key={'***' + req.api_key[-4:] if req.api_key and len(req.api_key) > 4 else req.api_key}, rag_user={req.rag_user}, voice_id={req.voice_id}, device_id={req.device_id}, anonymous={req.anonymous}, household={req.household}")
 
@@ -1472,6 +1486,10 @@ def resolve_identity(req: ResolveRequest, session: Session = Depends(get_session
     if not household:
         _require_active_account(user)
 
+    # The household acts with the logins its own account holds (copies of the shared ones).
+    house = household_account.account(session) if household else None
+    login_owner = house or user
+
     # Per-service credential policy: the user's own credentials, else the
     # system default user's shared ones when an admin granted that service.
     granted = set(_granted_services(session, user.username))
@@ -1483,9 +1501,10 @@ def resolve_identity(req: ResolveRequest, session: Session = Depends(get_session
     shared_owner: str | None = None
     for service in SHARED_CREDENTIAL_SERVICES:
         if service == "audiobookshelf":
-            values, source, owner = _resolve_audiobookshelf_creds(session, user)
+            values, source, owner = _resolve_audiobookshelf_creds(session, login_owner)
         else:
-            values, source, owner = _resolve_service_creds(session, user, service, granted)
+            values, source, owner = _resolve_service_creds(
+                session, user if service == "music_assistant" else login_owner, service, granted)
         service_creds[service] = values
         credential_sources[service] = source
         if owner and shared_owner is None:
@@ -1493,15 +1512,17 @@ def resolve_identity(req: ResolveRequest, session: Session = Depends(get_session
 
     ha = service_creds["home_assistant"]
     # Music Assistant has its own rules (their own server, else HomeHub's, with their own account on it).
-    mass_res = _resolve_music_assistant(session, user, granted)
+    mass_res = _resolve_music_assistant(session, login_owner, granted)
+    if house is not None and not mass_res.token:
+        mass_res = _resolve_music_assistant(session, user, granted)
     mass = {"mass_url": mass_res.url, "mass_token": mass_res.token}
     abs_ = service_creds["audiobookshelf"]
     nextcloud = service_creds["nextcloud"]
 
     # Skylight is one shared system account, so every user logs in with the
     # configured system email, unless they configured an account of their own.
-    if any((user.skylight_url, user.skylight_email, user.skylight_pass_enc)):
-        skylight_user: User | None = user
+    if any((login_owner.skylight_url, login_owner.skylight_email, login_owner.skylight_pass_enc)):
+        skylight_user: User | None = login_owner
         skylight_source = "own"
     else:
         default_owner = _system_default_user(session)
@@ -1556,9 +1577,10 @@ def resolve_identity(req: ResolveRequest, session: Session = Depends(get_session
         credential_sources = {k: "absent" for k in credential_sources}
 
     if household:
-        resolved_permissions: list[str] = []
-        resolved_role_ids: list[int] = []
-        resolved_service_access: list[str] | None = None
+        resolved_permissions: list[str] = (
+            sorted(roles.user_permissions(session, house)) if house else sorted(HOUSEHOLD_TASKS))
+        resolved_role_ids: list[int] = roles.user_role_ids(session, house) if house else []
+        resolved_service_access: list[str] | None = roles.service_access(session, house) if house else None
     else:
         resolved_permissions = sorted(roles.user_permissions(session, user))
         resolved_role_ids = roles.user_role_ids(session, user)
@@ -1916,6 +1938,7 @@ def _user_read(session: Session, user: User) -> UserRead:
     """A user as the API shows them, with their roles and what those allow."""
     read = UserRead.model_validate(user)
     read.has_password = bool(user.password_hash)
+    read.is_household = household_account.is_household(user)
     read.has_default_password = _uses_seeded_password(user)
     read.family_role = user.family_role if user.family_role in roles.FAMILY_ROLES else "other"
     read.mother_username = user.mother_username or None
@@ -2912,7 +2935,7 @@ def admin_voice_overview(session: Session = Depends(get_session), caller: User =
     by_user = {p["username"]: p for p in profiles}
     people = []
     for u in users:
-        if u.is_system_default or getattr(u, "is_test_account", False):
+        if u.is_system_default or _not_a_person(u):
             continue
         samples = by_user.get(u.username, {}).get("samples", [])
         people.append({
@@ -3265,7 +3288,7 @@ def _sync_user_ma_audiobookshelf(
     Only uses ``user``'s *own* Audiobookshelf credentials (never a borrowed household grant), so
     each person's MA account stays strictly bound to their own Audiobookshelf account.
     """
-    if bool(getattr(user, "is_test_account", False)):
+    if _not_a_person(user):
         return None
     # A person using their own separate MA server (not the household server) manages providers there.
     if (user.mass_url or "").strip():
@@ -3383,6 +3406,7 @@ def update_user(username: str, body: UserUpdate, request: Request, session: Sess
         raise HTTPException(status_code=403, detail="Only the default system user (User 1) can configure Skylight system integration.")
 
     _check_abuse_ch_key(update_data)
+    household_account.refuse_changes(user, update_data)
     sign_in_reset.refuse_test_account_privilege(
         user, is_admin=update_data.get("is_admin"), is_system_default=update_data.get("is_system_default"),
     )
@@ -3697,6 +3721,8 @@ async def delete_user(username: str, request: Request, session: Session = Depend
 
     if user.is_system_default:
         raise HTTPException(status_code=400, detail="Cannot delete system default user")
+    if household_account.is_household(user):
+        raise HTTPException(status_code=400, detail="Cannot delete the household account: shared devices act as it")
 
     name = user.username
 
@@ -3817,7 +3843,7 @@ def list_users(
     return [
         _user_read(session, u)
         for u in session.exec(select(User)).all()
-        if include_test_accounts or not u.is_test_account
+        if include_test_accounts or not _not_a_person(u)
     ]
 
 
@@ -3870,6 +3896,7 @@ def list_roles(session: Session = Depends(get_session), _: User = Depends(_requi
     """Every role, and the permissions a role can be given."""
     return {
         "permissions": [{"key": k, "description": d} for k, d in roles.PERMISSIONS.items()],
+        "household_permissions": list(roles.HOUSEHOLD_PERMISSIONS),
         "roles": [_role_read(session, r) for r in session.exec(select(Role).order_by(Role.name)).all()],
     }
 
@@ -3887,6 +3914,7 @@ def update_role(role_id: int, body: RoleWrite, request: Request, session: Sessio
     role = session.get(Role, role_id)
     if not role:
         raise HTTPException(status_code=404, detail="Role not found")
+    household_account.refuse_role(role.builtin, body.permissions)
     before = {"name": role.name, "permissions": role.permissions}
     _write_role(session, role, body)
     _audit(request, session, "role.update", role.name, actor=admin, before=before,
@@ -3916,6 +3944,8 @@ def set_user_roles(username: str, body: UserRolesUpdate, request: Request, sessi
     user = session.exec(select(User).where(User.username == username.lower())).first()
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
+    if household_account.is_household(user):
+        raise HTTPException(status_code=422, detail="Change what the household may do in the Household role")
     wanted = set(body.role_ids)
     sign_in_reset.refuse_test_account_privilege(user, role_ids=wanted)
     known = set(session.exec(select(Role.id).where(Role.id.in_(wanted))).all()) if wanted else set()  # type: ignore[union-attr]
@@ -3982,7 +4012,7 @@ def family_directory(session: Session = Depends(get_session), _caller: User = De
             "persona": u.persona or None,
         }
         for u in session.exec(select(User)).all()
-        if not u.is_test_account
+        if not _not_a_person(u)
     ]
 
 
@@ -4001,6 +4031,7 @@ def internal_name_roster(session: Session = Depends(get_session), _: None = Depe
             "nextcloud_user": u.nextcloud_user or None,
         }
         for u in session.exec(select(User)).all()
+        if not household_account.is_household(u)  # it borrows the default user's login: that name stays theirs
     ]
 
 
@@ -4026,7 +4057,7 @@ def list_sharing_recipients(
     return [
         ShareRecipient(username=u.username, display_name=u.display_name or u.username)
         for u in people
-        if u.username != (caller.username or "").lower() and not u.is_test_account
+        if u.username != (caller.username or "").lower() and not _not_a_person(u)
     ]
 
 # --- family roles and relationships ---------------------------------------
@@ -4102,7 +4133,7 @@ def list_family(
     raw admin flag beyond what a family panel needs.
     """
     _require_family_manager(caller, session)
-    people = [u for u in session.exec(select(User)).all() if not u.is_test_account]
+    people = [u for u in session.exec(select(User)).all() if not _not_a_person(u)]
     people.sort(key=lambda u: (_FAMILY_ORDER.get(u.family_role or "other", 9), (u.display_name or u.username).lower()))
     return [_family_read(u) for u in people]
 
@@ -4247,6 +4278,7 @@ def _is_account_expired(user: User, *, now: datetime | None = None) -> bool:
 
 
 def _require_active_account(user: User) -> None:
+    household_account.refuse_sign_in(user)
     if _is_account_expired(user):
         raise HTTPException(status_code=401, detail="Account expired")
 
@@ -4861,10 +4893,10 @@ def internal_user_device_assignments(
     actually control. Admins and the system default user get all of them.
     """
     user = session.exec(select(User).where(User.username == username)).first()
-    if not user and username == HOUSEHOLD_IDENTITY:
+    if username == HOUSEHOLD_IDENTITY:
         # The household is who a kiosk or a voice satellite acts as when no
-        # speaker is recognised (resolve_credentials' household mode): no
-        # account of its own, the shared home credentials, never an admin.
+        # speaker is recognised (resolve_credentials' household mode): the
+        # shared home credentials, never an admin.
         # What it may use is an admin's choice (household_device_access):
         # "unlocked" is every device that is not locked, as anyone at home could
         # by hand, and a locked one (a door lock, the garage) still needs a
@@ -6795,8 +6827,8 @@ async def create_service_token(
             raise HTTPException(status_code=422, detail=(
                 "The household account uses the household Music Assistant login and does not "
                 "get an account of its own"))
-        if target.is_test_account:
-            raise HTTPException(status_code=422, detail="Test accounts do not get Music Assistant accounts")
+        if _not_a_person(target):
+            raise HTTPException(status_code=422, detail="Test accounts and the household do not get Music Assistant accounts")
         if (target.mass_url or "").strip():
             raise HTTPException(status_code=422, detail=(
                 f"{target.username} has their own Music Assistant server, and the household hub can "
@@ -8850,6 +8882,8 @@ def _find_member_by_name_or_username(session: Session, raw: str) -> User | None:
         return exact
     for user in session.exec(select(User)).all():
         disp = (user.display_name or "").strip().lower()
+        if household_account.is_household(user):
+            continue
         if disp == needle or (disp and disp.split()[0] == needle):
             return user
     return None
@@ -10964,7 +10998,7 @@ def internal_household(session: Session = Depends(get_session), _: None = Depend
     usernames = [
         user.username
         for user in session.exec(select(User)).all()
-        if not _is_system_default_user(user) and not getattr(user, "is_test_account", False)
+        if not _is_system_default_user(user) and not _not_a_person(user)
     ]
     return {"status": "SUCCESS", "members": len(usernames), "usernames": usernames}
 
@@ -10979,7 +11013,7 @@ def internal_household_users(session: Session = Depends(get_session)):
     """
     users = []
     for user in session.exec(select(User)).all():
-        if _is_system_default_user(user) or getattr(user, "is_test_account", False):
+        if _is_system_default_user(user) or _not_a_person(user):
             continue
         family_role = (user.family_role or "other").strip().lower()
         users.append({
@@ -12635,7 +12669,7 @@ async def update_user_location(
             # Children and teens are not told about someone else's battery.
             family = [
                 u.username for u in session.exec(select(User)).all()
-                if not u.is_system_default and not u.is_test_account and u.family_role not in roles.MINOR_FAMILY_ROLES
+                if not u.is_system_default and not _not_a_person(u) and u.family_role not in roles.MINOR_FAMILY_ROLES
                 and _location_visible_to(session, u, person.lower(), grants)
             ]
             low_battery = (person, (owner.display_name if owner else "") or person.title(), family,
@@ -13714,7 +13748,7 @@ async def ingest_telemetry(
             owner_username = device.owner_username or caller.username
             owner = session.exec(select(User).where(User.username == owner_username)).first()
             family = [u.username for u in session.exec(select(User)).all()
-                      if not u.is_system_default and not u.is_test_account
+                      if not u.is_system_default and not _not_a_person(u)
                       and u.family_role not in roles.MINOR_FAMILY_ROLES]
             label = device.label or f"{(owner.display_name if owner else owner_username.title())}'s watch"
             watch_alert = (device.device_key, label, announced_at, family, owner_username)

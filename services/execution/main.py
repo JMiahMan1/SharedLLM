@@ -25,6 +25,7 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel
 from urllib3.exceptions import InsecureRequestWarning
 
+from services.common import task_permissions
 from services.common.http import get_client
 from services.common.logging_utils import warn_periodically
 from services.common.secrets import secret_matches
@@ -281,6 +282,27 @@ async def require_internal(request: Request, x_internal_secret: str = Header(Non
         or (INTERNAL_SECRET and secret_matches(x_internal_secret, INTERNAL_SECRET))
     ):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden")
+
+
+async def require_task(request: Request):
+    """Whether the roles of the person in ``user_context`` allow this (services/common/task_permissions.py)."""
+    path = request.url.path
+    if request.method == "GET" or not path.startswith("/execute/"):
+        return
+    if "json" not in request.headers.get("content-type", ""):
+        return
+    try:
+        body = await request.json()
+    except ValueError:
+        return  # the route answers a body it cannot read
+    ctx = body.get("user_context") if isinstance(body, dict) else None
+    if not isinstance(ctx, dict) or not ctx.get("user"):
+        return
+    task = task_permissions.task_of(path, body)
+    refusal = task_permissions.refusal(ctx["user"], ctx.get("is_admin") is True, ctx.get("permissions"), task)
+    if refusal:
+        log.info("[tasks] %s (%s) refused for user=%s", path, task, ctx["user"])
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=refusal)
 
 
 async def _check_internal_secret(x_internal_secret: str | None):
@@ -791,7 +813,7 @@ app = FastAPI(
     title="SharedLLM Execution Bridge",
     version="1.1.0",
     lifespan=lifespan,
-    dependencies=[Depends(require_internal)],
+    dependencies=[Depends(require_internal), Depends(require_task)],
 )
 
 app.include_router(info_router)

@@ -42,6 +42,7 @@ from sqlmodel import Session, select
 
 from services import config
 from services.identity.crypto import digest_candidates
+from services.identity.household_account import is_household, refuse_sign_in
 from services.identity.models import APIKey, Device, GlobalSetting, LinkedAccount, RevokedCredential, User
 
 log = logging.getLogger("identity.sign_in_reset")
@@ -182,7 +183,7 @@ def _re_enrol_items(session: Session, users: list[User], usernames: set[str] | N
 
 
 def preview(session: Session) -> dict[str, Any]:
-    users = session.exec(select(User)).all()
+    users = [u for u in session.exec(select(User)).all() if not is_household(u)]
     return {
         "users": len(users),
         "api_keys": len(session.exec(select(APIKey)).all()),
@@ -256,11 +257,12 @@ def reset(
     """Revoke and regenerate keys; returns the report (no secrets). Commits."""
     everyone = username is None
     if everyone:
-        users = list(session.exec(select(User)).all())
+        users = [u for u in session.exec(select(User)).all() if not is_household(u)]
     else:
         target = session.exec(select(User).where(User.username == (username or "").strip().lower())).first()
         if target is None:
             raise HTTPException(status_code=404, detail="User not found")
+        refuse_sign_in(target)
         users = [target]
     scope_names = None if everyone else {u.username for u in users}
     re_enrol = _re_enrol_items(session, users, scope_names, everyone)

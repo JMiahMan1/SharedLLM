@@ -31,6 +31,7 @@ from typing import Any
 from sqlmodel import Session, select
 
 from services.identity import device_archive
+from services.identity.household_account import is_household
 from services.identity.models import Device, HubDeviceAssignment, User
 
 log = logging.getLogger("identity.hub_devices")
@@ -218,7 +219,7 @@ def _person(session: Session, raw: Any) -> str:
     person = session.exec(select(User).where(User.username == name)).first()
     if person is None:
         raise HubDeviceError("No such person.", 422)
-    if person.is_system_default:
+    if person.is_system_default or is_household(person):
         raise HubDeviceError("Leave it shared instead: shared devices already answer as the default user.", 422)
     return name
 
@@ -350,7 +351,7 @@ def find_person(session: Session, name: str | None) -> User | None:
         want = want[:-2]
     if not want:
         return None
-    people = [u for u in session.exec(select(User)).all() if not u.is_system_default]
+    people = [u for u in session.exec(select(User)).all() if not u.is_system_default and not is_household(u)]
     for user in people:
         if want in (user.username.lower(), (user.display_name or "").strip().lower()):
             return user

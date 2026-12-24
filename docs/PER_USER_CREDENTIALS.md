@@ -37,6 +37,12 @@ points are described at the bottom.
    matters (turn the integration off for that person), and the username is
    used to filter chores by assignee.
 
+7. **The household account holds copies.** Speakers and wall displays that do
+   not recognise who is asking act as `household`, an account with copies of
+   the default user's shared logins that follow it when they change. What it
+   may do with them is limited by its role: see
+   [the household account](ROLES.md#the-household-account).
+
 ## What a caller sees
 
 `POST /api/resolve` returns the credentials plus two new fields:

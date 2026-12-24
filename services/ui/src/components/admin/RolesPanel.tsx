@@ -20,6 +20,26 @@ const EMPTY: Draft = { name: '', description: '', permissions: [], members: [] }
 /** Household relationship roles; membership follows the family roster. */
 const FAMILY_BUILTINS = new Set(['father', 'mother', 'teen', 'adult_child', 'child']);
 
+/** The headings of the permission list, by the first part of the key; the order they are shown in. */
+const GROUPS: { prefix: string; title: string; hint?: string }[] = [
+  {
+    prefix: 'tasks.',
+    title: 'Tasks: what Jarvis may do for them',
+    hint: 'Tick none and this role sets no limit. Tick any, and only the ticked tasks are allowed. Someone with several roles may do the tasks of all of them.',
+  },
+  {
+    prefix: 'services.',
+    title: 'Parts of Jarvis they can open',
+    hint: 'Tick none and this role sets no limit. Tick any, and only the ticked parts open.',
+  },
+  { prefix: 'devices.', title: 'Devices' },
+  { prefix: '', title: 'More' },
+];
+
+/** What this role says about tasks, in one line, so "no limit" is never mistaken for "nothing allowed". */
+const taskSummary = (role: Role) =>
+  role.permissions.some((key) => key.startsWith('tasks.')) ? null : 'Tasks: no limit set by this role';
+
 const errorText = (err: unknown, fallback: string) => {
   const detail = (err as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail;
   return typeof detail === 'string' ? detail : fallback;
@@ -33,8 +53,15 @@ export const RolesPanel: FC<{ users: UserProfile[] }> = ({ users }) => {
   const roles = data?.roles ?? [];
   const catalog = data?.permissions ?? [];
   const describe = (key: string) => catalog.find((p) => p.key === key)?.description ?? key;
-  // Admins already hold everything, so a role would change nothing for them.
-  const assignable = users.filter((u) => !u.is_admin);
+  const householdCan = new Set(data?.household_permissions ?? []);
+  // Admins already hold everything, and the household account has its own role.
+  const assignable = users.filter((u) => !u.is_admin && !u.is_household);
+  const editing = roles.find((r) => r.id === draft?.id);
+  const editingHousehold = editing?.builtin_key === 'household';
+  const groups = GROUPS.map((group) => ({
+    ...group,
+    items: catalog.filter((p) => GROUPS.find((g) => p.key.startsWith(g.prefix))?.prefix === group.prefix),
+  })).filter((group) => group.items.length > 0);
 
   const save = useMutation({
     mutationFn: async (d: Draft) => {
@@ -42,7 +69,8 @@ export const RolesPanel: FC<{ users: UserProfile[] }> = ({ users }) => {
       // Household roles get their members from each person's family role and
       // automatic roles belong to everyone, so membership is not edited here.
       const previous = roles.find((r) => r.id === d.id);
-      const fixedMembership = FAMILY_BUILTINS.has(previous?.builtin_key ?? '') || Boolean(previous?.auto_member);
+      const fixedMembership = FAMILY_BUILTINS.has(previous?.builtin_key ?? '') || Boolean(previous?.auto_member)
+        || previous?.builtin_key === 'household';
       if (fixedMembership) return role;
       // Membership is stored per user: re-save only the users whose roles change.
       const before = new Set(roles.find((r) => r.id === role.id)?.members ?? []);
@@ -137,6 +165,7 @@ export const RolesPanel: FC<{ users: UserProfile[] }> = ({ users }) => {
               <span className="mt-2 block text-[11px] text-slate-500 [overflow-wrap:anywhere]">
                 {role.permissions.length ? role.permissions.map(describe).join(' | ') : 'Nothing beyond assigned devices'}
               </span>
+              {taskSummary(role) && <span className="mt-1 block text-[11px] text-slate-500">{taskSummary(role)}</span>}
               <span className="mt-1 block text-[11px] text-slate-500 [overflow-wrap:anywhere]">
                 {role.members.length ? role.members.map((m) => `@${m}`).join(', ') : 'Nobody has this role'}
               </span>
@@ -168,30 +197,54 @@ export const RolesPanel: FC<{ users: UserProfile[] }> = ({ users }) => {
           </label>
           <label className="block space-y-1">
             <span className="text-xs font-semibold text-slate-300">Description</span>
-            <input
+            <textarea
               value={draft.description}
+              rows={Math.min(8, Math.max(2, Math.ceil(draft.description.length / 32)))}
               onChange={(e) => setDraft({ ...draft, description: e.target.value })}
               className="glass-input w-full"
               aria-label="Role description"
             />
           </label>
 
-          <fieldset className="space-y-2">
-            <legend className="mb-1 text-xs font-semibold text-slate-300">Can</legend>
-            {catalog.map((p) => (
-              <label key={p.key} className="flex min-h-11 items-center gap-3 rounded-xl bg-white/5 px-3 text-sm text-slate-200">
-                <input
-                  type="checkbox"
-                  checked={draft.permissions.includes(p.key)}
-                  onChange={() => toggle('permissions', p.key)}
-                  className="h-4 w-4 shrink-0"
-                />
-                <span className="min-w-0 py-2 [overflow-wrap:anywhere]">{p.description}</span>
-              </label>
-            ))}
-          </fieldset>
+          {groups.map((group) => (
+            <fieldset key={group.title} className="space-y-2">
+              <legend className="mb-1 text-xs font-semibold text-slate-300">{group.title}</legend>
+              {group.hint && !(editingHousehold && group.prefix === 'tasks.') && (
+                <p className="text-xs text-slate-400">{group.hint}</p>
+              )}
+              {editingHousehold && group.prefix === 'tasks.' && (
+                <p className="text-xs text-slate-400">
+                  Only the ticked tasks are allowed. The greyed-out ones delete or change things and need someone
+                  Jarvis recognises, so they cannot be given to the household.
+                </p>
+              )}
+              {group.items.map((p) => {
+                const locked = editingHousehold && !householdCan.has(p.key);
+                return (
+                  <label
+                    key={p.key}
+                    className={`flex min-h-11 items-center gap-3 rounded-xl bg-white/5 px-3 text-sm ${locked ? 'text-slate-400' : 'text-slate-200'}`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={draft.permissions.includes(p.key)}
+                      disabled={locked}
+                      onChange={() => toggle('permissions', p.key)}
+                      className="h-4 w-4 shrink-0"
+                    />
+                    <span className="min-w-0 py-2 [overflow-wrap:anywhere]">{p.description}</span>
+                  </label>
+                );
+              })}
+            </fieldset>
+          ))}
 
-          {FAMILY_BUILTINS.has(roles.find((r) => r.id === draft.id)?.builtin_key ?? '') ? (
+          {editingHousehold ? (
+            <p className="rounded-xl bg-white/5 px-3 py-3 text-xs text-slate-400">
+              This role belongs to the household account: speakers and wall displays use it when they do not
+              recognise who is asking. Which devices it may switch is set in Users &amp; Devices &gt; Voice satellites.
+            </p>
+          ) : FAMILY_BUILTINS.has(roles.find((r) => r.id === draft.id)?.builtin_key ?? '') ? (
             <p className="rounded-xl bg-white/5 px-3 py-3 text-xs text-slate-400">
               Household roles are assigned from each person&apos;s family role in Admin &gt; Users &gt; Family or Settings &gt; Family roles. This form edits what the role allows.
             </p>
