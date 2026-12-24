@@ -204,7 +204,7 @@ export function LivingPictureEditor({ images, note, onCancel, onMake }: LivingPi
         aria-modal="true"
         aria-label="Bring to life"
         data-testid="living-picture-editor"
-        className="flex h-[100dvh] w-full flex-col overflow-hidden bg-slate-950 text-white shadow-2xl sm:h-auto sm:max-h-[94dvh] sm:max-w-md sm:rounded-3xl sm:border sm:border-white/10 lg:max-w-4xl"
+        className="flex h-[100dvh] w-full flex-col overflow-hidden bg-slate-950 text-white shadow-2xl sm:h-[94dvh] sm:max-w-md sm:rounded-3xl sm:border sm:border-white/10 lg:h-auto lg:max-h-[94dvh] lg:max-w-4xl"
       >
         <header className="flex shrink-0 items-center justify-between gap-2 px-4 pb-2 pt-[max(0.75rem,var(--safe-top))]">
           <h2 className="text-lg font-bold">Bring to life</h2>
