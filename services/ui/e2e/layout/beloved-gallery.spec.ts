@@ -12,7 +12,7 @@ const expect = baseExpect.configure({ timeout: 20_000 });
 /**
  * The Beloved gallery on every form factor: the start sheet before a slideshow,
  * the on-this-day card, the date scrubber, albums (make, rename, reorder, cover,
- * remove), and comparing two pictures side by side with linked zoom. Hermetic:
+ * remove), and comparing two pictures with linked zoom. Hermetic:
  * the server is mocked and the pictures are real encrypted bytes made in the test.
  */
 
@@ -202,8 +202,13 @@ test.describe('beloved gallery: start sheet, on this day, albums, and compare', 
     await expect(gallery).toBeVisible();
     await expect(gallery.getByTestId('private-gallery-tile')).toHaveCount(3);
 
-        // Point 5: Date scrubber is present (month/year and tile size controls).
-    await expect(page.getByText('Picture size')).toBeVisible();
+    // Point 5: jump to a month that has pictures, and change the size of the pictures.
+    await expect(gallery.getByRole('navigation', { name: 'Months with pictures' }).getByRole('button')).toHaveCount(2);
+    const firstTile = gallery.getByTestId('private-gallery-tile').first();
+    const before = (await firstTile.boundingBox())!.height;
+    await gallery.getByTestId('gallery-tile-size-larger').click();
+    await expect.poll(async () => (await firstTile.boundingBox())!.height).toBeGreaterThan(before);
+    await gallery.getByTestId('gallery-tile-size-smaller').click();
 
     // Point 1: start sheet opens from the slideshow button.
     await gallery.getByTestId('private-gallery-slideshow').click();
@@ -230,8 +235,12 @@ test.describe('beloved gallery: start sheet, on this day, albums, and compare', 
     const show = page.getByTestId('private-slideshow');
     await expect(show).toBeVisible();
     await expect(show).toHaveAttribute('data-playing', 'true');
-    await page.keyboard.press('Escape');
+    // The show goes on by itself, and the back button closes only the show.
+    await expect(show.getByTestId('private-slideshow-position')).toContainText('2 of 2');
+    await check(page, info, run, 'gallery slideshow playing', show);
+    await page.goBack();
     await expect(show).toHaveCount(0);
+    await expect(gallery).toBeVisible();
     await gallery.getByRole('button', { name: 'Stop selecting' }).click();
 
     // Reopen start sheet: remembered choices (oldest, 5 seconds) are still selected.
@@ -255,8 +264,9 @@ test.describe('beloved gallery: start sheet, on this day, albums, and compare', 
     await gallery.getByTestId('private-gallery-selection-new-album').click();
     await expect.poll(() => (server.entries ?? []).length).toBeGreaterThan(0);
     const albumChip = gallery.locator('[data-testid^="private-gallery-album-"]').filter({ hasNotText: 'New album' }).first();
-    await expect(albumChip).toBeVisible();
-    await albumChip.click();
+    // The new album opens by itself, and nothing stays selected.
+    await expect(albumChip).toHaveAttribute('aria-pressed', 'true');
+    await expect(gallery.getByTestId('private-gallery-selection-bar')).toHaveCount(0);
     const albumHeader = gallery.getByTestId('private-gallery-album-header');
     await expect(albumHeader).toBeVisible();
     await expect(albumHeader.getByTestId('private-gallery-album-title')).toContainText('Album 1');
@@ -281,15 +291,17 @@ test.describe('beloved gallery: start sheet, on this day, albums, and compare', 
     await albumHeader.getByTestId('private-gallery-album-reorder').click();
     await expect(reorderGrid).toHaveCount(0);
 
-    // Set cover from the selected picture (one selected inside the album view).
-    await gallery.getByTestId('private-gallery-tile').nth(0).click();
-    // make sure exactly one selected
-    const selectedCount = gallery.getByTestId('private-gallery-selected-count');
-    // If 2 were selected from before, clicking one toggles; normalise to exactly 1.
-    if (await selectedCount.textContent() !== '1 selected') {
-      await gallery.getByTestId('private-gallery-tile').nth(1).click();
-    }
-    await expect(selectedCount).toContainText('1 selected');
+    // A finished action ends selecting, so every step starts a selection of its own.
+    const stopSelecting = gallery.getByRole('button', { name: 'Stop selecting' });
+    const pick = async (...tiles: number[]) => {
+      if (await stopSelecting.isVisible()) await stopSelecting.click();
+      await gallery.getByTestId('private-gallery-select').click();
+      for (const tile of tiles) await gallery.getByTestId('private-gallery-tile').nth(tile).click();
+      await expect(gallery.getByTestId('private-gallery-selected-count')).toContainText(`${tiles.length} selected`);
+    };
+
+    // Choose the cover: one picture selected inside the album.
+    await pick(1);
     await gallery.getByTestId('private-gallery-selection-album-cover').click();
     await expect.poll(() => (server.entries ?? []).length).toBeGreaterThan(2);
 
@@ -299,7 +311,7 @@ test.describe('beloved gallery: start sheet, on this day, albums, and compare', 
     await gallery.getByTestId(albumChipTestId).click();
     await expect(gallery.getByTestId('private-gallery-tile')).toHaveCount(3);
     // Select the picture not yet in the album (the only one not shown in album view was the 3rd).
-    await gallery.getByTestId('private-gallery-tile').nth(2).click();
+    await pick(2);
     const addToAlbum = gallery.getByTestId('private-gallery-selection-add-to-album');
     await addToAlbum.selectOption({ label: 'Our favourites' });
     await expect.poll(() => (server.entries ?? []).length).toBeGreaterThan(3);
@@ -307,9 +319,7 @@ test.describe('beloved gallery: start sheet, on this day, albums, and compare', 
     // Open album and remove one picture from it.
     await gallery.getByTestId(albumChipTestId).click();
     await expect(albumHeader).toBeVisible();
-    await gallery.getByRole('button', { name: 'Select none' }).click();
-    await gallery.getByTestId('private-gallery-tile').nth(0).click();
-    await expect(gallery.getByTestId('private-gallery-selected-count')).toContainText('1 selected');
+    await pick(0);
     await gallery.getByTestId('private-gallery-selection-album-remove').click();
     await expect.poll(async () => {
       const txt = await albumHeader.getByText(/pictures?$/).first().textContent();
@@ -317,12 +327,8 @@ test.describe('beloved gallery: start sheet, on this day, albums, and compare', 
     }).toContain('2 pictures');
 
     // Point 7: Compare two selected pictures side by side with linked zoom.
-    await gallery.getByRole('button', { name: 'Select none' }).click();
-    const tiles = gallery.getByTestId('private-gallery-tile');
-    await expect(tiles).toHaveCount(2);
-    await tiles.nth(0).click();
-    await tiles.nth(1).click();
-    await expect(gallery.getByTestId('private-gallery-selected-count')).toContainText('2 selected');
+    await expect(gallery.getByTestId('private-gallery-tile')).toHaveCount(2);
+    await pick(0, 1);
     await gallery.getByTestId('private-gallery-selection-compare').click();
     const compare = page.getByTestId('private-gallery-compare');
     await expect(compare).toBeVisible();
@@ -334,14 +340,14 @@ test.describe('beloved gallery: start sheet, on this day, albums, and compare', 
     await compare.getByTestId('private-gallery-compare-zoom-in').click();
     await expect(compare.getByTestId('private-gallery-compare-zoom-label')).not.toHaveText('100%');
     await compare.getByTestId('private-gallery-compare-zoom-out').click();
-    await compare.keyboard.press('0');
+    await page.keyboard.press('0');
     await expect(compare.getByTestId('private-gallery-compare-zoom-label')).toHaveText('100%');
     await compare.getByTestId('private-gallery-compare-close').click();
     await expect(compare).toHaveCount(0);
     await expect(gallery).toBeVisible();
 
     // Remove the album entirely (album header still visible).
-    await gallery.getByRole('button', { name: 'Stop selecting' }).click();
+    if (await stopSelecting.isVisible()) await stopSelecting.click();
     await expect(albumHeader).toBeVisible();
     await albumHeader.getByTestId('private-gallery-album-remove').click();
     await expect(albumHeader).toHaveCount(0);

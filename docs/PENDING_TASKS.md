@@ -574,19 +574,9 @@ existing Nextcloud private calendars need migration.
   (`GET/POST/DELETE /api/private-chat/chats/{token}/beloved/encouragement-queue`)
   delivered FIFO by the daily encouragement picker (`services/gateway/beloved.py`,
   `beloved_encouragements.py`).
-- **Gallery and slideshow** (being built, requested 2026-12-23). Done means:
-  before a slideshow starts the couple picks which pictures (all, favourites, an
-  album, selected ones, a range of dates), the order (oldest, newest, shuffled,
-  favourites or most viewed first), 2 to 30 seconds for each, the transition,
-  repeat and a sleep timer, and the choices are remembered; albums with sealed
-  names; "On this day"; jump to a month; collages of 2 to 9 pictures; two
-  pictures side by side. Works on phones first, then tablet and desktop.
-- **Living pictures** (being built, requested 2026-12-23): merge several photos
-  into one lifelike moving picture. Done means: made on the couple's own device
-  only, from what the camera saw (aligned, blended and moved, never invented
-  faces or movements); shots taken seconds apart flow like a short film, others
-  become a soft film; preview, length, order, shape and text; saved sealed in the
-  gallery.
+- **Gallery collage** (requested 2026-12-23): one picture made of 2 to 9 selected
+  pictures, on the device, with a choice of layout. Slideshow choices, albums and
+  living pictures are done (see [BELOVED.md](BELOVED.md)).
 - **Chat, voice and video calls that are a joy to use** (planned; starts after
   the shared library below): playful touches in chat and calls that fit the
   couple. Done means: designed from real screenshots, and every part can be

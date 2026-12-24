@@ -13,7 +13,8 @@ interface Props {
 }
 
 /**
- * Two pictures side by side with linked zoom and pan. No imports from beloved/
+ * Two pictures next to each other (above each other on an upright screen, so
+ * each is as large as it can be) with linked zoom and pan. No imports from beloved/
  * or private* so any gallery can use it.
  */
 export default function ComparePictures({ left, right, onClose }: Props) {
@@ -90,7 +91,7 @@ export default function ComparePictures({ left, right, onClose }: Props) {
 
   const pane = (item: CompareItem, testId: string) => (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col" data-testid={testId}>
-      <p className="truncate px-2 py-1 text-center text-xs font-medium text-slate-300">{item.label}</p>
+      <p className="max-h-20 overflow-y-auto break-words px-2 py-1 text-center text-xs font-medium text-slate-300">{item.label}</p>
       <div
         className="relative min-h-0 flex-1 overflow-hidden bg-black/30 touch-none"
         onPointerDown={onPointerDown}
@@ -116,7 +117,7 @@ export default function ComparePictures({ left, right, onClose }: Props) {
         <button type="button" onClick={onClose} aria-label="Close compare" data-testid="private-gallery-compare-close" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-slate-200 hover:bg-white/10">
           <X size={20} aria-hidden />
         </button>
-        <h2 className="min-w-0 flex-1 truncate text-base font-bold text-white">Compare pictures</h2>
+        <h2 className="min-w-0 flex-1 text-base font-bold leading-tight text-white">Compare pictures</h2>
         <div className="flex items-center gap-1">
           <button type="button" onClick={() => zoomBy(1 / 1.2)} aria-label="Zoom out" data-testid="private-gallery-compare-zoom-out" className="flex h-11 w-11 items-center justify-center rounded-xl text-slate-200 hover:bg-white/10">
             <ZoomOut size={18} aria-hidden />
@@ -127,7 +128,7 @@ export default function ComparePictures({ left, right, onClose }: Props) {
           </button>
         </div>
       </div>
-      <div className="grid min-h-0 flex-1 grid-cols-2 gap-px bg-white/10">
+      <div className="flex min-h-0 flex-1 flex-col gap-px bg-white/10 landscape:flex-row">
         {pane(left, 'private-gallery-compare-left')}
         {pane(right, 'private-gallery-compare-right')}
       </div>
