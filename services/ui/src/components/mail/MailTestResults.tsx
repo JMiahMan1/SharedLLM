@@ -23,9 +23,9 @@ export default function MailTestResults({ results, busy, waiting = 'Checking the
               <li
                 key={result.protocol}
                 data-testid={`mail-result-${result.protocol}`}
-                className={`flex items-start gap-3 rounded-xl border p-3 ${result.ok ? 'border-emerald-400/20 bg-emerald-500/5' : 'border-rose-400/30 bg-rose-500/5'}`}
+                className={`flex items-start gap-3 rounded-xl border p-3 ${result.ok ? 'border-emerald-400/20 bg-emerald-500/5' : 'border-red-400/30 bg-red-500/5'}`}
               >
-                <Icon size={18} className={`mt-0.5 shrink-0 ${result.ok ? 'text-emerald-300' : 'text-rose-300'}`} aria-hidden />
+                <Icon size={18} className={`mt-0.5 shrink-0 ${result.ok ? 'text-emerald-300' : 'text-red-300'}`} aria-hidden />
                 <div className="min-w-0 flex-1 text-sm">
                   <p className="font-medium text-white">
                     {result.name}: {result.ok ? 'works' : 'does not work'}
@@ -33,7 +33,7 @@ export default function MailTestResults({ results, busy, waiting = 'Checking the
                   {last && <p className="mt-0.5 break-words text-slate-300">{last.message}</p>}
                   {last?.hint && <p className="mt-1 break-words text-slate-200">{last.hint}</p>}
                   {result.steps.length > 1 && (
-                    <details className="mt-1">
+                    <details>
                       <summary className="flex min-h-11 cursor-pointer items-center text-xs text-slate-300 underline underline-offset-2">Show every step</summary>
                       <ol className="space-y-1 pb-1 text-xs text-slate-300">
                         {result.steps.map((step, index) => (

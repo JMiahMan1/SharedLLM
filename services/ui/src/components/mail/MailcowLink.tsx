@@ -35,31 +35,41 @@ export default function MailcowLink({ onLinked, onBack }: { onLinked: () => void
   return (
     <form onSubmit={(e) => void submit(e)} className="grid gap-4" aria-label="Link my MailCow mailbox">
       {boxes.isLoading && <p className="text-sm text-slate-300" role="status">Loading the mailboxes</p>}
-      {boxes.error && <p className="text-sm text-rose-300" role="alert">{mailErrorText(boxes.error, 'Could not load the mailboxes')}</p>}
+      {boxes.error && <p className="text-sm text-red-300" role="alert">{mailErrorText(boxes.error, 'Could not load the mailboxes')}</p>}
       {boxes.data && boxes.data.mailboxes.length === 0 && (
         <p className="text-sm text-slate-300">MailCow has no active mailbox yet. An admin can add one there.</p>
       )}
       {boxes.data && boxes.data.mailboxes.length > 0 && (
         <>
-          <label className={LABEL}>
-            <span>Your mailbox</span>
-            <select className={INPUT} value={address} onChange={(e) => { setPicked(e.target.value); setResults([]); }} required>
-              <option value="" className="bg-slate-950">Choose your mailbox</option>
-              {boxes.data.mailboxes.map((box) => (
-                <option key={box.address} value={box.address} className="bg-slate-950">
-                  {box.name ? `${box.name} (${box.address})` : box.address}
-                </option>
-              ))}
-            </select>
-          </label>
-          {address && <p className="-mt-2 break-all text-xs text-slate-300">{address}</p>}
+          <fieldset className="grid gap-2">
+            <legend className="mb-1 text-sm text-slate-300">Your mailbox</legend>
+            {boxes.data.mailboxes.map((box) => (
+              <label
+                key={box.address}
+                className={`flex min-h-11 cursor-pointer items-center gap-3 rounded-xl border px-3 py-2 ${box.address === address ? 'border-sky-400/60 bg-sky-500/10' : 'border-white/10 bg-white/5 hover:bg-white/10'}`}
+              >
+                <input
+                  type="radio"
+                  name="mailbox"
+                  value={box.address}
+                  checked={box.address === address}
+                  onChange={() => { setPicked(box.address); setResults([]); }}
+                  className="h-11 w-5 shrink-0"
+                />
+                <span className="min-w-0">
+                  {box.name && <span className="block break-words text-sm font-medium text-white">{box.name}</span>}
+                  <span className="block text-sm text-slate-300 [overflow-wrap:anywhere]">{box.address}</span>
+                </span>
+              </label>
+            ))}
+          </fieldset>
           <div className={LABEL}>
             <label htmlFor="mailcow-pass">Password of this mailbox</label>
             <PasswordField id="mailcow-pass" className={INPUT} value={password} onChange={(e) => setPassword(e.target.value)} required autoComplete="current-password" />
           </div>
         </>
       )}
-      {error && <p className="text-sm text-rose-300" role="alert">{error}</p>}
+      {error && <p className="text-sm text-red-300" role="alert">{error}</p>}
       <MailTestResults results={results} busy={busy} waiting="Signing in to your mailbox" />
       <div className="flex flex-wrap gap-2">
         <button type="submit" className={PRIMARY} disabled={busy || !address || !password}>Link this mailbox</button>

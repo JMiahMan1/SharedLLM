@@ -249,7 +249,7 @@ describe('the Mail page', () => {
     wrap();
     await openChoices();
     fireEvent.click(await screen.findByTestId('mail-choice-mailcow'));
-    expect(((await screen.findByLabelText('Your mailbox')) as HTMLSelectElement).value).toBe('casey@mail.invalid');
+    expect(((await screen.findByRole('radio', { name: /Casey/ })) as HTMLInputElement).checked).toBe(true);
     fireEvent.change(screen.getByLabelText('Password of this mailbox'), { target: { value: 'mine' } });
     fireEvent.click(screen.getByRole('button', { name: 'Link this mailbox' }));
     expect(await screen.findByText('The user name or password is wrong')).toBeTruthy();

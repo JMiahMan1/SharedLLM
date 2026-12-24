@@ -78,20 +78,20 @@ function Editor({ stored, onSaved }: { stored: MailcowConnection; onSaved: (mess
         <PasswordField id="mailcow-secret" className={INPUT} value={form.secret} onChange={(e) => change({ secret: e.target.value })} required={!keeps} autoComplete="new-password" />
       </div>
       <label className="flex min-h-11 items-center gap-3 text-sm text-slate-300">
-        <input type="checkbox" checked={form.own_certificate} onChange={(e) => change({ own_certificate: e.target.checked })} className="h-5 w-5 shrink-0" />
+        <input type="checkbox" checked={form.own_certificate} onChange={(e) => change({ own_certificate: e.target.checked })} className="h-11 w-5 shrink-0" />
         <span>MailCow uses a certificate I made myself</span>
       </label>
       <div aria-live="polite" className="text-sm">
         {busy && <p className="flex items-center gap-2 text-slate-300"><Loader2 size={16} className="animate-spin motion-reduce:animate-none" aria-hidden /> Asking MailCow</p>}
         {check?.ok && <p className="text-emerald-300">It works: version {check.version}, {check.mailboxes} mailboxes.</p>}
         {check && !check.ok && (
-          <div className="break-words text-rose-300">
+          <div className="break-words text-red-300">
             <p>{check.message}</p>
             {check.hint && <p className="mt-1 text-slate-200">{check.hint}</p>}
           </div>
         )}
       </div>
-      {error && <p className="text-sm text-rose-300" role="alert">{error}</p>}
+      {error && <p className="text-sm text-red-300" role="alert">{error}</p>}
       <div className="flex flex-wrap gap-2">
         <button type="submit" className={PRIMARY} disabled={busy}>Test and save</button>
         <button type="button" className={HEADER_ACTION} disabled={busy} onClick={() => void run(false)}>Only test</button>
@@ -149,9 +149,9 @@ export default function MailcowConnectionCard() {
           </div>
         )}
       </div>
-      {stored.error && <p className="mt-3 text-sm text-rose-300" role="alert">{mailErrorText(stored.error, 'Could not load the MailCow connection')}</p>}
+      {stored.error && <p className="mt-3 text-sm text-red-300" role="alert">{mailErrorText(stored.error, 'Could not load the MailCow connection')}</p>}
       {message && <p className="mt-3 text-sm text-emerald-300" role="status">{message}</p>}
-      {error && <p className="mt-3 text-sm text-rose-300" role="alert">{error}</p>}
+      {error && <p className="mt-3 text-sm text-red-300" role="alert">{error}</p>}
       {open && stored.data && <Editor stored={stored.data} onSaved={refresh} />}
     </section>
   );
