@@ -55,6 +55,8 @@ disagree with this map, this map wins.
 | Push notices + action callbacks | Implemented | execution, gateway, telemetry | `notify_timer_done`, `common/notify.py`, ntfy; alarm priority 5 | — |
 | Satellite alarm sync (LED ring countdown) | Implemented | execution | `satellite_timers.py` (`VoiceAssistantTimerEvent`) | never fails the timer if satellite unreachable |
 | Timers of an unrecognised voice; countdown on Echo screens | Implemented | execution, homehub | `execute_trigger` (`resolve_household`), `handlers/timer.py` (`_on_this_satellite`), `hassmic.py` (`Timers on screen`) | rings as the limited household user, never as the full default account; an Echo Show shows the countdown from adoption on |
+| A ringing timer stops by voice | Implemented | homehub | `echo_timer_ring.py`, `voice_pipeline.py` (`_stop_ring`) | "Hey Jarvis, stop" or a bare "stop", also from across the room: a short chime and keener listening while it rings |
+| Timer countdown on a round Echo's light ring | Implemented | homehub | `echo_timer_light.py` | the ring empties LED by LED; played by the Echo itself |
 | Scheduler loop + dispatch allowlist | Implemented | automation | `scheduler_loop`, `DISPATCH_TARGETS` (execution/identity/geo/rag) | SSRF guard: timers reach only 4 allowlisted services; internal-only port |
 | Failure retry / park / history | Implemented | automation | `_handle_failure` (backoff 30 s→30 min, max 5 attempts, park 7 d, history 20) | recurring rules still advance after failure |
 | Automation inspection API | Implemented | automation | `/api/automation/status`, `/timers`, `/timers/{id}/history` | `X-Internal-Secret` only |

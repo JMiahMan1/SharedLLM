@@ -148,3 +148,14 @@ controlled pairing and disconnect commands.
   Alarms, and timers on other devices, stay with the person who set them.
 - An Echo Show counts down on its screen. HomeHub turns **Timers on screen** on when it first manages the Echo; the
   select of that name on its device page turns it off, and HomeHub does not turn it on again.
+- A ringing timer stops when told to: "Hey Jarvis, stop", any other request to that Echo, or just "stop". For that
+  HomeHub gives each Echo, once, a short high chime with more than three seconds of silence in every four (its
+  microphone hears little over a ring without pauses) and turns on **Any request stops a ringing timer** and **A stop another Echo heard ends the
+  ring**. A timer sound somebody uploaded stays, and so does what the household changes afterwards.
+- While it rings, the wake words need less certainty, so that "Hey Jarvis" gets through from across the room; the
+  chosen sensitivity is back when the ring is over.
+- A round Echo counts its timer down on its light ring: full at the start, one LED after the other going dark, the last
+  two in orange, as bright as the ring always is. HomeHub turns the Echo's **Light ring live** on for that, once
+  (`services/homehub/echo_timer_light.py`). With several timers it shows the one that ends first.
+- The bare "stop" works with the microWakeWord engine, and only while a timer rings: a small "stop" model then takes
+  the place of the second wake word, which comes back when the ring is over (`services/homehub/echo_timer_ring.py`).
