@@ -5,7 +5,7 @@ import { mockBible } from '../fixtures/bibleMocks';
 import { mockBelovedShell } from '../fixtures/belovedMocks';
 import { mockFamilyPages, CONVERSATIONS } from '../fixtures/familyPagesMocks';
 import { screenFindings, settle, shot, quietHotReload, type Allowed } from '../fixtures/pageAudit';
-import { deriveKey, encryptBytes, makeVerifier, openMessage, randomBytes, sealMessage, toBase64, PBKDF2_ITERATIONS, type PrivatePayload } from '../../src/lib/privateChatCrypto';
+import { deriveKey, encryptBytes, makeVerifier, randomBytes, sealMessage, toBase64, PBKDF2_ITERATIONS } from '../../src/lib/privateChatCrypto';
 
 const expect = baseExpect.configure({ timeout: 20_000 });
 
@@ -202,7 +202,7 @@ test.describe('beloved gallery: start sheet, on this day, albums, and compare', 
     // Point 4: On this day card (a gentle card at the top).
     const onThisDay = gallery.getByTestId('gallery-on-this-day');
     await expect(onThisDay).toBeVisible();
-    await expect(onThisDay.getByTestId('gallery-on-this-day-line')).toContainText('1 year ago');
+    await expect(onThisDay.getByTestId('gallery-on-this-day-line')).toContainText('last year');
     await check(page, info, run, 'gallery on this day', gallery, [
       { text: 'Select day', note: 'the day heading holds a text Select day action at a compact height; the tile targets below meet 44px.' },
     ]);
@@ -288,38 +288,33 @@ test.describe('beloved gallery: start sheet, on this day, albums, and compare', 
     await gallery.getByTestId('private-gallery-selection-album-cover').click();
     await expect.poll(() => (server.entries ?? []).length).toBeGreaterThan(2);
 
-    // Add the third picture, then remove one from the album.
-    await gallery.getByTestId('private-gallery-album-' + (await albumChip.getAttribute('data-testid'))?.replace('private-gallery-album-', '')).click().catch(() => {});
-    // Leave album by clicking chip again if still active? Easier: click "Select all" logic via UI: add from outside.
-    // Go back to all pictures view to add remaining picture.
-    const albumChipTestId = await albumChip.getAttribute('data-testid');
-    // toggle off album filter
-    if (albumChipTestId) await gallery.getByTestId(albumChipTestId).click().catch(() => {});
-    // ensure we see all tiles
+    // Add the third picture to the album, then remove one from the album.
+    const albumChipTestId = (await albumChip.getAttribute('data-testid')) || '';
+    // Leave album filter so all pictures are visible (click active chip toggles it off).
+    await gallery.getByTestId(albumChipTestId).click();
     await expect(gallery.getByTestId('private-gallery-tile')).toHaveCount(3);
-    // select the one not in album (third tile) and add to album
+    // Select the picture not yet in the album (the only one not shown in album view was the 3rd).
     await gallery.getByTestId('private-gallery-tile').nth(2).click();
     const addToAlbum = gallery.getByTestId('private-gallery-selection-add-to-album');
     await addToAlbum.selectOption({ label: 'Our favourites' });
     await expect.poll(() => (server.entries ?? []).length).toBeGreaterThan(3);
 
     // Open album and remove one picture from it.
-    if (albumChipTestId) await gallery.getByTestId(albumChipTestId).click();
+    await gallery.getByTestId(albumChipTestId).click();
     await expect(albumHeader).toBeVisible();
-    // select one picture in album
+    await gallery.getByRole('button', { name: 'Select none' }).click();
     await gallery.getByTestId('private-gallery-tile').nth(0).click();
+    await expect(gallery.getByTestId('private-gallery-selected-count')).toContainText('1 selected');
     await gallery.getByTestId('private-gallery-selection-album-remove').click();
     await expect.poll(async () => {
-      // album should now have 2 pictures; count shown in header
-      const txt = await albumHeader.locator('p').nth(1).textContent();
+      const txt = await albumHeader.getByText(/pictures?$/).first().textContent();
       return txt || '';
     }).toContain('2 pictures');
 
     // Point 7: Compare two selected pictures side by side with linked zoom.
-    // Select exactly two tiles in the album.
-    // clear selection first by toggling selected ones off then on to get exactly 2.
-    await gallery.getByRole('button', { name: 'Select none' }).click().catch(() => {});
+    await gallery.getByRole('button', { name: 'Select none' }).click();
     const tiles = gallery.getByTestId('private-gallery-tile');
+    await expect(tiles).toHaveCount(2);
     await tiles.nth(0).click();
     await tiles.nth(1).click();
     await expect(gallery.getByTestId('private-gallery-selected-count')).toContainText('2 selected');
@@ -340,11 +335,8 @@ test.describe('beloved gallery: start sheet, on this day, albums, and compare', 
     await expect(compare).toHaveCount(0);
     await expect(gallery).toBeVisible();
 
-    // Remove the album entirely.
-    await gallery.getByRole('button', { name: 'Select none' }).click().catch(() => {});
-    await gallery.getByTestId('private-gallery-select').click(); // leave selecting mode
-    await expect(gallery.getByTestId('private-gallery-select')).toBeVisible();
-    // re-open album header (album chip still active)
+    // Remove the album entirely (album header still visible).
+    await gallery.getByRole('button', { name: 'Stop selecting' }).click();
     await expect(albumHeader).toBeVisible();
     await albumHeader.getByTestId('private-gallery-album-remove').click();
     await expect(albumHeader).toHaveCount(0);
