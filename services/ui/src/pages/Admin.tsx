@@ -70,6 +70,7 @@ import FamilyPanel from '../components/settings/FamilyPanel';
 import { HomeAlertsPanel } from '../components/admin/HomeAlertsPanel';
 import { WeatherRemindersPanel } from '../components/admin/WeatherRemindersPanel';
 import { WeatherIntegrationsPanel } from '../components/admin/WeatherIntegrationsPanel';
+import MailcowConnectionCard from '../components/admin/MailcowConnectionCard';
 import HelpTooltip from '../components/ui/HelpTooltip';
 import ServiceAccessSetup from '../components/admin/ServiceAccessSetup';
 import EntitySearchDropdown from '../components/ui/EntitySearchDropdown';
@@ -1775,6 +1776,7 @@ const Admin = () => {
             </h3>
             <LLMSettings />
           </div>
+          <MailcowConnectionCard />
         </section>
       )}
 
