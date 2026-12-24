@@ -48,6 +48,7 @@ export function LivingPictureEditor({
   const [saving, setSaving] = useState(false);
   const previewRef = useRef<HTMLCanvasElement>(null);
   const frameRef = useRef<number>(0);
+  const abortRef = useRef<AbortController | null>(null);
 
   const images = useMemo(() => order.map((i) => imagesIn[i]).filter(Boolean), [order, imagesIn]);
 
@@ -88,6 +89,10 @@ export function LivingPictureEditor({
   useEffect(() => {
     optionsRef.current = options;
   }, [options]);
+
+  useEffect(() => () => {
+    abortRef.current?.abort();
+  }, []);
 
   function drawFrame(canvas: HTMLCanvasElement, ctx: CanvasRenderingContext2D, film: PreparedFilm, phase: number): void {
     if (film.unavailableReason) {
@@ -203,7 +208,12 @@ export function LivingPictureEditor({
   }, [previewFilm, previewPlaying, stopPreview]);
 
   const handleCancel = useCallback(() => {
-    if (saving) return;
+    if (saving) {
+      abortRef.current?.abort();
+      stopPreview();
+      onCancel();
+      return;
+    }
     stopPreview();
     onCancel();
   }, [saving, stopPreview, onCancel]);
@@ -212,9 +222,12 @@ export function LivingPictureEditor({
     if (images.length < 2) return;
     stopPreview();
     setSaving(true);
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const onBeforeUnload = () => controller.abort();
+    window.addEventListener('beforeunload', onBeforeUnload);
     try {
       const result = await new Promise<LivingPictureResult>((resolve, reject) => {
-        const controller = new AbortController();
         const timeout = setTimeout(() => controller.abort(), 120_000);
         import('../../../lib/livingPicture/saveLivingPicture').then(({ runSaving }) => {
           void runSaving(images, effectiveOptions, controller.signal)
@@ -231,9 +244,15 @@ export function LivingPictureEditor({
       });
       await onMake(result);
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Something went wrong while making the living picture.';
-      window.alert(`Could not make the living picture: ${message}`);
+      if (controller.signal.aborted) {
+        // Cancelled or page closing - leave quietly.
+      } else {
+        const message = error instanceof Error ? error.message : 'Something went wrong while making the living picture.';
+        window.alert(`Could not make the living picture: ${message}`);
+      }
     } finally {
+      window.removeEventListener('beforeunload', onBeforeUnload);
+      abortRef.current = null;
       setSaving(false);
     }
   }, [images, effectiveOptions, onMake, stopPreview]);
