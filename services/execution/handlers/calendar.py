@@ -1204,8 +1204,8 @@ async def handle_calendar(req: CalendarRequest) -> ExecutionResult:
             provider = resolve_personal_data_provider(req.user_context)
             if provider:
                 try:
-                    client = provider.calendar_client()
-                    for c in _nextcloud_list_calendars(client):
+                    # Off the main thread: a slow Nextcloud must not hold up every other request.
+                    for c in await asyncio.to_thread(lambda: _nextcloud_list_calendars(provider.calendar_client())):
                         name = str(c[1])
                         entry = _classify_calendar(
                             {"id": str(c[0]), "display_name": name, "name": name,
@@ -1235,7 +1235,7 @@ async def handle_calendar(req: CalendarRequest) -> ExecutionResult:
             # source (can_edit/can_delete/read_only_reason, honoring read_only).
             for conn in _private_calendar_connectors(settings, caller):
                 try:
-                    listed = conn.list_calendars()
+                    listed = await asyncio.to_thread(conn.list_calendars)
                 except Exception:
                     continue
                 for cal in listed:
@@ -1439,7 +1439,7 @@ async def handle_calendar(req: CalendarRequest) -> ExecutionResult:
             # Private CalDAV connectors: route explicitly instead of falling
             # through to the nextcloud personal-data provider.
             if _names_private_target(target):
-                connector = _select_private_connector_for_write(settings, caller, target, req.calendar_name)
+                connector = await asyncio.to_thread(_select_private_connector_for_write, settings, caller, target, req.calendar_name)
                 refusal = _private_connector_unavailable(connector)
                 if refusal:
                     return ExecutionResult(status="FAILURE", message=refusal, service="calendar_add")
@@ -1594,7 +1594,7 @@ async def handle_calendar(req: CalendarRequest) -> ExecutionResult:
             # Private CalDAV connectors: route explicitly. Deletion acts on one
             # event by id; a query-based sweep is not supported there.
             if _names_private_target(target):
-                connector = _select_private_connector_for_write(settings, caller, target, req.calendar_name)
+                connector = await asyncio.to_thread(_select_private_connector_for_write, settings, caller, target, req.calendar_name)
                 refusal = _private_connector_unavailable(connector)
                 if refusal:
                     return ExecutionResult(status="FAILURE", message=refusal, service="calendar_delete")
@@ -1727,7 +1727,7 @@ async def handle_calendar(req: CalendarRequest) -> ExecutionResult:
                         message="event_id is required to update a private calendar event.",
                         service="calendar_update",
                     )
-                connector = _select_private_connector_for_write(settings, caller, target, req.calendar_name)
+                connector = await asyncio.to_thread(_select_private_connector_for_write, settings, caller, target, req.calendar_name)
                 refusal = _private_connector_unavailable(connector)
                 if refusal:
                     return ExecutionResult(status="FAILURE", message=refusal, service="calendar_update")
