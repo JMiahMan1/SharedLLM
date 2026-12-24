@@ -56,3 +56,26 @@ async def test_fired_timer_ringing(hub_calls):
     req = TimerRequest(user_context=ctx, action="stop", target_device=SAT)
     result = await handle_timer(req)
     assert result.detail.get("ringing") is True
+
+
+@pytest.mark.asyncio
+async def test_time_left_is_of_the_timers_on_the_device_asked(hub_calls):
+    redis = await timer_mod.get_redis()
+    now = timer_mod.datetime.now(timer_mod.UTC)
+
+    def put(name, seconds, satellite, **extra):
+        redis.store[f"timer:household:{name}"] = timer_mod.json.dumps({
+            "id": name, "user_id": "household", "type": "timer", "title": name, "active": True, "satellite": satellite,
+            "expires_at": (now + timer_mod.timedelta(seconds=seconds, milliseconds=300)).isoformat(), **extra})
+
+    def ask(action="left", **kw):
+        return handle_timer(TimerRequest(user_context=UserContext(user="household", voice_satellite=SAT), action=action, **kw))
+
+    assert (await ask()).message == "No timer is running."
+    put("other room", 300, "assist_satellite.loft")
+    put("pasta", 200, SAT)
+    assert (await ask()).message == "3 minutes and 20 seconds left."
+    put("roast", 3900, SAT, active=False, paused_at=(now + timer_mod.timedelta(seconds=300)).isoformat())
+    assert (await ask()).message == "pasta: 3 minutes and 20 seconds left. roast: 1 hour left, paused."
+    assert (await ask(title="roast")).message == "1 hour left, paused."
+    assert (await ask("delete", title="pasta")).message == "pasta cancelled."

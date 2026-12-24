@@ -9,6 +9,7 @@ import struct
 import uuid
 import wave
 from datetime import UTC, datetime, timedelta
+from typing import Any
 from zoneinfo import ZoneInfo
 
 import dateparser
@@ -1540,12 +1541,19 @@ async def handle_timer(req: TimerRequest) -> ExecutionResult:
             lines = [_line(t) for t in timers]
             return ExecutionResult(status="SUCCESS", message="Active Timers:\n" + "\n".join(lines), service="timer_list")
 
+        elif action == "left":
+            running = await _running_timers(r, req.user_context.user, spoken_to)
+            if req.title:
+                running = [(k, t) for k, t in running if req.title.lower() in str(t.get("title")).lower()]
+            return ExecutionResult(status="SUCCESS", message=_time_left([t for _, t in running]), service="timer_left")
+
         elif action == "delete":
             # Prefer exact id match; fall back to title substring match.
             user_id = req.user_context.user
             ha_url = req.user_context.ha_url
             ha_token = req.user_context.ha_token
             deleted_count = 0
+            deleted_title = ""
             if not req.id and not req.title and req.type == "timer":
                 # "Cancel the timer": the one on this device, else the person's own.
                 running = await _running_timers(r, user_id, spoken_to)
@@ -1572,6 +1580,7 @@ async def handle_timer(req: TimerRequest) -> ExecutionResult:
                         await _tell_satellite(t, "cancelled", req)
                         await _sync_timer(r, t, status="cancelled")
                         deleted_count += 1
+                        deleted_title = str(t.get("title") or "")
                 elif req.title and req.title.lower() in t["title"].lower():
                     await r.delete(k)
                     await alarm_loops.mark_stopped(r, str(t.get("id")))
@@ -1579,10 +1588,12 @@ async def handle_timer(req: TimerRequest) -> ExecutionResult:
                     await _tell_satellite(t, "cancelled", req)
                     await _sync_timer(r, t, status="cancelled")
                     deleted_count += 1
+                    deleted_title = str(t.get("title") or "")
 
             if deleted_count > 0:
                 await _forget_fired_satellite(r, req.id)
-                return ExecutionResult(status="SUCCESS", message=f"Deleted {deleted_count} timer(s).", service="timer_delete")
+                said = f"{deleted_title or 'Timer'} cancelled." if deleted_count == 1 else f"{deleted_count} {req.type}s cancelled."
+                return ExecutionResult(status="SUCCESS", message=said, service="timer_delete")
             if req.id:
                 await alarm_loops.mark_stopped(r, req.id)
                 await stop_ringing_devices(r, timer_id=req.id, user_id=user_id, ha_url=ha_url, ha_token=ha_token)
@@ -2091,6 +2102,41 @@ async def _running_timers(r, user_id: str | None, satellite: str | None) -> list
              if t.get("type") == "timer" and not t.get("recurrence") and not t.get("target") and not t.get("failed")]
     here = [(k, t) for k, t in found if _on_this_satellite(t, satellite)]
     return here or [(k, t) for k, t in found if t.get("user_id") == user_id]
+
+
+def _spoken_seconds(seconds: int) -> str:
+    """"3 minutes and 20 seconds"; seconds are left out from an hour on."""
+    hours, rest = divmod(max(1, int(seconds)), 3600)
+    minutes, secs = divmod(rest, 60)
+    parts = [f"{n} {unit}{'' if n == 1 else 's'}" for n, unit in
+             ((hours, "hour"), (minutes, "minute"), (0 if hours else secs, "second")) if n]
+    return " and ".join(parts)
+
+
+def _time_left(timers: list[dict]) -> str:
+    """How long each timer still runs, the next to end first."""
+    now = datetime.now(UTC)
+    found = []
+    for t in timers:
+        ends, paused = _as_utc(t.get("expires_at")), None if t.get("active") else _as_utc(t.get("paused_at"))
+        if ends is not None:
+            found.append(((ends - (paused or now)).total_seconds(), str(t.get("title") or "timer"), paused is not None))
+    if not found:
+        return "No timer is running."
+    found.sort()
+    if len(found) == 1:
+        left, _title, paused = found[0]
+        return f"{_spoken_seconds(round(left))} left" + (", paused." if paused else ".")
+    return " ".join(f"{title}: {_spoken_seconds(round(left))} left{', paused' if paused else ''}."
+                    for left, title, paused in found)
+
+
+def _as_utc(value: Any) -> datetime | None:
+    try:
+        parsed = datetime.fromisoformat(str(value))
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
 
 
 def _duration_name(seconds: int) -> str:
