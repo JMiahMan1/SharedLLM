@@ -14,6 +14,7 @@ import json
 import logging
 import math
 import re
+from calendar import monthrange
 from datetime import date, datetime, timedelta
 from typing import Any
 
@@ -93,11 +94,39 @@ def season_length_days(zone: str) -> int:
 
 # ── Frost dates ──────────────────────────────────────────────────────────────
 
-def default_frost_dates(zone: str | None) -> tuple[str | None, str | None]:
+def shift_mmdd_months(mmdd: str | None, months: int) -> str | None:
+    """Shift a ``MM-DD`` string by whole calendar months, clamping the day.
+
+    ``MM-DD`` carries no year, so February clamps to its 28th day. Returns
+    ``None`` for missing or unparseable input.
+    """
+    if not mmdd:
+        return None
+    parts = str(mmdd).strip().split("-")
+    if len(parts) != 2:
+        return None
+    try:
+        month, day = int(parts[0]), int(parts[1])
+    except ValueError:
+        return None
+    if not 1 <= month <= 12 or not 1 <= day <= 31:
+        return None
+    new_month = (month - 1 + months) % 12 + 1
+    new_day = min(day, monthrange(2025, new_month)[1])
+    return f"{new_month:02d}-{new_day:02d}"
+
+
+def default_frost_dates(
+    zone: str | None,
+    latitude: float | None = None,
+) -> tuple[str | None, str | None]:
     """Return (last_spring_frost_mmdd, first_fall_frost_mmdd) for a USDA zone.
 
-    Conservative typical dates (month-day). Degrades to (None, None) when
-    zone is unconfigured.
+    Conservative typical dates (month-day), season-relative: "last spring
+    frost" names the day spring frosts end, whenever that falls in the
+    calendar year. A negative ``latitude`` (Southern Hemisphere) shifts both
+    dates six months; an unknown latitude is left unshifted rather than
+    guessing a hemisphere. Degrades to (None, None) when zone is unconfigured.
     """
     if not zone:
         return None, None
@@ -110,6 +139,9 @@ def default_frost_dates(zone: str | None) -> tuple[str | None, str | None]:
         1: "07-15", 2: "08-01", 3: "09-15", 4: "10-01", 5: "10-15", 6: "10-15",
         7: "11-01", 8: "11-15", 9: "12-01", 10: "12-15", 11: "01-15",
     }.get(n, "10-01")
+    if latitude is not None and latitude < 0:
+        spring = shift_mmdd_months(spring, 6)
+        fall = shift_mmdd_months(fall, 6)
     return spring, fall
 
 
