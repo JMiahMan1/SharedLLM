@@ -6476,11 +6476,17 @@ export const api = {
   async streamWorkspaceChatTurn(
     workspaceId: string,
     chatId: string,
-    body: { message: string; mode: WorkspaceAskMode; model?: string | null },
+    /** `retry`: ask the last message again; it is not stored a second time. */
+    body: { message: string; mode: WorkspaceAskMode; model?: string | null; retry?: boolean },
     onEvent: (event: WorkspaceChatEvent) => void,
     signal?: AbortSignal,
   ): Promise<void> {
     await postNdjson(`/api/workspaces/${workspaceId}/chats/${chatId}/turn`, body, onEvent, signal, 'Chat turn failed');
+  },
+
+  /** Stop the turn being answered; closing the page alone does not. */
+  async stopWorkspaceChatTurn(workspaceId: string, chatId: string): Promise<void> {
+    await apiClient.post(`/api/workspaces/${workspaceId}/chats/${chatId}/stop`);
   },
 
   async getWorkspaceIntegrations(workspaceId: string): Promise<WorkspaceIntegrationsSnapshot> {

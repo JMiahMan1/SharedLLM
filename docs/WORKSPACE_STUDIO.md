@@ -294,3 +294,17 @@ the model as a failure.
 - `services/ui/src/components/workspace/WorkspaceStudio.tsx` — the panel in
   Workspace → Tools
 - `docs/api_reference.md` — the endpoints, with the rest
+
+## When the AI is busy
+
+The local AI does one thing at a time, so a workspace message may have to wait
+for a picture, a song or another answer. It is not an error:
+
+- The turn stays in line for up to 30 minutes and sends `waiting` events with
+  the reason (`picture`, `song`, `loading`, `line`) and the seconds so far.
+- It goes on when the page is closed or the phone locks. `GET` on the chat has
+  `running` while a turn is being answered; the page shows it again. Only
+  `POST /api/workspaces/{id}/chats/{chat}/stop` stops it.
+- When it fails all the same, was stopped, or got no answer, the page has a
+  "Try again" button. It sends the turn with `retry: true`: the message is not
+  stored twice, and the failed answer disappears once there is a good one.

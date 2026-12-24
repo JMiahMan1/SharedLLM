@@ -5620,6 +5620,14 @@ export interface WorkspaceChatSummary {
 
 export interface WorkspaceChat extends WorkspaceChatSummary {
   messages: WorkspaceChatMessage[];
+  /** The turn being answered right now; it goes on while no page is open. */
+  running?: { seconds: number; waiting: WorkspaceTurnWaiting | null } | null;
+}
+
+/** Why a turn has not begun: the local AI does one thing at a time. */
+export interface WorkspaceTurnWaiting {
+  reason: 'picture' | 'song' | 'loading' | 'line' | string | null;
+  seconds: number;
 }
 
 /** What a streamed chat turn reports, one NDJSON line each. */
@@ -5627,6 +5635,7 @@ export type WorkspaceChatEvent =
   | { type: 'start'; requested_mode: WorkspaceAskMode; resolved_mode: ResolvedWorkspaceAskMode; reason: string }
   | { type: 'model'; model: string; context_chars: number }
   | { type: 'step'; n: number | 'final' }
+  | ({ type: 'waiting' } & WorkspaceTurnWaiting)
   | { type: 'thinking'; text: string; step: number | string }
   | { type: 'text'; text: string; step: number | string }
   | { type: 'tool_call'; id: string; name: string; input: Record<string, unknown>; preamble?: string }

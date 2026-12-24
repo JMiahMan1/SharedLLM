@@ -17,7 +17,7 @@ from services.common.backend_health import BackendUnavailable
 from services.common.circuit_breaker import CircuitOpenError, get_breaker
 from services.common.rag_collections import HOME_DEVICES, canonical_collection
 from services.common.text_style import StreamingProseSanitizer, clean_jarvis_prose
-from services.gateway import context_router, library_names, prompt_budget, tool_cache, voice_outcomes
+from services.gateway import context_router, library_names, prompt_budget, tool_cache, turn_wait, voice_outcomes
 from services.gateway import reasoning_effort as reff
 from services.gateway.config import (
     CHAPTER_PREFETCH_MAX_CHARS,
@@ -3633,6 +3633,9 @@ async def _single_turn_inference(query: str, model: str, system_prompt: str, rag
         # The provider forwards this to Alpaca instead of failing fast when
         # the slot probe says every slot is busy.
         options["queue_timeout"] = queue_timeout
+    elif event_callback:
+        # Somebody watches this turn: it waits in Alpaca's line and says so (turn_wait).
+        options["queue_timeout"] = turn_wait.WAIT_LIMIT_S
 
     def _step_stream(step: int | str):
         """Forward a step's thinking and text deltas as events."""
@@ -3774,15 +3777,23 @@ async def _single_turn_inference(query: str, model: str, system_prompt: str, rag
             if gate is not None:
                 await gate.begin_turn()
             try:
-                data = await call_ollama(
-                    {
-                        "model": model,
-                        "messages": messages,
-                        "options": options,
-                        "chunk_callback": turn_callback,
-                    },
-                    use_chat=True,
-                )
+                async def ask(on_chunk):
+                    return await call_ollama(
+                        {
+                            "model": model,
+                            "messages": messages,
+                            "options": options,
+                            "chunk_callback": on_chunk,
+                        },
+                        use_chat=True,
+                    )
+
+                if event_callback:
+                    data = await turn_wait.wait_in_line(
+                        ask, emit=event_callback, model=model, on_chunk=turn_callback, refused=_is_capacity_refusal,
+                    )
+                else:
+                    data = await ask(turn_callback)
                 ans = data.get("message", {}).get("content", "")
                 if gate is not None:
                     await gate.end_call()
