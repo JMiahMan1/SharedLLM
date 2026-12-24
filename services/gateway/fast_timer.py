@@ -128,6 +128,14 @@ _LIST_RE = re.compile(
     re.IGNORECASE,
 )
 
+#: "How much time is left on the timer?", "how long is left on my pasta timer", "what's left on the timer".
+_LEFT_RE = re.compile(
+    rf"{_LEAD}(?:how\s+(?:much\s+(?:time|longer)|long|many\s+minutes)|what(?:'s|\s+is)(?:\s+the)?(?:\s+time)?)"
+    rf"(?:\s+(?:is|are|do\s+(?:i|we)\s+have))?(?:\s+(?:still|there))?\s+(?:left|remaining)"
+    rf"\s+(?:on|for|in|of)\s+(?:the|my|our|that|this)\s*{_QUAL}(?P<which>timer)$",
+    re.IGNORECASE,
+)
+
 _TITLE_SPLIT = re.compile(r"(?:^|(?<=\s))(?:to|called|named|titled|for)\s+(?P<title>.+)$", re.IGNORECASE)
 _WHICH_PLURAL = {"timers": "timer", "alarms": "alarm", "reminders": "reminder"}
 
@@ -136,7 +144,7 @@ _WHICH_PLURAL = {"timers": "timer", "alarms": "alarm", "reminders": "reminder"}
 class TimerAsk:
     """One deterministic timer/alarm/reminder command, ready for execution."""
 
-    kind: str  # "add" | "stop" | "pause" | "resume" | "delete" | "list"
+    kind: str  # "add" | "stop" | "pause" | "resume" | "delete" | "list" | "left"
     type: str  # "timer" | "alarm" | "reminder"
     duration_str: str | None = None
     time_str: str | None = None
@@ -216,6 +224,8 @@ def parse(query: str | None) -> TimerAsk | None:
     text = (query or "").strip()
     if not text or len(text) > 200:
         return None
+    if match := _LEFT_RE.match(_TRAILING_NOISE.sub("", text).strip()):
+        return TimerAsk(kind="left", type="timer", title=_spoken_length(_clean_title(match.group("qual") or "")))
     if _ASKING.search(text):
         return None
     text = _TRAILING_NOISE.sub("", text).strip()

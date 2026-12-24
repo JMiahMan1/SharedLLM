@@ -701,7 +701,7 @@ class ChoreRequest(BaseRequest):
 # Timers / Alarms / Household Reminders
 class TimerRequest(BaseRequest):
     user_context: UserContext
-    action: Literal["add", "list", "delete", "pause", "resume", "stop", "reset"]
+    action: Literal["add", "list", "left", "delete", "pause", "resume", "stop", "reset"]
     type: Literal["timer", "alarm", "reminder"] = "timer"
     id: str | None = None
     query: str | None = None

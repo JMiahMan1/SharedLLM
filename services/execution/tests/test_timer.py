@@ -94,7 +94,7 @@ async def test_timer_delete(mock_redis_conn):
 
     res = await handle_timer(del_req)
     assert res.status == "SUCCESS"
-    assert "Deleted" in res.message
+    assert res.message == "Delete Me Timer cancelled."
 
     # Verify it is deleted
     list_req = TimerRequest(
