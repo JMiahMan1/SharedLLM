@@ -148,6 +148,58 @@ async def test_narration_is_asked_of_tts_and_recorded(workspace, monkeypatch):
     assert manifest["assets"][0]["kind"] == "audio"
 
 
+async def test_music_is_composed_into_the_workspace_with_its_prompt(workspace, monkeypatch):
+    async def fake_post(url, endpoint, payload, timeout, *, internal):
+        assert (url, endpoint) == ("http://studio", "/api/audio/music")
+        assert payload == {"prompt": "calm piano", "duration_s": 12}
+        assert internal is False, "the model host never gets the internal secret"
+        return {"audio_b64": base64.b64encode(b"RIFF").decode(), "model": "composer"}
+
+    monkeypatch.setattr("services.gateway.config.ALPACA_WEB_URL", "http://studio")
+    monkeypatch.setattr(media, "_post", fake_post)
+
+    asset = await media.compose_music("ws1", "calm piano", name="intro", seconds=12, user="u1")
+
+    assert workspace["bytes"] == [{"path": "assets/intro.wav", "data": b"RIFF"}]
+    assert (asset.model, asset.bytes) == ("composer", 4)
+    assert json.loads(workspace["files"][media.MANIFEST_PATH])["assets"][0]["prompt"] == "calm piano"
+
+
+@pytest.mark.parametrize(("paths", "kind"), [(["a.png"], "ken_burns"), (["a.png", "b.png"], "crossfade")])
+async def test_workspace_pictures_are_animated(workspace, monkeypatch, paths, kind):
+    async def fake_read(workspace_id, path, *, user):
+        return path.encode()
+
+    async def fake_post(url, endpoint, payload, timeout, *, internal):
+        assert endpoint == "/api/image/animate"
+        assert payload["kind"] == kind
+        assert [base64.b64decode(p).decode() for p in payload["artifact_b64"]] == paths
+        return {"size": [640, 480], "data_uri": "data:image/webp;base64," + base64.b64encode(b"WEBP").decode()}
+
+    monkeypatch.setattr("services.gateway.config.ALPACA_WEB_URL", "http://studio")
+    monkeypatch.setattr(media.ws, "read_bytes", fake_read)
+    monkeypatch.setattr(media, "_post", fake_post)
+
+    asset = await media.animate("ws1", paths, name="scene", user="u1")
+
+    assert (asset.kind, asset.path, asset.size) == ("animation", "assets/scene.webp", "640x480")
+    assert workspace["bytes"] == [{"path": "assets/scene.webp", "data": b"WEBP"}]
+
+
+async def test_an_empty_answer_or_a_missing_studio_is_an_error(workspace, monkeypatch):
+    async def fake_post(*args, **kwargs):
+        return {"status": "ok"}
+
+    monkeypatch.setattr(media, "_post", fake_post)
+    monkeypatch.setattr("services.gateway.config.ALPACA_WEB_URL", "")
+    with pytest.raises(media.MediaError, match="alpaca_web_url"):
+        await media.compose_music("ws1", "calm piano", user="u1")
+    monkeypatch.setattr("services.gateway.config.ALPACA_WEB_URL", "http://studio")
+    with pytest.raises(media.MediaError, match="no music"):
+        await media.compose_music("ws1", "calm piano", user="u1")
+    assert workspace["bytes"] == []
+
+
 async def test_a_missing_manifest_reads_as_empty(workspace):
     payload = await media.manifest("ws1", user="u1")
 
