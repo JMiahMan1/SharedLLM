@@ -741,6 +741,33 @@ test.describe('private chat on every form factor', () => {
     done(run);
   });
 
+  test('sent with an effect: picked by holding send, sealed so the server cannot see it, and theirs plays once', async ({ page }, info) => {
+    const { server, key } = await v1Server();
+    server.messages.push({ id: 2, token: TOKEN, actor_type: 'users', actor_id: 'robin', actor_display_name: 'Robin', timestamp: SEC - 60,
+      message_type: 'comment', message: await sealMessage(key, { t: 'text', text: 'Happy anniversary, my love', effect: 'fireworks' }) });
+    const run = await open(page, server);
+    await unlockWith(page, PASSWORD);
+    const feed = page.getByTestId('private-feed');
+    const burst = page.getByTestId('reaction-animation');
+    await expect(burst).toHaveAttribute('data-kind', 'fireworks');
+    await shot(page, info, 'private effect plays');
+    await expect(burst).toHaveCount(0);
+    await expect(feed.locator('[data-message-id="2"]').getByTestId('message-effect')).toHaveText(/Sent with fireworks/);
+
+    await page.getByTestId('private-input').fill('And to you. See you tonight at our place by the river');
+    await page.getByTestId('private-send').hover();
+    await page.mouse.down();
+    await expect(page.getByTestId('effect-picker')).toBeInViewport({ ratio: 1 });
+    await page.mouse.up();
+    expect(server.posted).toEqual([]);
+    await check(page, info, run, 'private effect picker', page.getByTestId('private-chat'));
+    await page.getByTestId('send-effect-hearts').click();
+    await expect.poll(() => server.posted.length).toBe(1);
+    expect(server.posted[0]).not.toContain('hearts');
+    expect(await openMessage(key, server.posted[0])).toEqual({ t: 'text', text: 'And to you. See you tonight at our place by the river', effect: 'hearts' });
+    done(run);
+  });
+
   test('a link in a message opens in the browser and does not open the message sheet', async ({ page, context }, info) => {
     const { server, key } = await v1Server();
     server.messages.push({ id: 2, token: TOKEN, actor_type: 'users', actor_id: 'robin', actor_display_name: 'Robin', timestamp: SEC - 60,

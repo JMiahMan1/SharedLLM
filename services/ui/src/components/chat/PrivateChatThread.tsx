@@ -38,7 +38,6 @@ import AnimatedImage from './AnimatedImage';
 import { privatePictureKey } from '../../lib/animatedImage';
 import EnvelopeBody from './EnvelopeBody';
 import {
-  dayLabel,
   isMine,
   isSystemMessage,
   MAX_ATTACHMENT_BYTES,
@@ -65,7 +64,13 @@ import {
   type PrivateChatInfo,
 } from './privateChatModel';
 import PrivateMessageSheet, { ReactionRow } from './PrivateMessageSheet';
-import ReactionBurst from './ReactionBurst';
+import DayDivider from '../conversation/DayDivider';
+import EffectSendButton from '../conversation/EffectSendButton';
+import { PRIVATE_LOOK } from '../conversation/looks';
+import MessageBubble from '../conversation/MessageBubble';
+import ReactionBurst from '../conversation/ReactionBurst';
+import ReplyQuote from '../conversation/ReplyQuote';
+import type { EffectKind } from '../../lib/messageEffects';
 import { isImeKey } from '../../lib/keyboard';
 import { reminderText, replyFlag } from '../../lib/privateChatReminders';
 import { usePhotoEditGate } from '../photoEditor/usePhotoEditGate';
@@ -878,8 +883,7 @@ function UnlockedChat({ partnerName, partner, token, conversation, messages, ope
     if (res.status && res.status !== 'SUCCESS') throw new Error(res.message || 'Message failed to send');
   };
 
-  const sendText = async (event: FormEvent) => {
-    event.preventDefault();
+  const sendText = async (effect?: EffectKind) => {
     if (editing) {
       if (!sending) await saveEdit(editing);
       return;
@@ -892,11 +896,11 @@ function UnlockedChat({ partnerName, partner, token, conversation, messages, ope
     setSending(true);
     try {
       try {
-        await post({ t: 'text', text: body, ...(preview ? { preview } : {}), ...quote });
+        await post({ t: 'text', text: body, ...(preview ? { preview } : {}), ...quote, ...(effect ? { effect } : {}) });
       } catch (error) {
         // A server from before previews refuses a message this size: send the words alone.
         if (!preview || !tooLarge(error)) throw error;
-        await post({ t: 'text', text: body, ...quote });
+        await post({ t: 'text', text: body, ...quote, ...(effect ? { effect } : {}) });
         toast.error('Sent without the link preview: the server refused a message that size.');
       }
       // "Save to gallery" answering a picture is itself the sealed record: both phones read it the same way.
@@ -1323,11 +1327,7 @@ function UnlockedChat({ partnerName, partner, token, conversation, messages, ope
           const previous = visible[index - 1];
           const newDay = message.timestamp && (!previous || !sameDay(previous.timestamp, message.timestamp));
           const key = String(message.id ?? index);
-          const separator = newDay ? (
-            <div className="my-3 flex justify-center" role="separator">
-              <span className="rounded-full bg-white/5 px-3 py-1 text-xs font-medium text-slate-400">{dayLabel(message.timestamp as number)}</span>
-            </div>
-          ) : null;
+          const separator = newDay ? <DayDivider timestamp={message.timestamp as number} look={PRIVATE_LOOK} /> : null;
           if (isSystemMessage(message)) {
             return (
               <div key={key}>
@@ -1362,7 +1362,11 @@ function UnlockedChat({ partnerName, partner, token, conversation, messages, ope
             <div key={key}>
               {separator}
               <div className={`mb-2 flex flex-col ${own ? 'items-end' : 'items-start'}`}>
-                <div
+                <MessageBubble
+                  look={PRIVATE_LOOK}
+                  own={own}
+                  ringed={isSelected || picked}
+                  effect={payload && payload !== 'unreadable' && payload.t === 'text' && payload.effect ? { kind: payload.effect, id: `${token}:${key}`, sentAt: message.timestamp } : undefined}
                   data-message-id={messageId ?? undefined}
                   data-focus-id={messageId != null ? `msg-${messageId}` : undefined}
                   data-testid={mediaBlob ? 'private-media-bubble' : undefined}
@@ -1396,11 +1400,7 @@ function UnlockedChat({ partnerName, partner, token, conversation, messages, ope
                       setSelected(isSelected ? null : key);
                     }
                   }}
-                  className={`relative max-w-[82%] select-text whitespace-pre-wrap break-words rounded-3xl px-3.5 py-2 text-left text-[15px] leading-snug sm:max-w-[70%] ${
-                    own
-                      ? 'rounded-br-md bg-gradient-to-br from-rose-600 to-purple-600 text-white'
-                      : 'rounded-bl-md border border-white/[0.06] bg-slate-800/90 text-slate-100'
-                  } ${isSelected || picked ? 'ring-2 ring-rose-300/70' : ''} ${editing?.id === messageId ? 'ring-2 ring-amber-300/70' : ''} ${
+                  className={`max-w-[82%] sm:max-w-[70%] ${own ? 'rounded-br-md' : 'rounded-bl-md'} ${editing?.id === messageId ? 'ring-2 ring-amber-300/70' : ''} ${
                     bursting ? 'motion-safe:animate-[reaction-bubble_600ms_ease-out]' : ''
                   }`}
                 >
@@ -1414,12 +1414,7 @@ function UnlockedChat({ partnerName, partner, token, conversation, messages, ope
                     <span className="italic opacity-80">This message could not be decrypted.</span>
                   ) : payload.t === 'text' ? (
                     <>
-                      {quote && (
-                        <span className="mb-1 flex items-center gap-1 text-xs font-semibold opacity-80" data-testid="private-quote">
-                          <Reply size={11} aria-hidden />
-                          {quoted && quoted !== 'unreadable' ? `Answering a ${quotedKind}` : 'Answering a picture'}
-                        </span>
-                      )}
+                      {quote && <ReplyQuote own={own} look={PRIVATE_LOOK} testId="private-quote" title={quoted && quoted !== 'unreadable' ? `Answering a ${quotedKind}` : 'Answering a picture'} />}
                       <LinkText text={edit ? edit.text : payload.text} />
                       {/* The sender's preview, from inside the message; gone if an edit took its link out. */}
                       {payload.preview && (edit ? edit.text : payload.text).includes(payload.preview.url) && (
@@ -1457,11 +1452,7 @@ function UnlockedChat({ partnerName, partner, token, conversation, messages, ope
                     />
                   ) : payload.t === 'audio' ? (
                     <>
-                      {quote && (
-                        <span className="mb-1 flex items-center gap-1 text-xs font-semibold opacity-80" data-testid="private-quote">
-                          <Reply size={11} aria-hidden /> {quoted && quoted !== 'unreadable' ? `Answering a ${quotedKind}` : 'Answering a picture'}
-                        </span>
-                      )}
+                      {quote && <ReplyQuote own={own} look={PRIVATE_LOOK} testId="private-quote" title={quoted && quoted !== 'unreadable' ? `Answering a ${quotedKind}` : 'Answering a picture'} />}
                       <PrivateAudioBubble token={token} payload={payload} vault={vault} />
                     </>
                   ) : null}
@@ -1481,7 +1472,7 @@ function UnlockedChat({ partnerName, partner, token, conversation, messages, ope
                       <Images size={10} aria-hidden /> In gallery
                     </span>
                   )}
-                </div>
+                </MessageBubble>
                 {command && quote && (
                   <span className="mt-0.5 flex items-center gap-1 px-2 text-xs font-medium text-rose-200" data-testid="private-gallery-command-note">
                     {command.op === 'add' ? <ImagePlus size={11} aria-hidden /> : <ImageMinus size={11} aria-hidden />}
@@ -1587,7 +1578,10 @@ function UnlockedChat({ partnerName, partner, token, conversation, messages, ope
           </button>
         </div>
       ) : (
-      <form onSubmit={(event) => void sendText(event)} className="flex shrink-0 items-end gap-1 border-t border-white/5 bg-slate-900/95 p-1.5 min-[360px]:gap-2 min-[360px]:p-2">
+      <form onSubmit={(event) => {
+        event.preventDefault();
+        void sendText();
+      }} className="flex shrink-0 items-end gap-1 border-t border-white/5 bg-slate-900/95 p-1.5 min-[360px]:gap-2 min-[360px]:p-2">
         <input
           ref={fileRef}
           type="file"
@@ -1641,7 +1635,7 @@ function UnlockedChat({ partnerName, partner, token, conversation, messages, ope
           onKeyDown={(event) => {
             if (event.key === 'Enter' && !event.shiftKey && !isImeKey(event) && !Capacitor.isNativePlatform()) {
               event.preventDefault();
-              void sendText(event);
+              void sendText();
             }
           }}
           onPaste={(event) => {
@@ -1658,15 +1652,17 @@ function UnlockedChat({ partnerName, partner, token, conversation, messages, ope
           data-testid="private-input"
           className="glass-input max-h-32 min-h-11 min-w-0 flex-1 resize-none !px-2 text-base sm:!px-3 sm:text-sm"
         />
-        <button
-          type="submit"
+        <EffectSendButton
+          look={PRIVATE_LOOK}
+          effects={!editing}
+          onSend={(effect) => void sendText(effect)}
           disabled={sending || !text.trim()}
-          aria-label={editing ? 'Save the edit' : 'Send'}
-          data-testid={editing ? 'private-edit-save' : 'private-send'}
+          label={editing ? 'Save the edit' : 'Send'}
+          testId={editing ? 'private-edit-save' : 'private-send'}
           className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-white disabled:opacity-50 ${editing ? 'bg-amber-600' : 'bg-rose-600'}`}
         >
           {sending ? <Loader2 size={17} className="animate-spin" /> : editing ? <Check size={18} /> : <SendHorizontal size={17} />}
-        </button>
+        </EffectSendButton>
       </form>
       )}
 
