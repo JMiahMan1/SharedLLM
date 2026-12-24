@@ -305,7 +305,7 @@ export default function PrivateGallery({
   const [dateTileSize, setDateTileSize] = useState<number>(160);
   useEffect(() => {
     const key = `${dateYear}-${String(dateMonth + 1).padStart(2, '0')}`;
-    const el = gridRef.current?.querySelector<HTMLElement>(`[data-day-key^="${key}"]`);
+    const el = document.querySelector<HTMLElement>(`[data-day-key^="${key}"]`);
     el?.scrollIntoView({ block: 'start', behavior: reducedMotion ? 'auto' : 'smooth' });
   }, [dateMonth, dateYear, reducedMotion]);
 
