@@ -38,7 +38,7 @@ export const HomeAlertsPanel: FC<{ users: UserProfile[] }> = ({ users }) => {
     queryFn: loadHomeAlerts,
   });
 
-  const family = users.filter((u) => !u.is_system_default);
+  const family = users.filter((u) => !u.is_system_default && !u.is_household);
   const info = HOME_ALERT_EVENTS[event];
 
   const saveMutation = useMutation({

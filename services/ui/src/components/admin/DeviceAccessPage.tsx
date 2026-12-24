@@ -31,7 +31,7 @@ import { DeviceAccessSheet } from './DeviceAccessSheet';
 
 /** Household members who can be granted device access (not system/test accounts). */
 function grantablePeople(users: UserProfile[]): UserProfile[] {
-  return users.filter((u) => !u.is_system_default && !u.is_test_account);
+  return users.filter((u) => !u.is_system_default && !u.is_test_account && !u.is_household);
 }
 
 export const DeviceAccessPage: FC<{ users: UserProfile[] }> = ({ users }) => {

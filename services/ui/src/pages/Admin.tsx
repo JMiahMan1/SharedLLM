@@ -95,7 +95,7 @@ import { FirmwarePanel } from '../components/admin/FirmwarePanel';
 import SystemStoragePanel from '../components/admin/SystemStoragePanel';
 import { DeviceAccessPage } from '../components/admin/DeviceAccessPage';
 import { confirmDialog } from '../components/ui/confirmDialog';
-import SignInResetPanel, { TestAccountBadge, UserSignInResetButton } from '../components/admin/SignInResetPanel';
+import SignInResetPanel, { HouseholdBadge, TestAccountBadge, UserSignInResetButton } from '../components/admin/SignInResetPanel';
 
 type AdminTab = 'people' | 'users' | 'device-access' | 'groups' | 'hardware' | 'firmware' | 'telemetry' | 'storage' | 'network' | 'intercom' | 'raven' | 'settings' | 'database' | 'health' | 'services' | 'bible';
 
@@ -236,6 +236,9 @@ const NO_SERVICE_DEFAULTS = { urls: {} as Record<string, string | null>, source:
 
 /** Every integration field the dialog edits, from the shared integration list. */
 const CREDENTIAL_KEYS = INTEGRATIONS.flatMap((i) => i.fields.map((f) => f.key));
+
+/** The logins the household account can hold (services/identity/household_account.py). */
+const HOUSEHOLD_INTEGRATIONS = new Set(['home_assistant', 'nextcloud', 'audiobookshelf', 'music_assistant']);
 
 const normalizeServiceKey = (name: string): string =>
   name.replace(/^sharedllm_/, '').replace(/_1$/, '').replace(/-/g, '_');
@@ -942,7 +945,7 @@ const Admin = () => {
                             External
                           </span>
                         )}
-                        {user.has_password === false && (
+                        {user.has_password === false && !user.is_household && (
                           // An account with no password is listed and appears all
                           // over the family pages, but nobody can sign in with it.
                           // Saying so beats a mystery "invalid username or password".
@@ -966,6 +969,7 @@ const Admin = () => {
                           </span>
                         )}
                         {user.is_test_account === true && <TestAccountBadge />}
+                        {user.is_household === true && <HouseholdBadge />}
                       </div>
                       <p className="mt-1 break-all text-xs text-slate-400">@{user.username}</p>
                       <p className="mt-2 text-[11px] text-slate-500 truncate">
@@ -980,13 +984,15 @@ const Admin = () => {
                       >
                         <Edit3 size={16} />
                       </button>
-                      <button
-                        onClick={() => setPasswordModalUser(user.username)}
-                        className="rounded-xl p-2 min-h-11 min-w-11 pointer-coarse:min-h-11 flex items-center justify-center text-slate-400 transition hover:bg-indigo-500/10 hover:text-indigo-300"
-                        aria-label={`Change password for ${user.username}`}
-                      >
-                        <KeyRound size={16} />
-                      </button>
+                      {!user.is_household && (
+                        <button
+                          onClick={() => setPasswordModalUser(user.username)}
+                          className="rounded-xl p-2 min-h-11 min-w-11 pointer-coarse:min-h-11 flex items-center justify-center text-slate-400 transition hover:bg-indigo-500/10 hover:text-indigo-300"
+                          aria-label={`Change password for ${user.username}`}
+                        >
+                          <KeyRound size={16} />
+                        </button>
+                      )}
                       <button
                         onClick={() => setExportUser({ username: user.username, name: user.full_name || user.username })}
                         className="rounded-xl p-2 min-h-11 min-w-11 pointer-coarse:min-h-11 flex items-center justify-center text-slate-400 transition hover:bg-purple-500/10 hover:text-purple-300"
@@ -996,15 +1002,17 @@ const Admin = () => {
                       >
                         <Archive size={16} />
                       </button>
-                      <button
-                        onClick={() => setSharesUser(user.username)}
-                        className="rounded-xl p-2 min-h-11 min-w-11 pointer-coarse:min-h-11 flex items-center justify-center text-slate-400 transition hover:bg-purple-500/10 hover:text-purple-300"
-                        aria-label={`Shared service access for ${user.username}`}
-                      >
-                        <Users size={16} />
-                      </button>
-                      <UserSignInResetButton username={user.username} name={user.full_name || user.username} />
-                      {!user.is_system_default && (
+                      {!user.is_household && (
+                        <button
+                          onClick={() => setSharesUser(user.username)}
+                          className="rounded-xl p-2 min-h-11 min-w-11 pointer-coarse:min-h-11 flex items-center justify-center text-slate-400 transition hover:bg-purple-500/10 hover:text-purple-300"
+                          aria-label={`Shared service access for ${user.username}`}
+                        >
+                          <Users size={16} />
+                        </button>
+                      )}
+                      {!user.is_household && <UserSignInResetButton username={user.username} name={user.full_name || user.username} />}
+                      {!user.is_system_default && !user.is_household && (
                         <button
                           onClick={async () => {
                             if (await confirmDialog({
@@ -2352,6 +2360,13 @@ const Admin = () => {
             </div>
           )}
 
+          {editingUser?.is_household ? (
+            <p className="rounded-2xl border border-white/10 bg-white/5 p-4 text-sm text-slate-300">
+              Speakers and wall displays act as this account when they do not recognise who is asking. It cannot be
+              signed in to and is never an admin. The logins below are copies of the default user&apos;s and follow them;
+              one you change or clear here stays as you set it. What it may do is set in Roles &gt; Household.
+            </p>
+          ) : (
           <div className="space-y-3 rounded-2xl border border-white/10 bg-white/5 p-4">
             <div className="space-y-2">
               <span className="text-xs font-black uppercase tracking-widest text-slate-500">Account Type</span>
@@ -2441,6 +2456,7 @@ const Admin = () => {
               </span>
             </label>
           </div>
+          )}
 
           {userForm.account_scope === 'external' ? (
             <div className="rounded-2xl border border-cyan-500/20 bg-cyan-500/5 p-4">
@@ -2451,7 +2467,7 @@ const Admin = () => {
             </div>
           ) : (
           <div className="space-y-4">
-            {INTEGRATIONS.map((integration) => {
+            {INTEGRATIONS.filter((i) => !editingUser?.is_household || HOUSEHOLD_INTEGRATIONS.has(i.id)).map((integration) => {
               const saved = new Set(editingUser?.saved_credentials ?? []);
               const removing = clearIntegrations.includes(integration.id);
               const configured = Boolean(editingUser) && inUse(integration, editingUser as unknown as Record<string, unknown>, saved);
