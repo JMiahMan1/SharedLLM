@@ -125,6 +125,324 @@ def _is_ma_player(attrs: dict, entity_id: str = "") -> bool:
         )
 
 
+#: States in which a player is actually playing something right now.
+ACTIVE_STATES = frozenset({"playing", "buffering"})
+
+
+#: Parts of an app id that mean "nobody is watching anything": home screens, screen savers and the
+#: Cast receiver shell (whatever is cast reports itself through its own Cast entity).
+IDLE_APP_MARKERS = ("launcher", "backdrop", "mediashell", "screensaver", "dreams", "dreamx")
+
+
+def _plays_music_assistant(attrs: dict, entity_id: str) -> bool:
+    """A Music Assistant player, or a Cast entity that is showing Music Assistant's own receiver."""
+    return _is_ma_player(attrs, entity_id) or str(attrs.get("app_name") or "").strip().lower() == "music assistant"
+
+
+def _app_in_front(attrs: dict) -> str:
+    """The app a switched-on TV has in front ("" for a home screen, a screen saver or no app at all).
+
+    An Android TV remote entity never says ``playing``: it is ``on`` with the app in front, so a
+    video on it can only be recognised by that app.
+    """
+    app_id = str(attrs.get("app_id") or "").strip()
+    source = str(attrs.get("source") or "").strip().lower()
+    if not app_id or app_id.lower() == "music_assistant" or source == "home":
+        return ""
+    return "" if any(m in app_id.lower() for m in IDLE_APP_MARKERS) else app_id
+
+
+def _app_shown(attrs: dict) -> str:
+    """The app an entity shows from its own state attributes that it is playing ("" when none).
+
+    Only what the entity itself reports: an ``app_id`` (anything but Music
+    Assistant's own marker) or a ``source`` that is a known streaming app. No
+    entity or device name is read here.
+    """
+    app_id = str(attrs.get("app_id") or "").strip()
+    if app_id and app_id.lower() != "music_assistant":
+        return app_id
+    source = str(attrs.get("source") or "").strip().lower()
+    if source in STREAMING_APPS:
+        return source
+    return ""
+
+
+def real_playing(entity_id: str, states: list[dict] | None = None,
+                 idx: Any = None) -> dict[str, Any]:
+    """What a TV or speaker is REALLY playing, weighed from all entities of the same device.
+
+    One TV can have several media_player entities (its Android TV, Cast and
+    Music Assistant wrappers). A Music Assistant player can say ``playing``
+    with a ``media_content_id`` from a queue it left long ago while the Cast or
+    Android TV entity shows another app (YouTube, Netflix, ...) really
+    playing: then the Music Assistant queue is NOT what is playing. This weighs
+    every entity of the device against the others and answers which is real:
+
+    - ``entity_id``: the entity really playing (``""`` when nothing is),
+    - ``entities``: every entity of the device that is playing,
+    - ``state`` / ``media_content_id`` / ``media_title`` / ``app_id``: what that entity reports,
+    - ``is_ma``: the real playback is the Music Assistant queue,
+    - ``is_streaming_app``: the real playback is an app (YouTube, ...), not Music Assistant music,
+    - ``stale_ma``: a Music Assistant entity claims to play while another entity of the device shows another app,
+    - ``is_screen``: the device drives a screen (a TV),
+    - ``screen_entity``: the device's screen entity ("" when it has none),
+    - ``device_id``: the device the entities belong to (None without the index).
+
+    ``idx`` is the hub's capability index (``capability_index.routing_index``):
+    it says which entities belong to the same device. Without it (a plain Home
+    Assistant) only the entity's own state can be judged, and that is what is
+    returned; nothing is guessed from names. When several non-Music Assistant
+    entities play at once, the one that says most about what it plays wins (an
+    app id over a bare media id) and the rest are logged, never silently mixed.
+    """
+    state_by_id = {s.get("entity_id"): s for s in (states or []) if isinstance(s, dict) and s.get("entity_id")}
+
+    device_id: str | None = None
+    siblings = [entity_id]
+    if idx is not None and entity_id in idx:
+        device_id = idx.device_of(entity_id)
+        if device_id:
+            siblings = sorted(e for e, cap in idx.by_entity.items()
+                              if cap.get("device_id") == device_id
+                              and (e.startswith("media_player.") or e.startswith("assist_satellite."))
+                              and not idx.hidden(e))
+            if entity_id not in siblings:
+                siblings.append(entity_id)
+
+    target_attrs = (state_by_id.get(entity_id) or {}).get("attributes") or {}
+    # The device is a screen when any of its entities is one (the Music
+    # Assistant wrapper of a TV is not itself a screen, but its TV is).
+    known = idx is not None and entity_id in idx
+    is_screen = any(idx.is_screen(e) for e in siblings) if known else target_attrs.get("device_class") == "tv"
+
+    screen_entity = ""
+    if idx is not None and entity_id in idx:
+        for e in siblings:
+            if idx.is_screen(e) and not _is_ma_player((state_by_id.get(e) or {}).get("attributes") or {}, e):
+                screen_entity = e
+                break
+    if not screen_entity and is_screen and not _is_ma_player(target_attrs, entity_id):
+        screen_entity = entity_id
+
+    def verdict(state_val: str) -> dict[str, Any]:
+        return {"entity_id": "", "entities": [], "state": state_val, "media_content_id": "",
+                "media_title": "", "app_id": "", "is_ma": False, "is_streaming_app": False,
+                "stale_ma": False, "is_screen": is_screen, "screen_entity": screen_entity,
+                "device_id": device_id}
+
+    playing: list[dict[str, Any]] = []
+    for eid in siblings:
+        state_obj = state_by_id.get(eid)
+        if not isinstance(state_obj, dict):
+            continue
+        state_val = str(state_obj.get("state") or "")
+        attrs = state_obj.get("attributes") or {}
+        watching = state_val == "on" and idx is not None and eid in idx and idx.is_screen(eid) and _app_in_front(attrs)
+        if state_val not in ACTIVE_STATES and not watching:
+            continue
+        playing.append({
+            "entity_id": eid,
+            "state": state_val,
+            "is_ma": _plays_music_assistant(attrs, eid),
+            "app": _app_shown(attrs),
+            "media_content_id": str(attrs.get("media_content_id") or ""),
+            "media_title": str(attrs.get("media_title") or ""),
+        })
+
+    if not playing:
+        own = state_by_id.get(entity_id)
+        return verdict(str((own or {}).get("state") or "unknown"))
+
+    ma_playing = [p for p in playing if p["is_ma"]]
+    other_playing = [p for p in playing if not p["is_ma"]]
+
+    if other_playing:
+        # Something that is not Music Assistant is playing: the Music Assistant
+        # queue (if any entity claims one) is stale, not the playback.
+        if len(other_playing) > 1:
+            log.warning("[real_playing] %s: several entities of one device play at once: %s",
+                        entity_id, ", ".join(p["entity_id"] for p in other_playing))
+        best = sorted(other_playing,
+                      key=lambda p: (bool(p["app"]), bool(p["media_content_id"] or p["media_title"])),
+                      reverse=True)[0]
+        return {"entity_id": best["entity_id"],
+                "entities": [p["entity_id"] for p in playing],
+                "state": best["state"],
+                "media_content_id": best["media_content_id"],
+                "media_title": best["media_title"],
+                "app_id": best["app"],
+                "is_ma": False,
+                "is_streaming_app": bool(best["app"]),
+                "stale_ma": bool(ma_playing),
+                "is_screen": is_screen,
+                "screen_entity": screen_entity,
+                "device_id": device_id}
+
+    # Only Music Assistant entities play: its queue is what is really playing.
+    best = sorted(ma_playing, key=lambda p: bool(p["media_content_id"] or p["media_title"]), reverse=True)[0]
+    return {"entity_id": best["entity_id"],
+            "entities": [p["entity_id"] for p in playing],
+            "state": best["state"],
+            "media_content_id": best["media_content_id"],
+            "media_title": best["media_title"],
+            "app_id": "",
+            "is_ma": True,
+            "is_streaming_app": False,
+            "stale_ma": False,
+            "is_screen": is_screen,
+            "screen_entity": screen_entity,
+            "device_id": device_id}
+
+
+def screen_in_use(entity_id: str, states: list[dict], idx: Any) -> tuple[dict[str, Any], bool]:
+    """``(what is really playing, certain)`` for the TV an announcement on ``entity_id`` would come out of.
+
+    First the device itself, then the player its Music Assistant queue drives. A TV's Cast side is
+    often a separate device on the hub, so when that shows no video, any other screen in the same room
+    showing an app counts too, but only as a likelihood (``certain`` False): the caller may choose
+    another speaker because of it, never stay silent because of it.
+    """
+    def busy(r: dict[str, Any]) -> bool:
+        return bool(r["is_screen"] and r["is_streaming_app"])
+
+    own = real_playing(entity_id, states, idx)
+    if busy(own) or idx is None:
+        return own, True
+    attrs = next((s.get("attributes") or {} for s in states if s.get("entity_id") == entity_id), {})
+    queue = str(attrs.get("active_queue") or "")
+    driven = real_playing(queue, states, idx) if queue in idx and queue != entity_id else None
+    if driven and busy(driven):
+        return driven, True
+    area = idx.area_of(entity_id)
+    if area and (own["is_screen"] or (driven and driven["is_screen"])):
+        for eid in idx.media_targets(area):
+            if idx.is_screen(eid):
+                other = real_playing(eid, states, idx)
+                if busy(other):
+                    return other, False
+    return own, True
+
+
+def room_alternative(idx: Any, entity_id: str, by_state: dict[str, dict[str, Any]]) -> str | None:
+    """A speaker or voice satellite of the same room that is not the TV, or None.
+
+    Where a routine announcement goes when the TV is really playing a video:
+    another device of the room that can be sent sound -- never another screen,
+    never another entity of the TV's own device (it would speak from the TV),
+    never a speaker group, never an unavailable entity. Without the hub's index
+    there is no room knowledge, so nothing is chosen and the caller says so.
+    """
+    if idx is None:
+        return None
+    from services.execution import announce_targets as at
+
+    area = idx.area_of(entity_id)
+    if not area:
+        return None
+    device = idx.device_of(entity_id)
+
+    screen_devices = {idx.device_of(e) for e in idx.by_entity if idx.is_screen(e)} - {None}
+
+    def comes_out_of_a_screen(eid: str) -> bool:
+        # The entity itself, its device (a TV's Music Assistant player), or the player its queue
+        # drives (a Music Assistant player of a TV's Cast side).
+        queue = str(((by_state.get(eid) or {}).get("attributes") or {}).get("active_queue") or "")
+        return idx.is_screen(eid) or idx.device_of(eid) in screen_devices or (queue in idx and idx.is_screen(queue))
+
+    cands = [e for e in idx.in_area(area, any_of=at.MEDIA_ABILITIES)
+             if e != entity_id
+             and not comes_out_of_a_screen(e)
+             and not (device and idx.device_of(e) == device)
+             and (idx.integration(e) or "") not in at.VIRTUAL_INTEGRATIONS
+             and at.reachable(by_state.get(e))]
+    return at.best_of(idx, cands, by_state)
+
+
+def screen_notice_entity(idx: Any, entity_id: str) -> str | None:
+    """The ``notify.*`` entity on the same device as the TV (an LG toast), or None.
+
+    Chosen by the capability index's device grouping, never by a name.
+    """
+    if idx is None or entity_id not in idx:
+        return None
+    device = idx.device_of(entity_id)
+    if not device:
+        return None
+    for eid in sorted(idx.by_entity):
+        cap = idx.by_entity[eid]
+        if cap.get("device_id") == device and eid.startswith("notify."):
+            return eid
+    return None
+
+
+async def show_screen_notice(ha_url: str, ha_token: str, entity_id: str, message: str,
+                             idx: Any = None) -> bool:
+    """Put ``message`` on the TV's screen without touching what plays (an LG toast).
+
+    True when the TV took it. False when the TV has no way to show a notice
+    (most Android TVs cannot): the caller then says the announcement did not
+    play there, instead of pretending.
+    """
+    ha_client = _get_ha_client()
+    text = (message or "").strip() or "SharedLLM Alert"
+    notify_entity = screen_notice_entity(idx, entity_id)
+    if notify_entity:
+        res = await ha_client.call_service(ha_url, ha_token, "notify", notify_entity.split(".", 1)[1], None,
+                                           {"message": text})
+        if res.get("ok"):
+            return True
+    platform = idx.tv_platform(entity_id) if idx is not None and entity_id in idx else None
+    if platform == "webos":
+        # The webOS integration's own command service makes a toast (as announce_webos does).
+        res = await ha_client.call_service(ha_url, ha_token, "webostv", "command", entity_id,
+                                           {"command": "system.notifications/createToast",
+                                            "payload": {"message": text}})
+        return bool(res.get("ok"))
+    return False
+
+
+async def reopen_app(ha_url: str, ha_token: str, entity_id: str, app_id: str,
+                     idx: Any = None) -> bool:
+    """Open ``app_id`` again on the TV after an emergency announcement interrupted it.
+
+    Best effort per platform, each attempt logged: webOS through the TV's
+    command service, Android TV through the ``androidtv`` integration's launch
+    service and then ADB (the ``monkey`` launcher intent needs no activity
+    name). True when the hub accepted one of them. A platform without a known
+    way logs and answers False: the caller reports that the app could not be
+    reopened instead of pretending.
+    """
+    if not app_id:
+        return False
+    ha_client = _get_ha_client()
+    platform = idx.tv_platform(entity_id) if idx is not None and entity_id in idx else None
+    attempts: list[tuple[str, str, dict[str, Any]]] = []
+    if platform == "webos":
+        attempts.append(("webostv", "command",
+                         {"command": "system.launcher/launch", "payload": {"id": app_id}}))
+    else:
+        # android_tv (and anything else the index cannot name): the androidtv
+        # integration launches by app id; ADB's monkey starts the app's main
+        # activity without needing to know its name.
+        attempts.append(("androidtv", "launch_app", {"app_id": app_id}))
+        attempts.append(("androidtv", "adb_command",
+                         {"command": f"monkey -p {app_id} -c android.intent.category.LAUNCHER 1"}))
+    for domain, service, data in attempts:
+        try:
+            res = await ha_client.call_service(ha_url, ha_token, domain, service, entity_id, data)
+        except Exception as e:
+            log.warning("[real_playing] reopening %s on %s via %s.%s failed: %s",
+                        app_id, entity_id, domain, service, e)
+            continue
+        if res.get("ok"):
+            log.info("[real_playing] reopened %s on %s via %s.%s", app_id, entity_id, domain, service)
+            return True
+        log.info("[real_playing] %s.%s did not take the reopen of %s on %s",
+                 domain, service, app_id, entity_id)
+    return False
+
+
 # -- playing an announcement ------------------------------------------------------------------
 #
 # Every announcement is a ``play_media`` with ``announce: true``, so a player that can speak over
@@ -665,6 +983,7 @@ async def announce_cast(
     state: str = "unknown",
     attributes: dict | None = None,
     message: str = "",
+    avoid_music_assistant: bool = False,
 ) -> dict[str, Any]:
     """Cast devices support direct URL playback."""
     log.info(f"[announce.cast] Playing URL on {entity_id}: {media_url[:60]}")
@@ -680,6 +999,7 @@ async def announce_roku(
     state: str = "unknown",
     attributes: dict | None = None,
     message: str = "",
+    avoid_music_assistant: bool = False,
 ) -> dict[str, Any]:
     """Roku TV / player: wake display via ECP PowerOn + Home, launch Media Assistant (782875) with audio URL,
     and fall back to Music Assistant sibling or media_player.play_media.
@@ -740,7 +1060,7 @@ async def announce_roku(
         all_states = await ha_client.get_all_states(ha_url, ha_token)
         companions = resolve_tv_companions(entity_id, all_states, idx=idx)
         ma_target = companions.get("ma_sibling")
-        if ma_target:
+        if ma_target and not avoid_music_assistant:
             log.info(f"[announce.roku] Trying Music Assistant sibling {ma_target}")
             ma_res = await announce_play_ma(ha_url, ha_token, ma_target, media_url, volume)
             if ma_res.get("ok"):
@@ -762,6 +1082,7 @@ async def announce_webos(
     state: str = "unknown",
     attributes: dict | None = None,
     message: str = "",
+    avoid_music_assistant: bool = False,
 ) -> dict[str, Any]:
     """LG webOS TV: display on-screen toast notification AND play audio via play_media / AirPlay MA sibling."""
     ha_client = _get_ha_client()
@@ -812,7 +1133,7 @@ async def announce_webos(
     #    playing. The TV's own play_media opens a URL in its web browser, which is no way to play a clip
     #    (the hub's LG driver refuses audio for that reason).
     ma_sibling = companions.get("ma_sibling")
-    if ma_sibling and ma_sibling != entity_id:
+    if ma_sibling and ma_sibling != entity_id and not avoid_music_assistant:
         log.info(f"[announce.webos] Announcing on AirPlay/MA sibling {ma_sibling}")
         ma_res = await ma_play_announcement(ha_url, ha_token, ma_sibling, media_url, volume)
         if not ma_res.get("ok"):
@@ -839,6 +1160,7 @@ async def announce_android_tv(
     state: str = "unknown",
     attributes: dict | None = None,
     message: str = "",
+    avoid_music_assistant: bool = False,
 ) -> dict[str, Any]:
     """Android TV: wake TV via androidtv_remote / media_player, then route audio via Cast sibling,
     Music Assistant sibling, direct play_media, or ADB intent.
@@ -875,7 +1197,7 @@ async def announce_android_tv(
         if cast_res.get("ok"):
             return cast_res
 
-    if ma_sibling and ma_sibling != entity_id:
+    if ma_sibling and ma_sibling != entity_id and not avoid_music_assistant:
         log.info(f"[announce.android_tv] Routing audio to Music Assistant sibling {ma_sibling}")
         ma_res = await announce_play_ma(ha_url, ha_token, ma_sibling, media_url, volume)
         if ma_res.get("ok"):
@@ -908,6 +1230,7 @@ async def announce_samsung(
     state: str = "unknown",
     attributes: dict | None = None,
     message: str = "",
+    avoid_music_assistant: bool = False,
 ) -> dict[str, Any]:
     """Samsung TV (Tizen & Legacy Orsay): wake, set volume, play audio via MA player, DLNA renderer,
     direct play_media, or room Cast companion (for legacy Orsay TVs with attached Chromecast/Android TV).
@@ -958,7 +1281,7 @@ async def announce_samsung(
     result: dict[str, Any] = {"ok": False}
 
     # Strategy 1: Music Assistant sibling (works even when MA entity was 'off' and app_id was None)
-    if ma_entity:
+    if ma_entity and not avoid_music_assistant:
         log.info(f"[announce.samsung] Using MA player for playback: {ma_entity}")
         result = await ma_play_announcement(ha_url, ha_token, ma_entity, media_url, volume)
         if not result.get("ok"):
@@ -1013,6 +1336,7 @@ async def announce_bravia(
     state: str = "unknown",
     attributes: dict | None = None,
     message: str = "",
+    avoid_music_assistant: bool = False,
 ) -> dict[str, Any]:
     """Sony Bravia TV."""
     ha_client = _get_ha_client()
@@ -1031,8 +1355,13 @@ async def announce_music_assistant(
     state: str = "unknown",
     attributes: dict | None = None,
     message: str = "",
+    avoid_music_assistant: bool = False,
 ) -> dict[str, Any]:
     """Music Assistant: it ducks what plays, sets ``announce_volume`` and restores both itself."""
+    if avoid_music_assistant:
+        # Interrupting a video: the clip must not take over a Music Assistant player.
+        log.info(f"[announce.mass] Not using Music Assistant player {entity_id} for an interrupted video")
+        return await announce_play(ha_url, ha_token, entity_id, media_url, volume)
     log.info(f"[announce.mass] Using media_player.play_media (announce) on {entity_id}")
     return await announce_play_ma(ha_url, ha_token, entity_id, media_url, volume)
 
@@ -1046,6 +1375,7 @@ async def announce_esphome(
     state: str = "unknown",
     attributes: dict | None = None,
     message: str = "",
+    avoid_music_assistant: bool = False,
 ) -> dict[str, Any]:
     """ESPHome media player."""
     log.info(f"[announce.esphome] Trying play_media on {entity_id}")
@@ -1061,6 +1391,7 @@ async def announce_dlna(
     state: str = "unknown",
     attributes: dict | None = None,
     message: str = "",
+    avoid_music_assistant: bool = False,
 ) -> dict[str, Any]:
     """DLNA renderer."""
     ha_client = _get_ha_client()
@@ -1079,6 +1410,7 @@ async def announce_generic_tv(
     state: str = "unknown",
     attributes: dict | None = None,
     message: str = "",
+    avoid_music_assistant: bool = False,
 ) -> dict[str, Any]:
     """Generic TV fallback: check room companions first, then direct play_media."""
     ha_client = _get_ha_client()
@@ -1092,7 +1424,8 @@ async def announce_generic_tv(
     with contextlib.suppress(Exception):
         all_states = await ha_client.get_all_states(ha_url, ha_token)
         companions = resolve_tv_companions(entity_id, all_states, idx=idx)
-        for key in ("cast_sibling", "ma_sibling", "dlna_sibling"):
+        keys = ["cast_sibling", "dlna_sibling"] + (["ma_sibling"] if not avoid_music_assistant else [])
+        for key in keys:
             sib = companions.get(key)
             if sib and sib != entity_id:
                 sib_res = await ha_client.call_service(
@@ -1113,6 +1446,7 @@ async def announce_speaker(
     state: str = "unknown",
     attributes: dict | None = None,
     message: str = "",
+    avoid_music_assistant: bool = False,
 ) -> dict[str, Any]:
     """Generic speaker."""
     log.info(f"[announce.speaker] Trying play_media on {entity_id}")
@@ -1128,6 +1462,7 @@ async def announce_satellite(
     state: str = "unknown",
     attributes: dict | None = None,
     message: str = "",
+    avoid_music_assistant: bool = False,
 ) -> dict[str, Any]:
     """A voice satellite (an Echo-like node): its own ``assist_satellite.announce`` service.
 
@@ -1155,6 +1490,7 @@ async def announce_unknown(
     state: str = "unknown",
     attributes: dict | None = None,
     message: str = "",
+    avoid_music_assistant: bool = False,
 ) -> dict[str, Any]:
     """Unknown device: try generic play_media, log all attributes for later identification."""
     ha_client = _get_ha_client()
@@ -1194,8 +1530,14 @@ async def dispatch_announce(
     attributes: dict,
     loaded_components: set[str] | None = None,
     message: str = "",
+    avoid_music_assistant: bool = False,
 ) -> dict[str, Any]:
-    """Dispatch announcement/alarm/intercom audio to the appropriate TV or speaker handler."""
+    """Dispatch announcement/alarm/intercom audio to the appropriate TV or speaker handler.
+
+    ``avoid_music_assistant`` is set when the announcement interrupts a video that is really
+    playing on the TV: the clip must not go through a Music Assistant player (it would take
+    over the TV), and the previous app is reopened afterwards by the caller.
+    """
     if entity_id.startswith("assist_satellite."):
         # A voice satellite is announced to through its own service; it has no media_player.
         log.info(f"[announce] {entity_id} is a voice satellite")
@@ -1222,7 +1564,8 @@ async def dispatch_announce(
         f"(app_id={attributes.get('app_id', '?')}, device_class={attributes.get('device_class', '?')}, "
         f"features={attributes.get('supported_features', '?')})"
     )
-    return await handler(ha_url, ha_token, entity_id, media_url, volume, state, attributes, message=message)
+    return await handler(ha_url, ha_token, entity_id, media_url, volume, state, attributes,
+                         message=message, avoid_music_assistant=avoid_music_assistant)
 
 
 async def stop_tv_or_media_alert(

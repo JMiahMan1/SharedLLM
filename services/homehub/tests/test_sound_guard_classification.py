@@ -794,3 +794,18 @@ async def test_binary_sensor_co_routes_emergency_bypass(monkeypatch) -> None:
     assert announce.plans[0].emergency_bypass is True
     assert push.plans[0].push_priority == 5
     assert push.plans[0].push_audience == "all"
+
+
+@pytest.mark.asyncio
+async def test_a_phone_alert_does_not_wait_for_the_speaker_to_finish() -> None:
+    pushed = asyncio.Event()
+
+    async def announce(plan: RoutingPlan) -> None:
+        await asyncio.wait_for(pushed.wait(), 2)  # the sentence only ends after the phones were told
+
+    async def push(plan: RoutingPlan) -> None:
+        pushed.set()
+
+    router = SoundRouter(announce=announce, push=push, quiet_hours=_QuietGate(False))
+    result = await router.dispatch(_alert("smoke_or_co_alarm", 5, rooms=("Kitchen",)))
+    assert result.spoke is True and result.pushed is True and result.errors == ()

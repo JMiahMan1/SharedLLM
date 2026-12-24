@@ -201,6 +201,77 @@ async def mail_accounts_create(request: Request):
     return await _call_identity("POST", "/api/mail/accounts", token=token, json=payload)
 
 
+async def _json_body(request: Request) -> dict[str, Any]:
+    try:
+        payload = await request.json()
+    except ValueError:
+        payload = None
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail="Invalid payload")
+    return payload
+
+
+@router.post("/accounts/test")
+async def mail_accounts_test(request: Request):
+    """Try the form's settings, one answer per protocol. Nothing is saved."""
+    return await _call("POST", "/accounts/test", user=await _verified_user(request), json=await _json_body(request))
+
+
+@router.post("/accounts/test-mail")
+async def mail_accounts_test_mail(request: Request):
+    """Send one test mail from the account to its own address."""
+    return await _call("POST", "/accounts/test-mail", user=await _verified_user(request), json=await _json_body(request))
+
+
+@router.post("/accounts/discover")
+async def mail_accounts_discover(request: Request):
+    """Suggest server settings for a mail address."""
+    return await _call("POST", "/accounts/discover", user=await _verified_user(request), json=await _json_body(request))
+
+
+@router.get("/mailcow/connection")
+async def mailcow_connection(request: Request):
+    """The household's MailCow connection without its secret (admin or parent)."""
+    return await _call_identity("GET", "/api/mail/mailcow/connection", token=await _verified_token(request))
+
+
+@router.post("/mailcow/connection/test")
+async def mailcow_connection_test(request: Request):
+    """Can this MailCow be reached and read? (admin or parent, checked by the mail service)"""
+    return await _call("POST", "/mailcow/test", user=await _verified_user(request), json=await _json_body(request))
+
+
+@router.put("/mailcow/connection")
+async def mailcow_connection_save(request: Request):
+    """Save the household's MailCow connection, only after it worked."""
+    token = await _verified_token(request)
+    payload = await _json_body(request)
+    tested = await _call("POST", "/mailcow/test", user=await _verified_user(request), json=payload)
+    if not isinstance(tested, dict):
+        return tested
+    if tested.get("ok") is not True:
+        return Response(content=_json.dumps({**tested, "detail": tested.get("message")}), status_code=422, media_type="application/json")
+    return await _call_identity("PUT", "/api/mail/mailcow/connection", token=token, json={**payload, "url": tested["url"]})
+
+
+@router.delete("/mailcow/connection")
+async def mailcow_connection_remove(request: Request):
+    """Forget the household's MailCow connection. Linked mailboxes keep working."""
+    return await _call_identity("DELETE", "/api/mail/mailcow/connection", token=await _verified_token(request))
+
+
+@router.get("/mailcow/mailboxes")
+async def mailcow_mailboxes(request: Request):
+    """Active MailCow mailboxes to choose from: address and name only."""
+    return await _call("GET", "/mailcow/mailboxes", user=await _verified_user(request))
+
+
+@router.post("/mailcow/link")
+async def mailcow_link(request: Request):
+    """Link a mailbox with its own password; its settings are filled in."""
+    return await _call("POST", "/mailcow/link", user=await _verified_user(request), json=await _json_body(request))
+
+
 @router.patch("/accounts/{account_id}")
 async def mail_accounts_update(account_id: int, request: Request):
     """Update a generic IMAP/SMTP account for the caller."""

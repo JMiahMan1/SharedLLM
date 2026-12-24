@@ -187,6 +187,8 @@ def _now_iso() -> str:
 #: The home latitude, learned from the forecast's location (the household's
 #: weather location). ``None`` until a forecast has been read.
 _home_latitude: float | None = None
+#: The same place's height above the sea in metres, for canning times.
+_home_elevation_m: float | None = None
 
 
 def home_latitude() -> float | None:
@@ -194,9 +196,19 @@ def home_latitude() -> float | None:
     return _home_latitude
 
 
+async def home_elevation_m() -> float | None:
+    """The home's height in metres from the weather location; None when unknown."""
+    if _home_elevation_m is None:
+        await _fetch_forecast()
+    return _home_elevation_m
+
+
 def _remember_location(forecast: dict | None) -> None:
-    global _home_latitude
+    global _home_latitude, _home_elevation_m
     try:
+        height = ((forecast or {}).get("location") or {}).get("elevation")
+        if height is not None:
+            _home_elevation_m = float(height)
         lat = ((forecast or {}).get("location") or {}).get("latitude")
         if lat is not None:
             _home_latitude = float(lat)

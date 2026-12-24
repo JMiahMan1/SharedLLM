@@ -1,5 +1,6 @@
 import { test, expect as baseExpect, type Locator, type Page, type TestInfo } from '@playwright/test';
 import { mockHome, type HomeMocks } from '../fixtures/homeMocks';
+import { readFileSync } from 'node:fs';
 import { openAllDetails, quietHotReload, screenFindings, settle, shot } from '../fixtures/pageAudit';
 
 /**
@@ -19,6 +20,9 @@ const TINY_JPEG = Buffer.from(
     'AAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AKp//2Q==',
   'base64',
 );
+
+/** Real answers of the canning guide; tests/unit/test_preservation_tools.py keeps them up to date. */
+const canning = JSON.parse(readFileSync(new URL('../fixtures/canning.json', import.meta.url), 'utf8')) as Record<string, unknown>;
 
 interface Run {
   home: HomeMocks;
@@ -186,6 +190,7 @@ async function overlappingControls(scope: Locator, where: string): Promise<strin
 export async function openGarden(page: Page, path = '/garden', opts?: { emptyHerbalShelf?: boolean }): Promise<Run> {
   await quietHotReload(page);
   const home = await mockHome(page, 'admin');
+  let altitude: { altitude_ft: number | null; suggested_ft: number | null } = { altitude_ft: null, suggested_ft: 1100 };
   await page.route('**/api/garden/**', (route) => {
     const url = new URL(route.request().url());
     const p = url.pathname;
@@ -467,6 +472,107 @@ export async function openGarden(page: Page, path = '/garden', opts?: { emptyHer
         crops: [{ species_ref: 'tomato_roma', common_name: 'Roma Tomato', raw_lbs_needed: 120, plant_count: 12, sqft: 12 }],
       });
     }
+    // Phase 9: preservation tools endpoints
+    if (p === '/api/garden/preservation/canning/rule-of-thumb' && method === 'POST') {
+      return json({
+        method: 'water_bath_canning',
+        food: 'jam',
+        jar_size: 'pint',
+        altitude_ft: 2500,
+        altitude_band: '1001-3000',
+        base_processing_min: 10,
+        adjusted_processing_min: 12,
+        headspace_inches: 0.5,
+        source: "Rule of thumb (not a published USDA/NCHFP time)",
+        rule_of_thumb: true,
+        rule_of_thumb_note: 'Rule of thumb, not a published time',
+        note: 'Rule of thumb, not a published time',
+      });
+    }
+    if (p === '/api/garden/preservation/altitude') return json(altitude);
+    if (p === '/api/garden/profile' && method === 'PUT') {
+      altitude = { altitude_ft: (route.request().postDataJSON() as { altitude_ft: number }).altitude_ft, suggested_ft: null };
+      return json({ user_id: 'household', ...altitude });
+    }
+    if (p === '/api/garden/preservation/canning/checklist') {
+      return json(canning[(route.request().postDataJSON() as { food: string }).food]);
+    }
+    if (p === '/api/garden/preservation/canning/checklist/start-timer') return json({ scheduled: true, timer_minutes: 20 });
+    if (p === '/api/garden/preservation/canning/seal-check') return json({ scheduled: false });
+    if (p === '/api/garden/preservation/tincture' && method === 'POST') {
+      return json({
+        herb: 'echinacea',
+        herb_form: 'dried',
+        herb_weight_oz: 2.0,
+        alcohol_type: 'vodka',
+        alcohol_volume_fl_oz: 10.0,
+        ratio_label: '1:5 (dried)',
+      });
+    }
+    if (p === '/api/garden/preservation/oxymel' && method === 'POST') {
+      return json({
+        herb: 'elderflower',
+        honey_fl_oz: 8.0,
+        vinegar_fl_oz: 8.0,
+      });
+    }
+    if (p === '/api/garden/preservation/glycerite' && method === 'POST') {
+      return json({
+        herb: 'chamomile',
+        herb_weight_oz: 2.0,
+        glycerin_fl_oz: 2.0,
+        water_fl_oz: 8.0,
+      });
+    }
+    if (p === '/api/garden/preservation/infused-oil' && method === 'POST') {
+      return json({
+        herb: 'rosemary',
+        herb_weight_oz: 2.0,
+        oil_fl_oz: 2.0,
+      });
+    }
+    if (p === '/api/garden/preservation/salve' && method === 'POST') {
+      return json({
+        oil_fl_oz: 8.0,
+        beeswax_oz: 2.0,
+        essential_oils_fl_oz: 0.4,
+      });
+    }
+    if (p === '/api/garden/preservation/strain-reminder') return json({ scheduled: true });
+    if (p === '/api/garden/preservation/brine') {
+      expect(route.request().postDataJSON()).toMatchObject({ vegetable: 'cabbage', brine_strength: 'sauerkraut' });
+      return json({
+        vegetable: 'cabbage', vegetable_weight_g: 2268, water_weight_g: 0, brine_strength: 'sauerkraut', salt_g: 53.9, salt_oz: 1.9,
+        salt_cups: 0.197, salt_tbsp: 3, vinegar_cups: null, water_cups: 0, method: 'cabbage_weight',
+        source: 'NCHFP: 3 tablespoons canning salt per 5 lb cabbage (2.25-2.5% of cabbage weight)',
+      });
+    }
+    if (p === '/api/garden/preservation/dehydration' && method === 'POST') {
+      return json({
+        food_type: 'herbs',
+        temp_min_f: 95,
+        temp_max_f: 115,
+        time_min_hours: 1.0,
+        time_max_hours: 4.0,
+        condition: 'Dry at 95-115°F (up to 125°F in humid areas) for 1-4 hours until herbs crumble easily and stems snap.',
+        preheat_step: null,
+        source: "NCHFP 'Drying Herbs' (https://nchfp.uga.edu/how/dry/recipes/herbs/)",
+      });
+    }
+    if (p === '/api/garden/preservation/supplies') {
+      return json({
+        categories: [
+          { category: 'Jars & lids', category_key: 'jars_and_lids', match_keywords: ['jar', 'lid'] },
+          { category: 'Acid & safety', category_key: 'acid_and_safety', match_keywords: ['lemon'] },
+        ],
+        supplies: [
+          { supply: 'pint canning jars', category: 'Jars & lids', id: 'pint-canning-jars' },
+          { supply: 'new canning lids', category: 'Jars & lids', id: 'new-canning-lids' },
+          { supply: 'wide-mouth funnel for hot sauces and jams without spilling', category: 'Other', id: 'funnel' },
+          { supply: 'bottled lemon juice', category: 'Acid & safety', id: 'bottled-lemon-juice' },
+        ],
+      });
+    }
     if (p === '/api/garden/plans') return json({ count: 1, plans: [SAMPLE_PLAN] });
     if (p === '/api/garden/plans/plan-2027/beds/loc-bed-north/cells') {
       return json({
@@ -693,6 +799,7 @@ test.describe('Garden UI on every form factor', () => {
   test.describe.configure({ timeout: 120_000 });
 
   test('Today, Plants, Planner tabs, Bed Grid, modals, and Plant Detail have no overlaps or overflow', async ({ page }, info) => {
+    test.setTimeout(300000);
     const run = await openGarden(page, '/garden');
     const main = page.locator('main');
 
@@ -731,9 +838,66 @@ test.describe('Garden UI on every form factor', () => {
     await expect(main.getByText(/28 \/ 40 quarts put up \(70%\)/)).toBeVisible();
     await auditScreen(page, info, run, main, 'garden-pantry');
 
-    // 6. Plant detail page
+    // 6. Preservation tab
+    await main.getByRole('tab', { name: 'Preserve', exact: true }).click();
+    await expect(page.getByText('What are you preserving today?')).toBeVisible({ timeout: 30000 });
+    await auditScreen(page, info, run, main, 'garden-preservation');
+
+    // 6a. Canning: no time before the height is known, then the whole guide.
+    await main.getByRole('button', { name: /^Can/ }).click();
+    await auditScreen(page, info, run, main, 'garden-preservation-canning-foods');
+    await main.getByRole('button', { name: 'Green beans' }).click();
+    await expect(main.getByLabel('How high up is your kitchen?')).toHaveValue('1100');
+    await expect(main.getByText(/^\d+ minutes$/)).toHaveCount(0);
+    await auditScreen(page, info, run, main, 'garden-preservation-canning-height');
+    await main.getByRole('button', { name: 'Use this height' }).click();
+    await expect(main.getByText('20 minutes', { exact: true })).toBeVisible();
+    await expect(main.getByText('at 11 psi in a pressure canner')).toBeVisible();
+    await main.getByRole('button', { name: 'Pressure is at 11 psi: start 20 minutes' }).click();
+    await expect(main.getByText('The 20 minute timer is running.')).toBeVisible();
+    await main.getByRole('button', { name: 'Remind me in 24 hours to check the seals' }).click();
+    await expect(main.getByText('The reminder could not be set.')).toBeVisible();
+    await main.getByRole('checkbox', { name: 'Step 1 done' }).click();
+    await auditScreen(page, info, run, main, 'garden-preservation-canning');
+    await main.getByRole('button', { name: 'Choose another food' }).click();
+    await main.getByRole('button', { name: 'Crushed tomatoes' }).click();
+    await expect(main.getByText(/^Acid in each jar: 1 tbsp lemon juice/)).toBeVisible();
+    await main.getByRole('button', { name: 'Choose another food' }).click();
+
+    // Go back to preservation tools
+    await main.getByRole('button', { name: 'Back to preservation tools' }).click();
+    await expect(main.getByText('What are you preserving today?')).toBeVisible({ timeout: 15000 });
+
+    // 6b. Fermentation: the answer is there at once and stays.
+    await main.getByRole('button', { name: /^Ferment/ }).click();
+    await expect(main.getByText('3 tablespoons', { exact: true })).toBeVisible();
+    await auditScreen(page, info, run, main, 'garden-preservation-fermentation');
+    await main.getByRole('button', { name: 'Back to preservation tools' }).click();
+
+    // 6c. Drying
+    await main.getByRole('button', { name: /^Dry/ }).click();
+    await expect(main.getByText('95 to 115 °F')).toBeVisible();
+    await auditScreen(page, info, run, main, 'garden-preservation-drying');
+    await main.getByRole('button', { name: 'Back to preservation tools' }).click();
+
+    // 6d. Tinctures and oils: a real reminder for the day to strain
+    await main.getByRole('button', { name: /^Tinctures/ }).click();
+    await expect(main.getByText(/fl oz alcohol$/)).toBeVisible();
+    await main.getByLabel(/^Name of the herb/).fill('Echinacea');
+    await main.getByRole('button', { name: 'Remind me in 28 days to strain it' }).click();
+    await expect(main.getByText('You get a reminder in 28 days.')).toBeVisible();
+    await auditScreen(page, info, run, main, 'garden-preservation-tinctures');
+    await main.getByRole('button', { name: 'Back to preservation tools' }).click();
+
+    // 6e. Shopping list
+    await main.getByRole('button', { name: /^Shopping list/ }).click();
+    await main.getByRole('button', { name: 'pint canning jars' }).click();
+    await expect(main.getByRole('button', { name: 'Add 1 to the shopping list' })).toBeVisible();
+    await auditScreen(page, info, run, main, 'garden-preservation-shopping');
+
+    // 7. Plant detail page
     await page.goto('/garden/plants/plant-monty');
-    await expect(main.getByText('Care Sheet')).toBeVisible();
+    await expect(main.getByText('Care Sheet')).toBeVisible({ timeout: 15000 });
     await auditScreen(page, info, run, main, 'garden-plant-detail');
 
     expect(run.findings).toEqual([]);

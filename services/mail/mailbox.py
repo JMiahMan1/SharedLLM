@@ -12,12 +12,15 @@ Identity (encrypted). The built-in MailCow mailbox is the "primary" account.
 
 from __future__ import annotations
 
+import asyncio
 import logging
+import socket
 import urllib.parse
 
 import aiohttp
 
 from services.config import IDENTITY_SVC_URL
+from services.mail import netguard
 from services.mail.adapter import (
     ImapConfig,
     MailAccountConfig,
@@ -28,6 +31,11 @@ from services.mail.adapter import (
 log = logging.getLogger("mail.mailbox")
 
 _IDENTITY_TIMEOUT_S = 10
+_SHOWN_SETTINGS = (
+    "imap_host", "imap_port", "imap_tls", "imap_user", "smtp_host", "smtp_port", "smtp_tls", "smtp_user", "dav_url",
+)
+#: Ports that begin in the clear and are then upgraded with STARTTLS.
+_UPGRADE_PORTS = frozenset({25, 143, 587, 2525})
 _TLS_VALUES = {"true": True, "false": False, "1": True, "0": False, "yes": True, "no": False}
 
 
@@ -151,6 +159,8 @@ async def list_accounts(username: str) -> list[dict[str, str]]:
             "label": str(a.get("label") or ""),
             "provider": str(a.get("provider") or ""),
             "from_address": str(a.get("from_address") or ""),
+            # The owner's own settings, so the edit form can show them. Never a password.
+            **{key: a[key] for key in _SHOWN_SETTINGS if key in a},
         })
     if out:
         return out
@@ -195,6 +205,15 @@ async def load_account(username: str, account_id: str | None = None) -> MailAcco
     return await _config_from_resolved(answer, username)
 
 
+def _points_inside(host: str) -> bool:
+    """True when every address of a typed server name is one we never contact."""
+    try:
+        infos = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
+    except (OSError, UnicodeError):
+        return False  # not found: the connection itself reports that
+    return all(netguard.address_blocked(str(info[4][0])) for info in infos)
+
+
 async def _config_from_resolved(answer: dict, username: str) -> MailAccountConfig:
     provider = str(answer.get("provider") or "generic_imap")
     imap_user = str(answer.get("imap_user") or "").strip()
@@ -225,8 +244,14 @@ async def _config_from_resolved(answer: dict, username: str) -> MailAccountConfi
         tls = _required_tls(settings, "mail_imap_tls")
     else:
         port = int(answer.get("imap_port") or 993)
-        tls = bool(answer.get("imap_tls", True))
+        # Accounts saved with "TLS" on a STARTTLS port could never connect.
+        tls = bool(answer.get("imap_tls", True)) and port not in _UPGRADE_PORTS
 
+    if not use_global:
+        # A person typed these names: they may not point at the platform itself.
+        for name in {host, str(answer.get("smtp_host") or "").strip()} - {""}:
+            if await asyncio.to_thread(_points_inside, name):
+                raise SettingsIncomplete("imap_host", "This mail account points to an address that cannot be used. Edit the account.")
     imap = ImapConfig(host=host, port=port, tls=tls, user=imap_user, password=imap_pass)
 
     smtp: SmtpConfig | None = None
@@ -257,7 +282,7 @@ async def _config_from_resolved(answer: dict, username: str) -> MailAccountConfi
             smtp = SmtpConfig(
                 host=smtp_host,
                 port=smtp_port,
-                tls=bool(answer.get("smtp_tls", False)),
+                tls=bool(answer.get("smtp_tls", False)) and smtp_port not in _UPGRADE_PORTS,
                 user=smtp_user,
                 password=smtp_pass,
             )

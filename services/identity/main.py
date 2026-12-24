@@ -269,6 +269,7 @@ SCHEMA_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("user", "mailcow_api_key_enc", "ALTER TABLE user ADD COLUMN mailcow_api_key_enc VARCHAR"),
     ("user", "mail_user", "ALTER TABLE user ADD COLUMN mail_user VARCHAR"),
     ("user", "mailcow_address", "ALTER TABLE user ADD COLUMN mailcow_address VARCHAR"),
+    ("usermailaccount", "dav_url", "ALTER TABLE usermailaccount ADD COLUMN dav_url VARCHAR NOT NULL DEFAULT ''"),
     ("user", "mail_pass_enc", "ALTER TABLE user ADD COLUMN mail_pass_enc VARCHAR"),
     ("user", "email", "ALTER TABLE user ADD COLUMN email VARCHAR"),
     ("user", "mass_url", "ALTER TABLE user ADD COLUMN mass_url VARCHAR"),
@@ -6359,6 +6360,10 @@ async def discover_users(session: Session = Depends(get_session), admin: User = 
     # silently probing somewhere.
     mailcow_url = _pick("mailcow_url")
     mailcow_key = _pick("mailcow_api_key_enc", encrypted=True)
+    if not (mailcow_url and mailcow_key):
+        household_mailcow = _mail_setup.stored_connection(session)
+        if household_mailcow and household_mailcow["auth"] == "key":
+            mailcow_url, mailcow_key = household_mailcow["url"], household_mailcow["secret"]
 
     log.info(f"[discovery] Starting scan. HA_URL: {ha_url}, NC_URL: {nc_url}, ABS_URL: {abs_url}, MAILCOW_URL: {mailcow_url}")
 
@@ -6872,6 +6877,7 @@ _MASKED_SETTINGS = {
     "bible_api_key",
     "git_webhook_secret",
     "mail_pass",
+    "mailcow_secret_enc",
 }
 
 
@@ -13786,6 +13792,12 @@ from services.identity import account_export as _account_export  # noqa: E402
 app.include_router(_account_export.build_router(get_session, require_internal, _audit))
 
 
+# The household's MailCow connection and the mailboxes linked through it.
+from services.identity import mail_setup as _mail_setup  # noqa: E402
+
+app.include_router(_mail_setup.build_router(get_session, require_api_key, require_internal, _audit))
+
+
 # --- Mail accounts (generic IMAP/SMTP, per-user) ---------------------------------
 
 def _mail_account_read(row: UserMailAccount) -> MailAccountRead:
@@ -13803,6 +13815,7 @@ def _mail_account_read(row: UserMailAccount) -> MailAccountRead:
         smtp_port=row.smtp_port or 587,
         smtp_tls=bool(row.smtp_tls),
         smtp_user=row.smtp_user or "",
+        dav_url=row.dav_url or "",
         has_imap_pass=bool(row.imap_pass_enc),
         has_smtp_pass=bool(row.smtp_pass_enc),
         created_at=row.created_at or "",
@@ -13840,6 +13853,7 @@ def create_my_mail_account(
         smtp_tls=bool(body.smtp_tls),
         smtp_user=(body.smtp_user or "").strip(),
         smtp_pass_enc=encrypt(body.smtp_pass) if body.smtp_pass else None,
+        dav_url=(body.dav_url or "").strip(),
     )
     if not row.imap_host or not row.imap_user or not row.imap_pass_enc:
         raise HTTPException(status_code=422, detail="imap_host, imap_user, and imap_pass are required")
@@ -13872,7 +13886,7 @@ def update_my_mail_account(
         raise HTTPException(status_code=404, detail="Mail account not found")
     data = body.model_dump(exclude_unset=True)
     before = {"id": row.id, "label": row.label}
-    for field in ("label", "from_address", "imap_host", "imap_user", "smtp_host", "smtp_user"):
+    for field in ("label", "from_address", "imap_host", "imap_user", "smtp_host", "smtp_user", "dav_url"):
         if field in data and data[field] is not None:
             setattr(row, field, str(data[field]).strip())
     for field in ("imap_port", "smtp_port"):
@@ -13953,6 +13967,14 @@ def internal_mail_accounts(username: str, session: Session = Depends(get_session
                 "provider": r.provider or "generic_imap",
                 "from_address": (r.from_address or r.imap_user or "").strip(),
                 "imap_user": r.imap_user or "",
+                "imap_host": r.imap_host or "",
+                "imap_port": int(r.imap_port or 993),
+                "imap_tls": bool(r.imap_tls),
+                "smtp_host": r.smtp_host or "",
+                "smtp_port": int(r.smtp_port or 587),
+                "smtp_tls": bool(r.smtp_tls),
+                "smtp_user": r.smtp_user or "",
+                "dav_url": r.dav_url or "",
             }
         )
     return {"accounts": accounts}
@@ -14010,5 +14032,6 @@ def internal_mail_account_resolve(
         "smtp_tls": bool(row.smtp_tls),
         "smtp_user": row.smtp_user or "",
         "smtp_pass": decrypt(row.smtp_pass_enc) if row.smtp_pass_enc else "",
+        "dav_url": row.dav_url or "",
         "use_global_settings": False,
     }

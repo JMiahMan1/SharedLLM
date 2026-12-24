@@ -47,7 +47,7 @@ export default function MailAccountBanner({
           <div className="min-w-0 flex-1">
             <h2 className="text-sm font-semibold text-white">No mailbox linked yet</h2>
             <p className="mt-1 text-sm text-slate-400">
-              Add your own IMAP/SMTP mail account to link it to your Jarvis account. Once it is linked,
+              Add your mail account to see it here. Once it is linked,
               your inbox appears here - and only yours: nobody else in the household can read it.
             </p>
           </div>
@@ -66,7 +66,7 @@ export default function MailAccountBanner({
       <div className="flex flex-wrap items-center gap-3">
         <MailCheck size={20} className="shrink-0 text-emerald-300" aria-hidden />
         <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-semibold text-white">{account.address}</p>
+          <p className="text-sm font-semibold text-white [overflow-wrap:anywhere]">{account.address}</p>
           <p className="text-xs text-slate-400">
             {account.provider ? `${account.provider} mailbox` : 'Mailbox'} linked to your account
           </p>

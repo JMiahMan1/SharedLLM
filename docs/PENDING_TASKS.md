@@ -78,6 +78,102 @@ linked users yet. Remaining working questions are in the plan (Nextcloud
 private calendar migration, Azure app registration, shared/family mailboxes,
 provider defaults).
 
+- A full mail client like K-9 Mail, inside Jarvis (requested 2026-12-23): push
+  and offline mail, all folder and message actions, swipe, identities and
+  signatures, OpenPGP, import from K-9, and AI help with composing, replying
+  and summing up. The complete list and order is in the plan under "A full mail
+  client, like K-9 Mail". Android first. Owner: mail + gateway + ui.
+- MailCow overview for admins (requested 2026-12-23; the connection it reads
+  from is in place, see "Mail setup" in FEATURE_MAP.md): mailbox and domain usage, last sign-ins,
+  mail queue, quarantine counts, services, disk, version, logs with
+  filter, and history charts; never the content of a mail.
+  Owner: mail + gateway + identity + ui + telemetry.
+- MailCow as one household integration, like the Audiobookshelf admin key
+  (requested 2026-12-23; follows the mail setup work above):
+  1. One default MailCow connection for the household, set up once by an admin.
+     Everything below uses it; nobody else sees or needs its key.
+  2. Each person imports their existing mailbox with its password, or creates
+     their own when an admin allows it. The admin decides per role or person
+     who may import and who may create, in which domain and with which size.
+     A new mailbox is linked at once and works in the mail client right away.
+  3. Everybody uses the mail client and settings for their own mailbox. An
+     admin has the same page for their own mailbox, kept apart from the
+     server management.
+  4. Admins manage MailCow and all mail users: list, create, edit, turn on and
+     off, reset a password, size, aliases and forwards, app passwords, delete
+     with a clear confirmation; link a mailbox to a person of the household.
+  5. Managing never opens somebody's mail. Every change is in the audit log.
+- Audiobookshelf admin integration, improved (requested 2026-12-23): the same
+  way of working as the MailCow integration, each with its own connection.
+  1. A page for the household's connection: address and admin key, tested before
+     it is saved, server version and state; the key is never shown again.
+  2. All accounts of the server beside the people of the household: who is
+     linked, who is not, who has no working access; link, create, turn on and
+     off, reset a password, choose libraries, one person at a time or all.
+  3. Each person links their own account with its password, or creates one when
+     an admin allows it, by role or person.
+  4. Setting up everybody shows what it will do first, never shares one
+     temporary password, and says for each person what worked and what did not,
+     with "try again" (Music Assistant included).
+  5. Usage: listening per library and person as far as that person allows,
+     sessions now, disk, server log with a filter; changes in the audit log.
+  6. One shared base for admin integrations (connection, test, linking people,
+     permissions, audit), used by both, so the next one is little work.
+- Faults found in the logs on 2026-12-23, being fixed: HomeHub's database stops
+  its event loop (job open); the control plane's own backup and key-rotation
+  checks can never work inside its container; chat notices time out when Talk
+  is slow; Matter and WiZ devices drop out many times a day; the offline
+  snapshot takes 8 to 26 seconds. `error_alerts.py` must tell admins about such
+  faults by itself.
+
+### Writing help in mail and Workspaces documents (gateway + ui + mail + workspace)
+
+**Requested 2026-12-23, planned.** Automatic writing help like Grammarly for
+mail and for typed and generated documents in Workspaces: it corrects spelling
+and grammar, improves sentences and makes the text easier to read and
+understand, while it still sounds like the person who wrote it.
+
+What "done" means:
+
+1. **While typing.** Spelling and grammar mistakes are underlined after a short
+   pause, without slowing the typing. A tap shows the correction and a short
+   reason; accept, ignore, or add the word to a personal word list (names,
+   places). Simple mistakes are found on the device or by a local checker, so
+   this works while the model is busy.
+2. **Whole text.** One button improves a selection or the whole text: clearer
+   sentences and structure, same meaning. The result is shown as marked
+   changes, to accept one by one or all at once, and always with undo.
+   Nothing changes or is sent by itself. An option "correct while I type"
+   applies plain spelling mistakes at once; it is off until a person turns it
+   on.
+3. **The writer's own voice.** Tone and character are kept: greeting, humour,
+   favourite words, length of sentences, formal or informal. Each person has a
+   private style profile learned from their own sent mail and documents, only
+   after they switch it on, and can look at it, correct it and delete it.
+   Another person's text never goes into it.
+4. **Never touched:** names, numbers, dates, links, quoted mail, Bible quotes,
+   code and signatures. A change that alters one of these is thrown away.
+5. **Generated documents** go through the same step before they are shown.
+6. **Private.** Text stays on the local model and is not logged. It is never
+   sent to an online model. The help is about language only: no judgement,
+   warnings or advice about what somebody writes, for adults or children.
+
+How to build it: one shared library in the UI and one gateway call used by
+all editors (`MarkdownEditor`, `DocxEditor`, `OdfViewer`, `RichNoteEditor` and
+the mail composer), so family notes and other text fields can use it later.
+Requests from somebody who is typing rank with other chats, behind the voice
+assistant and Bible questions. Formatting in documents must survive a
+correction.
+
+Order: the shared library and spelling in Workspaces, then "improve this text"
+with marked changes, then the mail composer (`services/ui/src/pages/Mail.tsx`),
+then the style profile. Drafts are saved before a text is changed.
+
+Tests: mistakes in a sample text are found; a text without mistakes stays as
+it is; protected parts stay exactly the same; a playful and a formal text keep
+their tone (compared by a second model and by a person); phone at 320 px with
+enlarged text; the editor stays fluent in a long document.
+
 ### Curator page chat + Workspaces progress artifacts + model-agnostic orchestrator (alpaca-curator + gateway + workspace + ui)
 
 Approved design (`docs/CURATOR_UI_WORKSPACES_PLAN.md`, 2026-12-20):
@@ -127,14 +223,33 @@ when a real decision is needed, and gets better from what it missed.
   lines, time and the models that did the work per period; a list of finished
   features with how long each took; a short notice when a feature is finished
   and a daily and weekly summary.
-- **Review page and API** (being built): the difference and the changed files as
-  on a code host, with exactly four answers: approve, change the code by hand,
-  send back with suggestions, disapprove. Workspaces uses the same API.
 - **Maintenance mode** (being built): let running work finish or save it, stop
   cleanly, pick up again after a restart; then backup and recovery.
 - **Knows its models** (being built): which free models are open right now, what
   each is good at from its model card and its own results, and which one should
   review which. The local model only works when every free one is used up.
+- **Model ratings with winners** (planned, requested 2026-12-23): an overall rating
+  for every model, measured only on real jobs, never on test runs.
+  - Coding: average tokens a second, time to finish a task, finished tasks, and
+    code accuracy (work accepted the first time, with fixes, sent back or
+    rejected, and bugs found later in its work).
+  - Code completeness, also part of the coding rating: how much of what was asked
+    is really there, how often the work runs without errors, and the share of
+    checks (tests, linting, types, build) that pass on the first hand-in, before
+    any repair. Work that passes everything the first time is counted separately.
+    Checks that already failed before the job do not count against the model, and
+    skipped or removed tests do not count as passed.
+  - Reviewing: real bugs found, bugs it missed that turned up later, false
+    alarms, and time per review. A bug counts only when it is confirmed, so a
+    reviewer cannot win by reporting more.
+  - Three winners: best coder, best reviewer and best all round. Each for all
+    time, this week and today, and per kind of work.
+  - A model needs enough finished jobs before it can win; until then it is shown
+    as "not enough jobs yet". A provider's outage or used-up limit is counted
+    apart from the quality of the work.
+  - Earlier jobs count where their records are complete. The ratings are kept
+    when old job records are cleaned up, shown on a page and in the API, and used
+    to choose who codes and who reviews.
 - **Stealth models** (being built, requested 2026-12-23): unreleased models that
   providers offer free under a code name are found from the provider's own
   description, tried soon, used for development work only, and tracked: first and
@@ -430,6 +545,12 @@ existing Nextcloud private calendars need migration.
   moved the couple's E2EE chat completely into `/beloved` with separate backend
   storage, redirecting legacy `/family?private=1` and `/family?beloved=...`
   links directly to `/beloved`.
+- Beloved is readable and whole on every phone (asked 2026-12-23): it follows
+  the Jarvis theme inside Jarvis OS, has its own readable day and night theme
+  as a separate app, and no text is cut off on small phones or with enlarged
+  text. Shipped for the Beloved page and the private chat. Open: the same
+  check for the private gallery, slideshow, calls, family chat, and the
+  Family and Bible pages. Owner: ui.
 - Voice-accessible private briefings: **Shipped (2026-12-22):** "our
   briefing"/"the beloved briefing" on the voice fast path reads a daily
   briefing aloud for one of the couple only (`services/gateway/beloved_briefing.py`):
@@ -547,14 +668,9 @@ Full design in [`docs/PLANT_CARE.md`](PLANT_CARE.md) (section 4.I & Phase 9 road
   weather & estimated soil-temp stamping, linked photos) plus year-over-year
   household learning summaries and opt-in `garden_journal` RAG recall. Owner:
   garden + gateway + rag + ui.
-- Interactive canning, tincture & long-term storage tools: add
-  `services/garden/preservation_tools.py` with altitude-adjusted canning
-  processing & batch/acidification calculators, guided step-by-step canning
-  checklist synced to Jarvis timers & 24h seal-check reminders, tincture /
-  oxymel / glycerite / infused-oil / salve ratio calculators + maceration
-  shake/strain countdowns, lacto-fermentation brine % calculator, dehydration
-  temp/conditioning & root-cellar curing guides, and supplies/tools export to
-  Shopping List. Owner: garden + gateway + execution + ui.
+- Preserving tools, second part: log a finished batch into the Put-Up Pantry in
+  one tap, jars needed for a harvest weight, shelf-life dates, blanching timer,
+  and a root-cellar curing tracker. Owner: garden + ui.
 
 ## P2 — platform & fun
 

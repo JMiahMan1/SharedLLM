@@ -573,6 +573,67 @@ export async function mockHome(page: Page, role: Role, options: HomeOptions = {}
       if (p === '/api/homehub/bluetooth/map/sessions') {
         return json({ session_id: 'map-1', area_id: 'bedroom', tracker: 'sensor.robin_s_phone', ends_at: iso(1) });
       }
+      // Garden Preservation Tools (Phase 9) - mock responses for hermetic tests
+      if (p === '/api/garden/preservation/canning/rule-of-thumb') {
+        return json({ detail: 'Not implemented in mock' }, 501);
+      }
+      if (p === '/api/garden/preservation/tincture') {
+        const body = request.postDataJSON() as { herb: string; herb_form: 'dried' | 'fresh'; herb_weight_oz: number; alcohol_type?: string };
+        const ratio = body?.herb_form === 'fresh' ? 2 : 5;
+        return json({
+          herb: body?.herb || 'herb', herb_form: body?.herb_form || 'dried', herb_weight_oz: body?.herb_weight_oz || 1,
+          alcohol_type: body?.alcohol_type || 'vodka', alcohol_volume_fl_oz: (body?.herb_weight_oz || 1) * ratio,
+          ratio_label: `1:${ratio} (${body?.herb_form || 'dried'})`,
+        });
+      }
+      if (p === '/api/garden/preservation/oxymel') {
+        return json({ detail: 'Not implemented in mock' }, 501);
+      }
+      if (p === '/api/garden/preservation/glycerite') {
+        return json({ detail: 'Not implemented in mock' }, 501);
+      }
+      if (p === '/api/garden/preservation/infused-oil') {
+        return json({ detail: 'Not implemented in mock' }, 501);
+      }
+      if (p === '/api/garden/preservation/salve') {
+        return json({ detail: 'Not implemented in mock' }, 501);
+      }
+      if (p === '/api/garden/preservation/brine') {
+        const body = request.postDataJSON() as { vegetable: string; brine_strength?: string; vegetable_weight_g?: number; water_weight_g?: number };
+        if (body?.brine_strength === 'sauerkraut' && body?.vegetable_weight_g) {
+          const salt_g = body.vegetable_weight_g * 2.375 / 100;
+          return json({
+            vegetable: body.vegetable, vegetable_weight_g: body.vegetable_weight_g, water_weight_g: body.water_weight_g || 0,
+            brine_strength: 'sauerkraut', salt_g: Math.round(salt_g * 10) / 10, salt_oz: Math.round(salt_g / 28.3495 * 100) / 100,
+            salt_cups: Math.round(salt_g / 273 * 1000) / 1000, salt_tbsp: Math.round((body.vegetable_weight_g / 2268 * 3) * 100) / 100,
+            vinegar_cups: null, water_cups: (body.water_weight_g || 0) / 236.588, method: 'cabbage_weight',
+            source: 'NCHFP: 3 tablespoons canning salt per 5 lb cabbage (2.25-2.5% of cabbage weight)',
+          });
+        }
+        if (body?.brine_strength === 'dill_pickles' && body?.vegetable_weight_g) {
+          const scale = body.vegetable_weight_g / (4 * 453.592);
+          return json({
+            vegetable: body.vegetable, vegetable_weight_g: body.vegetable_weight_g, water_weight_g: 8 * scale * 236.588,
+            brine_strength: 'dill_pickles', salt_g: Math.round(0.5 * 273 * scale * 10) / 10, salt_oz: Math.round(0.5 * 273 * scale / 28.3495 * 100) / 100,
+            salt_cups: Math.round(0.5 * scale * 1000) / 1000, salt_tbsp: null,
+            vinegar_cups: Math.round(0.25 * scale * 1000) / 1000, water_cups: Math.round(8 * scale * 100) / 100, method: 'dill_pickle_recipe',
+            source: 'NCHFP: Dill pickles - per 4 lb pickling cucumbers, 1/2 cup salt, 1/4 cup vinegar (5%), 8 cups water',
+          });
+        }
+        return json({ detail: 'Invalid request' }, 400);
+      }
+      if (p === '/api/garden/preservation/dehydration') {
+        const body = request.postDataJSON() as { food_type: string };
+        const temps: Record<string, { min: number | null; max: number | null; time_min: number | null; time_max: number | null; condition: string; preheat?: string; source: string }> = {
+          herbs: { min: 95, max: 115, time_min: 1, time_max: 4, condition: 'Dry at 95-115°F (up to 125°F in humid areas) for 1-4 hours until herbs crumble easily and stems snap.', source: "NCHFP 'Drying Herbs' (https://nchfp.uga.edu/how/dry/recipes/herbs/)" },
+          meat: { min: 140, max: 140, time_min: 10, time_max: 24, condition: 'Dry at 140°F for 10-24 hours (less if heated in marinade). First check after 3 hours. Done when a test piece cracks but does not break when bent. Keeps 2 weeks at room temperature in sealed container.', preheat: 'CRITICAL SAFETY STEP: Heat meat strips in marinade before drying, OR heat in 275°F oven for 10 minutes after drying (strips up to 1/4 inch) to 160°F internal (USDA FSIS Jerky and Food Safety; NCHFP Making Jerky). Then dry at 140°F.', source: "NCHFP 'Making Jerky' (https://nchfp.uga.edu/how/dry/recipes/jerky/); USDA FSIS 'Jerky and Food Safety' (https://www.fsis.usda.gov/food-safety/safe-food-handling-and-preparation/meat-fish/jerky)" },
+          poultry: { min: 140, max: 140, time_min: 10, time_max: 24, condition: 'Dry at 140°F for 10-24 hours (less if heated in marinade). First check after 3 hours. Done when a test piece cracks but does not break when bent. Poultry must reach 165°F internal before drying.', preheat: 'CRITICAL SAFETY STEP: Heat poultry to 165°F internal temperature BEFORE dehydrating (USDA FSIS Jerky and Food Safety). Then dry at 140°F.', source: "NCHFP 'Making Jerky' (https://nchfp.uga.edu/how/dry/recipes/jerky/); USDA FSIS 'Jerky and Food Safety' (https://www.fsis.usda.gov/food-safety/safe-food-handling-and-preparation/meat-fish/jerky) - poultry must reach 165°F internal before dehydrating" },
+          fruits: { min: null, max: null, time_min: null, time_max: null, condition: 'Follow the NCHFP page for fruits - temperature and time vary by specific food. No single value is published.', source: "NCHFP 'Drying Fruits and Vegetables' (https://nchfp.uga.edu/how/dry/drying-general/drying-fruits-and-vegetables/) - follow the page for specific food; no single temperature/time published" },
+          vegetables: { min: null, max: null, time_min: null, time_max: null, condition: 'Follow the NCHFP page for vegetables - temperature and time vary by specific food. No single value is published.', source: "NCHFP 'Drying Fruits and Vegetables' (https://nchfp.uga.edu/how/dry/drying-general/drying-fruits-and-vegetables/) - follow the page for specific food; no single temperature/time published" },
+        };
+        const t = temps[body?.food_type || 'herbs'] || temps.herbs;
+        return json({ food_type: body?.food_type || 'herbs', temp_min_f: t.min, temp_max_f: t.max, time_min_hours: t.time_min, time_max_hours: t.time_max, condition: t.condition, preheat_step: t.preheat, source: t.source });
+      }
       return json({ status: 'ok' });
     }
 
@@ -1227,6 +1288,20 @@ export async function mockHome(page: Page, role: Role, options: HomeOptions = {}
     }
     if (p === '/api/garden/seed-advisor/new-cultivars') {
       return json({ recommendations: [] });
+    }
+    if (method === 'GET' && p === '/api/garden/preservation/supplies') {
+      return json({
+        categories: [
+          { category: 'Jars & lids', category_key: 'jars_and_lids', match_keywords: ['jar', 'lid'] },
+          { category: 'Acid & safety', category_key: 'acid_and_safety', match_keywords: ['lemon'] },
+        ],
+        supplies: [
+          { supply: 'pint canning jars', category: 'Jars & lids', id: 'pint-canning-jars' },
+          { supply: 'new canning lids', category: 'Jars & lids', id: 'new-canning-lids' },
+          { supply: 'wide-mouth funnel for hot sauces and jams without spilling', category: 'Other', id: 'funnel' },
+          { supply: 'bottled lemon juice', category: 'Acid & safety', id: 'bottled-lemon-juice' },
+        ],
+      });
     }
     // Settings > Nearby & offline (and Guardian's card for a child): a child's are their parents' to set.
     const nearbyUser = p.match(/^\/api\/users\/([^/]+)\/nearby-settings$/)?.[1];

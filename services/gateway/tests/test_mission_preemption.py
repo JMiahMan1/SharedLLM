@@ -21,6 +21,7 @@ import services.gateway.background_worker as bw
 from services.gateway import agent_loop, messaging
 from services.gateway.messaging import (
     _CLAIM_JOB,
+    BIBLE_SOURCE,
     PREEMPTED,
     PRIORITY_CRITICAL,
     PRIORITY_HIGH,
@@ -637,6 +638,24 @@ async def test_jobs_left_in_the_old_fifo_list_are_moved_into_the_priority_queue(
 )
 def test_priority_inference_matches_whole_words(query, expected):
     assert infer_priority_from_payload({"query": query}) == expected
+
+
+@pytest.mark.parametrize(
+    ("payload", "expected"),
+    [
+        ({"query": "what does the bible say about rest"}, PRIORITY_HIGH),
+        ({"query": "Read me a devotional"}, PRIORITY_HIGH),
+        ({"query": "explain the psalms"}, PRIORITY_HIGH),
+        # A reader's question from the Bible service, whatever words its passage holds.
+        ({"query": "it is urgent. be ye angry", "grounded": True, "source": BIBLE_SOURCE}, PRIORITY_HIGH),
+        # Written ahead of time: nobody is waiting for it.
+        ({"query": "psalm 1", "grounded": True, "source": BIBLE_SOURCE, "background": True}, PRIORITY_LOW),
+        # Another service's prompt is not judged by the words in it either.
+        ({"query": "urgent: light the lamp", "grounded": True}, PRIORITY_NORMAL),
+    ],
+)
+def test_bible_and_devotional_questions_go_before_other_chats(payload, expected):
+    assert infer_priority_from_payload(payload) == expected
 
 
 def test_missions_are_low_priority():

@@ -1875,10 +1875,18 @@ class WSConnection:
         self.principal: Principal | None = None
         self._send_lock = asyncio.Lock()
         self._tasks: set[asyncio.Task] = set()
+        self.gone = False  # the client's connection has ended
 
     async def send(self, msg: dict[str, Any]) -> None:
         async with self._send_lock:
-            await self.ws.send_text(json.dumps(jsonable(msg), default=str))
+            if self.gone:
+                return
+            text = json.dumps(jsonable(msg), default=str)
+            try:
+                await self.ws.send_text(text)
+            except (WebSocketDisconnect, RuntimeError):
+                # A phone that lost its network: nobody is left to answer, and that is not a fault.
+                self.gone = True
 
     async def result(self, mid: int, result: Any = None) -> None:
         await self.send({"id": mid, "type": "result", "success": True, "result": result})
@@ -1911,7 +1919,11 @@ class WSConnection:
                     task.add_done_callback(self._tasks.discard)
         except WebSocketDisconnect:
             pass
+        except RuntimeError:
+            if not self.gone:  # reading from a connection that ended while an answer was sent
+                raise
         finally:
+            self.gone = True
             for unsub in self.subs.values():
                 with contextlib.suppress(Exception):
                     unsub()

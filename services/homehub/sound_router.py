@@ -20,6 +20,7 @@ that cannot be reached must not silence the rest of the house.
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
@@ -32,8 +33,9 @@ if TYPE_CHECKING:
 
 log = logging.getLogger("homehub.sound_router")
 
-#: How long execution has to accept an announcement.
-ANNOUNCE_TIMEOUT_S = 15.0
+#: How long execution has to finish an announcement. It answers after the clip has played and the
+#: speaker is back as it was, so this covers waking a speaker, a long sentence and the restore.
+ANNOUNCE_TIMEOUT_S = 90.0
 
 #: How each classified sound reads when spoken or pushed, in plain words.
 SOUND_NAMES: dict[str, str] = {
@@ -173,20 +175,24 @@ class SoundRouter:
         plan = self.plan(alert)
         result = RoutingResult(held_reason=plan.hold_reason)
         errors: list[str] = []
-        if plan.speak:
+        async def speak() -> None:
             try:
                 await self._announce(plan)
                 result.spoke = True
             except Exception as exc:
                 errors.append(f"announce: {exc}")
                 log.warning("sound guard could not announce %s: %s", plan.event_type, exc)
-        if plan.push:
+
+        async def push() -> None:
             try:
                 await self._push(plan)
                 result.pushed = True
             except Exception as exc:
                 errors.append(f"push: {exc}")
                 log.warning("sound guard could not push %s: %s", plan.event_type, exc)
+
+        # Together: a phone alert never waits for a sentence to finish on a speaker.
+        await asyncio.gather(*([speak()] if plan.speak else []), *([push()] if plan.push else []))
         return RoutingResult(spoke=result.spoke, pushed=result.pushed,
                              held_reason=result.held_reason, errors=tuple(errors))
 
@@ -229,6 +235,8 @@ async def announce_on_speakers(plan: RoutingPlan) -> None:
             if resp.status != 200:
                 text = await resp.text()
                 raise HubError(f"execution answered HTTP {resp.status} to the announcement: {text[:200]}")
+    except TimeoutError as exc:
+        raise HubError(f"execution did not finish the announcement within {ANNOUNCE_TIMEOUT_S:.0f} seconds") from exc
     except aiohttp.ClientError as exc:
         raise HubError(f"execution did not answer the announcement: {exc}") from exc
 

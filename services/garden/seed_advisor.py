@@ -54,9 +54,9 @@ STAGE_ORDER = (
 ZONE_FIT_LABELS = {
     "ideal": "Ideal for your zone",
     "needs_indoor_start": "Needs indoor start in your zone",
-    "short_season_risk": "Short season risk -- start early",
-    "heat_risk": "Heat risk -- provide shade/cooling",
-    "zone_stretch": "Zone stretch -- may need extra care",
+    "short_season_risk": "Short season: start early",
+    "heat_risk": "Hot for this plant: give it shade",
+    "zone_stretch": "At the edge of its zone: may need extra care",
 }
 
 
@@ -145,7 +145,7 @@ def _zone_fit_for_species(
     if frost_tol == "tender" and zone_num <= 5:
         if fit == "ideal":
             fit = "needs_indoor_start"
-        reasons.append("Tender crop -- needs indoor start or season extension in this zone")
+        reasons.append("Tender crop: needs indoor start or season extension in this zone")
 
     return {
         "fit": fit,

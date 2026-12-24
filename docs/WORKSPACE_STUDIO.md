@@ -94,6 +94,8 @@ leaving you with a dead link.
 |---|---|
 | `POST /api/studio/assets/image` | `assets/<name>.png` from a prompt (Alpaca's image proxy) |
 | `POST /api/studio/assets/narration` | `assets/<name>.wav` from text (the TTS engine) |
+| `POST /api/studio/assets/music` | `assets/<name>.wav` from a description (Alpaca's Audio Studio) |
+| `POST /api/studio/assets/animation` | `assets/<name>.webp` from workspace pictures (Alpaca's Image Studio) |
 | `POST /api/studio/deck` | `decks/<slug>/index.html` + `source.md` |
 | `POST /api/studio/game` | `games/<slug>/index.html` + `README.md` |
 | `GET /api/studio/assets` | the manifest: what was made, from which prompt and model |
@@ -265,7 +267,8 @@ cannot call the gateway, and the tool registry had no row for the routes the RAG
 lessons taught. `tool_registry` now has one row per action (`StudioProfileRequest`,
 `StudioDiagnoseRequest`, `StudioVerifyRequest`, `StudioRunRequest`,
 `StudioPreviewRequest`, `StudioPreviewStopRequest`, `StudioAssetsRequest`,
-`StudioImageRequest`, `StudioNarrationRequest`, `StudioDeckRequest`,
+`StudioImageRequest`, `StudioNarrationRequest`, `StudioMusicRequest`,
+`StudioAnimationRequest`, `StudioDeckRequest`,
 `StudioGameRequest`, `StlInspectRequest`, `StlTransformRequest`), served by the
 gateway itself. The single-turn executor and Raven's agent loop run them
 in-process through `studio.tools.call`, which validates the payload with the

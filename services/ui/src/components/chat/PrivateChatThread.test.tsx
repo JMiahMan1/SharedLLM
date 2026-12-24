@@ -13,6 +13,7 @@ const getPrivateLinkPreview = vi.fn();
 const sendPrivateMessage = vi.fn();
 const getPrivateChatMarks = vi.fn();
 const markPrivateReactionsSeen = vi.fn();
+const markPrivateChatRead = vi.fn();
 vi.mock('../../services/api', () => ({
   api: {
     flagPrivateChatExpectsReply: (...a: unknown[]) => flagPrivateChatExpectsReply(...a),
@@ -20,6 +21,7 @@ vi.mock('../../services/api', () => ({
     sendPrivateMessage: (...a: unknown[]) => sendPrivateMessage(...a),
     getPrivateChatMarks: (...a: unknown[]) => getPrivateChatMarks(...a),
     markPrivateReactionsSeen: (...a: unknown[]) => markPrivateReactionsSeen(...a),
+    markPrivateChatRead: async (...a: unknown[]) => markPrivateChatRead(...a),
   },
 }));
 
@@ -74,6 +76,7 @@ afterEach(() => {
   sendPrivateMessage.mockReset();
   getPrivateChatMarks.mockReset();
   markPrivateReactionsSeen.mockReset();
+  markPrivateChatRead.mockReset();
   toastError.mockReset();
 });
 
@@ -112,12 +115,31 @@ describe('private chat thread', () => {
     expect(flagPrivateChatExpectsReply).toHaveBeenCalledTimes(2);
   }, 30_000);
 
+  it('opening the chat marks the other parent\'s newest message read, once, and never my own', async () => {
+    const { info, raw, key } = await chat('pw pw pw pw');
+    window.__jarvisDeviceUnlockMock = plugin(raw);
+    const message = async (id: number, actor: string) => ({
+      id, actor_id: actor, actor_type: 'users', actor_display_name: actor, timestamp: 1000 + id, message_type: 'comment',
+      message: await sealMessage(key, { t: 'text', text: `message ${id}` }),
+    });
+    const messages = [await message(1, 'b'), await message(2, 'b'), await message(3, 'a')];
+    const view = render(wrap(thread(info, messages)));
+    await waitFor(() => expect(markPrivateChatRead).toHaveBeenCalledWith('roomQ', 2), { timeout: 10_000 });
+    view.rerender(wrap(thread(info, [...messages, await message(4, 'a')])));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(markPrivateChatRead).toHaveBeenCalledTimes(1);
+
+    // The next one from them, with the chat still open, is read as well.
+    view.rerender(wrap(thread(info, [...messages, await message(5, 'b')])));
+    await waitFor(() => expect(markPrivateChatRead).toHaveBeenLastCalledWith('roomQ', 5));
+  }, 30_000);
+
   it('a link preview that cannot be made is said, not silently dropped', async () => {
     const { info, raw } = await chat('pw pw pw pw');
     window.__jarvisDeviceUnlockMock = plugin(raw);
     getPrivateLinkPreview.mockRejectedValue({ response: { status: 404, data: { detail: 'That page has nothing to preview.' } } });
     render(wrap(thread(info, [])));
-    const box = await screen.findByPlaceholderText('Private message', undefined, { timeout: 10_000 });
+    const box = await screen.findByPlaceholderText('Message', undefined, { timeout: 10_000 });
     fireEvent.change(box, { target: { value: 'look https://example.com/page' } });
     await waitFor(() => expect(getPrivateLinkPreview).toHaveBeenCalled(), { timeout: 5000 });
     await waitFor(() => expect(toastError).toHaveBeenCalledWith(
@@ -134,7 +156,7 @@ describe('private chat thread', () => {
       .mockRejectedValueOnce({ response: { status: 413, data: { detail: 'Too large.' } } })
       .mockResolvedValue({ status: 'SUCCESS' });
     render(wrap(thread(info, [])));
-    const box = await screen.findByPlaceholderText('Private message', undefined, { timeout: 10_000 });
+    const box = await screen.findByPlaceholderText('Message', undefined, { timeout: 10_000 });
     fireEvent.change(box, { target: { value: 'look https://example.com/page' } });
     await screen.findByTestId('private-link-draft-card', undefined, { timeout: 5000 });
     fireEvent.click(screen.getByTestId('private-send'));

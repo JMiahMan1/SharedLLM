@@ -650,6 +650,22 @@ function UnlockedChat({ partnerName, partner, token, conversation, messages, ope
   const myLatest = mine[mine.length - 1];
   const nudgeable = canNudge(visible.filter((m) => !isSystemMessage(m)), myActorIds, conversation.last_common_read);
 
+  // Read receipts: with the chat on the screen, everything up to the other parent's newest message is read.
+  // Sent once per newest message; one that fails is sent again with the next message or visit.
+  const newestTheirs = visible.reduce(
+    (max, m) => (isSystemMessage(m) || isMine(m, myActorIds) ? max : Math.max(max, Number(m.id) || 0)),
+    0,
+  );
+  const alreadyRead = conversation.last_read ?? 0;
+  const readSent = useRef(0);
+  useEffect(() => {
+    if (!pageVisible || newestTheirs <= Math.max(alreadyRead, readSent.current)) return;
+    readSent.current = newestTheirs;
+    void api.markPrivateChatRead(token, newestTheirs).catch(() => {
+      if (readSent.current === newestTheirs) readSent.current = 0;
+    });
+  }, [pageVisible, newestTheirs, alreadyRead, token]);
+
   // Reply reminders: whether the other parent's last messages ask something is decided here, from the text
   // this device holds, and only that one bit goes to the server, once per message (lib/privateChatReminders.ts).
   // Sent (the server has it) and on their way: a message is only done once the server took it,
@@ -1218,9 +1234,9 @@ function UnlockedChat({ partnerName, partner, token, conversation, messages, ope
         void sendFiles(Array.from(event.dataTransfer.files));
       }}
     >
-      <div className="flex shrink-0 items-center gap-2 border-b border-white/5 bg-rose-500/[0.06] px-3 py-1.5">
+      <div className="flex shrink-0 items-center gap-1 border-b border-white/5 bg-rose-500/[0.06] px-2 py-1.5 sm:gap-2 sm:px-3">
         <Lock size={13} className="shrink-0 text-rose-200" aria-hidden />
-        <span className="min-w-0 flex-1 truncate text-xs text-rose-100">Only the two of you can read this</span>
+        <span className="min-w-0 flex-1 px-1 text-xs leading-tight text-[var(--site-text)]">Only the two of you can read this</span>
         {nudgeable && (
           <button
             type="button"
@@ -1309,14 +1325,14 @@ function UnlockedChat({ partnerName, partner, token, conversation, messages, ope
           const key = String(message.id ?? index);
           const separator = newDay ? (
             <div className="my-3 flex justify-center" role="separator">
-              <span className="rounded-full bg-white/5 px-3 py-1 text-[11px] font-medium text-slate-400">{dayLabel(message.timestamp as number)}</span>
+              <span className="rounded-full bg-white/5 px-3 py-1 text-xs font-medium text-slate-400">{dayLabel(message.timestamp as number)}</span>
             </div>
           ) : null;
           if (isSystemMessage(message)) {
             return (
               <div key={key}>
                 {separator}
-                <p className="my-2 text-center text-[11px] text-slate-500">
+                <p className="my-2 text-center text-xs text-slate-500">
                   <EnvelopeBody raw={message.message} fallback={message.system_message} parameters={message.parameters} />
                 </p>
               </div>
@@ -1399,7 +1415,7 @@ function UnlockedChat({ partnerName, partner, token, conversation, messages, ope
                   ) : payload.t === 'text' ? (
                     <>
                       {quote && (
-                        <span className="mb-1 flex items-center gap-1 text-[11px] font-semibold opacity-80" data-testid="private-quote">
+                        <span className="mb-1 flex items-center gap-1 text-xs font-semibold opacity-80" data-testid="private-quote">
                           <Reply size={11} aria-hidden />
                           {quoted && quoted !== 'unreadable' ? `Answering a ${quotedKind}` : 'Answering a picture'}
                         </span>
@@ -1417,7 +1433,7 @@ function UnlockedChat({ partnerName, partner, token, conversation, messages, ope
                       className="block text-left"
                       data-testid="private-comment-bubble"
                     >
-                      <span className="mb-0.5 flex items-center gap-1 text-[11px] font-semibold opacity-80">
+                      <span className="mb-0.5 flex items-center gap-1 text-xs font-semibold opacity-80">
                         <MessageSquare size={11} aria-hidden /> {videoPosters.has(payload.blob) ? 'On a video' : voiceNotes.has(payload.blob) ? 'On a voice note' : 'On a photo'}
                       </span>
                       {payload.text}
@@ -1442,7 +1458,7 @@ function UnlockedChat({ partnerName, partner, token, conversation, messages, ope
                   ) : payload.t === 'audio' ? (
                     <>
                       {quote && (
-                        <span className="mb-1 flex items-center gap-1 text-[11px] font-semibold opacity-80" data-testid="private-quote">
+                        <span className="mb-1 flex items-center gap-1 text-xs font-semibold opacity-80" data-testid="private-quote">
                           <Reply size={11} aria-hidden /> {quoted && quoted !== 'unreadable' ? `Answering a ${quotedKind}` : 'Answering a picture'}
                         </span>
                       )}
@@ -1461,13 +1477,13 @@ function UnlockedChat({ partnerName, partner, token, conversation, messages, ope
                     </span>
                   )}
                   {mediaBlob && picking && membership.members.has(mediaBlob) && (
-                    <span className="pointer-events-none absolute right-2 top-2 flex items-center gap-1 rounded-full bg-black/55 px-2 py-0.5 text-[10px] font-semibold text-white" data-testid="private-in-gallery-badge">
+                    <span className="pointer-events-none absolute right-2 top-2 flex items-center gap-1 rounded-full bg-black/55 px-2 py-0.5 text-xs font-semibold text-white" data-testid="private-in-gallery-badge">
                       <Images size={10} aria-hidden /> In gallery
                     </span>
                   )}
                 </div>
                 {command && quote && (
-                  <span className="mt-0.5 flex items-center gap-1 px-2 text-[11px] font-medium text-rose-200" data-testid="private-gallery-command-note">
+                  <span className="mt-0.5 flex items-center gap-1 px-2 text-xs font-medium text-rose-200" data-testid="private-gallery-command-note">
                     {command.op === 'add' ? <ImagePlus size={11} aria-hidden /> : <ImageMinus size={11} aria-hidden />}
                     {command.op === 'add' ? `Saved the ${quotedKind} to the gallery` : `Took the ${quotedKind} out of the gallery`}
                   </span>
@@ -1486,12 +1502,12 @@ function UnlockedChat({ partnerName, partner, token, conversation, messages, ope
                         }`}
                       >
                         <span aria-hidden>{chip.emoji}</span>
-                        {chip.count > 1 && <span className="text-[11px] font-semibold tabular-nums" aria-hidden>{chip.count}</span>}
+                        {chip.count > 1 && <span className="text-xs font-semibold tabular-nums" aria-hidden>{chip.count}</span>}
                       </span>
                     ))}
                   </div>
                 )}
-                <span className="mt-0.5 flex items-center gap-1.5 px-2 text-[10px] text-slate-500">
+                <span className="mt-0.5 flex items-center gap-1.5 px-2 text-xs text-slate-500">
                   {message.timestamp ? timeLabel(message.timestamp) : ''}
                   {edit && (
                     <span title={`Edited ${timeLabel(edit.at)}`} data-testid="private-edited" className="italic">
@@ -1509,7 +1525,7 @@ function UnlockedChat({ partnerName, partner, token, conversation, messages, ope
       {editing && (
         <div className="flex shrink-0 items-center gap-2 border-t border-amber-300/20 bg-amber-400/[0.07] pl-3 pr-1" data-testid="private-editing">
           <Pencil size={13} className="shrink-0 text-amber-200" aria-hidden />
-          <span className="min-w-0 flex-1 truncate text-xs font-semibold text-amber-100">Editing your message</span>
+          <span className="min-w-0 flex-1 break-words text-xs font-semibold text-amber-100">Editing your message</span>
           <button
             type="button"
             onClick={cancelEdit}
@@ -1530,7 +1546,7 @@ function UnlockedChat({ partnerName, partner, token, conversation, messages, ope
       {replying && !editing && !picking && (
         <div className="flex shrink-0 items-center gap-2 border-t border-rose-300/20 bg-rose-500/[0.07] pl-3 pr-1" data-testid="private-replying">
           <Reply size={13} className="shrink-0 text-rose-200" aria-hidden />
-          <span className="min-w-0 flex-1 truncate text-xs font-semibold text-rose-100">
+          <span className="min-w-0 flex-1 break-words text-xs font-semibold text-rose-100">
             Answering a {replying.video ? 'video' : 'photo'} &middot; &ldquo;save to gallery&rdquo; puts it in the gallery
           </span>
           <button
@@ -1557,7 +1573,7 @@ function UnlockedChat({ partnerName, partner, token, conversation, messages, ope
           >
             <X size={18} />
           </button>
-          <span className="min-w-0 flex-1 truncate text-sm font-semibold text-white" data-testid="private-picking-count" aria-live="polite">
+          <span className="min-w-0 flex-1 text-sm font-semibold text-white" data-testid="private-picking-count" aria-live="polite">
             {picking.length ? `${picking.length} picked` : 'Tap pictures to pick them'}
           </span>
           <button
@@ -1571,7 +1587,7 @@ function UnlockedChat({ partnerName, partner, token, conversation, messages, ope
           </button>
         </div>
       ) : (
-      <form onSubmit={(event) => void sendText(event)} className="flex shrink-0 items-end gap-2 border-t border-white/5 bg-slate-900/95 p-2">
+      <form onSubmit={(event) => void sendText(event)} className="flex shrink-0 items-end gap-1 border-t border-white/5 bg-slate-900/95 p-1.5 min-[360px]:gap-2 min-[360px]:p-2">
         <input
           ref={fileRef}
           type="file"
@@ -1637,10 +1653,10 @@ function UnlockedChat({ partnerName, partner, token, conversation, messages, ope
           }}
           ref={inputRef}
           rows={1}
-          placeholder={editing ? 'Edit your message' : 'Private message'}
+          placeholder={editing ? 'Edit' : 'Message'}
           aria-label={editing ? 'Edit your message' : 'Private message'}
           data-testid="private-input"
-          className="glass-input max-h-32 min-h-11 min-w-0 flex-1 resize-none text-base sm:text-sm"
+          className="glass-input max-h-32 min-h-11 min-w-0 flex-1 resize-none !px-2 text-base sm:!px-3 sm:text-sm"
         />
         <button
           type="submit"

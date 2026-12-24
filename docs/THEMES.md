@@ -2,7 +2,9 @@
 
 Jarvis has **one active theme** at a time. Themes are not per-widget and not
 per-page: the website chrome, every dashboard widget, and the native Android
-health widget all follow the same theme.
+health widget all follow the same theme. The one exception is Beloved installed
+as its own app: there it follows the phone with its own light and dark theme,
+see [BELOVED.md](BELOVED.md).
 
 ## Where it lives
 

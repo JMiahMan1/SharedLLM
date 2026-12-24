@@ -306,7 +306,7 @@ export default function PrivateGalleryViewer({
             <ChevronLeft size={20} />
           </button>
           <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-semibold text-white">
+            <p className="break-words text-sm font-semibold text-white">
               {item.own ? 'You' : item.actorName || 'Your partner'}
               <span className="ml-2 text-xs font-normal tabular-nums text-slate-400" data-testid="private-gallery-position">
                 {index + 1} of {items.length}
@@ -319,10 +319,10 @@ export default function PrivateGalleryViewer({
             </p>
             {item.entryId ? (
               <>
-                <p className="truncate text-xs text-slate-300" data-testid="private-gallery-stamp">
+                <p className="break-words text-xs text-slate-300" data-testid="private-gallery-stamp">
                   {item.takenAt ? `Taken ${stampLabel(item.takenAt)}` : `Added ${stampLabel(item.at)}`}
                 </p>
-                <p className="truncate text-xs text-slate-400" data-testid="private-gallery-details">
+                <p className="break-words text-xs text-slate-400" data-testid="private-gallery-details">
                   {[
                     item.details?.source === 'between' ? 'From Between' : 'Added to the gallery',
                     item.name,
@@ -333,17 +333,17 @@ export default function PrivateGalleryViewer({
                     .join(' | ')}
                 </p>
                 {item.details?.gps && (
-                  <p className="flex items-center gap-1 truncate text-xs text-slate-400" data-testid="private-gallery-place">
+                  <p className="flex items-center gap-1 break-words text-xs text-slate-400" data-testid="private-gallery-place">
                     <MapPin size={11} aria-hidden /> {item.details.gps.lat.toFixed(4)}, {item.details.gps.lon.toFixed(4)}
                   </p>
                 )}
               </>
             ) : (
               <>
-                <p className="truncate text-xs text-slate-300" data-testid="private-gallery-stamp">
+                <p className="break-words text-xs text-slate-300" data-testid="private-gallery-stamp">
                   Sent {stampLabel(item.at)}
                 </p>
-                {item.takenAt && Math.abs(item.takenAt - item.at) > 60 && <p className="truncate text-xs text-slate-400">Taken {stampLabel(item.takenAt)}</p>}
+                {item.takenAt && Math.abs(item.takenAt - item.at) > 60 && <p className="break-words text-xs text-slate-400">Taken {stampLabel(item.takenAt)}</p>}
               </>
             )}
           </div>
@@ -602,7 +602,7 @@ export default function PrivateGalleryViewer({
               <div key={c.messageId} className="flex items-start gap-2 py-1" data-testid="private-gallery-comment">
                 <p className="min-w-0 flex-1 break-words text-sm text-slate-100">
                   <span className="font-semibold text-rose-200">{c.own ? 'You' : c.actorName || 'Your partner'}</span> {c.text}
-                  <span className="ml-1.5 text-[10px] text-slate-500">{timeLabel(c.at)}</span>
+                  <span className="ml-1.5 text-xs text-slate-500">{timeLabel(c.at)}</span>
                 </p>
                 {c.own && (
                   <button
