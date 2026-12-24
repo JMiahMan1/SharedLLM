@@ -113,6 +113,7 @@ import type {
   HealthStatus,
   ServiceInfo,
   LogEntry,
+  FaultEntry,
   HealthOverview,
   Workspace,
   WorkspaceListResponse,
@@ -425,6 +426,7 @@ export type {
   PairDeviceRequest,
   DiscoveredDevice,
   LogEntry,
+  FaultEntry,
   ReadinessBoard,
   FailedAnnouncement,
   ParkedTimer,
@@ -2452,6 +2454,20 @@ export const api = {
     // Always a list: the header and dashboard call .filter on it, and an
     // error body ({detail: ...}) used to take the whole app down.
     return Array.isArray(resp.data) ? resp.data : [];
+  },
+
+  async getFaults(): Promise<FaultEntry[]> {
+    // Admin only: fault groups from the logging service (services/logging/faults.py),
+    // kept for 30 days after the last time. Always a list, as getLogs is.
+    const resp = await apiClient.get('/api/admin/faults');
+    const faults = (resp.data as { faults?: FaultEntry[] } | null)?.faults;
+    return Array.isArray(faults) ? faults : [];
+  },
+
+  async setFaultState(fingerprint: string, action: FaultEntry['state']): Promise<void> {
+    // Admin only: mark a fault group known (no more notices), solved, or new again.
+    // The logging service takes both as query parameters on the POST.
+    await apiClient.post('/api/admin/faults', null, { params: { fingerprint, action } });
   },
 
   async getHealthOverview(): Promise<HealthOverview> {

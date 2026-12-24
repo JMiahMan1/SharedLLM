@@ -32,6 +32,19 @@ export interface LogEntry {
   context?: Record<string, unknown> | null;
 }
 
+/** One fault group from the logging service (services/logging/faults.py):
+ *  the same problem, counted across the last 30 days. */
+export interface FaultEntry {
+  fingerprint: string;
+  service: string;
+  message: string;
+  count_today: number;
+  count_total: number;
+  first_seen: number;
+  last_seen: number;
+  state: 'new' | 'known' | 'solved';
+}
+
 /** The readiness board: the same answer /health/ready gives (gateway/readiness.py). */
 export interface ReadinessBoard {
   status: string;

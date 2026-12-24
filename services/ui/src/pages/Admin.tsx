@@ -55,6 +55,7 @@ import type {
   DiscoveredUser,
   GlobalSetting,
   LogEntry,
+  FaultEntry,
   PullStatus,
   UserProfile,
   RagStats,
@@ -239,6 +240,23 @@ const CREDENTIAL_KEYS = INTEGRATIONS.flatMap((i) => i.fields.map((f) => f.key));
 const normalizeServiceKey = (name: string): string =>
   name.replace(/^sharedllm_/, '').replace(/_1$/, '').replace(/-/g, '_');
 
+// How a fault group is shown: what still needs somebody stands out.
+const FAULT_STATES: Record<FaultEntry['state'], { label: string; className: string }> = {
+  new: { label: 'New', className: 'border-red-400/40 bg-red-500/15 text-red-300' },
+  known: { label: 'Known', className: 'border-amber-400/40 bg-amber-500/15 text-amber-300' },
+  solved: { label: 'Solved', className: 'border-slate-500/40 bg-slate-500/15 text-slate-300' },
+};
+const FAULTS_SHOWN = 5;
+const FAULT_TIME: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' };
+type FaultAction = { state: FaultEntry['state']; label: string };
+const FAULT_SOLVED: FaultAction = { state: 'solved', label: 'Solved' };
+const FAULT_OPEN: FaultAction = { state: 'new', label: 'Open again' };
+const FAULT_ACTIONS: Record<FaultEntry['state'], FaultAction[]> = {
+  new: [{ state: 'known', label: 'Known, stay quiet' }, FAULT_SOLVED],
+  known: [FAULT_SOLVED, FAULT_OPEN],
+  solved: [FAULT_OPEN],
+};
+
 const Admin = () => {
   const queryClient = useQueryClient();
   const { anyHub, homehub } = useIntegrations();
@@ -366,6 +384,24 @@ const Admin = () => {
     queryFn: () => api.getLogs(12, undefined, showAudit ? 'audit' : undefined),
     refetchInterval: 10000,
     enabled: activeTab === 'database',
+  });
+
+  // Fault groups: the same problem counted across the last 30 days, with a
+  // state an admin can change (known = no more notices, solved = handled).
+  const [allFaults, setAllFaults] = useState(false);
+  const faultsQuery = useQuery<FaultEntry[]>({
+    queryKey: ['admin-faults'],
+    queryFn: () => api.getFaults(),
+    refetchInterval: 30000,
+    enabled: activeTab === 'database',
+  });
+  const faults = faultsQuery.data ?? [];
+
+  const faultStateMutation = useMutation({
+    mutationFn: ({ fingerprint, action }: { fingerprint: string; action: FaultEntry['state'] }) =>
+      api.setFaultState(fingerprint, action),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['admin-faults'] }),
+    onError: (error: unknown) => toast.error(errorText(error)),
   });
   
   const { data: ragStats } = useQuery<RagStats>({
@@ -1906,6 +1942,70 @@ const Admin = () => {
                   </p>
                </div>
             </div>
+          </div>
+
+          <div className="glass-panel p-4 sm:p-6" data-testid="admin-faults">
+            <div className="mb-6">
+              <h3 className="text-xl font-bold text-white flex items-center gap-3">
+                <Activity size={20} className="text-rose-300" />
+                Faults
+              </h3>
+              <p className="mt-1 text-sm text-slate-400">
+                What went wrong in the last 30 days, each problem once. You get a notice when an error keeps
+                coming back for half an hour or more.
+              </p>
+            </div>
+            {faultsQuery.isError ? (
+              <p className="py-8 text-center text-sm text-red-300">The list could not be loaded. It tries again by itself.</p>
+            ) : faultsQuery.isLoading ? (
+              <p className="py-8 text-center text-sm text-slate-400">Loading the list</p>
+            ) : faults.length === 0 ? (
+              <p className="py-8 text-center text-sm text-slate-400">No faults in the last 30 days.</p>
+            ) : (
+              <>
+                <ul className="space-y-3">
+                  {(allFaults ? faults : faults.slice(0, FAULTS_SHOWN)).map((fault) => (
+                    <li key={fault.fingerprint} className="glass-card p-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="min-w-0 break-words text-sm font-semibold text-white">{fault.service}</p>
+                        <span className={`shrink-0 rounded-full border px-2.5 py-0.5 text-xs font-semibold ${FAULT_STATES[fault.state].className}`}>
+                          {FAULT_STATES[fault.state].label}
+                        </span>
+                      </div>
+                      <p className="mt-1.5 text-sm text-slate-200 [overflow-wrap:anywhere]">{fault.message}</p>
+                      <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-400">
+                        <span>{fault.count_today} today, {fault.count_total} in all</span>
+                        <span>Last: {new Date(fault.last_seen * 1000).toLocaleString([], FAULT_TIME)}</span>
+                        <span>First: {new Date(fault.first_seen * 1000).toLocaleString([], FAULT_TIME)}</span>
+                      </p>
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        {FAULT_ACTIONS[fault.state].map((a) => (
+                          <button
+                            key={a.state}
+                            type="button"
+                            aria-label={`${a.label}: ${fault.service}, ${fault.message}`}
+                            disabled={faultStateMutation.isPending}
+                            onClick={() => faultStateMutation.mutate({ fingerprint: fault.fingerprint, action: a.state })}
+                            className="glass-button min-h-11 rounded-xl px-4 text-sm font-semibold disabled:opacity-40"
+                          >
+                            {a.label}
+                          </button>
+                        ))}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+                {faults.length > FAULTS_SHOWN && (
+                  <button
+                    type="button"
+                    onClick={() => setAllFaults((v) => !v)}
+                    className="glass-button mt-4 min-h-11 w-full rounded-xl px-4 text-sm font-semibold"
+                  >
+                    {allFaults ? 'Show fewer' : `Show all ${faults.length}`}
+                  </button>
+                )}
+              </>
+            )}
           </div>
 
           <div className="glass-panel p-4 sm:p-6">

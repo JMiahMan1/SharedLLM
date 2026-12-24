@@ -173,6 +173,18 @@ const AUDIT = [
   { id: 2, at: iso(-120), actor: 'internal', actor_kind: 'internal', action: 'user.create', target: LONG_WORD, changes: [], source: 'sync' },
 ];
 
+const FAULTS = [
+  ['new', 'gateway', 'Upstream unreachable: POST /api/telemetry/device_health: Cannot connect to host telemetry:8006 ssl:default [Temporary failure in name resolution]', 14, 214],
+  ['new', 'rag', `OperationalError while storing ${'a_name_without_any_space_'.repeat(4)}`, 3, 7],
+  ['known', 'geo', 'Reverse geocode failed: the map service does not answer', 0, 418],
+  ['solved', 'workspace_runtime', 'RESPONSE POST /api/workspaces -> 503', 0, 1],
+  ['solved', 'identity', 'Redis connection refused', 0, 2],
+  ['solved', 'mail', 'The mail server refused the sign-in', 0, 5],
+].map(([state, service, message, count_today, count_total], i) => ({
+  fingerprint: `fault${i}`, state, service, message, count_today, count_total,
+  first_seen: 1_790_000_000 - (i + 2) * 86_400, last_seen: 1_790_000_000 - i * 7_200,
+}));
+
 const LOGS = [
   { id: 1, timestamp: iso(-1), service: 'gateway', level: 'INFO', message: 'Request handled' },
   { id: 2, timestamp: iso(-2), service: 'identity', level: 'ERROR', message: `Could not reach https://cloud.example.test/remote.php/dav/files/parent/${LONG_WORD}` },
@@ -381,6 +393,7 @@ const GET: Record<string, unknown> = {
   // Admin: database, services
   '/api/admin/audit': { events: AUDIT },
   '/api/admin/logs': LOGS,
+  '/api/admin/faults': { status: 'success', faults: FAULTS },
   '/api/storage/stats': { total_chunks: 48211, total_documents: 1203, last_indexed: iso(-30), providers: ['nextcloud', 'bible'],
     breakdown: { nextcloud: { chunks: 40000, documents: 1100 }, [LONG_WORD]: { chunks: 8211, documents: 103 } }, status: 'SUCCESS' },
   '/api/admin/services/health': SYSTEM_HEALTH,
