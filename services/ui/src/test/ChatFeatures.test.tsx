@@ -99,7 +99,7 @@ describe('family chat features', () => {
   it('shows a recording that was sent with a caption', async () => {
     renderWithProviders(<Family />);
     const feed = await loadedFeed();
-    expect(await within(feed).findByRole('button', { name: /lake\.wav/i })).toBeInTheDocument();
+    expect(await within(feed).findByRole('button', { name: 'Play lake.wav' })).toBeInTheDocument();
     expect(feed).toHaveTextContent('Listen to this');
   });
 
