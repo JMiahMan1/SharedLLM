@@ -72,7 +72,7 @@ export const HubDevicesPanel: FC<{ users: UserProfile[] }> = ({ users }) => {
   const queryClient = useQueryClient();
   const [kind, setKind] = useState<'all' | HubDevice['kind']>('voice_satellite');
   const { data: devices = [], isPending, isError, error } = useQuery({ queryKey: ['hub-devices'], queryFn: () => api.getHubDevices() });
-  const people = users.filter((u) => !u.is_system_default && !u.is_test_account);
+  const people = users.filter((u) => !u.is_system_default && !u.is_test_account && !u.is_household);
   const personName = (username: string) => {
     const u = people.find((p) => p.username === username);
     return u?.display_name || u?.full_name || username;

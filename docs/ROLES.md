@@ -41,9 +41,65 @@ A role is a set of these, each checked in code
 | `services.media` | use music, video and media | gateway service-access guard (resolved by Identity) |
 | `services.arcade` | use arcade and games | gateway service-access guard (resolved by Identity) |
 | `services.home` | use HomeHub and home controls | gateway service-access guard (resolved by Identity) |
+| `tasks.*` | have Jarvis do one kind of task, see [Tasks](#tasks) | execution (`require_task`) and the gateway's tool runner |
 
 Admins hold every permission without a role. A user can hold several roles
 and gets everything they add up to.
+
+## Tasks
+
+A role can also say what Jarvis may do for the people who hold it, whether
+they ask by voice, in chat or tap it in the app:
+
+| Permission | Lets someone |
+|---|---|
+| `tasks.look_up` | look things up: lists, calendar, notes, the web, the Bible and house history |
+| `tasks.home` | switch things in the home: lights, heating, scenes and the vacuum |
+| `tasks.media` | play music, books and video |
+| `tasks.timers` | set, pause and stop timers |
+| `tasks.messages` | announce, drop in and send messages |
+| `tasks.lists_add` | add to lists, calendar, notes and chores, and tick things off |
+| `tasks.lists_change` | delete or rewrite lists, calendar, notes, chores and messages |
+| `tasks.device_settings` | change how a device is set up: its options, groups and automations |
+| `tasks.files` | work with files, code and workspaces, and make pictures and audio |
+| `tasks.system` | change the system: settings, accounts, updates and restarts |
+
+- **No task ticked means no limit.** Roles made before tasks existed name
+  none, so nobody lost anything when tasks arrived. Tick one and only the
+  ticked tasks are allowed.
+- Someone with several roles may do the tasks of all of them. A role without
+  tasks does not lift a limit another role sets.
+- Tasks come on top of the other rules, they never replace them: a locked
+  device, a child's chores or an admin-only tool stay as strict as they were.
+- Admins may do every task.
+- A refused task is answered in words ("Your role does not include that"), and
+  Jarvis is told in advance what the account may not do, so it does not offer it.
+
+Which tool and action belongs to which task is one table,
+`services/common/task_permissions.py`. A tool or action that is not in it
+counts as "change the system", so a new one starts out closed for everyone
+who is limited; `services/execution/tests/test_task_permissions.py` fails
+until it is given its place.
+
+## The household account
+
+A speaker or wall display that does not recognise who is asking acts as the
+**Household** account. It is a real account under Admin > Users & Devices,
+with the badge "Shared devices" (`services/identity/household_account.py`).
+
+- **Logins:** it is made with copies of the default user's shared logins (Home
+  Assistant, Nextcloud, Audiobookshelf, Music Assistant and Skylight). Never
+  the source code, mail or router logins. A login that changes on the default
+  user changes here too. One an admin changed or cleared on the household
+  itself stays that way.
+- **What it may do:** its own role, **Household**: look up, switch, play,
+  timers, messages and adding to lists. An admin can untick any of these.
+  Deleting, rewriting, device settings, files and the system cannot be ticked:
+  the page greys them out and the API refuses them (422).
+- **Never:** an admin, signed in to, given a password or another role,
+  deleted, or counted, listed or notified as a member of the family.
+- Which devices it may switch is a separate choice: Admin > Users & Devices >
+  Voice satellites (`household_device_access`).
 
 ## Family roles
 
@@ -99,19 +155,21 @@ changed, but not deleted.
 | Chat only | `services.chat` only |
 | Guardian only | `services.guardian` only |
 | Weather | `entities.weather` (auto-member for everyone) |
+| Household | the tasks look up, home, media, timers, messages and add; held only by the household account |
 
 ## Managing roles
 
 Admin > Users > Roles lists every role with what it allows and who holds it.
 New role, or tap one to change its name, description, permissions and members.
+The permissions are grouped: tasks, parts of Jarvis, devices and more.
 Only admins manage roles; changes are in the account audit log (`role.create`,
 `role.update`, `role.delete`, `user.roles`).
 
 | Endpoint | Who | What |
 |---|---|---|
-| `GET /api/users/roles` | admin | `{permissions: [{key, description}], roles: [...]}` |
+| `GET /api/users/roles` | admin | `{permissions: [{key, description}], household_permissions: [...], roles: [...]}` |
 | `POST /api/users/roles` | admin | `{name, description, permissions}` |
-| `PATCH /api/users/roles/{id}` | admin | same body |
+| `PATCH /api/users/roles/{id}` | admin | same body; 422 for the Household role with more than `household_permissions` |
 | `DELETE /api/users/roles/{id}` | admin | 409 for a built-in role |
 | `PUT /api/users/{username}/roles` | admin | `{role_ids: [...]}` replaces the user's roles |
 | `GET /api/users/me` | anyone | now includes `role_ids` and `permissions` |
@@ -135,7 +193,7 @@ every request with one sign-in.
 
 ## Limits
 
-- Device, family-management, and delegated per-service permissions exist.
+- Device, family-management, per-service and task permissions exist.
   Other admin pages (users, network, services) stay admin-only. A Home
   manager manages family links from Settings, not from the Admin page, which
   only admins open.

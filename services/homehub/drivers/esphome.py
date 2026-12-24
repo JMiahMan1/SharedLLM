@@ -819,6 +819,8 @@ class ESPHomeDriver(Driver):
                     queue.get_nowait()  # a slow viewer gets the newest picture, not a backlog
             queue.put_nowait(bytes(frame))
         entity, info = self._entity_for.get(k), self._infos.get(k)
+        if self.hassmic is not None and info is not None:
+            self.hassmic.on_node_state(info, state)
         if entity is None or info is None:
             return
         try:
@@ -1263,12 +1265,14 @@ class ESPHomeDriver(Driver):
         flags = int(getattr(self._device_info, "voice_assistant_feature_flags", 0) or 0)
         if not flags & int(VoiceAssistantFeature.TIMERS):
             raise ServiceNotFound(f"ESPHome {self.device_name} does not handle timers (firmware feature TIMERS)")
+        active = bool(data.get("is_active", event in ("started", "updated")))
         try:
             client.send_voice_assistant_timer_event(
-                event_type, timer_id, str(data.get("name") or "") or None, max(0, total), max(0, left),
-                bool(data.get("is_active", event in ("started", "updated"))))
+                event_type, timer_id, str(data.get("name") or "") or None, max(0, total), max(0, left), active)
         except APIConnectionError as exc:
             raise DeviceUnavailable(f"ESPHome {self.device_name}: {exc}") from exc
+        if self.hassmic is not None:
+            self.hassmic.on_timer(event, timer_id, max(0, total), max(0, left), active)
 
     def _local_call(self, entity: EntityEntry, domain: str, service: str, data: dict[str, Any]) -> Any:
         if self.hassmic is not None and self.hassmic.owns(entity):

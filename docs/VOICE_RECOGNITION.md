@@ -2,7 +2,8 @@
 
 When someone speaks to a Home Assistant voice satellite, Jarvis can tell who
 it is and answer as them: their devices, their roles, their calendar. Someone
-it does not recognise is answered as before, by the household account.
+it does not recognise is answered as before, by the
+[household account](ROLES.md#the-household-account).
 
 ## How it works
 

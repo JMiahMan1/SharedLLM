@@ -19,6 +19,8 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from services.common import task_permissions
+
 #: Tools strictly restricted to admin users on every surface (enforced in code).
 ADMIN_ONLY_ACTIONS: frozenset[str] = frozenset({
     "controlplanerequest",
@@ -154,6 +156,7 @@ def build_capability_context(
     family_role: str = "",
     surface: str = "chat",
     workspace_id: str | None = None,
+    permissions: list[str] | None = None,
 ) -> str:
     """Build the per-turn Capability & Context block injected into context_parts.
 
@@ -199,5 +202,13 @@ def build_capability_context(
             "viewing admin/container logs, restarting services, running Raven/workspace/system tasks, or "
             "unlocking Guardian devices. Be upfront and helpful about what you can check vs what needs an admin or parent."
         )
+        allowed = task_permissions.allowed_tasks(speaker, is_admin, permissions)
+        if allowed is not None:
+            missing = [text for task, text in task_permissions.TASKS.items() if task not in allowed]
+            if missing:
+                who_can = ("someone I recognise can" if task_permissions.is_household(speaker)
+                           else "an admin can allow it under Admin > Roles")
+                lines.append("- Not among the tasks of this account, so do not offer or attempt it (say that "
+                             f"{who_can}): " + "; ".join(missing) + ".")
 
     return "\n".join(lines)

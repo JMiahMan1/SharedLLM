@@ -188,7 +188,8 @@ def seed_from_env(session: Session, force: bool = False) -> int:
     """
     count = 0
     existing: GlobalSetting | None = None
-    has_users = session.exec(select(User)).first() is not None
+    # The household account is nobody: with only that one left, the administrator is still to be made.
+    has_users = session.exec(select(User).where(User.username != "household")).first() is not None
     if not has_users:
         env_users = _parse_env_users()
         for udata in env_users.values():

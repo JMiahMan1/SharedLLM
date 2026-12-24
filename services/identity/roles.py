@@ -9,6 +9,7 @@ import logging
 
 from sqlmodel import Session, select
 
+from services.common import task_permissions
 from services.common.entity_scopes import scopes_for_permissions
 from services.identity.models import Role, User, UserRole
 
@@ -34,7 +35,16 @@ PERMISSIONS: dict[str, str] = {
     "services.media": "Use music, video and media",
     "services.arcade": "Use arcade and games",
     "services.home": "Use HomeHub and home controls",
+    # What someone may have done (services/common/task_permissions.py). Like services.*: a role that
+    # names no task limits nobody, and naming one makes the tasks named the only ones.
+    **task_permissions.TASKS,
 }
+
+#: The most the household's role can be given: it never deletes, rewrites or changes the system.
+HOUSEHOLD_PERMISSIONS: tuple[str, ...] = tuple(
+    k for k in PERMISSIONS
+    if k.startswith(("services.", "entities.")) or k in task_permissions.HOUSEHOLD_TASKS
+)
 
 #: Service-scope permission keys (the delegated per-service bundle).
 SERVICE_PERMISSIONS: tuple[str, ...] = tuple(k for k in PERMISSIONS if k.startswith("services."))
@@ -134,6 +144,13 @@ DEFAULT_ROLES: list[dict] = [
         "name": "Guardian only",
         "description": "Guardian safety and guidance only. No chat, home controls, or other household services.",
         "permissions": ["services.guardian"],
+    },
+    {
+        "builtin": "household",
+        "name": "Household",
+        "description": "Whoever is at home and was not recognised. Uses the shared logins to look up, play, switch "
+                       "and add; never deletes or changes the system.",
+        "permissions": [k for k in PERMISSIONS if k in task_permissions.HOUSEHOLD_TASKS],
     },
     {
         "builtin": "weather",
