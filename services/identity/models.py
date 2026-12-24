@@ -377,6 +377,8 @@ class UserMailAccount(SQLModel, table=True):  # type: ignore
     smtp_tls: bool = Field(default=False)
     smtp_user: str = Field(default="")
     smtp_pass_enc: str | None = Field(default=None)
+    #: Calendar and contacts address (CalDAV/CardDAV) that belongs to the mailbox.
+    dav_url: str = Field(default="")
     created_at: str = Field(default_factory=lambda: datetime.now(UTC).isoformat())
 
 

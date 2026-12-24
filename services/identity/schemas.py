@@ -653,6 +653,7 @@ class MailAccountCreate(BaseModel):
     smtp_tls: bool = False
     smtp_user: str = ""
     smtp_pass: str = ""
+    dav_url: str = ""
 
 
 class MailAccountUpdate(BaseModel):
@@ -668,6 +669,7 @@ class MailAccountUpdate(BaseModel):
     smtp_tls: bool | None = None
     smtp_user: str | None = None
     smtp_pass: str | None = None
+    dav_url: str | None = None
 
 
 class MailAccountRead(BaseModel):
@@ -684,6 +686,7 @@ class MailAccountRead(BaseModel):
     smtp_port: int = 587
     smtp_tls: bool = False
     smtp_user: str = ""
+    dav_url: str = ""
     has_imap_pass: bool = False
     has_smtp_pass: bool = False
     created_at: str = ""
