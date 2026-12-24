@@ -344,17 +344,7 @@ export function SeedlingsTab({ canEdit, locations }: SeedlingsTabProps) {
           </ul>
         </div>
       )}
-      {/* Stage Path */}
-      <div className="flex flex-wrap gap-2 mb-4">
-        {seedStarts.length > 0 && (
-          STAGE_ORDER.map((stage) => (
-            <span key={stage} className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded text-[10px] font-medium transition-colors bg-emerald-500/20 text-emerald-400">
-              {getStageLabel(stage)}
-            </span>
-          ))
-        )}
-      </div>
-/* Sow Advisor Panel */
+      {/* Sow Advisor Panel */}
       {advisorOpen && (
         <div className="mb-6 rounded-xl border border-purple-500/30 bg-purple-500/5 p-4">
           <div className="flex items-center justify-between mb-3">
