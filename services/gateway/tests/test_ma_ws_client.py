@@ -16,6 +16,8 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from services.common.tests.asyncio_stub import stub_sleep
+from services.gateway import ma_ws_client as ma_ws_client_mod
 from services.gateway.ma_ws_client import (
     COMMAND_PREFIX,
     EVENT_PLAYER_UPDATED,
@@ -683,11 +685,12 @@ class TestMessageParsing:
 
 class TestReconnectLogic:
     @pytest.mark.asyncio
-    async def test_reconnect_increments_count(self, client, mock_websocket):
+    async def test_reconnect_increments_count(self, client, mock_websocket, monkeypatch):
         client._reconnect_count = 3
         client._last_error = Exception("test")
 
-        with patch("websockets.connect", AsyncMock(return_value=mock_websocket)), patch("asyncio.sleep", AsyncMock()):
+        stub_sleep(monkeypatch, ma_ws_client_mod, AsyncMock())
+        with patch("websockets.connect", AsyncMock(return_value=mock_websocket)):
             await client._establish_connection()
             # After successful connection, count should reset to 0
             assert client._reconnect_count == 0
@@ -716,7 +719,7 @@ class TestReconnectLogic:
         assert delay == 30.0  # Capped at max
 
     @pytest.mark.asyncio
-    async def test_reconnect_schedules_next_attempt_on_failure(self, client):
+    async def test_reconnect_schedules_next_attempt_on_failure(self, client, monkeypatch):
         call_count = 0
 
         async def fail_connect():
@@ -727,16 +730,18 @@ class TestReconnectLogic:
         client._last_error = Exception("test")
         client._reconnect_count = 1
 
-        with patch.object(client, "_establish_connection", fail_connect), patch("asyncio.sleep", AsyncMock()):
+        stub_sleep(monkeypatch, ma_ws_client_mod, AsyncMock())
+        with patch.object(client, "_establish_connection", fail_connect):
             await client._reconnect()
             # After failure, should have scheduled another reconnect
             assert client._reconnect_task is not None
 
     @pytest.mark.asyncio
-    async def test_reconnect_skipped_when_shutdown(self, client):
+    async def test_reconnect_skipped_when_shutdown(self, client, monkeypatch):
         client._shutdown_event.set()
 
-        with patch("asyncio.sleep", AsyncMock()), patch.object(client, "_establish_connection", side_effect=Exception("fail")):
+        stub_sleep(monkeypatch, ma_ws_client_mod, AsyncMock())
+        with patch.object(client, "_establish_connection", side_effect=Exception("fail")):
             await client._reconnect()
             assert client._reconnect_task is None
 
@@ -1163,11 +1168,12 @@ class TestBug23Hardening:
         assert client.get_queue_state() == queue_data
 
     @pytest.mark.asyncio
-    async def test_reconnect_delay_uses_random_jitter(self, client):
+    async def test_reconnect_delay_uses_random_jitter(self, client, monkeypatch):
         """BUG-23.4: jitter must come from random.uniform(0, base), not the constant expression."""
+        mock_sleep = AsyncMock()
+        stub_sleep(monkeypatch, ma_ws_client_mod, mock_sleep)
         with (
             patch("services.gateway.ma_ws_client.random.uniform", return_value=0.25) as mock_uniform,
-            patch("asyncio.sleep", AsyncMock()) as mock_sleep,
             patch.object(client, "_establish_connection", AsyncMock()),
         ):
             await client._reconnect()

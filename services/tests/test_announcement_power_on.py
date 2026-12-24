@@ -5,8 +5,10 @@ import pytest
 
 
 @pytest.mark.asyncio
-async def test_announcement_powers_on_tv_with_longer_timeout():
+async def test_announcement_powers_on_tv_with_longer_timeout(monkeypatch):
     """TVs need a wake timeout (duration may vary by device type)."""
+    from services.common.tests.asyncio_stub import stub_sleep
+    from services.execution import main as exec_main
     from services.execution.main import execute_announce
     from services.execution.schemas import AnnouncementRequest, UserContext
 
@@ -28,10 +30,11 @@ async def test_announcement_powers_on_tv_with_longer_timeout():
         "attributes": {"friendly_name": "Living Room TV", "device_class": "tv"},
     })
     mock_call_service = AsyncMock(return_value={"ok": True})
+    mock_sleep = AsyncMock()
+    stub_sleep(monkeypatch, exec_main, mock_sleep)
 
     with patch("services.execution.main.ha_client.get_state", mock_get_state), \
          patch("services.execution.main.ha_client.call_service", mock_call_service), \
-         patch("services.execution.main.asyncio.sleep", new_callable=AsyncMock) as mock_sleep, \
          patch("services.execution.main.ha_client.get_config", return_value={"components": []}), \
          patch("services.execution.main.ha_client.get_states", return_value=[{
              "entity_id": "media_player.living_room_tv",
@@ -55,8 +58,10 @@ async def test_announcement_powers_on_tv_with_longer_timeout():
 
 
 @pytest.mark.asyncio
-async def test_announcement_skips_power_on_when_already_on():
+async def test_announcement_skips_power_on_when_already_on(monkeypatch):
     """Should not call turn_on if device is already playing."""
+    from services.common.tests.asyncio_stub import stub_sleep
+    from services.execution import main as exec_main
     from services.execution.main import execute_announce
     from services.execution.schemas import AnnouncementRequest, UserContext
 
@@ -78,10 +83,10 @@ async def test_announcement_skips_power_on_when_already_on():
         "attributes": {"friendly_name": "Kitchen Speaker", "device_class": "speaker"},
     })
     mock_call_service = AsyncMock(return_value={"ok": True})
+    stub_sleep(monkeypatch, exec_main, AsyncMock())
 
     with patch("services.execution.main.ha_client.get_state", mock_get_state), \
          patch("services.execution.main.ha_client.call_service", mock_call_service), \
-         patch("services.execution.main.asyncio.sleep", new_callable=AsyncMock), \
          patch("services.execution.main.ha_client.get_config", return_value={"components": []}), \
          patch("services.execution.main.ha_client.get_states", return_value=[{
              "entity_id": "media_player.kitchen_speaker",
@@ -100,8 +105,10 @@ async def test_announcement_skips_power_on_when_already_on():
 
 
 @pytest.mark.asyncio
-async def test_announcement_fails_gracefully_when_device_cant_wake():
+async def test_announcement_fails_gracefully_when_device_cant_wake(monkeypatch):
     """Should return failure if device stays off after wake attempt."""
+    from services.common.tests.asyncio_stub import stub_sleep
+    from services.execution import main as exec_main
     from services.execution.main import execute_announce
     from services.execution.schemas import AnnouncementRequest, UserContext
 
@@ -127,10 +134,10 @@ async def test_announcement_fails_gracefully_when_device_cant_wake():
         return {"state": "unavailable", "attributes": {"friendly_name": "Bedroom TV", "device_class": "tv"}}
 
     mock_call_service = AsyncMock(return_value={"ok": True})
+    stub_sleep(monkeypatch, exec_main, AsyncMock())
 
     with patch("services.execution.main.ha_client.get_state", mock_get_state), \
          patch("services.execution.main.ha_client.call_service", mock_call_service), \
-         patch("services.execution.main.asyncio.sleep", new_callable=AsyncMock), \
          patch("services.execution.main.ha_client.get_config", return_value={"components": []}), \
          patch("services.execution.main.ha_client.get_states", return_value=[{
              "entity_id": "media_player.bedroom_tv",

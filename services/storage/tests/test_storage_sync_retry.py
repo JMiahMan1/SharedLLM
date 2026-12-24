@@ -4,8 +4,8 @@ import asyncio
 import aiohttp
 import pytest
 
-from services.storage import main
 from services.common.tests.asyncio_stub import stub_sleep
+from services.storage import main
 
 
 class Client:

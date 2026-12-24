@@ -2,9 +2,9 @@
 
 import pytest
 
+from services.common.tests.asyncio_stub import stub_sleep
 from services.execution.handlers import note as note_handler
 from services.execution.nextcloud_client import safe_filename
-from services.common.tests.asyncio_stub import stub_sleep
 
 
 class FakeProvider:

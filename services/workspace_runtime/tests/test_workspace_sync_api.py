@@ -12,8 +12,8 @@ from sqlmodel import SQLModel, StaticPool, create_engine
 # main.py must load before sync_ops/upload_ops (it imports them at its bottom,
 # like git_ops), so import it first.
 import services.workspace_runtime.main  # noqa: F401
-from services.workspace_runtime.tests.test_nextcloud_sync import FakeRemote
 from services.common.tests.asyncio_stub import stub_sleep
+from services.workspace_runtime.tests.test_nextcloud_sync import FakeRemote
 
 _TEST_WS_ROOT = os.path.abspath(".tmp/workspaces-sync-api")
 os.makedirs(_TEST_WS_ROOT, exist_ok=True)

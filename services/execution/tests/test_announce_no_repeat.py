@@ -17,9 +17,9 @@ from __future__ import annotations
 from typing import ClassVar
 from unittest.mock import AsyncMock, patch
 
+from services.common.tests.asyncio_stub import stub_sleep
 from services.execution import main as exec_main
 from services.execution.schemas import AnnouncementRequest, UserContext
-from services.common.tests.asyncio_stub import stub_sleep
 
 SPEAKER = "media_player.hall_speaker"
 CLIP_ID = "tts-abcdef12"

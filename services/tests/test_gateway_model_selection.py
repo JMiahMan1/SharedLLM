@@ -98,9 +98,9 @@ LIVE_GATEWAY_AVAILABLE = bool(_LIVE_OPT_IN and LIVE_GATEWAY_URL and os.getenv("R
 
 import services.gateway.main as gateway_main  # noqa: E402 - after the test settings are resolved
 import services.gateway.orchestrator as gateway_orchestrator  # noqa: E402 - after the test settings are resolved
+from services.common.tests.asyncio_stub import stub_sleep  # noqa: E402 - after the test settings are resolved
 from services.gateway.main import app, select_model_for_query, select_system_instruction_for_query  # noqa: E402 - after the test settings are resolved
 from services.gateway.prompts import (  # noqa: E402 - after the test settings are resolved
-from services.common.tests.asyncio_stub import stub_sleep
     PROMPT_ASSISTANT_SYSTEM_INSTRUCTION,
     PROMPT_CODE_HELPER_SYSTEM_INSTRUCTION,
     PROMPT_LIBRARIAN_SYSTEM_INSTRUCTION,

@@ -5,9 +5,9 @@ from typing import ClassVar
 
 import pytest
 
+from services.common.tests.asyncio_stub import stub_sleep
 from services.execution import stage_stream
 from services.execution.handlers import tv_stage
-from services.common.tests.asyncio_stub import stub_sleep
 
 
 def _ha_tv(eid, name, platform, **companions):

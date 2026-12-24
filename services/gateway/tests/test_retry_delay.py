@@ -2,9 +2,9 @@
 import aiohttp
 import pytest
 
+from services.common.tests.asyncio_stub import stub_sleep
 from services.gateway import http_client
 from services.gateway.http_client import _retry_delay
-from services.common.tests.asyncio_stub import stub_sleep
 
 
 def test_the_delay_grows_with_the_attempt_and_is_jittered():

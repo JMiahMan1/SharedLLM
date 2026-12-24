@@ -2,8 +2,8 @@
 import asyncio
 from contextlib import asynccontextmanager
 
-from services.gateway import main
 from services.common.tests.asyncio_stub import stub_sleep
+from services.gateway import main
 
 
 def test_warmup_reads_the_response_on_the_shared_client(monkeypatch):

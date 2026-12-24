@@ -132,15 +132,15 @@ async def test_android_tv_play_video_hands_cast_signed_url(monkeypatch):
         video, "download_video_progressive", AsyncMock(return_value=("vid-abc", "Title"))
     )
 
-    with patch("asyncio.sleep", new=AsyncMock()):
-        result = await android_tv.play_video(
-            "http://ha.local:8123",
-            "ha-token",
-            "media_player.tv",
-            "http://example.com/watch?v=x",
-            "some video",
-            user="testuser",
-        )
+    stub_sleep(monkeypatch, android_tv, AsyncMock())
+    result = await android_tv.play_video(
+        "http://ha.local:8123",
+        "ha-token",
+        "media_player.tv",
+        "http://example.com/watch?v=x",
+        "some video",
+        user="testuser",
+    )
 
     assert result.status == "SUCCESS", result.message
     url = captured.get("url")

@@ -2,8 +2,8 @@
 
 import pytest
 
-from services.gateway import background_worker as bw
 from services.common.tests.asyncio_stub import stub_sleep
+from services.gateway import background_worker as bw
 
 
 async def _one_pass(monkeypatch, settings):

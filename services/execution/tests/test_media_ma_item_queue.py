@@ -9,10 +9,10 @@ URI to the speaker's MA player with `enqueue=replace`.
 import asyncio
 from unittest.mock import AsyncMock
 
+from services.common.tests.asyncio_stub import stub_sleep
 from services.execution.handlers import media as media_handler
 from services.execution.handlers import roku as roku_handler
 from services.execution.schemas import MediaPlayRequest, UserContext
-from services.common.tests.asyncio_stub import stub_sleep
 
 P_ROKU = "services.execution.handlers.roku."
 P_SAMSUNG = "services.execution.handlers.samsung."

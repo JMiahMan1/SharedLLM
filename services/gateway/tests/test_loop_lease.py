@@ -6,8 +6,8 @@ song notices, cleanup - so a second replica must stand down.
 """
 import pytest
 
-from services.gateway.messaging import InferenceJobQueue
 from services.common.tests.asyncio_stub import stub_sleep
+from services.gateway.messaging import InferenceJobQueue
 
 
 class _FakeRedis:

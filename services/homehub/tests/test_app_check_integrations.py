@@ -14,6 +14,7 @@ import pytest
 from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
 
+from services.common.tests.asyncio_stub import stub_sleep
 from services.homehub import abuse_ch_move, flows, manual_flows
 from services.homehub import app_checks_migration as move
 from services.homehub.api import build_app
@@ -23,7 +24,6 @@ from services.homehub.drivers import driver_class
 from services.homehub.flows import FlowError
 from services.homehub.store import Store
 from services.homehub.tests.test_flows import FakeRuntime
-from services.common.tests.asyncio_stub import stub_sleep
 
 SECRET = "made-up-internal-secret"
 GOOD = "made-up-good-abuse-ch-key"

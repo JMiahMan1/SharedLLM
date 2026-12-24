@@ -13,10 +13,10 @@ from typing import Any
 
 import pytest
 
+from services.common.tests.asyncio_stub import stub_sleep
 from services.gateway import cache as gateway_cache
 from services.gateway import curator_workspace_sync as sync
 from services.gateway import workspace_api
-from services.common.tests.asyncio_stub import stub_sleep
 
 # ---------------------------------------------------------------------------
 # Synthetic Curator

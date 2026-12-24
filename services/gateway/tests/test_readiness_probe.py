@@ -8,10 +8,10 @@ from contextlib import asynccontextmanager
 
 from fastapi.testclient import TestClient
 
+from services.common.tests.asyncio_stub import stub_sleep
 from services.gateway import main as gateway_main
 from services.gateway import readiness
 from services.gateway.main import app
-from services.common.tests.asyncio_stub import stub_sleep
 
 CP = "http://cp.invalid:8008"
 LISTED = [
