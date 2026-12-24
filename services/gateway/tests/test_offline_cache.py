@@ -1,10 +1,14 @@
 """The offline snapshot: built as each member (their sharing decides), sealed for them, versioned by content;
-and offline shopping edits applied once by the list's own rules."""
+and offline shopping edits applied once by the list's own rules.
+"""
+import asyncio
 import base64
 import gzip
 import json
 import os
 import time
+from contextlib import asynccontextmanager
+from types import SimpleNamespace
 
 import pytest
 
@@ -54,7 +58,7 @@ def routes(monkeypatch):
 @pytest.mark.asyncio
 async def test_items_are_made_as_each_member_and_only_they_can_open_theirs(routes):
     conn = FakeRedis()
-    items = await offline_cache.build_for(conn, "pat", KEYS["pat"], time.time())
+    items, _failed = await offline_cache.build_for(conn, "pat", KEYS["pat"], time.time())
     keys = {i["key"] for i in items}
     assert "locations" in keys and "shopping" in keys
     assert "bible" not in keys  # a route that failed is left out, never invented
@@ -71,8 +75,10 @@ async def test_items_are_made_as_each_member_and_only_they_can_open_theirs(route
 @pytest.mark.asyncio
 async def test_the_version_changes_only_when_the_content_does(routes):
     conn = FakeRedis()
-    first = {i["key"]: i["version"] for i in await offline_cache.build_for(conn, "pat", KEYS["pat"], 1000.0)}
-    again = {i["key"]: i["version"] for i in await offline_cache.build_for(conn, "pat", KEYS["pat"], 2000.0)}
+    first_items, _ = await offline_cache.build_for(conn, "pat", KEYS["pat"], 1000.0)
+    again_items, _ = await offline_cache.build_for(conn, "pat", KEYS["pat"], 2000.0)
+    first = {i["key"]: i["version"] for i in first_items}
+    again = {i["key"]: i["version"] for i in again_items}
     assert first == again
     assert await offline_cache.version_of(conn, "pat", "locations", "other-digest", 3_000_000) == 3_000_000
 
@@ -80,7 +86,7 @@ async def test_the_version_changes_only_when_the_content_does(routes):
 @pytest.mark.asyncio
 async def test_calendar_and_recipe_read_caches_are_built_per_member_and_sealed(routes):
     conn = FakeRedis()
-    items = await offline_cache.build_for(conn, "pat", KEYS["pat"], time.time())
+    items, _failed = await offline_cache.build_for(conn, "pat", KEYS["pat"], time.time())
     by_key = {i["key"]: i for i in items}
 
     # calendar read caches: the member's calendar list and today's events
@@ -183,3 +189,112 @@ async def test_shopping_edits_are_applied_once(note):
     assert (await offline_relay.shopping_op("k", "shopping_check", "Cheese"))["ok"] is False
     assert [p for p, _ in writes] == ["/api/communication/notes/append", "/api/communication/notes/check_off"]
     assert offline_relay.shopping_state(state["text"]) == {"milk": True, "eggs": True, "bread": False}
+
+
+# -- whole-answer endpoint test (brief point 1) ---------------------------------
+
+
+@pytest.fixture
+def household(routes, monkeypatch):
+    """The endpoint with two members, asked by pat; returns (ask, stored)."""
+    store = FakeRedis()
+
+    @asynccontextmanager
+    async def _redis(r=None):
+        yield store
+
+    async def _who(request):
+        return "pat"
+
+    async def _members():
+        return ["alex", "pat"]
+
+    async def _key(member):
+        return KEYS[member]
+
+    monkeypatch.setattr("services.gateway.main._require_authenticated", _who)
+    monkeypatch.setattr("services.gateway.notices._redis", _redis)
+    monkeypatch.setattr(offline_cache, "_household", _members)
+    monkeypatch.setattr(offline_relay, "_sender_key", _key)
+    clock = SimpleNamespace(now=1_000_000.0)
+    monkeypatch.setattr(offline_cache.time, "time", lambda: clock.now)
+    return SimpleNamespace(ask=lambda: offline_cache.snapshot(None), store=store, clock=clock, calls=routes)
+
+
+@pytest.mark.asyncio
+async def test_the_whole_answer_carries_nothing_readable_by_another_member(household):
+    answer = await household.ask()
+
+    assert set(answer) == {"generated_at", "items"}
+    assert {i["to"] for i in answer["items"]} == {"alex", "pat"}
+    for item in answer["items"]:
+        assert set(item) == {"to", "key", "version", "env"}
+        other = "pat" if item["to"] == "alex" else "alex"
+        assert offline_relay.open_sealed(offline_relay.derive_keys(KEYS[item["to"]])[1], item["env"]) is not None
+        assert offline_relay.open_sealed(offline_relay.derive_keys(KEYS[other])[1], item["env"]) is None
+    text = json.dumps(answer)
+    assert "milk" not in text and "Dentist" not in text and "Tacos" not in text
+
+
+@pytest.mark.asyncio
+async def test_only_what_was_down_is_asked_again(household):
+    await household.ask()
+    household.calls.clear()
+
+    await household.ask()
+
+    assert sorted(household.calls) == [("alex", "/api/bible/daily"), ("pat", "/api/bible/daily")]
+
+
+@pytest.mark.asyncio
+async def test_a_source_that_stays_down_does_not_keep_the_others_old(household):
+    await household.ask()
+    for _ in range(3):
+        household.clock.now += 25
+        household.calls.clear()
+        await household.ask()
+    assert ("pat", "/api/users/location/all") in household.calls
+
+
+@pytest.mark.asyncio
+async def test_a_source_that_is_down_keeps_its_last_item_but_a_refusal_does_not(monkeypatch):
+    answer = {"code": 200}
+
+    async def _call(method, path, api_key, body):
+        if answer["code"] == "late":
+            await asyncio.Event().wait()
+        return answer["code"], {"locations": []}
+
+    monkeypatch.setattr(offline_relay, "_call_self", _call)
+    monkeypatch.setattr(offline_cache, "BUILD_TIMEOUT_S", 0.01)
+    conn = FakeRedis()
+
+    async def keys():
+        items, failed = await offline_cache.build_for(conn, "pat", KEYS["pat"], time.time(), only={"locations"})
+        return [i["key"] for i in items], failed
+
+    assert await keys() == (["locations"], set())
+    for down in (500, "late"):
+        answer["code"] = down
+        assert await keys() == (["locations"], {"locations"})
+    answer["code"] = 403  # sharing was switched off
+    assert await keys() == ([], set())
+    answer["code"] = 500  # and it stays forgotten
+    assert await keys() == ([], {"locations"})
+
+
+@pytest.mark.asyncio
+async def test_sources_are_asked_together_but_never_more_than_the_limit(household, monkeypatch):
+    running = {"now": 0, "most": 0}
+
+    async def _call(method, path, api_key, body):
+        running["now"] += 1
+        running["most"] = max(running["most"], running["now"])
+        for _ in range(5):
+            await asyncio.sleep(0)
+        running["now"] -= 1
+        return 200, {}
+
+    monkeypatch.setattr(offline_relay, "_call_self", _call)
+    await household.ask()
+    assert running["most"] == offline_cache.MAX_PARALLEL_BUILDS

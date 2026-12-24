@@ -216,6 +216,80 @@ def test_a_notice_telemetry_refuses_is_retried_next_pass():
     assert _run(r, client) == 0
 
 
+def _two_people_client(conversations):
+    """A client whose user list has two *valid* nextcloud people (alex and leo)."""
+    client = _Client(conversations)
+    client.get = lambda url, **kw: _Resp(200, [
+        {"username": "default", "nextcloud_user": "jarvis", "is_system_default": True},
+        {"username": "alex", "nextcloud_user": "alex"},
+        {"username": "leo", "nextcloud_user": "leo"},
+    ])
+    return client
+
+
+def test_one_slow_person_does_not_stop_the_rest(monkeypatch):
+    """One person times out: they get one more try, the rest of the pass continues."""
+    r, client = _Redis(), _two_people_client({"alex": [_conv(10)], "leo": [_conv(11)]})
+    slow_calls: list[str] = []
+
+    async def slow_check(r_, client_, username, **kw):
+        slow_calls.append(username)
+        if username == "alex":
+            raise TimeoutError("execution timeout")
+        return 1
+
+    monkeypatch.setattr(chat_notify, "_check_user", slow_check)
+    assert _run(r, client) == 1  # leo's notice still went out
+    # Alex was asked, timed out, and was asked exactly once more; leo was asked once.
+    assert slow_calls.count("alex") == 2 and slow_calls.count("leo") == 1
+
+
+def test_one_failing_person_does_not_stop_the_rest(monkeypatch):
+    """One person's failure never stops the rest: both valid people are asked."""
+    r, client = _Redis(), _two_people_client({"alex": [_conv(10)], "leo": [_conv(11)]})
+    calls: list[str] = []
+
+    async def flaky(r_, client_, username, **kw):
+        calls.append(username)
+        if username == "alex":
+            raise ConnectionError("execution restarting")
+        return 1
+
+    monkeypatch.setattr(chat_notify, "_check_user", flaky)
+    assert _run(r, client) == 1  # leo's notice still went out
+    assert sorted(calls) == ["alex", "leo"]
+
+
+def test_a_connection_error_is_retried_once_and_not_after_an_answer(monkeypatch):
+    """A connection error gets one more try; an answer, whatever it says, does not."""
+    r, client = _Redis(), _two_people_client({"alex": [_conv(10)], "leo": [_conv(11)]})
+    import aiohttp
+
+    calls: list[str] = []
+
+    async def conn_error_then_answer(r_, client_, username, **kw):
+        calls.append(username)
+        if username == "alex" and calls.count("alex") == 1:
+            raise aiohttp.ClientConnectionError("connection reset")
+        return 1
+
+    monkeypatch.setattr(chat_notify, "_check_user", conn_error_then_answer)
+    assert _run(r, client) == 2  # alex on its second try, leo on its first
+    assert calls.count("alex") == 2 and calls.count("leo") == 1
+
+
+def test_first_pass_with_two_people():
+    """First pass with two people primes both; the second pass notifies both."""
+    r, client = _Redis(), _two_people_client({"alex": [_conv(10)], "leo": [_conv(11)]})
+    # First pass: nothing announced yet, but both people are recorded as seen.
+    assert _run(r, client) == 0
+    # Second pass: a new message from someone else is news for both.
+    client.conversations["alex"] = [_conv(10), _conv(12)]
+    client.conversations["leo"] = [_conv(11), _conv(13)]
+    assert _run(r, client) == 2
+    assert {n["user"] for n in client.notified} == {"alex", "leo"}
+
+
 def test_jarvis_answer_reaches_the_asker_and_is_signed_jarvis():
     """Jarvis posts with the asker's login, so it is "theirs" and already read --
     yet the person who asked is exactly who is waiting for the answer."""
