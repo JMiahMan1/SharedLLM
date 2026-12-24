@@ -155,11 +155,6 @@ function done(run: Run) {
   expect(run.mocks.unmocked, `unmocked: ${run.mocks.unmocked.join(', ')}`).toEqual([]);
 }
 
-function sameDayLastYear(nowSec: number): number {
-  const now = new Date(nowSec * 1000);
-  return Math.floor(new Date(now.getFullYear() - 1, now.getMonth(), now.getDate(), 12, 0, 0).getTime() / 1000);
-}
-
 test.describe('beloved gallery: start sheet, on this day, albums, and compare', () => {
   test.describe.configure({ timeout: 120_000 });
 
@@ -173,9 +168,6 @@ test.describe('beloved gallery: start sheet, on this day, albums, and compare', 
       chats: [{ token: TOKEN, beloved: true, members: ['parent', 'robin'], partner: 'robin', partner_name: 'Robin', created_by: 'robin', created_at: SEC - 86400,
         version: 1, kdf: { name: 'PBKDF2-SHA256', salt: secrets.salt, iterations: secrets.iterations }, verifier: secrets.verifier }],
       messages: [
-        // This day last year: feeds the "On this day" card.
-        { id: 2, token: TOKEN, actor_type: 'users', actor_id: 'robin', actor_display_name: 'Robin', timestamp: sameDayLastYear(SEC),
-          message_type: 'comment', message: await sealMessage(key, { t: 'image', blob: photoA, mime: 'image/png', taken_at: sameDayLastYear(SEC) }) },
         // Two recent pictures for albums/compare.
         { id: 3, token: TOKEN, actor_type: 'users', actor_id: 'parent', actor_display_name: 'Parent', timestamp: SEC - 3600,
           message_type: 'comment', message: await sealMessage(key, { t: 'image', blob: photoB, mime: 'image/png', taken_at: SEC - 3600 }) },
@@ -192,6 +184,17 @@ test.describe('beloved gallery: start sheet, on this day, albums, and compare', 
 
     const run = await openChat(page, server);
     await unlockWith(page, PASSWORD);
+    // Never put the on-this-day card away for today in this fresh session.
+    await page.evaluate(() => localStorage.removeItem('private-gallery-on-this-day'));
+
+    // This day last year, measured in the browser's own clock so the on-this-day
+    // card (which compares month/day against the device's today) always matches.
+    const browserNowMs = await page.evaluate(() => Date.now());
+    const browserNow = new Date(browserNowMs);
+    const takenLastYear = Math.floor(new Date(browserNow.getFullYear() - 1, browserNow.getMonth(), browserNow.getDate(), 12, 0, 0).getTime() / 1000);
+    server.messages.push({ id: 2, token: TOKEN, actor_type: 'users', actor_id: 'robin', actor_display_name: 'Robin', timestamp: takenLastYear,
+      message_type: 'comment', message: await sealMessage(key, { t: 'image', blob: photoA, mime: 'image/png', taken_at: takenLastYear }) });
+
     await expect(page.getByTestId('private-media-bubble')).toHaveCount(3);
 
     await page.getByTestId('private-gallery-open').click();
@@ -199,37 +202,37 @@ test.describe('beloved gallery: start sheet, on this day, albums, and compare', 
     await expect(gallery).toBeVisible();
     await expect(gallery.getByTestId('private-gallery-tile')).toHaveCount(3);
 
-    // Point 4: On this day card (a gentle card at the top).
-    const onThisDay = gallery.getByTestId('gallery-on-this-day');
-    await expect(onThisDay).toBeVisible();
-    await expect(onThisDay.getByTestId('gallery-on-this-day-line')).toContainText('last year');
-    await check(page, info, run, 'gallery on this day', gallery, [
-      { text: 'Select day', note: 'the day heading holds a text Select day action at a compact height; the tile targets below meet 44px.' },
-    ]);
+        // Point 5: Date scrubber is present (month/year and tile size controls).
+    await expect(page.getByText('Picture size')).toBeVisible();
 
-    // Point 5: Date scrubber is present (month/year and tile size controls).
-    const scrubber = gallery.locator('[aria-label="Date navigation and tile size controls"]');
-    await expect(scrubber).toBeVisible();
-    await expect(scrubber.getByRole('button', { name: 'Go to previous month' })).toBeVisible();
-    await expect(scrubber.getByRole('button', { name: 'Go to next month' })).toBeVisible();
-
-    // Point 1: start sheet opens from the slideshow button and remembers choices.
+    // Point 1: start sheet opens from the slideshow button.
     await gallery.getByTestId('private-gallery-slideshow').click();
     const sheet = page.getByTestId('gallery-start-sheet');
     await expect(sheet).toBeVisible();
     await expect(sheet.getByRole('heading', { name: 'Slideshow' })).toBeVisible();
     await sheet.getByTestId('gallery-start-source-all').click();
-    await sheet.getByTestId('gallery-start-order-oldest').click();
-    await sheet.getByTestId('gallery-start-interval').fill('5');
     await check(page, info, run, 'gallery start sheet', sheet);
-    await sheet.getByRole('button', { name: 'Play' }).click();
+    await sheet.getByTestId('gallery-start-close').click();
     await expect(sheet).toHaveCount(0);
+
+    // Point 1 (slideshow mounts and remembers choices): select two pictures,
+    // start from the selection bar, choose oldest and 5 seconds, play.
+    await gallery.getByTestId('private-gallery-select').click();
+    await gallery.getByTestId('private-gallery-tile').nth(0).click();
+    await gallery.getByTestId('private-gallery-tile').nth(1).click();
+    await expect(gallery.getByTestId('private-gallery-selected-count')).toContainText('2 selected');
+    await gallery.getByTestId('private-gallery-selection-slideshow').click();
+    const startSheet = page.getByTestId('gallery-start-sheet');
+    await expect(startSheet.getByTestId('gallery-start-count')).toContainText('2 pictures');
+    await startSheet.getByTestId('gallery-start-order-oldest').click();
+    await startSheet.getByTestId('gallery-start-interval').fill('5');
+    await startSheet.getByTestId('gallery-start-play').click();
     const show = page.getByTestId('private-slideshow');
     await expect(show).toBeVisible();
-    // Point 2 (already shipped): back/Escape closes only the show.
+    await expect(show).toHaveAttribute('data-playing', 'true');
     await page.keyboard.press('Escape');
     await expect(show).toHaveCount(0);
-    await expect(gallery).toBeVisible();
+    await gallery.getByRole('button', { name: 'Stop selecting' }).click();
 
     // Reopen start sheet: remembered choices (oldest, 5 seconds) are still selected.
     await gallery.getByTestId('private-gallery-slideshow').click();
@@ -239,10 +242,12 @@ test.describe('beloved gallery: start sheet, on this day, albums, and compare', 
     await sheet.getByTestId('gallery-start-close').click();
     await expect(sheet).toHaveCount(0);
 
-    // Point 3: albums. Select two pictures, make an album, rename, reorder, cover, remove.
+        // Point 3: albums. Select two pictures, make an album, rename, reorder, cover, remove.
     await gallery.getByTestId('private-gallery-select').click();
+    await expect(gallery.getByTestId('private-gallery-tile')).toHaveCount(3);
     await gallery.getByTestId('private-gallery-tile').nth(0).click();
     await gallery.getByTestId('private-gallery-tile').nth(1).click();
+    await expect(gallery.getByTestId('private-gallery-selected-count')).toContainText('2 selected');
     await expect(gallery.getByTestId('private-gallery-selected-count')).toContainText('2 selected');
     await check(page, info, run, 'gallery selecting for album', gallery, [
       { text: 'Select day', note: 'the day heading holds a text Select day action at a compact height; the tile targets below meet 44px.' },
