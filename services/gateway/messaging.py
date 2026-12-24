@@ -827,10 +827,19 @@ _HIGH_RE = re.compile(
 )
 
 
+#: How the Bible service names a reader's own question.
+BIBLE_SOURCE = "shared-llm/bible"
+#: Bible, devotional and study questions asked in a chat.
+_BIBLE_RE = re.compile(
+    r"\b(?:bible|biblical|scriptures?|devotion(?:al)?s?|gospels?|psalms?|proverbs|epistles?|sermons?|"
+    r"bible study|verse of the day|(?:old|new) testament)\b"
+)
+
+
 def infer_priority_from_payload(payload: dict[str, Any]) -> int:
     """
     Infer job priority from payload content.
-    High priority: voice commands, home automation, quick queries
+    High priority: voice commands, home automation, quick queries, Bible and devotional questions
     Normal priority: standard chat, librarian queries
     Low priority: Raven missions (coding, building)
     """
@@ -846,12 +855,20 @@ def infer_priority_from_payload(payload: dict[str, Any]) -> int:
     if payload.get("_mission_id") or payload.get("background"):
         return PRIORITY_LOW
 
+    # A whole prompt from another service, with its passages and notes. The words below must not
+    # be looked for in it: "light" is no lamp there and "urgent" no emergency.
+    if payload.get("grounded"):
+        return PRIORITY_HIGH if payload.get("source") == BIBLE_SOURCE else PRIORITY_NORMAL
+
     query = str(payload.get("query", "")).lower()
 
     if _CRITICAL_RE.search(query):
         return PRIORITY_CRITICAL
 
     if _HIGH_RE.search(query):
+        return PRIORITY_HIGH
+
+    if _BIBLE_RE.search(query):
         return PRIORITY_HIGH
 
     # High: voice context (short queries from voice satellites)
