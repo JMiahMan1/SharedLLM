@@ -35,6 +35,9 @@ WINDOW_SECONDS = 300
 CHECK_SECONDS = 60
 COOLDOWN_SECONDS = 1800
 COOLDOWN_KEY = "admin:alerts:errors:{fingerprint}"
+#: Set for a day once admins heard about a spike of one error, so the fault
+#: list (faults.py) does not tell them the same thing again.
+TOLD_KEY = "admin:alerts:told:{fingerprint}"
 ERROR_LEVELS = {"ERROR", "CRITICAL", "FATAL"}
 SPIKE_FINGERPRINT = "spike"
 
@@ -136,6 +139,7 @@ async def check_once(r, total_threshold: int, repeat_threshold: int, now: float 
             continue
         if await notify_admins(notice):
             sent += 1
+            await r.set(TOLD_KEY.format(fingerprint=fp), "1", ex=86400)
         else:
             await r.delete(key)  # not delivered: try again next pass
     return sent

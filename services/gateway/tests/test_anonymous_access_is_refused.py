@@ -38,6 +38,8 @@ LEAKED = [
     ("GET", "/api/admin/services", None),
     ("GET", "/api/admin/logs", None),
     ("DELETE", "/api/admin/logs", None),
+    ("GET", "/api/admin/faults", None),
+    ("POST", "/api/admin/faults?fingerprint=test&action=known", None),
     ("GET", "/api/raven/missions", None),
     ("GET", "/api/entities", None),
     ("GET", "/api/storage/stats", None),
