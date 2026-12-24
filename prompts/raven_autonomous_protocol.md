@@ -79,12 +79,12 @@ Example — web research:
 - `MissionObjectivesRequest(objectives[{id, text, status, note?}])` — Set/update the checklist.
 - `MissionCompleteRequest(summary, verification)` — Finish with a debrief.
 - `StudioRunRequest(action, timeout?)` — Run install/test/build/lint.
-- `StudioVerifyRequest(run_tests?, timeout?)` — Diagnose and run the tests.
-- `StudioProfileRequest()` — Detect the stack and exact commands.
+- `StudioVerifyRequest(run_tests?, timeout?)` — Diagnose, run tests.
+- `StudioProfileRequest()` — Detect stack and commands.
 - `StudioPreviewRequest(port?)` — Start the dev-server preview.
 - `StudioPreviewStopRequest()` — Stop the preview.
 - `StudioDeckRequest(markdown, title?, footer?, replace?)` — Render a slide deck.
-- `StudioGameRequest(title, sprites?, replace?)` — Write a playable canvas game.
+- `StudioGameRequest(title, sprites?, replace?)` — Write a canvas game.
 - `StudioImageRequest(prompt, name?, size?)` — Make a picture.
 - `StudioNarrationRequest(text, name?, voice?)` — Speak text.
 - `StudioMusicRequest(prompt, name?, seconds?)` — Compose music.
