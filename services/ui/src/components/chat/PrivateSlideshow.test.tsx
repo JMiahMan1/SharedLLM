@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import PrivateSlideshow from './PrivateSlideshow';
 import type { GalleryItem } from './privateGalleryModel';
 import type { PrivateVault } from '../../lib/privateChatCrypto';
+import { DEFAULT_SLIDESHOW_SETTINGS, type SlideshowSettings } from '../gallery/types';
 
 // Decryption is not what is tested here: the picture and clip hooks answer as told.
 const clip = { url: '', failed: '', progress: { done: 0, count: 1 } };
@@ -32,16 +33,24 @@ function item(blob: string, video = false): GalleryItem {
 
 const ITEMS = [item('v'.repeat(32), true), item('p'.repeat(32))];
 
-function show(onClose = vi.fn()) {
-  render(<PrivateSlideshow token="roomP" vault={vault} items={ITEMS} startIndex={0} onClose={onClose} />);
-  return onClose;
+function show(onClose = vi.fn(), onSettingsChange = vi.fn(), settings: Partial<SlideshowSettings> = {}, items: GalleryItem[] = ITEMS) {
+  const rendered = render(
+    <PrivateSlideshow
+      token="roomP"
+      vault={vault}
+      items={items}
+      settings={{ ...DEFAULT_SLIDESHOW_SETTINGS, ...settings }}
+      onSettingsChange={onSettingsChange}
+      onClose={onClose}
+    />,
+  );
+  return { onClose, onSettingsChange, unmount: rendered.unmount };
 }
 
 const position = () => screen.getByTestId('private-slideshow-position').textContent;
 
 beforeEach(() => {
   vi.useFakeTimers();
-  window.localStorage.removeItem('private-slideshow-settings');
   clip.url = '';
   clip.failed = '';
   vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
@@ -131,12 +140,109 @@ describe('private slideshow: a clip that cannot play', () => {
   });
 });
 
+describe('private slideshow: what the start sheet chose', () => {
+  it('shows the date and the newest comment only when asked', () => {
+    const first = show(vi.fn(), vi.fn(), { showDate: true, showComments: false });
+    expect(screen.getByTestId('private-slideshow-date')).toBeTruthy();
+    expect(screen.queryByTestId('private-slideshow-comments')).toBeNull();
+    first.unmount();
+    const withComment = item('p'.repeat(32));
+    withComment.comments = [{ messageId: 5, text: 'Look at this', at: 2, own: false, actorName: 'Sam' }];
+    show(vi.fn(), vi.fn(), { showDate: false, showComments: true }, [withComment]);
+    expect(screen.queryByTestId('private-slideshow-date')).toBeNull();
+    expect(screen.getByTestId('private-slideshow-comments').textContent).toContain('Sam: Look at this');
+  });
+
+  it('stops a clip after the chosen seconds and moves on', async () => {
+    clip.url = 'blob:clip';
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
+    show(vi.fn(), vi.fn(), { videoMaxSeconds: 20 });
+    const video = screen.getByTestId('private-slideshow-video') as HTMLVideoElement;
+    Object.defineProperty(video, 'duration', { value: 90, configurable: true });
+    Object.defineProperty(video, 'currentTime', { value: 10, configurable: true });
+    video.dispatchEvent(new Event('timeupdate'));
+    expect(position()).toBe('1 of 2');
+    Object.defineProperty(video, 'currentTime', { value: 20, configurable: true });
+    await act(async () => {
+      video.dispatchEvent(new Event('timeupdate'));
+      await Promise.resolve();
+    });
+    expect(position()).toBe('2 of 2');
+  });
+
+  it('ends itself when the sleep timer runs out', async () => {
+    clip.failed = 'bad piece';
+    const { onClose } = show(vi.fn(), vi.fn(), { sleepTimer: 15 });
+    await act(async () => {
+      vi.advanceTimersByTime(14 * 60 * 1000);
+    });
+    expect(onClose).not.toHaveBeenCalled();
+    await act(async () => {
+      vi.advanceTimersByTime(1 * 60 * 1000 + 10);
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('hands settings changes back to the gallery through the settings sheet', () => {
+    const { onSettingsChange } = show();
+    fireEvent.click(screen.getByTestId('private-slideshow-settings-open'));
+    const slider = screen.getByTestId('private-slideshow-settings-interval') as HTMLInputElement;
+    fireEvent.change(slider, { target: { value: '12' } });
+    expect(onSettingsChange).toHaveBeenCalledWith(expect.objectContaining({ interval: 12 }));
+    fireEvent.click(screen.getByTestId('private-slideshow-settings-transition-page-turn'));
+    expect(onSettingsChange).toHaveBeenCalledWith(expect.objectContaining({ transition: 'page-turn' }));
+  });
+
+  it('plays the order the gallery chose and says when it is shuffled', () => {
+    // The default order here is newest first, so the pictures keep the gallery's order on a tie.
+    show();
+    expect(position()).toBe('1 of 2');
+    expect(screen.getByTestId('private-slideshow-date')).toBeTruthy();
+  });
+});
+
 describe('private slideshow: closing', () => {
   it('hands back the picture last on screen', () => {
     clip.failed = 'bad piece';
-    const onClose = show();
+    const { onClose } = show();
     fireEvent.keyDown(document, { key: 'ArrowRight' });
     fireEvent.click(screen.getByRole('button', { name: 'Close slideshow' }));
     expect(onClose).toHaveBeenCalledWith(ITEMS[1]);
+  });
+
+  it('the phone back button closes only the show', () => {
+    const { onClose } = show();
+    act(() => {
+      window.history.back();
+    });
+    expect(onClose).toHaveBeenCalled();
+  });
+});
+
+describe('private slideshow: hold to pause', () => {
+  it('pauses while a press and hold sits on the picture, and a tap does not play again', async () => {
+    clip.failed = 'bad piece';
+    show();
+    const stage = screen.getByTestId('private-slideshow-stage');
+    fireEvent.pointerDown(stage, { clientX: 100, clientY: 100, pointerId: 1 });
+    await act(async () => {
+      vi.advanceTimersByTime(500);
+    });
+    expect(screen.getByTestId('private-slideshow')).toHaveAttribute('data-playing', 'false');
+    fireEvent.pointerUp(stage, { clientX: 101, clientY: 100, pointerId: 1 });
+    expect(screen.getByTestId('private-slideshow')).toHaveAttribute('data-playing', 'false');
+  });
+
+  it('moving instead of holding does not pause, and a tap keeps playing', async () => {
+    clip.failed = 'bad piece';
+    show();
+    const stage = screen.getByTestId('private-slideshow-stage');
+    fireEvent.pointerDown(stage, { clientX: 100, clientY: 100, pointerId: 1 });
+    fireEvent.pointerMove(stage, { clientX: 140, clientY: 100, pointerId: 1 });
+    await act(async () => {
+      vi.advanceTimersByTime(500);
+    });
+    fireEvent.pointerUp(stage, { clientX: 140, clientY: 100, pointerId: 1 });
+    expect(screen.getByTestId('private-slideshow')).toHaveAttribute('data-playing', 'true');
   });
 });

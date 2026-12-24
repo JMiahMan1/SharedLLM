@@ -125,7 +125,9 @@ export type PrivatePayload =
   /** When this chat's gallery became opt-in (a sealed gallery entry): see GalleryStart. */
   | GalleryStart
   /** An edit of a gallery picture, or going back to its original (a sealed gallery entry): see GalleryEdit. */
-  | GalleryEdit;
+  | GalleryEdit
+  /** An album in the gallery (a sealed gallery entry, never a chat message): see GalleryAlbum. */
+  | GalleryAlbum;
 
 /**
  * A message that answers a picture or clip in the chat, inside the encryption:
@@ -190,6 +192,28 @@ export interface GalleryEdit {
   revert?: true;
   /** When it was edited (seconds). */
   edited_at?: number;
+}
+
+/**
+ * An album: a named, ordered set of gallery pictures, kept as a sealed gallery
+ * entry (never a chat message). The name, the cover and the membership live
+ * inside the encryption, padded to the same size as every other gallery
+ * record, so the server learns none of them. Several records may share an
+ * `id` (one per change); the newest (server time, then id) is the album's
+ * state. A record with an empty `name` removes the album.
+ */
+export interface GalleryAlbum {
+  t: 'gallery_album';
+  /** The album's identity: stable across every change to the same album. */
+  id: string;
+  /** The album's name. Empty means the album was removed. */
+  name: string;
+  /** The cover picture's blob, when one was chosen (else the first picture is the cover). */
+  cover?: string;
+  /** The pictures by blob, in display order. */
+  pictures: string[];
+  /** When this state was written (seconds). */
+  updated_at?: number;
 }
 
 /**
@@ -572,6 +596,7 @@ export async function openMessage(key: CryptoKey, raw: string | null | undefined
       const kept = (payload as { kept?: unknown }).kept ?? [];
       return blobList(kept) ? { t: 'gallery_start', kept: [...kept] } : null;
     }
+    if (payload?.t === 'gallery_album') return readGalleryAlbum(payload as unknown as Record<string, unknown>, stamp);
     return null;
   } catch {
     return null;
@@ -604,6 +629,22 @@ function readGalleryEdit(raw: Record<string, unknown>, stamp: (value: unknown) =
   if (recipe) out.recipe = recipe;
   else if (typeof raw.recipe_blob === 'string' && BLOB_ID.test(raw.recipe_blob)) out.recipe_blob = raw.recipe_blob;
   if (editedAt) out.edited_at = editedAt;
+  return out;
+}
+
+/** An album's id: hex, long enough to be unique, short enough to fit the record. */
+const ALBUM_ID = /^[0-9a-f]{8,64}$/;
+
+/** A gallery album record, or null when it is not the right shape. */
+function readGalleryAlbum(raw: Record<string, unknown>, stamp: (value: unknown) => number | undefined): GalleryAlbum | null {
+  if (typeof raw.id !== 'string' || !ALBUM_ID.test(raw.id)) return null;
+  if (typeof raw.name !== 'string' || raw.name.length > 120) return null;
+  const pictures = raw.pictures ?? [];
+  if (!blobList(pictures)) return null;
+  const out: GalleryAlbum = { t: 'gallery_album', id: raw.id, name: raw.name, pictures: [...pictures] };
+  if (typeof raw.cover === 'string' && BLOB_ID.test(raw.cover)) out.cover = raw.cover;
+  const updatedAt = stamp(raw.updated_at);
+  if (updatedAt) out.updated_at = updatedAt;
   return out;
 }
 
