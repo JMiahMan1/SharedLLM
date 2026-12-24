@@ -1,7 +1,7 @@
 """Guard: a test must never replace ``asyncio.sleep`` for the whole program.
 
 ``monkeypatch.setattr(module.asyncio, "sleep", fake)`` mutates the one shared
-``asyncio`` module, so the fake also runs in every other module and library —
+``asyncio`` module, so the fake also runs in every other module and library,
 including helper threads in CI, whose calls burn the fake's count and make an
 unrelated test fail at random. Patch the module under test's ``asyncio``
 instead (``services/common/tests/asyncio_stub.py``).
@@ -20,18 +20,16 @@ _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.
 _WHOLE_PROGRAM_PATTERNS = (
     # monkeypatch.setattr(<anything>.asyncio, "sleep", fake) / setattr(asyncio, ...)
     re.compile(r"""setattr\(\s*[\w.]*\basyncio\s*,\s*["']sleep["']"""),
-    # patch("asyncio.sleep"), patch("<module>.asyncio.sleep")
-    re.compile(r"""patch\(\s*["'][\w.]*\basyncio\.sleep["']"""),
+    # patch("asyncio.sleep"), patch("<module>.asyncio.sleep"), monkeypatch.setattr("asyncio.sleep", fake)
+    re.compile(r"""(?:patch|setattr)\(\s*["'][\w.]*\basyncio\.sleep["']"""),
     # patch.object(asyncio, "sleep") / patch.object(<module>.asyncio, "sleep")
     re.compile(r"""patch\.object\(\s*[\w.]*\basyncio\s*,\s*["']sleep["']"""),
 )
 
-# Files whose whole point is this check, or that are fixed on another branch.
+# Files whose whole point is this check, and nothing else.
 _ALLOWED = {
     os.path.join("services", "common", "tests", "test_asyncio_sleep_isolation.py"),
     os.path.join("services", "common", "tests", "asyncio_stub.py"),
-    # Already fixed on another branch; leave it untouched here.
-    os.path.join("services", "execution", "tests", "test_background_loops_log_failures.py"),
 }
 
 
@@ -68,6 +66,7 @@ def test_scanner_flags_whole_program_sleep_patch():
     assert find_whole_program_sleep_patches(bad) == [1]
     assert find_whole_program_sleep_patches('patch("asyncio.sleep", AsyncMock())\n') == [1]
     assert find_whole_program_sleep_patches('patch("services.execution.main.asyncio.sleep")\n') == [1]
+    assert find_whole_program_sleep_patches('monkeypatch.setattr("asyncio.sleep", fake)\n') == [1]
     # The fixed shape and an unrelated patch are not flagged.
     good = (
         'monkeypatch.setattr(exec_main, "asyncio", SimpleNamespace(**{**vars(asyncio), "sleep": fake}))\n'

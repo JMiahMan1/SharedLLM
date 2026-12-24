@@ -15,6 +15,7 @@ such as pdflatex/tshark to the shell caused exit-127 command failures). It
 is best-effort and never blocks startup: missing binaries are skipped, and
 a failed sync is logged as a warning.
 """
+import asyncio
 import logging
 import shutil
 import subprocess
@@ -113,8 +114,6 @@ async def sync_toolchain_to_rag() -> dict:
     the deploy window where RAG may not be serving yet (containers restart
     together). A permanent failure only logs a warning (best-effort).
     """
-    import asyncio
-
     import aiohttp
 
     from services.config import INTERNAL_SECRET, RAG_SVC_URL
