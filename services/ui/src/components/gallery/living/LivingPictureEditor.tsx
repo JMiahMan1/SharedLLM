@@ -5,103 +5,219 @@
  * wires the UI and calls those functions.
  * No import from beloved/ or private*.
  */
-import { useState, useCallback, useRef, useEffect } from 'react';
-/** RGBA plane: width, height, and flat data array (premultiplied alpha, 0..1). */
-type RgbaPlane = { width: number; height: number; data: Float32Array };
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Pause, Play, RefreshCw, RotateCcw, Trash2, X } from 'lucide-react';
+import type { LivingPictureOptions, LivingPictureStyle, LivingPictureLoop, LivingPictureShape } from '../../../lib/livingPicture/types';
+import { prepareLivingPicture, normaliseOptions, phaseForFrame, momentsCanFlow, type PreparedFilm } from '../../../lib/livingPicture/film';
+import { planeToBytes } from '../../../lib/livingPicture/image';
+import type { RgbaPlane } from '../../../lib/livingPicture/image';
 
 export interface LivingPictureEditorProps {
-  /** Pictures to merge, already aligned to the same size. */
+  /** Pictures to merge, already resized to the same size and brightness-evened. */
   images: RgbaPlane[];
   /** Called when the user closes the editor without making a picture. */
   onCancel: () => void;
-  /** Called when the user clicks "Make it". Receives the rendered result. */
-  onMake: (result: string) => void; // e.g. blob URL or base64
-  /** Currently selected style index (0 = moments/movie film). */
-  styleIndex?: number;
+  /** Called when the user clicks "Make it". Receives a blob URL of the encoded film. */
+  onMake: (result: string) => void;
 }
 
-/**
- * Options passed to the renderer to control the living picture output.
- */
-export interface LivingPictureOptions {
-  /** Style: 0=moments/film, 1=memory film, 2=depth map visualisation. */
-  style: number;
-  /** Length of the output in frames (2..30). */
-  length: number;
-  /** Playback speed multiplier (0.5..2). */
-  speed: number;
-  /** Loop style: 'back-and-forth' or 'round'. */
-  loop: 'back-and-forth' | 'round';
-  /** Shape: 'as-taken', 'square', 'tall', 'wide'. */
-  shape: 'as-taken' | 'square' | 'tall' | 'wide';
-  /** Optional text overlay. */
-  text?: string;
-  /** Optional date label. */
-  date?: string;
-}
+/** Touch target floor: 44 px. */
+const TOUCH = 'min-h-[44px] min-w-[44px]';
 
 /** The living picture editor component. */
 export function LivingPictureEditor({
-  images,
+  images: imagesIn,
   onCancel,
   onMake,
-  styleIndex = 0,
 }: LivingPictureEditorProps) {
-  const [options, setOptions] = useState<LivingPictureOptions>(() => ({
-    style: styleIndex ?? 0,
-    length: 5,
+  const [options, setOptions] = useState<LivingPictureOptions>(() => normaliseOptions({
+    style: 'moments',
+    duration: 5,
     speed: 1,
     loop: 'back-and-forth',
     shape: 'as-taken',
     text: '',
     date: '',
   }));
+  const [order, setOrder] = useState<number[]>(imagesIn.map((_, i) => i));
+  const [styleCaps, setStyleCaps] = useState<{ moments: boolean; depth: boolean }>({ moments: false, depth: false });
+  const [previewPlaying, setPreviewPlaying] = useState(false);
+  const [saving, setSaving] = useState(false);
   const previewRef = useRef<HTMLCanvasElement>(null);
+  const frameRef = useRef<number>(0);
+  const filmRef = useRef<PreparedFilm | null>(null);
 
-  // Compute a small live preview when options change (max 1080 px on long side)
+  const images = order.map((i) => imagesIn[i]);
+
+  // Detect which styles can run on these pictures; preselect moments when
+  // pairs flow, otherwise memory film. Runs once when images settle.
   useEffect(() => {
-    if (images.length < 2) return;
+    if (images.length < 2) {
+      setStyleCaps({ moments: false, depth: false });
+      if (options.style !== 'memory') setOptions((o) => ({ ...o, style: 'memory' }));
+      return;
+    }
+    const canFlow = momentsCanFlow(images).ok;
+    const canDepth = images.length >= 2;
+    setStyleCaps({ moments: canFlow, depth: canDepth });
+    if (options.style === 'moments' && !canFlow) {
+      setOptions((o) => ({ ...o, style: 'memory' }));
+    }
+  }, [images, options.style]);
+
+  // Prepare the film whenever images or options change.
+  useEffect(() => {
+    if (images.length < 1) return;
     const canvas = previewRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
-
-    // Resize canvas to fit within 340px long side (phone-size preview)
     const longSide = Math.max(...images.map((img) => Math.max(img.width, img.height)));
     const scale = Math.min(340 / longSide, 1);
-    const workWidth = Math.floor(images[0].width * scale);
-    const workHeight = Math.floor(images[0].height * scale);
-    canvas.width = workWidth;
-    canvas.height = workHeight;
+    const width = Math.max(2, Math.floor(images[0].width * scale / 2) * 2);
+    const height = Math.max(2, Math.floor(images[0].height * scale / 2) * 2);
+    canvas.width = width;
+    canvas.height = height;
 
-    // Render a placeholder preview when we have enough images
-    // (when called from PrivateGallery, images will be empty and this effect early-returns)
-    if (images.length >= 2 && ctx) {
-      // TODO: renderMomentsFrames(images, { frames });
-      // For now, cross-fade the first two images as a placeholder
-      const t = 0.5;
-      const data = new Float32Array(images[0].width * images[0].height * 4);
-      for (let i = 0; i < data.length; i++) {
-        const a = i * 4;
-        data[a] = ((1 - t) * 0.5 + t * 0.5) * 255;  // placeholder
-        data[a + 1] = ((1 - t) * 0.5 + t * 0.5) * 255;
-        data[a + 2] = ((1 - t) * 0.5 + t * 0.5) * 255;
-        data[a + 3] = 255;
-      }
-      const imgData = ctx.createImageData(workWidth, workHeight);
-      imgData.data.set(data);
-      ctx.putImageData(imgData, 0, 0);
+    const film = prepareLivingPicture(images, options, width, height);
+    filmRef.current = film;
+
+    // Reduced motion: preview waits for Play.
+    const prefersReduced = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (prefersReduced) {
+      setPreviewPlaying(false);
+      drawFrame(canvas, ctx, film, 0);
+      return;
     }
-  }, [images, options.length]);
+    setPreviewPlaying(true);
+    animate(canvas, ctx, film, Date.now());
+  }, [images, options]);
+
+  function drawFrame(canvas: HTMLCanvasElement, ctx: CanvasRenderingContext2D, film: PreparedFilm, phase: number): void {
+    if (film.unavailableReason) {
+      ctx.fillStyle = '#334155';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = '12px system-ui';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(film.unavailableReason, canvas.width / 2, canvas.height / 2);
+      return;
+    }
+    const plane = film.renderAt(phase);
+    const bytes = planeToBytes(plane);
+    const imageData = new ImageData(bytes, plane.width, plane.height);
+    ctx.putImageData(imageData, 0, 0);
+  }
+
+  function animate(canvas: HTMLCanvasElement, ctx: CanvasRenderingContext2D, film: PreparedFilm, start: number): void {
+    if (!previewPlaying) return;
+    const now = Date.now();
+    const duration = normaliseOptions(options).duration / normaliseOptions(options).speed;
+    const phase = ((now - start) / 1000 % duration) / duration;
+    drawFrame(canvas, ctx, film, phase);
+    frameRef.current = requestAnimationFrame(() => animate(canvas, ctx, film, start));
+  }
+
+  const stopPreview = useCallback(() => {
+    setPreviewPlaying(false);
+    if (frameRef.current) cancelAnimationFrame(frameRef.current);
+  }, []);
+
+  const handleStyle = useCallback((style: LivingPictureStyle) => {
+    stopPreview();
+    setOptions((o) => ({ ...o, style }));
+  }, [stopPreview]);
+
+  const handleLoop = useCallback((loop: LivingPictureLoop) => {
+    stopPreview();
+    setOptions((o) => ({ ...o, loop }));
+  }, [stopPreview]);
+
+  const handleShape = useCallback((shape: LivingPictureShape) => {
+    stopPreview();
+    setOptions((o) => ({ ...o, shape }));
+  }, [stopPreview]);
+
+  const handleDuration = useCallback((value: number) => {
+    setOptions((o) => ({ ...o, duration: Math.max(2, Math.min(30, value)) }));
+  }, []);
+
+  const handleSpeed = useCallback((value: number) => {
+    setOptions((o) => ({ ...o, speed: Math.max(0.5, Math.min(2, value)) }));
+  }, []);
+
+  const handleText = useCallback((value: string) => {
+    setOptions((o) => ({ ...o, text: value }));
+  }, []);
+
+  const handleDate = useCallback((value: string) => {
+    setOptions((o) => ({ ...o, date: value }));
+  }, []);
+
+  const movePicture = useCallback((from: number, to: number) => {
+    stopPreview();
+    setOrder((curr) => {
+      const next = [...curr];
+      const [moved] = next.splice(from, 1);
+      next.splice(to, 0, moved);
+      return next;
+    });
+  }, [stopPreview]);
+
+  const handleTogglePlay = useCallback(() => {
+    const canvas = previewRef.current;
+    const ctx = canvas?.getContext('2d');
+    const film = filmRef.current;
+    if (!canvas || !ctx || !film || film.unavailableReason) return;
+    if (previewPlaying) {
+      stopPreview();
+    } else {
+      setPreviewPlaying(true);
+      animate(canvas, ctx, film, Date.now());
+    }
+  }, [previewPlaying, stopPreview]);
 
   const handleCancel = useCallback(() => {
+    stopPreview();
     onCancel();
-  }, [onCancel]);
+  }, [stopPreview, onCancel]);
 
-  const handleMake = useCallback(() => {
-    // TODO: call renderer with full options, encode (mp4/webm/gif), pass to onMake
-    onMake(`preview-${options.style}-${options.length}-${options.speed}`);
-  }, [options, onMake]);
+  const handleMake = useCallback(async () => {
+    if (images.length < 2) return;
+    stopPreview();
+    setSaving(true);
+    try {
+      const result = await new Promise<string>((resolve, reject) => {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 120_000);
+        import('../../../lib/livingPicture/saveLivingPicture').then(({ runSaving }) => {
+          void runSaving(images, options, controller.signal)
+            .then(({ blobUrl }) => {
+              clearTimeout(timeout);
+              resolve(blobUrl);
+            })
+            .catch((error) => {
+              clearTimeout(timeout);
+              reject(error);
+            });
+        }).catch(reject);
+      });
+      onMake(result);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      alert(`Could not make the living picture: ${message}`);
+    } finally {
+      setSaving(false);
+    }
+  }, [images, options, onMake, stopPreview]);
+
+  useEffect(() => () => stopPreview(), [stopPreview]);
+
+  const isMoments = options.style === 'moments';
+  const styleSelected = (s: LivingPictureStyle) => options.style === s;
+  const loopSelected = (l: LivingPictureLoop) => options.loop === l;
+  const shapeSelected = (sh: LivingPictureShape) => options.shape === sh;
 
   return (
     <div
@@ -112,7 +228,18 @@ export function LivingPictureEditor({
       data-testid="living-picture-editor"
     >
       <div className="bg-slate-900 rounded-3xl p-6 max-w-md mx-auto">
-        <h2 className="text-xl font-bold text-white mb-4">Living Picture</h2>
+        <div className="flex items-center justify-between mb-4">
+          <h2 className="text-xl font-bold text-white">Living Picture</h2>
+          <button
+            type="button"
+            onClick={handleCancel}
+            className="rounded-xl p-2 text-slate-300 hover:text-white hover:bg-slate-800 transition"
+            aria-label="Close editor"
+            data-testid="living-picture-editor-close"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
 
         {/* Style picker */}
         <div className="mb-4">
@@ -120,70 +247,97 @@ export function LivingPictureEditor({
           <div className="flex gap-2">
             <button
               type="button"
-              onClick={() => setOptions((o) => ({ ...o, style: 0, styleIndex: 0 }))}
-              className={`rounded-2xl px-3 py-1.5 text-sm font-medium transition-colors ${
-                options.style === 0
-                  ? 'bg-indigo-600 text-white'
-                  : 'text-slate-300 hover:text-white/80'
-              }`}
+              onClick={() => handleStyle('moments')}
+              disabled={!styleCaps.moments || isMoments}
+              className={`rounded-2xl px-3 py-2 text-sm font-medium transition-colors disabled:opacity-50 disabled:pointer-events-none ${
+                isMoments ? 'bg-indigo-600 text-white' : 'text-slate-300 hover:text-white/80'
+              } ${TOUCH}`}
+              aria-pressed={isMoments}
+              data-testid="living-picture-editor-style-moments"
             >
               Moments (film flow)
             </button>
             <button
               type="button"
-              onClick={() => setOptions((o) => ({ ...o, style: 1 }))}
-              className={`rounded-2xl px-3 py-1.5 text-sm font-medium transition-colors ${
-                options.style === 1
-                  ? 'bg-indigo-600 text-white'
-                  : 'text-slate-300 hover:text-white/80'
-              }`}
+              onClick={() => handleStyle('memory')}
+              disabled={styleSelected('memory')}
+              className={`rounded-2xl px-3 py-2 text-sm font-medium transition-colors disabled:opacity-50 disabled:pointer-events-none ${
+                styleSelected('memory') ? 'bg-indigo-600 text-white' : 'text-slate-300 hover:text-white/80'
+              } ${TOUCH}`}
+              aria-pressed={styleSelected('memory')}
+              data-testid="living-picture-editor-style-memory"
             >
               Memory film
             </button>
+            <button
+              type="button"
+              onClick={() => handleStyle('depth')}
+              disabled={!styleCaps.depth || styleSelected('depth')}
+              className={`rounded-2xl px-3 py-2 text-sm font-medium transition-colors disabled:opacity-50 disabled:pointer-events-none ${
+                styleSelected('depth') ? 'bg-indigo-600 text-white' : 'text-slate-300 hover:text-white/80'
+              } ${TOUCH}`}
+              aria-pressed={styleSelected('depth')}
+              data-testid="living-picture-editor-style-depth"
+            >
+              Depth
+            </button>
           </div>
+          {!styleCaps.moments && images.length >= 2 && (
+            <p className="text-slate-400 text-xs mt-1">Moments needs pictures taken seconds apart; memory film can still join them.</p>
+          )}
         </div>
 
-        {/* Picture ordering & info */}
+        {/* Picture ordering */}
         <div className="mb-4">
           <h3 className="text-sm font-semibold text-slate-300 mb-2">Pictures ({images.length})</h3>
-          <p className="text-slate-400 text-xs">
-            Select 2-20 pictures. Drag to reorder or use buttons below.
-          </p>
-          {/* TODO: add drag-and-reorder UI */}
-          <button
-            type="button"
-            onClick={() => {
-              // TODO: reorder pictures
-            }}
-            className="mt-1 rounded-2xl bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-indigo-500 transition"
-          >
-            Reorder pictures
-          </button>
+          <p className="text-slate-400 text-xs mb-2">Drag to reorder or use the buttons below.</p>
+          <div className="flex gap-2 mb-2">
+            <button
+              type="button"
+              onClick={() => movePicture(0, order.length - 1)}
+              className={`rounded-2xl px-3 py-2 text-sm font-medium text-slate-300 hover:text-white hover:bg-slate-800 transition ${TOUCH}`}
+              aria-label="Move first picture to the end"
+              data-testid="living-picture-editor-reorder-first-to-last"
+            >
+              Move first to end
+            </button>
+            <button
+              type="button"
+              onClick={() => movePicture(order.length - 1, 0)}
+              className={`rounded-2xl px-3 py-2 text-sm font-medium text-slate-300 hover:text-white hover:bg-slate-800 transition ${TOUCH}`}
+              aria-label="Move last picture to the start"
+              data-testid="living-picture-editor-reorder-last-to-first"
+            >
+              Move last to front
+            </button>
+          </div>
         </div>
 
         {/* Length, speed */}
         <div className="grid grid-cols-2 gap-4 mb-4">
           <div>
-            <label className="text-sm text-slate-300">Length (2-30)</label>
+            <label className="text-sm text-slate-300 block mb-1">Length (seconds)</label>
             <input
               type="number"
               min="2"
               max="30"
-              value={options.length}
-              onChange={(e) => setOptions({ ...options, length: Math.max(2, Math.min(30, Number(e.target.value))) })}
-              className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-slate-100 focus:outline-none focus:border-indigo-500"
+              value={options.duration}
+              onChange={(e) => handleDuration(Number(e.target.value))}
+              className={`w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-slate-100 focus:outline-none focus:border-indigo-500 ${TOUCH}`}
+              aria-label="Film length in seconds"
             />
           </div>
           <div>
-            <label className="text-sm text-slate-300">Speed</label>
+            <label className="text-sm text-slate-300 block mb-1">Speed</label>
             <input
               type="number"
               min="0.5"
               max="2"
               step="0.1"
               value={options.speed}
-              onChange={(e) => setOptions({ ...options, speed: parseFloat(e.target.value) || 1 })}
-              className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-slate-100 focus:outline-none focus:border-indigo-500"
+              onChange={(e) => handleSpeed(parseFloat(e.target.value) || 1)}
+              className={`w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-slate-100 focus:outline-none focus:border-indigo-500 ${TOUCH}`}
+              aria-label="Playback speed multiplier"
             />
           </div>
         </div>
@@ -194,23 +348,23 @@ export function LivingPictureEditor({
           <div className="flex gap-2">
             <button
               type="button"
-              onClick={() => setOptions((o) => ({ ...o, loop: 'back-and-forth' }))}
-              className={`rounded-2xl px-3 py-1.5 text-sm font-medium transition-colors ${
-                options.loop === 'back-and-forth'
-                  ? 'bg-indigo-600 text-white'
-                  : 'text-slate-300 hover:text-white/80'
-              }`}
+              onClick={() => handleLoop('back-and-forth')}
+              className={`rounded-2xl px-3 py-2 text-sm font-medium transition-colors ${
+                loopSelected('back-and-forth') ? 'bg-indigo-600 text-white' : 'text-slate-300 hover:text-white/80'
+              } ${TOUCH}`}
+              aria-pressed={loopSelected('back-and-forth')}
+              data-testid="living-picture-editor-loop-back-and-forth"
             >
               Back-and-forth
             </button>
             <button
               type="button"
-              onClick={() => setOptions((o) => ({ ...o, loop: 'round' }))}
-              className={`rounded-2xl px-3 py-1.5 text-sm font-medium transition-colors ${
-                options.loop === 'round'
-                  ? 'bg-indigo-600 text-white'
-                  : 'text-slate-300 hover:text-white/80'
-              }`}
+              onClick={() => handleLoop('round')}
+              className={`rounded-2xl px-3 py-2 text-sm font-medium transition-colors ${
+                loopSelected('round') ? 'bg-indigo-600 text-white' : 'text-slate-300 hover:text-white/80'
+              } ${TOUCH}`}
+              aria-pressed={loopSelected('round')}
+              data-testid="living-picture-editor-loop-round"
             >
               Round
             </button>
@@ -223,21 +377,47 @@ export function LivingPictureEditor({
           <div className="flex gap-2">
             <button
               type="button"
-              onClick={() => setOptions((o) => ({ ...o, shape: 'as-taken' }))}
-              className={`rounded-2xl px-3 py-1.5 text-sm font-medium transition-colors ${
-                options.shape === 'as-taken' ? 'bg-indigo-600 text-white' : 'text-slate-300 hover:text-white/80'
-              }`}
+              onClick={() => handleShape('as-taken')}
+              className={`rounded-2xl px-3 py-2 text-sm font-medium transition-colors ${
+                shapeSelected('as-taken') ? 'bg-indigo-600 text-white' : 'text-slate-300 hover:text-white/80'
+              } ${TOUCH}`}
+              aria-pressed={shapeSelected('as-taken')}
+              data-testid="living-picture-editor-shape-as-taken"
             >
               As taken
             </button>
             <button
               type="button"
-              onClick={() => setOptions((o) => ({ ...o, shape: 'square' }))}
-              className={`rounded-2xl px-3 py-1.5 text-sm font-medium transition-colors ${
-                options.shape === 'square' ? 'bg-indigo-600 text-white' : 'text-slate-300 hover:text-white/80'
-              }`}
+              onClick={() => handleShape('square')}
+              className={`rounded-2xl px-3 py-2 text-sm font-medium transition-colors ${
+                shapeSelected('square') ? 'bg-indigo-600 text-white' : 'text-slate-300 hover:text-white/80'
+              } ${TOUCH}`}
+              aria-pressed={shapeSelected('square')}
+              data-testid="living-picture-editor-shape-square"
             >
               Square
+            </button>
+            <button
+              type="button"
+              onClick={() => handleShape('tall')}
+              className={`rounded-2xl px-3 py-2 text-sm font-medium transition-colors ${
+                shapeSelected('tall') ? 'bg-indigo-600 text-white' : 'text-slate-300 hover:text-white/80'
+              } ${TOUCH}`}
+              aria-pressed={shapeSelected('tall')}
+              data-testid="living-picture-editor-shape-tall"
+            >
+              Tall
+            </button>
+            <button
+              type="button"
+              onClick={() => handleShape('wide')}
+              className={`rounded-2xl px-3 py-2 text-sm font-medium transition-colors ${
+                shapeSelected('wide') ? 'bg-indigo-600 text-white' : 'text-slate-300 hover:text-white/80'
+              } ${TOUCH}`}
+              aria-pressed={shapeSelected('wide')}
+              data-testid="living-picture-editor-shape-wide"
+            >
+              Wide
             </button>
           </div>
         </div>
@@ -245,39 +425,53 @@ export function LivingPictureEditor({
         {/* Text and date */}
         <div className="grid grid-cols-2 gap-4 mb-4">
           <div>
-            <label className="text-sm text-slate-300">Optional text</label>
+            <label className="text-sm text-slate-300 block mb-1">Optional text</label>
             <input
               type="text"
               value={options.text || ''}
-              onChange={(e) =>
-                setOptions((o) => ({ ...o, text: e.target.value }))}
+              onChange={(e) => handleText(e.target.value)}
               className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-slate-100 focus:outline-none focus:border-indigo-500"
+              aria-label="Optional text overlay"
             />
           </div>
           <div>
-            <label className="text-sm text-slate-300">Optional date</label>
+            <label className="text-sm text-slate-300 block mb-1">Optional date</label>
             <input
               type="date"
               value={options.date || ''}
-              onChange={(e) => setOptions((o) => ({ ...o, date: e.target.value }))}
+              onChange={(e) => handleDate(e.target.value)}
               className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-slate-100 focus:outline-none focus:border-indigo-500"
+              aria-label="Optional date label"
             />
           </div>
         </div>
 
-        {/* Live preview canvas */}
+        {/* Live preview */}
         <div className="mb-4">
-          <h3 className="text-sm font-semibold text-slate-300 mb-2">Live preview</h3>
+          <div className="flex items-center justify-between mb-2">
+            <h3 className="text-sm font-semibold text-slate-300">Live preview</h3>
+            <button
+              type="button"
+              onClick={handleTogglePlay}
+              className={`rounded-xl px-3 py-2 text-sm font-medium transition-colors ${
+                previewPlaying ? 'bg-indigo-600 text-white' : 'bg-slate-800 text-slate-300 hover:text-white hover:bg-slate-700'
+              } ${TOUCH}`}
+              aria-pressed={previewPlaying}
+              aria-label={previewPlaying ? 'Pause preview' : 'Play preview'}
+              data-testid="living-picture-editor-play-preview"
+            >
+              {previewPlaying ? <Pause className="w-4 h-4 fill-current" /> : <Play className="w-4 h-4 fill-current" />}
+            </button>
+          </div>
           <canvas
             ref={previewRef}
             className="w-full rounded-xl border border-slate-700 bg-slate-800 h-48"
             width={340}
             height={240}
           />
-          <p className="text-slate-500 text-xs mt-2">
-            Preview updates as you change settings. Two frames differ if motion is
-            detected; otherwise a cross-fade is shown.
-          </p>
+          {filmRef.current?.unavailableReason && (
+            <p className="text-rose-400 text-xs mt-2">{filmRef.current.unavailableReason}</p>
+          )}
         </div>
 
         {/* Action buttons */}
@@ -285,7 +479,7 @@ export function LivingPictureEditor({
           <button
             type="button"
             onClick={handleCancel}
-            className="flex-1 rounded-2xl bg-slate-600 px-4 py-2 text-sm font-medium text-slate-100 hover:bg-slate-500 transition"
+            className={`flex-1 rounded-xl bg-slate-600 px-4 py-2 text-sm font-medium text-slate-100 hover:bg-slate-500 transition ${TOUCH}`}
             aria-label="Cancel"
           >
             Cancel
@@ -293,11 +487,12 @@ export function LivingPictureEditor({
           <button
             type="button"
             onClick={handleMake}
-            className="flex-1 rounded-2xl bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-500 transition disabled:opacity-50 disabled:pointer-events-none"
-            disabled={images.length < 2}
+            disabled={images.length < 2 || saving}
+            className={`flex-1 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-500 transition disabled:opacity-50 disabled:pointer-events-none ${TOUCH}`}
             aria-label="Make living picture"
+            data-testid="living-picture-editor-make"
           >
-            {images.length < 2 ? 'Add 2+ pictures' : 'Make it'}
+            {saving ? 'Making…' : images.length < 2 ? 'Add 2+ pictures' : 'Make it'}
           </button>
         </div>
       </div>
