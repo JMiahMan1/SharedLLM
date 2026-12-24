@@ -4,6 +4,7 @@ import pytest
 
 from services.gateway import http_client
 from services.gateway.http_client import _retry_delay
+from services.common.tests.asyncio_stub import stub_sleep
 
 
 def test_the_delay_grows_with_the_attempt_and_is_jittered():
@@ -24,8 +25,7 @@ async def test_a_retry_sleeps_a_jittered_backoff(monkeypatch):
     async def flaky():
         raise aiohttp.ClientError("boom")
 
-    monkeypatch.setattr(http_client.asyncio, "sleep", fake_sleep)
-
+    stub_sleep(monkeypatch, http_client, fake_sleep)
     with pytest.raises(aiohttp.ClientError):
         await http_client.retry_http_request(
             flaky, "test", max_retries=1, base_delay=0.2, dns_recovery=False

@@ -17,6 +17,7 @@ import pytest
 from services.common.audio_clip import byte_range, wav_duration
 from services.execution import announce_clips
 from services.execution import announce_handlers as ah
+from services.common.tests.asyncio_stub import stub_sleep
 
 CLIP_ID = "tts-0a1b2c3d"
 CLIP_URL = f"http://192.0.2.205:8888/media/{CLIP_ID}?user=u&mt=t"
@@ -206,7 +207,7 @@ async def _verify(monkeypatch, states, device_type, timeout=1):
         return last["s"]
 
     monkeypatch.setattr(exec_main.ha_client, "get_state", get_state)
-    monkeypatch.setattr(exec_main.asyncio, "sleep", AsyncMock())
+    stub_sleep(monkeypatch, exec_main, AsyncMock())
     with patch("time.time", side_effect=[0.0] + [0.1 * i for i in range(1, 20)] + [99.0] * 50):
         return await exec_main.verify_playback("http://ha", "t", "media_player.x", CLIP_URL, timeout=timeout,
                                                device_type=device_type)

@@ -16,6 +16,7 @@ from services.execution import main as exec_main
 from services.execution.capability_index import CapabilityIndex
 from services.execution.schemas import AnnouncementRequest, UserContext
 from services.execution.tests.test_announce_no_repeat import _Client
+from services.common.tests.asyncio_stub import stub_sleep
 
 TV, TV_MA = "media_player.room_a_tv", "media_player.room_a_tv_ma"
 CAST, CAST_MA = "media_player.room_a_tv_cast", "media_player.room_a_tv_cast_ma"
@@ -103,7 +104,7 @@ async def _announce(monkeypatch, target: str, states: list[dict], idx: Capabilit
     monkeypatch.setattr(exec_main, "get_public_host", lambda: "192.0.2.1")
     monkeypatch.setattr(exec_main, "TEMP_AUDIO_CACHE", {})
     monkeypatch.setattr(exec_main, "get_client", lambda: _Client())
-    monkeypatch.setattr(exec_main.asyncio, "sleep", AsyncMock())
+    stub_sleep(monkeypatch, exec_main, AsyncMock())
     ctx = UserContext(user="test", is_admin=True, ha_url="http://hub.test", ha_token="t")
     with patch("services.execution.announce_handlers.dispatch_announce", dispatch), \
          patch("services.execution.announce_clips.restore_delay", lambda url: 0.0):

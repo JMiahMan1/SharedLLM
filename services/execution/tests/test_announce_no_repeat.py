@@ -19,6 +19,7 @@ from unittest.mock import AsyncMock, patch
 
 from services.execution import main as exec_main
 from services.execution.schemas import AnnouncementRequest, UserContext
+from services.common.tests.asyncio_stub import stub_sleep
 
 SPEAKER = "media_player.hall_speaker"
 CLIP_ID = "tts-abcdef12"
@@ -91,7 +92,7 @@ async def _announce(monkeypatch, *, verification: dict, states, message: str = "
     monkeypatch.setattr(exec_main, "get_public_host", lambda: "192.0.2.205")
     monkeypatch.setattr(exec_main, "TEMP_AUDIO_CACHE", {})
     monkeypatch.setattr(exec_main, "get_client", lambda: _Client())
-    monkeypatch.setattr(exec_main.asyncio, "sleep", AsyncMock())
+    stub_sleep(monkeypatch, exec_main, AsyncMock())
     with patch("services.execution.announce_handlers.dispatch_announce", fake_dispatch), \
          patch("services.execution.announce_clips.restore_delay", lambda url: 0.0):
         result = await exec_main._announce_one(
@@ -150,7 +151,7 @@ async def test_a_speaker_that_never_took_the_clip_is_still_a_failure(monkeypatch
     monkeypatch.setattr(exec_main, "get_public_host", lambda: "192.0.2.205")
     monkeypatch.setattr(exec_main, "TEMP_AUDIO_CACHE", {})
     monkeypatch.setattr(exec_main, "get_client", lambda: _Client())
-    monkeypatch.setattr(exec_main.asyncio, "sleep", AsyncMock())
+    stub_sleep(monkeypatch, exec_main, AsyncMock())
     monkeypatch.setattr(exec_main, "detect_tv_type", lambda *a, **k: "esphome")
     with patch("services.execution.announce_handlers.dispatch_announce", failing_dispatch), \
          patch("services.execution.announce_handlers.ma_play_announcement",

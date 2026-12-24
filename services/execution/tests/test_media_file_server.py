@@ -113,8 +113,9 @@ def test_no_unsigned_media_url_builders():
 
 async def test_android_tv_play_video_hands_cast_signed_url(monkeypatch):
     """android_tv.play_video (user threaded through) must hand Cast a signed URL."""
-    from unittest.mock import AsyncMock, patch
+    from unittest.mock import AsyncMock
 
+    from services.common.tests.asyncio_stub import stub_sleep
     from services.execution.handlers import android_tv, video
 
     captured: dict = {}

@@ -22,6 +22,7 @@ from services.gateway import background_worker as bw
 from services.gateway import main as gateway_main
 from services.gateway.messaging import InferenceJobQueue, JobStatus
 from services.gateway.tests.test_chat_storage_routing import _make_session, client, get_test_settings
+from services.common.tests.asyncio_stub import stub_sleep
 
 FAKE_BOX = "http://gpu-box.test:11434"
 LEAKS = ("gpu-box", "11434", "Cannot connect", "Connect call failed", "10.9.9.9")
@@ -103,8 +104,7 @@ async def test_a_single_turn_against_an_offline_box_is_not_retried(monkeypatch):
 
     monkeypatch.setattr(orchestrator, "call_ollama", offline)
     monkeypatch.setattr(orchestrator, "load_prompt_sync", lambda x: "guide")
-    monkeypatch.setattr(orchestrator.asyncio, "sleep", no_sleep)
-
+    stub_sleep(monkeypatch, orchestrator, no_sleep)
     with pytest.raises(orchestrator.LocalAIOffline) as raised:
         await orchestrator._single_turn_inference(
             query="what is a covenant?", model="assistant", system_prompt="sys", rag_context="", history=[],
@@ -128,7 +128,7 @@ async def test_a_transient_error_is_still_retried(monkeypatch):
 
     monkeypatch.setattr(orchestrator, "call_ollama", flaky)
     monkeypatch.setattr(orchestrator, "load_prompt_sync", lambda x: "guide")
-    monkeypatch.setattr(orchestrator.asyncio, "sleep", no_sleep)
+    stub_sleep(monkeypatch, orchestrator, no_sleep)
     answer = await orchestrator._single_turn_inference(
         query="hello", model="assistant", system_prompt="sys", rag_context="", history=[],
         creds=gateway_main.ResolvedCredentials(user="alex"),
@@ -361,7 +361,7 @@ class _null_ctx:
 
 async def test_the_worker_holds_missions_while_down_and_resumes_after(real_queue, box_down, monkeypatch):
     monkeypatch.setattr(orchestrator, "get_all_settings", AsyncMock(return_value={"active_llm_provider": "ollama"}))
-    monkeypatch.setattr(bw.asyncio, "sleep", AsyncMock())
+    stub_sleep(monkeypatch, bw, AsyncMock())
     await real_queue.enqueue_job("alex", {"query": "raven tidy the repo", "_mission_id": 9})
     worker = _worker(real_queue)
 
@@ -395,8 +395,7 @@ async def test_background_work_stays_queued_while_every_slot_is_busy(real_queue,
     await real_queue.enqueue_job("alex", {"query": "Verse of the Day", "background": True})
     worker = _worker(real_queue)
     monkeypatch.setattr(worker, "_local_slots_available", AsyncMock(return_value=False))
-    monkeypatch.setattr(bw.asyncio, "sleep", AsyncMock())
-
+    stub_sleep(monkeypatch, bw, AsyncMock())
     assert await worker._capacity_paused() is True
     assert await real_queue.queued_count() == 1
     assert (await real_queue.peek_job())["status"] == JobStatus.QUEUED
@@ -488,7 +487,7 @@ async def test_a_background_job_refused_at_capacity_waits_instead_of_failing(rea
         raise orchestrator.InferenceUnavailable("No slots available within 120.0s")
 
     monkeypatch.setattr(bw, "process_full_orchestration", busy)
-    monkeypatch.setattr(bw.asyncio, "sleep", AsyncMock())
+    stub_sleep(monkeypatch, bw, AsyncMock())
     worker = _worker(real_queue)
     worker._job_heartbeat = lambda jid: asyncio.sleep(3600)
 

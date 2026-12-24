@@ -13,6 +13,7 @@ from sqlmodel import SQLModel, StaticPool, create_engine
 # like git_ops), so import it first.
 import services.workspace_runtime.main  # noqa: F401
 from services.workspace_runtime.tests.test_nextcloud_sync import FakeRemote
+from services.common.tests.asyncio_stub import stub_sleep
 
 _TEST_WS_ROOT = os.path.abspath(".tmp/workspaces-sync-api")
 os.makedirs(_TEST_WS_ROOT, exist_ok=True)
@@ -285,7 +286,7 @@ def test_the_periodic_sync_loop_survives_a_failed_pass(monkeypatch, caplog):
             raise RuntimeError("database is locked")
 
     monkeypatch.setattr(config, "WORKSPACE_NEXTCLOUD_SYNC_INTERVAL_SECONDS", 300)
-    monkeypatch.setattr(sync_ops.asyncio, "sleep", fake_sleep)
+    stub_sleep(monkeypatch, sync_ops, fake_sleep)
     monkeypatch.setattr(sync_ops, "Session", _BrokenSession)
     with caplog.at_level(logging.WARNING), pytest.raises(_Stop):
         asyncio.run(sync_ops.periodic_sync_loop())

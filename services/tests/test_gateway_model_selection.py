@@ -100,6 +100,7 @@ import services.gateway.main as gateway_main  # noqa: E402 - after the test sett
 import services.gateway.orchestrator as gateway_orchestrator  # noqa: E402 - after the test settings are resolved
 from services.gateway.main import app, select_model_for_query, select_system_instruction_for_query  # noqa: E402 - after the test settings are resolved
 from services.gateway.prompts import (  # noqa: E402 - after the test settings are resolved
+from services.common.tests.asyncio_stub import stub_sleep
     PROMPT_ASSISTANT_SYSTEM_INSTRUCTION,
     PROMPT_CODE_HELPER_SYSTEM_INSTRUCTION,
     PROMPT_LIBRARIAN_SYSTEM_INSTRUCTION,
@@ -763,8 +764,7 @@ async def test_a_transient_failure_is_still_retried(monkeypatch):
 
     monkeypatch.setattr(gateway_orchestrator, "call_ollama", flaky)
     monkeypatch.setattr(gateway_orchestrator, "load_prompt_sync", lambda x: "guide")
-    monkeypatch.setattr(gateway_orchestrator.asyncio, "sleep", no_sleep)
-
+    stub_sleep(monkeypatch, gateway_orchestrator, no_sleep)
     answer = await gateway_orchestrator._single_turn_inference(
         query="hello",
         model=ASSISTANT_MODEL,

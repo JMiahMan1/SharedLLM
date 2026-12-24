@@ -10,6 +10,7 @@ from sqlmodel import Session
 from services.bible import main as bible_main
 from services.bible import reminders
 from services.bible.models import ReadingEvent, UserBibleState
+from services.common.tests.asyncio_stub import stub_sleep
 
 
 def _now(hhmm: str) -> datetime:
@@ -104,7 +105,7 @@ def test_a_failing_reminder_pass_is_logged_and_the_loop_continues(monkeypatch, c
             raise _Stop
 
     monkeypatch.setattr(reminders, "remind_once", failing)
-    monkeypatch.setattr(reminders.asyncio, "sleep", fake_sleep)
+    stub_sleep(monkeypatch, reminders, fake_sleep)
     with caplog.at_level(logging.WARNING), pytest.raises(_Stop):
         asyncio.run(reminders.reminder_loop(lambda: None, "http://telemetry:11438", "s"))
     assert calls["pass"] == 2
@@ -297,7 +298,7 @@ def test_reminder_loop_runs_reengage_after_remind(monkeypatch):
         if sleeps["n"] > 1:
             raise _Stop
 
-    monkeypatch.setattr(reminders.asyncio, "sleep", fake_sleep)
+    stub_sleep(monkeypatch, reminders, fake_sleep)
     import pytest
 
     with pytest.raises(_Stop):
