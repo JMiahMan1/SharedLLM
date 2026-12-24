@@ -1796,7 +1796,8 @@ def resolve_tool_call(
             path="/v1/images/generations",
             json={
                 "prompt": arguments.get("prompt"),
-                "model": arguments.get("model"),
+                # Left out, the model host uses its own picture model.
+                **({"model": arguments["model"]} if arguments.get("model") else {}),
                 "size": arguments.get("size", "512x512"),
                 "n": int(arguments.get("n", 1)),
             },
