@@ -977,3 +977,28 @@ async def test_a_satellite_with_one_wake_word_shows_the_second_unavailable(env, 
     assert st.state == UNAVAILABLE and "one wake word at a time" in st.attributes["reason"]
     with pytest.raises(HubError, match="one wake word at a time"):
         await drv.voice.set_wake_word("Hey Jarvis", slot=1)
+
+
+async def test_stop_during_a_ring_ends_the_ring_and_asks_jarvis_nothing(env, monkeypatch):
+    hub, drv = make_driver()
+    drv._make_client = lambda host, port=None: _ring_client()  # type: ignore[method-assign]
+    await drv.async_setup()
+    client = drv.voice.client
+    await drv.voice.load_wake_words()
+    assert drv.voice.ring_stop_word == "ring_stop"
+    assert "Stop ringing" not in hub.states.get(WAKE).attributes["options"]  # nobody chooses it
+    pressed = []
+    monkeypatch.setattr(drv, "hassmic", SimpleNamespace(ring=SimpleNamespace(stop=lambda: pressed.append(1)),
+                                                        close=lambda: None, detach=lambda: None))
+    assert await client.handlers["start"]("c", 0, None, "Stop ringing") == 0
+    await asyncio.sleep(0.01)
+    assert pressed == [1] and drv.voice._task is None
+    assert [k for k, _ in client.events] == [VoiceAssistantEventType.VOICE_ASSISTANT_RUN_START,
+                                             VoiceAssistantEventType.VOICE_ASSISTANT_RUN_END]
+
+
+def _ring_client():
+    c = VoiceClient(FULL)
+    c.available_wake_words = [*c.available_wake_words, ("ring_stop", "Stop ringing")]
+    c.max_active = 2
+    return c
