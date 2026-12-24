@@ -154,6 +154,7 @@ controlled pairing and disconnect commands.
   ring**. A timer sound somebody uploaded stays, and so does what the household changes afterwards.
 - While it rings, the wake words need less certainty, so that "Hey Jarvis" gets through from across the room; the
   chosen sensitivity is back when the ring is over.
+- "How much time is left on the timer?" is answered at once, without the AI, for the timers of the Echo that was asked.
 - A round Echo counts its timer down on its light ring: full at the start, one LED after the other going dark, the last
   two in orange, as bright as the ring always is. HomeHub turns the Echo's **Light ring live** on for that, once
   (`services/homehub/echo_timer_light.py`). With several timers it shows the one that ends first.
