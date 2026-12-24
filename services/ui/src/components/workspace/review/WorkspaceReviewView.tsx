@@ -113,11 +113,11 @@ export default function WorkspaceReviewView({
   }, [files, selectedPath]);
 
   // A file only counts as viewed after the person has been on it for two
-  // seconds or moved on to another one — not when the page opens on it.
+  // seconds or moved on to another one: not when the page opens on it.
   // $FlowExpectedError - TypeScript infers the argument as string|null but the hook handles null internally
   const viewed = useViewedFiles(selectedFile?.path ?? '');
 
-  // When review is null, the job is not in the list — show message, hide choices.
+  // When review is null, the job is not in the list: show message, hide choices.
 
   const selectedIndex = useMemo(() => {
     if (!selectedFile) return 0;
@@ -449,7 +449,7 @@ export default function WorkspaceReviewView({
     );
   }
 
-  // When review is null, the job is not in the review list — show message only,
+  // When review is null, the job is not in the review list: show message only,
   // no decisions can be made.
   const canAct = isAdmin && !readOnlyReason && review !== null;
 
@@ -536,7 +536,7 @@ export default function WorkspaceReviewView({
       {showShortcuts ? (
         <div className="mx-4 mt-2 rounded-xl border border-white/10 bg-black/30 px-4 py-3 text-xs text-slate-300 shrink-0">
           <p className="font-semibold text-slate-200 mb-1">Keyboard shortcuts</p>
-          <p><span className="font-mono text-slate-100">j</span> next file · <span className="font-mono text-slate-100">k</span> previous file · <span className="font-mono text-slate-100">c</span> comment · <span className="font-mono text-slate-100">?</span> show this help</p>
+          <p><span className="font-mono text-slate-100">j</span> next file, <span className="font-mono text-slate-100">k</span> previous file, <span className="font-mono text-slate-100">c</span> comment, <span className="font-mono text-slate-100">?</span> show this help</p>
         </div>
       ) : null}
 
@@ -555,7 +555,7 @@ export default function WorkspaceReviewView({
           </aside>
         ) : null}
 
-        <section ref={mainRef} className="flex-1 min-w-0 min-h-0 flex flex-col pb-clear-bottom-bar">
+        <section ref={mainRef} className="flex-1 min-w-0 min-h-0 flex flex-col">
           <ReviewDiff
             file={selectedFile ? { path: selectedFile.path, status: selectedFile.status } : null}
             fileDiff={fileDiffQuery.data}

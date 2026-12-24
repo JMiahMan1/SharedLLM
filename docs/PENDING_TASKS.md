@@ -223,9 +223,6 @@ when a real decision is needed, and gets better from what it missed.
   lines, time and the models that did the work per period; a list of finished
   features with how long each took; a short notice when a feature is finished
   and a daily and weekly summary.
-- **Review page and API** (being built): the difference and the changed files as
-  on a code host, with exactly four answers: approve, change the code by hand,
-  send back with suggestions, disapprove. Workspaces uses the same API.
 - **Maintenance mode** (being built): let running work finish or save it, stop
   cleanly, pick up again after a restart; then backup and recovery.
 - **Knows its models** (being built): which free models are open right now, what

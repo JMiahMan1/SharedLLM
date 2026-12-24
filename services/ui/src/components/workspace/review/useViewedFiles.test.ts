@@ -1,23 +1,17 @@
-// @ts-nocheck
 import { renderHook, act } from '@testing-library/react';
 import { useViewedFiles } from './useViewedFiles';
-import { vi, expect } from 'vitest';
-
-vi.useFakeTimers();
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 describe('useViewedFiles', () => {
   beforeEach(() => {
-    vi.clearAllTimers();
-    vi.clearAllMocks();
+    vi.useFakeTimers();
   });
 
   afterEach(() => {
     vi.useRealTimers();
-    vi.clearAllTimers();
   });
 
-  /// @ts-ignore
-test('is not viewed on open (no timer advance)', () => {
+  test('is not viewed on open (no timer advance)', () => {
     const { result } = renderHook(() => useViewedFiles(''));
     expect(result.current.size).toBe(0);
     // Advance 1999ms - should still not be viewed
@@ -39,7 +33,7 @@ test('is not viewed on open (no timer advance)', () => {
       { initialProps: { initialPath: 'src/alpha.ts' } }
     );
     // Rerender to a different path - previous should be marked viewed immediately
-    act(() => { rerender('src/beta.ts'); });
+    act(() => { rerender({ initialPath: 'src/beta.ts' }); });
     // At this point, alpha should be viewed (moved-on rule), beta should not (timer not elapsed)
     expect(result.current.size).toBe(1);
     expect(result.current.has('src/alpha.ts')).toBe(true);

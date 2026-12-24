@@ -17,9 +17,9 @@ function dirLabel(path: string): string {
 }
 
 function StatusMark({ status }: { status: CuratorDiffFile['status'] }) {
-  if (status === 'added') return <span className="w-5 text-center text-emerald-300 font-bold" aria-label="Added">+</span>;
-  if (status === 'deleted') return <span className="w-5 text-center text-rose-300 font-bold" aria-label="Removed">−</span>;
-  if (status === 'renamed') return <span className="w-5 text-center text-sky-300 font-bold" aria-label="Renamed">→</span>;
+  if (status === 'added') return <span className="w-5 text-center text-[var(--diff-add-fg)] font-bold" aria-label="Added">+</span>;
+  if (status === 'deleted') return <span className="w-5 text-center text-[var(--diff-del-fg)] font-bold" aria-label="Removed">−</span>;
+  if (status === 'renamed') return <span className="w-5 text-center text-sky-300 font-bold" aria-label="Renamed">{"\u2192"}</span>;
   return <span className="w-5 text-center text-amber-300 font-bold" aria-label="Changed">~</span>;
 }
 
@@ -79,8 +79,8 @@ export default function ReviewFileList({
             </div>
             <p className="truncate text-[11px] text-slate-500 mt-0.5">{dirLabel(f.path) || 'project root'}</p>
             <div className="mt-1 flex items-center gap-2 text-[11px]">
-              <span className="text-emerald-300">+{f.additions}</span>
-              <span className="text-rose-300">-{f.deletions}</span>
+              <span className="text-[var(--diff-add-fg)]">+{f.additions}</span>
+              <span className="text-[var(--diff-del-fg)]">-{f.deletions}</span>
             </div>
             <ChangeBar additions={f.additions} deletions={f.deletions} />
           </div>
