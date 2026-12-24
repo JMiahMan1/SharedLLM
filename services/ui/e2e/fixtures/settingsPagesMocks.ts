@@ -66,12 +66,19 @@ const ROLES = {
     { key: 'devices.use_all', description: 'Control every device that is not locked' },
     { key: 'devices.assign', description: 'Choose who can use each device' },
     { key: 'media.manage', description: `Manage media groups and speakers across the whole house, including ${LONG_WORD}` },
+    { key: 'tasks.look_up', description: 'Look things up: lists, calendar, notes, the web, the Bible and house history' },
+    { key: 'tasks.timers', description: 'Set, pause and stop timers' },
+    { key: 'tasks.lists_change', description: 'Delete or rewrite lists, calendar, notes, chores and messages' },
+    { key: 'tasks.system', description: 'Change the system: settings, accounts, updates and restarts' },
   ],
+  household_permissions: ['tasks.look_up', 'tasks.timers'],
   roles: [
     { id: 1, name: 'Home manager', description: 'Runs the house.', permissions: ['devices.use_all', 'devices.assign'], builtin: true,
       builtin_key: 'mother', members: ['parent', 'mom'] },
     { id: 2, name: 'Teen with a role name long enough to wrap on a phone', description: `Plays music and turns on lights. ${LONG_WORD}`,
       permissions: ['media.manage'], builtin: false, members: ['robin'] },
+    { id: 3, name: 'Household', description: 'Whoever is at home and was not recognised.', permissions: ['tasks.look_up', 'tasks.timers'],
+      builtin: true, builtin_key: 'household', members: ['household'] },
   ],
 };
 

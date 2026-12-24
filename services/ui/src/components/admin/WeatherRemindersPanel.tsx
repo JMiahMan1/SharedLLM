@@ -275,7 +275,7 @@ export const WeatherRemindersPanel: FC<{ users: UserProfile[] }> = ({ users }) =
   const reminders = data?.reminders ?? [];
   // Thresholds are in the saved units (what the server compares against).
   const units: WeatherUnits = data?.units ?? 'imperial';
-  const family = users.filter((u) => !u.is_system_default);
+  const family = users.filter((u) => !u.is_system_default && !u.is_household);
   const info = WEATHER_KINDS[draft.kind];
 
   const placeOptions: { key: string; label: string; location: WeatherLocation | null }[] = [

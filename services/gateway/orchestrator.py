@@ -2790,6 +2790,18 @@ async def _run_single_tool(action: str, tool_data: dict, query: str, creds: Reso
         log.info("[_run_single_tool] capability policy refused %s for non-admin user=%s", action, getattr(creds, "user", ""))
         return _perm_refusal
 
+    # What the person's roles let them have done. Execution checks its own tools, on the final request.
+    if action not in SINGLE_TURN_TOOL_ENDPOINTS or action in _TOOL_SERVICE_MAP:
+        from services.common import task_permissions
+
+        _task_refusal = task_permissions.refusal(
+            getattr(creds, "user", ""), bool(getattr(creds, "is_admin", False)),
+            getattr(creds, "permissions", None), task_permissions.task_of_assistant_tool(action),
+        )
+        if _task_refusal:
+            log.info("[_run_single_tool] %s is not among the tasks of user=%s", action, getattr(creds, "user", ""))
+            return _task_refusal
+
     settings = await get_all_settings()
     control_plane = _get(settings, "control_plane_url")
 
@@ -3518,6 +3530,7 @@ async def _single_turn_inference(query: str, model: str, system_prompt: str, rag
         family_role=str(getattr(creds, "family_role", "") or ""),
         surface=resolved_surface,
         workspace_id=workspace_id,
+        permissions=getattr(creds, "permissions", None),
     )
     context_parts = [f"Current Date/Time: {now}", _speaker_line(creds), cap_context]
     if str(model or "").strip():
