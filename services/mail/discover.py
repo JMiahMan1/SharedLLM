@@ -8,6 +8,7 @@ usual ports, tried out. Nothing is saved and no password is involved.
 from __future__ import annotations
 
 import logging
+import os
 import re
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
@@ -35,7 +36,11 @@ def _records(name: str, kind: str) -> list[Any]:
     import dns.exception
     import dns.resolver
 
-    resolver = dns.resolver.Resolver()
+    # The house name service, which this service uses for addresses, has no MX or SRV records.
+    servers = [part.strip() for part in os.getenv("MAIL_RECORD_NAME_SERVERS", "").split(",") if part.strip()]
+    resolver = dns.resolver.Resolver(configure=not servers)
+    if servers:
+        resolver.nameservers = servers
     resolver.lifetime = 3.0
     try:
         return list(resolver.resolve(name, kind))

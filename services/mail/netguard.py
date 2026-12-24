@@ -10,6 +10,7 @@ containers are not.
 
 from __future__ import annotations
 
+import errno
 import ipaddress
 import re
 import socket
@@ -132,7 +133,7 @@ def resolve(host_value: object, port: int, *, any_port: bool = False) -> Endpoin
 
 def connect(endpoint: Endpoint, timeout: float = CONNECT_TIMEOUT_S) -> socket.socket:
     """Open a plain connection to one of the addresses that were checked."""
-    refused = timed_out = False
+    refused = timed_out = blocked = False
     until = time.monotonic() + timeout
     for ip in endpoint.ips:
         left = until - time.monotonic()
@@ -145,8 +146,8 @@ def connect(endpoint: Endpoint, timeout: float = CONNECT_TIMEOUT_S) -> socket.so
             refused = True
         except TimeoutError:
             timed_out = True
-        except OSError:
-            continue
+        except OSError as err:
+            blocked = blocked or err.errno in (errno.EHOSTUNREACH, errno.ENETUNREACH)
     if refused:
         raise CheckFailed(
             "reach",
@@ -158,6 +159,12 @@ def connect(endpoint: Endpoint, timeout: float = CONNECT_TIMEOUT_S) -> socket.so
             "reach",
             f"{endpoint.host} did not answer in time",
             "The server may be off, or a firewall blocks this port.",
+        )
+    if blocked:
+        raise CheckFailed(
+            "reach",
+            f"Port {endpoint.port} on {endpoint.host} is blocked on the way",
+            "A router or firewall turned the connection away. Your name and password were not tried.",
         )
     raise CheckFailed("reach", f"{endpoint.host} could not be reached", "Check that the server is on and connected.")
 
