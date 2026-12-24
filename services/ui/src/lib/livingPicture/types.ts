@@ -31,27 +31,29 @@ export interface FlowField {
   v: Float32Array; // Vertical displacement
 }
 
+export type LivingPictureStyle = 'moments' | 'memory' | 'depth';
+export type LivingPictureLoop = 'back-and-forth' | 'round';
+export type LivingPictureShape = 'as-taken' | 'square' | 'tall' | 'wide';
+
+/**
+ * One options type shared by the maths, the saver and the editor.
+ * Durations are seconds; speed is a multiplier (0.5 to 2).
+ */
 export interface LivingPictureOptions {
-  /** Output width (max 1080). */
-  width: number;
-  /** Output height (max 1080). */
-  height: number;
-  /** Duration in seconds (2-30). */
+  /** Style to use. */
+  style: LivingPictureStyle;
+  /** Length in seconds (2 to 30). */
   duration: number;
-  /** Frames per second. */
-  fps: number;
-  /** Loop mode. */
-  loop: 'pingpong' | 'loop';
-  /** Speed multiplier. */
+  /** Playback speed multiplier (0.5 to 2). */
   speed: number;
+  /** Loop mode: round repeats forward, back-and-forth reverses on each pass. */
+  loop: LivingPictureLoop;
   /** Aspect ratio mode. */
-  shape: 'original' | 'square' | 'tall' | 'wide';
+  shape: LivingPictureShape;
   /** Optional text overlay. */
   text?: string;
-  /** Optional date overlay. */
-  date?: number; // Unix timestamp
-  /** Style to use. */
-  style: 'moments' | 'memory' | 'depth';
+  /** Optional date label (YYYY-MM-DD or free text). */
+  date?: string;
 }
 
 export interface SourceImage {

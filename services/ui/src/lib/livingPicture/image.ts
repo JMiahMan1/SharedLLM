@@ -130,14 +130,100 @@ export function drawTransformed(
   destWidth: number,
   destHeight: number
 ): void {
+  // Match warpBySimilarity: a source point p (from its centre) lands at
+  // R(rotation) * scale * p + (tx, ty) from the destination centre, so the
+  // translation is applied after rotation and scale.
   ctx.save();
-  ctx.translate(destWidth / 2, destHeight / 2);
+  ctx.translate(destWidth / 2 + transform.tx, destHeight / 2 + transform.ty);
   ctx.rotate(transform.rotation);
   ctx.scale(transform.scale, transform.scale);
-  ctx.translate(transform.tx, transform.ty);
   ctx.drawImage(source, -source.width / 2, -source.height / 2);
   ctx.restore();
 }
+
+function sampleRgba(src: RgbaPlane, x: number, y: number, out: Float32Array, o: number): boolean {
+  const w = src.width;
+  const h = src.height;
+  if (x < 0 || y < 0 || x > w - 1 || y > h - 1) return false;
+  const x0 = Math.floor(x);
+  const y0 = Math.floor(y);
+  const x1 = Math.min(w - 1, x0 + 1);
+  const y1 = Math.min(h - 1, y0 + 1);
+  const fx = x - x0;
+  const fy = y - y0;
+  const o00 = (y0 * w + x0) * 4;
+  const o10 = (y0 * w + x1) * 4;
+  const o01 = (y1 * w + x0) * 4;
+  const o11 = (y1 * w + x1) * 4;
+  const w00 = (1 - fx) * (1 - fy);
+  const w10 = fx * (1 - fy);
+  const w01 = (1 - fx) * fy;
+  const w11 = fx * fy;
+  for (let c = 0; c < 4; c++) {
+    out[o + c] = src.data[o00 + c] * w00 + src.data[o10 + c] * w10 + src.data[o01 + c] * w01 + src.data[o11 + c] * w11;
+  }
+  return true;
+}
+
+/**
+ * Warp a colour plane by a similarity transform into a canvas of outW x outH.
+ * Mapping (same convention as drawing and warpBySimilarity): a source point
+ * p, relative to the source centre, lands at R(rotation) * scale * p +
+ * (tx, ty) relative to the output centre. Invalid output pixels are zeroed
+ * and marked in valid, so callers can fill them from a reference plane.
+ */
+export function warpRgbaBySimilarity(
+  src: RgbaPlane,
+  t: Transform,
+  outW: number,
+  outH: number
+): RgbaPlane & { valid: Uint8Array } {
+  const data = new Float32Array(outW * outH * 4);
+  const valid = new Uint8Array(outW * outH);
+  const cos = Math.cos(-t.rotation);
+  const sin = Math.sin(-t.rotation);
+  const invS = 1 / t.scale;
+  const srcCx = src.width / 2;
+  const srcCy = src.height / 2;
+  const outCx = outW / 2;
+  const outCy = outH / 2;
+  for (let y = 0; y < outH; y++) {
+    const qy = y + 0.5 - outCy;
+    const ry = qy - t.ty;
+    for (let x = 0; x < outW; x++) {
+      const qx = x + 0.5 - outCx;
+      const rx = qx - t.tx;
+      const ux = (cos * rx - sin * ry) * invS + srcCx;
+      const uy = (sin * rx + cos * ry) * invS + srcCy;
+      const idx = y * outW + x;
+      const o = idx * 4;
+      if (sampleRgba(src, ux, uy, data, o)) valid[idx] = 1;
+    }
+  }
+  return { width: outW, height: outH, data, valid };
+}
+
+/** Fill invalid pixels of a warped plane from a same-sized reference. */
+export function fillInvalidFrom(warped: RgbaPlane & { valid: Uint8Array }, ref: RgbaPlane): RgbaPlane {
+  const data = Float32Array.from(warped.data);
+  for (let i = 0; i < warped.valid.length; i++) {
+    if (!warped.valid[i]) {
+      const o = i * 4;
+      data[o] = ref.data[o];
+      data[o + 1] = ref.data[o + 1];
+      data[o + 2] = ref.data[o + 2];
+      data[o + 3] = ref.data[o + 3];
+    }
+  }
+  return { width: warped.width, height: warped.height, data };
+}
+
+/** Cover-fit scale and offset: maps src into outW x outH filling it, centred. */
+export function coverTransform(srcW: number, srcH: number, outW: number, outH: number): { scale: number; tx: number; ty: number } {
+  const scale = Math.max(outW / srcW, outH / srcH);
+  return { scale, tx: 0, ty: 0 };
+}
+
 
 /**
  * Compose two transforms: apply b then a.
@@ -192,4 +278,68 @@ export function lerpTransform(a: Transform, b: Transform, t: number): Transform 
     rotation: a.rotation + (b.rotation - a.rotation) * t,
     scale: a.scale + (b.scale - a.scale) * t,
   };
+}
+
+/** Cover-fit a colour plane into outW x outH (fills the frame, centred, cropped). */
+export function resizeRgbaCover(src: RgbaPlane, outW: number, outH: number): RgbaPlane {
+  if (src.width === outW && src.height === outH) return { width: outW, height: outH, data: Float32Array.from(src.data) };
+  const data = new Float32Array(outW * outH * 4);
+  const scale = Math.max(outW / src.width, outH / src.height);
+  const srcCx = src.width / 2;
+  const srcCy = src.height / 2;
+  const outCx = outW / 2;
+  const outCy = outH / 2;
+  for (let y = 0; y < outH; y++) {
+    const uy = (y + 0.5 - outCy) / scale + srcCy;
+    for (let x = 0; x < outW; x++) {
+      const ux = (x + 0.5 - outCx) / scale + srcCx;
+      sampleRgbaClamped(src, ux - 0.5, uy - 0.5, data, (y * outW + x) * 4);
+    }
+  }
+  return { width: outW, height: outH, data };
+}
+
+function sampleRgbaClamped(src: RgbaPlane, x: number, y: number, out: Float32Array, o: number): void {
+  const w = src.width;
+  const h = src.height;
+  if (x <= 0 || y <= 0 || x >= w - 1 || y >= h - 1) {
+    const cx = Math.max(0, Math.min(w - 1, x));
+    const cy = Math.max(0, Math.min(h - 1, y));
+    // Edge clamp keeps the picture filled when a shape crop or camera move meets the border.
+    const ix = Math.round(cx);
+    const iy = Math.round(cy);
+    const so = (iy * w + ix) * 4;
+    out[o] = src.data[so];
+    out[o + 1] = src.data[so + 1];
+    out[o + 2] = src.data[so + 2];
+    out[o + 3] = src.data[so + 3];
+    return;
+  }
+  const x0 = Math.floor(x);
+  const y0 = Math.floor(y);
+  const x1 = Math.min(w - 1, x0 + 1);
+  const y1 = Math.min(h - 1, y0 + 1);
+  const fx = x - x0;
+  const fy = y - y0;
+  const o00 = (y0 * w + x0) * 4;
+  const o10 = (y0 * w + x1) * 4;
+  const o01 = (y1 * w + x0) * 4;
+  const o11 = (y1 * w + x1) * 4;
+  const w00 = (1 - fx) * (1 - fy);
+  const w10 = fx * (1 - fy);
+  const w01 = (1 - fx) * fy;
+  const w11 = fx * fy;
+  for (let c = 0; c < 4; c++) {
+    out[o + c] = src.data[o00 + c] * w00 + src.data[o10 + c] * w10 + src.data[o01 + c] * w01 + src.data[o11 + c] * w11;
+  }
+}
+
+/** Convert a plane of 0..1 floats to the RGBA bytes ImageData and gifenc expect. */
+export function planeToBytes(plane: RgbaPlane): Uint8ClampedArray<ArrayBuffer> {
+  const out = new Uint8ClampedArray(plane.width * plane.height * 4);
+  for (let i = 0; i < out.length; i++) {
+    const v = plane.data[i];
+    out[i] = Math.round((v < 0 ? 0 : v > 1 ? 1 : v) * 255);
+  }
+  return out;
 }
