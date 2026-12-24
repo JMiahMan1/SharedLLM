@@ -529,6 +529,7 @@ export function LivingPictureEditor({
             onClick={handleCancel}
             className={`flex-1 rounded-xl bg-slate-600 px-4 py-2 text-sm font-medium text-slate-100 hover:bg-slate-500 transition ${TOUCH}`}
             aria-label="Cancel"
+            data-testid="living-picture-editor-cancel"
           >
             Cancel
           </button>
