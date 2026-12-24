@@ -54,6 +54,7 @@ disagree with this map, this map wins.
 | Fired-timer speaker alert | Implemented | execution | `execute_trigger` → ESPHome client + `dispatch_announce` | — |
 | Push notices + action callbacks | Implemented | execution, gateway, telemetry | `notify_timer_done`, `common/notify.py`, ntfy; alarm priority 5 | — |
 | Satellite alarm sync (LED ring countdown) | Implemented | execution | `satellite_timers.py` (`VoiceAssistantTimerEvent`) | never fails the timer if satellite unreachable |
+| Timers of an unrecognised voice; countdown on Echo screens | Implemented | execution, homehub | `execute_trigger` (`resolve_household`), `handlers/timer.py` (`_on_this_satellite`), `hassmic.py` (`Timers on screen`) | rings as the limited household user, never as the full default account; an Echo Show shows the countdown from adoption on |
 | Scheduler loop + dispatch allowlist | Implemented | automation | `scheduler_loop`, `DISPATCH_TARGETS` (execution/identity/geo/rag) | SSRF guard: timers reach only 4 allowlisted services; internal-only port |
 | Failure retry / park / history | Implemented | automation | `_handle_failure` (backoff 30 s→30 min, max 5 attempts, park 7 d, history 20) | recurring rules still advance after failure |
 | Automation inspection API | Implemented | automation | `/api/automation/status`, `/timers`, `/timers/{id}/history` | `X-Internal-Secret` only |

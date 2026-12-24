@@ -233,6 +233,25 @@ async def resolve_internal_user(user_id: int | None = None, rag_user: str | None
     return None
 
 
+#: Who speaks when no voice was recognised. Identity keeps no account for it.
+HOUSEHOLD_USER = "household"
+
+
+async def resolve_household() -> dict[str, Any] | None:
+    """The limited default user: the household's shared services, without admin rights or personal accounts."""
+    try:
+        async with get_client() as client:
+            resp = await client.post(
+                f"{IDENTITY_SVC_URL}/api/resolve", json={"household": True},
+                headers={"X-Internal-Secret": INTERNAL_SECRET}, timeout=aiohttp.ClientTimeout(total=5.0),
+            )
+            if resp.status == 200:
+                return await resp.json()
+    except Exception as e:
+        log.error("Failed to resolve the household: %s", e)
+    return None
+
+
 async def resolve_first_user() -> dict[str, Any] | None:
     """Resolve the first (ID=1) user in the system (the system default).
 
@@ -1849,17 +1868,26 @@ async def execute_trigger(payload: dict[str, Any]):
         creds = await resolve_internal_user(user_id=1)
 
     if not creds:
-        log.error(f"Trigger failed: could not resolve credentials for user {user_id}")
-        return _ok(f"Triggered {timer_data.get('title')} (failed to resolve creds)", "automation_trigger")
+        # Set by a voice Jarvis did not recognise ("household" is no account), or Identity does not answer.
+        # The limited default user steps in: the household's shared services, no admin rights and nobody's
+        # personal accounts. Without even that the hub's own login still rings the device: a timer that
+        # was set always goes off.
+        log.warning("[timer] no account for %r: %r rings as the household", user_id, timer_data.get("title"))
+        creds = await resolve_household() or {}
 
-    effective_user = creds.get("user") or str(user_id or "admin")
+    effective_user = creds.get("user") or str(user_id or HOUSEHOLD_USER)
 
     # Remember this ring first, so a Stop pressed at once finds who may end it and where it rings.
     occurrence = str(timer_data.get("expires_at") or "")
     if occurrence:
         await timer.store_ring_record(timer_data, occurrence)
     # Always notify on the person's phone (or all family members for household scope).
-    await timer.notify_timer_done(effective_user, timer_data)
+    # The household has no phone of its own; a notice that fails must not keep the timer from ringing.
+    if effective_user != HOUSEHOLD_USER or timer_data.get("scope") == "household":
+        try:
+            await timer.notify_timer_done(effective_user, timer_data)
+        except Exception as notice_err:
+            log.error("[timer] no phone notice for %r: %s", timer_data.get("title"), notice_err)
     # Quiet hours: suppress audible timer/alarm delivery (emergency_bypass preserved).
     from services.common import quiet_hours as _qh
     try:
@@ -1868,13 +1896,16 @@ async def execute_trigger(payload: dict[str, Any]):
             _qh_settings = await _qh.fetch_settings(_qh_client)
     except Exception:
         _qh_settings = _qh.cached_settings() or {}
-    is_alarm = str(timer_data.get("type") or "").strip().lower() == "alarm"
+    # Someone standing at a device who sets a timer on it wants to hear it, whatever the hour.
+    from services.execution import satellite_timers
+    kind_set = str(timer_data.get("type") or "").strip().lower()
+    is_alarm = kind_set == "alarm" or (
+        kind_set == "timer" and satellite_timers.valid_satellite(timer_data.get("satellite")) is not None)
     if _qh.is_quiet_hours(settings=_qh_settings, person=effective_user,
                           emergency_bypass=bool(timer_data.get("emergency_bypass")) or is_alarm):
         log.info("[timer] Quiet hours: suppressing audible delivery for %s", timer_data.get("title"))
         return _ok(f"Triggered {timer_data.get('title')} (held during quiet hours)", "automation_trigger")
     # A timer set by voice rings on the satellite that heard it (satellite_timers.py).
-    from services.execution import satellite_timers
     # The person's own hub login, else the hub's: the ringing devices are the household's.
     hub_url, hub_token = hardware_router.hub_pair(creds)
     sat_res = await satellite_timers.send(timer_data, "finished", hub_url, hub_token)

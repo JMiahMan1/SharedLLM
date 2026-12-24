@@ -985,6 +985,11 @@ class _Mic:
     notified: bool = False
 
 
+#: An Echo with a screen counts its timers down on it; off in the firmware, on for a household that adopts it.
+SCREEN_TIMERS = "hassmic_screen_timers"
+ON_OFF = ("On", "Off")
+
+
 class HassmicManager:
     """Everything HomeHub does for one hassmic Echo, beside the ESPHome driver that holds its keyed connection."""
 
@@ -992,6 +997,7 @@ class HassmicManager:
     ENTITIES: ClassVar[dict[str, tuple[str, str, str, str | None]]] = {
         "hassmic_wake_engine": ("select", "Wake word engine", "config", None),
         "hassmic_online_updates": ("select", "Online updates", "config", None),
+        SCREEN_TIMERS: ("select", "Timers on screen", "config", None),
         "hassmic_wake_models": ("sensor", "Wake word models", "diagnostic", None),
         "hassmic_wake_sensitivity": ("select", "Wake word sensitivity", "config", None),
         "hassmic_wake_detections": ("sensor", "Wake word detections", "diagnostic", None),
@@ -1012,6 +1018,7 @@ class HassmicManager:
         self.reason: str | None = None
         self.engine: str | None = None
         self.online_updates: str | None = None
+        self.screen_timers: bool | None = None  # None: this Echo has no screen
         self.mww: dict[str, Any] = {}
         self.models_reason: str | None = None
         self.sensitivity_reason: str | None = None
@@ -1043,6 +1050,7 @@ class HassmicManager:
             with contextlib.suppress(Exception):
                 doc = store.get_kv(self._kv_key) or {}
         self._approved_pk: str | None = doc.get("approved_pk")
+        self._timers_shown = bool(doc.get("timers_shown"))
         self.last_reboot: float = float(doc.get("last_reboot") or 0)
         ep = doc.get("mic_episode") or {}
         self.mic.since, self.mic.rebooted_at = ep.get("since"), ep.get("rebooted_at")
@@ -1058,7 +1066,8 @@ class HassmicManager:
               if self.mic.since is not None else None)
         try:
             store.set_kv(self._kv_key, {"approved_pk": self._approved_pk, "last_reboot": self.last_reboot,
-                                        "mic_episode": ep, "wake_detections": self.detections})
+                                        "mic_episode": ep, "wake_detections": self.detections,
+                                        "timers_shown": self._timers_shown})
         except Exception as exc:
             self.log.warning("hassmic %s: its state could not be saved: %s", self.name, exc)
 
@@ -1100,6 +1109,8 @@ class HassmicManager:
             uid = f"{mac_upper}-{key}"
             ent = self.driver.registry_entity(domain, uid)
             if ent is None:
+                if key == SCREEN_TIMERS and self.screen_timers is None:
+                    continue  # known once the Echo has told its settings (refresh)
                 if device is None:
                     device = self.driver.ensure_device(title, connections=connections)
                 info: dict[str, Any] = {"entity_category": category}
@@ -1267,6 +1278,10 @@ class HassmicManager:
                 return
             self.reason = None
             self._publish_management("ready")
+        try:
+            await self._show_timers_at_first()
+        except HassmicError as exc:
+            self.log.warning("hassmic %s: timers could not be put on its screen: %s", self.name, exc)
         if not self._channel_nudged:
             self._channel_nudged = True
             self._spawn(self._nudge_online_updates(), "online updates")
@@ -1285,7 +1300,8 @@ class HassmicManager:
         self.log.warning("hassmic %s: %s", self.name, reason)
         self._publish_management("error")
         attrs = {"reason": reason}
-        for key in ("hassmic_wake_engine", "hassmic_online_updates", "hassmic_wake_models", "hassmic_wake_sensitivity"):
+        for key in ("hassmic_wake_engine", "hassmic_online_updates", SCREEN_TIMERS, "hassmic_wake_models",
+                    "hassmic_wake_sensitivity"):
             ent = self._entity(key)
             if ent is not None:
                 self.hub.publish(ent, UNAVAILABLE, attrs)
@@ -1390,10 +1406,31 @@ class HassmicManager:
         self.engine = _choice(settings.get("wake_engine"))
         self.online_updates = _choice(settings.get("online_updates"))
         self.mww = await web.json("GET", "/api/mww")
+        timers = settings.get("screen_timers")
+        self.screen_timers = bool(timers.get("value")) if timers else None
+        if self.screen_timers is not None and self._entity(SCREEN_TIMERS) is None:
+            self.ensure_entities(self.device_info)
         self._publish_settings()
         self._publish_models()
         self._publish_sensitivity()
         self._publish_detections()
+
+    async def _show_timers_at_first(self) -> None:
+        """Turn the countdown on once per Echo; whoever turns it off later is not overruled."""
+        if self.screen_timers is None or self._timers_shown:
+            return
+        if not self.screen_timers:
+            await self.set_screen_timers("On")
+        self._timers_shown = True
+        self._save()
+
+    async def set_screen_timers(self, option: str) -> None:
+        if option.lower() not in ("on", "off"):
+            raise HubError(f"{option!r} is not a choice for timers on screen: {', '.join(ON_OFF)}")
+        web = self._require_web()
+        await web.set("screen_timers", option.lower())
+        self.log.info("hassmic %s: timers on screen %s", self.name, option.lower())
+        await self.refresh()
 
     def _publish_settings(self) -> None:
         ent = self._entity("hassmic_wake_engine")
@@ -1405,6 +1442,9 @@ class HassmicManager:
                 self.hub.publish(ent, UNKNOWN, {**opts, "reason": HA_ENGINE})
             else:
                 self.hub.publish(ent, UNKNOWN, {**opts, "reason": "the Echo did not report its wake word engine"})
+        ent = self._entity(SCREEN_TIMERS)
+        if ent is not None and self.screen_timers is not None:
+            self.hub.publish(ent, ON_OFF[0] if self.screen_timers else ON_OFF[1], {"options": list(ON_OFF)})
         ent = self._entity("hassmic_online_updates")
         if ent is not None:
             opts = {"options": list(UPDATE_OPTIONS.values())}
@@ -1457,6 +1497,8 @@ class HassmicManager:
             await self.set_sensitivity(option)
         elif key == "hassmic_online_updates":
             await self.set_online_updates(option)
+        elif key == SCREEN_TIMERS:
+            await self.set_screen_timers(option)
         else:
             raise ServiceNotFound(f"{entity.entity_id} has nothing to select")
 
