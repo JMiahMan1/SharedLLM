@@ -144,6 +144,7 @@ disagree with this map, this map wins.
 | Reading-along plan groups | Implemented | bible, gateway | `models.py` (`PlanGroup`), plan-group routes, `test_bible_groups.py` | — |
 | Jarvis study help (streaming ask, chips, child/teen/adult depths) | Implemented | bible | `study_ask.py`; `JarvisStudyThread.tsx` | workspace export still planned; study-aid generation + topic quizzes not built |
 | Voice Bible intent routing (look up / search / explain / notes / daily / memorize / quiz) | Implemented | gateway | `services/gateway/fast_bible.py`; `docs/BIBLE_STUDY.md` phase 7 | topic quizzes not built; grounded prompts never reach the fast path |
+| Bible, devotional and study questions go first | Implemented | gateway / bible | `services/gateway/messaging.py` (`BIBLE_SOURCE`); `services/bible/study_ask.py` | order at the model: emergency, voice assistant, Bible, other chats, background work; notes written ahead of time stay in the background |
 | Study books import/reformat/read-aloud | Implemented | bible, storage | `epub_study.py`, `study_pdf.py`, `study_docx.py` | scanned PDFs need OCR |
 | Memorization (SRS ladder, 6 sets) | Implemented | bible | `memorize.py`; `games/memory_sets.json` | timed/chain challenge modes not built |
 | Quizzes/games (server-scored) | Implemented | bible | `games.py` (which_book, fill_blank, book_after, chapter_count, next_verse) | guess_the_verse / word_find / true-false not built |

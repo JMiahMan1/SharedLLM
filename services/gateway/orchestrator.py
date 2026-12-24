@@ -1319,10 +1319,12 @@ async def process_full_orchestration(job_payload: dict[str, Any], chunk_callback
         # SUCCESS and showed family members the socket error). LocalAIOffline
         # (the local AI's breaker is open) is told apart so the reply can say the
         # thinking brain is offline rather than that something broke.
-        from services.gateway.messaging import infer_priority_from_payload
+        from services.gateway.messaging import BIBLE_SOURCE, infer_priority_from_payload
 
         job_priority = infer_priority_from_payload(job_payload)
         chapter_kw: dict[str, Any] = {"book_chapter": book_chapter} if book_chapter else {}
+        if grounded and job_payload.get("source") == BIBLE_SOURCE and not job_payload.get("background"):
+            chapter_kw["source"] = BIBLE_SOURCE
         from services.gateway.capability_policy import infer_surface as _infer_surface
         _turn_surface = _infer_surface(job_payload, creds, is_voice=is_voice)
         ans = await _single_turn_inference(query, model, full_system, rag_context, short_term, creds, chunk_callback, show_thinking=show_thinking, grounded=grounded, turn_note=turn_note, speech_stream=bool(job_payload.get("speech_stream")), context_sections=sections, budget_path="voice" if is_voice else "chat", priority=job_priority, persona=bool(job_payload.get("persona")), queue_timeout=job_payload.get("queue_timeout"), speaker=str(job_payload.get("speaker") or ""), surface=_turn_surface, **chapter_kw)
@@ -3356,7 +3358,7 @@ def _wrap_streaming_sanitizer(chunk_callback: Any):
     return _wrapped, _flush
 
 
-async def _single_turn_inference(query: str, model: str, system_prompt: str, rag_context: str, history: list[dict[str, str]], creds: ResolvedCredentials, chunk_callback: Callable[[str], Awaitable[None]] | None = None, show_thinking: bool = False, grounded: bool = False, workspace_id: str | None = None, workspace_context: str = "", event_callback: Callable[[dict], Awaitable[None]] | None = None, turn_note: str = "", speech_stream: bool = False, context_sections: dict[str, int] | None = None, budget_path: str = "chat", priority: int | None = None, persona: bool = False, book_chapter: str = "", harness: str = "satellite", read_only: bool = False, max_turns: int | None = None, reasoning_effort: float | str | None = None, queue_timeout: float | None = None, speaker: str = "", surface: str = "") -> str:
+async def _single_turn_inference(query: str, model: str, system_prompt: str, rag_context: str, history: list[dict[str, str]], creds: ResolvedCredentials, chunk_callback: Callable[[str], Awaitable[None]] | None = None, show_thinking: bool = False, grounded: bool = False, workspace_id: str | None = None, workspace_context: str = "", event_callback: Callable[[dict], Awaitable[None]] | None = None, turn_note: str = "", speech_stream: bool = False, context_sections: dict[str, int] | None = None, budget_path: str = "chat", priority: int | None = None, persona: bool = False, book_chapter: str = "", harness: str = "satellite", read_only: bool = False, max_turns: int | None = None, reasoning_effort: float | str | None = None, queue_timeout: float | None = None, speaker: str = "", surface: str = "", source: str = "") -> str:
     """Answer ``query`` in at most MAX_TURNS tool calls plus one closing turn.
 
     ``book_chapter`` is a chapter the gateway read for this question
@@ -3557,11 +3559,14 @@ async def _single_turn_inference(query: str, model: str, system_prompt: str, rag
 
     log.info(f"[_single_turn_inference] Executing for model {model}")
 
-    from services.gateway.messaging import PRIORITY_CRITICAL, PRIORITY_HIGH, PRIORITY_NORMAL
+    from services.gateway.messaging import BIBLE_SOURCE, PRIORITY_CRITICAL, PRIORITY_HIGH, PRIORITY_NORMAL
 
     effective_priority = priority if priority is not None else (PRIORITY_HIGH if budget_path == "voice" else PRIORITY_NORMAL)
     if effective_priority >= PRIORITY_CRITICAL:
         req_source = "shared-llm/emergency"
+    elif source == BIBLE_SOURCE and budget_path != "voice":
+        # Its own name at the model server: behind the voice assistant, ahead of other chats.
+        req_source = BIBLE_SOURCE
     elif budget_path == "voice" or effective_priority >= PRIORITY_HIGH:
         req_source = "voice/assistant"
     else:
