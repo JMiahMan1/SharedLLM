@@ -14,6 +14,7 @@ import pytest
 from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
 
+from services.common.tests.asyncio_stub import stub_sleep
 from services.homehub import abuse_ch_move, flows, manual_flows
 from services.homehub import app_checks_migration as move
 from services.homehub.api import build_app
@@ -176,7 +177,7 @@ async def test_identity_down_means_try_again_later(rt, identity, monkeypatch, ca
         if len(sleeps) == 3:
             identity["settings"] = {move.OLD_SWITCH: "true"}
 
-    monkeypatch.setattr(move.asyncio, "sleep", sleep)
+    stub_sleep(monkeypatch, move, sleep)
     caplog.set_level(logging.INFO, logger="homehub.app_checks_migration")
     await move.run(rt)
     assert sleeps == [30, 60, 120]
@@ -246,7 +247,7 @@ async def test_identity_down_keeps_the_entry_and_tries_again(rt, household, monk
         if len(sleeps) == 2:
             household["down"] = None
 
-    monkeypatch.setattr(abuse_ch_move.asyncio, "sleep", sleep)
+    stub_sleep(monkeypatch, abuse_ch_move, sleep)
     caplog.set_level(logging.DEBUG, logger="homehub.abuse_ch_move")
     await abuse_ch_move.run(rt)
     assert sleeps == [30, 60] and household["key"] == GOOD and _domains(rt) == []

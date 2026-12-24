@@ -5,6 +5,7 @@ Android TV media transport commands via Home Assistant's androidtv_remote integr
 The integration exposes a remote entity; keys are sent through
 remote.send_command on remote.<object_id> (e.g. HOME, MEDIA_PLAY, DPAD_UP).
 """
+import asyncio
 import logging
 
 try:
@@ -221,12 +222,12 @@ async def _ensure_volume_safe(ha_url: str, ha_token: str, entity_id: str) -> Non
         if attrs.get("is_volume_muted"):
             log.info(f"[android_tv] Device {entity_id} is muted, unmuting")
             await ha_client.call_service(ha_url, ha_token, "media_player", "volume_mute", entity_id, {"is_volume_muted": False})
-            await __import__("asyncio").sleep(1)
+            await asyncio.sleep(1)
         vol = attrs.get("volume_level")
         if vol is not None and vol < 0.2:
             log.info(f"[android_tv] Volume too low ({vol}), boosting to 20%")
             await ha_client.call_service(ha_url, ha_token, "media_player", "volume_set", entity_id, {"volume_level": 0.2})
-            await __import__("asyncio").sleep(1)
+            await asyncio.sleep(1)
     except Exception as e:
         log.warning(f"[android_tv] Volume safeguard failed: {e}")
 
@@ -247,7 +248,7 @@ async def play_video(ha_url: str, ha_token: str, entity_id: str, video_url: str,
     # Power on Android TV
     try:
         await ha_client.call_service(ha_url, ha_token, "media_player", "turn_on", entity_id)
-        await __import__("asyncio").sleep(2)
+        await asyncio.sleep(2)
     except Exception as e:
         log.warning(f"[android_tv/video] turn_on failed: {e}")
 
@@ -260,13 +261,13 @@ async def play_video(ha_url: str, ha_token: str, entity_id: str, video_url: str,
         # Send nav_home to Android TV to ensure it's on the right screen
         try:
             await home(ha_url, ha_token, entity_id)
-            await __import__("asyncio").sleep(1)
+            await asyncio.sleep(1)
         except Exception:
             pass
         # Stop any active session on Cast target
         try:
             await ha_client.call_service(ha_url, ha_token, "media_player", "media_stop", cast_entity)
-            await __import__("asyncio").sleep(1)
+            await asyncio.sleep(1)
         except Exception:
             pass
     else:

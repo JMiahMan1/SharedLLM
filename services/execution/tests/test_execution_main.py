@@ -1,6 +1,8 @@
 
 from fastapi.testclient import TestClient
 
+from services.common.tests.asyncio_stub import stub_sleep
+from services.execution import main as exec_main
 from services.execution.main import app
 
 client = TestClient(app)
@@ -110,10 +112,10 @@ def test_media_transport_play_and_volume_set(mocker):
     assert resp2.status_code == 200
     assert resp2.json()["status"] == "SUCCESS"
 
-def test_tv_cast_smart_power_sync(mocker):
+def test_tv_cast_smart_power_sync(mocker, monkeypatch):
     mocker.patch("services.execution.handlers.media.ha_client.get_state", return_value={"state": "off"})
     mocker.patch("services.execution.handlers.media.ha_client.call_service", return_value={"ok": True})
-    mocker.patch("asyncio.sleep", return_value=None)
+    stub_sleep(monkeypatch, exec_main, mocker.AsyncMock(return_value=None))
     mocker.patch("services.execution.handlers.video.extract_video_url", return_value="https://example.com/video.mp4")
     mocker.patch("services.execution.handlers.video.download_video_progressive", return_value=("test_media_id", "Test Video"))
     mocker.patch("services.execution.handlers.roku.is_roku_device", return_value=False)

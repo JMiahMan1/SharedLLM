@@ -6,6 +6,7 @@ from typing import Any
 
 import pytest
 
+from services.common.tests.asyncio_stub import stub_sleep
 from services.gateway import readiness
 
 
@@ -50,9 +51,7 @@ def _fresh(monkeypatch):
 
     async def _no_sleep(_s):
         return None
-    monkeypatch.setattr(readiness.asyncio, "sleep", _no_sleep)
-
-
+    stub_sleep(monkeypatch, readiness, _no_sleep)
 def _entry(name, **kw):
     return {"name": name, "container": f"sharedllm_{name}", "state": "running", "check": "container state", **kw}
 

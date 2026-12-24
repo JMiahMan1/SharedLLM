@@ -4,6 +4,7 @@ from typing import ClassVar
 
 import pytest
 
+from services.common.tests.asyncio_stub import stub_sleep
 from services.execution import toolchain
 
 
@@ -153,7 +154,7 @@ def fake_rag(monkeypatch):
     async def _no_sleep(_s):
         return None
 
-    monkeypatch.setattr("asyncio.sleep", _no_sleep)
+    stub_sleep(monkeypatch, toolchain, _no_sleep)
     return _FakeSession
 
 

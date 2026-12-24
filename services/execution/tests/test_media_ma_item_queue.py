@@ -9,6 +9,7 @@ URI to the speaker's MA player with `enqueue=replace`.
 import asyncio
 from unittest.mock import AsyncMock
 
+from services.common.tests.asyncio_stub import stub_sleep
 from services.execution.handlers import media as media_handler
 from services.execution.handlers import roku as roku_handler
 from services.execution.schemas import MediaPlayRequest, UserContext
@@ -108,8 +109,7 @@ def test_roku_with_ip_skips_the_name_search_for_a_uri(monkeypatch):
     monkeypatch.setattr(roku_handler, "get_roku_ip", AsyncMock(return_value="192.0.2.10"))
     monkeypatch.setattr(roku_handler, "find_ma_player_sibling", AsyncMock(return_value="media_player.playroom_tv"))
     monkeypatch.setattr(roku_handler.ha_client, "call_service", recorder)
-    monkeypatch.setattr(roku_handler.asyncio, "sleep", AsyncMock())
-
+    stub_sleep(monkeypatch, roku_handler, AsyncMock())
     class _NoNetwork:
         def __init__(self, *a, **k):
             raise OSError("offline in tests")

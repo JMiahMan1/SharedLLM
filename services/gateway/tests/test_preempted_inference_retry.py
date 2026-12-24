@@ -53,7 +53,8 @@ async def test_wait_for_preemption_clear_resumes_when_flag_lifts(monkeypatch):
         await real_sleep(0)
         return result
 
-    monkeypatch.setattr(asyncio, "sleep", fast_sleep)
+    from services.common.tests.asyncio_stub import stub_sleep
+    stub_sleep(monkeypatch, agent_loop, fast_sleep)
 
     async def clear_later():
         await real_sleep(0.05)
