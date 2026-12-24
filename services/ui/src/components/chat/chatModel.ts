@@ -40,6 +40,8 @@ export interface TalkMessage {
   /** Client-only: a message still on its way, or one that failed to send. */
   pending?: 'sending' | 'failed';
   reply_to?: number;
+  /** What it was sent with: a word from EFFECTS (lib/messageEffects.ts), kept beside the message by the gateway. */
+  effect?: string;
 }
 
 export interface TalkConversation {

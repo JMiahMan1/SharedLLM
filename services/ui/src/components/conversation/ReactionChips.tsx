@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Loader2, X } from 'lucide-react';
-import { reactorNames, type Reactor, type TalkMessage } from './chatModel';
+import { reactorNames, type Reactor, type TalkMessage } from '../chat/chatModel';
 
 const HOLD_MS = 450;
 

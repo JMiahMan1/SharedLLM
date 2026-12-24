@@ -90,6 +90,7 @@ from services.gateway import (
     calls,
     camera_live_routes,
     camera_routes,
+    chat_effects,
     chat_routes,
     client_origin,
     cloud_fallback,
@@ -13336,7 +13337,8 @@ async def proxy_get_talk_messages(request: Request):
         "token": request.query_params.get("token"),
         "limit": int(request.query_params.get("limit", "50")),
     }
-    return await _proxy_execution_with_identity(request, "/execute/talk", payload)
+    resp = await _proxy_execution_with_identity(request, "/execute/talk", payload)
+    return await chat_effects.with_effects(str(payload["token"] or ""), resp)
 
 
 @app.get("/api/communication/talk/messages/wait")
@@ -13371,7 +13373,14 @@ async def proxy_send_talk_message(request: Request):
         "message": body.get("message"),
         "reply_to": body.get("reply_to"),
     }
-    return await _proxy_execution_with_identity(request, "/execute/talk", payload, as_user=body.get("as_user"))
+    effect = body.get("effect")
+    if not isinstance(effect, str) or effect not in chat_effects.EFFECTS:
+        return await _proxy_execution_with_identity(request, "/execute/talk", payload, as_user=body.get("as_user"))
+    token = str(body.get("token") or "")
+    async with chat_effects.sending(token):
+        resp = await _proxy_execution_with_identity(request, "/execute/talk", payload, as_user=body.get("as_user"))
+        await chat_effects.remember(token, effect, resp)
+    return resp
 
 
 @app.post("/api/communication/talk/voice")

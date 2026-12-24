@@ -112,6 +112,17 @@ describe('private chat crypto', () => {
   });
 });
 
+describe('what a message was sent with', () => {
+  it('travels sealed, and a word this app does not know is dropped with the text kept', async () => {
+    const { key } = await newChatSecrets('a long shared sentence');
+    const wire = await sealMessage(key, { t: 'text', text: 'hi', effect: 'glow' });
+    expect(wire).not.toContain('glow');
+    expect(await openMessage(key, wire)).toEqual({ t: 'text', text: 'hi', effect: 'glow' });
+    const newer = await sealMessage(key, { t: 'text', text: 'hi', effect: 'snow' } as never);
+    expect(await openMessage(key, newer)).toEqual({ t: 'text', text: 'hi' });
+  });
+});
+
 describe('PrivateVault', () => {
   it('unlocks only with the right password and forgets everything on lock', async () => {
     const created = await newChatSecrets('pw-1');

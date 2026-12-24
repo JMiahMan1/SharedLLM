@@ -26,6 +26,9 @@ import type { SendAs } from './sendAsPref';
 import { isImeKey } from '../../lib/keyboard';
 import { usePhotoEditGate } from '../photoEditor/usePhotoEditGate';
 import { editedFile } from '../../lib/photoEdit/files';
+import type { EffectKind } from '../../lib/messageEffects';
+import EffectSendButton from '../conversation/EffectSendButton';
+import { FAMILY_LOOK } from '../conversation/looks';
 
 interface VoicePayload {
   audio_base64: string;
@@ -47,7 +50,7 @@ interface ComposerProps {
   editing: TalkMessage | null;
   onCancelEdit: () => void;
   onSaveEdit: (text: string) => void;
-  onSend: (text: string) => void;
+  onSend: (text: string, effect?: EffectKind) => void;
   onSendVoice: (payload: VoicePayload) => Promise<boolean>;
   sendingVoice: boolean;
   staged: File[];
@@ -295,7 +298,7 @@ export default function Composer({
     if (ok.length) onStage(ok);
   };
 
-  const submit = async () => {
+  const submit = async (effect?: EffectKind) => {
     const text = draft.trim();
     if (disabled) return;
     if (editing) {
@@ -308,7 +311,8 @@ export default function Composer({
       return;
     }
     if (!text) return;
-    onSend(text);
+    if (effect) onSend(text, effect);
+    else onSend(text);
     setDraft('');
   };
 
@@ -544,17 +548,19 @@ export default function Composer({
         />
 
         {canSend || editing ? (
-          <button
-            type="button"
+          <EffectSendButton
+            look={FAMILY_LOOK}
+            // An effect goes with words: an edit is not sent again, and a file is a message of its own.
+            effects={!editing && !staged.length && hasText}
             className={`flex min-h-11 min-w-11 items-center justify-center rounded-full text-white transition disabled:opacity-50 ${
               toJarvis ? 'bg-gradient-to-br from-fuchsia-500 to-indigo-500' : 'bg-gradient-to-br from-purple-500 to-indigo-600 shadow-lg shadow-purple-500/30'
             }`}
-            onClick={() => void submit()}
+            onSend={(effect) => void submit(effect)}
             disabled={disabled || sendingFiles || (Boolean(editing) && !hasText)}
-            aria-label={editing ? 'Save edit' : toJarvis ? 'Ask Jarvis' : 'Send message'}
+            label={editing ? 'Save edit' : toJarvis ? 'Ask Jarvis' : 'Send message'}
           >
             {sendingFiles ? <Loader2 size={18} className="animate-spin" /> : toJarvis ? <Sparkles size={18} /> : <Send size={18} />}
-          </button>
+          </EffectSendButton>
         ) : (
           <button
             type="button"

@@ -90,6 +90,7 @@ disagree with this map, this map wins.
 | Family Hub page (Chat/Calls/Announce/Games/Create) | Implemented | ui | `pages/Family.tsx`; `docs/FAMILY_HUB.md` | — |
 | Family pages: short header, chats higher up, SOS and Hang up that stay red in every theme | Implemented | ui | `pages/Family.tsx`; `lib/signalColours.ts`; `e2e/layout/every-page-family.spec.ts` | none known |
 | Family chat (text/voice/polls/reactions) | Implemented | execution, gateway | `handlers/talk.py`; `/api/communication/talk/*` | runs on Nextcloud Talk today; internal-chat replacement planned (`docs/FAMILY_CHAT_PLAN.md`) |
+| Shared chat parts and sending with an effect | Implemented | ui, gateway | `components/conversation/`, `chat_effects.py`; `docs/CONVERSATION_LIBRARY.md` | family and private chat draw with the same parts; hearts, confetti, fireworks or a glow by holding send; sealed in the private chat |
 | @Jarvis answers in chat | Implemented | execution, gateway | `talk.py` (Redis-claimed, room context) | — |
 | Typed chat envelope + post_card | Implemented | execution, ui | `_encode_envelope`, `EnvelopeBody.tsx` | — |
 | Admin identity switching in chat | Implemented | gateway | `SendAsSelector.tsx` | admin-only |
