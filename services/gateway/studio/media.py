@@ -148,8 +148,9 @@ async def generate_image(
             "prompt": prompt,
             "size": size,
             "n": 1,
-            "model": model,
             "response_format": "b64_json",
+            # Without one the model host uses its own picture model; ``null`` was looked up by name.
+            **({"model": model} if model else {}),
         },
         IMAGE_TIMEOUT_S,
         # The image proxy is the model host, outside the stack: it never gets
