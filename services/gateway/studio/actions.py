@@ -10,9 +10,9 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import AliasChoices, BaseModel, Field
 
 from services.gateway import workspace_api as ws
 from services.gateway.studio import media, runtime, stl, works
@@ -48,8 +48,12 @@ class VerifyBody(WorkspaceBody):
     timeout: int = Field(default=runtime.DEFAULT_TIMEOUT_S, ge=10, le=1800)
 
 
+#: What a picture or a piece of music is described with; models also call it a description.
+Prompt = Annotated[str, Field(validation_alias=AliasChoices("prompt", "description"))]
+
+
 class ImageBody(WorkspaceBody):
-    prompt: str
+    prompt: Prompt
     name: str | None = None
     size: str = Field(default=media.DEFAULT_SIZE)
     model: str | None = None
@@ -62,7 +66,7 @@ class NarrationBody(WorkspaceBody):
 
 
 class MusicBody(WorkspaceBody):
-    prompt: str
+    prompt: Prompt
     name: str | None = None
     seconds: int = Field(default=20, ge=1, le=300)
 

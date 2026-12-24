@@ -132,6 +132,7 @@ from services.gateway.repo_clone_sources import (
 )
 from services.gateway.schemas import ResolvedCredentials
 from services.gateway.studio import actions as studio_actions
+from services.gateway.studio import media as studio_media
 from services.gateway.studio import tools as studio_tools
 from services.gateway.tool_registry import (
     hub_tool_prompt,
@@ -11691,6 +11692,8 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                 "missioncompleterequest": ("", "in-process"),
                 "sourcequoterequest": ("", "in-process"),
                 "ravenrecallrequest": ("", "in-process"),
+                "ravenbuildtoolrequest": ("", "in-process"),
+                "aicapabilitiesrequest": (EXECUTION_SVC, "/execute/ai_capabilities"),
                 # Served in-process below (no HTTP): the path is for the logs.
                 **{name: ("", studio_tools.TOOL_PATHS[tool])
                    for tool in studio_tools.TOOL_ACTIONS
@@ -11994,6 +11997,9 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                                 "detail": _studio_result,
                             }
                         except studio_actions.StudioActionError as _studio_err:
+                            # The model works around a failed picture or tune; the log is where
+                            # a person sees that the studio is broken.
+                            log.warning("[AgentLoop] %s failed (HTTP %s): %s", action, _studio_err.status, _studio_err.detail)
                             exec_data = {
                                 "status": "ERROR",
                                 "message": f"{action} failed (HTTP {_studio_err.status}): {_studio_err.detail}",
@@ -12025,8 +12031,12 @@ async def AgentLoop(query: str, selected_model: str, full_system: str, short_ter
                             async with shared_http_client() as _c:
                                 _sd = await _c.post(
                                     f"{await sd_proxy_base_url()}/v1/images/generations",
-                                    json={"prompt": _img_prompt, "model": _img_model, "size": _img_size, "n": _img_n},
-                                    timeout=aiohttp.ClientTimeout(total=180.0),
+                                    json={
+                                        "prompt": _img_prompt, "size": _img_size, "n": _img_n,
+                                        **({"model": _img_model} if _img_model else {}),
+                                    },
+                                    # A picture may wait for the one before it, and for a model to load.
+                                    timeout=aiohttp.ClientTimeout(total=studio_media.IMAGE_TIMEOUT_S),
                                 )
                                 _sd_data = await _sd.json()
                             _items = (_sd_data or {}).get("data") or []
