@@ -688,6 +688,8 @@ if ssh $SSH_OPTS "$HOST" << EOF | tee "$REMOTE_LOG"
     # Created here, as the deploying user, so the gateway (PUID) can write its
     # trainer reports; a directory Docker creates for a bind mount is root's.
     mkdir -p data/trainer
+    # What family chat messages were sent with (hearts, confetti): same reason.
+    mkdir -p data/chat_effects
     # The wake-word clips (children's voice, kept on this server): same reason.
     # A folder an earlier deploy let Docker create as root is handed over when
     # this user may, so a fresh host records on its first try.

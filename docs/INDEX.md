@@ -48,6 +48,7 @@ edit it by hand.
 - `docs/RECIPES.md`: recipes, meal plan, shopping list, cookbook, imports (Phases 0-11 built, with a short open list)
 - `docs/BELOVED.md`: the sealed parents-only couple space: daily encouragements, private chat, date nights, daily study, cycle support, children's birthdays; planned standalone parents-only app (removed from family chat)
 - `docs/FAMILY_MEMBER_PAGE.md`: each member's page and the Guardian view: what family and parents see, and what stays private
+- `docs/CONVERSATION_LIBRARY.md`: the chat parts the family chat and the private chat share, and sending with an effect
 - `docs/FAMILY_CHAT_PLAN.md`: the open proposal (planning, not started) for an internal family chat to replace Nextcloud Talk with feature parity and UI improvements, guest design, and Beloved moved to its own parents-only app
 - `docs/PLANT_CARE.md`: Garden hub (deployed, Phases 0-8): species-specific houseplant care, personal plant names, kitchen herbs, family-sized outdoor garden planner, harvest-driven recipes, food preservation & Put-Up Pantry, weather automation, and opt-in Home Hub sensors/valves
 - `docs/APP_VETTING.md`: App vetting on children's devices: installed apps, public Play listing and review lookups, Common Sense Media, the local review, the security scan (stalkerware, sideloads, risky access), the MalwareBazaar check, age policy, notices

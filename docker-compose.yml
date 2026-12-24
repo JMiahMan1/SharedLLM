@@ -445,6 +445,8 @@ services:
       # Wake-word recordings (parents' guided clips and opted-in voice turns).
       # This is children's voice: keep it on the household server only.
       - ./data/wake_voice:/app/data/wake_voice
+      # What family chat messages were sent with (hearts, confetti...); the messages stay in Nextcloud.
+      - ./data/chat_effects:/app/data/chat_effects
       - huggingface_cache:/home/sharedllm/.cache/huggingface
       - qdrant_cache:/home/sharedllm/.cache/qdrant
       - /etc/localtime:/etc/localtime:ro

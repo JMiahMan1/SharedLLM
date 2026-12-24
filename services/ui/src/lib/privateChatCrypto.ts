@@ -43,6 +43,7 @@
  */
 
 import { deriveCallKey } from './callVerify';
+import { readEffect, type EffectKind } from './messageEffects';
 import { readLinkPreview, type LinkPreview } from './privateLinkPreview';
 import { parseRecipe, type EditRecipe } from './photoEdit/recipe';
 
@@ -103,9 +104,10 @@ export class WrongPasswordError extends Error {
 export type PrivatePayload =
   /**
    * `preview` is the link preview the sender's device made (privateLinkPreview.ts): it travels
-   * inside the encryption, and an app from before previews keeps only `text`.
+   * inside the encryption, and an app from before previews keeps only `text`. So does `effect`,
+   * what the message was sent with (messageEffects.ts): the server cannot tell it has one.
    */
-  | { t: 'text'; text: string; preview?: LinkPreview; quote?: Quote }
+  | { t: 'text'; text: string; preview?: LinkPreview; quote?: Quote; effect?: EffectKind }
   /** `sent_at` / `taken_at` are seconds since the epoch, inside the encryption (older pictures have neither). */
   | { t: 'image'; blob: string; mime: string; name?: string; caption?: string; sent_at?: number; taken_at?: number; sha256?: string }
   /** A voice note recorded in the chat: one encrypted blob, played in place. */
@@ -562,7 +564,8 @@ export async function openMessage(key: CryptoKey, raw: string | null | undefined
     if (payload?.t === 'text' && typeof payload.text === 'string') {
       const preview = 'preview' in payload ? readLinkPreview(payload.preview) : null;
       const quote = readQuote((payload as { quote?: unknown }).quote);
-      return { t: 'text', text: payload.text, ...(preview ? { preview } : {}), ...(quote ? { quote } : {}) };
+      const effect = readEffect((payload as { effect?: unknown }).effect);
+      return { t: 'text', text: payload.text, ...(preview ? { preview } : {}), ...(quote ? { quote } : {}), ...(effect ? { effect } : {}) };
     }
     const stamp = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.floor(value) : undefined);
     if (payload?.t === 'image' && typeof payload.blob === 'string' && typeof payload.mime === 'string') {
