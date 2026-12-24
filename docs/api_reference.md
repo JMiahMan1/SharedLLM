@@ -214,6 +214,8 @@ Creating, changing and deleting a workspace (`POST /api/workspaces`,
 - `GET /api/studio/assets?workspace_id=` (also `POST /api/studio/assets/list`): the art and audio made for this workspace, with the prompt and model that made each; no manifest is an empty list, a corrupt or unreadable one is a 502
 - `POST /api/studio/assets/image` `{workspace_id, prompt, name?, size?, model?}`: generate a picture into `assets/` through the household's image model
 - `POST /api/studio/assets/narration` `{workspace_id, text, name?, voice?}`: speak text into `assets/<name>.wav`
+- `POST /api/studio/assets/music` `{workspace_id, prompt, name?, seconds?}`: compose music into `assets/<name>.wav`
+- `POST /api/studio/assets/animation` `{workspace_id, images, name?, kind?}`: bring workspace pictures into motion (`ken_burns`, `parallax`, `crossfade`) as `assets/<name>.webp`
 - `POST /api/studio/deck` `{workspace_id, markdown, title?, footer?, replace?}`: render Markdown into one self-contained `decks/<slug>/index.html` (offline, keyboard and swipe), keeping `source.md` beside it; an existing deck is a 409 unless `replace` is true
 - `POST /api/studio/game` `{workspace_id, title, sprites?, replace?}`: write a playable single-file canvas game to `games/<slug>/index.html` with a README that says what to edit; an existing game is a 409 unless `replace` is true
 - `POST /api/studio/diagnose` `{workspace_id}`: run six safe shell probes (identity, `$HOME` writability, working directory, `/bin/bash`, `python3`, `git`) and return each one's `ok`, `returncode`, output and a `hint` naming the cause; a probe that fails never hides the others (signed-in caller)
