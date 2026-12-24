@@ -346,6 +346,8 @@ def _request(
         body["queue_timeout"] = 180.0
     else:
         body["queue_timeout"] = 60.0
+        # Somebody is reading and waiting: ahead of other chats and background work.
+        body["source"] = "shared-llm/bible"
     headers = {"X-Internal-Secret": internal_secret} if internal_secret else {}
     return f"{gateway_url.rstrip('/')}/v1/chat/completions", body, headers
 
