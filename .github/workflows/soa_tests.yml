@@ -9,7 +9,7 @@ concurrency:
 
 on:
   push:
-    branches: [ main, master, microservices ]
+    branches: [ main, master, microservices, "land/**" ]
     paths:
       - 'services/**'
       - '!services/ui/**'
