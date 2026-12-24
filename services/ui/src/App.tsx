@@ -52,6 +52,7 @@ const JarvisLabAdmin = lazy(() =>
 );
 const KnowledgeHub = lazy(() => import('./pages/KnowledgeHub'));
 const Workspaces = lazy(() => import('./pages/Workspaces'));
+const WorkspaceReview = lazy(() => import('./pages/WorkspaceReview'));
 const Artifacts = lazy(() => import('./pages/Artifacts'));
 const Docs = lazy(() => import('./pages/Docs'));
 const Login = lazy(() => import('./pages/Login'));
@@ -298,6 +299,7 @@ function App() {
             <Route path="/settings" element={<ProtectedRoute isMobile={isMobile}><Settings /></ProtectedRoute>} />
             <Route path="/knowledge" element={<ProtectedRoute isMobile={isMobile}><KnowledgeHub /></ProtectedRoute>} />
             <Route path="/workspaces" element={<ProtectedRoute isMobile={isMobile}><Workspaces /></ProtectedRoute>} />
+            <Route path="/workspaces/review/:jobId" element={<ProtectedRoute requireAdmin={true} isMobile={isMobile}><AdminElevation><WorkspaceReview /></AdminElevation></ProtectedRoute>} />
             <Route path="/artifacts" element={<ProtectedRoute isMobile={isMobile}><Artifacts /></ProtectedRoute>} />
             <Route path="/docs" element={<ProtectedRoute isMobile={isMobile}><Docs /></ProtectedRoute>} />
 

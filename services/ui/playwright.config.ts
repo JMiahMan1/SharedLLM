@@ -97,6 +97,7 @@ const projects: PlaywrightTestConfig['projects'] = [
     workers: 4,
     use: {
       ...devices['iPhone 14'],
+      browserName: 'chromium',
       baseURL: HERMETIC_BASE_URL,
       // WebKit's launcher rejects Chromium's --no-sandbox flag, and a
       // non-root user does not need it: override the shared launch args.
