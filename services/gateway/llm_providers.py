@@ -345,6 +345,13 @@ class OllamaProvider(BaseLLMProvider):
         # when every slot is busy (background report runs set this explicitly).
         if queue_timeout:
             payload["queue_timeout"] = queue_timeout
+        # Time in the line is not time the model needs: both are allowed.
+        timeout = self.timeout
+        if queue_timeout and timeout.total is not None:
+            timeout = aiohttp.ClientTimeout(
+                total=timeout.total + queue_timeout, connect=timeout.connect, sock_connect=timeout.sock_connect,
+                sock_read=timeout.sock_read + queue_timeout if timeout.sock_read is not None else None,
+            )
         if harness_thinks:
             # The harness opted into reasoning. show_thinking only decides
             # whether that reasoning is shown to the user, never whether the
@@ -367,7 +374,7 @@ class OllamaProvider(BaseLLMProvider):
         async with shared_http_client() as client:
             log.info(f"[OllamaProvider] Calling {self.base_url}/api/chat for model {model}")
             if not chunk_callback:
-                resp = await client.post(f"{self.base_url}/api/chat", json=payload, headers=headers, timeout=self.timeout)
+                resp = await client.post(f"{self.base_url}/api/chat", json=payload, headers=headers, timeout=timeout)
                 if resp.status >= 400:
                     raw_text = await resp.text()
                     raise RuntimeError(f"Ollama HTTP {resp.status}: {raw_text}")
@@ -415,7 +422,7 @@ class OllamaProvider(BaseLLMProvider):
                     return ""
 
             # Streaming
-            async with client.post(f"{self.base_url}/api/chat", json=payload, headers=headers, timeout=self.timeout) as response:
+            async with client.post(f"{self.base_url}/api/chat", json=payload, headers=headers, timeout=timeout) as response:
                 if response.status >= 400:
                     await response.read()
                     raise RuntimeError(f"Ollama stream HTTP {response.status}: {await response.text()}")

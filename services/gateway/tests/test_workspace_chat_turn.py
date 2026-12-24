@@ -1,11 +1,14 @@
 """Workspace chat turns stream as events and are kept as a conversation."""
+import asyncio
 import json
+import time
 from unittest.mock import AsyncMock
 
 import pytest
 from fastapi.testclient import TestClient
 
 import services.gateway.orchestrator as orchestrator
+import services.gateway.turn_wait as turn_wait
 import services.gateway.workspace_chat as workspace_chat
 from services.gateway import main as gateway_main
 from services.gateway.main import app
@@ -183,3 +186,117 @@ async def test_default_workspace_chat_does_not_stream_thinking(monkeypatch):
     assert answer == "Final answer."
     assert [event["type"] for event in events] == ["step", "text"]
     assert all(event.get("text") != "secret reasoning" for event in events)
+
+
+# Waiting in line, trying again, and going on without the page.
+
+RUNTIME = {"cards_busy_with": None, "loaded_models": [{"name": "Qwen:latest"}], "slot_waiters": {}}
+
+
+@pytest.mark.parametrize("change, reason", [
+    ({"cards_busy_with": "picture"}, "picture"),
+    ({"cards_busy_with": "song"}, "song"),
+    ({"loaded_models": []}, "loading"),
+    ({"slot_waiters": {"qwen": {"total": 2}}}, "line"),
+    ({"slot_waiters": {"another": {"total": 2}}}, None),
+    ({}, None),
+])
+def test_the_reason_comes_from_what_the_model_server_does(change, reason):
+    assert turn_wait.why_it_waits({**RUNTIME, **change}, "qwen") == reason
+
+
+async def test_a_full_server_is_waited_for_and_the_page_hears_why(monkeypatch):
+    monkeypatch.setattr(turn_wait, "PATIENCE_S", 0)
+    monkeypatch.setattr(turn_wait, "LOOK_EVERY_S", 0.02)
+    monkeypatch.setattr(turn_wait, "ask_why", AsyncMock(return_value="picture"))
+    events, chunks, tries = [], [], []
+
+    async def call(on_chunk):
+        tries.append(1)
+        await asyncio.sleep(0.03)
+        if len(tries) < 3:
+            raise RuntimeError("No slots available")
+        await on_chunk("hello")
+        await asyncio.sleep(0.06)
+        return {"ok": True}
+
+    async def emit(event):
+        events.append(event)
+
+    async def on_chunk(chunk):
+        chunks.append((chunk, len(events)))
+
+    refused = lambda exc: "No slots" in str(exc)  # noqa: E731
+    assert await turn_wait.wait_in_line(call, emit=emit, model="m", on_chunk=on_chunk, refused=refused) == {"ok": True}
+    assert len(tries) == 3 and events[0]["type"] == "waiting" and events[0]["reason"] == "picture"
+    assert chunks == [("hello", len(events))], "nothing about waiting once the answer has begun"
+
+
+async def test_a_real_failure_and_an_endless_line_are_not_waited_out(monkeypatch):
+    monkeypatch.setattr(turn_wait, "LOOK_EVERY_S", 0.01)
+    monkeypatch.setattr(turn_wait, "WAIT_LIMIT_S", 0.05)
+
+    async def emit(_event):
+        pass
+
+    for refused, at_least in ((lambda _exc: False, 0), (lambda _exc: True, 0.05)):
+        begun = time.monotonic()
+        with pytest.raises(RuntimeError):
+            await turn_wait.wait_in_line(AsyncMock(side_effect=RuntimeError("x")), emit=emit, model="m",
+                                         on_chunk=None, refused=refused)
+        assert time.monotonic() - begun >= at_least
+
+
+def test_trying_again_asks_the_same_message_without_storing_it_twice(store, monkeypatch):
+    seen = []
+
+    async def answer(**kwargs):
+        seen.append(kwargs["history"])
+        if len(seen) == 1:
+            raise orchestrator.InferenceUnavailable("No slots available")
+        return "Here it is."
+
+    monkeypatch.setattr(orchestrator, "_single_turn_inference", answer)
+    client = TestClient(app)
+    assert _turn(client)[-1]["type"] == "error"
+    resp = client.post("/api/workspaces/sermon/chats/c1/turn", headers={"Authorization": "Bearer t"},
+                       json={"message": "Transcribe the mkv", "mode": "single_task", "retry": True})
+    assert json.loads(resp.text.splitlines()[-1])["type"] == "done"
+    asked = [m for m in store["chats"]["c1"]["messages"] if m["role"] == "user" and "Transcribe" in m["parts"][0]["text"]]
+    assert len(asked) == 1 and seen[0] == seen[1], "the model sees the same conversation as the first time"
+
+
+async def test_a_waiting_turn_goes_on_without_the_page_until_it_is_stopped(store, monkeypatch):
+    go = asyncio.Event()
+
+    async def slow(**kwargs):
+        await kwargs["event_callback"]({"type": "waiting", "reason": "picture", "seconds": 4})
+        await go.wait()
+        return "Done while you were away."
+
+    monkeypatch.setattr(orchestrator, "_single_turn_inference", slow)
+    request = AsyncMock()
+    request.headers = {"Authorization": "Bearer t"}
+    request.json = AsyncMock(return_value={"message": "Take your time", "mode": "single_task"})
+
+    async def leave_after_waiting():
+        response = await gateway_main.workspace_chat_turn("sermon", "c1", request)
+        async for line in response.body_iterator:
+            if '"waiting"' in line:
+                break
+        await response.body_iterator.aclose()
+
+    await leave_after_waiting()
+    chat = await gateway_main.get_workspace_chat("sermon", "c1", request)
+    assert chat["running"]["waiting"]["reason"] == "picture"
+    turn = workspace_chat.RUNNING["c1"].task
+    go.set()
+    await asyncio.wait_for(turn, 5)
+    assert store["chats"]["c1"]["messages"][-1]["parts"][-1]["text"] == "Done while you were away."
+    assert (await gateway_main.get_workspace_chat("sermon", "c1", request))["running"] is None
+
+    go.clear()
+    await leave_after_waiting()
+    assert await gateway_main.stop_workspace_chat_turn("sermon", "c1", request) == {"stopped": True}
+    assert store["chats"]["c1"]["messages"][-1]["meta"]["status"] == "aborted"
+    assert await gateway_main.stop_workspace_chat_turn("sermon", "c1", request) == {"stopped": False}

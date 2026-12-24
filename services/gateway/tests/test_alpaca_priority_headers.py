@@ -143,3 +143,27 @@ async def test_trainer_complete_marks_requests_low_priority_and_trainer_source(m
     assert out.text == "trained"
     assert seen_opts[0]["priority"] == PRIORITY_LOW
     assert seen_opts[0]["request_source"] == "shared-llm/trainer"
+
+
+@pytest.mark.asyncio
+async def test_time_in_the_line_is_added_to_the_time_the_model_may_take(monkeypatch):
+    seen = {}
+
+    class _Client:
+        async def post(self, url, json=None, headers=None, timeout=None):
+            seen.update(timeout=timeout, payload=json)
+            return _FakeResp('{"message":{"content":"ok"},"done":true}')
+
+    @asynccontextmanager
+    async def _fake_client():
+        yield _Client()
+
+    import services.gateway.main as gw_main
+
+    monkeypatch.setattr(gw_main, "shared_http_client", _fake_client)
+    provider = llm_providers.OllamaProvider("http://alpaca:11434")
+    own = provider.timeout.total
+    await provider._generate("m", [{"role": "user", "content": "hi"}],
+                             options={"priority": PRIORITY_NORMAL, "queue_timeout": 1800.0})
+    assert seen["payload"]["queue_timeout"] == 1800.0
+    assert own is None or seen["timeout"].total == own + 1800.0

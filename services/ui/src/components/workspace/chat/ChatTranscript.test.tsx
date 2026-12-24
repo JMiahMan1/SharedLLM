@@ -96,3 +96,40 @@ describe('ChatTranscript harness representation', () => {
     expect(screen.getByText('Raven Mission')).toBeInTheDocument();
   });
 });
+
+describe('waiting and trying again', () => {
+  const asked: WorkspaceChatMessage = { role: 'user', parts: [{ type: 'text', text: 'Outline Romans 8' }] };
+  const failed: WorkspaceChatMessage = {
+    role: 'assistant',
+    parts: [{ type: 'error', text: 'The AI model has trouble right now (error id 8f26c8c5)' }],
+    meta: { status: 'error' },
+  };
+  const answered: WorkspaceChatMessage = { role: 'assistant', parts: [{ type: 'text', text: 'Here it is.' }], meta: { status: 'done' } };
+
+  it('says why a turn waits instead of showing an error', () => {
+    renderWithProviders(
+      <ChatTranscript messages={[asked]} live={{ parts: [], liveText: '', meta: {}, waiting: { reason: 'picture', seconds: 75 } }} onRetry={() => {}} />,
+    );
+    const notice = screen.getByTestId('chat-waiting');
+    expect(notice).toHaveTextContent('Waiting for a picture to finish');
+    expect(notice).toHaveTextContent('1:15');
+    expect(screen.queryByTestId('chat-retry')).toBeNull();
+  });
+
+  it.each([
+    ['a failed answer', [asked, failed]],
+    ['a message without an answer', [asked]],
+  ])('offers to try again after %s', async (_name, shown) => {
+    const onRetry = vi.fn();
+    renderWithProviders(<ChatTranscript messages={shown} live={null} onRetry={onRetry} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(onRetry).toHaveBeenCalledOnce();
+  });
+
+  it('hides the failure once the second try has answered', () => {
+    renderWithProviders(<ChatTranscript messages={[asked, failed, answered]} live={null} onRetry={() => {}} />);
+    expect(screen.queryByText(/8f26c8c5/)).toBeNull();
+    expect(screen.queryByTestId('chat-retry')).toBeNull();
+    expect(screen.getByText('Here it is.')).toBeInTheDocument();
+  });
+});
