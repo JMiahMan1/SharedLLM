@@ -282,7 +282,7 @@ export default function WorkspaceCuratorPanel({
               >
                 <p className="text-sm font-semibold text-white truncate">{r.title || r.job_id}</p>
                 <p className="text-xs text-slate-400 mt-0.5 truncate">{r.question || r.why || 'Open to review this change.'}</p>
-                <p className="text-[11px] text-slate-500 mt-1">{r.files_changed} {r.files_changed === 1 ? 'file' : 'files'} · <span className="text-emerald-300">+{r.additions}</span> / <span className="text-rose-300">-{r.deletions}</span></p>
+                <p className="text-[11px] text-slate-500 mt-1">{r.files_changed} {r.files_changed === 1 ? 'file' : 'files'}, <span className="text-emerald-300">+{r.additions}</span> / <span className="text-rose-300">-{r.deletions}</span></p>
               </Link>
             ))}
           </div>

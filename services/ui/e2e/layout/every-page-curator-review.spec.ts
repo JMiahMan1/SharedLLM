@@ -74,12 +74,9 @@ test('Curator review: shows the code and the four choices', async ({ page }, inf
   await expect(change).toBeVisible();
   await expect(sendBack).toBeVisible();
   await expect(disapprove).toBeVisible();
-  // On mobile, the decision bar is sticky at bottom and should be in viewport.
-  // On desktop, the page uses sticky positioning; check visibility only.
-  if (isMobile) {
-    for (const btn of [approve, change, sendBack, disapprove]) {
-      await expect(btn).toBeInViewport();
-    }
+  // On every screen size, without scrolling: they were below the edge on a desktop.
+  for (const btn of [approve, change, sendBack, disapprove]) {
+    await expect(btn).toBeInViewport({ ratio: 1 });
   }
 
   // Code is visible without scrolling on a phone (the diff is in view).
@@ -146,7 +143,7 @@ test('Curator review: disapprove asks for reason and confirmation', async ({ pag
   await page.getByRole('button', { name: 'Disapprove', exact: true }).click();
   await expect(page.getByLabel('Reason for disapproving')).toBeVisible();
   await page.getByLabel('Reason for disapproving').fill('Not safe to ship');
-  await page.getByRole('button', { name: 'Yes, disapprove' }).click();
+  await page.getByRole('button', { name: 'Disapprove', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Yes, disapprove' })).toBeVisible();
   await check(page, info, run, 'curator review disapprove confirm');
   done(run);

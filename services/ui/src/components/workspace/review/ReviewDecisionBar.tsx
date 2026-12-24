@@ -28,7 +28,7 @@ export default function ReviewDecisionBar({
 
   if (!canAct) {
     return (
-      <div className="sticky bottom-0 z-50 border-t border-white/10 bg-slate-950/95 backdrop-blur px-4 py-3 pb-clear-bottom-bar shadow-[0_-8px_24px_rgba(0,0,0,0.35)]">
+      <div className="shrink-0 z-10 border-t border-white/10 bg-slate-950/95 backdrop-blur px-4 py-3 shadow-[0_-8px_24px_rgba(0,0,0,0.35)]">
         <p className="text-sm text-slate-300 text-center">You can read this review, but you cannot make a decision on it.</p>
       </div>
     );
@@ -38,7 +38,7 @@ export default function ReviewDecisionBar({
 
   return (
     <div
-      className="sticky bottom-0 z-50 border-t border-white/10 bg-slate-950/95 backdrop-blur px-3 sm:px-4 py-3 pb-clear-bottom-bar shadow-[0_-8px_24px_rgba(0,0,0,0.35)]"
+      className="shrink-0 z-10 border-t border-white/10 bg-slate-950/95 backdrop-blur px-3 sm:px-4 py-3 shadow-[0_-8px_24px_rgba(0,0,0,0.35)]"
       aria-label="Review decision"
       data-testid="review-decision-bar"
     >
@@ -55,7 +55,7 @@ export default function ReviewDecisionBar({
                 {unresolved.map((c) => (
                   <li key={c.id} className="text-xs text-slate-300">
                     <span className="font-mono text-slate-400">{c.path}{c.line ? `:${c.line}` : ''}</span>
-                    <span className="text-slate-500"> — </span>
+                    <span className="text-slate-500">: </span>
                     <span className="break-words">{c.body || c.suggestion || '(suggested change)'}</span>
                   </li>
                 ))}
@@ -144,7 +144,7 @@ export default function ReviewDecisionBar({
               className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold shadow-lg shadow-emerald-900/20 disabled:opacity-50 pointer-coarse:min-h-11 min-h-[44px] text-sm"
             >
               <CheckCircle2 size={16} />
-              <span className="truncate">Approve</span>
+              <span className="leading-tight">Approve</span>
             </button>
             <button
               type="button"
@@ -153,7 +153,7 @@ export default function ReviewDecisionBar({
               className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-sky-600/15 border border-sky-500/30 text-sky-100 font-semibold hover:bg-sky-600/25 disabled:opacity-50 pointer-coarse:min-h-11 min-h-[44px] text-sm"
             >
               <Pencil size={14} />
-              <span className="truncate">Change the code myself</span>
+              <span className="leading-tight">Change the code myself</span>
             </button>
             <button
               type="button"
@@ -162,7 +162,7 @@ export default function ReviewDecisionBar({
               className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-100 font-semibold hover:bg-amber-500/20 disabled:opacity-50 pointer-coarse:min-h-11 min-h-[44px] text-sm"
             >
               <MessageSquare size={14} />
-              <span className="truncate">Send back to AI</span>
+              <span className="leading-tight">Send back to AI</span>
             </button>
             <button
               type="button"
@@ -171,7 +171,7 @@ export default function ReviewDecisionBar({
               className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-100 font-semibold hover:bg-rose-500/20 disabled:opacity-50 pointer-coarse:min-h-11 min-h-[44px] text-sm"
             >
               <XCircle size={14} />
-              <span className="truncate">Disapprove</span>
+              <span className="leading-tight">Disapprove</span>
             </button>
           </div>
         </div>

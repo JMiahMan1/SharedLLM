@@ -676,11 +676,11 @@ export default function ReviewDiff({
     <div className="flex-1 min-w-0 flex flex-col min-h-0" data-testid="review-diff">
       <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-white/10 bg-black/20 flex-wrap">
         <div className="min-w-0 flex-1 flex items-center">
-          {/* Mobile: show 'Files' button; desktop: hidden */}
+          {/* On a phone the list is a sheet; on wider screens it is beside the code. */}
           {onOpenFileList ? (
             <button
               type="button"
-              className="hidden md:inline-flex items-center justify-center rounded-lg border border-white/10 bg-white/5 p-2 text-slate-200 hover:bg-white/10 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+              className="md:hidden inline-flex items-center justify-center gap-1.5 rounded-lg border border-white/10 bg-white/5 p-2 text-slate-200 hover:bg-white/10 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
               aria-label="Open file list"
               onClick={onOpenFileList}
             >
@@ -688,7 +688,7 @@ export default function ReviewDiff({
             </button>
           ) : null}
           <p className="text-xs text-slate-500 hidden sm:block ml-2">File {fileIndex + 1} of {fileCount}</p>
-          <h2 className="text-sm sm:text-base font-semibold text-white truncate font-mono ml-2" title={file.path}>
+          <h2 className="text-xs sm:text-base font-semibold text-white break-all leading-snug font-mono ml-2" title={file.path}>
             {file.path}
           </h2>
         </div>
@@ -734,7 +734,7 @@ export default function ReviewDiff({
         ) : null}
       </div>
 
-      <div className="px-3 py-2 border-t border-white/10 text-[11px] text-slate-500 flex items-center gap-2">
+      <div className="hidden sm:flex px-3 py-2 border-t border-white/10 text-[11px] text-slate-500 items-center gap-2">
         <MessageSquare size={12} />
         <span>Tap a line number to leave a comment.</span>
       </div>
