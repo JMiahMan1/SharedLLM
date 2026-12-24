@@ -53,7 +53,8 @@ test('seedlings: delete batches and reach the empty page @layout', async ({ page
 
   // The empty page: a drawing, one friendly sentence, one button.
   await expect(page.getByText('No seed batches yet')).toBeVisible();
-  await expect(page.getByRole('button', { name: /Add Batch/i })).toBeVisible();
+  // The header and the empty state each carry an Add Batch button; either is fine.
+  await expect(page.getByRole('button', { name: /Add Batch/i }).first()).toBeVisible();
   await page.evaluate(() => {
     const el = document.scrollingElement || document.documentElement;
     const { scrollWidth, clientWidth } = el;
