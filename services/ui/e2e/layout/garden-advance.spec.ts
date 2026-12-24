@@ -1,5 +1,5 @@
 import { test, expect as baseExpect, type TestInfo } from '@playwright/test';
-import { mockGarden, defaultStarts, type Start } from '../fixtures/gardenMocks';
+import { mockGarden, defaultStarts } from '../fixtures/gardenMocks';
 import { settle, shot } from '../fixtures/pageAudit';
 
 const expect = baseExpect.configure({ timeout: 15_000 });
@@ -20,6 +20,10 @@ test('seedlings: advance stage on a sown card @layout', async ({ page }, testInf
   const sownCard = page.locator('div').filter({ has: page.getByRole('heading', { name: 'Brandywine Tomato' }) }).first();
   await sownCard.getByRole('button', { name: 'Next Stage' }).first().click();
   await settle(page);
+  // The service moved the batch one stage along the path.
+  const advanced = state.starts.find((s) => s.id === 's-sown');
+  expect(advanced).toBeDefined();
+  expect(advanced!.stage).not.toBe('sown');
   await shot(page, testInfo, 'seedlings-advance');
 });
 
