@@ -1318,6 +1318,7 @@ async def handle_timer(req: TimerRequest) -> ExecutionResult:
     log.info(f"[timer] Action: {action}")
 
     r = await get_redis()
+    spoken_to = satellite_timers.valid_satellite(req.user_context.voice_satellite)
 
     try:
         if action == "add":
@@ -1387,7 +1388,12 @@ async def handle_timer(req: TimerRequest) -> ExecutionResult:
             timer_id = str(uuid.uuid4())
             devices = normalize_target_devices(req.target_device, req.target_devices)
             primary_device = req.target_device if req.target_device is not None else (devices[0] if len(devices) == 1 else (", ".join(devices) if devices else None))
-            title = req.title or f"{req.type.title()} {timer_id[:4]}"
+            if req.title:
+                title = req.title
+            elif req.type == "timer" and duration is not None:
+                title = _duration_name(duration_sec)
+            else:
+                title = req.type.title()
             emoji = extract_emoji(title, req.emoji)
 
             # Rich alarm content: an ordered sequence (weather/calendar/funny/chime/
@@ -1497,6 +1503,9 @@ async def handle_timer(req: TimerRequest) -> ExecutionResult:
             scope_note = " (household)" if is_household else ""
             for_note = f" for {target_user}" if target_user and target_user != user_id else ""
             msg = f"Set {req.type}{scope_note} '{timer_obj['title']}'{for_note} for {local_expires.strftime('%I:%M %p')}."
+            if req.type == "timer" and duration is not None and not (is_household or for_note):
+                named = _duration_name(duration_sec)
+                msg = f"{title[:1].upper()}{title[1:]} set." if title == named else f"Set timer '{title}' for {req.duration_str.strip()}."
             detail = {
                 "timer_id": timer_id,
                 "scope": timer_obj["scope"],
@@ -1512,7 +1521,7 @@ async def handle_timer(req: TimerRequest) -> ExecutionResult:
 
         elif action == "list":
             user_id = req.user_context.user
-            timers = [t for _, t in await _load_timers(r, user_id, req.user_context.is_admin)]
+            timers = [t for _, t in await _load_timers(r, user_id, req.user_context.is_admin, spoken_to)]
 
             if not timers:
                 return ExecutionResult(status="SUCCESS", message="No active timers.", service="timer_list")
@@ -1537,7 +1546,18 @@ async def handle_timer(req: TimerRequest) -> ExecutionResult:
             ha_url = req.user_context.ha_url
             ha_token = req.user_context.ha_token
             deleted_count = 0
-            for k, t in await _load_timers(r, user_id, req.user_context.is_admin):
+            if not req.id and not req.title and req.type == "timer":
+                # "Cancel the timer": the one on this device, else the person's own.
+                running = await _running_timers(r, user_id, spoken_to)
+                if len(running) > 1:
+                    names = ", ".join(str(t.get("title")) for _, t in running)
+                    return ExecutionResult(
+                        status="FAILURE", message=f"There are {len(running)} timers: {names}. Which one?",
+                        service="timer_delete",
+                    )
+                if running:
+                    req = req.model_copy(update={"id": running[0][1].get("id")})
+            for k, t in await _load_timers(r, user_id, req.user_context.is_admin, spoken_to):
                 if t.get("scope") == "household" and not req.user_context.is_admin and t.get("user_id") != user_id:
                     continue
                 if not _can_manage(t, user_id, req.user_context.is_admin):
@@ -1641,10 +1661,10 @@ async def handle_timer(req: TimerRequest) -> ExecutionResult:
             told = False
             stopped_timer_data = None
             if req.id or req.title:
-                for k, t in await _load_timers(r, user_id, is_admin):
+                for k, t in await _load_timers(r, user_id, is_admin, spoken_to):
                     if _targets(t, req):
                         # Ownership check for title-based stop
-                        if not _can_stop_or_snooze(t, user_id, is_admin):
+                        if not _can_stop_or_snooze(t, user_id, is_admin) and not _on_this_satellite(t, spoken_to):
                             return ExecutionResult(
                                 status="FAILURE",
                                 message="You are not allowed to stop this alarm.",
@@ -1686,6 +1706,18 @@ async def handle_timer(req: TimerRequest) -> ExecutionResult:
                         await _end_ring_everywhere(r, ring, ring.get("occurrence"))
                         await r.delete(key)
 
+            if spoken_to and not (stop_requested or ringing or stopped_devs) and req.type == "timer":
+                # "Stop the timer" said to a device where nothing rings: the one still counting down there.
+                running = [(k, t) for k, t in await _running_timers(r, user_id, spoken_to)
+                           if _on_this_satellite(t, spoken_to)]
+                if len(running) == 1:
+                    key, only = running[0]
+                    await r.delete(key)
+                    await _tell_satellite(only, "cancelled", req)
+                    await _sync_timer(r, only, status="cancelled")
+                    return ExecutionResult(status="SUCCESS", message=f"Stopped the {only.get('title')}.",
+                                           service="timer_stop", detail={"stopped_devices": [], "ringing": False})
+
             if satellite and not ringing and not stop_requested:
                 return ExecutionResult(
                     status="SUCCESS",
@@ -1702,7 +1734,7 @@ async def handle_timer(req: TimerRequest) -> ExecutionResult:
 
         elif action == "pause":
             user_id = req.user_context.user
-            for k, t in await _load_timers(r, user_id, req.user_context.is_admin):
+            for k, t in await _load_timers(r, user_id, req.user_context.is_admin, spoken_to):
                 if not _can_manage(t, user_id, req.user_context.is_admin):
                     continue
                 if t.get("active") and _targets(t, req):
@@ -1716,7 +1748,7 @@ async def handle_timer(req: TimerRequest) -> ExecutionResult:
 
         elif action == "resume":
             user_id = req.user_context.user
-            for k, t in await _load_timers(r, user_id, req.user_context.is_admin):
+            for k, t in await _load_timers(r, user_id, req.user_context.is_admin, spoken_to):
                 if not _can_manage(t, user_id, req.user_context.is_admin):
                     continue
                 if not t.get("active") and t.get("paused_at") and _targets(t, req):
@@ -1747,7 +1779,7 @@ async def handle_timer(req: TimerRequest) -> ExecutionResult:
 
         elif action == "reset":
             user_id = req.user_context.user
-            for k, t in await _load_timers(r, user_id, req.user_context.is_admin):
+            for k, t in await _load_timers(r, user_id, req.user_context.is_admin, spoken_to):
                 if not _can_manage(t, user_id, req.user_context.is_admin):
                     continue
                 if _targets(t, req):
@@ -2044,7 +2076,33 @@ def _targets(timer: dict, req) -> bool:
     return not req.title or req.title.lower() in str(timer.get("title", "")).lower()
 
 
-async def _load_timers(r, user_id: str | None, is_admin: bool = False) -> list[tuple[str, dict]]:
+def _on_this_satellite(timer: dict, satellite: str | None) -> bool:
+    """Whether this is a plain timer counting down on the satellite that is being spoken to.
+
+    Jarvis does not recognise every sentence of the same person: a timer set as the household
+    is still theirs to stop a minute later. Whoever stands at the device may handle its timers.
+    """
+    return bool(satellite) and timer.get("satellite") == satellite and timer.get("type") == "timer"
+
+
+async def _running_timers(r, user_id: str | None, satellite: str | None) -> list[tuple[str, dict]]:
+    """The one-off timers "the timer" can mean: those on this satellite, else the person's own."""
+    found = [(k, t) for k, t in await _load_timers(r, user_id, False, satellite)
+             if t.get("type") == "timer" and not t.get("recurrence") and not t.get("target") and not t.get("failed")]
+    here = [(k, t) for k, t in found if _on_this_satellite(t, satellite)]
+    return here or [(k, t) for k, t in found if t.get("user_id") == user_id]
+
+
+def _duration_name(seconds: int) -> str:
+    """"2 minute timer", "1 hour 30 minute timer": what an unnamed timer is called."""
+    hours, rest = divmod(int(seconds), 3600)
+    minutes, secs = divmod(rest, 60)
+    parts = [f"{n} {unit}" for n, unit in ((hours, "hour"), (minutes, "minute"), (secs, "second")) if n]
+    return " ".join(parts or ["1 second"]) + " timer"
+
+
+async def _load_timers(r, user_id: str | None, is_admin: bool = False,
+                       satellite: str | None = None) -> list[tuple[str, dict]]:
     """Every stored timer as (key, timer), for one user (plus household) or everyone.
 
     Timers live at ``timer:<user>:<id>`` (and ``timer:__household__:<id>`` for
@@ -2053,7 +2111,8 @@ async def _load_timers(r, user_id: str | None, is_admin: bool = False) -> list[t
     which the same ``timer:<user>:*`` pattern also matches; reading that as a
     string raised WRONGTYPE and failed every list, pause and delete once a timer
     had fired. Only three-part keys are timers. An admin sees every timer; a
-    member also sees the ones set "for" them (``target_user``).
+    member also sees the ones set "for" them (``target_user``), and the plain timers
+    on the ``satellite`` they speak to.
     """
     patterns = ["timer:*:*"] if not user_id or is_admin else [f"timer:{user_id}:*", f"timer:{HOUSEHOLD_BUCKET}:*"]
     out: list[tuple[str, dict]] = []
@@ -2085,7 +2144,7 @@ async def _load_timers(r, user_id: str | None, is_admin: bool = False) -> list[t
                 timer = json.loads(data)
             except ValueError:
                 continue
-            if timer.get("target_user") == user_id:
+            if timer.get("target_user") == user_id or _on_this_satellite(timer, satellite):
                 seen_keys.add(key)
                 out.append((key, timer))
     return out

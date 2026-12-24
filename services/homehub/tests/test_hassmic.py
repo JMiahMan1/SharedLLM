@@ -177,6 +177,8 @@ class FakeEcho:
                        "online_updates": ["off", "beta", "release"]}
             settings = [{"name": n, "type": "choice", "choices": c, "value": c.index(self.settings[n])}
                         for n, c in choices.items()]
+            if "screen_timers" in self.settings:
+                settings.append({"name": "screen_timers", "type": "bool", "value": int(self.settings["screen_timers"] == "on")})
             return self._answer(req, pub, 200, {"settings": settings, "arbitration": {"network": f"{self.net_id:016x}"}})
         if path == "/api/set":
             name, _, value = body.decode().strip().partition("=")
@@ -739,6 +741,22 @@ async def test_online_updates_select_and_echo_ota(env):
     assert env.echo.settings["online_updates"] == "release" and hub.states.get(eid).state == "Release"
     await hub.call_service("select", "select_option", {"entity_id": eid, "option": "Beta"})
     assert env.echo.settings["online_updates"] == "beta"
+
+
+async def test_an_echo_with_a_screen_counts_its_timers_down_there(env):
+    env.echo.settings["screen_timers"] = "off"  # the firmware's default
+    hub, _drv, mgr = await _logged_in(env)
+    ent, st = _state(hub, "hassmic_screen_timers")
+    assert env.echo.settings["screen_timers"] == "on" and st.state == "On"
+    # Turned off by the household: a reconnect does not turn it on again.
+    await hub.call_service("select", "select_option", {"entity_id": ent.entity_id, "option": "Off"})
+    await mgr.bring_up()
+    assert env.echo.settings["screen_timers"] == "off" and hub.states.get(ent.entity_id).state == "Off"
+
+
+async def test_an_echo_without_a_screen_has_no_such_setting(env):
+    _hub, _drv, mgr = await _logged_in(env)
+    assert mgr._entity("hassmic_screen_timers") is None
 
 
 async def test_online_updates_refused_by_the_echo_shows_why(env):

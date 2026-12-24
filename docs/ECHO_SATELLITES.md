@@ -139,3 +139,12 @@ controlled pairing and disconnect commands.
   - Renders a Bluetooth Speaker row when `btPairingEntityId` exists, with a
     Pair action, a connected-device badge when `btConnectedDevice` is present,
     and a Disconnect button when `btDisconnectEntityId` exists.
+
+## Timers
+
+- "Set a timer for 2 minutes" works without a recognised voice: the timer belongs to the household and rings on the
+  Echo that heard it, at any hour. A timer without a name is called by its length ("2 minute timer").
+- Whoever stands at that Echo can stop, pause or cancel its timers, also when their voice was not recognised before.
+  Alarms, and timers on other devices, stay with the person who set them.
+- An Echo Show counts down on its screen. HomeHub turns **Timers on screen** on when it first manages the Echo; the
+  select of that name on its device page turns it off, and HomeHub does not turn it on again.

@@ -203,6 +203,14 @@ def _clean_title(rest: str) -> str | None:
     return rest or None
 
 
+def _spoken_length(title: str | None) -> str | None:
+    """"two minutes" -> "2 minute", as execution names a timer that was given no name."""
+    duration, read = _duration_from(title or "")
+    if duration is None or (title or "")[read:].strip():
+        return title
+    return " ".join(word.rstrip("s") for word in duration.split() if word != "and")
+
+
 def parse(query: str | None) -> TimerAsk | None:
     """One deterministic timer/alarm/reminder command, or None to let it pass on."""
     text = (query or "").strip()
@@ -213,7 +221,7 @@ def parse(query: str | None) -> TimerAsk | None:
     text = _TRAILING_NOISE.sub("", text).strip()
 
     if match := _CANCEL_RE.match(text):
-        title = _clean_title(f"{match.group('qual') or ''} {match.group('title') or ''}")
+        title = _spoken_length(_clean_title(f"{match.group('qual') or ''} {match.group('title') or ''}"))
         return TimerAsk(kind=_STOP_WORDS[match.group("verb").lower().split()[0]], type=match.group("which").lower(), title=title)
     if match := _PAUSE_RE.match(text):
         title = _clean_title(f"{match.group('qual') or ''} {match.group('title') or ''}")
