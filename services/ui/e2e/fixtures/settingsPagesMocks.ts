@@ -33,6 +33,11 @@ const USERS = [
     is_admin: false, family_role: 'other', is_minor: false, has_password: false, role_ids: [], saved_credentials: [] },
 ];
 
+/** The account speakers and wall displays act as; only the admin list, which asks for every account, shows it. */
+export const HOUSEHOLD_USER = { id: 9, username: 'household', display_name: 'Household', full_name: 'Household', role: 'user',
+  is_admin: false, is_household: true, family_role: 'other', is_minor: false, has_password: false, role_ids: [3],
+  nextcloud_url: 'https://cloud.example.test', nextcloud_user: 'shared', saved_credentials: ['nextcloud_pass'] };
+
 const FAMILY = USERS.map((u) => ({ username: u.username, display_name: u.full_name, family_role: u.family_role,
   mother_username: u.is_minor ? 'mom' : null, is_minor: u.is_minor, sharing_locked: u.is_minor, is_admin: u.is_admin, avatar: null }));
 

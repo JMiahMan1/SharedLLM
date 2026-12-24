@@ -197,8 +197,9 @@ export const RolesPanel: FC<{ users: UserProfile[] }> = ({ users }) => {
           </label>
           <label className="block space-y-1">
             <span className="text-xs font-semibold text-slate-300">Description</span>
-            <input
+            <textarea
               value={draft.description}
+              rows={Math.min(8, Math.max(2, Math.ceil(draft.description.length / 32)))}
               onChange={(e) => setDraft({ ...draft, description: e.target.value })}
               className="glass-input w-full"
               aria-label="Role description"

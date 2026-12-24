@@ -972,7 +972,7 @@ const Admin = () => {
                         {user.is_household === true && <HouseholdBadge />}
                       </div>
                       <p className="mt-1 break-all text-xs text-slate-400">@{user.username}</p>
-                      <p className="mt-2 text-[11px] text-slate-500 truncate">
+                      <p className="mt-2 text-[11px] text-slate-500 [overflow-wrap:anywhere]">
                         HA: {user.ha_url || 'Not configured'} | Nextcloud: {user.nextcloud_url || 'Not configured'}
                       </p>
                     </div>
