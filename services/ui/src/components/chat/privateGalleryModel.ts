@@ -11,6 +11,7 @@ import {
   MAX_GALLERY_MARK_BLOBS,
   type AddedPicture,
   type AudioPayload,
+  type GalleryAlbum,
   type GalleryEdit,
   type GalleryMark,
   type GalleryStart,
@@ -539,7 +540,7 @@ export function bareRecordBytes(record: object): number {
  * in UTF-8 bytes, not characters, so a record with words in it (an edit's
  * text overlay) seals to the same size as every other.
  */
-export function padded<T extends GalleryMark | GalleryStart | GalleryEdit>(record: T): T & { p: string } {
+export function padded<T extends GalleryMark | GalleryStart | GalleryEdit | GalleryAlbum>(record: T): T & { p: string } {
   return { ...record, p: ' '.repeat(Math.max(0, GALLERY_RECORD_BYTES - bareRecordBytes(record))) };
 }
 
@@ -559,4 +560,67 @@ export function markRecords(op: 'add' | 'remove', blobs: string[]): Array<Galler
 export function startRecords(kept: string[]): Array<GalleryStart & { p: string }> {
   const parts = chunks(kept);
   return (parts.length ? parts : [[]]).map((part) => padded({ t: 'gallery_start', kept: part }));
+}
+
+/** An album as it is shown: its state, plus the record that holds it (so it can be changed or removed). */
+export interface GalleryAlbumView {
+  id: string;
+  name: string;
+  /** The cover picture's blob, when one was chosen (else the first picture is the cover). */
+  cover?: string;
+  /** The pictures by blob, in display order. */
+  pictures: string[];
+  /** Server time of the record that holds this state. */
+  at: number;
+  own: boolean;
+  byName: string;
+  /** The entry id of the record that holds this state. */
+  entryId: string;
+}
+
+/**
+ * The albums, from the opened gallery entries: several records may share an
+ * album's id (one per change); the newest (server time, then id) is its state.
+ * A record with an empty name removes the album, so it is left out. Sorted by
+ * name, so the list is steady.
+ */
+export function buildAlbums(entries: OpenedEntry[]): GalleryAlbumView[] {
+  const newest = new Map<string, { view: GalleryAlbumView; at: number; id: string }>();
+  for (const entry of entries) {
+    const payload = entry.payload;
+    if (payload === 'unreadable' || payload.t !== 'gallery_album') continue;
+    const current = newest.get(payload.id);
+    const better = !current || entry.at > current.at || (entry.at === current.at && entry.id > current.id);
+    if (!better) continue;
+    newest.set(payload.id, {
+      at: entry.at,
+      id: entry.id,
+      view: {
+        id: payload.id,
+        name: payload.name,
+        ...(payload.cover ? { cover: payload.cover } : {}),
+        pictures: [...payload.pictures],
+        at: entry.at,
+        own: entry.own,
+        byName: entry.byName,
+        entryId: entry.id,
+      },
+    });
+  }
+  return [...newest.values()]
+    .filter((slot) => slot.view.name.trim() !== '')
+    .map((slot) => slot.view)
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** The sealed-to-be record that writes an album's state (an empty name removes it). */
+export function albumRecord(album: { id: string; name: string; cover?: string; pictures: string[]; updated_at?: number }): GalleryAlbum & { p: string } {
+  return padded({
+    t: 'gallery_album',
+    id: album.id,
+    name: album.name,
+    ...(album.cover ? { cover: album.cover } : {}),
+    pictures: [...album.pictures],
+    ...(album.updated_at ? { updated_at: album.updated_at } : {}),
+  });
 }

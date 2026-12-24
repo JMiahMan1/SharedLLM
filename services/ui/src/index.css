@@ -861,6 +861,41 @@ input[type="range"] {
   to { background-position: -200% 0; }
 }
 
+/* The slideshow's slide and page turn moves: the new picture comes in from the
+   side the show moved towards, the old one leaves the way it came. */
+@keyframes pg-slide-in-right {
+  from { transform: translate3d(100%, 0, 0); opacity: 0; }
+  to { transform: translate3d(0, 0, 0); opacity: 1; }
+}
+@keyframes pg-slide-in-left {
+  from { transform: translate3d(-100%, 0, 0); opacity: 0; }
+  to { transform: translate3d(0, 0, 0); opacity: 1; }
+}
+@keyframes pg-slide-out-left {
+  from { transform: translate3d(0, 0, 0); opacity: 1; }
+  to { transform: translate3d(-100%, 0, 0); opacity: 0; }
+}
+@keyframes pg-slide-out-right {
+  from { transform: translate3d(0, 0, 0); opacity: 1; }
+  to { transform: translate3d(100%, 0, 0); opacity: 0; }
+}
+@keyframes pg-page-turn-in {
+  from { transform: perspective(1200px) rotateY(16deg) translate3d(24%, 0, 0); opacity: 0; }
+  to { transform: perspective(1200px) rotateY(0deg) translate3d(0, 0, 0); opacity: 1; }
+}
+@keyframes pg-page-turn-in-left {
+  from { transform: perspective(1200px) rotateY(-16deg) translate3d(-24%, 0, 0); opacity: 0; }
+  to { transform: perspective(1200px) rotateY(0deg) translate3d(0, 0, 0); opacity: 1; }
+}
+@keyframes pg-page-turn-out {
+  from { transform: perspective(1200px) rotateY(0deg) translate3d(0, 0, 0); opacity: 1; }
+  to { transform: perspective(1200px) rotateY(-16deg) translate3d(-24%, 0, 0); opacity: 0; }
+}
+@keyframes pg-page-turn-out-right {
+  from { transform: perspective(1200px) rotateY(0deg) translate3d(0, 0, 0); opacity: 1; }
+  to { transform: perspective(1200px) rotateY(16deg) translate3d(24%, 0, 0); opacity: 0; }
+}
+
 /* Living weather scenes (components/weather/WeatherScene.tsx) */
 @keyframes ws-twinkle {
   0%, 100% { opacity: 0.35; transform: scale(0.9); }

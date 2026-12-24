@@ -387,6 +387,27 @@ Two shipped features the table above only summarises:
   the husband's view shows a daily summary - phase and tips only. Only safe
   summary fields cross the boundary; raw logs never leave the health service,
   and the whole feature is opt-in on her side.
+- **Gallery**: a row of the months that hold pictures jumps to a month, and the
+  size of the pictures can be changed. "On this day" shows pictures taken on
+  today's date in earlier years. Two selected pictures can be compared side by
+  side; zooming or moving one moves the other.
+- **Albums**: make one from selected pictures, rename it, put the pictures in
+  order, choose the cover. Names and contents are sealed records of the private
+  chat, so the server cannot read them. Removing an album keeps its pictures.
+- **Slideshow**: before it starts the couple chooses which pictures (everything,
+  the current filter, an album, the selected ones, a range of dates), the order,
+  the seconds for each, the transition, repeat and a sleep timer. The choices
+  are remembered on the device. The back button closes the show, not the gallery.
+- **Living pictures** (made on the device only): select 2 to 20 photos and choose
+  "Bring to life" to make a short film from them. Frames are aligned and blended
+  from the real photos; no face, body or scene is invented and no model is
+  downloaded. Styles: Moments (shots taken seconds apart flow into each other),
+  Memory film (gentle camera moves and dissolves) and Depth (one view that sways
+  gently, from shots taken side by side). The order, length, pace, repeat, shape, words and
+  date can be chosen, with a live preview; when reduced motion is on, the preview
+  waits for Play. The film is saved as MP4 or WebM, or as a GIF where the browser
+  can record neither. It is encrypted, sent in the private chat and kept in the
+  gallery. Code: `src/lib/livingPicture/`, `src/components/gallery/living/`.
 
 ## Files
 
