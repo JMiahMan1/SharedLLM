@@ -256,9 +256,14 @@ describe('a private chat call, end to end', () => {
       ? { ...recorded, from: m.from, to: m.to } : m);
     const robin = await side('robin');
     const casey = await side('casey');
-    await settle();
-    expect(robin.ended?.problem).toBe('unverified');
-    expect(casey.ended?.problem).toBe('unverified');
+    // Wait for the outcome, not for a fixed time: a busy build machine needs longer.
+    await act(async () => {
+      await vi.waitFor(() => {
+        expect(robin.ended?.problem).toBe('unverified');
+        expect(casey.ended?.problem).toBe('unverified');
+      }, { timeout: 4000, interval: 10 });
+    });
+    expect([...robin.peers, ...casey.peers].some((p) => p.verified)).toBe(false);
   });
 
   it('rebinds held audio onto the matched remote transceiver when answering a Unified Plan offer', async () => {
