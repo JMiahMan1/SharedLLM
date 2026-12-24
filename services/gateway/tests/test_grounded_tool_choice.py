@@ -230,3 +230,32 @@ async def test_an_ungrounded_turn_still_uses_the_search_tool(monkeypatch):
     ]
     assert handbacks, "the tool result never reached the model"
     assert "Search results for 'anything'" in handbacks[0]
+
+
+def test_a_complete_text_gets_only_the_reading_tools():
+    """A Bible question carried 9,090 tokens of tools it could not use, 23 s of reading (Dec 2026)."""
+    guide = orchestrator._reading_tool_guide(GUIDE)
+
+    assert [line for line in guide.splitlines() if line.startswith("### ")] == ["### CalibreRequest", "### BibleRequest"]
+    assert "## Output Format" in guide
+    assert orchestrator._GROUNDING_NOTICE.strip() in guide
+    assert len(guide) < len(GUIDE) / 6
+
+
+async def test_a_question_with_its_complete_text_is_sent_with_the_short_guide(monkeypatch):
+    seen: list[list[dict]] = []
+
+    async def _call_ollama(payload, **kwargs):
+        seen.append(payload["messages"])
+        return {"message": {"content": "For all people."}}
+
+    monkeypatch.setattr(orchestrator, "call_ollama", _call_ollama)
+    monkeypatch.setattr(orchestrator, "load_prompt_sync", lambda _name: GUIDE)
+    answer = await orchestrator._single_turn_inference(
+        query="Passage: Luke 2:10. Who is it for?", model="test-model", system_prompt="You help readers.",
+        rag_context="", history=[], creds=orchestrator.ResolvedCredentials(user="tester"),
+        grounded=True, complete_text=True,
+    )
+    assert answer == "For all people."
+    assert "### LightControlRequest" not in seen[0][0]["content"]
+    assert "### BibleRequest" in seen[0][0]["content"]

@@ -9,10 +9,13 @@ status code whichever door it came through.
 """
 from __future__ import annotations
 
+import pathlib
+import re
+
 import pytest
 from fastapi.testclient import TestClient
 
-from services.gateway import tool_registry
+from services.gateway import agent_loop, tool_registry
 from services.gateway import workspace_api as ws
 from services.gateway.main import app
 from services.gateway.studio import actions, media, routes, runtime, stl, tools, works
@@ -65,7 +68,7 @@ def test_the_registry_offers_the_studio_tools_to_raven_and_single_turn_chat():
 
 
 def test_the_dispatchers_run_the_studio_tools_in_process():
-    from services.gateway import agent_loop, orchestrator
+    from services.gateway import orchestrator
 
     for tool in tools.TOOL_ACTIONS:
         assert tool.lower() in agent_loop.ALLOWED_TOOLS
@@ -132,3 +135,20 @@ def test_a_tool_result_shows_the_model_a_failure():
     text = tools.summarize("StudioRunRequest", {"action": "test", "ok": False, "returncode": 1})
 
     assert text.startswith('StudioRunRequest result: {"ok": false')
+
+
+def test_every_tool_raven_is_offered_leads_somewhere():
+    """Two tools of the protocol had no row in the dispatcher and answered "Unknown action" (Dec 2026)."""
+    root = pathlib.Path(__file__).resolve().parents[3]
+    offered = set(re.findall(r"`(\w+Request)\(", (root / "prompts" / "raven_autonomous_protocol.md").read_text()))
+    source = (root / "services" / "gateway" / "agent_loop.py").read_text()
+    dispatched = set(re.findall(r'^ {16}"(\w+)": \(', source, re.MULTILINE))
+    dispatched |= {tool.lower() for tool in tools.TOOL_ACTIONS} | set(agent_loop.DELEGATION_ACTIONS)
+    assert len(offered) > 50, "the protocol lists its tools in another form now"
+    assert not {tool for tool in offered if tool.lower() not in dispatched}
+
+
+@pytest.mark.parametrize("body", [actions.ImageBody, actions.MusicBody])
+def test_a_description_is_as_good_as_a_prompt(body):
+    assert body.model_validate({"workspace_id": "w", "description": "a lantern"}).prompt == "a lantern"
+    assert "prompt" in body.model_json_schema()["required"]
