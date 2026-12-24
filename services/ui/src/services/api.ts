@@ -6489,6 +6489,126 @@ export const api = {
     return resp.data;
   },
 
+  // Curator code review (workspace access for reads; admin for writes)
+  async listCuratorReviews(
+    workspaceId: string,
+    state: 'waiting' | 'all' = 'waiting',
+    limit = 50,
+  ): Promise<import('../types/curator').CuratorReviewsResponse> {
+    const resp = await apiClient.get('/api/curator-workspace/reviews', {
+      params: { workspace_id: workspaceId, state, limit },
+    });
+    return resp.data;
+  },
+
+  async getCuratorJobDiff(
+    workspaceId: string,
+    jobId: string,
+    params?: { base?: string; head?: string; context?: number },
+  ): Promise<import('../types/curator').CuratorDiffResponse> {
+    const resp = await apiClient.get(`/api/curator-workspace/jobs/${encodeURIComponent(jobId)}/diff`, {
+      params: { workspace_id: workspaceId, ...params },
+    });
+    return resp.data;
+  },
+
+  async getCuratorJobDiffFile(
+    workspaceId: string,
+    jobId: string,
+    params: { path: string; base?: string; head?: string; context?: number; from_hunk?: number },
+  ): Promise<import('../types/curator').CuratorFileDiffResponse> {
+    const resp = await apiClient.get(`/api/curator-workspace/jobs/${encodeURIComponent(jobId)}/diff/file`, {
+      params: { workspace_id: workspaceId, ...params },
+    });
+    return resp.data;
+  },
+
+  async getCuratorJobDiffLines(
+    workspaceId: string,
+    jobId: string,
+    params: { path: string; side: 'old' | 'new'; start: number; end: number },
+  ): Promise<import('../types/curator').CuratorLinesResponse> {
+    const resp = await apiClient.get(`/api/curator-workspace/jobs/${encodeURIComponent(jobId)}/diff/lines`, {
+      params: { workspace_id: workspaceId, ...params },
+    });
+    return resp.data;
+  },
+
+  async getCuratorJobComments(
+    workspaceId: string,
+    jobId: string,
+  ): Promise<import('../types/curator').CuratorCommentsResponse> {
+    const resp = await apiClient.get(`/api/curator-workspace/jobs/${encodeURIComponent(jobId)}/comments`, {
+      params: { workspace_id: workspaceId },
+    });
+    return resp.data;
+  },
+
+  async postCuratorJobComment(
+    workspaceId: string,
+    jobId: string,
+    body: import('../types/curator').CuratorPostCommentRequest,
+  ): Promise<import('../types/curator').CuratorPostCommentResponse> {
+    const resp = await apiClient.post(`/api/curator-workspace/jobs/${encodeURIComponent(jobId)}/comments`, body, {
+      params: { workspace_id: workspaceId },
+    });
+    return resp.data;
+  },
+
+  async patchCuratorComment(
+    workspaceId: string,
+    commentId: string,
+    body: import('../types/curator').CuratorPatchCommentRequest,
+  ): Promise<import('../types/curator').CuratorPostCommentResponse> {
+    const resp = await apiClient.patch(`/api/curator-workspace/comments/${encodeURIComponent(commentId)}`, body, {
+      params: { workspace_id: workspaceId },
+    });
+    return resp.data;
+  },
+
+  async deleteCuratorComment(
+    workspaceId: string,
+    commentId: string,
+  ): Promise<Record<string, unknown>> {
+    const resp = await apiClient.delete(`/api/curator-workspace/comments/${encodeURIComponent(commentId)}`, {
+      params: { workspace_id: workspaceId },
+    });
+    return resp.data;
+  },
+
+  async postCuratorJobVerdict(
+    workspaceId: string,
+    jobId: string,
+    body: import('../types/curator').CuratorPostVerdictRequest,
+  ): Promise<import('../types/curator').CuratorPostVerdictResponse> {
+    const resp = await apiClient.post(`/api/curator-workspace/jobs/${encodeURIComponent(jobId)}/verdict`, body, {
+      params: { workspace_id: workspaceId },
+    });
+    return resp.data;
+  },
+
+  async getCuratorJobFile(
+    workspaceId: string,
+    jobId: string,
+    params: { path: string; ref?: string },
+  ): Promise<import('../types/curator').CuratorFileContentResponse> {
+    const resp = await apiClient.get(`/api/curator-workspace/jobs/${encodeURIComponent(jobId)}/file`, {
+      params: { workspace_id: workspaceId, ...params },
+    });
+    return resp.data;
+  },
+
+  async postCuratorJobEdits(
+    workspaceId: string,
+    jobId: string,
+    body: import('../types/curator').CuratorPostEditsRequest,
+  ): Promise<import('../types/curator').CuratorPostEditsResponse> {
+    const resp = await apiClient.post(`/api/curator-workspace/jobs/${encodeURIComponent(jobId)}/edits`, body, {
+      params: { workspace_id: workspaceId },
+    });
+    return resp.data;
+  },
+
   /** A study answer as it is written: start, text pieces, then done or error. */
   async streamBibleStudy(
     ref: string,
