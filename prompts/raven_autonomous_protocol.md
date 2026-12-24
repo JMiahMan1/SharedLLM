@@ -87,6 +87,8 @@ Example — web research:
 - `StudioGameRequest(title, sprites?, replace?)` — Write a playable canvas game.
 - `StudioImageRequest(prompt, name?, size?)` — Generate an image into the workspace.
 - `StudioNarrationRequest(text, name?, voice?)` — Speak text into an audio file.
+- `StudioMusicRequest(prompt, name?, seconds?)` — Compose music into the workspace.
+- `StudioAnimationRequest(images, name?, kind?)` — Bring workspace pictures into motion.
 - `StudioAssetsRequest()` — List made assets.
 - `StudioDiagnoseRequest()` — Probe the sandbox shell.
 - `StlInspectRequest(path)` — Inspect an STL model.
