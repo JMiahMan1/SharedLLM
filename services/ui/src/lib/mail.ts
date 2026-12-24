@@ -17,6 +17,80 @@ export interface MailAccountSummary {
   label: string;
   provider: string;
   from_address: string;
+  /** The account's own server settings, for the edit form. A password never comes back. */
+  imap_host?: string;
+  imap_port?: number;
+  imap_tls?: boolean;
+  imap_user?: string;
+  smtp_host?: string;
+  smtp_port?: number;
+  smtp_tls?: boolean;
+  smtp_user?: string;
+  dav_url?: string;
+}
+
+export interface MailTestStep {
+  step: string;
+  ok: boolean;
+  message: string;
+  hint?: string;
+  code?: string;
+}
+
+export interface MailProtocolResult {
+  protocol: string;
+  name: string;
+  ok: boolean;
+  steps: MailTestStep[];
+}
+
+export interface MailTestResult {
+  ok: boolean;
+  results: MailProtocolResult[];
+}
+
+/** What the test takes: the form as it is, plus protocols that are only tried, never stored. */
+export type MailTestInput = Partial<MailAccountConfigInput> & {
+  account_id?: string;
+  pop3_host?: string;
+  sieve_host?: string;
+};
+
+export interface MailDiscovery {
+  found: boolean;
+  source: string | null;
+  settings: Partial<MailAccountConfigInput>;
+}
+
+export interface MailcowMailboxes {
+  configured: boolean;
+  mailboxes: { address: string; name: string }[];
+  suggested: string | null;
+}
+
+export interface MailcowConnection {
+  configured: boolean;
+  url: string;
+  auth: 'key' | 'password';
+  admin_user: string;
+  own_certificate: boolean;
+  has_secret: boolean;
+}
+
+export interface MailcowConnectionInput {
+  url: string;
+  auth: 'key' | 'password';
+  admin_user: string;
+  secret: string;
+  own_certificate: boolean;
+}
+
+export interface MailcowCheck {
+  ok: boolean;
+  version?: string;
+  mailboxes?: number;
+  message?: string;
+  hint?: string;
 }
 
 export interface MailFolder {
@@ -101,6 +175,7 @@ export interface MailAccountConfigInput {
   smtp_tls?: boolean;
   smtp_user?: string;
   smtp_pass?: string;
+  dav_url?: string;
 }
 
 function accountParams(accountId?: string | null): Record<string, string> {
@@ -121,6 +196,45 @@ export async function updateMailAccount(id: string | number, payload: Partial<Ma
 
 export async function deleteMailAccount(id: string | number): Promise<void> {
   await apiClient.delete(`/api/mail/accounts/${encodeURIComponent(String(id))}`);
+}
+
+/** Real sign-ins to real servers take longer than an ordinary call. */
+const SLOW = { timeout: 40_000 };
+
+export async function testMailAccount(payload: MailTestInput): Promise<MailTestResult> {
+  return (await apiClient.post('/api/mail/accounts/test', payload, SLOW)).data;
+}
+
+export async function sendOwnTestMail(payload: MailTestInput): Promise<MailProtocolResult> {
+  return (await apiClient.post('/api/mail/accounts/test-mail', payload, SLOW)).data;
+}
+
+export async function discoverMail(address: string): Promise<MailDiscovery> {
+  return (await apiClient.post('/api/mail/accounts/discover', { address }, SLOW)).data;
+}
+
+export async function getMailcowMailboxes(): Promise<MailcowMailboxes> {
+  return (await apiClient.get('/api/mail/mailcow/mailboxes', SLOW)).data;
+}
+
+export async function linkMailcow(address: string, password: string): Promise<MailTestResult> {
+  return (await apiClient.post('/api/mail/mailcow/link', { address, password }, SLOW)).data;
+}
+
+export async function getMailcowConnection(): Promise<MailcowConnection> {
+  return (await apiClient.get('/api/mail/mailcow/connection')).data;
+}
+
+export async function testMailcowConnection(payload: MailcowConnectionInput): Promise<MailcowCheck> {
+  return (await apiClient.post('/api/mail/mailcow/connection/test', payload, SLOW)).data;
+}
+
+export async function saveMailcowConnection(payload: MailcowConnectionInput): Promise<MailcowConnection> {
+  return (await apiClient.put('/api/mail/mailcow/connection', payload, SLOW)).data;
+}
+
+export async function removeMailcowConnection(): Promise<MailcowConnection> {
+  return (await apiClient.delete('/api/mail/mailcow/connection')).data;
 }
 
 export async function getMailAccount(accountId?: string | null): Promise<MailAccount> {

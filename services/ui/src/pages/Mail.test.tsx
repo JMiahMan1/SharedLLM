@@ -22,6 +22,10 @@ vi.mock('../lib/mail', async (importOriginal) => {
     createMailAccount: vi.fn(),
     updateMailAccount: vi.fn(),
     deleteMailAccount: vi.fn(),
+    testMailAccount: vi.fn(),
+    discoverMail: vi.fn(),
+    getMailcowMailboxes: vi.fn(),
+    linkMailcow: vi.fn(),
   };
 });
 
@@ -65,6 +69,7 @@ function wrap() {
 
 describe('the Mail page', () => {
   beforeEach(() => {
+    vi.resetAllMocks();
     vi.mocked(mail.getMailAccounts).mockResolvedValue([{ id: 'primary', label: 'MailCow', provider: 'mailcow', from_address: 'casey@mail.invalid' }]);
     vi.mocked(mail.getMailAccount).mockResolvedValue(ACCOUNT);
     vi.mocked(mail.getMailFolders).mockResolvedValue(FOLDERS);
@@ -171,43 +176,115 @@ describe('the Mail page', () => {
     expect((screen.getByLabelText('Subject') as HTMLInputElement).value).toContain('Re:');
   });
 
-  it('adds a mail account from the manage accounts panel', async () => {
-    vi.mocked(mail.createMailAccount).mockResolvedValue({ id: 'new-1', label: 'Work', provider: 'generic', from_address: 'me@example.com' });
-    wrap();
+  const GOOD: mail.MailTestResult = {
+    ok: true,
+    results: [{ protocol: 'imap', name: 'Incoming mail (IMAP)', ok: true, steps: [{ step: 'read', ok: true, message: '2 folders' }] }],
+  };
+  const BAD: mail.MailTestResult = {
+    ok: false,
+    results: [{
+      protocol: 'smtp', name: 'Outgoing mail (SMTP)', ok: false,
+      steps: [{ step: 'sign_in', ok: false, message: 'The user name or password is wrong', hint: 'Check both.' }],
+    }],
+  };
+  const OWN = {
+    id: '7', label: 'Work', provider: 'generic_imap', from_address: 'me@example.com',
+    imap_host: 'imap.example.com', imap_port: 993, imap_tls: true, imap_user: 'me@example.com',
+    smtp_host: 'smtp.example.com', smtp_port: 587, smtp_tls: true, smtp_user: '',
+  };
+
+  const openChoices = async () => {
     fireEvent.click(await screen.findByTestId('mail-manage-accounts'));
-    expect(await screen.findByTestId('mail-account-manager')).toBeTruthy();
-    fireEvent.click(screen.getByTestId('mail-account-add'));
-    fireEvent.change(screen.getByLabelText('Account label *'), { target: { value: 'Work' } });
-    fireEvent.change(screen.getByLabelText('From address'), { target: { value: 'me@example.com' } });
-    fireEvent.change(screen.getByLabelText('IMAP host *'), { target: { value: 'imap.example.com' } });
-    fireEvent.change(screen.getByLabelText('IMAP username *'), { target: { value: 'me@example.com' } });
-    fireEvent.change(screen.getByLabelText('IMAP password *'), { target: { value: 'secret' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Add account' }));
-    await waitFor(() => expect(mail.createMailAccount).toHaveBeenCalled());
-    const payload = vi.mocked(mail.createMailAccount).mock.calls[0][0] as mail.MailAccountConfigInput;
-    expect(payload.label).toBe('Work');
-    expect(payload.imap_host).toBe('imap.example.com');
-    expect(payload.imap_user).toBe('me@example.com');
-    expect(payload.imap_pass).toBe('secret');
+    fireEvent.click(await screen.findByTestId('mail-account-add'));
+  };
+
+  it('finds the settings, tests them and only then adds the account', async () => {
+    vi.mocked(mail.getMailcowMailboxes).mockResolvedValue({ configured: false, mailboxes: [], suggested: null });
+    vi.mocked(mail.discoverMail).mockResolvedValue({
+      found: true, source: 'dns',
+      settings: { imap_host: 'imap.example.com', imap_port: 993, imap_tls: true, smtp_host: 'smtp.example.com', smtp_port: 587, smtp_tls: false },
+    });
+    vi.mocked(mail.testMailAccount).mockResolvedValue(GOOD);
+    vi.mocked(mail.createMailAccount).mockResolvedValue(OWN);
+    wrap();
+    await openChoices();
+    expect(screen.queryByTestId('mail-choice-mailcow')).toBeNull();
+    fireEvent.click(screen.getByTestId('mail-choice-address'));
+    fireEvent.change(screen.getByLabelText('Mail address'), { target: { value: 'me@example.com' } });
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'secret' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Find my settings' }));
+    expect(((await screen.findByLabelText('Incoming server')) as HTMLInputElement).value).toBe('imap.example.com');
+    expect(mail.createMailAccount).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Test and save' }));
+    expect(await screen.findByText('The account is added.')).toBeTruthy();
+    expect(vi.mocked(mail.createMailAccount).mock.calls[0][0]).toMatchObject({
+      label: 'me@example.com', imap_user: 'me@example.com', imap_pass: 'secret', smtp_port: 587, smtp_tls: false,
+    });
   });
 
-  it('edits and deletes a mail account', async () => {
-    vi.mocked(mail.updateMailAccount).mockResolvedValue({ id: 'primary', label: 'Renamed', provider: 'mailcow', from_address: 'casey@mail.invalid' });
+  it('shows what failed and saves only when asked to', async () => {
+    vi.mocked(mail.getMailcowMailboxes).mockRejectedValue(new Error('no'));
+    vi.mocked(mail.testMailAccount).mockResolvedValue(BAD);
+    vi.mocked(mail.createMailAccount).mockResolvedValue(OWN);
+    wrap();
+    await openChoices();
+    fireEvent.click(screen.getByTestId('mail-choice-manual'));
+    fireEvent.change(screen.getByLabelText('Mail address'), { target: { value: 'me@example.com' } });
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'secret' } });
+    fireEvent.change(screen.getByLabelText('Incoming server'), { target: { value: 'imap.example.com' } });
+    fireEvent.change(screen.getByLabelText('Incoming user name'), { target: { value: 'me@example.com' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Test and save' }));
+    expect(await screen.findByText('The user name or password is wrong')).toBeTruthy();
+    expect(mail.createMailAccount).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Save anyway' }));
+    await waitFor(() => expect(mail.createMailAccount).toHaveBeenCalled());
+  });
+
+  it('links a MailCow mailbox with only its password', async () => {
+    vi.mocked(mail.getMailcowMailboxes).mockResolvedValue({
+      configured: true, mailboxes: [{ address: 'casey@mail.invalid', name: 'Casey' }, { address: 'robin@mail.invalid', name: 'Robin' }],
+      suggested: 'casey@mail.invalid',
+    });
+    vi.mocked(mail.linkMailcow).mockResolvedValueOnce(BAD).mockResolvedValueOnce(GOOD);
+    wrap();
+    await openChoices();
+    fireEvent.click(await screen.findByTestId('mail-choice-mailcow'));
+    expect(((await screen.findByLabelText('Your mailbox')) as HTMLSelectElement).value).toBe('casey@mail.invalid');
+    fireEvent.change(screen.getByLabelText('Password of this mailbox'), { target: { value: 'mine' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Link this mailbox' }));
+    expect(await screen.findByText('The user name or password is wrong')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Link this mailbox' }));
+    expect(await screen.findByText('Your mailbox is linked.')).toBeTruthy();
+    expect(mail.linkMailcow).toHaveBeenLastCalledWith('casey@mail.invalid', 'mine');
+  });
+
+  it('edits and deletes an own account, and leaves the shared one to an admin', async () => {
+    vi.mocked(mail.getMailAccounts).mockResolvedValue([
+      { id: 'primary', label: 'MailCow', provider: 'mailcow', from_address: 'casey@mail.invalid' }, OWN,
+    ]);
+    vi.mocked(mail.testMailAccount).mockResolvedValue(GOOD);
+    vi.mocked(mail.updateMailAccount).mockResolvedValue(OWN);
     vi.mocked(mail.deleteMailAccount).mockResolvedValue(undefined);
     wrap();
     fireEvent.click(await screen.findByTestId('mail-manage-accounts'));
-    expect(await screen.findByText('MailCow')).toBeTruthy();
+    expect(await screen.findByText('Set up by an admin')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Edit MailCow' })).toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: /Edit MailCow/i }));
-    const labelInput = await screen.findByLabelText('Account label *');
-    fireEvent.change(labelInput, { target: { value: 'Renamed' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Work' }));
+    expect((screen.getByLabelText('Incoming server') as HTMLInputElement).value).toBe('imap.example.com');
+    fireEvent.change(screen.getByLabelText('Name for this account (optional)'), { target: { value: 'Office' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Test and save' }));
     await waitFor(() => expect(mail.updateMailAccount).toHaveBeenCalled());
-    expect(vi.mocked(mail.updateMailAccount).mock.calls[0][0]).toBe('primary');
+    expect(vi.mocked(mail.testMailAccount).mock.calls[0][0]).toMatchObject({ account_id: '7' });
+    const [id, patch] = vi.mocked(mail.updateMailAccount).mock.calls[0];
+    expect(id).toBe('7');
+    // Saved earlier as "TLS" on port 587, which could never connect.
+    expect(patch).toMatchObject({ label: 'Office', smtp_port: 587, smtp_tls: false });
+    expect(patch).not.toHaveProperty('imap_pass');
 
-    fireEvent.click(screen.getByRole('button', { name: /Delete Renamed|Delete MailCow/i }));
-    fireEvent.click(await screen.findByRole('button', { name: /Confirm delete/i }));
-    await waitFor(() => expect(mail.deleteMailAccount).toHaveBeenCalledWith('primary'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete Work' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm delete Work' }));
+    await waitFor(() => expect(mail.deleteMailAccount).toHaveBeenCalledWith('7'));
   });
 
   it('shows account manager when no mailbox is linked', async () => {
@@ -217,6 +294,6 @@ describe('the Mail page', () => {
     expect(await screen.findByText('No mailbox linked yet')).toBeTruthy();
     fireEvent.click(screen.getByTestId('mail-manage-accounts'));
     expect(await screen.findByTestId('mail-account-manager')).toBeTruthy();
-    expect(screen.getByText('No mail accounts configured yet.')).toBeTruthy();
+    expect(screen.getByText('No mail accounts yet.')).toBeTruthy();
   });
 });
