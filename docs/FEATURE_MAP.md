@@ -171,7 +171,8 @@ disagree with this map, this map wins.
 
 | Feature | Status | Owning service(s) | Code / docs | Limitations |
 |---|---|---|---|---|
-| Roles / RBAC | Implemented | identity, gateway | `roles.py` (`PERMISSIONS`, `DEFAULT_ROLES`, `has_permission`); `capability_policy.py`, `guardian_readonly.py`; `docs/ROLES.md` | only device + family permissions exist; users/network/services pages stay admin-only; builtin `guest` role has no permissions yet |
+| Roles / RBAC | Implemented | identity, gateway, execution, ui | `roles.py` (`PERMISSIONS`, `DEFAULT_ROLES`, `has_permission`); `task_permissions.py` (`tasks.*`: what Jarvis may do for someone, edited in Admin > Users > Roles); `capability_policy.py`, `guardian_readonly.py`; `docs/ROLES.md` | users/network/services pages stay admin-only |
+| Household account | Implemented | identity, execution, gateway, ui | `household_account.py`: a real account for speakers and wall displays that recognise nobody, with copies of the shared logins and a role that cannot delete or change the system; `docs/ROLES.md` | |
 | Device sharing between family members | Implemented | identity, execution | device-share routes; `entity_access.py` `may_control` | a shared device does not identify the speaker to the child |
 | Family roles + mother/child links | Implemented | identity | `roles.py` `sync_family_role`; `_require_family_manager`, `_force_minor_activity_sharing` | minor circle sharing is locked on |
 | Guardian (family member page, read-only parent view) | Implemented | gateway, ui | `member_page.py`; `Guardian.tsx`; `docs/FAMILY_MEMBER_PAGE.md` | open items in that doc |

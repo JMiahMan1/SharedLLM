@@ -246,6 +246,8 @@ export interface UserProfileRaw {
   has_default_password?: boolean;
   /** A test account (kept out of household lists; admins see it with a badge). */
   is_test_account?: boolean;
+  /** The account shared devices act as when they recognise nobody (admins see it with a badge). */
+  is_household?: boolean;
   family_role?: FamilyRole;
   mother_username?: string | null;
   /** Derived: child/teen. Their activity sharing cannot be switched off. */
@@ -615,6 +617,8 @@ export interface Role {
 export interface RoleCatalog {
   /** Every permission a role can hold, with what it allows. */
   permissions: { key: string; description: string }[];
+  /** The permissions the Household role may hold; the rest are refused for it. */
+  household_permissions?: string[];
   roles: Role[];
 }
 

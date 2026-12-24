@@ -83,6 +83,8 @@ class ResolvedCredentials(BaseModel):
     #: The hub's ``assist_satellite.*`` entity a spoken request came from (execution satellite_timers.py).
     voice_satellite: str | None = None
     family_role: str | None = None
+    #: Effective permission keys (Identity roles). None when the caller did not resolve them.
+    permissions: list[str] | None = None
     github_url: str | None = None
     github_user: str | None = None
     gitlab_url: str | None = None
