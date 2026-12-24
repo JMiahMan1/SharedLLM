@@ -587,3 +587,9 @@ async def test_batch_read_enforces_max_30_refs_at_schema_edge():
     _request("read", refs=[f"Ref {i}:1" for i in range(30)])
     with pytest.raises(ValidationError):
         _request("read", refs=[f"Ref {i}:1" for i in range(31)])
+
+
+@pytest.mark.parametrize("text", ['["John 3:16", "Psalm 23:1-3"]', "['John 3:16', 'Psalm 23:1-3']",
+                                  "John 3:16; Psalm 23:1-3", "John 3:16\nPsalm 23:1-3"])
+def test_references_sent_as_one_text_are_a_list(text):
+    assert _request("read", refs=text).refs == ["John 3:16", "Psalm 23:1-3"]
