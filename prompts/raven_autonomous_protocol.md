@@ -78,17 +78,17 @@ Example — web research:
 - `ImageEditRequest(image_path, prompt, face_image_path?)` — Edit an image.
 - `MissionObjectivesRequest(objectives[{id, text, status, note?}])` — Set/update the checklist.
 - `MissionCompleteRequest(summary, verification)` — Finish with a debrief.
-- `StudioRunRequest(action, timeout?)` — Run the project's install/test/build/lint step.
+- `StudioRunRequest(action, timeout?)` — Run install/test/build/lint.
 - `StudioVerifyRequest(run_tests?, timeout?)` — Diagnose and run the tests.
 - `StudioProfileRequest()` — Detect the stack and exact commands.
 - `StudioPreviewRequest(port?)` — Start the dev-server preview.
 - `StudioPreviewStopRequest()` — Stop the preview.
 - `StudioDeckRequest(markdown, title?, footer?, replace?)` — Render a slide deck.
 - `StudioGameRequest(title, sprites?, replace?)` — Write a playable canvas game.
-- `StudioImageRequest(prompt, name?, size?)` — Generate an image into the workspace.
-- `StudioNarrationRequest(text, name?, voice?)` — Speak text into an audio file.
-- `StudioMusicRequest(prompt, name?, seconds?)` — Compose music into the workspace.
-- `StudioAnimationRequest(images, name?, kind?)` — Bring workspace pictures into motion.
+- `StudioImageRequest(prompt, name?, size?)` — Make a picture.
+- `StudioNarrationRequest(text, name?, voice?)` — Speak text.
+- `StudioMusicRequest(prompt, name?, seconds?)` — Compose music.
+- `StudioAnimationRequest(images, name?)` — Animate pictures.
 - `StudioAssetsRequest()` — List made assets.
 - `StudioDiagnoseRequest()` — Probe the sandbox shell.
 - `StlInspectRequest(path)` — Inspect an STL model.
