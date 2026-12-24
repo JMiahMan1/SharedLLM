@@ -1,18 +1,52 @@
 // How a streamed chat turn becomes the parts the transcript draws. The same
 // folding rules as the gateway's TurnTranscript, so a turn looks the same while
 // it streams and after it is reloaded.
-import type { WorkspaceChatEvent, WorkspaceChatMessage, WorkspaceChatPart } from '../../../types/api';
+import type { WorkspaceChatEvent, WorkspaceChatMessage, WorkspaceChatPart, WorkspaceTurnWaiting } from '../../../types/api';
 
 export interface LiveTurn {
   parts: WorkspaceChatPart[];
   /** Text streaming for the current step; becomes a part or the answer. */
   liveText: string;
   meta: NonNullable<WorkspaceChatMessage['meta']>;
+  /** Set while the turn stands in line for the model. */
+  waiting?: WorkspaceTurnWaiting | null;
 }
 
 export const emptyTurn = (): LiveTurn => ({ parts: [], liveText: '', meta: {} });
 
-export function foldEvent(turn: LiveTurn, event: WorkspaceChatEvent): LiveTurn {
+/** What the person reads while the turn stands in line. */
+export function waitingText(waiting: WorkspaceTurnWaiting): { title: string; detail: string } {
+  const detail = 'Your message is in line and is answered by itself. You can close this page and come back.';
+  switch (waiting.reason) {
+    case 'picture':
+      return { title: 'Waiting for a picture to finish', detail };
+    case 'song':
+      return { title: 'Waiting for a song to finish', detail };
+    case 'loading':
+      return { title: 'The AI is getting ready', detail };
+    default:
+      return { title: 'The AI is answering somebody else', detail };
+  }
+}
+
+/** `75` -> `"1:15"`. */
+export function waitingTime(seconds: number): string {
+  return `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
+}
+
+/** An answer that failed and was asked for again: only the new one is worth reading. */
+export function withoutRetried(messages: WorkspaceChatMessage[]): WorkspaceChatMessage[] {
+  return messages.filter((message, index) => !(isUnfinished(message) && messages[index + 1]?.role === 'assistant'));
+}
+
+export function isUnfinished(message: WorkspaceChatMessage): boolean {
+  return message.role === 'assistant' && (message.meta?.status === 'error' || message.meta?.status === 'aborted');
+}
+
+export function foldEvent(current: LiveTurn, event: WorkspaceChatEvent): LiveTurn {
+  if (event.type === 'waiting') return { ...current, waiting: event.reason ? { reason: event.reason, seconds: event.seconds } : null };
+  // Everything the model says or does ends the wait; `start`, `model` and `step` come before it.
+  const turn = ['start', 'model', 'step'].includes(event.type) ? current : { ...current, waiting: null };
   const parts = [...turn.parts];
   switch (event.type) {
     case 'start':

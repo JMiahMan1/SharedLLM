@@ -15432,7 +15432,21 @@ async def create_workspace_chat(workspace_id: str, request: Request):
 
 @app.get("/api/workspaces/{workspace_id}/chats/{chat_id}")
 async def get_workspace_chat(workspace_id: str, chat_id: str, request: Request):
-    return await _chat_call(request, "GET", f"/{chat_id}")
+    """The chat; ``running`` is the turn being answered right now, or null (see workspace_chat.RUNNING)."""
+    from services.gateway.workspace_chat import RUNNING
+
+    chat = await _chat_call(request, "GET", f"/{chat_id}")
+    turn = RUNNING.get(chat_id)
+    return {**chat, "running": turn.as_dict() if turn else None}
+
+
+@app.post("/api/workspaces/{workspace_id}/chats/{chat_id}/stop")
+async def stop_workspace_chat_turn(workspace_id: str, chat_id: str, request: Request):
+    """Stop the turn being answered in this chat; what it has so far is kept."""
+    from services.gateway.workspace_chat import stop_turn
+
+    await _chat_call(request, "GET", f"/{chat_id}")  # refuses a chat that is not this person's
+    return {"stopped": await stop_turn(chat_id)}
 
 
 @app.patch("/api/workspaces/{workspace_id}/chats/{chat_id}")
@@ -15451,10 +15465,21 @@ async def workspace_chat_turn(workspace_id: str, chat_id: str, request: Request)
 
     The person's message is stored first, the turn runs with the conversation
     so far as context, and the reply is stored as typed parts when it ends --
-    finished, failed or stopped (closing the stream stops it).
+    finished, failed or stopped with ``/stop``. It goes on when the stream
+    closes: a phone that locks while the turn waits in line must not lose its
+    place. With ``retry`` the last message is asked again: it is already in the
+    chat and is not stored a second time. While the model is busy the turn
+    sends ``waiting`` events with the reason (``turn_wait``).
     """
     from services.gateway.orchestrator import InferenceUnavailable
-    from services.gateway.workspace_chat import TurnTranscript, history_from
+    from services.gateway.workspace_chat import (
+        RUNNING,
+        RunningTurn,
+        TurnTranscript,
+        before_the_last_question,
+        history_from,
+        stop_turn,
+    )
 
     creds = await _resolve_identity_from_request(request)
     if not creds:
@@ -15467,9 +15492,14 @@ async def workspace_chat_turn(workspace_id: str, chat_id: str, request: Request)
     model_override = str(body.get("model") or "").strip() or None
 
     chat = await _chat_call(request, "GET", f"/{chat_id}")
-    history = history_from(chat.get("messages", []))
-    await _chat_call(request, "POST", f"/{chat_id}/messages",
-                     json_body={"role": "user", "parts": [{"type": "text", "text": message}], "meta": {"mode": requested_mode}})
+    if await stop_turn(chat_id):  # one answer at a time in a chat
+        chat = await _chat_call(request, "GET", f"/{chat_id}")
+    messages = chat.get("messages", [])
+    asked = before_the_last_question(messages, message) if body.get("retry") is True else None
+    history = history_from(messages if asked is None else asked)
+    if asked is None:
+        await _chat_call(request, "POST", f"/{chat_id}/messages",
+                         json_body={"role": "user", "parts": [{"type": "text", "text": message}], "meta": {"mode": requested_mode}})
 
     queue: asyncio.Queue = asyncio.Queue()
     transcript = TurnTranscript()
@@ -15477,6 +15507,7 @@ async def workspace_chat_turn(workspace_id: str, chat_id: str, request: Request)
 
     async def emit(event: dict) -> None:
         transcript.add(event)
+        turn.waiting = event if event.get("type") == "waiting" and event.get("reason") else None
         if event.get("type") == "start":
             meta.update(resolved_mode=event.get("resolved_mode"), reason=event.get("reason"))
         elif event.get("type") == "model":
@@ -15523,18 +15554,19 @@ async def workspace_chat_turn(workspace_id: str, chat_id: str, request: Request)
         finally:
             await queue.put(None)
 
-    async def stream():
-        task = asyncio.create_task(run())
+    async def run_and_forget() -> None:
         try:
-            while True:
-                event = await queue.get()
-                if event is None:
-                    break
-                yield json.dumps(event) + "\n"
+            await run()
         finally:
-            # The tab closed the stream (Stop, or the page went away): stop the turn.
-            if not task.done():
-                task.cancel()
+            if RUNNING.get(chat_id) is turn:
+                del RUNNING[chat_id]
+
+    turn = RUNNING[chat_id] = RunningTurn()
+    turn.task = asyncio.create_task(run_and_forget())
+
+    async def stream():
+        while (event := await queue.get()) is not None:
+            yield json.dumps(event) + "\n"
 
     return StreamingResponse(stream(), media_type="application/x-ndjson", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 

@@ -17,7 +17,7 @@ import { api } from '../../../services/api';
 import type { AlpacaModelOption, WorkspaceAskMode, WorkspaceChat, WorkspaceChatMessage } from '../../../types/api';
 import ChatComposer from './ChatComposer';
 import ChatTranscript from './ChatTranscript';
-import { emptyTurn, foldEvent, type LiveTurn } from './chatParts';
+import { emptyTurn, foldEvent, isUnfinished, type LiveTurn } from './chatParts';
 import { PHONE_QUERY, useMediaQuery } from '../../../hooks/useMediaQuery';
 import { cn } from '../../../lib/utils';
 
@@ -47,6 +47,8 @@ interface QuickActionCard {
   accent: string;
   devOnly?: boolean;
 }
+
+const AWAY_LOOK_MS = 4000;
 
 const QUICK_ACTIONS: QuickActionCard[] = [
   {
@@ -135,10 +137,14 @@ export default function WorkspaceChatTab({
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const stickRef = useRef(true);
   const initialSentRef = useRef(false);
+  const sendingRef = useRef(false);
   const [hasNew, setHasNew] = useState(false);
   const isPhone = useMediaQuery(PHONE_QUERY);
 
-  const running = live !== null;
+  /** A turn that goes on without this page: it was closed, or the connection broke. */
+  const [away, setAway] = useState(false);
+  const shownLive = live ?? (away ? { ...emptyTurn(), waiting: chat?.running?.waiting } : null);
+  const running = shownLive !== null;
   const isDev = workspacePrivacy === 'dev';
 
   const callbacks = useRef({ onTitle, onRunningChange, onInitialSent });
@@ -157,6 +163,7 @@ export default function WorkspaceChatTab({
       .then((c) => {
         if (!live_) return;
         setChat(c);
+        setAway(Boolean(c.running));
         callbacks.current.onTitle?.(c.title);
       })
       .catch((e: unknown) => live_ && setLoadError(e instanceof Error ? e.message : 'Could not load this chat'));
@@ -166,6 +173,27 @@ export default function WorkspaceChatTab({
   }, [workspaceId, chatId]);
 
   useEffect(() => () => abortRef.current?.abort(), []);
+
+  // The turn goes on in the gateway: look until its answer is in the chat.
+  useEffect(() => {
+    if (!away) return;
+    let open = true;
+    const look = async () => {
+      try {
+        const c = await api.getWorkspaceChat(workspaceId, chatId);
+        if (!open) return;
+        setChat(c);
+        if (!c.running) setAway(false);
+      } catch {
+        // No connection right now; the next look tries again.
+      }
+    };
+    const timer = window.setInterval(() => void look(), AWAY_LOOK_MS);
+    return () => {
+      open = false;
+      window.clearInterval(timer);
+    };
+  }, [away, workspaceId, chatId]);
 
   const messageCount = chat?.messages.length ?? 0;
   useEffect(() => {
@@ -177,7 +205,7 @@ export default function WorkspaceChatTab({
     } else {
       setHasNew(true);
     }
-  }, [messageCount, live]);
+  }, [messageCount, live, away]);
 
   const scrollToBottom = () => {
     const el = scrollRef.current;
@@ -188,24 +216,24 @@ export default function WorkspaceChatTab({
   };
 
   const runTurn = useCallback(
-    async (message: string, mode: WorkspaceAskMode): Promise<'finished' | 'stopped'> => {
+    async (message: string, mode: WorkspaceAskMode, retry = false): Promise<'finished' | 'stopped' | 'failed'> => {
       const controller = new AbortController();
       abortRef.current = controller;
       stickRef.current = true;
-      const userMessage: WorkspaceChatMessage = { role: 'user', parts: [{ type: 'text', text: message }] };
-      setChat((c) => (c ? { ...c, messages: [...c.messages, userMessage] } : c));
+      const userMessage: WorkspaceChatMessage = { role: 'user', parts: [{ type: 'text', text: message }], meta: { mode } };
+      if (!retry) setChat((c) => (c ? { ...c, messages: [...c.messages, userMessage] } : c));
       setLive(emptyTurn());
       let finished: WorkspaceChatMessage | null = null;
       let turn = emptyTurn();
+      let failure = 'The connection broke before the answer was finished.';
       try {
         await api.streamWorkspaceChatTurn(
           workspaceId,
           chatId,
-          { message, mode, ...(selectedModel ? { model: selectedModel } : {}) },
+          { message, mode, ...(retry ? { retry } : {}), ...(selectedModel ? { model: selectedModel } : {}) },
           (event) => {
             if (event.type === 'done' || event.type === 'error') {
               finished = event.message ?? null;
-              if (event.type === 'error') toast.error(event.text);
               return;
             }
             turn = foldEvent(turn, event);
@@ -214,11 +242,26 @@ export default function WorkspaceChatTab({
           controller.signal,
         );
       } catch (e: unknown) {
-        if (!controller.signal.aborted) toast.error(e instanceof Error ? e.message : 'The turn failed');
+        failure = e instanceof Error ? e.message : 'The turn failed';
+      }
+      if (!finished && !controller.signal.aborted) {
+        // The line broke. The turn itself goes on, or its answer is already in the chat.
+        const stored = await api.getWorkspaceChat(workspaceId, chatId).catch(() => null);
+        if (stored && (stored.running || stored.messages[stored.messages.length - 1]?.role === 'assistant')) {
+          setChat(stored);
+          setAway(Boolean(stored.running));
+          setLive(null);
+          abortRef.current = null;
+          return 'failed';
+        }
       }
       const fallback: WorkspaceChatMessage = {
         role: 'assistant',
-        parts: turn.liveText ? [...turn.parts, { type: 'text', text: turn.liveText }] : turn.parts,
+        parts: [
+          ...turn.parts,
+          ...(turn.liveText ? [{ type: 'text' as const, text: turn.liveText }] : []),
+          ...(controller.signal.aborted ? [] : [{ type: 'error' as const, text: failure }]),
+        ],
         meta: { ...turn.meta, status: controller.signal.aborted ? 'aborted' : 'error' },
       };
       setChat((c) => (c ? { ...c, messages: [...c.messages, finished ?? fallback] } : c));
@@ -231,13 +274,15 @@ export default function WorkspaceChatTab({
   );
 
   const send = useCallback(
-    async (message: string, mode: WorkspaceAskMode) => {
-      let next: { message: string; mode: WorkspaceAskMode } | undefined = { message, mode };
+    async (message: string, mode: WorkspaceAskMode, retry = false) => {
+      let next: { message: string; mode: WorkspaceAskMode; retry?: boolean } | undefined = { message, mode, retry };
+      sendingRef.current = true;
       while (next) {
-        const outcome = await runTurn(next.message, next.mode);
-        next = outcome === 'stopped' ? undefined : queueRef.current.shift();
+        const outcome = await runTurn(next.message, next.mode, next.retry);
+        next = outcome === 'finished' ? queueRef.current.shift() : undefined;
         setQueue([...queueRef.current]);
       }
+      sendingRef.current = false;
     },
     [runTurn],
   );
@@ -256,6 +301,28 @@ export default function WorkspaceChatTab({
     } else {
       void send(message, mode);
     }
+  };
+
+  // What was queued while a turn ran without this page goes on when that turn is over.
+  useEffect(() => {
+    if (running || sendingRef.current || !queueRef.current.length || !chat) return;
+    const last = chat.messages[chat.messages.length - 1];
+    if (last?.role !== 'assistant' || isUnfinished(last)) return;
+    const next = queueRef.current.shift();
+    setQueue([...queueRef.current]);
+    if (next) void send(next.message, next.mode);
+  }, [running, chat, send]);
+
+  const stop = () => {
+    void api.stopWorkspaceChatTurn(workspaceId, chatId).catch(() => toast.error('Could not stop it. Check the connection.'));
+    abortRef.current?.abort();
+  };
+
+  const retryLast = () => {
+    const question = [...(chat?.messages ?? [])].reverse().find((m) => m.role === 'user');
+    if (!question || running) return;
+    const text = question.parts.map((p) => (p.type === 'text' ? p.text : '')).join('\n');
+    void send(text, (question.meta?.mode as WorkspaceAskMode | undefined) ?? 'auto', true);
   };
 
   const handToRaven = (message: WorkspaceChatMessage) => {
@@ -293,7 +360,7 @@ export default function WorkspaceChatTab({
             <p className="flex items-center gap-2 text-sm text-slate-500">
               <Loader2 size={14} className="animate-spin" /> Loading chat...
             </p>
-          ) : chat.messages.length === 0 && !live ? (
+          ) : chat.messages.length === 0 && !running ? (
             <div className="py-4 sm:py-10 space-y-6" data-testid="workspace-chat-welcome">
               <div className="text-center space-y-2">
                 <div className="mx-auto inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-3 py-1 text-[11px] font-medium text-slate-300">
@@ -363,7 +430,7 @@ export default function WorkspaceChatTab({
               </div>
             </div>
           ) : (
-            <ChatTranscript messages={chat.messages} live={live} onHandToRaven={handToRaven} />
+            <ChatTranscript messages={chat.messages} live={shownLive} onHandToRaven={handToRaven} onRetry={retryLast} />
           )}
         </div>
       </div>
@@ -381,7 +448,7 @@ export default function WorkspaceChatTab({
           <ChatComposer
             onSend={submit}
             running={running}
-            onStop={() => abortRef.current?.abort()}
+            onStop={stop}
             queued={queue.map((q) => q.message)}
             onUnqueue={(i) => {
               queueRef.current = queueRef.current.filter((_, idx) => idx !== i);

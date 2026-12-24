@@ -79,4 +79,53 @@ describe('workspace chat tabs', () => {
     await waitFor(() => expect(within(tab).getByTestId('chat-transcript')).toHaveTextContent('Answer to: Now transcribe it'));
     expect(turns.map((t) => t.message)).toEqual(['Find the mkv', 'Now transcribe it']);
   });
+
+  const openChat = async (user: ReturnType<typeof userEvent.setup>, text: string) => {
+    renderWithProviders(<WorkspaceIDE workspace={workspace} onClose={() => {}} />);
+    await user.click(await screen.findByTitle('Chat'));
+    const composer = (await screen.findAllByTestId('chat-composer'))[0];
+    await user.type(within(composer).getByLabelText('Workspace prompt'), `${text}{Enter}`);
+  };
+
+  it('asks the same message again with one tap after an error', async () => {
+    const bodies: Array<{ message: string; retry?: boolean }> = [];
+    server.use(
+      http.post('/api/workspaces/:id/chats/:chatId/turn', async ({ request }) => {
+        const body = (await request.json()) as { message: string; retry?: boolean };
+        bodies.push(body);
+        const reply: WorkspaceChatMessage = body.retry
+          ? { role: 'assistant', parts: [{ type: 'text', text: 'Here is the outline.' }], meta: { status: 'done' } }
+          : { role: 'assistant', parts: [{ type: 'error', text: 'Trouble (error id 8f26c8c5)' }], meta: { status: 'error' } };
+        return ndjson([body.retry ? { type: 'done', message: reply } : { type: 'error', text: 'Trouble', message: reply }]);
+      }),
+    );
+    const user = userEvent.setup();
+    await openChat(user, 'Outline it');
+    await user.click(await screen.findByRole('button', { name: 'Try again' }));
+    // The Markdown viewer swaps its element once it has loaded.
+    await waitFor(() => expect(screen.getByText('Here is the outline.')).toBeInTheDocument());
+    expect(screen.queryByText(/8f26c8c5/)).toBeNull();
+    expect(bodies.map((b) => [b.message, b.retry ?? false])).toEqual([['Outline it', false], ['Outline it', true]]);
+  });
+
+  it('keeps waiting for a turn whose connection broke', async () => {
+    let looks = 0;
+    server.use(
+      http.post('/api/workspaces/:id/chats/:chatId/turn', () => {
+        messages = [{ role: 'user', parts: [{ type: 'text', text: 'Outline it' }] }];
+        return HttpResponse.error();
+      }),
+      http.get('/api/workspaces/:id/chats/:chatId', () => {
+        const over = messages.length > 0 && ++looks > 1;
+        if (over) messages = [messages[0], { role: 'assistant', parts: [{ type: 'text', text: 'It went on without you.' }], meta: { status: 'done' } }];
+        return HttpResponse.json({
+          id: 'c1', workspace_id: 'ws-1', title: 'Outline', created_at: '', updated_at: '', messages,
+          running: messages.length && !over ? { seconds: 8, waiting: { reason: 'picture', seconds: 8 } } : null,
+        });
+      }),
+    );
+    await openChat(userEvent.setup(), 'Outline it');
+    expect(await screen.findByText('Waiting for a picture to finish')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText('It went on without you.')).toBeInTheDocument(), { timeout: 9000 });
+  }, 15000);
 });
