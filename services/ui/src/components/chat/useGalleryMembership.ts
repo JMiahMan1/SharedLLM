@@ -6,9 +6,9 @@ import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../../services/api';
 import { isAnimatedImage } from '../../lib/animatedImage';
-import type { PrivateVault } from '../../lib/privateChatCrypto';
+import { randomBytes, type PrivateVault } from '../../lib/privateChatCrypto';
 import type { TalkMessage } from './chatModel';
-import { galleryMembership, markRecords, startRecords, type GalleryMembership, type Opened, type OpenedEntry } from './privateGalleryModel';
+import { albumRecord, galleryMembership, markRecords, startRecords, type GalleryAlbumView, type GalleryMembership, type Opened, type OpenedEntry } from './privateGalleryModel';
 
 export function useGalleryEntries(token: string, vault: PrivateVault) {
   const entries = useQuery({
@@ -91,4 +91,28 @@ export function writeGalleryStart(token: string, vault: PrivateVault, candidates
 export function resetGalleryStartForTests(): void {
   starting.clear();
   written.clear();
+}
+
+/** A fresh album id: 32 hex characters, unique enough to never collide by accident. */
+export function newAlbumId(): string {
+  return Array.from(randomBytes(16), (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+/**
+ * Write an album's state as a sealed, padded gallery entry, the same way the
+ * other gallery records are written. Several records may share an album's id;
+ * the newest is its state, so a change is a new record, not an edit of the old.
+ */
+export async function recordAlbum(
+  token: string,
+  vault: PrivateVault,
+  album: Pick<GalleryAlbumView, 'id' | 'name' | 'cover' | 'pictures'>,
+): Promise<void> {
+  const record = albumRecord({ ...album, updated_at: Math.floor(Date.now() / 1000) });
+  await api.addPrivateGalleryEntry(token, await vault.seal(record));
+}
+
+/** Remove an album: a sealed record with an empty name, which buildAlbums reads as gone. */
+export async function removeAlbum(token: string, vault: PrivateVault, id: string): Promise<void> {
+  await recordAlbum(token, vault, { id, name: '', pictures: [] });
 }
