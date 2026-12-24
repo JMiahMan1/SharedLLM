@@ -642,3 +642,46 @@ async def test_reolink_failed_polls_keep_push_fed_sensors_available_in_the_runti
     host.motion[0] = True
     host.baichuan.callbacks["homehub"]()
     assert hub.states.get("binary_sensor.garage_camera_1_motion").state == "on"
+
+
+async def test_reolink_a_camera_that_comes_back_after_the_start_is_added(fake_host, monkeypatch):
+    """The camera was offline when HomeHub started; the hub had it again an hour later (Dec 2026)."""
+    from services.homehub import runtime as runtime_mod
+
+    monkeypatch.setattr(reolink, "_reloads", {})
+    monkeypatch.setattr(reolink.ReolinkDriver, "poll_interval", 0.01)
+    monkeypatch.setattr(runtime_mod, "driver_class", lambda _domain: reolink.ReolinkDriver)
+    present = [1]
+    plain_init = fake_host.__init__
+
+    def init(self, *args, **kw):
+        plain_init(self, *args, **kw)
+        self.channels, self.stream_channels, self.new_devices = list(present), list(present), False
+
+    monkeypatch.setattr(fake_host, "__init__", init)
+    hub, entry = reolink_hub()
+    rt = runtime_mod.Runtime(hub, store=None)
+    rt.start_entry(entry)
+
+    async def until(condition):
+        for _ in range(500):
+            if condition():
+                return
+            await asyncio.sleep(0.01)
+        raise AssertionError("not in time")
+
+    try:
+        await until(lambda: entry.entry_id in hub.drivers)
+        camera = "camera.garage_camera_1_fluent"
+        assert hub.states.get(camera) is None or hub.states.get(camera).state != "idle"
+        present[:] = [0, 1]
+        fake_host.instances[-1].new_devices = True
+        await until(lambda: (st := hub.states.get(camera)) is not None and st.state == "idle")
+        assert len(fake_host.instances) == 2 and ("logout",) in fake_host.instances[0].calls
+
+        # A device reolink-aio cannot use keeps reporting itself: no reload at every poll.
+        fake_host.instances[-1].new_devices = True
+        await asyncio.sleep(0.2)
+        assert len(fake_host.instances) == 2
+    finally:
+        await rt.stop_entry(entry.entry_id)
