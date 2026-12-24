@@ -1,5 +1,5 @@
 import { test, expect as baseExpect, type TestInfo } from '@playwright/test';
-import { mockGarden, defaultStarts, type Start } from '../fixtures/gardenMocks';
+import { mockGarden, defaultStarts } from '../fixtures/gardenMocks';
 import { settle, shot } from '../fixtures/pageAudit';
 
 const expect = baseExpect.configure({ timeout: 15_000 });

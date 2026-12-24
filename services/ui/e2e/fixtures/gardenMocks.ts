@@ -123,8 +123,9 @@ export async function mockGarden(
   await page.route('**/api/garden/species/search**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ results: [{ key: 'tomato-brandywine', species_ref: 'tomato-brandywine', common_name: 'Tomato', scientific_name: 'Solanum lycopersicum', category: 'vegetable' }] }) }));
   await page.route('**/api/garden/plants**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([]) }));
 
-  // Advance stage
-  await page.route('**/api/garden/seed-starts/*/advance-stage', async (route) => {
+  // Advance stage. Trailing ** so the ?stage= query still matches; without it
+  // the request falls through to the generic catch-all and the mock never moves.
+  await page.route('**/api/garden/seed-starts/*/advance-stage**', async (route) => {
     const url = new URL(route.request().url());
     const stage = url.searchParams.get('stage') || 'sprouted';
     const id = url.pathname.split('/').slice(-2)[0];
@@ -134,7 +135,7 @@ export async function mockGarden(
   });
 
   // Promote
-  await page.route('**/api/garden/seed-starts/*/promote', async (route) => {
+  await page.route('**/api/garden/seed-starts/*/promote**', async (route) => {
     const id = route.request().url().split('/').slice(-2)[0];
     const body = route.request().postDataJSON();
     state.promoteBodies.push(body);
