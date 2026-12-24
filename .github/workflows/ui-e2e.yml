@@ -25,7 +25,7 @@ on:
     - cron: '0 9 * * *'
   workflow_dispatch:
   push:
-    branches: [microservices]
+    branches: [microservices, 'land/**']
     paths:
       - 'services/ui/e2e/**'
       - 'services/ui/src/**'
