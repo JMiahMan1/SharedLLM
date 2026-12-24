@@ -144,6 +144,33 @@ One provider interface supports:
   rules, and insights consent. Admin management does **not** grant reading
   other users' mail.
 
+## Setting up a mailbox
+
+Three ways, in Mail > Manage accounts:
+
+- **My MailCow mailbox**: pick it from the household's MailCow and enter its own
+  password. The mailbox must open for reading and for sending with exactly that
+  address and password before it is linked. The admin key alone never opens or
+  links a mailbox.
+- **Another address**: the servers are looked up from DNS records, then the
+  provider's published settings, then the usual names.
+- **Everything by hand**.
+
+"Test and save" tries IMAP, SMTP, and when set POP3, ManageSieve and CalDAV side
+by side, each with its own steps and time limit, and saves only when all work.
+"Save anyway" appears after a failed test. No mail is sent unless "Send me a test
+mail" is pressed, and it goes only to the account's own address.
+
+An admin or a parent connects MailCow once in Admin > LLM & Settings, with an API
+key or an admin name and password. It is tested before it is saved, stored
+encrypted and never shown again. A saved secret is only reused for the same
+server.
+
+Safety: a check connects only to mail ports, never to this platform's own
+containers, this machine or link-local addresses, and to the address it looked up
+once. A password is never sent without encryption. Tests are limited per person,
+and wrong passwords per mailbox.
+
 ## MailCow admin control plane
 
 Parent/admin-only console under Admin navigation with audit on every mutation:

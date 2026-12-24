@@ -78,20 +78,10 @@ linked users yet. Remaining working questions are in the plan (Nextcloud
 private calendar migration, Azure app registration, shared/family mailboxes,
 provider defaults).
 
-- Mail setup that proves itself, and MailCow without typing (requested 2026-12-23):
-  1. Connection test in the add and edit account form, for each protocol by
-     itself (IMAP, SMTP, POP3, and CalDAV/CardDAV and ManageSieve when set):
-     name found, reached, certificate, sign-in, folder list, and for SMTP the
-     sender accepted; no mail is sent unless "Send me a test mail" is pressed.
-     The answer says in plain words what to change. Server name and ports are
-     suggested from the address.
-  2. MailCow connection for a parent or admin: address and either an admin
-     name with password or an API key, tested before it is saved, encrypted.
-  3. "Use my MailCow mailbox": a user picks their mailbox, enters its password
-     once, the sign-in is confirmed with MailCow, and all settings are imported.
-  4. MailCow overview for admins: mailbox and domain usage, last sign-ins,
-     mail queue, quarantine counts, services, disk, version, logs with
-     filter, and history charts; never the content of a mail. Follows 1 to 3.
+- MailCow overview for admins (requested 2026-12-23; the connection it reads
+  from is in place, see "Mail setup" in FEATURE_MAP.md): mailbox and domain usage, last sign-ins,
+  mail queue, quarantine counts, services, disk, version, logs with
+  filter, and history charts; never the content of a mail.
   Owner: mail + gateway + identity + ui + telemetry.
 - MailCow as one household integration, like the Audiobookshelf admin key
   (requested 2026-12-23; follows the mail setup work above):
