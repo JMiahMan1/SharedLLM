@@ -8,7 +8,7 @@ import time
 import traceback
 from contextlib import asynccontextmanager
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 import aiohttp
 import redis.asyncio as redis
@@ -33,6 +33,7 @@ from services.config import (
     LOG_RETENTION_DAYS,
     REDIS_URL,
 )
+from services.logging import faults
 from services.shared.info_endpoint import info_router
 
 _redis_client: redis.Redis | None = None
@@ -322,6 +323,13 @@ async def _store_entry(entry: LogEntry) -> dict[str, Any]:
     # Broadcast via PubSub for WebSocket streaming
     broadcast_payload = {k: v for k, v in log_dict.items() if k != "_ts"}
     await r.publish("logs:stream", json.dumps(broadcast_payload))
+
+    if not entry.audit:
+        try:
+            await faults.on_entry(r, log_dict, now)
+        except Exception as e:  # the entry itself is stored: a fault list problem must not refuse it
+            py_logging.warning(f"[faults] an entry was not counted: {type(e).__name__}: {e}")
+
     return log_dict
 
 
@@ -430,6 +438,26 @@ async def get_audit_admin_api(service: str | None = None, limit: int | None = No
         levels=level,
         stream="audit",
     )
+
+
+@app.get("/api/admin/faults")
+async def get_faults_admin_api(x_internal_secret: str | None = Header(default=None)):
+    """The fault list (faults.py), for the admin page through the gateway."""
+    _require_internal_secret(x_internal_secret)
+    return {"status": "success", "faults": await faults.listing(await get_redis())}
+
+
+@app.post("/api/admin/faults")
+async def post_fault_admin_api(
+    fingerprint: str,
+    action: Literal["known", "solved", "new"],
+    x_internal_secret: str | None = Header(default=None),
+):
+    """A person marks one fault group."""
+    _require_internal_secret(x_internal_secret)
+    if not await faults.set_state(await get_redis(), fingerprint, action):
+        raise HTTPException(status_code=404, detail="This fault is no longer in the list")
+    return {"status": "success"}
 
 
 @app.delete("/api/logs")

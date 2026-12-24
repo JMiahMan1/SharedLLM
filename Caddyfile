@@ -750,6 +750,11 @@ http://{$MUSIC_ASSISTANT_EXTERNAL_HOST:music.invalid} {
             import patient
         }
     }
+    handle /api/admin/faults* {
+        reverse_proxy gateway:11435 {
+            import patient
+        }
+    }
     handle /api/admin* {
         reverse_proxy workspace_runtime:8007 {
             import patient
