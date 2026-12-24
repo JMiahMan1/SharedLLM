@@ -5,6 +5,7 @@ that failed every time (a removed endpoint, a bad credential) left no trace.
 """
 import asyncio
 import logging
+from types import SimpleNamespace
 
 import pytest
 
@@ -37,7 +38,9 @@ def test_a_failing_pass_is_logged_and_the_loop_continues(module, loop_name, pass
             raise _Stop
 
     monkeypatch.setattr(module, pass_name, failing_pass)
-    monkeypatch.setattr(module.asyncio, "sleep", fake_sleep)
+    # Only this module's sleep: a helper thread of another library sleeps too, and
+    # with the real asyncio changed it used up the count before the loop had run.
+    monkeypatch.setattr(module, "asyncio", SimpleNamespace(**{**vars(asyncio), "sleep": fake_sleep}))
 
     with caplog.at_level(logging.WARNING), pytest.raises(_Stop):
         asyncio.run(getattr(module, loop_name)())
