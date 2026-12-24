@@ -78,6 +78,11 @@ linked users yet. Remaining working questions are in the plan (Nextcloud
 private calendar migration, Azure app registration, shared/family mailboxes,
 provider defaults).
 
+- A full mail client like K-9 Mail, inside Jarvis (requested 2026-12-23): push
+  and offline mail, all folder and message actions, swipe, identities and
+  signatures, OpenPGP, import from K-9, and AI help with composing, replying
+  and summing up. The complete list and order is in the plan under "A full mail
+  client, like K-9 Mail". Android first. Owner: mail + gateway + ui.
 - MailCow overview for admins (requested 2026-12-23; the connection it reads
   from is in place, see "Mail setup" in FEATURE_MAP.md): mailbox and domain usage, last sign-ins,
   mail queue, quarantine counts, services, disk, version, logs with
