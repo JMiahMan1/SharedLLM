@@ -22,9 +22,11 @@ from pydantic import BaseModel
 
 from services.gateway.studio import actions
 from services.gateway.studio.actions import (
+    AnimationBody,
     DeckBody,
     GameBody,
     ImageBody,
+    MusicBody,
     NarrationBody,
     PreviewBody,
     RunBody,
@@ -119,6 +121,18 @@ async def make_image(request: Request, body: ImageBody) -> dict[str, Any]:
 async def make_narration(request: Request, body: NarrationBody) -> dict[str, Any]:
     """Speak text into an audio file in the workspace (a deck's narration, a story)."""
     return await _act(request, "narration", body)
+
+
+@router.post("/assets/music")
+async def make_music(request: Request, body: MusicBody) -> dict[str, Any]:
+    """Compose music from a description into the workspace."""
+    return await _act(request, "music", body)
+
+
+@router.post("/assets/animation")
+async def make_animation(request: Request, body: AnimationBody) -> dict[str, Any]:
+    """Bring pictures of the workspace into motion."""
+    return await _act(request, "animation", body)
 
 
 @router.post("/deck")

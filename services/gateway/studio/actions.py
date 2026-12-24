@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -59,6 +59,20 @@ class NarrationBody(WorkspaceBody):
     text: str
     name: str = "narration"
     voice: str | None = None
+
+
+class MusicBody(WorkspaceBody):
+    prompt: str
+    name: str | None = None
+    seconds: int = Field(default=20, ge=1, le=300)
+
+
+class AnimationBody(WorkspaceBody):
+    images: list[str] = Field(..., min_length=1, max_length=12, description="Workspace-relative pictures")
+    name: str = "animation"
+    kind: Literal["ken_burns", "parallax", "crossfade"] | None = Field(
+        default=None, description="Default: crossfade for several pictures, else ken_burns"
+    )
 
 
 class DeckBody(WorkspaceBody):
@@ -141,6 +155,18 @@ async def image(body: ImageBody, user: str) -> dict[str, Any]:
 
 async def narration(body: NarrationBody, user: str) -> dict[str, Any]:
     asset = await media.narrate(body.workspace_id, body.text, name=body.name, voice=body.voice, user=user)
+    return asset.to_dict()
+
+
+async def music(body: MusicBody, user: str) -> dict[str, Any]:
+    asset = await media.compose_music(
+        body.workspace_id, body.prompt, name=body.name, seconds=body.seconds, user=user
+    )
+    return asset.to_dict()
+
+
+async def animation(body: AnimationBody, user: str) -> dict[str, Any]:
+    asset = await media.animate(body.workspace_id, body.images, name=body.name, kind=body.kind, user=user)
     return asset.to_dict()
 
 
@@ -227,6 +253,12 @@ ACTIONS: dict[str, Action] = {
         Action("narration", NarrationBody, narration,
                "Speak text into assets/<name>.wav and record it in the manifest.",
                "payload fields: text, name, voice."),
+        Action("music", MusicBody, music,
+               "Compose music from a description into assets/<name>.wav and record it in the manifest.",
+               "payload fields: prompt (style, instruments, mood), name, seconds."),
+        Action("animation", AnimationBody, animation,
+               "Bring one or more workspace pictures into motion as assets/<name>.webp.",
+               "payload fields: images ([assets/path]), name, kind (ken_burns|parallax|crossfade)."),
         Action("deck", DeckBody, deck,
                "Render Markdown (slides separated by '---') into decks/<slug>/index.html with its source.",
                "payload fields: markdown, title, footer, replace (overwrite an existing deck)."),
