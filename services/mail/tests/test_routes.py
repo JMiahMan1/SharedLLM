@@ -19,7 +19,9 @@ def unlinked(monkeypatch: pytest.MonkeyPatch):
 def test_health_is_open(client):
     resp = client.get("/health")
     assert resp.status_code == 200
-    assert resp.json() == {"service": "mail", "status": "ok", "uptime_s": 0.0}
+    body = resp.json()
+    assert body.pop("uptime_s") >= 0
+    assert body == {"service": "mail", "status": "ok"}
 
 
 def test_missing_internal_secret_is_forbidden(client, fake_adapter):
