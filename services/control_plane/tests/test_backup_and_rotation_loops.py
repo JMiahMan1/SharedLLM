@@ -1,5 +1,10 @@
 """
-Tests for the backup and rotation check background loops in the Control Plane service.
+Tests for the backup watch and rotation check background loops in the Control
+Plane service.
+
+The nightly backup runs on the host (cron); the container only *watches* the
+newest archive it can see (services/control_plane/backup_watch.py) and the
+rotation checks stop quietly when the container has no settings file.
 """
 
 import os
@@ -16,35 +21,35 @@ def control_plane_code():
         return f.read()
 
 
-class TestBackupLoop:
-    """Test that the backup loop is properly configured."""
+class TestNoContainerSideBackup:
+    """The container's image has no sqlite3; running the backup there always
+    failed, so the run was removed and replaced by the watch."""
 
-    def test_backup_interval_env_var_exists(self, control_plane_code):
-        """BACKUP_INTERVAL environment variable should be defined with default 86400."""
-        assert "BACKUP_INTERVAL" in control_plane_code
-        assert "86400" in control_plane_code
-        assert 'os.getenv("BACKUP_INTERVAL"' in control_plane_code
+    def test_backup_loop_removed(self, control_plane_code):
+        assert "def _backup_loop" not in control_plane_code
+        assert "def _run_backup" not in control_plane_code
+        assert "backup_databases.sh" not in control_plane_code
 
-    def test_backup_loop_function_exists(self, control_plane_code):
-        """_backup_loop function should exist."""
-        assert "def _backup_loop" in control_plane_code
-        assert "backup_databases.sh" in control_plane_code
+    def test_backup_watch_started_in_lifespan(self, control_plane_code):
+        assert "backup_watch.watch_loop" in control_plane_code
+        assert 'name="backup-watch"' in control_plane_code
+        assert "Backup watch started" in control_plane_code
 
-    def test_run_backup_function_exists(self, control_plane_code):
-        """_run_backup helper function should exist."""
-        assert "def _run_backup" in control_plane_code
-        assert "subprocess.run" in control_plane_code
 
-    def test_backup_loop_started_in_lifespan(self, control_plane_code):
-        """Backup loop should be started in the lifespan function."""
-        assert "_backup_loop" in control_plane_code
-        assert 'name="backup"' in control_plane_code
-        assert "Backup loop started" in control_plane_code
+class TestBackupWatch:
+    """backup_watch.py exists and is wired to the admin notice path."""
 
-    def test_backup_loop_uses_correct_script_path(self, control_plane_code):
-        """Backup loop should reference the correct script path."""
-        assert "backup_databases.sh" in control_plane_code
-        assert "scripts" in control_plane_code
+    def test_module_exists(self):
+        path = os.path.join(os.path.dirname(__file__), "..", "backup_watch.py")
+        assert os.path.exists(path)
+
+    def test_checks_age_size_and_visibility(self):
+        with open(os.path.join(os.path.dirname(__file__), "..", "backup_watch.py")) as f:
+            code = f.read()
+        assert "MAX_AGE_SECONDS" in code
+        assert "MIN_SIZE_FRACTION" in code
+        assert "cannot be seen" in code
+        assert "notify_admins" in code
 
 
 class TestFERNETRotationCheckLoop:
@@ -71,6 +76,11 @@ class TestFERNETRotationCheckLoop:
         assert 'name="rotation-check"' in control_plane_code
         assert "Rotation check loop started" in control_plane_code
 
+    def test_rotation_check_stops_quietly_without_settings_file(self, control_plane_code):
+        """No settings file in the container: say so once at INFO and stop."""
+        assert "def _rotation_settings_present" in control_plane_code
+        assert "no settings file in this container; rotation check stopped" in control_plane_code
+
 
 class TestInternalSecretRotationCheckLoop:
     """Test that the INTERNAL_SECRET rotation check loop is properly configured."""
@@ -89,6 +99,9 @@ class TestInternalSecretRotationCheckLoop:
         assert "_internal_secret_rotation_check_loop" in control_plane_code
         assert 'name="internal-secret-rotation-check"' in control_plane_code
         assert "Internal secret rotation check loop started" in control_plane_code
+
+    def test_internal_secret_rotation_check_stops_quietly_without_settings_file(self, control_plane_code):
+        assert "no settings file in this container; rotation check stopped" in control_plane_code
 
 
 class TestHelperScripts:

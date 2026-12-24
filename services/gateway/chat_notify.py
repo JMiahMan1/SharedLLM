@@ -14,6 +14,7 @@ its first message is announced.
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 from typing import Any
@@ -31,6 +32,8 @@ SEEN_KEY = "chat:notify:seen:{user}"
 #: seen before is a *new* one (someone just messaged them) and is announced.
 PRIMED_KEY = "chat:notify:primed:{user}"
 POLL_SECONDS = 5
+#: People are asked at the same time, at most this many at once.
+MAX_PARALLEL_CHECKS = 4
 _FENCE = re.compile(r"```.*?(```|$)", re.S)
 _PLACEHOLDER = re.compile(r"\{(file|mention-[a-z]+\d*|[a-z-]+\d*)\}")
 #: Jarvis's answers are posted with the asker's login and marked by an
@@ -142,17 +145,34 @@ async def check_once(r, client: aiohttp.ClientSession, *, identity: str, executi
         users = await _json(resp) if resp.status == 200 else None
     if not isinstance(users, list):
         return 0
-    sent = 0
-    for u in users:
-        username = (u or {}).get("username")
-        if not username or not u.get("nextcloud_user") or u.get("is_system_default"):
-            continue
-        try:
-            sent += await _check_user(r, client, username, identity=identity, execution=execution,
-                                      telemetry=telemetry, headers=headers, timeout=timeout)
-        except Exception as e:  # one person's failure must not silence the rest
-            log.warning(f"[chat-notify] {username}: {type(e).__name__}: {e}")
-    return sent
+    people = [
+        (u or {}).get("username") for u in users
+        if (u or {}).get("username") and (u or {}).get("nextcloud_user") and not (u or {}).get("is_system_default")
+    ]
+    # People are asked at the same time, at most MAX_PARALLEL_CHECKS at once;
+    # one person's failure never stops the others.
+    semaphore = asyncio.Semaphore(MAX_PARALLEL_CHECKS)
+
+    async def _one(username: str) -> int:
+        async with semaphore:
+            for attempt in (1, 2):
+                try:
+                    return await _check_user(r, client, username, identity=identity, execution=execution,
+                                             telemetry=telemetry, headers=headers, timeout=timeout)
+                except (TimeoutError, aiohttp.ClientConnectionError) as e:
+                    # One more try after a timeout or a connection error --
+                    # never after an answer, whatever it said.
+                    if attempt == 1:
+                        log.warning(f"[chat-notify] {username}: {type(e).__name__}: {e}; trying once more")
+                        continue
+                    log.warning(f"[chat-notify] {username}: {type(e).__name__}: {e}")
+                except Exception as e:  # one person's failure must not silence the rest
+                    log.warning(f"[chat-notify] {username}: {type(e).__name__}: {e}")
+                break
+            return 0
+
+    results = await asyncio.gather(*(_one(username) for username in people))
+    return sum(results)
 
 
 async def _check_user(r, client, username: str, *, identity, execution, telemetry, headers, timeout) -> int:

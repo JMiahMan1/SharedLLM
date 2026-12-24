@@ -76,8 +76,46 @@ def test_a_locked_database_is_saved_as_files_and_the_rest_still_archived(tmp_pat
         locker.close()
     assert out.returncode == 2
     assert "locked" in out.stderr
+    # The raw copy of a healthy locked database passes the integrity check.
+    assert "passed PRAGMA integrity_check" in out.stdout
     (archive,) = (tmp_path / "out").glob("sharedllm-*.tar.gz")
     with tarfile.open(archive) as tar:
         names = tar.getnames()
     assert "./a-a.db" in names
     assert "./raw/b-b.db" in names
+
+
+@pytest.mark.skipif(shutil.which("sqlite3") is None, reason="sqlite3 not installed")
+def test_a_fine_database_needs_no_raw_copy_and_exits_clean(tmp_path):
+    root = tmp_path / "root"
+    (root / "data" / "a").mkdir(parents=True)
+    with sqlite3.connect(root / "data" / "a" / "a.db") as db:
+        db.execute("create table t (x)")
+        db.execute("insert into t values (1)")
+    out = subprocess.run(
+        ["bash", str(SCRIPT)], capture_output=True, text=True, check=True,
+        env={**os.environ, "BACKUP_ROOT": str(root), "BACKUP_DIR": str(tmp_path / "out"),
+             "BACKUP_FOLDERS": ""},
+        timeout=120,
+    )
+    assert out.returncode == 0
+    assert "raw copies" not in out.stderr
+    assert "integrity" not in out.stdout + out.stderr
+
+
+@pytest.mark.skipif(shutil.which("sqlite3") is None, reason="sqlite3 not installed")
+def test_a_broken_database_copy_fails_the_integrity_check_and_the_run(tmp_path):
+    # A file that is not a database at all: SQLite's own copy refuses it, the
+    # raw copy fails PRAGMA integrity_check, and the run must end in an error.
+    root = tmp_path / "root"
+    (root / "data" / "a").mkdir(parents=True)
+    (root / "data" / "a" / "a.db").write_bytes(b"this is not a sqlite database" * 100)
+    out = subprocess.run(
+        ["bash", str(SCRIPT)], capture_output=True, text=True,
+        env={**os.environ, "BACKUP_ROOT": str(root), "BACKUP_DIR": str(tmp_path / "out"),
+             "BACKUP_FOLDERS": ""},
+        timeout=120,
+    )
+    assert out.returncode == 4
+    assert "FAILED PRAGMA integrity_check" in out.stderr
+    assert "failed PRAGMA integrity_check" in out.stderr

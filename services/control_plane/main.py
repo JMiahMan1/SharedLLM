@@ -14,7 +14,7 @@ import docker
 from services.common.logging_utils import redact_secrets, secret_env_values
 from services.common.secrets import secret_matches
 from services.config import GEO_SVC_URL, IDENTITY_SVC_URL, INTERNAL_SECRET, WORKSPACE_RUNTIME_SVC_URL
-from services.control_plane import disk_alerts, network_routes, osrm_map, registry
+from services.control_plane import backup_watch, disk_alerts, network_routes, osrm_map, registry
 from services.control_plane import recreate as _recreate
 from services.control_plane.admin_notice import notify_admins
 from services.shared.info_endpoint import info_router
@@ -35,8 +35,6 @@ NETWORK_PREFIX = "wsnet-"
 # How often (seconds) the reaper sweeps for orphaned sandbox containers.
 SANDBOX_REAP_INTERVAL = int(__import__("os").getenv("SANDBOX_REAP_INTERVAL", "3600"))
 
-# How often (seconds) the backup runs (default: 24h = 86400s).
-BACKUP_INTERVAL = int(os.getenv("BACKUP_INTERVAL", "86400"))
 # How often (seconds) to check FERNET_KEY rotation status (default: 6h = 21600s).
 ROTATION_CHECK_INTERVAL = int(os.getenv("ROTATION_CHECK_INTERVAL", "21600"))
 
@@ -181,54 +179,14 @@ def _reaper_loop() -> None:
             log.error(f"[reap] unexpected error: {e}")
 
 
-def _backup_loop() -> None:
-    """Nightly database backup using scripts/backup_databases.sh."""
-
-    # Find the script relative to this file
-    script_path = os.path.join(os.path.dirname(__file__), "..", "..", "scripts", "backup_databases.sh")
-    script_path = os.path.abspath(script_path)
-
-    if not os.path.exists(script_path):
-        log.warning(f"[backup] backup script not found at {script_path}; backup loop will not run")
-        return
-
-    # Run once at startup after a short delay to avoid blocking service startup
-    time.sleep(30)
-    _run_backup(script_path)
-
-    while True:
-        time.sleep(BACKUP_INTERVAL)
-        try:
-            _run_backup(script_path)
-        except Exception as e:  # never let the backup thread die
-            log.error(f"[backup] unexpected error: {e}")
+def _settings_file() -> str:
+    """The .env the rotation scripts read (their ENV_FILE, else the checkout's)."""
+    return os.getenv("ENV_FILE", "").strip() or os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "..", "..", ".env")
 
 
-def _run_backup(script_path: str) -> None:
-    """Execute the backup script and log results."""
-    import subprocess
-
-    log.info("[backup] starting scheduled backup")
-    try:
-        result = subprocess.run(
-            [script_path],
-            capture_output=True,
-            text=True,
-            timeout=3600,  # 1 hour max
-            env={**os.environ, "BACKUP_ROOT": os.getenv("BACKUP_ROOT", "/app")},
-        )
-        if result.returncode == 0:
-            log.info(f"[backup] completed successfully: {result.stdout.strip()}")
-        elif result.returncode == 2:
-            log.warning(f"[backup] completed with raw copies (locked databases): {result.stderr.strip()}")
-        elif result.returncode == 3:
-            log.error(f"[backup] private chat backup incomplete: {result.stderr.strip()}")
-        else:
-            log.error(f"[backup] failed with exit code {result.returncode}: {result.stderr.strip()}")
-    except subprocess.TimeoutExpired:
-        log.error("[backup] timed out after 1 hour")
-    except Exception as e:
-        log.error(f"[backup] failed to run backup script: {e}")
+def _rotation_settings_present() -> bool:
+    return os.path.exists(_settings_file())
 
 
 def _rotation_check_loop() -> None:
@@ -239,6 +197,12 @@ def _rotation_check_loop() -> None:
 
     if not os.path.exists(script_path):
         log.warning(f"[rotation-check] rotation script not found at {script_path}; rotation check loop will not run")
+        return
+
+    # Without the settings file the status script can only fail; say so once
+    # at INFO and stop instead of an error every interval.
+    if not _rotation_settings_present():
+        log.info("[rotation-check] no settings file in this container; rotation check stopped")
         return
 
     # Run once at startup after a short delay
@@ -289,6 +253,12 @@ def _internal_secret_rotation_check_loop() -> None:
         log.warning(f"[internal-secret-rotation-check] rotation script not found at {script_path}; rotation check loop will not run")
         return
 
+    # Without the settings file the status script can only fail; say so once
+    # at INFO and stop instead of an error every interval.
+    if not _rotation_settings_present():
+        log.info("[internal-secret-rotation-check] no settings file in this container; rotation check stopped")
+        return
+
     # Run once at startup after a short delay
     time.sleep(90)
     _check_internal_secret_rotation_status(script_path)
@@ -333,12 +303,12 @@ async def lifespan(app: FastAPI):
     t.start()
     threading.Thread(target=_osrm_map_loop, name="osrm-map", daemon=True).start()
     threading.Thread(target=_disk_alert_loop, name="disk-alerts", daemon=True).start()
-    threading.Thread(target=_backup_loop, name="backup", daemon=True).start()
+    threading.Thread(target=backup_watch.watch_loop, name="backup-watch", daemon=True).start()
     threading.Thread(target=_rotation_check_loop, name="rotation-check", daemon=True).start()
     threading.Thread(target=_internal_secret_rotation_check_loop, name="internal-secret-rotation-check", daemon=True).start()
     network_routes.start()
     log.info(f"Sandbox reaper started (interval={SANDBOX_REAP_INTERVAL}s)")
-    log.info(f"Backup loop started (interval={BACKUP_INTERVAL}s)")
+    log.info(f"Backup watch started (interval={backup_watch.CHECK_SECONDS}s, first check in {backup_watch.FIRST_CHECK_SECONDS}s)")
     log.info(f"Rotation check loop started (interval={ROTATION_CHECK_INTERVAL}s)")
     log.info(f"Internal secret rotation check loop started (interval={ROTATION_CHECK_INTERVAL}s)")
     yield
