@@ -48,11 +48,14 @@ export default function DateScrubber({
   const tileSize = TILE_SIZES[tileSizeIndex];
   const decreaseDisabled = tileSizeIndex === 0;
   const increaseDisabled = tileSizeIndex >= TILE_SIZES.length - 1;
-  const [reduced, setReduced] = useState<boolean>(false);
+  const [reduced, setReduced] = useState<boolean>(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      : false,
+  );
 
   useEffect(() => {
     const query = window.matchMedia('(prefers-reduced-motion: reduce)');
-    setReduced(query.matches);
     const onChange = () => setReduced(query.matches);
     query.addEventListener('change', onChange);
     return () => query.removeEventListener('change', onChange);
