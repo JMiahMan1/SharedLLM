@@ -1,6 +1,8 @@
 """Unit tests for code-enforced Jarvis capability boundaries and context awareness."""
 from __future__ import annotations
 
+import pytest
+
 from services.gateway.capability_policy import (
     build_capability_context,
     check_tool_permission,
@@ -153,3 +155,31 @@ def test_wrap_streaming_sanitizer_flushes_str_and_dict_chunks():
         assert "".join(c["text"] for c in dict_out) == "Range 5-10"
 
     asyncio.run(_run())
+
+
+def test_the_household_is_told_what_it_may_not_do_and_others_only_when_their_role_limits_them():
+    context = build_capability_context(speaker="household", is_admin=False, surface="voice_satellite")
+    assert "Delete or rewrite lists" in context and "someone I recognise" in context
+    assert "Set, pause and stop timers" not in context
+    for permissions in (None, [], ["devices.use_all"]):
+        assert "Not among the tasks" not in build_capability_context(speaker="sam", is_admin=False, permissions=permissions)
+    limited = build_capability_context(speaker="sam", is_admin=False, permissions=["tasks.look_up"])
+    assert "Set, pause and stop timers" in limited and "Admin > Roles" in limited
+
+
+async def test_tools_outside_execution_ask_the_role_too(monkeypatch):
+    from services.gateway import orchestrator
+    from services.gateway.schemas import ResolvedCredentials
+
+    async def no_settings():
+        raise AssertionError("the tool was about to run")
+
+    monkeypatch.setattr(orchestrator, "get_all_settings", no_settings)
+    for tool in ("StudioGameRequest", "WorkspaceBootstrapRequest", "DelegateSubagentRequest"):
+        answer = await orchestrator._run_single_tool(tool, {}, "", ResolvedCredentials(user="household"), workspace_id="w")
+        assert "without knowing who is asking" in answer, tool
+        limited = ResolvedCredentials(user="sam", permissions=["tasks.look_up"])
+        assert "Your role does not include that" in await orchestrator._run_single_tool(tool, {}, "", limited, workspace_id="w")
+        for person in (ResolvedCredentials(user="sam", permissions=["devices.use_all"]), ResolvedCredentials(user="sam")):
+            with pytest.raises(AssertionError, match="about to run"):
+                await orchestrator._run_single_tool(tool, {}, "", person, workspace_id="w")

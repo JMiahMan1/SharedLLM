@@ -375,6 +375,18 @@ export function UserSignInResetButton({ username, name }: { username: string; na
 }
 
 /** The badge the admin user lists show on a test account. */
+export function HouseholdBadge() {
+  return (
+    <span
+      className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-black uppercase tracking-widest text-emerald-300"
+      title="Speakers and wall displays act as this account when they do not recognise who is asking. It holds the shared logins and cannot be signed in to."
+      data-testid="household-badge"
+    >
+      Shared devices
+    </span>
+  );
+}
+
 export function TestAccountBadge() {
   return (
     <span

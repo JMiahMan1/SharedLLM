@@ -10,15 +10,20 @@ from __future__ import annotations
 import asyncio
 import base64
 import hashlib
+import io
 import json
 import os
 import socket
+import wave
 from typing import Any, ClassVar
 
 import pytest
 from aioesphomeapi import (
+    BinarySensorInfo,
+    BinarySensorState,
     ButtonInfo,
     DeviceInfo,
+    LightInfo,
     TextSensorInfo,
     TextSensorState,
     UserService,
@@ -30,7 +35,7 @@ from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey, X
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from nacl.bindings import crypto_aead_xchacha20poly1305_ietf_decrypt
 
-from services.homehub import echo_ota, hassmic, hassmic_health, wake_calibration
+from services.homehub import echo_ota, echo_timer_light, echo_timer_ring, hassmic, hassmic_health, wake_calibration
 from services.homehub.core import HubError
 from services.homehub.drivers.esphome import ESPHomeDriver
 from services.homehub.tests.conftest import make_hub
@@ -81,6 +86,7 @@ class FakeEcho:
         self.models: dict[str, dict[str, Any]] = {}
         self.manifests_added: list[bytes] = []
         self.edits: list[tuple[str, str]] = []
+        self.timer_wavs: list[bytes] = []
         self.log_lines: list[str] = ["hassmic: started", "voice: listening"]
         self.reboots = 0
         self.github = True
@@ -179,6 +185,14 @@ class FakeEcho:
                         for n, c in choices.items()]
             if "screen_timers" in self.settings:
                 settings.append({"name": "screen_timers", "type": "bool", "value": int(self.settings["screen_timers"] == "on")})
+            if "ring_live" in self.settings:
+                settings.append({"name": "ring_live", "type": "bool", "value": int(self.settings["ring_live"] == "on")})
+            if "timer_sound" in self.settings:
+                sounds = ["default", "bell", "custom"]
+                settings.append({"name": "timer_sound", "type": "choice", "choices": sounds,
+                                 "value": sounds.index(self.settings["timer_sound"])})
+                settings += [{"name": n, "type": "bool", "value": int(self.settings[n] == "on")}
+                             for n in ("timer_stop_any", "timer_stop_from_others")]
             return self._answer(req, pub, 200, {"settings": settings, "arbitration": {"network": f"{self.net_id:016x}"}})
         if path == "/api/set":
             name, _, value = body.decode().strip().partition("=")
@@ -192,6 +206,9 @@ class FakeEcho:
             else:
                 self.settings[name] = value
             return self._answer(req, pub, 200, {"applied": 0 if errors else 1, "errors": errors, "github_unreachable": ""})
+        if path == "/api/timer-sound":
+            self.timer_wavs.append(body)
+            return self._answer(req, pub, 200, {"ok": True})
         if path == "/api/mww":
             # mww_list_json: the cutoff as "%.2f", the window, the manifest's phrase as the name
             models = [{"id": i, "name": m["wake_word"], "cutoff": round(m["cutoff"], 2), "window": m["window"],
@@ -296,6 +313,7 @@ class FakeClient:
     def __init__(self) -> None:
         self.executed: list[dict[str, Any]] = []
         self.buttons: list[int] = []
+        self.disconnected = False
 
     async def connect(self, on_stop=None, login=False):
         self.on_stop = on_stop
@@ -316,7 +334,7 @@ class FakeClient:
         self.buttons.append(key)
 
     async def disconnect(self, force=False):
-        pass
+        self.disconnected = True
 
 
 def _models_dir(tmp_path, ids=("hey_jarvis", "okay_nabu")) -> str:
@@ -757,6 +775,157 @@ async def test_an_echo_with_a_screen_counts_its_timers_down_there(env):
 async def test_an_echo_without_a_screen_has_no_such_setting(env):
     _hub, _drv, mgr = await _logged_in(env)
     assert mgr._entity("hassmic_screen_timers") is None
+
+
+def _rings(echo, sound="default"):
+    echo.settings.update(timer_sound=sound, timer_stop_any="off", timer_stop_from_others="off")
+
+
+async def test_a_ring_leaves_room_to_be_told_to_stop(env):
+    _rings(env.echo)
+    _hub, _drv, mgr = await _logged_in(env)
+    assert (env.echo.settings["timer_sound"], env.echo.settings["timer_stop_any"],
+            env.echo.settings["timer_stop_from_others"]) == ("custom", "on", "on")
+    with wave.open(io.BytesIO(env.echo.timer_wavs[0])) as w:
+        assert (w.getnchannels(), w.getsampwidth(), w.getframerate()) == (1, 2, 48000)
+        pcm = w.readframes(w.getnframes())
+    second = 2 * 48000
+    assert len(pcm) == 4 * second and any(pcm[:second // 2]) and not any(pcm[second // 2:])
+    # The household's own choice afterwards stands.
+    env.echo.settings.update(timer_sound="bell", timer_stop_any="off")
+    await mgr.bring_up()
+    assert env.echo.settings["timer_sound"] == "bell" and env.echo.settings["timer_stop_any"] == "off"
+    assert len(env.echo.timer_wavs) == 1
+
+
+async def test_an_uploaded_timer_sound_is_kept(env):
+    _rings(env.echo, "custom")
+    await _logged_in(env)
+    assert env.echo.timer_wavs == [] and env.echo.settings["timer_stop_any"] == "on"
+
+
+class RingVoice:
+    """The satellite as the ring sees it: two wake words of the household, and the "stop" model on offer."""
+
+    ring_stop_word = "ring_stop"
+    max_active_wake_words = 2
+
+    def __init__(self) -> None:
+        self.client = self
+        self.active_wake_words = ["hey_jarvis", "alexa"]
+        self.sent: list[list[str]] = []
+
+    async def set_voice_assistant_configuration(self, ids):
+        self.sent.append(list(ids))
+
+    async def load_wake_words(self):
+        pass
+
+
+def _ringing(on):
+    info = BinarySensorInfo(object_id="timer_ringing", key=70, name="Timer ringing")
+    return info, BinarySensorState(key=70, state=on)
+
+
+async def _settle(mgr):
+    await asyncio.gather(*list(mgr._tasks))
+
+
+async def test_a_bare_stop_is_heard_only_while_a_timer_rings(env, tmp_path):
+    _models_dir(tmp_path, ("stop",))
+    env.echo.models["hey_jarvis"] = own = {"wake_word": "Hey Jarvis", "size": 10, "cutoff": 0.97, "window": 5}
+    env.echo.settings["wake_engine"] = "microwakeword"
+    hub, drv, mgr = await _logged_in(env)
+    assert env.echo.models["ring_stop"]["wake_word"] == "Stop ringing"
+    assert "ring_stop" not in mgr.installed_models()
+    drv.voice = voice = RingVoice()
+
+    mgr.on_node_state(*_ringing(False))
+    await _settle(mgr)
+    assert voice.sent == []
+    mgr.on_node_state(*_ringing(True))
+    await _settle(mgr)
+    assert voice.sent == [["hey_jarvis", "ring_stop"]]
+    assert (own["cutoff"], own["window"]) == echo_timer_ring.RING_POINT  # a voice across the room gets through
+    assert hub.store.kv[mgr._kv_key]["ring_before"] == {"words": ["hey_jarvis", "alexa"],
+                                                        "models": {"hey_jarvis": [0.97, 5]}}
+    await mgr.refresh()  # the regular check in the middle of a ring
+    mgr.on_node_state(*_ringing(False))
+    await _settle(mgr)
+    assert voice.sent[-1] == ["hey_jarvis", "alexa"] and mgr.ring.before is None
+    assert (own["cutoff"], own["window"]) == (0.97, 5)
+    mgr.on_node_state(*_ringing(True))
+    await _settle(mgr)
+    assert mgr.ring.before["models"] == {"hey_jarvis": [0.97, 5]}  # not what the first ring used
+    mgr.on_node_state(*_ringing(False))
+    await _settle(mgr)
+    assert hub.store.kv[mgr._kv_key]["ring_before"] is None
+
+
+async def test_the_wake_words_come_back_after_a_restart_during_a_ring(env):
+    _hub, drv, mgr = await _logged_in(env)
+    drv.voice = voice = RingVoice()
+    env.echo.models["hey_jarvis"] = own = {"wake_word": "Hey Jarvis", "size": 10, "cutoff": 0.7, "window": 4}
+    mgr.ring.before = {"words": ["hey_jarvis", "alexa"], "models": {"hey_jarvis": [0.97, 5]}}
+    mgr._save()
+    mgr.ring.before = None
+    mgr._restore()  # as a new HomeHub reads it
+    await mgr.bring_up()
+    assert voice.sent == [["hey_jarvis", "alexa"]] and (own["cutoff"], own["window"]) == (0.97, 5)
+
+
+def test_the_light_ring_runs_out_with_the_timer():
+    frames = echo_timer_light.countdown(120, 120, 12)
+    assert sum(int(f.split(":")[0]) for f in frames) == pytest.approx(120_000, abs=50)
+    lit = [sum(c != "000000" for c in f.split(":")[1].split(",")) for f in frames]
+    assert lit[0] == 12 and lit[-1] == 1 and lit == sorted(lit, reverse=True)
+    late = echo_timer_light.countdown(120, 25, 12)
+    assert sum(int(f.split(":")[0]) for f in late) == pytest.approx(25_000, abs=50)
+    assert sum(c != "000000" for c in late[0].split(":")[1].split(",")) == 3
+    hours = echo_timer_light.countdown(7200, 7200, 12)
+    assert max(int(f.split(":")[0]) for f in hours) <= 60_000 and len(hours) <= echo_timer_light.FRAMES_MAX
+
+
+async def test_a_round_echo_counts_its_timers_down_on_its_ring(env):
+    env.echo.settings["ring_live"] = "off"
+    _rings(env.echo)
+    _hub, drv, mgr = await _logged_in(env)
+    assert env.echo.settings["ring_live"] == "on" and env.clients[0].disconnected  # it names the actions anew
+    env.echo.settings["ring_live"] = "off"  # the household does not want it
+    await mgr.bring_up()
+    assert env.echo.settings["ring_live"] == "off"
+
+    client, action = mgr.client, UserService(name="light_ring_animation", key=20, args=[])
+    mgr.timer_light.attach([ARB_SERVICE, action])
+    for i in range(12):
+        drv._infos[(0, 80 + i)] = LightInfo(object_id=f"light_ring_led_{i + 1}", key=80 + i, name=f"LED {i + 1}")
+    client.executed.clear()
+    mgr.on_timer("started", "long", 600, 600, True)
+    await _settle(mgr)
+    mgr.on_timer("started", "short", 60, 60, True)
+    await _settle(mgr)
+
+    def length(sent):
+        return sum(int(f.split(":")[0]) for f in sent["frames"]) / 1000
+
+    assert [round(length(e)) for e in client.executed] == [600, 60]  # the one that ends first
+    mgr.on_timer("cancelled", "short", 60, 50, False)
+    await _settle(mgr)
+    assert round(length(client.executed[-1])) == 600
+    mgr.on_timer("cancelled", "long", 600, 500, False)
+    await _settle(mgr)
+    assert client.executed[-1]["frames"] == ["1:" + ",".join(["000000"] * 12)]
+    sent = len(client.executed)
+    mgr.on_timer("cancelled", "long", 600, 0, False)
+    await _settle(mgr)
+    assert len(client.executed) == sent
+
+
+async def test_stop_presses_the_echos_own_button(env):
+    _hub, drv, mgr = await _logged_in(env)
+    drv._infos[(0, 71)] = ButtonInfo(object_id="stop_ringing", key=71, name="Stop ringing")
+    mgr.ring.stop()
+    assert env.clients[-1].buttons == [71]
 
 
 async def test_online_updates_refused_by_the_echo_shows_why(env):

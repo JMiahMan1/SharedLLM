@@ -55,6 +55,8 @@ disagree with this map, this map wins.
 | Push notices + action callbacks | Implemented | execution, gateway, telemetry | `notify_timer_done`, `common/notify.py`, ntfy; alarm priority 5 | — |
 | Satellite alarm sync (LED ring countdown) | Implemented | execution | `satellite_timers.py` (`VoiceAssistantTimerEvent`) | never fails the timer if satellite unreachable |
 | Timers of an unrecognised voice; countdown on Echo screens | Implemented | execution, homehub | `execute_trigger` (`resolve_household`), `handlers/timer.py` (`_on_this_satellite`), `hassmic.py` (`Timers on screen`) | rings as the limited household user, never as the full default account; an Echo Show shows the countdown from adoption on |
+| A ringing timer stops by voice | Implemented | homehub | `echo_timer_ring.py`, `voice_pipeline.py` (`_stop_ring`) | "Hey Jarvis, stop" or a bare "stop", also from across the room: a short chime and keener listening while it rings |
+| Timer countdown on a round Echo's light ring | Implemented | homehub | `echo_timer_light.py` | the ring empties LED by LED; played by the Echo itself |
 | Scheduler loop + dispatch allowlist | Implemented | automation | `scheduler_loop`, `DISPATCH_TARGETS` (execution/identity/geo/rag) | SSRF guard: timers reach only 4 allowlisted services; internal-only port |
 | Failure retry / park / history | Implemented | automation | `_handle_failure` (backoff 30 s→30 min, max 5 attempts, park 7 d, history 20) | recurring rules still advance after failure |
 | Automation inspection API | Implemented | automation | `/api/automation/status`, `/timers`, `/timers/{id}/history` | `X-Internal-Secret` only |
@@ -172,7 +174,8 @@ disagree with this map, this map wins.
 
 | Feature | Status | Owning service(s) | Code / docs | Limitations |
 |---|---|---|---|---|
-| Roles / RBAC | Implemented | identity, gateway | `roles.py` (`PERMISSIONS`, `DEFAULT_ROLES`, `has_permission`); `capability_policy.py`, `guardian_readonly.py`; `docs/ROLES.md` | only device + family permissions exist; users/network/services pages stay admin-only; builtin `guest` role has no permissions yet |
+| Roles / RBAC | Implemented | identity, gateway, execution, ui | `roles.py` (`PERMISSIONS`, `DEFAULT_ROLES`, `has_permission`); `task_permissions.py` (`tasks.*`: what Jarvis may do for someone, edited in Admin > Users > Roles); `capability_policy.py`, `guardian_readonly.py`; `docs/ROLES.md` | users/network/services pages stay admin-only |
+| Household account | Implemented | identity, execution, gateway, ui | `household_account.py`: a real account for speakers and wall displays that recognise nobody, with copies of the shared logins and a role that cannot delete or change the system; `docs/ROLES.md` | |
 | Device sharing between family members | Implemented | identity, execution | device-share routes; `entity_access.py` `may_control` | a shared device does not identify the speaker to the child |
 | Family roles + mother/child links | Implemented | identity | `roles.py` `sync_family_role`; `_require_family_manager`, `_force_minor_activity_sharing` | minor circle sharing is locked on |
 | Guardian (family member page, read-only parent view) | Implemented | gateway, ui | `member_page.py`; `Guardian.tsx`; `docs/FAMILY_MEMBER_PAGE.md` | open items in that doc |

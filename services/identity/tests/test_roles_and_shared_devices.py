@@ -90,6 +90,7 @@ def test_default_roles_are_seeded_once(session: Session):
         "Guardian only",
         "Guest",
         "Home manager",
+        "Household",
         "Mother",
         "Teen",
         "Weather",

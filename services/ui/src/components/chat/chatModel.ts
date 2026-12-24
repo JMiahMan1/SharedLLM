@@ -415,6 +415,10 @@ export function splitLinks(text: string): RichPart[] {
 export function splitRichText(text: string, parameters: Record<string, TalkParameter>): RichPart[] {
   const out: RichPart[] = [];
   let last = 0;
+  // A file sent with a caption: Talk's text is the caption alone, without "{file}". The file goes above it.
+  for (const [name, param] of Object.entries(parameters)) {
+    if (param.type === 'file' && !text.includes(`{${name}}`)) out.push({ kind: 'file', file: param });
+  }
   for (const match of text.matchAll(/\{([a-z0-9-]+)\}/gi)) {
     const param = parameters[match[1]];
     if (!param) continue;

@@ -33,6 +33,7 @@ def _should_skip_onboarding(user: User) -> bool:
         or user.id == 1
         or user.username == "default"
         or getattr(user, "is_test_account", False)
+        or user.username == "household"
     )
 
 

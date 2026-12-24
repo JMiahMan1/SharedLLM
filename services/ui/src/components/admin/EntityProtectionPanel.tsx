@@ -151,7 +151,7 @@ export const EntityProtectionPanel: FC<{ users: UserProfile[] }> = ({ users }) =
   // devices bypass every lock, so offering them as permits would be a no-op
   // that reads as if it did something.
   const alwaysAllowed = useMemo(() => users.filter(bypassesLocks), [users]);
-  const choosable = useMemo(() => users.filter((u) => !bypassesLocks(u)), [users]);
+  const choosable = useMemo(() => users.filter((u) => !bypassesLocks(u) && !u.is_household), [users]);
 
   const saveMutation = useMutation({
     mutationFn: (vars: { entityId: string; protected: boolean; permitted: string[]; note: string | null }) =>
