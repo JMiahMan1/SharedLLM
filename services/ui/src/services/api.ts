@@ -20,6 +20,8 @@ import type {
   GardenTodaySummary, GardenCareLog, GardenCareRule,
   GardenAssignBody, GardenStreaks, GardenNoticeTest, GardenSkylightOptions,
   GardenCustomSpeciesIn,
+  GardenSeedStart, GardenSeedStartList, GardenSeedAdvisorSummary,
+  GardenSowNowSuggestion, GardenSowNextSuggestion, GardenNewCultivarRecommendation,
   HarvestWindowStatus, HerbalBatch, HerbalBatchIn, HerbalBatchPatch, HerbalCatalog, HerbalCatalogHerb,
   HerbalPreparationMethod, HerbalSeedSuggestion, RemedySuggestion,
 } from '../types/api';
@@ -3696,6 +3698,105 @@ export const api = {
 
   async gardenDeleteSkylightChore(plantId: string): Promise<{ plant: GardenPlant; removed_chore_id: string | null }> {
     const resp = await apiClient.delete(`/api/garden/plants/${encodeURIComponent(plantId)}/skylight-chore`);
+    return resp.data;
+  },
+
+  // --- Seed Packets (Phase 9) ----------------
+
+  async gardenListSeedPackets(params?: {
+    wishlisted?: boolean;
+    limit?: number;
+  }): Promise<{ seed_packets: Array<{ id: string; cultivar_name: string; species_ref: string; seeds_remaining: number }>; count: number }> {
+    const resp = await apiClient.get('/api/garden/seed-packets', { params });
+    return resp.data;
+  },
+
+  // --- Seed Starts / Seedlings (Phase 9) ----------------
+
+  async gardenListSeedStarts(params?: {
+    seed_packet_id?: string | null;
+    location_id?: string | null;
+    stage?: string | null;
+  }): Promise<GardenSeedStartList> {
+    const resp = await apiClient.get('/api/garden/seed-starts', { params });
+    return resp.data;
+  },
+
+  async gardenCreateSeedStart(body: {
+    seed_packet_id?: string | null;
+    location_id?: string | null;
+    sowed_date: string;
+    method: string;
+    seeds_sown: number;
+    medium?: string | null;
+    heat_mat?: boolean;
+    grow_light?: boolean;
+    humidity_dome?: boolean;
+    expected_germ_start?: string | null;
+    expected_germ_end?: string | null;
+    notes?: string | null;
+  }): Promise<GardenSeedStart> {
+    const resp = await apiClient.post('/api/garden/seed-starts', body);
+    return resp.data;
+  },
+
+  async gardenGetSeedStart(startId: string): Promise<GardenSeedStart> {
+    const resp = await apiClient.get(`/api/garden/seed-starts/${encodeURIComponent(startId)}`);
+    return resp.data;
+  },
+
+  async gardenPatchSeedStart(startId: string, body: Partial<GardenSeedStart>): Promise<GardenSeedStart> {
+    const resp = await apiClient.patch(`/api/garden/seed-starts/${encodeURIComponent(startId)}`, body);
+    return resp.data;
+  },
+
+  async gardenAdvanceSeedStartStage(startId: string, stage: string): Promise<GardenSeedStart> {
+    const resp = await apiClient.post(`/api/garden/seed-starts/${encodeURIComponent(startId)}/advance-stage`, {}, { params: { stage } });
+    return resp.data;
+  },
+
+  async gardenPromoteSeedStart(startId: string, body: {
+    category: string;
+    species_ref: string;
+    location_id?: string | null;
+    nickname?: string | null;
+    quantity?: number;
+    pot_size_in?: number | null;
+    pot_material?: string | null;
+    has_drainage?: boolean;
+    soil_mix?: string | null;
+    window_direction?: string | null;
+    distance_from_window?: number | null;
+    planted_date?: string | null;
+    notes?: string | null;
+  }): Promise<{ plant: GardenPlant; seed_start: GardenSeedStart }> {
+    const resp = await apiClient.post(`/api/garden/seed-starts/${encodeURIComponent(startId)}/promote`, body);
+    return resp.data;
+  },
+
+  async gardenDeleteSeedStart(startId: string): Promise<void> {
+    await apiClient.delete(`/api/garden/seed-starts/${encodeURIComponent(startId)}`);
+  },
+
+  // --- Seed Advisor ---
+
+  async gardenSeedAdvisorSummary(): Promise<GardenSeedAdvisorSummary> {
+    const resp = await apiClient.get('/api/garden/seed-advisor/summary');
+    return resp.data;
+  },
+
+  async gardenSeedAdvisorSowNow(limit?: number): Promise<{ suggestions: GardenSowNowSuggestion[] }> {
+    const resp = await apiClient.get('/api/garden/seed-advisor/sow-now', { params: { limit } });
+    return resp.data;
+  },
+
+  async gardenSeedAdvisorSowNext(weeks_ahead?: number, limit?: number): Promise<{ suggestions: GardenSowNextSuggestion[] }> {
+    const resp = await apiClient.get('/api/garden/seed-advisor/sow-next', { params: { weeks_ahead, limit } });
+    return resp.data;
+  },
+
+  async gardenSeedAdvisorNewCultivars(limit?: number): Promise<{ recommendations: GardenNewCultivarRecommendation[] }> {
+    const resp = await apiClient.get('/api/garden/seed-advisor/new-cultivars', { params: { limit } });
     return resp.data;
   },
 
