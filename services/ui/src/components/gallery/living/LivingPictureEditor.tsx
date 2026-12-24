@@ -6,9 +6,9 @@
  * No import from beloved/ or private*.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Pause, Play, RefreshCw, RotateCcw, Trash2, X } from 'lucide-react';
+import { Pause, Play, X } from 'lucide-react';
 import type { LivingPictureOptions, LivingPictureStyle, LivingPictureLoop, LivingPictureShape } from '../../../lib/livingPicture/types';
-import { prepareLivingPicture, normaliseOptions, phaseForFrame, momentsCanFlow, type PreparedFilm } from '../../../lib/livingPicture/film';
+import { prepareLivingPicture, normaliseOptions, momentsCanFlow, type PreparedFilm } from '../../../lib/livingPicture/film';
 import { planeToBytes } from '../../../lib/livingPicture/image';
 import type { RgbaPlane } from '../../../lib/livingPicture/image';
 
