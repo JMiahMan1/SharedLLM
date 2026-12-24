@@ -717,7 +717,7 @@ export default function PrivateGallery({
       </div>
       {selecting && selected.length > 0 && (
         <div
-          className="flex shrink-0 items-center justify-center gap-2 border-t border-white/10 bg-slate-900/95 px-3 pb-[max(0.75rem,var(--safe-bottom))] pt-3 backdrop-blur"
+          className="flex shrink-0 items-center justify-start gap-2 overflow-x-auto border-t border-white/10 bg-slate-900/95 px-3 pb-[max(0.75rem,var(--safe-bottom))] pt-3 backdrop-blur sm:justify-center"
           data-testid="private-gallery-selection-bar"
         >
           <button

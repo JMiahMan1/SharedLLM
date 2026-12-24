@@ -280,7 +280,7 @@ export function LivingPictureEditor({
           <button
             type="button"
             onClick={handleCancel}
-            className="rounded-xl p-2 text-slate-300 hover:text-white hover:bg-slate-800 transition"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-slate-300 hover:text-white hover:bg-slate-800 transition"
             aria-label="Close editor"
             data-testid="living-picture-editor-close"
           >
