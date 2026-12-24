@@ -503,6 +503,9 @@ existing Nextcloud private calendars need migration.
   may share client/E2EE code libraries and UI components, but their backend
   stores and data paths must remain strictly separate (zero shared storage or
   list endpoints) so there can never be accidental data crossover.
+  Decided 2026-12-24: family-chat files are stored in Nextcloud with the
+  household account's login, as camera recordings are; private-chat files stay
+  encrypted in the gateway's store and never go to Nextcloud.
   Owner: new `chat` service + gateway + execution + ui + Android.
 - Guest flow: `guest` role exists in identity with no permissions; the invite
   flow (single-use links, chat-only web app, guest↔child controls) is design
