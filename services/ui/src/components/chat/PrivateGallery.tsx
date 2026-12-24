@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, CheckSquare, Flame, Heart, ImageMinus, ImagePlus, Images, Loader2, MessageSquare, Mic, Play, Trash2, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, CheckSquare, Flame, FolderPlus, Heart, ImageMinus, ImagePlus, Images, Loader2, MessageSquare, Mic, Pencil, Play, Trash2, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { api } from '../../services/api';
 import type { GalleryItemStats } from '../../lib/beloved/activity';
 import { isSealedMessage, type PrivateVault } from '../../lib/privateChatCrypto';
 import { MAX_ATTACHMENT_BYTES, timeLabel, type TalkMessage } from './chatModel';
 import {
+  buildAlbums,
   buildGallery,
   countLabel,
   filterGallery,
@@ -20,12 +21,13 @@ import {
   sortGallery,
   stampLabel,
   startCandidates,
+  type GalleryAlbumView,
   type GalleryFilter,
   type GalleryItem,
   type GallerySort,
   type Opened,
 } from './privateGalleryModel';
-import { recordMembership, useGalleryEntries, useMembership, writeGalleryStart } from './useGalleryMembership';
+import { newAlbumId, recordAlbum, recordMembership, removeAlbum, useGalleryEntries, useMembership, writeGalleryStart } from './useGalleryMembership';
 import { currentEdits, withEdits } from './privateGalleryEdits';
 import { deleteGalleryEdits, originalPicture, readEditRecipe, revertGalleryEdit, saveGalleryEdit } from './useGalleryEdits';
 import { usePhotoEditGate } from '../photoEditor/usePhotoEditGate';
@@ -39,6 +41,7 @@ import SlideshowStartSheet from '../gallery/SlideshowStartSheet';
 import { defaultChoices, loadChoices, picturesForSource, saveChoices } from '../gallery/slideshowModel';
 import { useReducedMotion } from '../gallery/useReducedMotion';
 import DateScrubber from '../gallery/DateScrubber';
+import ComparePictures from '../gallery/ComparePictures';
 import OnThisDayCard from '../gallery/OnThisDayCard';
 import { onThisDay } from '../gallery/onThisDay';
 import type { GalleryAlbum, GalleryPicture, SlideshowOrder, SlideshowSettings, SlideshowSource, SlideshowStartOptions } from '../gallery/types';
@@ -202,6 +205,34 @@ export default function PrivateGallery({
   const audioCount = useMemo(() => items.filter((item) => item.audio).length, [items]);
   const photoCount = items.length - videoCount - audioCount;
   const favouriteCount = useMemo(() => items.filter((item) => Boolean(galleryStats[item.blob]?.favourited)).length, [items, galleryStats]);
+  const albumViews = useMemo(() => buildAlbums(added), [added]);
+  const [activeAlbumId, setActiveAlbumId] = useState<string | null>(null);
+  const [albumNameDraft, setAlbumNameDraft] = useState('');
+  const [renamingAlbum, setRenamingAlbum] = useState(false);
+  const [reorderAlbum, setReorderAlbum] = useState(false);
+  const [albumBusy, setAlbumBusy] = useState(false);
+  const activeAlbum = useMemo(() => albumViews.find((album) => album.id === activeAlbumId) ?? null, [albumViews, activeAlbumId]);
+  useEffect(() => {
+    if (activeAlbumId && !activeAlbum) setActiveAlbumId(null);
+  }, [activeAlbumId, activeAlbum]);
+  const albums: GalleryAlbum[] = useMemo(
+    () =>
+      albumViews.map((album) => ({
+        id: album.id,
+        name: album.name,
+        coverBlob: album.cover || album.pictures[0] || '',
+        pictureIds: [...album.pictures],
+        createdAt: album.at,
+        updatedAt: album.at,
+      })),
+    [albumViews],
+  );
+  const activeAlbumItems = useMemo(() => {
+    if (!activeAlbum) return [] as GalleryItem[];
+    const byBlob = new Map(items.map((item) => [item.blob, item]));
+    return activeAlbum.pictures.map((blob) => byBlob.get(blob)).filter((item): item is GalleryItem => Boolean(item));
+  }, [activeAlbum, items]);
+
   // A filter with nothing left in it falls back to everything.
   const effectiveFilter: GalleryFilter =
     (filter === 'videos' && videoCount === 0) ||
@@ -210,11 +241,16 @@ export default function PrivateGallery({
     (filter === 'favourites' && favouriteCount === 0)
       ? 'all'
       : filter;
-  const filtered = useMemo(() => filterGallery(items, effectiveFilter, galleryStats), [items, effectiveFilter, galleryStats]);
-  const shown = useMemo(() => sortGallery(filtered, sort, galleryStats), [filtered, sort, galleryStats]);
+  const filtered = useMemo(() => filterGallery(activeAlbum ? activeAlbumItems : items, effectiveFilter, galleryStats), [activeAlbum, activeAlbumItems, items, effectiveFilter, galleryStats]);
+  const shown = useMemo(() => (activeAlbum ? filtered : sortGallery(filtered, sort, galleryStats)), [activeAlbum, filtered, sort, galleryStats]);
   const days = useMemo(
-    () => (sort === 'most_viewed' ? (shown.length ? [{ key: 'most-viewed', label: 'Most viewed', items: shown }] : []) : groupByDay(shown)),
-    [shown, sort],
+    () =>
+      activeAlbum
+        ? (shown.length ? [{ key: `album-${activeAlbum.id}`, label: activeAlbum.name, items: shown }] : [])
+        : sort === 'most_viewed'
+          ? (shown.length ? [{ key: 'most-viewed', label: 'Most viewed', items: shown }] : [])
+          : groupByDay(shown),
+    [activeAlbum, shown, sort],
   );
   const [chosen, setChosen] = useState<string | undefined>(initialBlob);
   // The viewer moves through what is on screen; a picture opened from the thread may be filtered out.
@@ -443,8 +479,128 @@ export default function PrivateGallery({
       })),
     [items, galleryStats],
   );
-  // Named albums arrive with the album work; until then the sheet offers no album source.
-  const albums: GalleryAlbum[] = [];
+
+  // Albums are sealed gallery records (name and pictures live inside the encryption). The server never learns them.
+
+  const saveAlbum = async (album: Pick<GalleryAlbumView, 'id' | 'name' | 'cover' | 'pictures'>, successText: string) => {
+    setAlbumBusy(true);
+    try {
+      await recordAlbum(token, vault, album);
+      await refetchEntries();
+      toast.success(successText);
+    } catch (error) {
+      toast.error(errorText(error, 'Could not save the album'));
+    } finally {
+      setAlbumBusy(false);
+    }
+  };
+
+  const createAlbumFromSelection = async () => {
+    const picked = items.filter((item) => selectedSet.has(item.blob)).map((item) => item.blob);
+    if (!picked.length || albumBusy) return;
+    const name = `Album ${albumViews.length + 1}`;
+    const id = newAlbumId();
+    await saveAlbum({ id, name, cover: picked[0], pictures: picked }, 'Album created.');
+    setActiveAlbumId(id);
+    setSelecting(false);
+  };
+
+  const addSelectionToAlbum = async (album: GalleryAlbumView) => {
+    const picked = items.filter((item) => selectedSet.has(item.blob)).map((item) => item.blob);
+    if (!picked.length || albumBusy) return;
+    const merged = [...album.pictures];
+    for (const blob of picked) if (!merged.includes(blob)) merged.push(blob);
+    await saveAlbum({ id: album.id, name: album.name, cover: album.cover, pictures: merged }, 'Added to album.');
+  };
+
+  const removeSelectionFromAlbum = async () => {
+    if (!activeAlbum || albumBusy) return;
+    const remove = new Set(selected);
+    const picturesLeft = activeAlbum.pictures.filter((blob) => !remove.has(blob));
+    await saveAlbum({ id: activeAlbum.id, name: activeAlbum.name, cover: picturesLeft.includes(activeAlbum.cover || '') ? activeAlbum.cover : picturesLeft[0], pictures: picturesLeft }, 'Removed from album.');
+    setSelected((current) => current.filter((blob) => !remove.has(blob)));
+  };
+
+  const setAlbumCover = async () => {
+    if (!activeAlbum || albumBusy || selected.length !== 1) return;
+    const cover = selected[0];
+    if (!activeAlbum.pictures.includes(cover)) return;
+    await saveAlbum({ id: activeAlbum.id, name: activeAlbum.name, cover, pictures: activeAlbum.pictures }, 'Cover changed.');
+  };
+
+  const moveAlbumPicture = async (blob: string, direction: -1 | 1) => {
+    if (!activeAlbum || albumBusy) return;
+    const index = activeAlbum.pictures.indexOf(blob);
+    const nextIndex = index + direction;
+    if (index < 0 || nextIndex < 0 || nextIndex >= activeAlbum.pictures.length) return;
+    const picturesNext = [...activeAlbum.pictures];
+    const [moved] = picturesNext.splice(index, 1);
+    picturesNext.splice(nextIndex, 0, moved);
+    await saveAlbum({ id: activeAlbum.id, name: activeAlbum.name, cover: activeAlbum.cover, pictures: picturesNext }, 'Album order saved.');
+  };
+
+  const renameActiveAlbum = async () => {
+    if (!activeAlbum || albumBusy) return;
+    const name = albumNameDraft.trim().slice(0, 120);
+    if (!name) {
+      toast.error('Give the album a name.');
+      return;
+    }
+    await saveAlbum({ id: activeAlbum.id, name, cover: activeAlbum.cover, pictures: activeAlbum.pictures }, 'Album name saved.');
+    setRenamingAlbum(false);
+  };
+
+  const deleteActiveAlbum = async () => {
+    if (!activeAlbum || albumBusy) return;
+    setAlbumBusy(true);
+    try {
+      await removeAlbum(token, vault, activeAlbum.id);
+      await refetchEntries();
+      setActiveAlbumId(null);
+      setRenamingAlbum(false);
+      setReorderAlbum(false);
+      toast.success('Album removed.');
+    } catch (error) {
+      toast.error(errorText(error, 'Could not remove the album'));
+    } finally {
+      setAlbumBusy(false);
+    }
+  };
+
+  const [compare, setCompare] = useState<{ left: { src: string; label: string }; right: { src: string; label: string } } | null>(null);
+  const [compareBusy, setCompareBusy] = useState(false);
+  const closeCompare = () => {
+    setCompare((current) => {
+      if (current) {
+        URL.revokeObjectURL(current.left.src);
+        URL.revokeObjectURL(current.right.src);
+      }
+      return null;
+    });
+  };
+  const openCompare = async () => {
+    if (compareBusy || selected.length !== 2) return;
+    const picked = items.filter((item) => selectedSet.has(item.blob)).slice(0, 2);
+    if (picked.length !== 2) return;
+    if (picked.some((item) => item.video || item.audio)) {
+      toast.error('Choose two pictures to compare.');
+      return;
+    }
+    setCompareBusy(true);
+    try {
+      const pair = await Promise.all(picked.map(async (item) => {
+        const shown = shownPicture(item);
+        const bytes = await api.getPrivateBlob(token, shown.blob);
+        const src = await vault.pictureUrl(bytes, shown.mime);
+        return { src, label: item.caption || item.name || 'Picture' };
+      }));
+      setCompare({ left: pair[0], right: pair[1] });
+    } catch (error) {
+      toast.error(errorText(error, 'Could not open the pictures to compare'));
+    } finally {
+      setCompareBusy(false);
+    }
+  };
 
   const openSheet = (from?: GalleryItem, hint?: SlideshowSource) => {
     if (!items.length) return;
@@ -457,8 +613,11 @@ export default function PrivateGallery({
   const sheetInitial = useMemo<SlideshowStartOptions>(() => {
     const base = rememberedChoices ?? defaultChoices();
     // Opened from the selection bar means "these pictures", so that source wins the first tap.
-    return sheetHint ? { ...base, source: sheetHint } : base;
-  }, [rememberedChoices, sheetHint]);
+    if (sheetHint === 'album' && activeAlbum) return { ...base, source: 'album', albumId: activeAlbum.id };
+    if (sheetHint) return { ...base, source: sheetHint };
+    if (activeAlbum) return { ...base, source: 'album', albumId: activeAlbum.id };
+    return base;
+  }, [rememberedChoices, sheetHint, activeAlbum]);
 
   const startShow = (options: SlideshowStartOptions) => {
     saveChoices(SLIDESHOW_CHOICES_KEY, options);
@@ -528,7 +687,7 @@ export default function PrivateGallery({
               <>
                 <button
                   type="button"
-                  onClick={() => openSheet(undefined, 'current-filter')}
+                  onClick={() => openSheet(undefined, activeAlbum ? 'album' : 'current-filter')}
                   aria-label="Play a slideshow"
                   title="Slideshow"
                   data-testid="private-gallery-slideshow"
@@ -569,16 +728,19 @@ export default function PrivateGallery({
               key={f.value}
               type="button"
               role="radio"
-              aria-checked={effectiveFilter === f.value}
-              onClick={() => setFilter(f.value)}
+              aria-checked={!activeAlbum && effectiveFilter === f.value}
+              onClick={() => {
+                setActiveAlbumId(null);
+                setFilter(f.value);
+              }}
               data-testid={`private-gallery-filter-${f.value}`}
               className={`flex min-h-11 shrink-0 items-center gap-1.5 rounded-full px-4 text-sm font-semibold transition sm:min-h-9 ${
-                effectiveFilter === f.value ? 'bg-rose-600 text-white shadow-lg shadow-rose-900/30' : 'bg-white/5 text-slate-300 hover:bg-white/10'
+                !activeAlbum && effectiveFilter === f.value ? 'bg-rose-600 text-white shadow-lg shadow-rose-900/30' : 'bg-white/5 text-slate-300 hover:bg-white/10'
               }`}
             >
-              {f.value === 'favourites' && <Heart size={13} className={effectiveFilter === f.value ? 'fill-white' : 'text-rose-300'} aria-hidden />}
+              {f.value === 'favourites' && <Heart size={13} className={!activeAlbum && effectiveFilter === f.value ? 'fill-white' : 'text-rose-300'} aria-hidden />}
               {f.label}
-              <span className={`text-xs tabular-nums ${effectiveFilter === f.value ? 'text-rose-100' : 'text-slate-500'}`}>{f.count}</span>
+              <span className={`text-xs tabular-nums ${!activeAlbum && effectiveFilter === f.value ? 'text-rose-100' : 'text-slate-500'}`}>{f.count}</span>
             </button>
           ))}
           <button
@@ -586,13 +748,88 @@ export default function PrivateGallery({
             aria-pressed={sort === 'most_viewed'}
             onClick={() => setSort((cur) => (cur === 'most_viewed' ? 'recent' : 'most_viewed'))}
             data-testid="private-gallery-sort-most-viewed"
+            disabled={Boolean(activeAlbum)}
             className={`ml-auto flex min-h-11 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-sm font-semibold transition sm:min-h-9 ${
               sort === 'most_viewed' ? 'bg-amber-500/25 text-amber-100 ring-1 ring-amber-400/40' : 'bg-white/5 text-slate-300 hover:bg-white/10'
-            }`}
+            } disabled:opacity-40`}
           >
             <Flame size={14} aria-hidden />
             Most viewed
           </button>
+        </div>
+      )}
+      {(albumViews.length > 0 || selecting) && items.length > 0 && (
+        <div className="flex shrink-0 items-center gap-1.5 overflow-x-auto px-2 pb-1 sm:px-4" aria-label="Albums" data-testid="private-gallery-albums">
+          <span className="shrink-0 pr-1 text-[11px] font-semibold uppercase tracking-wide text-slate-400">Albums</span>
+          {albumViews.map((album) => (
+            <button
+              key={album.id}
+              type="button"
+              aria-pressed={activeAlbumId === album.id}
+              onClick={() => {
+                setRenamingAlbum(false);
+                setReorderAlbum(false);
+                setActiveAlbumId((current) => (current === album.id ? null : album.id));
+              }}
+              data-testid={`private-gallery-album-${album.id}`}
+              className={`flex min-h-11 shrink-0 items-center gap-1.5 rounded-full px-4 text-sm font-semibold transition sm:min-h-9 ${
+                activeAlbumId === album.id ? 'bg-rose-600 text-white shadow-lg shadow-rose-900/30' : 'bg-white/5 text-slate-300 hover:bg-white/10'
+              }`}
+            >
+              <span className="max-w-[10rem] truncate">{album.name}</span>
+              <span className={`text-xs tabular-nums ${activeAlbumId === album.id ? 'text-rose-100' : 'text-slate-500'}`}>{album.pictures.length}</span>
+            </button>
+          ))}
+          {selecting && selected.length > 0 && (
+            <button
+              type="button"
+              onClick={() => void createAlbumFromSelection()}
+              disabled={albumBusy}
+              data-testid="private-gallery-album-create"
+              className="flex min-h-11 shrink-0 items-center gap-1.5 rounded-full bg-white/5 px-4 text-sm font-semibold text-rose-100 hover:bg-white/10 disabled:opacity-60 sm:min-h-9"
+            >
+              <FolderPlus size={14} aria-hidden />
+              New album
+            </button>
+          )}
+        </div>
+      )}
+      {activeAlbum && (
+        <div className="mx-2 mb-2 rounded-2xl border border-white/10 bg-white/5 p-3 sm:mx-4" data-testid="private-gallery-album-header">
+          <div className="flex flex-wrap items-center gap-2">
+            {renamingAlbum ? (
+              <>
+                <label className="sr-only" htmlFor="album-name-input">Album name</label>
+                <input
+                  id="album-name-input"
+                  data-testid="private-gallery-album-name-input"
+                  value={albumNameDraft}
+                  onChange={(event) => setAlbumNameDraft(event.target.value)}
+                  maxLength={120}
+                  className="min-h-11 min-w-0 flex-1 rounded-xl border border-white/10 bg-slate-950/60 px-3 text-sm text-white outline-none focus:border-rose-400"
+                />
+                <button type="button" onClick={() => void renameActiveAlbum()} disabled={albumBusy} data-testid="private-gallery-album-name-save" className="min-h-11 rounded-xl bg-rose-600 px-3 text-sm font-semibold text-white hover:bg-rose-500 disabled:opacity-60">Save name</button>
+                <button type="button" onClick={() => { setRenamingAlbum(false); setAlbumNameDraft(activeAlbum.name); }} className="min-h-11 rounded-xl bg-white/10 px-3 text-sm font-semibold text-slate-100 hover:bg-white/15">Cancel</button>
+              </>
+            ) : (
+              <>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-semibold text-white" data-testid="private-gallery-album-title">{activeAlbum.name}</p>
+                  <p className="text-xs text-slate-400">{activeAlbum.pictures.length} {activeAlbum.pictures.length === 1 ? 'picture' : 'pictures'}</p>
+                </div>
+                <button type="button" onClick={() => { setAlbumNameDraft(activeAlbum.name); setRenamingAlbum(true); }} data-testid="private-gallery-album-rename" className="flex min-h-11 items-center gap-1.5 rounded-xl bg-white/10 px-3 text-sm font-semibold text-slate-100 hover:bg-white/15">
+                  <Pencil size={14} aria-hidden /> Rename
+                </button>
+              </>
+            )}
+            <button type="button" onClick={() => setReorderAlbum((value) => !value)} aria-pressed={reorderAlbum} data-testid="private-gallery-album-reorder" className={`min-h-11 rounded-xl px-3 text-sm font-semibold ${reorderAlbum ? 'bg-amber-500/25 text-amber-100 ring-1 ring-amber-400/40' : 'bg-white/10 text-slate-100 hover:bg-white/15'}`}>
+              {reorderAlbum ? 'Done reordering' : 'Reorder'}
+            </button>
+            <button type="button" onClick={() => void deleteActiveAlbum()} disabled={albumBusy} data-testid="private-gallery-album-remove" className="flex min-h-11 items-center gap-1.5 rounded-xl bg-white/10 px-3 text-sm font-semibold text-rose-100 hover:bg-white/15 disabled:opacity-60">
+              <Trash2 size={14} aria-hidden /> Remove album
+            </button>
+          </div>
+          <p className="mt-2 text-xs text-slate-400">The name and pictures in this album are sealed on this device. The server cannot read them.</p>
         </div>
       )}
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-[max(1rem,var(--safe-bottom))] pt-0 sm:px-4">
@@ -621,7 +858,7 @@ export default function PrivateGallery({
           </p>
         )}
         <div ref={gridRef}>
-          {onThisDayEntries.length > 0 && (
+          {onThisDayEntries.length > 0 && !activeAlbum && (
             <div className="mb-5">
               <OnThisDayCard
                 entries={onThisDayEntries}
@@ -631,12 +868,14 @@ export default function PrivateGallery({
               />
             </div>
           )}
-          <DateScrubber
-            month={dateMonth}
-            year={dateYear}
-            onMonthChange={(month, year) => { setDateMonth(month); setDateYear(year); }}
-            onTileSizeChange={setDateTileSize}
-          />
+          {!activeAlbum && (
+            <DateScrubber
+              month={dateMonth}
+              year={dateYear}
+              onMonthChange={(month, year) => { setDateMonth(month); setDateYear(year); }}
+              onTileSizeChange={setDateTileSize}
+            />
+          )}
           {days.map((day) => {
             const rows = justifyRows(day.items.map(aspectOf), width, targetHeight, GAP);
             const allChosen = day.items.every((item) => selectedSet.has(item.blob));
@@ -661,6 +900,53 @@ export default function PrivateGallery({
                     </button>
                   )}
                 </div>
+                {activeAlbum && reorderAlbum ? (
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4" data-testid="private-gallery-album-reorder-grid">
+                    {day.items.map((item, index) => (
+                      <div key={item.blob} className="rounded-2xl border border-white/10 bg-white/5 p-2">
+                        <Tile
+                          token={token}
+                          vault={vault}
+                          item={item}
+                          width={Math.max(120, Math.min(width / 2 - 8, 260))}
+                          fill={false}
+                          selecting={selecting}
+                          selected={selectedSet.has(item.blob)}
+                          favourited={Boolean(galleryStats[item.blob]?.favourited)}
+                          onAspect={learnAspect}
+                          onOpen={() => (selecting ? toggleSelected(item.blob) : setChosen(item.blob))}
+                          onHold={() => {
+                            setSelecting(true);
+                            setSelected((current) => (current.includes(item.blob) ? current : [...current, item.blob]));
+                          }}
+                        />
+                        <div className="mt-2 flex items-center justify-between gap-2">
+                          <button
+                            type="button"
+                            aria-label={`Move ${item.caption || item.name || 'picture'} earlier`}
+                            disabled={albumBusy || index === 0}
+                            onClick={() => void moveAlbumPicture(item.blob, -1)}
+                            data-testid={`private-gallery-album-move-left-${item.blob}`}
+                            className="flex min-h-11 min-w-11 items-center justify-center rounded-xl bg-white/10 text-slate-100 hover:bg-white/15 disabled:opacity-40"
+                          >
+                            <ArrowLeft size={16} aria-hidden />
+                          </button>
+                          <span className="text-xs text-slate-400">{index + 1}</span>
+                          <button
+                            type="button"
+                            aria-label={`Move ${item.caption || item.name || 'picture'} later`}
+                            disabled={albumBusy || index === day.items.length - 1}
+                            onClick={() => void moveAlbumPicture(item.blob, 1)}
+                            data-testid={`private-gallery-album-move-right-${item.blob}`}
+                            className="flex min-h-11 min-w-11 items-center justify-center rounded-xl bg-white/10 text-slate-100 hover:bg-white/15 disabled:opacity-40"
+                          >
+                            <ArrowRight size={16} aria-hidden />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
                 <div className="flex flex-col" style={{ gap: GAP }}>
                   {rows.map((row) => {
                     // A full row stretches its tiles over any rounding; the last, short row keeps their shapes.
@@ -688,12 +974,13 @@ export default function PrivateGallery({
                                 setSelected((current) => (current.includes(item.blob) ? current : [...current, item.blob]));
                               }}
                             />
-                        );
-                      })}
-                    </div>
+                          );
+                        })}
+                      </div>
                     );
                   })}
                 </div>
+                )}
               </section>
             );
           })}
@@ -701,7 +988,7 @@ export default function PrivateGallery({
       </div>
       {selecting && selected.length > 0 && (
         <div
-          className="flex shrink-0 items-center justify-center gap-2 border-t border-white/10 bg-slate-900/95 px-3 pb-[max(0.75rem,var(--safe-bottom))] pt-3 backdrop-blur"
+          className="flex shrink-0 flex-wrap items-center justify-center gap-2 border-t border-white/10 bg-slate-900/95 px-3 pb-[max(0.75rem,var(--safe-bottom))] pt-3 backdrop-blur"
           data-testid="private-gallery-selection-bar"
         >
           <button
@@ -712,7 +999,74 @@ export default function PrivateGallery({
           >
             <Play size={15} className="fill-white" aria-hidden /> Slideshow
           </button>
-          {takeOutable.length > 0 && (
+          {selected.length === 2 && (
+            <button
+              type="button"
+              disabled={compareBusy}
+              onClick={() => void openCompare()}
+              data-testid="private-gallery-selection-compare"
+              className="flex min-h-11 items-center gap-1.5 rounded-2xl bg-white/10 px-4 text-sm font-semibold text-rose-100 hover:bg-white/15 disabled:opacity-60"
+            >
+              {compareBusy ? <Loader2 size={15} className="animate-spin" aria-hidden /> : <Images size={15} aria-hidden />} Compare
+            </button>
+          )}
+          {activeAlbum ? (
+            <>
+              <button
+                type="button"
+                disabled={albumBusy}
+                onClick={() => void removeSelectionFromAlbum()}
+                data-testid="private-gallery-selection-album-remove"
+                className="flex min-h-11 items-center gap-1.5 rounded-2xl bg-white/10 px-4 text-sm font-semibold text-rose-100 hover:bg-white/15 disabled:opacity-60"
+              >
+                <ImageMinus size={15} aria-hidden /> Remove from album
+              </button>
+              <button
+                type="button"
+                disabled={albumBusy || selected.length !== 1}
+                onClick={() => void setAlbumCover()}
+                data-testid="private-gallery-selection-album-cover"
+                className="flex min-h-11 items-center gap-1.5 rounded-2xl bg-white/10 px-4 text-sm font-semibold text-rose-100 hover:bg-white/15 disabled:opacity-60"
+              >
+                <Images size={15} aria-hidden /> Set as cover
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                disabled={albumBusy}
+                onClick={() => void createAlbumFromSelection()}
+                data-testid="private-gallery-selection-new-album"
+                className="flex min-h-11 items-center gap-1.5 rounded-2xl bg-white/10 px-4 text-sm font-semibold text-rose-100 hover:bg-white/15 disabled:opacity-60"
+              >
+                <FolderPlus size={15} aria-hidden /> New album
+              </button>
+              {albumViews.length > 0 && (
+                <label className="flex min-h-11 items-center gap-1.5 rounded-2xl bg-white/10 px-3 text-sm font-semibold text-rose-100">
+                  <span>Add to</span>
+                  <select
+                    aria-label="Add to album"
+                    data-testid="private-gallery-selection-add-to-album"
+                    defaultValue=""
+                    disabled={albumBusy}
+                    onChange={(event) => {
+                      const album = albumViews.find((entry) => entry.id === event.target.value);
+                      event.target.value = '';
+                      if (album) void addSelectionToAlbum(album);
+                    }}
+                    className="min-h-11 rounded-xl bg-transparent text-sm font-semibold text-white outline-none"
+                  >
+                    <option value="" disabled>Choose album</option>
+                    {albumViews.map((album) => (
+                      <option key={album.id} value={album.id}>{album.name}</option>
+                    ))}
+                  </select>
+                </label>
+              )}
+            </>
+          )}
+          {takeOutable.length > 0 && !activeAlbum && (
             <button
               type="button"
               disabled={takingOut}
@@ -729,7 +1083,7 @@ export default function PrivateGallery({
               {takingOut ? <Loader2 size={15} className="animate-spin" aria-hidden /> : <ImageMinus size={15} aria-hidden />} Remove from gallery
             </button>
           )}
-          {deletable.length > 0 && (
+          {deletable.length > 0 && !activeAlbum && (
             <button
               type="button"
               onClick={() => setConfirmDelete(true)}
@@ -842,6 +1196,7 @@ export default function PrivateGallery({
           onAdded={() => void entries.refetch()}
         />
       )}
+      {compare && <ComparePictures left={compare.left} right={compare.right} onClose={closeCompare} />}
       {editGate.element}
       {chosen && !viewing && !decrypting && (
         <div className="fixed inset-x-0 bottom-0 z-[90] p-3 pb-[max(0.75rem,var(--safe-bottom))]">
