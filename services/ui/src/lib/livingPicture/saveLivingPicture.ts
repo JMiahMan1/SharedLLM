@@ -14,10 +14,13 @@ import type { LivingPictureOptions } from './types';
 
 type Mode = 'mp4' | 'webm' | 'gif';
 
-interface SaveResult {
+export interface SaveResult {
   mode: Mode;
   blob: Blob;
   blobUrl: string;
+  width: number;
+  height: number;
+  duration: number;
 }
 
 const EXPORT_FPS = 12;
@@ -172,7 +175,8 @@ export async function runSaving(
         blob = saveAsGif(frames, width, height, options, signal);
       }
       const blobUrl = URL.createObjectURL(blob);
-      return { mode, blob, blobUrl };
+      const duration = Math.max(1, frames.length / (mode === 'gif' ? GIF_FPS : EXPORT_FPS) / Math.max(0.1, options.speed));
+      return { mode, blob, blobUrl, width, height, duration };
     } catch (error) {
       lastError = error;
       if (signal?.aborted) throw error;
