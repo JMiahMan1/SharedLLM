@@ -76,7 +76,15 @@ async function look(page: Page, info: TestInfo, testId: string, name: string) {
   await expectNoHorizontalOverflow(page);
   await expectTapTargets(panel);
   await panel.screenshot({ path: info.outputPath(`${name}.png`) });
-  const cut = (await page.evaluate(findCutText)).filter((text) => /mail|server|password|Feather/i.test(text));
+  // Only this panel's own words: the rest of the page has its own tests. The
+  // fixed bars lie over a panel that is longer than the screen until it is scrolled.
+  const own = await panel.evaluate((el) => {
+    const words = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    const texts = [...el.querySelectorAll('input')].map((field) => field.placeholder);
+    while (words.nextNode()) texts.push((words.currentNode.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 60));
+    return texts;
+  });
+  const cut = (await page.evaluate(findCutText)).filter((fault) => !fault.startsWith('covered by') && own.includes(/"([^"]*)"$/.exec(fault)?.[1] ?? ''));
   expect(cut).toEqual([]);
 }
 
@@ -96,7 +104,7 @@ test('a person finds, tests and adds their own address', async ({ page }, info) 
   await page.getByRole('button', { name: 'Find my settings' }).click();
   await expect(page.getByLabel('Incoming server')).toHaveValue('mail.example.com');
   await page.getByRole('button', { name: 'Test and save' }).click();
-  await expect(page.getByText('This mailbox needs an app password')).toBeVisible();
+  await expect(page.getByText('This mailbox needs an app password').first()).toBeVisible();
   await expect(page.getByRole('button', { name: 'Save anyway' })).toBeVisible();
   await look(page, info, 'mail-account-manager', '4-failed');
   expect(sent.some((call) => call.path === '/api/mail/accounts')).toBe(false);
@@ -113,10 +121,10 @@ test('a person links their MailCow mailbox with enlarged text', async ({ page },
   await enlargeText(page, 1.3);
   await page.getByTestId('mail-account-add').click();
   await page.getByTestId('mail-choice-mailcow').click();
-  await expect(page.getByLabel('Your mailbox')).toHaveValue(LONG);
+  await expect(page.getByRole('radio', { name: LONG })).toBeChecked();
   await page.getByLabel('Password of this mailbox').fill('wrong');
   await page.getByRole('button', { name: 'Link this mailbox' }).click();
-  await expect(page.getByText('This mailbox needs an app password')).toBeVisible();
+  await expect(page.getByText('This mailbox needs an app password').first()).toBeVisible();
   await look(page, info, 'mail-account-manager', '5-mailcow');
   await page.getByLabel('Password of this mailbox').fill('right');
   await page.getByRole('button', { name: 'Link this mailbox' }).click();

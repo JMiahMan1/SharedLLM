@@ -82,7 +82,7 @@ export default function MailAccountManager({ accounts, activeAccountId, onChange
         </div>
       </div>
 
-      {error && <p className="mb-3 text-sm text-rose-300" role="alert">{error}</p>}
+      {error && <p className="mb-3 text-sm text-red-300" role="alert">{error}</p>}
       {saved && <p className="mb-3 text-sm text-emerald-300" role="status">{saved}</p>}
 
       {view.kind === 'list' && accounts.length === 0 && <p className="text-sm text-slate-300">No mail accounts yet.</p>}

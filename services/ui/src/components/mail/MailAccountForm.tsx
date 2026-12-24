@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Search, Send } from 'lucide-react';
+import { ChevronDown, Search, Send } from 'lucide-react';
 import {
   createMailAccount,
   discoverMail,
@@ -234,8 +234,11 @@ export default function MailAccountForm({ account, start, onSaved, onCancel }: {
               </label>
             </div>
           </fieldset>
-          <details className="rounded-xl border border-white/10 px-3">
-            <summary className="flex min-h-11 cursor-pointer items-center text-sm text-slate-200">More settings</summary>
+          <details className="group rounded-xl border border-white/10 px-3">
+            <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-sm text-slate-200 [&::-webkit-details-marker]:hidden">
+              More settings
+              <ChevronDown size={16} className="shrink-0 transition-transform group-open:rotate-180 motion-reduce:transition-none" aria-hidden />
+            </summary>
             <div className="grid gap-4 pb-3">
               <label className={LABEL}>
                 <span>Outgoing user name (blank: the same as incoming)</span>
@@ -263,7 +266,7 @@ export default function MailAccountForm({ account, start, onSaved, onCancel }: {
         </>
       )}
 
-      {error && <p className="text-sm text-rose-300" role="alert">{error}</p>}
+      {error && <p className="text-sm text-red-300" role="alert">{error}</p>}
       <MailTestResults
         results={results}
         busy={working === 'test' || working === 'find' || working === 'mail'}
