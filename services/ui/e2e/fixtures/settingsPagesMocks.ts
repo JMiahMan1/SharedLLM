@@ -242,6 +242,9 @@ const GET: Record<string, unknown> = {
     level_drop_range_db: [4, 16],
   },
   '/api/admin/hub-devices': { devices: [] },
+  // MailCow connected, with a long host and user name: the card on the integrations page.
+  '/api/mail/mailcow/connection': { configured: true, url: 'https://household-mail.a-rather-long-domain-name.example.com', auth: 'password',
+    admin_user: 'administrator-of-the-household-mail', own_certificate: true, has_secret: true },
   // Admin > Firmware: a device offering a newer version, one up to date, one
   // installing, and a Tasmota board that only knows how to fetch its own image.
   '/api/firmware': {
