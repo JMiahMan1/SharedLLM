@@ -119,8 +119,8 @@ function saveAsGif(
     const bytes = gif.bytes();
     return new Blob([bytes as Uint8Array<ArrayBuffer>], { type: 'image/gif' });
   } catch (error) {
-    if (signal?.aborted) throw new Error('Saving cancelled.');
-    throw new Error(`GIF encoding failed: ${errorText(error)}`);
+    if (signal?.aborted) throw new Error('Saving cancelled.', { cause: error });
+    throw new Error(`GIF encoding failed: ${errorText(error)}`, { cause: error });
   }
 }
 

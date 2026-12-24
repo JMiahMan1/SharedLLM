@@ -39,46 +39,55 @@ export function LivingPictureEditor({
   onCancel,
   onMake,
 }: LivingPictureEditorProps) {
-  const [options, setOptions] = useState<LivingPictureOptions>(() => normaliseOptions({
-    style: 'moments',
-    duration: 5,
-    speed: 1,
-    loop: 'back-and-forth',
-    shape: 'as-taken',
-    text: '',
-    date: '',
-  }));
   const [order, setOrder] = useState<number[]>(imagesIn.map((_, i) => i));
-  const [styleCaps, setStyleCaps] = useState<{ moments: boolean; depth: boolean }>({ moments: false, depth: false });
-  const [previewPlaying, setPreviewPlaying] = useState(false);
+  const prefersReduced = useMemo(
+    () => typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches,
+    [],
+  );
+  const [previewPlaying, setPreviewPlaying] = useState(!prefersReduced);
   const [saving, setSaving] = useState(false);
-  const [previewError, setPreviewError] = useState('');
   const previewRef = useRef<HTMLCanvasElement>(null);
   const frameRef = useRef<number>(0);
-  const filmRef = useRef<PreparedFilm | null>(null);
 
   const images = useMemo(() => order.map((i) => imagesIn[i]).filter(Boolean), [order, imagesIn]);
 
-  // Detect which styles can run on these pictures; preselect moments when
-  // pairs flow, otherwise memory film. Runs once when images settle.
-  useEffect(() => {
-    if (images.length < 2) {
-      setStyleCaps({ moments: false, depth: false });
-      if (options.style !== 'memory') setOptions((o) => ({ ...o, style: 'memory' }));
-      return;
-    }
-    const canFlow = momentsCanFlow(images).ok;
-    const canDepth = images.length >= 2;
-    setStyleCaps({ moments: canFlow, depth: canDepth });
-    if (options.style === 'moments' && !canFlow) {
-      setOptions((o) => ({ ...o, style: 'memory' }));
-    }
-  }, [images, options.style]);
+  const styleCaps = useMemo(() => {
+    if (images.length < 2) return { moments: false, depth: images.length >= 2 };
+    return { moments: momentsCanFlow(images).ok, depth: images.length >= 2 };
+  }, [images]);
+
+  const [options, setOptions] = useState<LivingPictureOptions>(() => {
+    const canFlow = imagesIn.length >= 2 ? momentsCanFlow(imagesIn).ok : false;
+    return normaliseOptions({
+      style: canFlow ? 'moments' : 'memory',
+      duration: 5,
+      speed: 1,
+      loop: 'back-and-forth',
+      shape: 'as-taken',
+      text: '',
+      date: '',
+    });
+  });
+
+  const effectiveStyle: LivingPictureStyle = (options.style === 'moments' && !styleCaps.moments) ? 'memory' : options.style;
+  const effectiveOptions = useMemo(() => ({ ...options, style: effectiveStyle }), [options, effectiveStyle]);
+
+  const previewFilm = useMemo(() => {
+    if (images.length < 1) return null;
+    const longSide = Math.max(...images.map((img) => Math.max(img.width, img.height)));
+    const scale = Math.min(340 / Math.max(1, longSide), 1);
+    const width = Math.max(2, Math.floor(images[0].width * scale / 2) * 2);
+    const height = Math.max(2, Math.floor(images[0].height * scale / 2) * 2);
+    return { film: prepareLivingPicture(images, effectiveOptions, width, height), width, height };
+  }, [images, effectiveOptions]);
+  const previewError = previewFilm?.film.unavailableReason || '';
 
   const playingRef = useRef(false);
   const startRef = useRef<number>(0);
   const optionsRef = useRef(options);
-  optionsRef.current = options;
+  useEffect(() => {
+    optionsRef.current = options;
+  }, [options]);
 
   function drawFrame(canvas: HTMLCanvasElement, ctx: CanvasRenderingContext2D, film: PreparedFilm, phase: number): void {
     if (film.unavailableReason) {
@@ -103,47 +112,45 @@ export function LivingPictureEditor({
     if (frameRef.current) cancelAnimationFrame(frameRef.current);
   }, []);
 
-  const animate = useCallback((canvas: HTMLCanvasElement, ctx: CanvasRenderingContext2D, film: PreparedFilm) => {
-    if (!playingRef.current) return;
-    const now = Date.now();
-    const opts = normaliseOptions(optionsRef.current);
-    const duration = Math.max(0.1, opts.duration / opts.speed);
-    const phase = (((now - startRef.current) / 1000) % duration) / duration;
-    drawFrame(canvas, ctx, film, phase);
-    frameRef.current = requestAnimationFrame(() => animate(canvas, ctx, film));
-  }, []);
-
-  // Prepare the film whenever images or options change.
+  // Draw the preview film to the canvas (external system).
   useEffect(() => {
-    if (images.length < 1) return;
+    if (!previewFilm) return;
     const canvas = previewRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
-    const longSide = Math.max(...images.map((img) => Math.max(img.width, img.height)));
-    const scale = Math.min(340 / Math.max(1, longSide), 1);
-    const width = Math.max(2, Math.floor(images[0].width * scale / 2) * 2);
-    const height = Math.max(2, Math.floor(images[0].height * scale / 2) * 2);
-    canvas.width = width;
-    canvas.height = height;
+    canvas.width = previewFilm.width;
+    canvas.height = previewFilm.height;
+    const film = previewFilm.film;
 
-    const film = prepareLivingPicture(images, options, width, height);
-    filmRef.current = film;
-    setPreviewError(film.unavailableReason || '');
+    const animate = () => {
+      if (!playingRef.current) return;
+      const now = Date.now();
+      const opts = normaliseOptions(optionsRef.current);
+      const duration = Math.max(0.1, opts.duration / opts.speed);
+      const phase = (((now - startRef.current) / 1000) % duration) / duration;
+      drawFrame(canvas, ctx, film, phase);
+      frameRef.current = requestAnimationFrame(animate);
+    };
 
     // Reduced motion: preview waits for Play.
-    const prefersReduced = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (prefersReduced) {
+    if (prefersReduced || !previewPlaying) {
       playingRef.current = false;
-      setPreviewPlaying(false);
+      cancelAnimationFrame(frameRef.current);
       drawFrame(canvas, ctx, film, 0);
-      return;
+      return () => {
+        playingRef.current = false;
+        cancelAnimationFrame(frameRef.current);
+      };
     }
     playingRef.current = true;
-    setPreviewPlaying(true);
     startRef.current = Date.now();
-    animate(canvas, ctx, film);
-  }, [images, options, animate]);
+    animate();
+    return () => {
+      playingRef.current = false;
+      cancelAnimationFrame(frameRef.current);
+    };
+  }, [previewFilm, prefersReduced, previewPlaying]);
 
   const handleStyle = useCallback((style: LivingPictureStyle) => {
     stopPreview();
@@ -187,24 +194,19 @@ export function LivingPictureEditor({
   }, [stopPreview]);
 
   const handleTogglePlay = useCallback(() => {
-    const canvas = previewRef.current;
-    const ctx = canvas?.getContext('2d');
-    const film = filmRef.current;
-    if (!canvas || !ctx || !film || film.unavailableReason) return;
-    if (playingRef.current) {
+    if (!previewFilm || previewFilm.film.unavailableReason) return;
+    if (previewPlaying) {
       stopPreview();
     } else {
-      playingRef.current = true;
       setPreviewPlaying(true);
-      startRef.current = Date.now();
-      animate(canvas, ctx, film);
     }
-  }, [animate, stopPreview]);
+  }, [previewFilm, previewPlaying, stopPreview]);
 
   const handleCancel = useCallback(() => {
+    if (saving) return;
     stopPreview();
     onCancel();
-  }, [stopPreview, onCancel]);
+  }, [saving, stopPreview, onCancel]);
 
   const handleMake = useCallback(async () => {
     if (images.length < 2) return;
@@ -215,7 +217,7 @@ export function LivingPictureEditor({
         const controller = new AbortController();
         const timeout = setTimeout(() => controller.abort(), 120_000);
         import('../../../lib/livingPicture/saveLivingPicture').then(({ runSaving }) => {
-          void runSaving(images, options, controller.signal)
+          void runSaving(images, effectiveOptions, controller.signal)
             .then((r) => {
               clearTimeout(timeout);
               const mime = r.blob.type || (r.mode === 'gif' ? 'image/gif' : r.mode === 'mp4' ? 'video/mp4' : 'video/webm');
@@ -234,12 +236,12 @@ export function LivingPictureEditor({
     } finally {
       setSaving(false);
     }
-  }, [images, options, onMake, stopPreview]);
+  }, [images, effectiveOptions, onMake, stopPreview]);
 
   useEffect(() => () => stopPreview(), [stopPreview]);
 
-  const isMoments = options.style === 'moments';
-  const styleSelected = (s: LivingPictureStyle) => options.style === s;
+  const isMoments = effectiveStyle === 'moments';
+  const styleSelected = (s: LivingPictureStyle) => effectiveStyle === s;
   const loopSelected = (l: LivingPictureLoop) => options.loop === l;
   const shapeSelected = (sh: LivingPictureShape) => options.shape === sh;
 
@@ -493,8 +495,11 @@ export function LivingPictureEditor({
             width={340}
             height={240}
           />
-          {filmRef.current?.unavailableReason && (
-            <p className="text-rose-400 text-xs mt-2">{filmRef.current.unavailableReason}</p>
+          {previewError && (
+            <p className="text-rose-300 text-xs mt-2">{previewError}</p>
+          )}
+          {images.length < 2 && (
+            <p className="text-slate-400 text-xs mt-2">Choose at least 2 pictures to make a living picture.</p>
           )}
         </div>
 
@@ -516,7 +521,7 @@ export function LivingPictureEditor({
             aria-label="Make living picture"
             data-testid="living-picture-editor-make"
           >
-            {saving ? 'Making…' : images.length < 2 ? 'Add 2+ pictures' : 'Make it'}
+            {saving ? 'Making...' : images.length < 2 ? 'Add 2+ pictures' : 'Make it'}
           </button>
         </div>
       </div>

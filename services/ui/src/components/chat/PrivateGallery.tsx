@@ -36,6 +36,8 @@ import PrivateGalleryImport from './PrivateGalleryImport';
 import PrivateGalleryViewer from './PrivateGalleryViewer';
 import PrivateSlideshow from './PrivateSlideshow';
 import { LivingPictureEditor } from '../gallery/living/LivingPictureEditor';
+import type { LivingPictureResult } from '../gallery/living/LivingPictureEditor';
+import type { RgbaPlane } from '../../lib/livingPicture/image';
 import { errorText } from './privateChatModel';
 import { noSave, useNearScreen, usePrivatePicture } from './usePrivatePicture';
 
@@ -239,6 +241,134 @@ export default function PrivateGallery({
   const [deleting, setDeleting] = useState(false);
   const [slideshow, setSlideshow] = useState<{ items: GalleryItem[]; start: number } | null>(null);
   const [showLivingPicture, setShowLivingPicture] = useState(false);
+  const [livingImages, setLivingImages] = useState<RgbaPlane[]>([]);
+  const [livingLoading, setLivingLoading] = useState(false);
+  const [livingSaving, setLivingSaving] = useState(false);
+
+  async function loadRgbaFromUrl(url: string): Promise<RgbaPlane> {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const image = new Image();
+      image.onload = () => resolve(image);
+      image.onerror = () => reject(new Error('Could not load a selected picture.'));
+      image.src = url;
+    });
+    const canvas = document.createElement('canvas');
+    canvas.width = img.naturalWidth || img.width;
+    canvas.height = img.naturalHeight || img.height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Could not read the selected picture.');
+    ctx.drawImage(img, 0, 0);
+    const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+    const rgba = new Float32Array(canvas.width * canvas.height * 4);
+    for (let i = 0; i < rgba.length; i++) rgba[i] = data[i] / 255;
+    return { width: canvas.width, height: canvas.height, data: rgba };
+  }
+
+  const openLivingPicture = async () => {
+    const photos = chosenItems.filter((item) => !item.video && !item.audio);
+    if (photos.length < 2) {
+      toast.error('Choose 2 to 20 photos to bring to life.');
+      return;
+    }
+    if (photos.length > 20) {
+      toast.error('Choose no more than 20 photos.');
+      return;
+    }
+    setLivingLoading(true);
+    try {
+      const planes: RgbaPlane[] = [];
+      for (const item of photos) {
+        const url = await vault.pictureUrl(await api.getPrivateBlob(token, item.blob), item.mime);
+        try {
+          planes.push(await loadRgbaFromUrl(url));
+        } finally {
+          vault.revoke(url);
+        }
+      }
+      setLivingImages(planes);
+      setShowLivingPicture(true);
+    } catch (error) {
+      toast.error(errorText(error, 'Could not open those pictures.'));
+    } finally {
+      setLivingLoading(false);
+    }
+  };
+
+  async function makePosterBlob(plane: RgbaPlane): Promise<Blob> {
+    const canvas = document.createElement('canvas');
+    canvas.width = plane.width;
+    canvas.height = plane.height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Could not make a poster for the living picture.');
+    const bytes = new Uint8ClampedArray(plane.width * plane.height * 4);
+    for (let i = 0; i < bytes.length; i++) bytes[i] = Math.max(0, Math.min(255, Math.round(plane.data[i] * 255)));
+    ctx.putImageData(new ImageData(bytes, plane.width, plane.height), 0, 0);
+    return await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('Could not make a poster for the living picture.'))), 'image/jpeg', 0.88);
+    });
+  }
+
+  const saveLivingPicture = async (result: LivingPictureResult) => {
+    setLivingSaving(true);
+    try {
+      const posterSource = livingImages[0];
+      if (!posterSource) throw new Error('No pictures were selected.');
+      const posterBlob = await makePosterBlob(posterSource);
+      const posterBytes = new Uint8Array(await posterBlob.arrayBuffer());
+
+      // Encrypt poster and upload.
+      const sealedPoster = await vault.encrypt(posterBytes);
+      const posterId = (await api.uploadPrivateBlob(token, sealedPoster)).id;
+
+      const now = Math.floor(Date.now() / 1000);
+      if (result.mode === 'gif') {
+        // GIF fallback: store as an encrypted image (animated) in the gallery.
+        const gifBytes = new Uint8Array(await result.blob.arrayBuffer());
+        const sealedGif = await vault.encrypt(gifBytes);
+        const gifId = (await api.uploadPrivateBlob(token, sealedGif)).id;
+        await api.sendPrivateMessage(token, await vault.seal({
+          t: 'image',
+          blob: gifId,
+          mime: 'image/gif',
+          name: 'Living picture.gif',
+          sent_at: now,
+        }), undefined, [gifId]);
+        await recordMembership(token, vault, 'add', [gifId]);
+      } else {
+        // Video path: encrypt/upload the video file as chunks, post as video with poster.
+        const source = new File([result.blob], `living-picture.${result.mode === 'mp4' ? 'mp4' : 'webm'}`, { type: result.mime });
+        const sealed = await vault.encryptVideo(source, (bytes) => api.uploadPrivateBlob(token, bytes).then((r) => r.id));
+        await api.sendPrivateMessage(token, await vault.seal({
+          t: 'video',
+          mime: result.mime,
+          size: sealed.size,
+          duration: result.duration,
+          width: result.width,
+          height: result.height,
+          poster: posterId,
+          chunks: sealed.chunks,
+          clip: sealed.clip,
+          chunk_bytes: sealed.chunk_bytes,
+          name: source.name,
+          sent_at: now,
+          taken_at: now,
+          hasAudio: false,
+        }), undefined, [...sealed.chunks, posterId]);
+        await recordMembership(token, vault, 'add', [posterId]);
+      }
+
+      await refetchEntries();
+      onChanged();
+      setShowLivingPicture(false);
+      setLivingImages([]);
+      stopSelecting();
+      toast.success('Living picture saved to the gallery.');
+    } catch (error) {
+      toast.error(errorText(error, 'Could not save the living picture.'));
+    } finally {
+      setLivingSaving(false);
+    }
+  };
 
   const [gridRef, width] = useWidth<HTMLDivElement>();
   const targetHeight = width < 480 ? 116 : width < 900 ? 160 : 200;
@@ -598,14 +728,16 @@ export default function PrivateGallery({
           >
             <Play size={15} className="fill-white" aria-hidden /> Slideshow
           </button>
-          {chosenItems.length >= 2 && chosenItems.length <= 20 && (
+          {chosenItems.filter((item) => !item.video && !item.audio).length >= 2 && chosenItems.filter((item) => !item.video && !item.audio).length <= 20 && (
             <button
               type="button"
-              onClick={() => setShowLivingPicture(true)}
+              disabled={livingLoading}
+              onClick={() => void openLivingPicture()}
               data-testid="private-gallery-selection-bring-to-life"
-              className="flex min-h-11 items-center gap-1.5 rounded-2xl bg-indigo-600 px-4 text-sm font-semibold text-white shadow-lg shadow-indigo-900/30 hover:bg-indigo-500"
+              className="flex min-h-11 items-center gap-1.5 rounded-2xl bg-indigo-600 px-4 text-sm font-semibold text-white shadow-lg shadow-indigo-900/30 hover:bg-indigo-500 disabled:opacity-60"
             >
-              <Play size={15} className="fill-white" aria-hidden /> Bring to life
+              {livingLoading ? <Loader2 size={15} className="animate-spin" aria-hidden /> : <Play size={15} className="fill-white" aria-hidden />}
+              {livingLoading ? 'Opening...' : 'Bring to life'}
             </button>
           )}
           {takeOutable.length > 0 && (
@@ -713,9 +845,13 @@ export default function PrivateGallery({
       )}
       {showLivingPicture && (
         <LivingPictureEditor
-          images={[]} // will be filled from chosen items; for now pass empty, onCancel/onMake handled below
-          onCancel={() => setShowLivingPicture(false)}
-          onMake={() => {}}
+          images={livingImages}
+          onCancel={() => {
+            if (livingSaving) return;
+            setShowLivingPicture(false);
+            setLivingImages([]);
+          }}
+          onMake={(result) => saveLivingPicture(result)}
         />
       )}
       {importing && (
@@ -829,6 +965,7 @@ function Tile({
   const holdTimer = useRef<number | undefined>(undefined);
   const held = useRef(false);
   useEffect(() => () => window.clearTimeout(holdTimer.current), []);
+
   return (
     <button
       ref={ref}
