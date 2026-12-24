@@ -376,6 +376,17 @@ Two shipped features the table above only summarises:
   the husband's view shows a daily summary - phase and tips only. Only safe
   summary fields cross the boundary; raw logs never leave the health service,
   and the whole feature is opt-in on her side.
+- **Living pictures** (gallery, on device only): select 2 to 20 photos in the
+  private gallery and choose "Bring to life" to make a short moving picture.
+  Everything runs on the person's device: frames are aligned and blended from
+  the real photos (no face/body/scene is invented), nothing is uploaded
+  unencrypted and no model is downloaded. Styles: Moments (optical-flow blend
+  for shots taken seconds apart), Memory film (gentle camera moves and
+  dissolves for different-day photos), and Depth (a small parallax effect when
+  the shots carry it). The preview renders on a canvas and waits for Play when
+  reduced motion is requested. Saving records mp4/webm when the browser
+  supports it, otherwise an animated GIF (gifenc); the result is encrypted and
+  stored through the same private-chat video/image path with a poster.
 
 ## Files
 
