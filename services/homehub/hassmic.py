@@ -45,6 +45,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar
 
+from services.homehub import echo_timer_light, echo_timer_ring
 from services.homehub.core import UNAVAILABLE, UNKNOWN, DeviceUnavailable, EntityEntry, HubError, ServiceNotFound
 
 if TYPE_CHECKING:  # calibration imports this module; the cycle stays out of runtime
@@ -837,9 +838,11 @@ class WakeModelCache:
                     return manifest, model
                 log.warning("hassmic: the cached wake word model %s is not one recorded whole; downloading it again",
                             model_id)
-            manifest = await self._fetch(f"{self.base_url}/{model_id}.json")
+            source = (f"{echo_timer_ring.STOP_MODEL_URL}/stop" if model_id == echo_timer_ring.STOP_MODEL_ID
+                      else f"{self.base_url}/{model_id}")
+            manifest = await self._fetch(f"{source}.json")
             validate_manifest(model_id, manifest)
-            model = await self._fetch(f"{self.base_url}/{model_id}.tflite")
+            model = await self._fetch(f"{source}.tflite")
             if not is_tflite(model) or len(model) > MODEL_MAX_BYTES:
                 raise HassmicError(f"wake word model {model_id}: model.tflite is not a TensorFlow Lite model "
                                    "or is over 1 MiB")
@@ -1033,9 +1036,12 @@ class HassmicManager:
         self._runner: asyncio.Task | None = None
         self._busy = asyncio.Lock()
         self._channel_nudged = False
+        self._relist = False
         # The bounded wake word calibration test in flight, or the last one (wake_calibration.start/stop).
         self.calibration: CalibrationSession | None = None
         self.log = logging.getLogger(f"homehub.hassmic.{driver.device_name or driver.host}")
+        self.ring = echo_timer_ring.RingStop(self)
+        self.timer_light = echo_timer_light.TimerLight(self)
         self._restore()
 
     # -- persisted per-Echo state (never secret: the approved Echo key and the reboot times) ------------------
@@ -1051,6 +1057,9 @@ class HassmicManager:
                 doc = store.get_kv(self._kv_key) or {}
         self._approved_pk: str | None = doc.get("approved_pk")
         self._timers_shown = bool(doc.get("timers_shown"))
+        self._ring_ready = bool(doc.get("ring_ready"))
+        self._light_ready = bool(doc.get("light_ready"))
+        self.ring.before = doc.get("ring_before") or None
         self.last_reboot: float = float(doc.get("last_reboot") or 0)
         ep = doc.get("mic_episode") or {}
         self.mic.since, self.mic.rebooted_at = ep.get("since"), ep.get("rebooted_at")
@@ -1067,7 +1076,9 @@ class HassmicManager:
         try:
             store.set_kv(self._kv_key, {"approved_pk": self._approved_pk, "last_reboot": self.last_reboot,
                                         "mic_episode": ep, "wake_detections": self.detections,
-                                        "timers_shown": self._timers_shown})
+                                        "timers_shown": self._timers_shown, "ring_ready": self._ring_ready,
+                                        "light_ready": self._light_ready,
+                                        "ring_before": self.ring.before})
         except Exception as exc:
             self.log.warning("hassmic %s: its state could not be saved: %s", self.name, exc)
 
@@ -1129,6 +1140,7 @@ class HassmicManager:
         """A new keyed connection: register the entities and start the bring-up in the background."""
         self.client, self.device_info = client, device_info
         self.arb_service = next((s for s in services or [] if getattr(s, "name", "") == "arbitration_key"), None)
+        self.timer_light.attach(services)
         self.in_network = False
         try:
             self.ensure_entities(device_info)
@@ -1282,6 +1294,10 @@ class HassmicManager:
             await self._show_timers_at_first()
         except HassmicError as exc:
             self.log.warning("hassmic %s: timers could not be put on its screen: %s", self.name, exc)
+        try:
+            await self._prepare_ring()
+        except Exception as exc:  # the Echo rings as it always did
+            self.log.warning("hassmic %s: its timer ring could not be prepared: %s", self.name, exc)
         if not self._channel_nudged:
             self._channel_nudged = True
             self._spawn(self._nudge_online_updates(), "online updates")
@@ -1424,6 +1440,69 @@ class HassmicManager:
         self._timers_shown = True
         self._save()
 
+    async def _prepare_ring(self) -> None:
+        """A ring with pauses that any request stops, once per Echo; and the "stop" model (echo_timer_ring.py)."""
+        web = self._require_web()
+        if self.ring.before is not None and not self.ring.rings:
+            await self.ring.ringing(False)  # HomeHub went down while it rang
+        settings = {s.get("name"): s for s in (await web.json("GET", "/api/state")).get("settings") or []
+                    if isinstance(s, dict)}
+        if not self._ring_ready and "timer_sound" in settings:
+            for name, value in echo_timer_ring.RING_SETTINGS.items():
+                if name in settings:
+                    await web.set(name, value)
+            choices = settings["timer_sound"].get("choices") or []
+            if _choice(settings["timer_sound"]) != "custom" and "custom" in choices:  # a sound somebody uploaded stays
+                wav = await asyncio.to_thread(echo_timer_ring.ring_wav)
+                await web.json("POST", "/api/timer-sound", wav, timeout=UPLOAD_TIMEOUT_S)
+                await web.set("timer_sound", "custom")
+            self._ring_ready = True
+            self._save()
+            self.log.info("hassmic %s: its timer ring leaves room to be told to stop", self.name)
+        light = settings.get(echo_timer_light.SETTING)
+        if not self._light_ready and light is not None:
+            self._light_ready = True
+            self._save()
+            if not light.get("value"):
+                await web.set(echo_timer_light.SETTING, "on")
+                self._relist = True  # the Echo names its light ring actions to a new connection
+        if self.engine == "microwakeword" and echo_timer_ring.STOP_MODEL_ID not in self._installed():
+            published, model = await self._cache().get(echo_timer_ring.STOP_MODEL_ID)
+            manifest = echo_timer_ring.stop_manifest(published)
+            await web.json("POST", f"/api/mww/add/{echo_timer_ring.STOP_MODEL_ID}",
+                           str(len(manifest)).encode() + b"\n" + manifest + model, timeout=UPLOAD_TIMEOUT_S)
+            self.mww = await web.json("GET", "/api/mww")
+            self._publish_models()
+            voice = getattr(self.driver, "voice", None)
+            if voice is not None and getattr(voice, "client", None) is not None:
+                await voice.load_wake_words()
+        if self._relist and self.client is not None:
+            self._relist = False
+            await self.client.disconnect()
+
+    def on_timer(self, event: str, timer_id: str, total: int, left: int, active: bool) -> None:
+        """A Jarvis timer of this Echo, for its light ring (its screen and its ring follow the timer event itself)."""
+        self._spawn(self._timer_light(event, timer_id, total, left, active), "timer light")
+
+    async def _timer_light(self, *args: Any) -> None:
+        try:
+            await self.timer_light.timer(*args)
+        except Exception as exc:  # the timer itself runs and rings without it
+            self.log.warning("hassmic %s: the countdown could not be shown on its light ring: %s", self.name, exc)
+
+    async def _ring_changed(self, on: bool) -> None:
+        try:
+            await self.ring.ringing(on)
+        except Exception as exc:  # tried again with the next check (_prepare_ring)
+            self.log.warning("hassmic %s: its wake words could not be changed for a ring: %s", self.name, exc)
+
+    def on_node_state(self, info: Any, state: Any) -> None:
+        """A state of the Echo itself, from the driver."""
+        if getattr(info, "object_id", "") == "timer_ringing":
+            on = bool(getattr(state, "state", False))
+            if on != self.ring.rings or (not on and self.ring.before is not None):
+                self._spawn(self._ring_changed(on), "ring")
+
     async def set_screen_timers(self, option: str) -> None:
         if option.lower() not in ("on", "off"):
             raise HubError(f"{option!r} is not a choice for timers on screen: {', '.join(ON_OFF)}")
@@ -1454,7 +1533,8 @@ class HassmicManager:
                 self.hub.publish(ent, UNKNOWN, {**opts, "reason": "the Echo did not report its online updates setting"})
 
     def installed_models(self) -> list[str]:
-        return sorted(str(m.get("id")) for m in self.mww.get("models") or [] if isinstance(m, dict) and m.get("id"))
+        """The wake words on the Echo; not HomeHub's own "stop" for a ringing timer, which nobody chooses."""
+        return sorted(i for i in self._installed() if i != echo_timer_ring.STOP_MODEL_ID)
 
     def _publish_models(self) -> None:
         ent = self._entity("hassmic_wake_models")

@@ -120,7 +120,7 @@ from aioesphomeapi import (
     VoiceAssistantFeature,
 )
 
-from services.homehub import hold_music, voice_whisper, wake_retrain
+from services.homehub import echo_timer_ring, hold_music, voice_whisper, wake_retrain
 from services.homehub.core import UNAVAILABLE, DeviceUnavailable, EntityEntry, HubError, utcnow
 
 log = logging.getLogger("homehub.voice")
@@ -1677,6 +1677,7 @@ class SatelliteVoice:
         self.wake_words: dict[str, str] = {}
         self.active_wake_words: list[str] = []
         self.max_active_wake_words = 0
+        self.ring_stop_word: str | None = None
         self.wake_word_error: str | None = None
         #: When this satellite was reconnected for an unanswered wake word request (the last hour's).
         self._wake_reconnects: list[float] = []
@@ -1871,8 +1872,11 @@ class SatelliteVoice:
             self._publish_wake_word_select()
             self._spawn(self._reconnect_for_wake_words(client), "wake word reconnect")
             return
-        self.wake_words = {str(w.id): str(w.wake_word) for w in (cfg.available_wake_words or [])}
-        self.active_wake_words = [str(w) for w in (cfg.active_wake_words or [])]
+        offered = {str(w.id): str(w.wake_word) for w in (cfg.available_wake_words or [])}
+        # "Stop ringing" is HomeHub's own, for while a timer rings (echo_timer_ring.py): nobody chooses it.
+        self.ring_stop_word = next((i for i, w in offered.items() if w == echo_timer_ring.STOP_PHRASE), None)
+        self.wake_words = {i: w for i, w in offered.items() if i != self.ring_stop_word}
+        self.active_wake_words = [str(w) for w in (cfg.active_wake_words or []) if str(w) != self.ring_stop_word]
         self.max_active_wake_words = int(getattr(cfg, "max_active_wake_words", 0) or 0)
         self.wake_word_error = None
         active = [self.wake_words.get(w, w) for w in self.active_wake_words]
@@ -2003,6 +2007,9 @@ class SatelliteVoice:
             self.log.info("voice satellite %s: a repeated start of run %s (%s) was ignored",
                           self.name, running.id, conversation_id)
             return await self._drain_port()
+        hassmic = getattr(self.driver, "hassmic", None)
+        if wake_word_phrase == echo_timer_ring.STOP_PHRASE and hassmic is not None:
+            return self._stop_ring(hassmic, conversation_id)
         self._cancel_run("a new run started")
         run = Run(id=secrets.token_hex(4), conversation_id=conversation_id or secrets.token_hex(8),
                   wake_word=wake_word_phrase, follow_up=self._is_follow_up(conversation_id))
@@ -2020,6 +2027,20 @@ class SatelliteVoice:
         self._task = asyncio.create_task(self._run_pipeline(run, int(flags or 0)),
                                          name=f"voice:{self.name}:{run.id}")
         return port
+
+    def _stop_ring(self, hassmic: Any, conversation_id: str) -> int:
+        """Somebody said "stop" to a ringing timer: the ring ends, and nothing is asked of Jarvis."""
+        self._cancel_run("the ring was stopped")
+        hassmic.ring.stop()
+        run = Run(id=secrets.token_hex(4), conversation_id=conversation_id or secrets.token_hex(8),
+                  wake_word=echo_timer_ring.STOP_PHRASE)
+
+        async def end() -> None:
+            for kind in (VoiceAssistantEventType.VOICE_ASSISTANT_RUN_START, VoiceAssistantEventType.VOICE_ASSISTANT_RUN_END):
+                self._event(run, kind)
+
+        self._spawn(end(), "ring stopped")  # after this answer: the node takes events only for a run it knows started
+        return 0
 
     def _is_follow_up(self, conversation_id: str | None) -> bool:
         """The node listens again right after speaking: a reply asked a question, or start_conversation spoke."""
