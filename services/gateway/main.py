@@ -1607,6 +1607,26 @@ async def delete_api_admin_logs(request: Request):
       )
       return await resp.json()
 
+async def _admin_faults(request: Request, method: str):
+    """The fault list lives in the logging service; the browser has no internal secret."""
+    await _require_admin(request)
+    async with shared_http_client() as client:
+      resp = await client.request(
+        method,
+        f"{LOGGING_SVC}/api/admin/faults",
+        params=dict(request.query_params),
+        headers={"X-Internal-Secret": INTERNAL_SECRET},
+      )
+      return JSONResponse(await resp.json(), status_code=resp.status)
+
+@app.get("/api/admin/faults")
+async def get_api_admin_faults(request: Request):
+    return await _admin_faults(request, "GET")
+
+@app.post("/api/admin/faults")
+async def post_api_admin_faults(request: Request):
+    return await _admin_faults(request, "POST")
+
 # --- Contextualization Logic ---
 async def contextualize_query(query: str, history: list) -> str:
     """Uses history to rewrite ambiguous queries like 'yes' or 'do it'."""
