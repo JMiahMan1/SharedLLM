@@ -61,6 +61,7 @@ async def test_a_generated_picture_is_written_with_its_prompt_in_the_manifest(wo
         assert url == "http://llm:11434"
         assert endpoint == "/v1/images/generations"
         assert payload["response_format"] == "b64_json"
+        assert "model" not in payload, "a null model was looked up by the name 'None'"
         assert internal is False, "the image host never gets the internal secret"
         return {
             "model": "sdxl-turbo",
