@@ -15,9 +15,9 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from services.common.audio_clip import byte_range, wav_duration
+from services.common.tests.asyncio_stub import stub_sleep
 from services.execution import announce_clips
 from services.execution import announce_handlers as ah
-from services.common.tests.asyncio_stub import stub_sleep
 
 CLIP_ID = "tts-0a1b2c3d"
 CLIP_URL = f"http://192.0.2.205:8888/media/{CLIP_ID}?user=u&mt=t"
@@ -279,7 +279,8 @@ class _RecordingSleep:
 _own_task_sleep = _RecordingSleep()
 
 
-async def test_execute_announce_waits_the_clips_real_length_not_ten_seconds():
+async def test_execute_announce_waits_the_clips_real_length_not_ten_seconds(monkeypatch):
+    from services.execution import main as exec_main
     from services.execution.main import execute_announce
     from services.execution.schemas import AnnouncementRequest, UserContext
 
@@ -306,11 +307,11 @@ async def test_execute_announce_waits_the_clips_real_length_not_ten_seconds():
         async def get(self, url, timeout=None):
             return Resp()
 
+    stub_sleep(monkeypatch, exec_main, _own_task_sleep)
     with patch("services.execution.main.ha_client.get_state", AsyncMock(return_value=playing)), \
          patch("services.execution.main.ha_client.call_service", AsyncMock(return_value={"ok": True})), \
          patch("services.execution.main.ha_client.get_config", AsyncMock(return_value={"components": []})), \
          patch("services.execution.main.ha_client.get_logbook", AsyncMock(return_value=[])), \
-         patch("services.execution.main.asyncio.sleep", new=_own_task_sleep), \
          patch("services.execution.main.text_to_speech", AsyncMock(return_value=wav(3.0))), \
          patch("services.execution.main.TEMP_AUDIO_CACHE", {}), \
          patch("services.execution.main.get_client", lambda: Client()), \

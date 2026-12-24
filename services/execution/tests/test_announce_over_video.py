@@ -11,12 +11,12 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
+from services.common.tests.asyncio_stub import stub_sleep
 from services.execution import announce_handlers as ah
 from services.execution import main as exec_main
 from services.execution.capability_index import CapabilityIndex
 from services.execution.schemas import AnnouncementRequest, UserContext
 from services.execution.tests.test_announce_no_repeat import _Client
-from services.common.tests.asyncio_stub import stub_sleep
 
 TV, TV_MA = "media_player.room_a_tv", "media_player.room_a_tv_ma"
 CAST, CAST_MA = "media_player.room_a_tv_cast", "media_player.room_a_tv_cast_ma"

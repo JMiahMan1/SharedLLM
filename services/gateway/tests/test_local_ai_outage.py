@@ -17,12 +17,12 @@ import fakeredis
 import pytest
 
 from services.common.backend_health import BackendUnavailable
+from services.common.tests.asyncio_stub import stub_sleep
 from services.gateway import admin_alerts, local_ai, orchestrator
 from services.gateway import background_worker as bw
 from services.gateway import main as gateway_main
 from services.gateway.messaging import InferenceJobQueue, JobStatus
 from services.gateway.tests.test_chat_storage_routing import _make_session, client, get_test_settings
-from services.common.tests.asyncio_stub import stub_sleep
 
 FAKE_BOX = "http://gpu-box.test:11434"
 LEAKS = ("gpu-box", "11434", "Cannot connect", "Connect call failed", "10.9.9.9")

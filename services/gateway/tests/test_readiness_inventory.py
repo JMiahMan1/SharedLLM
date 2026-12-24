@@ -6,8 +6,8 @@ from typing import Any
 
 import pytest
 
-from services.gateway import readiness
 from services.common.tests.asyncio_stub import stub_sleep
+from services.gateway import readiness
 
 
 class _Resp:
