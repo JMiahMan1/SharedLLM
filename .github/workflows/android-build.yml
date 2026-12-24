@@ -2,7 +2,7 @@ name: Android APK Build
 
 on:
   push:
-    branches: [ main, microservices ]
+    branches: [ main, microservices, "land/**" ]
     paths:
       # Only what the APK itself is made of. A web-only change reaches phones as
       # the OTA web bundle; building an APK for it made every phone install a
@@ -313,8 +313,9 @@ jobs:
 
   publish-apk:
     needs: [build-apk, release-apk]
-    # Skipped on pull requests: a fork's APK must never be published.
-    if: github.event_name != 'pull_request'
+    # Skipped on pull requests (a fork's APK must never be published) and on
+    # land/** branches, where approved work is only tried out.
+    if: github.event_name != 'pull_request' && !startsWith(github.ref, 'refs/heads/land/')
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v4

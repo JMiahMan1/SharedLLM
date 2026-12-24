@@ -2,7 +2,7 @@ name: Windows Guard Build
 
 on:
   push:
-    branches: [ main, microservices ]
+    branches: [ main, microservices, "land/**" ]
     paths:
       - 'agent/jarvis-guard/**'
       - '.github/workflows/windows-build.yml'
@@ -113,9 +113,10 @@ jobs:
         retention-days: 30
 
     # Mirror of the Android APK publish step: the exe lands in
-    # data/app_updates/next to jarvis-os.apk. Skipped on pull requests.
+    # data/app_updates/next to jarvis-os.apk. Skipped on pull requests
+    # and on land/** branches, where approved work is only tried out.
     - name: Publish exe to the hub
-      if: github.event_name != 'pull_request'
+      if: github.event_name != 'pull_request' && !startsWith(github.ref, 'refs/heads/land/')
       shell: bash
       env:
         PUBLISH_URL: ${{ secrets.WINDOWS_PUBLISH_URL }}
@@ -174,7 +175,7 @@ jobs:
     # the exe only existed as a 30-day workflow artifact, which is why there was
     # nothing to install from GitHub.
     - name: Publish to the GitHub release
-      if: github.event_name != 'pull_request'
+      if: github.event_name != 'pull_request' && !startsWith(github.ref, 'refs/heads/land/')
       shell: bash
       env:
         GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
