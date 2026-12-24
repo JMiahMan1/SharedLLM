@@ -802,6 +802,8 @@ export default function WorkspaceIDE({
         : [...prev, { path, kind: 'chat', content: title, imageUrl: null, dirty: false, language: 'plaintext', baseContent: '', truncated: false }],
     );
     setActiveTab(path);
+    // On a tablet the side panel lies over the chat: it has done its work once a chat is open.
+    setTabletDrawerOpen(false);
   }, []);
 
   const openByPath = useCallback(
