@@ -7,9 +7,9 @@
  * Pure functions on RGBA planes, testable without a browser.
  */
 
-import { alignPair } from './align';
+import { alignPair, warpBySimilarity } from './align';
 import { blendPair, flowConfidence, opticalFlow, type FlowOptions } from './flow';
-import { meanStd, normalizeBrightness, rgbaToGray, type RgbaPlane } from './image';
+import { fillInvalidFrom, meanStd, normalizeBrightness, rgbaToGray, warpRgbaBySimilarity, type RgbaPlane } from './image';
 import type { FlowField, ImageDataGray, Transform } from './types';
 
 export interface PairMotionOptions {
@@ -48,6 +48,8 @@ export interface PairMotion {
   flowError: number;
   /** Fraction of pixels below half trust; 0 when !usedFlow. */
   untrusted: number;
+  /** Warped and colour-evened b in a's frame when the pair aligned; used for blending. */
+  aligned?: RgbaPlane;
 }
 
 function zeroField(width: number, height: number): FlowField {
@@ -91,15 +93,33 @@ export function analysePair(a: RgbaPlane, b: RgbaPlane, options: PairMotionOptio
     return fade();
   }
 
-  const forward = opticalFlow(grayA, grayBEq, options.flow);
-  const backward = opticalFlow(grayBEq, grayA, options.flow);
-  const { conf, meanError: flowError, untrusted } = flowConfidence(a, b, forward, backward);
+  // Apply the similarity alignment to both the grey copy and the colour
+  // plane before estimating the residual flow, so flow only has to describe
+  // local parallax and motion, not the camera turn, zoom and big shift that
+  // alignPair already removed. Invalid edge pixels borrow a's content.
+  const warpedGray = warpBySimilarity(grayBEq, transform, a.width, a.height);
+  const alignedGray: ImageDataGray = {
+    width: a.width,
+    height: a.height,
+    data: Float32Array.from(warpedGray.data),
+  };
+  for (let i = 0; i < alignedGray.data.length; i++) {
+    if (!warpedGray.valid[i]) alignedGray.data[i] = grayA.data[i];
+  }
+  const alignedColor = fillInvalidFrom(
+    warpRgbaBySimilarity(equalizeBrightness(a, b), transform, a.width, a.height),
+    a
+  );
+
+  const forward = opticalFlow(grayA, alignedGray, options.flow);
+  const backward = opticalFlow(alignedGray, grayA, options.flow);
+  const { conf, meanError: flowError, untrusted } = flowConfidence(a, alignedColor, forward, backward);
 
   if (flowError > (options.maxFlowError ?? 0.1) || untrusted > (options.maxUntrusted ?? 0.4)) {
     return fade();
   }
 
-  return { usedFlow: true, transform, alignError, coverage, forward, backward, confidence: conf, flowError, untrusted };
+  return { usedFlow: true, transform, alignError, coverage, forward, backward, confidence: conf, flowError, untrusted, aligned: alignedColor };
 }
 
 /** Analyse every consecutive pair of a sequence, in order. */
@@ -120,7 +140,9 @@ export function renderPairFrame(a: RgbaPlane, b: RgbaPlane, motion: PairMotion, 
   if (!motion.usedFlow) {
     return crossFade(a, b, t);
   }
-  return blendPair(a, b, t, motion.forward, motion.backward, { conf: motion.confidence });
+  // blendPair's backward flow was estimated in the aligned b frame, so it
+  // must receive that aligned plane, not the raw unwarped b.
+  return blendPair(a, motion.aligned ?? b, t, motion.forward, motion.backward, { conf: motion.confidence });
 }
 
 /** Plain cross-fade between two same-sized planes. */
