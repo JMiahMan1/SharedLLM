@@ -104,6 +104,7 @@ import {
   type WakeVoiceStyle,
   type WakeVoiceSummary,
 } from '../lib/wakeVoice';
+import type { EffectKind } from '../lib/messageEffects';
 import type { DeviceSortMode, WidgetVisibility, WidgetSize, DeviceEntry, CalendarPerson } from '../types/widget';
 import type { ActiveCall, DropInSettings, ArcadeCastResult, ArcadeScreen, PartyRoomSummary, PersonWatch, SavedPlace, SavedPlaceInput, VisitSuggestion } from '../types/api';
 import type {
@@ -5476,7 +5477,7 @@ export const api = {
     return resp.data;
   },
 
-  async sendTalkMessage(payload: { token: string; message: string; as_user?: 'admin'; reply_to?: number }): Promise<ExecutionResponse> {
+  async sendTalkMessage(payload: { token: string; message: string; as_user?: 'admin'; reply_to?: number; effect?: EffectKind }): Promise<ExecutionResponse> {
     const resp = await apiClient.post('/api/communication/talk/messages', payload);
     return resp.data;
   },

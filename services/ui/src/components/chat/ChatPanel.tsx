@@ -29,6 +29,7 @@ import { useCall } from '../../context/CallContext';
 import MessageThread from './MessageThread';
 import { useTalkLongPoll } from './useTalkLongPoll';
 import Composer from './Composer';
+import { readEffect, type EffectKind } from '../../lib/messageEffects';
 import PollStrip, { type TalkPoll } from './PollStrip';
 import {
   asksJarvis,
@@ -482,7 +483,7 @@ export default function ChatPanel({ className = '', onOpenTab, fillContainer = f
   const deliver = async (token: string, local: TalkMessage) => {
     updatePending(token, (list) => [...list.filter((m) => m.id !== local.id), { ...local, pending: 'sending' }]);
     try {
-      const res = await api.sendTalkMessage({ token, message: local.message || '', as_user: asUser, reply_to: local.reply_to });
+      const res = await api.sendTalkMessage({ token, message: local.message || '', as_user: asUser, reply_to: local.reply_to, effect: readEffect(local.effect) });
       if (res.status && res.status !== 'SUCCESS') throw new Error(res.message || 'Message failed to send');
       recentSendAt.current = Date.now();
       if (asksJarvis(local.message || '')) {
@@ -504,7 +505,7 @@ export default function ChatPanel({ className = '', onOpenTab, fillContainer = f
     }
   };
 
-  const send = (text: string) => {
+  const send = (text: string, effect?: EffectKind) => {
     if (!activeToken) {
       toast.error('Pick a conversation first');
       return;
@@ -516,6 +517,8 @@ export default function ChatPanel({ className = '', onOpenTab, fillContainer = f
       message: text,
       timestamp: Math.floor(Date.now() / 1000),
       reply_to: parentId,
+      // Kept on the bubble, so a retry sends it with the same effect.
+      effect,
       parent: parentId ? { id: parentId, actor_display_name: replyTo?.actor_display_name, message: replyTo?.message } : null,
     };
     setReplyTo(null);
@@ -983,6 +986,7 @@ export default function ChatPanel({ className = '', onOpenTab, fillContainer = f
           // hidden behind the list, where "open at the latest message" measured
           // nothing and left the first conversation opened at its oldest.
           key={onScreenToken ? activeToken : `${activeToken}:hidden`}
+          conversation={activeToken}
           messages={messages}
           myActorIds={myActorIds}
           isGroup={isGroup}

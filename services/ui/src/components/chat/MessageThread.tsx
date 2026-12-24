@@ -5,7 +5,6 @@ import EnvelopeBody from './EnvelopeBody';
 import UserAvatar from '../UserAvatar';
 import { findFamilyMember, nameColour, type FamilyLookup } from './familyDirectory';
 import {
-  dayLabel,
   groupIntoRuns,
   isEmojiOnly,
   JARVIS_ID,
@@ -18,12 +17,20 @@ import {
   type Reactor,
   type TalkMessage,
 } from './chatModel';
-import ReactionChips from './ReactionChips';
+import { readEffect } from '../../lib/messageEffects';
+import DayDivider from '../conversation/DayDivider';
+import { FAMILY_LOOK } from '../conversation/looks';
+import MessageBubble from '../conversation/MessageBubble';
+import ReactionChips from '../conversation/ReactionChips';
+import ReplyQuote from '../conversation/ReplyQuote';
+import TypingIndicator from '../conversation/TypingIndicator';
 
 /** How close to the bottom still counts as "reading the latest". */
 const AT_BOTTOM_PX = 80;
 
 interface MessageThreadProps {
+  /** Which conversation this is: an effect plays once per conversation and message. */
+  conversation: string;
   messages: TalkMessage[];
   myActorIds: ReadonlySet<string>;
   isGroup: boolean;
@@ -50,6 +57,7 @@ interface MessageThreadProps {
 }
 
 export default function MessageThread({
+  conversation,
   messages,
   myActorIds,
   isGroup,
@@ -208,13 +216,7 @@ export default function MessageThread({
           const unreadHere = firstUnreadId !== undefined && run.messages.some((m) => m.id === firstUnreadId);
           return (
             <Fragment key={run.key}>
-              {newDay && (
-                <div className="my-3 flex justify-center" role="separator">
-                  <span className="rounded-full bg-white/5 px-3 py-1 text-xs font-medium text-slate-400">
-                    {dayLabel(first.timestamp as number)}
-                  </span>
-                </div>
-              )}
+              {newDay && <DayDivider timestamp={first.timestamp as number} look={FAMILY_LOOK} />}
               {unreadHere && (
                 <div ref={dividerRef} className="my-3 flex items-center gap-3" role="separator" data-testid="unread-divider">
                   <span className="h-px flex-1 bg-purple-400/40" />
@@ -228,6 +230,7 @@ export default function MessageThread({
                 </p>
               ) : (
                 <Run
+                  conversation={conversation}
                   run={run}
                   isGroup={isGroup}
                   people={people}
@@ -255,17 +258,13 @@ export default function MessageThread({
         })}
 
         {jarvisThinking && (
-          <div className="mb-2 flex items-end gap-2" data-testid="jarvis-thinking">
-            <JarvisAvatar />
-            <div className="rounded-3xl rounded-bl-md border border-fuchsia-400/30 bg-gradient-to-br from-fuchsia-500/15 to-indigo-500/15 px-4 py-3">
-              <span className="flex items-center gap-1" aria-hidden>
-                {[0, 150, 300].map((delay) => (
-                  <span key={delay} className="h-2 w-2 animate-bounce rounded-full bg-fuchsia-300" style={{ animationDelay: `${delay}ms` }} />
-                ))}
-              </span>
-            </div>
-            <span className="mb-1 text-xs text-slate-500">Jarvis is thinking...</span>
-          </div>
+          <TypingIndicator
+            testId="jarvis-thinking"
+            avatar={<JarvisAvatar />}
+            label="Jarvis is thinking..."
+            bubble="border border-fuchsia-400/30 bg-gradient-to-br from-fuchsia-500/15 to-indigo-500/15"
+            dot="bg-fuchsia-300"
+          />
         )}
 
         {messages.length === 0 && !jarvisThinking && <p className="py-10 text-center text-sm text-slate-500">{emptyText}</p>}
@@ -297,6 +296,7 @@ function JarvisAvatar() {
 }
 
 interface RunProps {
+  conversation: string;
   run: MessageRun;
   isGroup: boolean;
   people?: FamilyLookup;
@@ -321,6 +321,7 @@ function messageKey(message: TalkMessage, index: number): string {
 }
 
 function Run({
+  conversation,
   run,
   isGroup,
   people,
@@ -387,15 +388,23 @@ function Run({
             : mine
               ? message.pending === 'failed'
                 ? 'bg-rose-500/20 text-slate-100'
-                : 'bg-gradient-to-br from-purple-600 to-indigo-600 text-white shadow-md shadow-purple-900/30'
+                : undefined
               : jarvis
                 ? 'border border-fuchsia-400/30 bg-gradient-to-br from-fuchsia-500/15 to-indigo-500/15 text-slate-100'
-                : 'border border-white/[0.06] bg-slate-800/90 text-slate-100 shadow-sm';
+                : undefined;
+          const effect = message.deleted ? undefined : readEffect(message.effect);
           const open = activeKey === key;
           return (
             <div key={key} data-focus-id={typeof message.id === 'number' ? `msg-${message.id}` : undefined} className={`group relative flex w-full flex-col ${mine ? 'items-end' : 'items-start'} ${index > 0 ? 'mt-0.5' : ''}`}>
               <div className={`flex max-w-full items-center gap-1 ${mine ? 'flex-row-reverse' : ''}`}>
-                <div
+                <MessageBubble
+                  look={FAMILY_LOOK}
+                  own={mine}
+                  tone={tone}
+                  emojiOnly={emojiOnly}
+                  ringed={open}
+                  // Mine plays once it is delivered: the bubble on its way is replaced by the real one within a moment.
+                  effect={effect && { kind: effect, id: `${conversation}:${key}`, sentAt: message.timestamp, play: !message.pending }}
                   role="button"
                   tabIndex={0}
                   onClick={() => canAct && onToggle(key)}
@@ -406,23 +415,10 @@ function Run({
                     }
                   }}
                   title="Tap to react"
-                  className={
-                    emojiOnly
-                      ? 'cursor-pointer select-text text-4xl leading-tight'
-                      : `max-w-full cursor-pointer select-text whitespace-pre-wrap break-words rounded-3xl px-3.5 py-2 text-left text-[15px] leading-snug ${corner} ${tone} ${
-                          message.pending === 'sending' ? 'opacity-70' : ''
-                        } ${open ? 'ring-2 ring-purple-400/50' : ''}`
-                  }
+                  className={`cursor-pointer ${emojiOnly ? '' : `max-w-full ${corner} ${message.pending === 'sending' ? 'opacity-70' : ''}`}`}
                 >
                   {message.parent && (
-                    <span
-                      className={`mb-1.5 block rounded-xl border-l-2 px-2 py-1 text-xs ${
-                        mine ? 'border-white/60 bg-black/15 text-white/80' : 'border-purple-400 bg-black/20 text-slate-300'
-                      }`}
-                    >
-                      <span className="block font-semibold">{message.parent.actor_display_name}</span>
-                      <span className="line-clamp-2">{plainText(message.parent.message)}</span>
-                    </span>
+                    <ReplyQuote own={mine} look={FAMILY_LOOK} title={message.parent.actor_display_name} text={plainText(message.parent.message)} />
                   )}
                   <EnvelopeBody
                     raw={message.message}
@@ -432,7 +428,7 @@ function Run({
                     voice={message.message_type === 'voice-message'}
                   />
                   {message.last_edit_time && !message.deleted && <span className="ml-1.5 text-xs opacity-60">(edited)</span>}
-                </div>
+                </MessageBubble>
                 {canAct && (
                   <span className="hidden shrink-0 items-center gap-0.5 opacity-0 transition group-hover:opacity-100 focus-within:opacity-100 md:flex">
                     <IconAction label="React" onClick={() => onToggle(key)}><SmilePlus size={15} /></IconAction>
