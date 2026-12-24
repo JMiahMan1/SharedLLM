@@ -481,6 +481,21 @@ def _grounded_tool_guide(guide: str) -> str:
     return f"{_GROUNDING_NOTICE}{joined}"
 
 
+#: What a turn whose caller sent the complete text can still use: scripture and the book itself.
+_READING_SECTIONS = ("# ", "## Available Tools", "### CalibreRequest", "### BibleRequest", "## Output Format")
+
+
+def _reading_tool_guide(guide: str) -> str:
+    """The tool guide for a caller that sent the complete text with its question.
+
+    A Bible question carried the whole catalogue (lights, vacuum, TV, containers), 9,090
+    tokens that take 23 s to read whenever another request has used the model's memory
+    since. None of those tools can help with a passage.
+    """
+    parts = re.split(r"(?m)^(?=#{2,3} )", _grounded_tool_guide(guide))
+    return "".join(part for part in parts if part.startswith(_READING_SECTIONS))
+
+
 def _grounded_tool_refusal(action: str, tool_data: dict) -> str | None:
     """Why a grounded turn may not run this call, or ``None`` when it may.
 
@@ -1323,6 +1338,8 @@ async def process_full_orchestration(job_payload: dict[str, Any], chunk_callback
 
         job_priority = infer_priority_from_payload(job_payload)
         chapter_kw: dict[str, Any] = {"book_chapter": book_chapter} if book_chapter else {}
+        if grounded:
+            chapter_kw["complete_text"] = True
         if grounded and job_payload.get("source") == BIBLE_SOURCE and not job_payload.get("background"):
             chapter_kw["source"] = BIBLE_SOURCE
         from services.gateway.capability_policy import infer_surface as _infer_surface
@@ -3358,7 +3375,7 @@ def _wrap_streaming_sanitizer(chunk_callback: Any):
     return _wrapped, _flush
 
 
-async def _single_turn_inference(query: str, model: str, system_prompt: str, rag_context: str, history: list[dict[str, str]], creds: ResolvedCredentials, chunk_callback: Callable[[str], Awaitable[None]] | None = None, show_thinking: bool = False, grounded: bool = False, workspace_id: str | None = None, workspace_context: str = "", event_callback: Callable[[dict], Awaitable[None]] | None = None, turn_note: str = "", speech_stream: bool = False, context_sections: dict[str, int] | None = None, budget_path: str = "chat", priority: int | None = None, persona: bool = False, book_chapter: str = "", harness: str = "satellite", read_only: bool = False, max_turns: int | None = None, reasoning_effort: float | str | None = None, queue_timeout: float | None = None, speaker: str = "", surface: str = "", source: str = "") -> str:
+async def _single_turn_inference(query: str, model: str, system_prompt: str, rag_context: str, history: list[dict[str, str]], creds: ResolvedCredentials, chunk_callback: Callable[[str], Awaitable[None]] | None = None, show_thinking: bool = False, grounded: bool = False, workspace_id: str | None = None, workspace_context: str = "", event_callback: Callable[[dict], Awaitable[None]] | None = None, turn_note: str = "", speech_stream: bool = False, context_sections: dict[str, int] | None = None, budget_path: str = "chat", priority: int | None = None, persona: bool = False, book_chapter: str = "", harness: str = "satellite", read_only: bool = False, max_turns: int | None = None, reasoning_effort: float | str | None = None, queue_timeout: float | None = None, speaker: str = "", surface: str = "", source: str = "", complete_text: bool = False) -> str:
     """Answer ``query`` in at most MAX_TURNS tool calls plus one closing turn.
 
     ``book_chapter`` is a chapter the gateway read for this question
@@ -3373,6 +3390,9 @@ async def _single_turn_inference(query: str, model: str, system_prompt: str, rag
 
     ``speech_stream`` (a voice satellite) sends ``chunk_callback`` only whole sentences that are safe
     to say before the answer is finished (``speech_stream.SpeechGate``), never raw model words.
+
+    ``complete_text``: the caller sent the whole text the answer rests on, so only the
+    reading tools are offered (``_reading_tool_guide``).
 
     ``event_callback`` receives the turn as it happens, in the part shapes a
     session transcript stores (OpenCode's message parts): ``step``,
@@ -3445,7 +3465,8 @@ async def _single_turn_inference(query: str, model: str, system_prompt: str, rag
     now = datetime.now().strftime("%A, %B %d, %Y at %I:%M %p %Z")
     single_turn_guide = hub_tool_guide(load_prompt_sync(PROMPT_SINGLE_TURN_TOOL_GUIDE))
     if grounded:
-        single_turn_guide = _grounded_tool_guide(single_turn_guide)
+        narrow = _reading_tool_guide if complete_text else _grounded_tool_guide
+        single_turn_guide = narrow(single_turn_guide)
         log.info("[_single_turn_inference] grounded turn: retrieval tools omitted from the tool guide")
     # The system message is the same for every question (the persona and the tool
     # guide, ~3,500 tokens), and everything that changes (the time, who is speaking,
