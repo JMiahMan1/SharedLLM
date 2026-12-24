@@ -741,6 +741,9 @@ export function SeedlingsTab({ canEdit, locations }: SeedlingsTabProps) {
 }
 
 /* Seedling Card Component */
+/** Height of the More menu plus the bottom bar on a phone; with less room below, the menu opens upwards. */
+const MENU_ROOM = 240;
+
 function SeedlingCard({
   start,
   canEdit,
@@ -759,6 +762,7 @@ function SeedlingCard({
   const displayTitle = start.batch_title || start.cultivar_name || start.plant_name || (start.seed_packet_id ? 'Packet seed' : 'Home-saved');
   const locationName = start.location_name || 'Unplaced';
   const [moreOpen, setMoreOpen] = useState(false);
+  const [menuUp, setMenuUp] = useState(false);
   const [pickingSprouted, setPickingSprouted] = useState(false);
   const [sproutCount, setSproutCount] = useState(start.seeds_sown);
 
@@ -864,7 +868,10 @@ function SeedlingCard({
               <div className="relative">
                 <button
                   type="button"
-                  onClick={() => setMoreOpen(!moreOpen)}
+                  onClick={(e) => {
+                    setMenuUp(e.currentTarget.getBoundingClientRect().bottom + MENU_ROOM > window.innerHeight);
+                    setMoreOpen(!moreOpen);
+                  }}
                   aria-label="More options"
                   aria-expanded={moreOpen}
                   className="p-2 min-h-11 min-w-11 rounded-lg bg-white/5 text-slate-400 hover:bg-white/10 hover:text-white border border-white/10 transition-colors"
@@ -874,7 +881,7 @@ function SeedlingCard({
                 {moreOpen && (
                   <>
                     <div className="fixed inset-0 z-10" onClick={() => setMoreOpen(false)} />
-                    <div role="menu" className="absolute right-0 top-full mt-1 z-20 bg-slate-900 border border-white/20 rounded-lg shadow-lg py-1 min-w-[170px] animate-fade-up">
+                    <div role="menu" className={`absolute right-0 ${menuUp ? 'bottom-full mb-1' : 'top-full mt-1'} z-20 bg-slate-900 border border-white/20 rounded-lg shadow-lg py-1 min-w-[170px] animate-fade-up`}>
                       <button
                         type="button"
                         role="menuitem"
