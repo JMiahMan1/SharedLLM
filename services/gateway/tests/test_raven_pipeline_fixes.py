@@ -1173,14 +1173,14 @@ class TestSlotBusyError:
                 calls["count"] += 1
                 return _BusyResp()
 
-        import asyncio
-
         slept: list[float] = []
 
         async def _no_sleep(delay):
             slept.append(delay)
 
-        monkeypatch.setattr(asyncio, "sleep", _no_sleep)
+        import services.gateway.llm_providers as llm_providers_mod
+        from services.common.tests.asyncio_stub import stub_sleep
+        stub_sleep(monkeypatch, llm_providers_mod, _no_sleep)
 
         provider = OllamaProvider("http://localhost:11434")
         result = await provider._wait_for_slot(_Client(), timeout=120.0)
@@ -1670,7 +1670,8 @@ class TestPreemptionWaitResponsiveness:
         async def _fast_sleep(_delay):
             await real_sleep(0)
 
-        monkeypatch.setattr(asyncio, "sleep", _fast_sleep)
+        from services.common.tests.asyncio_stub import stub_sleep
+        stub_sleep(monkeypatch, agent_loop, _fast_sleep)
 
         cleared, waited = await agent_loop._wait_for_preemption_clear(
             99, _stream, cap_seconds=60.0, preempted_base=0.0
@@ -1707,7 +1708,9 @@ class TestJobHeartbeatResponsiveness:
             if sleep_calls["n"] >= 3:
                 worker.is_running = False
 
-        monkeypatch.setattr(asyncio, "sleep", _fast_sleep)
+        import services.gateway.background_worker as background_worker_mod
+        from services.common.tests.asyncio_stub import stub_sleep
+        stub_sleep(monkeypatch, background_worker_mod, _fast_sleep)
 
         await asyncio.wait_for(worker._job_heartbeat("job-1"), timeout=2.0)
 

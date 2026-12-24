@@ -4,6 +4,7 @@ from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 
+from services.common.tests.asyncio_stub import stub_sleep
 from services.execution.handlers import climate, light, media, security, talk, volumes
 from services.execution.handlers.security import SecurityRequest
 from services.execution.personal_data import resolve_personal_data_provider
@@ -155,11 +156,12 @@ async def test_climate_handler(user_ctx):
         )
 
 @pytest.mark.asyncio
-async def test_tv_cast_macro(user_ctx):
+async def test_tv_cast_macro(user_ctx, monkeypatch):
     # The cast itself is what is tested here; the video's age check is tested in test_video_safety.py,
     # so this video is one the check passes (rated for everyone, no blocklist).
     from services.execution import video_safety
 
+    stub_sleep(monkeypatch, media, AsyncMock())
     video_safety._checked.clear()
     with patch.object(video_safety, "_setting", new=AsyncMock(return_value="")), \
          patch("services.execution.handlers.video.inspect_video", new=AsyncMock(
@@ -169,8 +171,7 @@ async def test_tv_cast_macro(user_ctx):
          patch("services.execution.ha_client.call_service", new_callable=AsyncMock) as mock_call, \
          patch("services.execution.ha_client.call_service", mock_call), \
          patch("services.execution.handlers.video.download_video_progressive", new_callable=AsyncMock) as mock_download, \
-         patch("services.config.EXECUTION_EXTERNAL_HOST", "192.0.2.205"), \
-         patch("asyncio.sleep", new_callable=AsyncMock):
+         patch("services.config.EXECUTION_EXTERNAL_HOST", "192.0.2.205"):
 
         mock_download.return_value = ("mock_media_id", "mock_title")
         async def get_state_side_effect(url, token, entity_id):

@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 
+from services.common.tests.asyncio_stub import stub_sleep
 from services.gateway import cache as gateway_cache
 from services.gateway import curator_workspace_sync as sync
 from services.gateway import workspace_api
@@ -402,7 +403,7 @@ class TestWorkspaceSync:
                 raise asyncio.CancelledError()
 
         monkeypatch.setattr(sync, "sync_all_linked", _boom)
-        monkeypatch.setattr(sync.asyncio, "sleep", _fake_sleep)
+        stub_sleep(monkeypatch, sync, _fake_sleep)
         # First cycle fails (swallowed, loop continues); the fake sleep then
         # cancels, proving the loop survived the error and would keep going.
         with pytest.raises(asyncio.CancelledError):

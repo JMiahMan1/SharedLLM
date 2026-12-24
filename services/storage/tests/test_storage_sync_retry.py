@@ -4,6 +4,7 @@ import asyncio
 import aiohttp
 import pytest
 
+from services.common.tests.asyncio_stub import stub_sleep
 from services.storage import main
 
 
@@ -24,9 +25,7 @@ class Client:
 def no_wait(monkeypatch):
     async def instant(_s):
         return None
-    monkeypatch.setattr(main.asyncio, "sleep", instant)
-
-
+    stub_sleep(monkeypatch, main, instant)
 async def test_a_timeout_is_retried_and_the_batch_still_goes_through():
     ok = type("Resp", (), {"status": 200})()
     client = Client([TimeoutError(), aiohttp.ServerDisconnectedError(), ok])
