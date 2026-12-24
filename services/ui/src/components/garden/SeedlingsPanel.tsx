@@ -58,6 +58,112 @@ function getStageColor(stage: string): string {
   }
 }
 
+/** Dates as people say them: "1 March", never "2026-03-01". */
+function formatDayMonth(dateStr: string | null | undefined): string {
+  if (!dateStr) return '';
+  const d = new Date(`${dateStr.slice(0, 10)}T00:00:00`);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleDateString(undefined, { day: 'numeric', month: 'long' });
+}
+
+function daysBetween(fromStr: string, toStr: string): number {
+  const from = new Date(`${fromStr.slice(0, 10)}T00:00:00`);
+  const to = new Date(`${toStr.slice(0, 10)}T00:00:00`);
+  if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime())) return 0;
+  return Math.round((to.getTime() - from.getTime()) / 86_400_000);
+}
+
+function todayStr(): string {
+  const d = new Date();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${d.getFullYear()}-${m}-${day}`;
+}
+
+/**
+ * One sentence saying what matters now on this batch, in words. The card's
+ * whole detail line is this; no raw dates, no "Method: ..." prefixes.
+ */
+function statusSentence(start: GardenSeedStart): string {
+  const stage = start.stage || 'sown';
+  const today = todayStr();
+  if (stage === 'failed') return 'This batch failed.';
+  if (stage === 'sown' || stage === 'germinating') {
+    if (start.expected_germ_end && start.sprouted_count === 0) {
+      const late = daysBetween(start.expected_germ_end, today);
+      if (late > 0) return `Sprouts are ${late} day${late === 1 ? '' : 's'} late.`;
+    }
+    if (start.expected_germ_start && start.expected_germ_end) {
+      const a = formatDayMonth(start.expected_germ_start);
+      const b = formatDayMonth(start.expected_germ_end);
+      return `Sprouts expected ${a} to ${b}.`;
+    }
+    return `Sown ${formatDayMonth(start.sowed_date)}, ${start.seeds_sown} seed${start.seeds_sown === 1 ? '' : 's'}.`;
+  }
+  if (stage === 'sprouted' || stage === 'true_leaves') {
+    if (start.sprouted_count > 0) return `${start.sprouted_count} of ${start.seeds_sown} sprouted.`;
+    return 'Waiting for sprouts.';
+  }
+  if (stage === 'potted_up') return `Potted up ${formatDayMonth(start.potted_up_date || start.updated_at?.slice(0, 10))}.`;
+  if (stage === 'hardening_off') {
+    if (start.harden_off_start) {
+      const days = daysBetween(start.harden_off_start, today);
+      return days > 0 ? `Hardening off for ${days} day${days === 1 ? '' : 's'}.` : 'Hardening off.';
+    }
+    return 'Hardening off.';
+  }
+  if (stage === 'transplanted') {
+    if (start.plant_id) return 'Out in the garden.';
+    return 'Ready to add to my plants.';
+  }
+  return getStageLabel(stage);
+}
+
+/** The main button names the step it takes the batch next (Point 4). */
+function nextStepName(stage: string): string {
+  switch (stage) {
+    case 'sown':
+    case 'germinating': return 'Mark as sprouted';
+    case 'sprouted': return 'True leaves';
+    case 'true_leaves': return 'Pot up';
+    case 'potted_up': return 'Start hardening off';
+    case 'hardening_off': return 'Transplant';
+    default: return 'Advance stage';
+  }
+}
+
+/**
+ * Attention order (Point 5): batches that are late first, then those due this
+ * week, then the rest. Within a band, the stage path order keeps things calm.
+ */
+function attentionRank(start: GardenSeedStart): number {
+  const stage = start.stage || 'sown';
+  if ((stage === 'sown' || stage === 'germinating') && start.expected_germ_end && start.sprouted_count === 0) {
+    if (daysBetween(start.expected_germ_end, todayStr()) > 0) return 0;
+  }
+  if (start.expected_germ_end && start.sprouted_count === 0) {
+    const until = daysBetween(todayStr(), start.expected_germ_end);
+    if (until >= 0 && until <= 7) return 1;
+  }
+  return 2;
+}
+
+/** "04-01" becomes "1 April": the advisor's window ends, said as people say them. */
+function formatMmdd(mmdd: string | null | undefined): string {
+  if (!mmdd) return '';
+  const parts = mmdd.split('-').map(Number);
+  if (parts.length !== 2 || Number.isNaN(parts[0]) || Number.isNaN(parts[1])) return mmdd;
+  const d = new Date(new Date().getFullYear(), parts[0] - 1, parts[1]);
+  if (Number.isNaN(d.getTime())) return mmdd;
+  return d.toLocaleDateString(undefined, { day: 'numeric', month: 'long' });
+}
+
+/** The advisor's method codes as quiet words: "indoor tray", never "Indoor Tray |". */
+function methodWords(method: string): string {
+  const label = METHOD_LABELS[method] ?? method;
+  return label.toLowerCase().replace(/_/g, ' ');
+}
+
 interface SeedlingsTabProps {
   canEdit: boolean;
   locations: GardenLocation[];
@@ -67,8 +173,12 @@ export function SeedlingsTab({ canEdit, locations }: SeedlingsTabProps) {
   const queryClient = useQueryClient();
   const [stageFilter, setStageFilter] = useState<string>('all');
   const [addOpen, setAddOpen] = useState(false);
+  const [sowPacketId, setSowPacketId] = useState<string | null>(null);
   const [editStart, setEditStart] = useState<GardenSeedStart | null>(null);
   const [advisorOpen, setAdvisorOpen] = useState(false);
+  // Undo after a step: the service lets us PATCH the old stage back, so the
+  // offer is real. Cleared after 10 seconds, like the jars in Herbal.
+  const [undoState, setUndoState] = useState<{ id: string; stage: string; sprouted_count: number } | null>(null);
 
   // Fetch seed starts
   const seedStartsQuery = useQuery({
@@ -92,12 +202,12 @@ export function SeedlingsTab({ canEdit, locations }: SeedlingsTabProps) {
     staleTime: 60_000,
   });
 
-  // Fetch seed advisor summary
+  // Fetch seed advisor summary. Always on: the quiet "Sow now" line at the top
+  // of the page needs it even while the full advisor panel stays closed.
   const advisorQuery = useQuery({
     queryKey: ['garden-seed-advisor-summary'],
     queryFn: () => api.gardenSeedAdvisorSummary(),
     staleTime: 300_000,
-    enabled: advisorOpen,
   });
 
   const createMutation = useMutation({
