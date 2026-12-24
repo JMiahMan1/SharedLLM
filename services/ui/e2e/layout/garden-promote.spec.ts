@@ -18,7 +18,7 @@ test.beforeEach(async ({ page }) => {
 
 test('seedlings: promote with and without packet @layout', async ({ page }, testInfo: TestInfo) => {
   // Promote with a packet (transplanted batch with packet)
-  const transplantCard = page.getByRole('button', { name: 'Promote' }).first();
+  const transplantCard = page.getByRole('button', { name: 'Add to my plants' }).first();
   await transplantCard.click();
   await settle(page);
   expect(state.promoteBodies.length).toBeGreaterThan(0);
@@ -28,11 +28,11 @@ test('seedlings: promote with and without packet @layout', async ({ page }, test
 
   // Promote without a packet -> opens form
   const homeSavedCard = page.locator('div').filter({ has: page.getByRole('heading', { name: 'Home-saved' }) }).first();
-  await homeSavedCard.getByRole('button', { name: 'Promote' }).click();
+  await homeSavedCard.getByRole('button', { name: 'Add to my plants' }).click();
   await page.getByRole('dialog', { name: 'Promote to Plant' }).waitFor({ state: 'visible', timeout: 5000 });
   await page.locator('#promote-species-search').fill('tom');
   await page.getByRole('dialog', { name: 'Promote to Plant' }).getByText('Tomato').first().click();
-  await page.getByRole('button', { name: 'Promote' }).last().click();
+  await page.getByRole('dialog', { name: 'Promote to Plant' }).getByRole('button', { name: 'Add to my plants' }).click();
   await settle(page);
   expect(state.promoteBodies.length).toBeGreaterThan(1);
   const withoutPacket = state.promoteBodies[state.promoteBodies.length - 1];

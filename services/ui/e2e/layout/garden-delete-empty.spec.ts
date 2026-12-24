@@ -22,11 +22,18 @@ test.beforeEach(async ({ page }) => {
  * friendly sentence, one button.
  */
 test('seedlings: delete batches and reach the empty page @layout', async ({ page }, testInfo: TestInfo) => {
+  // Six deletes, each behind the More menu, on the slowest viewports.
+  test.setTimeout(90_000);
   await expect(page.getByText('Brandywine Tomato').first()).toBeVisible();
 
+  // Delete lives behind the card's More menu, like the jars in Herbal.
+  const deleteFirstBatch = async () => {
+    await page.getByRole('button', { name: 'More options' }).first().click();
+    await page.getByRole('menuitem', { name: 'Delete' }).click();
+  };
+
   // Cancel keeps the batch.
-  const deleteButtons = page.getByRole('button', { name: 'Delete' });
-  await deleteButtons.first().click();
+  await deleteFirstBatch();
   const alert = page.getByRole('alertdialog', { name: 'Delete Seed Batch?' });
   await expect(alert).toBeVisible();
   await alert.getByRole('button', { name: 'Cancel' }).click();
@@ -35,7 +42,7 @@ test('seedlings: delete batches and reach the empty page @layout', async ({ page
 
   // Confirm removes it.
   const countBefore = state.starts.length;
-  await deleteButtons.first().click();
+  await deleteFirstBatch();
   await expect(page.getByRole('alertdialog', { name: 'Delete Seed Batch?' })).toBeVisible();
   await page.getByRole('alertdialog', { name: 'Delete Seed Batch?' }).getByRole('button', { name: 'Delete' }).click();
   await settle(page);
@@ -44,7 +51,7 @@ test('seedlings: delete batches and reach the empty page @layout', async ({ page
 
   // Delete the rest, one at a time, until the page is empty.
   for (let guard = 0; guard < 10 && state.starts.length > 0; guard += 1) {
-    await deleteButtons.first().click();
+    await deleteFirstBatch();
     await expect(page.getByRole('alertdialog', { name: 'Delete Seed Batch?' })).toBeVisible();
     await page.getByRole('alertdialog', { name: 'Delete Seed Batch?' }).getByRole('button', { name: 'Delete' }).click();
     await settle(page);
