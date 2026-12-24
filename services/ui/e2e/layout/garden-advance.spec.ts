@@ -16,14 +16,24 @@ test.beforeEach(async ({ page }) => {
   await page.getByRole('tab', { name: 'Seeds' }).click();
 });
 
-test('seedlings: advance stage on a sown card @layout', async ({ page }, testInfo: TestInfo) => {
-  const sownCard = page.locator('div').filter({ has: page.getByRole('heading', { name: 'Brandywine Tomato' }) }).first();
-  await sownCard.getByRole('button', { name: 'Next Stage' }).first().click();
+test('seedlings: mark as sprouted asks how many, then the batch moves on @layout', async ({ page }, testInfo: TestInfo) => {
+  // The sown card is the one whose main button asks to mark sprouts.
+  const sownCard = page.getByTestId('seedling-card').filter({ has: page.getByRole('button', { name: 'Mark as sprouted' }) });
+  await sownCard.getByRole('button', { name: 'Mark as sprouted' }).click();
+  // Clicking the trigger swaps the button row for the picker, so scope to the
+  // picker itself (only one card can have it open).
+  const picker = page.getByRole('group', { name: 'How many sprouted' });
+  const confirm = picker.getByRole('button', { name: /Mark \d+ sprouted/ });
+  await expect(confirm).toBeVisible();
+  await expect(picker.getByLabel('Number sprouted')).toHaveValue('6');
+  await confirm.click();
   await settle(page);
   // The service moved the batch one stage along the path.
   const advanced = state.starts.find((s) => s.id === 's-sown');
   expect(advanced).toBeDefined();
-  expect(advanced!.stage).not.toBe('sown');
+  expect(advanced!.stage).toBe('sprouted');
+  // The step offers Undo for ten seconds, because the service allows it.
+  await expect(page.getByRole('alert').filter({ hasText: 'Stage advanced' })).toBeVisible();
   await shot(page, testInfo, 'seedlings-advance');
 });
 
