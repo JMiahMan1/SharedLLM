@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { TalkMessage } from './chatModel';
 import type { AudioPayload } from '../../lib/privateChatCrypto';
 import {
+  albumRecord,
+  buildAlbums,
   buildGallery,
   clampAspect,
   commandOf,
@@ -78,6 +80,29 @@ describe('the private gallery', () => {
     const items = buildGallery(messages, opened, me);
     expect(items.find((i) => i.blob === 'b6')).toBeUndefined();
     expect(items.flatMap((i) => i.comments).map((c) => c.text)).not.toContain('on a deleted photo');
+  });
+
+  it('builds albums from sealed records, newest state wins and an empty name removes the album', () => {
+    const entries: OpenedEntry[] = [
+      { id: 'e1', at: 100, own: true, byName: 'Alex', payload: { t: 'gallery_album', id: 'a1', name: 'Holiday', pictures: ['b1', 'b2'], cover: 'b2', updated_at: 1 } },
+      { id: 'e2', at: 120, own: true, byName: 'Alex', payload: { t: 'gallery_album', id: 'a1', name: 'Holiday trip', pictures: ['b2', 'b1', 'b3'], cover: 'b1', updated_at: 2 } },
+      { id: 'e3', at: 110, own: false, byName: 'Sam', payload: { t: 'gallery_album', id: 'a2', name: 'Old', pictures: ['b9'] } },
+      { id: 'e4', at: 130, own: false, byName: 'Sam', payload: { t: 'gallery_album', id: 'a2', name: '', pictures: [] } },
+      { id: 'e5', at: 90, own: true, byName: 'Alex', payload: { t: 'gallery_start', kept: [] } },
+    ];
+    const albums = buildAlbums(entries);
+    expect(albums).toHaveLength(1);
+    expect(albums[0]).toMatchObject({ id: 'a1', name: 'Holiday trip', cover: 'b1', pictures: ['b2', 'b1', 'b3'], own: true, byName: 'Alex' });
+  });
+
+  it('makes a padded album record that keeps the name and pictures inside the sealed record', () => {
+    const record = albumRecord({ id: 'abc123def456', name: 'Family', pictures: ['aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'], cover: 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', updated_at: 99 });
+    expect(record.t).toBe('gallery_album');
+    expect(record.name).toBe('Family');
+    expect(record.pictures).toHaveLength(2);
+    expect(record.cover).toBe('bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb');
+    expect(typeof record.p).toBe('string');
+    expect(GALLERY_RECORD_BYTES).toBeGreaterThan(0);
   });
 
   it('groups by day, newest day first', () => {
