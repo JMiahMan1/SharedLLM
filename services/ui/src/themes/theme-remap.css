@@ -262,6 +262,7 @@
 [data-site-theme-active] .border-purple-400\/50 { border-color: color-mix(in srgb, var(--site-accent) 50%, transparent) !important; }
 [data-site-theme-active] .border-purple-400\/60 { border-color: color-mix(in srgb, var(--site-accent) 60%, transparent) !important; }
 [data-site-theme-active] .border-purple-400\/70 { border-color: color-mix(in srgb, var(--site-accent) 70%, transparent) !important; }
+[data-site-theme-active] .border-purple-500 { border-color: var(--site-accent) !important; }
 [data-site-theme-active] .border-purple-500\/20 { border-color: color-mix(in srgb, var(--site-accent) 30%, transparent) !important; }
 [data-site-theme-active] .border-purple-500\/25 { border-color: color-mix(in srgb, var(--site-accent) 30%, transparent) !important; }
 [data-site-theme-active] .border-purple-500\/30 { border-color: color-mix(in srgb, var(--site-accent) 30%, transparent) !important; }
@@ -567,6 +568,7 @@
 [data-site-theme-active] .text-teal-100 { color: var(--site-accent-text) !important; }
 [data-site-theme-active] .text-teal-200 { color: var(--site-accent-text) !important; }
 [data-site-theme-active] .text-teal-300 { color: var(--site-accent-text) !important; }
+[data-site-theme-active] .text-teal-400 { color: var(--site-accent-text) !important; }
 [data-site-theme-active] .text-teal-50 { color: var(--site-accent-text) !important; }
 [data-site-theme-active] .text-violet-100 { color: var(--site-accent-text) !important; }
 [data-site-theme-active] .text-violet-200 { color: var(--site-accent-text) !important; }

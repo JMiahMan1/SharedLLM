@@ -649,12 +649,6 @@ Full design in [`docs/PLANT_CARE.md`](PLANT_CARE.md) (section 4.I & Phase 9 road
   Total Landed Cost cart optimizer, on-demand + optional weekly refresh +
   pre-season Telemetry alerts for back-in-stock and price drops). Owner:
   garden + gateway + ui.
-- Planted seed/seedling batch tracker & zone-aware suggestions: add
-  `seed_starts` table (sowing date, method, seed count, heat mat/grow light,
-  expected vs actual germination days & rate %, stage progression, one-tap
-  transplant promotion to `plants`) and `services/garden/seed_advisor.py`
-  for USDA-zone/frost-aware "Start Now / Sow Next" and new-cultivar
-  recommendations. Owner: garden + gateway + ui.
 - Flavor profiles, Health Hub & meal-plan garden integration: connect cultivar
   flavor tags, family taste ratings, and nutrient highlights (`fdc-seed.db`)
   with Health Hub (`meal_loop`, `veg_servings`, `cook_nights`) and
