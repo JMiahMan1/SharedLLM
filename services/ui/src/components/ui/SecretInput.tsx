@@ -65,8 +65,8 @@ export default function SecretInput({ value, onChange, saved, onReveal, label, p
           const next = event.target.value;
           onChange(revealed !== null && next === revealed ? '' : next);
         }}
-        placeholder={saved ? 'Saved (leave blank to keep)' : placeholder ?? `Enter ${label}`}
-        className={`glass-input w-full pr-11 ${className}`}
+        placeholder={saved ? 'Blank keeps it' : placeholder ?? `Enter ${label}`}
+        className={`glass-input w-full ${saved && value === '' && !visible ? 'pr-28' : 'pr-11'} ${className}`}
       />
       <button
         type="button"
