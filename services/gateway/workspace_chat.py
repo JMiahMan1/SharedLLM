@@ -1,13 +1,16 @@
 """Workspace chats: a conversation with Jarvis that lives in a workspace tab.
 
 A turn streams as events (``step``, ``thinking``, ``text``, ``tool_call``,
-``tool_result``, ``mission``, ``done``, ``error``) and is stored as typed parts
+``tool_result``, ``waiting``, ``mission``, ``done``, ``error``) and is stored as typed parts
 in the shape OpenCode keeps a message in, so the tab can replay a finished turn
 exactly as it watched it happen. The conversation so far is sent back to the
 model on each turn, which is what lets a person answer Jarvis after a task.
 """
 from __future__ import annotations
 
+import asyncio
+import time
+from dataclasses import dataclass, field
 from typing import Any
 
 import aiohttp
@@ -62,6 +65,43 @@ def history_from(messages: list[dict[str, Any]]) -> list[dict[str, str]]:
     while out and sum(len(m["content"]) for m in out) > HISTORY_CHARS:
         out.pop(0)
     return out
+
+
+@dataclass
+class RunningTurn:
+    """A turn being answered. It lives in the gateway, not in the page that asked."""
+    task: asyncio.Task | None = None
+    #: The last ``waiting`` event while it waits in line for the model.
+    waiting: dict[str, Any] | None = None
+    began: float = field(default_factory=time.monotonic)
+
+    def as_dict(self) -> dict[str, Any]:
+        seconds = int(time.monotonic() - self.began)
+        return {"seconds": seconds, "waiting": {**self.waiting, "seconds": seconds} if self.waiting else None}
+
+
+#: The turns being answered now, by chat. One gateway process serves them all.
+RUNNING: dict[str, RunningTurn] = {}
+
+
+async def stop_turn(chat_id: str) -> bool:
+    """Stop this chat's turn and wait until what it has so far is stored."""
+    turn = RUNNING.get(chat_id)
+    if turn is None or turn.task is None or turn.task.done():
+        return False
+    turn.task.cancel()
+    await asyncio.wait([turn.task], timeout=15)
+    return True
+
+
+def before_the_last_question(messages: list[dict[str, Any]], question: str) -> list[dict[str, Any]] | None:
+    """The chat before its last question, if that is ``question``; None when it is another one."""
+    for index in range(len(messages) - 1, -1, -1):
+        if messages[index].get("role") == "user":
+            parts = messages[index].get("parts", [])
+            text = "\n".join(p.get("text", "") for p in parts if isinstance(p, dict) and p.get("type") == "text")
+            return messages[:index] if text.strip() == question.strip() else None
+    return None
 
 
 class TurnTranscript:

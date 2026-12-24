@@ -364,7 +364,7 @@ export default function ChatComposer({
           }}
           aria-label="Workspace prompt"
           rows={compact ? 2 : 1}
-          placeholder={running ? 'Type to queue a follow-up...' : askModeMeta(mode).placeholder}
+          placeholder={isPhone ? (running ? 'Ask next...' : 'Ask something...') : running ? 'Type to queue a follow-up...' : askModeMeta(mode).placeholder}
           className="min-h-12 md:min-h-11 max-h-[40dvh] flex-1 resize-none rounded-2xl border border-white/10 bg-black/50 px-3.5 py-2.5 text-base md:text-sm text-white placeholder-slate-500 outline-none focus:border-indigo-500"
         />
         {running && onStop && (

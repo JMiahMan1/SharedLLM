@@ -113,3 +113,13 @@ describe('chat turn folding', () => {
     expect(fromResult.parts[0]).toMatchObject({ type: 'tool', mission_id: 55, status: 'done' });
   });
 });
+
+describe('waiting in line', () => {
+  it('lasts until the model says or does something', () => {
+    let turn = foldEvent(emptyTurn(), { type: 'waiting', reason: 'song', seconds: 4 });
+    turn = foldEvent(turn, { type: 'step', n: 1 });
+    expect(turn.waiting).toEqual({ reason: 'song', seconds: 4 });
+    expect(foldEvent(turn, { type: 'text', text: 'Hi', step: 1 }).waiting).toBeNull();
+    expect(foldEvent(turn, { type: 'waiting', reason: null, seconds: 9 }).waiting).toBeNull();
+  });
+});

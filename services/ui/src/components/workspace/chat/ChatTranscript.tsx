@@ -1,10 +1,20 @@
 import { useEffect, useState } from 'react';
-import { AlertCircle, ArrowUpRight, Bot, Brain, Check, ChevronRight, GitBranch, Loader2, Square, Wrench } from 'lucide-react';
+import { AlertCircle, ArrowUpRight, Bot, Brain, Check, ChevronRight, GitBranch, Hourglass, Loader2, RotateCcw, Square, Wrench } from 'lucide-react';
 import MarkdownViewer from '../../MarkdownViewer';
 import { api } from '../../../services/api';
 import type { RavenMission, WorkspaceChatMessage, WorkspaceChatPart } from '../../../types/api';
 import { ASK_MODE_CHIPS, RESOLVED_MODE_LABEL } from './askModes';
-import { missionIdFromInput, missionIdFromOutput, toolPresentation, toolSummary, type LiveTurn } from './chatParts';
+import {
+  isUnfinished,
+  missionIdFromInput,
+  missionIdFromOutput,
+  toolPresentation,
+  toolSummary,
+  waitingText,
+  waitingTime,
+  withoutRetried,
+  type LiveTurn,
+} from './chatParts';
 import RavenMissionDetail from '../../settings/RavenMissionDetail';
 import { PHONE_QUERY, useMediaQuery } from '../../../hooks/useMediaQuery';
 
@@ -15,15 +25,21 @@ export default function ChatTranscript({
   messages,
   live,
   onHandToRaven,
+  onRetry,
 }: {
   messages: WorkspaceChatMessage[];
   live: LiveTurn | null;
+  /** Ask the last message again after it failed, was stopped or got no answer. */
+  onRetry?: () => void;
   onHandToRaven?: (message: WorkspaceChatMessage) => void;
 }) {
-  const lastAssistant = [...messages].reverse().find((m) => m.role === 'assistant');
+  const shown = withoutRetried(messages);
+  const last = shown[shown.length - 1];
+  const lastAssistant = [...shown].reverse().find((m) => m.role === 'assistant');
+  const retry = !live && onRetry && last && (last.role === 'user' || isUnfinished(last)) ? onRetry : undefined;
   return (
     <div className="space-y-5" data-testid="chat-transcript">
-      {messages.map((message, index) =>
+      {shown.map((message, index) =>
         message.role === 'user' ? (
           <UserMessage key={message.id ?? `u-${index}`} message={message} />
         ) : (
@@ -39,10 +55,24 @@ export default function ChatTranscript({
           />
         ),
       )}
+      {retry && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 pl-0 sm:pl-9">
+          <button
+            type="button"
+            onClick={retry}
+            data-testid="chat-retry"
+            className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-indigo-600 px-4 text-sm font-semibold text-white transition-colors hover:bg-indigo-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-400"
+          >
+            <RotateCcw size={16} aria-hidden /> Try again
+          </button>
+          {last.role === 'user' && <span className="text-xs text-slate-400">This message got no answer.</span>}
+        </div>
+      )}
       {live && (
         <AssistantMessage
           parts={live.liveText ? [...live.parts, { type: 'text', text: live.liveText }] : live.parts}
           meta={live.meta}
+          waiting={live.waiting}
           streaming
         />
       )}
@@ -70,11 +100,13 @@ function AssistantMessage({
   parts,
   meta,
   streaming = false,
+  waiting,
   onHandToRaven,
 }: {
   parts: WorkspaceChatPart[];
   meta?: WorkspaceChatMessage['meta'];
   streaming?: boolean;
+  waiting?: LiveTurn['waiting'];
   onHandToRaven?: () => void;
 }) {
   const lastIndex = parts.length - 1;
@@ -93,7 +125,7 @@ function AssistantMessage({
           {meta?.model && <span>{meta.model}</span>}
           {!!meta?.context_chars && <span>| {meta.context_chars.toLocaleString()} chars retrieved</span>}
           {meta?.status === 'aborted' && <span className="text-amber-300">| stopped</span>}
-          {streaming && parts.length === 0 && (
+          {streaming && !waiting && parts.length === 0 && (
             <span className="flex items-center gap-1 text-indigo-300">
               <Loader2 size={11} className="animate-spin" /> Working...
             </span>
@@ -102,6 +134,7 @@ function AssistantMessage({
         {parts.map((part, index) => (
           <Part key={index} part={part} active={streaming && index === lastIndex} />
         ))}
+        {waiting && <WaitingNotice waiting={waiting} />}
         {onHandToRaven && (
           <button
             type="button"
@@ -111,6 +144,32 @@ function AssistantMessage({
             <Bot size={12} /> Hand this to Raven
           </button>
         )}
+      </div>
+    </div>
+  );
+}
+
+/** The turn stands in line: why, and for how long. Not an error. */
+function WaitingNotice({ waiting }: { waiting: NonNullable<LiveTurn['waiting']> }) {
+  const [extra, setExtra] = useState(0);
+  useEffect(() => {
+    const began = Date.now();
+    const timer = window.setInterval(() => setExtra(Math.floor((Date.now() - began) / 1000)), 1000);
+    return () => {
+      window.clearInterval(timer);
+      setExtra(0);
+    };
+  }, [waiting]);
+  const { title, detail } = waitingText(waiting);
+  return (
+    <div className="flex items-start gap-3 rounded-xl border border-amber-400/25 bg-amber-400/10 px-3.5 py-3" data-testid="chat-waiting">
+      <Hourglass size={18} className="mt-0.5 shrink-0 text-amber-300 motion-safe:animate-pulse" aria-hidden />
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+          <p className="text-sm font-semibold text-amber-100" role="status">{title}</p>
+          <span className="text-xs tabular-nums text-amber-200/80" aria-hidden>{waitingTime(waiting.seconds + extra)}</span>
+        </div>
+        <p className="mt-0.5 text-xs leading-relaxed text-slate-300">{detail}</p>
       </div>
     </div>
   );
