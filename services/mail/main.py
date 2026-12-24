@@ -25,6 +25,7 @@ from fastapi.responses import JSONResponse, Response
 
 from services.common.secrets import secret_matches
 from services.mail import mailbox as _mailbox
+from services.mail import setup_routes as _setup_routes
 from services.mail.adapter import (
     MailError,
     MailProviderAdapter,
@@ -49,6 +50,7 @@ redact_access_log()
 _START_TIME = time.time()
 app = FastAPI(title="Jarvis Mail Service")
 app.include_router(info_router)
+app.include_router(_setup_routes.router)
 app.state.adapter = None  # overridable in tests; None resolves per request
 app.state.account = None  # the account that belongs to an injected adapter
 

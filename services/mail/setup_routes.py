@@ -1,0 +1,348 @@
+"""Routes for setting up a mailbox: test, find settings, and MailCow.
+
+Who may do what comes from Identity on every call; nothing is stored here but
+short-lived counters that slow down guessing.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+import urllib.parse
+from collections import defaultdict, deque
+from collections.abc import Callable
+from typing import Any
+
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel, Field
+
+from services.mail import checks, discover, mailbox, mailcow, netguard
+from services.mail.checks import Login, Steps
+from services.mail.netguard import CheckFailed
+
+log = logging.getLogger("mail.setup")
+router = APIRouter()
+
+TESTS_PER_MINUTE = 10
+WRONG_PASSWORDS = 5
+WRONG_PASSWORD_WINDOW_S = 15 * 60
+
+
+class Counter:
+    """How often something happened for one key in a time window."""
+
+    def __init__(self, limit: int, window_s: float) -> None:
+        self.limit, self.window_s = limit, window_s
+        self._seen: dict[str, deque[float]] = defaultdict(deque)
+
+    def _fresh(self, key: str) -> deque[float]:
+        now = time.monotonic()
+        for other in [k for k, times in self._seen.items() if times and now - times[-1] > self.window_s]:
+            del self._seen[other]
+        times = self._seen[key]
+        while times and now - times[0] > self.window_s:
+            times.popleft()
+        return times
+
+    def full(self, key: str) -> bool:
+        return len(self._fresh(key)) >= self.limit
+
+    def add(self, key: str) -> None:
+        self._fresh(key).append(time.monotonic())
+
+    def clear(self, key: str | None = None) -> None:
+        if key is None:
+            self._seen.clear()
+        else:
+            self._seen.pop(key, None)
+
+
+tests = Counter(TESTS_PER_MINUTE, 60.0)
+wrong_passwords = Counter(WRONG_PASSWORDS, WRONG_PASSWORD_WINDOW_S)
+
+
+class AccountForm(BaseModel):
+    """The form's values. Blank passwords mean the stored ones of ``account_id``."""
+
+    account_id: str = Field(default="", max_length=40)
+    from_address: str = Field(default="", max_length=254)
+    imap_host: str = Field(default="", max_length=253)
+    imap_port: int = 993
+    imap_tls: bool = True
+    imap_user: str = Field(default="", max_length=254)
+    imap_pass: str = Field(default="", max_length=500, repr=False)
+    smtp_host: str = Field(default="", max_length=253)
+    smtp_port: int = 587
+    smtp_tls: bool = False
+    smtp_user: str = Field(default="", max_length=254)
+    smtp_pass: str = Field(default="", max_length=500, repr=False)
+    pop3_host: str = Field(default="", max_length=253)
+    pop3_port: int = 995
+    pop3_tls: bool = True
+    sieve_host: str = Field(default="", max_length=253)
+    sieve_port: int = 4190
+    dav_url: str = Field(default="", max_length=500)
+
+
+class AddressForm(BaseModel):
+    address: str = Field(max_length=254)
+
+
+class MailcowForm(BaseModel):
+    url: str = Field(default="", max_length=300)
+    auth: str = Field(default="key", pattern="^(key|password)$")
+    admin_user: str = Field(default="", max_length=200)
+    secret: str = Field(default="", max_length=500, repr=False)
+    own_certificate: bool = False
+
+
+class LinkForm(BaseModel):
+    address: str = Field(max_length=254)
+    password: str = Field(max_length=500, repr=False)
+    label: str = Field(default="", max_length=200)
+
+
+def _user(request: Request) -> str:
+    user = (request.headers.get("X-User-Id") or "").strip().lower()
+    if not user:
+        raise HTTPException(status_code=401, detail="Identify yourself")
+    return user
+
+
+def _count_test(user: str) -> None:
+    if tests.full(user):
+        raise HTTPException(status_code=429, detail="That was a lot of tests. Wait a minute and try again.")
+    tests.add(user)
+
+
+def _problem(error: CheckFailed) -> dict[str, Any]:
+    return {"ok": False, "message": error.message, "hint": error.hint, "code": error.code}
+
+
+async def _stored(user: str, account_id: str) -> dict[str, Any]:
+    """The caller's own stored account, passwords included, or a 404."""
+    path = f"/internal/mail/accounts/{urllib.parse.quote(user, safe='')}/{urllib.parse.quote(account_id, safe='')}"
+    status, answer = await mailbox._identity_request("GET", path, None)
+    if status == 404:
+        raise HTTPException(status_code=404, detail="Mail account not found")
+    if status != 200:
+        raise mailbox.IdentityUnavailable("The identity service did not answer as expected")
+    return answer
+
+
+async def _filled(user: str, form: AccountForm) -> AccountForm:
+    """The form with whatever was left blank taken from the stored account."""
+    if form.account_id:
+        stored = await _stored(user, form.account_id)
+        given = form.model_fields_set
+        missing = {
+            key: stored[key]
+            for key in AccountForm.model_fields
+            if stored.get(key) not in (None, "") and (key not in given or getattr(form, key) == "") and key != "account_id"
+        }
+        form = form.model_copy(update=missing)
+    return form
+
+
+def _smtp_login(form: AccountForm) -> Login:
+    return Login(
+        form.smtp_host, form.smtp_port, form.smtp_tls, form.smtp_user.strip() or form.imap_user.strip(), form.smtp_pass or form.imap_pass
+    )
+
+
+def _own_address(form: AccountForm) -> str:
+    return next((a.strip() for a in (form.from_address, form.imap_user, form.smtp_user) if "@" in a), "")
+
+
+def _checks_for(form: AccountForm) -> dict[str, Callable[[Steps], None]]:
+    user = form.imap_user.strip()
+    wanted: dict[str, Callable[[Steps], None]] = {}
+    if form.imap_host.strip():
+        incoming = Login(form.imap_host, form.imap_port, form.imap_tls, user, form.imap_pass)
+        wanted["imap"] = lambda steps: checks.check_imap(incoming, steps)
+    if form.smtp_host.strip():
+        outgoing, sender = _smtp_login(form), _own_address(form)
+        wanted["smtp"] = lambda steps: checks.check_smtp(outgoing, sender or outgoing.user, steps)
+    if form.pop3_host.strip():
+        pop3 = Login(form.pop3_host, form.pop3_port, form.pop3_tls, user, form.imap_pass)
+        wanted["pop3"] = lambda steps: checks.check_pop3(pop3, steps)
+    if form.sieve_host.strip():
+        sieve = Login(form.sieve_host, form.sieve_port, False, user, form.imap_pass)
+        wanted["sieve"] = lambda steps: checks.check_sieve(sieve, steps)
+    if form.dav_url.strip():
+        wanted["dav"] = lambda steps: checks.check_dav(form.dav_url.strip(), user, form.imap_pass, steps)
+    return wanted
+
+
+@router.post("/accounts/test")
+async def accounts_test(form: AccountForm, request: Request) -> dict[str, Any]:
+    """Try every protocol that is filled in, side by side. Nothing is saved or sent."""
+    user = _user(request)
+    _count_test(user)
+    form = await _filled(user, form)
+    wanted = _checks_for(form)
+    if not wanted:
+        raise HTTPException(status_code=422, detail="Enter at least one mail server to test")
+    if not form.imap_user.strip() or not form.imap_pass:
+        raise HTTPException(status_code=422, detail="Enter the user name and the password to test the sign-in")
+    results = await checks.run_all(wanted)
+    log.info("mail settings tested: %s", {row["protocol"]: row["ok"] for row in results})
+    return {"ok": all(row["ok"] for row in results), "results": results}
+
+
+@router.post("/accounts/test-mail")
+async def accounts_test_mail(form: AccountForm, request: Request) -> dict[str, Any]:
+    """Send one mail from the account to its own address, because the person asked."""
+    user = _user(request)
+    _count_test(user)
+    form = await _filled(user, form)
+    address = _own_address(form)
+    if not form.smtp_host.strip() or not address:
+        raise HTTPException(status_code=422, detail="A test mail needs an outgoing server and the account's own address")
+    return await checks.run("smtp", lambda steps: checks.send_test_mail(_smtp_login(form), address, steps))
+
+
+@router.post("/accounts/discover")
+async def accounts_discover(form: AddressForm, request: Request) -> dict[str, Any]:
+    """Suggest settings for an address. Nothing is saved."""
+    _count_test(_user(request))
+    try:
+        return await asyncio.to_thread(discover.discover, form.address)
+    except CheckFailed as err:
+        raise HTTPException(status_code=422, detail=err.message) from None
+
+
+# --- MailCow ------------------------------------------------------------------
+
+
+async def _household(user: str) -> dict[str, Any]:
+    status, answer = await mailbox._identity_request("GET", f"/internal/mail/mailcow/{urllib.parse.quote(user, safe='')}", None)
+    if status != 200:
+        raise mailbox.IdentityUnavailable("The identity service did not answer as expected")
+    return answer
+
+
+def _connection(stored: dict[str, Any]) -> mailcow.MailcowConnection:
+    return mailcow.MailcowConnection(
+        url=str(stored.get("url") or ""),
+        auth=str(stored.get("auth") or "key"),
+        secret=str(stored.get("secret") or ""),
+        admin_user=str(stored.get("admin_user") or ""),
+        own_certificate=bool(stored.get("own_certificate")),
+    )
+
+
+@router.post("/mailcow/test")
+async def mailcow_test(form: MailcowForm, request: Request) -> dict[str, Any]:
+    """Version and number of mailboxes. A blank secret uses the stored one, for the same server only."""
+    user = _user(request)
+    household = await _household(user)
+    if not household.get("may_manage"):
+        raise HTTPException(status_code=403, detail="Only an admin or a parent can set up MailCow")
+    _count_test(user)
+    secret, stored = form.secret, household.get("connection") or {}
+
+    def ask() -> dict[str, Any]:
+        url = mailcow.clean_url(form.url)
+        used = secret
+        if not used and stored and stored.get("auth") == form.auth and mailcow.clean_url(stored.get("url")) == url:
+            used = str(stored.get("secret") or "")
+        if not used:
+            raise CheckFailed("sign_in", "Enter the API key or the password", "")
+        if form.auth == "password" and not form.admin_user.strip():
+            raise CheckFailed("sign_in", "Enter the name of the MailCow admin", "")
+        client = mailcow.MailcowClient(
+            mailcow.MailcowConnection(url, form.auth, used, form.admin_user.strip(), form.own_certificate)
+        )
+        return {"ok": True, "url": url, "version": client.version(), "mailboxes": len(client.mailboxes())}
+
+    try:
+        return await asyncio.to_thread(ask)
+    except CheckFailed as err:
+        return _problem(err)
+
+
+async def _may_link(user: str) -> dict[str, Any]:
+    household = await _household(user)
+    if not household.get("may_link"):
+        raise HTTPException(status_code=403, detail="This account cannot use the household's MailCow")
+    return household
+
+
+@router.get("/mailcow/mailboxes")
+async def mailcow_mailboxes(request: Request) -> dict[str, Any]:
+    """Active mailboxes, address and name only, with the caller's likely one marked."""
+    user = _user(request)
+    household = await _may_link(user)
+    if not household.get("connection"):
+        return {"configured": False, "mailboxes": [], "suggested": None}
+    client = mailcow.MailcowClient(_connection(household["connection"]))
+    try:
+        rows = await asyncio.to_thread(client.mailboxes)
+    except CheckFailed as err:
+        log.warning("MailCow mailbox list failed at step %s (%s)", err.step, err.code)
+        raise HTTPException(status_code=502, detail="MailCow could not be asked. An admin can check its connection.") from None
+    choices = mailcow.household_choices(
+        rows, mailcow_address=household.get("mailcow_address", ""), mail_user=household.get("mail_user", ""), username=user
+    )
+    return {"configured": True, **choices}
+
+
+def _server_ports(host: str) -> tuple[int, int]:
+    """The encrypted ports this MailCow really offers."""
+    incoming = discover._open_port(host, (993, 143))
+    outgoing = discover._open_port(host, (465, 587))
+    if not incoming or not outgoing:
+        raise CheckFailed("reach", "The mail server does not answer", "An admin can check that its mail ports are open.")
+    return incoming, outgoing
+
+
+@router.post("/mailcow/link")
+async def mailcow_link(form: LinkForm, request: Request) -> dict[str, Any]:
+    """Link a mailbox after its own password opened it for reading and for sending."""
+    user = _user(request)
+    household = await _may_link(user)
+    if not household.get("connection"):
+        raise HTTPException(status_code=409, detail="MailCow is not set up yet")
+    address = form.address.strip().lower()
+    if not form.password:
+        raise HTTPException(status_code=422, detail="Enter the password of this mailbox")
+    if wrong_passwords.full(address):
+        raise HTTPException(status_code=429, detail="Too many wrong passwords for this mailbox. Wait 15 minutes.")
+    _count_test(user)
+    connection = _connection(household["connection"])
+    client = mailcow.MailcowClient(connection)
+    host = netguard.clean_host(urllib.parse.urlsplit(connection.url).hostname)
+    try:
+        rows = await asyncio.to_thread(client.mailboxes)
+        if address not in {box["address"] for box in mailcow.household_choices(rows)["mailboxes"]}:
+            raise HTTPException(status_code=404, detail="This mailbox does not exist or is switched off")
+        incoming, outgoing = await asyncio.to_thread(_server_ports, host)
+    except CheckFailed as err:
+        raise HTTPException(status_code=502, detail=f"{err.message}. {err.hint}".strip()) from None
+    settings = {
+        "from_address": address,
+        "imap_host": host,
+        "imap_port": incoming,
+        "imap_tls": incoming == 993,
+        "imap_user": address,
+        "imap_pass": form.password,
+        "smtp_host": host,
+        "smtp_port": outgoing,
+        "smtp_tls": outgoing == 465,
+    }
+    results = await checks.run_all(_checks_for(AccountForm(**settings)))
+    if not all(row["ok"] for row in results):
+        if any(step.get("code") in ("password", "app_password") for row in results for step in row["steps"]):
+            wrong_passwords.add(address)
+        return {"ok": False, "results": results}
+    wrong_passwords.clear(address)
+    status, answer = await mailbox._identity_request(
+        "POST",
+        f"/internal/mail/mailcow/{urllib.parse.quote(user, safe='')}/link",
+        {**settings, "label": form.label.strip(), "dav_url": f"https://{host}/SOGo/dav/{urllib.parse.quote(address)}/"},
+    )
+    if status != 200:
+        raise mailbox.IdentityUnavailable("The mailbox was checked, but it could not be saved")
+    return {"ok": True, "results": results, "account": answer}
