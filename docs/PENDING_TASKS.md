@@ -188,6 +188,28 @@ when a real decision is needed, and gets better from what it missed.
 - **Knows its models** (being built): which free models are open right now, what
   each is good at from its model card and its own results, and which one should
   review which. The local model only works when every free one is used up.
+- **Model ratings with winners** (planned, requested 2026-12-23): an overall rating
+  for every model, measured only on real jobs, never on test runs.
+  - Coding: average tokens a second, time to finish a task, finished tasks, and
+    code accuracy (work accepted the first time, with fixes, sent back or
+    rejected, and bugs found later in its work).
+  - Code completeness, also part of the coding rating: how much of what was asked
+    is really there, how often the work runs without errors, and the share of
+    checks (tests, linting, types, build) that pass on the first hand-in, before
+    any repair. Work that passes everything the first time is counted separately.
+    Checks that already failed before the job do not count against the model, and
+    skipped or removed tests do not count as passed.
+  - Reviewing: real bugs found, bugs it missed that turned up later, false
+    alarms, and time per review. A bug counts only when it is confirmed, so a
+    reviewer cannot win by reporting more.
+  - Three winners: best coder, best reviewer and best all round. Each for all
+    time, this week and today, and per kind of work.
+  - A model needs enough finished jobs before it can win; until then it is shown
+    as "not enough jobs yet". A provider's outage or used-up limit is counted
+    apart from the quality of the work.
+  - Earlier jobs count where their records are complete. The ratings are kept
+    when old job records are cleaned up, shown on a page and in the API, and used
+    to choose who codes and who reviews.
 - **Stealth models** (being built, requested 2026-12-23): unreleased models that
   providers offer free under a code name are found from the provider's own
   description, tried soon, used for development work only, and tracked: first and
