@@ -3,6 +3,7 @@ import asyncio
 from contextlib import asynccontextmanager
 
 from services.gateway import main
+from services.common.tests.asyncio_stub import stub_sleep
 
 
 def test_warmup_reads_the_response_on_the_shared_client(monkeypatch):
@@ -32,7 +33,7 @@ def test_warmup_reads_the_response_on_the_shared_client(monkeypatch):
         return None
 
     monkeypatch.setattr(main, "shared_http_client", fake_shared)
-    monkeypatch.setattr(main.asyncio, "sleep", no_sleep)
+    stub_sleep(monkeypatch, main, no_sleep)
     asyncio.run(main._warm_rag_lesson_cache())
     assert seen["url"].endswith("/rag/search")
     assert seen["read"] is True

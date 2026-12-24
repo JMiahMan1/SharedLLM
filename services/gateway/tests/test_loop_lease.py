@@ -7,6 +7,7 @@ song notices, cleanup - so a second replica must stand down.
 import pytest
 
 from services.gateway.messaging import InferenceJobQueue
+from services.common.tests.asyncio_stub import stub_sleep
 
 
 class _FakeRedis:
@@ -88,8 +89,7 @@ async def test_the_health_loop_stands_down_when_somebody_else_holds_the_lease(mo
     monkeypatch.setattr(agent_loop, "get_dynamic_llm_settings", fake_settings)
     monkeypatch.setattr(worker, "perform_health_check", fake_check)
     monkeypatch.setattr(worker.job_queue, "claim_loop", no_lease)
-    monkeypatch.setattr(bw.asyncio, "sleep", fake_sleep)
-
+    stub_sleep(monkeypatch, bw, fake_sleep)
     await worker._health_loop()
 
     assert "scanned" not in seen

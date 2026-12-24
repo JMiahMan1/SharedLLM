@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from services.gateway import main as gateway_main
 from services.gateway import readiness
 from services.gateway.main import app
+from services.common.tests.asyncio_stub import stub_sleep
 
 CP = "http://cp.invalid:8008"
 LISTED = [
@@ -51,9 +52,7 @@ def _patch(monkeypatch, down: str | None = None):
     monkeypatch.setattr(gateway_main, "ping_redis", lambda: True)
     monkeypatch.setattr(gateway_main, "_config_validation_result", None)
     monkeypatch.setattr(readiness, "_last", None)
-    monkeypatch.setattr(readiness.asyncio, "sleep", _no_sleep)
-
-
+    stub_sleep(monkeypatch, readiness, _no_sleep)
 def test_ready_covers_every_listed_service(monkeypatch):
     _patch(monkeypatch)
     body = TestClient(app).get("/health/ready").json()

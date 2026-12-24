@@ -7,6 +7,7 @@ import pytest
 
 from services.execution import stage_stream
 from services.execution.handlers import tv_stage
+from services.common.tests.asyncio_stub import stub_sleep
 
 
 def _ha_tv(eid, name, platform, **companions):
@@ -153,7 +154,7 @@ def test_webos_launches_the_browser_at_the_page(monkeypatch):
 
     monkeypatch.setattr(tv_stage.ha_client, "call_service", call_service)
     monkeypatch.setattr(tv_stage.ha_client, "get_state", get_state)
-    monkeypatch.setattr(tv_stage.asyncio, "sleep", no_sleep)
+    stub_sleep(monkeypatch, tv_stage, no_sleep)
     screen = tv_stage.build_screens([_ha_tv("media_player.lg", "LG", "webos")], [])[0]
     assert screen["methods"] == ["webos_direct", "webos_browser"]
     res = asyncio.run(tv_stage.show_via_webos(screen, "http://h/tv/ZION", "u", "t"))
@@ -416,7 +417,7 @@ def test_a_sleeping_chromecast_is_woken_and_found_again(monkeypatch):
     monkeypatch.setattr(tv_stage.ha_client, "call_service", call_service)
     monkeypatch.setattr(tv_stage.ha_client, "get_state", get_state)
     monkeypatch.setattr(tv_stage, "discover_cast_devices", discover)
-    monkeypatch.setattr(tv_stage.asyncio, "sleep", no_sleep)
+    stub_sleep(monkeypatch, tv_stage, no_sleep)
     monkeypatch.setattr(tv_stage, "_cast_show_sync", fake_cast)
     res = asyncio.run(tv_stage.show_via_cast(screen, "http://h/tv/Z", "u", "t"))
     assert res["ok"] and shown["cast"]["host"] == "10.0.0.42"
@@ -480,7 +481,7 @@ def _webos_fakes(monkeypatch, states):
 
     monkeypatch.setattr(tv_stage.ha_client, "call_service", call_service)
     monkeypatch.setattr(tv_stage.ha_client, "get_state", get_state)
-    monkeypatch.setattr(tv_stage.asyncio, "sleep", no_sleep)
+    stub_sleep(monkeypatch, tv_stage, no_sleep)
     return calls
 
 
@@ -547,7 +548,7 @@ def test_the_lg_browser_opens_directly_and_the_pairing_key_is_kept(monkeypatch, 
         return None
 
     monkeypatch.setattr(tv_stage, "_webos_find_host", host)
-    monkeypatch.setattr(tv_stage.asyncio, "sleep", no_sleep)
+    stub_sleep(monkeypatch, tv_stage, no_sleep)
     _FakeWebOs.instances.clear()
     screen = tv_stage.build_screens([_ha_tv("media_player.living_room_tv", "Living Room TV", "webos")], [])[0]
     res = asyncio.run(tv_stage.show_via_webos_direct(screen, "http://h/tv/ZION", "", ""))

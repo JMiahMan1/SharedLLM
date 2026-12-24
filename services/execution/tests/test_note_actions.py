@@ -4,6 +4,7 @@ import pytest
 
 from services.execution.handlers import note as note_handler
 from services.execution.nextcloud_client import safe_filename
+from services.common.tests.asyncio_stub import stub_sleep
 
 
 class FakeProvider:
@@ -705,7 +706,7 @@ async def test_a_move_that_happened_is_reported_moved_even_when_nextcloud_then_s
         raise TimeoutError("connect stalled")
 
     monkeypatch.setattr(http_client, "request", fake_request)
-    monkeypatch.setattr(note_handler.asyncio, "sleep", _no_sleep, raising=False)
+    stub_sleep(monkeypatch, note_handler, _no_sleep)
     result = await note_handler.handle_note(
         request("move", path="Notes/Old.md", destination="Notes/Archive/Old.md")
     )

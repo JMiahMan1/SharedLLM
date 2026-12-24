@@ -4,6 +4,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from services.automation import main as automation
+from services.common.tests.asyncio_stub import stub_sleep
 
 
 class FakeRedis:
@@ -391,8 +392,7 @@ async def _run_one_scheduler_pass(rc, monkeypatch):
         sleeps.append(seconds)
         raise _StopAfterOnePass
 
-    monkeypatch.setattr(automation.asyncio, "sleep", _fake_sleep)
-
+    stub_sleep(monkeypatch, automation, _fake_sleep)
     fired: list[str] = []
 
     async def _record_fire(client, key, t, duration_ms=None):

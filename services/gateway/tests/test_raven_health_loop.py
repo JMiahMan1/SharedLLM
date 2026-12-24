@@ -3,6 +3,7 @@
 import pytest
 
 from services.gateway import background_worker as bw
+from services.common.tests.asyncio_stub import stub_sleep
 
 
 async def _one_pass(monkeypatch, settings):
@@ -23,7 +24,7 @@ async def _one_pass(monkeypatch, settings):
     import services.gateway.agent_loop as agent_loop
     monkeypatch.setattr(agent_loop, "get_dynamic_llm_settings", fake_settings)
     monkeypatch.setattr(worker, "perform_health_check", fake_check)
-    monkeypatch.setattr(bw.asyncio, "sleep", fake_sleep)
+    stub_sleep(monkeypatch, bw, fake_sleep)
     await worker._health_loop()
     return seen
 
