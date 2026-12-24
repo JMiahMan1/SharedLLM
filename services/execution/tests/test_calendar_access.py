@@ -748,3 +748,22 @@ async def test_shared_scope_excludes_another_users_private_calendar_too(monkeypa
     summaries = [e.get("summary") for e in (res.events or [])]
     assert "Sam private" not in summaries
     assert "Family dinner" in summaries
+
+
+async def test_a_slow_calendar_server_does_not_hold_up_everything_else(monkeypatch):
+    """Listing waits for Nextcloud off the main thread: other requests go on meanwhile."""
+    import threading
+
+    from services.execution.handlers import calendar as cal
+
+    main, seen = threading.get_ident(), []
+
+    def listing(*_args):
+        seen.append(threading.get_ident())
+        return []
+
+    monkeypatch.setattr(cal, "resolve_personal_data_provider", lambda _ctx: SimpleNamespace(calendar_client=lambda: listing()))
+    monkeypatch.setattr(cal, "_nextcloud_list_calendars", listing)
+    monkeypatch.setattr(cal, "_private_calendar_connectors", lambda _settings, _caller: [SimpleNamespace(list_calendars=listing, read_only=False)])
+    res = await handle_calendar(CalendarRequest(user_context=_ctx("sam"), action="list"))
+    assert res.status == "SUCCESS" and len(seen) == 3 and main not in seen
