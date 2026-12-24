@@ -68,6 +68,7 @@ from services.homehub.core import (
     Driver,
     EntityEntry,
     EntityNotFound,
+    ReloadNeeded,
     ServiceNotFound,
 )
 from services.homehub.drivers.mjpeg import CameraTokens, RecordingStream, camera_attributes
@@ -124,6 +125,14 @@ FIRMWARE_CHECK_S = 12 * 3600
 UNSUPPORTED_KEYS = {"pre_siren", "pre_siren_on_event", "hub_alarm_ringtone", "scene_mode"}
 #: A recording is long lived: bound the connect and each read, not the whole.
 VOD_TIMEOUT = aiohttp.ClientTimeout(total=None, sock_connect=10, sock_read=30)
+
+
+#: A camera the hub reports but reolink-aio cannot use would ask for a reload at every poll: the wait
+#: before the next one doubles from here, up to a day.
+RELOAD_WAIT_S = 600.0
+RELOAD_WAIT_MAX_S = 86400.0
+#: entry_id -> (not before, the wait after that); kept across the reload itself.
+_reloads: dict[str, tuple[float, float]] = {}
 
 
 class ReolinkDriver(Driver):
@@ -280,6 +289,22 @@ class ReolinkDriver(Driver):
             if ent.domain == "camera" and self.tokens.due(ent.entity_id):
                 self.tokens.rotate(ent.entity_id)
         self._publish_all()
+        self._reload_for_new_cameras(host)
+
+    def _reload_for_new_cameras(self, host: Host) -> None:
+        """Set the hub up again when it has a camera this session does not know.
+
+        reolink-aio learns the cameras once, at setup. One that was offline then (an empty battery, or a
+        restart at a bad moment) stayed unavailable after it came back, until somebody reloaded the hub.
+        """
+        if not getattr(host, "new_devices", False):
+            return
+        now = time.monotonic()
+        not_before, wait = _reloads.get(self.entry.entry_id, (0.0, RELOAD_WAIT_S))
+        if now < not_before:
+            return
+        _reloads[self.entry.entry_id] = (now + wait, min(wait * 2, RELOAD_WAIT_MAX_S))
+        raise ReloadNeeded("the hub reports a camera that was not there before")
 
     async def _read_states(self, host: Host, wake: dict[int, bool], budget: float, what: str) -> None:
         """``get_states`` (and the motion fallback while the push is down) within ``budget`` seconds."""

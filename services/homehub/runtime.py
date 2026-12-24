@@ -7,7 +7,7 @@ import logging
 from datetime import datetime, timedelta
 from typing import Any
 
-from services.homehub.core import UNAVAILABLE, AuthRequired, ConfigEntry, Driver, Hub, SetupError, utcnow
+from services.homehub.core import UNAVAILABLE, AuthRequired, ConfigEntry, Driver, Hub, ReloadNeeded, SetupError, utcnow
 from services.homehub.drivers import driver_class, replaced_reason
 from services.homehub.store import Store
 
@@ -236,7 +236,8 @@ class Runtime:
     async def _poll_forever(self, entry: ConfigEntry, driver: Driver) -> bool:
         """Poll on the driver's interval. A poll that hangs times out; several failures in a row mark the
         entry's entities unavailable (and say so once), and the next good poll brings them back. Returns
-        False once the entry is parked (credentials refused, a setting wrong): those are never retried."""
+        False once the entry is parked (credentials refused, a setting wrong): those are never retried; True
+        when it has to be set up again (``ReloadNeeded``)."""
         failures = 0
         held: dict[str, tuple[str, dict[str, Any]]] = {}  # states before they were marked unavailable
         while True:
@@ -250,6 +251,12 @@ class Runtime:
                     await driver.async_poll()
             except asyncio.CancelledError:
                 raise
+            except ReloadNeeded as exc:
+                log.info("%s (%s) is set up again: %s", entry.domain, entry.title, exc)
+                self.hub.drivers.pop(entry.entry_id, None)
+                with contextlib.suppress(Exception):
+                    await driver.async_unload()
+                return True
             except (AuthRequired, SetupError) as exc:
                 # The password was changed or revoked while running (or a setting is wrong): stop asking.
                 self.hub.drivers.pop(entry.entry_id, None)

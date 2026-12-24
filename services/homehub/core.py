@@ -206,6 +206,13 @@ class SetupError(HubError):
     """
 
 
+class ReloadNeeded(HubError):
+    """Raised from a driver's poll: the device now has parts the driver was not set up with.
+
+    The entry is set up again at once (a camera that came back to its hub, say).
+    """
+
+
 @dataclass
 class State:
     entity_id: str
