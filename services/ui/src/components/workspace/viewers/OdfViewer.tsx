@@ -1,9 +1,16 @@
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, forwardRef } from 'react';
 import JSZip from 'jszip';
-import { Loader2, FileType2 } from 'lucide-react';
+import { Loader2, FileType2, SpellCheck, Sparkles } from 'lucide-react';
 import { api } from '../../../services/api';
 import toast from 'react-hot-toast';
 import { WordProcessorToolbar } from './WordProcessorToolbar';
+import SpellingCard from '../../writing/SpellingCard';
+import ImproveText from '../../writing/ImproveText';
+import { useSpelling } from '../../../lib/writingHelp/useSpelling';
+import { improveTarget, replaceEditorRange } from '../../../lib/writingHelp/editorImprove';
+import { improveDocumentText, improveErrorText } from '../../../lib/writingHelp/documents';
+import { useImproveText } from '../../../lib/writingHelp/useImproveText';
+import { readEditor } from '../../../lib/writingHelp/editorText';
 import { blobToBase64 } from '../../../lib/base64';
 
 // ODF namespaces (OpenDocument 1.2)
@@ -140,6 +147,38 @@ export const OdfViewer = forwardRef<OdfViewerHandle, OdfViewerProps>(function Od
     },
     [onDirtyChange],
   );
+
+  // Spelling while typing and "Improve my text": the shared writing-help
+  // parts, the same as the rich note editor and the mail composer. Only the
+  // text documents are editable; spreadsheets and presentations stay previews.
+  const spelling = useSpelling(editorRef, isEditable, useCallback(() => markDirty(true), [markDirty]));
+
+  const improve = useImproveText({
+    send: (text) => improveDocumentText(text),
+    getText: () => (editorRef.current ? readEditor(editorRef.current).text : ''),
+    replace: (start, end, text) => (editorRef.current ? replaceEditorRange(editorRef.current, start, end, text) : false),
+    errorText: (err) => improveErrorText(err),
+    undo: () => {
+      editorRef.current?.focus();
+      return document.execCommand('undo');
+    },
+    notices: {
+      appliedAll: 'Improvement applied to the document.',
+      appliedOne: 'Change applied to the document.',
+      undone: 'Improvement undone.',
+    },
+  });
+
+  const improveSelection = useCallback(() => {
+    const root = editorRef.current;
+    if (!root) return;
+    const target = improveTarget(root);
+    if (!target) {
+      improve.setError('Nothing to improve. Put the cursor in a paragraph or mark some text first.');
+      return;
+    }
+    void improve.improve({ text: target.text, replaceStart: target.start, replaceEnd: target.end });
+  }, [improve]);
 
   // Serialization helpers
 
@@ -547,7 +586,58 @@ export const OdfViewer = forwardRef<OdfViewerHandle, OdfViewerProps>(function Od
   return (
     <div className="h-full flex flex-col">
       {isEditable ? (
-        <WordProcessorToolbar dirty={dirtyRef.current} saving={saving} onExec={exec} onSave={() => void save()} />
+        <>
+          <div className="flex flex-wrap items-center gap-1.5 px-3 py-1.5 border-b border-white/10 bg-[#0c1120]">
+            <FileType2 size={14} className="text-indigo-400" />
+            <span className="text-xs text-slate-400">OpenDocument text (editable)</span>
+            {spelling.available && (
+              <button
+                type="button" role="switch" aria-checked={spelling.on} aria-label="Spelling help" onClick={spelling.toggle}
+                className={`-my-1.5 ml-auto flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-xs font-medium hover:bg-white/10 ${spelling.on ? 'text-emerald-300' : 'text-slate-400'}`}
+              >
+                <SpellCheck size={16} className="shrink-0" aria-hidden /> Spelling {spelling.on ? 'on' : 'off'}
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={improve.busy}
+              onClick={improveSelection}
+              aria-label="Improve my text"
+              className="-my-1.5 flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-xs font-medium bg-white/5 border border-white/10 text-white hover:bg-white/10 disabled:opacity-40"
+            >
+              <Sparkles size={14} className="shrink-0" aria-hidden /> {improve.busy ? 'Improving...' : 'Improve my text'}
+            </button>
+          </div>
+          <WordProcessorToolbar dirty={dirtyRef.current} saving={saving} onExec={exec} onSave={() => void save()} />
+          {improve.error && <p className="px-3 py-1.5 text-sm text-rose-300" role="alert">{improve.error}</p>}
+          {improve.result && (
+            <div className="px-3 pb-2">
+              <ImproveText
+                original={improve.result.original}
+                improved={improve.result.improved}
+                marked={improve.result.marked}
+                replaceStart={improve.result.replaceStart}
+                replaceEnd={improve.result.replaceEnd}
+                improveBusy={improve.busy}
+                improveUndo={improve.undoText}
+                onApplyChange={(bodyStart, bodyEnd, _original, changed) => improve.applyChange(bodyStart, bodyEnd, changed)}
+                onApplyAll={() => improve.applyAll()}
+                onUndo={improve.undo}
+                onClose={() => improve.setResult(null)}
+              />
+              {improve.notice && (
+                <p className="mt-1 text-sm text-emerald-300">
+                  {improve.notice}
+                  {improve.undoText && (
+                    <button type="button" onClick={improve.undo} className="ml-2 hover:underline" aria-label="Undo improvement">
+                      Undo
+                    </button>
+                  )}
+                </p>
+              )}
+            </div>
+          )}
+        </>
       ) : (
         <div className="flex items-center gap-1.5 px-3 py-1.5 border-b border-white/10 bg-[#0c1120]">
           <FileType2 size={14} className="text-indigo-400" />
@@ -562,11 +652,18 @@ export const OdfViewer = forwardRef<OdfViewerHandle, OdfViewerProps>(function Od
           contentEditable={isEditable}
           suppressContentEditableWarning
           spellCheck={false}
-          onInput={() => markDirty(true)}
+          onInput={() => {
+            markDirty(true);
+            // Hand typing consumes the improve undo point, the same rule as
+            // the mail composer: Undo must never revert over new words.
+            improve.forget();
+          }}
+          onClick={(event) => spelling.tapped(event.clientX, event.clientY)}
           className="mx-auto max-w-3xl bg-white text-slate-900 text-sm leading-relaxed outline-none min-h-full shadow-lg rounded-sm px-10 py-8 prose-headings:font-semibold"
           style={{ fontFamily: 'Georgia, serif' }}
         />
       </div>
+      {spelling.asked && <SpellingCard asked={spelling.asked} close={spelling.close} correct={spelling.correct} leave={spelling.leave} />}
     </div>
   );
 });

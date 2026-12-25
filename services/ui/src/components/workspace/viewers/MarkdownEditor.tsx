@@ -1,9 +1,14 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
-import { FileType2, Loader2, SpellCheck } from 'lucide-react';
+import { FileType2, Loader2, SpellCheck, Sparkles } from 'lucide-react';
 import { toast } from 'react-hot-toast';
 import { api } from '../../../services/api';
 import SpellingCard from '../../writing/SpellingCard';
+import ImproveText from '../../writing/ImproveText';
 import { useSpelling } from '../../../lib/writingHelp/useSpelling';
+import { improveTarget, replaceEditorRange } from '../../../lib/writingHelp/editorImprove';
+import { improveDocumentText, improveErrorText } from '../../../lib/writingHelp/documents';
+import { useImproveText } from '../../../lib/writingHelp/useImproveText';
+import { readEditor } from '../../../lib/writingHelp/editorText';
 import { WordProcessorToolbar } from './WordProcessorToolbar';
 
 export interface MarkdownEditorHandle {
@@ -301,6 +306,36 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
   }, [markDirty, scheduleChange]);
   const spelling = useSpelling(editorRef, !readOnly, corrected);
 
+  // "Improve my text" from the shared hook: the same parts as the mail
+  // composer, over this editor's text. Changes go in through the editor's own
+  // editing commands, so formatting and ordinary undo keep working.
+  const improve = useImproveText({
+    send: (text) => improveDocumentText(text),
+    getText: () => (editorRef.current ? readEditor(editorRef.current).text : ''),
+    replace: (start, end, text) => (editorRef.current ? replaceEditorRange(editorRef.current, start, end, text) : false),
+    errorText: (err) => improveErrorText(err),
+    undo: () => {
+      editorRef.current?.focus();
+      return document.execCommand('undo');
+    },
+    notices: {
+      appliedAll: 'Improvement applied to the document.',
+      appliedOne: 'Change applied to the document.',
+      undone: 'Improvement undone.',
+    },
+  });
+
+  const improveSelection = useCallback(() => {
+    const root = editorRef.current;
+    if (!root) return;
+    const target = improveTarget(root);
+    if (!target) {
+      improve.setError('Nothing to improve. Put the cursor in a paragraph or mark some text first.');
+      return;
+    }
+    void improve.improve({ text: target.text, replaceStart: target.start, replaceEnd: target.end });
+  }, [improve]);
+
   const exec = useCallback(
     (command: string, value?: string) => {
       if (readOnly) return;
@@ -343,7 +378,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
 
   return (
     <div className="h-full flex flex-col">
-      <div className="flex items-center gap-1.5 px-3 py-1.5 border-b border-white/10 bg-[#0c1120]">
+      <div className="flex flex-wrap items-center gap-1.5 px-3 py-1.5 border-b border-white/10 bg-[#0c1120]">
         <FileType2 size={14} className="text-indigo-400" />
         <span className="text-xs text-slate-400">Markdown ({readOnly ? 'read-only rich editor' : 'rich editor'})</span>
         {spelling.available && (
@@ -354,8 +389,47 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
             <SpellCheck size={16} className="shrink-0" aria-hidden /> Spelling {spelling.on ? 'on' : 'off'}
           </button>
         )}
+        {!readOnly && (
+          <button
+            type="button"
+            disabled={improve.busy}
+            onClick={improveSelection}
+            aria-label="Improve my text"
+            className="-my-1.5 flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-xs font-medium bg-white/5 border border-white/10 text-white hover:bg-white/10 disabled:opacity-40"
+          >
+            <Sparkles size={14} className="shrink-0" aria-hidden /> {improve.busy ? 'Improving...' : 'Improve my text'}
+          </button>
+        )}
       </div>
       {!readOnly && <WordProcessorToolbar dirty={dirty} saving={saving} onExec={exec} onSave={() => void save()} />}
+      {improve.error && <p className="px-3 py-1.5 text-sm text-rose-300" role="alert">{improve.error}</p>}
+      {improve.result && (
+        <div className="px-3 pb-2">
+          <ImproveText
+            original={improve.result.original}
+            improved={improve.result.improved}
+            marked={improve.result.marked}
+            replaceStart={improve.result.replaceStart}
+            replaceEnd={improve.result.replaceEnd}
+            improveBusy={improve.busy}
+            improveUndo={improve.undoText}
+            onApplyChange={(bodyStart, bodyEnd, _original, changed) => improve.applyChange(bodyStart, bodyEnd, changed)}
+            onApplyAll={() => improve.applyAll()}
+            onUndo={improve.undo}
+            onClose={() => improve.setResult(null)}
+          />
+          {improve.notice && (
+            <p className="mt-1 text-sm text-emerald-300">
+              {improve.notice}
+              {improve.undoText && (
+                <button type="button" onClick={improve.undo} className="ml-2 hover:underline" aria-label="Undo improvement">
+                  Undo
+                </button>
+              )}
+            </p>
+          )}
+        </div>
+      )}
       <div className="flex-1 min-h-0 overflow-auto bg-white p-8">
         <div
           ref={editorRef}
@@ -365,6 +439,9 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
           onInput={() => {
             markDirty(true);
             scheduleChange();
+            // Hand typing consumes the improve undo point, the same rule as
+            // the mail composer: Undo must never revert over new words.
+            improve.forget();
           }}
           onClick={(event) => spelling.tapped(event.clientX, event.clientY)}
           className="max-w-3xl mx-auto outline-none text-slate-900 leading-relaxed"
