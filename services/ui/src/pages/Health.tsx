@@ -29,6 +29,7 @@ import CoachCard from '../components/health/CoachCard';
 import JarvisUseCard from '../components/health/JarvisUseCard';
 import CheersCard from '../components/health/CheersCard';
 import HealthConnectCard from '../components/health/HealthConnectCard';
+import ClinicianSummaryCard from '../components/health/ClinicianSummaryCard';
 import MealsCard from '../components/health/MealsCard';
 import GuardianLink from '../components/guardian/GuardianLink';
 import HealthFitness from './HealthFitness';
@@ -142,6 +143,7 @@ const Health = () => {
             <HealthConnectCard />
             {/* Opt-in, private, and hidden entirely for a male profile. */}
             <HealthCycle />
+            <ClinicianSummaryCard />
           </div>
         )}
       </div>
