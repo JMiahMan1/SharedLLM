@@ -64,11 +64,18 @@ const PLAYERS = ['Alex', 'Sam', 'Kate', 'Samuel', 'Grandma'].map((name, i) => ({
   crowns: [2, 1, 0, 0, 0][i],
 }));
 
+const lg = (id: string, name: string, games_app: boolean) => ({
+  id, name, platform: 'webos', state: 'on', display: 'web', games_app,
+  methods: ['webos_app', 'webos_direct', 'webos_browser'], method_labels: ['LG webOS App (live page)', 'LG web browser (live page)', 'LG web browser via Home Assistant (live page)'],
+});
+const TVS = [lg('tv1', 'Living room', true), lg('tv2', "Grandma and Grandpa's upstairs bedroom television", false)];
+
 async function mockApi(page: Page) {
   await page.route(isServerCall, (route) => {
     const url = new URL(route.request().url());
     if (url.pathname === '/api/users/me') return route.fallback();
     if (url.pathname === '/api/arcade/family') return route.fulfill({ json: FAMILY });
+    if (url.pathname === '/api/arcade/tvs') return route.fulfill({ json: { success: true, tvs: TVS } });
     if (url.pathname === '/api/arcade/scoreboard') return route.fulfill({ json: { success: true, arcade_available: true, players: PLAYERS } });
     if (url.pathname === '/api/arcade/highscores') {
       return route.fulfill({
@@ -127,7 +134,7 @@ async function problems(page: Page, rootSelector: string) {
   }, rootSelector);
 }
 
-for (const width of [412, 375, 360]) {
+for (const width of [412, 375, 360, 320]) {
   test(`Family Games fit a ${width}px phone`, async ({ page }, info) => {
     test.skip((info.project.use.viewport?.width ?? 1000) > 500, 'phone layout only');
     await page.setViewportSize({ width, height: 860 });
@@ -137,11 +144,17 @@ for (const width of [412, 375, 360]) {
     await expect(page.getByTestId('family-shelf')).toBeVisible();
     await expect(page.getByTestId('family-admin')).toBeVisible();
     await expect(page.getByTestId('family-scoreboard')).toBeVisible();
+    // The app is named only where the TV said it has it; the other one shows how to get it.
+    const tvs = page.getByTestId('family-tvs');
+    await expect(tvs.getByRole('listitem').filter({ hasText: 'Living room' })).toContainText('Games app');
+    await expect(tvs.getByRole('listitem').filter({ hasText: 'Grandma' })).toContainText('Web browser');
+    await expect(tvs.getByRole('link', { name: 'Get the app' })).toHaveCount(1);
     // Measure once the cards have finished animating in.
     await page.waitForFunction(() => document.getAnimations()
       .every((a) => a.playState !== 'running' || a.effect?.getTiming().iterations === Infinity));
     expect(await problems(page, '[data-testid="family-games"]')).toEqual([]);
     await page.screenshot({ path: `../../.tmp/family-games-${width}.png`, fullPage: true });
+    await tvs.screenshot({ path: `../../.tmp/family-games-${width}-tvs.png` });
     await page.getByTestId('family-scoreboard').screenshot({ path: `../../.tmp/family-games-${width}-board.png` });
     await page.getByTestId('family-admin').screenshot({ path: `../../.tmp/family-games-${width}-admin.png` });
 

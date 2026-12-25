@@ -584,6 +584,9 @@ class Recorder:
         "fan": 10.0, "valve": 10.0, "siren": 10.0, "alarm_control_panel": 10.0,
     }
     PHYSICAL_WINDOW_DEFAULT_S: float = 10.0
+    #: Domains that only measure. Nobody operates a reading, and the history already keeps every one:
+    #: in the journal of who did what they were 9 of 10 rows (120,000 a day) and several queries each.
+    MEASURING_DOMAINS: ClassVar[frozenset[str]] = frozenset({"sensor", "sun", "weather"})
 
     def _physical_window(self, entity_id: str) -> float:
         domain = entity_id.split(".", 1)[0]
@@ -596,7 +599,7 @@ class Recorder:
         logs a traceback.
         """
         eid = new.entity_id
-        if new.state in (None, "", "unknown", "unavailable"):
+        if new.state in (None, "", "unknown", "unavailable") or eid.split(".", 1)[0] in self.MEASURING_DOMAINS:
             return
         try:
             window = self._physical_window(eid)

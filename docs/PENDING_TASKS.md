@@ -365,6 +365,11 @@ this order:
 
 1. **Our TV games on webOS.** The TV view of the arcade games as a webOS app
    that joins a room by itself, with the phones as controllers.
+   *Completed: webos_app added to `WEB_METHODS` in `tv_stage.py`, METHOD_LABELS
+   updated, FEATURE_MAP row added, per-TV "Games app" / "Web browser" label in
+   `FamilyGames.tsx` with a link to the how-to, and `docs/TV_GAMES_APP.md`
+   covering build, Developer Mode install, LG removing the app when its time
+   runs out, and renewal.*
 2. **Watch time.** The app reports what is on and for how long, so TV time can
    count next to phone and computer time, under the parents' own rules.
 3. **Locking the TV, if the platform allows it.** Find out per brand what an
@@ -492,12 +497,14 @@ existing Nextcloud private calendars need migration.
   household account's login, as camera recordings are; private-chat files stay
   encrypted in the gateway's store and never go to Nextcloud. The server side of
   this is done (`services/chat/files.py`), and so are guests
-  (`services/chat/guests.py`); open: the guest page and the parents' page for guests, sending and showing them in the
+  (`services/chat/guests.py`); open: sending and showing files and guests in the
   new chat page.
   Owner: new `chat` service + gateway + execution + ui + Android.
-- Guest flow: `guest` role exists in identity with no permissions; the invite
-  flow (single-use links, chat-only web app, guest↔child controls) is design
-  only. Depends on: native chat decision. Owner: identity + chat.
+- Guest flow: the guest page (`/guest`) and the parents' page (`/family/guests`)
+  are shipped, with single-use links, the chat-only web app and guest↔child
+  controls (`services/chat/guests.py`, `services/gateway/guest_routes.py`,
+  `services/ui/src/pages/Guest.tsx`, `FamilyGuests.tsx`). Still open: sending
+  and showing guests in the new internal chat page. Owner: chat + gateway + ui.
 - **Video app (YouTube and other platforms)** (`docs/VIDEO_APP_PLAN.md`,
   updated 2026-12-19): build a dedicated Videos app that handles most public
   video platforms (YouTube first) with its own internal subscriptions (no

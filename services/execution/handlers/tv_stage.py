@@ -87,12 +87,13 @@ CAST_NEIGHBOUR_NETS = int(os.getenv("CAST_NEIGHBOUR_NETS", "1"))
 TOKEN_DIR = Path(os.getenv("TV_STAGE_TOKEN_DIR", "/data/tv_stage"))
 
 #: Methods that run the real page on the screen, in preference order.
-WEB_METHODS = ("cast_web", "webos_direct", "webos_browser", "samsung_browser", "android_link")
+WEB_METHODS = ("cast_web", "webos_app", "webos_direct", "webos_browser", "samsung_browser", "android_link")
 #: Methods that send the screen a rendered video of the page.
 VIDEO_METHODS = ("roku_stream", "media_stream")
 
 METHOD_LABELS = {
     "cast_web": "Google Cast (live page)",
+    "webos_app": "LG webOS App (live page)",
     "webos_direct": "LG web browser (live page)",
     "webos_browser": "LG web browser via Home Assistant (live page)",
     "samsung_browser": "Samsung web browser (live page)",
@@ -499,9 +500,11 @@ def _methods_for(platform: str, *, has_cast: bool, companions: dict[str, Any], e
     if has_cast:
         methods.append("cast_web")
     if platform == "webos" and entity_id:
-        # Straight to the TV first: Home Assistant's link to an LG goes stale when
-        # the TV changes address (it kept one from three days and a subnet ago).
-        methods += ["webos_direct", "webos_browser"]
+        # "webos_app" asks the TV which apps it has and launches the app with the
+        # page's address through system.launcher/launch. Falls through to
+        # webos_direct/webos_browser if the app is missing, too old, or not
+        # answering within a few seconds.
+        methods += ["webos_app", "webos_direct", "webos_browser"]
     # Pre-2016 (Orsay) Samsungs have no remote browser control at all.
     if platform == "samsung" and entity_id and "orsay" not in os_version.lower():
         methods.append("samsung_browser")
@@ -1006,6 +1009,9 @@ async def _webos_live_state(screens: list[dict[str, Any]]) -> None:
     store = _webos_store()
     samsungs = _samsung_hosts()
     for sc in screens:
+        if sc.get("platform") == "webos":
+            # Only what the TV itself said; nobody has asked it yet: false.
+            sc["games_app"] = _webos_games_app(sc.get("entity_id") or "").get("installed") is True
         if sc.get("platform") == "samsung" and sc.get("state") in ("unavailable", "unknown"):
             host = samsungs.get(sc.get("entity_id") or "", "")
             if host and await _samsung_name_at(host):
@@ -1062,6 +1068,114 @@ async def show_via_webos_direct(screen: dict[str, Any], url: str, ha_url: str, h
             await client.disconnect()
 
 
+# --------------------------------------------------------------------------- webOS app launch parameters
+
+#: The TV games app ID for the installed webOS app. Overridable at runtime
+#: through the WEBOS_GAMES_APP_ID setting (env var / Identity settings).
+WEBOS_GAMES_APP_ID = "com.alpaca.familygames"
+
+
+def _games_app_id() -> str:
+    """The configured games app id (setting WEBOS_GAMES_APP_ID, default as above)."""
+    from services import config as _cfg
+
+    return _cfg.runtime_value("WEBOS_GAMES_APP_ID", "WEBOS_GAMES_APP_ID", WEBOS_GAMES_APP_ID)
+
+
+#: How long to wait for the TV to answer when asking for apps and launching.
+WEBOS_APP_TIMEOUT_S = 5.0
+#: How long to keep asking whether the games app came to the front after a
+#: launch, and how long between asks. An app that never comes to the front
+#: must read as a failure so the browser method is tried.
+WEBOS_APP_FRONT_WAIT_S = 5.0
+WEBOS_APP_FRONT_POLL_S = 0.5
+#: How long a TV is remembered as "games app not installed" before asking again.
+WEBOS_APP_MISSING_TTL_S = 600
+
+
+async def show_via_webos_app(screen: dict[str, Any], url: str, ha_url: str, ha_token: str) -> dict[str, Any]:
+    """Launch the webOS TV games app with the page as a launch parameter.
+
+    Asks the TV which apps it has (through the library's get_apps_all, with
+    get_apps as fallback), launches the app with the page's address, and
+    polls whether it came to the front. App missing, too old, not answering,
+    or never coming to the front: ok False so the next method (the browser)
+    is tried. Missing per TV is remembered for ten minutes, so later starts
+    do not ask for the app list again.
+    """
+    from aiowebostv import WebOsClient  # pyright: ignore[reportMissingImports]
+
+    app_id = _games_app_id()
+    eid = screen.get("entity_id") or ""
+    if _webos_is_missing_cached(eid):
+        return {"ok": False, "detail": "LG webOS games app not installed on this TV"}
+    key = str((_webos_store().get(eid) or {}).get("client_key") or "") or None
+    if key is None:
+        # The first pairing question belongs to the browser method: asked there once, not twice in a row.
+        return {"ok": False, "detail": "This TV has not allowed Jarvis yet"}
+    host = await _webos_find_host(screen, ha_url, ha_token)
+    if not host:
+        return {"ok": False, "detail": f"{screen.get('name') or 'The LG TV'} did not answer on the network. Is it on?"}
+    client = WebOsClient(host, client_key=key, connect_timeout=5)
+    try:
+        await asyncio.wait_for(client.connect(), 15)
+        # Check if the app is installed, using the library's own calls.
+        try:
+            apps = await asyncio.wait_for(client.get_apps_all(), WEBOS_APP_TIMEOUT_S)
+        except Exception:
+            # TV refused get_apps_all(), fall back to get_apps().
+            try:
+                apps = await asyncio.wait_for(client.get_apps(), WEBOS_APP_TIMEOUT_S)
+            except Exception:
+                # App list timeout or error: fall through to next method.
+                return {"ok": False, "detail": "LG webOS apps did not respond in time"}
+        app_ids = [a.get("id") for a in (apps or [])]
+        if app_id not in app_ids:
+            _webos_remember_games_app(eid, False)
+            return {"ok": False, "detail": "LG webOS games app not installed on this TV"}
+        _webos_remember_games_app(eid, True)
+        # Launch the app with the page as a parameter.
+        try:
+            await asyncio.wait_for(client.launch_app_with_params(app_id, {"contentTarget": url}), WEBOS_APP_TIMEOUT_S)
+        except Exception as exc:
+            return {"ok": False, "detail": f"LG webOS app launch failed: {exc}"}
+        # Ask every half second for about five seconds whether the app is in
+        # front. An unconfirmed launch must read as a failure so the browser is
+        # tried: "launched but not confirmed" leaves people on an empty screen.
+        deadline = time.time() + WEBOS_APP_FRONT_WAIT_S
+        while time.time() < deadline:
+            try:
+                if await asyncio.wait_for(client.get_current_app(), WEBOS_APP_TIMEOUT_S) == app_id:
+                    return {"ok": True, "verified": True,
+                            "detail": "LG webOS games app launched"}
+            except Exception:
+                pass
+            await asyncio.sleep(WEBOS_APP_FRONT_POLL_S)
+        return {"ok": False, "verified": False,
+                "detail": "LG webOS games app launched but never came to the front"}
+    except Exception as exc:
+        return {"ok": False, "detail": f"webOS app launch error: {exc}"}
+    finally:
+        with contextlib.suppress(Exception):
+            await client.disconnect()
+
+
+def _webos_remember_games_app(entity_id: str, installed: bool) -> None:
+    """What the TV itself said about the games app, kept with what else is known of this TV."""
+    _webos_remember(entity_id, games_app={"installed": installed, "at": time.time()})
+
+
+def _webos_games_app(entity_id: str) -> dict[str, Any]:
+    known = (_webos_store().get(entity_id) or {}).get("games_app")
+    return known if isinstance(known, dict) else {}
+
+
+def _webos_is_missing_cached(entity_id: str) -> bool:
+    """The TV said within the last ten minutes that it does not have the games app."""
+    known = _webos_games_app(entity_id)
+    return known.get("installed") is False and time.time() - float(known.get("at") or 0) < WEBOS_APP_MISSING_TTL_S
+
+
 async def _webos_close_direct(screen: dict[str, Any], ha_url: str, ha_token: str) -> bool:
     from aiowebostv import WebOsClient  # pyright: ignore[reportMissingImports]
 
@@ -1075,7 +1189,12 @@ async def _webos_close_direct(screen: dict[str, Any], ha_url: str, ha_token: str
     client = WebOsClient(host, client_key=stored["client_key"], connect_timeout=5)
     try:
         await asyncio.wait_for(client.connect(), 10)
-        await client.request("system.launcher/close", {"id": WEBOS_BROWSER_APP})
+        # Close the games app if it is the one in front, otherwise close the browser.
+        current = await client.get_current_app()
+        if current == _games_app_id():
+            await client.request("system.launcher/close", {"id": _games_app_id()})
+        else:
+            await client.request("system.launcher/close", {"id": WEBOS_BROWSER_APP})
         return True
     except Exception:
         return False
@@ -1231,6 +1350,7 @@ async def show_via_media_stream(screen: dict[str, Any], url: str, ha_url: str, h
 
 _HANDLERS = {
     "cast_web": show_via_cast,
+    "webos_app": show_via_webos_app,
     "webos_direct": show_via_webos_direct,
     "webos_browser": show_via_webos,
     "samsung_browser": show_via_samsung,

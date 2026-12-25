@@ -17,7 +17,9 @@ export async function expectNoHorizontalOverflow(page: Page): Promise<void> {
 export async function expectTapTargets(scope: Locator, min = MIN_TARGET): Promise<void> {
   const small = await scope.evaluateAll((els, m) => els.flatMap((root) =>
     Array.from(root.querySelectorAll<HTMLElement>('button, a[href], select, input:not([type="hidden"])')).flatMap((el) => {
-      const b = el.getBoundingClientRect();
+      // A tick box is tapped anywhere on its label.
+      const row = el.matches('[type="checkbox"], [type="radio"]') ? el.closest('label') : null;
+      const b = (row ?? el).getBoundingClientRect();
       const style = getComputedStyle(el);
       if (!b.width || !b.height || style.visibility === 'hidden') return [];
       // A ::before hit area (the shared Toggle) widens the target past its box.
