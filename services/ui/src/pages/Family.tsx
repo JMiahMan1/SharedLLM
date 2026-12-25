@@ -86,7 +86,7 @@ export default function Family() {
           <h1 className="shrink-0 text-lg font-bold tracking-tight text-white sm:text-xl">{externalGamesOnly ? 'Games' : 'Family'}</h1>
           <div className="flex items-center gap-2">
             {!isExternal && <SafetyButtons compact />}
-            {!isExternal && (
+            {!isExternal && Boolean(user?.is_admin || user?.family_role === 'father' || user?.family_role === 'mother') && (
               <Link
                 to="/family/guests"
                 aria-label="Manage guests"

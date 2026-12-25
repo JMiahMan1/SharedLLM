@@ -260,7 +260,7 @@ function App() {
             <Route path="/notes" element={<ProtectedRoute isMobile={isMobile}><Notes /></ProtectedRoute>} />
             <Route path="/changelog" element={<ProtectedRoute isMobile={isMobile}><Changelog /></ProtectedRoute>} />
             <Route path="/recipes" element={<ProtectedRoute isMobile={isMobile}><Recipes /></ProtectedRoute>} />
-            <Route path="/family/guests" element={<FamilyGuests />} />
+            <Route path="/family/guests" element={<ProtectedRoute isMobile={isMobile}><FamilyGuests /></ProtectedRoute>} />
             <Route path="/family" element={<ProtectedRoute isMobile={isMobile}><Family /></ProtectedRoute>} />
             <Route path="/beloved" element={<ProtectedRoute isMobile={isMobile}><Beloved /></ProtectedRoute>} />
             <Route path="/alarms" element={<ProtectedRoute isMobile={isMobile}><Alarms /></ProtectedRoute>} />
