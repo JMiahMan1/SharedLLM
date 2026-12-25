@@ -36,7 +36,10 @@ async def _identity(request: Request) -> dict[str, str]:
     raw_role = str(ident.get("family_role") or "").strip().lower()
     if not raw_role:
         raw_role = "admin" if ident.get("is_admin") else "other"
-    return {"user": str(ident["user"]).strip().lower(), "family_role": raw_role}
+    user = str(ident["user"]).strip().lower()
+    if user.startswith("guest:"):  # Guests come in through guest_routes only, with a session of their own.
+        raise HTTPException(status_code=403, detail="Not for guests")
+    return {"user": user, "family_role": raw_role}
 
 
 async def _household_role_map() -> dict[str, str]:
@@ -254,6 +257,11 @@ async def get_file(room_id: str, file_id: str, request: Request, preview: bool =
     except (aiohttp.ClientError, TimeoutError) as e:
         log.warning("chat file could not be read: %s", e)
         raise HTTPException(status_code=502, detail="Chat service unavailable") from e
+    return pass_on(resp)
+
+
+def pass_on(resp: Any) -> StreamingResponse:
+    """A stored file of the chat service, handed on as it comes in, with the headers a browser needs."""
     if resp.status >= 400 and resp.status != 416:
         resp.release()
         raise HTTPException(status_code=resp.status, detail="File not found" if resp.status == 404 else "The file could not be opened")

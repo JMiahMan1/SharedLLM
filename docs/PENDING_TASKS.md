@@ -491,6 +491,16 @@ existing Nextcloud private calendars need migration.
   the shared parts know nothing about either; Beloved and family keep separate
   storage, keys and permissions, with tests that prove it. Chat first, then
   voice, video and drop-in.
+- **Richer family Memories** (asked for 2026-12-25: "see what Facebook, Google and
+  others do and do something family oriented and similar"). Family photos only,
+  nothing of Beloved, which keeps its own gallery and may share components but no
+  data. In this order: stories that play by themselves (on this day, this week in
+  other years, a month, a season, a year in review), hearts and captions from the
+  family, hiding a picture or a date from Memories, family albums everybody can add
+  to, a child growing up year by year, a yearly recap to keep.
+- **Send pictures to a Frameo picture frame** (asked for 2026-12-25), from
+  Memories, one picture or a selection. Frameo has no official way in for other
+  programs; see which way works with the frame in the house.
 - **Internal family chat to replace Nextcloud Talk** (`docs/FAMILY_CHAT_PLAN.md`,
   updated 2026-12-19): build the household-internal chat service modeled on the
   in-app chat architecture Beloved uses, then move the family chat off
@@ -510,7 +520,8 @@ existing Nextcloud private calendars need migration.
   Decided 2026-12-24: family-chat files are stored in Nextcloud with the
   household account's login, as camera recordings are; private-chat files stay
   encrypted in the gateway's store and never go to Nextcloud. The server side of
-  this is done (`services/chat/files.py`); open: sending and showing them in the
+  this is done (`services/chat/files.py`), and so are guests
+  (`services/chat/guests.py`); open: the guest page and the parents' page for guests, sending and showing them in the
   new chat page, and copying the files of the old Talk chats.
   Owner: new `chat` service + gateway + execution + ui + Android.
 - Guest flow: `guest` role exists in identity with no permissions; the invite

@@ -88,6 +88,56 @@ class ChatFile(SQLModel, table=True):
     deleted_at: datetime | None = Field(default=None)
 
 
+class ChatGuest(SQLModel, table=True):
+    """Somebody from outside the household. Known to the chat only, never to Identity."""
+
+    __tablename__ = "chat_guests"
+
+    username: str = Field(primary_key=True)
+    name: str
+    invited_by: str
+    paused: bool = Field(default=False)
+    created_at: datetime = Field(default_factory=utcnow)
+    last_seen_at: datetime | None = Field(default=None)
+    removed_at: datetime | None = Field(default=None)
+
+
+class GuestInvite(SQLModel, table=True):
+    """A single-use link. Only its hash is kept."""
+
+    __tablename__ = "chat_guest_invites"
+
+    token_hash: str = Field(primary_key=True)
+    guest: str = Field(index=True)
+    created_by: str
+    expires_at: datetime
+    used_at: datetime | None = Field(default=None)
+
+
+class GuestSession(SQLModel, table=True):
+    """A signed-in browser of a guest. Only the hash of its key is kept."""
+
+    __tablename__ = "chat_guest_sessions"
+
+    token_hash: str = Field(primary_key=True)
+    guest: str = Field(index=True)
+    created_at: datetime = Field(default_factory=utcnow)
+    last_used_at: datetime = Field(default_factory=utcnow)
+
+
+class GuestEvent(SQLModel, table=True):
+    """Every invitation, sign-in and removal, and what a parent allowed."""
+
+    __tablename__ = "chat_guest_events"
+
+    id: int | None = Field(default=None, primary_key=True)
+    guest: str = Field(index=True)
+    action: str
+    by: str
+    detail: str = Field(default="")
+    at: datetime = Field(default_factory=utcnow)
+
+
 class Reaction(SQLModel, table=True):
     __tablename__ = "chat_reactions"
     __table_args__ = (
