@@ -495,9 +495,9 @@ existing Nextcloud private calendars need migration.
   (`services/chat/guests.py`); open: the guest page and the parents' page for guests, sending and showing them in the
   new chat page, and copying the files of the old Talk chats.
   Owner: new `chat` service + gateway + execution + ui + Android.
-- Guest flow: `guest` role exists in identity with no permissions; the invite
-  flow (single-use links, chat-only web app, guest↔child controls) is design
-  only. Depends on: native chat decision. Owner: identity + chat.
+- Guest flow: single-use links, chat-only web app, guest↔child controls shipped
+  (`services/chat/guests.py`, `services/gateway/guest_routes.py`, Guest page at `/guest`,
+  parents page at `/family/guests`). Depends on: native chat decision off. Owner: chat + gateway + ui.
 - **Video app (YouTube and other platforms)** (`docs/VIDEO_APP_PLAN.md`,
   updated 2026-12-19): build a dedicated Videos app that handles most public
   video platforms (YouTube first) with its own internal subscriptions (no
