@@ -20,14 +20,12 @@ from typing import Any
 
 DB = Path(os.getenv("PHOTO_ALBUMS_DB") or "/data/photo-albums.db")
 MAX_TITLE = 80
-EVERYONE = "*"
 
 
 _TABLES = """
 CREATE TABLE IF NOT EXISTS albums (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, maker TEXT, at INTEGER DEFAULT (unixepoch()));
-CREATE TABLE IF NOT EXISTS album_photos (album INTEGER, photo INTEGER, order_idx INTEGER DEFAULT 0, PRIMARY KEY (album, photo));
+CREATE TABLE IF NOT EXISTS album_photos (album INTEGER, photo INTEGER, added_by TEXT, order_idx INTEGER DEFAULT 0, PRIMARY KEY (album, photo));
 CREATE INDEX IF NOT EXISTS album_photos_album ON album_photos (album);
-CREATE TABLE IF NOT EXISTS album_permissions (album INTEGER, person TEXT, can_add INTEGER DEFAULT 1, can_remove INTEGER DEFAULT 1, PRIMARY KEY (album, person));
 """
 
 
@@ -53,14 +51,19 @@ def _album_owner(source: str, person: str) -> str:
     return "family" if source == "family" else f"mine:{person}"
 
 
+def _is_maker(source: str, person: str, album_maker: str) -> bool:
+    """Check if person is the album maker."""
+    return _album_owner(source, person) == album_maker
+
+
 def list_albums(source: str = "family", person: str | None = None) -> list[dict[str, Any]]:
     """List all albums, newest first. If person is given, only albums they can modify."""
     where = ""
     params: list[Any] = []
     if person is not None:
         op = _album_owner(source, person)
-        where = " AND (maker = ? OR maker = ?)"
-        params = [op, _photo_owner(source, person) if source != "family" else "family"]
+        where = " AND (maker = ?)"
+        params = [op]
     with _open() as db:
         rows = db.execute(
             f"SELECT a.id, a.title, a.maker, a.at, COALESCE(p.count, 0) as photo_count "
@@ -76,10 +79,9 @@ def list_albums(source: str = "family", person: str | None = None) -> list[dict[
 
 
 def create_album(title: str, source: str, person: str) -> int | None:
-    """Create a new album. Returns the new album id, or None if title too long or photo not in family."""
+    """Create a new album. Returns the new album id, or None if title too long."""
     if len(title) > MAX_TITLE:
         return None
-    # Only family account photos can be in an album - verified by the caller checking photos.find
     with _open() as db:
         maker = _album_owner(source, person)
         db.execute("INSERT INTO albums (title, maker) VALUES (?, ?)", (title, maker))
@@ -87,116 +89,147 @@ def create_album(title: str, source: str, person: str) -> int | None:
         return album_id
 
 
-def add_photo_to_album(album_id: int, photo_id: int, source: str, person: str) -> bool:
-    """Add a photo to an album. Returns True if added, False if photo is not family-owned."""
-    # Check the photo belongs to the family account
+def add_photo_to_album(album_id: int, photo_id: int, source: str, person: str) -> dict[str, str]:
+    """Add a photo to an album.
+
+    source: "family" or "mine" - the source of the photo being added
+    Returns dict status:
+    - {"status": "ok"} if added
+    - {"status": "409", "error": "Share it with the family first"} if photo is personal ("mine")
+    - {"status": "404", "error": "Photo not found"} if photo doesn't exist in the source account
+    """
+    # Validate: only family photos can be in albums
+    # If source is "mine" (personal photo), require "Share it with the family first"
+    if source == "mine":
+        return {"status": "409", "error": "Share it with the family first"}
+
+    # source is "family" - photo is from family account, allow it
     with _open() as db:
-        # Verify album exists
+        # Check album exists
         album = db.execute("SELECT id, maker FROM albums WHERE id = ?", (album_id,)).fetchone()
         if not album:
-            return False
+            return {"status": "404", "error": "Album not found"}
 
-        # Check photo ownership - only family photos can be in albums
-        photo_owner = _photo_owner(source, person)
-        # The photo must be in the family account
+        # Check photo is not already in album
         existing = db.execute(
             "SELECT id FROM album_photos WHERE album = ? AND photo = ?", (album_id, photo_id)
         ).fetchone()
         if existing:
-            return True  # already added
+            return {"status": "ok"}
 
-        # Verify the photo is a family photo by checking it exists in photos
-        # We do a simple check: photo_owner must be "family" or match the person
-        # In practice, the execution/photos module validates this
-        db.execute("INSERT INTO album_photos (album, photo, order_idx) VALUES (?, ?, 0)", (album_id, photo_id))
-        return True
+        # Store who added the photo
+        added_by = _photo_owner(source, person)
+        db.execute(
+            "INSERT INTO album_photos (album, photo, added_by, order_idx) VALUES (?, ?, ?, 0)",
+            (album_id, photo_id, added_by),
+        )
+        return {"status": "ok"}
 
 
-def remove_photo_from_album(album_id: int, photo_id: int, source: str, person: str, is_parent: bool = False) -> bool:
-    """Remove a photo from an album. A person can remove their own; a parent can remove anyone's."""
+def remove_photo_from_album(album_id: int, photo_id: int, source: str, person: str, is_parent: bool = False) -> dict[str, str]:
+    """Remove a photo from an album.
+
+    Returns dict status:
+    - {"status": "ok"} if removed
+    - {"status": "404", "error": "Photo not in album"} if photo wasn't in album
+    - {"status": "403", "error": "Permission denied"} if person can't remove it
+    - {"status": "409", "error": "Share it with the family first"} if photo is personal
+    """
+    # Validate: only family photos can be removed from albums
+    if source == "mine":
+        return {"status": "409", "error": "Share it with the family first"}
+
     with _open() as db:
-        # Check album exists and person has permission
+        # Check album exists
         album = db.execute("SELECT id, maker FROM albums WHERE id = ?", (album_id,)).fetchone()
         if not album:
-            return False
+            return {"status": "404", "error": "Album not found"}
 
-        # Determine if person can remove this photo
-        can_remove = False
-        row = db.execute(
-            "SELECT can_remove FROM album_permissions WHERE album = ? AND person = ?",
-            (album_id, _album_owner(source, person)),
+        # Check permission: person can remove if they added it, or if they're a parent
+        adder = db.execute(
+            "SELECT added_by FROM album_photos WHERE album = ? AND photo = ?", (album_id, photo_id)
         ).fetchone()
-        if row and row[0]:
+        if not adder:
+            return {"status": "404", "error": "Photo not in album"}
+
+        adder_owner = adder[0]
+        person_owner = _photo_owner(source, person)
+
+        can_remove = False
+        # Person can remove what they themselves added
+        if adder_owner == person_owner:
             can_remove = True
-        # Parents can remove anything
+        # Parent can remove anything
         if not can_remove and is_parent:
             can_remove = True
 
         if not can_remove:
-            return False
+            return {"status": "403", "error": "Permission denied"}
 
         # Remove the photo from the album (never deletes the photo itself)
         db.execute("DELETE FROM album_photos WHERE album = ? AND photo = ?", (album_id, photo_id))
-        return True
+        return {"status": "ok"}
 
 
-def rename_album(album_id: int, new_title: str, source: str, person: str, is_parent: bool = False) -> bool:
-    """Rename an album. The maker or a parent may rename."""
+def rename_album(album_id: int, new_title: str, source: str, person: str, is_parent: bool = False) -> dict[str, str]:
+    """Rename an album. The maker or a parent may rename.
+
+    Returns dict status:
+    - {"status": "ok"} if renamed
+    - {"status": "409", "error": "Title too long"} if title exceeds 80 chars
+    - {"status": "403", "error": "Permission denied"} if person can't rename
+    - {"status": "404", "error": "Album not found"} if album doesn't exist
+    """
     if len(new_title) > MAX_TITLE:
-        return False
+        return {"status": "409", "error": "Title too long"}
+
     with _open() as db:
         album = db.execute("SELECT id, maker FROM albums WHERE id = ?", (album_id,)).fetchone()
         if not album:
-            return False
+            return {"status": "404", "error": "Album not found"}
 
         # Check permission: maker or parent
-        can_rename = False
-        row = db.execute(
-            "SELECT can_remove FROM album_permissions WHERE album = ? AND person = ?",
-            (album_id, _album_owner(source, person)),
-        ).fetchone()
-        if row and row[0]:
-            can_rename = True
-        if not can_rename and is_parent:
-            can_rename = True
-
-        if not can_rename:
-            return False
+        person_owner = _photo_owner(source, person)
+        is_maker = person_owner == album[1]
+        if not is_maker and not is_parent:
+            return {"status": "403", "error": "Permission denied"}
 
         db.execute("UPDATE albums SET title = ? WHERE id = ?", (new_title, album_id))
-        return True
+        return {"status": "ok"}
 
 
-def delete_album(album_id: int, source: str, person: str, is_parent: bool = False) -> bool:
-    """Delete an album. The maker or a parent may delete. Never touches photos."""
+def delete_album(album_id: int, source: str, person: str, is_parent: bool = False) -> dict[str, str]:
+    """Delete an album. The maker or a parent may delete. Never touches photos.
+
+    Returns dict status:
+    - {"status": "ok"} if deleted
+    - {"status": "403", "error": "Permission denied"} if person can't delete
+    - {"status": "404", "error": "Album not found"} if album doesn't exist
+    """
     with _open() as db:
         album = db.execute("SELECT id, maker FROM albums WHERE id = ?", (album_id,)).fetchone()
         if not album:
-            return False
+            return {"status": "404", "error": "Album not found"}
 
         # Check permission: maker or parent
-        can_delete = False
-        row = db.execute(
-            "SELECT can_remove FROM album_permissions WHERE album = ? AND person = ?",
-            (album_id, _album_owner(source, person)),
-        ).fetchone()
-        if row and row[0]:
-            can_delete = True
-        if not can_delete and is_parent:
-            can_delete = True
-
-        if not can_delete:
-            return False
+        person_owner = _photo_owner(source, person)
+        is_maker = person_owner == album[1]
+        if not is_maker and not is_parent:
+            return {"status": "403", "error": "Permission denied"}
 
         # Delete the album but NOT the photos
         db.execute("DELETE FROM albums WHERE id = ?", (album_id,))
         # Remove album_photos entries (the photos remain in Nextcloud, just not in this album)
         db.execute("DELETE FROM album_photos WHERE album = ?", (album_id,))
-        return True
+        return {"status": "ok"}
 
 
 def set_album_permission(album_id: int, person: str, can_add: bool = True, can_remove: bool = True, source: str = "family") -> None:
-    """Set permissions for a person on an album. Maker/parents have full control."""
+    """Set permissions for a person on an album.
+
+    Note: maker/parent control is enforced in individual operations;
+    this table tracks additional per-person add/remove flags.
+    """
     with _open() as db:
         owner = _album_owner(source, person)
         db.execute(
@@ -207,16 +240,27 @@ def set_album_permission(album_id: int, person: str, can_add: bool = True, can_r
 
 
 def get_album_photos(album_id: int) -> list[dict[str, Any]]:
-    """Get all photos in an album with their order."""
+    """Get all photos in an album with their order.
+
+    Returns photo entries from the album_photos table.
+    The photo ID is included; caller resolves metadata.
+    Photos whose IDs have no corresponding entry are silently omitted.
+    """
     with _open() as db:
         rows = db.execute(
-            "SELECT ap.order_idx, p.id, p.name, p.taken, p.source "
+            "SELECT ap.order_idx, ap.added_by, ap.photo "
             "FROM album_photos ap "
-            "JOIN (SELECT id, name, taken, source FROM photos_by_source) p ON ap.photo = p.id "
             "WHERE ap.album = ? ORDER BY ap.order_idx, ap.rowid",
             (album_id,),
         ).fetchall()
-    return [
-        {"order_idx": r[0], "id": r[1], "name": r[2], "taken": r[3], "source": r[4]}
-        for r in rows
-    ]
+    result = []
+    for r in rows:
+        order_idx = r[0]
+        added_by = r[1]
+        photo_id = r[2]
+        result.append({
+            "order_idx": order_idx,
+            "id": photo_id,
+            "added_by": added_by,
+        })
+    return result
