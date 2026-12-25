@@ -56,6 +56,24 @@ test('a busy AI is a wait with a reason, and a failure can be tried again', asyn
   await expectNoHorizontalOverflow(page);
   await snap(page, info, 'workspace-chat-waiting');
 
+  // The ways to ask say their whole name, also with larger text. A phone has a list of them instead.
+  const modes = page.getByRole('group', { name: 'Harness mode' }).getByRole('button');
+  if (page.viewportSize()!.width >= 768) expect(await modes.count()).toBeGreaterThan(3);
+  for (const size of ['', '130%']) {
+    await page.evaluate((value) => { document.documentElement.style.fontSize = value; }, size);
+    const cut = await modes.evaluateAll((buttons) => buttons.flatMap((button) => {
+      const box = button.getBoundingClientRect();
+      return [button, ...button.querySelectorAll('span')].some((el) => {
+        const own = el.getBoundingClientRect();
+        return own.width > 0 && (el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).display !== 'inline'
+          || own.right > box.right + 1 || own.left < box.left - 1);
+      }) || box.right > innerWidth ? [button.textContent] : [];
+    }));
+    expect(cut, `cut names at ${size || 'normal'} text`).toEqual([]);
+  }
+  await snap(page, info, 'workspace-chat-modes-large-text');
+  await page.evaluate(() => { document.documentElement.style.fontSize = ''; });
+
   messages.push({ id: 2, role: 'assistant', parts: [{ type: 'error', text: FAILED }], meta: { status: 'error' } });
   running = null;
   const again = page.getByRole('button', { name: 'Try again' });
