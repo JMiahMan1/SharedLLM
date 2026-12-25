@@ -549,11 +549,31 @@ async def mail_improve(request: Request):
     }
 
 
+#: Short greeting/closing words: a capitalized word right after one of these
+#: followed by a comma is being addressed, not a mid-sentence name.
+_GREETING_WORDS = frozenset({
+    "hi", "hello", "hey", "dear", "good", "thanks", "thank", "regards",
+    "best", "cheers", "sincerely", "yours", "morning", "evening", "afternoon",
+})
+
+
+def _char_before(text: str, pos: int) -> str:
+    """The nearest non-space character before ``pos``, or ``''``."""
+    i = pos - 1
+    while i >= 0 and text[i] in " \t":
+        i -= 1
+    return text[i] if i >= 0 else ""
+
+
 def _protected_tokens(text: str) -> list[str]:
     """Names, numbers, dates, links and emails that must survive an improve.
 
     Everything returned here must appear in the improved text with the same
     count, otherwise the server refuses the result.
+
+    Names are capitalized words in the middle of a sentence (any alphabet):
+    not at the very start, not after . ! ? : or a line break, not after a
+    greeting comma, and not ``I`` or short forms.
     """
     tokens: list[str] = []
     # URLs and links.
@@ -562,11 +582,28 @@ def _protected_tokens(text: str) -> list[str]:
     tokens.extend(re.findall(r"\S+@\S+", text))
     # Numbers and dates (any run of digits).
     tokens.extend(re.findall(r"\d+", text))
-    # Capitalised names mid-sentence (a capital letter followed by lowercase,
-    # not at the very start of the text).
-    for match in re.finditer(r"\b[A-Z][a-z]+\b", text):
-        if match.start() > 0:
-            tokens.append(match.group(0))
+    # Names: capitalized word mid-sentence, any alphabet, not "I"/short forms,
+    # not after sentence enders, line breaks or greeting commas.
+    for match in re.finditer(r"\b\w+\b", text, re.UNICODE):
+        word = match.group(0)
+        start = match.start()
+        if start == 0:
+            continue
+        if word == "I" or len(word) <= 2:
+            continue
+        if not (word[0].isupper() and word[1:].islower()):
+            continue
+        prev = _char_before(text, start)
+        if prev in ".!?:\n\r":
+            continue
+        if prev == ",":
+            comma_pos = text.rfind(",", 0, start)
+            if comma_pos >= 0:
+                before = text[:comma_pos].rstrip()
+                last_word = before.split()[-1] if before.split() else ""
+                if last_word.lower() in _GREETING_WORDS:
+                    continue
+        tokens.append(word)
     return tokens
 
 
