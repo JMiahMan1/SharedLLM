@@ -19,7 +19,6 @@ from pydantic import BaseModel, Field
 
 from services.common.task_permissions import is_household
 from services.gateway.config import EXECUTION_SVC, INTERNAL_SECRET
-from services.execution import photo_albums
 
 router = APIRouter(prefix="/api/memories")
 
@@ -226,12 +225,35 @@ async def hide(request: Request, source: Source, file_id: int, body: Hide) -> di
     return await _mark(request, source, file_id, f"hide_{body.what}", everyone=body.everyone)
 
 
+def _err(status_code: int, detail: str) -> HTTPException:
+    return HTTPException(status_code=status_code, detail=detail)
+
+
+async def _exec_json(path: str, body: dict, timeout: int = 60) -> dict:
+    from services.gateway.main import shared_http_client
+
+    async with shared_http_client() as client:
+        answer = await client.post(
+            f"{EXECUTION_SVC}{path}",
+            json=body,
+            headers={"X-Internal-Secret": INTERNAL_SECRET},
+            timeout=aiohttp.ClientTimeout(total=timeout),
+        )
+        if answer.status == 200:
+            return await answer.json()
+        try:
+            payload = await answer.json()
+            detail = payload.get("detail") or payload.get("error") or "Request failed"
+        except Exception:
+            detail = (await answer.text()).strip() or "Request failed"
+        raise _err(answer.status, detail)
+
+
 @router.get("/albums")
 async def list_albums(request: Request) -> dict:
-    """List all albums the family has created."""
+    """List all family albums (every signed-in family member can see them)."""
     who = await _caller(request)
-    albums = photo_albums.list_albums(source="family", person=who.get("user", ""))
-    return {"albums": albums}
+    return await _exec_json("/execute/photos/albums/list", {"user_context": who})
 
 
 class CreateAlbum(BaseModel):
@@ -240,71 +262,63 @@ class CreateAlbum(BaseModel):
 
 @router.post("/albums")
 async def create_album(request: Request, body: CreateAlbum) -> dict:
-    """Create a new album. Only family photos can be added later."""
+    """Create a new album."""
     who = await _caller(request)
-    album_id = photo_albums.create_album(body.title, source="family", person=who.get("user", ""))
-    if album_id is None:
-        raise HTTPException(status_code=400, detail="Title too long (max 80 characters)")
-    return {"id": album_id, "title": body.title}
+    return await _exec_json("/execute/photos/albums/create", {"user_context": who, "title": body.title})
 
 
 class AddPhotoToAlbum(BaseModel):
-    photo_id: int
+    photo_id: int = Field(ge=1)
+    source: Source = "family"
 
 
 @router.post("/albums/{album_id}/photos")
-async def add_photo_to_album(request: Request, album_id: int, body: AddPhotoToAlbum) -> dict:
-    """Add a photo to an album. A personal photo answers 409 first."""
+async def add_photo_to_album(request: Request, album_id: int = FPath(ge=1), body: AddPhotoToAlbum = ...) -> dict:
+    """Add a photo to an album. A personal photo answers 409 "Share it with the family first"."""
     who = await _caller(request)
-    result = photo_albums.add_photo_to_album(album_id, body.photo_id, source="family", person=who.get("user", ""))
-    if not result:
-        raise HTTPException(status_code=409, detail="Share it with the family first")
-    return {"added": True}
+    return await _exec_json("/execute/photos/albums/add_photo", {
+        "user_context": who,
+        "album_id": album_id,
+        "photo_id": body.photo_id,
+        "source": body.source,
+    })
 
 
 @router.delete("/albums/{album_id}/photos/{photo_id}")
-async def remove_photo_from_album(request: Request, album_id: int, photo_id: int) -> dict:
-    """Remove a photo from an album. A person can remove their own; a parent can remove anyone's."""
+async def remove_photo_from_album(request: Request, album_id: int = FPath(ge=1), photo_id: int = FPath(ge=1)) -> dict:
+    """Remove a photo from an album (adder or parent)."""
     who = await _caller(request)
-    # Check if the user is a parent
-    is_parent = bool(who.get("is_admin")) or who.get("family_role") in ("father", "mother")
-    result = photo_albums.remove_photo_from_album(album_id, photo_id, source="family", person=who.get("user", ""), is_parent=is_parent)
-    if not result:
-        raise HTTPException(status_code=403, detail="Cannot remove this photo from the album")
-    return {"removed": True}
-
-
-class AlbumPhotos(BaseModel):
-    pass
+    return await _exec_json("/execute/photos/albums/remove_photo", {
+        "user_context": who,
+        "album_id": album_id,
+        "photo_id": photo_id,
+        "source": "family",
+    })
 
 
 @router.get("/albums/{album_id}/photos")
-async def get_album_photos(request: Request, album_id: int) -> dict:
-    """Get all photos in an album."""
-    photos = photo_albums.get_album_photos(album_id)
-    return {"photos": photos}
+async def get_album_photos(request: Request, album_id: int = FPath(ge=1)) -> dict:
+    """Get all photos in an album (missing Nextcloud photos are left out silently)."""
+    who = await _caller(request)
+    return await _exec_json("/execute/photos/albums/photos", {"user_context": who, "album_id": album_id})
+
+
+class RenameAlbum(BaseModel):
+    title: str = Field(min_length=1, max_length=80)
 
 
 @router.put("/albums/{album_id}")
-async def rename_album(request: Request, album_id: int, body: CreateAlbum) -> dict:
-    """Rename an album. The maker or a parent may rename."""
+async def rename_album(request: Request, album_id: int = FPath(ge=1), body: RenameAlbum = ...) -> dict:
+    """Rename an album (maker or parent)."""
     who = await _caller(request)
-    is_parent = bool(who.get("is_admin")) or who.get("family_role") in ("father", "mother")
-    result = photo_albums.rename_album(album_id, body.title, source="family", person=who.get("user", ""), is_parent=is_parent)
-    if not result:
-        raise HTTPException(status_code=403, detail="Cannot rename this album")
-    return {"id": album_id, "title": body.title}
+    return await _exec_json("/execute/photos/albums/rename", {"user_context": who, "album_id": album_id, "title": body.title})
 
 
 @router.delete("/albums/{album_id}")
-async def delete_album(request: Request, album_id: int) -> dict:
-    """Delete an album. The maker or a parent may delete. Never touches photos."""
+async def delete_album(request: Request, album_id: int = FPath(ge=1)) -> dict:
+    """Delete an album (maker or parent). Never touches photos."""
     who = await _caller(request)
-    is_parent = bool(who.get("is_admin")) or who.get("family_role") in ("father", "mother")
-    result = photo_albums.delete_album(album_id, source="family", person=who.get("user", ""), is_parent=is_parent)
-    if not result:
-        raise HTTPException(status_code=403, detail="Cannot delete this album")
-    return {"deleted": True}
+    return await _exec_json("/execute/photos/albums/delete", {"user_context": who, "album_id": album_id})
 
 
 @router.get("/photos/{source}/{file_id}")

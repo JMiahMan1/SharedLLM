@@ -852,6 +852,42 @@ class PhotoShareRequest(BaseModel):
     user_context: UserContext
     file_id: int = Field(ge=1)
 
+class PhotoAlbumCreateRequest(BaseModel):
+    """Create a family album."""
+    model_config = {"extra": "ignore"}
+    user_context: UserContext
+    title: str = Field(min_length=1, max_length=80)
+
+class PhotoAlbumAddRequest(BaseModel):
+    """Add a family photo to an album."""
+    model_config = {"extra": "ignore"}
+    user_context: UserContext
+    source: Literal["family", "mine"] = "family"
+    photo_id: int = Field(ge=1)
+
+class PhotoAlbumRemoveRequest(BaseModel):
+    """Remove a photo from an album."""
+    model_config = {"extra": "ignore"}
+    user_context: UserContext
+    source: Literal["family", "mine"] = "family"
+    photo_id: int = Field(ge=1)
+
+class PhotoAlbumRenameRequest(BaseModel):
+    """Rename an album."""
+    model_config = {"extra": "ignore"}
+    user_context: UserContext
+    title: str = Field(min_length=1, max_length=80)
+
+class PhotoAlbumDeleteRequest(BaseModel):
+    """Delete an album."""
+    model_config = {"extra": "ignore"}
+    user_context: UserContext
+
+class PhotoAlbumsListRequest(BaseModel):
+    """List family albums."""
+    model_config = {"extra": "ignore"}
+    user_context: UserContext
+
 
 class TalkRequest(BaseRequest):
     user_context: UserContext

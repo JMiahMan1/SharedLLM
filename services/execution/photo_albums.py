@@ -11,10 +11,8 @@ from __future__ import annotations
 
 import os
 import sqlite3
-from collections import defaultdict
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import datetime, UTC
 from pathlib import Path
 from typing import Any
 
@@ -83,7 +81,7 @@ def create_album(title: str, source: str, person: str) -> int | None:
     if len(title) > MAX_TITLE:
         return None
     with _open() as db:
-        maker = _album_owner(source, person)
+        maker = (person or "").strip().lower()
         db.execute("INSERT INTO albums (title, maker) VALUES (?, ?)", (title, maker))
         album_id = db.execute("SELECT last_insert_rowid()").fetchone()[0]
         return album_id
@@ -112,13 +110,13 @@ def add_photo_to_album(album_id: int, photo_id: int, source: str, person: str) -
 
         # Check photo is not already in album
         existing = db.execute(
-            "SELECT id FROM album_photos WHERE album = ? AND photo = ?", (album_id, photo_id)
+            "SELECT 1 FROM album_photos WHERE album = ? AND photo = ?", (album_id, photo_id)
         ).fetchone()
         if existing:
             return {"status": "ok"}
 
         # Store who added the photo
-        added_by = _photo_owner(source, person)
+        added_by = (person or "").strip().lower()
         db.execute(
             "INSERT INTO album_photos (album, photo, added_by, order_idx) VALUES (?, ?, ?, 0)",
             (album_id, photo_id, added_by),
@@ -152,15 +150,15 @@ def remove_photo_from_album(album_id: int, photo_id: int, source: str, person: s
         if not adder:
             return {"status": "404", "error": "Photo not in album"}
 
-        adder_owner = adder[0]
-        person_owner = _photo_owner(source, person)
+        adder_name = (adder[0] or "").strip().lower()
+        person_name = (person or "").strip().lower()
 
         can_remove = False
         # Person can remove what they themselves added
-        if adder_owner == person_owner:
+        if adder_name and adder_name == person_name:
             can_remove = True
         # Parent can remove anything
-        if not can_remove and is_parent:
+        if is_parent:
             can_remove = True
 
         if not can_remove:
@@ -189,9 +187,9 @@ def rename_album(album_id: int, new_title: str, source: str, person: str, is_par
             return {"status": "404", "error": "Album not found"}
 
         # Check permission: maker or parent
-        person_owner = _photo_owner(source, person)
-        is_maker = person_owner == album[1]
-        if not is_maker and not is_parent:
+        person_name = (person or "").strip().lower()
+        maker = (album[1] or "").strip().lower()
+        if not (is_parent or (maker and maker == person_name)):
             return {"status": "403", "error": "Permission denied"}
 
         db.execute("UPDATE albums SET title = ? WHERE id = ?", (new_title, album_id))
@@ -212,9 +210,9 @@ def delete_album(album_id: int, source: str, person: str, is_parent: bool = Fals
             return {"status": "404", "error": "Album not found"}
 
         # Check permission: maker or parent
-        person_owner = _photo_owner(source, person)
-        is_maker = person_owner == album[1]
-        if not is_maker and not is_parent:
+        person_name = (person or "").strip().lower()
+        maker = (album[1] or "").strip().lower()
+        if not (is_parent or (maker and maker == person_name)):
             return {"status": "403", "error": "Permission denied"}
 
         # Delete the album but NOT the photos
@@ -222,21 +220,6 @@ def delete_album(album_id: int, source: str, person: str, is_parent: bool = Fals
         # Remove album_photos entries (the photos remain in Nextcloud, just not in this album)
         db.execute("DELETE FROM album_photos WHERE album = ?", (album_id,))
         return {"status": "ok"}
-
-
-def set_album_permission(album_id: int, person: str, can_add: bool = True, can_remove: bool = True, source: str = "family") -> None:
-    """Set permissions for a person on an album.
-
-    Note: maker/parent control is enforced in individual operations;
-    this table tracks additional per-person add/remove flags.
-    """
-    with _open() as db:
-        owner = _album_owner(source, person)
-        db.execute(
-            "INSERT INTO album_permissions (album, person, can_add, can_remove) VALUES (?, ?, ?, ?) "
-            "ON CONFLICT(album, person) DO UPDATE SET can_add = ?, can_remove = ?",
-            (album_id, person, 1 if can_add else 0, 1 if can_remove else 0, 1 if can_add else 0, 1 if can_remove else 0),
-        )
 
 
 def get_album_photos(album_id: int) -> list[dict[str, Any]]:
@@ -264,3 +247,13 @@ def get_album_photos(album_id: int) -> list[dict[str, Any]]:
             "added_by": added_by,
         })
     return result
+
+def forget(person: str) -> int:
+    """Remove a deleted person's name from albums; albums/photos stay."""
+    with _open() as db:
+        name = (person or "").strip().lower()
+        mine = f"mine:{name}"
+        n = 0
+        n += db.execute("UPDATE albums SET maker = '' WHERE maker IN (?, ?)", (name, mine)).rowcount
+        n += db.execute("UPDATE album_photos SET added_by = '' WHERE added_by IN (?, ?)", (name, mine)).rowcount
+        return n
