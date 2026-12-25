@@ -1017,11 +1017,11 @@ export default function FamilyGames() {
             {tvs.map((screen) => {
               const label = tvShowsLabel(screen);
               return (
-                <li key={screen.id} className="flex items-center gap-3 rounded-xl border border-white/10 bg-white/5 p-3">
+                <li key={screen.id} className="flex flex-wrap items-center gap-3 rounded-xl border border-white/10 bg-white/5 p-3">
                   <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/5 text-slate-300">
                     <Tv size={19} aria-hidden />
                   </span>
-                  <div className="min-w-0 flex-1">
+                  <div className="min-w-40 flex-1">
                     <p className="break-words text-sm font-medium text-slate-100">{screen.name}</p>
                     <p className={`break-words text-xs ${screen.games_app ? 'text-emerald-300' : 'text-slate-400'}`}>
                       {label}
@@ -1030,7 +1030,7 @@ export default function FamilyGames() {
                   {screen.platform === 'webos' && !screen.games_app && (
                     <Link
                       to="/docs?doc=TV_GAMES_APP.md"
-                      className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/5 px-3 text-xs font-semibold text-slate-300 transition hover:bg-white/10 hover:text-white"
+                      className="ml-auto inline-flex min-h-11 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/5 px-3 text-xs font-semibold text-slate-300 transition hover:bg-white/10 hover:text-white"
                     >
                       Get the app
                     </Link>
