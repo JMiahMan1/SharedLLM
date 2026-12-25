@@ -456,7 +456,7 @@ async def inbox(content: dict[str, Any], user: str) -> dict[str, Any]:
 
 
 async def _talk_as(username: str, payload: dict[str, Any], *, timeout: float = 60.0) -> tuple[int, dict[str, Any]]:
-    """One /execute/talk call as ``username`` with no request (the migration runs on start)."""
+    """One question to Nextcloud Talk itself as ``username``, with no request (the migration runs on start)."""
     from services.gateway.main import EXECUTION_SVC, IDENTITY_SVC, INTERNAL_SECRET, shared_http_client
 
     headers = {"X-Internal-Secret": INTERNAL_SECRET}
@@ -466,7 +466,7 @@ async def _talk_as(username: str, payload: dict[str, Any], *, timeout: float = 6
         creds = await resp.json(content_type=None) if resp.status == 200 else None
         if not isinstance(creds, dict) or not creds.get("nextcloud_user"):
             return 0, {"status": "FAILURE", "message": f"no chat account for {username}"}
-        resp = await client.post(f"{EXECUTION_SVC}/execute/talk", json={"user_context": creds, **payload},
+        resp = await client.post(f"{EXECUTION_SVC}/execute/talk", json={"user_context": creds, "nextcloud_talk": True, **payload},
                                  headers=headers, timeout=aiohttp.ClientTimeout(total=timeout))
         try:
             body = await resp.json(content_type=None)

@@ -349,6 +349,7 @@ const GET: Record<string, unknown> = {
   '/api/entity-protection': [{ entity_id: 'switch.barn_pump', permitted_usernames: ['parent', 'robin'], granted_by: 'parent',
     granted_at: iso(-60 * 24), note: `Only for chores ${LONG_WORD}` }],
   '/api/settings': SETTINGS,
+  '/api/chat/import/talk': { running: false },
   '/api/weather/integrations': { events: ['forecast.updated', 'condition.changed', 'alert.started', 'day.completed'],
     services: ['execution', 'homehub'], metric_modes: ['power', 'counter', 'mean', 'on_time'], metric_aggs: ['sum', 'mean'],
     kinds: ['freeze', 'rain', 'heat', 'wind'], stream: 'weather.events',

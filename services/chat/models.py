@@ -67,6 +67,19 @@ class Message(SQLModel, table=True):
     pinned_by: str | None = Field(default=None)
     # JSON metadata (attachments, card payload, mentions, client id, etc.)
     meta: dict = Field(default_factory=dict, sa_column=Column(JSON))
+    #: Counts up over all rooms, together with ChatChange (services/chat/talk_shape.py). Unique by an index made at start.
+    number: int | None = Field(default=None)
+
+
+class ChatChange(SQLModel, table=True):
+    """Something happened to an older message (a reaction, an edit, a deletion, a vote)."""
+
+    __tablename__ = "chat_changes"
+
+    number: int | None = Field(default=None, primary_key=True)
+    room_id: str = Field(index=True)
+    message_id: str
+    at: datetime = Field(default_factory=utcnow)
 
 
 class ChatFile(SQLModel, table=True):

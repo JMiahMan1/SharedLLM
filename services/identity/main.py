@@ -11019,6 +11019,8 @@ def internal_household_users(session: Session = Depends(get_session)):
         users.append({
             "username": user.username,
             "display_name": user.display_name or user.username,
+            # The name the app knows this person by in the chat.
+            "chat_account": user.nextcloud_user or None,
             "family_role": family_role if family_role in roles.FAMILY_ROLES else "other",
             "mother_username": user.mother_username or None,
         })
