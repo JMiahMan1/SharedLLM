@@ -7,6 +7,7 @@ import type { MemoryPhoto, MemorySource } from '../../types/api';
 import { errorText } from '../../lib/errorText';
 import OnThisDayCard from '../gallery/OnThisDayCard';
 import AddPhotos from './AddPhotos';
+import BackupLink from './BackupLink';
 import PhotoViewer from './PhotoViewer';
 import { monthName, photoDay, photoMonth } from './photoDates';
 import { usePhotoUrl } from './usePhotoUrl';
@@ -196,6 +197,7 @@ export default function FamilyPhotos() {
       {accounts.some(([name]) => name === 'mine') && (
         <div className="mb-4 flex flex-wrap items-center gap-2">
           <AddPhotos />
+          <BackupLink />
           {chosen === null ? (
             <button type="button" onClick={() => { pick('mine'); setChosen([]); }} data-testid="choose-to-share" className="flex min-h-11 items-center gap-2 rounded-xl bg-white/10 px-4 text-sm font-semibold text-white hover:bg-white/15">
               <Users size={16} className="shrink-0" aria-hidden /> Share with the family

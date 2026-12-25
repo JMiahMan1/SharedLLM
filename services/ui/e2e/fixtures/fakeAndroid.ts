@@ -24,6 +24,8 @@ export interface FakeAndroidState {
   offline?: { cache?: unknown[]; requests?: unknown[]; commands?: unknown[]; diag?: Record<string, unknown>; peerNearby?: boolean };
   /** My devices (JarvisOwnSync): the person's own data as this phone holds it, and the diagnostics. */
   own?: { state?: Record<string, unknown>; diag?: Record<string, unknown> };
+  /** The photo backup's state; without it the app has no photo backup (an older version). */
+  photoBackup?: Record<string, unknown>;
 }
 
 const PLUGINS: Record<string, string[]> = {
@@ -34,6 +36,7 @@ const PLUGINS: Record<string, string[]> = {
   JarvisNearby: ['getState', 'apply', 'requestPermissions'],
   JarvisOwnSync: ['state', 'getDiagnostics', 'noteWatch'],
 };
+const PHOTO_BACKUP = { PhotoBackup: ['getState', 'switchOn', 'switchOff', 'choose', 'listAlbums', 'backUpNow', 'pause'] };
 
 /** A phone with every permission and nothing on yet but car detection. */
 export const NEARBY_DEVICE = {
@@ -97,6 +100,21 @@ export async function fakeAndroid(page: Page, state: FakeAndroidState): Promise<
         }
         return n;
       }
+      if (plugin === 'PhotoBackup') {
+        const off = { enabled: false, otherPerson: false, permission: true, onlySelected: false, places: true };
+        const now = { ...off, ...(s.photoBackup as Bag) };
+        if (method === 'listAlbums') {
+          return { albums: [{ name: 'Camera', count: 1320 }, { name: 'Family holiday by the lake with everybody 2026', count: 1 }, { name: 'Screenshots', count: 214 }] };
+        }
+        if (method === 'switchOn') {
+          s.photoBackup = { wifiOnly: true, chargingOnly: false, videosToo: false, albums: ['Camera'], running: true, waiting: '', problem: '',
+            left: 1284, saved: 36, refused: 0, lastSavedAt: 1766650000000, ...now, enabled: true, olderToo: options.olderToo !== false };
+        } else if (method === 'switchOff') s.photoBackup = off;
+        else if (method === 'choose') s.photoBackup = { ...now, ...options };
+        else if (method === 'pause') s.photoBackup = { ...now, running: false, waiting: options.hours ? 'paused' : '' };
+        else return now;
+        return s.photoBackup;
+      }
       if (plugin === 'JarvisOwnSync') {
         const own = (s.own ?? {}) as Bag & { state?: Bag; diag?: Bag };
         if (method === 'state') return own.state ?? { enabled: false, devices: [] };
@@ -136,7 +154,7 @@ export async function fakeAndroid(page: Page, state: FakeAndroidState): Promise<
         new Promise((resolve) => setTimeout(() => resolve(answer(plugin, method, options)), 10)),
       nativeCallback: () => 'cb',
     };
-  }, { plugins: PLUGINS, initial: { ...state, nearby: { ...NEARBY_DEVICE, ...(state.nearby ?? {}) } } });
+  }, { plugins: state.photoBackup ? { ...PLUGINS, ...PHOTO_BACKUP } : PLUGINS, initial: { ...state, nearby: { ...NEARBY_DEVICE, ...(state.nearby ?? {}) } } });
 }
 
 /**
