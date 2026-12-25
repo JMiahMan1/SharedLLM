@@ -6,13 +6,16 @@ pretended so no Talk or identity service is needed. Talk itself is only read.
 from __future__ import annotations
 
 import asyncio
+import base64
 import contextlib
 import importlib
+import re
 import socket
 import threading
 import time
 from datetime import UTC, datetime
 from types import SimpleNamespace
+from urllib.parse import quote
 
 import httpx
 import pytest
@@ -30,31 +33,48 @@ SECRET = "test-secret"
 
 
 class Cloud:
-    """A pretend Nextcloud that stores files per household member, with Basic auth."""
+    """A pretend Nextcloud: every person has a folder of their own, every file one number for everybody."""
 
     def __init__(self) -> None:
-        self.files: dict[str, bytes] = {}
-        self.folders: set[str] = {""}
+        self.files: dict[tuple[str, str], bytes] = {}
+        self.numbers: dict[tuple[str, str], str] = {}
+        self.folders: set[tuple[str, str]] = set()
         self.app = FastAPI()
+        self.app.add_api_route("/remote.php/dav/", self.search, methods=["SEARCH"])
         self.app.add_api_route("/remote.php/dav/files/{user}/{path:path}", self.dav, methods=["PUT", "GET", "MKCOL"])
 
+    @staticmethod
+    def login(request: Request) -> str:
+        return base64.b64decode(request.headers["authorization"].removeprefix("Basic ")).decode().split(":")[0]
+
+    async def search(self, request: Request) -> Response:
+        user, query = self.login(request), (await request.body()).decode()
+        if f"<d:href>/files/{quote(user, safe='')}</d:href>" not in query:
+            return Response(status_code=500)
+        wanted = re.search(r"<d:literal>(\d+)</d:literal>", query)[1]
+        found = "".join(
+            f"<d:response><d:href>/remote.php/dav/files/{quote(owner, safe='')}/{quote(path)}</d:href><d:propstat><d:prop>"
+            f"<oc:fileid>{number}</oc:fileid></d:prop></d:propstat></d:response>"
+            for (owner, path), number in self.numbers.items() if owner == user and number == wanted)
+        return Response(f'<d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns">{found}</d:multistatus>',
+                        status_code=207, media_type="application/xml")
+
     async def dav(self, user: str, path: str, request: Request) -> Response:
-        if not request.headers.get("authorization", "").startswith("Basic "):
-            return Response(status_code=401)
+        if self.login(request) != user:
+            return Response(status_code=403)
         parent = path.rpartition("/")[0]
+        there = not parent or (user, parent) in self.folders
         if request.method == "MKCOL":
-            code = 201 if parent in self.folders else 409
-            if code == 201:
-                self.folders.add(path)
-            return Response(status_code=code)
+            self.folders |= {(user, path)} if there else set()
+            return Response(status_code=201 if there else 409)
         if request.method == "PUT":
-            if parent not in self.folders:
+            if not there:
                 return Response(status_code=409)
-            self.files[path] = await request.body()
+            self.files[user, path] = await request.body()
             return Response(status_code=201)
-        if path not in self.files:
+        if (user, path) not in self.files:
             return Response(status_code=404)
-        return Response(self.files[path], media_type="application/octet-stream")
+        return Response(self.files[user, path], media_type="application/octet-stream")
 
 
 @contextlib.contextmanager
@@ -160,18 +180,20 @@ def gw(tmp_path, monkeypatch):
                                talk_import=talk_import, cloud_url=cloud_url, make_member=make_member, finished=finished)
 
 
-def put_member_file(gw, path, data):
-    gw.cloud.files[path] = data
+def put_member_file(gw, number, data, *, person="sam", path=None):
+    where = (person, path or f"Talk/file {number}")
+    gw.cloud.files[where] = data
+    gw.cloud.numbers[where] = number
 
 
 def household_stored(gw):
-    return {p: b for p, b in gw.cloud.files.items() if p.startswith("Jarvis/Family chat/")}
+    return {path: data for (user, path), data in gw.cloud.files.items() if user == "household"}
 
 
 def test_file_is_brought_over_with_a_members_login_and_shown_on_its_message(gw):
     talk_file = {"id": "7", "name": "a.wav", "mimetype": "audio/wav", "size": 5, "path": "sam/a.wav"}
     mid = gw.make_member(talk_file)
-    put_member_file(gw, "sam/a.wav", b"sound")
+    put_member_file(gw, "7", b"sound")
     before = gw.finished(dry_run=False)
     assert before["messages"] == 1 and before["files"] == 1 and before["skipped"] == {} and not before["running"]
     stored = household_stored(gw)
@@ -187,7 +209,7 @@ def test_file_is_brought_over_with_a_members_login_and_shown_on_its_message(gw):
 def test_a_dry_run_counts_and_writes_nothing(gw):
     talk_file = {"id": "8", "name": "note.txt", "mimetype": "text/plain", "size": 3, "path": "sam/note.txt"}
     gw.make_member(talk_file)
-    put_member_file(gw, "sam/note.txt", b"xyz")
+    put_member_file(gw, "8", b"xyz")
     before = gw.finished(dry_run=True)
     assert before["messages"] == 1 and before["files"] == 1 and before["skipped"] == {}
     assert household_stored(gw) == {}
@@ -196,7 +218,7 @@ def test_a_dry_run_counts_and_writes_nothing(gw):
 def test_a_file_that_is_too_large_is_counted_with_its_reason_and_stays(gw):
     talk_file = {"id": "9", "name": "big.bin", "mimetype": "application/octet-stream", "size": 9, "path": "sam/big.bin"}
     gw.make_member(talk_file)
-    put_member_file(gw, "sam/big.bin", b"x" * (4 * 1024 * 1024))
+    put_member_file(gw, "9", b"x" * (4 * 1024 * 1024))
     done = gw.finished(dry_run=False)
     assert done["messages"] == 1 and done["files"] == 0
     assert done["skipped"]["file is too large"] == 1
@@ -214,7 +236,7 @@ def test_a_gone_file_is_counted_as_gone_and_stays_as_it_is(gw):
 def test_a_private_chat_is_never_imported(gw, monkeypatch):
     talk_file = {"id": "11", "name": "secret.txt", "mimetype": "text/plain", "size": 3, "path": "sam/secret.txt"}
     gw.make_member(talk_file)
-    put_member_file(gw, "sam/secret.txt", b"s")
+    put_member_file(gw, "11", b"s")
     import services.gateway.private_chat as pc
     monkeypatch.setattr(pc, "private_tokens", lambda: {"grp"})
     done = gw.finished(dry_run=False)
@@ -223,20 +245,20 @@ def test_a_private_chat_is_never_imported(gw, monkeypatch):
 
 
 def test_started_again_goes_on_where_it_stopped_and_never_stores_twice(gw, monkeypatch):
-    talk_file_a = {"id": "a", "name": "a.wav", "mimetype": "audio/wav", "size": 5, "path": "sam/a.wav"}
-    talk_file_b = {"id": "b", "name": "b.wav", "mimetype": "audio/wav", "size": 5, "path": "sam/b.wav"}
+    talk_file_a = {"id": "21", "name": "a.wav", "mimetype": "audio/wav", "size": 5, "path": "sam/a.wav"}
+    talk_file_b = {"id": "22", "name": "b.wav", "mimetype": "audio/wav", "size": 5, "path": "sam/b.wav"}
     gw.make_member(talk_file_a)
     gw.make_member(talk_file_b, sender="sam")
-    put_member_file(gw, "sam/a.wav", b"aaa")
-    put_member_file(gw, "sam/b.wav", b"bbb")
+    put_member_file(gw, "21", b"aaa")
+    put_member_file(gw, "22", b"bbb")
     # First run fails half way: b cannot be stored.
     original = talk_import._transfer
     state = {"fail_b": True}
 
-    async def failing_transfer(room_id, message_id, talk_file, cred):
-        if state["fail_b"] and talk_file.get("id") == "b":
+    async def failing_transfer(room_id, message_id, talk_file, members):
+        if state["fail_b"] and talk_file.get("id") == "22":
             return "could not be stored; start again to retry"
-        return await original(room_id, message_id, talk_file, cred)
+        return await original(room_id, message_id, talk_file, members)
 
     monkeypatch.setattr(talk_import, "_transfer", failing_transfer)
     first = gw.finished(dry_run=False)
@@ -246,3 +268,23 @@ def test_started_again_goes_on_where_it_stopped_and_never_stores_twice(gw, monke
     second = gw.finished(dry_run=False)
     assert second["files"] == 1 and second["skipped"] == {}
     assert len(household_stored(gw)) == 2
+
+
+def test_the_same_path_in_another_folder_is_not_the_file_that_was_sent(gw):
+    """The path in a message is the one of whoever read the chat; in somebody else's folder it can be a private file."""
+    gw.make_member({"id": "30", "name": "list.txt", "mimetype": "text/plain", "size": 4, "path": "Documents/list.txt"}, sender="sam")
+    put_member_file(gw, "99", b"private", person="sam", path="Documents/list.txt")
+    put_member_file(gw, "30", b"sent", person="mom", path="Talk/list (2).txt")
+    done = gw.finished(dry_run=False)
+    assert done["files"] == 1 and done["skipped"] == {}
+    assert list(household_stored(gw).values()) == [b"sent"]
+
+
+def test_the_file_of_a_deleted_message_stays_where_it_is(gw):
+    mid = gw.make_member({"id": "31", "name": "oops.txt", "mimetype": "text/plain", "size": 4, "path": "oops.txt"})
+    put_member_file(gw, "31", b"oops")
+    with Session(gw.chat.engine) as session:
+        session.get(gw.chat.Message, mid).deleted_at = datetime.now(UTC)
+        session.commit()
+    done = gw.finished(dry_run=False)
+    assert done["messages"] == 0 and household_stored(gw) == {}
