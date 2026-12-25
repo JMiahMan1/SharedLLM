@@ -239,6 +239,18 @@ class FakeMailcow:
             {"username": "robin@mail.invalid", "name": "Robin", "active": "1"},
             {"username": "old@mail.invalid", "name": "Old", "active": 0},
         ]
+        self.domains = [
+            {"domain": "mail.invalid", "active": 1, "mailboxes": 2, "aliases": 1, "maxquota": 1024**3},
+            {"domain": "old.example", "active": 0, "mailboxes": 0, "aliases": 0, "maxquota": 0},
+        ]
+        self.mail_queue = [{"queue_id": "A1", "sender": "a@b.invalid", "size": 12}, {"queue_id": "B2", "sender": "c@d.invalid", "size": 3}]
+        self.quarantine = [{"id": 1}, {"id": 2}, {"id": 3}]
+        self.containers = {
+            "clamd-mailcow": {"type": "info", "state": "running", "started_at": "2026-11-01T00:00:00Z", "image": "clamav"},
+            "postfix-mailcow": {"type": "info", "state": "running", "started_at": "2026-11-01T00:00:00Z", "image": "postfix"},
+            "sogo-mailcow": {"type": "info", "state": "stopped", "started_at": "2026-10-30T00:00:00Z", "image": "sogo"},
+        }
+        self.vmail = {"type": "info", "disk": "/dev/vda1", "used": "11G", "total": "40G", "used_percent": "28%"}  # as MailCow sends it
         self.login = "ok"  # ok | second_step | new_password
         self.key_refusal = ""  # "" | address
         self.error_as_200 = False
@@ -281,6 +293,16 @@ class FakeMailcow:
                     self._reply(200, json.dumps({"version": "2026-11"}))
                 elif self.path.endswith("/mailbox/all"):
                     self._reply(200, json.dumps(outer.mailboxes))
+                elif self.path.endswith("/domain/all"):
+                    self._reply(200, json.dumps(outer.domains))
+                elif self.path.endswith("/mailq/all"):
+                    self._reply(200, json.dumps(outer.mail_queue))
+                elif self.path.endswith("/quarantine/all"):
+                    self._reply(200, json.dumps(outer.quarantine))
+                elif self.path.endswith("/status/containers"):
+                    self._reply(200, json.dumps(outer.containers))
+                elif self.path.endswith("/status/vmail"):
+                    self._reply(200, json.dumps(outer.vmail))
                 else:
                     self._reply(200, json.dumps(next((m for m in outer.mailboxes if self.path.endswith(m["username"])), {})))
 

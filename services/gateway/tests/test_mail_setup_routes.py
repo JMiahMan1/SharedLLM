@@ -28,6 +28,14 @@ def test_setup_calls_go_out_as_the_caller(client, forwarded, method, path, upstr
     assert client.request(method, path, json=["x"]).status_code == 400
 
 
+def test_the_overview_is_asked_for_as_its_caller(client, forwarded):  # noqa: F811
+    seen, answers = forwarded
+    answers["/mailcow/overview"] = {"configured": True, "url": "https://mail.example.com", "parts": {"queue": {"ok": True, "data": {"waiting": 1}}}}
+    assert client.get("/api/mail/mailcow/overview").status_code == 200
+    assert seen == [{"method": "GET", "path": "/mailcow/overview", "user": "testuser", "params": None, "json": None}]
+    assert client.get("/api/mail/mailcow/overview").json()["parts"]["queue"]["data"]["waiting"] == 1
+
+
 def test_the_connection_is_saved_only_after_it_worked(client, forwarded, identity_forwarded):  # noqa: F811
     _seen, answers = forwarded
     saved, _ = identity_forwarded
@@ -61,6 +69,7 @@ def test_no_secret_comes_back_and_hints_stay_readable(client, http):  # noqa: F8
     ("method", "path"),
     [
         ("GET", "/api/mail/mailcow/mailboxes"),
+        ("GET", "/api/mail/mailcow/overview"),
         ("GET", "/api/mail/mailcow/connection"),
         ("DELETE", "/api/mail/mailcow/connection"),
         ("PUT", "/api/mail/mailcow/connection"),

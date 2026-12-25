@@ -83,10 +83,9 @@ provider defaults).
   signatures, OpenPGP, import from K-9, and AI help with composing, replying
   and summing up. The complete list and order is in the plan under "A full mail
   client, like K-9 Mail". Android first. Owner: mail + gateway + ui.
-- MailCow overview for admins (requested 2026-12-23; the connection it reads
-  from is in place, see "Mail setup" in FEATURE_MAP.md): mailbox and domain usage, last sign-ins,
-  mail queue, quarantine counts, services, disk, version, logs with
-  filter, and history charts; never the content of a mail.
+- MailCow overview for admins, second piece (requested 2026-12-23; the numbers
+  card is done, see "MailCow overview" in FEATURE_MAP.md): logs with filter,
+  and history charts; never the content of a mail.
   Owner: mail + gateway + identity + ui + telemetry.
 - MailCow as one household integration, like the Audiobookshelf admin key
   (requested 2026-12-23; follows the mail setup work above):

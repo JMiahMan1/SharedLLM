@@ -266,6 +266,12 @@ async def mailcow_mailboxes(request: Request):
     return await _call("GET", "/mailcow/mailboxes", user=await _verified_user(request))
 
 
+@router.get("/mailcow/overview")
+async def mailcow_overview(request: Request):
+    """The MailCow numbers for admins; the mail service checks who may manage."""
+    return await _call("GET", "/mailcow/overview", user=await _verified_user(request))
+
+
 @router.post("/mailcow/link")
 async def mailcow_link(request: Request):
     """Link a mailbox with its own password; its settings are filled in."""

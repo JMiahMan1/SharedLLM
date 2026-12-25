@@ -72,6 +72,7 @@ import { HomeAlertsPanel } from '../components/admin/HomeAlertsPanel';
 import { WeatherRemindersPanel } from '../components/admin/WeatherRemindersPanel';
 import { WeatherIntegrationsPanel } from '../components/admin/WeatherIntegrationsPanel';
 import MailcowConnectionCard from '../components/admin/MailcowConnectionCard';
+import MailcowOverviewCard from '../components/admin/MailcowOverviewCard';
 import HelpTooltip from '../components/ui/HelpTooltip';
 import ServiceAccessSetup from '../components/admin/ServiceAccessSetup';
 import EntitySearchDropdown from '../components/ui/EntitySearchDropdown';
@@ -1821,6 +1822,7 @@ const Admin = () => {
             <LLMSettings />
           </div>
           <MailcowConnectionCard />
+          <MailcowOverviewCard />
         </section>
       )}
 
