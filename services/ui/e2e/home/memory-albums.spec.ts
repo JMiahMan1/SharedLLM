@@ -59,6 +59,10 @@ test('family albums show covers, open, and play as slideshow', async ({ page }, 
   await expectNoHorizontalOverflow(page);
   await snap(page, info, 'memory-album-large-text');
 
+  await page.getByRole('button', { name: 'Rename' }).click();
+  await expect(page.getByLabel('Album name')).toBeVisible();
+  await snap(page, info, 'memory-album-rename');
+
   await page.getByTestId('album-slideshow').click();
   const viewer = page.getByTestId('photo-viewer');
   await expect(viewer).toBeVisible();
