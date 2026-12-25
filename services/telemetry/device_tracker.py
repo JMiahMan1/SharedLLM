@@ -27,6 +27,7 @@ from typing import Any
 import aiohttp
 import redis.asyncio as redis
 
+from services.common import notice_links
 from services.common.device_registry import (
     canonical_fields,
     merged_view,
@@ -321,6 +322,8 @@ class DeviceTracker:
                 "event": f"device_{event_type}",
                 "device_id": device.get("mac"),
                 "name": name,
+                # A notice that does not say where a tap goes is refused (telemetry/notices.py).
+                "link": notice_links.link("devices", hash="family"),
             },
         }
         try:
