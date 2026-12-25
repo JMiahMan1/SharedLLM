@@ -124,6 +124,7 @@ export default function Mail() {
     replaceStart: number;
     replaceEnd: number;
   } | null>(null);
+  const [improveUndo, setImproveUndo] = useState<string | null>(null);
   const composeBodyRef = useRef<HTMLTextAreaElement | null>(null);
   const mirrorRef = useRef<HTMLDivElement | null>(null);
   const setComposeBody = (body: string) => setCompose((current) => (current ? { ...current, body } : current));
@@ -327,8 +328,16 @@ export default function Mail() {
 
   const applyImprovement = () => {
     if (!compose || !improveResult) return;
-    const { improved, replaceStart, replaceEnd } = improveResult;
+    const { improved, replaceStart, replaceEnd, original } = improveResult;
+    // Check if the text at the replacement position is still the same
+    const currentSlice = compose.body.slice(replaceStart, replaceEnd);
+    if (currentSlice !== original) {
+      // Text was changed by user while improve was in flight - keep both versions
+      setImproveError('The text was changed while improving. Keeping both versions.');
+      return;
+    }
     const next = compose.body.slice(0, replaceStart) + improved + compose.body.slice(replaceEnd);
+    setImproveUndo(compose.body);
     setCompose({ ...compose, body: next });
     setImproveResult(null);
     setImproveNotice('Improvement applied to your message.');
@@ -537,7 +546,7 @@ export default function Mail() {
                   type="button"
                   disabled={improveBusy || !compose.body.trim()}
                   onClick={improveCompose}
-                  className="min-h-11 items-center gap-1.5 rounded-lg px-2 text-xs font-medium bg-white/5 border border-white/10 text-white hover:bg-white/10 disabled:opacity-40"
+                  className="min-h-11 flex items-center gap-1.5 rounded-lg px-2 text-xs font-medium bg-white/5 border border-white/10 text-white hover:bg-white/10 disabled:opacity-40"
                 >
                   <Sparkles size={14} className="shrink-0" aria-hidden />
                   {improveBusy ? 'Improving...' : 'Improve my text'}
@@ -576,7 +585,7 @@ export default function Mail() {
                   value={compose.body}
                   onChange={(e) => setCompose({ ...compose, body: e.target.value })}
                   onClick={(e) => spelling.pick(e.clientX, e.clientY)}
-                  onKeyUp={() => spelling.pick()}
+                  onKeyUp={undefined}
                   onScroll={(e) => {
                     const mirror = mirrorRef.current;
                     const target = e.target as HTMLTextAreaElement;
@@ -585,9 +594,9 @@ export default function Mail() {
                       mirror.scrollLeft = target.scrollLeft;
                     }
                   }}
-                  spellCheck={false}
+                  spellCheck={spelling.on}
                   rows={8}
-                  className="relative min-w-0 w-full rounded-xl border border-transparent bg-transparent px-3 py-2 text-sm text-white"
+                  className="relative min-w-0 w-full rounded-xl border border-transparent bg-transparent px-3 py-2 text-base text-white"
                 />
               </div>
             </div>
@@ -609,11 +618,33 @@ export default function Mail() {
                 </div>
               </div>
               <div className="mt-2 flex flex-wrap gap-2">
+                {improveUndo ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCompose({ ...compose, body: improveUndo });
+                      setImproveUndo(null);
+                      setImproveResult(null);
+                      setImproveNotice('Improvement undone.');
+                    }}
+                    className="min-h-11 flex items-center gap-1.5 rounded-xl px-2 text-xs font-semibold text-slate-300 hover:bg-white/5"
+                  >
+                    <Undo2 size={14} className="shrink-0" aria-hidden /> Undo
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setImproveResult(null)}
+                    className="min-h-11 flex items-center gap-1.5 rounded-xl px-2 text-xs font-semibold text-slate-300 hover:bg-white/5"
+                  >
+                    <X size={14} className="shrink-0" aria-hidden />
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => void applyImprovement()}
                   disabled={improveBusy}
-                  className="min-h-11 items-center gap-1.5 rounded-xl bg-emerald-500 border border-emerald-400 px-3 text-xs font-semibold text-emerald-900 hover:bg-emerald-400 disabled:opacity-50"
+                  className="min-h-11 flex items-center gap-1.5 rounded-xl bg-emerald-500 border border-emerald-400 px-3 text-xs font-semibold text-emerald-900 hover:bg-emerald-400 disabled:opacity-50"
                 >
                   <Check size={14} className="shrink-0" aria-hidden /> Use this
                 </button>
@@ -621,16 +652,9 @@ export default function Mail() {
                   type="button"
                   onClick={() => setImproveResult(null)}
                   disabled={improveBusy}
-                  className="min-h-11 items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-3 text-xs font-semibold text-slate-200 hover:bg-white/10 disabled:opacity-40"
+                  className="min-h-11 flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-3 text-xs font-semibold text-slate-200 hover:bg-white/10 disabled:opacity-40"
                 >
                   Keep mine
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setImproveResult(null)}
-                  className="min-h-11 items-center gap-1.5 rounded-xl px-2 text-xs font-semibold text-slate-300 hover:bg-white/5"
-                >
-                  <Undo2 size={14} className="shrink-0" aria-hidden />
                 </button>
               </div>
             </div>
