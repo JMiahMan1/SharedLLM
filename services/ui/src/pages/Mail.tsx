@@ -559,7 +559,7 @@ export default function Mail() {
                 {spelling.on && spelling.mistakes.length > 0 && (
                   <div
                     aria-hidden="true"
-                    className="pointer-events-none absolute inset-0 overflow-hidden whitespace-pre-wrap break-words rounded-xl px-3 py-2 text-sm text-transparent"
+                    className="pointer-events-none absolute inset-0 overflow-hidden whitespace-pre-wrap break-words rounded-xl px-3 py-2 text-base text-transparent"
                     ref={(el) => {
                       if (el) mirrorRef.current = el;
                     }}
