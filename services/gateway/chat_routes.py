@@ -9,11 +9,13 @@ from __future__ import annotations
 import json as _json
 import logging
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 import aiohttp
 from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import StreamingResponse
 
+from services.common.chat_files import FILE_HEADERS, TOO_LARGE, declared_size, max_bytes, max_mb
 from services.gateway.config import CHAT_SVC, IDENTITY_SVC, INTERNAL_SECRET, LLM_URL
 
 log = logging.getLogger("gateway.chat_routes")
@@ -21,6 +23,8 @@ log = logging.getLogger("gateway.chat_routes")
 router = APIRouter(prefix="/api/chat", tags=["chat"])
 
 _TIMEOUT = aiohttp.ClientTimeout(total=35)
+# A file takes as long as it takes; only silence ends it.
+_FILE_TIMEOUT = aiohttp.ClientTimeout(total=None, sock_connect=10, sock_read=120)
 
 
 async def _identity(request: Request) -> dict[str, str]:
@@ -81,17 +85,28 @@ def _headers(ident: dict[str, str]) -> dict[str, str]:
     }
 
 
-async def _call(method: str, path: str, *, ident: dict[str, str], params: dict | None = None, json: Any = None) -> Any:
+async def _call(
+    method: str,
+    path: str,
+    *,
+    ident: dict[str, str],
+    params: dict | None = None,
+    json: Any = None,
+    data: Any = None,
+    headers: dict[str, str] | None = None,
+    timeout: aiohttp.ClientTimeout = _TIMEOUT,
+) -> Any:
     from services.gateway.main import shared_http_client
 
     try:
         async with shared_http_client() as client, client.request(
             method,
             f"{CHAT_SVC}{path}",
-            headers=_headers(ident),
+            headers={**(headers or {}), **_headers(ident)},
             params=params,
             json=json,
-            timeout=_TIMEOUT,
+            data=data,
+            timeout=timeout,
         ) as resp:
             text = await resp.text()
             if resp.status >= 400:
@@ -184,6 +199,75 @@ async def add_room_member(room_id: str, request: Request):
 async def remove_room_member(room_id: str, username: str, request: Request):
     ident = await _identity(request)
     return await _call("DELETE", f"/rooms/{_q(room_id)}/members/{_q(username)}", ident=ident)
+
+
+@router.post("/rooms/{room_id}/files")
+async def send_file(room_id: str, request: Request):
+    """Send a file: its bytes are the body, X-File-Name and X-Caption are percent-encoded."""
+    ident = await _identity(request)
+    too_large = HTTPException(status_code=413, detail=TOO_LARGE.format(mb=max_mb()))
+    size = declared_size(request.headers.get("content-length"))
+    if size > max_bytes():
+        raise too_large
+    refused = False
+
+    async def body():
+        nonlocal refused
+        sent = 0
+        async for chunk in request.stream():
+            sent += len(chunk)
+            if sent > max_bytes():
+                refused = True
+                raise ConnectionError("file too large")
+            yield chunk
+
+    headers = {"Content-Type": request.headers.get("content-type", "application/octet-stream")}
+    for name in ("X-File-Name", "X-Caption"):
+        # Encoded again, so whatever a client sends stays one plain header line.
+        headers[name] = quote(unquote(request.headers.get(name, "")), safe="")[:20000]
+    if size:
+        headers["Content-Length"] = str(size)
+    try:
+        return await _call(
+            "POST", f"/rooms/{_q(room_id)}/files", ident=ident, data=body(), headers=headers, timeout=_FILE_TIMEOUT
+        )
+    except HTTPException:
+        if refused:
+            raise too_large from None
+        raise
+
+
+@router.get("/rooms/{room_id}/files/{file_id}")
+async def get_file(room_id: str, file_id: str, request: Request, preview: bool = False):
+    from services.gateway.main import shared_http_client
+
+    ident = await _identity(request)
+    headers = _headers(ident)
+    if request.headers.get("range"):
+        headers["Range"] = request.headers["range"]
+    try:
+        async with shared_http_client() as client:
+            resp = await client.get(
+                f"{CHAT_SVC}/rooms/{_q(room_id)}/files/{_q(file_id)}",
+                headers=headers, params={"preview": "true"} if preview else None, timeout=_FILE_TIMEOUT,
+            )
+    except (aiohttp.ClientError, TimeoutError) as e:
+        log.warning("chat file could not be read: %s", e)
+        raise HTTPException(status_code=502, detail="Chat service unavailable") from e
+    if resp.status >= 400 and resp.status != 416:
+        resp.release()
+        raise HTTPException(status_code=resp.status, detail="File not found" if resp.status == 404 else "The file could not be opened")
+
+    async def pieces():
+        try:
+            async for chunk in resp.content.iter_chunked(256 * 1024):
+                yield chunk
+        finally:
+            resp.close()
+
+    return StreamingResponse(
+        pieces(), status_code=resp.status, headers={name: resp.headers[name] for name in FILE_HEADERS if name in resp.headers}
+    )
 
 
 @router.get("/rooms/{room_id}/messages")

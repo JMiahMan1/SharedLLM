@@ -121,7 +121,7 @@ disagree with this map, this map wins.
 | Arcade live rooms / party rooms / TV stage cast | Implemented | gateway | `/api/arcade/live`, `/party/rooms`, `/tvs`, `/cast` | — |
 | Game encouragement notices | Implemented | gateway | `games_encouragements.py` (one warm line/day, quiet-hours aware) | — |
 | Guests | Partial | identity | `roles.py` (builtin `guest`, no permissions); `docs/ROLES.md` | guest chat/invite flow is design-only (`docs/FAMILY_CHAT_PLAN.md`) |
-| Native family chat (replace Talk) | Proposed | — | `docs/FAMILY_CHAT_PLAN.md` (planning, not started; updated 2026-12-19) | Internal household chat modeled on Beloved's in-app chat; preserve all Talk features + UI improvements; Beloved excluded; 6 phases; decisions 1–5 and G1–G5 open |
+| Native family chat (replace Talk) | Partial | chat, gateway | `services/chat/main.py`, `services/chat/files.py` (pictures and files in the household's Nextcloud), `services/chat/importer.py` (old Talk chats); `gateway/chat_routes.py`; `docs/FAMILY_CHAT_PLAN.md` | Internal household chat modeled on Beloved's in-app chat; preserve all Talk features + UI improvements; Beloved excluded; 6 phases; decisions 1–5 and G1–G5 open |
 | Beloved as its own parents-only app | Proposed | gateway, ui, identity | `docs/BELOVED.md`, `docs/FAMILY_CHAT_PLAN.md` | Remove Beloved from family chat surfaces; standalone parent-only app entry; existing E2EE private couple chat stays separate and invisible to children/guests |
 
 ## 5. Marriage & relationship support
