@@ -95,12 +95,11 @@ provider defaults).
      sessions now, disk, server log with a filter; changes in the audit log.
   5. One shared base for admin integrations (connection, test, linking people,
      permissions, audit), used by both, so the next one is little work.
-- Faults found in the logs on 2026-12-23, being fixed: HomeHub's database stops
-  its event loop (job open); the control plane's own backup and key-rotation
-  checks can never work inside its container; chat notices time out when Talk
-  is slow; Matter and WiZ devices drop out many times a day; the offline
-  snapshot takes 8 to 26 seconds. `error_alerts.py` must tell admins about such
-  faults by itself.
+- Faults found in the logs on 2026-12-23, being fixed: the control plane's own
+  backup and key-rotation checks can never work inside its container; chat
+  notices time out when Talk is slow; Matter and WiZ devices drop out many times
+  a day; the offline snapshot takes 8 to 26 seconds. `error_alerts.py` must tell
+  admins about such faults by itself.
 
 ### Writing help in mail and Workspaces documents (gateway + ui + mail + workspace)
 
@@ -113,6 +112,9 @@ Done so far: spelling while typing in the rich text editor of Workspaces, on
 the device (see `FEATURE_MAP.md`). Next: the same in `DocxEditor`,
 `OdfViewer`, `RichNoteEditor` and the mail composer, then grammar and "improve
 this text".
+
+In the mail composer (spelling and "Improve my text") it is built; still open are
+the Word, OpenDocument and rich note editors in Workspaces, and grammar while typing.
 
 What "done" means:
 
