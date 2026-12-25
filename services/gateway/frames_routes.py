@@ -167,7 +167,18 @@ async def frame_queue(frame_id: str, request: Request):
 @router.post("/{frame_id}/pictures")
 async def send_picture_upload(frame_id: str, request: Request, caption: str = ""):
     await _require_family_member(request)
-    body = await request.body()
+    # Enforce the 30 MB cap while receiving, not after buffering the whole body.
+    limit = 30 * 1024 * 1024
+    chunks: list[bytes] = []
+    total = 0
+    async for chunk in request.stream():
+        if not chunk:
+            continue
+        total += len(chunk)
+        if total > limit:
+            raise HTTPException(status_code=400, detail="This picture is too large. The limit is 30 MB.")
+        chunks.append(chunk)
+    body = b"".join(chunks)
     if not body:
         raise HTTPException(status_code=400, detail="No picture was received.")
     params = {"caption": caption} if caption else None
@@ -186,7 +197,7 @@ async def _fetch_memory_photo(request: Request, *, source: str, file_id: int) ->
     if source not in {"family", "mine"}:
         raise HTTPException(status_code=400, detail="This picture cannot be sent to a frame.")
 
-    body = {"user_context": who, "source": source, "file_id": file_id, "original": True}
+    body = {"user_context": who, "source": source, "file_id": file_id, "size": 2048, "original": True}
     async with shared_http_client() as client:
         answer = await client.post(
             f"{EXECUTION_SVC}/execute/photos/file",
@@ -194,17 +205,31 @@ async def _fetch_memory_photo(request: Request, *, source: str, file_id: int) ->
             headers={"X-Internal-Secret": INTERNAL_SECRET},
             timeout=_FETCH_TIMEOUT,
         )
-        content = await answer.read()
+        if answer.status == 404:
+            raise HTTPException(status_code=404, detail="No such photo")
         kind = (answer.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
+        if kind.startswith("image/svg"):
+            await answer.release()
+            raise HTTPException(status_code=404, detail="No such photo")
+        if answer.status != 200 or not kind.startswith("image/"):
+            await answer.release()
+            raise HTTPException(status_code=502, detail="The photo could not be read right now.")
 
-    if answer.status == 404:
-        raise HTTPException(status_code=404, detail="No such photo")
-    if kind.startswith("image/svg"):
-        raise HTTPException(status_code=404, detail="No such photo")
-    if answer.status != 200 or not kind.startswith("image/"):
+        # Enforce the 30 MB cap while receiving, not after buffering the whole body.
+        limit = 30 * 1024 * 1024
+        chunks: list[bytes] = []
+        total = 0
+        async for chunk in answer.content.iter_chunked(1024 * 1024):
+            if not chunk:
+                continue
+            total += len(chunk)
+            if total > limit:
+                raise HTTPException(status_code=400, detail="This picture is too large. The limit is 30 MB.")
+            chunks.append(chunk)
+        content = b"".join(chunks)
+
+    if not content:
         raise HTTPException(status_code=502, detail="The photo could not be read right now.")
-    if len(content) > 30 * 1024 * 1024:
-        raise HTTPException(status_code=400, detail="This picture is too large. The limit is 30 MB.")
     return content, kind
 
 
