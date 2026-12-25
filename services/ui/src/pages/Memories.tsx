@@ -4,6 +4,7 @@ import { api } from '../services/api';
 import type { StarGrant } from '../types/api';
 import FamilyPhotos from '../components/memories/FamilyPhotos';
 import MemoryStories from '../components/memories/MemoryStories';
+import PictureFrames from '../components/memories/PictureFrames';
 
 function formatWhen(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds <= 0) return '';
@@ -78,6 +79,7 @@ export default function Memories() {
 
       <MemoryStories />
       <FamilyPhotos />
+      <PictureFrames />
 
       <section className="glass-panel min-w-0 p-4 sm:p-5" aria-labelledby="family-awards-heading" data-testid="family-awards">
         <div className="mb-3 flex items-center justify-between gap-3">

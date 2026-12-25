@@ -4,7 +4,7 @@ import axios, { type AxiosRequestConfig } from 'axios';
 import type { CollectorHealth } from '../lib/collectorHealth';
 import type { ProfileStats, SharingState, ShareArea } from '../lib/profileStats';
 import type { AdminPersonStats } from '../lib/adminPeople';
-import type { MemoryMarks, MemoryPhoto, MemoryPhotosPage, MemorySource, MemoryStories } from '../types/api';
+import type { MemoryMarks, PictureFrame, MemoryPhoto, MemoryPhotosPage, MemorySource, MemoryStories } from '../types/api';
 import type {
   InternetOutage, NetworkDevice, NetworkDeviceFields, NetworkStatus, NetworkUsage, OpenWrtPreviewResult, RouterLogLine,
 } from '../lib/network';
@@ -2987,6 +2987,29 @@ export const api = {
   /** Give the family a copy of one of one's own pictures. */
   async shareMemoryPhoto(id: number): Promise<{ new: boolean }> {
     return (await apiClient.post(`/api/memories/photos/mine/${id}/share`, undefined, { timeout: 180_000 })).data;
+  },
+
+  /** The household's Frameo picture frames. */
+  async getFrames(): Promise<PictureFrame[]> {
+    return (await apiClient.get('/api/frames')).data.frames ?? [];
+  },
+
+  /** With the code the frame itself shows; the frame has to answer, which takes a while. */
+  async pairFrame(name: string, code: string): Promise<PictureFrame> {
+    return (await apiClient.post('/api/frames', { name, code }, { timeout: 170_000 })).data.frame;
+  },
+
+  async renameFrame(id: string, name: string): Promise<PictureFrame> {
+    return (await apiClient.patch(`/api/frames/${id}`, { name })).data.frame;
+  },
+
+  async forgetFrame(id: string): Promise<void> {
+    await apiClient.delete(`/api/frames/${id}`);
+  },
+
+  /** "queued": the frame is off and gets the picture when it is on again. */
+  async sendMemoryToFrame(frame: string, photo: MemoryPhotoRef): Promise<{ status: 'sent' | 'queued' }> {
+    return (await apiClient.post(`/api/frames/${frame}/memories`, { source: photo.source, file_id: photo.id }, { timeout: 330_000 })).data;
   },
 
   /** One clip's bytes (the audio element cannot send the API key, so fetch it first). */

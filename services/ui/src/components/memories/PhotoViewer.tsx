@@ -12,6 +12,7 @@ import type { MemoryMarks, MemoryPhoto } from '../../types/api';
 import { useReducedMotion } from '../gallery/useReducedMotion';
 import MarksPanel from './MarksPanel';
 import { photoDay } from './photoDates';
+import SendToFrame from './SendToFrame';
 import { usePhotoUrl } from './usePhotoUrl';
 
 const SHOW_SECONDS = 5;
@@ -265,6 +266,7 @@ export default function PhotoViewer({ photos, start, onClose, onNearEnd, story }
                   <span>Share with the family<span className="block text-xs font-normal text-slate-400">Puts a copy in the family photos. Your own stays yours.</span></span>
                 </button>
               )}
+              <SendToFrame photo={photo} className={CHOICE} />
               <button type="button" onClick={() => void hide('photo')} disabled={busy} className={CHOICE}><EyeOff size={18} className="shrink-0" aria-hidden /> Do not show this photo as a memory</button>
               <button type="button" onClick={() => void hide('day')} disabled={busy} className={CHOICE}><EyeOff size={18} className="shrink-0" aria-hidden /> Do not show this day as a memory</button>
               {parent && (
