@@ -231,6 +231,9 @@ def test_a_speaker_that_knows_nobody_may_write_to_the_family_but_read_nothing(ho
     assert newest["actor_id"] == "jarvis" and newest["message"].endswith("dinner is ready") and "[From" in newest["message"]
     assert "only for us" not in str(ask("household", "list"))
     assert ask("household", "messages", token=family).status == "FAILURE"
+    # Said up front, so the worker that answers "@Jarvis" does not keep asking.
+    assert ok("household", "list")["conversations"][0]["can_read"] is False
+    assert ok("mom", "list")["conversations"][0]["can_read"] is True
 
 
 def test_jarvis_answers_as_himself_where_the_person_may_write(house, family):
