@@ -225,6 +225,32 @@ export async function getMailcowConnection(): Promise<MailcowConnection> {
   return (await apiClient.get('/api/mail/mailcow/connection')).data;
 }
 
+export interface MailcowOverviewPart<T = unknown> {
+  ok: boolean;
+  data?: T;
+  message?: string;
+  hint?: string;
+  code?: string;
+}
+
+export interface MailcowOverview {
+  configured: boolean;
+  url?: string;
+  parts: {
+    mailboxes?: MailcowOverviewPart<{ total: number; active: number; used_bytes: number; last_sign_ins: Record<string, number> }>;
+    domains?: MailcowOverviewPart<{ total: number; active: number }>;
+    queue?: MailcowOverviewPart<{ waiting: number }>;
+    quarantine?: MailcowOverviewPart<{ held: number }>;
+    services?: MailcowOverviewPart<Record<string, string>>;
+    disk?: MailcowOverviewPart<{ disk?: string; used?: number; total?: number; used_percent?: number }>;
+    version?: MailcowOverviewPart<string>;
+  };
+}
+
+export async function getMailcowOverview(): Promise<MailcowOverview> {
+  return (await apiClient.get('/api/mail/mailcow/overview', SLOW)).data;
+}
+
 export async function testMailcowConnection(payload: MailcowConnectionInput): Promise<MailcowCheck> {
   return (await apiClient.post('/api/mail/mailcow/connection/test', payload, SLOW)).data;
 }

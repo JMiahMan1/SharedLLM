@@ -1,0 +1,96 @@
+import { describe, expect, it } from 'vitest';
+import { screen } from '@testing-library/react';
+import { http, HttpResponse } from 'msw';
+import userEvent from '@testing-library/user-event';
+import MailcowOverviewCard from './MailcowOverviewCard';
+import { renderWithProviders } from '../../test/render';
+import { server } from '../../test/setup';
+
+const okOverview = {
+  configured: true,
+  url: 'https://mail.example.com',
+  parts: {
+    mailboxes: { ok: true, data: { total: 3, active: 2, used_bytes: 99, last_sign_ins: { 'casey@mail.invalid': 1766400000 } } },
+    domains: { ok: true, data: { total: 1, active: 1 } },
+    queue: { ok: true, data: { waiting: 2 } },
+    quarantine: { ok: true, data: { held: 3 } },
+    services: { ok: true, data: { 'clamd-mailcow': 'running', 'sogo-mailcow': 'stopped' } },
+    disk: { ok: true, data: { disk: '/dev/vda1', used: 512, total: 2048, used_percent: 25 } },
+    version: { ok: true, data: '2026-11' },
+  },
+};
+
+describe('MailcowOverviewCard', () => {
+  it('shows the numbers of every part when MailCow answers', async () => {
+    server.use(http.get('/api/mail/mailcow/overview', () => HttpResponse.json(okOverview)));
+    renderWithProviders(<MailcowOverviewCard />);
+    expect(await screen.findByText('3 (2 active)')).toBeInTheDocument();
+    expect(screen.getByText('99 B')).toBeInTheDocument();
+    expect(screen.getByText('1 (1 active)')).toBeInTheDocument();
+    expect(screen.getByText('2')).toBeInTheDocument(); // queue waiting
+    expect(screen.getByText('3')).toBeInTheDocument(); // quarantine held
+    expect(screen.getByText('1 of 2')).toBeInTheDocument(); // services running
+    expect(screen.getByText('sogo-mailcow')).toBeInTheDocument(); // the stopped one is named
+    expect(screen.getByText('25%')).toBeInTheDocument();
+    expect(screen.getByText('512 B of 2 KiB')).toBeInTheDocument();
+    expect(screen.getByText('2026-11')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+  });
+
+  it('shows a failed part with its reason and a Try again button, and the rest still there', async () => {
+    server.use(
+      http.get('/api/mail/mailcow/overview', () =>
+        HttpResponse.json({
+          configured: true,
+          url: 'https://mail.example.com',
+          parts: {
+            ...okOverview.parts,
+            services: { ok: false, message: 'MailCow said: access denied', hint: 'An admin key is needed for services.' },
+          },
+        }),
+      ),
+    );
+    renderWithProviders(<MailcowOverviewCard />);
+    expect(await screen.findByText('Services unavailable')).toBeInTheDocument();
+    expect(screen.getByText('MailCow said: access denied')).toBeInTheDocument();
+    expect(screen.getByText('An admin key is needed for services.')).toBeInTheDocument();
+    expect(screen.getByText('3 (2 active)')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+  });
+
+  it('refetches when Try again is pressed', async () => {
+    let calls = 0;
+    server.use(
+      http.get('/api/mail/mailcow/overview', () => {
+        calls += 1;
+        if (calls === 1) {
+          return HttpResponse.json({
+            configured: true, url: 'https://mail.example.com',
+            parts: { queue: { ok: false, message: 'MailCow said: access denied' } },
+          });
+        }
+        return HttpResponse.json(okOverview);
+      }),
+    );
+    renderWithProviders(<MailcowOverviewCard />);
+    expect(await screen.findByText('Mail queue unavailable')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('2')).toBeInTheDocument();
+    expect(screen.queryByText('Mail queue unavailable')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+  });
+
+  it('asks to connect first when no connection is set up', async () => {
+    server.use(http.get('/api/mail/mailcow/overview', () => HttpResponse.json({ configured: false, parts: {} })));
+    renderWithProviders(<MailcowOverviewCard />);
+    expect(await screen.findByText('Connect MailCow first, then this shows its numbers.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+  });
+
+  it('says when the whole overview cannot be loaded', async () => {
+    server.use(http.get('/api/mail/mailcow/overview', () => HttpResponse.json({ detail: 'Only an admin or a parent can see the MailCow overview' }, { status: 403 })));
+    renderWithProviders(<MailcowOverviewCard />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Only an admin or a parent can see the MailCow overview');
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+  });
+});
