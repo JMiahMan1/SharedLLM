@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { apiClient } from '../services/api';
 
 type Room = { id: string; name: string; kind?: string };
 
@@ -24,12 +26,6 @@ type Load =
 
 const GUESTS_API = '/api/chat/guests';
 const ROOMS_API = '/api/chat/rooms';
-
-async function apiFetch(path: string, init: RequestInit = {}): Promise<Response> {
-  const headers = new Headers(init.headers || {});
-  if (init.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
-  return fetch(path, { ...init, headers, credentials: 'same-origin' });
-}
 
 function formatWhen(iso: string | null): string {
   if (!iso) return 'Never';
@@ -62,7 +58,7 @@ function describeEvent(event: GuestEvent): string {
   };
   const label = map[event.action] || event.action;
   const detail = event.detail ? ` (${event.detail})` : '';
-  return `${label}${detail} -- ${when}`;
+  return `${label} -- ${when}`;
 }
 
 export default function FamilyGuests() {
@@ -79,21 +75,21 @@ export default function FamilyGuests() {
   async function load(): Promise<void> {
     try {
       const [guestsRes, roomsRes] = await Promise.all([
-        apiFetch(GUESTS_API),
-        apiFetch(ROOMS_API),
+        apiClient.get(GUESTS_API),
+        apiClient.get(ROOMS_API),
       ]);
-      if (guestsRes.status === 401 || guestsRes.status === 403) {
+      if (guestsRes.status === 401) {
         setState({ kind: 'forbidden' });
         return;
       }
-      if (!guestsRes.ok) {
-        setState({ kind: 'error', message: 'Could not load guests right now.' });
+      if (guestsRes.status === 403) {
+        setState({ kind: 'forbidden' });
         return;
       }
-      const guestsData = (await guestsRes.json()) as { guests?: GuestRow[] };
+      const guestsData = guestsRes.data as { guests?: GuestRow[] };
       let rooms: Room[] = [];
-      if (roomsRes.ok) {
-        const roomsData = (await roomsRes.json()) as { rooms?: Room[] } | Room[];
+      if (roomsRes.status === 200) {
+        const roomsData = roomsRes.data as { rooms?: Room[] } | Room[];
         const raw = Array.isArray(roomsData) ? roomsData : roomsData.rooms || [];
         rooms = raw
           .filter((r) => (r.kind || 'group') === 'group')
@@ -149,23 +145,15 @@ export default function FamilyGuests() {
     setFreshLink(null);
     setCopied(false);
     try {
-      const res = await apiFetch(GUESTS_API, {
-        method: 'POST',
-        body: JSON.stringify({ name: trimmed, room_ids: [roomId] }),
-      });
+      const res = await apiClient.post(GUESTS_API, { name: trimmed, room_ids: [roomId] });
       if (res.status === 401 || res.status === 403) {
         setState({ kind: 'forbidden' });
         return;
       }
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        const detail = typeof data?.detail === 'string' ? data.detail : 'Could not create the invitation.';
-        setNotice({ tone: 'err', text: detail });
-        return;
-      }
-      setFreshLink({ name: data.name, token: data.token, expires_at: data.expires_at });
+      const data = res.data as { name?: string; token?: string; expires_at?: string };
+      setFreshLink({ name: data.name || trimmed, token: data.token || '', expires_at: data.expires_at || '' });
       setName('');
-      setNotice({ tone: 'ok', text: `Invitation created for ${data.name}. Copy the link now -- it is shown only once.` });
+      setNotice({ tone: 'ok', text: `Invitation created for ${data.name || trimmed}. Copy the link now -- this link is shown only once.` });
       await load();
     } catch {
       setNotice({ tone: 'err', text: 'No connection. The invitation was not created.' });
@@ -179,15 +167,11 @@ export default function FamilyGuests() {
     setNotice(null);
     setCopied(false);
     try {
-      const res = await apiFetch(`${GUESTS_API}/${encodeURIComponent(guest.username)}/link`, { method: 'POST' });
+      const res = await apiClient.post(`${GUESTS_API}/${encodeURIComponent(guest.username)}/link`);
       if (res.status === 401 || res.status === 403) { setState({ kind: 'forbidden' }); return; }
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setNotice({ tone: 'err', text: typeof data?.detail === 'string' ? data.detail : 'Could not create a new link.' });
-        return;
-      }
-      setFreshLink({ name: data.name, token: data.token, expires_at: data.expires_at });
-      setNotice({ tone: 'ok', text: `New link created for ${guest.name}. The old link no longer works. Copy this link now -- it is shown only once.` });
+      const data = res.data as { name?: string; token?: string; expires_at?: string };
+      setFreshLink({ name: data.name || guest.name, token: data.token || '', expires_at: data.expires_at || '' });
+      setNotice({ tone: 'ok', text: `New link created for ${guest.name}. The old link no longer works. Copy this link now -- this link is shown only once.` });
       await load();
     } catch {
       setNotice({ tone: 'err', text: 'No connection. Could not create a new link.' });
@@ -200,16 +184,8 @@ export default function FamilyGuests() {
     setBusy(guest.username);
     setNotice(null);
     try {
-      const res = await apiFetch(`${GUESTS_API}/${encodeURIComponent(guest.username)}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ paused }),
-      });
+      const res = await apiClient.patch(`${GUESTS_API}/${encodeURIComponent(guest.username)}`, { paused });
       if (res.status === 401 || res.status === 403) { setState({ kind: 'forbidden' }); return; }
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        setNotice({ tone: 'err', text: typeof data?.detail === 'string' ? data.detail : 'Could not update access.' });
-        return;
-      }
       setNotice({ tone: 'ok', text: paused ? `${guest.name}'s access is paused.` : `${guest.name} can use the chat again.` });
       await load();
     } catch {
@@ -223,13 +199,8 @@ export default function FamilyGuests() {
     setBusy(guest.username);
     setNotice(null);
     try {
-      const res = await apiFetch(`${GUESTS_API}/${encodeURIComponent(guest.username)}`, { method: 'DELETE' });
+      const res = await apiClient.delete(`${GUESTS_API}/${encodeURIComponent(guest.username)}`);
       if (res.status === 401 || res.status === 403) { setState({ kind: 'forbidden' }); return; }
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        setNotice({ tone: 'err', text: typeof data?.detail === 'string' ? data.detail : 'Could not take back the invitation.' });
-        return;
-      }
       setConfirmRemove(null);
       setNotice({ tone: 'ok', text: `${guest.name}'s invitation was taken back.` });
       await load();
@@ -241,149 +212,35 @@ export default function FamilyGuests() {
   }
 
   return (
-    <div className="fg-page">
-      <style>{`
-        .fg-page {
-          min-height: 100dvh;
-          background: #0f172a;
-          color: #e2e8f0;
-          font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
-          line-height: 1.4;
-        }
-        .fg-wrap {
-          max-width: 56rem;
-          margin: 0 auto;
-          padding: max(16px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom));
-        }
-        .fg-back {
-          display: inline-flex;
-          align-items: center;
-          min-height: 44px;
-          padding: 8px 0;
-          color: #c4b5fd;
-          text-decoration: none;
-          overflow-wrap: anywhere;
-        }
-        .fg-back:hover { text-decoration: underline; }
-        .fg-title { margin: 4px 0 6px; font-size: clamp(1.35rem, 4vw, 2rem); color: #fff; overflow-wrap: anywhere; }
-        .fg-lead { margin: 0 0 20px; color: #94a3b8; max-width: 48rem; overflow-wrap: anywhere; }
-        .fg-card {
-          background: rgba(255,255,255,0.05);
-          border: 1px solid rgba(255,255,255,0.1);
-          border-radius: 16px;
-          padding: 18px;
-          margin-bottom: 16px;
-        }
-        .fg-card h2 { margin: 0 0 10px; font-size: 1.15rem; color: #fff; overflow-wrap: anywhere; }
-        .fg-card p { margin: 0 0 10px; color: #cbd5e1; overflow-wrap: anywhere; }
-        .fg-card p:last-child { margin-bottom: 0; }
-        .fg-label { display: block; font-size: 0.92rem; color: #dbe4f0; margin-bottom: 6px; }
-        .fg-input, .fg-select {
-          width: 100%;
-          min-height: 44px;
-          padding: 10px 12px;
-          border-radius: 10px;
-          border: 1px solid rgba(255,255,255,0.16);
-          background: rgba(15,23,42,0.9);
-          color: #e2e8f0;
-          font: inherit;
-          box-sizing: border-box;
-        }
-        .fg-input:focus-visible, .fg-select:focus-visible, .fg-btn:focus-visible, .fg-back:focus-visible, .fg-link:focus-visible {
-          outline: 2px solid #a78bfa;
-          outline-offset: 2px;
-        }
-        .fg-field { margin-bottom: 14px; }
-        .fg-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
-        .fg-btn {
-          min-height: 44px;
-          min-width: 44px;
-          padding: 10px 16px;
-          border-radius: 10px;
-          border: 1px solid rgba(255,255,255,0.16);
-          background: rgba(255,255,255,0.06);
-          color: #e2e8f0;
-          font: inherit;
-          cursor: pointer;
-          overflow-wrap: anywhere;
-        }
-        .fg-btn:hover { background: rgba(255,255,255,0.1); }
-        .fg-btn:disabled { opacity: 0.6; cursor: not-allowed; }
-        .fg-btn-primary { background: #4f46e5; border-color: #6366f1; color: #fff; font-weight: 600; }
-        .fg-btn-primary:hover { background: #6366f1; }
-        .fg-btn-danger { border-color: rgba(248,113,113,0.45); color: #fecaca; }
-        .fg-btn-danger:hover { background: rgba(127,29,29,0.35); }
-        .fg-muted { color: #94a3b8; font-size: 0.9rem; overflow-wrap: anywhere; }
-        .fg-notice { padding: 12px 14px; border-radius: 10px; margin-bottom: 16px; overflow-wrap: anywhere; }
-        .fg-notice.ok { background: rgba(34,197,94,0.12); border: 1px solid rgba(34,197,94,0.3); color: #dcfce7; }
-        .fg-notice.err { background: rgba(239,68,68,0.12); border: 1px solid rgba(239,68,68,0.3); color: #fecaca; }
-        .fg-link-box {
-          margin-top: 12px;
-          padding: 12px;
-          border-radius: 10px;
-          background: rgba(15,23,42,0.7);
-          border: 1px solid rgba(255,255,255,0.12);
-        }
-        .fg-link {
-          display: block;
-          color: #c4b5fd;
-          word-break: break-all;
-          overflow-wrap: anywhere;
-          min-height: 44px;
-          padding: 6px 0;
-        }
-        .fg-list { display: flex; flex-direction: column; gap: 14px; }
-        .fg-guest {
-          border: 1px solid rgba(255,255,255,0.1);
-          border-radius: 14px;
-          padding: 16px;
-          background: rgba(255,255,255,0.03);
-        }
-        .fg-guest-name { margin: 0; font-size: 1.05rem; color: #fff; overflow-wrap: anywhere; }
-        .fg-guest-meta { margin: 8px 0 0; padding: 0; list-style: none; display: grid; gap: 6px; }
-        .fg-guest-meta li { color: #cbd5e1; overflow-wrap: anywhere; }
-        .fg-guest-meta strong { color: #e2e8f0; }
-        .fg-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
-        .fg-confirm {
-          margin-top: 14px;
-          padding: 14px;
-          border-radius: 10px;
-          background: rgba(127,29,29,0.2);
-          border: 1px solid rgba(248,113,113,0.25);
-        }
-        .fg-confirm p { margin: 0 0 10px; color: #fecaca; }
-        .fg-empty { color: #94a3b8; padding: 8px 0; }
-        @media (max-width: 420px) {
-          .fg-actions { flex-direction: column; align-items: stretch; }
-          .fg-btn { width: 100%; }
-        }
-      `}</style>
-      <div className="fg-wrap">
-        <a className="fg-back" href="/family">Back to Family</a>
-        <h1 className="fg-title">Guest chats</h1>
-        <p className="fg-lead">
+    <div className="min-h-dvh bg-slate-950 text-slate-200 font-sans antialiased">
+      <div className="mx-auto max-w-[56rem] px-4 pb-8 sm:px-6 sm:pb-12">
+        <Link to="/family" className="inline-flex min-h-[44px] items-center justify-center rounded-full border border-white/15 px-2 text-xs font-medium text-purple-300 hover:bg-white/[0.06] focus-visible:outline-2 focus-visible:outline-indigo-500 focus-visible:outline-offset-2" aria-label="Back to Family">
+          Back to Family
+        </Link>
+        <h1 className="mt-4 mb-2 text-2xl font-bold text-white sm:text-3xl">Guest chats</h1>
+        <p className="mb-8 text-slate-400 max-w-2xl">
           Invite someone by name to one chat. They only see the chats you invite them to. You can take back access at any time.
         </p>
 
         {state.kind === 'loading' && (
-          <div className="fg-card" role="status" aria-live="polite">
-            <p className="fg-muted">Loading...</p>
+          <div className="bg-white/5 border border-white/10 rounded-2xl p-4 text-slate-400" role="status" aria-live="polite">
+            <p>Loading...</p>
           </div>
         )}
 
         {state.kind === 'forbidden' && (
-          <div className="fg-card" role="alert">
-            <h2>Only for parents</h2>
-            <p>This page is for parents. If you need access, ask a parent in your family.</p>
-            <p><a className="fg-back" href="/family">Go to Family</a></p>
+          <div className="bg-white/5 border border-white/10 rounded-2xl p-4" role="alert">
+            <h2 className="text-white text-lg font-semibold">Only for parents</h2>
+            <p className="text-slate-400">This page is for parents. If you need access, ask a parent in your family.</p>
+            <p className="mt-2"><Link to="/family" className="text-purple-300 hover:underline">Go to Family</Link></p>
           </div>
         )}
 
         {state.kind === 'error' && (
-          <div className="fg-card" role="alert">
-            <h2>Something went wrong</h2>
-            <p>{state.message}</p>
-            <button type="button" className="fg-btn fg-btn-primary" onClick={() => { setState({ kind: 'loading' }); void load(); }}>
+          <div className="bg-white/5 border border-white/10 rounded-2xl p-4" role="alert">
+            <h2 className="text-white text-lg font-semibold">Something went wrong</h2>
+            <p className="text-slate-400">{state.message}</p>
+            <button type="button" className="mt-3 min-h-[44px] min-w-[44px] px-4 py-2.5 rounded-lg border border-white/20 bg-white/6 text-slate-200 font-medium hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-indigo-500 focus-visible:outline-offset-2" onClick={() => { setState({ kind: 'loading' }); void load(); }}>
               Try again
             </button>
           </div>
@@ -391,18 +248,22 @@ export default function FamilyGuests() {
 
         {state.kind === 'ready' && (
           <>
-            {notice && <div className={`fg-notice ${notice.tone}`} role="status">{notice.text}</div>}
+            {notice && (
+              <div className={`mb-4 p-3 rounded-lg ${notice.tone === 'ok' ? 'bg-emerald-500/12 border border-emerald-500/30 text-emerald-100' : 'bg-rose-500/12 border border-rose-500/30 text-rose-100'}`} role="status">
+                {notice.text}
+              </div>
+            )}
 
-            <section className="fg-card" aria-labelledby="invite-heading">
-              <h2 id="invite-heading">Invite someone</h2>
-              <p className="fg-muted" style={{ marginBottom: 14 }}>
+            <section className="bg-white/5 border border-white/10 rounded-2xl p-4 mb-6" aria-labelledby="invite-heading">
+              <h2 id="invite-heading" className="text-white text-lg font-semibold mb-2">Invite someone</h2>
+              <p className="text-slate-400 mb-4">
                 The link works for 7 days and can be used once. After they open it, the code is removed from the address bar.
               </p>
-              <div className="fg-field">
-                <label className="fg-label" htmlFor="guest-name">Name</label>
+              <div className="mb-4">
+                <label htmlFor="guest-name" className="block text-sm text-slate-300 mb-1.5">Name</label>
                 <input
                   id="guest-name"
-                  className="fg-input"
+                  className="w-full min-h-[44px] px-3 py-2.5 rounded-lg border border-white/20 bg-slate-900/90 text-slate-200 focus-visible:outline-2 focus-visible:outline-indigo-500 focus-visible:outline-offset-2"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   maxLength={60}
@@ -410,11 +271,11 @@ export default function FamilyGuests() {
                   autoComplete="off"
                 />
               </div>
-              <div className="fg-field">
-                <label className="fg-label" htmlFor="guest-room">Chat</label>
+              <div className="mb-4">
+                <label htmlFor="guest-room" className="block text-sm text-slate-300 mb-1.5">Chat</label>
                 <select
                   id="guest-room"
-                  className="fg-select"
+                  className="w-full min-h-[44px] px-3 py-2.5 rounded-lg border border-white/20 bg-slate-900/90 text-slate-200 focus-visible:outline-2 focus-visible:outline-indigo-500 focus-visible:outline-offset-2"
                   value={roomId}
                   onChange={(e) => setRoomId(e.target.value)}
                   disabled={state.rooms.length === 0}
@@ -425,12 +286,12 @@ export default function FamilyGuests() {
                   ))}
                 </select>
                 {state.rooms.length === 0 && (
-                  <p className="fg-muted" style={{ marginTop: 8 }}>You need a group chat before you can invite someone.</p>
+                  <p className="mt-2 text-slate-400 text-sm">You need a group chat before you can invite someone.</p>
                 )}
               </div>
               <button
                 type="button"
-                className="fg-btn fg-btn-primary"
+                className="min-h-[44px] px-4 py-2.5 rounded-lg border border-indigo-500 bg-indigo-600 text-white font-semibold hover:bg-indigo-500 focus-visible:outline-2 focus-visible:outline-indigo-400 focus-visible:outline-offset-2 disabled:opacity-60 disabled:cursor-not-allowed"
                 onClick={() => void createInvite()}
                 disabled={creating || !name.trim() || !roomId}
               >
@@ -438,21 +299,19 @@ export default function FamilyGuests() {
               </button>
 
               {freshLink && (
-                <div className="fg-link-box" aria-label="Invitation link">
-                  <p style={{ margin: '0 0 6px', color: '#fff', fontWeight: 600 }}>
-                    Link for {freshLink.name}
+                <div className="mt-4 p-3 rounded-lg bg-slate-900/70 border border-white/12" aria-label="Invitation link">
+                  <p className="text-white font-semibold mb-1">Link for {freshLink.name}</p>
+                  <p className="text-slate-400 text-sm mb-2">
+                    This link is shown only once. It ends {formatEnd(freshLink.expires_at)}.
                   </p>
-                  <p className="fg-muted" style={{ marginBottom: 8 }}>
-                    Show this link only once. It ends {formatEnd(freshLink.expires_at)}.
-                  </p>
-                  <a className="fg-link" href={inviteLink(freshLink.token)}>
+                  <a className="text-purple-300 break-all min-h-[44px] py-1 block" href={inviteLink(freshLink.token)}>
                     {inviteLink(freshLink.token)}
                   </a>
-                  <div className="fg-row" style={{ marginTop: 10 }}>
-                    <button type="button" className="fg-btn" onClick={() => void copyLink(inviteLink(freshLink.token))}>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <button type="button" className="min-h-[44px] px-4 py-2.5 rounded-lg border border-white/20 bg-white/6 text-slate-200 hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-indigo-500 focus-visible:outline-offset-2" onClick={() => void copyLink(inviteLink(freshLink.token))}>
                       {copied ? 'Copied' : 'Copy link'}
                     </button>
-                    <button type="button" className="fg-btn" onClick={() => void shareLink(inviteLink(freshLink.token), freshLink.name)}>
+                    <button type="button" className="min-h-[44px] px-4 py-2.5 rounded-lg border border-white/20 bg-white/6 text-slate-200 hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-indigo-500 focus-visible:outline-offset-2" onClick={() => void shareLink(inviteLink(freshLink.token), freshLink.name)}>
                       Share link
                     </button>
                   </div>
@@ -460,47 +319,45 @@ export default function FamilyGuests() {
               )}
             </section>
 
-            <section className="fg-card" aria-labelledby="guests-heading">
-              <h2 id="guests-heading">People invited</h2>
+            <section className="bg-white/5 border border-white/10 rounded-2xl p-4" aria-labelledby="guests-heading">
+              <h2 id="guests-heading" className="text-white text-lg font-semibold mb-2">People invited</h2>
               {state.guests.length === 0 ? (
-                <p className="fg-empty">No one has been invited yet.</p>
+                <p className="text-slate-400">No one has been invited yet.</p>
               ) : (
-                <div className="fg-list">
+                <div className="flex flex-col gap-4">
                   {state.guests.map((guest) => (
-                    <article key={guest.username} className="fg-guest" aria-label={guest.name}>
-                      <h3 className="fg-guest-name">{guest.name}</h3>
-                      <ul className="fg-guest-meta">
-                        <li><strong>Last visit:</strong> {formatWhen(guest.last_seen_at)}</li>
-                        <li><strong>Link ends:</strong> {formatEnd(guest.invite_expires_at)}</li>
-                        <li><strong>Chats:</strong> {guest.rooms.length > 0 ? guest.rooms.map((r) => r.name).join(', ') : 'None'}</li>
-                        <li><strong>Access:</strong> {guest.paused ? 'Paused' : 'Allowed'}</li>
+                    <article key={guest.username} className="border border-white/10 rounded-2xl bg-white/3 p-4" aria-label={guest.name}>
+                      <h3 className="text-white font-semibold text-lg mb-0">{guest.name}</h3>
+                      <ul className="mt-2 list-none space-y-2">
+                        <li className="text-slate-300 text-sm"><strong className="text-slate-200">Last visit:</strong> {formatWhen(guest.last_seen_at)}</li>
+                        <li className="text-slate-300 text-sm"><strong className="text-slate-200">Link ends:</strong> {formatEnd(guest.invite_expires_at)}</li>
+                        <li className="text-slate-300 text-sm"><strong className="text-slate-200">Chats:</strong> {guest.rooms.length > 0 ? guest.rooms.map((r) => r.name).join(', ') : 'None'}</li>
+                        <li className="text-slate-300 text-sm"><strong className="text-slate-200">Access:</strong> {guest.paused ? 'Paused' : 'Allowed'}</li>
                       </ul>
                       {guest.events.length > 0 && (
-                        <p className="fg-muted" style={{ marginTop: 10 }}>
-                          Last activity: {describeEvent(guest.events[0])}
-                        </p>
+                        <p className="mt-2 text-slate-400 text-sm">Last activity: {describeEvent(guest.events[0])}</p>
                       )}
 
-                      <div className="fg-actions">
-                        <button type="button" className="fg-btn" onClick={() => void makeNewLink(guest)} disabled={busy === guest.username}>
+                      <div className="mt-4 flex flex-wrap gap-2">
+                        <button type="button" className="min-h-[44px] px-4 py-2.5 rounded-lg border border-white/20 bg-white/6 text-slate-200 hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-indigo-500 focus-visible:outline-offset-2 disabled:opacity-60 disabled:cursor-not-allowed" onClick={() => void makeNewLink(guest)} disabled={busy === guest.username}>
                           New link
                         </button>
-                        <button type="button" className="fg-btn" onClick={() => void setPaused(guest, !guest.paused)} disabled={busy === guest.username}>
+                        <button type="button" className="min-h-[44px] px-4 py-2.5 rounded-lg border border-white/20 bg-white/6 text-slate-200 hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-indigo-500 focus-visible:outline-offset-2 disabled:opacity-60 disabled:cursor-not-allowed" onClick={() => void setPaused(guest, !guest.paused)} disabled={busy === guest.username}>
                           {guest.paused ? 'Allow access again' : 'Pause access'}
                         </button>
-                        <button type="button" className="fg-btn fg-btn-danger" onClick={() => setConfirmRemove(guest)} disabled={busy === guest.username}>
+                        <button type="button" className="min-h-[44px] px-4 py-2.5 rounded-lg border border-rose-500/45 text-rose-200 hover:bg-rose-900/35 focus-visible:outline-2 focus-visible:outline-indigo-500 focus-visible:outline-offset-2 disabled:opacity-60 disabled:cursor-not-allowed" onClick={() => setConfirmRemove(guest)} disabled={busy === guest.username}>
                           Take back invitation
                         </button>
                       </div>
 
                       {confirmRemove?.username === guest.username && (
-                        <div className="fg-confirm" role="alertdialog" aria-label={`Take back invitation for ${guest.name}`}>
-                          <p>Take back {guest.name}'s invitation? They will lose access right away. Their messages will stay in the chat.</p>
-                          <div className="fg-row">
-                            <button type="button" className="fg-btn fg-btn-danger" onClick={() => void removeGuest(guest)} disabled={busy === guest.username}>
+                        <div className="mt-3 p-3 rounded-lg bg-rose-900/20 border border-rose-500/25" role="alertdialog" aria-label={`Take back invitation for ${guest.name}`}>
+                          <p className="text-rose-100 mb-2">Take back {guest.name}'s invitation? They will lose access right away. Their messages will stay in the chat.</p>
+                          <div className="flex flex-wrap gap-2">
+                            <button type="button" className="min-h-[44px] px-4 py-2.5 rounded-lg border border-rose-500/45 text-rose-200 hover:bg-rose-900/35 focus-visible:outline-2 focus-visible:outline-indigo-500 focus-visible:outline-offset-2 disabled:opacity-60 disabled:cursor-not-allowed" onClick={() => void removeGuest(guest)} disabled={busy === guest.username}>
                               {busy === guest.username ? 'Taking back...' : 'Take back invitation'}
                             </button>
-                            <button type="button" className="fg-btn" onClick={() => setConfirmRemove(null)} disabled={busy === guest.username}>
+                            <button type="button" className="min-h-[44px] px-4 py-2.5 rounded-lg border border-white/20 bg-white/6 text-slate-200 hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-indigo-500 focus-visible:outline-offset-2 disabled:opacity-60 disabled:cursor-not-allowed" onClick={() => setConfirmRemove(null)} disabled={busy === guest.username}>
                               Cancel
                             </button>
                           </div>
