@@ -586,7 +586,13 @@ export default function Mail() {
                   id="mail-compose-body"
                   ref={composeBodyRef}
                   value={compose.body}
-                  onChange={(e) => setCompose({ ...compose, body: e.target.value })}
+                  onChange={(e) => {
+                    setCompose({ ...compose, body: e.target.value });
+                    // A manual body edit consumes the improve snapshot: the Undo
+                    // affordance must not revert over newly typed text.
+                    if (improveUndo) setImproveUndo(null);
+                    if (improveNotice) setImproveNotice(null);
+                  }}
                   onClick={(e) => spelling.pick(e.clientX, e.clientY)}
                   onKeyUp={undefined}
                   onScroll={(e) => {
@@ -663,6 +669,7 @@ export default function Mail() {
             <button
               type="button"
               onClick={() => {
+                if (!compose) return;
                 setCompose({ ...compose, body: improveUndo });
                 setImproveResult(null);
                 setImproveUndo(null);
