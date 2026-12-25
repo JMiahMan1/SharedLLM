@@ -958,6 +958,7 @@ services:
     environment:
       - HOME=/tmp
       - INTERNAL_SECRET=${INTERNAL_SECRET}
+      - LOGGING_SVC_URL=${BRIDGE_LOGGING_SVC_URL}
       - FRAMES_DATA_DIR=/data/frames
       - UNFRAMEO_BIN=/usr/local/bin/unframeo
       - FRAME_QUEUE_RETRY_S=${FRAME_QUEUE_RETRY_S:-180}
