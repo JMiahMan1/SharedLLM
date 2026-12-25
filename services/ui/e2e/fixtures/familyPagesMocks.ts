@@ -686,6 +686,8 @@ export async function mockFamilyPages(page: Page, opts: { today?: Date } = {}): 
     const url = new URL(req.url());
     const p = url.pathname;
     if (p === INTEGRATIONS_STATUS_PATH) return route.fulfill({ json: integrationsStatus() });
+    // Links in the chat have no preview here (chat-links.spec.ts has some).
+    if (/^\/api\/chat\/rooms\/[^/]+\/link-preview$/.test(p)) return route.fulfill({ json: { preview: null } });
     // The Talk long poll: hold a moment, then "nothing new", like a quiet room.
     if (p === '/api/communication/talk/messages/wait') {
       await new Promise((resolve) => setTimeout(resolve, 1500));

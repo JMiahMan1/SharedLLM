@@ -16,6 +16,7 @@ import pytest
 from aioresponses import aioresponses
 from PIL import Image
 
+from services.common import link_preview
 from services.gateway import private_chat_preview as preview
 from services.gateway.tests.test_private_chat import _as, _create, env  # noqa: F401  (env is a fixture)
 
@@ -97,7 +98,7 @@ def pv(env, monkeypatch):  # noqa: F811 - env is the private chat fixture
     counter = _Counter()
     import services.gateway.cache as gateway_cache
 
-    monkeypatch.setattr(preview, "_resolve_host", resolve)
+    monkeypatch.setattr(link_preview, "_resolve_host", resolve)
     monkeypatch.setattr(gateway_cache, "get_redis", lambda: counter)
     with aioresponses() as http:
         yield {**env, "http": http, "resolved": resolved, "counter": counter}
@@ -143,8 +144,8 @@ def test_a_page_s_open_graph_tags_become_the_preview_with_a_small_jpeg(pv):
     assert body["site_name"] == "The News"
     assert body["kind"] == "link" and body["embed"] is None
     width, height, size = _thumb_size(body["image"])
-    assert width <= preview.THUMB_MAX_PX and height <= preview.THUMB_MAX_PX
-    assert size <= preview.THUMB_MAX_BYTES
+    assert width <= link_preview.THUMB_MAX_PX and height <= link_preview.THUMB_MAX_PX
+    assert size <= link_preview.THUMB_MAX_BYTES
 
 
 def test_without_og_tags_the_title_and_twitter_tags_are_used(pv):
@@ -171,8 +172,8 @@ def test_long_titles_and_descriptions_are_cut(pv):
         f'<meta property="og:title" content="{"t" * 1000}"><meta property="og:description" content="{"d" * 5000}">'),
         headers={"Content-Type": "text/html"})
     body = _ask(pv, "https://news.example/long").json()
-    assert len(body["title"]) == preview.MAX_TITLE_CHARS
-    assert len(body["description"]) == preview.MAX_DESCRIPTION_CHARS
+    assert len(body["title"]) == link_preview.MAX_TITLE_CHARS
+    assert len(body["description"]) == link_preview.MAX_DESCRIPTION_CHARS
 
 
 def test_a_page_with_nothing_to_show_is_a_404(pv):
@@ -210,7 +211,7 @@ def test_a_page_that_cannot_be_read_is_a_502(pv):
     ("https://notyoutube.com/watch?v=dQw4w9WgXcQ", None),
 ])
 def test_youtube_addresses(url, video_id):
-    assert preview.youtube_id(url) == video_id
+    assert link_preview.youtube_id(url) == video_id
 
 
 @pytest.mark.parametrize(("url", "embed"), [
@@ -221,7 +222,7 @@ def test_youtube_addresses(url, video_id):
     ("https://vimeo.com/about", None),
 ])
 def test_vimeo_addresses(url, embed):
-    assert preview.vimeo_embed(url) == embed
+    assert link_preview.vimeo_embed(url) == embed
 
 
 @pytest.mark.parametrize(("url", "kind", "mime"), [
@@ -377,7 +378,7 @@ def test_more_than_three_redirects_is_a_502(pv):
     for i in range(5):
         pv["http"].get(f"https://news.example/r{i}", status=302, headers={"Location": f"/r{i + 1}"})
     assert _ask(pv, "https://news.example/r0").status_code == 502
-    assert len(_requested(pv)) == preview.MAX_REDIRECTS + 1
+    assert len(_requested(pv)) == link_preview.MAX_REDIRECTS + 1
 
 
 def test_a_preview_picture_on_a_private_address_is_not_fetched(pv):
@@ -393,7 +394,7 @@ def test_the_connection_only_goes_to_addresses_that_passed(pv):
     """The resolver aiohttp connects through refuses a name that resolves anywhere non-public."""
     import asyncio
 
-    resolver = preview._PublicResolver()
+    resolver = link_preview._PublicResolver()
     good = asyncio.run(resolver.resolve("news.example", 443))
     assert [r["host"] for r in good] == ["93.184.216.34"]
     with pytest.raises(OSError):
@@ -424,7 +425,7 @@ def test_the_connection_only_goes_to_addresses_that_passed(pv):
     ("not an address", False),
 ])
 def test_public_address(address, public):
-    assert preview.public_address(address) is public
+    assert link_preview.public_address(address) is public
 
 
 # --- How much is read -------------------------------------------------------------------
@@ -434,33 +435,33 @@ def test_only_the_first_part_of_a_page_is_read(pv, monkeypatch):
     import asyncio
 
     # The mocked transport cannot stream megabytes, so the cap is scaled down; the code path is the same.
-    monkeypatch.setattr(preview, "MAX_HTML_BYTES", 8 * 1024)
+    monkeypatch.setattr(link_preview, "MAX_HTML_BYTES", 8 * 1024)
     head = '<meta property="og:title" content="Big page">'
     pv["http"].get("https://news.example/big", body=_page(head, "x" * 60_000), headers={"Content-Type": "text/html"})
-    _, _, body = asyncio.run(preview.fetch("https://news.example/big", accept="text/html", limit=preview.MAX_HTML_BYTES, truncate=True))
-    assert len(body) == preview.MAX_HTML_BYTES
+    _, _, body = asyncio.run(link_preview.fetch("https://news.example/big", accept="text/html", limit=link_preview.MAX_HTML_BYTES, truncate=True))
+    assert len(body) == link_preview.MAX_HTML_BYTES
     pv["http"].get("https://news.example/big", body=_page(head, "x" * 60_000), headers={"Content-Type": "text/html"})
     assert _ask(pv, "https://news.example/big").json()["title"] == "Big page"
 
 
 def test_a_picture_over_the_cap_is_not_downloaded_into_a_thumbnail(pv, monkeypatch):
-    monkeypatch.setattr(preview, "MAX_IMAGE_BYTES", 16 * 1024)
+    monkeypatch.setattr(link_preview, "MAX_IMAGE_BYTES", 16 * 1024)
     pv["http"].get("https://news.example/story", body=_page(
         '<meta property="og:title" content="Story"><meta property="og:image" content="https://cdn.example/huge.jpg">'),
         headers={"Content-Type": "text/html"})
-    pv["http"].get("https://cdn.example/huge.jpg", body=b"\xff" * (preview.MAX_IMAGE_BYTES + 1), headers={"Content-Type": "image/jpeg"})
+    pv["http"].get("https://cdn.example/huge.jpg", body=b"\xff" * (link_preview.MAX_IMAGE_BYTES + 1), headers={"Content-Type": "image/jpeg"})
     assert _ask(pv, "https://news.example/story").json()["image"] is None
 
 
 def test_a_decompression_bomb_makes_no_thumbnail():
     out = io.BytesIO()
     Image.new("1", (10_000, 10_000)).save(out, "PNG")
-    assert preview.thumbnail(out.getvalue()) is None
+    assert link_preview.thumbnail(out.getvalue()) is None
 
 
 def test_something_that_is_not_a_picture_makes_no_thumbnail():
-    assert preview.thumbnail(b"<svg xmlns='http://www.w3.org/2000/svg'/>") is None
-    assert preview.thumbnail(b"GIF89a broken") is None
+    assert link_preview.thumbnail(b"<svg xmlns='http://www.w3.org/2000/svg'/>") is None
+    assert link_preview.thumbnail(b"GIF89a broken") is None
 
 
 def test_a_noisy_picture_still_fits_the_thumbnail_cap():
@@ -470,8 +471,8 @@ def test_a_noisy_picture_still_fits_the_thumbnail_cap():
     im = Image.frombytes("RGB", (1600, 1600), bytes(rng.getrandbits(8) for _ in range(1600 * 1600 * 3)))
     out = io.BytesIO()
     im.save(out, "PNG")
-    _, _, size = _thumb_size(preview.thumbnail(out.getvalue()))
-    assert size <= preview.THUMB_MAX_BYTES
+    _, _, size = _thumb_size(link_preview.thumbnail(out.getvalue()))
+    assert size <= link_preview.THUMB_MAX_BYTES
 
 
 # --- Who may ask -----------------------------------------------------------------------
@@ -560,17 +561,17 @@ def test_the_limits_are_the_documented_ones():
 
     import aiohttp
 
-    assert preview.MAX_HTML_BYTES == 512 * 1024
-    assert preview.THUMB_MAX_PX == 480 and preview.THUMB_MAX_BYTES == 60 * 1024
-    assert preview.MAX_REDIRECTS == 3
+    assert link_preview.MAX_HTML_BYTES == 512 * 1024
+    assert link_preview.THUMB_MAX_PX == 480 and link_preview.THUMB_MAX_BYTES == 60 * 1024
+    assert link_preview.MAX_REDIRECTS == 3
 
     async def made():
-        async with preview._session() as session:
+        async with link_preview._session() as session:
             return session.timeout, session.trust_env, session.connector._resolver, session.cookie_jar
 
     timeout, trust_env, resolver, jar = asyncio.run(made())
     assert (timeout.sock_connect, timeout.total) == (3.0, 6.0)
     # No proxy from the environment, no cookies, and only checked addresses to connect to.
     assert trust_env is False
-    assert isinstance(resolver, preview._PublicResolver)
+    assert isinstance(resolver, link_preview._PublicResolver)
     assert isinstance(jar, aiohttp.DummyCookieJar)

@@ -1,6 +1,7 @@
-import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowDown, Check, CheckCheck, Copy, CornerUpLeft, Pencil, RotateCcw, SmilePlus, Sparkles, Trash2 } from 'lucide-react';
 import toast from 'react-hot-toast';
+import ChatLinkCard from './ChatLinkCard';
 import EnvelopeBody from './EnvelopeBody';
 import UserAvatar from '../UserAvatar';
 import { findFamilyMember, nameColour, type FamilyLookup } from './familyDirectory';
@@ -8,6 +9,7 @@ import {
   groupIntoRuns,
   isEmojiOnly,
   JARVIS_ID,
+  messageLink,
   plainText,
   QUICK_REACTIONS,
   receiptFor,
@@ -21,6 +23,7 @@ import { readEffect } from '../../lib/messageEffects';
 import DayDivider from '../conversation/DayDivider';
 import { FAMILY_LOOK } from '../conversation/looks';
 import MessageBubble from '../conversation/MessageBubble';
+import ReactionBurst from '../conversation/ReactionBurst';
 import ReactionChips from '../conversation/ReactionChips';
 import ReplyQuote from '../conversation/ReplyQuote';
 import TypingIndicator from '../conversation/TypingIndicator';
@@ -171,9 +174,45 @@ export default function MessageThread({
     if (atBottomRef.current) setUnseen(0);
   };
 
+  // A card that arrives makes its message taller: whoever reads the newest message stays there.
+  const stayAtNewest = useCallback(() => {
+    const feed = feedRef.current;
+    if (feed && positionedRef.current && atBottomRef.current) feed.scrollTop = feed.scrollHeight;
+  }, []);
+
+  // The box below grows with what is typed, and a keyboard opens: the same holds then.
+  useEffect(() => {
+    const feed = feedRef.current;
+    if (!feed || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(stayAtNewest);
+    observer.observe(feed);
+    return () => observer.disconnect();
+  }, [stayAtNewest]);
+
+  // A reaction plays over its message once, mine at the tap and anyone else's when it arrives:
+  // whenever a message already on screen has more of an emoji than before.
+  const [burst, setBurst] = useState<{ n: number; message: number; emoji: string } | null>(null);
+  const countsRef = useRef<Map<number, Record<string, number>> | null>(null);
+  useEffect(() => {
+    const before = countsRef.current;
+    const now = new Map<number, Record<string, number>>();
+    for (const message of messages) {
+      if (typeof message.id !== 'number') continue;
+      const counts = reactionCounts(message);
+      now.set(message.id, counts);
+      const known = before?.get(message.id);
+      const added = known && Object.keys(counts).find((emoji) => counts[emoji] > (known[emoji] ?? 0));
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- something new arrived: one animation starts
+      if (added) setBurst((last) => ({ n: (last?.n ?? 0) + 1, message: message.id as number, emoji: added }));
+    }
+    countsRef.current = now;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the messages change
+  }, [messages]);
+  const burstDone = useCallback(() => setBurst(null), []);
+
   const copy = async (message: TalkMessage) => {
     try {
-      await navigator.clipboard.writeText(message.message || '');
+      await navigator.clipboard.writeText(plainText(message.message));
       toast.success('Copied');
     } catch {
       toast.error('Could not copy');
@@ -251,6 +290,9 @@ export default function MessageThread({
                   onCopy={done((message) => void copy(message))}
                   onRetry={onRetry}
                   onDiscard={onDiscard}
+                  onCardSettled={stayAtNewest}
+                  burst={burst}
+                  onBurstDone={burstDone}
                 />
               )}
             </Fragment>
@@ -314,6 +356,10 @@ interface RunProps {
   onCopy: (message: TalkMessage) => void;
   onRetry: (message: TalkMessage) => void;
   onDiscard: (message: TalkMessage) => void;
+  onCardSettled: () => void;
+  /** The reaction being played, over whichever message it belongs to. */
+  burst: { n: number; message: number; emoji: string } | null;
+  onBurstDone: () => void;
 }
 
 function messageKey(message: TalkMessage, index: number): string {
@@ -339,6 +385,9 @@ function Run({
   onCopy,
   onRetry,
   onDiscard,
+  onCardSettled,
+  burst,
+  onBurstDone,
 }: RunProps) {
   const { mine } = run;
   const jarvis = run.authorId === JARVIS_ID;
@@ -393,6 +442,7 @@ function Run({
                 ? 'border border-fuchsia-400/30 bg-gradient-to-br from-fuchsia-500/15 to-indigo-500/15 text-slate-100'
                 : undefined;
           const effect = message.deleted ? undefined : readEffect(message.effect);
+          const link = messageLink(message);
           const open = activeKey === key;
           return (
             <div key={key} data-focus-id={typeof message.id === 'number' ? `msg-${message.id}` : undefined} className={`group relative flex w-full flex-col ${mine ? 'items-end' : 'items-start'} ${index > 0 ? 'mt-0.5' : ''}`}>
@@ -428,6 +478,8 @@ function Run({
                     voice={message.message_type === 'voice-message'}
                   />
                   {message.last_edit_time && !message.deleted && <span className="ml-1.5 text-xs opacity-60">(edited)</span>}
+                  {link && <ChatLinkCard key={link} room={conversation} url={link} own={mine} onSettled={onCardSettled} />}
+                  {burst && burst.message === message.id && <ReactionBurst key={burst.n} emoji={burst.emoji} onDone={onBurstDone} />}
                 </MessageBubble>
                 {canAct && (
                   <span className="hidden shrink-0 items-center gap-0.5 opacity-0 transition group-hover:opacity-100 focus-within:opacity-100 md:flex">

@@ -510,28 +510,20 @@ existing Nextcloud private calendars need migration.
 - **Send pictures to a Frameo picture frame** (asked for 2026-12-25), from
   Memories. Adding a frame and sending one picture are done. Still open: a whole
   selection at once, a caption, and a try with the frame in the house.
-- **Internal family chat to replace Nextcloud Talk** (`docs/FAMILY_CHAT_PLAN.md`,
-  updated 2026-12-19): build the household-internal chat service modeled on the
-  in-app chat architecture Beloved uses, then move the family chat off
-  Nextcloud Talk completely. Preserve every existing feature: 1:1/group chats,
-  edits, deletes, reactions, @-mentions, polls, read markers/unread counts,
-  photos/files/voice notes, cards/games, ntfy/UnifiedPush notifications,
-  offline BLE mesh hand-off, Jarvis chat tool, and Guardian parent-child talk.
-  Improve the UI (clean room list and unread state, modern composer, message
-  grouping, reply/edit/reaction affordances, search, accessible mobile-first
-  controls, consistent loading/empty/error states). Migrate Talk history/media
-  per the open decision, run parity checks, switch all integrations, and retire
-  Talk routes/config. Decide open decisions 1–5 and guest decisions G1–G5.
+- **Internal family chat to replace Nextcloud Talk** (`docs/FAMILY_CHAT_PLAN.md`):
+  in use since 2026-12-25, with the old messages and files copied; the switch
+  back to Talk (`family_chat_backend`) stays. Links have cards and play, as in
+  the private chat, from the same code. Still open: sending files and voice
+  notes checked from every app, guests shown in the chat page, the offline mesh
+  hand-off, search in a conversation, and retiring the Talk routes once nobody
+  has needed the switch back.
   Architectural invariant (2026-12-21): Family Chat and Beloved Couple Chat
   may share client/E2EE code libraries and UI components, but their backend
   stores and data paths must remain strictly separate (zero shared storage or
   list endpoints) so there can never be accidental data crossover.
   Decided 2026-12-24: family-chat files are stored in Nextcloud with the
   household account's login, as camera recordings are; private-chat files stay
-  encrypted in the gateway's store and never go to Nextcloud. The server side of
-  this is done (`services/chat/files.py`), and so are guests
-  (`services/chat/guests.py`); open: sending and showing files and guests in the
-  new chat page.
+  encrypted in the gateway's store and never go to Nextcloud.
   Owner: new `chat` service + gateway + execution + ui + Android.
 - Guest flow: the guest page (`/guest`) and the parents' page (`/family/guests`)
   are shipped, with single-use links, the chat-only web app and guest↔child
