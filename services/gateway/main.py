@@ -121,6 +121,7 @@ from services.gateway import (
     fast_timer,
     fast_volume,
     firmware_routes,
+    frames_routes,
     garden_routes,
     hassmic_health_routes,
     health_overview,
@@ -1245,6 +1246,7 @@ app.include_router(private_chat_reminders.router)  # Gentle reply reminders in t
 app.include_router(beloved_routes.router)  # Beloved: the couple's page inside the private chat (one father, one mother)
 app.include_router(celebrations_routes.router)  # Household celebration cards (calendar + announce + decoration scenes)
 app.include_router(memories_routes.router)  # Memories: photos from the household's and the caller's own Nextcloud
+app.include_router(frames_routes.router)  # Frameo picture frames: pair/list/send pictures to a household frame
 app.include_router(account_export.router)  # Export my data and restore it (docs/ACCOUNT_EXPORT.md)
 app.include_router(wake_voice_routes.router)  # Wake-word clips, the opt-in ingest, purge and training export
 app.include_router(private_chat.router)  # Private chat: the parents' end-to-end encrypted conversation  # Lists: the hub's to-do lists for every member
