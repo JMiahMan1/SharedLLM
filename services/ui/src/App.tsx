@@ -43,6 +43,7 @@ const Recipes = lazy(() => import('./pages/Recipes'));
 const Changelog = lazy(() => import('./pages/Changelog'));
 const Profile = lazy(() => import('./pages/Profile'));
 const Family = lazy(() => import('./pages/Family'));
+const FamilyGuests = lazy(() => import('./pages/FamilyGuests'));
 const Beloved = lazy(() => import('./pages/Beloved'));
 const Alarms = lazy(() => import('./pages/Alarms'));
 const Calendar = lazy(() => import('./pages/Calendar'));
@@ -59,6 +60,7 @@ const Artifacts = lazy(() => import('./pages/Artifacts'));
 const Docs = lazy(() => import('./pages/Docs'));
 const Login = lazy(() => import('./pages/Login'));
 const OAuthAuthorize = lazy(() => import('./pages/OAuthAuthorize'));
+const Guest = lazy(() => import('./pages/Guest'));
 const Media = lazy(() => import('./pages/Media'));
 const Remote = lazy(() => import('./pages/Remote'));
 const Cameras = lazy(() => import('./pages/Cameras'));
@@ -236,6 +238,8 @@ function App() {
                 Public - the page itself sends an unsigned-in browser to
                 /login carrying the whole request in `next`. */}
             <Route path="/oauth/authorize" element={<OAuthAuthorize />} />
+            {/* Guest chat: invitation link. No auth, no app shell. */}
+            <Route path="/guest" element={<Guest />} />
             <Route path="/" element={<ProtectedRoute isMobile={isMobile}><Dashboard /></ProtectedRoute>} />
             
             {/* Admin-only routes */}
@@ -256,6 +260,7 @@ function App() {
             <Route path="/notes" element={<ProtectedRoute isMobile={isMobile}><Notes /></ProtectedRoute>} />
             <Route path="/changelog" element={<ProtectedRoute isMobile={isMobile}><Changelog /></ProtectedRoute>} />
             <Route path="/recipes" element={<ProtectedRoute isMobile={isMobile}><Recipes /></ProtectedRoute>} />
+            <Route path="/family/guests" element={<FamilyGuests />} />
             <Route path="/family" element={<ProtectedRoute isMobile={isMobile}><Family /></ProtectedRoute>} />
             <Route path="/beloved" element={<ProtectedRoute isMobile={isMobile}><Beloved /></ProtectedRoute>} />
             <Route path="/alarms" element={<ProtectedRoute isMobile={isMobile}><Alarms /></ProtectedRoute>} />
