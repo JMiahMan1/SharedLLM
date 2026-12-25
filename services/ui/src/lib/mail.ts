@@ -161,6 +161,31 @@ export interface MailComposePayload {
   references?: string;
 }
 
+/** One message the server acted (or did not act) on. */
+export interface MailActionResult {
+  uid: number;
+  ok: boolean;
+  error: string;
+}
+
+export interface MailActionAnswer {
+  action: string;
+  folder: string;
+  target: string | null;
+  ok: boolean;
+  failed: number;
+  results: MailActionResult[];
+}
+
+export type MailAction =
+  | 'mark_read'
+  | 'mark_unread'
+  | 'star'
+  | 'unstar'
+  | 'move'
+  | 'archive'
+  | 'delete';
+
 export interface MailAccountConfigInput {
   label: string;
   provider?: string;
@@ -272,6 +297,22 @@ export async function searchMail(folder: string, q: string, accountId?: string |
 
 export async function testMailConnection(accountId?: string | null): Promise<MailConnectionTest> {
   return (await apiClient.post('/api/mail/connection/test', {}, { params: accountParams(accountId) })).data;
+}
+
+export async function actOnMail(
+  action: MailAction,
+  uids: number[],
+  folder: string,
+  accountId?: string | null,
+  target?: string | null,
+): Promise<MailActionAnswer> {
+  return (
+    await apiClient.post(
+      '/api/mail/messages/actions',
+      { action, uids, folder, target: target ?? null },
+      { params: accountParams(accountId) },
+    )
+  ).data;
 }
 
 export async function sendMail(payload: MailComposePayload, accountId?: string | null): Promise<{ ok: boolean }> {
