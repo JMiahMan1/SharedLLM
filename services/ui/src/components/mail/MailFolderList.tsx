@@ -45,7 +45,7 @@ export default function MailFolderList({
               )}
             >
               <Folder size={16} className="shrink-0" aria-hidden />
-              <span className="truncate">{folderLabel(folder)}</span>
+              <span className="min-w-0 break-words">{folderLabel(folder)}</span>
             </button>
           </li>
         ))}

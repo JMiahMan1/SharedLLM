@@ -13,20 +13,25 @@ Design notes:
 from __future__ import annotations
 
 import asyncio
+import io
 import json
 import logging
 import os
 import uuid
 from contextlib import asynccontextmanager
 from typing import Any
+from urllib.parse import unquote
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, WebSocket, WebSocketDisconnect
+from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, or_
 from sqlmodel import Session, SQLModel, col, create_engine, select
 
+from services.chat import files, guests
 from services.chat.importer import ImportedRoom, import_room
-from services.chat.models import Message, Poll, PollOption, PollVote, Reaction, Room, RoomMember, utcnow
+from services.chat.models import ChatFile, Message, Poll, PollOption, PollVote, Reaction, Room, RoomMember, utcnow
+from services.common.chat_files import TOO_LARGE, declared_size, max_bytes, max_mb
 from services.common.logging_utils import redact_access_log
 from services.common.secrets import secret_matches
 from services.common.sqlite import add_missing_columns, apply_sqlite_pragmas
@@ -146,6 +151,7 @@ def _serialize_member(m: RoomMember) -> dict[str, Any]:
 
 def _serialize_room(session: Session, room: Room, *, viewer: str | None = None) -> dict[str, Any]:
     members = _active_members(session, room.id)
+    called = guests.names(session, {m.username for m in members})
     last_msg = session.exec(
         select(Message)
         .where(Message.room_id == room.id, col(Message.deleted_at).is_(None))
@@ -195,7 +201,9 @@ def _serialize_room(session: Session, room: Room, *, viewer: str | None = None) 
         "updated_at": room.updated_at.isoformat(),
         "archived_at": room.archived_at.isoformat() if room.archived_at else None,
         "meta": room.meta or {},
-        "members": [_serialize_member(m) for m in members],
+        "members": [
+            {**_serialize_member(m), **({"display_name": called[m.username]} if m.username in called else {})} for m in members
+        ],
         "last_message": _serialize_message(last_msg) if last_msg else None,
         "unread_count": int(unread or 0),
     }
@@ -290,10 +298,12 @@ def _serialize_message(msg: Message | None, *, session: Session | None = None) -
     body = msg.body
     if msg.deleted_at is not None:
         body = ""
+    guest_name = guests.names(session, {msg.sender}).get(msg.sender) if session is not None else None
     out = {
         "id": msg.id,
         "room_id": msg.room_id,
         "sender": msg.sender,
+        **({"sender_name": guest_name} if guest_name else {}),
         "kind": msg.kind,
         "body": body,
         "language": msg.language,
@@ -455,6 +465,10 @@ def health():
     return {"status": "ok", "service": "chat"}
 
 
+app.include_router(guests.parents)
+app.include_router(guests.guest_side)
+
+
 @app.get("/info")
 def info():
     return {
@@ -507,6 +521,7 @@ def create_room(
     for m in raw_members:
         add_member(m.username, m.family_role)
 
+    guests.check_members(session, creator_role, [(name, role) for name, role, _membership in members], payload.kind)
     if payload.kind == "dm":
         if len(members) != 2:
             raise HTTPException(status_code=400, detail="DM rooms must have exactly 2 members")
@@ -613,6 +628,7 @@ def add_member(
     if not username:
         raise HTTPException(status_code=400, detail="username is required")
     new_family_role = _norm_role(payload.family_role)
+    guests.check_members(session, actor_family_role, [(username, new_family_role)], room.kind)
     new_role = _membership_role_for_family_role(new_family_role)
 
     if _is_parent_family_role(new_family_role) and new_role != "admin":
@@ -780,6 +796,117 @@ async def send_message(
     return out
 
 
+@app.post("/rooms/{room_id}/files", dependencies=[Depends(require_internal_secret)])
+async def send_file(
+    room_id: str,
+    request: Request,
+    session: Session = Depends(get_session),
+    x_user_id: str = Header(default=""),
+    x_file_name: str = Header(default=""),
+    x_caption: str = Header(default=""),
+):
+    """Send a picture, a recording or a file: the bytes are the body, the names come percent-encoded."""
+    user = _require_user(x_user_id)
+    room = _room_or_404(session, room_id)
+    _require_member(session, room_id, user)
+    if declared_size(request.headers.get("content-length")) > max_bytes():
+        raise HTTPException(status_code=413, detail=TOO_LARGE.format(mb=max_mb()))
+    where = files.store()
+    name = files.clean_name(unquote(x_file_name))
+    content_type = files.clean_type(request.headers.get("content-type", ""), name)
+    file_id = str(uuid.uuid4())
+    path = f"{where.folder}/{room_id}/{files.stored_name(file_id, name)}"
+    preview_path = ""
+    # Nothing is held in the database while the bytes travel.
+    session.commit()
+
+    spool, size, digest = await files.receive(request.stream())
+    try:
+        await files.save(where, path, spool, size, content_type)
+        small = await asyncio.to_thread(files.preview, spool) if content_type.startswith("image/") else None
+    finally:
+        spool.close()
+    if small:
+        preview_path = f"{where.folder}/{room_id}/previews/{file_id}.jpg"
+        try:
+            await files.save(where, preview_path, io.BytesIO(small), len(small), "image/jpeg")
+        except HTTPException:
+            preview_path = ""  # the picture itself is there, so it is shown instead
+
+    # A long upload: the person may have left the room, or it may be gone.
+    session.expire_all()
+    if not _active_member(session, room_id, user):
+        await files.remove(where, path, preview_path)
+        raise HTTPException(status_code=403, detail="Not a member of this room")
+    now = utcnow()
+    attachment = {"file_id": file_id, "name": name, "type": content_type, "size": size, "preview": bool(preview_path)}
+    msg = Message(
+        id=str(uuid.uuid4()), room_id=room_id, sender=user, kind=files.message_kind(content_type),
+        body=unquote(x_caption).strip()[:4000], created_at=now, meta={"attachments": [attachment]},
+    )
+    session.add(msg)
+    session.add(ChatFile(
+        id=file_id, room_id=room_id, message_id=msg.id, sender=user, name=name, content_type=content_type,
+        size=size, sha256=digest, path=path, preview_path=preview_path, created_at=now,
+    ))
+    room.updated_at = now
+    session.add(room)
+    session.commit()
+    session.refresh(msg)
+    out = _serialize_message(msg, session=session)
+    await hub.broadcast(room_id, {"type": "message.created", "room_id": room_id, "message": out})
+    return out
+
+
+@app.get("/rooms/{room_id}/files/{file_id}", dependencies=[Depends(require_internal_secret)])
+async def get_file(
+    room_id: str,
+    file_id: str,
+    preview: bool = False,
+    session: Session = Depends(get_session),
+    x_user_id: str = Header(default=""),
+    byte_range: str | None = Header(default=None, alias="Range"),
+):
+    """A file of this room, for its members. Everybody else is not told whether it exists."""
+    user = _require_user(x_user_id)
+    row = session.get(ChatFile, file_id)
+    if row is None or row.room_id != room_id or row.deleted_at is not None or not _active_member(session, room_id, user):
+        raise HTTPException(status_code=404, detail="File not found")
+    return await stored_file(session, row, preview, byte_range)
+
+
+async def stored_file(session: Session, row: ChatFile, preview: bool, byte_range: str | None) -> StreamingResponse:
+    """The bytes of a stored file, passed on as they come in. Who may have it is decided before."""
+    small = preview and bool(row.preview_path)
+    path, headers = (
+        (row.preview_path, files.download_headers("preview.jpg", "image/jpeg"))
+        if small else (row.path, files.download_headers(row.name, row.content_type))
+    )
+    session.commit()  # not held while the file is being read
+    resp = await files.open_file(files.store(), path, byte_range)
+    headers["Accept-Ranges"] = "bytes"
+    for name in ("Content-Length", "Content-Range"):
+        if name in resp.headers:
+            headers[name] = resp.headers[name]
+    return StreamingResponse(files.pieces(resp), status_code=resp.status, headers=headers)
+
+
+def _forget_files(session: Session, message_ids: list[str]) -> list[str]:
+    """Mark the files of these messages as deleted; returns where they are stored."""
+    rows = session.exec(
+        select(ChatFile).where(col(ChatFile.message_id).in_(message_ids), col(ChatFile.deleted_at).is_(None))
+    ).all() if message_ids else []
+    for row in rows:
+        row.deleted_at = utcnow()
+        session.add(row)
+    return [path for row in rows for path in (row.path, row.preview_path) if path]
+
+
+async def _remove_stored(paths: list[str]) -> None:
+    if paths:
+        await files.remove(files.store(), *paths)
+
+
 @app.patch("/rooms/{room_id}/messages/{message_id}", dependencies=[Depends(require_internal_secret)])
 async def edit_message(
     room_id: str,
@@ -815,6 +942,7 @@ async def edit_message(
 async def delete_message(
     room_id: str,
     message_id: str,
+    background: BackgroundTasks,
     session: Session = Depends(get_session),
     x_user_id: str = Header(default=""),
     x_family_role: str = Header(default=""),
@@ -837,7 +965,12 @@ async def delete_message(
     msg.deleted_at = utcnow()
     msg.deleted_by = user
     msg.body = ""
+    if (msg.meta or {}).get("attachments"):
+        msg.meta = {key: value for key, value in msg.meta.items() if key != "attachments"}
     session.add(msg)
+    gone = _forget_files(session, [msg.id])
+    if gone:
+        background.add_task(_remove_stored, gone)
     session.commit()
     out = _serialize_message(msg, session=session)
     await hub.broadcast(room_id, {"type": "message.deleted", "room_id": room_id, "message": out})
@@ -1075,7 +1208,7 @@ def get_message(
 
 
 @app.post("/internal/users/{username}/purge", dependencies=[Depends(require_internal_secret)])
-def purge_user(username: str, session: Session = Depends(get_session)):
+def purge_user(username: str, background: BackgroundTasks, session: Session = Depends(get_session)):
     """Remove a user's memberships and anonymize their messages (account deletion hook)."""
     username = (username or "").strip().lower()
     members = list(session.exec(select(RoomMember).where(RoomMember.username == username)).all())
@@ -1088,8 +1221,11 @@ def purge_user(username: str, session: Session = Depends(get_session)):
         msg.body = ""
         msg.deleted_at = now
         msg.deleted_by = "system"
-        msg.meta = {**(msg.meta or {}), "purged_user": True}
+        msg.meta = {**{key: value for key, value in (msg.meta or {}).items() if key != "attachments"}, "purged_user": True}
         session.add(msg)
+    gone = _forget_files(session, [msg.id for msg in msgs])
+    if gone:
+        background.add_task(_remove_stored, gone)
     reactions = list(session.exec(select(Reaction).where(Reaction.username == username)).all())
     for r in reactions:
         session.delete(r)

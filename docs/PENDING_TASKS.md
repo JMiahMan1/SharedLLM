@@ -43,36 +43,11 @@ review). When it ships it moves to the [feature map](FEATURE_MAP.md) and to
 
 Decision made 2026-12-20: finish by building the platform, not removing the
 stub. Full design: [`docs/MAIL_PLATFORM_PLAN.md`](MAIL_PLATFORM_PLAN.md).
-MailCow is the household's core email server and most users already have
-accounts there; Jarvis Identity maps/auths users and holds encrypted
-credentials/tokens. Scope: link/adopt existing MailCow accounts; parent/admin
-MailCow management (aliases/forwards/quotas/enable-disable/reset-password/
-create-on-demand), read-only logs with redaction, and spam/quarantine policies
-with audit; first-class **Jarvis Email Client** frontend (top-level UI app,
-unified inbox, folders, reading pane, composer, attachments, search, account
-setup) across MailCow, generic IMAP/SMTP, and cloud Outlook/Exchange Online via
-Microsoft Graph OAuth2 (no on-prem Exchange/EWS); mail automations (new-mail
-rules -> notify/reminder/task/calendar/approved actions with dry-run/audit);
-and opt-in, owner-scoped insights/trends/service learning/reminders with
-provenance/review/forget and strict privacy (no parent/admin access to private
-mail; no shared family brain/external AI without owner opt-in). Phases: P0
-MailCow API/auth audit + Identity/SSO mapping + link existing (OIDC SSO
-shipped); P1 read-only MailCow IMAP/SMTP + `/api/mail/*` + Mail app shell
-(shipped and deployed 2026-12-21 in `2a19f9aa7`, `sharedllm_mail` live and
-healthy); P2 generic IMAP/SMTP accounts + compose/reply/forward/drafts/attachments
-+ P3 account settings UI (`MailAccountManager`) shipped in `f47fd39c0` /
-`c3cff8acd` (2026-12-21); remaining: Outlook Graph + admin console/logs/spam
-+ P4 automations + P5 opt-in insights/CalDAV/CardDAV. Depends on:
-Identity roles/credential storage; existing `services/email` stub and
-`email_routes.py` must be replaced or retired coherently. Owner: new `mail`
+Mail actions (mark read/unread, star/unstar, move, archive, delete) shipped
+in `f31affa33`. Remaining: Outlook Graph support, admin console/logs/spam,
+P4 automations, P5 opt-in insights/CalDAV/CardDAV. Owner: new `mail`
 service + gateway + identity + ui + automation + control_plane; cross-service
-with storage/rag/telemetry and calendar. A planning check (2026-12-20) found
-MailCow/SOGo currently uses MailCow's built-in local mailbox authentication;
-MailCow supports generic OIDC/Keycloak/LDAP for SSO. Chosen path: full Jarvis
-Identity OIDC SSO via MailCow `generic-oidc` (confidential client, optional
-PKCE, id_token/nonce, stable unique sub, unique email claims, gateway/UI
-support), rolled out with force-SSO off, test mailbox first, local SQL
-passwords preserved, and rollback to local auth available; IMAP/SMTP keep
+with storage/rag/telemetry and calendar.
 mailbox/app passwords. Identity currently has no MailCow configuration or
 linked users yet. Remaining working questions are in the plan (Nextcloud
 private calendar migration, Azure app registration, shared/family mailboxes,
@@ -491,6 +466,16 @@ existing Nextcloud private calendars need migration.
   the shared parts know nothing about either; Beloved and family keep separate
   storage, keys and permissions, with tests that prove it. Chat first, then
   voice, video and drop-in.
+- **Richer family Memories** (asked for 2026-12-25: "see what Facebook, Google and
+  others do and do something family oriented and similar"). Family photos only,
+  nothing of Beloved, which keeps its own gallery and may share components but no
+  data. In this order: stories that play by themselves (on this day, this week in
+  other years, a month, a season, a year in review), hearts and captions from the
+  family, hiding a picture or a date from Memories, family albums everybody can add
+  to, a child growing up year by year, a yearly recap to keep.
+- **Send pictures to a Frameo picture frame** (asked for 2026-12-25), from
+  Memories, one picture or a selection. Frameo has no official way in for other
+  programs; see which way works with the frame in the house.
 - **Internal family chat to replace Nextcloud Talk** (`docs/FAMILY_CHAT_PLAN.md`,
   updated 2026-12-19): build the household-internal chat service modeled on the
   in-app chat architecture Beloved uses, then move the family chat off
@@ -509,7 +494,10 @@ existing Nextcloud private calendars need migration.
   list endpoints) so there can never be accidental data crossover.
   Decided 2026-12-24: family-chat files are stored in Nextcloud with the
   household account's login, as camera recordings are; private-chat files stay
-  encrypted in the gateway's store and never go to Nextcloud.
+  encrypted in the gateway's store and never go to Nextcloud. The server side of
+  this is done (`services/chat/files.py`), and so are guests
+  (`services/chat/guests.py`); open: the guest page and the parents' page for guests, sending and showing them in the
+  new chat page, and copying the files of the old Talk chats.
   Owner: new `chat` service + gateway + execution + ui + Android.
 - Guest flow: `guest` role exists in identity with no permissions; the invite
   flow (single-use links, chat-only web app, guest↔child controls) is design
