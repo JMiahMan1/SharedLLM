@@ -1,0 +1,81 @@
+name: Family Games App
+
+on:
+  push:
+    branches: [ microservices ]
+    paths: [ 'services/family-games-app/**' ]
+  pull_request:
+    branches: [ microservices ]
+    paths: [ 'services/family-games-app/**', '.github/workflows/family-games-app.yml' ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      # Where the games live (repository variable). Without it a build is only a check and is never published.
+      FAMILY_GAMES_URL: ${{ vars.FAMILY_GAMES_URL }}
+      KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+      KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+      KEY_ALIAS: jarvisos
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/setup-java@v4
+      with:
+        distribution: 'temurin'
+        java-version: '21'
+    - uses: gradle/actions/setup-gradle@v4
+      with:
+        cache-read-only: false
+
+    - name: Retry transient repository errors
+      run: |
+        mkdir -p ~/.gradle
+        printf '%s\n' systemProp.org.gradle.internal.repository.max.tentatives=6 \
+          systemProp.org.gradle.internal.repository.initial.backoff=2000 >> ~/.gradle/gradle.properties
+
+    - name: Restore the signing key
+      env:
+        RELEASE_KEYSTORE: ${{ secrets.RELEASE_KEYSTORE }}
+      run: |
+        if [ -n "$RELEASE_KEYSTORE" ]; then
+          printf '%s' "$RELEASE_KEYSTORE" | base64 -d > services/family-games-app/app/release.keystore
+        else
+          echo "::notice::No signing key here (a fork): the app is signed as a test build."
+        fi
+
+    # The Jarvis app's Gradle wrapper, so there is one Gradle version to keep up to date.
+    - name: Test, check and build
+      run: |
+        chmod +x services/ui/android/gradlew
+        services/ui/android/gradlew -p services/family-games-app testReleaseUnitTest lintRelease assembleRelease --no-daemon --stacktrace
+
+    - uses: actions/upload-artifact@v4
+      with:
+        name: family-games-apk
+        path: services/family-games-app/app/build/outputs/apk/release/*.apk
+        retention-days: 30
+
+    - name: Remove the signing key
+      if: always()
+      run: rm -f services/family-games-app/app/release.keystore
+
+    - name: Publish to the update server
+      if: github.event_name != 'pull_request' && github.ref == 'refs/heads/microservices'
+      env:
+        PUBLISH_URL: ${{ secrets.APK_PUBLISH_URL }}
+        INTERNAL_SECRET: ${{ secrets.INTERNAL_SECRET }}
+      run: |
+        if [ -z "$PUBLISH_URL" ] || [ -z "$INTERNAL_SECRET" ] || [ -z "$FAMILY_GAMES_URL" ]; then
+          echo "::notice::Not configured to publish; the app is available as an artifact."
+          exit 0
+        fi
+        # The server may be restarting for a deploy: try again on a gateway error, fail on anything else.
+        curl -sS --fail-with-body --retry 5 --retry-delay 20 --retry-connrefused --max-time 300 \
+          -H "X-Internal-Secret: $INTERNAL_SECRET" \
+          -F "apk=@services/family-games-app/app/build/outputs/apk/release/app-release.apk" \
+          -F "git_sha=$GITHUB_SHA" -F "flavor=games" \
+          -F "release_notes=Family Games ${GITHUB_SHA:0:8}" "$PUBLISH_URL"
