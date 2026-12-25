@@ -441,6 +441,9 @@ export default function ConcernsCard({ username, name, limit = 5 }: { username: 
                   {' '}by {c.human_review.by}
                   {c.human_review.at ? ` | ${whenText(c.human_review.at)}` : ''}
                   {c.human_review.note ? `: "${c.human_review.note}"` : ''}
+                  {c.human_review.verdict === 'dismissed' && c.feature === 'media' && (
+                    <span className="block">Sent again, this picture or video is not flagged.</span>
+                  )}
                 </p>
               )}
               {canExport && c.id && (

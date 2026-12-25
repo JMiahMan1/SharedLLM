@@ -113,7 +113,7 @@ class FakeRedis:
 
     async def scan_iter(self, match="*", count=100):
         prefix = match.rstrip("*")
-        for key in list(self.strings):
+        for key in [*self.strings, *self.hashes, *self.lists, *self.sets, *self.zsets]:
             if key.startswith(prefix):
                 yield key
 
