@@ -668,12 +668,14 @@ export default function WorkspaceIDE({
   const language = active && active.kind === 'text' ? active.language : 'plaintext';
 
   // Opening a file or chat tab is a request to look at it, so a phone switches
-  // straight to the editor pane. Navigating back to Files does not re-run this
+  // straight to the editor pane and a tablet puts the panel over it away.
+  // Navigating back to Files does not re-run this
   // because the active tab has not changed.
   useEffect(() => {
     if (activeTab) {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- the pane follows the tab
       setMobilePane('editor');
+      setTabletDrawerOpen(false);
     }
   }, [activeTab]);
 
@@ -710,6 +712,7 @@ export default function WorkspaceIDE({
       }
       if (tabs.some((t) => t.path === entry.path)) {
         setActiveTab(entry.path);
+        setTabletDrawerOpen(false);
         return;
       }
       if (isImagePath(entry.path)) {
@@ -2575,7 +2578,7 @@ export default function WorkspaceIDE({
         {/* Tablet slide-over backdrop so sidebars never crush the Chat/Editor canvas */}
         {isTablet && tabletDrawerOpen && (
           <div
-            className="fixed inset-0 left-12 top-11 z-20 bg-black/50 backdrop-blur-[1px]"
+            className="absolute inset-y-0 right-0 left-12 z-20 bg-black/50 backdrop-blur-[1px]"
             onClick={() => setTabletDrawerOpen(false)}
             aria-hidden="true"
           />
@@ -2588,7 +2591,7 @@ export default function WorkspaceIDE({
             'border-r border-white/10 bg-[#0c1120] flex-col min-h-0 w-full shrink-0',
             isTablet
               ? tabletDrawerOpen
-                ? 'flex fixed top-12 bottom-0 left-12 z-30 w-80 max-w-[82vw] shadow-2xl'
+                ? 'flex absolute inset-y-0 left-12 z-30 w-80 max-w-[82vw] shadow-2xl'
                 : 'hidden'
               : layoutMode === 'chat' && !isPhone
                 ? 'hidden'
@@ -2674,7 +2677,7 @@ export default function WorkspaceIDE({
                   <RefreshCw size={18} className={loadingFiles ? 'animate-spin' : ''} />
                 </button>
               </div>
-              <div className="hidden md:flex items-center gap-1 px-2 py-1.5 border-b border-white/5">
+              <div className="hidden md:flex flex-wrap items-center gap-1 px-2 py-1.5 border-b border-white/5">
                 <button onClick={() => loadDir(currentPath)} className="p-1.5 pointer-coarse:min-h-11 pointer-coarse:min-w-11 inline-flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/10 rounded" title="Refresh">
                   <RefreshCw size={15} className={loadingFiles ? 'animate-spin' : ''} />
                 </button>
