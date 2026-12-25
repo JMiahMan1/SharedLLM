@@ -6,6 +6,10 @@ another person, and no "view as".
 """
 from __future__ import annotations
 
+import contextlib
+import json
+import os
+import re
 from typing import Literal
 
 import aiohttp
@@ -53,11 +57,21 @@ async def _ask(what: str, body: dict) -> dict:
     async with shared_http_client() as client:
         answer = await client.post(f"{EXECUTION_SVC}/execute/photos/{what}", json=body,
                                    headers={"X-Internal-Secret": INTERNAL_SECRET}, timeout=aiohttp.ClientTimeout(total=60))
-        if answer.status == 404:
-            raise HTTPException(status_code=404, detail="No such photo")
-        if answer.status != 200:
-            raise HTTPException(status_code=502, detail="That did not work right now. Please try again.")
+        return await _answer(answer)
+
+
+async def _answer(answer) -> dict:
+    """What the photo store said; its own words where they are meant for the person."""
+    if answer.status == 200:
         return await answer.json()
+    words = None
+    if answer.status in (400, 404, 409, 415, 502, 503, 507):
+        with contextlib.suppress(Exception):
+            words = (await answer.json()).get("detail")
+    if isinstance(words, str) and words:
+        raise HTTPException(status_code=answer.status, detail=words)
+    raise HTTPException(status_code=404 if answer.status == 404 else 502,
+                        detail="No such photo" if answer.status == 404 else "That did not work right now. Please try again.")
 
 
 @router.get("/stories")
@@ -105,6 +119,77 @@ async def _mark(request: Request, source: Source, file_id: int, action: str, **m
             for w in found["words"]
         ],
     }
+
+
+class ToSend(BaseModel):
+    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    name: str = Field(max_length=255)
+    size: int = Field(ge=0)
+
+
+class Known(BaseModel):
+    pictures: list[ToSend] = Field(max_length=200)
+
+
+@router.post("/photos/known")
+async def known(request: Request, body: Known) -> dict:
+    """Which of a phone's pictures its owner's Nextcloud has already."""
+    return await _ask("known", {"user_context": await _caller(request), **body.model_dump()})
+
+
+def _max_mb() -> int:
+    """The largest picture or video, from ``PHOTO_UPLOAD_MAX_MB`` (default 1024)."""
+    try:
+        return max(1, int(os.getenv("PHOTO_UPLOAD_MAX_MB", "") or 1024))
+    except ValueError:
+        return 1024
+
+
+@router.post("/photos/mine")
+async def upload(request: Request, name: str = Query(min_length=1, max_length=255), taken: int = Query(ge=0),
+                 sha256: str = Query("", pattern=r"^([0-9a-f]{64})?$")) -> dict:
+    """A picture for the caller's own Nextcloud: its bytes are the body. Never the family's account."""
+    from services.gateway.main import shared_http_client
+
+    who, limit = await _caller(request), _max_mb() * 1024 * 1024
+    too_large = HTTPException(status_code=413, detail=f"This file is too large. The limit is {_max_mb()} MB.")
+    kind = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    if not re.fullmatch(r"(image|video)/[a-z0-9.+-]+", kind):
+        raise HTTPException(status_code=415, detail="Only pictures and videos can be added here.")
+    size = request.headers.get("content-length", "")
+    if size.isdigit() and int(size) > limit:
+        raise too_large
+    refused = False
+
+    async def body():
+        nonlocal refused
+        sent = 0
+        async for chunk in request.stream():
+            sent += len(chunk)
+            if sent > limit:
+                refused = True
+                raise ConnectionError("file too large")
+            yield chunk
+
+    form = aiohttp.FormData()
+    for field, value in (("user_context", json.dumps(who)), ("name", name), ("taken", str(taken)), ("sha256", sha256)):
+        form.add_field(field, value)
+    form.add_field("file", body(), filename="picture", content_type=kind)
+    try:
+        async with shared_http_client() as client:
+            answer = await client.post(f"{EXECUTION_SVC}/execute/photos/upload", data=form, headers={"X-Internal-Secret": INTERNAL_SECRET},
+                                       timeout=aiohttp.ClientTimeout(total=None, sock_connect=10, sock_read=900))
+            return await _answer(answer)
+    except (aiohttp.ClientError, ConnectionError, TimeoutError) as exc:
+        if refused:
+            raise too_large from None
+        raise HTTPException(status_code=502, detail="That did not work right now. Please try again.") from exc
+
+
+@router.post("/photos/mine/{file_id}/share")
+async def share(request: Request, file_id: int) -> dict:
+    """Give the family a copy of one of one's own pictures."""
+    return await _ask("share", {"user_context": await _caller(request), "file_id": file_id})
 
 
 @router.get("/photos/{source}/{file_id}/marks")

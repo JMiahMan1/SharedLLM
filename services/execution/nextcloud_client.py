@@ -116,9 +116,13 @@ async def ensure_webdav_dir(base_url: str, username: str, password: str, path: s
         verify=False,
     )
     if resp["status_code"] == 404:
-        await request(
+        made = await request(
             "MKCOL", folder_url,
             auth=(username, password),
             timeout=30,
             verify=False,
         )
+        above = path.strip("/").rpartition("/")[0]
+        if made["status_code"] == 409 and above:  # the folder it belongs in is missing too
+            await ensure_webdav_dir(base_url, username, password, above)
+            await request("MKCOL", folder_url, auth=(username, password), timeout=30, verify=False)
