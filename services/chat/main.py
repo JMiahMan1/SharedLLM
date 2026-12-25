@@ -504,7 +504,7 @@ def import_files_pending(session: Session = Depends(get_session)):
     tokens = {room.id: str((room.meta or {}).get("talk_token") or "")
               for room in session.exec(select(Room).where(col(Room.meta).is_not(None)))}
     out: list[dict[str, Any]] = []
-    for msg in session.exec(select(Message).where(col(Message.meta).is_not(None))):
+    for msg in session.exec(select(Message).where(col(Message.meta).is_not(None), col(Message.deleted_at).is_(None))):
         meta = msg.meta or {}
         if "talk_file" not in meta or msg.id in stored:
             continue
@@ -536,7 +536,7 @@ async def import_file(
     """
     _room_or_404(session, room_id)
     msg = session.get(Message, message_id)
-    if msg is None or msg.room_id != room_id:
+    if msg is None or msg.room_id != room_id or msg.deleted_at is not None:
         raise HTTPException(status_code=404, detail="Message not found")
     meta = msg.meta or {}
     if "talk_file" not in meta:

@@ -14,6 +14,7 @@ import asyncio
 import logging
 import re
 import time
+import xml.etree.ElementTree as ET
 from collections import Counter
 from datetime import UTC, datetime
 from typing import Any
@@ -21,6 +22,7 @@ from urllib.parse import quote
 
 import aiohttp
 from fastapi import HTTPException
+from yarl import URL
 
 from services.common.sealed import is_sealed
 from services.gateway import private_chat
@@ -346,53 +348,78 @@ async def _pending_files() -> list[dict[str, Any]]:
     return (body or {}).get("files") or []
 
 
-async def _transfer(room_id: str, message_id: str, talk_file: dict[str, Any], cred: dict[str, str]) -> str:
-    """Read one file as a room member and store it through the chat service. "" when done, else a reason."""
+async def _locate(file_id: str, cred: dict[str, str]) -> str | None:
+    """Where this member has the file, or None when they do not have it (any more).
+
+    Asked by Nextcloud's own number of the file, which is the same for everybody. The path in the
+    message is the one of whoever read the chat: in another member's folder it can be missing, or
+    be a different file that nobody shared.
+    """
+    from services.gateway.main import shared_http_client
+
+    base = cred["nextcloud_url"].rstrip("/")
+    scope = f"/files/{quote(cred['nextcloud_user'], safe='')}"
+    query = (
+        '<?xml version="1.0"?><d:searchrequest xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns"><d:basicsearch>'
+        "<d:select><d:prop><oc:fileid/></d:prop></d:select>"
+        f"<d:from><d:scope><d:href>{scope}</d:href><d:depth>infinity</d:depth></d:scope></d:from>"
+        f"<d:where><d:eq><d:prop><oc:fileid/></d:prop><d:literal>{int(file_id)}</d:literal></d:eq></d:where>"
+        "</d:basicsearch></d:searchrequest>"
+    )
+    async with shared_http_client() as client, client.request(
+        "SEARCH", f"{base}/remote.php/dav/", data=query, headers={"Content-Type": "text/xml; charset=utf-8"},
+        auth=aiohttp.BasicAuth(cred["nextcloud_user"], cred["nextcloud_pass"]), timeout=aiohttp.ClientTimeout(total=60),
+    ) as resp:
+        if resp.status != 207:
+            raise RuntimeError(f"Nextcloud did not answer (HTTP {resp.status})")
+        text = await resp.text()
+    for node in ET.fromstring(text).iterfind("{DAV:}response"):
+        href = node.findtext("{DAV:}href") or ""
+        if node.findtext(".//{http://owncloud.org/ns}fileid") == str(int(file_id)) and "/files/" in href:
+            return f"{base}/remote.php/dav/files/{href.split('/files/', 1)[1]}"
+    return None
+
+
+async def _transfer(room_id: str, message_id: str, talk_file: dict[str, Any], members: list[dict[str, str]]) -> str:
+    """Read one file as the first member who has it and store it through the chat service. "" when done, else why not."""
     from services.common.chat_files import max_bytes
     from services.gateway.main import shared_http_client
 
-    path = str(talk_file.get("path") or "")
-    url_base = str(cred.get("nextcloud_url") or "").rstrip("/")
-    user = str(cred.get("nextcloud_user") or "")
-    if not path:
-        return "no file location in the message"
-    if not (url_base and user):
-        return "no member could open it"
-    parts = "/".join(quote(part, safe="") for part in path.split("/") if part)
-    url = f"{url_base}/remote.php/dav/files/{quote(user, safe='')}/{parts}"
+    if not str(talk_file.get("id") or "").isdigit():
+        return "no file number in the message"
     headers = {
         "X-Internal-Secret": INTERNAL_SECRET,
-        "X-File-Name": quote(str(talk_file.get("name") or path.rsplit("/", 1)[-1] or "file")),
+        "X-File-Name": quote(str(talk_file.get("name") or "file")),
         "Content-Type": str(talk_file.get("mimetype") or "application/octet-stream"),
     }
     params = {"room_id": room_id, "message_id": message_id}
-    async with shared_http_client() as client:
+    reason = "file is gone"
+    for cred in members:
         try:
-            async with client.get(url, auth=aiohttp.BasicAuth(user, str(cred.get("nextcloud_pass") or "")),
-                                  timeout=aiohttp.ClientTimeout(total=300)) as src:
-                if src.status == 404:
-                    return "file is gone"
-                if src.status in (401, 403):
-                    return "file was refused"
+            url = await _locate(str(talk_file["id"]), cred)
+            if url is None:
+                continue
+            auth = aiohttp.BasicAuth(cred["nextcloud_user"], cred["nextcloud_pass"])
+            async with shared_http_client() as client, client.get(
+                URL(url, encoded=True), auth=auth, timeout=aiohttp.ClientTimeout(total=300),
+            ) as src:
                 if src.status != 200:
-                    return "file could not be read"
-                declared = src.headers.get("Content-Length")
-                if declared is not None and declared.isdigit() and int(declared) > max_bytes():
+                    reason = "file could not be read"
+                    continue
+                declared = src.headers.get("Content-Length") or ""
+                if declared.isdigit() and int(declared) > max_bytes():
                     return "file is too large"
                 async with client.post(f"{CHAT_SVC}/import/files", params=params, headers=headers,
                                        data=_stream(src, max_bytes()),
                                        timeout=aiohttp.ClientTimeout(total=600)) as dst:
-                    if dst.status == 200:
+                    if dst.status in (200, 409):  # 409: already stored, which is what we want
                         return ""
-                    if dst.status == 409:
-                        return ""  # already stored: nothing to do, and not a fault
-                    if dst.status == 413:
-                        return "file is too large"
-                    return "could not be stored; start again to retry"
+                    return "file is too large" if dst.status == 413 else "could not be stored; start again to retry"
         except _TooLarge:
             return "file is too large"
-        except (aiohttp.ClientError, TimeoutError):
-            return "could not be stored; start again to retry"
+        except (aiohttp.ClientError, TimeoutError, RuntimeError, ET.ParseError):
+            reason = "Nextcloud or the chat did not answer; start again to retry"
+    return reason
 
 
 async def import_files(dry_run: bool) -> None:
@@ -427,15 +454,16 @@ async def import_files(dry_run: bool) -> None:
         if token in private:
             skipped["private chat"] += 1
             continue
-        candidates = sorted(readers.get(token, []))
-        if not candidates:
+        # Whoever sent it most likely still has it.
+        members = sorted(readers.get(token, []), key=lambda person: (person != item.get("sender"), person))
+        if not members:
             skipped["no member could open it"] += 1
             continue
         if dry_run:
             _state["files"] += 1
             continue
         reason = await _transfer(str(item.get("room_id") or ""), str(item.get("message_id") or ""),
-                                 item.get("talk_file") or {}, creds[candidates[0]])
+                                 item.get("talk_file") or {}, [creds[person] for person in members])
         if reason:
             skipped[reason] += 1
         else:
