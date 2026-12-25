@@ -130,6 +130,8 @@ Decided 2026-12-24: guests are allowed, and locked down as far as possible. Ever
 3. **Jarvis integration:** voice, the assistant tool, cards, Guardian, offline chat.
 4. **Faith features:** devotions, prayer requests, verse links, encouragement, rhythms.
 5. **Moving off Talk:** import Talk history and media per the history decision, verify parity side by side, switch every integration, then retire Nextcloud Talk routes/configuration.
+   - **Built:** the copy of the old messages (`services/gateway/talk_import.py`, `services/chat/importer.py`). An admin starts it with `POST /api/chat/import/talk`; it only counts unless `{"dry_run": false}` is sent, and `GET` shows the progress. Each room is copied once with its members, senders, times, replies, edits, reactions and read marks. Starting it again adds only what is new. Talk is only read. Private chats are never copied.
+   - **Next:** the shared files themselves. Every message that had one already says which (`meta.talk_file`).
 
 ## Decisions to make
 

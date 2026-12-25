@@ -25,6 +25,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, or_
 from sqlmodel import Session, SQLModel, col, create_engine, select
 
+from services.chat.importer import ImportedRoom, import_room
 from services.chat.models import Message, Poll, PollOption, PollVote, Reaction, Room, RoomMember, utcnow
 from services.common.logging_utils import redact_access_log
 from services.common.secrets import secret_matches
@@ -464,6 +465,14 @@ def info():
             "rooms", "members", "messages", "search", "reactions", "read_markers", "polls", "websocket",
         ],
     }
+
+
+@app.post("/import/room", dependencies=[Depends(require_internal_secret)])
+def import_talk_room(payload: ImportedRoom, session: Session = Depends(get_session)):
+    """One room copied over from Nextcloud Talk. Copying it again adds only what is missing."""
+    if not payload.members:
+        raise HTTPException(status_code=400, detail="A room needs at least one member")
+    return import_room(session, payload, _membership_role_for_family_role)
 
 
 @app.post("/rooms", dependencies=[Depends(require_internal_secret)])
