@@ -109,6 +109,11 @@ mail and for typed and generated documents in Workspaces: it corrects spelling
 and grammar, improves sentences and makes the text easier to read and
 understand, while it still sounds like the person who wrote it.
 
+Done so far: spelling while typing in the rich text editor of Workspaces, on
+the device (see `FEATURE_MAP.md`). Next: the same in `DocxEditor`,
+`OdfViewer`, `RichNoteEditor` and the mail composer, then grammar and "improve
+this text".
+
 What "done" means:
 
 1. **While typing.** Spelling and grammar mistakes are underlined after a short
