@@ -7659,6 +7659,16 @@ export interface MemoryMarks {
   words: Array<{ id: number; name: string; text: string; at: number; may_erase: boolean }>;
 }
 
+/** A Frameo picture frame at home (or at the grandparents'). */
+export interface PictureFrame {
+  id: string;
+  name: string;
+  paired: boolean;
+  last_result: string;
+  last_error: string;
+  last_sent_at: number | null;
+}
+
 export interface MemoryPhotosPage {
   sources: Partial<Record<MemorySource, { state: 'ready' | 'loading' | 'unavailable'; count: number; message: string }>>;
   total: number;
