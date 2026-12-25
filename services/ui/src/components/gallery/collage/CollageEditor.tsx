@@ -310,10 +310,10 @@ export function CollageEditor({ pictures, onCancel, onSave }: CollageEditorProps
                         <span className="absolute bottom-0 left-0 rounded-tr-lg bg-black/70 px-1.5 text-[11px] font-semibold text-white">{position + 1}</span>
                       </button>
                       <div className="flex flex-col">
-                        <button type="button" className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-200 hover:bg-white/10" aria-label={`Move picture ${position + 1} left`} data-testid={`collage-move-left-${position}`} onClick={() => { setOrder((current) => movePosition(current, position, position - 1)); setSelected(Math.max(0, position - 1)); }} disabled={position === 0}>
+                        <button type="button" className="flex h-11 w-11 items-center justify-center rounded-lg text-slate-200 hover:bg-white/10 disabled:opacity-40" aria-label={`Move picture ${position + 1} earlier`} data-testid={`collage-move-left-${position}`} onClick={() => { setOrder((current) => movePosition(current, position, position - 1)); setSelected(Math.max(0, position - 1)); }} disabled={position === 0}>
                           <ArrowLeft size={14} aria-hidden />
                         </button>
-                        <button type="button" className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-200 hover:bg-white/10" aria-label={`Move picture ${position + 1} right`} data-testid={`collage-move-right-${position}`} onClick={() => { setOrder((current) => movePosition(current, position, position + 1)); setSelected(Math.min(order.length - 1, position + 1)); }} disabled={position === order.length - 1}>
+                        <button type="button" className="flex h-11 w-11 items-center justify-center rounded-lg text-slate-200 hover:bg-white/10 disabled:opacity-40" aria-label={`Move picture ${position + 1} later`} data-testid={`collage-move-right-${position}`} onClick={() => { setOrder((current) => movePosition(current, position, position + 1)); setSelected(Math.min(order.length - 1, position + 1)); }} disabled={position === order.length - 1}>
                           <ArrowRight size={14} aria-hidden />
                         </button>
                       </div>
