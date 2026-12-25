@@ -3701,6 +3701,28 @@ export interface ClinicianExport {
   excluded: string[];
 }
 
+/** One merged change that went live with a deploy. */
+export interface ChangelogChange {
+  sha: string;
+  pr: number | null;
+  title: string;
+  details: string[];
+  /** Service names; "*" is a change every service carries. */
+  services: string[];
+  at: string;
+}
+
+export interface ChangelogDeploy {
+  id: string;
+  at: string;
+  sha: string;
+  /** Only admins are sent the ones that did not finish. */
+  outcome: 'ok' | 'failed' | 'stopped';
+  services: string[];
+  changes: ChangelogChange[];
+  reason: string;
+}
+
 /** A birthday, anniversary or season the household can celebrate. */
 export interface CelebrationCard {
   id: string;

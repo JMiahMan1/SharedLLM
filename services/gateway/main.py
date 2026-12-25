@@ -90,6 +90,7 @@ from services.gateway import (
     calls,
     camera_live_routes,
     camera_routes,
+    changelog_routes,
     chat_effects,
     chat_routes,
     client_origin,
@@ -1191,6 +1192,7 @@ app.include_router(offline_relay.router)
 app.include_router(offline_cache.router)
 app.include_router(offline_guard.router)
 app.include_router(app_vetting_routes.router)
+app.include_router(changelog_routes.router)
 app.include_router(collector_health_routes.router)
 app.include_router(profile_stats.router)  # Profile stats pages: each person's, and the admin's (docs/PROFILE_STATS.md)
 app.include_router(push_routes.router)

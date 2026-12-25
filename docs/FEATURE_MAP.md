@@ -89,6 +89,7 @@ disagree with this map, this map wins.
 |---|---|---|---|---|
 | Family Hub page (Chat/Calls/Announce/Games/Create) | Implemented | ui | `pages/Family.tsx`; `docs/FAMILY_HUB.md` | — |
 | Family dashboard tiles + celebrations | Implemented | ui, gateway | `FamilyDashboardWidgets.tsx`, `CelebrationWidget.tsx`; `gateway/celebrations.py` (`/api/celebrations/*`) | seasons from the config, birthdays and anniversaries from the calendar; announcing asks first |
+| What's new (changelog of every deploy) | Implemented | ui, gateway | `pages/Changelog.tsx`; `/api/changelog`; `scripts/changelog.py`, run by `deploy_remote.sh` | written from the merged changes, per service, once it is live; failed deploys for admins only; a tap on a deploy's notice opens its entry |
 | Family pages: short header, chats higher up, SOS and Hang up that stay red in every theme | Implemented | ui | `pages/Family.tsx`; `lib/signalColours.ts`; `e2e/layout/every-page-family.spec.ts` | none known |
 | Family chat (text/voice/polls/reactions) | Implemented | execution, gateway | `handlers/talk.py`; `/api/communication/talk/*` | runs on Nextcloud Talk today; internal-chat replacement planned (`docs/FAMILY_CHAT_PLAN.md`) |
 | Shared chat parts and sending with an effect | Implemented | ui, gateway | `components/conversation/`, `chat_effects.py`; `docs/CONVERSATION_LIBRARY.md` | family and private chat draw with the same parts; hearts, confetti, fireworks or a glow by holding send; sealed in the private chat |

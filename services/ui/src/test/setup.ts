@@ -347,6 +347,7 @@ export const server = setupServer(
   ...mediaHandlers,
   ...curatorWorkspaceHandlers,
   // No deploy under way: Caddy answers 404 when there is no status file.
+  http.get('/api/changelog', () => HttpResponse.json({ deploys: [], more: false })),
   http.get('/api/celebrations/cards', () => HttpResponse.json({ cards: [] })),
   http.get('/api/health/clinician-export/consent', () =>
     HttpResponse.json({ consented: false, consented_at: null, include_cycle: false, cycle_allowed: false })),
