@@ -20,10 +20,12 @@ import json
 import logging
 import os
 import re
+import sqlite3
 import time
 import urllib.parse
 import xml.etree.ElementTree as ET  # nosec B405 - parses only our own Nextcloud's answers
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from email.utils import parsedate_to_datetime
@@ -34,6 +36,7 @@ from xml.sax.saxutils import escape
 from services import config
 from services.common import household_tz
 
+from . import photo_marks, photo_stories
 from .http_client import request
 from .personal_data import NextcloudPersonalDataProvider, resolve_personal_data_provider
 
@@ -366,9 +369,25 @@ def _public(item: dict[str, Any], source: str) -> dict[str, Any]:
     return {k: v for k, v in item.items() if k != "path"} | {"source": source}
 
 
-async def list_photos(user_context: Any, *, source: str = "", month: str = "", offset: int = 0,
-                      limit: int = 120, today: date | None = None) -> dict[str, Any]:
-    """One page of pictures, newest first, with the months there are and this day in earlier years."""
+def _who(user_context: Any) -> str:
+    return str(user_context.user).strip().lower()
+
+
+def _today() -> date:
+    return datetime.now(household_tz.zoneinfo()).date()
+
+
+async def _marked(ask: Callable[[str], Any], user_context: Any, otherwise: Any) -> Any:
+    """Hearts, words and what is hidden. Without them the pictures are still there."""
+    try:
+        return await asyncio.to_thread(ask, _who(user_context))
+    except (OSError, sqlite3.Error) as exc:
+        log.error("the marks on the photos could not be read: %s", exc)
+        return otherwise
+
+
+async def _together(user_context: Any, source: str = "") -> tuple[dict[str, dict[str, Any]], list[tuple[dict[str, Any], str]]]:
+    """How each account is doing, and the pictures of all of them, newest first."""
     accounts = sources(user_context)
     indexes = dict(zip(accounts, await asyncio.gather(*(_index_for(a, FIRST_WAIT_S) for a in accounts.values())), strict=True))
     if SHARED in indexes:
@@ -389,11 +408,19 @@ async def list_photos(user_context: Any, *, source: str = "", month: str = "", o
         seen.update(item["id"] for item in fresh)
         merged.extend((item, name) for item in fresh)
     merged.sort(key=lambda pair: (pair[0]["taken"], pair[0]["id"]), reverse=True)
+    return state, merged
+
+
+async def list_photos(user_context: Any, *, source: str = "", month: str = "", offset: int = 0,
+                      limit: int = 120, today: date | None = None) -> dict[str, Any]:
+    """One page of pictures, newest first, with the months there are and this day in earlier years."""
+    state, merged = await _together(user_context, source)
+    marks = await _marked(photo_marks.summary, user_context, {})
     months = [{"month": key, "count": count} for key, count in Counter(_month(item) for item, _ in merged).items()]
     if month:
         offset = next((i for i, (item, _) in enumerate(merged) if _month(item) <= month), len(merged))
     page = merged[offset:offset + limit]
-    now = today or datetime.now(household_tz.zoneinfo()).date()
+    now = today or _today()
     this_day = [pair for pair in merged if _same_day(pair[0]["taken"], now)] if not offset and not month else []
     return {
         "sources": state,
@@ -401,9 +428,52 @@ async def list_photos(user_context: Any, *, source: str = "", month: str = "", o
         "months": months,
         "offset": offset,
         "next_offset": offset + len(page) if offset + len(page) < len(merged) else None,
-        "photos": [_public(item, name) for item, name in page],
-        "on_this_day": [_public(item, name) for item, name in this_day[:60]],
+        "photos": [_public(item, name) | marks.get((name, item["id"]), {}) for item, name in page],
+        "on_this_day": [_public(item, name) | marks.get((name, item["id"]), {}) for item, name in this_day[:60]],
     }
+
+
+async def list_stories(user_context: Any, *, today: date | None = None) -> dict[str, Any]:
+    """Today's stories from the family's pictures and the person's own, without what was hidden."""
+    state, merged = await _together(user_context)
+    marks = await _marked(photo_marks.summary, user_context, {})
+    away, days = await _marked(photo_marks.hidden, user_context, (set(), set()))
+    shown = [
+        (item, name) for item, name in merged
+        if f"{name}:{item['id']}" not in away and photo_stories._day(item).isoformat() not in days
+    ]
+    told = photo_stories.stories(shown, today or _today(), lambda pair: marks.get((pair[1], pair[0]["id"]), {}).get("hearts", 0))
+    for story in told:
+        story["pictures"] = [_public(item, name) | marks.get((name, item["id"]), {}) for item, name in story["pictures"]]
+    return {"sources": state, "stories": told, "hidden": await _marked(photo_marks.hidden_list, user_context, [])}
+
+
+async def find(user_context: Any, source: str, file_id: int) -> dict[str, Any] | None:
+    """A picture in the caller's own list, or None: nobody marks what they cannot see."""
+    account = sources(user_context).get(source)
+    return (await _index_for(account, FIRST_WAIT_S)).by_id.get(file_id) if account else None
+
+
+async def mark(user_context: Any, *, source: str, file_id: int, action: str, on: bool = True,
+               text: str = "", number: int = 0, everyone: bool = False) -> dict[str, Any] | None:
+    """A heart, words, or hiding a picture or its day. None when there is no such picture (or no such words)."""
+    item, person = await find(user_context, source, file_id), _who(user_context)
+    if item is None:
+        return None
+    parent = bool(getattr(user_context, "is_admin", False)) or getattr(user_context, "family_role", None) in ("father", "mother")
+    everyone = everyone and parent
+    if action == "heart":
+        await asyncio.to_thread(photo_marks.heart, source, file_id, person, on)
+    elif action == "write":
+        await asyncio.to_thread(photo_marks.write, source, file_id, person, text)
+    elif action == "erase":
+        if not await asyncio.to_thread(photo_marks.erase, source, file_id, person, number, parent=parent):
+            return None
+    elif action in ("hide_photo", "hide_day"):
+        kind = action.removeprefix("hide_")
+        what = f"{source}:{file_id}" if kind == "photo" else photo_stories._day(item).isoformat()
+        await asyncio.to_thread(photo_marks.hide, kind, what, person, on, everyone=everyone)
+    return await asyncio.to_thread(photo_marks.details, source, file_id, person)
 
 
 def _same_day(taken: int, today: date) -> bool:
