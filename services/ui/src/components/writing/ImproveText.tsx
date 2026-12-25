@@ -18,8 +18,8 @@ interface ImproveTextProps {
   setImproveResult: (result: null | { original: string; improved: string; marked: MarkedChange[]; replaceStart: number; replaceEnd: number }) => void;
   setImproveUndo: (undo: string | null) => void;
   setImproveNotice: (notice: string | null) => void;
-  /** Apply one marked change at the given body range. */
-  onApplyChange: (bodyStart: number, bodyEnd: number, original: string, improved: string) => void;
+  /** Apply one marked change at the given body range. Returns true when applied. */
+  onApplyChange: (bodyStart: number, bodyEnd: number, original: string, improved: string) => boolean;
   /** Apply all remaining changes at once. */
   onApplyAll: () => void;
   /** Restore the exact former body text. */
@@ -52,7 +52,9 @@ export default function ImproveText({
   const takeChange = (change: MarkedChange) => {
     const bodyStart = replaceStart + change.start;
     const bodyEnd = replaceStart + change.end;
-    onApplyChange(bodyStart, bodyEnd, change.original, change.improved);
+    if (!onApplyChange(bodyStart, bodyEnd, change.original, change.improved)) {
+      return;
+    }
     setImproveResult(null);
     setImproveNotice('Change applied to your message.');
   };

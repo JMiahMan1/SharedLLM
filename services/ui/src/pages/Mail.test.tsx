@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import * as mail from '../lib/mail';
@@ -206,6 +207,33 @@ describe('the Mail page', () => {
     await waitFor(() => expect(screen.queryByText('Suggested improvement')).toBeNull());
     const body = screen.getByLabelText('Message body') as HTMLTextAreaElement;
     expect(body.value).toBe('Hello there, friend.');
+  });
+
+  it('keeps improvement pane open when text changed while in flight', async () => {
+    vi.mocked(mail.improveMailText).mockResolvedValue({
+      ok: true,
+      improved: 'Hello there, friend.',
+      marked: [{ start: 0, end: 8, original: 'Hi there', improved: 'Hello there, friend.' }],
+      notes: [],
+    });
+    const user = userEvent.setup();
+    wrap();
+    fireEvent.click(await screen.findByRole('button', { name: /Compose/ }));
+    await user.type(screen.getByLabelText('Message body'), 'Hi there');
+    fireEvent.click(screen.getByRole('button', { name: /Improve my text/ }));
+    await waitFor(() => expect(screen.getByText('Suggested improvement')).toBeTruthy());
+    // User changes the text while the improvement pane is open
+    const bodyEl = screen.getByLabelText('Message body') as HTMLTextAreaElement;
+    fireEvent.change(bodyEl, { target: { value: 'Hi there, changed!' } });
+    // Verify the body actually changed in React state via the DOM
+    expect(bodyEl.value).toBe('Hi there, changed!');
+    fireEvent.click(screen.getByRole('button', { name: /Take/ }));
+    await waitFor(() => expect(screen.getByText(/changed while improving/)).toBeTruthy());
+    // Pane should still be open
+    expect(screen.getByText('Suggested improvement')).toBeTruthy();
+    // Body should still have the changed text, not the improvement
+    const body = screen.getByLabelText('Message body') as HTMLTextAreaElement;
+    expect(body.value).toBe('Hi there, changed!');
   });
 
   it('shows an improve error when the route fails', async () => {
