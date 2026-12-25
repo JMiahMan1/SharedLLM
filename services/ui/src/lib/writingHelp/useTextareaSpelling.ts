@@ -75,11 +75,8 @@ export function useTextareaSpelling(
   const timer = useRef<number | undefined>(undefined);
   const round = useRef(0);
   const latest = useRef(value);
-  latest.current = value;
-
   const protRef = useRef(protectedSpans);
-  protRef.current = protectedSpans;
-  const clear = useCallback(() => { setMistakes([]); }, []);
+  useEffect(() => { latest.current = value; protRef.current = protectedSpans; });
 
   const check = useCallback(async (text: string) => {
     round.current += 1;
@@ -101,12 +98,10 @@ export function useTextareaSpelling(
   useEffect(() => {
     window.clearTimeout(timer.current);
     round.current += 1;
-    if (!available || !on) { clear(); return; }
+    if (!available || !on) return;
     timer.current = window.setTimeout(() => void check(value), PAUSE_MS);
     return () => window.clearTimeout(timer.current);
-  }, [value, available, on, check, clear]);
-
-  useEffect(() => { if (!on) clear(); }, [on, clear]);
+  }, [value, available, on, check]);
 
   const pick = useCallback((clientX?: number, clientY?: number) => {
     const area = textareaRef.current;
@@ -155,5 +150,8 @@ export function useTextareaSpelling(
   const toggle = useCallback(() => { setSpellingOn(!on); setOn(!on); setAsked(null); }, [on]);
   const close = useCallback(() => setAsked(null), []);
 
-  return { available, on, toggle, mistakes, asked, close, pick, correct, leave };
+  // A mark from before the last key press may no longer sit on its word: it waits for the next check.
+  const shown = available && on ? mistakes.filter((m) => value.slice(m.start, m.end) === m.word) : [];
+
+  return { available, on, toggle, mistakes: shown, asked, close, pick, correct, leave };
 }

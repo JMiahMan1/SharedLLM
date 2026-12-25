@@ -95,23 +95,62 @@ provider defaults).
      sessions now, disk, server log with a filter; changes in the audit log.
   5. One shared base for admin integrations (connection, test, linking people,
      permissions, audit), used by both, so the next one is little work.
-- Faults found in the logs on 2026-12-23, being fixed: HomeHub's database stops
-  its event loop (job open); the control plane's own backup and key-rotation
-  checks can never work inside its container; chat notices time out when Talk
-  is slow; Matter and WiZ devices drop out many times a day; the offline
-  snapshot takes 8 to 26 seconds. `error_alerts.py` must tell admins about such
-  faults by itself.
+- Faults found in the logs on 2026-12-23, being fixed: the control plane's own
+  backup and key-rotation checks can never work inside its container; chat
+  notices time out when Talk is slow; Matter and WiZ devices drop out many times
+  a day; the offline snapshot takes 8 to 26 seconds. `error_alerts.py` must tell
+  admins about such faults by itself.
 
 ### Writing help in mail and Workspaces documents (gateway + ui + mail + workspace)
 
-**Spelling and "Improve my text" in Workspaces document editors:**
-- Implemented in `MarkdownEditor`, `DocxEditor`, `OdfViewer` (shared library `lib/writingHelp/` with mail)
-- Underlines spelling mistakes on device; tapped offers corrections + "Add to my words"
-- "Improve my text" button in editor header; marked changes with Take/Use all/Undo
-- Format preserved (headings, lists, bold, links); browser undo restores original
-- Gateway route `POST /api/documents/improve` (shared with mail via `writing_help.py`)
+Done so far: spelling while typing in the rich text editor of Workspaces, on
+the device (see `FEATURE_MAP.md`), and spelling and "Improve my text" in the
+mail composer, the rich note editor and the Word and OpenDocument editors of
+Workspaces (shared library `lib/writingHelp/`, gateway route
+`POST /api/documents/improve` beside `POST /api/mail/improve`).
 
-**Style profile / personal writing style:** still open (learning from sent mail/documents)
+Still open: grammar while typing, and the writer's own voice (the private
+style profile learned from sent mail and documents).
+
+What "done" means:
+
+1. **While typing.** Spelling and grammar mistakes are underlined after a short
+   pause, without slowing the typing. A tap shows the correction and a short
+   reason; accept, ignore, or add the word to a personal word list (names,
+   places). Simple mistakes are found on the device or by a local checker, so
+   this works while the model is busy.
+2. **Whole text.** One button improves a selection or the whole text: clearer
+   sentences and structure, same meaning. The result is shown as marked
+   changes, to accept one by one or all at once, and always with undo.
+   Nothing changes or is sent by itself. An option "correct while I type"
+   applies plain spelling mistakes at once; it is off until a person turns it
+   on.
+3. **The writer's own voice.** Tone and character are kept: greeting, humour,
+   favourite words, length of sentences, formal or informal. Each person has a
+   private style profile learned from their own sent mail and documents, only
+   after they switch it on, and can look at it, correct it and delete it.
+   Another person's text never goes into it.
+4. **Never touched:** names, numbers, dates, links, quoted mail, Bible quotes,
+   code and signatures. A change that alters one of these is thrown away.
+5. **Generated documents** go through the same step before they are shown.
+6. **Private.** Text stays on the local model and is not logged. It is never
+   sent to an online model. The help is about language only: no judgement,
+   warnings or advice about what somebody writes, for adults or children.
+
+How to build it: one shared library in the UI and one gateway call used by
+all editors (`MarkdownEditor`, `DocxEditor`, `OdfViewer`, `RichNoteEditor` and
+the mail composer), so family notes and other text fields can use it later.
+Requests from somebody who is typing rank with other chats, behind the voice
+assistant and Bible questions. Formatting in documents must survive a
+correction.
+
+Order: grammar while typing next, then the style profile. Drafts are saved
+before a text is changed.
+
+Tests: mistakes in a sample text are found; a text without mistakes stays as
+it is; protected parts stay exactly the same; a playful and a formal text keep
+their tone (compared by a second model and by a person); phone at 320 px with
+enlarged text; the editor stays fluent in a long document.
 
 ### Curator page chat + Workspaces progress artifacts + model-agnostic orchestrator (alpaca-curator + gateway + workspace + ui)
 
@@ -310,11 +349,42 @@ router config integration.
 
 ## P1 — family, faith, marriage, kids
 
-### Parable Party and Jubilee: mobile regressions (games + ui) - do soon
+### Family chat: links and videos as in the private chat (gateway + ui) - in progress
 
-Asked for on 2026-12-24. Both games have got worse on phones. Compare with the
-earlier versions, play each one through on a small phone together with its TV
-view, and repair what broke. Nothing is taken out to make it fit.
+Asked for on 2026-12-25. The family chat already shares its message bubbles,
+quotes, effects, moving pictures and photo editor with the private chat, but a
+link is only an address in it. It gets the same shared link card: a preview for
+web pages, and YouTube, Vimeo and video or audio files that play in the chat.
+The code is shared, the data never is.
+
+### Family TV games: as good as the best board games (games + ui + new apps) - in progress
+
+Asked for on 2026-12-24 and 2026-12-25. Checkers, Jubilee and Parable Party
+first, on one shared base, then the other seven games. Built: the new Jubilee
+board, lobby, auctions, 3D dice, coins, a walking sound for every piece, one
+shared clock for the TV and the phones, seats that only an absent player loses
+(90 seconds of silence), coming back after a lost connection.
+
+Also built (2026-12-25): the TV and the phones show one thing after the other
+(roll, walk, land, card, money) at the same moment; drawn dice; a new board
+with Jerusalem at dawn; the remote chooses a game in the TV app. **All ten
+games are whole on a phone alone:** one title, pause and result design over the
+live game, one start page per game, a screen that stays awake, invitations
+through the share sheet, and each game can go on the home screen and open full
+screen like an app.
+
+1. **Each game on its own, one by one:** play every one of the ten on a phone as
+   a stranger would and bring its art, sounds, levels and rewards to the level of
+   the best games of its kind.
+2. **Invitations inside the Jarvis app:** send a game's invitation straight into
+   the family chat, with a card that opens the game.
+3. **Two people on one phone** for Checkers.
+4. **The TV app uses what a local app can:** pages and sounds stored on the TV,
+   sound without a key press, no screensaver during a game.
+5. **An Android app of its own (APK)** for phones, tablets and Android TV, built
+   by GitHub Actions.
+6. **Scores of guests** who play with the family.
+7. **TVs outside the house,** paired once with a code, later.
 
 ### Jarvis apps on TVs: webOS first, then Samsung and Roku (new TV apps + gateway + guardian) - do soon
 

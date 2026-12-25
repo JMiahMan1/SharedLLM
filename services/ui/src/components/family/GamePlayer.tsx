@@ -144,7 +144,7 @@ export default function GamePlayer({ slug, title, src, frameRef, onClose, emoji,
         title={`${title} game`}
         data-testid="family-player-frame"
         className="absolute inset-0 block h-full w-full border-0"
-        allow="autoplay; fullscreen; gamepad"
+        allow="autoplay; fullscreen; gamepad; screen-wake-lock; web-share; clipboard-write"
         allowFullScreen
       />
       <div

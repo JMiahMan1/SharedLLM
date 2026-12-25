@@ -146,3 +146,21 @@ async def test_monitor_skips_sealed_messages_and_keeps_them_out_of_context(worke
     payload = w.job_queue.enqueue_job.await_args.kwargs["payload"]
     assert payload["query"] == "what's for dinner?"
     assert payload["history"] == []
+
+
+@pytest.mark.asyncio
+async def test_a_chat_jarvis_may_only_write_to_is_not_asked_for(worker):
+    """Our own chat names the family's groups to him; asking for what is said there was refused every ten seconds."""
+    w = worker([])
+    asked = []
+    post = w.client.post
+
+    async def listing(url, json=None, **kwargs):
+        if json["action"] == "list":
+            return _Resp({"detail": {"conversations": [{"token": "closed", "can_read": False}, {"token": "open", "can_read": True}]}})
+        asked.append(json["token"])
+        return await post(url, json=json, **kwargs)
+
+    w.client.post = listing
+    await bw.RavenWorker._check_talk_once(w, _Redis())
+    assert asked == ["open"]

@@ -748,6 +748,8 @@ def test_cast_builds_each_games_own_stage_page(monkeypatch):
     assert gw._arcade_stage_url("NOAH", "jubilee") == "https://games.example/jubilee/tv/NOAH"
     assert gw._arcade_stage_url("ab-12") == "https://games.example/tv/AB12"
     assert gw._arcade_stage_url("ROOM", "family-good-word") == "https://games.example/tv/ROOM"
+    assert gw._arcade_stage_url("NOAH", "family-checkers") == "https://games.example/checkers/tv/NOAH"
+    assert gw._arcade_stage_url("", "family-checkers") == "https://games.example/tv-home"
     # An unknown game or a path-shaped one is never a path: the party stage.
     assert gw._arcade_stage_url("ROOM", "../admin") == "https://games.example/tv/ROOM"
 

@@ -97,3 +97,20 @@ def test_host_network_services_reach_docker_names_without_container_addresses():
     assert "reverse_proxy garden:8012" in (ROOT / "Caddyfile").read_text()
     homehub = _service_block(compose, "homehub")
     assert "EXECUTION_RESOLV_CONF" in homehub and ":/etc/resolv.conf:ro" in homehub
+
+
+def test_execution_reaches_the_family_chat():
+    """On 2026-12-25 the switch to our own chat failed: on the host network nothing answers to "chat"."""
+    compose = (ROOT / "docker-compose.yml").read_text()
+    assert '"chat:127.0.0.1"' in _service_block(compose, "execution")
+    assert '"127.0.0.1:8014:8014"' in _service_block(compose, "caddy")
+    assert "reverse_proxy chat:8014" in (ROOT / "Caddyfile").read_text()
+
+
+def test_every_service_execution_calls_by_name_is_probed_after_a_deploy():
+    called: set[str] = set()
+    for path in (ROOT / "services" / "execution").rglob("*.py"):
+        if "tests" not in path.parts:
+            called |= set(re.findall(r"\bconfig\.([A-Z_]+_SVC_URL)\b", path.read_text()))
+    assert "CHAT_SVC_URL" in called
+    assert called <= set(wiring.PROBES["execution"])

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Family Games</string>
+    <string name="offline_title">No connection</string>
+    <string name="offline_text">The games are out of reach. Check the internet connection.</string>
+    <string name="offline_again">Try again</string>
+    <string name="invite">Invite somebody</string>
+</resources>
