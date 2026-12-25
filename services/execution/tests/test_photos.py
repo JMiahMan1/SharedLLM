@@ -200,3 +200,9 @@ def test_folders_are_a_setting(monkeypatch):
     assert photos.photo_folders() == ["Pictures/Family"]
     monkeypatch.setattr(photos.config, "MEMORIES_PHOTO_FOLDERS", "")
     assert photos.photo_folders()[0] == "Photos"
+
+
+def test_a_folder_of_beloved_pictures_is_left_out():
+    text = (HEAD + _node(1, "house/Photos/Beloved/IMG_1.jpg") + _node(2, "house/Photos/2024/Our%20beloved%20album/IMG_2.jpg")
+            + _node(3, "house/Photos/beloved-dog.jpg") + _node(4, "house/Photos/2024/IMG_4.jpg") + "</d:multistatus>")
+    assert [item["id"] for item in photos.parse_pictures(text)] == [3, 4]
