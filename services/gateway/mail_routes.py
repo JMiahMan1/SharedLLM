@@ -376,6 +376,16 @@ async def mail_search(request: Request, q: str, folder: str = "INBOX", account_i
     return await _call("GET", "/search", user=await _verified_user(request), params=params)
 
 
+@router.post("/messages/actions")
+async def mail_actions(request: Request, account_id: str | None = None):
+    """Act on the caller's own messages: mark, star, move, archive or delete."""
+    payload = await request.json()
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail="Invalid payload")
+    params = {"account_id": account_id} if account_id else None
+    return await _call("POST", "/messages/actions", user=await _verified_user(request), params=params, json=payload)
+
+
 @router.post("/messages/send")
 async def mail_send(request: Request, account_id: str | None = None):
     """Send a message from the caller's own account."""
