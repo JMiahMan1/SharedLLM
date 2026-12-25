@@ -272,6 +272,9 @@ class Store:
         self._attr_lock = threading.Lock()
         #: The recorder's writer thread (recorder.py) when one runs; readers wait for what it holds.
         self.writer: Any = None
+        #: Every kv pair as its JSON text. get_kv reads here (no lock, no database) and each reader gets
+        #: its own copy, so a reader that changes what it got changes nobody else's setting.
+        self._kv_cache: dict[str, str] = dict(self._db.execute("SELECT key, value FROM kv").fetchall())
 
     def connect(self) -> sqlite3.Connection:
         """Another connection to this file (the recorder's writer thread keeps its own)."""
@@ -308,11 +311,14 @@ class Store:
             return self._db.execute(sql, args).fetchall()
 
     def get_kv(self, key: str, default: Any = None) -> Any:
-        row = self._fetchone("SELECT value FROM kv WHERE key=?", (key,))
-        return json.loads(row[0]) if row else default
+        text = self._kv_cache.get(key)
+        return default if text is None else json.loads(text)
 
     def set_kv(self, key: str, value: Any) -> None:
-        self._exec("INSERT OR REPLACE INTO kv(key, value) VALUES (?, ?)", (key, json.dumps(value, default=str)))
+        text = json.dumps(value, default=str)
+        with self._lock:  # both at once: two writers can never leave memory and disk with different values
+            self._exec("INSERT OR REPLACE INTO kv(key, value) VALUES (?, ?)", (key, text))
+            self._kv_cache[key] = text
 
     # -- registry -----------------------------------------------------------
     def save_config_entry(self, entry: ConfigEntry) -> None:

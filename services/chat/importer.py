@@ -64,6 +64,8 @@ def import_room(session: Session, data: ImportedRoom, membership_role: Any) -> d
                     meta={"source": "talk", "talk_token": data.token},
                     **({"created_at": first, "updated_at": last} if first else {}))
         session.add(room)
+    elif data.name and not room.name:
+        room.name = data.name
 
     ids = [m.talk_id for m in messages]
     known = {m.username for m in session.exec(select(RoomMember).where(RoomMember.room_id == room_id))}

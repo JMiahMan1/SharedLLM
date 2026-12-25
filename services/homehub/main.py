@@ -249,9 +249,9 @@ class Service:
 
             engine = AutomationEngine(self.hub, self.store)
             automation_api.prepare(engine, self.store)  # editor, traces, remap, thermostat holds
-            scripts = {s["id"]: {k: v for k, v in s.items() if k != "id"} for s in self.store.load_automations("script")}
-            await engine.load(self.store.load_automations("automation"), scripts,
-                              self.store.load_automations("scene"), self.store.get_kv("scheduler"))
+            scripts = {s["id"]: {k: v for k, v in s.items() if k != "id"} for s in await asyncio.to_thread(self.store.load_automations, "script")}
+            await engine.load(await asyncio.to_thread(self.store.load_automations, "automation"), scripts,
+                              await asyncio.to_thread(self.store.load_automations, "scene"), self.store.get_kv("scheduler"))
             await engine.start()
             self.runtime.automations = engine
             await automation_api.start(self.runtime)

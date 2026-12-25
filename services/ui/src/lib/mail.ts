@@ -351,6 +351,18 @@ export async function saveDraft(payload: MailComposePayload, accountId?: string 
   return (await apiClient.post('/api/mail/drafts', payload, { params: accountParams(accountId) })).data;
 }
 
+/** Ask the household's local model to improve text; never logs or stores it. */
+export interface ImproveTextResult {
+  ok: boolean;
+  improved: string;
+  marked: Array<{ start: number; end: number; original: string; improved: string }>;
+  notes: string[];
+}
+
+export async function improveMailText(text: string, accountId?: string | null): Promise<ImproveTextResult> {
+  return (await apiClient.post('/api/mail/improve', { text }, { params: accountParams(accountId) })).data;
+}
+
 export function mailAttachmentUrl(uid: number, index: number, folder: string, accountId?: string | null): string {
   const params = new URLSearchParams({ folder, ...accountParams(accountId) });
   return `/api/mail/messages/${encodeURIComponent(String(uid))}/attachments/${encodeURIComponent(String(index))}?${params.toString()}`;
