@@ -84,6 +84,26 @@ async def test_every_room_is_copied_once_and_private_ones_not_at_all(family):
     assert set(family["asked"]) == {"list", "reactions"}
 
 
+@pytest.mark.parametrize(("login", "members", "name"), [
+    ("alex.cloud", ["alex", "sam"], ""),  # in the household, but in nobody's list: back in the chat
+    ("visitor", ["sam"], "Robin"),  # not in the household: the chat keeps the name
+])
+async def test_a_one_to_one_chat_keeps_who_it_is_with(family, monkeypatch, login, members, name):
+    async def ask(user, payload):
+        return {"conversations": [{"token": "pair", "type": 1, "name": login, "display_name": "Robin", "last_read": 1}]
+                if user == "sam" else []}
+
+    async def read(token, reader):
+        assert reader == "sam", "whoever is in the chat reads it"
+        return family["records"][token]
+
+    monkeypatch.setattr(talk_import, "_ask", ask)
+    monkeypatch.setattr(talk_import, "read_talk_room", read)
+    await finished(dry_run=False)
+    [pair] = family["stored"]
+    assert [m["username"] for m in pair["members"]] == members and pair["name"] == name
+
+
 async def test_a_dry_run_counts_the_same_and_stores_nothing(family):
     done = await finished(dry_run=True)
     assert (done["rooms"], done["messages"], done["files"]) == (2, 4, 1) and family["stored"] == []

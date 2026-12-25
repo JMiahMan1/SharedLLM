@@ -364,6 +364,11 @@ async def lifespan(app):
     await resolve_runtime_config()
     from services.common import household_tz
     await household_tz.startup("telemetry")
+    try:
+        if learned := await store.learn_false_alarms(_redis()):
+            log.info("remembered %d pictures parents had marked as false alarms", learned)
+    except Exception as exc:  # the service starts without them; the next start tries again
+        log.warning("earlier false alarms were not read: %s", exc)
     tasks = [
         asyncio.create_task(scheduler_loop()),
         asyncio.create_task(worker_loop()),
@@ -655,6 +660,9 @@ def create_app():
                 "has_image": bool(found.get("has_image")),
                 "alert": (found.get("alert") or {}).get("state"),
             }
+
+        if await store.known_false_alarm(rc, user, child.get("parents") or [], image_b64):
+            return {"status": "SUCCESS", "concern": False, "known_false_alarm": True}
 
         try:
             concern = await guardian.scan_media_item(

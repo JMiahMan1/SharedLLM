@@ -95,12 +95,11 @@ provider defaults).
      sessions now, disk, server log with a filter; changes in the audit log.
   5. One shared base for admin integrations (connection, test, linking people,
      permissions, audit), used by both, so the next one is little work.
-- Faults found in the logs on 2026-12-23, being fixed: HomeHub's database stops
-  its event loop (job open); the control plane's own backup and key-rotation
-  checks can never work inside its container; chat notices time out when Talk
-  is slow; Matter and WiZ devices drop out many times a day; the offline
-  snapshot takes 8 to 26 seconds. `error_alerts.py` must tell admins about such
-  faults by itself.
+- Faults found in the logs on 2026-12-23, being fixed: the control plane's own
+  backup and key-rotation checks can never work inside its container; chat
+  notices time out when Talk is slow; Matter and WiZ devices drop out many times
+  a day; the offline snapshot takes 8 to 26 seconds. `error_alerts.py` must tell
+  admins about such faults by itself.
 
 ### Writing help in mail and Workspaces documents (gateway + ui + mail + workspace)
 
@@ -113,6 +112,9 @@ Done so far: spelling while typing in the rich text editor of Workspaces, on
 the device (see `FEATURE_MAP.md`). Next: the same in `DocxEditor`,
 `OdfViewer`, `RichNoteEditor` and the mail composer, then grammar and "improve
 this text".
+
+In the mail composer (spelling and "Improve my text") it is built; still open are
+the Word, OpenDocument and rich note editors in Workspaces, and grammar while typing.
 
 What "done" means:
 
@@ -352,11 +354,27 @@ router config integration.
 
 ## P1 — family, faith, marriage, kids
 
-### Parable Party and Jubilee: mobile regressions (games + ui) - do soon
+### Family TV games: as good as the best board games (games + ui + new apps) - in progress
 
-Asked for on 2026-12-24. Both games have got worse on phones. Compare with the
-earlier versions, play each one through on a small phone together with its TV
-view, and repair what broke. Nothing is taken out to make it fit.
+Asked for on 2026-12-24 and 2026-12-25. Checkers, Jubilee and Parable Party
+first, on one shared base, then the other seven games. Built: the new Jubilee
+board, lobby, auctions, 3D dice, coins, a walking sound for every piece, one
+shared clock for the TV and the phones, seats that only an absent player loses
+(90 seconds of silence), coming back after a lost connection.
+
+1. **Jubilee at the level of the best phone board games:** cards drawn from the
+   deck, a banner for every turn, a celebration when Jubilee is passed, trades
+   and the end screen on the TV; its own artwork and Bible theme throughout.
+2. **The phone page:** use the empty lower half during a TV game, dice and coins
+   on the phone too, a lighter mode chosen by itself on slow phones. Playing in
+   the phone's browser without an app stays possible.
+3. **Checkers and Parable Party** with the same lettering and polish.
+4. **The TV app uses what a local app can:** pages and sounds stored on the TV,
+   sound without a key press, the whole remote, no screensaver during a game.
+5. **An Android app of its own (APK)** for phones, tablets and Android TV, built
+   by GitHub Actions.
+6. **Scores of guests** who play with the family.
+7. **TVs outside the house,** paired once with a code, later.
 
 ### Jarvis apps on TVs: webOS first, then Samsung and Roku (new TV apps + gateway + guardian) - do soon
 
