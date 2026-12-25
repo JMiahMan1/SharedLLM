@@ -492,12 +492,14 @@ existing Nextcloud private calendars need migration.
   household account's login, as camera recordings are; private-chat files stay
   encrypted in the gateway's store and never go to Nextcloud. The server side of
   this is done (`services/chat/files.py`), and so are guests
-  (`services/chat/guests.py`); open: the guest page and the parents' page for guests, sending and showing them in the
+  (`services/chat/guests.py`); open: sending and showing guests in the
   new chat page, and copying the files of the old Talk chats.
   Owner: new `chat` service + gateway + execution + ui + Android.
-- Guest flow: single-use links, chat-only web app, guest↔child controls shipped
-  (`services/chat/guests.py`, `services/gateway/guest_routes.py`, Guest page at `/guest`,
-  parents page at `/family/guests`). Depends on: native chat decision off. Owner: chat + gateway + ui.
+- Guest flow: the guest page (`/guest`) and the parents' page (`/family/guests`)
+  are shipped, with single-use links, the chat-only web app and guest↔child
+  controls (`services/chat/guests.py`, `services/gateway/guest_routes.py`,
+  `services/ui/src/pages/Guest.tsx`, `FamilyGuests.tsx`). Still open: sending
+  and showing guests in the new internal chat page. Owner: chat + gateway + ui.
 - **Video app (YouTube and other platforms)** (`docs/VIDEO_APP_PLAN.md`,
   updated 2026-12-19): build a dedicated Videos app that handles most public
   video platforms (YouTube first) with its own internal subscriptions (no
