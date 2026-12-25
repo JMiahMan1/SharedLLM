@@ -90,6 +90,7 @@ from services.gateway import (
     calls,
     camera_live_routes,
     camera_routes,
+    changelog_routes,
     chat_effects,
     chat_routes,
     client_origin,
@@ -129,6 +130,7 @@ from services.gateway import (
     local_ai,
     mail_routes,
     mdm,
+    memories_routes,
     mission_live_state,
     network_routes,
     notices,
@@ -1191,6 +1193,7 @@ app.include_router(offline_relay.router)
 app.include_router(offline_cache.router)
 app.include_router(offline_guard.router)
 app.include_router(app_vetting_routes.router)
+app.include_router(changelog_routes.router)
 app.include_router(collector_health_routes.router)
 app.include_router(profile_stats.router)  # Profile stats pages: each person's, and the admin's (docs/PROFILE_STATS.md)
 app.include_router(push_routes.router)
@@ -1239,6 +1242,7 @@ app.include_router(private_chat_preview.router)  # Link previews the sender's de
 app.include_router(private_chat_reminders.router)  # Gentle reply reminders in the private chat (metadata only)
 app.include_router(beloved_routes.router)  # Beloved: the couple's page inside the private chat (one father, one mother)
 app.include_router(celebrations_routes.router)  # Household celebration cards (calendar + announce + decoration scenes)
+app.include_router(memories_routes.router)  # Memories: photos from the household's and the caller's own Nextcloud
 app.include_router(account_export.router)  # Export my data and restore it (docs/ACCOUNT_EXPORT.md)
 app.include_router(wake_voice_routes.router)  # Wake-word clips, the opt-in ingest, purge and training export
 app.include_router(private_chat.router)  # Private chat: the parents' end-to-end encrypted conversation  # Lists: the hub's to-do lists for every member

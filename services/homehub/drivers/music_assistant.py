@@ -418,18 +418,11 @@ class MusicAssistantDriver(Driver):
             task.add_done_callback(lambda _t: self._name_tasks.pop(player_id, None))
 
     async def _save_player_name(self, player_id: str, name: str) -> None:
-        """Best-effort: tell Music Assistant a player's user-facing name via config/players/save."""
+        """Best-effort: give the player its user-facing name in Music Assistant."""
         try:
-            timeout = aiohttp.ClientTimeout(total=5.0)
-            async with aiohttp.ClientSession() as session, session.post(
-                f"{self.base_url}/api/config/players/save",
-                json={"player_id": player_id, "name": name},
-                timeout=timeout,
-            ) as resp:
-                resp.raise_for_status()
-        except Exception:
-            self.log.debug("Music Assistant did not accept the renamed player %s (%s)",
-                           player_id, name)
+            await self.cmd("config/players/save", player_id=player_id, values={"name": name})
+        except Exception as exc:
+            self.log.warning("Music Assistant did not take the new name of player %s: %s", player_id, exc)
 
     def _linked_device(self, p: dict[str, Any], mac: str | None, ip: str) -> Any:
         """Another integration's device that is the same hardware as player ``p``, or None.

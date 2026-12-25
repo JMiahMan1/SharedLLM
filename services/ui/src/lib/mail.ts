@@ -166,6 +166,8 @@ export interface MailActionResult {
   uid: number;
   ok: boolean;
   error: string;
+  /** Its number in the folder it went to. Undo needs it: the old number may be another message there. */
+  new_uid: number | null;
 }
 
 export interface MailActionAnswer {
@@ -248,6 +250,32 @@ export async function linkMailcow(address: string, password: string): Promise<Ma
 
 export async function getMailcowConnection(): Promise<MailcowConnection> {
   return (await apiClient.get('/api/mail/mailcow/connection')).data;
+}
+
+export interface MailcowOverviewPart<T = unknown> {
+  ok: boolean;
+  data?: T;
+  message?: string;
+  hint?: string;
+  code?: string;
+}
+
+export interface MailcowOverview {
+  configured: boolean;
+  url?: string;
+  parts: {
+    mailboxes?: MailcowOverviewPart<{ total: number; active: number; used_bytes: number; last_sign_ins: Record<string, number> }>;
+    domains?: MailcowOverviewPart<{ total: number; active: number }>;
+    queue?: MailcowOverviewPart<{ waiting: number }>;
+    quarantine?: MailcowOverviewPart<{ held: number }>;
+    services?: MailcowOverviewPart<Record<string, string>>;
+    disk?: MailcowOverviewPart<{ disk?: string; used?: string | number; total?: string | number; used_percent?: string | number }>;
+    version?: MailcowOverviewPart<string>;
+  };
+}
+
+export async function getMailcowOverview(): Promise<MailcowOverview> {
+  return (await apiClient.get('/api/mail/mailcow/overview', SLOW)).data;
 }
 
 export async function testMailcowConnection(payload: MailcowConnectionInput): Promise<MailcowCheck> {
@@ -342,6 +370,12 @@ export function folderLabel(folder: MailFolder): string {
   if (folder.name.toUpperCase() === 'INBOX') return 'Inbox';
   if (folder.special_use) return folder.special_use[0].toUpperCase() + folder.special_use.slice(1);
   return folder.name;
+}
+
+/** Who it is from, for a list: the name when there is one, else the address. */
+export function senderName(sender: string): string {
+  const named = sender.match(/^\s*"?([^"<]*?)"?\s*<([^>]*)>\s*$/);
+  return (named ? named[1] || named[2] : sender.trim()) || 'Unknown sender';
 }
 
 /** A short, readable date or the raw header when it is not parseable. */

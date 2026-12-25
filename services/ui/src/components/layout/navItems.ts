@@ -30,7 +30,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { History as HistoryIcon, House, Thermometer, Zap } from 'lucide-react';
-import { CalendarClock, ListTodo, Trophy, Workflow } from 'lucide-react';
+import { CalendarClock, ListTodo, Sparkles, Trophy, Workflow } from 'lucide-react';
 
 /**
  * The app's pages, in one list for every navigator: the desktop sidebar, the
@@ -159,6 +159,7 @@ export const NAV_PAGES: NavPage[] = [
   { icon: Bot, label: 'Curator', path: '/curator', keywords: 'curator operator jobs workspaces ai review agent chat', adminOnly: true, group: 'system' },
   { icon: Brain, label: 'Lab', path: '/lab', keywords: 'raven missions autonomous agent', adminOnly: true, group: 'system' },
   { icon: FileText, label: 'Docs', path: '/docs', keywords: 'documentation help api reference', group: 'library' },
+  { icon: Sparkles, label: "What's new", path: '/changelog', keywords: 'changelog updates deploys release notes version history changes', group: 'system' },
   { icon: SlidersHorizontal, label: 'Settings', path: '/settings', keywords: 'preferences configuration profile', group: 'system' },
   { icon: Shield, label: 'Admin', path: '/admin', keywords: 'manage control panel users services', adminOnly: true, group: 'system' },
 ];

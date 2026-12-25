@@ -43,6 +43,11 @@ class FakeMailServer:
             self.special["Trash"] = trash
         if archive:
             self.special["Archive"] = archive
+        # A real server gives a message a new number in every folder it goes to.
+        self.next_uid = {name: 200 + 100 * index for index, name in enumerate(self.folders)}
+        self.message_ids: dict[tuple[str, int], str] = {
+            (name, uid): f"<{name.lower()}-{uid}@mail.invalid>" for name, uids in self.folders.items() for uid in uids
+        }
         self.selected = "INBOX"
         self.readonly = True
         self.commands: list[tuple[Any, ...]] = []
@@ -100,7 +105,7 @@ class FakeMailServer:
         if verb == "SEARCH":
             return self._search(*args)
         if verb == "FETCH":
-            return self._fetch(args[0])
+            return self._fetch(args[0], args[1])
         if verb == "STORE":
             return self._store(*args)
         if verb == "COPY":
@@ -120,14 +125,25 @@ class FakeMailServer:
     def _search(self, *args: Any) -> tuple[str, list]:
         wanted = " ".join(str(arg) for arg in args).upper()
         folder = self.folders[self.selected]
-        if "DELETED" in wanted:
+        if args[:2] == ("HEADER", "Message-ID"):
+            part = str(args[2]).strip('"')
+            uids = [uid for uid in folder if part in self.message_ids.get((self.selected, uid), "")]
+        elif "DELETED" in wanted:
             uids = [uid for uid, flags in folder.items() if "\\deleted" in flags.lower()]
         else:
             uids = sorted(folder)
         return "OK", [b" ".join(b"%d" % uid for uid in uids)]
 
-    def _fetch(self, uid_set: Any) -> tuple[str, list]:
+    def _fetch(self, uid_set: Any, what: str) -> tuple[str, list]:
         folder = self.folders[self.selected]
+        if "MESSAGE-ID" in what:
+            rows: list[Any] = []
+            for uid in self._uids(uid_set):
+                if uid in folder:
+                    value = self.message_ids.get((self.selected, uid), "")
+                    text = (f"Message-ID: {value}\r\n\r\n" if value else "\r\n").encode()
+                    rows += [(b"%d (UID %d BODY[HEADER.FIELDS (MESSAGE-ID)] {%d}" % (uid, uid, len(text)), text), b")"]
+            return "OK", rows
         rows = [
             f"{uid} (UID {uid} FLAGS ({folder[uid]}))".encode()
             for uid in self._uids(uid_set)
@@ -159,7 +175,10 @@ class FakeMailServer:
         source, destination = self.folders[self.selected], self.folders[name]
         for uid in self._uids(uid_set):
             if uid in source:
-                destination[uid] = source[uid]
+                new_uid = self.next_uid.setdefault(name, 900)
+                self.next_uid[name] = new_uid + 1
+                destination[new_uid] = source[uid]
+                self.message_ids[(name, new_uid)] = self.message_ids.get((self.selected, uid), "")
         return "OK", [b"copied"]
 
     def _move(self, uid_set: Any, target: Any) -> tuple[str, list]:
@@ -181,6 +200,9 @@ class FakeMailServer:
 
     def flags_in(self, folder: str, uid: int) -> str:
         return self.folders[folder][uid]
+
+    def holds(self, folder: str, message_id: str) -> bool:
+        return any(self.message_ids.get((folder, uid)) == message_id for uid in self.folders[folder])
 
     def verbs(self) -> list[str]:
         return [str(command[0]).upper() for command in self.commands]
@@ -247,7 +269,7 @@ def test_move_to_a_folder(monkeypatch: pytest.MonkeyPatch, config: ImapConfig, w
 
     answer = mail.apply_action("INBOX", [2, 3], "move", "Work")
     assert answer["ok"] is True and answer["target"] == "Work"
-    assert sorted(answer["results"][0]) == ["error", "ok", "uid"]
+    assert sorted(answer["results"][0]) == ["error", "new_uid", "ok", "uid"]
     assert [row["uid"] for row in answer["results"]] == [2, 3]
     assert 2 not in server.folders["INBOX"] and 3 not in server.folders["INBOX"]
     assert len(server.folders["Work"]) == 2
@@ -284,7 +306,7 @@ def test_archive_uses_the_special_use_folder(
 
     answer = mail.apply_action("INBOX", [1], "archive")
     assert answer["ok"] is True and answer["target"] == "Saved"
-    assert 1 not in server.folders["INBOX"] and 1 in server.folders["Saved"]
+    assert 1 not in server.folders["INBOX"] and server.holds("Saved", "<inbox-1@mail.invalid>")
 
 
 @pytest.mark.parametrize("with_move", [True, False])
@@ -296,13 +318,13 @@ def test_archive_falls_back_to_a_usual_name_and_makes_one_when_missing(
     usual.folders["Trash"] = {90: ""}
     answer = _adapter(monkeypatch, config, usual).apply_action("INBOX", [3], "archive")
     assert answer["target"] == "All Mail" and answer["ok"] is True
-    assert 3 in usual.folders["All Mail"]
+    assert usual.holds("All Mail", "<inbox-3@mail.invalid>")
 
     none = FakeMailServer(with_move=with_move, archive=None)
     made = _adapter(monkeypatch, config, none).apply_action("INBOX", [3], "archive")
     assert made["ok"] is True and made["target"] == "Archive"
     assert none.created == ["Archive"]
-    assert 3 in none.folders["Archive"]
+    assert none.holds("Archive", "<inbox-3@mail.invalid>")
 
 
 @pytest.mark.parametrize("with_move", [True, False])
@@ -312,7 +334,7 @@ def test_delete_moves_to_the_trash(monkeypatch: pytest.MonkeyPatch, config: Imap
 
     answer = mail.apply_action("INBOX", [2], "delete")
     assert answer["ok"] is True and answer["target"] == "Trash"
-    assert 2 not in server.folders["INBOX"] and 2 in server.folders["Trash"]
+    assert 2 not in server.folders["INBOX"] and server.holds("Trash", "<inbox-2@mail.invalid>")
 
 
 @pytest.mark.parametrize("with_move", [True, False])
@@ -377,3 +399,47 @@ def test_acting_never_shows_the_password(monkeypatch: pytest.MonkeyPatch, config
         _adapter(monkeypatch, config, server).apply_action("INBOX", [1], "delete")
     assert "not-a-real-password" not in str(err.value)
     assert "imap.mail.invalid" not in str(err.value)
+
+
+@pytest.mark.parametrize("with_move", [True, False])
+@pytest.mark.parametrize("action,target", [("archive", None), ("delete", None), ("move", "Work")])
+def test_what_went_away_comes_back_and_nothing_else(
+    monkeypatch: pytest.MonkeyPatch, config: ImapConfig, with_move: bool, action: str, target: str | None
+) -> None:
+    server = FakeMailServer(with_move=with_move)
+    server.folders["Work"] = {}
+    # A different message already has the same number in every folder it could go to.
+    for name in ("Trash", "Archive", "Work"):
+        server.folders[name][1] = ""
+        server.message_ids[(name, 1)] = f"<other-{name.lower()}@mail.invalid>"
+    mail = _adapter(monkeypatch, config, server)
+
+    answer = mail.apply_action("INBOX", [1, 2], action, target)
+    went_to = answer["target"]
+    new_uids = [row["new_uid"] for row in answer["results"]]
+    assert answer["ok"] is True and None not in new_uids and 1 not in new_uids
+
+    back = mail.apply_action(went_to, new_uids, "move", "INBOX")
+    assert back["ok"] is True
+    assert server.holds("INBOX", "<inbox-1@mail.invalid>") and server.holds("INBOX", "<inbox-2@mail.invalid>")
+    assert server.holds(went_to, f"<other-{went_to.lower()}@mail.invalid>")
+    assert not server.holds("INBOX", f"<other-{went_to.lower()}@mail.invalid>")
+
+
+def test_a_new_number_is_only_given_when_it_is_certain(monkeypatch: pytest.MonkeyPatch, config: ImapConfig) -> None:
+    server = FakeMailServer()
+    server.message_ids[("INBOX", 1)] = ""
+    server.message_ids[("INBOX", 2)] = "mail"  # part of every other one here
+    server.message_ids[("INBOX", 3)] = 'x" DELETED "y\x07'
+    answer = _adapter(monkeypatch, config, server).apply_action("INBOX", [1, 2, 3], "archive")
+    rows = {row["uid"]: row for row in answer["results"]}
+    assert answer["ok"] is True
+    assert rows[1]["new_uid"] is None and rows[3]["new_uid"] is None
+    assert server.message_ids[("Archive", rows[2]["new_uid"])] == "mail"
+
+
+def test_messages_cannot_go_to_the_folder_they_are_in(monkeypatch: pytest.MonkeyPatch, config: ImapConfig) -> None:
+    server = FakeMailServer()
+    with pytest.raises(MailError, match="already in that folder"):
+        _adapter(monkeypatch, config, server).apply_action("INBOX", [1], "move", "Inbox")
+    assert sorted(server.folders["INBOX"]) == [1, 2, 3, 4]

@@ -504,6 +504,19 @@
       "choices": {},
       "description": "Artifacts (generated files)"
     },
+    "changelog": {
+      "path": "/changelog",
+      "query": [],
+      "hashes": [],
+      "hash_pattern": "",
+      "focus": [
+        "deploy"
+      ],
+      "guard": "member",
+      "query_guards": {},
+      "choices": {},
+      "description": "What's new: what each deploy changed, at a deploy"
+    },
     "knowledge": {
       "path": "/knowledge",
       "query": [],

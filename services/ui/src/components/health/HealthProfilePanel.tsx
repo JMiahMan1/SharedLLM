@@ -692,12 +692,12 @@ export default function HealthProfilePanel() {
           </div>
         )}
         <div className="mt-3 flex flex-wrap items-end gap-2">
-          <label className="text-[11px] text-slate-500">
+          <label className="min-w-0 basis-full text-[11px] text-slate-500 sm:basis-52">
             Person
             <select
               value={shareViewer}
               onChange={(event) => setShareViewer(event.target.value)}
-              className="glass-input mt-1 h-10 min-w-32 px-2 text-xs capitalize pointer-coarse:h-11"
+              className="glass-input mt-1 block h-10 w-full px-2 text-xs capitalize pointer-coarse:h-11"
             >
               <option value="">Choose...</option>
               {family.map((member) => (
@@ -712,7 +712,7 @@ export default function HealthProfilePanel() {
             <select
               value={shareScope}
               onChange={(event) => setShareScope(event.target.value as HealthShare['scope'])}
-              className="glass-input mt-1 h-10 px-2 text-xs pointer-coarse:h-11"
+              className="glass-input mt-1 block h-10 px-2 text-xs pointer-coarse:h-11"
             >
               <option value="sleep">Sleep</option>
               <option value="nutrition">Nutrition</option>

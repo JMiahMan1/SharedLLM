@@ -21,10 +21,12 @@ import {
   searchMail,
   sendMail,
   type MailAction,
+  type MailActionAnswer,
   type MailComposePayload,
   type MailMessageDetail,
   type MailMessagesPage,
 } from '../lib/mail';
+import { confirmDialog } from '../components/ui/confirmDialog';
 import { cn } from '../lib/utils';
 
 const PAGE_SIZE = 25;
@@ -85,7 +87,7 @@ export default function Mail() {
   const [checkedUids, setCheckedUids] = useState<number[]>([]);
   const [acting, setActing] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [undo, setUndo] = useState<{ action: MailAction; uids: number[]; from: string } | null>(null);
+  const [undo, setUndo] = useState<{ uids: number[]; count: number; went: string; from: string } | null>(null);
   const [undoBusy, setUndoBusy] = useState(false);
 
   const accounts = useQuery({ queryKey: ['mail', 'accounts'], queryFn: getMailAccounts });
@@ -153,10 +155,12 @@ export default function Mail() {
     event.preventDefault();
     setSearch(draft.trim());
     setPage(1);
+    setCheckedUids([]);
     setSelectedUid(null);
   };
 
   const clearSearch = () => {
+    setCheckedUids([]);
     setSearch('');
     setDraft('');
     setPage(1);
@@ -223,43 +227,58 @@ export default function Mail() {
     }
   };
 
-  /** The one reverse action the pane offers, or null when there is none. */
-  const undoActionFor = (action: MailAction): MailAction | null =>
-    action === 'move' ? 'move' : action === 'archive' ? 'move' : action === 'delete' ? 'move' : null;
+  const labelOf = (name: string) => {
+    const known = folders.data?.find((entry) => entry.name === name);
+    return known ? folderLabel(known) : name;
+  };
 
-  const runAction = async (action: MailAction, uids: number[], target?: string | null) => {
+  const refreshAfterAction = async () => {
+    // Every part that shows the messages: the list, the open message and the folders.
+    await Promise.all(
+      ['messages', 'message', 'folders'].map((part) => qc.invalidateQueries({ queryKey: ['mail', part] })),
+    );
+  };
+
+  /** What the server said about each message, in one line; null when all went well. */
+  const failureText = (answer: MailActionAnswer): string | null => {
+    const failed = answer.results.filter((row) => !row.ok);
+    if (failed.length === 0) return null;
+    const why = failed[0].error || 'The mail server did not do that';
+    const total = answer.results.length;
+    return failed.length === total ? why : `Done for ${total - failed.length} of ${total}. ${why}`;
+  };
+
+  const runAction = async (action: MailAction, uids: number[], target?: string) => {
     if (!uids.length || acting || undoBusy) return;
+    const special = folders.data?.find((entry) => entry.name === folder)?.special_use;
+    if (action === 'delete' && special === 'trash') {
+      const sure = await confirmDialog({
+        title: uids.length === 1 ? 'Delete this message for good?' : `Delete ${uids.length} messages for good?`,
+        body: 'It is already in the trash. After this it cannot be brought back.',
+        confirmLabel: 'Delete for good',
+        danger: true,
+      });
+      if (!sure) return;
+    }
     setActing(true);
     setActionError(null);
+    setUndo(null);
     try {
-      const answer = await actOnMail(action, uids, folder, effectiveAccountId, target ?? null);
-      const failedRows = answer.results.filter((row) => !row.ok);
-      if (failedRows.length > 0) {
-        const first = failedRows[0].error;
-        setActionError(
-          failedRows.length === uids.length
-            ? first || 'The mail server did not do that'
-            : `Done for ${uids.length - failedRows.length} of ${uids.length}. ${first}`.trim(),
-        );
-      }
-      const undone = undoActionFor(action);
-      if (undone === 'move' && answer.ok) {
-        const from = answer.target ?? '';
-        if (from && from.toUpperCase() !== 'TRASH' && !/trash/i.test(from)) {
-          setUndo({ action: 'move', uids, from });
-        }
-      } else {
-        setUndo(null);
+      const answer = await actOnMail(action, uids, folder, effectiveAccountId, target);
+      setActionError(failureText(answer));
+      const done = answer.results.filter((row) => row.ok);
+      // Undo only when every message's number in the other folder is known.
+      if (answer.target && done.length > 0) {
+        const known = done.flatMap((row) => (row.new_uid ? [row.new_uid] : []));
+        setUndo({ uids: known.length === done.length ? known : [], count: done.length, went: answer.target, from: folder });
       }
       setCheckedUids([]);
-      await qc.invalidateQueries({ queryKey: ['mail', 'messages'] });
-      await qc.invalidateQueries({ queryKey: ['mail', 'folders'] });
-      if (selectedUid !== null && uids.includes(selectedUid) && (action === 'archive' || action === 'delete')) {
-        setSelectedUid(null);
-      }
+      const leaves = action === 'move' || action === 'archive' || action === 'delete';
+      if (leaves && done.some((row) => row.uid === selectedUid)) setSelectedUid(null);
     } catch (err) {
       setActionError(mailErrorText(err, 'Could not do that with your messages'));
     } finally {
+      await refreshAfterAction();
       setActing(false);
     }
   };
@@ -267,32 +286,20 @@ export default function Mail() {
   const runUndo = async () => {
     if (!undo || undoBusy) return;
     setUndoBusy(true);
+    setActionError(null);
     try {
-      await actOnMail('move', undo.uids, undo.from, effectiveAccountId, folder);
-      setUndo(null);
-      await qc.invalidateQueries({ queryKey: ['mail', 'messages'] });
-      await qc.invalidateQueries({ queryKey: ['mail', 'folders'] });
+      setActionError(failureText(await actOnMail('move', undo.uids, undo.went, effectiveAccountId, undo.from)));
     } catch (err) {
       setActionError(mailErrorText(err, 'Could not move the messages back'));
-      setUndo(null);
     } finally {
+      setUndo(null);
+      await refreshAfterAction();
       setUndoBusy(false);
     }
   };
 
   const toggleSelect = (uid: number, checked: boolean) => {
     setCheckedUids((current) => (checked ? [...new Set([...current, uid])] : current.filter((value) => value !== uid)));
-  };
-
-  const actOnSelection = (action: 'archive' | 'delete' | 'mark_read' | 'mark_unread') => {
-    void runAction(action, checkedUids);
-  };
-
-  const actOnMessage = (
-    action: 'mark_read' | 'mark_unread' | 'star' | 'unstar' | 'archive' | 'delete',
-    msg: MailMessageDetail,
-  ) => {
-    void runAction(action, [msg.uid]);
   };
 
   const folderName = folders.data?.find((entry) => entry.name === folder);
@@ -425,20 +432,24 @@ export default function Mail() {
           {actionError}
         </p>
       )}
-      {undo && !actionError && (
+      {undo && (
         <div
-          className="flex flex-wrap items-center gap-2 rounded-2xl border border-white/10 bg-white/5 p-2 text-sm text-slate-200"
+          className="fixed inset-x-4 bottom-24 z-40 flex flex-wrap items-center gap-2 rounded-2xl border border-white/10 bg-slate-900 p-3 text-sm text-slate-200 shadow-xl lg:bottom-6 lg:left-auto lg:right-6 lg:max-w-lg"
           data-testid="mail-undo-bar"
         >
-          <span>Messages moved to {undo.from}.</span>
-          <button
-            type="button"
-            onClick={() => void runUndo()}
-            disabled={undoBusy}
-            className="inline-flex min-h-11 items-center gap-1 rounded-xl border border-white/10 bg-white/5 px-3 text-slate-100 hover:bg-white/10 disabled:opacity-40"
-          >
-            <Undo2 size={14} aria-hidden /> {undoBusy ? 'Moving back...' : 'Undo'}
-          </button>
+          <span className="min-w-0 break-words" role="status">
+            {undo.count === 1 ? 'Message' : `${undo.count} messages`} moved to {labelOf(undo.went)}.
+          </span>
+          {undo.uids.length > 0 && (
+            <button
+              type="button"
+              onClick={() => void runUndo()}
+              disabled={undoBusy}
+              className="inline-flex min-h-11 items-center gap-1 rounded-xl border border-white/10 bg-white/5 px-3 text-slate-100 hover:bg-white/10 disabled:opacity-40"
+            >
+              <Undo2 size={14} aria-hidden /> {undoBusy ? 'Moving back...' : 'Undo'}
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setUndo(null)}
@@ -532,15 +543,20 @@ export default function Mail() {
                 page={page}
                 pageSize={PAGE_SIZE}
                 total={total}
-                onPage={setPage}
+                onPage={(next) => {
+                  setPage(next);
+                  setCheckedUids([]);
+                }}
                 pageable={!search}
                 searching={Boolean(search)}
                 query={search}
                 selectedUids={checkedUids}
                 onToggleSelect={toggleSelect}
                 onClearSelection={() => setCheckedUids([])}
-                onAct={actOnSelection}
+                onAct={(action, target) => void runAction(action, checkedUids, target)}
                 acting={acting}
+                folders={folders.data}
+                folder={folder}
               />
             </section>
 
@@ -555,8 +571,9 @@ export default function Mail() {
                 accountId={effectiveAccountId}
                 onReply={(msg) => openCompose('reply', msg)}
                 onForward={(msg) => openCompose('forward', msg)}
-                onAct={actOnMessage}
+                onAct={(action, msg, target) => void runAction(action, [msg.uid], target)}
                 acting={acting}
+                folders={folders.data}
               />
             </section>
           </div>

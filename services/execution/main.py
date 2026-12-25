@@ -44,6 +44,7 @@ from services.execution import (
     ha_client,
     ha_health,
     hardware_router,
+    photos,
     routines,
 )
 from services.execution.announce_handlers import (
@@ -151,6 +152,8 @@ from services.execution.schemas import (
     NightModeRequest,
     NoteRequest,
     OcrRequest,
+    PhotoFileRequest,
+    PhotosRequest,
     PhotoUploadRequest,
     PodcastRenderRequest,
     RecipeRequest,
@@ -1493,6 +1496,21 @@ async def execute_talk_file(req: TalkFileRequest):
     """Raw bytes of a chat attachment (or its thumbnail) for the chat panel."""
     status, content_type, body = await talk.fetch_talk_file(req)
     return Response(content=body, status_code=status, media_type=content_type)
+
+
+@app.post("/execute/photos/list")
+async def execute_photos_list(req: PhotosRequest):
+    """The household's and the caller's own Nextcloud pictures, newest first."""
+    return await photos.list_photos(req.user_context, source=req.source, month=req.month, offset=req.offset, limit=req.limit)
+
+
+@app.post("/execute/photos/file")
+async def execute_photos_file(req: PhotoFileRequest):
+    """A thumbnail or the original of one of those pictures."""
+    status, content_type, body = await photos.photo_bytes(
+        req.user_context, source=req.source, file_id=req.file_id, size=req.size, original=req.original)
+    return Response(content=body, status_code=status, media_type=content_type)
+
 
 @app.post("/execute/identity", response_model=ExecutionResult)
 async def execute_identity(req: IdentityRequest):

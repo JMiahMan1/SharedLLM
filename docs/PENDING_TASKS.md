@@ -58,10 +58,9 @@ provider defaults).
   signatures, OpenPGP, import from K-9, and AI help with composing, replying
   and summing up. The complete list and order is in the plan under "A full mail
   client, like K-9 Mail". Android first. Owner: mail + gateway + ui.
-- MailCow overview for admins (requested 2026-12-23; the connection it reads
-  from is in place, see "Mail setup" in FEATURE_MAP.md): mailbox and domain usage, last sign-ins,
-  mail queue, quarantine counts, services, disk, version, logs with
-  filter, and history charts; never the content of a mail.
+- MailCow overview for admins, second piece (requested 2026-12-23; the numbers
+  card is done, see "MailCow overview" in FEATURE_MAP.md): logs with filter,
+  and history charts; never the content of a mail.
   Owner: mail + gateway + identity + ui + telemetry.
 - MailCow as one household integration, like the Audiobookshelf admin key
   (requested 2026-12-23; follows the mail setup work above):
@@ -248,16 +247,6 @@ list leaves those out and adds the parts that go with them, and the advice puts
 ways first that work with what is there. Every way stays available, and a vacuum
 sealer is never required.
 
-### Sound-event recognition → announcements (homehub + execution)
-
-`sound_guard.py` corroborates sounds (15 s window) but the catalogue is not
-wired to announcements. What can be done: map supported sensor/sound events
-(smoke, CO, glass break, baby, water leak) to priority announcements + parent
-push with emergency bypass of quiet hours, using entities the household
-actually has. Depends on: quiet-hours helper (above), announcement priority.
-Owner: homehub + execution. Cross-service: HA-outage fallbacks must still work
-for these (direct routes).
-
 ### MDM gaps (control_plane + gateway)
 
 Progress (2026-12-21, `fba3d33b6`/`9ce792d4c`): server-side pending-notice
@@ -336,19 +325,6 @@ Signal, Google Meet, WhatsApp) and fix remaining live production items from
 
 Owner: ui + gateway + Android + coturn.
 
-### Web player last-played room inheritance (homehub + execution + ui)
-
-Hold until after the Alpaca Curator deploy; then queue in the next SharedLLM
-batch. Web/browser players (such as `<Person>'s Web Player` in HomeHub /
-Music Assistant / Cast) currently lack a room (`area_id`) when created or
-reconnected across sessions. Track the last device/room each web player was
-played or transferred from (or the active browser/kiosk device's area) and
-automatically inherit that `area_id` on the web player device/entity when no
-explicit manual room is pinned (updating cleanly when playback moves to
-another room).
-
-Owner: homehub + execution + ui.
-
 ### Child/linked & Echo Dot device room inheritance (`via_device_id` / twins) (homehub)
 
 ### Echo child-device room inheritance (homehub)
@@ -368,6 +344,32 @@ shipped. Remaining: UI editors for breaker/sub-category assignment and OpenWrt
 router config integration.
 
 ## P1 — family, faith, marriage, kids
+
+### Parable Party and Jubilee: mobile regressions (games + ui) - do soon
+
+Asked for on 2026-12-24. Both games have got worse on phones. Compare with the
+earlier versions, play each one through on a small phone together with its TV
+view, and repair what broke. Nothing is taken out to make it fit.
+
+### Jarvis apps on TVs: webOS first, then Samsung and Roku (new TV apps + gateway + guardian) - do soon
+
+Asked for on 2026-12-24. Sideloaded Jarvis apps for the TVs in the house, in
+this order:
+
+1. **Our TV games on webOS.** The TV view of the arcade games as a webOS app
+   that joins a room by itself, with the phones as controllers.
+2. **Watch time.** The app reports what is on and for how long, so TV time can
+   count next to phone and computer time, under the parents' own rules.
+3. **Locking the TV, if the platform allows it.** Find out per brand what an
+   app may do and what has to go through the TV's network control instead.
+4. **Samsung (Tizen), then Roku.** Roku runs no web pages, so it needs an app
+   of its own.
+
+### Memories: videos from Nextcloud (execution + ui)
+
+The Memories page shows the pictures of the shared account and each person's
+own. Videos in the same folders come next: a still with the length on it, and
+playback without downloading the whole file first.
 
 ### Jarvis OS: local-first apps, shared family brain, and collaboration suite (Android + gateway + ui + new services)
 
@@ -511,11 +513,6 @@ existing Nextcloud private calendars need migration.
   Skylight path configured. Owner: geo + ui.
 - Multi-user shared lists beyond the HA to-do (per-person assignments,
   completion push). Owner: gateway.
-- Collaborative meal planning: meal plan + shopping list exist; add "what
-  should we eat this week" suggestions from the cookbook with nutrition
-  targets (the open Phase 11 item in `docs/RECIPES.md`). Owner: execution.
-- Family dashboard widgets (chores, stars, next event, verse) on the hub
-  page. Owner: ui.
 
 ### Marriage & Beloved (gateway + ui)
 
@@ -564,11 +561,6 @@ existing Nextcloud private calendars need migration.
 
 ### Kids & guardianship (identity + gateway + agent)
 
-- Parent-configured assistant persona/depth presets: study depths
-  (child/teen/adult) and parent-chosen character personas exist; allow parents
-  to configure optional reading-level/vocabulary presets per child profile
-  (strictly parent-selected, never AI-enforced refusal/gatekeeping or
-  unsolicited warnings). Owner: gateway + bible.
 - Parent-approved stories + homework helper: scope parent-chosen stories
   (source set, read-aloud via the TTS chain) and homework help (study-ask
   pattern with parent-selected reading depth + parent visibility; no
@@ -590,8 +582,6 @@ existing Nextcloud private calendars need migration.
   is the smallest version. Owner: execution.
 - Nutrition/meal-plan loop: connect recipes → nutrition targets → challenges
   (cook_nights kind exists). Owner: execution + health.
-- Clinician export/print summaries: a read-only PDF/print view of a member's
-  health page (consent-gated, privacy-respecting). Owner: health + ui.
 - Real-device checks: Health Connect import + Android health widget were built
   and need verification on real devices. Owner: ui (Android).
 
@@ -728,9 +718,6 @@ implemented differently). Owner: gateway + workspace_runtime.
   Owner: gateway.
 - Karaoke / dance party: MA + multi-room audio exist; add a lyrics display +
   queue mode on the TV stage. Owner: gateway + ui.
-- Seasonal celebrations: birthday/anniversary prompts exist (Beloved,
-  special days); extend to a household celebration card (calendar + announce +
-  decoration scenes). Owner: gateway.
 - Joke/riddle library: **Shipped (2026-12-22):** deterministic offline
   joke/riddle library (`services/gateway/fast_jokes.py`) served by the gateway
   fast path ("tell me a joke", "tell me a riddle", "make me laugh") ahead of

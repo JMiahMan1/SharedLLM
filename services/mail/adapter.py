@@ -40,6 +40,7 @@ _SPECIAL_USE = ("sent", "drafts", "trash", "junk", "spam", "archive", "flagged",
 #: Folder names servers usually give trash and archive when they set no flag.
 _TRASH_NAMES = ("trash", "deleted items", "deleted messages", "bin", "wastebasket")
 _ARCHIVE_NAMES = ("archive", "archives", "all mail")
+_MESSAGE_ID_FETCH = "(UID BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])"
 _ACTIONS = ("mark_read", "mark_unread", "star", "unstar", "move", "archive", "delete")
 _LIST_RE = re.compile(r"^\((?P<flags>[^)]*)\)\s+(?P<delim>\"[^\"]*\"|NIL)\s+(?P<name>.*)$")
 # CR, LF and every other control character: none may travel inside an IMAP
@@ -622,8 +623,6 @@ class MailCowImapAdapter:
     def _page(self, folder: str, page: int, page_size: int, total: int, rows: list[dict[str, Any]]) -> dict[str, Any]:
         return {"folder": folder, "page": page, "page_size": page_size, "total": total, "messages": rows}
 
-
-
     # -- acting on messages --------------------------------------------------
 
     def _capabilities(self, conn: imaplib.IMAP4) -> set[str]:
@@ -728,6 +727,49 @@ class MailCowImapAdapter:
             return False
         return status == "OK"
 
+    def _message_ids(self, conn: imaplib.IMAP4, uids: list[int]) -> dict[int, str]:
+        """The Message-ID of each UID in the selected folder, where it has one."""
+        try:
+            status, data = conn.uid("FETCH", ",".join(str(uid) for uid in uids), _MESSAGE_ID_FETCH)
+        except imaplib.IMAP4.error:
+            return {}
+        out: dict[int, str] = {}
+        for item in (data or []) if status == "OK" else []:
+            if not isinstance(item, tuple) or len(item) < 2:
+                continue
+            uid = re.search(rb"UID (\d+)", item[0])
+            value = str(email.message_from_bytes(item[1]).get("Message-ID") or "").strip()
+            # The sender chose this text and it goes into a command: only plain, short ones.
+            if uid and 0 < len(value) <= 900 and value.isascii() and value.isprintable():
+                out[int(uid.group(1))] = value
+        return out
+
+    def _new_uids(self, conn: imaplib.IMAP4, folder: str, message_ids: dict[int, str]) -> dict[int, int]:
+        """Old UID to new UID, for messages that just went to ``folder``.
+
+        A message gets a new UID in the folder it moves to, and the old number may
+        belong to a different message there. So look each one up by its Message-ID.
+        One that cannot be found for sure is left out.
+        """
+        out: dict[int, int] = {}
+        try:
+            self._select(conn, folder)
+            for old, message_id in message_ids.items():
+                quoted = message_id.replace("\\", "\\\\").replace('"', '\\"')
+                status, data = conn.uid("SEARCH", "HEADER", "Message-ID", f'"{quoted}"')
+                if status != "OK" or not data or not data[0]:
+                    continue
+                # SEARCH matches parts of a header, so compare the whole of it. The one
+                # that just arrived has the highest number.
+                newest = sorted((int(uid) for uid in data[0].split()), reverse=True)[:5]
+                found = self._message_ids(conn, newest)
+                same = [uid for uid in newest if found.get(uid) == message_id and uid not in out.values()]
+                if same:
+                    out[old] = same[0]
+        except (MailError, imaplib.IMAP4.error, ValueError) as err:
+            log.warning("mail new numbers after a move not known: %s", err)
+        return out
+
     def _expunge_uids(self, conn: imaplib.IMAP4, uids: list[int]) -> bool:
         """Remove exactly these messages; never a plain EXPUNGE of the folder."""
         caps = self._capabilities(conn)
@@ -748,9 +790,8 @@ class MailCowImapAdapter:
                 return False
             flagged = [int(uid) for uid in (data[0] or b"").split()]
             others = [uid for uid in flagged if uid not in uids]
-            if others:
-                if not self._store_flags(conn, others, "\\Deleted", add=False):
-                    return False
+            if others and not self._store_flags(conn, others, "\\Deleted", add=False):
+                return False
             status, _data = conn.expunge()
             return status == "OK"
         except (imaplib.IMAP4.error, ValueError) as err:
@@ -773,7 +814,9 @@ class MailCowImapAdapter:
         if action == "move" and not (target or "").strip():
             raise MailError("Choose the folder the messages should move to")
 
-        results: dict[int, dict[str, Any]] = {uid: {"uid": uid, "ok": False, "error": ""} for uid in wanted}
+        results: dict[int, dict[str, Any]] = {
+            uid: {"uid": uid, "ok": False, "error": "", "new_uid": None} for uid in wanted
+        }
         destination = (target or "").strip() or None
 
         with self._connection() as conn:
@@ -796,7 +839,11 @@ class MailCowImapAdapter:
                         raise MailError("Your mailbox has no trash folder")
                     destination = trash
 
+            if destination is not None and destination.strip().lower() == folder.strip().lower():
+                raise MailError("The messages are already in that folder")
+
             self._select(conn, folder, readonly=False)
+            message_ids = self._message_ids(conn, wanted) if destination is not None else {}
 
             if action in ("mark_read", "mark_unread", "star", "unstar"):
                 flag = "\\Seen" if action in ("mark_read", "mark_unread") else "\\Flagged"
@@ -847,8 +894,6 @@ class MailCowImapAdapter:
                                 results[uid]["error"] = "The message is no longer there"
                             elif uid in left:
                                 results[uid]["error"] = "The mail server did not move this message"
-                        if all(row["ok"] for row in results.values()):
-                            return self._action_answer(folder, action, destination, results)
                     else:
                         _ = data
                 except imaplib.IMAP4.error as err:
@@ -857,6 +902,11 @@ class MailCowImapAdapter:
                     self._copy_and_remove(conn, wanted, destination, results)
             else:
                 self._copy_and_remove(conn, wanted, destination, results)
+
+            if destination is not None:
+                gone = {uid: value for uid, value in message_ids.items() if results[uid]["ok"]}
+                for uid, new_uid in self._new_uids(conn, destination, gone).items():
+                    results[uid]["new_uid"] = new_uid
 
         return self._action_answer(folder, action, destination, results)
 
@@ -867,7 +917,7 @@ class MailCowImapAdapter:
         destination: str,
         results: dict[int, dict[str, Any]],
     ) -> None:
-        """COPY, then delete exactly those UIDs — one step must not half happen."""
+        """COPY, then delete exactly those UIDs: one step must not half happen."""
         before = set(self._uid_flags(conn, wanted).keys())
         if not self._copy(conn, wanted, destination):
             for uid in wanted:

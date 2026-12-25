@@ -786,6 +786,26 @@ class TalkFileRequest(BaseModel):
     size: int = Field(640, ge=32, le=2048)
 
 
+class PhotosRequest(BaseModel):
+    """One page of the Memories page's pictures, as the requesting person sees them."""
+    model_config = {"extra": "ignore"}
+    user_context: UserContext
+    source: Literal["", "family", "mine"] = ""
+    month: str = Field("", pattern=r"^(\d{4}-\d{2})?$")
+    offset: int = Field(0, ge=0)
+    limit: int = Field(120, ge=1, le=300)
+
+
+class PhotoFileRequest(BaseModel):
+    """One picture of that page: a thumbnail, or the original."""
+    model_config = {"extra": "ignore"}
+    user_context: UserContext
+    source: Literal["family", "mine"]
+    file_id: int = Field(ge=1)
+    size: int = Field(512, ge=32, le=2560)
+    original: bool = False
+
+
 class TalkRequest(BaseRequest):
     user_context: UserContext
     action: Literal["list", "open", "messages", "wait", "send", "send_voice", "send_file", "edit_message", "delete_message", "message", "mentions", "reactions", "react", "unreact", "polls", "create_poll", "vote_poll", "mark_read", "post_card", "game", "call_join", "call_leave", "create_group", "delete_conversation", "participants", "add_participant", "remove_participant", "people"]

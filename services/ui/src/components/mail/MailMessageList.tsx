@@ -1,6 +1,7 @@
 import { ChevronLeft, ChevronRight, Flag, MailOpen } from 'lucide-react';
 import { cn } from '../../lib/utils';
-import { mailDate, type MailMessageSummary } from '../../lib/mail';
+import { mailDate, senderName, type MailAction, type MailFolder, type MailMessageSummary } from '../../lib/mail';
+import MailMoveSelect from './MailMoveSelect';
 import { EmptyState, ErrorRetry } from '../ui/StateViews';
 
 /**
@@ -30,6 +31,8 @@ export default function MailMessageList({
   onClearSelection,
   onAct,
   acting = false,
+  folders = [],
+  folder = 'INBOX',
 }: {
   messages: MailMessageSummary[];
   selectedUid: number | null;
@@ -47,8 +50,10 @@ export default function MailMessageList({
   selectedUids?: number[];
   onToggleSelect?: (uid: number, checked: boolean) => void;
   onClearSelection?: () => void;
-  onAct?: (action: 'archive' | 'delete' | 'mark_read' | 'mark_unread') => void;
+  onAct?: (action: MailAction, target?: string) => void;
   acting?: boolean;
+  folders?: MailFolder[];
+  folder?: string;
 }) {
   const pages = Math.max(1, Math.ceil(total / pageSize));
   const hasSelection = selectedUids.length > 0 && Boolean(onAct);
@@ -57,7 +62,7 @@ export default function MailMessageList({
     <section className="glass-panel flex min-h-[24rem] flex-col rounded-2xl border border-white/10" aria-label="Messages" data-testid="mail-messages">
       {hasSelection && (
         <div
-          className="flex flex-wrap items-center gap-2 border-b border-white/10 bg-purple-500/10 p-2"
+          className="sticky top-0 z-10 flex flex-wrap items-center gap-2 rounded-t-2xl border-b border-white/10 bg-slate-900 p-2"
           data-testid="mail-selection-bar"
         >
           <span className="text-sm text-slate-200">
@@ -87,6 +92,7 @@ export default function MailMessageList({
           >
             Archive
           </button>
+          <MailMoveSelect folders={folders} current={folder} disabled={acting} onMove={(target) => onAct?.('move', target)} />
           <button
             type="button"
             disabled={acting}
@@ -160,23 +166,23 @@ export default function MailMessageList({
                     onClick={() => onSelect(message.uid)}
                     aria-current={selectedUid === message.uid ? 'true' : undefined}
                     className={cn(
-                      'flex w-full min-h-16 flex-col gap-0.5 px-3 py-2 text-left',
+                      'flex min-h-16 min-w-0 flex-1 flex-col gap-0.5 px-3 py-2 text-left',
                       selectedUid === message.uid ? 'bg-purple-500/15' : 'hover:bg-white/5',
                     )}
                   >
-                    <span className="flex items-center gap-2">
+                    <span className="flex flex-wrap items-center gap-x-2">
                       <span
-                        className={cn('min-w-0 flex-1 truncate text-sm', message.seen ? 'text-slate-300' : 'font-semibold text-white')}
+                        className={cn('min-w-0 flex-1 basis-40 break-words text-sm', message.seen ? 'text-slate-300' : 'font-semibold text-white')}
                       >
-                        {message.sender || 'Unknown sender'}
+                        {senderName(message.sender)}
                       </span>
                       {message.flagged && <Flag size={13} className="shrink-0 text-amber-300" aria-label="Flagged" />}
                       <time className="shrink-0 text-xs text-slate-500">{mailDate(message.date)}</time>
                     </span>
-                    <span className={cn('truncate text-sm', message.seen ? 'text-slate-400' : 'text-slate-100')}>
+                    <span className={cn('break-words text-sm', message.seen ? 'text-slate-400' : 'text-slate-100')}>
                       {message.subject || '(no subject)'}
                     </span>
-                    {message.snippet && <span className="truncate text-xs text-slate-500">{message.snippet}</span>}
+                    {message.snippet && <span data-preview className="truncate text-xs text-slate-500">{message.snippet}</span>}
                     {!message.seen && <span className="sr-only">Unread</span>}
                   </button>
                 </div>
