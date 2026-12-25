@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
+import { apiClient } from '../services/api';
 import FamilyGuests from './FamilyGuests';
 
 /**
@@ -11,13 +13,13 @@ import FamilyGuests from './FamilyGuests';
  * Names and chats are made up.
  */
 
-type FakeResponse = { ok: boolean; status: number; json: () => Promise<unknown> };
+vi.mock('../services/api');
 
-const respond = (status: number, body: unknown = {}): FakeResponse => ({
-  ok: status >= 200 && status < 300,
-  status,
-  json: async () => body,
-});
+type FakeResponse = { status: number; data: unknown };
+
+function respond(status: number, data: unknown = {}): FakeResponse {
+  return { status, data };
+}
 
 const GUEST = {
   username: 'guest:a1b2c3d4e5f6',
@@ -34,38 +36,74 @@ const GUEST = {
 const GUESTS_BODY = { guests: [GUEST] };
 const ROOMS_BODY = { rooms: [{ id: 'room-1', name: 'The Long Family Group Chat Name', kind: 'group' }] };
 
-let fetchMock: ReturnType<typeof vi.fn>;
+const mockGet = vi.mocked(apiClient.get);
+const mockPost = vi.mocked(apiClient.post);
+const mockPatch = vi.mocked(apiClient.patch);
+const mockDelete = vi.mocked(apiClient.delete);
 
-function fetchRoutes(routes: Array<{ match: (url: string, init?: RequestInit) => boolean; respond: () => FakeResponse }>): void {
-  fetchMock = vi.fn(async (input: unknown, init?: RequestInit) => {
-    const url = String(input);
-    for (const route of routes) {
-      if (route.match(url, init)) return route.respond();
-    }
-    return respond(404, { detail: `unexpected ${String(init?.method || 'GET')} ${url}` });
-  });
-  vi.stubGlobal('fetch', fetchMock);
+function mockRoutes(routes: Array<{ url: string; method?: string; respond: () => FakeResponse }>): void {
+  const getImpl = async (url: string) => {
+    const route = routes.find((r) => r.url === url && (r.method ?? 'GET') === 'GET');
+    if (!route) throw new Error(`unexpected GET ${url}`);
+    const res = route.respond();
+    return { status: res.status, data: res.data };
+  };
+  const postImpl = async (url: string, body?: unknown) => {
+    const route = routes.find((r) => r.url === url && r.method === 'POST');
+    if (!route) throw new Error(`unexpected POST ${url}`);
+    const res = route.respond();
+    return { status: res.status, data: res.data };
+  };
+  const patchImpl = async (url: string, body?: unknown) => {
+    const route = routes.find((r) => r.url === url && r.method === 'PATCH');
+    if (!route) throw new Error(`unexpected PATCH ${url}`);
+    const res = route.respond();
+    return { status: res.status, data: res.data };
+  };
+  const deleteImpl = async (url: string) => {
+    const route = routes.find((r) => r.url === url && r.method === 'DELETE');
+    if (!route) throw new Error(`unexpected DELETE ${url}`);
+    const res = route.respond();
+    return { status: res.status, data: res.data };
+  };
+  mockGet.mockImplementation(getImpl);
+  mockPost.mockImplementation(postImpl);
+  mockPatch.mockImplementation(patchImpl);
+  mockDelete.mockImplementation(deleteImpl);
 }
 
-const methods = (): string[] => fetchMock.mock.calls.map(([, init]) => String(init?.method || 'GET').toUpperCase());
+const methods = (): string[] => [
+  ...mockGet.mock.calls.map(() => 'GET'),
+  ...mockPost.mock.calls.map(() => 'POST'),
+  ...mockPatch.mock.calls.map(() => 'PATCH'),
+  ...mockDelete.mock.calls.map(() => 'DELETE'),
+];
 
 beforeEach(() => {
   window.history.replaceState({}, '', '/family/guests');
   Element.prototype.scrollIntoView = vi.fn();
+  mockGet.mockClear();
+  mockPost.mockClear();
+  mockPatch.mockClear();
+  mockDelete.mockClear();
 });
 
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  mockGet.mockClear();
+  mockPost.mockClear();
+  mockPatch.mockClear();
+  mockDelete.mockClear();
 });
 
 describe('the parents page for guests', () => {
   it('lists every guest with the last visit and the end of the link', async () => {
-    fetchRoutes([
-      { match: (url) => url.endsWith('/api/chat/guests'), respond: () => respond(200, GUESTS_BODY) },
-      { match: (url) => url.endsWith('/api/chat/rooms'), respond: () => respond(200, ROOMS_BODY) },
+    mockRoutes([
+      { url: '/api/chat/guests', respond: () => respond(200, GUESTS_BODY) },
+      { url: '/api/chat/rooms', respond: () => respond(200, ROOMS_BODY) },
     ]);
-    render(<FamilyGuests />);
+    render(<MemoryRouter><FamilyGuests /></MemoryRouter>);
     expect(await screen.findByText('Grandma Very Longsurname-Example')).toBeInTheDocument();
     expect(screen.getByText(/Last visit:/)).toBeInTheDocument();
     // Last visit, the end of the link, and the last activity all show a date.
@@ -79,11 +117,11 @@ describe('the parents page for guests', () => {
 
   it('shows the friendly only-for-parents page when the server refuses a child or a guest', async () => {
     for (const status of [401, 403]) {
-      fetchRoutes([
-        { match: (url) => url.endsWith('/api/chat/guests'), respond: () => respond(status, { detail: 'Only parents manage guests' }) },
-        { match: (url) => url.endsWith('/api/chat/rooms'), respond: () => respond(200, ROOMS_BODY) },
+      mockRoutes([
+        { url: '/api/chat/guests', respond: () => respond(status, { detail: 'Only parents manage guests' }) },
+        { url: '/api/chat/rooms', respond: () => respond(200, ROOMS_BODY) },
       ]);
-      const { unmount } = render(<FamilyGuests />);
+      const { unmount } = render(<MemoryRouter><FamilyGuests /></MemoryRouter>);
       expect(await screen.findByText('Only for parents')).toBeInTheDocument();
       expect(screen.getByText(/This page is for parents/)).toBeInTheDocument();
       unmount();
@@ -91,15 +129,15 @@ describe('the parents page for guests', () => {
   });
 
   it('offers a way to try again when loading fails', async () => {
-    fetchRoutes([
-      { match: (url) => url.endsWith('/api/chat/guests'), respond: () => respond(500, { detail: 'boom' }) },
-      { match: (url) => url.endsWith('/api/chat/rooms'), respond: () => respond(200, ROOMS_BODY) },
+    mockRoutes([
+      { url: '/api/chat/guests', respond: () => respond(500, { detail: 'boom' }) },
+      { url: '/api/chat/rooms', respond: () => respond(200, ROOMS_BODY) },
     ]);
-    render(<FamilyGuests />);
+    render(<MemoryRouter><FamilyGuests /></MemoryRouter>);
     expect(await screen.findByText('Something went wrong')).toBeInTheDocument();
-    fetchRoutes([
-      { match: (url) => url.endsWith('/api/chat/guests'), respond: () => respond(200, GUESTS_BODY) },
-      { match: (url) => url.endsWith('/api/chat/rooms'), respond: () => respond(200, ROOMS_BODY) },
+    mockRoutes([
+      { url: '/api/chat/guests', respond: () => respond(200, GUESTS_BODY) },
+      { url: '/api/chat/rooms', respond: () => respond(200, ROOMS_BODY) },
     ]);
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByText('Grandma Very Longsurname-Example')).toBeInTheDocument();
@@ -108,24 +146,25 @@ describe('the parents page for guests', () => {
   it('invites by name to one chat and shows the link once, with copy and share', async () => {
     const writeText = vi.fn(async (_text: string) => undefined);
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
-    fetchRoutes([
+    mockRoutes([
       {
-        match: (url, init) => url.endsWith('/api/chat/guests') && init?.method === 'POST',
+        url: '/api/chat/guests',
+        method: 'POST',
         respond: () => respond(200, { username: 'guest:new12345', name: 'Cousin Longname-Example', token: 'tok'.repeat(14), expires_at: '2027-01-01T00:00:00' }),
       },
-      { match: (url) => url.endsWith('/api/chat/guests'), respond: () => respond(200, GUESTS_BODY) },
-      { match: (url) => url.endsWith('/api/chat/rooms'), respond: () => respond(200, ROOMS_BODY) },
+      { url: '/api/chat/guests', respond: () => respond(200, GUESTS_BODY) },
+      { url: '/api/chat/rooms', respond: () => respond(200, ROOMS_BODY) },
     ]);
-    render(<FamilyGuests />);
+    render(<MemoryRouter><FamilyGuests /></MemoryRouter>);
     await screen.findByText('Grandma Very Longsurname-Example');
     await userEvent.type(screen.getByLabelText('Name'), 'Cousin Longname-Example');
     await userEvent.selectOptions(screen.getByLabelText('Chat'), 'room-1');
     await userEvent.click(screen.getByRole('button', { name: 'Create invitation link' }));
-    const post = fetchMock.mock.calls.find(([url, init]) => String(url).endsWith('/api/chat/guests') && String(init?.method) === 'POST');
-    expect(JSON.parse(String(post?.[1]?.body))).toEqual({ name: 'Cousin Longname-Example', room_ids: ['room-1'] });
+    const post = mockPost.mock.calls.find(([url]) => String(url).endsWith('/api/chat/guests'));
+    expect(post?.[1]).toEqual({ name: 'Cousin Longname-Example', room_ids: ['room-1'] });
     const link = await screen.findByRole('link', { name: /\/guest\?invite=/ });
     expect(link).toHaveAttribute('href', expect.stringContaining('/guest?invite=tok'));
-    expect(screen.getByText(/Show this link only once/)).toBeInTheDocument();
+    expect(screen.getByText(/This link is shown only once/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Copy link' }));
     await waitFor(() => expect(writeText).toHaveBeenCalled());
     expect(String(writeText.mock.calls[0][0])).toContain('/guest?invite=');
@@ -133,15 +172,16 @@ describe('the parents page for guests', () => {
   });
 
   it('makes a new link for a guest whose old one is gone', async () => {
-    fetchRoutes([
-      { match: (url) => url.endsWith('/api/chat/guests'), respond: () => respond(200, GUESTS_BODY) },
-      { match: (url) => url.endsWith('/api/chat/rooms'), respond: () => respond(200, ROOMS_BODY) },
+    mockRoutes([
+      { url: '/api/chat/guests', respond: () => respond(200, GUESTS_BODY) },
+      { url: '/api/chat/rooms', respond: () => respond(200, ROOMS_BODY) },
       {
-        match: (url, init) => url.endsWith('/link') && init?.method === 'POST',
+        url: `/api/chat/guests/${encodeURIComponent(GUEST.username)}/link`,
+        method: 'POST',
         respond: () => respond(200, { username: GUEST.username, name: GUEST.name, token: 'fresh'.padEnd(43, 'x'), expires_at: '2027-01-01T00:00:00' }),
       },
     ]);
-    render(<FamilyGuests />);
+    render(<MemoryRouter><FamilyGuests /></MemoryRouter>);
     await screen.findByText('Grandma Very Longsurname-Example');
     await userEvent.click(screen.getByRole('button', { name: 'New link' }));
     expect(await screen.findByRole('link', { name: /\/guest\?invite=fresh/ })).toBeInTheDocument();
@@ -149,32 +189,34 @@ describe('the parents page for guests', () => {
   });
 
   it('pauses and un-pauses access', async () => {
-    fetchRoutes([
-      { match: (url) => url.endsWith('/api/chat/guests'), respond: () => respond(200, GUESTS_BODY) },
-      { match: (url) => url.endsWith('/api/chat/rooms'), respond: () => respond(200, ROOMS_BODY) },
+    mockRoutes([
+      { url: '/api/chat/guests', respond: () => respond(200, GUESTS_BODY) },
+      { url: '/api/chat/rooms', respond: () => respond(200, ROOMS_BODY) },
       {
-        match: (url, init) => url.includes('/api/chat/guests/') && init?.method === 'PATCH',
+        url: `/api/chat/guests/${encodeURIComponent(GUEST.username)}`,
+        method: 'PATCH',
         respond: () => respond(200, { username: GUEST.username, paused: true }),
       },
     ]);
-    render(<FamilyGuests />);
+    render(<MemoryRouter><FamilyGuests /></MemoryRouter>);
     await screen.findByText('Grandma Very Longsurname-Example');
     await userEvent.click(screen.getByRole('button', { name: 'Pause access' }));
-    const patch = fetchMock.mock.calls.find(([, init]) => String(init?.method) === 'PATCH');
-    expect(JSON.parse(String(patch?.[1]?.body))).toEqual({ paused: true });
+    const patch = mockPatch.mock.calls.find(([url]) => String(url).includes('/api/chat/guests/'));
+    expect(patch?.[1]).toEqual({ paused: true });
     expect(await screen.findByText(/access is paused/)).toBeInTheDocument();
   });
 
   it('takes an invitation back only after a question is answered', async () => {
-    fetchRoutes([
-      { match: (url) => url.endsWith('/api/chat/guests'), respond: () => respond(200, GUESTS_BODY) },
-      { match: (url) => url.endsWith('/api/chat/rooms'), respond: () => respond(200, ROOMS_BODY) },
+    mockRoutes([
+      { url: '/api/chat/guests', respond: () => respond(200, GUESTS_BODY) },
+      { url: '/api/chat/rooms', respond: () => respond(200, ROOMS_BODY) },
       {
-        match: (url, init) => url.includes('/api/chat/guests/') && init?.method === 'DELETE',
+        url: `/api/chat/guests/${encodeURIComponent(GUEST.username)}`,
+        method: 'DELETE',
         respond: () => respond(200, { username: GUEST.username, removed: true }),
       },
     ]);
-    render(<FamilyGuests />);
+    render(<MemoryRouter><FamilyGuests /></MemoryRouter>);
     await screen.findByText('Grandma Very Longsurname-Example');
     await userEvent.click(screen.getAllByRole('button', { name: 'Take back invitation' })[0]);
     // The question comes first: nothing is deleted until the answer.
@@ -193,11 +235,11 @@ describe('the parents page for guests', () => {
   });
 
   it('shows the empty list when nobody has been invited', async () => {
-    fetchRoutes([
-      { match: (url) => url.endsWith('/api/chat/guests'), respond: () => respond(200, { guests: [] }) },
-      { match: (url) => url.endsWith('/api/chat/rooms'), respond: () => respond(200, ROOMS_BODY) },
+    mockRoutes([
+      { url: '/api/chat/guests', respond: () => respond(200, { guests: [] }) },
+      { url: '/api/chat/rooms', respond: () => respond(200, ROOMS_BODY) },
     ]);
-    render(<FamilyGuests />);
+    render(<MemoryRouter><FamilyGuests /></MemoryRouter>);
     expect(await screen.findByText('No one has been invited yet.')).toBeInTheDocument();
   });
 });

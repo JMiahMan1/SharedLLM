@@ -86,6 +86,10 @@ export default function FamilyGuests() {
         setState({ kind: 'forbidden' });
         return;
       }
+      if (guestsRes.status >= 500) {
+        setState({ kind: 'error', message: 'Could not load guests right now.' });
+        return;
+      }
       const guestsData = guestsRes.data as { guests?: GuestRow[] };
       let rooms: Room[] = [];
       if (roomsRes.status === 200) {
