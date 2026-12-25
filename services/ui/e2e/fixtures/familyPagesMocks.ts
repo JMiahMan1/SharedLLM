@@ -445,6 +445,7 @@ function memberAnswer(p: string, url: URL): unknown {
   if (p === '/api/geo/steps' && url.searchParams.get('user_id')) {
     return { user_id: 'jordan', daily_steps: { [day()]: 6400, [day(-1)]: 9100 }, today: 6400, goal: 10000 };
   }
+  if (p === '/api/memories/stories') return { sources: {}, stories: [], hidden: [] };
   if (p === '/api/memories/photos') return { sources: {}, total: 0, months: [], offset: 0, next_offset: null, photos: [], on_this_day: [] };
   if (p === '/api/celebrations/cards') {
     return { cards: [

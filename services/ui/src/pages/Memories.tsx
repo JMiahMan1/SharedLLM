@@ -3,6 +3,7 @@ import { Heart, Loader2, Star, Trophy } from 'lucide-react';
 import { api } from '../services/api';
 import type { StarGrant } from '../types/api';
 import FamilyPhotos from '../components/memories/FamilyPhotos';
+import MemoryStories from '../components/memories/MemoryStories';
 
 function formatWhen(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds <= 0) return '';
@@ -75,6 +76,7 @@ export default function Memories() {
         </div>
       </div>
 
+      <MemoryStories />
       <FamilyPhotos />
 
       <section className="glass-panel min-w-0 p-4 sm:p-5" aria-labelledby="family-awards-heading" data-testid="family-awards">

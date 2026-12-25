@@ -178,4 +178,7 @@ async def test_the_upload_route_takes_the_file_and_answers_in_words(cloud):
         assert cloud.files["sam/Photos/Jarvis/2024/07/a.jpg"] == PICTURE
         refused = await post({**who, "nextcloud_user": "house"})
         assert refused.status_code == 409 and "own Nextcloud" in refused.json()["detail"]
+        # A role that only looks things up adds nothing, also not through a form.
+        limited = await post({**who, "permissions": ["tasks.look_up"]})
+        assert limited.status_code == 403 and "role" in limited.json()["detail"]
         assert (await post(**{"X-Internal-Secret": "wrong"})).status_code in (401, 403)

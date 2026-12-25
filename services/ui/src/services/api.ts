@@ -4,7 +4,7 @@ import axios, { type AxiosRequestConfig } from 'axios';
 import type { CollectorHealth } from '../lib/collectorHealth';
 import type { ProfileStats, SharingState, ShareArea } from '../lib/profileStats';
 import type { AdminPersonStats } from '../lib/adminPeople';
-import type { MemoryPhotosPage, MemorySource } from '../types/api';
+import type { MemoryMarks, MemoryPhoto, MemoryPhotosPage, MemorySource, MemoryStories } from '../types/api';
 import type {
   InternetOutage, NetworkDevice, NetworkDeviceFields, NetworkStatus, NetworkUsage, OpenWrtPreviewResult, RouterLogLine,
 } from '../lib/network';
@@ -1289,6 +1289,14 @@ export interface IntegrationsStatus {
 
 /** Most trips a single request returns (geo caps it too). */
 export const TRIPS_FETCH_LIMIT = 500;
+
+type MemoryPhotoRef = Pick<MemoryPhoto, 'source' | 'id'>;
+
+/** Some browsers do not know a phone's picture formats and leave the type empty. */
+function pictureType(file: File): string {
+  const end = file.name.split('.').pop()?.toLowerCase() ?? '';
+  return file.type || ({ heic: 'image/heic', heif: 'image/heif', avif: 'image/avif' }[end] ?? 'image/jpeg');
+}
 
 export const api = {
   async login(username: string, password: string): Promise<{ api_key: string; username: string; is_admin: boolean }> {
@@ -2934,6 +2942,51 @@ export const api = {
   async getMemoryPhoto(source: MemorySource, id: number, options: { size?: number; original?: boolean }): Promise<Blob> {
     const resp = await apiClient.get(`/api/memories/photos/${source}/${id}`, { params: options, responseType: 'blob', timeout: 180_000 });
     return resp.data as Blob;
+  },
+
+  /** Today's stories from those pictures, and what this person hid from them. */
+  async getMemoryStories(): Promise<MemoryStories> {
+    return (await apiClient.get('/api/memories/stories', { timeout: 60_000 })).data;
+  },
+
+  async getMemoryMarks(photo: MemoryPhotoRef): Promise<MemoryMarks> {
+    return (await apiClient.get(`/api/memories/photos/${photo.source}/${photo.id}/marks`)).data;
+  },
+
+  async heartMemory(photo: MemoryPhotoRef, on: boolean): Promise<MemoryMarks> {
+    const url = `/api/memories/photos/${photo.source}/${photo.id}/heart`;
+    return (await (on ? apiClient.put(url) : apiClient.delete(url))).data;
+  },
+
+  async writeOnMemory(photo: MemoryPhotoRef, text: string): Promise<MemoryMarks> {
+    return (await apiClient.post(`/api/memories/photos/${photo.source}/${photo.id}/words`, { text })).data;
+  },
+
+  async eraseFromMemory(photo: MemoryPhotoRef, number: number): Promise<MemoryMarks> {
+    return (await apiClient.delete(`/api/memories/photos/${photo.source}/${photo.id}/words/${number}`)).data;
+  },
+
+  /** Keep a picture, or everything of its day, out of the stories. The picture itself stays. */
+  async hideMemory(photo: MemoryPhotoRef, what: 'photo' | 'day', everyone: boolean): Promise<void> {
+    await apiClient.post(`/api/memories/photos/${photo.source}/${photo.id}/hide`, { what, everyone });
+  },
+
+  async bringMemoryBack(hidden: { kind: 'photo' | 'day'; what: string }): Promise<void> {
+    await apiClient.post('/api/memories/hidden/bring-back', { kind: hidden.kind, what: hidden.what });
+  },
+
+  /** Put a picture into the signed-in person's own Nextcloud. `new` is false when it was there already. */
+  async addMemoryPhoto(file: File, onProgress?: (part: number) => void): Promise<{ new: boolean }> {
+    const params = { name: file.name, taken: Math.max(0, Math.floor(file.lastModified / 1000)) };
+    return (await apiClient.post('/api/memories/photos/mine', file, {
+      params, timeout: 0, headers: { 'Content-Type': pictureType(file) },
+      onUploadProgress: (event) => onProgress?.(event.total ? event.loaded / event.total : 0),
+    })).data;
+  },
+
+  /** Give the family a copy of one of one's own pictures. */
+  async shareMemoryPhoto(id: number): Promise<{ new: boolean }> {
+    return (await apiClient.post(`/api/memories/photos/mine/${id}/share`, undefined, { timeout: 180_000 })).data;
   },
 
   /** One clip's bytes (the audio element cannot send the API key, so fetch it first). */
