@@ -195,6 +195,18 @@ def test_date_from_the_name_then_from_the_file():
     assert photos._month(plain) == "2011-09"
 
 
+def test_the_day_a_file_was_copied_is_no_date_from_the_camera():
+    """Nextcloud gives the file's own time when the camera left none: 686 videos lay in the month they were copied."""
+    copied = int(photos.parse_pictures(HEAD + _node(1, "house/Photos/scan.png") + "</d:multistatus>")[0]["taken"])
+    camera = 1262304000
+    text = (HEAD + _node(1, "house/Photos/20220814_101500.MP4", copied) + _node(2, "house/Photos/scan.png", copied + 7200)
+            + _node(3, "house/Photos/20220814_101500.jpg", camera) + "</d:multistatus>")
+    video, scan, photo = photos.parse_pictures(text)
+    assert photos._month(video) == "2022-08"
+    assert scan["taken"] == copied + 7200
+    assert photo["taken"] == camera
+
+
 def test_folders_are_a_setting(monkeypatch):
     monkeypatch.setattr(photos.config, "MEMORIES_PHOTO_FOLDERS", " Pictures/Family/ ,, ../Secret, Pictures/Family")
     assert photos.photo_folders() == ["Pictures/Family"]
