@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 
 from services.gateway import mail_routes
 from services.gateway import main as gateway_main
+from services.gateway import writing_help
 from services.gateway import local_ai
 from services.gateway.config import MAIL_SVC
 
@@ -270,7 +271,7 @@ def test_improve_altered_number_is_refused(client, monkeypatch, caplog):
 
     # The model returns the same sentence but with the number changed.
     monkeypatch.setattr(
-        mail_routes,
+        writing_help,
         "get_provider",
         lambda settings: _fake_provider(settings, _FakeProvider(text="Please meet at 5 o'clock.")),
     )
@@ -296,7 +297,7 @@ def test_improve_missing_name_is_refused(client, monkeypatch):
     monkeypatch.setattr(local_ai, "uses_local_llm", lambda settings: True)
     monkeypatch.setattr(gateway_main, "get_assistant_model", _fake_model)
     monkeypatch.setattr(
-        mail_routes,
+        writing_help,
         "get_provider",
         lambda settings: _fake_provider(settings, _FakeProvider(text="See you soon.")),
     )
@@ -316,7 +317,7 @@ def test_improve_link_preserved_is_ok(client, monkeypatch):
     monkeypatch.setattr(local_ai, "uses_local_llm", lambda settings: True)
     monkeypatch.setattr(gateway_main, "get_assistant_model", _fake_model)
     monkeypatch.setattr(
-        mail_routes,
+        writing_help,
         "get_provider",
         lambda settings: _fake_provider(
             settings, _FakeProvider(text="Please read https://example.com/page for details.")
@@ -343,7 +344,7 @@ def test_improve_model_busy_returns_503(client, monkeypatch):
     monkeypatch.setattr(local_ai, "uses_local_llm", lambda settings: True)
     monkeypatch.setattr(gateway_main, "get_assistant_model", _fake_model)
     monkeypatch.setattr(
-        mail_routes,
+        writing_help,
         "get_provider",
         lambda settings: _fake_provider(settings, _FakeProvider(exc=SlotBusyError("no slots available"))),
     )
@@ -362,7 +363,7 @@ def test_improve_model_down_returns_503(client, monkeypatch):
     monkeypatch.setattr(local_ai, "uses_local_llm", lambda settings: True)
     monkeypatch.setattr(gateway_main, "get_assistant_model", _fake_model)
     monkeypatch.setattr(
-        mail_routes,
+        writing_help,
         "get_provider",
         lambda settings: _fake_provider(settings, _FakeProvider(exc=aiohttp.ClientError("connection refused"))),
     )
@@ -401,7 +402,7 @@ def test_improve_realistic_mail_sentence_beginnings_pass(client, monkeypatch):
     monkeypatch.setattr(local_ai, "uses_local_llm", lambda settings: True)
     monkeypatch.setattr(gateway_main, "get_assistant_model", _fake_model)
     monkeypatch.setattr(
-        mail_routes,
+        writing_help,
         "get_provider",
         lambda settings: _fake_provider(
             settings,
@@ -427,7 +428,7 @@ def test_improve_changed_name_in_middle_refused(client, monkeypatch):
     monkeypatch.setattr(local_ai, "uses_local_llm", lambda settings: True)
     monkeypatch.setattr(gateway_main, "get_assistant_model", _fake_model)
     monkeypatch.setattr(
-        mail_routes,
+        writing_help,
         "get_provider",
         lambda settings: _fake_provider(settings, _FakeProvider(text="See John tomorrow.")),
     )
@@ -446,7 +447,7 @@ def test_improve_changed_date_refused(client, monkeypatch):
     monkeypatch.setattr(local_ai, "uses_local_llm", lambda settings: True)
     monkeypatch.setattr(gateway_main, "get_assistant_model", _fake_model)
     monkeypatch.setattr(
-        mail_routes,
+        writing_help,
         "get_provider",
         lambda settings: _fake_provider(
             settings, _FakeProvider(text="Meet on 2026-12-26.")
@@ -466,7 +467,7 @@ def test_improve_dropped_link_refused(client, monkeypatch):
     monkeypatch.setattr(local_ai, "uses_local_llm", lambda settings: True)
     monkeypatch.setattr(gateway_main, "get_assistant_model", _fake_model)
     monkeypatch.setattr(
-        mail_routes,
+        writing_help,
         "get_provider",
         lambda settings: _fake_provider(
             settings, _FakeProvider(text="See the details.")
@@ -488,7 +489,7 @@ def test_improve_long_text_not_cut(client, monkeypatch):
     monkeypatch.setattr(local_ai, "uses_local_llm", lambda settings: True)
     monkeypatch.setattr(gateway_main, "get_assistant_model", _fake_model)
     monkeypatch.setattr(
-        mail_routes,
+        writing_help,
         "get_provider",
         lambda settings: _fake_provider(settings, _FakeProvider(text=improved.strip())),
     )
@@ -506,7 +507,7 @@ def test_improve_output_hit_limit_returns_503(client, monkeypatch):
     provider = _FakeProvider(text="some improved text")
     provider.last_done_reason = "length"
     monkeypatch.setattr(
-        mail_routes, "get_provider", lambda settings: _fake_provider(settings, provider)
+        writing_help, "get_provider", lambda settings: _fake_provider(settings, provider)
     )
     with TestClient(gateway_main.app, headers=client.headers) as c:
         resp = c.post("/api/mail/improve", json={"text": "Hello world."})

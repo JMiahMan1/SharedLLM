@@ -138,6 +138,7 @@ from services.gateway import (
     mission_live_state,
     network_routes,
     notices,
+    writing_help_routes,
     offline_cache,
     offline_guard,
     offline_relay,
@@ -1263,6 +1264,7 @@ app.include_router(automation_routes.router)  # Automations and schedules
 app.include_router(helper_routes.router)  # Helpers (toggles, numbers, timers...) kept by the hub
 app.include_router(email_routes.router)  # Email settings and notifications
 app.include_router(mail_routes.router)  # Mail client: the caller's own mailbox only
+app.include_router(writing_help_routes.router)  # Writing help for Workspaces documents
 app.include_router(guest_routes.parents)  # Parents invite and manage guests of the family chat
 app.include_router(guest_routes.guest_side)  # What those guests may do, with a session only these routes know
 app.include_router(chat_routes.router)  # Family chat (internal chat service, Talk replacement foundation)
