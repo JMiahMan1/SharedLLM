@@ -628,18 +628,33 @@ def _protected_tokens(text: str) -> list[str]:
 
 
 def _marked_changes(original: str, improved: str) -> list[dict[str, str | int]]:
-    """Precise change spans between original and improved text."""
-    sm = difflib.SequenceMatcher(None, original, improved, autojunk=False)
+    """Word-level change spans between original and improved text.
+
+    Compares words and spaces so that one changed word is one change. Positions
+    refer to the original text so the UI can mark the exact span.
+    """
+
+    def tokenize(s: str) -> list[tuple[int, int, str]]:
+        return [(m.start(), m.end(), m.group()) for m in re.finditer(r"\S+", s)]
+
+    orig_toks = tokenize(original)
+    impr_toks = tokenize(improved)
+    orig_words = [t[2] for t in orig_toks]
+    impr_words = [t[2] for t in impr_toks]
+
+    sm = difflib.SequenceMatcher(None, orig_words, impr_words, autojunk=False)
     marked: list[dict[str, str | int]] = []
     for tag, i1, i2, j1, j2 in sm.get_opcodes():
         if tag == "equal":
             continue
+        start = orig_toks[i1][0]
+        end = orig_toks[i2 - 1][1]
         marked.append(
             {
-                "start": i1,
-                "end": i2,
-                "original": original[i1:i2],
-                "improved": improved[j1:j2],
+                "start": start,
+                "end": end,
+                "original": original[start:end],
+                "improved": " ".join(impr_words[j1:j2]),
             }
         )
     return marked
