@@ -48,7 +48,7 @@ class Nextcloud:
             return web.Response(status=412)
         self.files[path] = body
         self.sent.append(dict(request.headers))
-        return web.Response(status=201)
+        return web.Response(status=201, headers={"OC-FileId": "00001234ocabc123"})
 
 
 @pytest.fixture
@@ -147,9 +147,9 @@ async def test_the_family_gets_a_copy_only_when_its_owner_shares_it(cloud):
     with pytest.raises(Refused) as no:
         await photo_uploads.share(person(cloud, "kim"), 5)
     assert no.value.status == 404
-    assert await photo_uploads.share(person(cloud), 5) is True
+    assert await photo_uploads.share(person(cloud), 5) == (True, 1234)
     assert cloud.files["house/Photos/From the family/2024/07/own.jpg"] == cloud.files["sam/Photos/own.jpg"] == PICTURE
-    assert await photo_uploads.share(person(cloud), 5) is False
+    assert await photo_uploads.share(person(cloud), 5) == (False, 1234)
     assert photo_uploads.forget("sam") == 1
 
 
@@ -182,3 +182,17 @@ async def test_the_upload_route_takes_the_file_and_answers_in_words(cloud):
         limited = await post({**who, "permissions": ["tasks.look_up"]})
         assert limited.status_code == 403 and "role" in limited.json()["detail"]
         assert (await post(**{"X-Internal-Secret": "wrong"})).status_code in (401, 403)
+
+
+async def test_a_list_of_sent_pictures_from_before_the_numbers_still_works(cloud):
+    import sqlite3
+
+    photo_uploads.DB.parent.mkdir(parents=True)
+    with sqlite3.connect(photo_uploads.DB) as db:
+        db.execute("CREATE TABLE sent (account TEXT, sha256 TEXT, person TEXT, at INTEGER, PRIMARY KEY (account, sha256))")
+    item = {"name": "own.jpg", "size": 1, "path": "Photos/own.jpg", "taken": TAKEN, "version": "v"}
+    cloud.files["sam/Photos/own.jpg"] = PICTURE
+    cloud.listed = {"sam": [{**item, "id": 5}], "house": [{**item, "id": 9}]}
+    # Shared before the numbers were kept: the family's copy is found by its name and time.
+    photo_uploads._note(photos.sources(person(cloud))[photos.SHARED], hashlib.sha256(PICTURE).hexdigest(), "sam")
+    assert await photo_uploads.share(person(cloud), 5) == (False, 9)

@@ -825,6 +825,17 @@ class PhotoMarkRequest(BaseModel):
     everyone: bool = False
 
 
+class PhotoAlbumRequest(BaseModel):
+    """One step with the family's albums."""
+    model_config = {"extra": "ignore"}
+    user_context: UserContext
+    action: Literal["list", "look", "make", "rename", "delete", "add", "remove"]
+    album: int = 0
+    title: str = Field("", max_length=200)
+    source: Literal["family", "mine"] = "family"
+    file_id: int = 0
+
+
 class PhotoUnhideRequest(BaseModel):
     """Bring a hidden picture or day back into the stories."""
     model_config = {"extra": "ignore"}

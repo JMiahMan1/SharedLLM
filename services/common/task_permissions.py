@@ -84,6 +84,7 @@ TOOLS: dict[str, str | dict[str, str]] = {
                      "web_scraper", "ai_capabilities", "talk/file", "photos/list", "photos/file", "photos/stories", "photos/known"),
                     LOOK_UP),
     "photos/mark": _by_action(look_up="look", add="heart write erase hide_photo hide_day"),
+    "photos/albums": _by_action(look_up="list look", add="make rename delete add remove"),
     **dict.fromkeys(("photos/unhide", "photos/share", "photos/upload"), ADD),
     **dict.fromkeys(("workspace_search", "workspace_shell", "workspace_file_read", "workspace_file_write",
                      "workspace_file_patch", "workspace_multi_edit", "workspace_browse", "workspace_lint",

@@ -44,6 +44,7 @@ from services.execution import (
     ha_client,
     ha_health,
     hardware_router,
+    photo_albums,
     photo_marks,
     photo_uploads,
     photos,
@@ -154,6 +155,7 @@ from services.execution.schemas import (
     NightModeRequest,
     NoteRequest,
     OcrRequest,
+    PhotoAlbumRequest,
     PhotoFileRequest,
     PhotoMarkRequest,
     PhotoShareRequest,
@@ -1571,7 +1573,19 @@ async def execute_photo_upload_own(user_context: str = Form(...), name: str = Fo
 async def execute_photo_share(req: PhotoShareRequest):
     """One of the caller's own pictures, copied to the family's account."""
     try:
-        return {"new": await photo_uploads.share(req.user_context, req.file_id)}
+        return {"new": (await photo_uploads.share(req.user_context, req.file_id))[0]}
+    except photo_uploads.Refused as exc:
+        raise _refused(exc) from exc
+
+
+@app.post("/execute/photos/albums")
+async def execute_photo_albums(req: PhotoAlbumRequest):
+    """The family's albums: look at them, make one, fill it, rename or delete it. A picture itself is never touched."""
+    try:
+        if req.action == "list":
+            return {"albums": await photo_albums.list_all(req.user_context)}
+        return await photo_albums.act(req.user_context, action=req.action, album=req.album, title=req.title,
+                                      source=req.source, file_id=req.file_id)
     except photo_uploads.Refused as exc:
         raise _refused(exc) from exc
 
@@ -7003,6 +7017,7 @@ async def _purge_execution_user(username: str) -> dict[str, int]:
         return counts
     counts["media_playback_states"] = await media_playback_registry.forget_user(name)
     counts["photo_marks"] = await asyncio.to_thread(photo_marks.forget, name)
+    counts["photo_albums"] = await asyncio.to_thread(photo_albums.forget, name)
     counts["photo_uploads"] = await asyncio.to_thread(photo_uploads.forget, name)
 
     r = Redis.from_url(REDIS_URL, decode_responses=True)

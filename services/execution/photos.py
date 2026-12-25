@@ -376,6 +376,10 @@ def _who(user_context: Any) -> str:
     return str(user_context.user).strip().lower()
 
 
+def is_parent(user_context: Any) -> bool:
+    return bool(getattr(user_context, "is_admin", False)) or getattr(user_context, "family_role", None) in ("father", "mother")
+
+
 def _today() -> date:
     return datetime.now(household_tz.zoneinfo()).date()
 
@@ -466,7 +470,7 @@ async def mark(user_context: Any, *, source: str, file_id: int, action: str, on:
     item, person = await find(user_context, source, file_id), _who(user_context)
     if item is None:
         return None
-    parent = bool(getattr(user_context, "is_admin", False)) or getattr(user_context, "family_role", None) in ("father", "mother")
+    parent = is_parent(user_context)
     everyone = everyone and parent
     if action == "heart":
         await asyncio.to_thread(photo_marks.heart, source, file_id, person, on)

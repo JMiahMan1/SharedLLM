@@ -25,6 +25,7 @@ test('stories play by themselves, and take hearts and words', async ({ page }, i
   await page.route('**/api/memories/**', async (route) => {
     const request = route.request();
     const { pathname } = new URL(request.url());
+    if (pathname.endsWith('/albums')) return route.fulfill({ json: { albums: [] } });
     const one = pathname.match(/photos\/(family|mine)\/(\d+)$/);
     if (one) return route.fulfill({ contentType: 'image/svg+xml', body: picture(Number(one[2])) });
     if (pathname.endsWith('/stories')) {
@@ -47,6 +48,7 @@ test('stories play by themselves, and take hearts and words', async ({ page }, i
   const cards = page.getByTestId('memory-story');
   await expect(cards).toHaveCount(5);
   await expect(cards.first().locator('img')).toBeVisible();
+  await page.getByTestId('memory-photo').first().scrollIntoViewIfNeeded();
   await expect(page.getByTestId('memory-photo').first().locator('img')).toBeVisible();
   await expectNoHorizontalOverflow(page);
   await snap(page, info, 'memory-stories');

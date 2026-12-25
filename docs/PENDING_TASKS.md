@@ -474,9 +474,8 @@ existing Nextcloud private calendars need migration.
 - **Richer family Memories** (asked for 2026-12-25: "see what Facebook, Google and
   others do and do something family oriented and similar"). Family photos only,
   nothing of Beloved, which keeps its own gallery and may share components but no
-  data. Stories, hearts, words and hiding are done. Still open, in this order: family
-  albums everybody can add to, a child growing up year by year, a yearly recap to
-  keep, videos in stories.
+  data. Stories, hearts, words, hiding, family albums, an album seen year by year and
+  keeping a story as an album are done. Still open: videos.
 - **Phone pictures to one's own Nextcloud, chosen ones to the family** (asked for
   2026-12-25). Adding pictures in Memories, sharing them with the family and the
   backup in the Android app are done. Still open: a try on the family's own phones.

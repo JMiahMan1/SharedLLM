@@ -191,3 +191,23 @@ def test_a_phone_hears_what_is_there_already_and_how_large_a_file_may_be(web, mo
     answer = client.post("/api/memories/photos/known", json={"pictures": [{"sha256": "a" * 64, "name": "x.jpg", "size": 5}]})
     assert answer.json() == {"known": ["a" * 64], "largest": 3 * 1024 * 1024}
     assert sent[0][1]["user_context"]["user"] == "sam"
+
+
+def test_albums_carry_the_callers_account_and_peoples_names(web, monkeypatch):
+    client, sent, state = web
+
+    async def household(_why):
+        return [{"username": "Kim", "display_name": "Kimmy"}]
+
+    monkeypatch.setattr(main, "_household_users", household)
+    state["answer"] = Answer(data={"albums": [{"id": 4, "maker": "kim"}, {"id": 3, "maker": "alex"}, {"id": 2, "maker": ""}]})
+    assert [a["made_by"] for a in client.get("/api/memories/albums").json()["albums"]] == ["Kimmy", "Alex", ""]
+    state["answer"] = Answer(data={"new": True})
+    assert client.post("/api/memories/albums/4/photos", json={"source": "mine", "id": 9, "user": "kim"}).json() == {"new": True}
+    assert sent[-1] == ("albums", {"user_context": state["who"], "action": "add", "album": 4, "source": "mine", "file_id": 9})
+    assert client.post("/api/memories/albums", json={"title": ""}).status_code == 422
+    state["answer"] = Answer(status=403, data={"detail": "Only a parent can do that."})
+    refused = client.delete("/api/memories/albums/4")
+    assert (refused.status_code, refused.json()["detail"]) == (403, "Only a parent can do that.")
+    state["who"] = None
+    assert client.get("/api/memories/albums").status_code == 401

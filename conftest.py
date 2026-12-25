@@ -223,6 +223,7 @@ _TEST_ENV_DEFAULTS = {
     "MAIL_USER": "test-user",
     "MAIL_USER_PASS": "test-user-pass",
     "MEMORIES_PHOTO_FOLDERS": "",
+    "PHOTO_ALBUMS_DB": "",
     "PHOTO_MARKS_DB": "",
     "PHOTO_UPLOADS_DB": "",
     "PHOTO_UPLOAD_MAX_MB": "",

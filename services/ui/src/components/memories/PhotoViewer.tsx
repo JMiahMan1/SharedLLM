@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronLeft, ChevronRight, Download, EyeOff, Heart, Loader2, MessageCircle, MoreVertical, Pause, Play, Users, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Download, EyeOff, FolderHeart, FolderMinus, Heart, Loader2, MessageCircle, MoreVertical, Pause, Play, Users, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useAuth } from '../../context/AuthContext';
 import { useBackCloses } from '../../hooks/useBackCloses';
@@ -10,6 +10,7 @@ import { saveBlob } from '../../lib/saveFile';
 import { api } from '../../services/api';
 import type { MemoryMarks, MemoryPhoto } from '../../types/api';
 import { useReducedMotion } from '../gallery/useReducedMotion';
+import AlbumPicker from './AlbumPicker';
 import MarksPanel from './MarksPanel';
 import { photoDay } from './photoDates';
 import SendToFrame from './SendToFrame';
@@ -29,13 +30,15 @@ function Count({ children }: { children: number }) {
  * One photo over the whole screen: swipe, arrow keys or buttons for the next, play them as a show,
  * give a heart, write something, or save it. A story plays by itself and is moved through by tapping.
  */
-export default function PhotoViewer({ photos, start, onClose, onNearEnd, story }: {
-  photos: MemoryPhoto[];
+export default function PhotoViewer({ photos, start, onClose, onNearEnd, story, onTakeOut }: {
+  photos: Array<MemoryPhoto & { may_remove?: boolean }>;
   start: number;
   onClose: () => void;
   /** The last few are being shown: the page can fetch more. */
   onNearEnd?: () => void;
   story?: { title: string; subtitle: string };
+  /** These are the photos of an album: those marked `may_remove` can be taken out of it. */
+  onTakeOut?: (photo: MemoryPhoto) => Promise<void>;
 }) {
   const { user } = useAuth();
   const parent = Boolean(user?.is_admin || user?.family_role === 'father' || user?.family_role === 'mother');
@@ -43,7 +46,7 @@ export default function PhotoViewer({ photos, start, onClose, onNearEnd, story }
   const [at, setAt] = useState(start);
   const [playing, setPlaying] = useState(Boolean(story));
   const [saving, setSaving] = useState(false);
-  const [panel, setPanel] = useState<'words' | 'more' | null>(null);
+  const [panel, setPanel] = useState<'words' | 'more' | 'album' | 'story' | null>(null);
   const [everyone, setEveryone] = useState(false);
   const [busy, setBusy] = useState(false);
   /** What changed while this was open; the page's own list is older. */
@@ -67,7 +70,7 @@ export default function PhotoViewer({ photos, start, onClose, onNearEnd, story }
 
   const go = useCallback((by: number) => {
     setPanel(null);
-    setAt((now) => Math.max(0, Math.min(photos.length - 1, now + by)));
+    setAt((now) => Math.max(0, Math.min(photos.length - 1, Math.min(photos.length - 1, now) + by)));
   }, [photos.length]);
   const last = at >= photos.length - 1;
   const play = () => {
@@ -86,6 +89,7 @@ export default function PhotoViewer({ photos, start, onClose, onNearEnd, story }
       if (changed.current) {
         void cache.invalidateQueries({ queryKey: ['memories-photos'] });
         void cache.invalidateQueries({ queryKey: ['memories-stories'] });
+        void cache.invalidateQueries({ queryKey: ['memory-album'] });
       }
     };
   }, [cache]);
@@ -185,7 +189,7 @@ export default function PhotoViewer({ photos, start, onClose, onNearEnd, story }
 
   // Heard on the whole page: a button that switches off takes the focus with it, and the keys must still work.
   const onKey = (event: KeyboardEvent) => {
-    const writing = event.target instanceof HTMLTextAreaElement;
+    const writing = event.target instanceof HTMLTextAreaElement || (event.target instanceof HTMLInputElement && event.target.type === 'text');
     if (event.key === 'ArrowRight' && !writing) go(1);
     else if (event.key === 'ArrowLeft' && !writing) go(-1);
     else if (event.key === 'Escape') (panel ? () => setPanel(null) : onClose)();
@@ -218,7 +222,9 @@ export default function PhotoViewer({ photos, start, onClose, onNearEnd, story }
       {story && url && <img src={url} alt="" aria-hidden data-testid="story-backdrop" className="pointer-events-none absolute inset-0 -z-10 h-full w-full scale-110 object-cover opacity-50 blur-2xl" />}
       {story && (
         <div className="flex gap-1 px-3 pt-3" aria-hidden data-testid="story-progress">
-          {photos.map((one, index) => (
+          {photos.length > 30 ? (
+            <span className="h-1 flex-1 overflow-hidden rounded-full bg-white/30"><span className="block h-full bg-white" style={{ width: `${((at + 1) / photos.length) * 100}%` }} /></span>
+          ) : photos.map((one, index) => (
             <span key={`${one.source}:${one.id}`} className={`h-1 min-w-0 flex-1 rounded-full ${index <= at ? 'bg-white' : 'bg-white/30'}`} />
           ))}
         </div>
@@ -249,7 +255,7 @@ export default function PhotoViewer({ photos, start, onClose, onNearEnd, story }
       </div>
       {panel && (
         <div className="max-h-[60%] shrink-0 overflow-y-auto overscroll-contain rounded-t-2xl border-t border-white/10 bg-slate-950 p-4" data-testid="photo-viewer-panel">
-          {panel === 'words' ? (
+          {panel === 'album' || panel === 'story' ? <AlbumPicker photos={panel === 'story' ? photos : [photo]} onDone={() => setPanel(null)} /> : panel === 'words' ? (
             <MarksPanel
               key={key} marks={marks} failed={asked.isError} own={photo.source === 'mine'} busy={busy} onRetry={() => void asked.refetch()}
               onWrite={(text) => change(() => api.writeOnMemory(photo, text), 'That could not be added')}
@@ -265,6 +271,13 @@ export default function PhotoViewer({ photos, start, onClose, onNearEnd, story }
                   <Users size={18} className="shrink-0" aria-hidden />
                   <span>Share with the family<span className="block text-xs font-normal text-slate-400">Puts a copy in the family photos. Your own stays yours.</span></span>
                 </button>
+              )}
+              <button type="button" onClick={() => setPanel('album')} className={CHOICE}><FolderHeart size={18} className="shrink-0" aria-hidden /> Add to an album</button>
+              {story && !onTakeOut && photos.length > 1 && (
+                <button type="button" onClick={() => setPanel('story')} className={CHOICE}><FolderHeart size={18} className="shrink-0" aria-hidden /> Keep all {photos.length} photos of this story as an album</button>
+              )}
+              {onTakeOut && photo.may_remove && (
+                <button type="button" onClick={() => { setPanel(null); void onTakeOut(photo); }} className={CHOICE}><FolderMinus size={18} className="shrink-0" aria-hidden /> Take out of this album</button>
               )}
               <SendToFrame photo={photo} className={CHOICE} />
               <button type="button" onClick={() => void hide('photo')} disabled={busy} className={CHOICE}><EyeOff size={18} className="shrink-0" aria-hidden /> Do not show this photo as a memory</button>
