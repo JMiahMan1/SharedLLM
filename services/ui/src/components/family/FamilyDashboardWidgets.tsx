@@ -6,6 +6,7 @@ import { api } from '../../services/api';
 import type { CalendarEvent } from '../../types/widget';
 import type { AllowanceRule, BibleDailyResponse, BibleVerseOfDay } from '../../types/api';
 import { formatRelativeTime, isUpcoming } from '../../lib/eventTiming';
+import CelebrationWidget from './CelebrationWidget';
 
 /**
  * The family's four dashboard widgets, compact enough for the hub.
@@ -307,7 +308,7 @@ export default function FamilyDashboardWidgets() {
       data-testid="family-dashboard-widgets"
       className="min-w-0 shrink-0"
     >
-      <div className="flex w-full min-w-0 snap-x snap-proximity gap-2 overflow-x-auto pb-1 [scrollbar-width:none] md:flex md:overflow-x-auto md:pb-1 lg:grid lg:w-full lg:grid-cols-5 lg:overflow-visible lg:pb-0">
+      <div className="flex w-full min-w-0 snap-x snap-proximity gap-2 overflow-x-auto pb-1 [scrollbar-width:none] md:flex md:overflow-x-auto md:pb-1 lg:grid lg:w-full lg:auto-cols-fr lg:grid-flow-col lg:overflow-visible lg:pb-0">
         {cards.map(({ key, to, icon: Icon, label, primary, detail, color }) => (
           <Link
             key={key}
@@ -327,6 +328,7 @@ export default function FamilyDashboardWidgets() {
             </span>
           </Link>
         ))}
+        <CelebrationWidget />
       </div>
     </section>
   );

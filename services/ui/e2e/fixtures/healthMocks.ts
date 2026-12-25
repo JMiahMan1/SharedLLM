@@ -214,8 +214,33 @@ const TRADITIONS = {
   helps: ['Drink water.'], today: 'Matthew 6:17',
 };
 
+function clinicianExport(withCycle: boolean) {
+  const weeks = Array.from({ length: 12 }, (_, i) => day(-7 * (12 - i)));
+  const measure = (value: number, unit: string, step: number) => ({
+    latest: { value, unit, recorded_at: at(-1, 7), source: 'health_connect' }, count: 64, min: value - 3, max: value + 4, unit,
+    trend: weeks.map((week_start, i) => ({ week_start, median: Math.round((value + (12 - i) * step) * 10) / 10 })),
+  });
+  return {
+    generated_at: at(0, 9), user_id: 'parent', window_days: 90, first_day: day(-89), last_day: day(),
+    profile: { display_name: LONG_NAME, birth_year: 1985, age_years: 41, sex: 'female', height_cm: 170, activity_level: 'moderate',
+      goal: 'maintain', units: 'imperial', kid_mode: false },
+    measurements: { weight: measure(80.5, 'kg', 0.2), body_fat: measure(24.1, '%', 0.1), resting_hr: measure(58, 'bpm', 0.3),
+      hrv: measure(44, 'ms', -0.5), spo2: measure(97, '%', 0) },
+    sleep: { nights: Array.from({ length: 14 }, (_, i) => ({ night: day(-i), bedtime: at(-i - 1, 22), wake_time: at(-i, 6),
+      duration_minutes: 410 + i * 4, efficiency: 91, quality: 4, source: 'health_connect' })), average_minutes: 436, average_efficiency: 91, need_minutes: 480 },
+    checkins: { days_logged: 61, average_energy: 3.6, average_mood: 4.1, average_soreness: 2.2, average_stress: 2.8 },
+    nutrition: { days_logged: 48, average_calories: 2140, average_protein_g: 92, average_carbs_g: 240, average_fat_g: 78, average_fiber_g: 24,
+      average_water_ml: 1900, water_goal_ml: 2500 },
+    cycle: withCycle ? { average_cycle_length: 28, average_period_length: 5,
+      periods: [{ start_day: day(-37), end_day: day(-33), flow: 'medium' }, { start_day: day(-9), end_day: day(-5), flow: 'light' }],
+      logs: [{ day: day(-8), symptoms: ['cramps', 'back_pain'], mood: 3, energy: 3 }] } : null,
+    excluded: ['family sharing grants', 'fasting', 'free-text notes', ...(withCycle ? [] : ['cycle'])],
+  };
+}
+
 export async function mockHealth(page: Page): Promise<string[]> {
   const unknown: string[] = [];
+  let clinicianConsent = { consented: false, consented_at: null, include_cycle: false, cycle_allowed: true };
   await page.route(isServerCall, async (route: Route) => {
     const req = route.request();
     const url = new URL(req.url());
@@ -224,11 +249,16 @@ export async function mockHealth(page: Page): Promise<string[]> {
     if (p === INTEGRATIONS_STATUS_PATH) return route.fulfill({ json: integrationsStatus() });
     const health = p.startsWith('/api/health/') || p.startsWith('/api/geo/') || EXTRA.has(p);
     if (!health) return route.fallback();
+    if (p === '/api/health/clinician-export/consent') {
+      if (req.method() === 'PUT') clinicianConsent = { ...clinicianConsent, ...(req.postDataJSON() as object) };
+      return json(clinicianConsent);
+    }
     if (req.method() !== 'GET') return json({ status: 'ok' });
     switch (p) {
       case '/api/health/profile': return json(HEALTH_PROFILE);
       case '/api/health/summary': return json(SUMMARY);
       case '/api/health/weekly': return json(WEEKLY);
+      case '/api/health/clinician-export': return json(clinicianExport(clinicianConsent.include_cycle));
       case '/api/health/challenges': return json(CHALLENGES);
       case '/api/health/sleep': return json({ user_id: 'parent', sessions: SLEEP });
       case '/api/health/sleep/estimate': return json({ estimate: null, devices: 0 });

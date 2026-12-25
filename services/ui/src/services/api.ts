@@ -4,6 +4,7 @@ import axios, { type AxiosRequestConfig } from 'axios';
 import type { CollectorHealth } from '../lib/collectorHealth';
 import type { ProfileStats, SharingState, ShareArea } from '../lib/profileStats';
 import type { AdminPersonStats } from '../lib/adminPeople';
+import type { MemoryPhotosPage, MemorySource } from '../types/api';
 import type {
   InternetOutage, NetworkDevice, NetworkDeviceFields, NetworkStatus, NetworkUsage, OpenWrtPreviewResult, RouterLogLine,
 } from '../lib/network';
@@ -261,6 +262,10 @@ import type {
   HealthProfile,
   HealthSummary,
   HealthWeekly,
+  ClinicianConsent,
+  ClinicianExport,
+  CelebrationCard,
+  ChangelogDeploy,
   HealthChallenge,
   HealthChallengeKind,
   HealthChallengeWeek,
@@ -2920,6 +2925,17 @@ export const api = {
     return typeof resp.data?.removed === 'number' ? resp.data.removed : 0;
   },
 
+  /** One page of the Memories photos: the household's Nextcloud pictures and the caller's own, newest first. */
+  async getMemoryPhotos(params: { source?: MemorySource; month?: string; offset?: number; limit?: number }): Promise<MemoryPhotosPage> {
+    return (await apiClient.get('/api/memories/photos', { params, timeout: 60_000 })).data;
+  },
+
+  /** One of those pictures: a thumbnail of `size` pixels, or the original file. */
+  async getMemoryPhoto(source: MemorySource, id: number, options: { size?: number; original?: boolean }): Promise<Blob> {
+    const resp = await apiClient.get(`/api/memories/photos/${source}/${id}`, { params: options, responseType: 'blob', timeout: 180_000 });
+    return resp.data as Blob;
+  },
+
   /** One clip's bytes (the audio element cannot send the API key, so fetch it first). */
   async wakeVoiceClipBlob(url: string): Promise<Blob> {
     const resp = await apiClient.get(url, { responseType: 'blob' });
@@ -3262,6 +3278,50 @@ export const api = {
   async getHealthWeekly(end?: string): Promise<HealthWeekly> {
     const resp = await apiClient.get('/api/health/weekly', { params: end ? { end } : {} });
     return resp.data;
+  },
+
+  async getClinicianConsent(): Promise<ClinicianConsent> {
+    const resp = await apiClient.get('/api/health/clinician-export/consent');
+    return resp.data;
+  },
+
+  async updateClinicianConsent(body: { consented: boolean; include_cycle: boolean }): Promise<ClinicianConsent> {
+    const resp = await apiClient.put('/api/health/clinician-export/consent', body);
+    return resp.data;
+  },
+
+  /** The member's own readings for a doctor; 403 until they switched it on. */
+  async getClinicianExport(days: number): Promise<ClinicianExport> {
+    const resp = await apiClient.get('/api/health/clinician-export', { params: { days } });
+    return resp.data;
+  },
+
+  /** Deploys, newest first; `before` is the last one already shown. */
+  async getChangelog(before?: string): Promise<{ deploys: ChangelogDeploy[]; more: boolean }> {
+    const resp = await apiClient.get('/api/changelog', { params: before ? { before } : {} });
+    return resp.data;
+  },
+
+  /** Seasons and, when the calendar can be read, birthdays and anniversaries. */
+  async getCelebrations(daysAhead: number): Promise<CelebrationCard[]> {
+    const read = async (calendar: boolean): Promise<CelebrationCard[]> => {
+      const resp = await apiClient.get('/api/celebrations/cards', {
+        params: { days_ahead: daysAhead, include_calendar: calendar },
+      });
+      return resp.data?.cards ?? [];
+    };
+    try {
+      return await read(true);
+    } catch {
+      // An unreadable calendar must not hide the seasons.
+      return read(false);
+    }
+  },
+
+  async celebrate(card: CelebrationCard, action: 'announce' | 'decorate'): Promise<void> {
+    await apiClient.post(`/api/celebrations/cards/${encodeURIComponent(card.id)}/${action}`, null, {
+      params: { include_calendar: card.source !== 'config' },
+    });
   },
 
   /** The family's challenges for the week `day` falls in, with live standings. */
