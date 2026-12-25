@@ -623,6 +623,10 @@ function answer(p: string, url: URL, method: string, today?: Date, rawBody?: str
     case '/api/arcade/highscores': return HIGHSCORES;
     case '/api/arcade/games': return ARCADE_GAMES;
     case '/api/arcade/party/rooms': return { success: true, rooms: [] };
+    case '/api/arcade/tvs': return { success: true, tvs: [
+      { id: 'media_player.den_tv', name: 'Den TV', platform: 'webos', state: 'on', display: 'web', methods: ['webos_app'], method_labels: ['Games app'], games_app: true },
+      { id: 'media_player.playroom_tv', name: 'Upstairs playroom television', platform: 'webos', state: 'off', display: 'web', methods: ['webos_browser'], method_labels: ['Web browser'] },
+    ] };
     case '/api/integrations/skylight/meals': return { status: 'SUCCESS', configured: false, categories: [] };
     // Wander.
     case '/api/users/location/all': return LOCATIONS;

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { AlertTriangle, CalendarPlus, ChevronDown, Eye, EyeOff, FlaskConical, PartyPopper, Play, Sparkles, Square, Star, Trophy, Tv, X } from 'lucide-react';
 import BottomSheet from '../ui/BottomSheet';
 import FamilyLeaderboard from './FamilyLeaderboard';
@@ -13,7 +13,7 @@ import { api } from '../../services/api';
 import { useHaptics } from '../../hooks/useHaptics';
 import { useFamilyMembers, type FamilyMember } from '../chat/familyDirectory';
 import toast from 'react-hot-toast';
-import type { FamilyGameCard, FamilyGameNight, FamilyGameNightsResponse, FamilyGameState, FamilyGamesResponse, PartyRoomSummary } from '../../types/api';
+import type { ArcadeScreen, FamilyGameCard, FamilyGameNight, FamilyGameNightsResponse, FamilyGameState, FamilyGamesResponse, PartyRoomSummary } from '../../types/api';
 
 import { FAMILY_GAMES_QUERY_KEY } from './familyGamesKeys';
 
@@ -31,6 +31,12 @@ function RatingSummary({ game }: { game: FamilyGameCard }) {
       {rating.count ? `${rating.average.toFixed(1)} | ${rating.count} ${rating.count === 1 ? 'vote' : 'votes'}` : 'No votes yet'}
     </span>
   );
+}
+
+/** What the games open in on this TV. */
+function tvShowsLabel(screen: ArcadeScreen): string {
+  if (screen.platform === 'webos') return screen.games_app ? 'Games app' : 'Web browser';
+  return screen.method_labels[0] || screen.platform;
 }
 
 /** Tap-sized 1-5 star vote. The gateway records it under the signed-in member. */
@@ -791,6 +797,13 @@ export default function FamilyGames() {
     retry: false,
   });
   const nights: FamilyGameNight[] = nightsData?.detail?.nights ?? [];
+  const { data: tvsData } = useQuery<{ success?: boolean; tvs: ArcadeScreen[] }>({
+    queryKey: ['arcade-tvs'],
+    queryFn: () => api.getArcadeTvs(false),
+    staleTime: 60_000,
+    retry: false,
+  });
+  const tvs: ArcadeScreen[] = tvsData?.tvs ?? [];
   const nightGameSlugs = [
     ...new Set(
       [...(data?.games ?? []), ...(data?.review ?? []), ...(data?.unpublished ?? [])].map((g) => g.slug).filter(Boolean),
@@ -993,6 +1006,41 @@ export default function FamilyGames() {
           </div>
         </div>
       </div>
+
+      {tvs.length > 0 && (
+        <section className="glass-panel rounded-2xl border border-white/5 p-4" data-testid="family-tvs">
+          <div className="flex items-center gap-2 mb-3">
+            <Tv size={16} className="text-sky-400" aria-hidden />
+            <span className="text-sm font-semibold text-slate-200">Show on a TV</span>
+          </div>
+          <ul className="space-y-2">
+            {tvs.map((screen) => {
+              const label = tvShowsLabel(screen);
+              return (
+                <li key={screen.id} className="flex flex-wrap items-center gap-3 rounded-xl border border-white/10 bg-white/5 p-3">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/5 text-slate-300">
+                    <Tv size={19} aria-hidden />
+                  </span>
+                  <div className="min-w-40 flex-1">
+                    <p className="break-words text-sm font-medium text-slate-100">{screen.name}</p>
+                    <p className={`break-words text-xs ${screen.games_app ? 'text-emerald-300' : 'text-slate-400'}`}>
+                      {label}
+                    </p>
+                  </div>
+                  {screen.platform === 'webos' && !screen.games_app && (
+                    <Link
+                      to="/docs?doc=TV_GAMES_APP.md"
+                      className="ml-auto inline-flex min-h-11 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/5 px-3 text-xs font-semibold text-slate-300 transition hover:bg-white/10 hover:text-white"
+                    >
+                      Get the app
+                    </Link>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
 
       <GameShortcutAddAllButton games={data.games} />
 
