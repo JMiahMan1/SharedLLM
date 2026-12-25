@@ -12,7 +12,7 @@ import java.util.Map;
 import java.util.Set;
 
 /** Which of this phone's photos and videos one person has saved, one row for each file. */
-final class PhotoBackupLedger extends SQLiteOpenHelper implements PhotoBackupPass.Ledger {
+class PhotoBackupLedger extends SQLiteOpenHelper implements PhotoBackupPass.Ledger {
     private static final int SAVED = 1;
     private static final int REFUSED = 2;
     private static final int OPEN = 0;
