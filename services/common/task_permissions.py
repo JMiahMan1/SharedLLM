@@ -81,7 +81,7 @@ TOOLS: dict[str, str | dict[str, str]] = {
     **dict.fromkeys(("meal_plan", "activity", "bible", "web_search", "web_read", "location", "entity_search",
                      "entity/search", "home_events", "ha_logbook", "llm/info", "llm_runtime_status", "list_voices",
                      "tts", "tts/sample", "stt/transcribe", "speaker_identify", "voice/command",
-                     "web_scraper", "ai_capabilities", "talk/file"), LOOK_UP),
+                     "web_scraper", "ai_capabilities", "talk/file", "photos/list", "photos/file"), LOOK_UP),
     **dict.fromkeys(("workspace_search", "workspace_shell", "workspace_file_read", "workspace_file_write",
                      "workspace_file_patch", "workspace_multi_edit", "workspace_browse", "workspace_lint",
                      "workspace_list", "code_search", "git", "gh", "storage_file_read", "storage_file_write",

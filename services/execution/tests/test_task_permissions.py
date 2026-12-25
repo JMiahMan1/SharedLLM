@@ -88,3 +88,24 @@ def test_every_route_is_guarded_and_known():
     paths = {getattr(r, "path", "").removeprefix("/execute/") for r in main.app.routes if "POST" in (getattr(r, "methods", None) or ())}
     named = set(tasks.TOOLS) - {"stage/show", "stage/stop"}
     assert not {p for p in named if p not in paths}, "a tool that is no longer there"
+
+
+@pytest.mark.parametrize("path", ["photos/list", "photos/file"])
+def test_a_role_that_may_look_things_up_sees_the_photos(client, path):
+    assert _status(client, path, {"user": "sam", "permissions": [tasks.LOOK_UP]}) == 200
+    assert _status(client, path, {"user": "sam", "permissions": [tasks.TIMERS]}) == 403
+
+
+def test_a_new_tool_for_people_is_placed_on_purpose():
+    """A tool with a ``user_context`` that nobody placed is refused to everyone whose role names tasks."""
+    unplaced = set()
+    for route in main.app.routes:
+        path = getattr(route, "path", "").removeprefix("/execute/")
+        body = getattr(getattr(route, "body_field", None), "field_info", None)
+        fields = getattr(getattr(body, "annotation", None), "model_fields", {})
+        if "user_context" in fields and tasks.task_of(path) == tasks.SYSTEM and path not in tasks.TOOLS:
+            unplaced.add(path)
+    assert unplaced == {
+        "/discovery/network_scan", "deploy", "diagnostics", "discovery_sync", "docker", "docker_logs", "esphome/pair",
+        "ha_config", "ha_service", "identity", "identity/manage", "learning", "logs", "redis", "volumes",
+    }, "name it in TOOLS, or here when it changes the system"

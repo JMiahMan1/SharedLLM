@@ -80,6 +80,7 @@ from services.common.sleep_estimate import estimate_night
 from services.common.video_recommendations import recommend_video
 from services.common.weather import weather_question
 from services.gateway import (
+    abs_accounts,
     abs_auth,
     account_export,
     admin_fix_plan_routes,
@@ -1203,6 +1204,7 @@ app.include_router(garden_routes.router)
 app.include_router(trainer_routes.router)  # Jarvis Trainer: catalogue, curriculum, eval, self-repair, sermons
 app.include_router(context_routes.router)  # prompt budget and knowledge map (admin)
 app.include_router(admin_orphans_routes.router)  # orphan sweep: dry run and clean (admin)
+app.include_router(abs_accounts.router)  # Audiobookshelf admin: accounts beside people, plan-first set-up
 app.include_router(admin_fix_plan_routes.router)  # Admin Fix: plan-first workflow (admin, no execution before confirm)
 app.include_router(curator_operator_routes.router)  # Curator Operator: orchestrator chat + tools (admin)
 app.include_router(curator_workspace_routes.router)  # Curator Workspace Artifacts: synced run artifacts + links (admin writes)
