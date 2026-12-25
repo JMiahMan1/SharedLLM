@@ -58,7 +58,7 @@ function describeEvent(event: GuestEvent): string {
   };
   const label = map[event.action] || event.action;
   const detail = event.detail ? ` (${event.detail})` : '';
-  return `${label} -- ${when}`;
+  return `${label}${detail} at ${when}`;
 }
 
 export default function FamilyGuests() {

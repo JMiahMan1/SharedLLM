@@ -136,9 +136,14 @@ export default function Guest() {
   const [leaving, setLeaving] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [busyAccept, setBusyAccept] = useState(false);
+  const [earlierMessages, setEarlierMessages] = useState<Message[]>([]);
+  const [earlierLoading, setEarlierLoading] = useState(false);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const pollRef = useRef<number | null>(null);
   const knownIdsRef = useRef<Set<string>>(new Set());
+  const inviteCodeRef = useRef<string>('');
+  const lastSentIdRef = useRef<string | null>(null);
+  const earlierBeforeRef = useRef<string | null>(null);
 
   const activeRoom = state.kind === 'ready' ? state.data.rooms.find((r) => r.id === activeRoomId) || null : null;
 
@@ -163,6 +168,10 @@ export default function Guest() {
         }
         if (res.status === 429) {
           setState({ kind: 'rate' });
+          return;
+        }
+        if (res.status >= 500) {
+          setState({ kind: 'network' });
           return;
         }
         setState({ kind: 'need-link' });
@@ -208,6 +217,10 @@ export default function Guest() {
           setState(messageStatus(null, res.status));
           return;
         }
+        if (res.status >= 500) {
+          setState({ kind: 'network' });
+          return;
+        }
         setState({ kind: detail ? 'used' : 'need-link' });
         return;
       }
@@ -220,10 +233,12 @@ export default function Guest() {
     }
   }
 
-  async function loadMessages(roomId: string, quiet: boolean): Promise<void> {
+  async function loadMessages(roomId: string, quiet: boolean, before?: string): Promise<void> {
     if (!quiet) setRoomState({ kind: 'loading' });
     try {
-      const res = await guestFetch(`/rooms/${encodeURIComponent(roomId)}/messages?limit=100`);
+      let path = `/rooms/${encodeURIComponent(roomId)}/messages?limit=100`;
+      if (before) path += `&before=${encodeURIComponent(before)}`;
+      const res = await guestFetch(path);
       if (!res.ok) {
         if (res.status === 401) {
           setState({ kind: 'gone' });
@@ -256,16 +271,41 @@ export default function Guest() {
       if (gained && wasAtBottom) {
         window.requestAnimationFrame(() => scrollToBottom(false));
       }
-      // Mark read best-effort (last message).
+      // Remember the oldest message id so "Show earlier messages" can page back.
+      if (next.length > 0) {
+        earlierBeforeRef.current = next[0].id;
+      }
+      // Mark read best-effort, only for messages newer than the last one sent.
       if (next.length > 0) {
         const last = next[next.length - 1];
-        void guestFetch(`/rooms/${encodeURIComponent(roomId)}/read`, {
-          method: 'POST',
-          body: JSON.stringify({ message_id: last.id }),
-        }).catch(() => undefined);
+        if (!lastSentIdRef.current || last.id !== lastSentIdRef.current) {
+          void guestFetch(`/rooms/${encodeURIComponent(roomId)}/read`, {
+            method: 'POST',
+            body: JSON.stringify({ message_id: last.id }),
+          }).catch(() => undefined);
+        }
       }
     } catch {
       if (!quiet) setRoomState({ kind: 'error', message: 'No network connection.' });
+    }
+  }
+
+  async function loadEarlierMessages(): Promise<void> {
+    if (!activeRoomId || earlierLoading || !earlierBeforeRef.current) return;
+    setEarlierLoading(true);
+    try {
+      const res = await guestFetch(`/rooms/${encodeURIComponent(activeRoomId)}/messages?limit=100&before=${encodeURIComponent(earlierBeforeRef.current)}`);
+      if (!res.ok) return;
+      const data = (await res.json()) as { messages: Message[] };
+      const older = data.messages || [];
+      setEarlierMessages((current) => [...older, ...current]);
+      if (older.length > 0) {
+        earlierBeforeRef.current = older[0].id;
+      }
+    } catch {
+      // Ignore: the guest can keep reading what they have.
+    } finally {
+      setEarlierLoading(false);
     }
   }
 
@@ -281,6 +321,9 @@ export default function Guest() {
   useEffect(() => {
     const code = readInviteCode();
     if (code) {
+      // Keep the code in memory (a ref, never stored) until the server has
+      // answered, so a network failure can retry with the same code.
+      inviteCodeRef.current = code;
       // Scrub the one-time code from the address bar at once and never keep or log it.
       scrubInviteFromAddress();
       // eslint-disable-next-line react-hooks/set-state-in-effect -- the page opens by fetching what the invitation gives it
@@ -296,13 +339,31 @@ export default function Guest() {
     knownIdsRef.current = new Set();
     // eslint-disable-next-line react-hooks/set-state-in-effect -- the selected room's messages are fetched when it changes
     void loadMessages(activeRoomId, false).then(() => scrollToBottom(false));
-    if (pollRef.current) window.clearInterval(pollRef.current);
-    pollRef.current = window.setInterval(() => {
-      void loadMessages(activeRoomId, true);
-    }, 4000);
+    // Only poll while the page is visible; a hidden tab does not need fresh messages.
+    let started = false;
+    function startPolling() {
+      if (started) return;
+      pollRef.current = window.setInterval(() => {
+        void loadMessages(activeRoomId, true);
+      }, 4000);
+      started = true;
+    }
+    function stopPolling() {
+      if (pollRef.current) {
+        window.clearInterval(pollRef.current);
+        pollRef.current = null;
+      }
+      started = false;
+    }
+    function onVisibilityChange() {
+      if (document.visibilityState === 'visible') startPolling();
+      else stopPolling();
+    }
+    if (document.visibilityState === 'visible') startPolling();
+    document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
-      if (pollRef.current) window.clearInterval(pollRef.current);
-      pollRef.current = null;
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      stopPolling();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.kind, activeRoomId]);
@@ -335,9 +396,15 @@ export default function Guest() {
           setNotice('This chat is not available anymore.');
           return;
         }
+        if (res.status >= 500) {
+          setNotice('The chat could not be reached right now. Please try again.');
+          return;
+        }
         setNotice('Your message could not be sent. Please try again.');
         return;
       }
+      const data = (await res.json()) as { id?: string };
+      if (data.id) lastSentIdRef.current = data.id;
       setDraft('');
       await loadMessages(activeRoomId, true);
       scrollToBottom(true);
@@ -488,6 +555,23 @@ export default function Guest() {
           font-size: 0.8rem;
           padding: 8px 0 2px;
         }
+        .guest-badge {
+          display: inline-block;
+          font-size: 0.72rem;
+          font-weight: 600;
+          color: #c4b5fd;
+          margin-left: 6px;
+          padding: 2px 8px;
+          border-radius: 6px;
+          border: 1px solid rgba(196,181,253,0.35);
+          background: rgba(196,181,253,0.1);
+        }
+        .guest-edited {
+          font-size: 0.72rem;
+          font-style: italic;
+          color: #94a3b8;
+          margin-left: 6px;
+        }
         .guest-msg {
           max-width: min(100%, 40rem);
           padding: 10px 12px;
@@ -623,8 +707,6 @@ export default function Guest() {
           </div>
         )}
 
-        {busyAccept && state.kind === 'loading' && null}
-
         {state.kind === 'need-link' && (
           <div className="guest-card">
             <h2>Use your invitation link</h2>
@@ -676,8 +758,9 @@ export default function Guest() {
               className="guest-btn guest-btn-primary"
               onClick={() => {
                 setState({ kind: 'loading' });
-                const code = readInviteCode();
+                const code = inviteCodeRef.current || readInviteCode();
                 if (code) {
+                  inviteCodeRef.current = code;
                   scrubInviteFromAddress();
                   void acceptInvite(code);
                 } else {
@@ -712,7 +795,7 @@ export default function Guest() {
                     <div className="guest-room-name">{roomLabel(room)}</div>
                     <div className="guest-room-people">
                       {room.people.length > 0 ? `With ${room.people.join(', ')}` : 'Family chat'}
-                      {room.unread ? ' * New messages' : ''}
+                        {room.unread && <span className="guest-badge">New</span>}
                     </div>
                   </button>
                 ))}
@@ -723,7 +806,7 @@ export default function Guest() {
               <>
                 <div className="guest-muted" style={{ marginBottom: 8 }}>
                   <span style={{ fontWeight: 600, color: '#e2e8f0' }}>{roomLabel(activeRoom)}</span>
-                  {activeRoom.people.length > 0 ? <span> * With {activeRoom.people.join(', ')}</span> : null}
+                  {activeRoom.people.length > 0 ? <span>Chatting with {activeRoom.people.join(', ')}</span> : null}
                 </div>
 
                 {roomState.kind === 'loading' && <p className="guest-muted" role="status">Loading messages...</p>}
@@ -734,6 +817,34 @@ export default function Guest() {
                     {roomState.messages.length === 0 && (
                       <p className="guest-empty">No messages yet. Say hello when you are ready.</p>
                     )}
+                    {earlierMessages.length > 0 && (
+                      <div className="guest-earlier" role="region" aria-label="Earlier messages">
+                        {earlierMessages.map((msg) => {
+                          const prev = earlierMessages[earlierMessages.indexOf(msg) - 1];
+                          const showDay = !prev || !sameDay(prev.at, msg.at);
+                          return (
+                            <div key={msg.id}>
+                              {showDay && <div className="guest-day">{formatDay(msg.at)}</div>}
+                              <article className={`guest-msg ${msg.mine ? 'mine' : 'theirs'}`}>
+                                <div className="guest-msg-meta">
+                                  <span className="guest-msg-sender">{msg.mine ? 'You' : msg.sender}</span>
+                                  <span className="guest-msg-time">{formatTime(msg.at)}</span>
+                                </div>
+                                {msg.text ? <div className="guest-msg-body">{msg.text}</div> : null}
+                              </article>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                    <button
+                      type="button"
+                      className="guest-btn guest-btn-primary"
+                      onClick={() => void loadEarlierMessages()}
+                      disabled={earlierLoading || !earlierBeforeRef.current}
+                    >
+                      {earlierLoading ? 'Loading earlier...' : 'Show earlier messages'}
+                    </button>
                     {roomState.messages.map((msg, index) => {
                       const prev = roomState.messages[index - 1];
                       const showDay = !prev || !sameDay(prev.at, msg.at);
@@ -745,7 +856,9 @@ export default function Guest() {
                               <span className="guest-msg-sender">{msg.mine ? 'You' : msg.sender}</span>
                               <span className="guest-msg-time">
                                 {formatTime(msg.at)}
-                                {msg.edited && !msg.deleted ? ' * edited' : ''}
+                                {msg.edited && !msg.deleted && (
+                                  <span className="guest-edited">edited</span>
+                                )}
                               </span>
                             </div>
                             {msg.deleted ? (
