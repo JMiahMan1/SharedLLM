@@ -81,7 +81,7 @@ export default function ImproveText({
         <span className="underline text-emerald-300">{change.improved}</span>{' '}
         <button
           type="button"
-          onClick={() => takeChange(change, i)}
+          onClick={() => takeChange(change)}
           disabled={improveBusy}
           className="min-h-8 min-w-8 rounded border border-white/20 bg-white/5 px-1.5 text-xs font-semibold text-slate-200 hover:bg-white/10 disabled:opacity-40"
           aria-label={`Take this improvement: ${change.improved}`}

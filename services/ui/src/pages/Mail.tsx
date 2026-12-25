@@ -597,7 +597,7 @@ export default function Mail() {
                       mirror.scrollLeft = target.scrollLeft;
                     }
                   }}
-                  spellCheck={spelling.on}
+                  spellCheck={!spelling.on}
                   rows={8}
                   className="relative min-w-0 w-full rounded-xl border border-transparent bg-transparent px-3 py-2 text-base text-white"
                 />
@@ -656,7 +656,26 @@ export default function Mail() {
         </section>
       )}
       {composeNotice && <p className="text-sm text-emerald-300">{composeNotice}</p>}
-      {improveNotice && <p className="text-sm text-emerald-300">{improveNotice}</p>}
+      {improveNotice && (
+        <div className="text-sm text-emerald-300">
+          {improveNotice}
+          {improveUndo && (
+            <button
+              type="button"
+              onClick={() => {
+                setCompose({ ...compose, body: improveUndo });
+                setImproveResult(null);
+                setImproveUndo(null);
+                setImproveNotice(null);
+              }}
+              className="ml-2 text-sm text-emerald-300 hover:underline"
+              aria-label="Undo improvement"
+            >
+              Undo
+            </button>
+          )}
+        </div>
+      )}
 
       {actionError && (
         <p className="text-sm text-rose-300" role="alert" data-testid="mail-action-error">
