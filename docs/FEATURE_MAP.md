@@ -126,8 +126,9 @@ disagree with this map, this map wins.
 | Feature | Status | Owning service(s) | Code / docs | Limitations |
 |---|---|---|---|---|
 | Beloved couples page (Us/Days/Today/Notes/Dates/Just us) | Implemented | gateway, ui | `beloved.py`; `BelovedPage.tsx`; `docs/BELOVED.md` | couple-only; 404 for everyone else by design; to become its own parents-only app and be removed from family chat |
-| Beloved gallery: slideshow choices, albums, compare, on this day | Implemented | ui | `components/chat/PrivateGallery.tsx`; `components/gallery/`; `docs/BELOVED.md` | collage not built yet |
+| Beloved gallery: slideshow choices, albums, compare, on this day | Implemented | ui | `components/chat/PrivateGallery.tsx`; `components/gallery/`; `docs/BELOVED.md` | collage is basic (no stickers/text) |
 | Living pictures: photos merged into a short film | Implemented | ui | `lib/livingPicture/`; `components/gallery/living/` | made on the device; 2 to 20 photos |
+| Gallery collage: one picture made of 2 to 9 photos | Implemented (basic) | ui | `lib/collage/`; `components/gallery/collage/CollageEditor.tsx`; `components/chat/PrivateGallery.tsx` | made on the device; layouts, swap, pan/zoom, border/corners/colour; no stickers or text |
 | Surprise us: a date idea picked for the couple | Implemented | ui | `components/chat/beloved/SurpriseUs.tsx` | none known |
 | Private couple chat (E2EE, sealed records) | Implemented | gateway | `private_chat*.py` | server sees metadata only; remains separate inside the Beloved app, not part of family chat |
 | Daily encouragements | Implemented | gateway | `beloved_encouragements.py` | once/day, quiet hours 22–07 |
