@@ -15,10 +15,10 @@ from types import SimpleNamespace
 import httpx
 import pytest
 from sqlmodel import Session, select
+from test_chat_files import SECRET, Nextcloud, photo, serve
 
 from services.execution.handlers import family_chat, talk
 from services.execution.schemas import TalkRequest
-from tests.services.test_chat_files import SECRET, Nextcloud, photo, serve
 
 PEOPLE = [
     {"username": "mom", "family_role": "mother", "display_name": "Mia", "account": "mia.cloud"},
