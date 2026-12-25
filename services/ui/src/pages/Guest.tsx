@@ -569,17 +569,18 @@ export default function Guest() {
           margin-left: 6px;
         }
         .guest-msg {
-          max-width: min(100%, 40rem);
+          max-width: min(92%, 40rem);
           padding: 10px 12px;
           border-radius: 14px;
           border: 1px solid rgba(255,255,255,0.08);
           background: rgba(255,255,255,0.05);
         }
         .guest-msg.mine {
+          margin-left: auto;
           background: rgba(79,70,229,0.28);
           border-color: rgba(129,140,248,0.35);
         }
-        .guest-msg.theirs { }
+        .guest-msg.theirs { margin-right: auto; }
         .guest-msg-meta {
           display: flex;
           gap: 8px;
@@ -818,7 +819,7 @@ export default function Guest() {
                           const prev = earlierMessages[earlierMessages.indexOf(msg) - 1];
                           const showDay = !prev || !sameDay(prev.at, msg.at);
                           return (
-                            <div key={msg.id} className={`flex ${msg.mine ? 'justify-end' : 'justify-start'}`}>
+                            <div key={msg.id}>
                               {showDay && <div className="guest-day">{formatDay(msg.at)}</div>}
                               <article className={`guest-msg ${msg.mine ? 'mine' : 'theirs'}`}>
                                 <div className="guest-msg-meta">
