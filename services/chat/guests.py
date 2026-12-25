@@ -450,7 +450,9 @@ def rooms(session: Session = Depends(_db), me: str = Depends(_me)) -> dict[str, 
             "unread": newest is not None and newest.sender != me and newest.id != member.last_read_message_id,
         })
     guest = session.get(ChatGuest, me)
-    return {"name": guest.name if guest else "", "rooms": out}
+    session_row = session.exec(select(GuestSession).where(GuestSession.guest == me).order_by(col(GuestSession.last_used_at).desc())).first()
+    access_until = (_aware(session_row.last_used_at) + timedelta(days=IDLE_DAYS)).isoformat() if session_row else None
+    return {"name": guest.name if guest else "", "access_until": access_until, "rooms": out}
 
 
 @guest_side.get("/rooms/{room_id}/messages")

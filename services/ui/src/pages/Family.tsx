@@ -84,7 +84,19 @@ export default function Family() {
       >
         <div className="flex items-center justify-between gap-2">
           <h1 className="shrink-0 text-lg font-bold tracking-tight text-white sm:text-xl">{externalGamesOnly ? 'Games' : 'Family'}</h1>
-          {!isExternal && <SafetyButtons compact />}
+          <div className="flex items-center gap-2">
+            {!isExternal && <SafetyButtons compact />}
+            {!isExternal && (
+              <Link
+                to="/family/guests"
+                aria-label="Manage guests"
+                title="Manage guests"
+                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border border-white/15 px-2 text-xs font-medium text-slate-200 hover:bg-white/[0.06]"
+              >
+                Guests
+              </Link>
+            )}
+          </div>
         </div>
         <div
           className="grid w-full grid-cols-5 gap-0.5"
