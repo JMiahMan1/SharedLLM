@@ -44,6 +44,7 @@ from services.execution import (
     ha_client,
     ha_health,
     hardware_router,
+    photo_albums,
     photo_marks,
     photo_uploads,
     photos,
@@ -157,6 +158,12 @@ from services.execution.schemas import (
     PhotoFileRequest,
     PhotoMarkRequest,
     PhotoShareRequest,
+    PhotoAlbumCreateRequest,
+    PhotoAlbumAddRequest,
+    PhotoAlbumRemoveRequest,
+    PhotoAlbumRenameRequest,
+    PhotoAlbumDeleteRequest,
+    PhotoAlbumsListRequest,
     PhotosKnownRequest,
     PhotosRequest,
     PhotoStoriesRequest,
@@ -1574,6 +1581,149 @@ async def execute_photo_share(req: PhotoShareRequest):
         return {"new": await photo_uploads.share(req.user_context, req.file_id)}
     except photo_uploads.Refused as exc:
         raise _refused(exc) from exc
+
+
+def _album_caller(req_user_context) -> tuple[str, bool]:
+    person = req_user_context.user.strip().lower()
+    is_parent = bool(getattr(req_user_context, "is_admin", False)) or getattr(req_user_context, "family_role", None) in ("father", "mother")
+    return person, is_parent
+
+
+@app.post("/execute/photos/albums/list")
+async def execute_photos_albums_list(req: PhotoAlbumsListRequest):
+    """List all family albums (every caller sees the full list)."""
+    _album_caller(req.user_context)
+    albums = await asyncio.to_thread(photo_albums.list_albums, "family", None)
+    return {"albums": albums}
+
+
+@app.post("/execute/photos/albums/create")
+async def execute_photos_albums_create(req: PhotoAlbumCreateRequest):
+    """Create a family album."""
+    person, _ = _album_caller(req.user_context)
+    album_id = await asyncio.to_thread(photo_albums.create_album, req.title, "family", person)
+    if album_id is None:
+        raise HTTPException(status_code=400, detail="Title too long (max 80 characters)")
+    return {"id": album_id, "title": req.title}
+
+
+class _AlbumPhotoAction(BaseModel):
+    model_config = {"extra": "ignore"}
+    user_context: UserContext
+    album_id: int = 0
+    photo_id: int = 0
+    source: str = "family"
+
+
+class _AlbumRenameAction(BaseModel):
+    model_config = {"extra": "ignore"}
+    user_context: UserContext
+    album_id: int = 0
+    title: str = ""
+
+
+class _AlbumDeleteAction(BaseModel):
+    model_config = {"extra": "ignore"}
+    user_context: UserContext
+    album_id: int = 0
+
+
+class _AlbumPhotosRequest(BaseModel):
+    model_config = {"extra": "ignore"}
+    user_context: UserContext
+    album_id: int = 0
+
+
+@app.post("/execute/photos/albums/photos")
+async def execute_photos_albums_photos(req: _AlbumPhotosRequest):
+    """Photos in an album; missing Nextcloud photos are skipped silently."""
+    _album_caller(req.user_context)
+    rows = await asyncio.to_thread(photo_albums.get_album_photos, req.album_id)
+    out = []
+    for row in rows:
+        photo_id = row.get("id")
+        if not isinstance(photo_id, int):
+            continue
+        # Resolve via the photo index / find; skip anything that no longer exists.
+        found = await photos.find(req.user_context, "family", photo_id)
+        if found is None:
+            continue
+        out.append({
+            "id": photo_id,
+            "source": "family",
+            "name": found.get("name"),
+            "taken": found.get("taken"),
+            "width": found.get("width"),
+            "height": found.get("height"),
+            "order_idx": row.get("order_idx", 0),
+            "added_by": row.get("added_by", ""),
+        })
+    return {"photos": out}
+
+
+@app.post("/execute/photos/albums/add_photo")
+async def execute_photos_albums_add(req: _AlbumPhotoAction):
+    """Add a photo to an album. Only family photos; mine -> 409."""
+    person, _ = _album_caller(req.user_context)
+    # Validate photo exists in the caller's visible list for the named source.
+    found = await photos.find(req.user_context, req.source, req.photo_id)
+    if found is None:
+        raise HTTPException(status_code=404, detail="Photo not found")
+    # A personal-only photo must be shared to family first.
+    if req.source != "family":
+        raise HTTPException(status_code=409, detail="Share it with the family first")
+    result = await asyncio.to_thread(photo_albums.add_photo_to_album, req.album_id, req.photo_id, req.source, person)
+    status = result.get("status")
+    if status == "404":
+        raise HTTPException(status_code=404, detail=result.get("error", "Not found"))
+    if status == "409":
+        raise HTTPException(status_code=409, detail=result.get("error", "Share it with the family first"))
+    if status == "403":
+        raise HTTPException(status_code=403, detail=result.get("error", "Permission denied"))
+    return {"added": True}
+
+
+@app.post("/execute/photos/albums/remove_photo")
+async def execute_photos_albums_remove(req: _AlbumPhotoAction):
+    """Remove a photo from an album (adder or parent)."""
+    person, is_parent = _album_caller(req.user_context)
+    result = await asyncio.to_thread(photo_albums.remove_photo_from_album, req.album_id, req.photo_id, "family", person, is_parent)
+    status = result.get("status")
+    if status == "404":
+        raise HTTPException(status_code=404, detail=result.get("error", "Not found"))
+    if status == "409":
+        raise HTTPException(status_code=409, detail=result.get("error", "Share it with the family first"))
+    if status == "403":
+        raise HTTPException(status_code=403, detail=result.get("error", "Permission denied"))
+    return {"removed": True}
+
+
+@app.post("/execute/photos/albums/rename")
+async def execute_photos_albums_rename(req: _AlbumRenameAction):
+    """Rename an album (maker or parent)."""
+    person, is_parent = _album_caller(req.user_context)
+    result = await asyncio.to_thread(photo_albums.rename_album, req.album_id, req.title, "family", person, is_parent)
+    status = result.get("status")
+    if status == "404":
+        raise HTTPException(status_code=404, detail=result.get("error", "Not found"))
+    if status == "409":
+        raise HTTPException(status_code=409, detail=result.get("error", "Title too long"))
+    if status == "403":
+        raise HTTPException(status_code=403, detail=result.get("error", "Permission denied"))
+    return {"id": req.album_id, "title": req.title}
+
+
+@app.post("/execute/photos/albums/delete")
+async def execute_photos_albums_delete(req: _AlbumDeleteAction):
+    """Delete an album (maker or parent). Never touches photos."""
+    person, is_parent = _album_caller(req.user_context)
+    result = await asyncio.to_thread(photo_albums.delete_album, req.album_id, "family", person, is_parent)
+    status = result.get("status")
+    if status == "404":
+        raise HTTPException(status_code=404, detail=result.get("error", "Not found"))
+    if status == "403":
+        raise HTTPException(status_code=403, detail=result.get("error", "Permission denied"))
+    return {"deleted": True}
 
 
 @app.post("/execute/photos/file")
@@ -7003,6 +7153,7 @@ async def _purge_execution_user(username: str) -> dict[str, int]:
         return counts
     counts["media_playback_states"] = await media_playback_registry.forget_user(name)
     counts["photo_marks"] = await asyncio.to_thread(photo_marks.forget, name)
+    counts["photo_albums"] = await asyncio.to_thread(photo_albums.forget, name)
     counts["photo_uploads"] = await asyncio.to_thread(photo_uploads.forget, name)
 
     r = Redis.from_url(REDIS_URL, decode_responses=True)

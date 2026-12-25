@@ -225,6 +225,7 @@ _TEST_ENV_DEFAULTS = {
     "MEMORIES_PHOTO_FOLDERS": "",
     "PHOTO_MARKS_DB": "",
     "PHOTO_UPLOADS_DB": "",
+    "PHOTO_ALBUMS_DB": "",
     "PHOTO_UPLOAD_MAX_MB": "",
     # Alpaca dashboard, which owns the podcast mixer and the /api/podcast/*
     # routes the execution handlers call. (ALPACA_AUDIO_URL above is the
