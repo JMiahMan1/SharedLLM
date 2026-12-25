@@ -48,13 +48,13 @@ function mockRoutes(routes: Array<{ url: string; method?: string; respond: () =>
     const res = route.respond();
     return { status: res.status, data: res.data };
   };
-  const postImpl = async (url: string, body?: unknown) => {
-    const route = routes.find((r) => r.url === url && r.method === 'POST');
-    if (!route) throw new Error(`unexpected POST ${url}`);
+  const postImpl = async (_url: string) => {
+    const route = routes.find((r) => r.url === _url && r.method === 'POST');
+    if (!route) throw new Error(`unexpected POST ${_url}`);
     const res = route.respond();
     return { status: res.status, data: res.data };
   };
-  const patchImpl = async (url: string, body?: unknown) => {
+  const patchImpl = async (url: string) => {
     const route = routes.find((r) => r.url === url && r.method === 'PATCH');
     if (!route) throw new Error(`unexpected PATCH ${url}`);
     const res = route.respond();
@@ -144,7 +144,7 @@ describe('the parents page for guests', () => {
   });
 
   it('invites by name to one chat and shows the link once, with copy and share', async () => {
-    const writeText = vi.fn(async (_text: string) => undefined);
+    const writeText = vi.fn(async () => undefined);
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
     mockRoutes([
       {
