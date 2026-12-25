@@ -445,6 +445,14 @@ function memberAnswer(p: string, url: URL): unknown {
   if (p === '/api/geo/steps' && url.searchParams.get('user_id')) {
     return { user_id: 'jordan', daily_steps: { [day()]: 6400, [day(-1)]: 9100 }, today: 6400, goal: 10000 };
   }
+  if (p === '/api/celebrations/cards') {
+    return { cards: [
+      { id: 'long', name: `Birthday of ${LONG_NAME}`, kind: 'birthday', date: day(1), days_until: 1, source: 'calendar',
+        announce: { text: `Happy Birthday, ${LONG_NAME}! Wishing you a wonderful day.` }, decoration_scenes: [] },
+      { id: 'season', name: 'New Year', kind: 'season', date: day(8), days_until: 8, source: 'season',
+        announce: { text: 'Happy New Year!' }, decoration_scenes: [] },
+    ] };
+  }
   if (p === '/api/integrations/skylight/chores') {
     return { status: 'SUCCESS', chores: [{ id: '50', title: 'Feed the chickens and collect every egg from the coop', completed: false,
       assignees: ['Jordan'], recurrence: 'RRULE:FREQ=DAILY' }] };
