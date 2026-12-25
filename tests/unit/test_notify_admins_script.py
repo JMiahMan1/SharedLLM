@@ -135,3 +135,25 @@ def test_finished_deploy_names_the_commit_and_services(tmp_path):
     title, body, priority, tag = args
     assert (title, priority, tag) == ("Deploy finished", "2", "admin:deploy")
     assert body.startswith("abc1234") and "microservices" in body and "gateway logging" in body
+
+
+def test_a_tap_on_the_deploy_notice_opens_its_changelog_entry(tmp_path):
+    calls = tmp_path / "calls"
+    ssh = tmp_path / "ssh"
+    ssh.write_text(f'''#!/bin/bash
+printf "%s\\n" "${{@: -1}}" >> "{calls}"
+cat > /dev/null
+case "${{@: -1}}" in *"python3 - "*) echo "Changelog: deploy-abc-1";; esac
+''')
+    ssh.chmod(0o755)
+    log = tmp_path / "remote.log"
+    log.write_text("Server now at commit: abc1234\n[FAIL] No room.\n")
+    harness = (
+        f'set -euo pipefail\nSSH_OPTS=""; HOST=h; DIR=/srv/jarvis; REMOTE_LOG="{log}"; SERVICES="gateway ui"\nDEPLOY_STEP="pulling"\n'
+        + _deploy_notifier() + "trap notify_deploy_result EXIT\nexit 1\n"
+    )
+    env = {**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}"}
+    subprocess.run(["bash", "-c", harness], cwd=ROOT, env=env, capture_output=True, text=True, timeout=30)
+    recorded, notice = calls.read_text().splitlines()
+    assert "--outcome failed" in recorded and "No\\ room." in recorded and "gateway\\ ui" in recorded
+    assert "admin:deploy" in notice and "focus=deploy-abc-1" in notice

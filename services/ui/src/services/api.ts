@@ -264,6 +264,7 @@ import type {
   ClinicianConsent,
   ClinicianExport,
   CelebrationCard,
+  ChangelogDeploy,
   HealthChallenge,
   HealthChallengeKind,
   HealthChallengeWeek,
@@ -3280,6 +3281,12 @@ export const api = {
   /** The member's own readings for a doctor; 403 until they switched it on. */
   async getClinicianExport(days: number): Promise<ClinicianExport> {
     const resp = await apiClient.get('/api/health/clinician-export', { params: { days } });
+    return resp.data;
+  },
+
+  /** Deploys, newest first; `before` is the last one already shown. */
+  async getChangelog(before?: string): Promise<{ deploys: ChangelogDeploy[]; more: boolean }> {
+    const resp = await apiClient.get('/api/changelog', { params: before ? { before } : {} });
     return resp.data;
   },
 

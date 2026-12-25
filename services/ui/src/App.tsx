@@ -39,6 +39,7 @@ const Curator = lazy(() => import('./pages/Curator'));
 const Identity = lazy(() => import('./pages/Identity'));
 const Notes = lazy(() => import('./pages/Notes'));
 const Recipes = lazy(() => import('./pages/Recipes'));
+const Changelog = lazy(() => import('./pages/Changelog'));
 const Profile = lazy(() => import('./pages/Profile'));
 const Family = lazy(() => import('./pages/Family'));
 const Beloved = lazy(() => import('./pages/Beloved'));
@@ -251,6 +252,7 @@ function App() {
                 had no route at all, so those taps landed on a blank page. */}
             <Route path="/health" element={<Navigate to="/fitness" replace />} />
             <Route path="/notes" element={<ProtectedRoute isMobile={isMobile}><Notes /></ProtectedRoute>} />
+            <Route path="/changelog" element={<ProtectedRoute isMobile={isMobile}><Changelog /></ProtectedRoute>} />
             <Route path="/recipes" element={<ProtectedRoute isMobile={isMobile}><Recipes /></ProtectedRoute>} />
             <Route path="/family" element={<ProtectedRoute isMobile={isMobile}><Family /></ProtectedRoute>} />
             <Route path="/beloved" element={<ProtectedRoute isMobile={isMobile}><Beloved /></ProtectedRoute>} />
