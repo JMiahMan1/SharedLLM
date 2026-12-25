@@ -125,6 +125,7 @@ disagree with this map, this map wins.
 | Achievements, points, goals, activity sharing | Implemented | geo, identity | `achievements.py` (19 badges); `docs/ACHIEVEMENTS.md` | "@Jarvis steps" chat command not built |
 | Bonus stars ledger + Skylight write-through | Implemented | geo, execution | `/api/geo/stars`; `skylight_chores.py` | `skylight_stars_path` has no default (fail fast); unofficial Skylight API |
 | Arcade games shelf (curated + Family Games collection) | Implemented | gateway | `/api/arcade/*`; `ArcadeGames.tsx`, `FamilyGames.tsx`; `docs/ARCADE_INTEGRATION.md` | requires `ALPACA_ARCADE_URL`/`PUBLIC_URL` |
+| Family Games Android app (phones, tablets, Android TV) | Partial | family-games-app | `services/family-games-app`; workflow `family-games-app.yml`; `docs/TV_GAMES_APP.md` | not yet tried on a real Android TV |
 | Arcade live rooms / party rooms / TV stage cast | Implemented | gateway | `/api/arcade/live`, `/party/rooms`, `/tvs`, `/cast` | — |
 | Game encouragement notices | Implemented | gateway | `games_encouragements.py` (one warm line/day, quiet-hours aware) | — |
 | Guests | Implemented | identity, gateway, ui | `services/chat/guests.py`; `services/gateway/guest_routes.py`; `services/ui/src/pages/Guest.tsx` (`/guest`); `services/ui/src/pages/FamilyGuests.tsx` (`/family/guests`) | Guest chat/invite flow shipped: single-use links, chat-only web app with no app-shell import, guest↔child controls, parents invite/pause/remove. Still open: showing guests in the new internal chat page (`docs/PENDING_TASKS.md`). |
