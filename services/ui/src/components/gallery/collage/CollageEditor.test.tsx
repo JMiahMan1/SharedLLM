@@ -53,7 +53,7 @@ describe('CollageEditor', () => {
 
   it('chooses a layout, swaps pictures, edits the look, and saves a JPEG collage', async () => {
     const onCancel = vi.fn();
-    const onSave = vi.fn(async () => undefined);
+    const onSave = vi.fn(async (_result: { blob: Blob; mime: string; width: number; height: number }) => undefined);
     render(<CollageEditor pictures={PICTURES} onCancel={onCancel} onSave={onSave} />);
 
     // The editor opens and shows the live preview once pictures load.
@@ -85,6 +85,7 @@ describe('CollageEditor', () => {
     fireEvent.click(screen.getByTestId('collage-save'));
     await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
     const result = onSave.mock.calls[0][0];
+    expect(result).toBeDefined();
     expect(result.mime).toBe('image/jpeg');
     expect(result.blob).toBeInstanceOf(Blob);
     expect(result.blob.type).toBe('image/jpeg');
