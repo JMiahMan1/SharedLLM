@@ -1,4 +1,4 @@
-# TV games app: build, install and renew (LG webOS)
+# Family Games apps: LG webOS, Android phones and Android TV
 
 The family games can open on an LG TV as their own app, full screen and
 without the browser's bars. Without the app the games open in the TV's web
@@ -17,6 +17,9 @@ In the games repository:
 python3 scripts/build_webos_app.py
 # writes data/family-games.ipk
 ```
+
+The setting `WEBOS_SERVER_ADDR` (or the first argument) is the address of the
+games server as a TV anywhere can reach it, not an address of the home network.
 
 ## 2. Switch Developer Mode on at the TV
 
@@ -51,3 +54,23 @@ Developer Mode ends after a limited time. The Developer Mode app shows what is
 left as **Remain Session**; **EXTEND** starts it again, as long as it has not
 run out. When it runs out, LG removes the games app. The games then open in the
 browser again; to get the app back, repeat steps 2 and 3.
+
+## 5. The Android app (phones, tablets and Android TV)
+
+`services/family-games-app` is a small app around the same pages: the touch page
+with all games on a phone or tablet, the list for the remote on an Android TV.
+It adds the share sheet for invitations, a screen that stays on during a game,
+the whole screen, the remote's Back key and its own page when there is no
+connection. The games live on the server, so a new version of a game needs no
+new app.
+
+- **Build:** the workflow *Family Games App* builds, tests and signs it, and
+  publishes it beside the Jarvis app as `jarvis-os-games.apk`. The repository
+  variable `FAMILY_GAMES_URL` holds the address of the games.
+- **Phone or tablet:** open the games page in the phone's browser and tap **Get
+  the Android app** (shown when the games server knows the address of the file,
+  `FAMILY_GAMES_APK_URL`). Android asks once whether the browser may install apps.
+- **Android TV:** install the same file with a file manager or with `adb install`.
+- **Invitations open in the app** when the games server knows the public
+  fingerprint of the signing key (`FAMILY_GAMES_APP_CERT`); otherwise they open
+  in the browser.
