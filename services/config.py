@@ -100,6 +100,7 @@ BIBLE_SVC_URL = _net_url("BIBLE", "http://bible:8010")
 HEALTH_SVC_URL = _net_url("HEALTH", "http://health:8011")
 GARDEN_SVC_URL = _net_url("GARDEN", "http://garden:8012")
 MAIL_SVC_URL = _net_url("MAIL", "http://mail:8013")
+FRAMES_SVC_URL = _net_url("FRAMES", "http://frames:8015")
 CHAT_SVC_URL = _net_url("CHAT", "http://chat:8014")
 CONTROL_PLANE_URL = os.getenv("CONTROL_PLANE_URL")
 SEARXNG_URL = os.getenv(f"{NETWORK_MODE.upper()}_SEARXNG_URL") or os.getenv("SEARXNG_URL", "")
@@ -576,6 +577,7 @@ async def resolve_runtime_config(
         f"{NETWORK_MODE}_telemetry_svc_url": "TELEMETRY_SVC_URL",
         f"{NETWORK_MODE}_garden_svc_url": "GARDEN_SVC_URL",
         f"{NETWORK_MODE}_mail_svc_url": "MAIL_SVC_URL",
+        f"{NETWORK_MODE}_frames_svc_url": "FRAMES_SVC_URL",
         f"{NETWORK_MODE}_chat_svc_url": "CHAT_SVC_URL",
         f"{NETWORK_MODE}_searxng_url": "SEARXNG_URL",
         "blb_base_url": "BLB_BASE_URL",
