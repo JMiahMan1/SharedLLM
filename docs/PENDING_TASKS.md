@@ -43,36 +43,11 @@ review). When it ships it moves to the [feature map](FEATURE_MAP.md) and to
 
 Decision made 2026-12-20: finish by building the platform, not removing the
 stub. Full design: [`docs/MAIL_PLATFORM_PLAN.md`](MAIL_PLATFORM_PLAN.md).
-MailCow is the household's core email server and most users already have
-accounts there; Jarvis Identity maps/auths users and holds encrypted
-credentials/tokens. Scope: link/adopt existing MailCow accounts; parent/admin
-MailCow management (aliases/forwards/quotas/enable-disable/reset-password/
-create-on-demand), read-only logs with redaction, and spam/quarantine policies
-with audit; first-class **Jarvis Email Client** frontend (top-level UI app,
-unified inbox, folders, reading pane, composer, attachments, search, account
-setup) across MailCow, generic IMAP/SMTP, and cloud Outlook/Exchange Online via
-Microsoft Graph OAuth2 (no on-prem Exchange/EWS); mail automations (new-mail
-rules -> notify/reminder/task/calendar/approved actions with dry-run/audit);
-and opt-in, owner-scoped insights/trends/service learning/reminders with
-provenance/review/forget and strict privacy (no parent/admin access to private
-mail; no shared family brain/external AI without owner opt-in). Phases: P0
-MailCow API/auth audit + Identity/SSO mapping + link existing (OIDC SSO
-shipped); P1 read-only MailCow IMAP/SMTP + `/api/mail/*` + Mail app shell
-(shipped and deployed 2026-12-21 in `2a19f9aa7`, `sharedllm_mail` live and
-healthy); P2 generic IMAP/SMTP accounts + compose/reply/forward/drafts/attachments
-+ P3 account settings UI (`MailAccountManager`) shipped in `f47fd39c0` /
-`c3cff8acd` (2026-12-21); remaining: Outlook Graph + admin console/logs/spam
-+ P4 automations + P5 opt-in insights/CalDAV/CardDAV. Depends on:
-Identity roles/credential storage; existing `services/email` stub and
-`email_routes.py` must be replaced or retired coherently. Owner: new `mail`
+Mail actions (mark read/unread, star/unstar, move, archive, delete) shipped
+in `f31affa33`. Remaining: Outlook Graph support, admin console/logs/spam,
+P4 automations, P5 opt-in insights/CalDAV/CardDAV. Owner: new `mail`
 service + gateway + identity + ui + automation + control_plane; cross-service
-with storage/rag/telemetry and calendar. A planning check (2026-12-20) found
-MailCow/SOGo currently uses MailCow's built-in local mailbox authentication;
-MailCow supports generic OIDC/Keycloak/LDAP for SSO. Chosen path: full Jarvis
-Identity OIDC SSO via MailCow `generic-oidc` (confidential client, optional
-PKCE, id_token/nonce, stable unique sub, unique email claims, gateway/UI
-support), rolled out with force-SSO off, test mailbox first, local SQL
-passwords preserved, and rollback to local auth available; IMAP/SMTP keep
+with storage/rag/telemetry and calendar.
 mailbox/app passwords. Identity currently has no MailCow configuration or
 linked users yet. Remaining working questions are in the plan (Nextcloud
 private calendar migration, Azure app registration, shared/family mailboxes,
