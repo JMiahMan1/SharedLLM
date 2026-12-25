@@ -1,6 +1,9 @@
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Mail as MailIcon, Menu, Pencil, Search, Send, Settings2, Undo2, X } from 'lucide-react';
+import { Mail as MailIcon, Menu, Pencil, Search, Send, Settings2, SpellCheck, Sparkles, Undo2, X } from 'lucide-react';
+import SpellingCard from '../components/writing/SpellingCard';
+import ImproveText from '../components/writing/ImproveText';
+import { useTextareaSpelling } from '../lib/writingHelp';
 import PageHeader, { HEADER_ACTION } from '../components/ui/PageHeader';
 import { CardSkeletons, ErrorRetry } from '../components/ui/StateViews';
 import MailAccountBanner from '../components/mail/MailAccountBanner';
@@ -16,6 +19,7 @@ import {
   getMailFolders,
   getMailMessage,
   getMailMessages,
+  improveMailText,
   mailErrorText,
   saveDraft,
   searchMail,
@@ -63,6 +67,35 @@ function quotedBody(detail: MailMessageDetail): string {
 }
 
 /**
+ * Character ranges of the mail composer that the spelling checker must never
+ * mark: the quoted-mail attribution line and quoted lines, plus any email
+ * address, link or number anywhere in the body. Exported so it can be tested.
+ */
+// eslint-disable-next-line react-refresh/only-export-components
+export function protectedSpans(body: string): { start: number; end: number }[] {
+  const spans: { start: number; end: number }[] = [];
+  const attr = body.match(/\n\nOn .+ wrote:\n/);
+  if (attr) {
+    spans.push({ start: attr.index!, end: attr.index! + attr[0].length });
+  }
+  const lines = body.split('\n');
+  let at = 0;
+  for (const line of lines) {
+    if (line.startsWith('> ')) {
+      spans.push({ start: at, end: at + line.length });
+    }
+    at += line.length + 1;
+  }
+  // Addresses, links and numbers are never marked either.
+  const protectedPattern = /\S+@\S+|https?:\/\/\S+|www\.\S+|\d+/g;
+  let match: RegExpExecArray | null;
+  while ((match = protectedPattern.exec(body)) !== null) {
+    spans.push({ start: match.index, end: match.index + match[0].length });
+  }
+  return spans;
+}
+
+/**
  * The Jarvis Email Client shell (docs/MAIL_PLATFORM_PLAN.md).
  *
  * Mobile-first: the message list and the reading pane are one screen at a time
@@ -83,6 +116,35 @@ export default function Mail() {
   const [composeBusy, setComposeBusy] = useState<'send' | 'draft' | null>(null);
   const [composeError, setComposeError] = useState<string | null>(null);
   const [composeNotice, setComposeNotice] = useState<string | null>(null);
+  const [improveBusy, setImproveBusy] = useState(false);
+  const [improveError, setImproveError] = useState<string | null>(null);
+  const [improveResult, setImproveResult] = useState<{
+    original: string;
+    improved: string;
+    marked: Array<{ start: number; end: number; original: string; improved: string }>;
+    replaceStart: number;
+    replaceEnd: number;
+    /** Body text at the moment the improve was requested, used to detect changes while in flight. */
+    bodySnapshot: string;
+  } | null>(null);
+  const [improveUndo, setImproveUndo] = useState<string | null>(null);
+  const composeBodyRef = useRef<HTMLTextAreaElement | null>(null);
+  const mirrorRef = useRef<HTMLDivElement | null>(null);
+  const setComposeBody = (body: string) => setCompose((current) => (current ? { ...current, body } : current));
+
+  /** The text the person wrote, excluding any quoted mail appended below it. */
+  function writtenTextEnd(body: string): number {
+    const m = body.match(/\n\nOn .+ wrote:\n/);
+    return m ? m.index! : body.length;
+  }
+
+  const spelling = useTextareaSpelling(
+    composeBodyRef,
+    compose?.body ?? '',
+    setComposeBody,
+    Boolean(compose),
+    protectedSpans(compose?.body ?? '')
+  );
   const [managingAccounts, setManagingAccounts] = useState(false);
   const [checkedUids, setCheckedUids] = useState<number[]>([]);
   const [acting, setActing] = useState(false);
@@ -226,6 +288,65 @@ export default function Mail() {
       setComposeBusy(null);
     }
   };
+
+  const improveCompose = async () => {
+    if (!compose) return;
+    setImproveBusy(true);
+    setImproveError(null);
+    setImproveResult(null);
+    setImproveUndo(compose.body);
+    try {
+      const area = composeBodyRef.current;
+      const selStart = area?.selectionStart ?? 0;
+      const selEnd = area?.selectionEnd ?? 0;
+      const writtenEnd = writtenTextEnd(compose.body);
+      let text: string;
+      let replaceStart = 0;
+      let replaceEnd = writtenEnd;
+      if (selEnd > selStart && selStart >= 0 && selEnd <= writtenEnd) {
+        text = compose.body.slice(selStart, selEnd);
+        replaceStart = selStart;
+        replaceEnd = selEnd;
+      } else {
+        text = compose.body.slice(0, writtenEnd);
+      }
+      if (!text.trim()) {
+        setImproveError('Nothing to improve.');
+        setImproveBusy(false);
+        return;
+      }
+      const result = await improveMailText(text, effectiveAccountId);
+      setImproveResult({
+        original: text,
+        improved: result.improved,
+        marked: result.marked,
+        replaceStart,
+        replaceEnd,
+        bodySnapshot: compose.body,
+      });
+    } catch (err) {
+      setImproveError(mailErrorText(err, 'Could not improve the text. Try again.'));
+    } finally {
+      setImproveBusy(false);
+    }
+  };
+
+  const applyImprovement = () => {
+    if (!compose || !improveResult) return;
+    const { improved, replaceStart, replaceEnd, bodySnapshot } = improveResult;
+    // Refuse if the body was changed at all while improving.
+    if (compose.body !== bodySnapshot) {
+      setImproveError('The text was changed while improving. Keeping both versions.');
+      return;
+    }
+    const next = compose.body.slice(0, replaceStart) + improved + compose.body.slice(replaceEnd);
+    setImproveUndo(compose.body);
+    setCompose({ ...compose, body: next });
+    setImproveResult(null);
+    setImproveNotice('Improvement applied to your message.');
+  };
+
+  const [improveNotice, setImproveNotice] = useState<string | null>(null);
 
   const labelOf = (name: string) => {
     const known = folders.data?.find((entry) => entry.name === name);
@@ -409,12 +530,127 @@ export default function Mail() {
               <span>Subject</span>
               <input value={compose.subject} onChange={(e) => setCompose({ ...compose, subject: e.target.value })} className="min-h-11 min-w-0 rounded-xl border border-white/10 bg-white/5 px-3 text-sm text-white" />
             </label>
-            <label className="grid gap-1 text-xs text-slate-300">
-              <span>Message body</span>
-              <textarea value={compose.body} onChange={(e) => setCompose({ ...compose, body: e.target.value })} rows={8} className="min-w-0 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm text-white" />
-            </label>
+            <div className="grid gap-1 text-xs text-slate-300">
+              <div className="flex items-center justify-between gap-2">
+                <label htmlFor="mail-compose-body">Message body</label>
+                {spelling.available && (
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={spelling.on}
+                    aria-label="Spelling help"
+                    onClick={spelling.toggle}
+                    className={`-my-1 flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-xs font-medium hover:bg-white/10 ${spelling.on ? 'text-emerald-300' : 'text-slate-400'}`}
+                  >
+                    <SpellCheck size={16} className="shrink-0" aria-hidden /> Spelling {spelling.on ? 'on' : 'off'}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={improveBusy || !compose.body.trim()}
+                  onClick={improveCompose}
+                  className="min-h-11 flex items-center gap-1.5 rounded-lg px-2 text-xs font-medium bg-white/5 border border-white/10 text-white hover:bg-white/10 disabled:opacity-40"
+                >
+                  <Sparkles size={14} className="shrink-0" aria-hidden />
+                  {improveBusy ? 'Improving...' : 'Improve my text'}
+                </button>
+              </div>
+              <div className="relative rounded-xl border border-white/10 bg-white/5">
+                {spelling.on && spelling.mistakes.length > 0 && (
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 overflow-hidden whitespace-pre-wrap break-words rounded-xl px-3 py-2 text-base text-transparent"
+                    ref={(el) => {
+                      if (el) mirrorRef.current = el;
+                    }}
+                  >
+                    {(() => {
+                      const text = compose.body;
+                      const parts: Array<{ text: string; bad: boolean; key: string }> = [];
+                      let at = 0;
+                      for (const m of spelling.mistakes) {
+                        if (m.start < at || m.start > text.length) continue;
+                        if (m.start > at) parts.push({ text: text.slice(at, m.start), bad: false, key: `t-${at}` });
+                        parts.push({ text: text.slice(m.start, m.end), bad: true, key: `m-${m.start}` });
+                        at = m.end;
+                      }
+                      if (at < text.length) parts.push({ text: text.slice(at), bad: false, key: `t-${at}` });
+                      if (parts.length === 0) parts.push({ text, bad: false, key: 'all' });
+                      return parts.map((p) => p.bad
+                        ? <span key={p.key} className="underline decoration-wavy decoration-rose-400 underline-offset-2">{p.text}</span>
+                        : <span key={p.key}>{p.text}</span>);
+                    })()}
+                  </div>
+                )}
+                <textarea
+                  id="mail-compose-body"
+                  ref={composeBodyRef}
+                  value={compose.body}
+                  onChange={(e) => {
+                    setCompose({ ...compose, body: e.target.value });
+                    // A manual body edit consumes the improve snapshot: the Undo
+                    // affordance must not revert over newly typed text.
+                    if (improveUndo) setImproveUndo(null);
+                    if (improveNotice) setImproveNotice(null);
+                  }}
+                  onClick={(e) => spelling.pick(e.clientX, e.clientY)}
+                  onKeyUp={undefined}
+                  onScroll={(e) => {
+                    const mirror = mirrorRef.current;
+                    const target = e.target as HTMLTextAreaElement;
+                    if (mirror) {
+                      mirror.scrollTop = target.scrollTop;
+                      mirror.scrollLeft = target.scrollLeft;
+                    }
+                  }}
+                  spellCheck={!spelling.on}
+                  rows={8}
+                  className="relative min-w-0 w-full rounded-xl border border-transparent bg-transparent px-3 py-2 text-base text-white"
+                />
+              </div>
+            </div>
           </div>
           {composeError && <p className="mt-2 text-sm text-rose-300" role="alert">{composeError}</p>}
+          {improveError && <p className="mt-2 text-sm text-rose-300" role="alert">{improveError}</p>}
+          {spelling.asked && <SpellingCard asked={spelling.asked} close={spelling.close} correct={spelling.correct} leave={spelling.leave} />}
+          {improveResult && (
+            <ImproveText
+              original={improveResult.original}
+              improved={improveResult.improved}
+              marked={improveResult.marked}
+              replaceStart={improveResult.replaceStart}
+              replaceEnd={improveResult.replaceEnd}
+              improveBusy={improveBusy}
+              improveUndo={improveUndo}
+              setImproveResult={setImproveResult}
+              setImproveUndo={setImproveUndo}
+              setImproveNotice={setImproveNotice}
+              onApplyChange={(bodyStart, bodyEnd, original, improved) => {
+                if (!compose) return false;
+                // Refuse if the body was changed at all while improving, so we
+                // never splice new text over text the person typed meanwhile.
+                if (compose.body !== improveResult.bodySnapshot) {
+                  setImproveError('The text was changed while improving. Keeping both versions.');
+                  return false;
+                }
+                const next = compose.body.slice(0, bodyStart) + improved + compose.body.slice(bodyEnd);
+                setImproveUndo(compose.body);
+                setCompose({ ...compose, body: next });
+                setImproveResult(null);
+                setImproveNotice('Change applied to your message.');
+                return true;
+              }}
+              onApplyAll={() => void applyImprovement()}
+              onUndo={() => {
+                if (!compose || !improveUndo) return;
+                setCompose({ ...compose, body: improveUndo });
+                setImproveUndo(null);
+                setImproveResult(null);
+                setImproveNotice('Improvement undone.');
+              }}
+              onClose={() => setImproveResult(null)}
+            />
+          )}
           <div className="mt-3 flex flex-wrap gap-2">
             <button type="button" className={HEADER_ACTION} disabled={composeBusy !== null || !compose.to.trim()} onClick={() => void submitCompose('send')}>
               <Send size={14} aria-hidden /> {composeBusy === 'send' ? 'Sending...' : 'Send'}
@@ -426,6 +662,27 @@ export default function Mail() {
         </section>
       )}
       {composeNotice && <p className="text-sm text-emerald-300">{composeNotice}</p>}
+      {improveNotice && (
+        <div className="text-sm text-emerald-300">
+          {improveNotice}
+          {improveUndo && (
+            <button
+              type="button"
+              onClick={() => {
+                if (!compose) return;
+                setCompose({ ...compose, body: improveUndo });
+                setImproveResult(null);
+                setImproveUndo(null);
+                setImproveNotice(null);
+              }}
+              className="ml-2 text-sm text-emerald-300 hover:underline"
+              aria-label="Undo improvement"
+            >
+              Undo
+            </button>
+          )}
+        </div>
+      )}
 
       {actionError && (
         <p className="text-sm text-rose-300" role="alert" data-testid="mail-action-error">

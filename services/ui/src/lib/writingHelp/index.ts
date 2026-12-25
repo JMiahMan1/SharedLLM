@@ -7,6 +7,8 @@ import type { Mistake, Span } from './spelling';
 import type { SpellingRequest } from './spellingWorker';
 
 export type { Mistake, Span } from './spelling';
+export { useTextareaSpelling } from './useTextareaSpelling';
+export type { AskedPlainWord } from './useTextareaSpelling';
 
 let worker: Worker | null = null;
 let last = 0;
