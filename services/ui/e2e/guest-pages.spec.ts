@@ -47,6 +47,20 @@ const MESSAGE = {
   reactions: [],
 };
 
+const MESSAGE_MINE = {
+  id: 'msg-2',
+  sender: 'You',
+  household: false,
+  mine: true,
+  text: 'A reply from the guest with another long word: antidisestablishmentarianism.',
+  at: '2026-12-25T10:05:00',
+  edited: false,
+  deleted: false,
+  reply_to_id: null,
+  files: [],
+  reactions: [],
+};
+
 const GUEST_ROW = {
   username: 'guest:a1b2c3d4e5f6',
   name: GUEST_NAME,
@@ -70,7 +84,7 @@ const SIZES = [
 ];
 
 /** Every server call the browser makes, by path, in order. */
-function recorder(page: Page, seen: string[], state: { guestsStatus: number }): void {
+function recorder(page: Page, seen: string[], authSeen: boolean[], state: { guestsStatus: number }): void {
   void page.route(isServerCall, async (route: Route) => {
     const url = new URL(route.request().url());
     const method = route.request().method();
@@ -82,22 +96,26 @@ function recorder(page: Page, seen: string[], state: { guestsStatus: number }): 
     if (url.pathname === '/api/guest/rooms') {
       return json({ name: GUEST_NAME, access_until: '2027-01-01T00:00:00', rooms: [ROOM] });
     }
-    if (/^\/api\/guest\/rooms\/[^/]+\/messages$/.test(url.pathname)) return json({ messages: [MESSAGE] });
+    if (/^\/api\/guest\/rooms\/[^/]+\/messages$/.test(url.pathname)) return json({ messages: [MESSAGE, MESSAGE_MINE] });
     if (url.pathname.endsWith('/read')) return json({ status: 'ok' });
     if (url.pathname.startsWith('/api/guest/')) return json({ detail: 'unexpected' }, 404);
-    // The parents' side.
-    if (url.pathname === '/api/chat/rooms') return json(ROOMS);
+    // The parents' side: /api/chat/guests requires an Authorization header.
     if (url.pathname === '/api/chat/guests') {
+      const auth = route.request().headers()['authorization'];
+      authSeen.push(Boolean(auth));
+      if (!auth) return json({ detail: 'Authentication required' }, 401);
       return state.guestsStatus === 200 ? json({ guests: [GUEST_ROW] }) : json({ detail: 'Only parents manage guests' }, state.guestsStatus);
     }
+    if (url.pathname === '/api/chat/rooms') return json(ROOMS);
     return json({ detail: 'not answered here' }, 404);
   });
 }
 
 test('both guest pages at five sizes with long names; the guest page asks no address outside /api/guest', async ({ page }, testInfo: TestInfo) => {
   const seen: string[] = [];
+  const authSeen: boolean[] = [];
   const state = { guestsStatus: 200 };
-  recorder(page, seen, state);
+  recorder(page, seen, authSeen, state);
 
   // --- The guest's page, at every size -------------------------------
   for (const size of SIZES) {
@@ -114,6 +132,20 @@ test('both guest pages at five sizes with long names; the guest page asks no add
     expect(page.url(), 'the code is still in the address bar').not.toContain(TOKEN);
     expect(new URL(page.url()).search, 'the code is still a query parameter').toBe('');
 
+    // Own messages sit on the right, others on the left.
+    const mine = page.locator('.guest-msg.mine');
+    if (await mine.count() > 0) {
+      const box = await mine.first().boundingBox();
+      expect(box, 'own message is on the right').not.toBeNull();
+      expect(box!.x + box!.width / 2).toBeGreaterThan(size.width / 2);
+    }
+    const theirs = page.locator('.guest-msg.theirs');
+    if (await theirs.count() > 0) {
+      const box = await theirs.first().boundingBox();
+      expect(box, 'their message is on the left').not.toBeNull();
+      expect(box!.x + box!.width / 2).toBeLessThan(size.width / 2);
+    }
+
     // The page asks no address outside /api/guest.
     const outside = seen.filter((path) => !path.startsWith('/api/guest'));
     expect(outside, `the guest page asked for: ${outside.join(', ')}`).toEqual([]);
@@ -123,6 +155,9 @@ test('both guest pages at five sizes with long names; the guest page asks no add
     await expectNoHorizontalOverflow(page);
     await expectTapTargets(page.locator('body'));
     await snap(page, testInfo, `guest-${size.label}`);
+
+    seen.length = 0;
+    authSeen.length = 0;
   }
 
   // --- The parents' page, at every size ------------------------------
@@ -132,6 +167,9 @@ test('both guest pages at five sizes with long names; the guest page asks no add
     await expect(page.getByText(GUEST_NAME).first()).toBeVisible();
     await expect(page.getByText(/Last visit:/).first()).toBeVisible();
     await expect(page.getByRole('button', { name: 'Take back invitation' }).first()).toBeVisible();
+    // The parents' page request to /api/chat/guests carries the Authorization header.
+    expect(authSeen.length).toBeGreaterThan(0);
+    for (const sent of authSeen) expect(sent, 'Authorization header was sent').toBe(true);
     await expectNoHorizontalOverflow(page);
     await expectTapTargets(page.locator('body'));
     await snap(page, testInfo, `parents-${size.label}`);
@@ -157,10 +195,19 @@ test('both guest pages at five sizes with long names; the guest page asks no add
   }
 
   // --- A child or a guest who opens the parents' address -------------
-  state.guestsStatus = 403;
+  // No auth header at all: the server answers 401 and the page refuses.
   await page.setViewportSize({ width: 360, height: 740 });
   await page.goto('/family/guests');
   await expect(page.getByText('Only for parents')).toBeVisible();
   await expect(page.getByText(/This page is for parents/)).toBeVisible();
   await snap(page, testInfo, 'parents-refused-360');
+
+  // Signed in as a non-parent (auth header present, but the server says 403).
+  await page.addInitScript(() => { localStorage.setItem('jarvis_api_key', 'child-key'); });
+  state.guestsStatus = 403;
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.goto('/family/guests');
+  await expect(page.getByText('Only for parents')).toBeVisible();
+  await expect(page.getByText(/This page is for parents/)).toBeVisible();
+  await snap(page, testInfo, 'parents-refused-child-360');
 });

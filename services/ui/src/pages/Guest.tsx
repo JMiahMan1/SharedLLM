@@ -580,11 +580,10 @@ export default function Guest() {
           background: rgba(255,255,255,0.05);
         }
         .guest-msg.mine {
-          align-self: flex-end;
           background: rgba(79,70,229,0.28);
           border-color: rgba(129,140,248,0.35);
         }
-        .guest-msg.theirs { align-self: flex-start; }
+        .guest-msg.theirs { }
         .guest-msg-meta {
           display: flex;
           gap: 8px;
@@ -823,7 +822,7 @@ export default function Guest() {
                           const prev = earlierMessages[earlierMessages.indexOf(msg) - 1];
                           const showDay = !prev || !sameDay(prev.at, msg.at);
                           return (
-                            <div key={msg.id}>
+                            <div key={msg.id} className={`flex ${msg.mine ? 'justify-end' : 'justify-start'}`}>
                               {showDay && <div className="guest-day">{formatDay(msg.at)}</div>}
                               <article className={`guest-msg ${msg.mine ? 'mine' : 'theirs'}`}>
                                 <div className="guest-msg-meta">
