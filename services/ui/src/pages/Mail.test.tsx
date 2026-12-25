@@ -19,6 +19,7 @@ vi.mock('../lib/mail', async (importOriginal) => {
     testMailConnection: vi.fn(),
     sendMail: vi.fn(),
     saveDraft: vi.fn(),
+    improveMailText: vi.fn(),
     createMailAccount: vi.fn(),
     updateMailAccount: vi.fn(),
     deleteMailAccount: vi.fn(),
@@ -164,6 +165,35 @@ describe('the Mail page', () => {
     const payload = vi.mocked(mail.sendMail).mock.calls[0][0] as { to: string; subject: string; body_text: string };
     expect(payload.to).toContain('person@example.invalid');
     expect(payload.subject).toBe('Hello');
+  });
+
+  it('improves the whole composed text', async () => {
+    vi.mocked(mail.improveMailText).mockResolvedValue({
+      ok: true,
+      improved: 'Hello there, friend.',
+      marked: [{ start: 0, end: 11, original: 'Hi there', improved: 'Hello there, friend' }],
+      notes: [],
+    });
+    wrap();
+    fireEvent.click(await screen.findByRole('button', { name: /Compose/ }));
+    expect(screen.getByRole('heading', { name: 'New message' })).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('To'), { target: { value: 'person@example.invalid' } });
+    fireEvent.change(screen.getByLabelText('Message body'), { target: { value: 'Hi there' } });
+    fireEvent.click(screen.getByRole('button', { name: /Improve my text/ }));
+    await waitFor(() => expect(screen.getByText('Suggested improvement')).toBeTruthy());
+    expect(screen.getByText('Yours')).toBeTruthy();
+    expect(screen.getByText('Improved')).toBeTruthy();
+    expect(screen.getByText('Hello there, friend.')).toBeTruthy();
+    expect(vi.mocked(mail.improveMailText).mock.calls[0][0]).toBe('Hi there');
+  });
+
+  it('shows an improve error when the route fails', async () => {
+    vi.mocked(mail.improveMailText).mockRejectedValue(new Error('The model is busy.'));
+    wrap();
+    fireEvent.click(await screen.findByRole('button', { name: /Compose/ }));
+    fireEvent.change(screen.getByLabelText('Message body'), { target: { value: 'Hi there' } });
+    fireEvent.click(screen.getByRole('button', { name: /Improve my text/ }));
+    await waitFor(() => expect(screen.getByText(/The model is busy/)).toBeTruthy());
   });
 
   it('replies to a message', async () => {
