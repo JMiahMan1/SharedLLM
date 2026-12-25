@@ -4,6 +4,7 @@ import { Mail as MailIcon, Menu, Pencil, Search, Send, Settings2, SpellCheck, Sp
 import SpellingCard from '../components/writing/SpellingCard';
 import ImproveText from '../components/writing/ImproveText';
 import { useTextareaSpelling } from '../lib/writingHelp';
+import { useImproveText } from '../lib/writingHelp/useImproveText';
 import PageHeader, { HEADER_ACTION } from '../components/ui/PageHeader';
 import { CardSkeletons, ErrorRetry } from '../components/ui/StateViews';
 import MailAccountBanner from '../components/mail/MailAccountBanner';
@@ -116,18 +117,6 @@ export default function Mail() {
   const [composeBusy, setComposeBusy] = useState<'send' | 'draft' | null>(null);
   const [composeError, setComposeError] = useState<string | null>(null);
   const [composeNotice, setComposeNotice] = useState<string | null>(null);
-  const [improveBusy, setImproveBusy] = useState(false);
-  const [improveError, setImproveError] = useState<string | null>(null);
-  const [improveResult, setImproveResult] = useState<{
-    original: string;
-    improved: string;
-    marked: Array<{ start: number; end: number; original: string; improved: string }>;
-    replaceStart: number;
-    replaceEnd: number;
-    /** Body text at the moment the improve was requested, used to detect changes while in flight. */
-    bodySnapshot: string;
-  } | null>(null);
-  const [improveUndo, setImproveUndo] = useState<string | null>(null);
   const composeBodyRef = useRef<HTMLTextAreaElement | null>(null);
   const mirrorRef = useRef<HTMLDivElement | null>(null);
   const setComposeBody = (body: string) => setCompose((current) => (current ? { ...current, body } : current));
@@ -289,64 +278,37 @@ export default function Mail() {
     }
   };
 
+  // "Improve my text" state and flow come from the one shared hook, the same
+  // one the Workspaces document editors use.
+  const improve = useImproveText({
+    send: (text) => improveMailText(text, effectiveAccountId),
+    getText: () => compose?.body ?? '',
+    replace: (start, end, text) => {
+      if (!compose) return false;
+      setCompose({ ...compose, body: compose.body.slice(0, start) + text + compose.body.slice(end) });
+      return true;
+    },
+    errorText: (err) => mailErrorText(err, 'Could not improve the text. Try again.'),
+  });
+
   const improveCompose = async () => {
     if (!compose) return;
-    setImproveBusy(true);
-    setImproveError(null);
-    setImproveResult(null);
-    setImproveUndo(compose.body);
-    try {
-      const area = composeBodyRef.current;
-      const selStart = area?.selectionStart ?? 0;
-      const selEnd = area?.selectionEnd ?? 0;
-      const writtenEnd = writtenTextEnd(compose.body);
-      let text: string;
-      let replaceStart = 0;
-      let replaceEnd = writtenEnd;
-      if (selEnd > selStart && selStart >= 0 && selEnd <= writtenEnd) {
-        text = compose.body.slice(selStart, selEnd);
-        replaceStart = selStart;
-        replaceEnd = selEnd;
-      } else {
-        text = compose.body.slice(0, writtenEnd);
-      }
-      if (!text.trim()) {
-        setImproveError('Nothing to improve.');
-        setImproveBusy(false);
-        return;
-      }
-      const result = await improveMailText(text, effectiveAccountId);
-      setImproveResult({
-        original: text,
-        improved: result.improved,
-        marked: result.marked,
-        replaceStart,
-        replaceEnd,
-        bodySnapshot: compose.body,
-      });
-    } catch (err) {
-      setImproveError(mailErrorText(err, 'Could not improve the text. Try again.'));
-    } finally {
-      setImproveBusy(false);
+    const area = composeBodyRef.current;
+    const selStart = area?.selectionStart ?? 0;
+    const selEnd = area?.selectionEnd ?? 0;
+    const writtenEnd = writtenTextEnd(compose.body);
+    let text: string;
+    let replaceStart = 0;
+    let replaceEnd = writtenEnd;
+    if (selEnd > selStart && selStart >= 0 && selEnd <= writtenEnd) {
+      text = compose.body.slice(selStart, selEnd);
+      replaceStart = selStart;
+      replaceEnd = selEnd;
+    } else {
+      text = compose.body.slice(0, writtenEnd);
     }
+    await improve.improve({ text, replaceStart, replaceEnd });
   };
-
-  const applyImprovement = () => {
-    if (!compose || !improveResult) return;
-    const { improved, replaceStart, replaceEnd, bodySnapshot } = improveResult;
-    // Refuse if the body was changed at all while improving.
-    if (compose.body !== bodySnapshot) {
-      setImproveError('The text was changed while improving. Keeping both versions.');
-      return;
-    }
-    const next = compose.body.slice(0, replaceStart) + improved + compose.body.slice(replaceEnd);
-    setImproveUndo(compose.body);
-    setCompose({ ...compose, body: next });
-    setImproveResult(null);
-    setImproveNotice('Improvement applied to your message.');
-  };
-
-  const [improveNotice, setImproveNotice] = useState<string | null>(null);
 
   const labelOf = (name: string) => {
     const known = folders.data?.find((entry) => entry.name === name);
@@ -547,12 +509,12 @@ export default function Mail() {
                 )}
                 <button
                   type="button"
-                  disabled={improveBusy || !compose.body.trim()}
+                  disabled={improve.busy || !compose.body.trim()}
                   onClick={improveCompose}
                   className="min-h-11 flex items-center gap-1.5 rounded-lg px-2 text-xs font-medium bg-white/5 border border-white/10 text-white hover:bg-white/10 disabled:opacity-40"
                 >
                   <Sparkles size={14} className="shrink-0" aria-hidden />
-                  {improveBusy ? 'Improving...' : 'Improve my text'}
+                  {improve.busy ? 'Improving...' : 'Improve my text'}
                 </button>
               </div>
               <div className="relative rounded-xl border border-white/10 bg-white/5">
@@ -590,8 +552,7 @@ export default function Mail() {
                     setCompose({ ...compose, body: e.target.value });
                     // A manual body edit consumes the improve snapshot: the Undo
                     // affordance must not revert over newly typed text.
-                    if (improveUndo) setImproveUndo(null);
-                    if (improveNotice) setImproveNotice(null);
+                    improve.forget();
                   }}
                   onClick={(e) => spelling.pick(e.clientX, e.clientY)}
                   onKeyUp={undefined}
@@ -611,44 +572,21 @@ export default function Mail() {
             </div>
           </div>
           {composeError && <p className="mt-2 text-sm text-rose-300" role="alert">{composeError}</p>}
-          {improveError && <p className="mt-2 text-sm text-rose-300" role="alert">{improveError}</p>}
+          {improve.error && <p className="mt-2 text-sm text-rose-300" role="alert">{improve.error}</p>}
           {spelling.asked && <SpellingCard asked={spelling.asked} close={spelling.close} correct={spelling.correct} leave={spelling.leave} />}
-          {improveResult && (
+          {improve.result && (
             <ImproveText
-              original={improveResult.original}
-              improved={improveResult.improved}
-              marked={improveResult.marked}
-              replaceStart={improveResult.replaceStart}
-              replaceEnd={improveResult.replaceEnd}
-              improveBusy={improveBusy}
-              improveUndo={improveUndo}
-              setImproveResult={setImproveResult}
-              setImproveUndo={setImproveUndo}
-              setImproveNotice={setImproveNotice}
-              onApplyChange={(bodyStart, bodyEnd, original, improved) => {
-                if (!compose) return false;
-                // Refuse if the body was changed at all while improving, so we
-                // never splice new text over text the person typed meanwhile.
-                if (compose.body !== improveResult.bodySnapshot) {
-                  setImproveError('The text was changed while improving. Keeping both versions.');
-                  return false;
-                }
-                const next = compose.body.slice(0, bodyStart) + improved + compose.body.slice(bodyEnd);
-                setImproveUndo(compose.body);
-                setCompose({ ...compose, body: next });
-                setImproveResult(null);
-                setImproveNotice('Change applied to your message.');
-                return true;
-              }}
-              onApplyAll={() => void applyImprovement()}
-              onUndo={() => {
-                if (!compose || !improveUndo) return;
-                setCompose({ ...compose, body: improveUndo });
-                setImproveUndo(null);
-                setImproveResult(null);
-                setImproveNotice('Improvement undone.');
-              }}
-              onClose={() => setImproveResult(null)}
+              original={improve.result.original}
+              improved={improve.result.improved}
+              marked={improve.result.marked}
+              replaceStart={improve.result.replaceStart}
+              replaceEnd={improve.result.replaceEnd}
+              improveBusy={improve.busy}
+              improveUndo={improve.undoText}
+              onApplyChange={(bodyStart, bodyEnd, _original, changed) => improve.applyChange(bodyStart, bodyEnd, changed)}
+              onApplyAll={() => improve.applyAll()}
+              onUndo={improve.undo}
+              onClose={() => improve.setResult(null)}
             />
           )}
           <div className="mt-3 flex flex-wrap gap-2">
@@ -662,19 +600,13 @@ export default function Mail() {
         </section>
       )}
       {composeNotice && <p className="text-sm text-emerald-300">{composeNotice}</p>}
-      {improveNotice && (
+      {improve.notice && (
         <div className="text-sm text-emerald-300">
-          {improveNotice}
-          {improveUndo && (
+          {improve.notice}
+          {improve.undoText && (
             <button
               type="button"
-              onClick={() => {
-                if (!compose) return;
-                setCompose({ ...compose, body: improveUndo });
-                setImproveResult(null);
-                setImproveUndo(null);
-                setImproveNotice(null);
-              }}
+              onClick={improve.undo}
               className="ml-2 text-sm text-emerald-300 hover:underline"
               aria-label="Undo improvement"
             >
