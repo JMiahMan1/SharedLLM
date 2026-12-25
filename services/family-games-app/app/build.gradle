@@ -1,0 +1,44 @@
+plugins { id 'com.android.application' }
+
+// The address of the games comes from the build (repository variable FAMILY_GAMES_URL), never from the source.
+def gamesUrl = (System.getenv('FAMILY_GAMES_URL') ?: 'https://games.invalid').replaceAll('/+$', '')
+def signing = file('release.keystore')
+
+android {
+    namespace = 'com.jarvis.familygames'
+    compileSdk = 36
+    defaultConfig {
+        applicationId = 'com.jarvis.familygames'
+        minSdk = 24  // Android 7: older Android TVs and tablets are still good enough for the games
+        targetSdk = 36
+        versionCode = (System.getenv('GITHUB_RUN_NUMBER') ?: '1') as int
+        versionName = "1.0.${versionCode}"
+        buildConfigField 'String', 'GAMES_URL', "\"${gamesUrl}\""
+        manifestPlaceholders = [gamesHost: new URI(gamesUrl).host]
+    }
+    buildFeatures { buildConfig = true }
+    signingConfigs {
+        release {
+            // Keystore and passwords come from the build's secrets, like the Jarvis app's.
+            if (signing.exists()) {
+                storeFile = signing
+                storePassword = System.getenv('KEYSTORE_PASSWORD')
+                keyAlias = System.getenv('KEY_ALIAS')
+                keyPassword = System.getenv('KEY_PASSWORD')
+            }
+        }
+    }
+    buildTypes {
+        release { signingConfig = signing.exists() ? signingConfigs.release : signingConfigs.debug }
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    lint {
+        fatal += 'NewApi'  // a call newer than Android 7 without a check crashes the oldest TVs
+        abortOnError = true
+    }
+}
+
+dependencies { testImplementation 'junit:junit:4.13.2' }
