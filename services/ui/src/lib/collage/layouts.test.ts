@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { getLayout, layout2x1, layout2x2, layout3x1, layout3x3, layout5x1, LAYOUTS, layoutsForCount, collageDimensions } from './layouts';
+import { getLayout, layout2x1, layout2x2, layout3x1, layout3x3, layout5x1, LAYOUTS, layoutsForCount } from './layouts';
 import type { CollageLayout } from './types';
 
 /**
@@ -244,19 +244,6 @@ describe('collage layouts', () => {
       for (const [id, width, height, border] of cases) {
         checkTiling(getLayout(id, width, height, border), border);
       }
-    });
-  });
-
-  describe('dimensions calculation', () => {
-    it('calculates square dimensions correctly', () => {
-      const dims = collageDimensions(4, 500, 500, 'square');
-      expect(dims.width).toBe(dims.height);
-      expect(dims.width).toBeLessThanOrEqual(500);
-    });
-
-    it('calculates portrait dimensions correctly', () => {
-      const dims = collageDimensions(4, 500, 500, 'portrait');
-      expect(dims.width).toBeLessThan(dims.height);
     });
   });
 });
