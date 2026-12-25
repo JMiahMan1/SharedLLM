@@ -1,5 +1,5 @@
 import { Link, useSearchParams } from 'react-router-dom';
-import { Brain, Brush, ChevronRight, Crown, Gamepad2, Megaphone, MessageCircle, Phone } from 'lucide-react';
+import { Brain, Brush, ChevronRight, Crown, Gamepad2, Megaphone, MessageCircle, Phone, UserPlus } from 'lucide-react';
 import ChatPanel from '../components/chat/ChatPanel';
 import AnnouncementsPanel from '../components/family/AnnouncementsPanel';
 import ArcadeGames from '../components/family/ArcadeGames';
@@ -82,24 +82,25 @@ export default function Family() {
       <header
         className="sticky top-0 z-10 shrink-0 space-y-1 rounded-2xl border border-white/10 bg-slate-900/95 px-2 pb-2 pt-2 backdrop-blur sm:space-y-1.5 sm:pb-2 sm:px-3"
       >
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
           <h1 className="shrink-0 text-lg font-bold tracking-tight text-white sm:text-xl">{externalGamesOnly ? 'Games' : 'Family'}</h1>
-          <div className="flex items-center gap-2">
-            {!isExternal && <SafetyButtons compact />}
+          <div className="flex min-w-0 flex-wrap items-center justify-end gap-1 sm:gap-2">
             {!isExternal && (user?.family_role === 'father' || user?.family_role === 'mother') && (
               <Link
                 to="/family/guests"
                 aria-label="Manage guests"
                 title="Manage guests"
-                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border border-white/15 px-2 text-xs font-medium text-slate-200 hover:bg-white/[0.06]"
+                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-full border border-white/15 px-2 text-xs font-medium text-slate-200 hover:bg-white/[0.06]"
               >
-                Guests
+                <UserPlus size={16} aria-hidden />
+                <span className="hidden sm:inline">Guests</span>
               </Link>
             )}
+            {!isExternal && <SafetyButtons compact />}
           </div>
         </div>
         <div
-          className="grid w-full grid-cols-5 gap-0.5"
+          className="grid w-full auto-cols-auto grid-flow-col gap-0.5 sm:auto-cols-fr"
           role="tablist"
           aria-label="Family sections"
         >
@@ -112,7 +113,7 @@ export default function Family() {
                 aria-label={label}
                 title={label}
                 onClick={() => changeTab(id)}
-                className={`relative flex min-h-[44px] min-w-0 flex-col items-center justify-center gap-0.5 rounded-full px-1 py-1.5 text-[11px] font-medium leading-tight transition sm:flex-row sm:items-center sm:justify-center sm:gap-1.5 sm:px-3 sm:text-sm ${
+                className={`relative flex min-h-[44px] min-w-0 flex-col items-center justify-center gap-0.5 rounded-full px-0.5 py-1.5 text-[11px] font-medium leading-tight transition sm:flex-row sm:items-center sm:justify-center sm:gap-1.5 sm:px-3 sm:text-sm ${
                   effectiveTab === id ? 'bg-gradient-to-br from-purple-500 to-indigo-600 text-white shadow' : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
