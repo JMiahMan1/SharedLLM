@@ -358,7 +358,7 @@ export default function FamilyGuests() {
         }
       `}</style>
       <div className="fg-wrap">
-        <a className="fg-back" href="/family"><- Back to Family</a>
+        <a className="fg-back" href="/family">Back to Family</a>
         <h1 className="fg-title">Guest chats</h1>
         <p className="fg-lead">
           Invite someone by name to one chat. They only see the chats you invite them to. You can take back access at any time.
