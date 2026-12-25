@@ -159,7 +159,7 @@ class FakeMailServer:
         source, destination = self.folders[self.selected], self.folders[name]
         for uid in self._uids(uid_set):
             if uid in source:
-                destination[max(destination, default=0) + 1] = source[uid]
+                destination[uid] = source[uid]
         return "OK", [b"copied"]
 
     def _move(self, uid_set: Any, target: Any) -> tuple[str, list]:

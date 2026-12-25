@@ -829,6 +829,7 @@ class MailCowImapAdapter:
                         else:
                             results[uid]["ok"] = True
             elif "MOVE" in caps:
+                before = set(self._uid_flags(conn, wanted).keys())
                 uid_set = ",".join(str(uid) for uid in wanted)
                 encoded = _encode_folder_name(destination).replace("\\", "\\\\").replace('"', '\\"')
                 moved = False
@@ -837,11 +838,14 @@ class MailCowImapAdapter:
                     moved = status == "OK"
                     if moved:
                         # Servers answer with COPYUID; a partial move shows up
-                        # as the UIDs still in this folder.
+                        # as the UIDs still in this folder. A UID that was never
+                        # in this folder cannot have been moved.
                         left = set(self._uid_flags(conn, wanted))
                         for uid in wanted:
-                            results[uid]["ok"] = uid not in left
-                            if uid in left:
+                            results[uid]["ok"] = uid in before and uid not in left
+                            if uid not in before:
+                                results[uid]["error"] = "The message is no longer there"
+                            elif uid in left:
                                 results[uid]["error"] = "The mail server did not move this message"
                         if all(row["ok"] for row in results.values()):
                             return self._action_answer(folder, action, destination, results)
@@ -864,6 +868,7 @@ class MailCowImapAdapter:
         results: dict[int, dict[str, Any]],
     ) -> None:
         """COPY, then delete exactly those UIDs — one step must not half happen."""
+        before = set(self._uid_flags(conn, wanted).keys())
         if not self._copy(conn, wanted, destination):
             for uid in wanted:
                 results[uid]["error"] = "The message could not be copied to the folder"
@@ -878,8 +883,10 @@ class MailCowImapAdapter:
             return
         left = set(self._uid_flags(conn, wanted))
         for uid in wanted:
-            results[uid]["ok"] = uid not in left
-            if uid in left:
+            results[uid]["ok"] = uid in before and uid not in left
+            if uid not in before:
+                results[uid]["error"] = "The message is no longer there"
+            elif uid in left:
                 results[uid]["error"] = "The copy was made but the message stayed here"
 
     def _action_answer(
