@@ -49,14 +49,15 @@ test('improve my text shows inline marked changes with Take / Use this / Keep mi
   await page.getByLabel('Message body').fill('Hi there, let me know tomorrow.');
   await page.getByRole('button', { name: /Improve my text/ }).click();
   await expect(page.getByText('Suggested improvement')).toBeVisible();
-  await expect(page.getByText('Original with changes')).toBeVisible();
   await expect(page.getByText('Hello there, friend')).toBeVisible();
-  await expect(page.getByRole('button', { name: /Take/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Take:/ })).toBeVisible();
   await expect(page.getByRole('button', { name: /Use this/ })).toBeVisible();
   await expect(page.getByRole('button', { name: /Keep mine/ })).toBeVisible();
   await expectNoHorizontalOverflow(page);
   await expectTapTargets(page.getByTestId('page-header'));
-  await page.screenshot({ path: info.outputPath('mail-improve-pane.png'), fullPage: true });
+  await page.getByRole('region', { name: 'Suggested improvement' }).scrollIntoViewIfNeeded();
+  await page.getByRole('region', { name: 'Compose message' }).screenshot({ path: info.outputPath('mail-improve-pane.png') });
+  await expectTapTargets(page.getByRole('region', { name: 'Suggested improvement' }));
 });
 
 test('altered number is refused and the pane does not appear', async ({ page }, info) => {
@@ -145,8 +146,9 @@ test('take over then undo restores the exact former text', async ({ page }, info
   await page.getByRole('button', { name: /Improve my text/ }).click();
   await expect(page.getByText('Suggested improvement')).toBeVisible();
 
-  // Undo while the pane is open restores the exact former text.
-  await page.getByRole('button', { name: /Undo/ }).click();
+  await page.getByRole('button', { name: /Use this/ }).click();
+  await expect(page.getByLabel('Message body')).toHaveValue('Hello there, friend, let me know tomorrow.');
+  await page.getByRole('button', { name: 'Undo improvement' }).click();
   await expect(page.getByText('Suggested improvement')).toHaveCount(0);
   await expect(page.getByLabel('Message body')).toHaveValue('Hi there, let me know tomorrow.');
 

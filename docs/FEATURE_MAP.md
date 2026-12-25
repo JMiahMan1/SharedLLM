@@ -125,6 +125,7 @@ disagree with this map, this map wins.
 | Achievements, points, goals, activity sharing | Implemented | geo, identity | `achievements.py` (19 badges); `docs/ACHIEVEMENTS.md` | "@Jarvis steps" chat command not built |
 | Bonus stars ledger + Skylight write-through | Implemented | geo, execution | `/api/geo/stars`; `skylight_chores.py` | `skylight_stars_path` has no default (fail fast); unofficial Skylight API |
 | Arcade games shelf (curated + Family Games collection) | Implemented | gateway | `/api/arcade/*`; `ArcadeGames.tsx`, `FamilyGames.tsx`; `docs/ARCADE_INTEGRATION.md` | requires `ALPACA_ARCADE_URL`/`PUBLIC_URL` |
+| Family Games Android app (phones, tablets, Android TV) | Partial | family-games-app | `services/family-games-app`; workflow `family-games-app.yml`; `docs/TV_GAMES_APP.md` | not yet tried on a real Android TV |
 | Arcade live rooms / party rooms / TV stage cast | Implemented | gateway | `/api/arcade/live`, `/party/rooms`, `/tvs`, `/cast` | — |
 | Game encouragement notices | Implemented | gateway | `games_encouragements.py` (one warm line/day, quiet-hours aware) | — |
 | Guests | Implemented | identity, gateway, ui | `services/chat/guests.py`; `services/gateway/guest_routes.py`; `services/ui/src/pages/Guest.tsx` (`/guest`); `services/ui/src/pages/FamilyGuests.tsx` (`/family/guests`) | Guest chat/invite flow shipped: single-use links, chat-only web app with no app-shell import, guest↔child controls, parents invite/pause/remove. Still open: showing guests in the new internal chat page (`docs/PENDING_TASKS.md`). |
@@ -197,6 +198,7 @@ disagree with this map, this map wins.
 | Video-call checks + block | Implemented | common, ui | `screen_time.py` (`video_calls.blocked_apps`); `VideoCallsCard.tsx` | — |
 | App vetting (review, stalkerware, MalwareBazaar, Common Sense) | Implemented | gateway, telemetry, common | `app_vetting_routes.py`; `telemetry/app_catalog.py`; `common/app_vetting.py`, `app_security.py`, `app_review.py`, `play_listing.py`; `docs/APP_VETTING.md` | only minors' devices report; a child never sees verdicts on their own apps; MalwareBazaar needs an abuse.ch key; Common Sense needs the hub integration |
 | Content monitoring + photo/video safety scan | Implemented | telemetry | `telemetry/guardian.py`; concern-image/concern-reviews Redis keys | local model only, no cloud; "highest concern pages a parent immediately" unverified |
+| A picture or video marked as a false alarm stays quiet | Implemented | telemetry, ui | `services/common/picture_match.py`; `store.known_false_alarm`; Redis `tel:false-alarms` | recognised by how it looks, also re-sent smaller or at another quality, for every child of the parent who said it; an edited or cropped copy is checked again; confirming it later undoes it |
 | Weekly guardian recap | Partial | common, gateway | `common/guardian_recap.py`; `/api/guardian/recap/{user}` | recap exists; immediate paging on top concerns not verified |
 | Recommendation lanes (music/video/podcast/book/game/activity) | Implemented | common, gateway, identity | `common/*_recommendations.py`; lane routes; `SuggestionLanesControls.tsx` | — |
 | Prayer / guidance / talk journal | Implemented | common, identity, ui | `common/guidance.py`; `GuardianNote`; `GuidanceCard.tsx`, `JournalCard.tsx`, `TalkRequestCard.tsx` | Jarvis drafts; a parent reviews before anything is sent |
@@ -249,6 +251,7 @@ disagree with this map, this map wins.
 | Feature | Status | Owning service(s) | Code / docs | Limitations |
 |---|---|---|---|---|
 | HomeHub (replaces Home Assistant) | Implemented | homehub | serves HA's own REST+WS API on `:8123` with the same ids/tokens/URLs, so ~50 call sites keep working (`services/common/ha_redirect.py`); `services/homehub/README.md`, `docs/DEVICE_CAPABILITIES.md` | — |
+| KV cache for settings reads | Implemented | homehub | `services/homehub/store.py` (`_kv_cache`, `get_kv`, `set_kv`); reading a setting takes no lock and no database | — |
 | HA-outage fallbacks | Implemented | execution | `hardware_router.py`, `direct_announce.py`, `ha_snapshot.py`, `tv_direct.py`; `docs/HA_OUTAGE.md` | locks/alarm panels/garage HA-only by design; HA Assist dependency |
 | Entity auto-registration + prune/restore | Implemented | homehub | `core.py` (`ensure_device`/`ensure_entity`, `gone_entities`), `prune.py`; `/hub/prune/plan`, `/hub/prune/restore`, `/hub/prune/undo` | stale rows are found by the integration but removed by a person |
 | Music Assistant integration (per-user + household) | Implemented | gateway, identity | `ma_ws_client.py`, `ma_allowlist.py` (49 commands), `ma_scope.py`; `docs/MEDIA_PLAYER.md` | MA tokens expire after 1 yr, no auto-renewal |

@@ -1213,7 +1213,7 @@ class RavenWorker:
             private = private_tokens()
             for room in rooms:
                 token = room["token"]
-                if token in private:
+                if token in private or room.get("can_read") is False:
                     continue
 
                 msg_resp = await client.post(

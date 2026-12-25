@@ -3,8 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Mail as MailIcon, Menu, Pencil, Search, Send, Settings2, SpellCheck, Sparkles, Undo2, X } from 'lucide-react';
 import SpellingCard from '../components/writing/SpellingCard';
 import ImproveText from '../components/writing/ImproveText';
-import { useTextareaSpelling } from '../lib/writingHelp';
-import { useImproveText } from '../lib/writingHelp/useImproveText';
+import { useImproveText, useTextareaSpelling } from '../lib/writingHelp';
 import PageHeader, { HEADER_ACTION } from '../components/ui/PageHeader';
 import { CardSkeletons, ErrorRetry } from '../components/ui/StateViews';
 import MailAccountBanner from '../components/mail/MailAccountBanner';
@@ -144,6 +143,15 @@ export default function Mail() {
   const accounts = useQuery({ queryKey: ['mail', 'accounts'], queryFn: getMailAccounts });
   const defaultAccountId = accounts.data?.[0]?.id ?? null;
   const effectiveAccountId = accountId || defaultAccountId;
+  const improving = useImproveText(
+    composeBodyRef,
+    compose?.body ?? '',
+    setComposeBody,
+    writtenTextEnd(compose?.body ?? ''),
+    Boolean(compose),
+    (text) => improveMailText(text, effectiveAccountId),
+    (err) => mailErrorText(err, 'Could not improve the text. Try again.')
+  );
 
   const accountsSettled = accounts.isFetched || accounts.isError;
   const account = useQuery({
@@ -276,38 +284,6 @@ export default function Mail() {
     } finally {
       setComposeBusy(null);
     }
-  };
-
-  // "Improve my text" state and flow come from the one shared hook, the same
-  // one the Workspaces document editors use.
-  const improve = useImproveText({
-    send: (text) => improveMailText(text, effectiveAccountId),
-    getText: () => compose?.body ?? '',
-    replace: (start, end, text) => {
-      if (!compose) return false;
-      setCompose({ ...compose, body: compose.body.slice(0, start) + text + compose.body.slice(end) });
-      return true;
-    },
-    errorText: (err) => mailErrorText(err, 'Could not improve the text. Try again.'),
-  });
-
-  const improveCompose = async () => {
-    if (!compose) return;
-    const area = composeBodyRef.current;
-    const selStart = area?.selectionStart ?? 0;
-    const selEnd = area?.selectionEnd ?? 0;
-    const writtenEnd = writtenTextEnd(compose.body);
-    let text: string;
-    let replaceStart = 0;
-    let replaceEnd = writtenEnd;
-    if (selEnd > selStart && selStart >= 0 && selEnd <= writtenEnd) {
-      text = compose.body.slice(selStart, selEnd);
-      replaceStart = selStart;
-      replaceEnd = selEnd;
-    } else {
-      text = compose.body.slice(0, writtenEnd);
-    }
-    await improve.improve({ text, replaceStart, replaceEnd });
   };
 
   const labelOf = (name: string) => {
@@ -493,7 +469,7 @@ export default function Mail() {
               <input value={compose.subject} onChange={(e) => setCompose({ ...compose, subject: e.target.value })} className="min-h-11 min-w-0 rounded-xl border border-white/10 bg-white/5 px-3 text-sm text-white" />
             </label>
             <div className="grid gap-1 text-xs text-slate-300">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <label htmlFor="mail-compose-body">Message body</label>
                 {spelling.available && (
                   <button
@@ -509,19 +485,19 @@ export default function Mail() {
                 )}
                 <button
                   type="button"
-                  disabled={improve.busy || !compose.body.trim()}
-                  onClick={improveCompose}
+                  disabled={improving.busy || !compose.body.trim()}
+                  onClick={() => void improving.improve()}
                   className="min-h-11 flex items-center gap-1.5 rounded-lg px-2 text-xs font-medium bg-white/5 border border-white/10 text-white hover:bg-white/10 disabled:opacity-40"
                 >
                   <Sparkles size={14} className="shrink-0" aria-hidden />
-                  {improve.busy ? 'Improving...' : 'Improve my text'}
+                  {improving.busy ? 'Improving...' : 'Improve my text'}
                 </button>
               </div>
               <div className="relative rounded-xl border border-white/10 bg-white/5">
                 {spelling.on && spelling.mistakes.length > 0 && (
                   <div
                     aria-hidden="true"
-                    className="pointer-events-none absolute inset-0 overflow-hidden whitespace-pre-wrap break-words rounded-xl px-3 py-2 text-base text-transparent"
+                    className="pointer-events-none absolute inset-0 overflow-hidden whitespace-pre-wrap break-words rounded-xl border border-transparent px-3 py-2 text-base text-transparent"
                     ref={(el) => {
                       if (el) mirrorRef.current = el;
                     }}
@@ -548,14 +524,8 @@ export default function Mail() {
                   id="mail-compose-body"
                   ref={composeBodyRef}
                   value={compose.body}
-                  onChange={(e) => {
-                    setCompose({ ...compose, body: e.target.value });
-                    // A manual body edit consumes the improve snapshot: the Undo
-                    // affordance must not revert over newly typed text.
-                    improve.forget();
-                  }}
+                  onChange={(e) => setCompose({ ...compose, body: e.target.value })}
                   onClick={(e) => spelling.pick(e.clientX, e.clientY)}
-                  onKeyUp={undefined}
                   onScroll={(e) => {
                     const mirror = mirrorRef.current;
                     const target = e.target as HTMLTextAreaElement;
@@ -572,22 +542,20 @@ export default function Mail() {
             </div>
           </div>
           {composeError && <p className="mt-2 text-sm text-rose-300" role="alert">{composeError}</p>}
-          {improve.error && <p className="mt-2 text-sm text-rose-300" role="alert">{improve.error}</p>}
           {spelling.asked && <SpellingCard asked={spelling.asked} close={spelling.close} correct={spelling.correct} leave={spelling.leave} />}
-          {improve.result && (
-            <ImproveText
-              original={improve.result.original}
-              improved={improve.result.improved}
-              marked={improve.result.marked}
-              replaceStart={improve.result.replaceStart}
-              replaceEnd={improve.result.replaceEnd}
-              improveBusy={improve.busy}
-              improveUndo={improve.undoText}
-              onApplyChange={(bodyStart, bodyEnd, _original, changed) => improve.applyChange(bodyStart, bodyEnd, changed)}
-              onApplyAll={() => improve.applyAll()}
-              onUndo={improve.undo}
-              onClose={() => improve.setResult(null)}
-            />
+          {improving.offer && (
+            <ImproveText {...improving.offer} onTake={improving.take} onTakeAll={improving.takeAll} onKeep={improving.keepMine} />
+          )}
+          {improving.error && <p className="mt-2 text-sm text-rose-300" role="alert">{improving.error}</p>}
+          {improving.notice && (
+            <p className="mt-2 flex flex-wrap items-center gap-x-2 text-sm text-emerald-300" role="status">
+              {improving.notice}
+              {improving.canUndo && (
+                <button type="button" onClick={improving.undo} aria-label="Undo improvement" className={HEADER_ACTION}>
+                  <Undo2 size={14} aria-hidden /> Undo
+                </button>
+              )}
+            </p>
           )}
           <div className="mt-3 flex flex-wrap gap-2">
             <button type="button" className={HEADER_ACTION} disabled={composeBusy !== null || !compose.to.trim()} onClick={() => void submitCompose('send')}>
@@ -600,22 +568,6 @@ export default function Mail() {
         </section>
       )}
       {composeNotice && <p className="text-sm text-emerald-300">{composeNotice}</p>}
-      {improve.notice && (
-        <div className="text-sm text-emerald-300">
-          {improve.notice}
-          {improve.undoText && (
-            <button
-              type="button"
-              onClick={improve.undo}
-              className="ml-2 text-sm text-emerald-300 hover:underline"
-              aria-label="Undo improvement"
-            >
-              Undo
-            </button>
-          )}
-        </div>
-      )}
-
       {actionError && (
         <p className="text-sm text-rose-300" role="alert" data-testid="mail-action-error">
           {actionError}

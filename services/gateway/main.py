@@ -9199,6 +9199,8 @@ async def proxy_arcade_rate(slug: str, request: Request):
 _ARCADE_STAGE_PATHS = {
     "family-jubilee": "/jubilee/tv",
     "jubilee": "/jubilee/tv",
+    "family-checkers": "/checkers/tv",
+    "checkers": "/checkers/tv",
 }
 
 
@@ -9211,6 +9213,8 @@ def _arcade_stage_url(room_code: str, game: str = "") -> str:
     code = re.sub(r"[^A-Za-z0-9]", "", room_code or "").upper()[:8]
     base = _arcade_public_url()
     path = _ARCADE_STAGE_PATHS.get(str(game or "").strip().lower(), "/tv")
+    if not code and path == "/checkers/tv":
+        return f"{base}/tv-home"  # a board exists only for a table; the menu opens one
     return f"{base}{path}/{code}" if code else f"{base}{path}"
 
 

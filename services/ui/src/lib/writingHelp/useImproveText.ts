@@ -1,167 +1,126 @@
-import { useCallback, useState } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 
-export interface MarkedChange {
+/** One changed stretch: positions in the text that was asked about. */
+export interface TextChange {
   start: number;
   end: number;
   original: string;
   improved: string;
 }
 
-/** What the shared improve route answers. */
-export interface ImproveTextAnswer {
+export interface Improvement {
   improved: string;
-  marked: MarkedChange[];
-  notes?: string[];
+  marked: TextChange[];
 }
 
-export interface ImproveResult {
-  original: string;
-  improved: string;
-  marked: MarkedChange[];
-  replaceStart: number;
-  replaceEnd: number;
-  /** Whole text at the moment the improve was asked, so a splice can never
-   * land over words the person typed while the model was thinking. */
-  snapshot: string;
+interface Offer extends Improvement {
+  /** The whole field when it was asked, and where in it the improved stretch begins and ends. */
+  field: string;
+  from: number;
+  to: number;
+  taken: TextChange[];
 }
 
-export interface UseImproveTextOptions {
-  /** Ask the shared improve route (mail or documents) about this text. */
-  send: (text: string) => Promise<ImproveTextAnswer>;
-  /** The current whole text of the composer or editor. */
-  getText: () => string;
-  /** Splice one range of the text; false when the change could not be made. */
-  replace: (start: number, end: number, text: string) => boolean;
-  /** Turn a failed request into one plain sentence. */
-  errorText: (err: unknown) => string;
-  /** Take the text back the editor's own way (e.g. browser undo). When left
-   * out, Undo splices the kept snapshot back over the whole text. */
-  undo?: () => boolean;
-  /** The notices this surface shows; the mail words by default. */
-  notices?: { appliedAll?: string; appliedOne?: string; undone?: string };
+/** The text with only these changes made. */
+export function withChanges(text: string, changes: TextChange[]): string {
+  let out = '';
+  let at = 0;
+  for (const change of [...changes].sort((a, b) => a.start - b.start)) {
+    out += text.slice(at, change.start) + change.improved;
+    at = change.end;
+  }
+  return out + text.slice(at);
 }
 
-const CHANGED_WHILE_IMPROVING = 'The text was changed while improving. Keeping both versions.';
-const NOTHING_TO_IMPROVE = 'Nothing to improve.';
+/** The field as it reads with what was taken so far. */
+function fieldOf(offer: Offer, taken: TextChange[]): string {
+  const asked = offer.field.slice(offer.from, offer.to);
+  const text = taken.length === offer.marked.length ? offer.improved : withChanges(asked, taken);
+  return offer.field.slice(0, offer.from) + (taken.length ? text : asked) + offer.field.slice(offer.to);
+}
 
 /**
- * One "Improve my text" state machine for every writing surface: the mail
- * composer and the Workspaces document editors. The caller picks the text
- * (selection, cursor paragraph or the whole written body) and says how to
- * splice ranges back; this hook holds the request, the result pane state,
- * the take-one/take-all/undo flow and the changed-while-in-flight guard, so
- * there is only one version of the behaviour.
+ * "Improve my text" for a plain text field: asks for a better version of the selection (or of everything
+ * up to `end`), and lets the person take all changes, single ones or none. Nothing changes by itself, and
+ * what was typed since is never overwritten. `open` false (the writing window closed) forgets the offer.
  */
-export function useImproveText(options: UseImproveTextOptions) {
-  const { send, getText, replace, errorText, undo: undoViaEditor, notices } = options;
-  const appliedAll = notices?.appliedAll ?? 'Improvement applied to your message.';
-  const appliedOne = notices?.appliedOne ?? 'Change applied to your message.';
-  const undone = notices?.undone ?? 'Improvement undone.';
-
+export function useImproveText(
+  areaRef: RefObject<HTMLTextAreaElement | null>,
+  field: string,
+  setField: (next: string) => void,
+  end: number,
+  open: boolean,
+  ask: (text: string) => Promise<Improvement>,
+  errorText: (err: unknown) => string,
+) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [result, setResult] = useState<ImproveResult | null>(null);
-  const [undoText, setUndoText] = useState<string | null>(null);
+  const [offer, setOffer] = useState<Offer | null>(null);
+  const [undo, setUndo] = useState<{ before: string; after: string } | null>(null);
+  const round = useRef(0);
 
-  /** Forget the undo point and any notice: used when the person edits by hand. */
-  const forget = useCallback(() => {
-    setUndoText(null);
-    setNotice(null);
-  }, []);
+  const [wasOpen, setWasOpen] = useState(open);
+  if (wasOpen !== open) {
+    setWasOpen(open);
+    setBusy(false); setError(null); setNotice(null); setOffer(null); setUndo(null);
+  }
+  // An answer still on its way belongs to the window that was closed.
+  useEffect(() => { round.current += 1; }, [open]);
 
-  const improve = useCallback(
-    async ({ text, replaceStart, replaceEnd }: { text: string; replaceStart: number; replaceEnd: number }) => {
-      setBusy(true);
-      setError(null);
-      setResult(null);
-      setUndoText(getText());
-      try {
-        if (!text.trim()) {
-          setError(NOTHING_TO_IMPROVE);
-          return;
-        }
-        const answer = await send(text);
-        setResult({
-          original: text,
-          improved: answer.improved,
-          marked: answer.marked,
-          replaceStart,
-          replaceEnd,
-          snapshot: getText(),
-        });
-      } catch (err) {
-        setError(errorText(err));
-      } finally {
-        setBusy(false);
-      }
-    },
-    [send, getText, errorText],
-  );
-
-  /** Splice one taken change in, or refuse over text typed meanwhile. */
-  const applyChange = useCallback(
-    (bodyStart: number, bodyEnd: number, improved: string): boolean => {
-      const current = getText();
-      const snapshot = result?.snapshot ?? null;
-      if (snapshot !== null && current !== snapshot) {
-        setError(CHANGED_WHILE_IMPROVING);
-        return false;
-      }
-      if (!replace(bodyStart, bodyEnd, improved)) {
-        return false;
-      }
-      setUndoText(current);
-      setResult(null);
-      setNotice(appliedOne);
-      return true;
-    },
-    [getText, replace, result, appliedOne],
-  );
-
-  /** "Use this": splice every remaining change in at once. */
-  const applyAll = useCallback((): boolean => {
-    if (!result) return false;
-    const current = getText();
-    if (current !== result.snapshot) {
-      setError(CHANGED_WHILE_IMPROVING);
-      return false;
+  const improve = async () => {
+    const area = areaRef.current;
+    const picked = area && area.selectionEnd > area.selectionStart && area.selectionEnd <= end;
+    const from = picked ? area.selectionStart : 0;
+    const to = picked ? area.selectionEnd : end;
+    setError(null); setNotice(null); setOffer(null); setUndo(null);
+    if (!field.slice(from, to).trim()) { setError('Write something first.'); return; }
+    round.current += 1;
+    const mine = round.current;
+    setBusy(true);
+    try {
+      const answer = await ask(field.slice(from, to));
+      if (mine !== round.current) return;
+      if (answer.marked.length === 0) setNotice('Your text already reads well.');
+      else setOffer({ ...answer, field, from, to, taken: [] });
+    } catch (err) {
+      if (mine === round.current) setError(errorText(err));
+    } finally {
+      if (mine === round.current) setBusy(false);
     }
-    if (!replace(result.replaceStart, result.replaceEnd, result.improved)) {
-      return false;
-    }
-    setUndoText(current);
-    setResult(null);
-    setNotice(appliedAll);
-    return true;
-  }, [getText, replace, result, appliedAll]);
+  };
 
-  /** The editor's own undo when there is one, else the kept snapshot back. */
-  const undo = useCallback(() => {
-    if (!undoText) return;
-    if (undoViaEditor) {
-      undoViaEditor();
-    } else {
-      replace(0, getText().length, undoText);
+  const take = (changes: TextChange[]) => {
+    if (!offer) return;
+    if (field !== fieldOf(offer, offer.taken)) {
+      setError('The text was changed while improving. Press "Improve my text" again.');
+      return;
     }
-    setResult(null);
-    setUndoText(null);
-    setNotice(undone);
-  }, [undoText, undoViaEditor, replace, getText, undone]);
+    const taken = [...offer.taken, ...changes];
+    const after = fieldOf(offer, taken);
+    setField(after);
+    setUndo({ before: offer.field, after });
+    setError(null);
+    setNotice('Your text was improved.');
+    setOffer(taken.length === offer.marked.length ? null : { ...offer, taken });
+  };
 
   return {
     busy,
     error,
-    setError,
-    notice,
-    setNotice,
-    result,
-    setResult,
-    undoText,
+    notice: undo && field !== undo.after ? null : notice,
     improve,
-    applyChange,
-    applyAll,
-    undo,
-    forget,
+    /** What is offered: the asked text and every change, taken or not. */
+    offer: offer && { text: offer.field.slice(offer.from, offer.to), marked: offer.marked, taken: offer.taken },
+    take: (change: TextChange) => take([change]),
+    takeAll: () => offer && take(offer.marked.filter((c) => !offer.taken.includes(c))),
+    keepMine: () => { setOffer(null); setError(null); },
+    /** Only offered until the person types again. */
+    canUndo: Boolean(undo && field === undo.after),
+    undo: () => {
+      if (!undo) return;
+      setField(undo.before);
+      setUndo(null); setOffer(null); setNotice(null);
+    },
   };
 }

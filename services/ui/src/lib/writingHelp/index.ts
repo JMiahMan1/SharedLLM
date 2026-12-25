@@ -9,8 +9,6 @@ import type { SpellingRequest } from './spellingWorker';
 export type { Mistake, Span } from './spelling';
 export { useTextareaSpelling } from './useTextareaSpelling';
 export type { AskedPlainWord } from './useTextareaSpelling';
-export { useImproveText } from './useImproveText';
-export type { ImproveResult, ImproveTextAnswer, MarkedChange, UseImproveTextOptions } from './useImproveText';
 
 let worker: Worker | null = null;
 let last = 0;
@@ -73,3 +71,5 @@ export function myWords(): string[] {
 export function addMyWord(word: string): void {
   void storageSet(mine('words'), JSON.stringify([...new Set([...myWords(), word])]));
 }
+export { useImproveText, withChanges } from './useImproveText';
+export type { TextChange } from './useImproveText';

@@ -182,10 +182,9 @@ describe('the Mail page', () => {
     fireEvent.change(screen.getByLabelText('Message body'), { target: { value: 'Hi there' } });
     fireEvent.click(screen.getByRole('button', { name: /Improve my text/ }));
     await waitFor(() => expect(screen.getByText('Suggested improvement')).toBeTruthy());
-    expect(screen.getByText('Original with changes')).toBeTruthy();
     expect(screen.getAllByText('Hi there').length).toBeGreaterThan(0);
     expect(screen.getByText(/^Hello there, friend\.$/)).toBeTruthy();
-    expect(screen.getByRole('button', { name: /Take/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^Take:/ })).toBeTruthy();
     expect(screen.getByRole('button', { name: /Use this/ })).toBeTruthy();
     expect(screen.getByRole('button', { name: /Keep mine/ })).toBeTruthy();
     expect(vi.mocked(mail.improveMailText).mock.calls[0][0]).toBe('Hi there');
@@ -203,7 +202,7 @@ describe('the Mail page', () => {
     fireEvent.change(screen.getByLabelText('Message body'), { target: { value: 'Hi there' } });
     fireEvent.click(screen.getByRole('button', { name: /Improve my text/ }));
     await waitFor(() => expect(screen.getByText('Suggested improvement')).toBeTruthy());
-    fireEvent.click(screen.getByRole('button', { name: /Take/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Take:/ }));
     await waitFor(() => expect(screen.queryByText('Suggested improvement')).toBeNull());
     const body = screen.getByLabelText('Message body') as HTMLTextAreaElement;
     expect(body.value).toBe('Hello there, friend.');
@@ -227,7 +226,7 @@ describe('the Mail page', () => {
     fireEvent.change(bodyEl, { target: { value: 'Hi there, changed!' } });
     // Verify the body actually changed in React state via the DOM
     expect(bodyEl.value).toBe('Hi there, changed!');
-    fireEvent.click(screen.getByRole('button', { name: /Take/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Take:/ }));
     await waitFor(() => expect(screen.getByText(/changed while improving/)).toBeTruthy());
     // Pane should still be open
     expect(screen.getByText('Suggested improvement')).toBeTruthy();
@@ -248,7 +247,7 @@ describe('the Mail page', () => {
     fireEvent.change(screen.getByLabelText('Message body'), { target: { value: 'Hi there' } });
     fireEvent.click(screen.getByRole('button', { name: /Improve my text/ }));
     await waitFor(() => expect(screen.getByText('Suggested improvement')).toBeTruthy());
-    fireEvent.click(screen.getByRole('button', { name: /Take/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Take:/ }));
     await waitFor(() => expect(screen.queryByText('Suggested improvement')).toBeNull());
     // Undo is offered right after taking the improvement
     expect(screen.getByRole('button', { name: 'Undo improvement' })).toBeTruthy();
@@ -257,6 +256,27 @@ describe('the Mail page', () => {
     expect(screen.queryByRole('button', { name: 'Undo improvement' })).toBeNull();
     const body = screen.getByLabelText('Message body') as HTMLTextAreaElement;
     expect(body.value).toBe('Hello there, friend. And more.');
+  });
+
+  it('takes one of two changes, then the other, and undoes both', async () => {
+    vi.mocked(mail.improveMailText).mockResolvedValue({
+      ok: true,
+      improved: 'Hello there,\nsee you tomorrow.',
+      marked: [{ start: 0, end: 2, original: 'Hi', improved: 'Hello' }, { start: 24, end: 24, original: '', improved: ' tomorrow.' }],
+      notes: [],
+    });
+    wrap();
+    fireEvent.click(await screen.findByRole('button', { name: /Compose/ }));
+    const body = screen.getByLabelText('Message body') as HTMLTextAreaElement;
+    fireEvent.change(body, { target: { value: 'Hi there,\nsee you' } });
+    fireEvent.click(screen.getByRole('button', { name: /Improve my text/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Take: Hello' }));
+    expect(body.value).toBe('Hello there,\nsee you');
+    expect(screen.queryByRole('button', { name: 'Take: Hello' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Use this/ }));
+    expect(body.value).toBe('Hello there,\nsee you tomorrow.');
+    fireEvent.click(screen.getByRole('button', { name: 'Undo improvement' }));
+    expect(body.value).toBe('Hi there,\nsee you');
   });
 
   it('shows an improve error when the route fails', async () => {

@@ -209,6 +209,7 @@ class View:
             "lastReadMessage": read,
             "lastCommonReadMessage": min([*others, read]) if others else read,
             "participantType": 2 if mine and mine.role == "admin" else 3,
+            "canRead": mine is not None,
             "hasCall": False,
             "canStartCall": True,
         }

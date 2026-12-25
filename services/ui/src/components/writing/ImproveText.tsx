@@ -1,133 +1,56 @@
-import { Undo2, X, Check } from 'lucide-react';
+import { Check } from 'lucide-react';
+import type { TextChange } from '../../lib/writingHelp';
 
-interface MarkedChange {
-  start: number;
-  end: number;
-  original: string;
-  improved: string;
-}
+const BUTTON = 'inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl px-4 text-sm font-semibold';
 
-interface ImproveTextProps {
-  original: string;
-  improved: string;
-  marked: MarkedChange[];
-  replaceStart: number;
-  replaceEnd: number;
-  improveBusy: boolean;
-  /** Shown when a change has been taken: offers to take the text back. */
-  improveUndo: string | null;
-  /** Apply one marked change at the given body range. Returns true when applied.
-   * The caller owns closing the pane and the notice afterwards. */
-  onApplyChange: (bodyStart: number, bodyEnd: number, original: string, improved: string) => boolean;
-  /** Apply all remaining changes at once. */
-  onApplyAll: () => void;
-  /** Restore the exact former body text; the caller owns the notice. */
-  onUndo: () => void;
-  /** Reject all changes and close the pane. */
-  onClose: () => void;
-}
-
-/**
- * Renders the improve result pane with inline marked changes: each changed
- * span shows the original text struck through and the improved text
- * underlined, with a per-change "take this" button. A global "Use this"
- * applies every remaining change; "Keep mine" rejects them all; "Undo"
- * restores the exact former text until the next manual change. Used by the
- * mail composer and the Workspaces document editors alike.
- */
-export default function ImproveText({
-  original,
-  marked,
-  replaceStart,
-  improveBusy,
-  improveUndo,
-  onApplyChange,
-  onApplyAll,
-  onUndo,
-  onClose,
-}: ImproveTextProps) {
-  const takeChange = (change: MarkedChange) => {
-    const bodyStart = replaceStart + change.start;
-    const bodyEnd = replaceStart + change.end;
-    onApplyChange(bodyStart, bodyEnd, change.original, change.improved);
-  };
-
-  const handleUndo = () => {
-    onUndo();
-  };
-
-  // Render the original text with inline marked changes:
-  // each changed span shows ~~original~~<u>improved</u> with a take button.
-  const changes = marked.slice().sort((a, b) => a.start - b.start);
+/** A better version beside the person's own words: struck out what goes, highlighted what comes. */
+export default function ImproveText({ text, marked, taken, onTake, onTakeAll, onKeep }: {
+  text: string;
+  marked: TextChange[];
+  taken: TextChange[];
+  onTake: (change: TextChange) => void;
+  onTakeAll: () => void;
+  onKeep: () => void;
+}) {
   const parts: React.ReactNode[] = [];
   let at = 0;
-  for (const [i, change] of changes.entries()) {
-    if (change.start > at) {
-      parts.push(<span key={`t-${at}`}>{original.slice(at, change.start)}</span>);
+  for (const change of [...marked].sort((a, b) => a.start - b.start)) {
+    parts.push(text.slice(at, change.start));
+    at = change.end;
+    if (taken.includes(change)) {
+      parts.push(<span key={change.start}>{change.improved}</span>);
+      continue;
     }
     parts.push(
-      <span key={`m-${i}`} className="inline">
-        <span className="line-through">{change.original}</span>{' '}
-        <span className="underline text-emerald-300">{change.improved}</span>{' '}
+      <span key={change.start}>
+        {change.original && <del className="text-slate-400">{change.original}</del>}
+        {change.original && change.improved && ' '}
         <button
           type="button"
-          onClick={() => takeChange(change)}
-          disabled={improveBusy}
-          className="min-h-8 min-w-8 rounded border border-white/20 bg-white/5 px-1.5 text-xs font-semibold text-slate-200 hover:bg-white/10 disabled:opacity-40"
-          aria-label={`Take this improvement: ${change.improved}`}
+          onClick={() => onTake(change)}
+          aria-label={change.improved ? `Take: ${change.improved}` : `Leave out: ${change.original}`}
+          className="min-h-11 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-left font-medium leading-normal text-emerald-300 hover:bg-emerald-500/20"
         >
-          Take
+          {change.improved || 'leave out'}
         </button>
       </span>,
     );
-    at = change.end;
   }
-  if (at < original.length) {
-    parts.push(<span key={`tail-${at}`}>{original.slice(at)}</span>);
-  }
+  parts.push(text.slice(at));
 
   return (
-    <div className="mt-3 grid gap-2">
-      <p className="text-xs font-semibold text-slate-300 uppercase tracking-wider">Suggested improvement</p>
-      <div className="relative rounded-xl border border-white/10 bg-white/5 p-3 text-sm text-white whitespace-pre-wrap break-words">
-        <p className="mb-1 text-xs text-slate-400">Original with changes</p>
-        {parts.length > 0 ? parts : <span>{original}</span>}
-      </div>
-      <div className="mt-2 flex flex-wrap gap-2">
-        {improveUndo ? (
-          <button
-            type="button"
-            onClick={handleUndo}
-            className="min-h-11 flex items-center gap-1.5 rounded-xl px-2 text-xs font-semibold text-slate-300 hover:bg-white/5"
-          >
-            <Undo2 size={14} className="shrink-0" aria-hidden /> Undo
-          </button>
-        ) : (
-          <button
-            type="button"
-            onClick={onClose}
-            className="min-h-11 flex items-center gap-1.5 rounded-xl px-2 text-xs font-semibold text-slate-300 hover:bg-white/5"
-          >
-            <X size={14} className="shrink-0" aria-hidden />
-          </button>
-        )}
-        <button
-          type="button"
-          onClick={onApplyAll}
-          disabled={improveBusy}
-          className="min-h-11 flex items-center gap-1.5 rounded-xl bg-emerald-500 border border-emerald-400 px-3 text-xs font-semibold text-emerald-900 hover:bg-emerald-400 disabled:opacity-50"
-        >
-          <Check size={14} className="shrink-0" aria-hidden /> Use this
+    <section aria-label="Suggested improvement" className="mt-3 rounded-xl border border-white/10 bg-white/5 p-3">
+      <h3 className="text-sm font-semibold text-white">Suggested improvement</h3>
+      <p className="mt-0.5 text-xs text-slate-400">Tap a highlighted part to take only that one.</p>
+      <div className="mt-2 max-h-80 overflow-y-auto whitespace-pre-wrap break-words text-base leading-[2.75rem] text-white">{parts}</div>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button type="button" onClick={onTakeAll} className={`${BUTTON} bg-emerald-600 text-white hover:bg-emerald-500`}>
+          <Check size={16} className="shrink-0" aria-hidden /> Use this
         </button>
-        <button
-          type="button"
-          onClick={onClose}
-          disabled={improveBusy}
-          className="min-h-11 flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-3 text-xs font-semibold text-slate-200 hover:bg-white/10 disabled:opacity-40"
-        >
-          Keep mine
+        <button type="button" onClick={onKeep} className={`${BUTTON} border border-white/10 bg-white/5 text-slate-200 hover:bg-white/10`}>
+          {taken.length ? 'Done' : 'Keep mine'}
         </button>
       </div>
-    </div>
+    </section>
   );
 }
