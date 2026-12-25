@@ -29,7 +29,7 @@ export default function ImproveText({ text, marked, taken, onTake, onTakeAll, on
           type="button"
           onClick={() => onTake(change)}
           aria-label={change.improved ? `Take: ${change.improved}` : `Leave out: ${change.original}`}
-          className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2 py-1.5 text-left font-medium leading-normal text-emerald-300 hover:bg-emerald-500/20"
+          className="min-h-11 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-left font-medium leading-normal text-emerald-300 hover:bg-emerald-500/20"
         >
           {change.improved || 'leave out'}
         </button>
