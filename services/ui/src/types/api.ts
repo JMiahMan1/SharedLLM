@@ -6224,6 +6224,8 @@ export interface ArcadeScreen {
   display: 'web' | 'video' | 'none';
   methods: string[];
   method_labels: string[];
+  /** LG only: the TV itself said that our games app is installed. */
+  games_app?: boolean;
   source?: string;
 }
 

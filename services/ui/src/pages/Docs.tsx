@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { useSearchParams } from 'react-router-dom';
 import { FileText, Info, Search, ChevronRight, RefreshCw } from 'lucide-react';
 import MarkdownViewer from '../components/MarkdownViewer';
 import { api } from '../services/api';
@@ -12,6 +13,7 @@ import { api } from '../services/api';
  * showed "Documentation Unavailable".
  */
 const Docs = () => {
+  const [searchParams] = useSearchParams();
   const [selected, setSelected] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
 
@@ -21,7 +23,8 @@ const Docs = () => {
     staleTime: 1000 * 60 * 10,
   });
   const docs = useMemo(() => docsList.data ?? [], [docsList.data]);
-  const current = selected ?? docs[0]?.name ?? null;
+  const urlDoc = searchParams.get('doc');
+  const current = selected ?? urlDoc ?? docs[0]?.name ?? null;
 
   const doc = useQuery({
     queryKey: ['docs', current],
