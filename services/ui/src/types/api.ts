@@ -7659,6 +7659,25 @@ export interface MemoryMarks {
   words: Array<{ id: number; name: string; text: string; at: number; may_erase: boolean }>;
 }
 
+export interface MemoryAlbum {
+  id: number;
+  title: string;
+  maker: string;
+  at: number;
+  photo_count: number;
+}
+
+export interface MemoryAlbumPhoto {
+  id: number;
+  source: MemorySource;
+  name?: string;
+  taken?: number;
+  width?: number;
+  height?: number;
+  order_idx?: number;
+  added_by?: string;
+}
+
 /** A Frameo picture frame at home (or at the grandparents'). */
 export interface PictureFrame {
   id: string;

@@ -8,7 +8,7 @@ import { useBackCloses } from '../../hooks/useBackCloses';
 import { errorText } from '../../lib/errorText';
 import { saveBlob } from '../../lib/saveFile';
 import { api } from '../../services/api';
-import type { MemoryMarks, MemoryPhoto } from '../../types/api';
+import type { MemoryAlbum, MemoryMarks, MemoryPhoto } from '../../types/api';
 import { useReducedMotion } from '../gallery/useReducedMotion';
 import MarksPanel from './MarksPanel';
 import { photoDay } from './photoDates';
@@ -44,6 +44,8 @@ export default function PhotoViewer({ photos, start, onClose, onNearEnd, story }
   const [playing, setPlaying] = useState(Boolean(story));
   const [saving, setSaving] = useState(false);
   const [panel, setPanel] = useState<'words' | 'more' | null>(null);
+  const [showAlbumPicker, setShowAlbumPicker] = useState(false);
+  const albumsQuery = useQuery({ queryKey: ['memory-albums'], queryFn: () => api.getMemoryAlbums(), enabled: panel === 'more' && showAlbumPicker });
   const [everyone, setEveryone] = useState(false);
   const [busy, setBusy] = useState(false);
   /** What changed while this was open; the page's own list is older. */
@@ -265,6 +267,46 @@ export default function PhotoViewer({ photos, start, onClose, onNearEnd, story }
                   <Users size={18} className="shrink-0" aria-hidden />
                   <span>Share with the family<span className="block text-xs font-normal text-slate-400">Puts a copy in the family photos. Your own stays yours.</span></span>
                 </button>
+              )}
+              <button type="button" onClick={() => setShowAlbumPicker((v) => !v)} className={CHOICE}>
+                <span className="shrink-0 text-lg leading-none" aria-hidden>+</span>
+                <span>Add to an album<span className="block text-xs font-normal text-slate-400">Keep this photo in a family album.</span></span>
+              </button>
+              {showAlbumPicker && (
+                <div className="rounded-xl border border-white/10 bg-slate-900/80 p-3">
+                  <p className="mb-2 text-sm font-medium text-white">Choose an album</p>
+                  {(albumsQuery.data?.albums ?? []).length === 0 && <p className="text-sm text-slate-400">No albums yet. Make one from the Memories page.</p>}
+                  <div className="space-y-1">
+                    {(albumsQuery.data?.albums ?? []).map((a: MemoryAlbum) => (
+                      <button
+                        key={a.id}
+                        type="button"
+                        className="flex min-h-11 w-full items-center rounded-lg px-3 py-2 text-left text-sm text-slate-200 hover:bg-white/10"
+                        onClick={async () => {
+                          try {
+                            if (photo.source === 'mine') {
+                              // Share first, then add family copy: share creates/returns family copy flow.
+                              await api.shareMemoryPhoto(photo.id);
+                              toast('Shared to family. Open Family photos to add the shared copy to an album.', { icon: 'i' });
+                              setShowAlbumPicker(false);
+                              return;
+                            }
+                            await api.addPhotoToMemoryAlbum(a.id, { photo_id: photo.id, source: photo.source });
+                            toast.success('Added to album');
+                            await cache.invalidateQueries({ queryKey: ['memory-albums'] });
+                            await cache.invalidateQueries({ queryKey: ['memory-album-photos', a.id] });
+                            setShowAlbumPicker(false);
+                          } catch (e: any) {
+                            const msg = String(e?.response?.data?.detail || e?.message || '');
+                            toast.error(msg || errorText(e, 'Could not add to album'));
+                          }
+                        }}
+                      >
+                        <span className="truncate">{a.title}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
               )}
               <SendToFrame photo={photo} className={CHOICE} />
               <button type="button" onClick={() => void hide('photo')} disabled={busy} className={CHOICE}><EyeOff size={18} className="shrink-0" aria-hidden /> Do not show this photo as a memory</button>
