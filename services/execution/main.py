@@ -44,6 +44,7 @@ from services.execution import (
     ha_client,
     ha_health,
     hardware_router,
+    photo_marks,
     photos,
     routines,
 )
@@ -153,7 +154,10 @@ from services.execution.schemas import (
     NoteRequest,
     OcrRequest,
     PhotoFileRequest,
+    PhotoMarkRequest,
     PhotosRequest,
+    PhotoStoriesRequest,
+    PhotoUnhideRequest,
     PhotoUploadRequest,
     PodcastRenderRequest,
     RecipeRequest,
@@ -1502,6 +1506,32 @@ async def execute_talk_file(req: TalkFileRequest):
 async def execute_photos_list(req: PhotosRequest):
     """The household's and the caller's own Nextcloud pictures, newest first."""
     return await photos.list_photos(req.user_context, source=req.source, month=req.month, offset=req.offset, limit=req.limit)
+
+
+@app.post("/execute/photos/stories")
+async def execute_photo_stories(req: PhotoStoriesRequest):
+    """On this day, a holiday through the years, a month, a year: today's stories."""
+    return await photos.list_stories(req.user_context)
+
+
+@app.post("/execute/photos/mark")
+async def execute_photo_mark(req: PhotoMarkRequest):
+    """Hearts and words on a picture, and what should not come up as a memory."""
+    if req.action == "write" and not req.text.strip():
+        raise HTTPException(status_code=400, detail="Please write something first")
+    answer = await photos.mark(req.user_context, source=req.source, file_id=req.file_id, action=req.action, on=req.on,
+                               text=req.text.strip(), number=req.number, everyone=req.everyone)
+    if answer is None:
+        raise HTTPException(status_code=404, detail="No such photo")
+    return answer
+
+
+@app.post("/execute/photos/unhide")
+async def execute_photo_unhide(req: PhotoUnhideRequest):
+    person = req.user_context
+    parent = person.is_admin or person.family_role in ("father", "mother")
+    await asyncio.to_thread(photo_marks.hide, req.kind, req.what, person.user.strip().lower(), False, everyone=parent)
+    return {"status": "ok"}
 
 
 @app.post("/execute/photos/file")
@@ -6930,6 +6960,7 @@ async def _purge_execution_user(username: str) -> dict[str, int]:
     if not name:
         return counts
     counts["media_playback_states"] = await media_playback_registry.forget_user(name)
+    counts["photo_marks"] = await asyncio.to_thread(photo_marks.forget, name)
 
     r = Redis.from_url(REDIS_URL, decode_responses=True)
     try:

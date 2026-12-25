@@ -105,3 +105,35 @@ def test_nobody_in_particular_gets_no_family_pictures(web, name):
     assert client.get("/api/memories/photos").status_code == 401
     assert client.get("/api/memories/photos/family/7").status_code == 401
     assert sent == []
+
+
+def test_stories_and_marks_are_always_the_callers_and_show_names_not_logins(web, monkeypatch):
+    client, sent, state = web
+
+    async def household(_where):
+        return [{"username": "mo", "display_name": "Molly"}, {"username": "sam", "display_name": "Sam"}]
+
+    monkeypatch.setattr(main, "_household_users", household)
+    state["answer"] = Answer(data={"stories": []})
+    assert client.get("/api/memories/stories?user=dad").json() == {"stories": []}
+    assert sent[-1] == ("stories", {"user_context": state["who"]})
+
+    state["answer"] = Answer(data={"hearts": ["mo"], "words": [
+        {"id": 1, "person": "mo", "text": "Look", "at": 5}, {"id": 2, "person": "sam", "text": "Yes", "at": 6}]})
+    shown = client.post("/api/memories/photos/family/7/words", json={"text": " Yes "}).json()
+    assert sent[-1][1]["text"] == "Yes" and sent[-1][1]["user_context"] == state["who"]
+    assert shown["hearts"] == ["Molly"] and shown["hearted"] is False
+    assert [(w["name"], w["may_erase"]) for w in shown["words"]] == [("Molly", False), ("Sam", True)]
+    state["who"] = {"user": "dad", "family_role": "father"}
+    assert all(w["may_erase"] for w in client.get("/api/memories/photos/family/7/marks").json()["words"])
+    client.request("DELETE", "/api/memories/photos/family/7/heart")
+    assert (sent[-1][1]["action"], sent[-1][1]["on"]) == ("heart", False)
+    client.post("/api/memories/photos/family/7/hide", json={"what": "day", "everyone": True})
+    assert (sent[-1][1]["action"], sent[-1][1]["everyone"]) == ("hide_day", True)
+
+    assert client.post("/api/memories/photos/family/7/words", json={"text": "  "}).status_code == 400
+    assert client.post("/api/memories/photos/beloved/7/words", json={"text": "x"}).status_code == 422
+    state["answer"] = Answer(status=404)
+    assert client.put("/api/memories/photos/family/9/heart").status_code == 404
+    state["who"] = None
+    assert client.get("/api/memories/stories").status_code == 401

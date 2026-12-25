@@ -806,6 +806,33 @@ class PhotoFileRequest(BaseModel):
     original: bool = False
 
 
+class PhotoStoriesRequest(BaseModel):
+    """Today's stories from the pictures the requesting person sees."""
+    model_config = {"extra": "ignore"}
+    user_context: UserContext
+
+
+class PhotoMarkRequest(BaseModel):
+    """A heart, words, or keeping a picture or its day out of the stories; ``look`` changes nothing."""
+    model_config = {"extra": "ignore"}
+    user_context: UserContext
+    source: Literal["family", "mine"]
+    file_id: int = Field(ge=1)
+    action: Literal["look", "heart", "write", "erase", "hide_photo", "hide_day"]
+    on: bool = True
+    text: str = Field("", max_length=500)
+    number: int = 0
+    everyone: bool = False
+
+
+class PhotoUnhideRequest(BaseModel):
+    """Bring a hidden picture or day back into the stories."""
+    model_config = {"extra": "ignore"}
+    user_context: UserContext
+    kind: Literal["photo", "day"]
+    what: str = Field(max_length=60)
+
+
 class TalkRequest(BaseRequest):
     user_context: UserContext
     action: Literal["list", "open", "messages", "wait", "send", "send_voice", "send_file", "edit_message", "delete_message", "message", "mentions", "reactions", "react", "unreact", "polls", "create_poll", "vote_poll", "mark_read", "post_card", "game", "call_join", "call_leave", "create_group", "delete_conversation", "participants", "add_participant", "remove_participant", "people"]
