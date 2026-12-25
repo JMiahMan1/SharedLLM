@@ -50,6 +50,8 @@ import { LivingPictureEditor } from '../gallery/living/LivingPictureEditor';
 import type { LivingPictureResult } from '../gallery/living/LivingPictureEditor';
 import { workingSide } from '../../lib/livingPicture/film';
 import type { RgbaPlane } from '../../lib/livingPicture/image';
+import { CollageEditor } from '../gallery/collage/CollageEditor';
+import type { CollageSaveResult } from '../gallery/collage/CollageEditor';
 import { errorText } from './privateChatModel';
 import { noSave, useNearScreen, usePrivatePicture } from './usePrivatePicture';
 
@@ -363,6 +365,68 @@ export default function PrivateGallery({
   const [livingImages, setLivingImages] = useState<RgbaPlane[]>([]);
   const [livingLoading, setLivingLoading] = useState(false);
   const [livingSaving, setLivingSaving] = useState(false);
+
+  const [showCollage, setShowCollage] = useState(false);
+  const [collagePictures, setCollagePictures] = useState<Array<{ url: string; name: string }>>([]);
+  const [collageLoading, setCollageLoading] = useState(false);
+  const [collageSaving, setCollageSaving] = useState(false);
+
+  const openCollage = async () => {
+    const photos = [...livingPhotos].sort((a, b) => (a.takenAt ?? a.when) - (b.takenAt ?? b.when)).slice(0, 9);
+    if (photos.length < 2) return;
+    setCollageLoading(true);
+    const loaded: Array<{ url: string; name: string }> = [];
+    try {
+      for (const item of photos) {
+        const url = await vault.pictureUrl(await api.getPrivateBlob(token, item.blob), item.mime);
+        loaded.push({ url, name: item.name || 'Picture' });
+      }
+      setCollagePictures(loaded);
+      setShowCollage(true);
+    } catch (error) {
+      for (const picture of loaded) vault.revoke(picture.url);
+      toast.error(errorText(error, 'Could not open those pictures.'));
+    } finally {
+      setCollageLoading(false);
+    }
+  };
+
+  const closeCollage = () => {
+    if (collageSaving) return;
+    for (const picture of collagePictures) vault.revoke(picture.url);
+    setCollagePictures([]);
+    setShowCollage(false);
+  };
+
+  const saveCollage = async (result: CollageSaveResult) => {
+    setCollageSaving(true);
+    try {
+      const now = Math.floor(Date.now() / 1000);
+      const bytes = new Uint8Array(await result.blob.arrayBuffer());
+      const sealed = await vault.encrypt(bytes);
+      const blobId = (await api.uploadPrivateBlob(token, sealed)).id;
+      await api.sendPrivateMessage(token, await vault.seal({
+        t: 'image',
+        blob: blobId,
+        mime: result.mime,
+        name: 'Collage.jpg',
+        sent_at: now,
+        taken_at: now,
+      }), undefined, [blobId]);
+      await recordMembership(token, vault, 'add', [blobId]);
+      await refetchEntries();
+      onChanged();
+      for (const picture of collagePictures) vault.revoke(picture.url);
+      setCollagePictures([]);
+      setShowCollage(false);
+      stopSelecting();
+      toast.success('Sent, and kept in the gallery.');
+    } catch (error) {
+      throw new Error(errorText(error, 'The collage was made but could not be stored.'), { cause: error });
+    } finally {
+      setCollageSaving(false);
+    }
+  };
 
   async function loadRgbaFromUrl(url: string, side: number): Promise<RgbaPlane> {
     const img = await new Promise<HTMLImageElement>((resolve, reject) => {
@@ -1149,6 +1213,18 @@ export default function PrivateGallery({
               {livingLoading ? 'Opening...' : 'Bring to life'}
             </button>
           )}
+          {livingPhotos.length >= 2 && livingPhotos.length <= 9 && (
+            <button
+              type="button"
+              disabled={collageLoading}
+              onClick={() => void openCollage()}
+              data-testid="private-gallery-selection-collage"
+              className="flex min-h-11 items-center gap-1.5 rounded-2xl bg-white/10 px-4 text-sm font-semibold text-rose-100 hover:bg-white/15 disabled:opacity-60"
+            >
+              {collageLoading ? <Loader2 size={15} className="animate-spin" aria-hidden /> : <Images size={15} aria-hidden />}
+              {collageLoading ? 'Opening...' : 'Collage'}
+            </button>
+          )}
           {selected.length === 2 && (
             <button
               type="button"
@@ -1347,6 +1423,13 @@ export default function PrivateGallery({
           }}
           note="It is sent in your chat, encrypted, and kept in the gallery."
           onMake={saveLivingPicture}
+        />
+      )}
+      {showCollage && collagePictures.length >= 2 && (
+        <CollageEditor
+          pictures={collagePictures}
+          onCancel={closeCollage}
+          onSave={saveCollage}
         />
       )}
       {importing && (
