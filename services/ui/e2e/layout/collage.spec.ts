@@ -222,7 +222,13 @@ test.describe('gallery collage: make one picture from several', () => {
       await page.mouse.up();
     }
     const zoom = page.getByTestId('collage-zoom');
-    await zoom.fill('2');
+    await zoom.evaluate((el) => {
+      const input = el as HTMLInputElement;
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set;
+      setter?.call(input, '2');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    });
     await expect(zoom).toHaveValue('2');
 
     // The live preview shows the result.
