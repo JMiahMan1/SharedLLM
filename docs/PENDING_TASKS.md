@@ -466,7 +466,7 @@ existing Nextcloud private calendars need migration.
   the shared parts know nothing about either; Beloved and family keep separate
   storage, keys and permissions, with tests that prove it. Chat first, then
   voice, video and drop-in.
-- **Richer family Memories** (asked for 2026-12-25). Family albums everybody can add to: done. A child growing up year by year, a yearly recap to keep, a morning notice with a good story, videos in stories: still open.
+- **Richer family Memories** (asked for 2026-12-25). Family albums everybody can add to (server, gateway, UI, tests) are in place. Still open: a child growing up year by year, a yearly recap to keep, a morning notice with a good story, videos in stories.
 - **Phone pictures to one's own Nextcloud, chosen ones to the family** (asked for
   2026-12-25). Adding pictures in Memories and sharing them with the family are done.
   Still open: the automatic backup in the Android app (Wi-Fi only, while charging,

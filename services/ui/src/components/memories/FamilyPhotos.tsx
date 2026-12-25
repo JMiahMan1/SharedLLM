@@ -217,11 +217,11 @@ export default function FamilyPhotos() {
             </button>
           ) : (
             <div className="sticky top-2 z-30 flex w-full flex-wrap items-center gap-2 rounded-xl border border-rose-400/30 bg-slate-950 p-2 pl-3" data-testid="share-bar">
-              <p className="min-w-0 flex-1 basis-40 text-sm text-slate-100">{chosen.length ? `${chosen.length} chosen.` : 'Tap photos to select them.'}</p>
+              <p className="min-w-0 flex-1 basis-40 text-sm text-slate-100">{chosen.length ? `${chosen.length} chosen. The family gets a copy.` : 'Tap your photos the family should have.'}</p>
               <button type="button" onClick={() => setChosen(null)} disabled={sharing > 0} className="min-h-11 rounded-xl px-3 text-sm font-medium text-slate-200 hover:bg-white/10">Cancel</button>
               <AddToAlbumButton photos={photos.filter((p) => chosen.includes(p.id)).map((p) => ({ id: p.id, source: p.source }))} onDone={() => setChosen(null)} />
               <button type="button" onClick={() => void share()} disabled={!chosen.length || sharing > 0} className="flex min-h-11 items-center gap-2 rounded-xl bg-rose-600 px-4 text-sm font-semibold text-white disabled:opacity-50">
-                {sharing > 0 && <Loader2 size={16} className="animate-spin" aria-hidden />} {sharing > 0 ? `${sharing} to go` : 'Share with the family'}
+                {sharing > 0 && <Loader2 size={16} className="animate-spin" aria-hidden />} {sharing > 0 ? `${sharing} to go` : 'Share'}
               </button>
             </div>
           )}

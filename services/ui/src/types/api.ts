@@ -7664,6 +7664,7 @@ export interface MemoryAlbum {
   title: string;
   maker: string;
   at: number;
+  cover_photo?: number | null;
   photo_count: number;
 }
 
