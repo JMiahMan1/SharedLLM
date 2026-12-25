@@ -354,6 +354,14 @@ router config integration.
 
 ## P1 — family, faith, marriage, kids
 
+### Family chat: links and videos as in the private chat (gateway + ui) - in progress
+
+Asked for on 2026-12-25. The family chat already shares its message bubbles,
+quotes, effects, moving pictures and photo editor with the private chat, but a
+link is only an address in it. It gets the same shared link card: a preview for
+web pages, and YouTube, Vimeo and video or audio files that play in the chat.
+The code is shared, the data never is.
+
 ### Family TV games: as good as the best board games (games + ui + new apps) - in progress
 
 Asked for on 2026-12-24 and 2026-12-25. Checkers, Jubilee and Parable Party
@@ -362,15 +370,22 @@ board, lobby, auctions, 3D dice, coins, a walking sound for every piece, one
 shared clock for the TV and the phones, seats that only an absent player loses
 (90 seconds of silence), coming back after a lost connection.
 
-1. **Jubilee at the level of the best phone board games:** cards drawn from the
-   deck, a banner for every turn, a celebration when Jubilee is passed, trades
-   and the end screen on the TV; its own artwork and Bible theme throughout.
-2. **The phone page:** use the empty lower half during a TV game, dice and coins
-   on the phone too, a lighter mode chosen by itself on slow phones. Playing in
-   the phone's browser without an app stays possible.
-3. **Checkers and Parable Party** with the same lettering and polish.
+Also built (2026-12-25): the TV and the phones show one thing after the other
+(roll, walk, land, card, money) at the same moment; drawn dice; a new board
+with Jerusalem at dawn; the remote chooses a game in the TV app. **All ten
+games are whole on a phone alone:** one title, pause and result design over the
+live game, one start page per game, a screen that stays awake, invitations
+through the share sheet, and each game can go on the home screen and open full
+screen like an app.
+
+1. **Each game on its own, one by one:** play every one of the ten on a phone as
+   a stranger would and bring its art, sounds, levels and rewards to the level of
+   the best games of its kind.
+2. **Invitations inside the Jarvis app:** send a game's invitation straight into
+   the family chat, with a card that opens the game.
+3. **Two people on one phone** for Checkers.
 4. **The TV app uses what a local app can:** pages and sounds stored on the TV,
-   sound without a key press, the whole remote, no screensaver during a game.
+   sound without a key press, no screensaver during a game.
 5. **An Android app of its own (APK)** for phones, tablets and Android TV, built
    by GitHub Actions.
 6. **Scores of guests** who play with the family.
