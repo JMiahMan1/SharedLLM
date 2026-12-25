@@ -633,7 +633,7 @@ export default function Guest() {
 
         {state.kind === 'used' && (
           <div className="guest-card">
-            <h2>This link can"t be used</h2>
+            <h2>This link cannot be used</h2>
             <p>This invitation link was already used, or it is too old.</p>
             <p>Please ask the family to send you a new invitation link.</p>
           </div>
