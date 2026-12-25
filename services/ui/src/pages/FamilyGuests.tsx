@@ -62,7 +62,7 @@ function describeEvent(event: GuestEvent): string {
   };
   const label = map[event.action] || event.action;
   const detail = event.detail ? ` (${event.detail})` : '';
-  return `${label}${detail} — ${when}`;
+  return `${label}${detail} -- ${when}`;
 }
 
 export default function FamilyGuests() {
@@ -164,7 +164,7 @@ export default function FamilyGuests() {
       }
       setFreshLink({ name: data.name, token: data.token, expires_at: data.expires_at });
       setName('');
-      setNotice({ tone: 'ok', text: `Invitation created for ${data.name}. Copy the link now — it is shown only once.` });
+      setNotice({ tone: 'ok', text: `Invitation created for ${data.name}. Copy the link now -- it is shown only once.` });
       await load();
     } catch {
       setNotice({ tone: 'err', text: 'No connection. The invitation was not created.' });
@@ -186,7 +186,7 @@ export default function FamilyGuests() {
         return;
       }
       setFreshLink({ name: data.name, token: data.token, expires_at: data.expires_at });
-      setNotice({ tone: 'ok', text: `New link created for ${guest.name}. The old link no longer works. Copy this link now — it is shown only once.` });
+      setNotice({ tone: 'ok', text: `New link created for ${guest.name}. The old link no longer works. Copy this link now -- it is shown only once.` });
       await load();
     } catch {
       setNotice({ tone: 'err', text: 'No connection. Could not create a new link.' });
@@ -358,7 +358,7 @@ export default function FamilyGuests() {
         }
       `}</style>
       <div className="fg-wrap">
-        <a className="fg-back" href="/family">← Back to Family</a>
+        <a className="fg-back" href="/family"><- Back to Family</a>
         <h1 className="fg-title">Guest chats</h1>
         <p className="fg-lead">
           Invite someone by name to one chat. They only see the chats you invite them to. You can take back access at any time.
@@ -366,7 +366,7 @@ export default function FamilyGuests() {
 
         {state.kind === 'loading' && (
           <div className="fg-card" role="status" aria-live="polite">
-            <p className="fg-muted">Loading…</p>
+            <p className="fg-muted">Loading...</p>
           </div>
         )}
 
@@ -433,7 +433,7 @@ export default function FamilyGuests() {
                 onClick={() => void createInvite()}
                 disabled={creating || !name.trim() || !roomId}
               >
-                {creating ? 'Creating…' : 'Create invitation link'}
+                {creating ? 'Creating...' : 'Create invitation link'}
               </button>
 
               {freshLink && (
@@ -497,7 +497,7 @@ export default function FamilyGuests() {
                           <p>Take back {guest.name}'s invitation? They will lose access right away. Their messages will stay in the chat.</p>
                           <div className="fg-row">
                             <button type="button" className="fg-btn fg-btn-danger" onClick={() => void removeGuest(guest)} disabled={busy === guest.username}>
-                              {busy === guest.username ? 'Taking back…' : 'Take back invitation'}
+                              {busy === guest.username ? 'Taking back...' : 'Take back invitation'}
                             </button>
                             <button type="button" className="fg-btn" onClick={() => setConfirmRemove(null)} disabled={busy === guest.username}>
                               Cancel
