@@ -10,15 +10,16 @@ import contextlib
 import json
 import os
 import re
-from typing import Literal
+from typing import Literal, Any
 
 import aiohttp
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, HTTPException, Query, Request, Path as FPath
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 from services.common.task_permissions import is_household
 from services.gateway.config import EXECUTION_SVC, INTERNAL_SECRET
+from services.execution import photo_albums
 
 router = APIRouter(prefix="/api/memories")
 
@@ -223,6 +224,87 @@ async def erase(request: Request, source: Source, file_id: int, number: int) -> 
 async def hide(request: Request, source: Source, file_id: int, body: Hide) -> dict:
     """Keep this picture, or everything of its day, out of the stories. The picture itself stays."""
     return await _mark(request, source, file_id, f"hide_{body.what}", everyone=body.everyone)
+
+
+@router.get("/albums")
+async def list_albums(request: Request) -> dict:
+    """List all albums the family has created."""
+    who = await _caller(request)
+    albums = photo_albums.list_albums(source="family", person=who.get("user", ""))
+    return {"albums": albums}
+
+
+class CreateAlbum(BaseModel):
+    title: str = Field(min_length=1, max_length=80)
+
+
+@router.post("/albums")
+async def create_album(request: Request, body: CreateAlbum) -> dict:
+    """Create a new album. Only family photos can be added later."""
+    who = await _caller(request)
+    album_id = photo_albums.create_album(body.title, source="family", person=who.get("user", ""))
+    if album_id is None:
+        raise HTTPException(status_code=400, detail="Title too long (max 80 characters)")
+    return {"id": album_id, "title": body.title}
+
+
+class AddPhotoToAlbum(BaseModel):
+    photo_id: int
+
+
+@router.post("/albums/{album_id}/photos")
+async def add_photo_to_album(request: Request, album_id: int, body: AddPhotoToAlbum) -> dict:
+    """Add a photo to an album. A personal photo answers 409 first."""
+    who = await _caller(request)
+    result = photo_albums.add_photo_to_album(album_id, body.photo_id, source="family", person=who.get("user", ""))
+    if not result:
+        raise HTTPException(status_code=409, detail="Share it with the family first")
+    return {"added": True}
+
+
+@router.delete("/albums/{album_id}/photos/{photo_id}")
+async def remove_photo_from_album(request: Request, album_id: int, photo_id: int) -> dict:
+    """Remove a photo from an album. A person can remove their own; a parent can remove anyone's."""
+    who = await _caller(request)
+    # Check if the user is a parent
+    is_parent = bool(who.get("is_admin")) or who.get("family_role") in ("father", "mother")
+    result = photo_albums.remove_photo_from_album(album_id, photo_id, source="family", person=who.get("user", ""), is_parent=is_parent)
+    if not result:
+        raise HTTPException(status_code=403, detail="Cannot remove this photo from the album")
+    return {"removed": True}
+
+
+class AlbumPhotos(BaseModel):
+    pass
+
+
+@router.get("/albums/{album_id}/photos")
+async def get_album_photos(request: Request, album_id: int) -> dict:
+    """Get all photos in an album."""
+    photos = photo_albums.get_album_photos(album_id)
+    return {"photos": photos}
+
+
+@router.put("/albums/{album_id}")
+async def rename_album(request: Request, album_id: int, body: CreateAlbum) -> dict:
+    """Rename an album. The maker or a parent may rename."""
+    who = await _caller(request)
+    is_parent = bool(who.get("is_admin")) or who.get("family_role") in ("father", "mother")
+    result = photo_albums.rename_album(album_id, body.title, source="family", person=who.get("user", ""), is_parent=is_parent)
+    if not result:
+        raise HTTPException(status_code=403, detail="Cannot rename this album")
+    return {"id": album_id, "title": body.title}
+
+
+@router.delete("/albums/{album_id}")
+async def delete_album(request: Request, album_id: int) -> dict:
+    """Delete an album. The maker or a parent may delete. Never touches photos."""
+    who = await _caller(request)
+    is_parent = bool(who.get("is_admin")) or who.get("family_role") in ("father", "mother")
+    result = photo_albums.delete_album(album_id, source="family", person=who.get("user", ""), is_parent=is_parent)
+    if not result:
+        raise HTTPException(status_code=403, detail="Cannot delete this album")
+    return {"deleted": True}
 
 
 @router.get("/photos/{source}/{file_id}")
