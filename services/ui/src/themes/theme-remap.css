@@ -588,6 +588,7 @@
 [data-site-theme-active] .to-indigo-500\/5 { --tw-gradient-to: color-mix(in srgb, var(--site-accent) 5%, transparent); }
 [data-site-theme-active] .to-indigo-600 { --tw-gradient-to: var(--site-accent); }
 [data-site-theme-active] .to-indigo-600\/20 { --tw-gradient-to: color-mix(in srgb, var(--site-accent) 20%, transparent); }
+[data-site-theme-active] .to-indigo-600\/40 { --tw-gradient-to: color-mix(in srgb, var(--site-accent) 40%, transparent); }
 [data-site-theme-active] .to-indigo-950\/20 { --tw-gradient-to: color-mix(in srgb, var(--site-accent) 20%, transparent); }
 [data-site-theme-active] .to-indigo-950\/80 { --tw-gradient-to: color-mix(in srgb, var(--site-accent) 20%, transparent); }
 [data-site-theme-active] .to-pink-400 { --tw-gradient-to: var(--site-accent); }
@@ -715,6 +716,7 @@
 [data-theme-scheme="dark"] .from-black\/75 { --tw-gradient-from: color-mix(in srgb, var(--ht-surface) 75%, transparent); }
 [data-theme-scheme="dark"] .from-black\/80 { --tw-gradient-from: color-mix(in srgb, var(--ht-surface) 80%, transparent); }
 [data-theme-scheme="dark"] .from-black\/85 { --tw-gradient-from: color-mix(in srgb, var(--ht-surface) 85%, transparent); }
+[data-theme-scheme="dark"] .from-black\/90 { --tw-gradient-from: color-mix(in srgb, var(--ht-surface) 90%, transparent); }
 [data-theme-scheme="dark"] .from-slate-700 { --tw-gradient-from: var(--ht-surface); }
 [data-theme-scheme="dark"] .from-slate-800 { --tw-gradient-from: var(--ht-surface); }
 [data-theme-scheme="dark"] .from-slate-800\/80 { --tw-gradient-from: color-mix(in srgb, var(--ht-surface) 80%, transparent); }
@@ -774,6 +776,7 @@
 [data-theme-scheme="dark"] .via-black\/20 { --tw-gradient-via: color-mix(in srgb, var(--ht-surface) 60%, transparent); }
 [data-theme-scheme="dark"] .via-black\/25 { --tw-gradient-via: color-mix(in srgb, var(--ht-surface) 60%, transparent); }
 [data-theme-scheme="dark"] .via-black\/40 { --tw-gradient-via: color-mix(in srgb, var(--ht-surface) 60%, transparent); }
+[data-theme-scheme="dark"] .via-black\/60 { --tw-gradient-via: color-mix(in srgb, var(--ht-surface) 60%, transparent); }
 [data-theme-scheme="dark"] .via-slate-800\/75 { --tw-gradient-via: color-mix(in srgb, var(--ht-surface) 75%, transparent); }
 [data-theme-scheme="dark"] .via-slate-900\/30 { --tw-gradient-via: color-mix(in srgb, var(--ht-surface) 60%, transparent); }
 [data-theme-scheme="dark"] .via-slate-900\/40 { --tw-gradient-via: color-mix(in srgb, var(--ht-surface) 60%, transparent); }
@@ -881,6 +884,7 @@
 [data-theme-scheme="light"] .bg-white\/15 { background-color: rgba(17, 24, 39, 0.09) !important; }
 [data-theme-scheme="light"] .bg-white\/20 { background-color: rgba(17, 24, 39, 0.12) !important; }
 [data-theme-scheme="light"] .bg-white\/25 { background-color: rgba(17, 24, 39, 0.12) !important; }
+[data-theme-scheme="light"] .bg-white\/30 { background-color: rgba(17, 24, 39, 0.12) !important; }
 [data-theme-scheme="light"] .bg-white\/40 { background-color: rgba(17, 24, 39, 0.12) !important; }
 [data-theme-scheme="light"] .bg-white\/5 { background-color: rgba(17, 24, 39, 0.03) !important; }
 [data-theme-scheme="light"] .bg-white\/60 { background-color: rgba(17, 24, 39, 0.12) !important; }
@@ -922,6 +926,7 @@
 [data-theme-scheme="light"] .from-black\/75 { --tw-gradient-from: color-mix(in srgb, var(--ht-surface) 75%, transparent); }
 [data-theme-scheme="light"] .from-black\/80 { --tw-gradient-from: color-mix(in srgb, var(--ht-surface) 80%, transparent); }
 [data-theme-scheme="light"] .from-black\/85 { --tw-gradient-from: color-mix(in srgb, var(--ht-surface) 85%, transparent); }
+[data-theme-scheme="light"] .from-black\/90 { --tw-gradient-from: color-mix(in srgb, var(--ht-surface) 90%, transparent); }
 [data-theme-scheme="light"] .from-orange-950 { --tw-gradient-from: oklch(95.4% 0.038 75.164); }
 [data-theme-scheme="light"] .from-orange-950\/25 { --tw-gradient-from: color-mix(in srgb, oklch(95.4% 0.038 75.164) 60%, transparent); }
 [data-theme-scheme="light"] .from-slate-700 { --tw-gradient-from: var(--ht-surface); }
@@ -1049,6 +1054,7 @@
 [data-theme-scheme="light"] .text-white\/70 { color: color-mix(in srgb, var(--site-text) 70%, transparent) !important; }
 [data-theme-scheme="light"] .text-white\/75 { color: color-mix(in srgb, var(--site-text) 75%, transparent) !important; }
 [data-theme-scheme="light"] .text-white\/80 { color: color-mix(in srgb, var(--site-text) 80%, transparent) !important; }
+[data-theme-scheme="light"] .text-white\/85 { color: color-mix(in srgb, var(--site-text) 85%, transparent) !important; }
 [data-theme-scheme="light"] .text-white\/90 { color: color-mix(in srgb, var(--site-text) 90%, transparent) !important; }
 [data-theme-scheme="light"] .text-white\/95 { color: color-mix(in srgb, var(--site-text) 95%, transparent) !important; }
 [data-theme-scheme="light"] .text-yellow-200\/70 { color: color-mix(in srgb, oklch(55.4% 0.135 66.442) 70%, transparent) !important; }
@@ -1073,6 +1079,7 @@
 [data-theme-scheme="light"] .via-black\/20 { --tw-gradient-via: color-mix(in srgb, var(--ht-surface) 60%, transparent); }
 [data-theme-scheme="light"] .via-black\/25 { --tw-gradient-via: color-mix(in srgb, var(--ht-surface) 60%, transparent); }
 [data-theme-scheme="light"] .via-black\/40 { --tw-gradient-via: color-mix(in srgb, var(--ht-surface) 60%, transparent); }
+[data-theme-scheme="light"] .via-black\/60 { --tw-gradient-via: color-mix(in srgb, var(--ht-surface) 60%, transparent); }
 [data-theme-scheme="light"] .via-slate-800\/75 { --tw-gradient-via: color-mix(in srgb, var(--ht-surface) 75%, transparent); }
 [data-theme-scheme="light"] .via-slate-900\/30 { --tw-gradient-via: color-mix(in srgb, var(--ht-surface) 60%, transparent); }
 [data-theme-scheme="light"] .via-slate-900\/40 { --tw-gradient-via: color-mix(in srgb, var(--ht-surface) 60%, transparent); }
