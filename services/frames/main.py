@@ -279,25 +279,15 @@ def _caption_from_request(caption: str | None, form_caption: str | None) -> str:
 async def _read_image_upload(request: Request) -> tuple[Path, str]:
     """Stream the upload to a temp file (max 30 MB).
 
-    Accepts either a raw image body or a multipart form with a ``file`` field.
+    Accepts a raw image body (the gateway sends this).  Multipart uploads are
+    rejected so the size cap is enforced while the bytes are received.
     Returns (temp_path, caption_from_form).
     """
     ctype = (request.headers.get("content-type") or "").lower()
     if ctype.startswith("multipart/form-data"):
-        form = await request.form()
-        upload = form.get("file") or form.get("photo") or form.get("image")
-        cap = str(form.get("caption") or "")
-        if upload is None or not hasattr(upload, "read"):
-            raise ImageValidationError("No picture was received.")
-        async def _iter():
-            while True:
-                chunk = await upload.read(1024 * 1024)
-                if not chunk:
-                    break
-                yield chunk
-        return await stream_upload_to_tempfile(_iter(), max_bytes=MAX_BYTES), cap
+        raise ImageValidationError("Send the picture as a raw image body (caption as a query parameter).")
 
-    # Raw image body.
+    # Raw image body, streamed to a temp file with a hard size cap.
     return await stream_upload_to_tempfile(request.stream(), max_bytes=MAX_BYTES), ""
 
 
