@@ -69,14 +69,18 @@ test('links get a card, a video plays after a tap, and nothing jumps', async ({ 
   const story = feed.getByTestId('chat-link-card').filter({ hasText: 'playground' });
   await expect(video).toBeVisible();
   await expect(story).toContainText('news.example');
-  await expect(feed.getByTestId('chat-link-place')).toHaveCount(0);
   // The page without a preview is still a link, and the newest message is still the one on screen.
   await expect(feed.getByRole('link', { name: NOTHING })).toBeInViewport();
   expect(await feed.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThan(80);
-  expect(new Set(asked).size).toBe(asked.length);
   await settle(page);
   const found = await screenFindings(page, feed, 'chat links');
   await shot(page, info, 'chat-links');
+
+  // A link further up is looked up once somebody scrolls there, and every link only once.
+  await feed.getByRole('link', { name: /^https:\/\/[^ ]*$/ }).first().scrollIntoViewIfNeeded();
+  await expect(feed.getByTestId('chat-link-place')).toHaveCount(0);
+  expect(new Set(asked).size).toBe(asked.length);
+  await feed.evaluate((el) => { el.scrollTop = el.scrollHeight; });
 
   // No site hears of it before the tap.
   expect(outside).toEqual([]);
@@ -100,6 +104,17 @@ test('a card can be left out before sending', async ({ page }, info) => {
   await shot(page, info, 'chat-links-draft');
   await draft.getByRole('button', { name: 'Send without a preview' }).click();
   await expect(draft).toHaveCount(0);
+  // Somebody reading further up is left where they are when the box grows.
+  const feed = page.getByTestId('chat-feed');
+  await feed.hover();
+  await page.mouse.wheel(0, -600);
+  await expect.poll(() => feed.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeGreaterThan(300);
+  await settle(page);
+  const before = await feed.evaluate((el) => el.scrollTop);
+  await box.fill(`Look at this ${STORY}\none\ntwo`);
+  await settle(page);
+  expect(Math.abs(await feed.evaluate((el) => el.scrollTop) - before)).toBeLessThan(5);
+  await box.fill(`Look at this ${STORY}`);
   await box.press('Enter');
   await expect.poll(() => sent).toEqual([`Look at this <${STORY}>`]);
   expect(errors, errors.join(' | ')).toEqual([]);

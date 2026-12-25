@@ -59,6 +59,9 @@ interface MessageThreadProps {
   loadingEarlier?: boolean;
 }
 
+const distanceToEnd = (feed: HTMLElement) => feed.scrollHeight - feed.scrollTop - feed.clientHeight;
+const sizeOf = (feed: HTMLElement) => `${feed.clientWidth}x${feed.clientHeight}/${feed.scrollHeight}`;
+
 export default function MessageThread({
   conversation,
   messages,
@@ -83,6 +86,9 @@ export default function MessageThread({
   const feedRef = useRef<HTMLDivElement | null>(null);
   const dividerRef = useRef<HTMLDivElement | null>(null);
   const atBottomRef = useRef(true);
+  /** Where the feed stood at its last scroll. Only scrolling up leaves the newest message: gliding down to it does not. */
+  const lastTopRef = useRef(0);
+  const sizeRef = useRef('');
   const [unseen, setUnseen] = useState(0);
   const [activeKey, setActiveKey] = useState<string | null>(null);
 
@@ -129,6 +135,9 @@ export default function MessageThread({
     } else {
       feed.scrollTop = feed.scrollHeight;
     }
+    atBottomRef.current = distanceToEnd(feed) < AT_BOTTOM_PX;
+    sizeRef.current = sizeOf(feed);
+    lastTopRef.current = feed.scrollTop;
   }, [messages.length]);
 
   // Older messages loaded above: keep the one being read where it was.
@@ -167,18 +176,23 @@ export default function MessageThread({
     if (jarvisThinking && atBottomRef.current) scrollToBottom(true);
   }, [jarvisThinking]);
 
-  const onScroll = () => {
-    const feed = feedRef.current;
-    if (!feed) return;
-    atBottomRef.current = feed.scrollHeight - feed.scrollTop - feed.clientHeight < AT_BOTTOM_PX;
-    if (atBottomRef.current) setUnseen(0);
-  };
-
   // A card that arrives makes its message taller: whoever reads the newest message stays there.
   const stayAtNewest = useCallback(() => {
     const feed = feedRef.current;
     if (feed && positionedRef.current && atBottomRef.current) feed.scrollTop = feed.scrollHeight;
   }, []);
+
+  const onScroll = () => {
+    const feed = feedRef.current;
+    if (!feed) return;
+    const resized = sizeRef.current !== sizeOf(feed); // the layout moved it, not the reader
+    const up = feed.scrollTop < lastTopRef.current;
+    sizeRef.current = sizeOf(feed);
+    lastTopRef.current = feed.scrollTop;
+    if (distanceToEnd(feed) < AT_BOTTOM_PX) atBottomRef.current = true;
+    else if (up && !resized) atBottomRef.current = false;
+    if (atBottomRef.current) setUnseen(0);
+  };
 
   // The box below grows with what is typed, and a keyboard opens: the same holds then.
   useEffect(() => {
@@ -228,6 +242,8 @@ export default function MessageThread({
     <div className="relative min-h-0 flex-1">
       <div
         ref={feedRef}
+        // Every scroller of the app glides (index.css); a chat is at its newest message at once.
+        style={{ scrollBehavior: 'auto' }}
         onScroll={onScroll}
         className="h-full overflow-y-auto overscroll-contain px-3 py-3 sm:px-4"
         data-testid="chat-feed"
