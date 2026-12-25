@@ -650,3 +650,25 @@ def _pin_quiet_hours_midday_when_unfrozen(monkeypatch):
         return orig_local_hour(now, tz)
 
     monkeypatch.setattr(_qh, "_local_hour", _deterministic_local_hour)
+
+
+# A failed test leaves a note on the GitHub check (file, line, reason). Curator reads those notes
+# to tell a job what to repair; the full log can only be read with a login.
+def _github_note(report):
+    def plain(text, *more):
+        for a, b in (("%", "%25"), ("\r", "%0D"), ("\n", "%0A"), *more):
+            text = text.replace(a, b)
+        return text
+
+    crash = getattr(report.longrepr, "reprcrash", None)
+    path, line = report.nodeid.split("::")[0], (report.location[1] or 0) + 1
+    reason = f"{report.nodeid}\n{crash.message if crash else report.longrepr}"[:1500]
+    return f"::error file={plain(path, (':', '%3A'), (',', '%2C'))},line={line}::{plain(reason)}"
+
+
+def pytest_terminal_summary(terminalreporter):
+    if os.environ.get("GITHUB_ACTIONS") != "true":
+        return
+    # GitHub keeps ten notes for a step.
+    for report in [*terminalreporter.stats.get("error", []), *terminalreporter.stats.get("failed", [])][:10]:
+        terminalreporter.write_line(_github_note(report))
