@@ -1,6 +1,6 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Mail as MailIcon, Menu, Pencil, Search, Send, Settings2, SpellCheck, Undo2, X } from 'lucide-react';
+import { Mail as MailIcon, Menu, Pencil, Search, Send, Settings2, SpellCheck, Sparkles, Check, Undo2, X } from 'lucide-react';
 import SpellingCard from '../components/writing/SpellingCard';
 import { useTextareaSpelling } from '../lib/writingHelp';
 import PageHeader, { HEADER_ACTION } from '../components/ui/PageHeader';
@@ -18,6 +18,7 @@ import {
   getMailFolders,
   getMailMessage,
   getMailMessages,
+  improveMailText,
   mailErrorText,
   saveDraft,
   searchMail,
@@ -85,9 +86,49 @@ export default function Mail() {
   const [composeBusy, setComposeBusy] = useState<'send' | 'draft' | null>(null);
   const [composeError, setComposeError] = useState<string | null>(null);
   const [composeNotice, setComposeNotice] = useState<string | null>(null);
+  const [improveBusy, setImproveBusy] = useState(false);
+  const [improveError, setImproveError] = useState<string | null>(null);
+  const [improveResult, setImproveResult] = useState<{
+    original: string;
+    improved: string;
+    marked: Array<{ start: number; end: number; original: string; improved: string }>;
+    replaceStart: number;
+    replaceEnd: number;
+  } | null>(null);
   const composeBodyRef = useRef<HTMLTextAreaElement | null>(null);
   const setComposeBody = (body: string) => setCompose((current) => (current ? { ...current, body } : current));
-  const spelling = useTextareaSpelling(composeBodyRef, compose?.body ?? '', setComposeBody, Boolean(compose));
+
+  /** The text the person wrote, excluding any quoted mail appended below it. */
+  function writtenTextEnd(body: string): number {
+    const m = body.match(/\n\nOn .+ wrote:\n/);
+    return m ? m.index! : body.length;
+  }
+
+  /** Spans that must never be spell-marked or improved: the attribution line and quoted lines. */
+  function protectedSpans(body: string): { start: number; end: number }[] {
+    const spans: { start: number; end: number }[] = [];
+    const attr = body.match(/\n\nOn .+ wrote:\n/);
+    if (attr) {
+      spans.push({ start: attr.index!, end: attr.index! + attr[0].length });
+    }
+    const lines = body.split('\n');
+    let at = 0;
+    for (const line of lines) {
+      if (line.startsWith('> ')) {
+        spans.push({ start: at, end: at + line.length });
+      }
+      at += line.length + 1;
+    }
+    return spans;
+  }
+
+  const spelling = useTextareaSpelling(
+    composeBodyRef,
+    compose?.body ?? '',
+    setComposeBody,
+    Boolean(compose),
+    protectedSpans(compose?.body ?? '')
+  );
   const [managingAccounts, setManagingAccounts] = useState(false);
   const [checkedUids, setCheckedUids] = useState<number[]>([]);
   const [acting, setActing] = useState(false);
@@ -231,6 +272,57 @@ export default function Mail() {
       setComposeBusy(null);
     }
   };
+
+  const improveCompose = async () => {
+    if (!compose) return;
+    setImproveBusy(true);
+    setImproveError(null);
+    setImproveResult(null);
+    try {
+      const area = composeBodyRef.current;
+      const selStart = area?.selectionStart ?? 0;
+      const selEnd = area?.selectionEnd ?? 0;
+      const writtenEnd = writtenTextEnd(compose.body);
+      let text: string;
+      let replaceStart = 0;
+      let replaceEnd = writtenEnd;
+      if (selEnd > selStart && selStart >= 0 && selEnd <= writtenEnd) {
+        text = compose.body.slice(selStart, selEnd);
+        replaceStart = selStart;
+        replaceEnd = selEnd;
+      } else {
+        text = compose.body.slice(0, writtenEnd);
+      }
+      if (!text.trim()) {
+        setImproveError('Nothing to improve.');
+        setImproveBusy(false);
+        return;
+      }
+      const result = await improveMailText(text, effectiveAccountId);
+      setImproveResult({
+        original: text,
+        improved: result.improved,
+        marked: result.marked,
+        replaceStart,
+        replaceEnd,
+      });
+    } catch (err) {
+      setImproveError(mailErrorText(err, 'Could not improve the text. Try again.'));
+    } finally {
+      setImproveBusy(false);
+    }
+  };
+
+  const useImprovement = () => {
+    if (!compose || !improveResult) return;
+    const { improved, replaceStart, replaceEnd } = improveResult;
+    const next = compose.body.slice(0, replaceStart) + improved + compose.body.slice(replaceEnd);
+    setCompose({ ...compose, body: next });
+    setImproveResult(null);
+    setImproveNotice('Improvement applied to your message.');
+  };
+
+  const [improveNotice, setImproveNotice] = useState<string | null>(null);
 
   const labelOf = (name: string) => {
     const known = folders.data?.find((entry) => entry.name === name);
@@ -429,6 +521,15 @@ export default function Mail() {
                     <SpellCheck size={16} className="shrink-0" aria-hidden /> Spelling {spelling.on ? 'on' : 'off'}
                   </button>
                 )}
+                <button
+                  type="button"
+                  disabled={improveBusy || !compose.body.trim()}
+                  onClick={improveCompose}
+                  className="min-h-11 items-center gap-1.5 rounded-lg px-2 text-xs font-medium bg-white/5 border border-white/10 text-white hover:bg-white/10 disabled:opacity-40"
+                >
+                  <Sparkles size={14} className="shrink-0" aria-hidden />
+                  {improveBusy ? 'Improving...' : 'Improve my text'}
+                </button>
               </div>
               <div className="relative rounded-xl border border-white/10 bg-white/5">
                 {spelling.on && spelling.mistakes.length > 0 && (
@@ -467,7 +568,11 @@ export default function Mail() {
                   onKeyUp={() => spelling.pick()}
                   onScroll={(e) => {
                     const mirror = (composeBodyRef as unknown as { mirror?: HTMLDivElement }).mirror;
-                    if (mirror) mirror.scrollTop = (e.target as HTMLTextAreaElement).scrollTop;
+                    const target = e.target as HTMLTextAreaElement;
+                    if (mirror) {
+                      mirror.scrollTop = target.scrollTop;
+                      mirror.scrollLeft = target.scrollLeft;
+                    }
                   }}
                   spellCheck={false}
                   rows={8}
@@ -477,7 +582,48 @@ export default function Mail() {
             </div>
           </div>
           {composeError && <p className="mt-2 text-sm text-rose-300" role="alert">{composeError}</p>}
+          {improveError && <p className="mt-2 text-sm text-rose-300" role="alert">{improveError}</p>}
           {spelling.asked && <SpellingCard asked={spelling.asked} close={spelling.close} correct={spelling.correct} leave={spelling.leave} />}
+          {improveResult && (
+            <div className="mt-3 grid gap-2">
+              <p className="text-xs font-semibold text-slate-300 uppercase tracking-wider">Suggested improvement</p>
+              <div className="grid gap-1">
+                <div className="relative rounded-xl border border-white/10 bg-white/5 p-3 text-sm text-white">
+                  <p className="mb-1 text-xs text-slate-400">Yours</p>
+                  <p className="whitespace-pre-wrap break-words">{improveResult.original}</p>
+                </div>
+                <div className="relative rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-sm text-emerald-200">
+                  <p className="mb-1 text-xs text-emerald-400">Improved</p>
+                  <p className="whitespace-pre-wrap break-words">{improveResult.improved}</p>
+                </div>
+              </div>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => void useImprovement()}
+                  disabled={improveBusy}
+                  className="min-h-11 items-center gap-1.5 rounded-xl bg-emerald-500 border border-emerald-400 px-3 text-xs font-semibold text-emerald-900 hover:bg-emerald-400 disabled:opacity-50"
+                >
+                  <Check size={14} className="shrink-0" aria-hidden /> Use this
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setImproveResult(null)}
+                  disabled={improveBusy}
+                  className="min-h-11 items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-3 text-xs font-semibold text-slate-200 hover:bg-white/10 disabled:opacity-40"
+                >
+                  Keep mine
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setImproveResult(null)}
+                  className="min-h-11 items-center gap-1.5 rounded-xl px-2 text-xs font-semibold text-slate-300 hover:bg-white/5"
+                >
+                  <Undo2 size={14} className="shrink-0" aria-hidden />
+                </button>
+              </div>
+            </div>
+          )}
           <div className="mt-3 flex flex-wrap gap-2">
             <button type="button" className={HEADER_ACTION} disabled={composeBusy !== null || !compose.to.trim()} onClick={() => void submitCompose('send')}>
               <Send size={14} aria-hidden /> {composeBusy === 'send' ? 'Sending...' : 'Send'}
@@ -489,6 +635,7 @@ export default function Mail() {
         </section>
       )}
       {composeNotice && <p className="text-sm text-emerald-300">{composeNotice}</p>}
+      {improveNotice && <p className="text-sm text-emerald-300">{improveNotice}</p>}
 
       {actionError && (
         <p className="text-sm text-rose-300" role="alert" data-testid="mail-action-error">
