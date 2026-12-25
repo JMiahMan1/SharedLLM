@@ -2,6 +2,7 @@
 """Redis storage for report jobs, reports, and the notification outbox."""
 from __future__ import annotations
 
+import asyncio
 import base64
 import binascii
 import hashlib
@@ -15,6 +16,7 @@ from typing import Any
 
 import redis.asyncio as redis
 
+from services.common import picture_match
 from services.identity.crypto import decrypt, encrypt
 from services.telemetry import collector_health
 from services.telemetry.config import (
@@ -165,6 +167,11 @@ CONCERNS_MAX = 300
 CONCERN_IMAGE_PREFIX = "tel:concern-image:"
 CONCERN_IMAGE_TTL_SECONDS = 30 * 24 * 60 * 60
 CONCERN_IMAGE_MAX_BYTES = 2 * 1024 * 1024
+# How a flagged picture looks (services/common/picture_match.py, encrypted), kept longer than the picture
+# itself so a parent's later verdict still knows it; and the looks a parent called a false alarm.
+CONCERN_LOOK_PREFIX = "tel:concern-look:"
+CONCERN_LOOK_TTL_SECONDS = 365 * 24 * 60 * 60
+FALSE_ALARMS_KEY = "tel:false-alarms"
 RECAP_PREFIX = "tel:recap:"
 RECAP_MAX_WEEKS = 12
 
@@ -1175,7 +1182,84 @@ async def save_concern_image(rc, user: str, concern_id: str, image_b64: str) -> 
         token,
         ex=CONCERN_IMAGE_TTL_SECONDS,
     )
+    look = await asyncio.to_thread(picture_match.look_of, cleaned)
+    if look:
+        await rc.set(f"{CONCERN_LOOK_PREFIX}{user}:{concern_id}", encrypt(look), ex=CONCERN_LOOK_TTL_SECONDS)
     return True
+
+
+async def _concern_look(rc, user: str, concern_id: str) -> str | None:
+    token = await rc.get(f"{CONCERN_LOOK_PREFIX}{user}:{concern_id}")
+    if token:
+        return decrypt(token)
+    image = await get_concern_image(rc, user, concern_id)  # flagged before looks were kept
+    return await asyncio.to_thread(picture_match.look_of, image) if image else None
+
+
+async def _false_alarms(rc) -> list[tuple[str, dict[str, Any], str]]:
+    """(id, entry, look) of every picture a parent called a false alarm."""
+    out = []
+    for field, raw in (await rc.hgetall(FALSE_ALARMS_KEY) or {}).items():
+        try:
+            entry = json.loads(raw)
+            look = decrypt(entry["look"])
+        except Exception as exc:
+            log.warning("unreadable false alarm entry skipped: %s", exc)
+            continue
+        if look:
+            out.append((field, entry, look))
+    return out
+
+
+async def known_false_alarm(rc, user: str, parents: list[str], image_b64: str) -> bool:
+    """Whether a parent of this child already said that this picture (or video) is a false alarm.
+
+    It holds for the child it was said about and for every other child of the parent who said it.
+    """
+    entries = await _false_alarms(rc)
+    mine = {str(p).casefold() for p in parents}
+    entries = [e for e in entries if e[1].get("user") == user or str(e[1].get("by") or "").casefold() in mine]
+    if not entries:
+        return False
+    look = await asyncio.to_thread(picture_match.look_of, image_b64)
+    return bool(look) and any(picture_match.same_picture(look, known) for _, _, known in entries)
+
+
+async def _remember_verdict(rc, user: str, concern: dict[str, Any], review: dict[str, Any]) -> None:
+    """A false alarm is remembered by how it looks; the same picture still waiting for a verdict gets
+    this one. A confirmed picture is forgotten as a false alarm again."""
+    if concern.get("feature") != "media":
+        return
+    concern_id = str(concern["id"])
+    look = await _concern_look(rc, user, concern_id)
+    if not look:
+        return
+    if review["verdict"] != "dismissed":
+        for field, _, known in await _false_alarms(rc):
+            if picture_match.same_picture(look, known):
+                await rc.hdel(FALSE_ALARMS_KEY, field)
+        return
+    entry = {"user": user, "by": review["by"], "at": review["at"], "look": encrypt(look)}
+    await rc.hset(FALSE_ALARMS_KEY, f"{user}:{concern_id}", json.dumps(entry))
+    for other in await list_concerns(rc, user):
+        if other.get("feature") != "media" or other.get("human_review") or str(other["id"]) == concern_id:
+            continue
+        seen = await _concern_look(rc, user, str(other["id"]))
+        if seen and picture_match.same_picture(look, seen):
+            await rc.hset(f"{CONCERN_REVIEWS_PREFIX}{user}", str(other["id"]), json.dumps(review))
+
+
+async def learn_false_alarms(rc) -> int:
+    """Remember the false alarms marked before Guardian could recognise a picture again (at start)."""
+    known, learned = set(await rc.hkeys(FALSE_ALARMS_KEY) or ()), 0
+    async for key in rc.scan_iter(match=f"{CONCERN_REVIEWS_PREFIX}*"):
+        user = str(key)[len(CONCERN_REVIEWS_PREFIX):]
+        for concern in await list_concerns(rc, user):
+            review = concern.get("human_review") or {}
+            if review.get("verdict") == "dismissed" and f"{user}:{concern['id']}" not in known:
+                await _remember_verdict(rc, user, concern, review)
+                learned += 1
+    return learned
 
 
 async def get_concern_image(rc, user: str, concern_id: str) -> str | None:
@@ -1210,6 +1294,7 @@ async def review_concern(
     }
     await rc.hset(f"{CONCERN_REVIEWS_PREFIX}{user}", concern_id, json.dumps(review))
     concern["human_review"] = review
+    await _remember_verdict(rc, user, concern, review)
     return concern
 
 

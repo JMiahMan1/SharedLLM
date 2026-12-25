@@ -6,3 +6,5 @@ pywebpush
 # Offline lookup of the household time zone from the home location
 # (services/common/household_tz.py, "Derive from home location"). Wheels for 3.11.
 timezonefinder>=6.5,<10
+# Recognising a picture a parent marked as a false alarm (services/common/picture_match.py).
+Pillow>=10.0.0
