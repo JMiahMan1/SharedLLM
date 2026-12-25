@@ -1,3 +1,4 @@
+import { getServerOrigin } from '../lib/serverUrl';
 import type { NearPerson } from '../lib/proximity';
 import type { VehicleBtLink } from '../lib/vehicleBluetooth';
 import axios, { type AxiosRequestConfig } from 'axios';
@@ -1295,7 +1296,7 @@ type MemoryPhotoRef = Pick<MemoryPhoto, 'source' | 'id'>;
 /** Some browsers do not know a phone's picture formats and leave the type empty. */
 function pictureType(file: File): string {
   const end = file.name.split('.').pop()?.toLowerCase() ?? '';
-  return file.type || ({ heic: 'image/heic', heif: 'image/heif', avif: 'image/avif' }[end] ?? 'image/jpeg');
+  return file.type || ({ heic: 'image/heic', heif: 'image/heif', avif: 'image/avif', mp4: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', '3gp': 'video/3gpp' }[end] ?? 'image/jpeg');
 }
 
 export const api = {
@@ -2944,6 +2945,12 @@ export const api = {
     return resp.data as Blob;
   },
 
+  /** An address a `<video>` can open, for this one video and a few hours. */
+  async getMemoryVideoUrl(photo: MemoryPhotoRef): Promise<string> {
+    const { path } = (await apiClient.post(`/api/memories/videos/${photo.source}/${photo.id}/address`)).data;
+    return `${getServerOrigin().replace(/\/+$/, '')}${path}`;
+  },
+
   /** Today's stories from those pictures, and what this person hid from them. */
   async getMemoryStories(): Promise<MemoryStories> {
     return (await apiClient.get('/api/memories/stories', { timeout: 60_000 })).data;
@@ -2986,7 +2993,7 @@ export const api = {
 
   /** Give the family a copy of one of one's own pictures. */
   async shareMemoryPhoto(id: number): Promise<{ new: boolean }> {
-    return (await apiClient.post(`/api/memories/photos/mine/${id}/share`, undefined, { timeout: 180_000 })).data;
+    return (await apiClient.post(`/api/memories/photos/mine/${id}/share`, undefined, { timeout: 900_000 })).data;
   },
 
   /** The family's albums, newest first. */
@@ -3013,7 +3020,7 @@ export const api = {
 
   /** One of one's own photos is shared with the family for it. */
   async addToAlbum(id: number, photo: MemoryPhotoRef): Promise<{ new: boolean }> {
-    return (await apiClient.post(`/api/memories/albums/${id}/photos`, { source: photo.source, id: photo.id }, { timeout: 180_000 })).data;
+    return (await apiClient.post(`/api/memories/albums/${id}/photos`, { source: photo.source, id: photo.id }, { timeout: 900_000 })).data;
   },
 
   async takeOutOfAlbum(id: number, photo: number): Promise<void> {

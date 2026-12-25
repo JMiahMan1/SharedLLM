@@ -81,7 +81,7 @@ TOOLS: dict[str, str | dict[str, str]] = {
     **dict.fromkeys(("meal_plan", "activity", "bible", "web_search", "web_read", "location", "entity_search",
                      "entity/search", "home_events", "ha_logbook", "llm/info", "llm_runtime_status", "list_voices",
                      "tts", "tts/sample", "stt/transcribe", "speaker_identify", "voice/command",
-                     "web_scraper", "ai_capabilities", "talk/file", "photos/list", "photos/file", "photos/stories", "photos/known"),
+                     "web_scraper", "ai_capabilities", "talk/file", "photos/list", "photos/file", "photos/video", "photos/stories", "photos/known"),
                     LOOK_UP),
     "photos/mark": _by_action(look_up="look", add="heart write erase hide_photo hide_day"),
     "photos/albums": _by_action(look_up="list look", add="make rename delete add remove"),

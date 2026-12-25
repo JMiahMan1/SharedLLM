@@ -267,6 +267,7 @@ from services.health import challenges as _challenges
 from services.shared import ma_library
 from services.shared.info_endpoint import info_router
 from services.shared.media_token import DEVICE_TOKEN_TTL_SECONDS, sign
+from services.shared.media_token import SCOPE as MEDIA_TOKEN_SCOPE
 from services.shared.media_token import why_invalid as media_token_why_invalid
 
 START_TIME = time.time()
@@ -3317,7 +3318,7 @@ async def _require_identity_from_request(request: Request, body: dict | None = N
     return await _resolve_identity_allow_anonymous(request, body)
 
 
-async def _resolve_identity_from_media_token(request: Request) -> Any | None:
+async def _resolve_identity_from_media_token(request: Request, scope: str = MEDIA_TOKEN_SCOPE) -> Any | None:
     """Resolve identity from a short-lived signed media token (``?mt=&user=``).
 
     Returns None when no ``mt`` param is present so callers can fall back to
@@ -3329,7 +3330,7 @@ async def _resolve_identity_from_media_token(request: Request) -> Any | None:
     if not mt:
         return None
     user = request.query_params.get("user", "")
-    why = media_token_why_invalid(mt, user)
+    why = media_token_why_invalid(mt, user, scope=scope)
     if why:
         log.info(f"[media token] refused for user={user!r} on {request.url.path}: {why}")
         raise HTTPException(status_code=403, detail="Invalid or expired media token")

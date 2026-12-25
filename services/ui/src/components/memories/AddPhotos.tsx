@@ -35,11 +35,11 @@ export default function AddPhotos() {
     }
   };
 
-  const plural = (n: number) => `${n} ${n === 1 ? 'photo' : 'photos'}`;
+  const plural = (n: number) => `${n} ${n === 1 ? 'file' : 'files'}`;
   return (
     <>
       <input
-        ref={input} type="file" accept="image/*" multiple className="hidden" data-testid="add-photos-input"
+        ref={input} type="file" accept="image/*,video/*" multiple className="hidden" data-testid="add-photos-input"
         onChange={(event) => {
           const files = [...(event.target.files ?? [])];
           event.target.value = '';
@@ -51,7 +51,7 @@ export default function AddPhotos() {
         className="flex min-h-11 items-center gap-2 rounded-xl bg-white/10 px-4 text-sm font-semibold text-white hover:bg-white/15 disabled:opacity-70"
       >
         {now ? <Loader2 size={16} className="shrink-0 animate-spin" aria-hidden /> : <ImagePlus size={16} className="shrink-0" aria-hidden />}
-        {now ? `${now.at} of ${now.of}, ${Math.round(now.part * 100)} %` : 'Add photos'}
+        {now ? `${now.at} of ${now.of}, ${Math.round(now.part * 100)} %` : 'Add photos or videos'}
       </button>
       {outcome && (
         <div role="status" className="w-full rounded-xl border border-white/10 bg-slate-950/40 p-3 text-sm text-slate-200" data-testid="add-photos-outcome">

@@ -15,6 +15,7 @@ import MarksPanel from './MarksPanel';
 import { photoDay } from './photoDates';
 import SendToFrame from './SendToFrame';
 import { usePhotoUrl } from './usePhotoUrl';
+import VideoPlayer from './VideoPlayer';
 
 const SHOW_SECONDS = 5;
 const SWIPE_PX = 50;
@@ -99,7 +100,8 @@ export default function PhotoViewer({ photos, start, onClose, onNearEnd, story, 
   }, [at, photos.length, onNearEnd]);
 
   // The next one comes a while after this one is really on screen, not while it still loads or somebody writes.
-  const running = playing && !panel && !busy;
+  // A video takes as long as it is, and says itself when it is over.
+  const running = playing && !panel && !busy && !photo.video;
   useEffect(() => {
     if (!running || (!url && !failed)) return undefined;
     const timer = window.setTimeout(() => (last ? setPlaying(false) : go(1)), SHOW_SECONDS * 1000);
@@ -135,7 +137,8 @@ export default function PhotoViewer({ photos, start, onClose, onNearEnd, story, 
   const save = async () => {
     setSaving(true);
     try {
-      await saveBlob(await api.getMemoryPhoto(photo.source, photo.id, { original: true }), photo.name);
+      const bytes = photo.video ? await (await fetch(await api.getMemoryVideoUrl(photo))).blob() : await api.getMemoryPhoto(photo.source, photo.id, { original: true });
+      await saveBlob(bytes, photo.name);
     } catch (error) {
       toast.error(errorText(error, 'The photo could not be saved'));
     } finally {
@@ -244,7 +247,9 @@ export default function PhotoViewer({ photos, start, onClose, onNearEnd, story, 
         onPointerUp={onPointerUp}
         style={{ touchAction: 'pan-y pinch-zoom' }}
       >
-        {url ? (
+        {photo.video ? (
+          <VideoPlayer key={key} photo={photo} still={url} onEnded={() => { if (playing) (last ? () => setPlaying(false) : () => go(1))(); }} />
+        ) : url ? (
           <img ref={picture} src={url} alt={`Taken on ${photoDay(photo.taken)}`} draggable={false} className="max-h-full max-w-full select-none object-contain" />
         ) : failed ? (
           <div className="p-6 text-center text-sm text-white">
@@ -264,7 +269,7 @@ export default function PhotoViewer({ photos, start, onClose, onNearEnd, story, 
           ) : (
             <div className="space-y-2">
               <button type="button" onClick={() => void save()} disabled={saving} className={CHOICE}>
-                {saving ? <Loader2 size={18} className="shrink-0 animate-spin" aria-hidden /> : <Download size={18} className="shrink-0" aria-hidden />} Save this photo
+                {saving ? <Loader2 size={18} className="shrink-0 animate-spin" aria-hidden /> : <Download size={18} className="shrink-0" aria-hidden />} Save this {photo.video ? 'video' : 'photo'}
               </button>
               {photo.source === 'mine' && (
                 <button type="button" onClick={() => void share()} disabled={busy} className={CHOICE}>
@@ -279,7 +284,7 @@ export default function PhotoViewer({ photos, start, onClose, onNearEnd, story, 
               {onTakeOut && photo.may_remove && (
                 <button type="button" onClick={() => { setPanel(null); void onTakeOut(photo); }} className={CHOICE}><FolderMinus size={18} className="shrink-0" aria-hidden /> Take out of this album</button>
               )}
-              <SendToFrame photo={photo} className={CHOICE} />
+              {!photo.video && <SendToFrame photo={photo} className={CHOICE} />}
               <button type="button" onClick={() => void hide('photo')} disabled={busy} className={CHOICE}><EyeOff size={18} className="shrink-0" aria-hidden /> Do not show this photo as a memory</button>
               <button type="button" onClick={() => void hide('day')} disabled={busy} className={CHOICE}><EyeOff size={18} className="shrink-0" aria-hidden /> Do not show this day as a memory</button>
               {parent && (
