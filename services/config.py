@@ -102,6 +102,8 @@ GARDEN_SVC_URL = _net_url("GARDEN", "http://garden:8012")
 MAIL_SVC_URL = _net_url("MAIL", "http://mail:8013")
 FRAMES_SVC_URL = _net_url("FRAMES", "http://frames:8015")
 CHAT_SVC_URL = _net_url("CHAT", "http://chat:8014")
+#: Setting family_chat_backend: "talk" (Nextcloud Talk) or "own" (services/chat).
+FAMILY_CHAT_BACKEND = "talk"
 CONTROL_PLANE_URL = os.getenv("CONTROL_PLANE_URL")
 SEARXNG_URL = os.getenv(f"{NETWORK_MODE.upper()}_SEARXNG_URL") or os.getenv("SEARXNG_URL", "")
 # A retired HA host answers through homehub (services/common/ha_redirect.py).
@@ -668,6 +670,7 @@ async def resolve_runtime_config(
         "jarvis_bot_nc_user": "JARVIS_BOT_NC_USER",
         "jarvis_bot_nc_pass": "JARVIS_BOT_NC_PASS",
         "family_chat_token": "FAMILY_CHAT_TOKEN",
+        "family_chat_backend": "FAMILY_CHAT_BACKEND",
         "voice_stt_upstream": "VOICE_STT_UPSTREAM",
         "piper_tts": "PIPER_TTS",
         "homehub_voice_stt": "HOMEHUB_VOICE_STT",

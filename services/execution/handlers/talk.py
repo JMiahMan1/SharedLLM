@@ -22,6 +22,7 @@ except ImportError:
     from ..personal_data import missing_account_message, resolve_personal_data_provider
     from ..schemas import ExecutionResult, TalkRequest
     from ..tts import text_to_speech
+from services.execution.handlers import family_chat
 
 log = logging.getLogger("execution.talk")
 
@@ -66,6 +67,8 @@ async def _post_as_jarvis(provider: Any, token: str, data: dict[str, Any]) -> tu
     account as before; its envelope still marks it as Jarvis's.
     """
     endpoint = f"/ocs/v2.php/apps/spreed/api/v1/chat/{urllib.parse.quote(token)}"
+    if isinstance(provider, family_chat.OwnChat):
+        return await provider.as_jarvis().request("POST", endpoint, data=data)
     bot = _jarvis_bot()
     if bot is not None and _BOT_UNJOINABLE.get(token, 0.0) <= time.monotonic():
         ok, resp, message = await bot.request("POST", endpoint, data=data)
@@ -559,7 +562,7 @@ async def run_jarvis_orchestration(query: str, token: str, user_context: Any, re
         from services.gateway.history import get_room_history, update_room_history
         from services.gateway.orchestrator import process_full_orchestration, strip_json_from_response
 
-        provider = resolve_personal_data_provider(user_context)
+        provider = await family_chat.own_chat(user_context) or resolve_personal_data_provider(user_context)
         if not provider:
             log.error("[Jarvis] Personal data provider not found for user context.")
             return
@@ -1233,6 +1236,11 @@ async def _share_into_room(
     This is how Talk itself posts a voice note, a photo or a file: the bytes
     live in the sender's Nextcloud and the room gets a share of them.
     """
+    if isinstance(provider, family_chat.OwnChat):
+        ok, shared, message = await provider.share_file(token, file_name, data, mime_type, str(metadata.get("caption") or ""))
+        return ExecutionResult(
+            status="SUCCESS" if ok else "FAILURE", message=sent if ok else message, service=service, detail=shared if ok else None,
+        )
     safe_name = provider.sanitize_filename(file_name, f"attachment-{uuid4().hex[:8]}")
     remote_path = f"{TALK_UPLOAD_DIR}/{uuid4().hex[:6]}-{safe_name}"
     await provider.ensure_directory(TALK_UPLOAD_DIR)
@@ -1256,7 +1264,7 @@ async def fetch_talk_file(req: Any) -> tuple[int, str, bytes]:
     with every file message); ``preview`` asks Nextcloud for a thumbnail
     instead, which also works for files with no path.
     """
-    provider = resolve_personal_data_provider(req.user_context)
+    provider = await family_chat.own_chat(req.user_context) or resolve_personal_data_provider(req.user_context)
     if not provider:
         return 403, "text/plain", missing_account_message(req.user_context).encode()
     if req.preview:
@@ -1458,8 +1466,10 @@ def _voice_satellite_label(satellite: str | None) -> str:
 
 
 async def handle_talk(req: TalkRequest) -> ExecutionResult:
-    provider = resolve_personal_data_provider(req.user_context)
-    used_bot_fallback = False
+    # Our own chat service answers in Talk's shape (setting family_chat_backend); everything below works with either.
+    own = None if req.nextcloud_talk else await family_chat.own_chat(req.user_context)
+    provider = own or resolve_personal_data_provider(req.user_context)
+    used_bot_fallback = own is not None and own.is_jarvis
     if provider is None:
         if req.user_context.user == "household" or req.user_context.via == "assistant":
             provider = _jarvis_bot()
@@ -1889,7 +1899,7 @@ async def handle_talk(req: TalkRequest) -> ExecutionResult:
                 file_name=req.file_name or f"voice-{uuid4().hex}{extension}",
                 metadata={"messageType": "voice-message", **({"caption": req.caption} if req.caption else {})},
                 service="talk_send_voice",
-                sent="Voice message sent to Nextcloud Talk.",
+                sent="Voice message sent." if own is not None else "Voice message sent to Nextcloud Talk.",
             )
 
         if action == "send_file":
@@ -1915,7 +1925,7 @@ async def handle_talk(req: TalkRequest) -> ExecutionResult:
                 file_name=req.file_name or f"attachment-{uuid4().hex[:8]}",
                 metadata={"caption": req.caption} if req.caption else {},
                 service="talk_send_file",
-                sent="File shared to Nextcloud Talk.",
+                sent="File sent." if own is not None else "File shared to Nextcloud Talk.",
             )
 
         if action == "edit_message":
@@ -1988,13 +1998,15 @@ async def handle_talk(req: TalkRequest) -> ExecutionResult:
             if not invite:
                 return ExecutionResult(status="FAILURE", message="Add at least one person to the group.", service="talk_create")
             ok, data, message = await _talk_request_with_retry(
-                provider, "POST", "/ocs/v2.php/apps/spreed/api/v4/room", data={"roomType": "2", "roomName": name[:200]}
+                provider, "POST", "/ocs/v2.php/apps/spreed/api/v4/room",
+                # Our own chat wants to know at once who is in it: a child's group needs a parent.
+                data={"roomType": "2", "roomName": name[:200], **({"participants": invite} if own is not None else {})},
             )
             if not ok or not isinstance(data, dict):
                 return ExecutionResult(status="FAILURE", message=message or "Could not create the group.", service="talk_create")
             token = data.get("token")
             missed = []
-            for person in invite:
+            for person in invite if own is None else []:
                 added, _d, why = await _talk_request_with_retry(
                     provider,
                     "POST",

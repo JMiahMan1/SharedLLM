@@ -962,6 +962,7 @@ DEFAULT_GLOBAL_SETTINGS = [
     {"key": "osrm_map_branch", "value": "", "description": "Git branch used by control_plane for OSRM map region updates. Seeded from .env OSRM_MAP_BRANCH."},
     {"key": "jarvis_bot_nc_user", "value": "", "description": "Nextcloud username for Jarvis's dedicated Talk bot account. Seeded from .env JARVIS_BOT_NC_USER."},
     {"key": "jarvis_bot_nc_pass", "value": "", "description": "Nextcloud app password for Jarvis's dedicated Talk bot account. Seeded from .env JARVIS_BOT_NC_PASS."},
+    {"key": "family_chat_backend", "value": "talk", "description": "Where the family chat lives: 'talk' (Nextcloud Talk) or 'own' (our own chat service). Copy the old chats before switching to 'own'."},
     {"key": "family_chat_token", "value": "", "description": "Nextcloud Talk room token where Bible and Geo achievement cards are posted. Seeded from .env FAMILY_CHAT_TOKEN."},
     {"key": "voice_stt_upstream", "value": "", "description": "Comma-separated host:port list of upstream Wyoming Whisper servers for execution's STT proxy. Seeded from .env VOICE_STT_UPSTREAM."},
     {"key": "piper_tts", "value": "", "description": "host:port of the Wyoming Piper TTS server used by execution. Seeded from .env PIPER_TTS."},

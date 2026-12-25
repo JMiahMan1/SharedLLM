@@ -41,6 +41,7 @@ import { SharedCredentialsCard } from '../components/admin/SharedCredentialsCard
 import { MusicAssistantAccountsSection } from '../components/admin/MusicAssistantAccountsSection';
 import CompanionDevicesPanel from '../components/settings/CompanionDevicesPanel';
 import VoiceSignaturePanel from '../components/settings/VoiceSignaturePanel';
+import FamilyChatServiceCard from '../components/settings/FamilyChatServiceCard';
 import SpotifyLinkPanel from '../components/settings/SpotifyLinkPanel';
 import AbuseChKeyTile from '../components/settings/AbuseChKeyTile';
 import BookCatalogueTile from '../components/settings/BookCatalogueTile';
@@ -923,6 +924,8 @@ const Identity = () => {
                 here before that person signs in. */}
             <MusicAssistantAccountsSection isAdmin={!!fullUser?.is_admin} />
           </section>
+
+          {fullUser?.is_admin && <div className="max-w-3xl"><FamilyChatServiceCard /></div>}
 
           <section>
             <div className="flex items-center gap-3 mb-8">

@@ -867,6 +867,18 @@ function skylightOk<T extends { status?: string; message?: string }>(data: T): T
   return data;
 }
 
+/** How far the copying of the old Nextcloud Talk chats is: numbers and reasons only. */
+export interface OldChatsCopy {
+  running: boolean;
+  started_at?: number;
+  rooms_found?: number;
+  rooms_done?: number;
+  messages?: number;
+  files?: number;
+  skipped?: Record<string, number>;
+  error?: string;
+}
+
 export const apiClient = axios.create({
   baseURL: getBaseUrl(),
   headers: {
@@ -2509,6 +2521,14 @@ export const api = {
   async updateSetting(key: string, value: string): Promise<GlobalSetting> {
     const resp = await apiClient.patch(`/api/settings/${key}`, { value });
     return resp.data;
+  },
+
+  async getOldChatsCopy(): Promise<OldChatsCopy> {
+    return (await apiClient.get('/api/chat/import/talk')).data;
+  },
+
+  async startOldChatsCopy(what: 'messages' | 'files'): Promise<OldChatsCopy> {
+    return (await apiClient.post(`/api/chat/import/talk${what === 'files' ? '/files' : ''}`, { dry_run: false })).data;
   },
 
   async updateSettingsBulk(settings: Record<string, string>): Promise<{ status: string; message: string }> {

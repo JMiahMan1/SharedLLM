@@ -1,6 +1,6 @@
 # Family Chat: plan
 
-Status: **planning, not started.** Proposed on 2026-11-28 to replace Nextcloud Talk; updated 2026-12-19 with the internal-chat parity, UI, and parents-only Beloved requirements.
+Status: **built, not switched on yet** (see phase 5 of the order of work). Proposed on 2026-11-28 to replace Nextcloud Talk; updated 2026-12-19 with the internal-chat parity, UI, and parents-only Beloved requirements.
 
 ## Goal
 
@@ -133,7 +133,10 @@ Decided 2026-12-24: guests are allowed, and locked down as far as possible. Ever
 4. **Faith features:** devotions, prayer requests, verse links, encouragement, rhythms.
 5. **Moving off Talk:** import Talk history and media per the history decision, verify parity side by side, switch every integration, then retire Nextcloud Talk routes/configuration.
    - **Built:** the copy of the old messages (`services/gateway/talk_import.py`, `services/chat/importer.py`). An admin starts it with `POST /api/chat/import/talk`; it only counts unless `{"dry_run": false}` is sent, and `GET` shows the progress. Each room is copied once with its members, senders, times, replies, edits, reactions and read marks. Starting it again adds only what is new. Talk is only read. Private chats are never copied.
-   - **Next:** the shared files themselves. Every message that had one already says which (`meta.talk_file`).
+   - **Built:** the family chat on our own service. `handle_talk` (`services/execution/handlers/talk.py`) keeps games, polls, cards, voice messages and Jarvis' answers; it asks either Talk or our chat service through one object. `services/chat/talk_shape.py` answers in Talk's shape, so the page, the phones and the notices need no change. `services/execution/handlers/family_chat.py` connects the two.
+   - **Switching:** the setting `family_chat_backend` is `talk` (default) or `own`. It takes effect within ten seconds, without a restart. Before switching to `own`, start the copy once more, so that nothing written in the meantime is missing. Messages keep the numbers they had in Talk, so links and read marks still fit.
+   - **When the chat service does not answer,** the person is told so. A message is never written to Talk instead, and the last known choice stands while the settings cannot be read.
+   - **Next:** switch over, watch it in daily use, then retire the Talk routes.
 
 ## Decisions to make
 

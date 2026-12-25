@@ -618,10 +618,10 @@ async def put_backup_key(token: str, request: Request):
 
 
 async def _talk(request: Request, payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
-    """One /execute/talk call as the caller: its status and body."""
+    """One question to Nextcloud Talk itself as the caller: its status and body."""
     from services.gateway.main import _proxy_execution_with_identity
 
-    resp = await _proxy_execution_with_identity(request, "/execute/talk", payload)
+    resp = await _proxy_execution_with_identity(request, "/execute/talk", {**payload, "nextcloud_talk": True})
     try:
         body = json.loads(resp.body)
     except (TypeError, ValueError):

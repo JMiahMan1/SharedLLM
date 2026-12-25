@@ -906,6 +906,9 @@ class TalkRequest(BaseRequest):
     delete_only: bool = Field(
         False, description="delete_conversation: delete the room or fail; never fall back to leaving it",
     )
+    nextcloud_talk: bool = Field(
+        False, description="Internal: ask Nextcloud Talk itself (copying old chats), also when the family chat is our own",
+    )
 
 # File Operations (Workspace vs Storage)
 class WorkspaceFileReadRequest(BaseRequest):

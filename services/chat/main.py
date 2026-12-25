@@ -25,12 +25,12 @@ from urllib.parse import unquote
 from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import func, or_
+from sqlalchemy import event, func, or_
 from sqlmodel import Session, SQLModel, col, create_engine, select
 
-from services.chat import files, guests
+from services.chat import files, guests, talk_shape
 from services.chat.importer import ImportedRoom, import_room
-from services.chat.models import ChatFile, Message, Poll, PollOption, PollVote, Reaction, Room, RoomMember, utcnow
+from services.chat.models import ChatChange, ChatFile, Message, Poll, PollOption, PollVote, Reaction, Room, RoomMember, utcnow
 from services.common.chat_files import TOO_LARGE, declared_size, max_bytes, max_mb
 from services.common.logging_utils import redact_access_log
 from services.common.secrets import secret_matches
@@ -61,6 +61,14 @@ if CHAT_DATABASE_URL.startswith("sqlite"):
 def _init_db() -> None:
     SQLModel.metadata.create_all(engine)
     add_missing_columns(engine, SQLModel.metadata)
+    talk_shape.number_old_messages(engine)
+
+
+@event.listens_for(Message, "before_insert")
+@event.listens_for(ChatChange, "before_insert")
+def _give_number(_mapper: Any, _connection: Any, row: Any) -> None:
+    if row.number is None:
+        row.number = talk_shape.next_number()
 
 
 def get_session():
@@ -331,6 +339,14 @@ class RoomHub:
     def __init__(self) -> None:
         self._rooms: dict[str, set[WebSocket]] = {}
         self._lock = asyncio.Lock()
+        self._bells: dict[str, asyncio.Future[None]] = {}
+
+    def bell(self, room_id: str) -> asyncio.Future[None]:
+        """Rings once, with the next thing that happens in this room."""
+        bell = self._bells.get(room_id)
+        if bell is None or bell.done():
+            bell = self._bells[room_id] = asyncio.get_running_loop().create_future()
+        return bell
 
     async def connect(self, room_id: str, ws: WebSocket) -> None:
         await ws.accept()
@@ -347,6 +363,9 @@ class RoomHub:
                 self._rooms.pop(room_id, None)
 
     async def broadcast(self, room_id: str, payload: dict[str, Any]) -> None:
+        bell = self._bells.pop(room_id, None)
+        if bell is not None and not bell.done():
+            bell.set_result(None)
         async with self._lock:
             conns = list(self._rooms.get(room_id, set()))
         stale: list[WebSocket] = []
@@ -471,6 +490,7 @@ def health():
 
 app.include_router(guests.parents)
 app.include_router(guests.guest_side)
+app.include_router(talk_shape.router, dependencies=[Depends(require_internal_secret)])
 
 
 @app.get("/info")
@@ -856,7 +876,12 @@ async def send_message(
     user = _require_user(x_user_id)
     room = _room_or_404(session, room_id)
     _require_member(session, room_id, user)
+    return await post_message(session, room, user, payload)
 
+
+async def post_message(session: Session, room: Room, user: str, payload: SendMessageRequest) -> dict[str, Any]:
+    """Write a message. Whether ``user`` may write here is decided before."""
+    room_id = room.id
     body = (payload.body or "").strip()
     kind = (payload.kind or "text").strip() or "text"
     if kind == "text" and not body and not (payload.meta or {}).get("attachments"):
@@ -887,7 +912,7 @@ async def send_message(
     session.refresh(msg)
     out = _serialize_message(msg, session=session)
     await hub.broadcast(room_id, {"type": "message.created", "room_id": room_id, "message": out})
-    return out
+    return out or {}
 
 
 @app.post("/rooms/{room_id}/files", dependencies=[Depends(require_internal_secret)])
@@ -1025,6 +1050,7 @@ async def edit_message(
     msg.body = payload.body
     msg.edited_at = utcnow()
     session.add(msg)
+    talk_shape.note_change(session, room_id, msg.id)
     session.commit()
     session.refresh(msg)
     out = _serialize_message(msg, session=session)
@@ -1043,14 +1069,24 @@ async def delete_message(
 ):
     user = _require_user(x_user_id)
     family_role = _norm_role(x_family_role)
-    _room_or_404(session, room_id)
-    member = _require_member(session, room_id, user)
+    room = _room_or_404(session, room_id)
     msg = session.get(Message, message_id)
     if not msg or msg.room_id != room_id:
+        _require_member(session, room_id, user)
         raise HTTPException(status_code=404, detail="Message not found")
-    if msg.deleted_at is not None:
-        return {"status": "ok"}
+    out, stored = await erase_message(session, room, msg, user, family_role)
+    if stored:
+        background.add_task(_remove_stored, stored)
+    return {"status": "ok", **({"message": out} if out else {})}
 
+
+async def erase_message(
+    session: Session, room: Room, msg: Message, user: str, family_role: str
+) -> tuple[dict[str, Any] | None, list[str]]:
+    """Take a message back; also returns where its files are stored, to be removed after the answer."""
+    member = _require_member(session, room.id, user)
+    if msg.deleted_at is not None:
+        return None, []
     is_author = msg.sender == user
     is_admin = member.role == "admin" and _is_parent_family_role(family_role)
     if not is_author and not is_admin:
@@ -1062,13 +1098,12 @@ async def delete_message(
     if (msg.meta or {}).get("attachments"):
         msg.meta = {key: value for key, value in msg.meta.items() if key != "attachments"}
     session.add(msg)
-    gone = _forget_files(session, [msg.id])
-    if gone:
-        background.add_task(_remove_stored, gone)
+    stored = _forget_files(session, [msg.id])
+    talk_shape.note_change(session, room.id, msg.id)
     session.commit()
     out = _serialize_message(msg, session=session)
-    await hub.broadcast(room_id, {"type": "message.deleted", "room_id": room_id, "message": out})
-    return {"status": "ok", "message": out}
+    await hub.broadcast(room.id, {"type": "message.deleted", "room_id": room.id, "message": out})
+    return out, stored
 
 
 @app.get("/rooms/{room_id}/search", dependencies=[Depends(require_internal_secret)])
@@ -1121,6 +1156,7 @@ async def add_reaction(
     ).first()
     if not existing:
         session.add(Reaction(message_id=message_id, room_id=room_id, username=user, emoji=emoji, created_at=utcnow()))
+        talk_shape.note_change(session, room_id, message_id)
         session.commit()
     reactions = _serialize_reactions(session, message_id)
     await hub.broadcast(room_id, {"type": "reaction.updated", "room_id": room_id, "message_id": message_id, "reactions": reactions})
@@ -1147,6 +1183,7 @@ async def remove_reaction(
     ).first()
     if row:
         session.delete(row)
+        talk_shape.note_change(session, room_id, message_id)
         session.commit()
     reactions = _serialize_reactions(session, message_id)
     await hub.broadcast(room_id, {"type": "reaction.updated", "room_id": room_id, "message_id": message_id, "reactions": reactions})
