@@ -11,8 +11,9 @@ import { readLinkPreview, type LinkPreview } from '../lib/privateLinkPreview';
 export function useChatLinkPreview(room: string, url: string | null, enabled = true): { preview: LinkPreview | null | undefined; loading: boolean } {
   const { data, isFetching, isError } = useQuery({
     queryKey: ['chat-link-preview', url],
-    queryFn: async ({ signal }) => {
-      const made = readLinkPreview(await api.getChatLinkPreview(room, url as string, signal));
+    // Not given up when the message is redrawn: the answer is wanted again a moment later.
+    queryFn: async () => {
+      const made = readLinkPreview(await api.getChatLinkPreview(room, url as string));
       return made?.url === url ? made : null;
     },
     enabled: Boolean(room && url) && enabled,

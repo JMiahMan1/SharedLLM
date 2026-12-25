@@ -5973,8 +5973,8 @@ export const api = {
   },
 
   /** The card of a link in the family chat, or null when the page gives none. */
-  async getChatLinkPreview(room: string, url: string, signal?: AbortSignal): Promise<unknown> {
-    const resp = await apiClient.post(`/api/chat/rooms/${encodeURIComponent(room)}/link-preview`, { url }, { signal, timeout: 20_000 });
+  async getChatLinkPreview(room: string, url: string): Promise<unknown> {
+    const resp = await apiClient.post(`/api/chat/rooms/${encodeURIComponent(room)}/link-preview`, { url }, { timeout: 20_000 });
     return resp.data?.preview ?? null;
   },
 
