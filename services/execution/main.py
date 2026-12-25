@@ -1578,7 +1578,23 @@ async def execute_photo_upload_own(user_context: str = Form(...), name: str = Fo
 async def execute_photo_share(req: PhotoShareRequest):
     """One of the caller's own pictures, copied to the family's account."""
     try:
-        return {"new": await photo_uploads.share(req.user_context, req.file_id)}
+        # Capture name/taken before share so we can locate the family copy.
+        mine = await photos.find(req.user_context, "mine", req.file_id)
+        new = await photo_uploads.share(req.user_context, req.file_id)
+        family_id = None
+        if mine:
+            family_account = photos.sources(req.user_context).get(photos.SHARED)
+            if family_account:
+                for _ in range(2):
+                    index = await photos._index_for(family_account, photos.FIRST_WAIT_S)
+                    for item in index.items:
+                        if item.get("name") == mine.get("name") and int(item.get("taken") or 0) == int(mine.get("taken") or 0):
+                            family_id = item.get("id")
+                            break
+                    if family_id is not None:
+                        break
+                    await asyncio.sleep(1)
+        return {"new": new, "family_id": family_id}
     except photo_uploads.Refused as exc:
         raise _refused(exc) from exc
 

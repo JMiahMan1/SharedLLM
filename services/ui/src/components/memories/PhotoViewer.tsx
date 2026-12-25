@@ -285,9 +285,15 @@ export default function PhotoViewer({ photos, start, onClose, onNearEnd, story }
                         onClick={async () => {
                           try {
                             if (photo.source === 'mine') {
-                              // Share first, then add family copy: share creates/returns family copy flow.
-                              await api.shareMemoryPhoto(photo.id);
-                              toast('Shared to family. Open Family photos to add the shared copy to an album.', { icon: 'i' });
+                              const shared = await api.shareMemoryPhoto(photo.id);
+                              if (shared.family_id) {
+                                await api.addPhotoToMemoryAlbum(a.id, { photo_id: shared.family_id, source: 'family' });
+                                toast.success('Shared and added to album');
+                              } else {
+                                toast('Shared to family. Open Family photos to add the shared copy to an album.', { icon: 'i' });
+                              }
+                              await cache.invalidateQueries({ queryKey: ['memory-albums'] });
+                              await cache.invalidateQueries({ queryKey: ['memory-album-photos', a.id] });
                               setShowAlbumPicker(false);
                               return;
                             }

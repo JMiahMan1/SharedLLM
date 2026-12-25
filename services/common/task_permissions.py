@@ -85,7 +85,7 @@ TOOLS: dict[str, str | dict[str, str]] = {
                     LOOK_UP),
     "photos/mark": _by_action(look_up="look", add="heart write erase hide_photo hide_day"),
     **dict.fromkeys(("photos/unhide", "photos/share", "photos/upload"), ADD),
-    **dict.fromkeys(("photos/albums", "photos/albums/photos"), LOOK_UP),
+    **dict.fromkeys(("photos/albums/list", "photos/albums/photos"), LOOK_UP),
     **dict.fromkeys(("photos/albums/create", "photos/albums/add_photo", "photos/albums/remove_photo",
                      "photos/albums/rename", "photos/albums/delete"), ADD),
     **dict.fromkeys(("workspace_search", "workspace_shell", "workspace_file_read", "workspace_file_write",

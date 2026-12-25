@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { BookImage, ChevronLeft, Loader2, Play, Plus, Trash2 } from 'lucide-react';
+import { BookImage, ChevronLeft, Loader2, Pencil, Play, Plus, Trash2, X, Check } from 'lucide-react';
+import { useAuth } from '../../context/AuthContext';
 import toast from 'react-hot-toast';
 import { api } from '../../services/api';
 import type { MemoryAlbum, MemoryPhoto, MemorySource } from '../../types/api';
@@ -8,7 +9,8 @@ import { errorText } from '../../lib/errorText';
 import PhotoViewer from './PhotoViewer';
 import { usePhotoUrl } from './usePhotoUrl';
 
-function Cover({ photo }: { photo: MemoryPhoto }) {
+function Cover({ photoId }: { photoId: number }) {
+  const photo = { id: photoId, source: 'family' as const, name: '', taken: 0 };
   const { url } = usePhotoUrl(photo, 256);
   return (
     <div className="aspect-[4/3] w-full overflow-hidden rounded-xl bg-slate-800/80">
@@ -40,9 +42,11 @@ export function AlbumsRow({ onOpen }: { onOpen: (album: MemoryAlbum) => void }) 
               className="group rounded-2xl border border-white/10 bg-slate-900/60 p-2 text-left hover:border-white/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-400"
               data-testid="memory-album"
             >
-              <div className="aspect-[4/3] w-full overflow-hidden rounded-xl bg-slate-800/80 flex items-center justify-center text-slate-500">
-                <BookImage size={28} aria-hidden />
-              </div>
+              {album.cover_photo ? <Cover photoId={album.cover_photo} /> : (
+                <div className="aspect-[4/3] w-full overflow-hidden rounded-xl bg-slate-800/80 flex items-center justify-center text-slate-500">
+                  <BookImage size={28} aria-hidden />
+                </div>
+              )}
               <div className="mt-2 min-w-0">
                 <p className="break-words text-sm font-medium text-white [overflow-wrap:anywhere]" title={album.title}>{album.title}</p>
                 <p className="text-xs text-slate-400">{album.photo_count} {album.photo_count === 1 ? 'photo' : 'photos'}</p>
@@ -57,7 +61,11 @@ export function AlbumsRow({ onOpen }: { onOpen: (album: MemoryAlbum) => void }) 
 
 export function AlbumView({ album, onClose }: { album: MemoryAlbum; onClose: () => void }) {
   const cache = useQueryClient();
+  const { user } = useAuth();
   const [open, setOpen] = useState<number | null>(null);
+  const [renaming, setRenaming] = useState(false);
+  const [title, setTitle] = useState(album.title);
+  const canManage = Boolean(user?.is_admin) || user?.family_role === 'father' || user?.family_role === 'mother' || (user?.user || '').toLowerCase() === (album.maker || '').toLowerCase();
   const photos = useQuery({
     queryKey: ['memory-album-photos', album.id],
     queryFn: () => api.getMemoryAlbumPhotos(album.id),
@@ -81,6 +89,15 @@ export function AlbumView({ album, onClose }: { album: MemoryAlbum; onClose: () 
     },
     onError: (e) => toast.error(errorText(e, 'Could not delete album')),
   });
+  const rename = useMutation({
+    mutationFn: () => api.renameMemoryAlbum(album.id, title.trim()),
+    onSuccess: async () => {
+      toast.success('Album renamed');
+      setRenaming(false);
+      await cache.invalidateQueries({ queryKey: ['memory-albums'] });
+    },
+    onError: (e) => toast.error(errorText(e, 'Could not rename album')),
+  });
 
   return (
     <section className="space-y-4" aria-label={`Album ${album.title}`}>
@@ -89,7 +106,20 @@ export function AlbumView({ album, onClose }: { album: MemoryAlbum; onClose: () 
           <ChevronLeft size={16} aria-hidden /> Back
         </button>
         <div className="min-w-0 flex-1">
-          <h2 className="break-words text-xl font-semibold text-white [overflow-wrap:anywhere]" title={album.title}>{album.title}</h2>
+          {renaming ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="sr-only" htmlFor="album-rename">Album name</label>
+              <input id="album-rename" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={80} className="min-w-0 flex-1 rounded-xl border border-white/10 bg-slate-950 px-3 py-2 text-base text-white" />
+              <button type="button" onClick={() => rename.mutate()} disabled={!title.trim() || rename.isPending} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-rose-600 px-3 py-2 text-sm font-medium text-white hover:bg-rose-500 disabled:opacity-50">
+                <Check size={16} aria-hidden /> Save
+              </button>
+              <button type="button" onClick={() => { setRenaming(false); setTitle(album.title); }} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-white/10 px-3 py-2 text-sm text-slate-200 hover:bg-white/10">
+                <X size={16} aria-hidden /> Cancel
+              </button>
+            </div>
+          ) : (
+            <h2 className="break-words text-xl font-semibold text-white [overflow-wrap:anywhere]" title={album.title}>{title}</h2>
+          )}
           <p className="text-sm text-slate-400">{items.length} {items.length === 1 ? 'photo' : 'photos'}</p>
         </div>
         <button
@@ -101,13 +131,20 @@ export function AlbumView({ album, onClose }: { album: MemoryAlbum; onClose: () 
         >
           <Play size={16} aria-hidden /> Play as a slideshow
         </button>
-        <button
-          type="button"
-          onClick={() => { if (window.confirm('Delete this album? The photos will stay.')) del.mutate(); }}
-          className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-red-400/30 px-3 py-2 text-sm text-red-200 hover:bg-red-500/10"
-        >
-          <Trash2 size={16} aria-hidden /> Delete album
-        </button>
+        {canManage && !renaming && (
+          <button type="button" onClick={() => setRenaming(true)} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-white/10 px-3 py-2 text-sm text-slate-200 hover:bg-white/10">
+            <Pencil size={16} aria-hidden /> Rename
+          </button>
+        )}
+        {canManage && (
+          <button
+            type="button"
+            onClick={() => { if (window.confirm('Delete this album? The photos will stay.')) del.mutate(); }}
+            className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-red-400/30 px-3 py-2 text-sm text-red-200 hover:bg-red-500/10"
+          >
+            <Trash2 size={16} aria-hidden /> Delete album
+          </button>
+        )}
       </div>
 
       {photos.isLoading && <p className="flex items-center gap-2 text-sm text-slate-400"><Loader2 size={16} className="animate-spin" aria-hidden />Loading photos...</p>}
@@ -162,11 +199,14 @@ export function AddToAlbumButton({ photos, onDone }: { photos: Array<{ id: numbe
     for (const photo of photos) {
       try {
         if (photo.source === 'mine') {
-          // Share first then add the family copy.
-          await api.shareMemoryPhoto(photo.id);
-          // After share, the shared copy is in family; but we don't know its id.
-          // Best-effort: add will be done by user from family view; inform clearly.
-          toast('Shared to family. Open Family photos to add the shared copy to an album.', { icon: 'ℹ️' });
+          // Share first, then add the family copy.
+          const shared = await api.shareMemoryPhoto(photo.id);
+          if (shared.family_id) {
+            await api.addPhotoToMemoryAlbum(albumId, { photo_id: shared.family_id, source: 'family' });
+            added += 1;
+          } else {
+            toast('Shared to family. Open Family photos to add the shared copy to an album.', { icon: 'i' });
+          }
           continue;
         }
         await api.addPhotoToMemoryAlbum(albumId, { photo_id: photo.id, source: photo.source });

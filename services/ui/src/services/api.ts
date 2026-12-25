@@ -2985,7 +2985,7 @@ export const api = {
   },
 
   /** Give the family a copy of one of one's own pictures. */
-  async shareMemoryPhoto(id: number): Promise<{ new: boolean }> {
+  async shareMemoryPhoto(id: number): Promise<{ new: boolean; family_id?: number | null }> {
     return (await apiClient.post(`/api/memories/photos/mine/${id}/share`, undefined, { timeout: 180_000 })).data;
   },
 

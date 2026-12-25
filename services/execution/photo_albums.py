@@ -21,7 +21,7 @@ MAX_TITLE = 80
 
 
 _TABLES = """
-CREATE TABLE IF NOT EXISTS albums (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, maker TEXT, at INTEGER DEFAULT (unixepoch()));
+CREATE TABLE IF NOT EXISTS albums (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, maker TEXT, at INTEGER DEFAULT (unixepoch()), cover_photo INTEGER);
 CREATE TABLE IF NOT EXISTS album_photos (album INTEGER, photo INTEGER, added_by TEXT, order_idx INTEGER DEFAULT 0, PRIMARY KEY (album, photo));
 CREATE INDEX IF NOT EXISTS album_photos_album ON album_photos (album);
 """
@@ -33,6 +33,10 @@ def _open() -> Iterator[sqlite3.Connection]:
     db = sqlite3.connect(DB, timeout=10)
     try:
         db.executescript(_TABLES)
+        # Migration: add cover_photo if missing.
+        cols = {r[1] for r in db.execute("PRAGMA table_info(albums)").fetchall()}
+        if "cover_photo" not in cols:
+            db.execute("ALTER TABLE albums ADD COLUMN cover_photo INTEGER")
         with db:
             yield db
     finally:
@@ -64,14 +68,14 @@ def list_albums(source: str = "family", person: str | None = None) -> list[dict[
         params = [op]
     with _open() as db:
         rows = db.execute(
-            f"SELECT a.id, a.title, a.maker, a.at, COALESCE(p.count, 0) as photo_count "
+            f"SELECT a.id, a.title, a.maker, a.at, a.cover_photo, COALESCE(p.count, 0) as photo_count "
             f"FROM albums a LEFT JOIN (SELECT album, COUNT(*) as count FROM album_photos GROUP BY album) p ON a.id = p.album "
             f"WHERE 1=1 {where} "
             f"ORDER BY a.at DESC",
             params,
         ).fetchall()
     return [
-        {"id": r[0], "title": r[1], "maker": r[2], "at": r[3], "photo_count": r[4]}
+        {"id": r[0], "title": r[1], "maker": r[2], "at": r[3], "cover_photo": r[4], "photo_count": r[5]}
         for r in rows
     ]
 
@@ -121,6 +125,8 @@ def add_photo_to_album(album_id: int, photo_id: int, source: str, person: str) -
             "INSERT INTO album_photos (album, photo, added_by, order_idx) VALUES (?, ?, ?, 0)",
             (album_id, photo_id, added_by),
         )
+        # Set cover from first photo added.
+        db.execute("UPDATE albums SET cover_photo = COALESCE(cover_photo, ?) WHERE id = ?", (photo_id, album_id))
         return {"status": "ok"}
 
 
@@ -166,6 +172,11 @@ def remove_photo_from_album(album_id: int, photo_id: int, source: str, person: s
 
         # Remove the photo from the album (never deletes the photo itself)
         db.execute("DELETE FROM album_photos WHERE album = ? AND photo = ?", (album_id, photo_id))
+        # If cover was removed, pick another photo.
+        row = db.execute("SELECT cover_photo FROM albums WHERE id = ?", (album_id,)).fetchone()
+        if row and row[0] == photo_id:
+            nxt = db.execute("SELECT photo FROM album_photos WHERE album = ? ORDER BY order_idx, rowid LIMIT 1", (album_id,)).fetchone()
+            db.execute("UPDATE albums SET cover_photo = ? WHERE id = ?", (nxt[0] if nxt else None, album_id))
         return {"status": "ok"}
 
 
