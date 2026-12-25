@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 
 from services.gateway import mail_routes
 from services.gateway import main as gateway_main
+from services.gateway import local_ai
 from services.gateway.config import MAIL_SVC
 
 
@@ -217,3 +218,177 @@ async def test_unreachable_service_is_a_503_that_names_no_host(http):
         await mail_routes._call("GET", "/folders", user="casey")
     assert getattr(raised.value, "status_code", None) == 503
     assert MAIL_SVC not in str(raised.value.detail)
+
+
+# --- /api/mail/improve -------------------------------------------------------
+
+class _FakeProvider:
+    """A stand-in LLM provider whose generate() the tests control."""
+
+    def __init__(self, text: str | None = None, exc: Exception | None = None):
+        self.text = text
+        self.exc = exc
+
+    async def generate(self, model, messages, options=None, chunk_callback=None):
+        if self.exc is not None:
+            raise self.exc
+        return self.text or ""
+
+
+def _improve_settings():
+    return {"active_llm_provider": "ollama", "llm_local_url": "http://127.0.0.1:11434"}
+
+
+async def _fake_settings():
+    return _improve_settings()
+
+
+async def _fake_provider(settings: dict, provider: _FakeProvider):
+    return provider
+
+
+async def _fake_model() -> str:
+    return "ollama-llm3"
+
+
+def test_improve_requires_auth(monkeypatch):
+    """No Bearer token: 401 before the model is ever asked."""
+    async def nobody(_key: str):
+        return None
+
+    monkeypatch.setattr(gateway_main, "_resolve_strict_identity", nobody)
+    with TestClient(gateway_main.app) as anon:
+        resp = anon.post("/api/mail/improve", json={"text": "Please meet at noon."})
+    assert resp.status_code == 401
+
+
+def test_improve_altered_number_is_refused(client, monkeypatch, caplog):
+    """The model changed a number: 422, and the text never reaches the log."""
+    monkeypatch.setattr(gateway_main, "get_llm_settings", _fake_settings)
+    monkeypatch.setattr(local_ai, "uses_local_llm", lambda settings: True)
+    monkeypatch.setattr(gateway_main, "get_assistant_model", _fake_model)
+
+    # The model returns the same sentence but with the number changed.
+    monkeypatch.setattr(
+        mail_routes,
+        "get_provider",
+        lambda settings: _fake_provider(settings, _FakeProvider(text="Please meet at 5 o'clock.")),
+    )
+
+    with TestClient(gateway_main.app, headers=client.headers) as c:
+        resp = c.post(
+            "/api/mail/improve",
+            json={"text": "Please meet at 3 o'clock."},
+        )
+    assert resp.status_code == 422
+    body = resp.json()
+    assert "number" in body["detail"].lower() or "3" in body["detail"]
+
+    # The text being improved must never appear in any log record.
+    for record in caplog.records:
+        assert "3 o'clock" not in record.getMessage()
+        assert "Please meet" not in record.getMessage()
+
+
+def test_improve_missing_name_is_refused(client, monkeypatch):
+    """The model dropped a name: 422 naming what changed."""
+    monkeypatch.setattr(gateway_main, "get_llm_settings", _fake_settings)
+    monkeypatch.setattr(local_ai, "uses_local_llm", lambda settings: True)
+    monkeypatch.setattr(gateway_main, "get_assistant_model", _fake_model)
+    monkeypatch.setattr(
+        mail_routes,
+        "get_provider",
+        lambda settings: _fake_provider(settings, _FakeProvider(text="See you soon.")),
+    )
+
+    with TestClient(gateway_main.app, headers=client.headers) as c:
+        resp = c.post(
+            "/api/mail/improve",
+            json={"text": "See you soon, Robin."},
+        )
+    assert resp.status_code == 422
+    assert "Robin" in resp.json()["detail"]
+
+
+def test_improve_link_preserved_is_ok(client, monkeypatch):
+    """A link kept intact: 200 with marked changes."""
+    monkeypatch.setattr(gateway_main, "get_llm_settings", _fake_settings)
+    monkeypatch.setattr(local_ai, "uses_local_llm", lambda settings: True)
+    monkeypatch.setattr(gateway_main, "get_assistant_model", _fake_model)
+    monkeypatch.setattr(
+        mail_routes,
+        "get_provider",
+        lambda settings: _fake_provider(
+            settings, _FakeProvider(text="Please read https://example.com/page for details.")
+        ),
+    )
+
+    with TestClient(gateway_main.app, headers=client.headers) as c:
+        resp = c.post(
+            "/api/mail/improve",
+            json={"text": "Please read https://example.com/page for details."},
+        )
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["ok"] is True
+    assert body["improved"] == "Please read https://example.com/page for details."
+    assert isinstance(body["marked"], list)
+
+
+def test_improve_model_busy_returns_503(client, monkeypatch):
+    """SlotBusyError from the provider: 503 with a plain \"Try again\"."""
+    from services.gateway.llm_providers import SlotBusyError
+
+    monkeypatch.setattr(gateway_main, "get_llm_settings", _fake_settings)
+    monkeypatch.setattr(local_ai, "uses_local_llm", lambda settings: True)
+    monkeypatch.setattr(gateway_main, "get_assistant_model", _fake_model)
+    monkeypatch.setattr(
+        mail_routes,
+        "get_provider",
+        lambda settings: _fake_provider(settings, _FakeProvider(exc=SlotBusyError("no slots available"))),
+    )
+
+    with TestClient(gateway_main.app, headers=client.headers) as c:
+        resp = c.post("/api/mail/improve", json={"text": "Hello world."})
+    assert resp.status_code == 503
+    assert "try again" in resp.json()["detail"].lower()
+
+
+def test_improve_model_down_returns_503(client, monkeypatch):
+    """Provider cannot connect (model down): 503 with \"Try again\"."""
+    import aiohttp
+
+    monkeypatch.setattr(gateway_main, "get_llm_settings", _fake_settings)
+    monkeypatch.setattr(local_ai, "uses_local_llm", lambda settings: True)
+    monkeypatch.setattr(gateway_main, "get_assistant_model", _fake_model)
+    monkeypatch.setattr(
+        mail_routes,
+        "get_provider",
+        lambda settings: _fake_provider(settings, _FakeProvider(exc=aiohttp.ClientError("connection refused"))),
+    )
+
+    with TestClient(gateway_main.app, headers=client.headers) as c:
+        resp = c.post("/api/mail/improve", json={"text": "Hello world."})
+    assert resp.status_code == 503
+    assert "try again" in resp.json()["detail"].lower()
+
+
+def test_improve_empty_text_refused(client, monkeypatch):
+    """No text to improve: 422."""
+    monkeypatch.setattr(gateway_main, "get_llm_settings", _fake_settings)
+    monkeypatch.setattr(local_ai, "uses_local_llm", lambda settings: True)
+
+    with TestClient(gateway_main.app, headers=client.headers) as c:
+        resp = c.post("/api/mail/improve", json={"text": "   "})
+    assert resp.status_code == 422
+
+
+def test_improve_cloud_model_refused(client, monkeypatch):
+    """Active provider is a cloud model: 503, text never leaves the household."""
+    monkeypatch.setattr(gateway_main, "get_llm_settings", _fake_settings)
+    monkeypatch.setattr(local_ai, "uses_local_llm", lambda settings: False)
+
+    with TestClient(gateway_main.app, headers=client.headers) as c:
+        resp = c.post("/api/mail/improve", json={"text": "Hello world."})
+    assert resp.status_code == 503
+    assert "local model" in resp.json()["detail"].lower()
