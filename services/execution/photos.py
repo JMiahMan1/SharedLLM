@@ -115,7 +115,7 @@ def _search_body(username: str, folder: str) -> str:
     scope = escape("/files/" + "/".join(urllib.parse.quote(p) for p in [username, *folder.split("/")]))
     return (
         '<?xml version="1.0"?><d:searchrequest xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns"'
-        ' xmlns:nc="http://nextcloud.org/ns"><d:basicsearch><d:select><d:prop><oc:fileid/><d:getetag/><d:getlastmodified/>'
+        ' xmlns:nc="http://nextcloud.org/ns"><d:basicsearch><d:select><d:prop><oc:fileid/><d:getetag/><d:getlastmodified/><d:getcontentlength/>'
         "<nc:metadata-photos-original_date_time/><nc:metadata-photos-size/></d:prop></d:select>"
         f"<d:from><d:scope><d:href>{scope}</d:href><d:depth>infinity</d:depth></d:scope></d:from>"
         "<d:where><d:like><d:prop><d:getcontenttype/></d:prop><d:literal>image/%</d:literal></d:like></d:where>"
@@ -156,6 +156,9 @@ def parse_pictures(text: str) -> list[dict[str, Any]]:
         # Another one after every change of the file, so a kept thumbnail is never an old one.
         version = hashlib.sha256(node.findtext(".//d:getetag", "", _NS).encode()).hexdigest()[:10]
         item: dict[str, Any] = {"id": int(file_id), "name": name, "path": path, "taken": when, "version": version}
+        size = node.findtext(".//d:getcontentlength", "", _NS)
+        if size.isdigit():
+            item["size"] = int(size)
         width, height = (node.findtext(f".//nc:metadata-photos-size/{side}", "", _NS) for side in ("width", "height"))
         if width.isdigit() and height.isdigit():
             item |= {"width": int(width), "height": int(height)}
@@ -201,7 +204,7 @@ async def _read(account: NextcloudPersonalDataProvider, folders: list[str]) -> l
 
 def _key(account: NextcloudPersonalDataProvider, folders: list[str]) -> str:
     text = json.dumps([account.base_url.rstrip("/"), account.username, folders])
-    return "photos:list:3:" + hashlib.sha256(text.encode()).hexdigest()[:32]
+    return "photos:list:4:" + hashlib.sha256(text.encode()).hexdigest()[:32]
 
 
 async def _redis() -> Any:
@@ -395,6 +398,8 @@ async def _together(user_context: Any, source: str = "") -> tuple[dict[str, dict
     state: dict[str, dict[str, Any]] = {}
     merged: list[tuple[dict[str, Any], str]] = []
     seen: set[int] = set()
+    #: Somebody's own picture they gave the family a copy of is shown once, as the family's.
+    shown: set[tuple[str, int]] = set()
     for name, index in indexes.items():
         items = index.items or []
         state[name] = {
@@ -404,7 +409,8 @@ async def _together(user_context: Any, source: str = "") -> tuple[dict[str, dict
         if source and source != name:
             continue
         # A picture the household shares with a person is in both accounts under one number.
-        fresh = [item for item in items if item["id"] not in seen]
+        fresh = [item for item in items if item["id"] not in seen and (item["name"], item["taken"]) not in shown]
+        shown.update((item["name"], item["taken"]) for item in fresh)
         seen.update(item["id"] for item in fresh)
         merged.extend((item, name) for item in fresh)
     merged.sort(key=lambda pair: (pair[0]["taken"], pair[0]["id"]), reverse=True)

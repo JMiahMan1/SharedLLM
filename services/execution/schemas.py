@@ -833,6 +833,26 @@ class PhotoUnhideRequest(BaseModel):
     what: str = Field(max_length=60)
 
 
+class PhotoToSend(BaseModel):
+    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    name: str = Field(max_length=255)
+    size: int = Field(ge=0)
+
+
+class PhotosKnownRequest(BaseModel):
+    """A phone asks which of these pictures its owner's Nextcloud has already."""
+    model_config = {"extra": "ignore"}
+    user_context: UserContext
+    pictures: list[PhotoToSend] = Field(max_length=200)
+
+
+class PhotoShareRequest(BaseModel):
+    """Copy one of the caller's own pictures to the family's account."""
+    model_config = {"extra": "ignore"}
+    user_context: UserContext
+    file_id: int = Field(ge=1)
+
+
 class TalkRequest(BaseRequest):
     user_context: UserContext
     action: Literal["list", "open", "messages", "wait", "send", "send_voice", "send_file", "edit_message", "delete_message", "message", "mentions", "reactions", "react", "unreact", "polls", "create_poll", "vote_poll", "mark_read", "post_card", "game", "call_join", "call_leave", "create_group", "delete_conversation", "participants", "add_participant", "remove_participant", "people"]

@@ -45,6 +45,7 @@ from services.execution import (
     ha_health,
     hardware_router,
     photo_marks,
+    photo_uploads,
     photos,
     routines,
 )
@@ -155,6 +156,8 @@ from services.execution.schemas import (
     OcrRequest,
     PhotoFileRequest,
     PhotoMarkRequest,
+    PhotoShareRequest,
+    PhotosKnownRequest,
     PhotosRequest,
     PhotoStoriesRequest,
     PhotoUnhideRequest,
@@ -1532,6 +1535,42 @@ async def execute_photo_unhide(req: PhotoUnhideRequest):
     parent = person.is_admin or person.family_role in ("father", "mother")
     await asyncio.to_thread(photo_marks.hide, req.kind, req.what, person.user.strip().lower(), False, everyone=parent)
     return {"status": "ok"}
+
+
+def _refused(exc: photo_uploads.Refused) -> HTTPException:
+    return HTTPException(status_code=exc.status, detail=exc.message)
+
+
+@app.post("/execute/photos/known")
+async def execute_photos_known(req: PhotosKnownRequest):
+    try:
+        return {"known": await photo_uploads.known(req.user_context, [p.model_dump() for p in req.pictures])}
+    except photo_uploads.Refused as exc:
+        raise _refused(exc) from exc
+
+
+@app.post("/execute/photos/upload")
+async def execute_photo_upload_own(user_context: str = Form(...), name: str = Form(..., max_length=255), taken: int = Form(..., ge=0),
+                                   sha256: str = Form("", pattern=r"^([0-9a-f]{64})?$"), file: UploadFile = File(...)):
+    """A picture or video from a phone or browser, into the caller's own Nextcloud."""
+    try:
+        who = UserContext.model_validate_json(user_context)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="Unreadable user") from exc
+    try:
+        new = await photo_uploads.keep(who, name=name, taken=taken, sha256=sha256, kind=(file.content_type or "").lower(), body=file.file)
+    except photo_uploads.Refused as exc:
+        raise _refused(exc) from exc
+    return {"new": new}
+
+
+@app.post("/execute/photos/share")
+async def execute_photo_share(req: PhotoShareRequest):
+    """One of the caller's own pictures, copied to the family's account."""
+    try:
+        return {"new": await photo_uploads.share(req.user_context, req.file_id)}
+    except photo_uploads.Refused as exc:
+        raise _refused(exc) from exc
 
 
 @app.post("/execute/photos/file")
@@ -6961,6 +7000,7 @@ async def _purge_execution_user(username: str) -> dict[str, int]:
         return counts
     counts["media_playback_states"] = await media_playback_registry.forget_user(name)
     counts["photo_marks"] = await asyncio.to_thread(photo_marks.forget, name)
+    counts["photo_uploads"] = await asyncio.to_thread(photo_uploads.forget, name)
 
     r = Redis.from_url(REDIS_URL, decode_responses=True)
     try:

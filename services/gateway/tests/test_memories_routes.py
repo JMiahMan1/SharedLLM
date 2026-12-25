@@ -137,3 +137,48 @@ def test_stories_and_marks_are_always_the_callers_and_show_names_not_logins(web,
     assert client.put("/api/memories/photos/family/9/heart").status_code == 404
     state["who"] = None
     assert client.get("/api/memories/stories").status_code == 401
+
+
+def test_an_upload_goes_on_under_the_callers_own_name(web, monkeypatch):
+    client, _, state = web
+    got: list[dict] = []
+
+    class Client:
+        def post(self, url, *, data, headers, timeout):
+            async def send():
+                got.append({"url": url, "fields": {f[0]["name"]: f[2] for f in data._fields}})
+                body = got[-1]["fields"]["file"]
+                got[-1]["bytes"] = b"".join([chunk async for chunk in body])
+                return state["answer"]
+
+            return send()
+
+    @asynccontextmanager
+    async def one():
+        yield Client()
+
+    monkeypatch.setattr(main, "shared_http_client", one)
+    state["answer"] = Answer(data={"new": True})
+    path = "/api/memories/photos/mine?name=a.jpg&taken=5"
+    sent = client.post(path, content=b"picture", headers={"Content-Type": "image/jpeg"})
+    assert (sent.status_code, sent.json(), got[0]["bytes"]) == (200, {"new": True}, b"picture")
+    assert got[0]["url"].endswith("/execute/photos/upload") and '"user": "sam"' in got[0]["fields"]["user_context"]
+
+    assert client.post(path, content=b"<html>", headers={"Content-Type": "text/html"}).status_code == 415
+    monkeypatch.setenv("PHOTO_UPLOAD_MAX_MB", "1")
+    assert client.post(path, content=b"x" * 1_100_000, headers={"Content-Type": "image/jpeg"}).status_code == 413
+    # Without a length it is counted on the way through.
+    assert client.post(path, content=(b"x" * 400_000 for _ in range(3)), headers={"Content-Type": "image/jpeg"}).status_code == 413
+    state["answer"] = Answer(status=409, data={"detail": "Connect your own Nextcloud account first."})
+    refused = client.post(path, content=b"x", headers={"Content-Type": "image/jpeg"})
+    assert (refused.status_code, refused.json()["detail"]) == (409, "Connect your own Nextcloud account first.")
+    state["who"] = None
+    assert client.post(path, content=b"x", headers={"Content-Type": "image/jpeg"}).status_code == 401
+
+
+def test_no_picture_can_be_sent_straight_to_the_family(web):
+    client, sent, _ = web
+    assert client.post("/api/memories/photos/family?name=a.jpg&taken=5", content=b"x", headers={"Content-Type": "image/jpeg"}).status_code in (404, 405)
+    assert client.post("/api/memories/photos/family/5/share").status_code in (404, 405)
+    client.post("/api/memories/photos/mine/5/share")
+    assert sent[-1][0] == "share" and sent[-1][1]["user_context"]["user"] == "sam"
