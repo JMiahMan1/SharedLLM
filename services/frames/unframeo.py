@@ -127,7 +127,9 @@ def is_unreachable(result: RunResult) -> bool:
         "i/o timeout",
         "deadline exceeded",
         "no such host",
-        "dial",
+        "dial tcp",
+        "dial udp",
+        "error dialing",
     ]
     return any(m in text for m in markers)
 
