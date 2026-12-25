@@ -317,7 +317,7 @@ class Store:
     def set_kv(self, key: str, value: Any) -> None:
         text = json.dumps(value, default=str)
         with self._lock:  # both at once: two writers can never leave memory and disk with different values
-            self._db.execute("INSERT OR REPLACE INTO kv(key, value) VALUES (?, ?)", (key, text))
+            self._exec("INSERT OR REPLACE INTO kv(key, value) VALUES (?, ?)", (key, text))
             self._kv_cache[key] = text
 
     # -- registry -----------------------------------------------------------
