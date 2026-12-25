@@ -91,15 +91,20 @@ export function CollageEditor({ pictures, onCancel, onSave }: CollageEditorProps
   useEffect(() => {
     const available = layoutsForCount(count);
     if (!available.some((entry) => entry.id === layoutId)) {
-      setLayoutId(available[0]?.id ?? '2x1');
-      setOrientation(available[0]?.orientation ?? 'square');
+      queueMicrotask(() => {
+        setLayoutId(available[0]?.id ?? '2x1');
+        setOrientation(available[0]?.orientation ?? 'square');
+      });
     }
   }, [count, layoutId]);
 
   useEffect(() => {
     let cancelled = false;
-    setLoaded(null);
-    setLoadError('');
+    queueMicrotask(() => {
+      if (cancelled) return;
+      setLoaded(null);
+      setLoadError('');
+    });
     Promise.all(pictures.slice(0, count).map((picture) => loadImage(picture.url)))
       .then((images) => {
         if (cancelled) return;
