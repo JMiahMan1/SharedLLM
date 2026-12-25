@@ -10,7 +10,7 @@ from datetime import datetime
 from typing import Any
 
 from pydantic import BaseModel, Field
-from sqlmodel import Session, select
+from sqlmodel import Session, col, select
 
 from services.chat.models import Message, Reaction, Room, RoomMember
 
@@ -76,6 +76,7 @@ def import_room(session: Session, data: ImportedRoom, membership_role: Any) -> d
                                last_read_message_id=message_key(data.token, read) if read is not None else None))
 
     present = set(ids)
+    taken = set(session.exec(select(Message.number).where(col(Message.number).in_(ids))).all()) if ids else set()
     here = {m.id: m for m in session.exec(select(Message).where(Message.room_id == room_id))}
     added = 0
     for item in messages:
@@ -95,6 +96,7 @@ def import_room(session: Session, data: ImportedRoom, membership_role: Any) -> d
             created_at=item.created_at, edited_at=item.edited_at,
             deleted_at=item.created_at if item.deleted else None, deleted_by=item.sender if item.deleted else None,
             meta={**item.meta, "source": "talk", "talk_id": item.talk_id},
+            number=item.talk_id if item.talk_id not in taken else None,
         ))
         added += 1
         for emoji, people in item.reactions.items():
