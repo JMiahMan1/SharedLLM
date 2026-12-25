@@ -1,6 +1,7 @@
 import { useState, type FC } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { KeyRound, UserPlus, Users } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { BookOpen, ChevronRight, KeyRound, UserPlus, Users } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { api } from '../../services/api';
 import PasswordField from '../ui/PasswordField';
@@ -196,7 +197,18 @@ export const SharedCredentialsCard: FC<{ username: string; isAdmin: boolean; isS
       )}
 
       {isAdmin ? (
-        <div className="pt-1 border-t border-white/5 space-y-2">
+        <div className="pt-3 border-t border-white/5 space-y-2">
+          <Link
+            to="/admin/audiobookshelf"
+            className="flex min-h-11 items-center gap-3 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm font-medium text-slate-100 transition-colors hover:bg-white/10"
+          >
+            <BookOpen size={18} className="shrink-0" aria-hidden="true" />
+            <span className="min-w-0">
+              Audiobookshelf accounts
+              <span className="block text-xs font-normal text-slate-400">See who has an account and set up everybody at once</span>
+            </span>
+            <ChevronRight size={18} className="ml-auto shrink-0 text-slate-400" aria-hidden="true" />
+          </Link>
           <button
             type="button"
             data-testid="abs-issue-tokens"
