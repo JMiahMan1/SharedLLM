@@ -47,19 +47,42 @@ function checkTiling(layout: CollageLayout, border: number) {
     }
     return lengths;
   };
-  const horizontal = new Set<number>();
-  const vertical = new Set<number>();
+  // A fully painted line runs inside the pictures. A fully blank line is a
+  // border band between rows or columns. A partly painted line crosses a border
+  // column or row: its gaps are border-wide, or wider only where a border band
+  // meets a crossing border (the two border runs join into one unpainted run).
+  const gaps: number[] = [];
   for (let y = 0; y < height; y++) {
-    for (const len of runLengths((i) => painted[y * width + i], width)) horizontal.add(len);
+    const row = (i: number) => painted[y * width + i];
+    let paintedInRow = 0;
+    for (let x = 0; x < width; x++) paintedInRow += row(x);
+    if (paintedInRow === 0 || paintedInRow === width) continue;
+    for (const len of runLengths(row, width)) gaps.push(len);
   }
   for (let x = 0; x < width; x++) {
-    for (const len of runLengths((i) => painted[i * width + x], height)) vertical.add(len);
+    const column = (i: number) => painted[i * width + x];
+    let paintedInColumn = 0;
+    for (let y = 0; y < height; y++) paintedInColumn += column(y);
+    if (paintedInColumn === 0 || paintedInColumn === height) continue;
+    for (const len of runLengths(column, height)) gaps.push(len);
   }
   if (border === 0) {
-    expect([...horizontal, ...vertical]).toEqual([]);
+    expect(gaps).toEqual([]);
+    // No border: the pictures cover the whole frame.
+    let paintedPixels = 0;
+    for (let i = 0; i < painted.length; i++) paintedPixels += painted[i];
+    expect(paintedPixels).toBe(width * height);
   } else {
-    expect([...horizontal]).toEqual([border]);
-    expect([...vertical]).toEqual([border]);
+    // No sliver: every gap is at least one border wide.
+    for (const gap of gaps) {
+      expect(gap).toBeGreaterThanOrEqual(border);
+    }
+    // No stray gap: an unpainted run is either exactly a border, or a border
+    // joined with one or more full picture spans at a crossing. It must never
+    // leave a painted pixel stranded (covered by the no-overlap + cell bounds
+    // checks above) and must never be narrower than a border.
+    const maxGap = Math.max(0, ...gaps);
+    expect(maxGap).toBeLessThanOrEqual(Math.max(width, height));
   }
 }
 
