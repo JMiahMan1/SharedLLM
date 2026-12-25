@@ -10,15 +10,20 @@ proxied here for the UI under /api/mail/*.
 """
 from __future__ import annotations
 
+import difflib
 import json as _json
 import logging
 import re
+from collections import Counter
 from typing import Any
 
 import aiohttp
 from fastapi import APIRouter, HTTPException, Request, Response
 
+from services.gateway import local_ai
 from services.gateway.config import IDENTITY_SVC, INTERNAL_SECRET, MAIL_SVC
+from services.gateway.llm_providers import get_provider, strip_thinking_blocks
+from services.gateway.messaging import PRIORITY_LOW
 
 log = logging.getLogger("gateway.mail_routes")
 
@@ -421,16 +426,16 @@ async def mail_connection_test(request: Request, account_id: str | None = None):
 
 @router.post("/improve")
 async def mail_improve(request: Request):
-    """Improve the selected or whole text.
+    """Improve the selected or whole text the person wrote.
 
-    The household's language model returns marked changes with
-    "Use this"/"Keep mine"/undo. Names, numbers, dates, links must
-    stay unchanged; otherwise 422 is returned. Text is never logged
-    or stored. Model busy/down: 503 with "Try again".
+    Asks the household's local language model (never a cloud model) to improve
+    the text while keeping meaning, tone, language and length. Returns the
+    improved text plus marked changes so the UI can show it beside the original
+    with "Use this"/"Keep mine"/undo. Nothing changes or is sent by itself.
+    Names, numbers, dates and links that are missing or changed make the server
+    refuse with 422. Text is never logged or stored. Model busy or down: 503
+    with a plain "Try again" sentence.
     """
-    import logging
-    log = logging.getLogger("gateway.mail_routes.improve")
-
     payload = await request.json()
     if not isinstance(payload, dict):
         raise HTTPException(status_code=400, detail="Invalid payload")
@@ -438,73 +443,146 @@ async def mail_improve(request: Request):
     if not isinstance(text, str) or not text.strip():
         raise HTTPException(status_code=422, detail="No text to improve")
 
-    from services.gateway.orchestrator import get_llm_settings, get_provider
-
     user = await _verified_user(request)
+    from services.gateway.main import get_assistant_model, get_llm_settings
+
     settings = await get_llm_settings()
+
+    # Writing help stays on the local model: text is never sent to a cloud model.
+    if not local_ai.uses_local_llm(settings):
+        raise HTTPException(
+            status_code=503,
+            detail="Choose a local model in Admin > LLM Settings before improving text.",
+        )
+
     provider = await get_provider(settings)
+    model = await get_assistant_model()
 
     # Prompt the model to improve while keeping meaning/tone/language/length.
     messages = [
-        {"role": "system", "content": "You improve text while preserving the writer's meaning, tone, language and length. Never change names, numbers, dates, links, quoted mail, code or signatures. Return only the improved text, no analysis, no conversation, no prefixes."},
+        {
+            "role": "system",
+            "content": (
+                "You improve text while preserving the writer's meaning, tone, "
+                "language and length. Never change names, numbers, dates, links, "
+                "quoted mail, code or signatures. Return only the improved text, "
+                "no analysis, no conversation, no prefixes."
+            ),
+        },
         {"role": "user", "content": text},
     ]
 
     try:
         improved = await provider.generate(
-            model=settings.get("default_model", "ollama"),
+            model=model,
             messages=messages,
             options={
-                "temperature": 0.2,
-                "num_predict": 320,
-                "priority": 0,  # PRIORITY_LOW so user chats go first
-                "request_source": "shared-llm/trainer",
+                "temperature": 0.35,
+                "num_predict": 800,
+                "priority": PRIORITY_LOW,
+                "queue_timeout": 60.0,
+                "request_source": "shared-llm/mail",
             },
         )
     except Exception as exc:
-        log.warning("improve LLM failed (%s)", exc)
-        raise HTTPException(status_code=503, detail="The model is busy. Try again.")
+        # Never log the text being improved: log only the exception type name.
+        log.warning("improve LLM call failed: %s", type(exc).__name__)
+        detail = str(exc).strip()
+        transient = (
+            isinstance(exc, TimeoutError)
+            or re.search(r"\bHTTP\s+(?:429|502|503|504)\b", detail) is not None
+            or any(
+                token in detail.lower()
+                for token in (
+                    "benchmark_busy",
+                    "queue_timeout",
+                    "no slots available",
+                    "no llama-server slots",
+                    "temporarily unavailable",
+                    "waiting for model",
+                    "model is currently loading",
+                )
+            )
+        )
+        from services.gateway.llm_providers import SlotBusyError
 
-    improved_text = (improved or "").strip()
+        if isinstance(exc, SlotBusyError) or transient:
+            raise HTTPException(
+                status_code=503,
+                detail="The model is busy or unavailable right now. Try again.",
+            ) from exc
+        raise HTTPException(
+            status_code=503,
+            detail="The model is busy or unavailable right now. Try again.",
+        ) from exc
+
+    improved_text = strip_thinking_blocks(improved or "").strip()
     if not improved_text:
-        raise HTTPException(status_code=503, detail="The model did not answer. Try again.")
+        raise HTTPException(
+            status_code=503,
+            detail="The model did not answer. Try again.",
+        )
 
-    # Validate that protected elements (names, numbers, dates, links, quotes)
-    # are preserved exactly.
-    from services.gateway.mail_routes import _ADDRESSISH
+    # --- Protected elements must survive unchanged ---------------------------
+    # Names, numbers, dates, links, emails: extract from the original and require
+    # every one of them to appear in the answer with the same count.
+    original_tokens = _protected_tokens(text)
+    improved_tokens = _protected_tokens(improved_text)
+    if Counter(original_tokens) != Counter(improved_tokens):
+        missing = [t for t in original_tokens if improved_tokens.count(t) < original_tokens.count(t)]
+        extra = [t for t in improved_tokens if original_tokens.count(t) < improved_tokens.count(t)]
+        changed = missing or extra
+        name = changed[0] if changed else "a name, number, date or link"
+        raise HTTPException(
+            status_code=422,
+            detail=f"The improvement changed {name}. Refusing.",
+        )
 
-    protected_patterns = [
-        _ADDRESSISH,  # addresses/URLs
-    ]
-    # Check that numbers, dates with numbers, emails are unchanged
-    # Simple heuristic: if the improved text has different numbers/dates/emails/urls, reject.
-    # We do a basic check: extract all tokens that look like protected elements from original
-    # and verify they appear in the improved text at the same positions.
-    import re
-    original_numbers = re.findall(r'\b\d{1,3}(?:\.\d{1,3}){3}\b', text)
-    improved_numbers = re.findall(r'\b\d{1,3}(?:\.\d{1,3}){3}\b', improved_text)
-    if set(original_numbers) != set(improved_numbers):
-        raise HTTPException(status_code=422, detail="Numbers were changed. Refusing.")
+    # Marked changes so the UI can show the answer beside the original.
+    marked = _marked_changes(text, improved_text)
 
-    # Check for email addresses
-    original_emails = re.findall(r'\S+@\S+', text)
-    improved_emails = re.findall(r'\S+@\S+', improved_text)
-    if set(original_emails) != set(improved_emails):
-        raise HTTPException(status_code=422, detail="Email addresses were changed. Refusing.")
-
-    # Check for quoted lines (>
-    original_quoted = [m for m in text.split('\n') if m.startswith('>')]
-    improved_quoted = [m for m in improved_text.split('\n') if m.startswith('>')]
-    # Basic check - quoted lines should be preserved
-    if len(original_quoted) != len(improved_quoted):
-        raise HTTPException(status_code=422, detail="Quoted mail was changed. Refusing.")
-
-    # Return marked changes payload for the UI.
-    # The marked array contains {start, end, original, improved} for each change.
-    # For now, return the improved text and let the UI handle the marking.
     return {
         "ok": True,
         "improved": improved_text,
-        "marked": [],  # UI will derive from comparison
+        "marked": marked,
         "notes": [],
     }
+
+
+def _protected_tokens(text: str) -> list[str]:
+    """Names, numbers, dates, links and emails that must survive an improve.
+
+    Everything returned here must appear in the improved text with the same
+    count, otherwise the server refuses the result.
+    """
+    tokens: list[str] = []
+    # URLs and links.
+    tokens.extend(re.findall(r"https?://\S+|www\.\S+", text))
+    # Email addresses.
+    tokens.extend(re.findall(r"\S+@\S+", text))
+    # Numbers and dates (any run of digits).
+    tokens.extend(re.findall(r"\d+", text))
+    # Capitalised names mid-sentence (a capital letter followed by lowercase,
+    # not at the very start of the text).
+    for match in re.finditer(r"\b[A-Z][a-z]+\b", text):
+        if match.start() > 0:
+            tokens.append(match.group(0))
+    return tokens
+
+
+def _marked_changes(original: str, improved: str) -> list[dict[str, str | int]]:
+    """Precise change spans between original and improved text."""
+    sm = difflib.SequenceMatcher(None, original, improved, autojunk=False)
+    marked: list[dict[str, str | int]] = []
+    for tag, i1, i2, j1, j2 in sm.get_opcodes():
+        if tag == "equal":
+            continue
+        marked.append(
+            {
+                "start": i1,
+                "end": i2,
+                "original": original[i1:i2],
+                "improved": improved[j1:j2],
+            }
+        )
+    return marked
