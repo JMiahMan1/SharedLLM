@@ -96,6 +96,7 @@ export default function Mail() {
     replaceEnd: number;
   } | null>(null);
   const composeBodyRef = useRef<HTMLTextAreaElement | null>(null);
+  const mirrorRef = useRef<HTMLDivElement | null>(null);
   const setComposeBody = (body: string) => setCompose((current) => (current ? { ...current, body } : current));
 
   /** The text the person wrote, excluding any quoted mail appended below it. */
@@ -313,7 +314,7 @@ export default function Mail() {
     }
   };
 
-  const useImprovement = () => {
+  const applyImprovement = () => {
     if (!compose || !improveResult) return;
     const { improved, replaceStart, replaceEnd } = improveResult;
     const next = compose.body.slice(0, replaceStart) + improved + compose.body.slice(replaceEnd);
@@ -537,8 +538,7 @@ export default function Mail() {
                     aria-hidden="true"
                     className="pointer-events-none absolute inset-0 overflow-hidden whitespace-pre-wrap break-words rounded-xl px-3 py-2 text-sm text-transparent"
                     ref={(el) => {
-                      // keep a mirror ref for scroll sync via data attribute
-                      if (el) (composeBodyRef as unknown as { mirror?: HTMLDivElement }).mirror = el;
+                      if (el) mirrorRef.current = el;
                     }}
                   >
                     {(() => {
@@ -567,7 +567,7 @@ export default function Mail() {
                   onClick={(e) => spelling.pick(e.clientX, e.clientY)}
                   onKeyUp={() => spelling.pick()}
                   onScroll={(e) => {
-                    const mirror = (composeBodyRef as unknown as { mirror?: HTMLDivElement }).mirror;
+                    const mirror = mirrorRef.current;
                     const target = e.target as HTMLTextAreaElement;
                     if (mirror) {
                       mirror.scrollTop = target.scrollTop;
@@ -600,7 +600,7 @@ export default function Mail() {
               <div className="mt-2 flex flex-wrap gap-2">
                 <button
                   type="button"
-                  onClick={() => void useImprovement()}
+                  onClick={() => void applyImprovement()}
                   disabled={improveBusy}
                   className="min-h-11 items-center gap-1.5 rounded-xl bg-emerald-500 border border-emerald-400 px-3 text-xs font-semibold text-emerald-900 hover:bg-emerald-400 disabled:opacity-50"
                 >
