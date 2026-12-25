@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import * as mail from '../lib/mail';
-import Mail from './Mail';
+import Mail, { protectedSpans } from './Mail';
 
 vi.mock('../services/api', () => ({ api: {}, apiClient: {} }));
 vi.mock('../lib/mail', async (importOriginal) => {
@@ -325,5 +325,32 @@ describe('the Mail page', () => {
     fireEvent.click(screen.getByTestId('mail-manage-accounts'));
     expect(await screen.findByTestId('mail-account-manager')).toBeTruthy();
     expect(screen.getByText('No mail accounts yet.')).toBeTruthy();
+  });
+});
+
+describe('protectedSpans', () => {
+  const covers = (body: string, needle: string) => {
+    const at = body.indexOf(needle);
+    expect(at, `needle ${JSON.stringify(needle)} present`).toBeGreaterThanOrEqual(0);
+    return protectedSpans(body).some((s) => s.start <= at && s.end >= at + needle.length);
+  };
+
+  it('protects email addresses, links and numbers from the spelling checker', () => {
+    const body = 'Write to sam@example.com or see https://example.com/a at 5 o\'clock.';
+    expect(covers(body, 'sam@example.com')).toBe(true);
+    expect(covers(body, 'https://example.com/a')).toBe(true);
+    expect(covers(body, '5')).toBe(true);
+  });
+
+  it('protects the quoted-mail attribution line and quoted lines', () => {
+    const body = 'My answer here.\n\nOn Thu, 24 Dec 2026 09:00:00 -0700, Robin wrote:\n> Pasta or curry?';
+    expect(covers(body, 'On Thu, 24 Dec 2026 09:00:00 -0700, Robin wrote:')).toBe(true);
+    expect(covers(body, '> Pasta or curry?')).toBe(true);
+  });
+
+  it('leaves ordinary words unprotected', () => {
+    const spans = protectedSpans('just some plain words');
+    const at = 'just some plain words'.indexOf('plain');
+    expect(spans.some((s) => s.start <= at && s.end >= at + 'plain'.length)).toBe(false);
   });
 });

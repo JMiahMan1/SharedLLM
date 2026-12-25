@@ -66,6 +66,35 @@ function quotedBody(detail: MailMessageDetail): string {
 }
 
 /**
+ * Character ranges of the mail composer that the spelling checker must never
+ * mark: the quoted-mail attribution line and quoted lines, plus any email
+ * address, link or number anywhere in the body. Exported so it can be tested.
+ */
+// eslint-disable-next-line react-refresh/only-export-components
+export function protectedSpans(body: string): { start: number; end: number }[] {
+  const spans: { start: number; end: number }[] = [];
+  const attr = body.match(/\n\nOn .+ wrote:\n/);
+  if (attr) {
+    spans.push({ start: attr.index!, end: attr.index! + attr[0].length });
+  }
+  const lines = body.split('\n');
+  let at = 0;
+  for (const line of lines) {
+    if (line.startsWith('> ')) {
+      spans.push({ start: at, end: at + line.length });
+    }
+    at += line.length + 1;
+  }
+  // Addresses, links and numbers are never marked either.
+  const protectedPattern = /\S+@\S+|https?:\/\/\S+|www\.\S+|\d+/g;
+  let match: RegExpExecArray | null;
+  while ((match = protectedPattern.exec(body)) !== null) {
+    spans.push({ start: match.index, end: match.index + match[0].length });
+  }
+  return spans;
+}
+
+/**
  * The Jarvis Email Client shell (docs/MAIL_PLATFORM_PLAN.md).
  *
  * Mobile-first: the message list and the reading pane are one screen at a time
@@ -103,24 +132,6 @@ export default function Mail() {
   function writtenTextEnd(body: string): number {
     const m = body.match(/\n\nOn .+ wrote:\n/);
     return m ? m.index! : body.length;
-  }
-
-  /** Spans that must never be spell-marked or improved: the attribution line and quoted lines. */
-  function protectedSpans(body: string): { start: number; end: number }[] {
-    const spans: { start: number; end: number }[] = [];
-    const attr = body.match(/\n\nOn .+ wrote:\n/);
-    if (attr) {
-      spans.push({ start: attr.index!, end: attr.index! + attr[0].length });
-    }
-    const lines = body.split('\n');
-    let at = 0;
-    for (const line of lines) {
-      if (line.startsWith('> ')) {
-        spans.push({ start: at, end: at + line.length });
-      }
-      at += line.length + 1;
-    }
-    return spans;
   }
 
   const spelling = useTextareaSpelling(
