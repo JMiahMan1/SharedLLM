@@ -156,6 +156,7 @@ ROUTES: dict[str, Route] = {
     "videos": _r("/videos", query=("video",), focus=("video",), description="The Videos app, at a video"),
     "workspaces": _r("/workspaces", query=("select",), description="Workspaces, at a workspace"),
     "artifacts": _r("/artifacts", description="Artifacts (generated files)"),
+    "changelog": _r("/changelog", focus=("deploy",), description="What's new: what each deploy changed, at a deploy"),
     "knowledge": _r("/knowledge", description="Knowledge"),
     "settings": _r("/settings", hashes=("family-drop-in",), focus=("section", "report"),
                    description="Settings, at a section or a report"),
