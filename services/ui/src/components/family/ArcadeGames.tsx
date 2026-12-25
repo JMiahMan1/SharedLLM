@@ -390,7 +390,7 @@ export default function ArcadeGames() {
               title={`${playing.title} game`}
               data-testid="arcade-player-frame"
               className="min-h-0 w-full flex-1 rounded-none border-0 bg-black sm:rounded-xl"
-              allow="autoplay; fullscreen; gamepad"
+              allow="autoplay; fullscreen; gamepad; screen-wake-lock; web-share; clipboard-write"
               allowFullScreen
             />
             <div className="flex flex-wrap items-center gap-2 border-t border-white/10 px-1 pt-2 pb-[var(--safe-bottom)]">
