@@ -205,7 +205,7 @@ def test_a_flag_never_changes_the_childs_settings_or_blocks_anything(wired):
     written = {*fake.strings, *fake.sets, *fake.lists, *fake.hashes, *fake.zsets} - before
     assert written
     for key in written:
-        assert key.startswith(("tel:concerns:", "tel:concern-image:", "tel:video_call:")), key
+        assert key.startswith(("tel:concerns:", "tel:concern-image:", "tel:concern-look:", "tel:video_call:")), key
     for concern in _concerns(client):
         assert "block" not in json.dumps(concern)
 
