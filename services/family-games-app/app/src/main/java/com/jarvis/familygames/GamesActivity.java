@@ -9,6 +9,9 @@ import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.StateListDrawable;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.Gravity;
@@ -199,6 +202,9 @@ public class GamesActivity extends Activity {
         again.setTextSize(18);
         again.setAllCaps(false);
         again.setMinHeight((int) (56 * dp));
+        again.setTextColor(night());
+        again.setTypeface(Typeface.DEFAULT_BOLD);
+        again.setBackground(buttonShape(dp));
         again.setOnClickListener(view -> {
             failed = false;
             page.reload();
@@ -209,6 +215,19 @@ public class GamesActivity extends Activity {
         offline = box;
         frame.addView(box, new FrameLayout.LayoutParams(-1, -1));
         again.requestFocus();
+    }
+
+    /** Yellow like the games' buttons, with a white edge while the remote is on it. */
+    private StateListDrawable buttonShape(float dp) {
+        StateListDrawable looks = new StateListDrawable();
+        for (boolean chosen : new boolean[] {true, false}) {
+            GradientDrawable shape = new GradientDrawable();
+            shape.setColor(0xFFFFD84A);
+            shape.setCornerRadius(16 * dp);
+            if (chosen) shape.setStroke((int) (3 * dp), Color.WHITE);
+            looks.addState(chosen ? new int[] {android.R.attr.state_focused} : new int[0], shape);
+        }
+        return looks;
     }
 
     private TextView line(int text, int size) {
