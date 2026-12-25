@@ -25,7 +25,10 @@ test('a deploy notice opens its entry on the What\'s new page', async ({ page },
   expect(findings.small).toEqual([]);
   expect(findings.clipped).toEqual([]);
   // Lines under the bottom bar only need scrolling; the page itself keeps room below its last one.
-  expect((await page.evaluate(findCutText)).filter((line) => !line.startsWith('covered by <a>'))).toEqual([]);
+  const bar = await page.locator('nav').evaluateAll((navs) => navs.filter((nav) => getComputedStyle(nav).position === 'fixed' || getComputedStyle(nav.parentElement!).position === 'fixed')
+    .flatMap((nav) => [nav, ...nav.querySelectorAll('*')].map((el) => (el.textContent ?? '').trim().slice(0, 30))).filter(Boolean));
+  const underTheBar = (line: string) => line.startsWith('covered by <a>') || bar.some((text) => line.startsWith('covered by <') && line.includes(`> "${text}`));
+  expect((await page.evaluate(findCutText)).filter((line) => !underTheBar(line))).toEqual([]);
   await expectNoHorizontalOverflow(page);
   await expectClearOfBottomBar(page);
   await snap(page, info, 'changelog-focused');
