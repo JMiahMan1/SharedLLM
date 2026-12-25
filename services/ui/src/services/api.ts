@@ -4,7 +4,7 @@ import axios, { type AxiosRequestConfig } from 'axios';
 import type { CollectorHealth } from '../lib/collectorHealth';
 import type { ProfileStats, SharingState, ShareArea } from '../lib/profileStats';
 import type { AdminPersonStats } from '../lib/adminPeople';
-import type { MemoryMarks, PictureFrame, MemoryPhoto, MemoryPhotosPage, MemorySource, MemoryStories } from '../types/api';
+import type { MemoryAlbum, MemoryAlbumPhoto, MemoryMarks, PictureFrame, MemoryPhoto, MemoryPhotosPage, MemorySource, MemoryStories } from '../types/api';
 import type {
   InternetOutage, NetworkDevice, NetworkDeviceFields, NetworkStatus, NetworkUsage, OpenWrtPreviewResult, RouterLogLine,
 } from '../lib/network';
@@ -3001,6 +3001,34 @@ export const api = {
 
   async renameFrame(id: string, name: string): Promise<PictureFrame> {
     return (await apiClient.patch(`/api/frames/${id}`, { name })).data.frame;
+  },
+
+  async getMemoryAlbums(): Promise<{ albums: MemoryAlbum[] }> {
+    return (await apiClient.get('/api/memories/albums')).data;
+  },
+
+  async createMemoryAlbum(title: string): Promise<{ id: number; title: string }> {
+    return (await apiClient.post('/api/memories/albums', { title })).data;
+  },
+
+  async getMemoryAlbumPhotos(albumId: number): Promise<{ photos: MemoryAlbumPhoto[] }> {
+    return (await apiClient.get(`/api/memories/albums/${albumId}/photos`)).data;
+  },
+
+  async addPhotoToMemoryAlbum(albumId: number, photo: { photo_id: number; source: MemorySource }): Promise<void> {
+    await apiClient.post(`/api/memories/albums/${albumId}/photos`, photo);
+  },
+
+  async removePhotoFromMemoryAlbum(albumId: number, photoId: number): Promise<void> {
+    await apiClient.delete(`/api/memories/albums/${albumId}/photos/${photoId}`);
+  },
+
+  async renameMemoryAlbum(albumId: number, title: string): Promise<void> {
+    await apiClient.put(`/api/memories/albums/${albumId}`, { title });
+  },
+
+  async deleteMemoryAlbum(albumId: number): Promise<void> {
+    await apiClient.delete(`/api/memories/albums/${albumId}`);
   },
 
   async forgetFrame(id: string): Promise<void> {
