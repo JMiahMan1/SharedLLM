@@ -2,7 +2,7 @@
 
 ``POST /api/documents/improve`` improves the marked text, or the paragraph the
 cursor sits in, of a Workspaces document. It is the exact same behaviour as
-``POST /api/mail/improve`` — both call :func:`services.gateway.writing_help.improve_text`
+``POST /api/mail/improve`` - both call :func:`services.gateway.writing_help.improve_text`
 so there is only one version of the rules. The household's local language
 model only; text is never logged or stored; nothing changes in the document
 by itself, the person takes or leaves each change in the editor.
