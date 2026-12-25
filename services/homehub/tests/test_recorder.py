@@ -446,3 +446,14 @@ def test_store_sets_busy_timeout_on_primary_and_worker_connections(tmp_path):
         assert worker_timeout >= 30000
     finally:
         store.close()
+
+
+def test_a_reading_is_history_but_nobody_did_it(hub_store):
+    """2026-12-25: sensor readings filled the journal of who did what with 120,000 rows a day."""
+    hub, store = hub_store
+    recorder_for(hub, store, threaded=False)
+    for entity_id, state in (("sensor.attic_temperature", "21.5"), ("weather.home", "sunny"), ("light.porch", "on")):
+        hub.states.set(entity_id, state, {})
+    journal, _more = store.device_events_page()
+    assert [row["entity_ids"] for row in journal] == [["light.porch"]]
+    assert [len(history_rows(store, e)) for e in ("sensor.attic_temperature", "weather.home", "light.porch")] == [1, 1, 1]
