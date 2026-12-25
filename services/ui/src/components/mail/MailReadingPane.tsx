@@ -1,4 +1,4 @@
-import { ArrowLeft, Download, Forward, Paperclip, Reply } from 'lucide-react';
+import { Archive, ArrowLeft, Download, Forward, Mail, MailOpen, Paperclip, Reply, Star, Trash2 } from 'lucide-react';
 import { mailAttachmentUrl, mailDate, mailReaderDocument, type MailMessageDetail } from '../../lib/mail';
 import { ErrorRetry } from '../ui/StateViews';
 
@@ -27,6 +27,8 @@ export default function MailReadingPane({
   accountId = null,
   onReply,
   onForward,
+  onAct,
+  acting = false,
 }: {
   detail: MailMessageDetail | null;
   loading?: boolean;
@@ -37,6 +39,8 @@ export default function MailReadingPane({
   accountId?: string | null;
   onReply?: (detail: MailMessageDetail) => void;
   onForward?: (detail: MailMessageDetail) => void;
+  onAct?: (action: 'mark_read' | 'mark_unread' | 'star' | 'unstar' | 'archive' | 'delete', detail: MailMessageDetail) => void;
+  acting?: boolean;
 }) {
   if (loading) {
     return (
@@ -82,6 +86,52 @@ export default function MailReadingPane({
             <ArrowLeft size={16} aria-hidden /> Back to the list
           </button>
           <div className="ml-auto flex flex-wrap gap-2">
+            {onAct && (
+              <>
+                {detail.seen ? (
+                  <button
+                    type="button"
+                    disabled={acting}
+                    onClick={() => onAct('mark_unread', detail)}
+                    className="inline-flex min-h-11 items-center gap-1 rounded-xl border border-white/10 bg-white/5 px-3 text-sm text-slate-200 disabled:opacity-40"
+                    title="Mark as unread"
+                  >
+                    <Mail size={14} aria-hidden /> <span className="sr-only sm:not-sr-only">Unread</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={acting}
+                    onClick={() => onAct('mark_read', detail)}
+                    className="inline-flex min-h-11 items-center gap-1 rounded-xl border border-white/10 bg-white/5 px-3 text-sm text-slate-200 disabled:opacity-40"
+                    title="Mark as read"
+                  >
+                    <MailOpen size={14} aria-hidden /> <span className="sr-only sm:not-sr-only">Read</span>
+                  </button>
+                )}
+                {detail.flagged ? (
+                  <button
+                    type="button"
+                    disabled={acting}
+                    onClick={() => onAct('unstar', detail)}
+                    className="inline-flex min-h-11 items-center gap-1 rounded-xl border border-amber-300/40 bg-amber-400/15 px-3 text-sm text-amber-100 disabled:opacity-40"
+                    title="Remove star"
+                  >
+                    <Star size={14} aria-hidden className="fill-amber-300 text-amber-300" /> <span className="sr-only sm:not-sr-only">Starred</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={acting}
+                    onClick={() => onAct('star', detail)}
+                    className="inline-flex min-h-11 items-center gap-1 rounded-xl border border-white/10 bg-white/5 px-3 text-sm text-slate-200 disabled:opacity-40"
+                    title="Star this message"
+                  >
+                    <Star size={14} aria-hidden /> <span className="sr-only sm:not-sr-only">Star</span>
+                  </button>
+                )}
+              </>
+            )}
             {onReply && (
               <button type="button" onClick={() => onReply(detail)} className="inline-flex min-h-11 items-center gap-1 rounded-xl border border-white/10 bg-white/5 px-3 text-sm text-slate-200">
                 <Reply size={14} aria-hidden /> Reply
@@ -91,6 +141,28 @@ export default function MailReadingPane({
               <button type="button" onClick={() => onForward(detail)} className="inline-flex min-h-11 items-center gap-1 rounded-xl border border-white/10 bg-white/5 px-3 text-sm text-slate-200">
                 <Forward size={14} aria-hidden /> Forward
               </button>
+            )}
+            {onAct && (
+              <>
+                <button
+                  type="button"
+                  disabled={acting}
+                  onClick={() => onAct('archive', detail)}
+                  className="inline-flex min-h-11 items-center gap-1 rounded-xl border border-white/10 bg-white/5 px-3 text-sm text-slate-200 disabled:opacity-40"
+                  title="Move to archive"
+                >
+                  <Archive size={14} aria-hidden /> <span className="sr-only sm:not-sr-only">Archive</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={acting}
+                  onClick={() => onAct('delete', detail)}
+                  className="inline-flex min-h-11 items-center gap-1 rounded-xl border border-rose-400/30 bg-rose-500/10 px-3 text-sm text-rose-200 disabled:opacity-40"
+                  title="Move to trash"
+                >
+                  <Trash2 size={14} aria-hidden /> <span className="sr-only sm:not-sr-only">Delete</span>
+                </button>
+              </>
             )}
           </div>
         </div>
