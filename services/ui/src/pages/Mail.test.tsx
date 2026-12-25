@@ -171,7 +171,7 @@ describe('the Mail page', () => {
     vi.mocked(mail.improveMailText).mockResolvedValue({
       ok: true,
       improved: 'Hello there, friend.',
-      marked: [{ start: 0, end: 11, original: 'Hi there', improved: 'Hello there, friend' }],
+      marked: [{ start: 0, end: 8, original: 'Hi there', improved: 'Hello there, friend.' }],
       notes: [],
     });
     wrap();
@@ -181,10 +181,31 @@ describe('the Mail page', () => {
     fireEvent.change(screen.getByLabelText('Message body'), { target: { value: 'Hi there' } });
     fireEvent.click(screen.getByRole('button', { name: /Improve my text/ }));
     await waitFor(() => expect(screen.getByText('Suggested improvement')).toBeTruthy());
-    expect(screen.getByText('Yours')).toBeTruthy();
-    expect(screen.getByText('Improved')).toBeTruthy();
-    expect(screen.getByText('Hello there, friend.')).toBeTruthy();
+    expect(screen.getByText('Original with changes')).toBeTruthy();
+    expect(screen.getAllByText('Hi there').length).toBeGreaterThan(0);
+    expect(screen.getByText(/^Hello there, friend\.$/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Take/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Use this/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Keep mine/ })).toBeTruthy();
     expect(vi.mocked(mail.improveMailText).mock.calls[0][0]).toBe('Hi there');
+  });
+
+  it('takes one marked change inline', async () => {
+    vi.mocked(mail.improveMailText).mockResolvedValue({
+      ok: true,
+      improved: 'Hello there, friend.',
+      marked: [{ start: 0, end: 8, original: 'Hi there', improved: 'Hello there, friend.' }],
+      notes: [],
+    });
+    wrap();
+    fireEvent.click(await screen.findByRole('button', { name: /Compose/ }));
+    fireEvent.change(screen.getByLabelText('Message body'), { target: { value: 'Hi there' } });
+    fireEvent.click(screen.getByRole('button', { name: /Improve my text/ }));
+    await waitFor(() => expect(screen.getByText('Suggested improvement')).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: /Take/ }));
+    await waitFor(() => expect(screen.queryByText('Suggested improvement')).toBeNull());
+    const body = screen.getByLabelText('Message body') as HTMLTextAreaElement;
+    expect(body.value).toBe('Hello there, friend.');
   });
 
   it('shows an improve error when the route fails', async () => {

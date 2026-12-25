@@ -1,7 +1,8 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Mail as MailIcon, Menu, Pencil, Search, Send, Settings2, SpellCheck, Sparkles, Check, Undo2, X } from 'lucide-react';
+import { Mail as MailIcon, Menu, Pencil, Search, Send, Settings2, SpellCheck, Sparkles, Undo2, X } from 'lucide-react';
 import SpellingCard from '../components/writing/SpellingCard';
+import ImproveText from '../components/writing/ImproveText';
 import { useTextareaSpelling } from '../lib/writingHelp';
 import PageHeader, { HEADER_ACTION } from '../components/ui/PageHeader';
 import { CardSkeletons, ErrorRetry } from '../components/ui/StateViews';
@@ -291,6 +292,7 @@ export default function Mail() {
     setImproveBusy(true);
     setImproveError(null);
     setImproveResult(null);
+    setImproveUndo(compose.body);
     try {
       const area = composeBodyRef.current;
       const selStart = area?.selectionStart ?? 0;
@@ -605,59 +607,40 @@ export default function Mail() {
           {improveError && <p className="mt-2 text-sm text-rose-300" role="alert">{improveError}</p>}
           {spelling.asked && <SpellingCard asked={spelling.asked} close={spelling.close} correct={spelling.correct} leave={spelling.leave} />}
           {improveResult && (
-            <div className="mt-3 grid gap-2">
-              <p className="text-xs font-semibold text-slate-300 uppercase tracking-wider">Suggested improvement</p>
-              <div className="grid gap-1">
-                <div className="relative rounded-xl border border-white/10 bg-white/5 p-3 text-sm text-white">
-                  <p className="mb-1 text-xs text-slate-400">Yours</p>
-                  <p className="whitespace-pre-wrap break-words">{improveResult.original}</p>
-                </div>
-                <div className="relative rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-sm text-emerald-200">
-                  <p className="mb-1 text-xs text-emerald-400">Improved</p>
-                  <p className="whitespace-pre-wrap break-words">{improveResult.improved}</p>
-                </div>
-              </div>
-              <div className="mt-2 flex flex-wrap gap-2">
-                {improveUndo ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCompose({ ...compose, body: improveUndo });
-                      setImproveUndo(null);
-                      setImproveResult(null);
-                      setImproveNotice('Improvement undone.');
-                    }}
-                    className="min-h-11 flex items-center gap-1.5 rounded-xl px-2 text-xs font-semibold text-slate-300 hover:bg-white/5"
-                  >
-                    <Undo2 size={14} className="shrink-0" aria-hidden /> Undo
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => setImproveResult(null)}
-                    className="min-h-11 flex items-center gap-1.5 rounded-xl px-2 text-xs font-semibold text-slate-300 hover:bg-white/5"
-                  >
-                    <X size={14} className="shrink-0" aria-hidden />
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => void applyImprovement()}
-                  disabled={improveBusy}
-                  className="min-h-11 flex items-center gap-1.5 rounded-xl bg-emerald-500 border border-emerald-400 px-3 text-xs font-semibold text-emerald-900 hover:bg-emerald-400 disabled:opacity-50"
-                >
-                  <Check size={14} className="shrink-0" aria-hidden /> Use this
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setImproveResult(null)}
-                  disabled={improveBusy}
-                  className="min-h-11 flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-3 text-xs font-semibold text-slate-200 hover:bg-white/10 disabled:opacity-40"
-                >
-                  Keep mine
-                </button>
-              </div>
-            </div>
+            <ImproveText
+              original={improveResult.original}
+              improved={improveResult.improved}
+              marked={improveResult.marked}
+              replaceStart={improveResult.replaceStart}
+              replaceEnd={improveResult.replaceEnd}
+              improveBusy={improveBusy}
+              improveUndo={improveUndo}
+              setImproveResult={setImproveResult}
+              setImproveUndo={setImproveUndo}
+              setImproveNotice={setImproveNotice}
+              onApplyChange={(bodyStart, bodyEnd, original, improved) => {
+                if (!compose) return;
+                const currentSlice = compose.body.slice(bodyStart, bodyEnd);
+                if (currentSlice !== original) {
+                  setImproveError('The text was changed while improving. Keeping both versions.');
+                  return;
+                }
+                const next = compose.body.slice(0, bodyStart) + improved + compose.body.slice(bodyEnd);
+                setImproveUndo(compose.body);
+                setCompose({ ...compose, body: next });
+                setImproveResult(null);
+                setImproveNotice('Change applied to your message.');
+              }}
+              onApplyAll={() => void applyImprovement()}
+              onUndo={() => {
+                if (!compose || !improveUndo) return;
+                setCompose({ ...compose, body: improveUndo });
+                setImproveUndo(null);
+                setImproveResult(null);
+                setImproveNotice('Improvement undone.');
+              }}
+              onClose={() => setImproveResult(null)}
+            />
           )}
           <div className="mt-3 flex flex-wrap gap-2">
             <button type="button" className={HEADER_ACTION} disabled={composeBusy !== null || !compose.to.trim()} onClick={() => void submitCompose('send')}>
