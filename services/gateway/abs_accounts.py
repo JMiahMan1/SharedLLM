@@ -1,0 +1,387 @@
+"""The Audiobookshelf server's accounts beside the people of the household (admin).
+
+One answer joins the two lists an administrator needs to see side by side: the
+accounts the Audiobookshelf server has, and the people of the household Identity
+knows. Each side lands in one of four states:
+
+* **linked** - a person is linked to an account of their own and the server
+  grants it access.
+* **not_linked** - a person of the household with no account of their own.
+* **refused** - a person is linked, but the server refuses access (the account
+  was removed, or it is switched off).
+* **unowned** - an account of the server that no person of the household is
+  linked to.
+
+Setting everybody up runs in two steps: the plan says, for each person, what
+would happen and changes nothing; the confirmation does it and says for each
+person what worked and what did not. Every account created here gets its own
+random password - never one shared between people - and neither the password
+nor a token is ever returned: a member's app signs in with the token the
+household files on their identity row (docs/UNIFIED_LOGIN.md).
+
+This is its own module on purpose: the routes that already existed stay in
+``main.py`` untouched, and everything new for the admin page lives here.
+"""
+from __future__ import annotations
+
+import logging
+import secrets
+from typing import Any
+from urllib.parse import quote
+
+import aiohttp
+
+from fastapi import APIRouter, Request
+from fastapi.responses import JSONResponse
+
+log = logging.getLogger("gateway.abs_accounts")
+
+router = APIRouter()
+
+#: Usernames that never get an account created or a token filed: the system
+#: default account holds the household's administrator ABS credential, and
+#: turning it into a person's regular account would replace that credential.
+_ADMIN_ACCOUNT_NAMES = frozenset({"default"})
+
+#: Length of the random password handed to each new account (URL-safe, so it
+#: survives being read aloud or pasted). It is generated per account and never
+#: leaves the server: people sign in through Jarvis with their own token.
+_PASSWORD_BYTES = 15
+
+
+def _random_password() -> str:
+    """One fresh password for one new account; never shared, never returned."""
+    return secrets.token_urlsafe(_PASSWORD_BYTES)
+
+
+def _lower(value: Any) -> str:
+    return str(value or "").strip().lower()
+
+
+async def _household_people(request: Request) -> list[dict]:
+    """The people of the household, as Identity lists them right now."""
+    from services.gateway import main as gateway
+
+    try:
+        async with gateway.shared_http_client() as client:
+            resp = await client.get(
+                f"{gateway.IDENTITY_SVC}/api/users",
+                headers={
+                    "Authorization": request.headers.get("authorization", ""),
+                    "X-Internal-Secret": gateway.INTERNAL_SECRET,
+                },
+                timeout=aiohttp.ClientTimeout(total=8.0),
+            )
+            people = await resp.json() if resp.status == 200 else []
+    except Exception:
+        people = []
+    return [person for person in (people if isinstance(people, list) else []) if isinstance(person, dict)]
+
+
+async def _server_accounts(creds: Any) -> list[dict]:
+    """The accounts the Audiobookshelf server has, tokens included for filing.
+
+    Tokens are used only to file them onto a member's identity row; they are
+    never put in an answer.
+    """
+    from services.gateway import main as gateway
+
+    detail = await gateway._media_exec_audiobookshelf(creds, {"action": "users"}, timeout=gateway.ABS_PODCAST_TIMEOUT)
+    return [entry for entry in detail.get("users") or [] if isinstance(entry, dict)]
+
+
+def _account_key(entry: dict) -> str:
+    return _lower(entry.get("username"))
+
+
+def _link_owner(people: list[dict], accounts: list[dict]) -> dict[str, dict]:
+    """Which person each account belongs to, by the link stored on the person."""
+    owners: dict[str, dict] = {}
+    for person in people:
+        linked = _lower(person.get("audiobookshelf_user"))
+        if linked and any(_account_key(entry) == linked for entry in accounts):
+            owners.setdefault(linked, person)
+    return owners
+
+
+def _person_view(person: dict, accounts: list[dict]) -> dict:
+    """One person beside the server: linked, not linked, or linked but refused."""
+    username = _lower(person.get("username"))
+    linked = _lower(person.get("audiobookshelf_user"))
+    by_name = {_account_key(entry): entry for entry in accounts}
+    account = by_name.get(linked) if linked else None
+    if linked and account is not None:
+        if account.get("is_active", True):
+            return {
+                "username": person.get("username"),
+                "state": "linked",
+                "audiobookshelf_user": account.get("username"),
+                "reason": None,
+            }
+        return {
+            "username": person.get("username"),
+            "state": "refused",
+            "audiobookshelf_user": account.get("username"),
+            "reason": "The account is switched off on the server, so it cannot be used.",
+        }
+    if linked:
+        return {
+            "username": person.get("username"),
+            "state": "refused",
+            "audiobookshelf_user": person.get("audiobookshelf_user"),
+            "reason": "The linked account is no longer on the server.",
+        }
+    return {
+        "username": person.get("username"),
+        "state": "not_linked",
+        "audiobookshelf_user": None,
+        "reason": None,
+    }
+
+
+def _account_view(entry: dict, owners: dict[str, dict]) -> dict:
+    """One account of the server, with the person it belongs to, if any."""
+    key = _account_key(entry)
+    owner = owners.get(key)
+    return {
+        "id": entry.get("id"),
+        "username": entry.get("username"),
+        "type": entry.get("type"),
+        "is_active": entry.get("is_active", True),
+        "has_token": entry.get("has_token", False),
+        "state": "linked" if owner is not None else "unowned",
+        "person": (owner or {}).get("username"),
+    }
+
+
+async def _gather(request: Request, creds: Any) -> tuple[list[dict], list[dict]]:
+    """Both raw lists, read at the time of the call: people, then server accounts."""
+    people = await _household_people(request)
+    accounts = await _server_accounts(creds)
+    return people, accounts
+
+
+async def _household_view(request: Request, creds: Any) -> dict:
+    """The one answer: the server's accounts beside the people of the household."""
+    people, accounts = await _gather(request, creds)
+    owners = _link_owner(people, accounts)
+    return {
+        "status": "SUCCESS",
+        "people": [
+            _person_view(person, accounts)
+            for person in people
+            if not person.get("is_system_default")
+            and _lower(person.get("username")) not in _ADMIN_ACCOUNT_NAMES
+        ],
+        "accounts": [_account_view(entry, owners) for entry in accounts],
+    }
+
+
+def _plan_for(person_view: dict, accounts: list[dict]) -> dict:
+    """What setting this person up would do. Nothing has changed yet."""
+    state = person_view["state"]
+    username = _lower(person_view["username"])
+    if state == "linked":
+        return {"username": person_view["username"], "state": state, "action": "none",
+                "detail": "Already linked, and the server grants the account access."}
+    if state == "refused" and "switched off" in (person_view.get("reason") or ""):
+        return {"username": person_view["username"], "state": state, "action": "blocked",
+                "detail": "Turn the account back on on the server first; Jarvis cannot switch accounts on."}
+    by_name = {_account_key(entry): entry for entry in accounts}
+    if state == "refused" or (state == "not_linked" and username in by_name):
+        name = by_name[username]["username"] if username in by_name else person_view.get("audiobookshelf_user")
+        return {"username": person_view["username"], "state": state, "action": "link",
+                "detail": f"Will link the existing account {name} and file its token."}
+    return {"username": person_view["username"], "state": state, "action": "create",
+            "detail": "Will create a new account with its own random password and file its token."}
+
+
+@router.get("/api/media/audiobookshelf/admin/accounts")
+async def admin_abs_accounts(request: Request):
+    """The server's accounts beside the people of the household (admin).
+
+    One answer with both sides: for each person, linked / not linked / linked
+    but refused; for each account, the person it belongs to or that nobody is
+    linked to it. No token is ever part of this answer.
+    """
+    from services.gateway import main as gateway
+
+    await gateway._require_admin(request)
+    creds = await gateway._resolve_identity_from_request(request)
+    try:
+        return await _household_view(request, creds)
+    except gateway._MediaUpstreamError as e:
+        return JSONResponse(status_code=502, content={"status": "FAILURE", "message": str(e)})
+
+
+@router.post("/api/media/audiobookshelf/admin/setup/plan")
+async def plan_abs_setup(request: Request):
+    """What setting everybody up would do, for each person - changing nothing.
+
+    The plan is the first step of the two-step set-up: read-only, so the
+    administrator can look at it and decide. Only the confirmation endpoint
+    below changes anything.
+    """
+    from services.gateway import main as gateway
+
+    await gateway._require_admin(request)
+    creds = await gateway._resolve_identity_from_request(request)
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    try:
+        people, accounts = await _gather(request, creds)
+    except gateway._MediaUpstreamError as e:
+        return JSONResponse(status_code=502, content={"status": "FAILURE", "message": str(e)})
+    wanted = {str(name).strip().lower() for name in (body.get("usernames") or []) if str(name).strip()}
+    return {
+        "status": "SUCCESS",
+        "confirmed": False,
+        "changes_nothing": True,
+        "plan": [
+            _plan_for(_person_view(person, accounts), accounts)
+            for person in people
+            if not person.get("is_system_default")
+            and _lower(person.get("username")) not in _ADMIN_ACCOUNT_NAMES
+            and (not wanted or _lower(person.get("username")) in wanted)
+        ],
+    }
+
+
+
+async def _file_token(username: str, account: dict) -> dict:
+    """Copy one account's own token onto the member's identity row.
+
+    The token travels gateway -> Identity over the internal secret and is
+    stored encrypted there; it is never returned to the browser.
+    """
+    from services.gateway import main as gateway
+
+    async with gateway.shared_http_client() as client:
+        resp = await client.post(
+            f"{gateway.IDENTITY_SVC}/api/users/{quote(username, safe='')}/audiobookshelf-token",
+            json={"token": account.get("token") or "", "audiobookshelf_user": account.get("username")},
+            headers={"X-Internal-Secret": gateway.INTERNAL_SECRET},
+            timeout=aiohttp.ClientTimeout(total=10.0),
+        )
+        if resp.status != 200:
+            detail = ""
+            try:
+                detail = str((await resp.json()).get("detail") or "")
+            except Exception:
+                pass
+            return {"ok": False, "detail": detail or f"Identity answered {resp.status}"}
+    return {"ok": True, "detail": "Token filed."}
+
+
+async def _music_assistant_for_one(username: str, password: str) -> dict:
+    """HomeHub makes this person's Music Assistant account with this password alone.
+
+    One call per person, so no password is ever shared between accounts. A
+    failure here is reported for that person only and never undoes the token.
+    """
+    from services.gateway import main as gateway
+
+    try:
+        status, body = await gateway._ma_via_homehub(
+            "POST",
+            "/hub/music-assistant/users/reconcile",
+            json={"members": [username], "password": password},
+            timeout=aiohttp.ClientTimeout(total=60, connect=5),
+        )
+        if status == 200 and isinstance(body, dict):
+            skipped = body.get("skipped") or []
+            if skipped:
+                return {"ok": False, "detail": f"Music Assistant: {skipped[0].get('reason') or 'refused'}"}
+            return {"ok": True, "detail": "Music Assistant account is ready."}
+        return {"ok": False, "detail": f"HomeHub answered {status}"}
+    except Exception as exc:
+        return {"ok": False, "detail": f"HomeHub unreachable: {type(exc).__name__}: {exc}"}
+
+
+@router.post("/api/media/audiobookshelf/admin/setup/confirm")
+async def confirm_abs_setup(request: Request):
+    """Carry out the plan, and say for each person what worked and what did not.
+
+    Every account created here gets its own random password - generated fresh
+    per account, never shared, never returned. The routes that existed before
+    (``/users``, ``/users/provision``, ``/users/tokens``) keep working exactly
+    as they did; this is the confirmed second step of the plan above.
+    """
+    from services.gateway import main as gateway
+
+    admin = await gateway._require_admin(request)
+    creds = await gateway._resolve_identity_from_request(request)
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    try:
+        people, accounts = await _gather(request, creds)
+    except gateway._MediaUpstreamError as e:
+        return JSONResponse(status_code=502, content={"status": "FAILURE", "message": str(e)})
+    by_name = {_account_key(entry): entry for entry in accounts}
+
+    wanted = {str(name).strip().lower() for name in (body.get("usernames") or []) if str(name).strip()}
+    plan = [
+        _plan_for(_person_view(person, accounts), accounts)
+        for person in people
+        if not person.get("is_system_default")
+        and _lower(person.get("username")) not in _ADMIN_ACCOUNT_NAMES
+        and (not wanted or _lower(person.get("username")) in wanted)
+    ]
+
+    results: list[dict] = []
+    for step in plan:
+        username = str(step["username"])
+        action = step["action"]
+        key = _lower(username)
+        if action in ("none", "blocked"):
+            results.append({"username": username, "action": action, "ok": action == "none",
+                            "detail": step["detail"]})
+            continue
+        if action == "create":
+            password = _random_password()
+            try:
+                account = await gateway._abs_create_user(creds, username, password)
+            except gateway._MediaUpstreamError as e:
+                results.append({"username": username, "action": action, "ok": False,
+                                "detail": f"Could not create the account: {e}"})
+                continue
+            if not account or not account.get("token"):
+                results.append({"username": username, "action": action, "ok": False,
+                                "detail": "Audiobookshelf did not return the new account's token."})
+                continue
+            by_name[key] = account
+            filed = await _file_token(username, account)
+            if not filed["ok"]:
+                results.append({"username": username, "action": action, "ok": False, "detail": filed["detail"]})
+                continue
+            ma = await _music_assistant_for_one(username, password)
+            results.append({"username": username, "action": action, "ok": ma["ok"],
+                            "detail": f"Account created with its own password; token filed. {ma['detail']}"})
+            continue
+        # action == "link": the account exists; file its token onto the person.
+        account = by_name.get(key)
+        if not account:
+            results.append({"username": username, "action": action, "ok": False,
+                            "detail": "No account with that name on the server."})
+            continue
+        if not account.get("token"):
+            results.append({"username": username, "action": action, "ok": False,
+                            "detail": "Audiobookshelf has no token for that account yet."})
+            continue
+        filed = await _file_token(username, account)
+        results.append({"username": username, "action": action, "ok": filed["ok"], "detail": filed["detail"]})
+
+    worked = [entry for entry in results if entry["ok"]]
+    failed = [entry for entry in results if not entry["ok"]]
+    log.info(f"[abs/admin-setup] {admin} confirmed the plan: {len(worked)} worked, {len(failed)} did not")
+    return {
+        "status": "SUCCESS",
+        "confirmed": True,
+        "results": results,
+        "worked": [entry["username"] for entry in worked],
+        "failed": [{"username": entry["username"], "reason": entry["detail"]} for entry in failed],
+    }
