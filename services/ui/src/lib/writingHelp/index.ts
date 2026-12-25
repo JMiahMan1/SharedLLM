@@ -9,6 +9,8 @@ import type { SpellingRequest } from './spellingWorker';
 export type { Mistake, Span } from './spelling';
 export { useTextareaSpelling } from './useTextareaSpelling';
 export type { AskedPlainWord } from './useTextareaSpelling';
+export { useImproveText } from './useImproveText';
+export type { ImproveResult, ImproveTextAnswer, MarkedChange, UseImproveTextOptions } from './useImproveText';
 
 let worker: Worker | null = null;
 let last = 0;

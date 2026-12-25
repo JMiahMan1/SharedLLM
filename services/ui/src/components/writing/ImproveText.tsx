@@ -14,15 +14,14 @@ interface ImproveTextProps {
   replaceStart: number;
   replaceEnd: number;
   improveBusy: boolean;
+  /** Shown when a change has been taken: offers to take the text back. */
   improveUndo: string | null;
-  setImproveResult: (result: null | { original: string; improved: string; marked: MarkedChange[]; replaceStart: number; replaceEnd: number }) => void;
-  setImproveUndo: (undo: string | null) => void;
-  setImproveNotice: (notice: string | null) => void;
-  /** Apply one marked change at the given body range. Returns true when applied. */
+  /** Apply one marked change at the given body range. Returns true when applied.
+   * The caller owns closing the pane and the notice afterwards. */
   onApplyChange: (bodyStart: number, bodyEnd: number, original: string, improved: string) => boolean;
   /** Apply all remaining changes at once. */
   onApplyAll: () => void;
-  /** Restore the exact former body text. */
+  /** Restore the exact former body text; the caller owns the notice. */
   onUndo: () => void;
   /** Reject all changes and close the pane. */
   onClose: () => void;
@@ -33,7 +32,8 @@ interface ImproveTextProps {
  * span shows the original text struck through and the improved text
  * underlined, with a per-change "take this" button. A global "Use this"
  * applies every remaining change; "Keep mine" rejects them all; "Undo"
- * restores the exact former text until the next manual change.
+ * restores the exact former text until the next manual change. Used by the
+ * mail composer and the Workspaces document editors alike.
  */
 export default function ImproveText({
   original,
@@ -41,9 +41,6 @@ export default function ImproveText({
   replaceStart,
   improveBusy,
   improveUndo,
-  setImproveResult,
-  setImproveUndo,
-  setImproveNotice,
   onApplyChange,
   onApplyAll,
   onUndo,
@@ -52,18 +49,11 @@ export default function ImproveText({
   const takeChange = (change: MarkedChange) => {
     const bodyStart = replaceStart + change.start;
     const bodyEnd = replaceStart + change.end;
-    if (!onApplyChange(bodyStart, bodyEnd, change.original, change.improved)) {
-      return;
-    }
-    setImproveResult(null);
-    setImproveNotice('Change applied to your message.');
+    onApplyChange(bodyStart, bodyEnd, change.original, change.improved);
   };
 
   const handleUndo = () => {
     onUndo();
-    setImproveUndo(null);
-    setImproveResult(null);
-    setImproveNotice('Improvement undone.');
   };
 
   // Render the original text with inline marked changes:
