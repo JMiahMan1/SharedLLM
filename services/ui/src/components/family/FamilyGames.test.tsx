@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import FamilyGames from './FamilyGames';
 import { api } from '../../services/api';
-import type { FamilyGameCard, FamilyGameNight, FamilyGamesResponse } from '../../types/api';
+import type { ArcadeScreen, FamilyGameCard, FamilyGameNight, FamilyGamesResponse } from '../../types/api';
 import type { ChatShortcutGame, ChatShortcutPluginInterface, ChatShortcutRequest } from '../../plugins/chatShortcut';
 
 vi.mock('react-hot-toast', () => ({ default: { success: vi.fn(), error: vi.fn() } }));
@@ -601,5 +601,57 @@ describe('FamilyGames game nights', () => {
 
     expect(await screen.findByTestId('family-game-night-teams-gn-1')).toBeInTheDocument();
     expect(screen.queryByTestId('family-game-night-score-gn-1-Red')).not.toBeInTheDocument();
+  });
+});
+
+describe('FamilyGames TV labels', () => {
+  const webosAppTv: ArcadeScreen = {
+    id: 'ha:media_player.living_room_lg',
+    name: 'Living Room LG',
+    platform: 'webos',
+    state: 'on',
+    display: 'web',
+    methods: ['webos_app', 'webos_direct', 'webos_browser'],
+    method_labels: ['LG webOS App (live page)', 'LG webOS direct', 'LG web browser (live page)'],
+    games_app: true,
+  };
+
+  const webosBrowserTv: ArcadeScreen = {
+    id: 'ha:media_player.bedroom_tv',
+    name: 'Bedroom TV',
+    platform: 'webos',
+    state: 'on',
+    display: 'web',
+    methods: ['webos_app', 'webos_direct', 'webos_browser'],
+    method_labels: ['LG webOS App (live page)', 'LG webOS direct', 'LG web browser (live page)'],
+    games_app: false,
+  };
+
+  beforeEach(() => {
+    m.getFamilyGames.mockResolvedValue(base);
+  });
+
+  it('shows "Games app" for a webOS TV that has the games app installed', async () => {
+    m.getTvs.mockResolvedValue({ success: true, tvs: [webosAppTv] });
+    renderIt();
+    await screen.findByTestId('family-tvs');
+    expect(screen.getByText('Living Room LG')).toBeInTheDocument();
+    expect(screen.getByText('Games app')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Get the app' })).not.toBeInTheDocument();
+  });
+
+  it('shows "Web browser" for a webOS TV without the games app', async () => {
+    m.getTvs.mockResolvedValue({ success: true, tvs: [webosBrowserTv] });
+    renderIt();
+    await screen.findByTestId('family-tvs');
+    expect(screen.getByText('Bedroom TV')).toBeInTheDocument();
+    expect(screen.getByText('Web browser')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Get the app' })).toHaveAttribute('href', '/docs?doc=TV_GAMES_APP.md');
+  });
+
+  it('shows no TV section when there are no TVs', async () => {
+    m.getTvs.mockResolvedValue({ success: true, tvs: [] });
+    renderIt();
+    expect(screen.queryByTestId('family-tvs')).not.toBeInTheDocument();
   });
 });
