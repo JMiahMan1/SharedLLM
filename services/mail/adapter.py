@@ -698,8 +698,12 @@ class MailCowImapAdapter:
             if status != "OK":
                 continue
             for item in data or []:
-                text = item.decode("ascii", "replace") if isinstance(item, bytes) else str(item or "")
-                if not text or "FETCH" not in text:
+                # imaplib answers a fetch with the row text, or a (row, literal)
+                # tuple, or None when the message is already gone.
+                if item is None:
+                    continue
+                text = item.decode("ascii", "replace") if isinstance(item, bytes) else str(item)
+                if "FLAGS" not in text.upper():
                     continue
                 out[uid] = _parse_fetch_flags(text)
         return out
