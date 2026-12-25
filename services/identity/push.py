@@ -24,7 +24,7 @@ from services.identity.models import ScreenRules, UnifiedPushRegistration, User,
 CATEGORIES = (
     "chat", "call", "family_presence", "family_safety", "guardian_apps", "leave_by", "calendar", "timers",
     "bible", "reports", "home", "weather", "weather_warning", "garden", "jobs", "raven", "app_updates",
-    "health", "admin", "games",
+    "health", "admin", "games", "memories",
 )
 #: Categories only admins receive.
 ADMIN_ONLY = frozenset({"admin"})

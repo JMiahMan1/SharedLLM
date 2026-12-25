@@ -222,9 +222,14 @@ describe('a private chat call, end to end', () => {
   it('a device without the same chat key cannot pass as the other parent', async () => {
     const robin = await side('robin', 5);
     const intruder = await side('casey', 6);
-    await settle();
-    expect(robin.ended?.problem).toBe('unverified');
-    expect(intruder.ended?.problem).toBe('unverified');
+    // Wait for the outcome, not for a fixed time: a busy build machine needs longer.
+    await act(async () => {
+      await vi.waitFor(() => {
+        expect(robin.ended?.problem).toBe('unverified');
+        expect(intruder.ended?.problem).toBe('unverified');
+      }, { timeout: 4000, interval: 10 });
+    });
+    expect([...robin.peers, ...intruder.peers].some((p) => p.verified)).toBe(false);
   });
 
   it('a gateway that drops the proofs gets the call ended once the wait runs out', async () => {

@@ -121,6 +121,7 @@ from services.gateway import (
     fast_timer,
     fast_volume,
     firmware_routes,
+    frames_routes,
     garden_routes,
     guest_routes,
     hassmic_health_routes,
@@ -133,6 +134,7 @@ from services.gateway import (
     mail_routes,
     mdm,
     memories_routes,
+    memory_notice,
     mission_live_state,
     network_routes,
     notices,
@@ -265,6 +267,7 @@ from services.health import challenges as _challenges
 from services.shared import ma_library
 from services.shared.info_endpoint import info_router
 from services.shared.media_token import DEVICE_TOKEN_TTL_SECONDS, sign
+from services.shared.media_token import SCOPE as MEDIA_TOKEN_SCOPE
 from services.shared.media_token import why_invalid as media_token_why_invalid
 
 START_TIME = time.time()
@@ -1143,6 +1146,12 @@ async def lifespan(app: FastAPI):
     except Exception as e:  # non-fatal
         log.warning(f"[route-volume] report could not start: {e}")
 
+    # "On this day" in the morning, when there are photos worth a look back.
+    try:
+        _run_in_background(memory_notice.loop())
+    except Exception as e:  # non-fatal
+        log.warning(f"[memories] morning notice could not start: {e}")
+
     yield
 
     log.info("Gateway shutting down...")
@@ -1246,6 +1255,7 @@ app.include_router(private_chat_reminders.router)  # Gentle reply reminders in t
 app.include_router(beloved_routes.router)  # Beloved: the couple's page inside the private chat (one father, one mother)
 app.include_router(celebrations_routes.router)  # Household celebration cards (calendar + announce + decoration scenes)
 app.include_router(memories_routes.router)  # Memories: photos from the household's and the caller's own Nextcloud
+app.include_router(frames_routes.router)  # Frameo picture frames: pair/list/send pictures to a household frame
 app.include_router(account_export.router)  # Export my data and restore it (docs/ACCOUNT_EXPORT.md)
 app.include_router(wake_voice_routes.router)  # Wake-word clips, the opt-in ingest, purge and training export
 app.include_router(private_chat.router)  # Private chat: the parents' end-to-end encrypted conversation  # Lists: the hub's to-do lists for every member
@@ -3308,7 +3318,7 @@ async def _require_identity_from_request(request: Request, body: dict | None = N
     return await _resolve_identity_allow_anonymous(request, body)
 
 
-async def _resolve_identity_from_media_token(request: Request) -> Any | None:
+async def _resolve_identity_from_media_token(request: Request, scope: str = MEDIA_TOKEN_SCOPE) -> Any | None:
     """Resolve identity from a short-lived signed media token (``?mt=&user=``).
 
     Returns None when no ``mt`` param is present so callers can fall back to
@@ -3320,7 +3330,7 @@ async def _resolve_identity_from_media_token(request: Request) -> Any | None:
     if not mt:
         return None
     user = request.query_params.get("user", "")
-    why = media_token_why_invalid(mt, user)
+    why = media_token_why_invalid(mt, user, scope=scope)
     if why:
         log.info(f"[media token] refused for user={user!r} on {request.url.path}: {why}")
         raise HTTPException(status_code=403, detail="Invalid or expired media token")

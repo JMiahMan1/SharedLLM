@@ -93,4 +93,37 @@ describe('CollageEditor', () => {
     expect(result.height).toBe(1600);
     expect(onCancel).not.toHaveBeenCalled();
   });
+
+  it('keeps zoom and position with the picture when it changes places', async () => {
+    render(<CollageEditor pictures={PICTURES} onCancel={vi.fn()} onSave={vi.fn()} />);
+    await waitFor(() => expect(screen.getByTestId('collage-save')).toBeEnabled());
+    fireEvent.change(screen.getByTestId('collage-zoom'), { target: { value: '2' } });
+
+    fireEvent.click(screen.getByTestId('collage-move-right-0'));
+
+    expect(screen.getByTestId('collage-picture-1')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('collage-zoom')).toHaveValue('2');
+    fireEvent.click(screen.getByTestId('collage-picture-0'));
+    expect(screen.getByTestId('collage-zoom')).toHaveValue('1');
+  });
+
+  it('moves the picture exactly as far as the finger', async () => {
+    const ctx = mockCanvas();
+    render(<CollageEditor pictures={PICTURES} onCancel={vi.fn()} onSave={vi.fn()} />);
+    await waitFor(() => expect(screen.getByTestId('collage-save')).toBeEnabled());
+    fireEvent.change(screen.getByTestId('collage-zoom'), { target: { value: '2' } });
+    const canvas = screen.getByTestId('collage-preview') as HTMLCanvasElement;
+    canvas.setPointerCapture = vi.fn();
+    // Shown at half its drawn size: 10 px of the finger are 20 px of the drawing.
+    vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, canvas.width / 2, canvas.height / 2));
+    const firstDraw = () => ctx.drawImage.mock.calls.at(-PICTURES.length) as number[];
+    const before = firstDraw();
+
+    fireEvent(canvas, new MouseEvent('pointerdown', { bubbles: true, clientX: 30, clientY: 30 }));
+    fireEvent(canvas, new MouseEvent('pointermove', { bubbles: true, clientX: 40, clientY: 30 }));
+
+    const after = firstDraw();
+    const drawnPerSource = after[7] / after[3];
+    expect((before[1] - after[1]) * drawnPerSource).toBeCloseTo(20, 1);
+  });
 });

@@ -105,3 +105,144 @@ def test_nobody_in_particular_gets_no_family_pictures(web, name):
     assert client.get("/api/memories/photos").status_code == 401
     assert client.get("/api/memories/photos/family/7").status_code == 401
     assert sent == []
+
+
+def test_stories_and_marks_are_always_the_callers_and_show_names_not_logins(web, monkeypatch):
+    client, sent, state = web
+
+    async def household(_where):
+        return [{"username": "mo", "display_name": "Molly"}, {"username": "sam", "display_name": "Sam"}]
+
+    monkeypatch.setattr(main, "_household_users", household)
+    state["answer"] = Answer(data={"stories": []})
+    assert client.get("/api/memories/stories?user=dad").json() == {"stories": []}
+    assert sent[-1] == ("stories", {"user_context": state["who"]})
+
+    state["answer"] = Answer(data={"hearts": ["mo"], "words": [
+        {"id": 1, "person": "mo", "text": "Look", "at": 5}, {"id": 2, "person": "sam", "text": "Yes", "at": 6}]})
+    shown = client.post("/api/memories/photos/family/7/words", json={"text": " Yes "}).json()
+    assert sent[-1][1]["text"] == "Yes" and sent[-1][1]["user_context"] == state["who"]
+    assert shown["hearts"] == ["Molly"] and shown["hearted"] is False
+    assert [(w["name"], w["may_erase"]) for w in shown["words"]] == [("Molly", False), ("Sam", True)]
+    state["who"] = {"user": "dad", "family_role": "father"}
+    assert all(w["may_erase"] for w in client.get("/api/memories/photos/family/7/marks").json()["words"])
+    client.request("DELETE", "/api/memories/photos/family/7/heart")
+    assert (sent[-1][1]["action"], sent[-1][1]["on"]) == ("heart", False)
+    client.post("/api/memories/photos/family/7/hide", json={"what": "day", "everyone": True})
+    assert (sent[-1][1]["action"], sent[-1][1]["everyone"]) == ("hide_day", True)
+
+    assert client.post("/api/memories/photos/family/7/words", json={"text": "  "}).status_code == 400
+    assert client.post("/api/memories/photos/beloved/7/words", json={"text": "x"}).status_code == 422
+    state["answer"] = Answer(status=404)
+    assert client.put("/api/memories/photos/family/9/heart").status_code == 404
+    state["who"] = None
+    assert client.get("/api/memories/stories").status_code == 401
+
+
+def test_an_upload_goes_on_under_the_callers_own_name(web, monkeypatch):
+    client, _, state = web
+    got: list[dict] = []
+
+    class Client:
+        def post(self, url, *, data, headers, timeout):
+            async def send():
+                got.append({"url": url, "fields": {f[0]["name"]: f[2] for f in data._fields}})
+                body = got[-1]["fields"]["file"]
+                got[-1]["bytes"] = b"".join([chunk async for chunk in body])
+                return state["answer"]
+
+            return send()
+
+    @asynccontextmanager
+    async def one():
+        yield Client()
+
+    monkeypatch.setattr(main, "shared_http_client", one)
+    state["answer"] = Answer(data={"new": True})
+    path = "/api/memories/photos/mine?name=a.jpg&taken=5"
+    sent = client.post(path, content=b"picture", headers={"Content-Type": "image/jpeg"})
+    assert (sent.status_code, sent.json(), got[0]["bytes"]) == (200, {"new": True}, b"picture")
+    assert got[0]["url"].endswith("/execute/photos/upload") and '"user": "sam"' in got[0]["fields"]["user_context"]
+
+    assert client.post(path, content=b"<html>", headers={"Content-Type": "text/html"}).status_code == 415
+    monkeypatch.setenv("PHOTO_UPLOAD_MAX_MB", "1")
+    assert client.post(path, content=b"x" * 1_100_000, headers={"Content-Type": "image/jpeg"}).status_code == 413
+    # Without a length it is counted on the way through.
+    assert client.post(path, content=(b"x" * 400_000 for _ in range(3)), headers={"Content-Type": "image/jpeg"}).status_code == 413
+    state["answer"] = Answer(status=409, data={"detail": "Connect your own Nextcloud account first."})
+    refused = client.post(path, content=b"x", headers={"Content-Type": "image/jpeg"})
+    assert (refused.status_code, refused.json()["detail"]) == (409, "Connect your own Nextcloud account first.")
+    state["who"] = None
+    assert client.post(path, content=b"x", headers={"Content-Type": "image/jpeg"}).status_code == 401
+
+
+def test_no_picture_can_be_sent_straight_to_the_family(web):
+    client, sent, _ = web
+    assert client.post("/api/memories/photos/family?name=a.jpg&taken=5", content=b"x", headers={"Content-Type": "image/jpeg"}).status_code in (404, 405)
+    assert client.post("/api/memories/photos/family/5/share").status_code in (404, 405)
+    client.post("/api/memories/photos/mine/5/share")
+    assert sent[-1][0] == "share" and sent[-1][1]["user_context"]["user"] == "sam"
+
+
+def test_a_phone_hears_what_is_there_already_and_how_large_a_file_may_be(web, monkeypatch):
+    client, sent, state = web
+    monkeypatch.setenv("PHOTO_UPLOAD_MAX_MB", "3")
+    state["answer"] = Answer(data={"known": ["a" * 64]})
+    answer = client.post("/api/memories/photos/known", json={"pictures": [{"sha256": "a" * 64, "name": "x.jpg", "size": 5}]})
+    assert answer.json() == {"known": ["a" * 64], "largest": 3 * 1024 * 1024}
+    assert sent[0][1]["user_context"]["user"] == "sam"
+
+
+def test_albums_carry_the_callers_account_and_peoples_names(web, monkeypatch):
+    client, sent, state = web
+
+    async def household(_why):
+        return [{"username": "Kim", "display_name": "Kimmy"}]
+
+    monkeypatch.setattr(main, "_household_users", household)
+    state["answer"] = Answer(data={"albums": [{"id": 4, "maker": "kim"}, {"id": 3, "maker": "alex"}, {"id": 2, "maker": ""}]})
+    assert [a["made_by"] for a in client.get("/api/memories/albums").json()["albums"]] == ["Kimmy", "Alex", ""]
+    state["answer"] = Answer(data={"new": True})
+    assert client.post("/api/memories/albums/4/photos", json={"source": "mine", "id": 9, "user": "kim"}).json() == {"new": True}
+    assert sent[-1] == ("albums", {"user_context": state["who"], "action": "add", "album": 4, "source": "mine", "file_id": 9})
+    assert client.post("/api/memories/albums", json={"title": ""}).status_code == 422
+    state["answer"] = Answer(status=403, data={"detail": "Only a parent can do that."})
+    refused = client.delete("/api/memories/albums/4")
+    assert (refused.status_code, refused.json()["detail"]) == (403, "Only a parent can do that.")
+    state["who"] = None
+    assert client.get("/api/memories/albums").status_code == 401
+
+
+def test_a_video_address_opens_one_video_for_one_person(web, monkeypatch):
+    client, sent, state = web
+    path = client.post("/api/memories/videos/mine/9/address").json()["path"]
+    asked = []
+
+    class Pieces:
+        async def iter_chunked(self, _size):
+            yield b"abc"
+
+    class Film(Answer):
+        content = Pieces()
+
+        def close(self):
+            pass
+
+    async def resolve(who):
+        asked.append(who)
+        return {"user": who["rag_user"]}
+
+    monkeypatch.setattr(main, "resolve_identity", resolve)
+    monkeypatch.setattr(main, "_identity_cred_dict", lambda who: who)
+    state["who"] = None  # a <video> sends no login
+    state["answer"] = Film(status=206, kind="video/mp4")
+    state["answer"].headers["Content-Range"] = "bytes 0-2/9"
+    got = client.get(path, headers={"Range": "bytes=0-2"})
+    assert (got.status_code, got.content, got.headers["content-range"]) == (206, b"abc", "bytes 0-2/9")
+    assert asked == [{"rag_user": "sam"}]
+    assert sent[-1] == ("video", {"user_context": {"user": "sam"}, "source": "mine", "file_id": 9})
+    for other in (path.replace("/mine/9", "/mine/8"), path.replace("/mine/", "/family/"), path.replace("user=sam", "user=kim")):
+        assert client.get(other).status_code == 403
+    assert client.get("/api/memories/videos/mine/9").status_code == 401
+    state["answer"] = Film(status=200, kind="text/html")
+    assert client.get(path).status_code == 502

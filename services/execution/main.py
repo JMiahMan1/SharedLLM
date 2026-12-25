@@ -21,7 +21,7 @@ from uuid import uuid4
 
 import aiohttp
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile, status
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel
 from urllib3.exceptions import InsecureRequestWarning
 
@@ -44,6 +44,9 @@ from services.execution import (
     ha_client,
     ha_health,
     hardware_router,
+    photo_albums,
+    photo_marks,
+    photo_uploads,
     photos,
     routines,
 )
@@ -152,8 +155,14 @@ from services.execution.schemas import (
     NightModeRequest,
     NoteRequest,
     OcrRequest,
+    PhotoAlbumRequest,
     PhotoFileRequest,
+    PhotoMarkRequest,
+    PhotoShareRequest,
+    PhotosKnownRequest,
     PhotosRequest,
+    PhotoStoriesRequest,
+    PhotoUnhideRequest,
     PhotoUploadRequest,
     PodcastRenderRequest,
     RecipeRequest,
@@ -1504,12 +1513,111 @@ async def execute_photos_list(req: PhotosRequest):
     return await photos.list_photos(req.user_context, source=req.source, month=req.month, offset=req.offset, limit=req.limit)
 
 
+@app.post("/execute/photos/stories")
+async def execute_photo_stories(req: PhotoStoriesRequest):
+    """On this day, a holiday through the years, a month, a year: today's stories."""
+    return await photos.list_stories(req.user_context)
+
+
+@app.post("/execute/photos/mark")
+async def execute_photo_mark(req: PhotoMarkRequest):
+    """Hearts and words on a picture, and what should not come up as a memory."""
+    if req.action == "write" and not req.text.strip():
+        raise HTTPException(status_code=400, detail="Please write something first")
+    answer = await photos.mark(req.user_context, source=req.source, file_id=req.file_id, action=req.action, on=req.on,
+                               text=req.text.strip(), number=req.number, everyone=req.everyone)
+    if answer is None:
+        raise HTTPException(status_code=404, detail="No such photo")
+    return answer
+
+
+@app.post("/execute/photos/unhide")
+async def execute_photo_unhide(req: PhotoUnhideRequest):
+    person = req.user_context
+    parent = person.is_admin or person.family_role in ("father", "mother")
+    await asyncio.to_thread(photo_marks.hide, req.kind, req.what, person.user.strip().lower(), False, everyone=parent)
+    return {"status": "ok"}
+
+
+def _refused(exc: photo_uploads.Refused) -> HTTPException:
+    return HTTPException(status_code=exc.status, detail=exc.message)
+
+
+@app.post("/execute/photos/known")
+async def execute_photos_known(req: PhotosKnownRequest):
+    try:
+        return {"known": await photo_uploads.known(req.user_context, [p.model_dump() for p in req.pictures])}
+    except photo_uploads.Refused as exc:
+        raise _refused(exc) from exc
+
+
+@app.post("/execute/photos/upload")
+async def execute_photo_upload_own(user_context: str = Form(...), name: str = Form(..., max_length=255), taken: int = Form(..., ge=0),
+                                   sha256: str = Form("", pattern=r"^([0-9a-f]{64})?$"), file: UploadFile = File(...)):
+    """A picture or video from a phone or browser, into the caller's own Nextcloud."""
+    try:
+        who = UserContext.model_validate_json(user_context)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="Unreadable user") from exc
+    # require_task reads JSON bodies only; this one is a form.
+    if refusal := task_permissions.refusal(who.user, who.is_admin, json.loads(user_context).get("permissions"), task_permissions.task_of("photos/upload")):
+        raise HTTPException(status_code=403, detail=refusal)
+    try:
+        new = await photo_uploads.keep(who, name=name, taken=taken, sha256=sha256, kind=(file.content_type or "").lower(), body=file.file)
+    except photo_uploads.Refused as exc:
+        raise _refused(exc) from exc
+    return {"new": new}
+
+
+@app.post("/execute/photos/share")
+async def execute_photo_share(req: PhotoShareRequest):
+    """One of the caller's own pictures, copied to the family's account."""
+    try:
+        return {"new": (await photo_uploads.share(req.user_context, req.file_id))[0]}
+    except photo_uploads.Refused as exc:
+        raise _refused(exc) from exc
+
+
+@app.post("/execute/photos/albums")
+async def execute_photo_albums(req: PhotoAlbumRequest):
+    """The family's albums: look at them, make one, fill it, rename or delete it. A picture itself is never touched."""
+    try:
+        if req.action == "list":
+            return {"albums": await photo_albums.list_all(req.user_context)}
+        return await photo_albums.act(req.user_context, action=req.action, album=req.album, title=req.title,
+                                      source=req.source, file_id=req.file_id)
+    except photo_uploads.Refused as exc:
+        raise _refused(exc) from exc
+
+
 @app.post("/execute/photos/file")
 async def execute_photos_file(req: PhotoFileRequest):
     """A thumbnail or the original of one of those pictures."""
     status, content_type, body = await photos.photo_bytes(
         req.user_context, source=req.source, file_id=req.file_id, size=req.size, original=req.original)
     return Response(content=body, status_code=status, media_type=content_type)
+
+
+@app.post("/execute/photos/video")
+async def execute_photos_video(req: PhotoFileRequest, request: Request):
+    """One of those videos, passed on in pieces. ``Range`` goes through, so a player can jump."""
+    wanted = {name: request.headers[name] for name in ("range", "if-range") if name in request.headers}
+    answer = await photos.open_video(req.user_context, source=req.source, file_id=req.file_id, headers=wanted)
+    if answer is None or answer.status not in (200, 206, 416):
+        if answer is not None:
+            log.warning("a video could not be opened: Nextcloud answered %s", answer.status)
+            answer.close()
+        raise HTTPException(status_code=502 if answer is not None and answer.status != 404 else 404, detail="No such video")
+
+    async def pieces():
+        try:
+            async for piece in answer.content.iter_chunked(256 * 1024):
+                yield piece
+        finally:
+            answer.close()
+
+    kept = {name: answer.headers[name] for name in ("Content-Length", "Content-Range", "Accept-Ranges", "ETag") if name in answer.headers}
+    return StreamingResponse(pieces(), status_code=answer.status, headers=kept, media_type=answer.headers.get("Content-Type", "video/mp4"))
 
 
 @app.post("/execute/identity", response_model=ExecutionResult)
@@ -6930,6 +7038,9 @@ async def _purge_execution_user(username: str) -> dict[str, int]:
     if not name:
         return counts
     counts["media_playback_states"] = await media_playback_registry.forget_user(name)
+    counts["photo_marks"] = await asyncio.to_thread(photo_marks.forget, name)
+    counts["photo_albums"] = await asyncio.to_thread(photo_albums.forget, name)
+    counts["photo_uploads"] = await asyncio.to_thread(photo_uploads.forget, name)
 
     r = Redis.from_url(REDIS_URL, decode_responses=True)
     try:

@@ -1,21 +1,31 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useInfiniteQuery } from '@tanstack/react-query';
-import { ImageOff, Images, Loader2 } from 'lucide-react';
+import { FolderHeart, Images, Loader2, Users } from 'lucide-react';
+import toast from 'react-hot-toast';
 import { api } from '../../services/api';
 import type { MemoryPhoto, MemorySource } from '../../types/api';
 import { errorText } from '../../lib/errorText';
 import OnThisDayCard from '../gallery/OnThisDayCard';
+import AddPhotos from './AddPhotos';
+import AlbumPicker from './AlbumPicker';
+import BackupLink from './BackupLink';
+import BottomSheet from '../ui/BottomSheet';
+import PhotoTile from './PhotoTile';
 import PhotoViewer from './PhotoViewer';
-import { monthName, photoDay, photoMonth } from './photoDates';
+import { monthName, photoMonth } from './photoDates';
+import { useAlbums, useFillAlbum } from './useAlbums';
 import { usePhotoUrl } from './usePhotoUrl';
+import { useNear } from './useNear';
+import { useMemoryStories } from './useMemoryStories';
 
 const PAGE = 120;
 /** Ask again this often while the server lists an account for the first time. */
 const ASK_AGAIN_MS = 4000;
 const AWAY_KEY = 'memories-on-this-day-away';
 const NAMES: Record<MemorySource, string> = { family: 'Family', mine: 'Mine' };
-/** Load a little before a tile comes into view, and let it go well after. */
-const NEAR = '900px 0px';
+
+const BUTTON = 'flex min-h-11 items-center gap-2 rounded-xl bg-white/10 px-4 text-sm font-semibold text-white hover:bg-white/15';
 
 const today = () => new Date().toDateString();
 
@@ -25,32 +35,6 @@ function readAway(): boolean {
   } catch {
     return false;
   }
-}
-
-function useNear<T extends Element>(margin = NEAR): [React.RefObject<T | null>, boolean] {
-  const ref = useRef<T>(null);
-  const [near, setNear] = useState(typeof IntersectionObserver === 'undefined');
-  useEffect(() => {
-    if (!ref.current || typeof IntersectionObserver === 'undefined') return undefined;
-    const watch = new IntersectionObserver((entries) => setNear(entries[entries.length - 1].isIntersecting), { rootMargin: margin });
-    watch.observe(ref.current);
-    return () => watch.disconnect();
-  }, [margin]);
-  return [ref, near];
-}
-
-function Tile({ photo, onOpen }: { photo: MemoryPhoto; onOpen: () => void }) {
-  const [ref, near] = useNear<HTMLButtonElement>();
-  const { url, failed } = usePhotoUrl(photo, 512, near);
-  return (
-    <button
-      ref={ref} type="button" onClick={onOpen} data-testid="memory-photo" aria-label={`Photo from ${photoDay(photo.taken)}`}
-      className="relative aspect-square overflow-hidden rounded-lg bg-slate-800/70 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-400"
-    >
-      {url && <img src={url} alt="" className="h-full w-full object-cover" />}
-      {failed && <ImageOff size={20} className="absolute inset-0 m-auto text-slate-500" aria-hidden />}
-    </button>
-  );
 }
 
 function SmallPhoto({ photo }: { photo: MemoryPhoto }) {
@@ -64,6 +48,29 @@ export default function FamilyPhotos() {
   const [month, setMonth] = useState('');
   const [open, setOpen] = useState<{ photos: MemoryPhoto[] | null; at: number } | null>(null);
   const [away, setAway] = useState(readAway);
+  const [mode, setMode] = useState<'share' | 'album' | null>(null);
+  const [chosen, setChosen] = useState<MemoryPhoto[]>([]);
+  const [sharing, setSharing] = useState(0);
+  const [picking, setPicking] = useState(false);
+  // An album's "Add photos" comes here: /memories?addto=3, and goes back to it afterwards.
+  const [address, setAddress] = useSearchParams();
+  const wanted = Number(address.get('addto')) || 0;
+  const albums = useAlbums();
+  const target = wanted ? albums.data?.find((album) => album.id === wanted) : undefined;
+  const choosing = wanted ? 'album' : mode;
+  const { left: adding, fill } = useFillAlbum();
+  const working = sharing > 0 || adding > 0;
+  const top = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (wanted) top.current?.scrollIntoView?.({ block: 'start' });
+  }, [wanted]);
+  const stop = () => {
+    setChosen([]);
+    setMode(null);
+    setPicking(false);
+    if (wanted) setAddress({ album: String(wanted) }, { replace: true });
+  };
+  const stories = useMemoryStories();
 
   const query = useInfiniteQuery({
     queryKey: ['memories-photos', source, month],
@@ -108,6 +115,32 @@ export default function FamilyPhotos() {
     if (endNear) more();
   }, [endNear, more]);
 
+  const share = async () => {
+    const left = [...chosen];
+    let shared = 0;
+    try {
+      while (left.length) {
+        setSharing(left.length);
+        await api.shareMemoryPhoto(left[0].id);
+        left.shift();
+        shared += 1;
+      }
+      toast.success(`${shared} ${shared === 1 ? 'photo' : 'photos'} shared with the family`);
+      stop();
+    } catch (error) {
+      setChosen(left); // what is left can be tried again
+      toast.error(errorText(error, 'The rest could not be shared'));
+    } finally {
+      setSharing(0);
+      void query.refetch();
+    }
+  };
+  const pick = (source_: MemorySource | '') => {
+    setSource(source_);
+    setMonth('');
+    if (mode === 'share') stop();
+  };
+
   const accounts = Object.entries(first?.sources ?? {}) as Array<[MemorySource, { state: string; count: number; message: string }]>;
   const loading = accounts.some(([, account]) => account.state === 'loading');
   const down = accounts.filter(([, account]) => account.state === 'unavailable');
@@ -117,7 +150,7 @@ export default function FamilyPhotos() {
   }));
 
   return (
-    <section className="glass-panel min-w-0 p-4 sm:p-5" aria-labelledby="family-photos-heading" data-testid="family-photos">
+    <section ref={top} className="glass-panel min-w-0 scroll-mt-20 p-4 sm:p-5" aria-labelledby="family-photos-heading" data-testid="family-photos">
       <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-3">
         <div className="mr-auto flex items-center gap-2">
           <Images size={18} className="shrink-0 text-rose-300" aria-hidden />
@@ -128,7 +161,7 @@ export default function FamilyPhotos() {
           <div className="flex rounded-xl bg-white/5 p-1" role="group" aria-label="Whose photos">
             {(['', ...accounts.map(([name]) => name)] as Array<MemorySource | ''>).map((name) => (
               <button
-                key={name || 'all'} type="button" aria-pressed={source === name} onClick={() => { setSource(name); setMonth(''); }}
+                key={name || 'all'} type="button" aria-pressed={source === name} onClick={() => pick(name)}
                 className={`min-h-11 rounded-lg px-3 text-sm font-medium ${source === name ? 'bg-rose-600 text-white' : 'text-slate-200 hover:bg-white/10'}`}
               >
                 {name ? NAMES[name] : 'All'}
@@ -154,7 +187,51 @@ export default function FamilyPhotos() {
         )}
       </div>
 
-      {!away && memories.length > 0 && (
+      {choosing ? (
+        <div className="sticky top-2 z-30 mb-4 flex w-full flex-wrap items-center gap-2 rounded-xl border border-rose-400/30 bg-slate-950 p-2 pl-3" data-testid={choosing === 'share' ? 'share-bar' : 'album-bar'}>
+          <p className="min-w-0 flex-1 basis-40 break-words text-sm text-slate-100">
+            {choosing === 'share'
+              ? (chosen.length ? `${chosen.length} chosen. The family gets a copy.` : 'Tap your photos the family should have.')
+              : chosen.length
+                ? `${chosen.length} chosen.${chosen.some((one) => one.source === 'mine') ? ' The family gets a copy of your own.' : ''}`
+                : `Tap the photos for ${target ? `"${target.title}"` : 'the album'}.`}
+          </p>
+          <button type="button" onClick={stop} disabled={working} className="min-h-11 rounded-xl px-3 text-sm font-medium text-slate-200 hover:bg-white/10">Cancel</button>
+          <button
+            type="button" disabled={!chosen.length || working || (wanted > 0 && !target)}
+            onClick={() => {
+              if (choosing === 'share') void share();
+              else if (target) void fill(target, chosen).then((done) => done && stop());
+              else setPicking(true);
+            }}
+            className="flex min-h-11 items-center gap-2 rounded-xl bg-rose-600 px-4 text-sm font-semibold text-white disabled:opacity-50"
+          >
+            {working && <Loader2 size={16} className="animate-spin" aria-hidden />} {working ? `${sharing || adding} to go` : choosing === 'share' ? 'Share' : 'Add'}
+          </button>
+        </div>
+      ) : photos.length > 0 || accounts.some(([name]) => name === 'mine') ? (
+        <div className="mb-4 flex flex-wrap items-center gap-2">
+          {accounts.some(([name]) => name === 'mine') && (
+            <>
+              <AddPhotos />
+              <BackupLink />
+              <button type="button" onClick={() => { pick('mine'); setMode('share'); }} data-testid="choose-to-share" className={BUTTON}>
+                <Users size={16} className="shrink-0" aria-hidden /> Share with the family
+              </button>
+            </>
+          )}
+          {photos.length > 0 && (
+            <button type="button" onClick={() => setMode('album')} data-testid="choose-for-album" className={BUTTON}>
+              <FolderHeart size={16} className="shrink-0" aria-hidden /> Add to an album
+            </button>
+          )}
+        </div>
+      ) : null}
+      <BottomSheet open={picking} onClose={() => setPicking(false)} title="Which album?">
+        <AlbumPicker photos={chosen} onDone={stop} />
+      </BottomSheet>
+
+      {!away && memories.length > 0 && !stories.isLoading && !stories.data?.stories.some((story) => story.id === 'day') && (
         <div className="mb-4">
           <OnThisDayCard
             entries={memories}
@@ -201,7 +278,12 @@ export default function FamilyPhotos() {
           <h3 className="mb-2 text-sm font-semibold text-slate-200">{monthName(group.month)}</h3>
           <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-4 lg:grid-cols-6">
             {group.photos.map((photo, index) => (
-              <Tile key={photo.id} photo={photo} onOpen={() => setOpen({ photos: null, at: group.from + index })} />
+              <PhotoTile
+                key={photo.id} photo={photo} chosen={choosing ? chosen.some((one) => one.id === photo.id) : undefined}
+                onOpen={() => (choosing
+                  ? setChosen(chosen.some((one) => one.id === photo.id) ? chosen.filter((one) => one.id !== photo.id) : [...chosen, photo])
+                  : setOpen({ photos: null, at: group.from + index }))}
+              />
             ))}
           </div>
         </div>

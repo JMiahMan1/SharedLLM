@@ -2,7 +2,12 @@ import { useQuery } from '@tanstack/react-query';
 import { Heart, Loader2, Star, Trophy } from 'lucide-react';
 import { api } from '../services/api';
 import type { StarGrant } from '../types/api';
+import { useSearchParams } from 'react-router-dom';
+import AlbumPage from '../components/memories/AlbumPage';
+import Albums from '../components/memories/Albums';
 import FamilyPhotos from '../components/memories/FamilyPhotos';
+import MemoryStories from '../components/memories/MemoryStories';
+import PictureFrames from '../components/memories/PictureFrames';
 
 function formatWhen(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds <= 0) return '';
@@ -54,6 +59,8 @@ function AwardCard({ award }: { award: StarGrant }) {
  * live in Beloved only. The two may share components, never data.
  */
 export default function Memories() {
+  const [address] = useSearchParams();
+  const album = Number(address.get('album')) || 0;
   const awardsQuery = useQuery({
     queryKey: ['geo-awards', 'me'],
     queryFn: () => api.getAwards(),
@@ -63,6 +70,7 @@ export default function Memories() {
   const awards = awardsQuery.data?.awards ?? [];
   const starsTotal = typeof awardsQuery.data?.stars === 'number' ? awardsQuery.data.stars : null;
 
+  if (album) return <div className="mx-auto w-full min-w-0 max-w-5xl px-1 pb-28 sm:px-0" data-testid="memories-page"><AlbumPage key={album} id={album} /></div>;
   return (
     <div className="mx-auto flex w-full min-w-0 max-w-5xl flex-col gap-4 px-1 pb-28 sm:px-0" data-testid="memories-page">
       <div className="flex items-center gap-3 px-1">
@@ -75,7 +83,10 @@ export default function Memories() {
         </div>
       </div>
 
+      <MemoryStories />
+      <Albums />
       <FamilyPhotos />
+      <PictureFrames />
 
       <section className="glass-panel min-w-0 p-4 sm:p-5" aria-labelledby="family-awards-heading" data-testid="family-awards">
         <div className="mb-3 flex items-center justify-between gap-3">

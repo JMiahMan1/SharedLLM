@@ -44,6 +44,8 @@ export default defineConfig({
     jsx: 'automatic',
   },
   optimizeDeps: {
+    // Only a worker uses it: found late, it would reload the page in the middle of typing.
+    include: ['nspell'],
     esbuildOptions: {
       jsx: 'automatic',
     },

@@ -109,6 +109,11 @@ mail and for typed and generated documents in Workspaces: it corrects spelling
 and grammar, improves sentences and makes the text easier to read and
 understand, while it still sounds like the person who wrote it.
 
+Done so far: spelling while typing in the rich text editor of Workspaces, on
+the device (see `FEATURE_MAP.md`). Next: the same in `DocxEditor`,
+`OdfViewer`, `RichNoteEditor` and the mail composer, then grammar and "improve
+this text".
+
 What "done" means:
 
 1. **While typing.** Spelling and grammar mistakes are underlined after a short
@@ -367,12 +372,6 @@ this order:
 4. **Samsung (Tizen), then Roku.** Roku runs no web pages, so it needs an app
    of its own.
 
-### Memories: videos from Nextcloud (execution + ui)
-
-The Memories page shows the pictures of the shared account and each person's
-own. Videos in the same folders come next: a still with the length on it, and
-playback without downloading the whole file first.
-
 ### Jarvis OS: local-first apps, shared family brain, and collaboration suite (Android + gateway + ui + new services)
 
 Umbrella goal (`docs/JARVIS_OS.md`, updated 2026-12-20; already in progress):
@@ -466,16 +465,13 @@ existing Nextcloud private calendars need migration.
   the shared parts know nothing about either; Beloved and family keep separate
   storage, keys and permissions, with tests that prove it. Chat first, then
   voice, video and drop-in.
-- **Richer family Memories** (asked for 2026-12-25: "see what Facebook, Google and
-  others do and do something family oriented and similar"). Family photos only,
-  nothing of Beloved, which keeps its own gallery and may share components but no
-  data. In this order: stories that play by themselves (on this day, this week in
-  other years, a month, a season, a year in review), hearts and captions from the
-  family, hiding a picture or a date from Memories, family albums everybody can add
-  to, a child growing up year by year, a yearly recap to keep.
+- **Phone pictures to one's own Nextcloud, chosen ones to the family** (asked for
+  2026-12-25). Adding pictures in Memories, sharing them with the family and the
+  backup in the Android app are done. Still open: a try on the family's own phones.
+  Never automatic to the family, and nothing of Beloved.
 - **Send pictures to a Frameo picture frame** (asked for 2026-12-25), from
-  Memories, one picture or a selection. Frameo has no official way in for other
-  programs; see which way works with the frame in the house.
+  Memories. Adding a frame and sending one picture are done. Still open: a whole
+  selection at once, a caption, and a try with the frame in the house.
 - **Internal family chat to replace Nextcloud Talk** (`docs/FAMILY_CHAT_PLAN.md`,
   updated 2026-12-19): build the household-internal chat service modeled on the
   in-app chat architecture Beloved uses, then move the family chat off

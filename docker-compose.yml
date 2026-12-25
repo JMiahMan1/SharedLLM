@@ -936,6 +936,51 @@ services:
       retries: 5
       start_period: 10s
 
+  # Frameo picture frames: pairs with a household digital frame and sends it
+  # pictures through the unframeo client.  The key file is this client's identity
+  # toward the frame and lives on a volume (mode 600).  Internal-secret protected;
+  # the gateway is the only caller.
+  frames:
+    image: ghcr.io/jmiahman1/sharedllm-frames:latest
+    build:
+      context: .
+      dockerfile: services/frames/Dockerfile
+      args:
+        - GIT_SHA=${GIT_SHA:-unknown}
+        - BUILD_DATE=${BUILD_DATE:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}
+        - SERVICE_NAME=${SERVICE_NAME:-unknown}
+    container_name: sharedllm_frames
+    labels:
+      sharedllm.health: "8015/health"
+    restart: unless-stopped
+    mem_limit: 256m
+    user: "${PUID}:${PGID}"
+    environment:
+      - HOME=/tmp
+      - INTERNAL_SECRET=${INTERNAL_SECRET}
+      - FRAMES_DATA_DIR=/data/frames
+      - UNFRAMEO_BIN=/usr/local/bin/unframeo
+      - FRAME_QUEUE_RETRY_S=${FRAME_QUEUE_RETRY_S:-180}
+      - FRAME_QUEUE_MAX_AGE_S=${FRAME_QUEUE_MAX_AGE_S:-259200}
+      - FRAME_PAIR_TIMEOUT_S=${FRAME_PAIR_TIMEOUT_S:-120}
+      - FRAME_SEND_TIMEOUT_S=${FRAME_SEND_TIMEOUT_S:-120}
+      - TZ=${TZ:?TZ must name the household time zone in .env, e.g. America/Denver}
+    volumes:
+      - /etc/localtime:/etc/localtime:ro
+      - ./data/frames:/data/frames
+    dns:
+      - 1.1.1.1
+      - 8.8.8.8
+      - 172.27.0.254
+    networks:
+      - sharedllm
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8015/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+
   # Family chat: household-internal chat service (replacement for Nextcloud Talk).
   # Owns rooms/messages/reactions/read markers. Internal-secret protected; the
   # gateway is the only caller. Data is separate from Beloved/private-chat.
