@@ -490,12 +490,12 @@ def test_improve_long_text_not_cut(client, monkeypatch):
     monkeypatch.setattr(
         mail_routes,
         "get_provider",
-        lambda settings: _fake_provider(settings, _FakeProvider(text=improved)),
+        lambda settings: _fake_provider(settings, _FakeProvider(text=improved.strip())),
     )
     with TestClient(gateway_main.app, headers=client.headers) as c:
         resp = c.post("/api/mail/improve", json={"text": long_text})
     assert resp.status_code == 200, resp.text
-    assert resp.json()["improved"] == improved
+    assert resp.json()["improved"] == improved.strip()
 
 
 def test_improve_output_hit_limit_returns_503(client, monkeypatch):
@@ -506,7 +506,7 @@ def test_improve_output_hit_limit_returns_503(client, monkeypatch):
     provider = _FakeProvider(text="some improved text")
     provider.last_done_reason = "length"
     monkeypatch.setattr(
-        mail_routes, "get_provider", lambda settings: provider
+        mail_routes, "get_provider", lambda settings: _fake_provider(settings, provider)
     )
     with TestClient(gateway_main.app, headers=client.headers) as c:
         resp = c.post("/api/mail/improve", json={"text": "Hello world."})
