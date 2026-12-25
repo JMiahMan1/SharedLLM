@@ -440,6 +440,23 @@ async def start_talk_import(request: Request):
     return talk_import.start(dry_run=not (isinstance(body, dict) and body.get("dry_run") is False))
 
 
+@router.post("/import/talk/files")
+async def start_talk_files_import(request: Request):
+    """Second step: bring over the files of the old Talk chats (admins only).
+
+    ``dry_run`` only counts; it is the default. Progress is numbers and reasons only. One run
+    at a time; started again it goes on where it stopped and never stores a file twice. Missing
+    or refused files are counted with the reason and stay as they are. Private chats never come
+    through here, and nothing in Talk or in anybody's own folder is changed.
+    """
+    from services.gateway import talk_import
+    from services.gateway.main import _require_admin
+
+    await _require_admin(request)
+    body = await request.json()
+    return talk_import.start_files(dry_run=not (isinstance(body, dict) and body.get("dry_run") is False))
+
+
 @router.get("/import/talk")
 async def talk_import_status(request: Request):
     """How far the copying is: numbers and reasons, never names or text."""
