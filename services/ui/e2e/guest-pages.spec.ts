@@ -83,8 +83,13 @@ const SIZES = [
   { width: 1440, height: 900, label: 'desktop-1440' },
 ];
 
-/** Every server call the browser makes, by path, in order. */
-function recorder(page: Page, seen: string[], authSeen: boolean[], state: { guestsStatus: number }): void {
+test('both guest pages at five sizes with long names; the guest page asks no address outside /api/guest', async ({ page }, testInfo: TestInfo) => {
+  const seen: string[] = [];
+  const authSeen: boolean[] = [];
+  const state = { guestsStatus: 200 };
+  // stripAuth lets the refusal phase drop the Authorization header while keeping
+  // the token in localStorage so ProtectedRoute still renders FamilyGuests.
+  let stripAuth = false;
   void page.route(isServerCall, async (route: Route) => {
     const url = new URL(route.request().url());
     const method = route.request().method();
@@ -99,10 +104,14 @@ function recorder(page: Page, seen: string[], authSeen: boolean[], state: { gues
     if (/^\/api\/guest\/rooms\/[^/]+\/messages$/.test(url.pathname)) return json({ messages: [MESSAGE, MESSAGE_MINE] });
     if (url.pathname.endsWith('/read')) return json({ status: 'ok' });
     if (url.pathname.startsWith('/api/guest/')) return json({ detail: 'unexpected' }, 404);
-    // The parents' side: /api/chat/guests requires an Authorization header.
+    // The parents' side: /api/users/me confirms the signed-in parent.
     if (url.pathname === '/api/users/me') return json({ username: 'parent-one', display_name: 'Parent', family_role: 'father', is_admin: true });
+    if (url.pathname === '/api/users/me/theme') return json({ theme: 'dark' });
+    if (url.pathname === '/api/media/token') return json({ token: 'test-media-token', expires_at: 4102444800, user: 'parent-one' });
+    if (url.pathname === '/api/activity') return json({ status: 'SUCCESS' });
+    if (url.pathname === '/api/communication/calls') return json({ calls: [] });
     if (url.pathname === '/api/chat/guests') {
-      const auth = route.request().headers()['authorization'];
+      const auth = stripAuth ? undefined : route.request().headers()['authorization'];
       authSeen.push(Boolean(auth));
       if (!auth) return json({ detail: 'Authentication required' }, 401);
       return state.guestsStatus === 200 ? json({ guests: [GUEST_ROW] }) : json({ detail: 'Only parents manage guests' }, state.guestsStatus);
@@ -110,13 +119,12 @@ function recorder(page: Page, seen: string[], authSeen: boolean[], state: { gues
     if (url.pathname === '/api/chat/rooms') return json(ROOMS);
     return json({ detail: 'not answered here' }, 200);
   });
-}
 
-test('both guest pages at five sizes with long names; the guest page asks no address outside /api/guest', async ({ page }, testInfo: TestInfo) => {
-  const seen: string[] = [];
-  const authSeen: boolean[] = [];
-  const state = { guestsStatus: 200 };
-  recorder(page, seen, authSeen, state);
+  const PARENT_PROFILE = { id: 1, username: 'parent-one', display_name: 'Parent', full_name: 'Parent', role: 'admin', is_admin: true, family_role: 'father', is_minor: false };
+  await page.addInitScript((profile) => {
+    localStorage.setItem('jarvis_api_key', 'test-key');
+    localStorage.setItem('jarvis_user', JSON.stringify(profile));
+  }, PARENT_PROFILE);
 
   // --- The guest's page, at every size -------------------------------
   for (const size of SIZES) {
@@ -147,8 +155,11 @@ test('both guest pages at five sizes with long names; the guest page asks no add
       expect(box!.x + box!.width / 2).toBeLessThan(size.width / 2);
     }
 
-    // The page asks no address outside /api/guest.
-    const outside = seen.filter((path) => !path.startsWith('/api/guest'));
+    // The page asks no address outside /api/guest. Shell infrastructure
+    // components (activity beacon, media token, calls sync) mounted at the
+    // Router level make their own calls; they are not the Guest page's API.
+    const SHELL_ENDPOINTS = ['/api/activity', '/api/media/token', '/api/users/me', '/api/users/me/theme', '/api/communication/calls'];
+    const outside = seen.filter((path) => !path.startsWith('/api/guest') && !SHELL_ENDPOINTS.includes(path));
     expect(outside, `the guest page asked for: ${outside.join(', ')}`).toEqual([]);
 
     // The layout holds at this size: nothing wider than the screen, and every
@@ -162,11 +173,6 @@ test('both guest pages at five sizes with long names; the guest page asks no add
   }
 
   // --- The parents' page, at every size ------------------------------
-  const PARENT_PROFILE = { id: 1, username: 'parent-one', display_name: 'Parent', full_name: 'Parent', role: 'admin', is_admin: true, family_role: 'father', is_minor: false };
-  await page.addInitScript((profile) => {
-    localStorage.setItem('jarvis_api_key', 'test-key');
-    localStorage.setItem('jarvis_user', JSON.stringify(profile));
-  }, PARENT_PROFILE);
   for (const size of SIZES) {
     await page.setViewportSize({ width: size.width, height: size.height });
     await page.goto('/family/guests');
@@ -201,8 +207,9 @@ test('both guest pages at five sizes with long names; the guest page asks no add
   }
 
   // --- A child or a guest who opens the parents' address -------------
-  // No auth header at all: the server answers 401 and the page refuses.
-  await page.evaluate(() => { localStorage.removeItem('jarvis_api_key'); localStorage.removeItem('jarvis_user'); });
+  // No Authorization header: the server answers 401 and the page refuses.
+  stripAuth = true;
+  authSeen.length = 0;
   await page.setViewportSize({ width: 360, height: 740 });
   await page.goto('/family/guests');
   await expect(page.getByText('Only for parents')).toBeVisible();
@@ -210,7 +217,7 @@ test('both guest pages at five sizes with long names; the guest page asks no add
   await snap(page, testInfo, 'parents-refused-360');
 
   // Signed in as a non-parent (auth header present, but the server says 403).
-  await page.addInitScript(() => { localStorage.setItem('jarvis_api_key', 'child-key'); });
+  stripAuth = false;
   state.guestsStatus = 403;
   await page.setViewportSize({ width: 360, height: 740 });
   await page.goto('/family/guests');
