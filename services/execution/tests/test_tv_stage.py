@@ -61,7 +61,7 @@ def test_roku_gets_a_live_stream_and_is_labelled_video():
 def test_lg_and_samsung_use_their_own_browsers():
     ha = [_ha_tv("media_player.lg", "Living Room", "webos"), _ha_tv("media_player.sam", "Attic", "samsung")]
     by_name = {s["name"]: s for s in tv_stage.build_screens(ha, [])}
-    assert by_name["Living Room"]["methods"][:2] == ["webos_direct", "webos_browser"]
+    assert by_name["Living Room"]["methods"][:3] == ["webos_app", "webos_direct", "webos_browser"]
     assert by_name["Attic"]["methods"][0] == "samsung_browser"
     assert all(s["display"] == "web" for s in by_name.values())
 
@@ -156,7 +156,7 @@ def test_webos_launches_the_browser_at_the_page(monkeypatch):
     monkeypatch.setattr(tv_stage.ha_client, "get_state", get_state)
     stub_sleep(monkeypatch, tv_stage, no_sleep)
     screen = tv_stage.build_screens([_ha_tv("media_player.lg", "LG", "webos")], [])[0]
-    assert screen["methods"] == ["webos_direct", "webos_browser"]
+    assert screen["methods"] == ["webos_app", "webos_direct", "webos_browser"]
     res = asyncio.run(tv_stage.show_via_webos(screen, "http://h/tv/ZION", "u", "t"))
     assert res["ok"] and res["verified"]
     assert ("webostv", "command", "media_player.lg",
@@ -457,7 +457,7 @@ def test_the_owning_integration_decides_the_platform_not_the_name():
                  "media_player.living_room_tv": "webos"}
     screens = {s["id"]: s for s in tv_stage.build_screens(ha, [], platforms=platforms)}
     assert "ha:media_player.lg_webos_tv_lgtv_airplay" not in screens  # an AirPlay speaker shows no page
-    assert screens["ha:media_player.living_room_tv"]["methods"] == ["webos_direct", "webos_browser"]
+    assert screens["ha:media_player.living_room_tv"]["methods"] == ["webos_app", "webos_direct", "webos_browser"]
     # A Roku reached through its Music Assistant entity keeps its stream (it goes to the Roku itself).
     roku = tv_stage.build_screens([_ha_tv("media_player.playroom_tv", "Playroom TV", "roku")], [],
                                   platforms={"media_player.playroom_tv": "music_assistant"})
@@ -649,3 +649,187 @@ def test_casting_over_a_page_already_up_closes_it_and_sends_the_new_address(monk
     assert ok
     assert calls.index("quit") < calls.index(("load", "https://games.example/jubilee/tv/NEW"))
     assert calls[-1] == "disconnect"
+
+
+# --------------------------------------------------------------------------- webOS games app
+
+class _FakeGamesTV:
+    """A pretend LG answering with the shapes the real webOS API uses.
+
+    get_apps_all()/get_apps() answer a list of dicts ({"id": ...}); the games
+    app may be in the list or not; the front app is what get_current_app()
+    answers, and a launch only brings it forward when ``become_front`` is set.
+    """
+    instances: ClassVar[list] = []
+    app_list: ClassVar[list] = []
+    front_app: ClassVar[str] = "com.webos.app.home"
+    become_front: ClassVar[bool] = True
+    raise_on_list: ClassVar[bool] = False
+
+    def __init__(self, host, client_key=None, connect_timeout=2):
+        self.host, self.client_key = host, client_key
+        self.requests: list[tuple] = []
+        self.launches: list[tuple] = []
+        self.list_calls = 0
+        _FakeGamesTV.instances.append(self)
+
+    async def connect(self):
+        self.client_key = self.client_key or "granted-key"
+
+    async def get_apps_all(self):
+        self.list_calls += 1
+        if _FakeGamesTV.raise_on_list:
+            raise RuntimeError("TV refused the app list")
+        return _FakeGamesTV.app_list
+
+    async def get_apps(self):
+        self.list_calls += 1
+        if _FakeGamesTV.raise_on_list:
+            raise RuntimeError("TV refused the app list")
+        return _FakeGamesTV.app_list
+
+    async def get_current_app(self):
+        return _FakeGamesTV.front_app
+
+    async def launch_app_with_params(self, app_id, params):
+        self.launches.append((app_id, params))
+        if _FakeGamesTV.become_front:
+            _FakeGamesTV.front_app = app_id
+
+    async def request(self, uri, payload=None):
+        self.requests.append((uri, payload))
+        return {}
+
+    async def disconnect(self):
+        return None
+
+
+def _games_tv_fakes(monkeypatch, tmp_path):
+    """Fake aiowebostv with the pretend TV, fresh per test, fast waits."""
+    import sys
+    import types
+
+    monkeypatch.setitem(sys.modules, "aiowebostv", types.SimpleNamespace(WebOsClient=_FakeGamesTV))
+    monkeypatch.setattr(tv_stage, "TOKEN_DIR", tmp_path)
+    _FakeGamesTV.instances.clear()
+    _FakeGamesTV.front_app = "com.webos.app.home"
+    _FakeGamesTV.become_front = True
+    _FakeGamesTV.raise_on_list = False
+
+    async def host(*_a, **_k):
+        return "172.16.4.156"
+
+    async def no_sleep(*_a, **_k):
+        return None
+
+    monkeypatch.setattr(tv_stage, "_webos_find_host", host)
+    stub_sleep(monkeypatch, tv_stage, no_sleep)
+    # The front-app poll would otherwise wait its real five seconds.
+    monkeypatch.setattr(tv_stage, "WEBOS_APP_FRONT_WAIT_S", 0.05)
+    # Somebody has pressed "Allow" on this TV before.
+    tv_stage._webos_remember("media_player.living_room_tv", client_key="granted-key")
+
+
+def _show_on_webos(monkeypatch):
+    """Run the method walker for a built webOS screen."""
+    screen = tv_stage.build_screens([_ha_tv("media_player.living_room_tv", "Living Room TV", "webos")], [])[0]
+
+    async def fake_find(screen_id, ha_url, ha_token):
+        return screen
+
+    monkeypatch.setattr(tv_stage, "find_screen", fake_find)
+    return asyncio.run(tv_stage.show("ha:media_player.living_room_tv", "http://h/tv/ZION", "", ""))
+
+
+def test_webos_app_installed_opens_the_app_with_the_page_not_the_browser(monkeypatch, tmp_path):
+    _games_tv_fakes(monkeypatch, tmp_path)
+    _FakeGamesTV.app_list = [{"id": "com.webos.app.browser"}, {"id": "com.alpaca.familygames"}]
+    out = _show_on_webos(monkeypatch)
+    assert out["success"] is True and out["method"] == "webos_app" and out["verified"] is True
+    assert out["attempts"] == [{"method": "webos_app", **out["attempts"][0]}] and out["attempts"][0]["ok"] is True
+    fake = _FakeGamesTV.instances[0]
+    # The app was launched with the page's address as its parameter.
+    assert fake.launches == [("com.alpaca.familygames", {"contentTarget": "http://h/tv/ZION"})]
+    # And the browser was never opened: no launcher request at all.
+    assert [r[0] for inst in _FakeGamesTV.instances for r in inst.requests if "launcher" in r[0]] == []
+
+
+def test_webos_app_missing_opens_the_browser_and_second_start_skips_the_list(monkeypatch, tmp_path):
+    _games_tv_fakes(monkeypatch, tmp_path)
+    _FakeGamesTV.app_list = [{"id": "com.webos.app.browser"}]  # the games app is not installed
+    out = _show_on_webos(monkeypatch)
+    assert out["success"] is True and out["method"] == "webos_direct"
+    assert out["attempts"][0]["method"] == "webos_app" and out["attempts"][0]["ok"] is False
+    assert "not installed" in out["attempts"][0]["detail"]
+    # The browser was opened at the page by the direct route (a second client).
+    assert any(("system.launcher/open", {"target": "http://h/tv/ZION"}) in inst.requests
+               for inst in _FakeGamesTV.instances)
+    # The missing memory was written for this TV.
+    assert tv_stage._webos_is_missing_cached("media_player.living_room_tv")
+    # Second start does not ask for the app list again.
+    _FakeGamesTV.instances.clear()
+    out2 = _show_on_webos(monkeypatch)
+    assert out2["success"] is True and out2["method"] == "webos_direct"
+    assert all(inst.list_calls == 0 for inst in _FakeGamesTV.instances)
+
+
+def test_webos_app_list_refused_or_silent_falls_back_to_the_browser_quickly(monkeypatch, tmp_path):
+    _games_tv_fakes(monkeypatch, tmp_path)
+    _FakeGamesTV.raise_on_list = True  # the TV refuses (or stays silent on) both list calls
+    out = _show_on_webos(monkeypatch)
+    assert out["success"] is True and out["method"] == "webos_direct"
+    assert out["attempts"][0]["method"] == "webos_app" and out["attempts"][0]["ok"] is False
+    assert "did not respond" in out["attempts"][0]["detail"]
+    assert any(("system.launcher/open", {"target": "http://h/tv/ZION"}) in inst.requests
+               for inst in _FakeGamesTV.instances)
+
+
+def test_webos_app_never_coming_to_the_front_is_a_failure_so_the_browser_tries(monkeypatch, tmp_path):
+    _games_tv_fakes(monkeypatch, tmp_path)
+    _FakeGamesTV.app_list = [{"id": "com.alpaca.familygames"}]
+    _FakeGamesTV.become_front = False  # the launch is accepted but the app never shows
+    out = _show_on_webos(monkeypatch)
+    assert out["success"] is True and out["method"] == "webos_direct"
+    assert out["attempts"][0]["method"] == "webos_app" and out["attempts"][0]["ok"] is False
+    assert "front" in out["attempts"][0]["detail"]
+    assert _FakeGamesTV.instances[0].launches == [("com.alpaca.familygames", {"contentTarget": "http://h/tv/ZION"})]
+
+
+def test_closing_closes_the_games_app_when_it_is_the_one_in_front(monkeypatch, tmp_path):
+    _games_tv_fakes(monkeypatch, tmp_path)
+    tv_stage._webos_remember("media_player.living_room_tv", host="172.16.4.156", client_key="k")
+    screen = tv_stage.build_screens([_ha_tv("media_player.living_room_tv", "Living Room TV", "webos")], [])[0]
+    _FakeGamesTV.front_app = "com.alpaca.familygames"
+    assert asyncio.run(tv_stage._webos_close_direct(screen, "", "")) is True
+    assert ("system.launcher/close", {"id": "com.alpaca.familygames"}) in _FakeGamesTV.instances[0].requests
+    # A browser in front is closed as before, not the games app.
+    _FakeGamesTV.instances.clear()
+    _FakeGamesTV.front_app = "com.webos.app.browser"
+    assert asyncio.run(tv_stage._webos_close_direct(screen, "", "")) is True
+    assert ("system.launcher/close", {"id": "com.webos.app.browser"}) in _FakeGamesTV.instances[0].requests
+
+
+def test_a_new_tv_is_asked_to_allow_jarvis_once_by_the_browser_method(monkeypatch, tmp_path):
+    _games_tv_fakes(monkeypatch, tmp_path)
+    (tmp_path / tv_stage._WEBOS_KEYS).unlink()
+    out = _show_on_webos(monkeypatch)
+    assert out["success"] is True and out["method"] == "webos_direct"
+    assert len(_FakeGamesTV.instances) == 1
+
+
+def test_a_tv_is_said_to_have_the_games_app_only_when_it_said_so(monkeypatch, tmp_path):
+    _games_tv_fakes(monkeypatch, tmp_path)
+
+    def listed():
+        screens = tv_stage.build_screens([_ha_tv("media_player.living_room_tv", "Living Room TV", "webos")], [])
+        asyncio.run(tv_stage._webos_live_state(screens))
+        return screens[0]["games_app"]
+
+    assert listed() is False
+    _FakeGamesTV.app_list = [{"id": "com.alpaca.familygames"}]
+    _show_on_webos(monkeypatch)
+    assert listed() is True
+    # LG took the app away when its time ran out.
+    _FakeGamesTV.app_list = []
+    _show_on_webos(monkeypatch)
+    assert listed() is False
