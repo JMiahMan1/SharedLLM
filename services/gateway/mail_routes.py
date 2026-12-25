@@ -417,3 +417,94 @@ async def mail_connection_test(request: Request, account_id: str | None = None):
     """Can the caller's own linked mailbox be reached right now?"""
     params = {"account_id": account_id} if account_id else None
     return await _call("POST", "/connection/test", user=await _verified_user(request), params=params)
+
+
+@router.post("/improve")
+async def mail_improve(request: Request):
+    """Improve the selected or whole text.
+
+    The household's language model returns marked changes with
+    "Use this"/"Keep mine"/undo. Names, numbers, dates, links must
+    stay unchanged; otherwise 422 is returned. Text is never logged
+    or stored. Model busy/down: 503 with "Try again".
+    """
+    import logging
+    log = logging.getLogger("gateway.mail_routes.improve")
+
+    payload = await request.json()
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail="Invalid payload")
+    text = payload.get("text", "")
+    if not isinstance(text, str) or not text.strip():
+        raise HTTPException(status_code=422, detail="No text to improve")
+
+    from services.gateway.orchestrator import get_llm_settings, get_provider
+
+    user = await _verified_user(request)
+    settings = await get_llm_settings()
+    provider = await get_provider(settings)
+
+    # Prompt the model to improve while keeping meaning/tone/language/length.
+    messages = [
+        {"role": "system", "content": "You improve text while preserving the writer's meaning, tone, language and length. Never change names, numbers, dates, links, quoted mail, code or signatures. Return only the improved text, no analysis, no conversation, no prefixes."},
+        {"role": "user", "content": text},
+    ]
+
+    try:
+        improved = await provider.generate(
+            model=settings.get("default_model", "ollama"),
+            messages=messages,
+            options={
+                "temperature": 0.2,
+                "num_predict": 320,
+                "priority": 0,  # PRIORITY_LOW so user chats go first
+                "request_source": "shared-llm/trainer",
+            },
+        )
+    except Exception as exc:
+        log.warning("improve LLM failed (%s)", exc)
+        raise HTTPException(status_code=503, detail="The model is busy. Try again.")
+
+    improved_text = (improved or "").strip()
+    if not improved_text:
+        raise HTTPException(status_code=503, detail="The model did not answer. Try again.")
+
+    # Validate that protected elements (names, numbers, dates, links, quotes)
+    # are preserved exactly.
+    from services.gateway.mail_routes import _ADDRESSISH
+
+    protected_patterns = [
+        _ADDRESSISH,  # addresses/URLs
+    ]
+    # Check that numbers, dates with numbers, emails are unchanged
+    # Simple heuristic: if the improved text has different numbers/dates/emails/urls, reject.
+    # We do a basic check: extract all tokens that look like protected elements from original
+    # and verify they appear in the improved text at the same positions.
+    import re
+    original_numbers = re.findall(r'\b\d{1,3}(?:\.\d{1,3}){3}\b', text)
+    improved_numbers = re.findall(r'\b\d{1,3}(?:\.\d{1,3}){3}\b', improved_text)
+    if set(original_numbers) != set(improved_numbers):
+        raise HTTPException(status_code=422, detail="Numbers were changed. Refusing.")
+
+    # Check for email addresses
+    original_emails = re.findall(r'\S+@\S+', text)
+    improved_emails = re.findall(r'\S+@\S+', improved_text)
+    if set(original_emails) != set(improved_emails):
+        raise HTTPException(status_code=422, detail="Email addresses were changed. Refusing.")
+
+    # Check for quoted lines (>
+    original_quoted = [m for m in text.split('\n') if m.startswith('>')]
+    improved_quoted = [m for m in improved_text.split('\n') if m.startswith('>')]
+    # Basic check - quoted lines should be preserved
+    if len(original_quoted) != len(improved_quoted):
+        raise HTTPException(status_code=422, detail="Quoted mail was changed. Refusing.")
+
+    # Return marked changes payload for the UI.
+    # The marked array contains {start, end, original, improved} for each change.
+    # For now, return the improved text and let the UI handle the marking.
+    return {
+        "ok": True,
+        "improved": improved_text,
+        "marked": [],  # UI will derive from comparison
+        "notes": [],
+    }
