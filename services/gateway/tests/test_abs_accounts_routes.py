@@ -74,9 +74,11 @@ def _wire(mp, people, accounts, *, hub=None, post_as=None):
         assert params["action"] == "users"
         return _accounts(*accounts)
 
-    async def _hub(method, path, *, json=None, **_kwargs):
+    async def _hub(method, path, payload=None):
+        # Real signature: (method, path, payload=None) -> (status, body).
+        # Accepting only this shape means a wrong-kwarg call fails the test.
         if hub is not None:
-            return await hub(method, path, json)
+            return await hub(method, path, payload)
         return 200, {"created": [], "updated": [], "skipped": []}
 
     mp.setattr(gateway_main, "_media_exec_audiobookshelf", exec_abs)
@@ -196,9 +198,9 @@ def test_confirmation_gives_each_new_account_its_own_password(client):
             "type": "user", "has_token": True, "token": f"{payload['username']}-token",
         }}})
 
-    async def hub(method, path, json=None):
-        hub_calls.append(json)
-        return 200, {"created": [json["members"][0]], "updated": [], "skipped": []}
+    async def hub(method, path, payload=None):
+        hub_calls.append(payload)
+        return 200, {"created": [payload["members"][0]], "updated": [], "skipped": []}
 
     with pytest.MonkeyPatch.context() as mp:
         fake = _wire(mp, people, [], hub=hub, post_as=post_as)
@@ -235,7 +237,7 @@ def test_a_half_failed_set_up_says_which_person_failed_and_which_worked(client):
             "id": "id-sky", "username": "sky", "type": "user", "has_token": True, "token": "sky-token",
         }}})
 
-    async def hub(method, path, json=None):
+    async def hub(method, path, payload=None):
         return 200, {"created": ["sky"], "updated": [], "skipped": []}
 
     with pytest.MonkeyPatch.context() as mp:
@@ -264,8 +266,8 @@ def test_try_again_sets_up_only_the_failed_person(client):
             "type": "user", "has_token": True, "token": f"{payload['username']}-token",
         }}})
 
-    async def hub(method, path, json=None):
-        return 200, {"created": json["members"], "updated": [], "skipped": []}
+    async def hub(method, path, payload=None):
+        return 200, {"created": payload["members"], "updated": [], "skipped": []}
 
     with pytest.MonkeyPatch.context() as mp:
         _wire(mp, people, [], hub=hub, post_as=post_as)
