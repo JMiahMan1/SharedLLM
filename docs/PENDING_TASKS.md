@@ -104,19 +104,21 @@ provider defaults).
   5. Managing never opens somebody's mail. Every change is in the audit log.
 - Audiobookshelf admin integration, improved (requested 2026-12-23): the same
   way of working as the MailCow integration, each with its own connection.
+  Done (first piece): admin answer shows server accounts beside household
+  people (linked / not linked / linked but access refused / account without a
+  person); plan-then-confirm set-up (plan changes nothing) creates/links
+  accounts one person or all with a random password per new account and reports
+  per person what worked or failed, with Try again (Music Assistant included);
+  admin page at /admin/audiobookshelf. Still open:
   1. A page for the household's connection: address and admin key, tested before
      it is saved, server version and state; the key is never shown again.
-  2. All accounts of the server beside the people of the household: who is
-     linked, who is not, who has no working access; link, create, turn on and
-     off, reset a password, choose libraries, one person at a time or all.
+  2. Turn accounts on and off, reset a password, choose libraries (per person
+     or all); richer link/create flows beyond the same-name link and set-up.
   3. Each person links their own account with its password, or creates one when
      an admin allows it, by role or person.
-  4. Setting up everybody shows what it will do first, never shares one
-     temporary password, and says for each person what worked and what did not,
-     with "try again" (Music Assistant included).
-  5. Usage: listening per library and person as far as that person allows,
+  4. Usage: listening per library and person as far as that person allows,
      sessions now, disk, server log with a filter; changes in the audit log.
-  6. One shared base for admin integrations (connection, test, linking people,
+  5. One shared base for admin integrations (connection, test, linking people,
      permissions, audit), used by both, so the next one is little work.
 - Faults found in the logs on 2026-12-23, being fixed: HomeHub's database stops
   its event loop (job open); the control plane's own backup and key-rotation
