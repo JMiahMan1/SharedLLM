@@ -137,6 +137,25 @@ test('both guest pages at five sizes with long names; the guest page asks no add
     await snap(page, testInfo, `parents-${size.label}`);
   }
 
+  // --- Both pages on a small phone at 130 % text ---------------------
+  for (const width of [320, 360]) {
+    await page.setViewportSize({ width, height: 740 });
+    await page.goto(`/guest?invite=${TOKEN}`);
+    await page.addStyleTag({ content: 'html { font-size: 130% !important; }' });
+    await expect(page.getByText(ROOM_NAME).first()).toBeVisible();
+    await expect(page.getByText(MESSAGE_TEXT).first()).toBeVisible();
+    expect(page.url()).not.toContain(TOKEN);
+    await expectNoHorizontalOverflow(page);
+    await expectTapTargets(page.locator('body'));
+    await snap(page, testInfo, `guest-130pct-${width}`);
+    await page.goto('/family/guests');
+    await page.addStyleTag({ content: 'html { font-size: 130% !important; }' });
+    await expect(page.getByText(GUEST_NAME).first()).toBeVisible();
+    await expectNoHorizontalOverflow(page);
+    await expectTapTargets(page.locator('body'));
+    await snap(page, testInfo, `parents-130pct-${width}`);
+  }
+
   // --- A child or a guest who opens the parents' address -------------
   state.guestsStatus = 403;
   await page.setViewportSize({ width: 360, height: 740 });
