@@ -277,3 +277,48 @@ def test_requires_internal_secret(frames_app):
     assert r.status_code == 403
     r = client.get("/health")
     assert r.status_code == 200
+
+
+def test_image_normalization_rotates_exif_and_caps_longest_side(tmp_path):
+    from PIL import Image
+    import io
+    from services.frames.images import normalize_image_file
+
+    # EXIF orientation 6 means the stored pixels need 90 CW rotation to be upright.
+    im = Image.new('RGB', (100, 50), color=(255, 0, 0))
+    exif = im.getexif()
+    exif[274] = 6
+    src = tmp_path / "rot.jpg"
+    im.save(src, format='JPEG', exif=exif)
+
+    out = normalize_image_file(src)
+    try:
+        with Image.open(out.path) as got:
+            assert got.size == (50, 100)
+    finally:
+        out.path.unlink(missing_ok=True)
+
+    # Longest side capped at 2048.
+    big = Image.new('RGB', (3000, 1000), color=(0, 255, 0))
+    src2 = tmp_path / "big.jpg"
+    big.save(src2, format='JPEG')
+    out2 = normalize_image_file(src2)
+    try:
+        with Image.open(out2.path) as got:
+            assert max(got.size) == 2048
+            assert got.size == (2048, 683)
+    finally:
+        out2.path.unlink(missing_ok=True)
+
+
+def test_oversized_picture_rejected(frames_app):
+    client, main_mod, state_file, data_dir = frames_app
+    state_file.write_text("ok")
+    frame = client.post("/frames", json={"name": "Big", "code": "12345678"}, headers=HEADERS).json()["frame"]
+    frame_id = frame["id"]
+
+    # Just over the 30 MB cap; starts with JPEG magic so content-type is irrelevant.
+    too_big = b"\xff\xd8\xff" + (b"0" * (30 * 1024 * 1024))
+    r = client.post(f"/frames/{frame_id}/pictures", content=too_big, headers={**HEADERS, "Content-Type": "image/jpeg"})
+    assert r.status_code == 400
+    assert "30" in r.json()["detail"]
