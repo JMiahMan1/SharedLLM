@@ -208,6 +208,52 @@ async def search(request: Request, q: str, folder: str = "INBOX"):
     return {"q": needle, "folder": folder, "total": len(rows), "messages": rows}
 
 
+def _parse_uids(value: Any) -> list[int]:
+    """UIDs from the body: a list of numbers, or one comma-separated string."""
+    if isinstance(value, str):
+        parts = value.split(",")
+    elif isinstance(value, list):
+        parts = value
+    else:
+        return []
+    out: list[int] = []
+    for part in parts:
+        try:
+            uid = int(str(part).strip())
+        except ValueError:
+            continue
+        if uid > 0 and uid not in out:
+            out.append(uid)
+    return out
+
+
+@app.post("/messages/actions")
+async def act_on_messages(request: Request):
+    """Act on the caller's own messages: mark, star, move, archive or delete.
+
+    The answer says for each message whether the server did it, so a partial
+    failure is visible instead of a page that quietly lies.
+    """
+    user = _user(request)
+    adapter, _config = await _require_adapter(user, _account_id(request))
+    payload = await request.json()
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail="Invalid payload")
+    action = str(payload.get("action") or "").strip()
+    uids = _parse_uids(payload.get("uids"))
+    if not action:
+        raise HTTPException(status_code=422, detail="Choose an action for the messages")
+    if not uids:
+        raise HTTPException(status_code=422, detail="No message was chosen")
+    folder = str(payload.get("folder") or "INBOX")
+    target = payload.get("target")
+    target = str(target).strip() if isinstance(target, str) else None
+    try:
+        return await asyncio.to_thread(adapter.apply_action, folder, uids, action, target)
+    except MailError as err:
+        raise HTTPException(status_code=409, detail=str(err)) from None
+
+
 def _parse_recipients(value: Any) -> list[str]:
     if value is None:
         return []
