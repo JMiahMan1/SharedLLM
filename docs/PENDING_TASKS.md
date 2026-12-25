@@ -365,6 +365,11 @@ this order:
 
 1. **Our TV games on webOS.** The TV view of the arcade games as a webOS app
    that joins a room by itself, with the phones as controllers.
+   *Completed: webos_app added to `WEB_METHODS` in `tv_stage.py`, METHOD_LABELS
+   updated, FEATURE_MAP row added, per-TV "Games app" / "Web browser" label in
+   `FamilyGames.tsx` with a link to the how-to, and `docs/TV_GAMES_APP.md`
+   covering build, Developer Mode install, LG removing the app when its time
+   runs out, and renewal.*
 2. **Watch time.** The app reports what is on and for how long, so TV time can
    count next to phone and computer time, under the parents' own rules.
 3. **Locking the TV, if the platform allows it.** Find out per brand what an
