@@ -135,7 +135,6 @@ export default function Guest() {
   const [sending, setSending] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
-  const [busyAccept, setBusyAccept] = useState(false);
   const [earlierMessages, setEarlierMessages] = useState<Message[]>([]);
   const [earlierLoading, setEarlierLoading] = useState(false);
   const bottomRef = useRef<HTMLDivElement | null>(null);
@@ -190,7 +189,6 @@ export default function Guest() {
   }
 
   async function acceptInvite(token: string): Promise<void> {
-    setBusyAccept(true);
     try {
       const res = await guestFetch('/accept', {
         method: 'POST',
@@ -228,8 +226,6 @@ export default function Guest() {
       await loadRooms(true);
     } catch {
       setState({ kind: 'network' });
-    } finally {
-      setBusyAccept(false);
     }
   }
 
