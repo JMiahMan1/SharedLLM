@@ -114,6 +114,16 @@ the device (see `FEATURE_MAP.md`). Next: the same in `DocxEditor`,
 `OdfViewer`, `RichNoteEditor` and the mail composer, then grammar and "improve
 this text".
 
+**This job:** spelling in the mail composer
+(quoted mail, addresses, links and numbers never marked; personal switch and
+word list count) plus an "Improve my text" button that asks the local model
+(PRIORITY_LOW, so voice goes first) to keep meaning/tone/language/length and
+returns marked changes with Use this / Keep mine / undo. Names, numbers, dates
+and links that change make the server refuse (422). Text is never logged or
+stored; model busy/down shows a plain "Try again". Gateway route
+`POST /api/mail/improve`, vitest composer tests, pytest route tests, one
+browser test at five sizes, screenshots at 390/820/1440.
+
 What "done" means:
 
 1. **While typing.** Spelling and grammar mistakes are underlined after a short
