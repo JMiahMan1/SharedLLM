@@ -1,0 +1,98 @@
+"""The photos of the Memories page: always the caller's own accounts, and only pictures come back."""
+from __future__ import annotations
+
+from contextlib import asynccontextmanager
+
+import pytest
+from fastapi import FastAPI, HTTPException
+from fastapi.testclient import TestClient
+
+from services.gateway import main, memories_routes
+
+
+class Answer:
+    def __init__(self, status=200, kind="application/json", body=b"", data=None):
+        self.status, self.headers, self._body, self._data = status, {"Content-Type": kind}, body, data
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *_):
+        return None
+
+    def __await__(self):
+        async def me():
+            return self
+
+        return me().__await__()
+
+    async def read(self):
+        return self._body
+
+    async def json(self):
+        return self._data
+
+
+@pytest.fixture
+def web(monkeypatch):
+    sent: list[tuple[str, dict]] = []
+    state = {"answer": Answer(data={"photos": []}), "who": {"user": "sam", "nextcloud_user": "sam"}}
+
+    class Client:
+        def post(self, url, *, json, headers, timeout):
+            assert headers["X-Internal-Secret"] == memories_routes.INTERNAL_SECRET
+            sent.append((url.rsplit("/", 1)[-1], json))
+            return state["answer"]
+
+    @asynccontextmanager
+    async def client():
+        yield Client()
+
+    async def who(_request, _body=None):
+        if state["who"] is None:
+            raise HTTPException(status_code=401)
+        return state["who"]
+
+    monkeypatch.setattr(main, "shared_http_client", client)
+    monkeypatch.setattr(main, "_resolve_identity_from_request", who)
+    app = FastAPI()
+    app.include_router(memories_routes.router)
+    return TestClient(app), sent, state
+
+
+def test_the_account_is_the_callers_whatever_is_asked(web):
+    client, sent, _ = web
+    assert client.get("/api/memories/photos?source=mine&as_user=kim&user=kim&month=2014-07").status_code == 200
+    assert sent == [("list", {"user_context": {"user": "sam", "nextcloud_user": "sam"}, "source": "mine", "month": "2014-07",
+                              "offset": 0, "limit": 120})]
+
+
+def test_nobody_signed_in_gets_nothing(web):
+    client, sent, state = web
+    state["who"] = None
+    assert client.get("/api/memories/photos").status_code == 401
+    assert client.get("/api/memories/photos/family/1").status_code == 401
+    assert sent == []
+
+
+@pytest.mark.parametrize(("answer", "status"), [
+    (Answer(kind="image/jpeg", body=b"x"), 200),
+    (Answer(kind="image/svg+xml", body=b"<svg/>"), 404),
+    (Answer(kind="text/html", body=b"<p>"), 502),
+    (Answer(status=404, kind="text/plain"), 404),
+    (Answer(status=500, kind="text/plain"), 502),
+])
+def test_only_pictures_come_back(web, answer, status):
+    client, _, state = web
+    state["answer"] = answer
+    got = client.get("/api/memories/photos/family/7?size=512")
+    assert got.status_code == status
+    if status == 200:
+        assert got.headers["cache-control"].startswith("private")
+
+
+@pytest.mark.parametrize("path", ["everyone/1", "family/x", "family/1?size=9000"])
+def test_bad_questions_never_reach_nextcloud(web, path):
+    client, sent, _ = web
+    assert client.get(f"/api/memories/photos/{path}").status_code == 422
+    assert sent == []

@@ -358,6 +358,8 @@ AUDIOBOOKSHELF_PASS = os.getenv("AUDIOBOOKSHELF_PASS")
 # No default on purpose: unset, the podcast handlers fail naming this variable
 # instead of probing a guessed host.
 ALPACA_WEB_URL = (os.getenv("ALPACA_WEB_URL") or "").rstrip("/")
+# Folders in Nextcloud that hold photos, for the Memories page (comma separated; empty = the usual ones).
+MEMORIES_PHOTO_FOLDERS = os.getenv("MEMORIES_PHOTO_FOLDERS") or ""
 ALPACA_ARCADE_URL = (os.getenv("ALPACA_ARCADE_URL") or "").rstrip("/")
 ALPACA_ARCADE_PUBLIC_URL = (os.getenv("ALPACA_ARCADE_PUBLIC_URL") or "").rstrip("/")
 ARCADE_ADMIN_TOKEN = os.getenv("ARCADE_ADMIN_TOKEN", "")
@@ -652,6 +654,7 @@ async def resolve_runtime_config(
         "jarvis_host": "JARVIS_HOST",
         "household_phone_country_code": "HOUSEHOLD_PHONE_COUNTRY_CODE",
         "alpaca_web_url": "ALPACA_WEB_URL",
+        "memories_photo_folders": "MEMORIES_PHOTO_FOLDERS",
         "alpaca_arcade_url": "ALPACA_ARCADE_URL",
         "alpaca_arcade_public_url": "ALPACA_ARCADE_PUBLIC_URL",
         "arcade_admin_token": "ARCADE_ADMIN_TOKEN",

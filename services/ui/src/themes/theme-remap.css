@@ -733,6 +733,7 @@
 [data-theme-scheme="dark"] .hover\:bg-black\/30:hover { background-color: var(--site-card-bg) !important; }
 [data-theme-scheme="dark"] .hover\:bg-black\/5:hover { background-color: var(--site-card-bg) !important; }
 [data-theme-scheme="dark"] .hover\:bg-black\/60:hover { background-color: color-mix(in srgb, var(--ht-surface) 60%, transparent) !important; }
+[data-theme-scheme="dark"] .hover\:bg-black\/70:hover { background-color: color-mix(in srgb, var(--ht-surface) 70%, transparent) !important; }
 [data-theme-scheme="dark"] .hover\:bg-black\/75:hover { background-color: color-mix(in srgb, var(--ht-surface) 75%, transparent) !important; }
 [data-theme-scheme="dark"] .hover\:bg-black\/80:hover { background-color: color-mix(in srgb, var(--ht-surface) 80%, transparent) !important; }
 [data-theme-scheme="dark"] .hover\:bg-black\/90:hover { background-color: color-mix(in srgb, var(--ht-surface) 90%, transparent) !important; }
@@ -941,6 +942,7 @@
 [data-theme-scheme="light"] .hover\:bg-black\/30:hover { background-color: var(--site-card-bg) !important; }
 [data-theme-scheme="light"] .hover\:bg-black\/5:hover { background-color: var(--site-card-bg) !important; }
 [data-theme-scheme="light"] .hover\:bg-black\/60:hover { background-color: color-mix(in srgb, var(--ht-surface) 60%, transparent) !important; }
+[data-theme-scheme="light"] .hover\:bg-black\/70:hover { background-color: color-mix(in srgb, var(--ht-surface) 70%, transparent) !important; }
 [data-theme-scheme="light"] .hover\:bg-black\/75:hover { background-color: color-mix(in srgb, var(--ht-surface) 75%, transparent) !important; }
 [data-theme-scheme="light"] .hover\:bg-black\/80:hover { background-color: color-mix(in srgb, var(--ht-surface) 80%, transparent) !important; }
 [data-theme-scheme="light"] .hover\:bg-black\/90:hover { background-color: color-mix(in srgb, var(--ht-surface) 90%, transparent) !important; }

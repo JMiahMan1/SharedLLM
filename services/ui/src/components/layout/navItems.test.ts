@@ -111,7 +111,7 @@ describe('nav pages', () => {
     });
 
     it('hides admin-only pages from a member and keeps them for an admin', () => {
-      expect(labelsIn(false, 'system')).toEqual(['Settings']);
+      expect(labelsIn(false, 'system')).toEqual(["What's new", 'Settings']);
       expect(labelsIn(true, 'system')).toEqual(expect.arrayContaining(['Lab', 'Admin', 'Settings']));
     });
 

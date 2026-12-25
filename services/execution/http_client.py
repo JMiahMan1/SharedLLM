@@ -118,11 +118,15 @@ async def fetch_bytes(
     timeout: int = 60,
     verify: bool = True,
     keep_login: bool = True,
+    lane: int = 0,
 ) -> tuple[int, str, bytes]:
     """GET a binary body: (status, content type, bytes).
 
     :func:`request` decodes every body as text, which corrupts images and
     audio; this returns the bytes untouched.
+
+    Nextcloud answers one request at a time per login session. Calls in
+    different ``lane``s each keep a session of their own and run side by side.
     """
     host = host_of(url)
     session = await get_session(host, verify)
@@ -132,6 +136,8 @@ async def fetch_bytes(
     if params:
         kwargs["params"] = params
     login_key = _login_key(host, auth) if keep_login and auth else None
+    if login_key and lane:
+        login_key = (host, f"{login_key[1]}#{lane}", login_key[2])
     if login_key and _LOGIN_COOKIES.get(login_key):
         kwargs["cookies"] = dict(_LOGIN_COOKIES[login_key])
     for attempt in (1, 2):

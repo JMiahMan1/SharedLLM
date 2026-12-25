@@ -8,6 +8,7 @@ import { mayUsePrivateChat } from '../components/chat/privateChatModel';
 import type { PrivateChatInfo } from '../components/chat/privateChatModel';
 import { LockScreen } from '../components/chat/PrivateChatThread';
 import PrivateGallery from '../components/chat/PrivateGallery';
+import FamilyPhotos from '../components/memories/FamilyPhotos';
 import { useTalkLongPoll, type LongPollWait } from '../components/chat/useTalkLongPoll';
 import { detailList, isHiddenUpdate, sortMessages, type TalkMessage } from '../components/chat/chatModel';
 import { chatLeft, chatShown, vaultFor } from '../lib/privateChatSession';
@@ -59,7 +60,8 @@ function AwardCard({ award }: { award: StarGrant }) {
 /**
  * Family memories & awards.
  *
- * Awards come from the stars ledger (who gave stars, why, and when). Shared
+ * Family photos come from the household's shared Nextcloud account and the
+ * signed-in person's own. Awards come from the stars ledger (who gave stars, why, and when). Shared
  * memories are photos from the private chat gallery share flow (E2E encrypted;
  * opened with the same vault as Beloved/private chat).
  */
@@ -149,9 +151,11 @@ export default function Memories() {
         </div>
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-white">Memories &amp; awards</h1>
-          <p className="text-sm text-slate-400">Family awards from the stars ledger, and photos you shared together.</p>
+          <p className="text-sm text-slate-400">The family's photos, awards from the stars ledger, and photos you shared together.</p>
         </div>
       </div>
+
+      <FamilyPhotos />
 
       <div className="grid gap-4 lg:grid-cols-2">
         <section className="glass-panel min-w-0 p-4 sm:p-5" aria-labelledby="family-awards-heading" data-testid="family-awards">

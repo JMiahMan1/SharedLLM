@@ -344,7 +344,7 @@ fi
 DEPLOY_STEP="syncing config files"
 REMOTE_LOG=$(mktemp "${TMPDIR:-/tmp}/deploy_remote.XXXXXX")
 notify_deploy_result() {
-    local status=$? commit title body priority reason wiring
+    local status=$? commit title body priority reason wiring outcome entry page=""
     commit=$(sed -n 's/^Server now at commit: //p' "$REMOTE_LOG" 2>/dev/null | tail -1)
     [ -n "$commit" ] || commit=$(git rev-parse --short HEAD 2>/dev/null || echo "unknown")
     commit="$commit $(git log -1 --format=%s "$commit" 2>/dev/null || true)"
@@ -357,8 +357,10 @@ notify_deploy_result() {
         body="Stopped while ${DEPLOY_STEP} (${commit% }); nothing after that step ran."
         priority=2
         status=130
+        outcome=stopped
     elif [ "$status" -eq 0 ]; then
         title="Deploy finished"
+        outcome=ok
         body="${commit% } on ${BRANCH:-unknown}. Services: ${SERVICES}"
         priority=2
         wiring=$(grep -F '[WARN] wiring:' "$REMOTE_LOG" 2>/dev/null | sed 's/^ *\[WARN\] wiring: *//' || true)
@@ -371,13 +373,25 @@ notify_deploy_result() {
     else
         reason=$(grep -F '[FAIL]' "$REMOTE_LOG" 2>/dev/null | tail -1 | sed 's/^ *\[FAIL\] *//' || true)
         title="Deploy failed"
+        outcome=failed
         body="Stopped while ${DEPLOY_STEP} (${commit% }).${reason:+ $reason}"
         priority=4
+    fi
+    # The app's What's new page (scripts/changelog.py) gets an entry for every
+    # deploy, and a tap on the notice opens it.
+    [ "$outcome" = ok ] && reason="" || reason="$body"
+    # shellcheck disable=SC2029,SC2086
+    entry=$(ssh $SSH_OPTS "$HOST" "cd '$DIR' && python3 - $(printf '%q ' --services "$SERVICES" --outcome "$outcome" --reason "$reason")" \
+        < scripts/changelog.py | sed -n 's/^Changelog: //p') || entry=""
+    if [ -n "$entry" ]; then
+        page="/changelog?focus=$entry"
+    else
+        echo "[WARN] The changelog could not be written; the notice opens the services page."
     fi
     # SSH_OPTS splits on purpose, as on every ssh line here; the arguments are
     # quoted for the remote shell by printf %q.
     # shellcheck disable=SC2029,SC2086
-    ssh $SSH_OPTS "$HOST" "cd '$DIR' && bash -s -- $(printf '%q ' "$title" "$body" "$priority" admin:deploy)" \
+    ssh $SSH_OPTS "$HOST" "cd '$DIR' && bash -s -- $(printf '%q ' "$title" "$body" "$priority" admin:deploy ${page:+"$page"})" \
         < scripts/notify_admins.sh || echo "[WARN] Could not notify admins about the deploy."
     rm -f "$REMOTE_LOG"
     exit "$status"
