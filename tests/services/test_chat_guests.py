@@ -13,8 +13,7 @@ from pathlib import Path
 import httpx
 import pytest
 from sqlmodel import Session, select
-
-from tests.services.test_chat_files import SECRET, attachment, house, photo, send  # noqa: F401 - house is a fixture
+from test_chat_files import SECRET, attachment, house, photo, send  # noqa: F401 - house is a fixture
 
 ROOT = Path(__file__).resolve().parents[2]
 PEOPLE = {"mom": ("mother", "Anna"), "dad": ("father", "Ben"), "noah": ("child", "Noah S.")}
