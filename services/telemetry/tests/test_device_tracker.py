@@ -3,6 +3,7 @@ import time
 import pytest
 from fakes import FakeRedis
 
+from services.telemetry import notices as telemetry_notices
 from services.telemetry.device_tracker import DeviceTracker
 
 
@@ -158,6 +159,9 @@ async def test_device_tracker_emits_arrival_and_departure_with_dedupe(monkeypatc
     assert events[1][1]["device_id"] == mac
     assert len(notices) == 2
     assert notices[1]["data"]["event"] == "device_departure"
+    # The real check of the notice system: both were refused for having no link, so nobody ever got one.
+    for sent in notices:
+        assert telemetry_notices._data(sent["data"])["url"] == "/devices#family"
 
 
 @pytest.mark.asyncio
