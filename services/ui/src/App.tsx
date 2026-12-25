@@ -35,6 +35,7 @@ import { externalPathAllowed } from './components/layout/navItems';
 // before it could show the first screen.
 const Dashboard = lazy(() => import('./pages/Dashboard'));
 const Admin = lazy(() => import('./pages/Admin'));
+const AdminAudiobookshelf = lazy(() => import('./pages/AdminAudiobookshelf'));
 const Curator = lazy(() => import('./pages/Curator'));
 const Identity = lazy(() => import('./pages/Identity'));
 const Notes = lazy(() => import('./pages/Notes'));
@@ -237,6 +238,7 @@ function App() {
             <Route path="/" element={<ProtectedRoute isMobile={isMobile}><Dashboard /></ProtectedRoute>} />
             
             {/* Admin-only routes */}
+            <Route path="/admin/audiobookshelf" element={<ProtectedRoute requireAdmin={true} isMobile={isMobile}><AdminElevation><AdminAudiobookshelf /></AdminElevation></ProtectedRoute>} />
             <Route path="/admin/*" element={<ProtectedRoute requireAdmin={true} isMobile={isMobile}><AdminElevation><Admin /></AdminElevation></ProtectedRoute>} />
 
             <Route path="/curator" element={<ProtectedRoute requireAdmin={true} isMobile={isMobile}><AdminElevation><Curator /></AdminElevation></ProtectedRoute>} />
