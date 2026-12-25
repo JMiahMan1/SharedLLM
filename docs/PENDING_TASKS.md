@@ -156,9 +156,10 @@ Order: the shared library and spelling in Workspaces, then "improve this text"
 with marked changes, then the mail composer (`services/ui/src/pages/Mail.tsx`),
 then the style profile. Drafts are saved before a text is changed.
 
-Still open: the style profile; generated documents run through the same step.
-Order after this: DocxEditor/OdfViewer/RichNoteEditor spelling → grammar →
-mail composer → style profile.
+Tests: mistakes in a sample text are found; a text without mistakes stays as
+it is; protected parts stay exactly the same; a playful and a formal text keep
+their tone (compared by a second model and by a person); phone at 320 px with
+enlarged text; the editor stays fluent in a long document.
 
 ### Curator page chat + Workspaces progress artifacts + model-agnostic orchestrator (alpaca-curator + gateway + workspace + ui)
 
