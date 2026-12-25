@@ -21,7 +21,7 @@ from uuid import uuid4
 
 import aiohttp
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile, status
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel
 from urllib3.exceptions import InsecureRequestWarning
 
@@ -1596,6 +1596,28 @@ async def execute_photos_file(req: PhotoFileRequest):
     status, content_type, body = await photos.photo_bytes(
         req.user_context, source=req.source, file_id=req.file_id, size=req.size, original=req.original)
     return Response(content=body, status_code=status, media_type=content_type)
+
+
+@app.post("/execute/photos/video")
+async def execute_photos_video(req: PhotoFileRequest, request: Request):
+    """One of those videos, passed on in pieces. ``Range`` goes through, so a player can jump."""
+    wanted = {name: request.headers[name] for name in ("range", "if-range") if name in request.headers}
+    answer = await photos.open_video(req.user_context, source=req.source, file_id=req.file_id, headers=wanted)
+    if answer is None or answer.status not in (200, 206, 416):
+        if answer is not None:
+            log.warning("a video could not be opened: Nextcloud answered %s", answer.status)
+            answer.close()
+        raise HTTPException(status_code=502 if answer is not None and answer.status != 404 else 404, detail="No such video")
+
+    async def pieces():
+        try:
+            async for piece in answer.content.iter_chunked(256 * 1024):
+                yield piece
+        finally:
+            answer.close()
+
+    kept = {name: answer.headers[name] for name in ("Content-Length", "Content-Range", "Accept-Ranges", "ETag") if name in answer.headers}
+    return StreamingResponse(pieces(), status_code=answer.status, headers=kept, media_type=answer.headers.get("Content-Type", "video/mp4"))
 
 
 @app.post("/execute/identity", response_model=ExecutionResult)

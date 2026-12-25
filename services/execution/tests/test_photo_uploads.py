@@ -39,7 +39,13 @@ class Nextcloud:
             self.folders.add(path)
             return web.Response(status=201)
         if request.method == "GET":
-            return web.Response(body=self.files[path], content_type="image/jpeg")
+            body, wanted = self.files[path], request.http_range
+            start, end = wanted.start or 0, min(wanted.stop or len(body), len(body))
+            if start >= len(body):
+                return web.Response(status=416)
+            return web.Response(body=body[start:end], status=206 if "Range" in request.headers else 200,
+                                content_type="video/mp4" if path.endswith(".mp4") else "image/jpeg",
+                                headers={"Content-Range": f"bytes {start}-{end - 1}/{len(body)}"} if "Range" in request.headers else {})
         assert request.method == "PUT" and above in self.folders
         body = await request.read()
         if self.full:

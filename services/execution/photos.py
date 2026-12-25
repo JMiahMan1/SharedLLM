@@ -33,10 +33,12 @@ from pathlib import Path
 from typing import Any
 from xml.sax.saxutils import escape
 
+from aiohttp import ClientResponse
+
 from services import config
 from services.common import household_tz
 
-from . import photo_marks, photo_stories
+from . import http_client, photo_marks, photo_stories
 from .http_client import request
 from .personal_data import NextcloudPersonalDataProvider, resolve_personal_data_provider
 
@@ -61,6 +63,8 @@ WARM_PAUSE_S = 0.3
 WARM_GIVES_UP_AFTER = 10
 
 _NS = {"d": "DAV:", "oc": "http://owncloud.org/ns", "nc": "http://nextcloud.org/ns"}
+#: What phones record and browsers can play.
+VIDEOS = ("video/mp4", "video/quicktime", "video/webm", "video/3gpp")
 #: The couple's own pictures are never family photos, also when somebody keeps a copy in a folder of that name.
 _BELOVED = re.compile(r"(?i)\bbeloved\b")
 _NAME_DATE = re.compile(r"(?<!\d)((?:19|20)\d\d)[-_.]?([01]\d)[-_.]?([0-3]\d)(?:[-_. T]?([0-2]\d)[-_.:]?([0-5]\d))?")
@@ -115,10 +119,11 @@ def _search_body(username: str, folder: str) -> str:
     scope = escape("/files/" + "/".join(urllib.parse.quote(p) for p in [username, *folder.split("/")]))
     return (
         '<?xml version="1.0"?><d:searchrequest xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns"'
-        ' xmlns:nc="http://nextcloud.org/ns"><d:basicsearch><d:select><d:prop><oc:fileid/><d:getetag/><d:getlastmodified/><d:getcontentlength/>'
+        ' xmlns:nc="http://nextcloud.org/ns"><d:basicsearch><d:select><d:prop><oc:fileid/><d:getetag/><d:getlastmodified/><d:getcontentlength/><d:getcontenttype/>'
         "<nc:metadata-photos-original_date_time/><nc:metadata-photos-size/></d:prop></d:select>"
         f"<d:from><d:scope><d:href>{scope}</d:href><d:depth>infinity</d:depth></d:scope></d:from>"
-        "<d:where><d:like><d:prop><d:getcontenttype/></d:prop><d:literal>image/%</d:literal></d:like></d:where>"
+        "<d:where><d:or>" + "".join(f"<d:like><d:prop><d:getcontenttype/></d:prop><d:literal>{kind}</d:literal></d:like>"
+                                    for kind in ("image/%", *VIDEOS)) + "</d:or></d:where>"
         f"<d:orderby/><d:limit><d:nresults>{MAX_PICTURES}</d:nresults></d:limit></d:basicsearch></d:searchrequest>"
     )
 
@@ -156,6 +161,8 @@ def parse_pictures(text: str) -> list[dict[str, Any]]:
         # Another one after every change of the file, so a kept thumbnail is never an old one.
         version = hashlib.sha256(node.findtext(".//d:getetag", "", _NS).encode()).hexdigest()[:10]
         item: dict[str, Any] = {"id": int(file_id), "name": name, "path": path, "taken": when, "version": version}
+        if node.findtext(".//d:getcontenttype", "", _NS).split(";", 1)[0] in VIDEOS:
+            item["video"] = True
         size = node.findtext(".//d:getcontentlength", "", _NS)
         if size.isdigit():
             item["size"] = int(size)
@@ -204,7 +211,7 @@ async def _read(account: NextcloudPersonalDataProvider, folders: list[str]) -> l
 
 def _key(account: NextcloudPersonalDataProvider, folders: list[str]) -> str:
     text = json.dumps([account.base_url.rstrip("/"), account.username, folders])
-    return "photos:list:4:" + hashlib.sha256(text.encode()).hexdigest()[:32]
+    return "photos:list:5:" + hashlib.sha256(text.encode()).hexdigest()[:32]
 
 
 async def _redis() -> Any:
@@ -343,7 +350,9 @@ async def _warm(account: NextcloudPersonalDataProvider, items: list[dict[str, An
                 good = (await _tile(account, item, LANES + 1))[0] == 200
             except Exception:
                 good = False
-            made, failed, in_a_row = made + good, failed + (not good), 0 if good else in_a_row + 1
+            made, failed = made + good, failed + (not good)
+            # A Nextcloud without a video tool has no stills of videos: that is no reason to stop.
+            in_a_row = 0 if good else in_a_row + (not item.get("video"))
             if in_a_row >= WARM_GIVES_UP_AFTER:
                 log.warning("thumbnails: stopped after %d failures in a row", in_a_row)
                 break
@@ -501,6 +510,8 @@ async def photo_bytes(user_context: Any, *, source: str, file_id: int, size: int
     if item is None:
         return 404, "text/plain", b"No such photo"
     if original:
+        if item.get("video"):  # never whole in memory: see open_video
+            return 404, "text/plain", b"No such photo"
         return await account.download_file(item["path"])
     if source == SHARED and size == TILE and (kept := await _kept(account, item)):
         return kept
@@ -516,3 +527,12 @@ async def photo_bytes(user_context: Any, *, source: str, file_id: int, size: int
         return await account.preview(file_id, size, lane)
     finally:
         _lanes[key].put_nowait(lane)
+
+
+async def open_video(user_context: Any, *, source: str, file_id: int, headers: dict[str, str]) -> ClientResponse | None:
+    """One of the videos in the caller's own list, to be read in pieces; None when there is no such video."""
+    account = sources(user_context).get(source)
+    item = await find(user_context, source, file_id)
+    if account is None or item is None or not item.get("video"):
+        return None
+    return await http_client.open_bytes(account.file_url(item["path"]), auth=(account.username, account.password), headers=headers, verify=False)

@@ -31,13 +31,16 @@ def _signature(user: str, scope: str, exp: int) -> str:
     return hmac.new(_secret(), payload, hashlib.sha256).hexdigest()
 
 
-def sign(user: str, now: float | None = None, ttl: int = TOKEN_TTL_SECONDS) -> tuple[str, int]:
-    """Return ``(token, expires_at)`` for ``user``, valid for ``ttl`` seconds."""
+def sign(user: str, now: float | None = None, ttl: int = TOKEN_TTL_SECONDS, scope: str = SCOPE) -> tuple[str, int]:
+    """Return ``(token, expires_at)`` for ``user``, valid for ``ttl`` seconds.
+
+    A ``scope`` of its own (one file, say) makes a token that opens nothing else.
+    """
     exp = int(time.time() if now is None else now) + ttl
-    return f"{exp}.{_signature(user, SCOPE, exp)}", exp
+    return f"{exp}.{_signature(user, scope, exp)}", exp
 
 
-def why_invalid(token: str, user: str, now: float | None = None) -> str | None:
+def why_invalid(token: str, user: str, now: float | None = None, scope: str = SCOPE) -> str | None:
     """Why ``token`` is not a valid media token for ``user`` ("malformed", "no user", "expired <n> s ago",
     "bad signature"), or None when it is. Safe to log: it never contains the token or the secret."""
     try:
@@ -52,7 +55,7 @@ def why_invalid(token: str, user: str, now: float | None = None) -> str | None:
     current = int(time.time() if now is None else now)
     if exp <= current:
         return f"expired {current - exp} s ago"
-    if not hmac.compare_digest(signature, _signature(user, SCOPE, exp)):
+    if not hmac.compare_digest(signature, _signature(user, scope, exp)):
         # Signed for another user, or with another secret (MEDIA_TOKEN_SECRET / INTERNAL_SECRET differ).
         return "bad signature"
     return None

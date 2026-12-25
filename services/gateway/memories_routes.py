@@ -11,18 +11,24 @@ import json
 import os
 import re
 from typing import Literal
+from urllib.parse import urlencode
 
 import aiohttp
 from fastapi import APIRouter, HTTPException, Query, Request
-from fastapi.responses import Response
+from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field
 
 from services.common.task_permissions import is_household
 from services.gateway.config import EXECUTION_SVC, INTERNAL_SECRET
+from services.shared.media_token import sign
 
 router = APIRouter(prefix="/api/memories")
 
 Source = Literal["family", "mine"]
+#: How long a page may stay open before a video in it needs a new address.
+VIDEO_ADDRESS_S = 6 * 3600
+#: Giving the family a copy takes as long as the video is large.
+COPY_S = 900
 
 
 async def _caller(request: Request) -> dict:
@@ -51,12 +57,12 @@ async def photos(request: Request, source: Source | None = None,
         return await answer.json()
 
 
-async def _ask(what: str, body: dict) -> dict:
+async def _ask(what: str, body: dict, seconds: int = 60) -> dict:
     from services.gateway.main import shared_http_client
 
     async with shared_http_client() as client:
         answer = await client.post(f"{EXECUTION_SVC}/execute/photos/{what}", json=body,
-                                   headers={"X-Internal-Secret": INTERNAL_SECRET}, timeout=aiohttp.ClientTimeout(total=60))
+                                   headers={"X-Internal-Secret": INTERNAL_SECRET}, timeout=aiohttp.ClientTimeout(total=seconds))
         return await _answer(answer)
 
 
@@ -194,7 +200,7 @@ async def upload(request: Request, name: str = Query(min_length=1, max_length=25
 @router.post("/photos/mine/{file_id}/share")
 async def share(request: Request, file_id: int) -> dict:
     """Give the family a copy of one of one's own pictures."""
-    return await _ask("share", {"user_context": await _caller(request), "file_id": file_id})
+    return await _ask("share", {"user_context": await _caller(request), "file_id": file_id}, COPY_S)
 
 
 @router.get("/photos/{source}/{file_id}/marks")
@@ -252,6 +258,52 @@ async def photo(request: Request, source: Source, file_id: int, size: int = Quer
                     headers={"Cache-Control": "private, max-age=86400", "X-Content-Type-Options": "nosniff"})
 
 
+def _video_scope(source: str, file_id: int) -> str:
+    return f"memories-video:{source}:{file_id}"
+
+
+@router.post("/videos/{source}/{file_id}/address")
+async def video_address(request: Request, source: Source, file_id: int) -> dict:
+    """An address a ``<video>`` can open, which sends no login: for this person and this one video, for a few hours."""
+    user = str((await _caller(request))["user"])
+    token, _ = sign(user, ttl=VIDEO_ADDRESS_S, scope=_video_scope(source, file_id))
+    return {"path": f"/api/memories/videos/{source}/{file_id}?{urlencode({'user': user, 'mt': token})}"}
+
+
+@router.get("/videos/{source}/{file_id}")
+async def video(request: Request, source: Source, file_id: int) -> StreamingResponse:
+    """The video in pieces. ``Range`` goes through to Nextcloud, so a player can jump."""
+    from services.gateway import main as gateway
+
+    who = await gateway._resolve_identity_from_media_token(request, _video_scope(source, file_id))
+    who = gateway._identity_cred_dict(who) if who else {}
+    if not who.get("user") or is_household(who["user"]):
+        raise HTTPException(status_code=401, detail="Please sign in")
+    wanted = {name: request.headers[name] for name in ("range", "if-range") if name in request.headers}
+    async with gateway.shared_http_client() as client:
+        try:
+            answer = await client.post(
+                f"{EXECUTION_SVC}/execute/photos/video", json={"user_context": who, "source": source, "file_id": file_id},
+                headers=wanted | {"X-Internal-Secret": INTERNAL_SECRET}, timeout=aiohttp.ClientTimeout(total=None, sock_connect=10, sock_read=150))
+        except (aiohttp.ClientError, TimeoutError) as exc:
+            raise HTTPException(status_code=502, detail="The video could not be read right now.") from exc
+    kind = answer.headers.get("Content-Type", "")
+    if answer.status not in (200, 206, 416) or not kind.startswith("video/"):
+        answer.close()
+        raise HTTPException(status_code=404 if answer.status == 404 else 416 if answer.status == 416 else 502, detail="The video could not be read right now.")
+
+    async def pieces():
+        try:
+            async for piece in answer.content.iter_chunked(256 * 1024):
+                yield piece
+        finally:
+            answer.close()
+
+    kept = {name: answer.headers[name] for name in ("Content-Length", "Content-Range", "Accept-Ranges", "ETag") if name in answer.headers}
+    return StreamingResponse(pieces(), status_code=answer.status, media_type=kind,
+                             headers=kept | {"Cache-Control": "private, no-store", "X-Accel-Buffering": "no", "X-Content-Type-Options": "nosniff"})
+
+
 class AlbumTitle(BaseModel):
     title: str = Field(min_length=1, max_length=200)
 
@@ -262,7 +314,7 @@ class ForAlbum(BaseModel):
 
 
 async def _album(request: Request, action: str, **more: object) -> dict:
-    return await _ask("albums", {"user_context": await _caller(request), "action": action, **more})
+    return await _ask("albums", {"user_context": await _caller(request), "action": action, **more}, COPY_S if action == "add" else 60)
 
 
 def _made_by(album: dict, names: dict[str, str]) -> dict:

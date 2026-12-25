@@ -211,3 +211,38 @@ def test_albums_carry_the_callers_account_and_peoples_names(web, monkeypatch):
     assert (refused.status_code, refused.json()["detail"]) == (403, "Only a parent can do that.")
     state["who"] = None
     assert client.get("/api/memories/albums").status_code == 401
+
+
+def test_a_video_address_opens_one_video_for_one_person(web, monkeypatch):
+    client, sent, state = web
+    path = client.post("/api/memories/videos/mine/9/address").json()["path"]
+    asked = []
+
+    class Pieces:
+        async def iter_chunked(self, _size):
+            yield b"abc"
+
+    class Film(Answer):
+        content = Pieces()
+
+        def close(self):
+            pass
+
+    async def resolve(who):
+        asked.append(who)
+        return {"user": who["rag_user"]}
+
+    monkeypatch.setattr(main, "resolve_identity", resolve)
+    monkeypatch.setattr(main, "_identity_cred_dict", lambda who: who)
+    state["who"] = None  # a <video> sends no login
+    state["answer"] = Film(status=206, kind="video/mp4")
+    state["answer"].headers["Content-Range"] = "bytes 0-2/9"
+    got = client.get(path, headers={"Range": "bytes=0-2"})
+    assert (got.status_code, got.content, got.headers["content-range"]) == (206, b"abc", "bytes 0-2/9")
+    assert asked == [{"rag_user": "sam"}]
+    assert sent[-1] == ("video", {"user_context": {"user": "sam"}, "source": "mine", "file_id": 9})
+    for other in (path.replace("/mine/9", "/mine/8"), path.replace("/mine/", "/family/"), path.replace("user=sam", "user=kim")):
+        assert client.get(other).status_code == 403
+    assert client.get("/api/memories/videos/mine/9").status_code == 401
+    state["answer"] = Film(status=200, kind="text/html")
+    assert client.get(path).status_code == 502

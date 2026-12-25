@@ -12,8 +12,10 @@ import { useMemoryStories } from './useMemoryStories';
 
 /** The best loved picture stands for the story, or the one in the middle. */
 function cover(story: MemoryStory) {
-  const loved = [...story.pictures].sort((a, b) => (b.hearts ?? 0) - (a.hearts ?? 0))[0];
-  return loved.hearts ? loved : story.pictures[Math.floor(story.pictures.length / 2)];
+  const still = story.pictures.filter((one) => !one.video); // a video may have no picture to show
+  const pictures = still.length ? still : story.pictures;
+  const loved = [...pictures].sort((a, b) => (b.hearts ?? 0) - (a.hearts ?? 0))[0];
+  return loved.hearts ? loved : pictures[Math.floor(pictures.length / 2)];
 }
 
 function StoryCard({ story, onOpen }: { story: MemoryStory; onOpen: () => void }) {

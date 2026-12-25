@@ -9,18 +9,18 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-import io
 import logging
 import os
 import re
 import sqlite3
+import tempfile
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import IO, Any
 
-from . import photos
+from . import http_client, photos
 from .http_client import request
 from .personal_data import NextcloudPersonalDataProvider
 
@@ -135,6 +135,16 @@ async def _put(account: NextcloudPersonalDataProvider, folder: str, name: str, o
     raise Refused(502, "Nextcloud could not store the picture right now. Please try again.")
 
 
+def _again(body: IO[bytes]) -> Callable[[], IO[bytes]]:
+    """The file from its start, as often as it is asked for."""
+    def opened() -> IO[bytes]:
+        again = os.fdopen(os.dup(body.fileno()), "rb")
+        again.seek(0)
+        return again
+
+    return opened
+
+
 def _sum(body: IO[bytes]) -> str:
     digest = hashlib.sha256()
     body.seek(0)
@@ -166,12 +176,7 @@ async def keep(user_context: Any, *, name: str, taken: int, sha256: str, kind: s
         return False
     name = account.sanitize_filename(name, "photo.jpg")
 
-    def opened() -> IO[bytes]:
-        again = os.fdopen(os.dup(body.fileno()), "rb")
-        again.seek(0)
-        return again
-
-    number = await _put(account, _folder(taken, "Jarvis"), name, opened, kind, taken, found)
+    number = await _put(account, _folder(taken, "Jarvis"), name, _again(body), kind, taken, found)
     _note(account, found, photos._who(user_context), number)
     _soon(account)
     return True
@@ -189,14 +194,25 @@ async def share(user_context: Any, file_id: int) -> tuple[bool, int]:
     item = (await photos._index_for(account, photos.FIRST_WAIT_S)).by_id.get(file_id)
     if item is None:
         raise Refused(404, "No such photo")
-    status, kind, data = await account.download_file(item["path"])
-    if status != 200 or not data:
+    with tempfile.TemporaryFile() as body:  # on the disk: a video can be larger than the memory
+        return await _copy(user_context, account, family, item, body)
+
+
+async def _copy(user_context: Any, account: NextcloudPersonalDataProvider, family: NextcloudPersonalDataProvider,
+                item: dict[str, Any], body: IO[bytes]) -> tuple[bool, int]:
+    answer = await http_client.open_bytes(account.file_url(item["path"]), auth=(account.username, account.password), headers={}, verify=False)
+    try:
+        async for piece in answer.content.iter_chunked(1 << 20):
+            await asyncio.to_thread(body.write, piece)
+    finally:
+        answer.close()
+    if answer.status != 200 or not body.tell():
         raise Refused(502, "The picture could not be read right now. Please try again.")
-    found = hashlib.sha256(data).hexdigest()
+    kind, found = answer.headers.get("Content-Type", ""), await asyncio.to_thread(_sum, body)
     if _is_sent(family, [found]):
         return False, _number(family, found) or await _look_for(family, item)
     kind = kind.split(";", 1)[0]
-    number = await _put(family, _folder(item["taken"], "From the family"), item["name"], lambda: io.BytesIO(data), kind if _KIND.fullmatch(kind) else "image/jpeg",
+    number = await _put(family, _folder(item["taken"], "From the family"), item["name"], _again(body), kind if _KIND.fullmatch(kind) else "image/jpeg",
                         item["taken"], found)
     _note(family, found, photos._who(user_context), number)
     _soon(family)

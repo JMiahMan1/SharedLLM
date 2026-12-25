@@ -7625,6 +7625,8 @@ export interface MemoryPhoto {
   taken: number;
   width?: number;
   height?: number;
+  /** Left out for a picture. */
+  video?: boolean;
   /** Left out when nobody has given a heart or written anything. */
   hearts?: number;
   hearted?: boolean;

@@ -13,7 +13,7 @@ import contextlib
 import logging
 import os
 
-from aiohttp import BasicAuth, ClientSession, ClientTimeout, DummyCookieJar, TCPConnector
+from aiohttp import BasicAuth, ClientResponse, ClientSession, ClientTimeout, DummyCookieJar, TCPConnector
 
 from services.common.http import INTERNAL_KEEPALIVE_S
 
@@ -150,6 +150,26 @@ async def fetch_bytes(
                 _remember_login(login_key, resp)
             body = await resp.read()
             return resp.status, resp.headers.get("Content-Type", "application/octet-stream"), body
+    raise AssertionError("unreachable")
+
+
+async def open_bytes(url: str, *, auth: tuple[str, str], headers: dict[str, str], verify: bool = True) -> ClientResponse:
+    """GET a large file to be read in pieces. There is no limit on the whole, only on silence. The caller closes it."""
+    host = host_of(url)
+    session = await get_session(host, verify)
+    # A login session of its own: Nextcloud answers one request at a time in each, and this one may take an hour.
+    login = _login_key(host, auth)
+    key = (host, f"{login[1]}#file", login[2])
+    for attempt in (1, 2):
+        cookies = dict(_LOGIN_COOKIES.get(key) or {})
+        answer = await session.get(url, auth=BasicAuth(*auth), headers=headers, cookies=cookies,
+                                   timeout=ClientTimeout(total=None, sock_connect=10, sock_read=120))
+        if attempt == 1 and cookies and answer.status == 401:
+            answer.release()
+            _LOGIN_COOKIES.pop(key, None)
+            continue
+        _remember_login(key, answer)
+        return answer
     raise AssertionError("unreachable")
 
 
