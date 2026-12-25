@@ -130,7 +130,7 @@ People outside the household: grandparents, aunts and uncles, cousins, godparent
 
 ## Decisions to make
 
-1. **Talk history:** import the existing chats and photos, or start fresh?
+1. **Talk history (decided 2026-12-24):** the old messages and their files are copied over; Talk itself is left as it is.
 2. **Guardian and kids' messages:** Guardian already reviews children's messages from their phones for concerns. Should it also review the family chat, or should the family chat be off-limits to that?
 3. **Who's in it:** just the household, or extended family (grandparents and others) as guests? (Guest design: see [Guests](#guests) and decisions G1–G5.)
 4. **Kind-speech nudge:** yes or no, and for kids only or everyone?
