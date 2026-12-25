@@ -652,9 +652,9 @@ class AutomationEngine:
 
     async def reload(self) -> None:
         if self.store is not None and hasattr(self.store, "load_automations"):
-            autos = self.store.load_automations("automation")
-            scripts = {s["id"]: {k: v for k, v in s.items() if k != "id"} for s in self.store.load_automations("script")}
-            scenes = self.store.load_automations("scene")
+            autos = await asyncio.to_thread(self.store.load_automations, "automation")
+            scripts = {s["id"]: {k: v for k, v in s.items() if k != "id"} for s in await asyncio.to_thread(self.store.load_automations, "script")}
+            scenes = await asyncio.to_thread(self.store.load_automations, "scene")
             sched = self._kv("scheduler")
             if autos or scripts or scenes or sched:
                 await self.load(autos, scripts, scenes, sched)
@@ -2442,7 +2442,7 @@ class AutomationEngine:
         s.last_run = at
         if self.store is not None:
             try:
-                self.store.set_kv(f"schedule:{s.id}", {"enabled": s.enabled, "last_run": at.isoformat()})
+                await asyncio.to_thread(self.store.set_kv, f"schedule:{s.id}", {"enabled": s.enabled, "last_run": at.isoformat()})
             except Exception:
                 log.exception("store write failed for %s", s.entity_id)
         errors = []
@@ -2512,7 +2512,7 @@ class AutomationEngine:
         s.enabled = enabled
         if self.store is not None:
             try:
-                self.store.set_kv(f"schedule:{s.id}", {"enabled": enabled,
+                await asyncio.to_thread(self.store.set_kv, f"schedule:{s.id}", {"enabled": enabled,
                                                       "last_run": s.last_run.isoformat() if s.last_run else None})
             except Exception:
                 log.exception("store write failed for %s", s.entity_id)
