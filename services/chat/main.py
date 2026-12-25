@@ -28,7 +28,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, or_
 from sqlmodel import Session, SQLModel, col, create_engine, select
 
-from services.chat import files
+from services.chat import files, guests
 from services.chat.importer import ImportedRoom, import_room
 from services.chat.models import ChatFile, Message, Poll, PollOption, PollVote, Reaction, Room, RoomMember, utcnow
 from services.common.chat_files import TOO_LARGE, declared_size, max_bytes, max_mb
@@ -151,6 +151,7 @@ def _serialize_member(m: RoomMember) -> dict[str, Any]:
 
 def _serialize_room(session: Session, room: Room, *, viewer: str | None = None) -> dict[str, Any]:
     members = _active_members(session, room.id)
+    called = guests.names(session, {m.username for m in members})
     last_msg = session.exec(
         select(Message)
         .where(Message.room_id == room.id, col(Message.deleted_at).is_(None))
@@ -200,7 +201,9 @@ def _serialize_room(session: Session, room: Room, *, viewer: str | None = None) 
         "updated_at": room.updated_at.isoformat(),
         "archived_at": room.archived_at.isoformat() if room.archived_at else None,
         "meta": room.meta or {},
-        "members": [_serialize_member(m) for m in members],
+        "members": [
+            {**_serialize_member(m), **({"display_name": called[m.username]} if m.username in called else {})} for m in members
+        ],
         "last_message": _serialize_message(last_msg) if last_msg else None,
         "unread_count": int(unread or 0),
     }
@@ -295,10 +298,12 @@ def _serialize_message(msg: Message | None, *, session: Session | None = None) -
     body = msg.body
     if msg.deleted_at is not None:
         body = ""
+    guest_name = guests.names(session, {msg.sender}).get(msg.sender) if session is not None else None
     out = {
         "id": msg.id,
         "room_id": msg.room_id,
         "sender": msg.sender,
+        **({"sender_name": guest_name} if guest_name else {}),
         "kind": msg.kind,
         "body": body,
         "language": msg.language,
@@ -460,6 +465,10 @@ def health():
     return {"status": "ok", "service": "chat"}
 
 
+app.include_router(guests.parents)
+app.include_router(guests.guest_side)
+
+
 @app.get("/info")
 def info():
     return {
@@ -512,6 +521,7 @@ def create_room(
     for m in raw_members:
         add_member(m.username, m.family_role)
 
+    guests.check_members(session, creator_role, [(name, role) for name, role, _membership in members], payload.kind)
     if payload.kind == "dm":
         if len(members) != 2:
             raise HTTPException(status_code=400, detail="DM rooms must have exactly 2 members")
@@ -618,6 +628,7 @@ def add_member(
     if not username:
         raise HTTPException(status_code=400, detail="username is required")
     new_family_role = _norm_role(payload.family_role)
+    guests.check_members(session, actor_family_role, [(username, new_family_role)], room.kind)
     new_role = _membership_role_for_family_role(new_family_role)
 
     if _is_parent_family_role(new_family_role) and new_role != "admin":
@@ -861,6 +872,11 @@ async def get_file(
     row = session.get(ChatFile, file_id)
     if row is None or row.room_id != room_id or row.deleted_at is not None or not _active_member(session, room_id, user):
         raise HTTPException(status_code=404, detail="File not found")
+    return await stored_file(session, row, preview, byte_range)
+
+
+async def stored_file(session: Session, row: ChatFile, preview: bool, byte_range: str | None) -> StreamingResponse:
+    """The bytes of a stored file, passed on as they come in. Who may have it is decided before."""
     small = preview and bool(row.preview_path)
     path, headers = (
         (row.preview_path, files.download_headers("preview.jpg", "image/jpeg"))

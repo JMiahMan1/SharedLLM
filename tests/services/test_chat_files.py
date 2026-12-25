@@ -93,7 +93,7 @@ def house(tmp_path, monkeypatch):
     monkeypatch.setenv("CHAT_FILES_MAX_MB", "3")
     monkeypatch.delenv("CHAT_FILES_FOLDER", raising=False)
     from services.chat import main as chat
-    from services.gateway import chat_routes
+    from services.gateway import chat_routes, guest_routes
 
     chat = importlib.reload(chat)
 
@@ -103,7 +103,8 @@ def house(tmp_path, monkeypatch):
     monkeypatch.setattr(chat_routes, "_identity", identity)
     monkeypatch.setattr(chat_routes, "INTERNAL_SECRET", SECRET)
     gateway = FastAPI()
-    gateway.include_router(chat_routes.router)
+    for router in (guest_routes.parents, guest_routes.guest_side, chat_routes.router):
+        gateway.include_router(router)
     cloud = Nextcloud()
     with serve(cloud.app) as cloud_url, serve(chat.app) as chat_url, serve(gateway) as gateway_url:
         monkeypatch.setenv("NEXTCLOUD_URL", cloud_url + "/")
