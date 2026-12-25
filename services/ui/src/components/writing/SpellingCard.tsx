@@ -1,10 +1,18 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { BookPlus, Loader2, X } from 'lucide-react';
-import type { AskedWord } from '../../lib/writingHelp/useSpelling';
+
+export interface AskedWordLike {
+  word: string;
+  /** A DOM range (rich editor) or a screen rect (plain text field). */
+  range?: Pick<Range, 'getBoundingClientRect'>;
+  rect?: DOMRect;
+  /** Undefined until the dictionary has answered. */
+  suggestions?: string[];
+}
 
 interface Props {
-  asked: AskedWord;
+  asked: AskedWordLike;
   close: () => void;
   correct: (to: string) => void;
   /** True adds the word to "my words", false only leaves it for now. */
@@ -18,7 +26,8 @@ export default function SpellingCard({ asked, close, correct, leave }: Props) {
 
   useLayoutEffect(() => {
     if (!card.current) return;
-    const word = asked.range.getBoundingClientRect();
+    const word = asked.rect ?? asked.range?.getBoundingClientRect();
+    if (!word) return;
     const { offsetWidth: width, offsetHeight: height } = card.current;
     // What is left above an open keyboard.
     const bottom = window.visualViewport ? window.visualViewport.offsetTop + window.visualViewport.height : window.innerHeight;
