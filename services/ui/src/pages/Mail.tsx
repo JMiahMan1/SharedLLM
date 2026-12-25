@@ -434,7 +434,7 @@ export default function Mail() {
       )}
       {undo && (
         <div
-          className="fixed inset-x-4 bottom-24 z-40 flex flex-wrap items-center gap-2 rounded-2xl border border-white/10 bg-slate-900 p-3 text-sm text-slate-200 shadow-xl lg:bottom-6 lg:left-auto lg:right-6 lg:max-w-lg"
+          className="fixed inset-x-4 bottom-24 z-40 flex flex-wrap items-center gap-2 rounded-2xl border border-white/10 bg-slate-900 p-3 text-sm text-slate-200 shadow-xl lg:left-auto lg:right-6 lg:max-w-lg"
           data-testid="mail-undo-bar"
         >
           <span className="min-w-0 break-words" role="status">
