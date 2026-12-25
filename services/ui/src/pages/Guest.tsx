@@ -609,14 +609,14 @@ export default function Guest() {
           </div>
           {state.kind === 'ready' && (
             <button type="button" className="guest-btn" onClick={() => void leave()} disabled={leaving}>
-              {leaving ? 'Leaving…' : 'Leave'}
+              {leaving ? 'Leaving...' : 'Leave'}
             </button>
           )}
         </header>
 
         {state.kind === 'loading' && (
           <div className="guest-card" role="status" aria-live="polite">
-            <h2>Opening your invitation…</h2>
+            <h2>Opening your invitation...</h2>
             <p className="guest-muted">Just a moment.</p>
           </div>
         )}
@@ -633,7 +633,7 @@ export default function Guest() {
 
         {state.kind === 'used' && (
           <div className="guest-card">
-            <h2>This link can’t be used</h2>
+            <h2>This link can"t be used</h2>
             <p>This invitation link was already used, or it is too old.</p>
             <p>Please ask the family to send you a new invitation link.</p>
           </div>
@@ -710,7 +710,7 @@ export default function Guest() {
                     <div className="guest-room-name">{roomLabel(room)}</div>
                     <div className="guest-room-people">
                       {room.people.length > 0 ? `With ${room.people.join(', ')}` : 'Family chat'}
-                      {room.unread ? ' · New messages' : ''}
+                      {room.unread ? ' * New messages' : ''}
                     </div>
                   </button>
                 ))}
@@ -721,10 +721,10 @@ export default function Guest() {
               <>
                 <div className="guest-muted" style={{ marginBottom: 8 }}>
                   <span style={{ fontWeight: 600, color: '#e2e8f0' }}>{roomLabel(activeRoom)}</span>
-                  {activeRoom.people.length > 0 ? <span> · With {activeRoom.people.join(', ')}</span> : null}
+                  {activeRoom.people.length > 0 ? <span> * With {activeRoom.people.join(', ')}</span> : null}
                 </div>
 
-                {roomState.kind === 'loading' && <p className="guest-muted" role="status">Loading messages…</p>}
+                {roomState.kind === 'loading' && <p className="guest-muted" role="status">Loading messages...</p>}
                 {roomState.kind === 'error' && <p className="guest-error" role="alert">{roomState.message}</p>}
 
                 {roomState.kind === 'ready' && (
@@ -743,7 +743,7 @@ export default function Guest() {
                               <span className="guest-msg-sender">{msg.mine ? 'You' : msg.sender}</span>
                               <span className="guest-msg-time">
                                 {formatTime(msg.at)}
-                                {msg.edited && !msg.deleted ? ' · edited' : ''}
+                                {msg.edited && !msg.deleted ? ' * edited' : ''}
                               </span>
                             </div>
                             {msg.deleted ? (
@@ -831,7 +831,7 @@ export default function Guest() {
                       className="guest-input"
                       value={draft}
                       onChange={(e) => setDraft(e.target.value)}
-                      placeholder="Write a message…"
+                      placeholder="Write a message..."
                       rows={2}
                       maxLength={4000}
                       onKeyDown={(e) => {
@@ -847,7 +847,7 @@ export default function Guest() {
                       onClick={() => void sendMessage()}
                       disabled={sending || !draft.trim()}
                     >
-                      {sending ? 'Sending…' : 'Send'}
+                      {sending ? 'Sending...' : 'Send'}
                     </button>
                   </div>
                   {notice && <p className="guest-notice" role="status">{notice}</p>}
