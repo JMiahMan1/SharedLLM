@@ -469,10 +469,14 @@ existing Nextcloud private calendars need migration.
 - **Richer family Memories** (asked for 2026-12-25: "see what Facebook, Google and
   others do and do something family oriented and similar"). Family photos only,
   nothing of Beloved, which keeps its own gallery and may share components but no
-  data. In this order: stories that play by themselves (on this day, this week in
-  other years, a month, a season, a year in review), hearts and captions from the
-  family, hiding a picture or a date from Memories, family albums everybody can add
-  to, a child growing up year by year, a yearly recap to keep.
+  data. Stories, hearts, words and hiding are done. Still open, in this order: family
+  albums everybody can add to, a child growing up year by year, a yearly recap to
+  keep, a notice in the morning when there is a good story, videos in stories.
+- **Phone pictures to one's own Nextcloud, chosen ones to the family** (asked for
+  2026-12-25). Adding pictures in Memories and sharing them with the family are done.
+  Still open: the automatic backup in the Android app (Wi-Fi only, while charging,
+  which albums) against `POST /api/memories/photos/known` and `/photos/mine`.
+  Never automatic to the family, and nothing of Beloved.
 - **Send pictures to a Frameo picture frame** (asked for 2026-12-25), from
   Memories, one picture or a selection. Frameo has no official way in for other
   programs; see which way works with the frame in the house.

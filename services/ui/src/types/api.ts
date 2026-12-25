@@ -7625,6 +7625,38 @@ export interface MemoryPhoto {
   taken: number;
   width?: number;
   height?: number;
+  /** Left out when nobody has given a heart or written anything. */
+  hearts?: number;
+  hearted?: boolean;
+  words?: number;
+}
+
+/** A handful of pictures worth a minute: this day in earlier years, a holiday through the years, a year. */
+export interface MemoryStory {
+  id: string;
+  title: string;
+  subtitle: string;
+  pictures: MemoryPhoto[];
+}
+
+export interface HiddenMemory {
+  kind: 'photo' | 'day';
+  /** `family:12` for a picture, `2019-05-04` for a day. */
+  what: string;
+  everyone: boolean;
+}
+
+export interface MemoryStories {
+  sources: MemoryPhotosPage['sources'];
+  stories: MemoryStory[];
+  hidden: HiddenMemory[];
+}
+
+/** Hearts and words on one picture, under the names people go by. */
+export interface MemoryMarks {
+  hearts: string[];
+  hearted: boolean;
+  words: Array<{ id: number; name: string; text: string; at: number; may_erase: boolean }>;
 }
 
 export interface MemoryPhotosPage {

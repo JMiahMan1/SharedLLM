@@ -66,7 +66,7 @@ test('family photos and my own by month, on this day, and one over the whole scr
   await expect(day).toHaveText(before ?? '');
   await expect(viewer.locator('img')).toBeVisible();
   await snap(page, info, 'memories-viewer');
-  for (const name of ['Save this photo', 'Close', 'Previous photo', 'Next photo', 'Play as a slideshow']) {
+  for (const name of ['More', 'Close', 'Previous photo', 'Next photo', 'Play as a slideshow']) {
     const box = await viewer.getByRole('button', { name }).boundingBox();
     expect(Math.min(box?.width ?? 0, box?.height ?? 0), name).toBeGreaterThanOrEqual(44);
   }

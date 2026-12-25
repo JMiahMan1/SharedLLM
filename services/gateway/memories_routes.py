@@ -65,7 +65,7 @@ async def _answer(answer) -> dict:
     if answer.status == 200:
         return await answer.json()
     words = None
-    if answer.status in (400, 404, 409, 415, 502, 503, 507):
+    if answer.status in (400, 403, 404, 409, 415, 502, 503, 507):
         with contextlib.suppress(Exception):
             words = (await answer.json()).get("detail")
     if isinstance(words, str) and words:

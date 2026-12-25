@@ -1557,6 +1557,9 @@ async def execute_photo_upload_own(user_context: str = Form(...), name: str = Fo
         who = UserContext.model_validate_json(user_context)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail="Unreadable user") from exc
+    # require_task reads JSON bodies only; this one is a form.
+    if refusal := task_permissions.refusal(who.user, who.is_admin, json.loads(user_context).get("permissions"), task_permissions.task_of("photos/upload")):
+        raise HTTPException(status_code=403, detail=refusal)
     try:
         new = await photo_uploads.keep(who, name=name, taken=taken, sha256=sha256, kind=(file.content_type or "").lower(), body=file.file)
     except photo_uploads.Refused as exc:

@@ -1,13 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useInfiniteQuery } from '@tanstack/react-query';
-import { ImageOff, Images, Loader2 } from 'lucide-react';
+import { CheckCircle2, Circle, Heart, ImageOff, Images, Loader2, Users } from 'lucide-react';
+import toast from 'react-hot-toast';
 import { api } from '../../services/api';
 import type { MemoryPhoto, MemorySource } from '../../types/api';
 import { errorText } from '../../lib/errorText';
 import OnThisDayCard from '../gallery/OnThisDayCard';
+import AddPhotos from './AddPhotos';
 import PhotoViewer from './PhotoViewer';
 import { monthName, photoDay, photoMonth } from './photoDates';
 import { usePhotoUrl } from './usePhotoUrl';
+import { useMemoryStories } from './useMemoryStories';
 
 const PAGE = 120;
 /** Ask again this often while the server lists an account for the first time. */
@@ -39,16 +42,22 @@ function useNear<T extends Element>(margin = NEAR): [React.RefObject<T | null>, 
   return [ref, near];
 }
 
-function Tile({ photo, onOpen }: { photo: MemoryPhoto; onOpen: () => void }) {
+function Tile({ photo, onOpen, chosen }: { photo: MemoryPhoto; onOpen: () => void; /** Left out when nothing is being chosen. */ chosen?: boolean }) {
   const [ref, near] = useNear<HTMLButtonElement>();
   const { url, failed } = usePhotoUrl(photo, 512, near);
   return (
     <button
-      ref={ref} type="button" onClick={onOpen} data-testid="memory-photo" aria-label={`Photo from ${photoDay(photo.taken)}`}
+      ref={ref} type="button" onClick={onOpen} data-testid="memory-photo" aria-label={`Photo from ${photoDay(photo.taken)}`} aria-pressed={chosen}
       className="relative aspect-square overflow-hidden rounded-lg bg-slate-800/70 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-400"
     >
       {url && <img src={url} alt="" className="h-full w-full object-cover" />}
       {failed && <ImageOff size={20} className="absolute inset-0 m-auto text-slate-500" aria-hidden />}
+      {Boolean(photo.hearts) && <Heart size={16} className="absolute bottom-1.5 right-1.5 fill-rose-500 text-white drop-shadow" aria-hidden />}
+      {chosen !== undefined && (
+        <span className={`absolute inset-0 flex items-start justify-end p-1.5 ${chosen ? 'bg-rose-500/30 ring-2 ring-inset ring-rose-400' : ''}`}>
+          {chosen ? <CheckCircle2 size={24} className="fill-rose-600 text-white" aria-hidden /> : <Circle size={24} className="text-white drop-shadow" aria-hidden />}
+        </span>
+      )}
     </button>
   );
 }
@@ -64,6 +73,10 @@ export default function FamilyPhotos() {
   const [month, setMonth] = useState('');
   const [open, setOpen] = useState<{ photos: MemoryPhoto[] | null; at: number } | null>(null);
   const [away, setAway] = useState(readAway);
+  /** Own pictures being chosen for the family; null while nobody is choosing. */
+  const [chosen, setChosen] = useState<number[] | null>(null);
+  const [sharing, setSharing] = useState(0);
+  const stories = useMemoryStories();
 
   const query = useInfiniteQuery({
     queryKey: ['memories-photos', source, month],
@@ -108,6 +121,32 @@ export default function FamilyPhotos() {
     if (endNear) more();
   }, [endNear, more]);
 
+  const share = async () => {
+    const left = [...(chosen ?? [])];
+    let shared = 0;
+    try {
+      while (left.length) {
+        setSharing(left.length);
+        await api.shareMemoryPhoto(left[0]);
+        left.shift();
+        shared += 1;
+      }
+      toast.success(`${shared} ${shared === 1 ? 'photo' : 'photos'} shared with the family`);
+      setChosen(null);
+    } catch (error) {
+      setChosen(left); // what is left can be tried again
+      toast.error(errorText(error, 'The rest could not be shared'));
+    } finally {
+      setSharing(0);
+      void query.refetch();
+    }
+  };
+  const pick = (source_: MemorySource | '') => {
+    setSource(source_);
+    setMonth('');
+    setChosen(null);
+  };
+
   const accounts = Object.entries(first?.sources ?? {}) as Array<[MemorySource, { state: string; count: number; message: string }]>;
   const loading = accounts.some(([, account]) => account.state === 'loading');
   const down = accounts.filter(([, account]) => account.state === 'unavailable');
@@ -128,7 +167,7 @@ export default function FamilyPhotos() {
           <div className="flex rounded-xl bg-white/5 p-1" role="group" aria-label="Whose photos">
             {(['', ...accounts.map(([name]) => name)] as Array<MemorySource | ''>).map((name) => (
               <button
-                key={name || 'all'} type="button" aria-pressed={source === name} onClick={() => { setSource(name); setMonth(''); }}
+                key={name || 'all'} type="button" aria-pressed={source === name} onClick={() => pick(name)}
                 className={`min-h-11 rounded-lg px-3 text-sm font-medium ${source === name ? 'bg-rose-600 text-white' : 'text-slate-200 hover:bg-white/10'}`}
               >
                 {name ? NAMES[name] : 'All'}
@@ -154,7 +193,26 @@ export default function FamilyPhotos() {
         )}
       </div>
 
-      {!away && memories.length > 0 && (
+      {accounts.some(([name]) => name === 'mine') && (
+        <div className="mb-4 flex flex-wrap items-center gap-2">
+          <AddPhotos />
+          {chosen === null ? (
+            <button type="button" onClick={() => { pick('mine'); setChosen([]); }} data-testid="choose-to-share" className="flex min-h-11 items-center gap-2 rounded-xl bg-white/10 px-4 text-sm font-semibold text-white hover:bg-white/15">
+              <Users size={16} className="shrink-0" aria-hidden /> Share with the family
+            </button>
+          ) : (
+            <div className="sticky top-2 z-30 flex w-full flex-wrap items-center gap-2 rounded-xl border border-rose-400/30 bg-slate-950 p-2 pl-3" data-testid="share-bar">
+              <p className="min-w-0 flex-1 basis-40 text-sm text-slate-100">{chosen.length ? `${chosen.length} chosen. The family gets a copy.` : 'Tap your photos the family should have.'}</p>
+              <button type="button" onClick={() => setChosen(null)} disabled={sharing > 0} className="min-h-11 rounded-xl px-3 text-sm font-medium text-slate-200 hover:bg-white/10">Cancel</button>
+              <button type="button" onClick={() => void share()} disabled={!chosen.length || sharing > 0} className="flex min-h-11 items-center gap-2 rounded-xl bg-rose-600 px-4 text-sm font-semibold text-white disabled:opacity-50">
+                {sharing > 0 && <Loader2 size={16} className="animate-spin" aria-hidden />} {sharing > 0 ? `${sharing} to go` : 'Share'}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {!away && memories.length > 0 && !stories.isLoading && !stories.data?.stories.some((story) => story.id === 'day') && (
         <div className="mb-4">
           <OnThisDayCard
             entries={memories}
@@ -201,7 +259,12 @@ export default function FamilyPhotos() {
           <h3 className="mb-2 text-sm font-semibold text-slate-200">{monthName(group.month)}</h3>
           <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-4 lg:grid-cols-6">
             {group.photos.map((photo, index) => (
-              <Tile key={photo.id} photo={photo} onOpen={() => setOpen({ photos: null, at: group.from + index })} />
+              <Tile
+                key={photo.id} photo={photo} chosen={chosen?.includes(photo.id)}
+                onOpen={() => (chosen
+                  ? setChosen(chosen.includes(photo.id) ? chosen.filter((id) => id !== photo.id) : [...chosen, photo.id])
+                  : setOpen({ photos: null, at: group.from + index }))}
+              />
             ))}
           </div>
         </div>
