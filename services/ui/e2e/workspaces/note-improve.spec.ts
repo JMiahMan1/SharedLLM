@@ -105,20 +105,23 @@ test('improve a paragraph with a link, take one change, and undo', async ({ page
   if (process.env.SNAP_DIR) await page.screenshot({ path: `${process.env.SNAP_DIR}/improve-paragraph-${page.viewportSize()?.width}.png` });
 });
 
-// Run the same test for a phone size (390px) and desktop (1440px)
-test.describe('phone and desktop sizes', () => {
-  test.use({ viewport: { width: 390, height: 844 } });
+// Run the same test for a phone size (390px), tablet (820px) and desktop (1440px)
+test.describe('phone, tablet and desktop sizes', () => {
   test('improve paragraph on phone', async ({ page }, info) => {
-    await runImproveTest(page, info);
+    await runImproveTest(page, info, 390, 844);
   });
 
-  test.use({ viewport: { width: 1440, height: 900 } });
+  test('improve paragraph on tablet', async ({ page }, info) => {
+    await runImproveTest(page, info, 820, 1180);
+  });
+
   test('improve paragraph on desktop', async ({ page }, info) => {
-    await runImproveTest(page, info);
+    await runImproveTest(page, info, 1440, 900);
   });
 });
 
-async function runImproveTest(page: Page, info: { snapshotPath: (dir: string, name: string, width: number) => string }): Promise<void> {
+async function runImproveTest(page: Page, info: { snapshotPath: (dir: string, name: string, width: number) => string }, width: number, height: number): Promise<void> {
+  await page.setViewportSize({ width, height });
   // Markdown with a link - this renders as rich text in the editor
   const markdown = 'This is a test note with a link to [Example](https://example.com) and some misspelled wrd that should be fixed.\n';
   const { editor } = await openRichNote(page, markdown);
