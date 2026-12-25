@@ -538,17 +538,17 @@ export const DocxEditor = forwardRef<DocxEditorHandle, DocxEditorProps>(function
             onUndo={improve.undo}
             onClose={() => improve.setResult(null)}
           />
-          {improve.notice && (
-            <p className="mt-1 text-sm text-emerald-300">
-              {improve.notice}
-              {improve.undoText && (
-                <button type="button" onClick={improve.undo} className="ml-2 hover:underline" aria-label="Undo improvement">
-                  Undo
-                </button>
-              )}
-            </p>
-          )}
         </div>
+      )}
+      {improve.notice && (
+        <p className="mt-1 text-sm text-emerald-300">
+          {improve.notice}
+          {improve.undoText && (
+            <button type="button" onClick={improve.undo} className="ml-2 hover:underline" aria-label="Undo improvement">
+              Undo
+            </button>
+          )}
+        </p>
       )}
       <div className="flex-1 min-h-0 overflow-auto bg-white p-8">
         <div

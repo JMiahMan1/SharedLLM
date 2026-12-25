@@ -625,17 +625,17 @@ export const OdfViewer = forwardRef<OdfViewerHandle, OdfViewerProps>(function Od
                 onUndo={improve.undo}
                 onClose={() => improve.setResult(null)}
               />
-              {improve.notice && (
-                <p className="mt-1 text-sm text-emerald-300">
-                  {improve.notice}
-                  {improve.undoText && (
-                    <button type="button" onClick={improve.undo} className="ml-2 hover:underline" aria-label="Undo improvement">
-                      Undo
-                    </button>
-                  )}
-                </p>
-              )}
             </div>
+          )}
+          {improve.notice && (
+            <p className="mt-1 text-sm text-emerald-300">
+              {improve.notice}
+              {improve.undoText && (
+                <button type="button" onClick={improve.undo} className="ml-2 hover:underline" aria-label="Undo improvement">
+                  Undo
+                </button>
+              )}
+            </p>
           )}
         </>
       ) : (
