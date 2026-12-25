@@ -443,6 +443,13 @@ async def mail_improve(request: Request):
     if not isinstance(text, str) or not text.strip():
         raise HTTPException(status_code=422, detail="No text to improve")
 
+    # Refuse text that is too long for the model with a plain sentence.
+    if len(text) > 3000:
+        raise HTTPException(
+            status_code=422,
+            detail="The text is too long to improve right now. Try a shorter passage.",
+        )
+
     user = await _verified_user(request)
     from services.gateway.main import get_assistant_model, get_llm_settings
 
@@ -473,12 +480,15 @@ async def mail_improve(request: Request):
     ]
 
     try:
+        # Scale the token budget to the text's length so the improvement is not
+        # silently cut off by the model's output limit.
+        num_predict = min(4000, max(512, len(text) * 2))
         improved = await provider.generate(
             model=model,
             messages=messages,
             options={
                 "temperature": 0.35,
-                "num_predict": 800,
+                "num_predict": num_predict,
                 "priority": PRIORITY_LOW,
                 "queue_timeout": 60.0,
                 "request_source": "shared-llm/mail",
@@ -521,6 +531,16 @@ async def mail_improve(request: Request):
         raise HTTPException(
             status_code=503,
             detail="The model did not answer. Try again.",
+        )
+
+    # When the answer stopped because of the output limit, refuse with 503.
+    done_reason = getattr(provider, "last_done_reason", None) or getattr(
+        provider, "last_finish_reason", None
+    )
+    if done_reason == "length":
+        raise HTTPException(
+            status_code=503,
+            detail="The improvement was cut off by the model limit. Try again.",
         )
 
     # --- Protected elements must survive unchanged ---------------------------
