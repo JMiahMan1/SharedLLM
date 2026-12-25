@@ -585,3 +585,50 @@ async def test_gateway_search_routes_forward_identity_and_params(monkeypatch):
     assert captured[1]["path"] == "/search"
     assert captured[1]["ident"] == {"user": "noah", "family_role": "child"}
     assert captured[1]["params"] == {"q": "todo", "limit": 25}
+
+
+def _old_room(**changes):
+    room = {
+        "token": "abc", "kind": "group", "name": "Family",
+        "members": [{"username": "mom", "family_role": "mother", "last_read": 9}, {"username": "kid", "family_role": "child"}],
+        "messages": [
+            {"talk_id": 10, "sender": "kid", "body": "Reply", "created_at": "2026-01-02T10:00:00+00:00", "reply_to": 9},
+            {"talk_id": 9, "sender": "mom", "body": "Dinner?", "created_at": "2026-01-02T10:00:00+00:00",
+             "reactions": {"\U0001f44d": ["kid", "kid"]}},
+            {"talk_id": 8, "sender": "mom", "body": "gone", "created_at": "2026-01-01T10:00:00+00:00", "deleted": True},
+        ],
+    }
+    return {**room, **changes}
+
+
+def test_an_old_talk_room_is_copied_once_with_everything(chat_client):
+    _mod, client = chat_client
+    secret = {"X-Internal-Secret": "test-secret"}
+    assert client.post("/import/room", json=_old_room()).status_code == 401
+    assert client.post("/import/room", json=_old_room(), headers=secret).json() == {"rooms": 1, "messages": 3}
+    assert client.post("/import/room", json=_old_room(), headers=secret).json() == {"rooms": 0, "messages": 0}
+
+    room = client.get("/rooms", headers=_auth("mom", "mother")).json()["rooms"][0]
+    assert (room["name"], room["unread_count"], {m["username"]: m["role"] for m in room["members"]}) == (
+        "Family", 1, {"mom": "admin", "kid": "member"})
+    shown = client.get(f"/rooms/{room['id']}/messages", headers=_auth("mom", "mother")).json()["messages"]
+    by_body = {m["body"]: m for m in shown}
+    assert by_body["Reply"]["reply_to_id"] == by_body["Dinner?"]["id"]
+    assert by_body["Dinner?"]["reactions"] == [{"emoji": "\U0001f44d", "count": 1, "users": ["kid"]}]
+    assert "gone" not in by_body
+    assert client.get(f"/rooms/{room['id']}", headers=_auth("dad", "father")).status_code == 403
+
+
+def test_copying_again_adds_new_messages_and_keeps_what_the_family_changed(chat_client):
+    _mod, client = chat_client
+    secret = {"X-Internal-Secret": "test-secret"}
+    client.post("/import/room", json=_old_room(), headers=secret)
+    room = client.get("/rooms", headers=_auth("mom", "mother")).json()["rooms"][0]["id"]
+    first = f"{room}-{9:012d}"
+    assert client.delete(f"/rooms/{room}/messages/{first}", headers=_auth("mom", "mother")).status_code == 200
+    more = _old_room()
+    more["messages"].append({"talk_id": 11, "sender": "mom", "body": "New", "created_at": "2026-01-03T10:00:00+00:00"})
+    more["messages"][0] |= {"body": "Reply, corrected", "edited_at": "2026-01-02T10:05:00+00:00"}
+    assert client.post("/import/room", json=more, headers=secret).json() == {"rooms": 0, "messages": 1}
+    bodies = [m["body"] for m in client.get(f"/rooms/{room}/messages", headers=_auth("mom", "mother")).json()["messages"]]
+    assert "New" in bodies and "Reply, corrected" in bodies and "Dinner?" not in bodies
