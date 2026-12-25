@@ -809,3 +809,36 @@ async def test_a_phone_alert_does_not_wait_for_the_speaker_to_finish() -> None:
     router = SoundRouter(announce=announce, push=push, quiet_hours=_QuietGate(False))
     result = await router.dispatch(_alert("smoke_or_co_alarm", 5, rooms=("Kitchen",)))
     assert result.spoke is True and result.pushed is True and result.errors == ()
+
+
+@pytest.mark.parametrize("event_type,priority,answers,expected_calls,problem", [
+    ("smoke_or_co_alarm", 5, {"a": ["failed", "sent"], "b": ["sent"]}, 3, None),
+    ("smoke_or_co_alarm", 5, {"a": ["failed", "failed"], "b": ["sent"]}, 3, "1 of 2"),
+    ("baby_cry", 3, {"a": ["held_quiet_hours"], "b": ["sent"]}, 2, None),
+    ("baby_cry", 3, {"a": ["held_quiet_hours"], "b": ["held_quiet_hours"]}, 2, "held"),
+])
+async def test_phone_notices_count_only_when_they_got_through(monkeypatch, event_type, priority, answers, expected_calls, problem) -> None:
+    """The result of every notice was thrown away, so a failed smoke alarm notice counted as delivered."""
+    from services.common import notify
+    from services.homehub import sound_router
+    from services.homehub.core import HubError
+
+    asked: list[str] = []
+    left = {user: list(statuses) for user, statuses in answers.items()}
+
+    async def family():
+        return list(answers)
+
+    async def send_result(payload, **_):
+        asked.append(payload["user"])
+        return notify.NotifySendResult(left[payload["user"]].pop(0))
+
+    monkeypatch.setattr(notify, "family", family)
+    monkeypatch.setattr(notify, "send_result", send_result)
+    plan = SoundRouter(quiet_hours=lambda **_: False).plan(_alert(event_type, priority))
+    if problem:
+        with pytest.raises(HubError, match=problem):
+            await sound_router.push_to_family(plan)
+    else:
+        await sound_router.push_to_family(plan)
+    assert len(asked) == expected_calls
