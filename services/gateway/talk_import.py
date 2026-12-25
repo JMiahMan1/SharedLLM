@@ -136,6 +136,12 @@ async def copy_all(dry_run: bool) -> None:
             room["readers"][person] = conv.get("last_read")
             # A one-to-one chat is named after the other person, so only a group's name counts.
             room["name"] = str(conv.get("display_name") or "")
+            # Talk names a one-to-one chat after the other person's login. Whoever has not opened it, or
+            # left it, is in nobody's list: without this the chat would have lost who it is with.
+            if conv.get("type") in DIRECT_TYPES:
+                partner = logins.get(str(conv.get("name") or "").casefold())
+                if partner:
+                    room["readers"].setdefault(partner, None)
     _state["rooms_found"] = len(rooms)
     for token, room in sorted(rooms.items()):
         reason = "private chat" if token in private else ""
@@ -153,7 +159,7 @@ async def copy_all(dry_run: bool) -> None:
 
 
 async def _copy_room(token: str, room: dict[str, Any], roles: dict[str, str], logins: dict[str, str], dry_run: bool) -> str:
-    reader = sorted(room["readers"])[0]
+    reader = sorted(room["readers"], key=lambda p: (room["readers"][p] is None, p))[0]
     raw = await _again(lambda: read_talk_room(token, reader))
     if any(is_sealed(item.get("message")) for item in raw):
         return "private chat"
@@ -175,7 +181,8 @@ async def _copy_room(token: str, room: dict[str, Any], roles: dict[str, str], lo
     done = await _again(lambda: _store({
         "token": token,
         "kind": "dm" if room["type"] in DIRECT_TYPES else "group",
-        "name": "" if room["type"] in DIRECT_TYPES else room["name"],
+        # Two members give a one-to-one chat its name; somebody outside the household is kept by name.
+        "name": "" if room["type"] in DIRECT_TYPES and len(room["readers"]) > 1 else room["name"],
         "members": [{"username": p, "family_role": roles.get(p, "other"), "last_read": last}
                     for p, last in sorted(room["readers"].items())],
         "messages": messages,

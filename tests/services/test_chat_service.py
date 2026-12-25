@@ -632,3 +632,13 @@ def test_copying_again_adds_new_messages_and_keeps_what_the_family_changed(chat_
     assert client.post("/import/room", json=more, headers=secret).json() == {"rooms": 0, "messages": 1}
     bodies = [m["body"] for m in client.get(f"/rooms/{room}/messages", headers=_auth("mom", "mother")).json()["messages"]]
     assert "New" in bodies and "Reply, corrected" in bodies and "Dinner?" not in bodies
+
+
+def test_copying_again_brings_back_who_a_one_to_one_chat_is_with(chat_client):
+    _mod, client = chat_client
+    secret = {"X-Internal-Secret": "test-secret"}
+    alone = _old_room(kind="dm", name="", members=[{"username": "mom", "family_role": "mother", "last_read": 9}])
+    client.post("/import/room", json=alone, headers=secret)
+    assert client.post("/import/room", json={**alone, "name": "Robin"}, headers=secret).json() == {"rooms": 0, "messages": 0}
+    [room] = client.get("/rooms", headers=_auth("mom", "mother")).json()["rooms"]
+    assert room["name"] == "Robin"
