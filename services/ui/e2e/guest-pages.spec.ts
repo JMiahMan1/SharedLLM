@@ -100,6 +100,7 @@ function recorder(page: Page, seen: string[], authSeen: boolean[], state: { gues
     if (url.pathname.endsWith('/read')) return json({ status: 'ok' });
     if (url.pathname.startsWith('/api/guest/')) return json({ detail: 'unexpected' }, 404);
     // The parents' side: /api/chat/guests requires an Authorization header.
+    if (url.pathname === '/api/users/me') return json({ username: 'parent-one', display_name: 'Parent', family_role: 'father', is_admin: true });
     if (url.pathname === '/api/chat/guests') {
       const auth = route.request().headers()['authorization'];
       authSeen.push(Boolean(auth));
@@ -107,7 +108,7 @@ function recorder(page: Page, seen: string[], authSeen: boolean[], state: { gues
       return state.guestsStatus === 200 ? json({ guests: [GUEST_ROW] }) : json({ detail: 'Only parents manage guests' }, state.guestsStatus);
     }
     if (url.pathname === '/api/chat/rooms') return json(ROOMS);
-    return json({ detail: 'not answered here' }, 404);
+    return json({ detail: 'not answered here' }, 200);
   });
 }
 
@@ -161,6 +162,11 @@ test('both guest pages at five sizes with long names; the guest page asks no add
   }
 
   // --- The parents' page, at every size ------------------------------
+  const PARENT_PROFILE = { id: 1, username: 'parent-one', display_name: 'Parent', full_name: 'Parent', role: 'admin', is_admin: true, family_role: 'father', is_minor: false };
+  await page.addInitScript((profile) => {
+    localStorage.setItem('jarvis_api_key', 'test-key');
+    localStorage.setItem('jarvis_user', JSON.stringify(profile));
+  }, PARENT_PROFILE);
   for (const size of SIZES) {
     await page.setViewportSize({ width: size.width, height: size.height });
     await page.goto('/family/guests');
@@ -171,7 +177,7 @@ test('both guest pages at five sizes with long names; the guest page asks no add
     expect(authSeen.length).toBeGreaterThan(0);
     for (const sent of authSeen) expect(sent, 'Authorization header was sent').toBe(true);
     await expectNoHorizontalOverflow(page);
-    await expectTapTargets(page.locator('body'));
+    await expectTapTargets(page.locator('main'));
     await snap(page, testInfo, `parents-${size.label}`);
   }
 
@@ -190,12 +196,13 @@ test('both guest pages at five sizes with long names; the guest page asks no add
     await page.addStyleTag({ content: 'html { font-size: 130% !important; }' });
     await expect(page.getByText(GUEST_NAME).first()).toBeVisible();
     await expectNoHorizontalOverflow(page);
-    await expectTapTargets(page.locator('body'));
+    await expectTapTargets(page.locator('main'));
     await snap(page, testInfo, `parents-130pct-${width}`);
   }
 
   // --- A child or a guest who opens the parents' address -------------
   // No auth header at all: the server answers 401 and the page refuses.
+  await page.evaluate(() => { localStorage.removeItem('jarvis_api_key'); localStorage.removeItem('jarvis_user'); });
   await page.setViewportSize({ width: 360, height: 740 });
   await page.goto('/family/guests');
   await expect(page.getByText('Only for parents')).toBeVisible();

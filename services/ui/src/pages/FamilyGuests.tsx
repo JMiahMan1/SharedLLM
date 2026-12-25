@@ -75,8 +75,8 @@ export default function FamilyGuests() {
   async function load(): Promise<void> {
     try {
       const [guestsRes, roomsRes] = await Promise.all([
-        apiClient.get(GUESTS_API),
-        apiClient.get(ROOMS_API),
+        apiClient.get(GUESTS_API, { validateStatus: () => true }),
+        apiClient.get(ROOMS_API, { validateStatus: () => true }),
       ]);
       if (guestsRes.status === 401) {
         setState({ kind: 'forbidden' });
@@ -149,7 +149,7 @@ export default function FamilyGuests() {
     setFreshLink(null);
     setCopied(false);
     try {
-      const res = await apiClient.post(GUESTS_API, { name: trimmed, room_ids: [roomId] });
+      const res = await apiClient.post(GUESTS_API, { name: trimmed, room_ids: [roomId] }, { validateStatus: () => true });
       if (res.status === 401 || res.status === 403) {
         setState({ kind: 'forbidden' });
         return;
@@ -171,7 +171,7 @@ export default function FamilyGuests() {
     setNotice(null);
     setCopied(false);
     try {
-      const res = await apiClient.post(`${GUESTS_API}/${encodeURIComponent(guest.username)}/link`);
+      const res = await apiClient.post(`${GUESTS_API}/${encodeURIComponent(guest.username)}/link`, {}, { validateStatus: () => true });
       if (res.status === 401 || res.status === 403) { setState({ kind: 'forbidden' }); return; }
       const data = res.data as { name?: string; token?: string; expires_at?: string };
       setFreshLink({ name: data.name || guest.name, token: data.token || '', expires_at: data.expires_at || '' });
@@ -188,7 +188,7 @@ export default function FamilyGuests() {
     setBusy(guest.username);
     setNotice(null);
     try {
-      const res = await apiClient.patch(`${GUESTS_API}/${encodeURIComponent(guest.username)}`, { paused });
+      const res = await apiClient.patch(`${GUESTS_API}/${encodeURIComponent(guest.username)}`, { paused }, { validateStatus: () => true });
       if (res.status === 401 || res.status === 403) { setState({ kind: 'forbidden' }); return; }
       setNotice({ tone: 'ok', text: paused ? `${guest.name}'s access is paused.` : `${guest.name} can use the chat again.` });
       await load();
@@ -203,7 +203,7 @@ export default function FamilyGuests() {
     setBusy(guest.username);
     setNotice(null);
     try {
-      const res = await apiClient.delete(`${GUESTS_API}/${encodeURIComponent(guest.username)}`);
+      const res = await apiClient.delete(`${GUESTS_API}/${encodeURIComponent(guest.username)}`, { validateStatus: () => true });
       if (res.status === 401 || res.status === 403) { setState({ kind: 'forbidden' }); return; }
       setConfirmRemove(null);
       setNotice({ tone: 'ok', text: `${guest.name}'s invitation was taken back.` });
