@@ -206,6 +206,7 @@
 [data-site-theme-active] .border-emerald-300\/20 { border-color: color-mix(in srgb, var(--site-accent) 30%, transparent) !important; }
 [data-site-theme-active] .border-emerald-300\/30 { border-color: color-mix(in srgb, var(--site-accent) 30%, transparent) !important; }
 [data-site-theme-active] .border-emerald-300\/60 { border-color: color-mix(in srgb, var(--site-accent) 60%, transparent) !important; }
+[data-site-theme-active] .border-emerald-400 { border-color: var(--site-accent) !important; }
 [data-site-theme-active] .border-emerald-400\/15 { border-color: color-mix(in srgb, var(--site-accent) 30%, transparent) !important; }
 [data-site-theme-active] .border-emerald-400\/20 { border-color: color-mix(in srgb, var(--site-accent) 30%, transparent) !important; }
 [data-site-theme-active] .border-emerald-400\/30 { border-color: color-mix(in srgb, var(--site-accent) 30%, transparent) !important; }
@@ -504,6 +505,7 @@
 [data-site-theme-active] .text-emerald-500 { color: var(--site-accent) !important; }
 [data-site-theme-active] .text-emerald-600 { color: var(--site-accent) !important; }
 [data-site-theme-active] .text-emerald-700 { color: var(--site-accent) !important; }
+[data-site-theme-active] .text-emerald-900 { color: var(--site-accent) !important; }
 [data-site-theme-active] .text-emerald-950 { color: var(--site-accent) !important; }
 [data-site-theme-active] .text-fuchsia-100 { color: var(--site-accent-text) !important; }
 [data-site-theme-active] .text-fuchsia-200 { color: var(--site-accent-text) !important; }
