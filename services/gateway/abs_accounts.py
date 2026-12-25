@@ -188,9 +188,17 @@ def _plan_for(person_view: dict, accounts: list[dict]) -> dict:
         return {"username": person_view["username"], "state": state, "action": "blocked",
                 "detail": "Turn the account back on on the server first; Jarvis cannot switch accounts on."}
     by_name = {_account_key(entry): entry for entry in accounts}
-    if state == "refused" or (state == "not_linked" and username in by_name):
-        name = by_name[username]["username"] if username in by_name else person_view.get("audiobookshelf_user")
+    # Link a real account that exists on the server: prefer a same-name account,
+    # then the account the person was linked to (if it still exists). Never plan
+    # to link an account name that is not on the server.
+    existing = by_name.get(username)
+    if existing is None and state == "refused":
+        linked_name = _lower(person_view.get("audiobookshelf_user"))
+        existing = by_name.get(linked_name) if linked_name else None
+    if existing is not None:
+        name = str(existing.get("username") or "")
         return {"username": person_view["username"], "state": state, "action": "link",
+                "account": name,
                 "detail": f"Will link the existing account {name} and file its token."}
     return {"username": person_view["username"], "state": state, "action": "create",
             "detail": "Will create a new account with its own random password and file its token."}
@@ -287,8 +295,7 @@ async def _music_assistant_for_one(username: str, password: str) -> dict:
         status, body = await gateway._ma_via_homehub(
             "POST",
             "/hub/music-assistant/users/reconcile",
-            json={"members": [username], "password": password},
-            timeout=aiohttp.ClientTimeout(total=60, connect=5),
+            {"members": [username], "password": password},
         )
         if status == 200 and isinstance(body, dict):
             skipped = body.get("skipped") or []
@@ -363,10 +370,13 @@ async def confirm_abs_setup(request: Request):
                             "detail": f"Account created with its own password; token filed. {ma['detail']}"})
             continue
         # action == "link": the account exists; file its token onto the person.
-        account = by_name.get(key)
+        # The plan names the server account to link (may differ from the person
+        # name when the person was linked to a differently-named account).
+        account_name = str(step.get("account") or username)
+        account = by_name.get(_lower(account_name))
         if not account:
             results.append({"username": username, "action": action, "ok": False,
-                            "detail": "No account with that name on the server."})
+                            "detail": f"No account named {account_name} on the server."})
             continue
         if not account.get("token"):
             results.append({"username": username, "action": action, "ok": False,
