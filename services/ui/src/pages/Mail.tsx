@@ -124,6 +124,8 @@ export default function Mail() {
     marked: Array<{ start: number; end: number; original: string; improved: string }>;
     replaceStart: number;
     replaceEnd: number;
+    /** Body text at the moment the improve was requested, used to detect changes while in flight. */
+    bodySnapshot: string;
   } | null>(null);
   const [improveUndo, setImproveUndo] = useState<string | null>(null);
   const composeBodyRef = useRef<HTMLTextAreaElement | null>(null);
@@ -320,6 +322,7 @@ export default function Mail() {
         marked: result.marked,
         replaceStart,
         replaceEnd,
+        bodySnapshot: compose.body,
       });
     } catch (err) {
       setImproveError(mailErrorText(err, 'Could not improve the text. Try again.'));
@@ -330,11 +333,9 @@ export default function Mail() {
 
   const applyImprovement = () => {
     if (!compose || !improveResult) return;
-    const { improved, replaceStart, replaceEnd, original } = improveResult;
-    // Check if the text at the replacement position is still the same
-    const currentSlice = compose.body.slice(replaceStart, replaceEnd);
-    if (currentSlice !== original) {
-      // Text was changed by user while improve was in flight - keep both versions
+    const { improved, replaceStart, replaceEnd, bodySnapshot } = improveResult;
+    // Refuse if the body was changed at all while improving.
+    if (compose.body !== bodySnapshot) {
       setImproveError('The text was changed while improving. Keeping both versions.');
       return;
     }
@@ -619,17 +620,19 @@ export default function Mail() {
               setImproveUndo={setImproveUndo}
               setImproveNotice={setImproveNotice}
               onApplyChange={(bodyStart, bodyEnd, original, improved) => {
-                if (!compose) return;
-                const currentSlice = compose.body.slice(bodyStart, bodyEnd);
-                if (currentSlice !== original) {
+                if (!compose) return false;
+                // Refuse if the body was changed at all while improving, so we
+                // never splice new text over text the person typed meanwhile.
+                if (compose.body !== improveResult.bodySnapshot) {
                   setImproveError('The text was changed while improving. Keeping both versions.');
-                  return;
+                  return false;
                 }
                 const next = compose.body.slice(0, bodyStart) + improved + compose.body.slice(bodyEnd);
                 setImproveUndo(compose.body);
                 setCompose({ ...compose, body: next });
                 setImproveResult(null);
                 setImproveNotice('Change applied to your message.');
+                return true;
               }}
               onApplyAll={() => void applyImprovement()}
               onUndo={() => {
