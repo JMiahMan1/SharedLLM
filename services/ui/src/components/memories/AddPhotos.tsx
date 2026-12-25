@@ -4,7 +4,14 @@ import { useQueryClient } from '@tanstack/react-query';
 import { errorText } from '../../lib/errorText';
 import { api } from '../../services/api';
 
-interface Outcome { added: number; there: number; failed: Array<{ file: File; why: string }> }
+interface Outcome { added: File[]; there: File[]; failed: Array<{ file: File; why: string }> }
+
+/** "1 photo", "2 videos", or "3 files" when it was some of each. */
+function counted(files: File[]) {
+  const videos = files.filter((file) => file.type.startsWith('video/')).length;
+  const word = videos === 0 ? 'photo' : videos === files.length ? 'video' : 'file';
+  return `${files.length} ${word}${files.length === 1 ? '' : 's'}`;
+}
 
 /** Choose pictures from this device; they go to the signed-in person's own Nextcloud, never to the family. */
 export default function AddPhotos() {
@@ -15,27 +22,25 @@ export default function AddPhotos() {
 
   const add = async (files: File[]) => {
     if (!files.length) return;
-    const made: Outcome = { added: 0, there: 0, failed: [] };
+    const made: Outcome = { added: [], there: [], failed: [] };
     setOutcome(null);
     for (const [index, file] of files.entries()) {
       setNow({ at: index + 1, of: files.length, part: 0 });
       try {
         const { new: added } = await api.addMemoryPhoto(file, (part) => setNow({ at: index + 1, of: files.length, part }));
-        if (added) made.added += 1;
-        else made.there += 1;
+        (added ? made.added : made.there).push(file);
       } catch (error) {
         made.failed.push({ file, why: errorText(error, 'It could not be sent.') });
       }
     }
     setNow(null);
     setOutcome(made);
-    if (made.added) {
+    if (made.added.length) {
       void cache.invalidateQueries({ queryKey: ['memories-photos'] });
       void cache.invalidateQueries({ queryKey: ['memories-stories'] });
     }
   };
 
-  const plural = (n: number) => `${n} ${n === 1 ? 'file' : 'files'}`;
   return (
     <>
       <input
@@ -55,11 +60,11 @@ export default function AddPhotos() {
       </button>
       {outcome && (
         <div role="status" className="w-full rounded-xl border border-white/10 bg-slate-950/40 p-3 text-sm text-slate-200" data-testid="add-photos-outcome">
-          {outcome.added > 0 && <p>{plural(outcome.added)} added to your own Nextcloud. Open one to share it with the family.</p>}
-          {outcome.there > 0 && <p>{plural(outcome.there)} {outcome.there === 1 ? 'was' : 'were'} there already.</p>}
+          {outcome.added.length > 0 && <p>{counted(outcome.added)} added to your own Nextcloud. Open one to share it with the family.</p>}
+          {outcome.there.length > 0 && <p>{counted(outcome.there)} {outcome.there.length === 1 ? 'was' : 'were'} there already.</p>}
           {outcome.failed.length > 0 && (
             <div className="text-rose-200">
-              <p>{plural(outcome.failed.length)} not added. {outcome.failed[0].why}</p>
+              <p>{counted(outcome.failed.map((one) => one.file))} not added. {outcome.failed[0].why}</p>
               <button type="button" onClick={() => void add(outcome.failed.map((one) => one.file))} className="mt-2 min-h-11 rounded-xl bg-white/10 px-4 font-semibold text-white">Try again</button>
             </div>
           )}

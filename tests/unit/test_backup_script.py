@@ -6,6 +6,8 @@ import sqlite3
 import subprocess
 import sys
 import tarfile
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -119,3 +121,46 @@ def test_a_broken_database_copy_fails_the_integrity_check_and_the_run(tmp_path):
     assert out.returncode == 4
     assert "FAILED PRAGMA integrity_check" in out.stderr
     assert "failed PRAGMA integrity_check" in out.stderr
+
+
+@pytest.mark.skipif(shutil.which("sqlite3") is None, reason="sqlite3 not installed")
+def test_a_database_that_is_written_all_the_time_is_copied_once_and_whole(tmp_path):
+    """The hub writes several times a second; the copy started over each time and never ended."""
+    root = tmp_path / "root"
+    (root / "data" / "homehub").mkdir(parents=True)
+    path = root / "data" / "homehub" / "homehub.db"
+    with sqlite3.connect(path) as db:
+        db.execute("pragma journal_mode=wal")
+        db.execute("create table history (id integer primary key, x blob)")
+        db.executemany("insert into history (x) values (?)", ((os.urandom(4000),) for _ in range(20000)))
+    dest = tmp_path / "out"
+    # What a killed run left behind is neither archived nor kept.
+    (dest / ".stage.old").mkdir(parents=True)
+    (dest / ".stage.old" / "homehub-homehub.db").write_bytes(b"half")
+    stop = threading.Event()
+
+    def write():
+        with sqlite3.connect(path, timeout=30) as db:
+            while not stop.is_set():
+                db.execute("insert into history (x) values (?)", (b"new",))
+                db.commit()
+                time.sleep(0.002)
+
+    writer = threading.Thread(target=write)
+    writer.start()
+    try:
+        out = subprocess.run(
+            ["bash", str(SCRIPT)], capture_output=True, text=True, timeout=60,
+            env={**os.environ, "BACKUP_ROOT": str(root), "BACKUP_DIR": str(dest), "BACKUP_DB_TIMEOUT": "30"},
+        )
+    finally:
+        stop.set()
+        writer.join()
+    assert out.returncode == 0, out.stderr
+    assert "1 database(s)" in out.stdout
+    assert not list(dest.glob(".stage.*"))
+    with tarfile.open(next(dest.glob("sharedllm-*.tar.gz"))) as tar:
+        tar.extract("./homehub-homehub.db", tmp_path / "back", filter="data")
+    with sqlite3.connect(tmp_path / "back" / "homehub-homehub.db") as db:
+        assert db.execute("pragma integrity_check").fetchone() == ("ok",)
+        assert db.execute("select count(*) from history").fetchone()[0] >= 20000
