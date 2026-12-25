@@ -74,10 +74,10 @@ test('a parent adds a picture frame, sends a photo to it, renames and removes it
   await box.getByRole('button', { name: 'Remove Hallway' }).click();
   for (const button of await box.getByRole('button').all()) expect((await button.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
   // At the end of the page nothing may lie under the bar; in the middle, the page passes behind it.
-  await page.getByTestId('memories-page').evaluate((end) => end.scrollIntoView({ block: 'end' }));
+  await page.getByTestId('memories-page').evaluate((end) => end.scrollIntoView({ block: 'end', behavior: 'instant' }));
   expect((await page.evaluate(findCutText)).filter((one) => !/covered by <(nav|a|header)>/.test(one))).toEqual([]);
   const remove = box.getByRole('button', { name: 'Remove it' });
-  await remove.evaluate((button) => button.scrollIntoView({ block: 'center' }));
+  await remove.evaluate((button) => button.scrollIntoView({ block: 'center', behavior: 'instant' }));
   await remove.click({ trial: true });
   await expectNoHorizontalOverflow(page);
   await box.scrollIntoViewIfNeeded();
