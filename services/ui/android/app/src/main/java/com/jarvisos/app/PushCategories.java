@@ -102,7 +102,7 @@ final class PushCategories {
             "Official severe weather warnings for your home area.", POP_UP, GROUP_REMINDERS, R.drawable.mi_security),
         new Category("memories", "Memories",
             "In the morning, when there are photos from this day in earlier years.", QUIET, GROUP_REMINDERS,
-            R.drawable.mi_star),
+            R.drawable.mi_camera),
         new Category("garden", "Garden",
             "Morning digest of plants needing watering and care.", NORMAL, GROUP_REMINDERS,
             R.drawable.mi_light_mode),
