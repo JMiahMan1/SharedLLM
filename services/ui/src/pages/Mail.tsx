@@ -1,6 +1,8 @@
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Mail as MailIcon, Menu, Pencil, Search, Send, Settings2, Undo2, X } from 'lucide-react';
+import { Mail as MailIcon, Menu, Pencil, Search, Send, Settings2, SpellCheck, Undo2, X } from 'lucide-react';
+import SpellingCard from '../components/writing/SpellingCard';
+import { useTextareaSpelling } from '../lib/writingHelp';
 import PageHeader, { HEADER_ACTION } from '../components/ui/PageHeader';
 import { CardSkeletons, ErrorRetry } from '../components/ui/StateViews';
 import MailAccountBanner from '../components/mail/MailAccountBanner';
@@ -83,6 +85,9 @@ export default function Mail() {
   const [composeBusy, setComposeBusy] = useState<'send' | 'draft' | null>(null);
   const [composeError, setComposeError] = useState<string | null>(null);
   const [composeNotice, setComposeNotice] = useState<string | null>(null);
+  const composeBodyRef = useRef<HTMLTextAreaElement | null>(null);
+  const setComposeBody = (body: string) => setCompose((current) => (current ? { ...current, body } : current));
+  const spelling = useTextareaSpelling(composeBodyRef, compose?.body ?? '', setComposeBody, Boolean(compose));
   const [managingAccounts, setManagingAccounts] = useState(false);
   const [checkedUids, setCheckedUids] = useState<number[]>([]);
   const [acting, setActing] = useState(false);
@@ -409,12 +414,70 @@ export default function Mail() {
               <span>Subject</span>
               <input value={compose.subject} onChange={(e) => setCompose({ ...compose, subject: e.target.value })} className="min-h-11 min-w-0 rounded-xl border border-white/10 bg-white/5 px-3 text-sm text-white" />
             </label>
-            <label className="grid gap-1 text-xs text-slate-300">
-              <span>Message body</span>
-              <textarea value={compose.body} onChange={(e) => setCompose({ ...compose, body: e.target.value })} rows={8} className="min-w-0 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm text-white" />
-            </label>
+            <div className="grid gap-1 text-xs text-slate-300">
+              <div className="flex items-center justify-between gap-2">
+                <label htmlFor="mail-compose-body">Message body</label>
+                {spelling.available && (
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={spelling.on}
+                    aria-label="Spelling help"
+                    onClick={spelling.toggle}
+                    className={`-my-1 flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-xs font-medium hover:bg-white/10 ${spelling.on ? 'text-emerald-300' : 'text-slate-400'}`}
+                  >
+                    <SpellCheck size={16} className="shrink-0" aria-hidden /> Spelling {spelling.on ? 'on' : 'off'}
+                  </button>
+                )}
+              </div>
+              <div className="relative rounded-xl border border-white/10 bg-white/5">
+                {spelling.on && spelling.mistakes.length > 0 && (
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 overflow-hidden whitespace-pre-wrap break-words rounded-xl px-3 py-2 text-sm text-transparent"
+                    ref={(el) => {
+                      // keep a mirror ref for scroll sync via data attribute
+                      if (el) (composeBodyRef as unknown as { mirror?: HTMLDivElement }).mirror = el;
+                    }}
+                  >
+                    {(() => {
+                      const text = compose.body;
+                      const parts: Array<{ text: string; bad: boolean; key: string }> = [];
+                      let at = 0;
+                      for (const m of spelling.mistakes) {
+                        if (m.start < at || m.start > text.length) continue;
+                        if (m.start > at) parts.push({ text: text.slice(at, m.start), bad: false, key: `t-${at}` });
+                        parts.push({ text: text.slice(m.start, m.end), bad: true, key: `m-${m.start}` });
+                        at = m.end;
+                      }
+                      if (at < text.length) parts.push({ text: text.slice(at), bad: false, key: `t-${at}` });
+                      if (parts.length === 0) parts.push({ text, bad: false, key: 'all' });
+                      return parts.map((p) => p.bad
+                        ? <span key={p.key} className="underline decoration-wavy decoration-rose-400 underline-offset-2">{p.text}</span>
+                        : <span key={p.key}>{p.text}</span>);
+                    })()}
+                  </div>
+                )}
+                <textarea
+                  id="mail-compose-body"
+                  ref={composeBodyRef}
+                  value={compose.body}
+                  onChange={(e) => setCompose({ ...compose, body: e.target.value })}
+                  onClick={(e) => spelling.pick(e.clientX, e.clientY)}
+                  onKeyUp={() => spelling.pick()}
+                  onScroll={(e) => {
+                    const mirror = (composeBodyRef as unknown as { mirror?: HTMLDivElement }).mirror;
+                    if (mirror) mirror.scrollTop = (e.target as HTMLTextAreaElement).scrollTop;
+                  }}
+                  spellCheck={false}
+                  rows={8}
+                  className="relative min-w-0 w-full rounded-xl border border-transparent bg-transparent px-3 py-2 text-sm text-white"
+                />
+              </div>
+            </div>
           </div>
           {composeError && <p className="mt-2 text-sm text-rose-300" role="alert">{composeError}</p>}
+          {spelling.asked && <SpellingCard asked={spelling.asked} close={spelling.close} correct={spelling.correct} leave={spelling.leave} />}
           <div className="mt-3 flex flex-wrap gap-2">
             <button type="button" className={HEADER_ACTION} disabled={composeBusy !== null || !compose.to.trim()} onClick={() => void submitCompose('send')}>
               <Send size={14} aria-hidden /> {composeBusy === 'send' ? 'Sending...' : 'Send'}
