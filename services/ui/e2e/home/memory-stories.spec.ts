@@ -105,3 +105,20 @@ test('stories play by themselves, and take hearts and words', async ({ page }, i
   await expectNoHorizontalOverflow(page);
   await snap(page, info, 'memory-choose-large-text');
 });
+
+test("the morning's notice opens its story, and the phone's back button closes it", async ({ page }) => {
+  await mockHome(page, 'member');
+  await mockFamilyPages(page);
+  await page.route('**/api/memories/**', async (route) => {
+    const { pathname } = new URL(route.request().url());
+    if (/photos\/(family|mine)\/\d+$/.test(pathname)) return route.fulfill({ contentType: 'image/svg+xml', body: picture(3) });
+    if (pathname.endsWith('/stories')) return route.fulfill({ json: { sources: {}, hidden: [], stories: [{ id: 'day', title: 'On this day', subtitle: '2023', pictures: some(1, 6, '2023-12-25') }] } });
+    return route.fulfill({ json: { sources: {}, total: 0, months: [], offset: 0, next_offset: null, photos: [], on_this_day: [] } });
+  });
+  await page.goto('/memories?story=day');
+  await expect(page.getByTestId('photo-viewer').getByTestId('story-title')).toHaveText('On this day');
+  await page.goBack();
+  await expect(page.getByTestId('photo-viewer')).toHaveCount(0);
+  await expect(page.getByTestId('memory-story')).toHaveCount(1);
+  await expect(page).toHaveURL(/\/memories$/);
+});

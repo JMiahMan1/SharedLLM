@@ -471,7 +471,7 @@ existing Nextcloud private calendars need migration.
   nothing of Beloved, which keeps its own gallery and may share components but no
   data. Stories, hearts, words and hiding are done. Still open, in this order: family
   albums everybody can add to, a child growing up year by year, a yearly recap to
-  keep, a notice in the morning when there is a good story, videos in stories.
+  keep, videos in stories.
 - **Phone pictures to one's own Nextcloud, chosen ones to the family** (asked for
   2026-12-25). Adding pictures in Memories and sharing them with the family are done.
   Still open: the automatic backup in the Android app (Wi-Fi only, while charging,

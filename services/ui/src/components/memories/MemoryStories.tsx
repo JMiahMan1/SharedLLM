@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { ChevronDown, EyeOff, Sparkles, Undo2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { errorText } from '../../lib/errorText';
@@ -51,6 +52,20 @@ export default function MemoryStories() {
   const stories = query.data?.stories ?? [];
   const hidden = query.data?.hidden ?? [];
 
+  // The morning's notice opens its story: /memories?story=day. Taken out of the address, so closing it is enough.
+  const [address, setAddress] = useSearchParams();
+  const wanted = address.get('story');
+  const [asked, setAsked] = useState<string | null>(null);
+  if (wanted && wanted !== asked) setAsked(wanted);
+  useEffect(() => {
+    if (!wanted) return;
+    setAddress((now) => {
+      now.delete('story');
+      return now;
+    }, { replace: true });
+  }, [wanted, setAddress]);
+  const shown = open ?? (asked ? stories.find((story) => story.id === asked) : undefined);
+
   const bringBack = async (one: HiddenMemory) => {
     try {
       await api.bringMemoryBack(one);
@@ -93,7 +108,7 @@ export default function MemoryStories() {
           )}
         </div>
       )}
-      {open && <PhotoViewer photos={open.pictures} start={0} story={open} onClose={() => setOpen(null)} />}
+      {shown && <PhotoViewer photos={shown.pictures} start={0} story={shown} onClose={() => { setOpen(null); setAsked(null); }} />}
     </section>
   );
 }

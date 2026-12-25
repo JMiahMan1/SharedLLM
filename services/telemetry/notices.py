@@ -29,7 +29,7 @@ DEFAULT_CATEGORY = "general"
 KNOWN_CATEGORIES = frozenset({
     "admin", "app_updates", "bible", "calendar", "chat", "call",
     "family_presence", "family_safety", "garden", "games", "guardian_apps", "health", "home",
-    "jobs", "leave_by", "raven", "reports", "timers", "weather", "weather_warning",
+    "jobs", "leave_by", "memories", "raven", "reports", "timers", "weather", "weather_warning",
 })
 ACTION_TYPES = ("view", "callback", "reply")
 MAX_ACTIONS = 3
