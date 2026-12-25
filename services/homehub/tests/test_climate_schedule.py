@@ -6,6 +6,7 @@ The schedules below have the exact shape of the household's scheduler.storage
 from __future__ import annotations
 
 import copy
+import threading
 from datetime import UTC, datetime
 from typing import Any
 
@@ -152,6 +153,19 @@ async def test_current_next_and_the_published_sensor(env: Env) -> None:
     assert st.attributes["summary"] == "Following Cool Season Weekdays: 73 cool, goes to off at 5:00 PM"
     await advance(env.engine, 5 * 3600 + 2)
     assert env.hub.states.get("sensor.hall_schedule").attributes["next_change_at"] == "2026-11-11T21:00:00-07:00"
+
+
+async def test_a_slow_disk_never_holds_up_the_thermostat(env: Env, monkeypatch) -> None:
+    disk, write = threading.Event(), env.store.set_kv
+    monkeypatch.setattr(env.store, "set_kv", lambda k, v: (disk.wait(10), write(k, v))[1])
+    calls = record(env.hub, *SERVICES)
+    try:
+        await advance(env.engine, 5 * 3600)
+        assert sorted(temps(calls)) == [(A, "set_temperature", 85), (B, "set_temperature", 85)]
+    finally:
+        disk.set()
+    await env.engine.stop()  # what ran is on disk before the hub is gone, so it does not run twice
+    assert env.store.get_kv("schedule:aa0001")["last_run"] == "2026-11-12T00:00:00+00:00"
 
 
 # -- holds -------------------------------------------------------------------------------------------------
