@@ -1,11 +1,16 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { ArrowLeft, Check, Copy, Link2, Pause, Play, Share2, UserMinus, UserPlus, Users } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { confirmDialog } from '../components/ui/confirmDialog';
+import PageHeader from '../components/ui/PageHeader';
+import { CardSkeletons, EmptyState, ErrorRetry } from '../components/ui/StateViews';
+import { Toggle } from '../components/ui/Toggle';
+import { getServerOrigin } from '../lib/serverUrl';
 import { apiClient } from '../services/api';
 
 type Room = { id: string; name: string; kind?: string };
-
+type Child = { username: string; name: string };
 type GuestEvent = { action: string; by: string; detail: string; at: string };
-
 type GuestRow = {
   username: string;
   name: string;
@@ -17,364 +22,322 @@ type GuestRow = {
   children: string[];
   events: GuestEvent[];
 };
-
+type NewLink = { name: string; token: string; expires_at: string };
 type Load =
   | { kind: 'loading' }
   | { kind: 'forbidden' }
   | { kind: 'error'; message: string }
-  | { kind: 'ready'; guests: GuestRow[]; rooms: Room[] };
+  | { kind: 'ready'; guests: GuestRow[]; rooms: Room[]; children: Child[] };
 
 const GUESTS_API = '/api/chat/guests';
-const ROOMS_API = '/api/chat/rooms';
+const BUTTON = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/5 px-4 text-sm font-semibold text-slate-200 hover:bg-white/10 disabled:opacity-50';
+const FIELD = 'min-h-11 w-full rounded-xl border border-white/10 bg-slate-900/60 px-3 text-base text-slate-100 disabled:opacity-50';
+const EVENTS: Record<string, string> = {
+  invited: 'Invitation link made',
+  'signed in': 'Signed in',
+  'signed out': 'Left',
+  paused: 'Access paused',
+  'let in again': 'Access allowed again',
+  'may write to a child': 'May write to a child',
+  'may no longer write to a child': 'May no longer write to a child',
+};
 
-function formatWhen(iso: string | null): string {
-  if (!iso) return 'Never';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return 'Unknown';
-  return d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+const statusOf = (error: unknown): number =>
+  Number((error as { response?: { status?: number } } | null)?.response?.status ?? 0);
+
+/** What to tell a parent when the server said no: its own sentence, or that it was not reached. */
+function reason(error: unknown): string {
+  const detail = (error as { response?: { data?: { detail?: unknown } } } | null)?.response?.data?.detail;
+  if (typeof detail === 'string' && detail && statusOf(error) < 500) return detail;
+  return statusOf(error) ? 'The server had a problem. Please try again.' : 'The server could not be reached. Please try again.';
 }
 
-function formatEnd(iso: string | null): string {
-  if (!iso) return 'No active link';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return 'Unknown';
-  const now = new Date();
-  const expired = d.getTime() <= now.getTime();
-  const when = d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
-  return expired ? `${when} (ended)` : when;
+function when(iso: string | null): string {
+  const date = iso ? new Date(iso) : null;
+  if (!date || Number.isNaN(date.getTime())) return '';
+  return date.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 }
 
-function describeEvent(event: GuestEvent): string {
-  const when = formatWhen(event.at);
-  const map: Record<string, string> = {
-    invited: 'Invitation link created',
-    'signed in': 'Signed in',
-    'signed out': 'Signed out',
-    paused: 'Access paused',
-    'let in again': 'Access allowed again',
-    removed: 'Invitation taken back',
-    'may write to a child': 'Allowed to message a child',
-    'may no longer write to a child': 'No longer allowed to message a child',
-  };
-  const label = map[event.action] || event.action;
-  const detail = event.detail ? ` (${event.detail})` : '';
-  return `${label}${detail} at ${when}`;
+function linkState(iso: string | null): string {
+  if (!iso) return 'No open link';
+  return new Date(iso).getTime() <= Date.now() ? `Ended ${when(iso)}, not used` : `Not used yet, works until ${when(iso)}`;
 }
 
+/** The parents' page: who is a guest in the family chat, and everything a guest may do. */
 export default function FamilyGuests() {
   const [state, setState] = useState<Load>({ kind: 'loading' });
   const [name, setName] = useState('');
-  const [roomId, setRoomId] = useState('');
-  const [creating, setCreating] = useState(false);
-  const [busy, setBusy] = useState<string | null>(null);
-  const [notice, setNotice] = useState<{ tone: 'ok' | 'err'; text: string } | null>(null);
-  const [freshLink, setFreshLink] = useState<{ name: string; token: string; expires_at: string } | null>(null);
-  const [confirmRemove, setConfirmRemove] = useState<GuestRow | null>(null);
+  const [picked, setPicked] = useState<string[]>([]);
+  const [busy, setBusy] = useState('');
+  const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
+  const [link, setLink] = useState<NewLink | null>(null);
   const [copied, setCopied] = useState(false);
 
-  async function load(): Promise<void> {
+  const load = useCallback(async (): Promise<void> => {
     try {
-      const [guestsRes, roomsRes] = await Promise.all([
-        apiClient.get(GUESTS_API, { validateStatus: () => true }),
-        apiClient.get(ROOMS_API, { validateStatus: () => true }),
+      const [guests, rooms, family] = await Promise.all([
+        apiClient.get(GUESTS_API),
+        apiClient.get('/api/chat/rooms'),
+        apiClient.get('/api/users/family-directory'),
       ]);
-      if (guestsRes.status === 401) {
-        setState({ kind: 'forbidden' });
-        return;
-      }
-      if (guestsRes.status === 403) {
-        setState({ kind: 'forbidden' });
-        return;
-      }
-      if (guestsRes.status >= 500) {
-        setState({ kind: 'error', message: 'Could not load guests right now.' });
-        return;
-      }
-      const guestsData = guestsRes.data as { guests?: GuestRow[] };
-      let rooms: Room[] = [];
-      if (roomsRes.status === 200) {
-        const roomsData = roomsRes.data as { rooms?: Room[] } | Room[];
-        const raw = Array.isArray(roomsData) ? roomsData : roomsData.rooms || [];
-        rooms = raw
-          .filter((r) => (r.kind || 'group') === 'group')
-          .map((r) => ({ id: r.id, name: r.name || 'Unnamed chat', kind: r.kind }));
-      }
-      const guests = Array.isArray(guestsData.guests) ? guestsData.guests : [];
-      setState({ kind: 'ready', guests, rooms });
-      setRoomId((current) => {
-        if (current && rooms.some((r) => r.id === current)) return current;
-        return rooms[0]?.id || '';
+      const groups = ((rooms.data?.rooms ?? []) as Room[]).filter((room) => room.kind === 'group');
+      const people = (Array.isArray(family.data) ? family.data : []) as { username: string; display_name?: string; family_role?: string }[];
+      setState({
+        kind: 'ready',
+        guests: guests.data.guests as GuestRow[],
+        rooms: groups.map((room) => ({ id: room.id, name: room.name || 'Chat without a name' })),
+        children: people
+          .filter((person) => person.family_role === 'child' || person.family_role === 'teen')
+          .map((person) => ({ username: person.username.toLowerCase(), name: person.display_name || person.username })),
       });
-    } catch {
-      setState({ kind: 'error', message: 'No connection. Could not load guests.' });
+      setPicked((current) => (groups.length === 1 ? [groups[0].id] : current.filter((id) => groups.some((room) => room.id === id))));
+    } catch (error) {
+      setState(statusOf(error) === 403 ? { kind: 'forbidden' } : { kind: 'error', message: reason(error) });
     }
-  }
+  }, []);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- the page loads its list once on mount
     void load();
-  }, []);
+  }, [load]);
 
-  function inviteLink(token: string): string {
-    return `${window.location.origin}/guest?invite=${encodeURIComponent(token)}`;
-  }
-
-  async function copyLink(link: string): Promise<void> {
-    try {
-      await navigator.clipboard.writeText(link);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2000);
-    } catch {
-      setNotice({ tone: 'err', text: 'Could not copy the link. You can select and copy it manually.' });
-    }
-  }
-
-  async function shareLink(link: string, guestName: string): Promise<void> {
-    if (navigator.share) {
-      try {
-        await navigator.share({ title: 'Family chat invitation', text: `Invitation for ${guestName}`, url: link });
-        return;
-      } catch {
-        // User cancelled or share failed; fall back to copy.
-      }
-    }
-    await copyLink(link);
-  }
-
-  async function createInvite(): Promise<void> {
-    const trimmed = name.trim();
-    if (!trimmed || !roomId || creating) return;
-    setCreating(true);
+  /** One change at a time. It counts as done only when the server says so; then the list is read again. */
+  async function change(key: string, done: string, failed: string, action: () => Promise<void>): Promise<void> {
+    if (busy) return;
+    setBusy(key);
     setNotice(null);
-    setFreshLink(null);
-    setCopied(false);
     try {
-      const res = await apiClient.post(GUESTS_API, { name: trimmed, room_ids: [roomId] }, { validateStatus: () => true });
-      if (res.status === 401 || res.status === 403) {
-        setState({ kind: 'forbidden' });
-        return;
-      }
-      const data = res.data as { name?: string; token?: string; expires_at?: string };
-      setFreshLink({ name: data.name || trimmed, token: data.token || '', expires_at: data.expires_at || '' });
+      await action();
+      setNotice({ ok: true, text: done });
+    } catch (error) {
+      setNotice({ ok: false, text: `${failed} ${reason(error)}` });
+    }
+    await load();
+    setBusy('');
+  }
+
+  const guestUrl = (guest: GuestRow) => `${GUESTS_API}/${encodeURIComponent(guest.username)}`;
+
+  function show(data: NewLink): void {
+    if (!data?.token) throw new Error('no link in the answer');
+    setLink(data);
+    setCopied(false);
+  }
+
+  function invite(): void {
+    const wanted = name.trim();
+    if (!wanted || !picked.length) return;
+    void change('invite', `The invitation for ${wanted} is ready. Send the link now: it is shown only once.`, `${wanted} was not invited.`, async () => {
+      show((await apiClient.post(GUESTS_API, { name: wanted, room_ids: picked })).data);
       setName('');
-      setNotice({ tone: 'ok', text: `Invitation created for ${data.name || trimmed}. Copy the link now -- this link is shown only once.` });
-      await load();
+    });
+  }
+
+  async function newLink(guest: GuestRow): Promise<void> {
+    void change(`link:${guest.username}`, `A new link for ${guest.name} is ready. Links made before no longer work.`, 'There is no new link.', async () => {
+      show((await apiClient.post(`${guestUrl(guest)}/link`)).data);
+    });
+  }
+
+  function pause(guest: GuestRow): void {
+    const paused = !guest.paused;
+    void change(
+      `pause:${guest.username}`,
+      paused ? `${guest.name} can no longer read or write until you allow it again.` : `${guest.name} can use the chat again.`,
+      paused ? `${guest.name} still has access.` : `${guest.name} is still paused.`,
+      async () => { await apiClient.patch(guestUrl(guest), { paused }); },
+    );
+  }
+
+  async function remove(guest: GuestRow): Promise<void> {
+    const answer = await confirmDialog({
+      title: `Take back the invitation of ${guest.name}?`,
+      body: `${guest.name} loses access right away, on every device. What was written can stay in the chat or go as well.`,
+      cancelLabel: 'Keep guest',
+      choices: [
+        { value: 'with-messages', label: 'Take back and delete messages', danger: true },
+        { value: 'only', label: 'Take back, keep messages', danger: true },
+      ],
+    });
+    if (!answer) return;
+    void change(`remove:${guest.username}`, `${guest.name} no longer has access.`, `${guest.name} still has access.`, async () => {
+      await apiClient.delete(guestUrl(guest), { params: { delete_messages: answer === 'with-messages' } });
+      if (link?.name === guest.name) setLink(null);
+    });
+  }
+
+  function allowChild(guest: GuestRow, child: Child, allowed: boolean): void {
+    void change(
+      `child:${guest.username}`,
+      allowed ? `${guest.name} and ${child.name} can write to each other privately.` : `${guest.name} and ${child.name} can no longer write to each other privately.`,
+      'Nothing was changed.',
+      async () => { await apiClient.put(`${guestUrl(guest)}/children/${encodeURIComponent(child.username)}`, { allowed }); },
+    );
+  }
+
+  const address = link ? `${getServerOrigin()}/guest?invite=${encodeURIComponent(link.token)}` : '';
+
+  async function copy(): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(address);
+      setCopied(true);
     } catch {
-      setNotice({ tone: 'err', text: 'No connection. The invitation was not created.' });
-    } finally {
-      setCreating(false);
+      setNotice({ ok: false, text: 'The link could not be copied. Hold it and copy it by hand.' });
     }
   }
 
-  async function makeNewLink(guest: GuestRow): Promise<void> {
-    setBusy(guest.username);
-    setNotice(null);
-    setCopied(false);
+  async function share(): Promise<void> {
+    if (!navigator.share) {
+      await copy();
+      return;
+    }
     try {
-      const res = await apiClient.post(`${GUESTS_API}/${encodeURIComponent(guest.username)}/link`, {}, { validateStatus: () => true });
-      if (res.status === 401 || res.status === 403) { setState({ kind: 'forbidden' }); return; }
-      const data = res.data as { name?: string; token?: string; expires_at?: string };
-      setFreshLink({ name: data.name || guest.name, token: data.token || '', expires_at: data.expires_at || '' });
-      setNotice({ tone: 'ok', text: `New link created for ${guest.name}. The old link no longer works. Copy this link now -- this link is shown only once.` });
-      await load();
-    } catch {
-      setNotice({ tone: 'err', text: 'No connection. Could not create a new link.' });
-    } finally {
-      setBusy(null);
+      await navigator.share({ title: 'Family chat', text: `${link?.name}, here is your invitation to our family chat.`, url: address });
+    } catch (error) {
+      if ((error as Error)?.name !== 'AbortError') await copy();
     }
   }
 
-  async function setPaused(guest: GuestRow, paused: boolean): Promise<void> {
-    setBusy(guest.username);
-    setNotice(null);
-    try {
-      const res = await apiClient.patch(`${GUESTS_API}/${encodeURIComponent(guest.username)}`, { paused }, { validateStatus: () => true });
-      if (res.status === 401 || res.status === 403) { setState({ kind: 'forbidden' }); return; }
-      setNotice({ tone: 'ok', text: paused ? `${guest.name}'s access is paused.` : `${guest.name} can use the chat again.` });
-      await load();
-    } catch {
-      setNotice({ tone: 'err', text: 'No connection. Could not update access.' });
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  async function removeGuest(guest: GuestRow): Promise<void> {
-    setBusy(guest.username);
-    setNotice(null);
-    try {
-      const res = await apiClient.delete(`${GUESTS_API}/${encodeURIComponent(guest.username)}`, { validateStatus: () => true });
-      if (res.status === 401 || res.status === 403) { setState({ kind: 'forbidden' }); return; }
-      setConfirmRemove(null);
-      setNotice({ tone: 'ok', text: `${guest.name}'s invitation was taken back.` });
-      await load();
-    } catch {
-      setNotice({ tone: 'err', text: 'No connection. Could not take back the invitation.' });
-    } finally {
-      setBusy(null);
-    }
-  }
+  const childName = (username: string) =>
+    (state.kind === 'ready' && state.children.find((child) => child.username === username)?.name) || username;
 
   return (
-    <div className="min-h-dvh bg-slate-950 text-slate-200 font-sans antialiased">
-      <div className="mx-auto max-w-[56rem] px-4 pb-8 sm:px-6 sm:pb-12">
-        <Link to="/family" className="inline-flex min-h-[44px] items-center justify-center rounded-full border border-white/15 px-2 text-xs font-medium text-purple-300 hover:bg-white/[0.06] focus-visible:outline-2 focus-visible:outline-indigo-500 focus-visible:outline-offset-2" aria-label="Back to Family">
-          Back to Family
-        </Link>
-        <h1 className="mt-4 mb-2 text-2xl font-bold text-white sm:text-3xl">Guest chats</h1>
-        <p className="mb-8 text-slate-400 max-w-2xl">
-          Invite someone by name to one chat. They only see the chats you invite them to. You can take back access at any time.
-        </p>
+    <div className="mx-auto max-w-4xl space-y-4 pb-24">
+      <PageHeader
+        icon={Users}
+        title="Guests in the family chat"
+        subtitle="Family and friends from outside. They see the chats you invite them to and nothing else of Jarvis."
+        actions={<Link to="/family" className={BUTTON}><ArrowLeft size={16} aria-hidden />Family</Link>}
+      />
 
-        {state.kind === 'loading' && (
-          <div className="bg-white/5 border border-white/10 rounded-2xl p-4 text-slate-400" role="status" aria-live="polite">
-            <p>Loading...</p>
-          </div>
-        )}
+      {state.kind === 'loading' && <CardSkeletons count={2} label="Loading guests" />}
+      {state.kind === 'error' && (
+        <ErrorRetry title="The guests could not be loaded" detail={state.message} onRetry={() => { setState({ kind: 'loading' }); void load(); }} />
+      )}
+      {state.kind === 'forbidden' && (
+        <EmptyState icon={<Users size={24} />} title="Only for parents" detail="Parents decide who is a guest in the family chat. Ask one of them if you would like to invite somebody." />
+      )}
 
-        {state.kind === 'forbidden' && (
-          <div className="bg-white/5 border border-white/10 rounded-2xl p-4" role="alert">
-            <h2 className="text-white text-lg font-semibold">Only for parents</h2>
-            <p className="text-slate-400">This page is for parents. If you need access, ask a parent in your family.</p>
-            <p className="mt-2"><Link to="/family" className="text-purple-300 hover:underline">Go to Family</Link></p>
-          </div>
-        )}
+      {state.kind === 'ready' && (
+        <>
+          {notice && (
+            <p
+              role={notice.ok ? 'status' : 'alert'}
+              className={`break-words rounded-xl border p-3 text-sm ${notice.ok ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-200' : 'border-red-500/30 bg-red-500/10 text-red-200'}`}
+            >
+              {notice.text}
+            </p>
+          )}
 
-        {state.kind === 'error' && (
-          <div className="bg-white/5 border border-white/10 rounded-2xl p-4" role="alert">
-            <h2 className="text-white text-lg font-semibold">Something went wrong</h2>
-            <p className="text-slate-400">{state.message}</p>
-            <button type="button" className="mt-3 min-h-[44px] min-w-[44px] px-4 py-2.5 rounded-lg border border-white/20 bg-white/6 text-slate-200 font-medium hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-indigo-500 focus-visible:outline-offset-2" onClick={() => { setState({ kind: 'loading' }); void load(); }}>
-              Try again
-            </button>
-          </div>
-        )}
-
-        {state.kind === 'ready' && (
-          <>
-            {notice && (
-              <div className={`mb-4 p-3 rounded-lg ${notice.tone === 'ok' ? 'bg-emerald-500/12 border border-emerald-500/30 text-emerald-100' : 'bg-rose-500/12 border border-rose-500/30 text-rose-100'}`} role="status">
-                {notice.text}
+          <section className="glass-panel space-y-4 rounded-2xl border border-white/10 p-4 sm:p-5" aria-labelledby="invite-heading">
+            <h2 id="invite-heading" className="text-lg font-semibold text-white">Invite somebody</h2>
+            <form className="grid gap-3 sm:grid-cols-2" onSubmit={(event) => { event.preventDefault(); invite(); }}>
+              <label className="block min-w-0 space-y-1 text-sm text-slate-300">
+                <span>Name</span>
+                <input className={FIELD} value={name} maxLength={60} autoComplete="off" placeholder="For example: Grandma" onChange={(event) => setName(event.target.value)} />
+              </label>
+              <fieldset className="min-w-0 text-sm text-slate-300">
+                <legend>Chats this person may see</legend>
+                {state.rooms.length === 0 && <p className="flex min-h-11 items-center text-slate-400">No group chat yet</p>}
+                {state.rooms.map((room) => (
+                  <label key={room.id} className="flex min-h-11 cursor-pointer items-center gap-3 text-base text-slate-100">
+                    <input
+                      type="checkbox"
+                      className="h-5 w-5 shrink-0 accent-blue-600"
+                      checked={picked.includes(room.id)}
+                      onChange={() => setPicked((now) => (now.includes(room.id) ? now.filter((id) => id !== room.id) : [...now, room.id]))}
+                    />
+                    <span className="min-w-0 break-words">{room.name}</span>
+                  </label>
+                ))}
+              </fieldset>
+              <button type="submit" disabled={Boolean(busy) || !name.trim() || !picked.length} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50 sm:col-span-2 sm:justify-self-start">
+                <UserPlus size={16} aria-hidden />{busy === 'invite' ? 'Making the link...' : 'Make an invitation link'}
+              </button>
+            </form>
+            <p className="text-sm text-slate-400">
+              {state.rooms.length
+                ? 'The link works for 7 days and for one device. Send it only to this person: whoever opens it first is let in.'
+                : 'Guests are invited to group chats. Make one in the family chat first.'}
+            </p>
+            {link && (
+              <div className="space-y-3 rounded-xl border border-white/10 bg-white/5 p-3" role="group" aria-label={`Invitation link for ${link.name}`}>
+                <p className="break-words text-sm font-semibold text-white">Link for {link.name}, works until {when(link.expires_at)}</p>
+                <p className="select-all break-all text-sm text-blue-300">{address}</p>
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" className={BUTTON} onClick={() => void share()}><Share2 size={16} aria-hidden />Send</button>
+                  <button type="button" className={BUTTON} onClick={() => void copy()}>
+                    {copied ? <Check size={16} aria-hidden /> : <Copy size={16} aria-hidden />}{copied ? 'Copied' : 'Copy'}
+                  </button>
+                </div>
               </div>
             )}
+          </section>
 
-            <section className="bg-white/5 border border-white/10 rounded-2xl p-4 mb-6" aria-labelledby="invite-heading">
-              <h2 id="invite-heading" className="text-white text-lg font-semibold mb-2">Invite someone</h2>
-              <p className="text-slate-400 mb-4">
-                The link works for 7 days and can be used once. After they open it, the code is removed from the address bar.
-              </p>
-              <div className="mb-4">
-                <label htmlFor="guest-name" className="block text-sm text-slate-300 mb-1.5">Name</label>
-                <input
-                  id="guest-name"
-                  className="w-full min-h-[44px] px-3 py-2.5 rounded-lg border border-white/20 bg-slate-900/90 text-slate-200 focus-visible:outline-2 focus-visible:outline-indigo-500 focus-visible:outline-offset-2"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  maxLength={60}
-                  placeholder="For example: Grandma"
-                  autoComplete="off"
-                />
+          {state.guests.length === 0 && (
+            <EmptyState icon={<Users size={24} />} title="No guests yet" detail="Invite a grandparent, an aunt or a friend with a link." />
+          )}
+          {state.guests.map((guest) => (
+            <article key={guest.username} className="glass-panel space-y-3 rounded-2xl border border-white/10 p-4 sm:p-5" aria-label={guest.name}>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="min-w-0 break-words text-lg font-semibold text-white">{guest.name}</h2>
+                {guest.paused && <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-xs text-amber-200">Paused</span>}
               </div>
-              <div className="mb-4">
-                <label htmlFor="guest-room" className="block text-sm text-slate-300 mb-1.5">Chat</label>
-                <select
-                  id="guest-room"
-                  className="w-full min-h-[44px] px-3 py-2.5 rounded-lg border border-white/20 bg-slate-900/90 text-slate-200 focus-visible:outline-2 focus-visible:outline-indigo-500 focus-visible:outline-offset-2"
-                  value={roomId}
-                  onChange={(e) => setRoomId(e.target.value)}
-                  disabled={state.rooms.length === 0}
-                >
-                  {state.rooms.length === 0 && <option value="">No group chats available</option>}
-                  {state.rooms.map((room) => (
-                    <option key={room.id} value={room.id}>{room.name}</option>
-                  ))}
-                </select>
-                {state.rooms.length === 0 && (
-                  <p className="mt-2 text-slate-400 text-sm">You need a group chat before you can invite someone.</p>
-                )}
-              </div>
-              <button
-                type="button"
-                className="min-h-[44px] px-4 py-2.5 rounded-lg border border-indigo-500 bg-indigo-600 text-white font-semibold hover:bg-indigo-500 focus-visible:outline-2 focus-visible:outline-indigo-400 focus-visible:outline-offset-2 disabled:opacity-60 disabled:cursor-not-allowed"
-                onClick={() => void createInvite()}
-                disabled={creating || !name.trim() || !roomId}
-              >
-                {creating ? 'Creating...' : 'Create invitation link'}
-              </button>
-
-              {freshLink && (
-                <div className="mt-4 p-3 rounded-lg bg-slate-900/70 border border-white/12" aria-label="Invitation link">
-                  <p className="text-white font-semibold mb-1">Link for {freshLink.name}</p>
-                  <p className="text-slate-400 text-sm mb-2">
-                    This link is shown only once. It ends {formatEnd(freshLink.expires_at)}.
-                  </p>
-                  <a className="text-purple-300 break-all min-h-[44px] py-1 block" href={inviteLink(freshLink.token)}>
-                    {inviteLink(freshLink.token)}
-                  </a>
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    <button type="button" className="min-h-[44px] px-4 py-2.5 rounded-lg border border-white/20 bg-white/6 text-slate-200 hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-indigo-500 focus-visible:outline-offset-2" onClick={() => void copyLink(inviteLink(freshLink.token))}>
-                      {copied ? 'Copied' : 'Copy link'}
-                    </button>
-                    <button type="button" className="min-h-[44px] px-4 py-2.5 rounded-lg border border-white/20 bg-white/6 text-slate-200 hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-indigo-500 focus-visible:outline-offset-2" onClick={() => void shareLink(inviteLink(freshLink.token), freshLink.name)}>
-                      Share link
-                    </button>
+              <dl className="grid gap-x-4 gap-y-2 text-sm sm:grid-cols-2">
+                {[
+                  ['Last visit', when(guest.last_seen_at) || 'Not yet'],
+                  ['Invitation link', linkState(guest.invite_expires_at)],
+                  ['Chats', guest.rooms.map((room) => room.name || 'Chat without a name').join(', ') || 'None'],
+                  ['Private messages with', guest.children.map(childName).join(', ') || 'No child'],
+                ].map(([label, value]) => (
+                  <div key={label} className="min-w-0">
+                    <dt className="text-slate-400">{label}</dt>
+                    <dd className="break-words text-slate-200">{value}</dd>
                   </div>
-                </div>
+                ))}
+              </dl>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" className={BUTTON} disabled={Boolean(busy)} onClick={() => void newLink(guest)}><Link2 size={16} aria-hidden />New link</button>
+                <button type="button" className={BUTTON} disabled={Boolean(busy)} onClick={() => pause(guest)}>
+                  {guest.paused ? <Play size={16} aria-hidden /> : <Pause size={16} aria-hidden />}{guest.paused ? 'Allow again' : 'Pause'}
+                </button>
+                <button type="button" className={`${BUTTON} text-red-300`} disabled={Boolean(busy)} onClick={() => void remove(guest)}><UserMinus size={16} aria-hidden />Take back</button>
+              </div>
+              {state.children.length > 0 && (
+                <details className="rounded-xl border border-white/10 bg-white/5 px-3">
+                  <summary className="flex min-h-11 cursor-pointer items-center text-sm font-semibold text-slate-200">Private messages with a child</summary>
+                  <p className="pb-2 text-sm text-slate-400">Off unless you switch it on, for each child.</p>
+                  <ul className="space-y-1 pb-3">
+                    {state.children.map((child) => (
+                      <li key={child.username} className="flex min-h-11 items-center justify-between gap-3">
+                        <span className="min-w-0 break-words text-sm text-slate-200">{child.name}</span>
+                        <Toggle
+                          checked={guest.children.includes(child.username)}
+                          disabled={Boolean(busy)}
+                          ariaLabel={`${guest.name} and ${child.name} may write to each other privately`}
+                          onChange={(next) => allowChild(guest, child, next)}
+                        />
+                      </li>
+                    ))}
+                  </ul>
+                </details>
               )}
-            </section>
-
-            <section className="bg-white/5 border border-white/10 rounded-2xl p-4" aria-labelledby="guests-heading">
-              <h2 id="guests-heading" className="text-white text-lg font-semibold mb-2">People invited</h2>
-              {state.guests.length === 0 ? (
-                <p className="text-slate-400">No one has been invited yet.</p>
-              ) : (
-                <div className="flex flex-col gap-4">
-                  {state.guests.map((guest) => (
-                    <article key={guest.username} className="border border-white/10 rounded-2xl bg-white/3 p-4" aria-label={guest.name}>
-                      <h3 className="text-white font-semibold text-lg mb-0">{guest.name}</h3>
-                      <ul className="mt-2 list-none space-y-2">
-                        <li className="text-slate-300 text-sm"><strong className="text-slate-200">Last visit:</strong> {formatWhen(guest.last_seen_at)}</li>
-                        <li className="text-slate-300 text-sm"><strong className="text-slate-200">Link ends:</strong> {formatEnd(guest.invite_expires_at)}</li>
-                        <li className="text-slate-300 text-sm"><strong className="text-slate-200">Chats:</strong> {guest.rooms.length > 0 ? guest.rooms.map((r) => r.name).join(', ') : 'None'}</li>
-                        <li className="text-slate-300 text-sm"><strong className="text-slate-200">Access:</strong> {guest.paused ? 'Paused' : 'Allowed'}</li>
-                      </ul>
-                      {guest.events.length > 0 && (
-                        <p className="mt-2 text-slate-400 text-sm">Last activity: {describeEvent(guest.events[0])}</p>
-                      )}
-
-                      <div className="mt-4 flex flex-wrap gap-2">
-                        <button type="button" className="min-h-[44px] px-4 py-2.5 rounded-lg border border-white/20 bg-white/6 text-slate-200 hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-indigo-500 focus-visible:outline-offset-2 disabled:opacity-60 disabled:cursor-not-allowed" onClick={() => void makeNewLink(guest)} disabled={busy === guest.username}>
-                          New link
-                        </button>
-                        <button type="button" className="min-h-[44px] px-4 py-2.5 rounded-lg border border-white/20 bg-white/6 text-slate-200 hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-indigo-500 focus-visible:outline-offset-2 disabled:opacity-60 disabled:cursor-not-allowed" onClick={() => void setPaused(guest, !guest.paused)} disabled={busy === guest.username}>
-                          {guest.paused ? 'Allow access again' : 'Pause access'}
-                        </button>
-                        <button type="button" className="min-h-[44px] px-4 py-2.5 rounded-lg border border-rose-500/45 text-rose-200 hover:bg-rose-900/35 focus-visible:outline-2 focus-visible:outline-indigo-500 focus-visible:outline-offset-2 disabled:opacity-60 disabled:cursor-not-allowed" onClick={() => setConfirmRemove(guest)} disabled={busy === guest.username}>
-                          Take back invitation
-                        </button>
-                      </div>
-
-                      {confirmRemove?.username === guest.username && (
-                        <div className="mt-3 p-3 rounded-lg bg-rose-900/20 border border-rose-500/25" role="alertdialog" aria-label={`Take back invitation for ${guest.name}`}>
-                          <p className="text-rose-100 mb-2">Take back {guest.name}'s invitation? They will lose access right away. Their messages will stay in the chat.</p>
-                          <div className="flex flex-wrap gap-2">
-                            <button type="button" className="min-h-[44px] px-4 py-2.5 rounded-lg border border-rose-500/45 text-rose-200 hover:bg-rose-900/35 focus-visible:outline-2 focus-visible:outline-indigo-500 focus-visible:outline-offset-2 disabled:opacity-60 disabled:cursor-not-allowed" onClick={() => void removeGuest(guest)} disabled={busy === guest.username}>
-                              {busy === guest.username ? 'Taking back...' : 'Take back invitation'}
-                            </button>
-                            <button type="button" className="min-h-[44px] px-4 py-2.5 rounded-lg border border-white/20 bg-white/6 text-slate-200 hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-indigo-500 focus-visible:outline-offset-2 disabled:opacity-60 disabled:cursor-not-allowed" onClick={() => setConfirmRemove(null)} disabled={busy === guest.username}>
-                              Cancel
-                            </button>
-                          </div>
-                        </div>
-                      )}
-                    </article>
-                  ))}
-                </div>
+              {guest.events.length > 0 && (
+                <details className="rounded-xl border border-white/10 bg-white/5 px-3">
+                  <summary className="flex min-h-11 cursor-pointer items-center text-sm font-semibold text-slate-200">What happened</summary>
+                  <ul className="space-y-1 pb-3 text-sm text-slate-300">
+                    {guest.events.map((event, index) => (
+                      <li key={`${event.at}-${index}`} className="break-words">
+                        {EVENTS[event.action] || event.action}{event.detail ? `: ${childName(event.detail)}` : ''}, {when(event.at)}
+                      </li>
+                    ))}
+                  </ul>
+                </details>
               )}
-            </section>
-          </>
-        )}
-      </div>
+            </article>
+          ))}
+        </>
+      )}
     </div>
   );
 }

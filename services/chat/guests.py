@@ -188,11 +188,11 @@ def list_guests(session: Session = Depends(_db), _parent_name: str = Depends(_pa
         ).all()
         out.append({
             "username": guest.username, "name": guest.name, "invited_by": guest.invited_by, "paused": guest.paused,
-            "last_seen_at": guest.last_seen_at.isoformat() if guest.last_seen_at else None,
-            "invite_expires_at": invite.expires_at.isoformat() if invite else None,
+            "last_seen_at": _aware(guest.last_seen_at).isoformat() if guest.last_seen_at else None,
+            "invite_expires_at": _aware(invite.expires_at).isoformat() if invite else None,
             "rooms": [{"id": room.id, "name": room.name} for room in rooms],
             "children": [other.username for room, other in _child_rooms(session, guest.username) if room.archived_at is None],
-            "events": [{"action": e.action, "by": e.by, "detail": e.detail, "at": e.at.isoformat()} for e in events],
+            "events": [{"action": e.action, "by": e.by, "detail": e.detail, "at": _aware(e.at).isoformat()} for e in events],
         })
     return {"guests": out}
 
@@ -412,7 +412,7 @@ def _show(session: Session, messages: list[Message], me: str) -> list[dict[str, 
             "household": message.sender not in called,
             "mine": message.sender == me,
             "text": "" if gone else message.body,
-            "at": message.created_at.isoformat(),
+            "at": _aware(message.created_at).isoformat(),
             "edited": message.edited_at is not None,
             "deleted": gone,
             "reply_to_id": message.reply_to_id,
@@ -446,7 +446,7 @@ def rooms(session: Session = Depends(_db), me: str = Depends(_me)) -> dict[str, 
         ).first()
         out.append({
             "id": room.id, "kind": room.kind, "name": room.name, "people": [{"login": name, "name": called.get(name, "")} for name in others],
-            "newest_at": newest.created_at.isoformat() if newest else None,
+            "newest_at": _aware(newest.created_at).isoformat() if newest else None,
             "unread": newest is not None and newest.sender != me and newest.id != member.last_read_message_id,
         })
     guest = session.get(ChatGuest, me)
