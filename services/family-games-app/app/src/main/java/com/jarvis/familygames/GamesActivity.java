@@ -12,7 +12,6 @@ import android.graphics.Color;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.Gravity;
-import android.view.KeyEvent;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
@@ -29,6 +28,7 @@ import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.window.OnBackInvokedDispatcher;
 
 /**
  * The family games as an app: phones and tablets get the touch page, an Android TV the list for the
@@ -60,6 +60,9 @@ public class GamesActivity extends Activity {
         setContentView(frame);
         useWholeScreen();
         if ((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0) WebView.setWebContentsDebuggingEnabled(true);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::goBack);
+        }
         buildPage();
         // After Android closed the app in the background, the same game comes back.
         if (state == null || page.restoreState(state) == null) page.loadUrl(address.opened(getIntent().getDataString(), tv));
@@ -151,11 +154,12 @@ public class GamesActivity extends Activity {
         super.onDestroy();
     }
 
+    /** Back before Android 13; from there on the callback registered in onCreate gets it. */
+    @SuppressLint("GestureBackNavigation")
+    @SuppressWarnings("deprecation")
     @Override
-    public boolean dispatchKeyEvent(KeyEvent event) {
-        if (event.getKeyCode() != KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(event);
-        if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) goBack();
-        return true;
+    public void onBackPressed() {
+        goBack();
     }
 
     private void goBack() {
