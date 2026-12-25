@@ -110,7 +110,11 @@ and grammar, improves sentences and makes the text easier to read and
 understand, while it still sounds like the person who wrote it.
 
 Done so far: spelling while typing in the rich text editor of Workspaces, on
-the device (see `FEATURE_MAP.md`). **This job:** spelling in the mail composer
+the device (see `FEATURE_MAP.md`). Next: the same in `DocxEditor`,
+`OdfViewer`, `RichNoteEditor` and the mail composer, then grammar and "improve
+this text".
+
+**This job:** spelling in the mail composer
 (quoted mail, addresses, links and numbers never marked; personal switch and
 word list count) plus an "Improve my text" button that asks the local model
 (PRIORITY_LOW, so voice goes first) to keep meaning/tone/language/length and

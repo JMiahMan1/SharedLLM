@@ -236,6 +236,29 @@ describe('the Mail page', () => {
     expect(body.value).toBe('Hi there, changed!');
   });
 
+  it('clears the improve Undo affordance on the next manual body edit', async () => {
+    vi.mocked(mail.improveMailText).mockResolvedValue({
+      ok: true,
+      improved: 'Hello there, friend.',
+      marked: [{ start: 0, end: 8, original: 'Hi there', improved: 'Hello there, friend.' }],
+      notes: [],
+    });
+    wrap();
+    fireEvent.click(await screen.findByRole('button', { name: /Compose/ }));
+    fireEvent.change(screen.getByLabelText('Message body'), { target: { value: 'Hi there' } });
+    fireEvent.click(screen.getByRole('button', { name: /Improve my text/ }));
+    await waitFor(() => expect(screen.getByText('Suggested improvement')).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: /Take/ }));
+    await waitFor(() => expect(screen.queryByText('Suggested improvement')).toBeNull());
+    // Undo is offered right after taking the improvement
+    expect(screen.getByRole('button', { name: 'Undo improvement' })).toBeTruthy();
+    // A manual body edit consumes the snapshot: Undo disappears and the typed text stays
+    fireEvent.change(screen.getByLabelText('Message body'), { target: { value: 'Hello there, friend. And more.' } });
+    expect(screen.queryByRole('button', { name: 'Undo improvement' })).toBeNull();
+    const body = screen.getByLabelText('Message body') as HTMLTextAreaElement;
+    expect(body.value).toBe('Hello there, friend. And more.');
+  });
+
   it('shows an improve error when the route fails', async () => {
     vi.mocked(mail.improveMailText).mockRejectedValue(new Error('The model is busy.'));
     wrap();
