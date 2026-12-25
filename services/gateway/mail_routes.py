@@ -450,7 +450,7 @@ async def mail_improve(request: Request):
             detail="The text is too long to improve right now. Try a shorter passage.",
         )
 
-    user = await _verified_user(request)
+    await _verified_user(request)
     from services.gateway.main import get_assistant_model, get_llm_settings
 
     settings = await get_llm_settings()
