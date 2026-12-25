@@ -173,6 +173,8 @@ def _conversation_summary(conversation: dict[str, Any]) -> dict[str, Any]:
         # Owners and moderators (1, 2) may delete a conversation and manage
         # its members; everyone else can only leave it.
         "can_moderate": conversation.get("participantType") in (1, 2),
+        # Our own chat lists the groups Jarvis may write to; he reads only those he was invited to.
+        "can_read": conversation.get("canRead") is not False,
     }
 
 
