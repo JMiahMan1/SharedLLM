@@ -86,6 +86,9 @@ class CentralLogHandler(logging.Handler):
         self._dropped = 0
         if sender is not None:
             self._sender = sender
+        elif url and secret:
+            # A service that is not given the stack's settings and keys names both itself.
+            self._sender = lambda entries: _post_batch(url, secret, entries)
         else:
             from services.config import INTERNAL_SECRET, LOGGING_SVC_URL
 

@@ -34,7 +34,10 @@ log = logging.getLogger("frames")
 
 from services.common.central_log import install_central_logging  # noqa: E402
 
-install_central_logging("frames")
+# This container is not given the stack's settings: it runs a foreign program and needs no encryption key.
+install_central_logging(
+    "frames", url=os.getenv("LOGGING_SVC_URL") or "http://logging:8006", secret=os.getenv("INTERNAL_SECRET"),
+)
 
 from services.common.logging_utils import redact_access_log  # noqa: E402
 

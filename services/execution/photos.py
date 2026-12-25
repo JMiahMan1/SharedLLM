@@ -152,12 +152,16 @@ def parse_pictures(text: str) -> list[dict[str, Any]]:
             continue
         name = path.rsplit("/", 1)[-1]
         taken = node.findtext(".//nc:metadata-photos-original_date_time", "", _NS)
-        when = int(taken) if taken.lstrip("-").isdigit() else _date_in_name(name)
-        if when is None:
-            try:
-                when = int(parsedate_to_datetime(node.findtext(".//d:getlastmodified", "", _NS)).timestamp())
-            except (TypeError, ValueError):
-                when = 0
+        when = int(taken) if taken.lstrip("-").isdigit() else None
+        try:
+            changed = int(parsedate_to_datetime(node.findtext(".//d:getlastmodified", "", _NS)).timestamp())
+        except (TypeError, ValueError):
+            changed = 0
+        if when is None or abs(when - changed) <= 86400:
+            # Without a date from the camera (videos never have one) Nextcloud gives the day the file was
+            # written, for a whole copied collection the same one. Its name knows better.
+            named = _date_in_name(name)
+            when = named if named is not None else changed if when is None else when
         # Another one after every change of the file, so a kept thumbnail is never an old one.
         version = hashlib.sha256(node.findtext(".//d:getetag", "", _NS).encode()).hexdigest()[:10]
         item: dict[str, Any] = {"id": int(file_id), "name": name, "path": path, "taken": when, "version": version}
@@ -211,7 +215,7 @@ async def _read(account: NextcloudPersonalDataProvider, folders: list[str]) -> l
 
 def _key(account: NextcloudPersonalDataProvider, folders: list[str]) -> str:
     text = json.dumps([account.base_url.rstrip("/"), account.username, folders])
-    return "photos:list:5:" + hashlib.sha256(text.encode()).hexdigest()[:32]
+    return "photos:list:6:" + hashlib.sha256(text.encode()).hexdigest()[:32]
 
 
 async def _redis() -> Any:
