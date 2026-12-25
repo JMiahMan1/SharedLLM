@@ -18,7 +18,7 @@ import {
 import toast from 'react-hot-toast';
 import { api } from '../../services/api';
 import type { ExecutionResponse } from '../../types/api';
-import { formatBytes, MAX_ATTACHMENT_BYTES, plainText, type TalkMessage } from './chatModel';
+import { formatBytes, linkToPreview, MAX_ATTACHMENT_BYTES, plainText, sourceText, withoutPreview, type TalkMessage } from './chatModel';
 import SendAsSelector from './SendAsSelector';
 import { useAudioRecorder } from '../../hooks/useAudioRecorder';
 import { blobToBase64 } from '../../lib/base64';
@@ -28,7 +28,9 @@ import { usePhotoEditGate } from '../photoEditor/usePhotoEditGate';
 import { editedFile } from '../../lib/photoEdit/files';
 import type { EffectKind } from '../../lib/messageEffects';
 import EffectSendButton from '../conversation/EffectSendButton';
+import { LinkCardDraft } from '../conversation/LinkCard';
 import { FAMILY_LOOK } from '../conversation/looks';
+import { useChatLinkPreview } from '../../hooks/useChatLinkPreview';
 
 interface VoicePayload {
   audio_base64: string;
@@ -83,6 +85,8 @@ export interface QuickAction {
 }
 
 const MAX_INPUT_HEIGHT_PX = 140;
+/** An address is looked up once it has stood still this long, not at every letter. */
+const PREVIEW_AFTER_MS = 600;
 const JARVIS_OPTION: MentionOption = { id: 'Jarvis', label: 'Jarvis', jarvis: true };
 
 /** The "@na" being typed just before the caret, if any. */
@@ -191,10 +195,21 @@ export default function Composer({
   useEffect(() => {
     if (editingId === undefined) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- seeding the editor from the chosen message
-    setDraft(plainText(editing?.message));
+    setDraft(sourceText(editing?.message));
     inputRef.current?.focus();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only when a different message is chosen
   }, [editingId]);
+
+  // The card the message will have, with a button to leave it out.
+  const link = useMemo(() => (editing ? null : linkToPreview(draft)), [draft, editing]);
+  const [dropped, setDropped] = useState<ReadonlySet<string>>(() => new Set());
+  const wantedLink = link && !dropped.has(link) ? link : null;
+  const [steadyLink, setSteadyLink] = useState<string | null>(null);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSteadyLink(wantedLink), wantedLink ? PREVIEW_AFTER_MS : 0);
+    return () => window.clearTimeout(timer);
+  }, [wantedLink]);
+  const linkPreview = useChatLinkPreview(token, wantedLink && steadyLink === wantedLink ? wantedLink : null);
 
   const mention = useMemo(() => mentionQuery(draft, caret), [draft, caret]);
 
@@ -299,7 +314,7 @@ export default function Composer({
   };
 
   const submit = async (effect?: EffectKind) => {
-    const text = draft.trim();
+    const text = link && dropped.has(link) ? withoutPreview(draft.trim(), link) : draft.trim();
     if (disabled) return;
     if (editing) {
       if (text) onSaveEdit(text);
@@ -386,6 +401,16 @@ export default function Composer({
           <button type="button" aria-label="Cancel reply" className="flex items-center justify-center p-1 pointer-coarse:min-h-11 pointer-coarse:min-w-11 rounded-lg text-slate-400 hover:text-slate-100" onClick={onCancelReply}>
             <X size={14} />
           </button>
+        </div>
+      )}
+
+      {wantedLink && (linkPreview.loading || linkPreview.preview) && (
+        <div className="mb-2 overflow-hidden rounded-xl">
+          <LinkCardDraft
+            ids="chat-link"
+            draft={linkPreview.preview ? { status: 'ready', url: wantedLink, preview: linkPreview.preview } : { status: 'loading', url: wantedLink }}
+            onDismiss={() => setDropped((known) => new Set(known).add(wantedLink))}
+          />
         </div>
       )}
 

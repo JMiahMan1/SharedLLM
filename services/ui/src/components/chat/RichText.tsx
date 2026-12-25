@@ -44,7 +44,8 @@ export default function RichText({
           target="_blank"
           rel="noopener noreferrer"
           onClick={(event) => event.stopPropagation()}
-          className="break-all underline decoration-from-font underline-offset-2"
+          // Padding on inline text widens what a finger can hit without moving the lines apart.
+          className="break-all underline decoration-from-font underline-offset-2 pointer-coarse:py-[13px]"
         >
           {part.text}
         </a>,
