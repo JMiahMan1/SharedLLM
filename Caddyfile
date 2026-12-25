@@ -91,6 +91,13 @@
     }
 }
 
+# The family chat for execution, the same way: 127.0.0.1 only, as chat:8014.
+:8014 {
+    reverse_proxy chat:8014 {
+        import patient
+    }
+}
+
 :11435 {
     log {
         output stdout
