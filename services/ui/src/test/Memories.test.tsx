@@ -18,9 +18,6 @@ describe('Memories page', () => {
           ],
         })
       ),
-      http.get('/api/private-chat/status', () =>
-        HttpResponse.json({ enabled: false, eligible: false, chats: [], partners: [] })
-      ),
     );
 
     renderWithProviders(<Memories />);
@@ -42,13 +39,10 @@ describe('Memories page', () => {
     expect(items[1]).toHaveTextContent('Chore');
   });
 
-  it('shows an empty awards state and shared memories section', async () => {
+  it('shows an empty awards state', async () => {
     server.use(
       http.get('/api/geo/awards', () =>
         HttpResponse.json({ user_id: 'alex', stars: 0, awards: [] })
-      ),
-      http.get('/api/private-chat/status', () =>
-        HttpResponse.json({ enabled: false, eligible: false, chats: [], partners: [] })
       ),
     );
 
@@ -56,19 +50,41 @@ describe('Memories page', () => {
 
     expect(await screen.findByTestId('family-awards')).toBeInTheDocument();
     await waitFor(() => expect(screen.getByText('No awards yet')).toBeInTheDocument());
-    expect(screen.getByTestId('shared-memories')).toHaveTextContent('Photos from the gallery share flow');
   });
 
   it('shows unavailable state when awards cannot load', async () => {
     server.use(
       http.get('/api/geo/awards', () => new HttpResponse(null, { status: 500 })),
-      http.get('/api/private-chat/status', () =>
-        HttpResponse.json({ enabled: false, eligible: false, chats: [], partners: [] })
-      ),
     );
 
     renderWithProviders(<Memories />);
 
     await waitFor(() => expect(screen.getByText('Awards are unavailable right now.')).toBeInTheDocument());
+  });
+
+  it('never asks for or shows anything of Beloved, not even to a parent who has it', async () => {
+    const asked: string[] = [];
+    const listen = ({ request }: { request: Request }) => { asked.push(new URL(request.url).pathname); };
+    server.events.on('request:start', listen);
+    server.use(
+      http.get('/api/private-chat/status', () => HttpResponse.json({
+        enabled: true, eligible: true, partners: [], chats: [{ token: 'ours', beloved: true, partner_name: 'Sam' }],
+      })),
+    );
+    renderWithProviders(<Memories />);
+    await screen.findByTestId('family-awards');
+    await waitFor(() => expect(asked).toContain('/api/geo/awards'));
+    await waitFor(() => expect(asked).toContain('/api/memories/photos'));
+    expect(asked.filter((path) => /private-chat|beloved/i.test(path))).toEqual([]);
+    expect(screen.getByTestId('memories-page')).not.toHaveTextContent(/beloved|private|unlock/i);
+    server.events.removeListener('request:start', listen);
+  });
+
+  it('has no Beloved or private chat code behind it, only shared parts', () => {
+    const sources = import.meta.glob(['../pages/Memories.tsx', '../components/memories/*.tsx'], { query: '?raw', import: 'default', eager: true });
+    expect(Object.keys(sources).length).toBeGreaterThan(2);
+    for (const [file, text] of Object.entries(sources)) {
+      expect(String(text).match(/from '[^']*(private|beloved)[^']*'/i), file).toBeNull();
+    }
   });
 });

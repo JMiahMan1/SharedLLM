@@ -58,6 +58,8 @@ WARM_PAUSE_S = 0.3
 WARM_GIVES_UP_AFTER = 10
 
 _NS = {"d": "DAV:", "oc": "http://owncloud.org/ns", "nc": "http://nextcloud.org/ns"}
+#: The couple's own pictures are never family photos, also when somebody keeps a copy in a folder of that name.
+_BELOVED = re.compile(r"(?i)\bbeloved\b")
 _NAME_DATE = re.compile(r"(?<!\d)((?:19|20)\d\d)[-_.]?([01]\d)[-_.]?([0-3]\d)(?:[-_. T]?([0-2]\d)[-_.:]?([0-5]\d))?")
 
 
@@ -138,6 +140,8 @@ def parse_pictures(text: str) -> list[dict[str, Any]]:
         if not file_id.isdigit():
             continue
         path = urllib.parse.unquote(node.findtext("d:href", "", _NS)).split("/files/", 1)[-1].partition("/")[2]
+        if _BELOVED.search(path.rpartition("/")[0]):
+            continue
         name = path.rsplit("/", 1)[-1]
         taken = node.findtext(".//nc:metadata-photos-original_date_time", "", _NS)
         when = int(taken) if taken.lstrip("-").isdigit() else _date_in_name(name)
@@ -194,7 +198,7 @@ async def _read(account: NextcloudPersonalDataProvider, folders: list[str]) -> l
 
 def _key(account: NextcloudPersonalDataProvider, folders: list[str]) -> str:
     text = json.dumps([account.base_url.rstrip("/"), account.username, folders])
-    return "photos:list:2:" + hashlib.sha256(text.encode()).hexdigest()[:32]
+    return "photos:list:3:" + hashlib.sha256(text.encode()).hexdigest()[:32]
 
 
 async def _redis() -> Any:

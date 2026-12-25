@@ -65,7 +65,7 @@ export default function MailAccountBanner({
     <section className="glass-panel rounded-2xl border border-white/10 p-4" data-testid="mail-account-banner">
       <div className="flex flex-wrap items-center gap-3">
         <MailCheck size={20} className="shrink-0 text-emerald-300" aria-hidden />
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 basis-48">
           <p className="text-sm font-semibold text-white [overflow-wrap:anywhere]">{account.address}</p>
           <p className="text-xs text-slate-400">
             {account.provider ? `${account.provider} mailbox` : 'Mailbox'} linked to your account
