@@ -645,7 +645,7 @@ async def talk(question: Question, background: BackgroundTasks, session: Session
         return {"ok": False, "data": None, "message": str(refused.detail)}
 
 
-@router.get("/talk/rooms/{token}")
+@router.get("/internal/talk/rooms/{token}")
 def room_of_token(token: str, session: Session = Depends(_db)) -> dict[str, str]:
     room = session.get(Room, room_key(token)) or session.get(Room, token)
     if room is None or room.archived_at is not None:
@@ -653,7 +653,7 @@ def room_of_token(token: str, session: Session = Depends(_db)) -> dict[str, str]
     return {"room_id": room.id}
 
 
-@router.get("/talk/files/{number}")
+@router.get("/internal/talk/files/{number}")
 def file_of_message(number: int, session: Session = Depends(_db)) -> dict[str, str]:
     """Where the file of a message is. Whether somebody may have it is decided when it is read."""
     row = session.exec(
