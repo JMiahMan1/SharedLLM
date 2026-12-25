@@ -60,7 +60,6 @@ const Artifacts = lazy(() => import('./pages/Artifacts'));
 const Docs = lazy(() => import('./pages/Docs'));
 const Login = lazy(() => import('./pages/Login'));
 const OAuthAuthorize = lazy(() => import('./pages/OAuthAuthorize'));
-const Guest = lazy(() => import('./pages/Guest'));
 const Media = lazy(() => import('./pages/Media'));
 const Remote = lazy(() => import('./pages/Remote'));
 const Cameras = lazy(() => import('./pages/Cameras'));
@@ -238,8 +237,6 @@ function App() {
                 Public - the page itself sends an unsigned-in browser to
                 /login carrying the whole request in `next`. */}
             <Route path="/oauth/authorize" element={<OAuthAuthorize />} />
-            {/* Guest chat: invitation link. No auth, no app shell. */}
-            <Route path="/guest" element={<Guest />} />
             <Route path="/" element={<ProtectedRoute isMobile={isMobile}><Dashboard /></ProtectedRoute>} />
             
             {/* Admin-only routes */}

@@ -1,5 +1,5 @@
 /* eslint-disable react-refresh/only-export-components */
-import { StrictMode, useEffect } from 'react';
+import { StrictMode, Suspense, lazy, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Capacitor } from '@capacitor/core';
 import type { PluginListenerHandle } from '@capacitor/core';
@@ -94,11 +94,22 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
   });
 }
 
+// A guest of the family chat gets this one page instead of the app: nothing of the app
+// (sign-in, voice, calls, usage) starts around it, also on a phone where somebody is signed in.
+const Guest = lazy(() => import('./pages/Guest.tsx'));
+const isGuestPage = window.location.pathname.replace(/\/+$/, '') === '/guest';
+
 createRoot(rootElement).render(
   <StrictMode>
     <ErrorBoundary>
-      <App />
-      <BackgroundTaskManager />
+      {isGuestPage ? (
+        <Suspense fallback={null}><Guest /></Suspense>
+      ) : (
+        <>
+          <App />
+          <BackgroundTaskManager />
+        </>
+      )}
     </ErrorBoundary>
   </StrictMode>,
 );

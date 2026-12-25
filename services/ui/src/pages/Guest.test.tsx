@@ -198,18 +198,50 @@ describe('the guest page', () => {
     expect(screen.getByText(/pneumonoultramicroscopic/)).toBeInTheDocument();
   });
 
-  it('leaves when the guest taps Leave', async () => {
+  it('leaves only after a question, and says so only when the server signed the guest out', async () => {
+    let status = 502;
     fetchRoutes([
       { match: (url) => url.endsWith('/api/guest/rooms'), respond: () => respond(200, ROOMS_BODY) },
       { match: (url) => url.includes('/messages'), respond: () => respond(200, { messages: [] }) },
-      { match: (url) => url.endsWith('/sign-out'), respond: () => respond(200, { status: 'ok' }) },
-      { match: (url) => url.endsWith('/api/guest/rooms'), respond: () => respond(200, ROOMS_BODY) },
+      { match: (url) => url.endsWith('/sign-out'), respond: () => respond(status, { status: 'ok' }) },
     ]);
     render(<Guest />);
     await screen.findByText('The Long Family Group Chat Name');
     await userEvent.click(screen.getByRole('button', { name: 'Leave' }));
-    await waitFor(() => expect(calls().some((url) => url.endsWith('/api/guest/sign-out'))).toBe(true));
-    expect(await screen.findByText('Use your invitation link')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Stay' }));
+    expect(calls().some((url) => url.endsWith('/sign-out'))).toBe(false);
+    await userEvent.click(screen.getByRole('button', { name: 'Leave' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Yes, leave' }));
+    expect(await screen.findByText(/You are still signed in/)).toBeInTheDocument();
+    status = 200;
+    await userEvent.click(screen.getByRole('button', { name: 'Leave' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Yes, leave' }));
+    expect(await screen.findByText('You have left the chat')).toBeInTheDocument();
+  });
+
+  it.each([['the network', 0], ['the server', 502]])('keeps the invitation when %s fails, and nowhere but in memory', async (_name, status) => {
+    setUrl('/guest?invite=the-one-time-code');
+    let tries = 0;
+    fetchRoutes([
+      {
+        match: (url) => url.endsWith('/accept'),
+        respond: () => {
+          tries += 1;
+          if (tries > 1) return respond(200, { name: 'Guest Person' });
+          if (!status) throw new TypeError('Failed to fetch');
+          return respond(status);
+        },
+      },
+      { match: (url) => url.endsWith('/api/guest/rooms'), respond: () => respond(200, ROOMS_BODY) },
+      { match: (url) => url.includes('/messages'), respond: () => respond(200, { messages: [] }) },
+    ]);
+    render(<Guest />);
+    await screen.findByText('No connection');
+    expect(window.location.search).toBe('');
+    expect(JSON.stringify({ ...localStorage, ...sessionStorage })).not.toContain('the-one-time-code');
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('The Long Family Group Chat Name')).toBeInTheDocument();
+    expect(tries).toBe(2);
   });
 
   it('shows a friendly empty state when there are no chats yet', async () => {
