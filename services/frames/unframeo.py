@@ -7,6 +7,7 @@ is never read, printed, or included in errors.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import os
 from dataclasses import dataclass
@@ -45,9 +46,14 @@ class RunResult:
 
 
 def _safe_env() -> dict[str, str]:
-    # Inherit the process environment (PATH/SSL/etc.) so the tool can run in the
-    # container.  The frame key lives in a config file, not in the environment.
-    return dict(os.environ)
+    # Pass only what the tool needs to run.  The frame key lives in a config
+    # file, not in the environment, and service secrets must not be inherited.
+    env: dict[str, str] = {}
+    for key in ("PATH", "HOME", "TZ", "LANG", "LC_ALL", "SSL_CERT_FILE", "SSL_CERT_DIR"):
+        val = os.environ.get(key)
+        if val:
+            env[key] = val
+    return env
 
 
 async def run_unframeo(
@@ -83,21 +89,17 @@ async def run_unframeo(
     timed_out = False
     try:
         stdout_b, stderr_b = await asyncio.wait_for(proc.communicate(input=stdin_bytes), timeout=_timeout(timeout_s))
-    except asyncio.TimeoutError:
+    except TimeoutError:
         timed_out = True
-        try:
+        with contextlib.suppress(ProcessLookupError):
             proc.kill()
-        except ProcessLookupError:
-            pass
         try:
             stdout_b, stderr_b = await asyncio.wait_for(proc.communicate(), timeout=5)
         except Exception:
             stdout_b, stderr_b = b"", b""
     except Exception as exc:
-        try:
+        with contextlib.suppress(ProcessLookupError):
             proc.kill()
-        except ProcessLookupError:
-            pass
         return RunResult(ok=False, returncode=1, stdout="", stderr=f"Picture frame tool failed: {type(exc).__name__}")
 
     stdout = (stdout_b or b"").decode("utf-8", errors="replace").strip()
@@ -144,10 +146,11 @@ def is_code_refused(result: RunResult) -> bool:
     )
 
 
-async def pair_frame(*, config_path: str | Path, frame_name: str, code: str, timeout_s: int = PAIR_TIMEOUT_S) -> RunResult:
-    # -frame sets the name in the config; code is positional.
+async def pair_frame(*, config_path: str | Path, frame_id: str, code: str, timeout_s: int = PAIR_TIMEOUT_S) -> RunResult:
+    # -frame names the frame in the config; it must be a stable id (never the
+    # display name).  code is positional.  Options come before the command.
     return await run_unframeo(
-        ["-timeout", f"{_timeout(timeout_s)}s", "-frame", frame_name, "pair", code],
+        ["-timeout", f"{_timeout(timeout_s)}s", "-frame", frame_id, "pair", code],
         config_path=config_path,
         timeout_s=_timeout(timeout_s) + 10,
     )
@@ -156,21 +159,24 @@ async def pair_frame(*, config_path: str | Path, frame_name: str, code: str, tim
 async def send_picture(
     *,
     config_path: str | Path,
-    frame_name: str,
+    frame_id: str,
     image_path: str | Path,
     caption: str = "",
     fit: bool = False,
     timeout_s: int = SEND_TIMEOUT_S,
 ) -> RunResult:
-    args = ["-timeout", f"{_timeout(timeout_s)}s", "-json", "-frame", frame_name, "send"]
+    # Options must come before the command: unframeo stops reading options at the
+    # first non-option word, and "send" is not a command that takes options after
+    # its name.  -frame is the stable frame id (never the display name).
+    args = ["-timeout", f"{_timeout(timeout_s)}s", "-json", "-frame", frame_id]
     if caption:
         args.extend(["-caption", caption])
     if fit:
         args.append("-fit")
-    args.append(str(image_path))
+    args.extend(["send", str(image_path)])
     return await run_unframeo(args, config_path=config_path, timeout_s=_timeout(timeout_s) + 10)
 
 
-async def forget_frame(*, config_path: str | Path, frame_name: str, timeout_s: int = 30) -> RunResult:
-    # Local config operation; short timeout.
-    return await run_unframeo(["forget", frame_name], config_path=config_path, timeout_s=timeout_s)
+async def forget_frame(*, config_path: str | Path, frame_id: str, timeout_s: int = 30) -> RunResult:
+    # Local config operation; short timeout.  Use the stable frame id.
+    return await run_unframeo(["forget", frame_id], config_path=config_path, timeout_s=timeout_s)

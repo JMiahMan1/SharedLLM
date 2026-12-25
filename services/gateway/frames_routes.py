@@ -134,7 +134,7 @@ async def pair_frame(request: Request):
     try:
         payload = await request.json()
     except Exception:
-        raise HTTPException(status_code=400, detail="A name and the code shown on the frame are needed.")
+        raise HTTPException(status_code=400, detail="A name and the code shown on the frame are needed.") from None
     if not isinstance(payload, dict):
         raise HTTPException(status_code=400, detail="A name and the code shown on the frame are needed.")
     return await _call("POST", "/frames", json=payload)
@@ -146,7 +146,7 @@ async def rename_frame(frame_id: str, request: Request):
     try:
         payload = await request.json()
     except Exception:
-        raise HTTPException(status_code=400, detail="A new name is required.")
+        raise HTTPException(status_code=400, detail="A new name is required.") from None
     if not isinstance(payload, dict):
         raise HTTPException(status_code=400, detail="A new name is required.")
     return await _call("PATCH", f"/frames/{frame_id}", json=payload)
@@ -240,7 +240,7 @@ async def send_memory_to_frame(frame_id: str, request: Request):
     try:
         payload = await request.json()
     except Exception:
-        raise HTTPException(status_code=400, detail="A picture to send is required.")
+        raise HTTPException(status_code=400, detail="A picture to send is required.") from None
     if not isinstance(payload, dict):
         raise HTTPException(status_code=400, detail="A picture to send is required.")
 

@@ -955,13 +955,15 @@ services:
     restart: unless-stopped
     mem_limit: 256m
     user: "${PUID}:${PGID}"
-    env_file:
-      - .env
     environment:
       - HOME=/tmp
       - INTERNAL_SECRET=${INTERNAL_SECRET}
       - FRAMES_DATA_DIR=/data/frames
       - UNFRAMEO_BIN=/usr/local/bin/unframeo
+      - FRAME_QUEUE_RETRY_S=${FRAME_QUEUE_RETRY_S:-180}
+      - FRAME_QUEUE_MAX_AGE_S=${FRAME_QUEUE_MAX_AGE_S:-259200}
+      - FRAME_PAIR_TIMEOUT_S=${FRAME_PAIR_TIMEOUT_S:-120}
+      - FRAME_SEND_TIMEOUT_S=${FRAME_SEND_TIMEOUT_S:-120}
       - TZ=${TZ:?TZ must name the household time zone in .env, e.g. America/Denver}
     volumes:
       - /etc/localtime:/etc/localtime:ro

@@ -9,6 +9,7 @@ Rules (from the task brief):
 """
 from __future__ import annotations
 
+import contextlib
 import os
 import tempfile
 from dataclasses import dataclass
@@ -75,10 +76,8 @@ async def stream_upload_to_tempfile(stream, *, max_bytes: int = MAX_BYTES) -> Pa
             raise ImageValidationError("No picture was received.")
         return path
     except Exception:
-        try:
+        with contextlib.suppress(Exception):
             path.unlink()
-        except Exception:
-            pass
         raise
 
 
@@ -96,27 +95,27 @@ def normalize_image_file(src: Path, *, max_side: int = MAX_SIDE) -> NormalizedIm
             longest = max(w, h)
             if longest > max_side:
                 scale = max_side / float(longest)
-                new_size = (max(1, int(round(w * scale))), max(1, int(round(h * scale))))
+                new_size = (max(1, round(w * scale)), max(1, round(h * scale)))
                 im = im.resize(new_size, Image.LANCZOS)
 
             save_kwargs: dict = {}
             out_ext = ext
             out_fmt = fmt
             out_type = content_type
-            if fmt == "JPEG":
-                # JPEG can't store alpha/palette safely.
+            if fmt in ("JPEG", "WEBP"):
+                # JPEG can't store alpha/palette safely.  WebP is also turned into
+                # JPEG so the frame receives a widely supported format.
                 if im.mode not in ("RGB", "L"):
                     im = im.convert("RGB")
+                out_ext = "jpg"
+                out_fmt = "JPEG"
+                out_type = "image/jpeg"
                 save_kwargs.update({"quality": 92, "optimize": True})
             elif fmt == "PNG":
                 # preserve alpha if present
                 if im.mode not in ("RGB", "RGBA", "L", "LA", "P"):
                     im = im.convert("RGBA")
                 save_kwargs.update({"optimize": True})
-            elif fmt == "WEBP":
-                if im.mode not in ("RGB", "RGBA"):
-                    im = im.convert("RGBA" if "A" in im.getbands() else "RGB")
-                save_kwargs.update({"quality": 92, "method": 4})
 
             fd, name = tempfile.mkstemp(prefix="frameo-ready-", suffix=f".{out_ext}")
             out_path = Path(name)
@@ -124,10 +123,8 @@ def normalize_image_file(src: Path, *, max_side: int = MAX_SIDE) -> NormalizedIm
                 with os.fdopen(fd, "wb") as fh:
                     im.save(fh, format=out_fmt, **save_kwargs)
             except Exception:
-                try:
+                with contextlib.suppress(Exception):
                     out_path.unlink()
-                except Exception:
-                    pass
                 raise
     except ImageValidationError:
         raise
@@ -136,9 +133,7 @@ def normalize_image_file(src: Path, *, max_side: int = MAX_SIDE) -> NormalizedIm
 
     size = out_path.stat().st_size
     if size <= 0:
-        try:
+        with contextlib.suppress(Exception):
             out_path.unlink()
-        except Exception:
-            pass
         raise ImageValidationError("This picture could not be prepared for the frame.")
     return NormalizedImage(path=out_path, content_type=out_type, extension=out_ext, size_bytes=size)

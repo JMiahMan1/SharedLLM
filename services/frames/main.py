@@ -10,15 +10,14 @@ import asyncio
 import logging
 import os
 import time
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
-from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 
 from services.common.secrets import secret_matches
-from services.frames.images import ImageValidationError, MAX_BYTES, normalize_image_file, stream_upload_to_tempfile
+from services.frames.images import MAX_BYTES, ImageValidationError, normalize_image_file, stream_upload_to_tempfile
 from services.frames.store import QUEUE_MAX_AGE_S, QUEUE_RETRY_S, FrameStore
 from services.frames.unframeo import (
     PAIR_TIMEOUT_S,
@@ -71,7 +70,11 @@ async def _queue_worker() -> None:
 async def _drain_queue_once() -> None:
     store.reap_expired(max_age_s=QUEUE_MAX_AGE_SECONDS)
     items = store.queue_due_items(max_age_s=QUEUE_MAX_AGE_SECONDS)
+    # A frame that is off must not delay other frames in this round.
+    unreachable_frames: set[str] = set()
     for item in items:
+        if item.frame_id in unreachable_frames:
+            continue
         frame = store.get_frame(item.frame_id)
         if frame is None:
             store.remove_queue_item(item.frame_id, item.id)
@@ -91,7 +94,7 @@ async def _drain_queue_once() -> None:
         store.update_queue_item(item)
         result = await send_picture(
             config_path=cfg,
-            frame_name=frame.name,
+            frame_id=frame.id,
             image_path=image_path,
             caption=item.caption,
             timeout_s=SEND_TIMEOUT_S,
@@ -116,6 +119,7 @@ async def _drain_queue_once() -> None:
                 error=item.last_error,
                 confirmed=False,
             )
+            unreachable_frames.add(item.frame_id)
             log.info("queued picture still waiting frame_id=%s item_id=%s", item.frame_id, item.id)
         else:
             # A non-reachability failure (e.g. permission) is unlikely to heal by
@@ -144,10 +148,8 @@ async def lifespan(app: FastAPI):
     finally:
         if _worker_task is not None:
             _worker_task.cancel()
-            try:
+            with suppress(asyncio.CancelledError):
                 await _worker_task
-            except asyncio.CancelledError:
-                pass
             _worker_task = None
 
 
@@ -185,15 +187,15 @@ async def pair(request: Request):
     try:
         payload = await request.json()
     except Exception:
-        raise HTTPException(status_code=400, detail="A name and the code shown on the frame are needed.")
+        raise HTTPException(status_code=400, detail="A name and the code shown on the frame are needed.") from None
     if not isinstance(payload, dict):
         raise HTTPException(status_code=400, detail="A name and the code shown on the frame are needed.")
     name = str(payload.get("name") or "").strip()
-    code = str(payload.get("code") or "").strip()
+    code = "".join(ch for ch in str(payload.get("code") or "") if ch not in " -")
     if not name:
         raise HTTPException(status_code=400, detail="A frame name is required.")
-    if not code:
-        raise HTTPException(status_code=400, detail="The code shown on the frame is required.")
+    if not (code.isdigit() and len(code) == 8):
+        raise HTTPException(status_code=400, detail="The pairing code must be 8 digits (as shown on the frame).")
 
     try:
         rec = store.create_frame(name)
@@ -201,15 +203,14 @@ async def pair(request: Request):
         raise HTTPException(status_code=400, detail=str(exc)) from None
 
     cfg = store.config_path(rec.id)
-    result = await pair_frame(config_path=cfg, frame_name=rec.name, code=code, timeout_s=PAIR_TIMEOUT_S)
+    # -frame uses the stable frame id (never the display name) so renames do not break sends.
+    result = await pair_frame(config_path=cfg, frame_id=rec.id, code=code, timeout_s=PAIR_TIMEOUT_S)
     store.ensure_config_mode(rec.id)
 
     if not result.ok:
         # Remove the half-created record/config so a bad code can be retried cleanly.
-        try:
+        with suppress(Exception):
             store.delete_frame(rec.id)
-        except Exception:
-            pass
         if is_code_refused(result):
             raise HTTPException(status_code=400, detail="That code was not accepted. Check the code on the frame and try again.")
         if result.timed_out or is_unreachable(result):
@@ -227,7 +228,7 @@ async def rename(frame_id: str, request: Request):
     try:
         payload = await request.json()
     except Exception:
-        raise HTTPException(status_code=400, detail="A new name is required.")
+        raise HTTPException(status_code=400, detail="A new name is required.") from None
     if not isinstance(payload, dict):
         raise HTTPException(status_code=400, detail="A new name is required.")
     name = str(payload.get("name") or "").strip()
@@ -249,10 +250,8 @@ async def forget(frame_id: str):
     # we still remove our own record and key file.
     cfg = store.config_path(frame_id)
     if cfg.exists():
-        try:
-            await forget_frame(config_path=cfg, frame_name=frame.name)
-        except Exception:
-            pass
+        with suppress(Exception):
+            await forget_frame(config_path=cfg, frame_id=frame.id)
     try:
         store.delete_frame(frame_id)
     except KeyError:
@@ -307,40 +306,34 @@ async def send_frame_picture(
     form_caption = ""
     try:
         raw_path, form_caption = await _read_image_upload(request)
-        normalized = normalize_image_file(raw_path)
+        normalized = await asyncio.to_thread(normalize_image_file, raw_path)
     except ImageValidationError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from None
     finally:
         if raw_path is not None:
-            try:
+            with suppress(Exception):
                 raw_path.unlink()
-            except Exception:
-                pass
 
     cap = _caption_from_request(caption, form_caption)
     assert normalized is not None
     try:
         result = await send_picture(
             config_path=cfg,
-            frame_name=frame.name,
+            frame_id=frame.id,
             image_path=normalized.path,
             caption=cap,
             timeout_s=SEND_TIMEOUT_S,
         )
         store.ensure_config_mode(frame_id)
     except Exception:
-        try:
+        with suppress(Exception):
             normalized.path.unlink()
-        except Exception:
-            pass
         raise
 
     if result.ok:
         store.record_result(frame_id, result="Picture delivered to the frame.", error="", confirmed=True, sent=True)
-        try:
+        with suppress(Exception):
             normalized.path.unlink()
-        except Exception:
-            pass
         return {
             "status": "sent",
             "confirmed": True,
@@ -351,10 +344,8 @@ async def send_frame_picture(
     if is_unreachable(result):
         # Queue for retry. Move the normalized file into the queue store.
         image_bytes = normalized.path.read_bytes()
-        try:
+        with suppress(Exception):
             normalized.path.unlink()
-        except Exception:
-            pass
         item = store.enqueue(frame_id, caption=cap, image_bytes=image_bytes, ext=normalized.extension)
         store.record_result(
             frame_id,
@@ -374,9 +365,7 @@ async def send_frame_picture(
         )
 
     # Not unreachable but failed (permission/protocol/etc.). Do not queue blindly.
-    try:
+    with suppress(Exception):
         normalized.path.unlink()
-    except Exception:
-        pass
     store.record_result(frame_id, result="The frame did not accept this picture.", error="send failed", confirmed=False)
     raise HTTPException(status_code=502, detail="The frame did not accept this picture right now. Please try again.")
