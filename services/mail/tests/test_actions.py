@@ -98,7 +98,7 @@ class FakeMailServer:
         self.commands.append((command, *args))
         verb = command.upper()
         if verb == "SEARCH":
-            return "OK", [b" ".join(b"%d" % uid for uid in sorted(self.folders[self.selected]))]
+            return self._search(*args)
         if verb == "FETCH":
             return self._fetch(args[0])
         if verb == "STORE":
@@ -116,6 +116,15 @@ class FakeMailServer:
     def _uids(self, uid_set: Any) -> list[int]:
         text = uid_set.decode() if isinstance(uid_set, bytes) else str(uid_set)
         return [int(part) for part in text.split(",") if part.strip()]
+
+    def _search(self, *args: Any) -> tuple[str, list]:
+        wanted = " ".join(str(arg) for arg in args).upper()
+        folder = self.folders[self.selected]
+        if "DELETED" in wanted:
+            uids = [uid for uid, flags in folder.items() if "\\deleted" in flags.lower()]
+        else:
+            uids = sorted(folder)
+        return "OK", [b" ".join(b"%d" % uid for uid in uids)]
 
     def _fetch(self, uid_set: Any) -> tuple[str, list]:
         folder = self.folders[self.selected]
@@ -161,7 +170,7 @@ class FakeMailServer:
         return "OK", [b"moved"]
 
     def _uid_expunge(self, uid_set: Any) -> tuple[str, list]:
-        if not self.with_move and "UIDPLUS" in self.capabilities:
+        if "UIDPLUS" not in self.capabilities:
             raise IMAPError("UID EXPUNGE is not supported")
         folder = self.folders[self.selected]
         for uid in self._uids(uid_set):
