@@ -298,6 +298,10 @@ def _serialize_message(msg: Message | None, *, session: Session | None = None) -
     body = msg.body
     if msg.deleted_at is not None:
         body = ""
+    meta = msg.meta or {}
+    # An old Talk file that has not been brought over yet: say so, rather than an empty bubble.
+    if msg.deleted_at is None and meta.get("talk_file") and not meta.get("attachments") and not body:
+        body = "This picture, recording or file is not in the family chat yet."
     guest_name = guests.names(session, {msg.sender}).get(msg.sender) if session is not None else None
     out = {
         "id": msg.id,
@@ -487,6 +491,96 @@ def import_talk_room(payload: ImportedRoom, session: Session = Depends(get_sessi
     if not payload.members:
         raise HTTPException(status_code=400, detail="A room needs at least one member")
     return import_room(session, payload, _membership_role_for_family_role)
+
+
+@app.get("/import/files/pending", dependencies=[Depends(require_internal_secret)])
+def import_files_pending(session: Session = Depends(get_session)):
+    """Imported Talk messages whose file is not in the chat yet, for the gateway's second step.
+
+    Numbers and ids only; never the file's bytes or a member's text.
+    """
+    stored = {row.message_id for row in
+              session.exec(select(ChatFile).where(col(ChatFile.deleted_at).is_(None)))}
+    tokens = {room.id: str((room.meta or {}).get("talk_token") or "")
+              for room in session.exec(select(Room).where(col(Room.meta).is_not(None)))}
+    out: list[dict[str, Any]] = []
+    for msg in session.exec(select(Message).where(col(Message.meta).is_not(None), col(Message.deleted_at).is_(None))):
+        meta = msg.meta or {}
+        if "talk_file" not in meta or msg.id in stored:
+            continue
+        talk_file = meta.get("talk_file") or {}
+        out.append({
+            "room_id": msg.room_id,
+            "room_token": tokens.get(msg.room_id, ""),
+            "message_id": msg.id,
+            "sender": msg.sender,
+            "talk_file": {k: talk_file.get(k) for k in ("id", "name", "mimetype", "size", "path")
+                          if talk_file.get(k) is not None},
+        })
+    return {"files": out}
+
+
+@app.post("/import/files", dependencies=[Depends(require_internal_secret)])
+async def import_file(
+    request: Request,
+    room_id: str = Query(...),
+    message_id: str = Query(...),
+    session: Session = Depends(get_session),
+    x_file_name: str = Header(default=""),
+):
+    """Store one old Talk file, read by the gateway as a room member, and hang it on its message.
+
+    The bytes are the body, streamed as they come (services/chat/files.py counts the limits).
+    The message keeps its own id; the file is linked to it and shown like a file sent today.
+    No broadcast: bringing history over is not a new message, so nobody is pinged.
+    """
+    _room_or_404(session, room_id)
+    msg = session.get(Message, message_id)
+    if msg is None or msg.room_id != room_id or msg.deleted_at is not None:
+        raise HTTPException(status_code=404, detail="Message not found")
+    meta = msg.meta or {}
+    if "talk_file" not in meta:
+        raise HTTPException(status_code=400, detail="This message has no old Talk file")
+    already = session.exec(
+        select(ChatFile).where(col(ChatFile.message_id) == message_id, col(ChatFile.deleted_at).is_(None))
+    ).first()
+    if already is not None:
+        raise HTTPException(status_code=409, detail="This file is already in the chat")
+    if declared_size(request.headers.get("content-length")) > max_bytes():
+        raise HTTPException(status_code=413, detail=TOO_LARGE.format(mb=max_mb()))
+    where = files.store()
+    talk_file = meta.get("talk_file") or {}
+    name = files.clean_name(unquote(x_file_name) or str(talk_file.get("name") or "file"))
+    content_type = files.clean_type(request.headers.get("content-type", ""), name)
+    file_id = str(uuid.uuid4())
+    path = f"{where.folder}/{room_id}/{files.stored_name(file_id, name)}"
+    preview_path = ""
+    # Nothing is held in the database while the bytes travel.
+    session.commit()
+    spool, size, digest = await files.receive(request.stream())
+    try:
+        await files.save(where, path, spool, size, content_type)
+        small = await asyncio.to_thread(files.preview, spool) if content_type.startswith("image/") else None
+    finally:
+        spool.close()
+    if small:
+        preview_path = f"{where.folder}/{room_id}/previews/{file_id}.jpg"
+        try:
+            await files.save(where, preview_path, io.BytesIO(small), len(small), "image/jpeg")
+        except HTTPException:
+            preview_path = ""  # the picture itself is there, so it is shown instead
+
+    attachment = {"file_id": file_id, "name": name, "type": content_type, "size": size, "preview": bool(preview_path)}
+    # Hang the file on the message it belongs to and show it like one sent today.
+    msg.meta = {**meta, "attachments": [attachment]}
+    session.add(msg)
+    session.add(ChatFile(
+        id=file_id, room_id=room_id, message_id=message_id, sender=msg.sender, name=name,
+        content_type=content_type, size=size, sha256=digest, path=path, preview_path=preview_path,
+        created_at=utcnow(),
+    ))
+    session.commit()
+    return attachment
 
 
 @app.post("/rooms", dependencies=[Depends(require_internal_secret)])

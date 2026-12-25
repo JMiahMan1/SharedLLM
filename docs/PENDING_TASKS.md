@@ -497,8 +497,8 @@ existing Nextcloud private calendars need migration.
   household account's login, as camera recordings are; private-chat files stay
   encrypted in the gateway's store and never go to Nextcloud. The server side of
   this is done (`services/chat/files.py`), and so are guests
-  (`services/chat/guests.py`); open: sending and showing guests in the
-  new chat page, and copying the files of the old Talk chats.
+  (`services/chat/guests.py`); open: sending and showing files and guests in the
+  new chat page.
   Owner: new `chat` service + gateway + execution + ui + Android.
 - Guest flow: the guest page (`/guest`) and the parents' page (`/family/guests`)
   are shipped, with single-use links, the chat-only web app and guest↔child

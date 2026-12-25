@@ -14,12 +14,15 @@ import asyncio
 import logging
 import re
 import time
+import xml.etree.ElementTree as ET
 from collections import Counter
 from datetime import UTC, datetime
 from typing import Any
+from urllib.parse import quote
 
 import aiohttp
 from fastapi import HTTPException
+from yarl import URL
 
 from services.common.sealed import is_sealed
 from services.gateway import private_chat
@@ -258,3 +261,210 @@ def to_message(item: dict[str, Any], logins: dict[str, str]) -> dict[str, Any] |
         "deleted": item.get("messageType") == "comment_deleted",
         "meta": meta,
     }
+
+
+# --- Second step: the files of the old chats -----------------------------------
+#
+# The first step (copy_all) leaves a message that carried a file with a ``talk_file`` note but
+# no bytes. This step reads each such file with the login of a member of that room - Talk shares
+# it with them under its own path - and hands it to the chat service, which stores it in the
+# household's Nextcloud the way a file sent today is stored, hung on its message. Talk is only
+# read; nothing in anybody's own folder is written; no notification is sent.
+
+
+def start_files(*, dry_run: bool) -> dict[str, Any]:
+    """Start the file import in the background; only one run at a time."""
+    global _task
+    if _state.get("running"):
+        raise HTTPException(status_code=409, detail="The old chats are already being read.")
+    _state.clear()
+    _state.update({"running": True, "dry_run": dry_run, "started_at": int(time.time()), "rooms_found": 0,
+                   "rooms_done": 0, "rooms": 0, "messages": 0, "files": 0, "skipped": Counter(), "error": ""})
+    _task = asyncio.create_task(_run_files(dry_run))
+    return status()
+
+
+async def _run_files(dry_run: bool) -> None:
+    try:
+        await import_files(dry_run)
+    except Exception as e:
+        log.exception("importing old chat files stopped")
+        _state["error"] = f"{type(e).__name__}: see the gateway log"
+    finally:
+        _state.update({"running": False, "finished_at": int(time.time())})
+        log.info("old chat files: %s", {k: v for k, v in status().items() if k != "error"})
+
+
+class _TooLarge(Exception):
+    """The file is bigger than the chat's own limit; stop reading it."""
+
+
+async def _stream(resp: aiohttp.ClientResponse, limit: int):
+    """The body as it comes in, stopped if it grows past ``limit`` bytes."""
+    size = 0
+    async for chunk in resp.content.iter_chunked(256 * 1024):
+        if not chunk:
+            continue
+        size += len(chunk)
+        if size > limit:
+            raise _TooLarge()
+        yield chunk
+
+
+async def _member_credentials(persons: list[str]) -> dict[str, dict[str, str]]:
+    """Each member's own Nextcloud login, so a file Talk shared with them can be read."""
+    from services.gateway.main import shared_http_client
+
+    out: dict[str, dict[str, str]] = {}
+    async with shared_http_client() as client:
+        for person in persons:
+            try:
+                async with client.post(f"{IDENTITY_SVC}/api/resolve", json={"rag_user": person},
+                                       headers={"X-Internal-Secret": INTERNAL_SECRET},
+                                       timeout=aiohttp.ClientTimeout(total=20)) as resp:
+                    creds = await resp.json(content_type=None) if resp.status == 200 else {}
+            except (aiohttp.ClientError, TimeoutError):
+                continue
+            creds = creds or {}
+            url = str(creds.get("nextcloud_url") or "").strip()
+            user = str(creds.get("nextcloud_user") or "").strip()
+            password = str(creds.get("nextcloud_pass") or "")
+            if url and user and password:
+                out[person] = {"nextcloud_url": url, "nextcloud_user": user, "nextcloud_pass": password}
+    return out
+
+
+async def _pending_files() -> list[dict[str, Any]]:
+    """The imported messages whose file is not in the chat yet, as the chat service lists them."""
+    from services.gateway.main import shared_http_client
+
+    async with shared_http_client() as client, client.get(
+        f"{CHAT_SVC}/import/files/pending", headers={"X-Internal-Secret": INTERNAL_SECRET},
+        timeout=aiohttp.ClientTimeout(total=300),
+    ) as resp:
+        if resp.status != 200:
+            raise RuntimeError(f"the chat service refused the pending file list (HTTP {resp.status})")
+        body = await resp.json(content_type=None)
+    return (body or {}).get("files") or []
+
+
+async def _locate(file_id: str, cred: dict[str, str]) -> str | None:
+    """Where this member has the file, or None when they do not have it (any more).
+
+    Asked by Nextcloud's own number of the file, which is the same for everybody. The path in the
+    message is the one of whoever read the chat: in another member's folder it can be missing, or
+    be a different file that nobody shared.
+    """
+    from services.gateway.main import shared_http_client
+
+    base = cred["nextcloud_url"].rstrip("/")
+    scope = f"/files/{quote(cred['nextcloud_user'], safe='')}"
+    query = (
+        '<?xml version="1.0"?><d:searchrequest xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns"><d:basicsearch>'
+        "<d:select><d:prop><oc:fileid/></d:prop></d:select>"
+        f"<d:from><d:scope><d:href>{scope}</d:href><d:depth>infinity</d:depth></d:scope></d:from>"
+        f"<d:where><d:eq><d:prop><oc:fileid/></d:prop><d:literal>{int(file_id)}</d:literal></d:eq></d:where>"
+        "</d:basicsearch></d:searchrequest>"
+    )
+    async with shared_http_client() as client, client.request(
+        "SEARCH", f"{base}/remote.php/dav/", data=query, headers={"Content-Type": "text/xml; charset=utf-8"},
+        auth=aiohttp.BasicAuth(cred["nextcloud_user"], cred["nextcloud_pass"]), timeout=aiohttp.ClientTimeout(total=60),
+    ) as resp:
+        if resp.status != 207:
+            raise RuntimeError(f"Nextcloud did not answer (HTTP {resp.status})")
+        text = await resp.text()
+    for node in ET.fromstring(text).iterfind("{DAV:}response"):
+        href = node.findtext("{DAV:}href") or ""
+        if node.findtext(".//{http://owncloud.org/ns}fileid") == str(int(file_id)) and "/files/" in href:
+            return f"{base}/remote.php/dav/files/{href.split('/files/', 1)[1]}"
+    return None
+
+
+async def _transfer(room_id: str, message_id: str, talk_file: dict[str, Any], members: list[dict[str, str]]) -> str:
+    """Read one file as the first member who has it and store it through the chat service. "" when done, else why not."""
+    from services.common.chat_files import max_bytes
+    from services.gateway.main import shared_http_client
+
+    if not str(talk_file.get("id") or "").isdigit():
+        return "no file number in the message"
+    headers = {
+        "X-Internal-Secret": INTERNAL_SECRET,
+        "X-File-Name": quote(str(talk_file.get("name") or "file")),
+        "Content-Type": str(talk_file.get("mimetype") or "application/octet-stream"),
+    }
+    params = {"room_id": room_id, "message_id": message_id}
+    reason = "file is gone"
+    for cred in members:
+        try:
+            url = await _locate(str(talk_file["id"]), cred)
+            if url is None:
+                continue
+            auth = aiohttp.BasicAuth(cred["nextcloud_user"], cred["nextcloud_pass"])
+            async with shared_http_client() as client, client.get(
+                URL(url, encoded=True), auth=auth, timeout=aiohttp.ClientTimeout(total=300),
+            ) as src:
+                if src.status != 200:
+                    reason = "file could not be read"
+                    continue
+                declared = src.headers.get("Content-Length") or ""
+                if declared.isdigit() and int(declared) > max_bytes():
+                    return "file is too large"
+                async with client.post(f"{CHAT_SVC}/import/files", params=params, headers=headers,
+                                       data=_stream(src, max_bytes()),
+                                       timeout=aiohttp.ClientTimeout(total=600)) as dst:
+                    if dst.status in (200, 409):  # 409: already stored, which is what we want
+                        return ""
+                    return "file is too large" if dst.status == 413 else "could not be stored; start again to retry"
+        except _TooLarge:
+            return "file is too large"
+        except (aiohttp.ClientError, TimeoutError, RuntimeError, ET.ParseError):
+            reason = "Nextcloud or the chat did not answer; start again to retry"
+    return reason
+
+
+async def import_files(dry_run: bool) -> None:
+    """Bring over the files of the imported messages (the second step of the old-chat copy).
+
+    For every imported message with a ``talk_file`` and no stored file yet, read the file with
+    the login of a member of that room and store it through the chat service, hung on its
+    message. Streamed, never whole in memory; the chat's own file limits count. Started again it
+    goes on where it stopped and never stores a file twice. Missing or refused files are counted
+    with the reason and stay as they are. Private chats never get in here.
+    """
+    skipped: Counter = _state["skipped"]
+    private = private_chat.private_tokens()
+    roles = await _household_role_map()
+    creds = await _member_credentials(sorted(roles))
+    # Which rooms each member can open, so a file can be read with their own login.
+    readers: dict[str, list[str]] = {}
+    for person in sorted(creds):
+        try:
+            conversations = (await _ask(person, {"action": "list"})).get("conversations") or []
+        except RuntimeError:
+            skipped["a person's rooms could not be listed"] += 1
+            continue
+        for conv in conversations:
+            token = str(conv.get("token") or "")
+            if token:
+                readers.setdefault(token, []).append(person)
+    pending = await _pending_files()
+    _state["messages"] = len(pending)
+    for item in pending:
+        token = str(item.get("room_token") or "")
+        if token in private:
+            skipped["private chat"] += 1
+            continue
+        # Whoever sent it most likely still has it.
+        members = sorted(readers.get(token, []), key=lambda person: (person != item.get("sender"), person))
+        if not members:
+            skipped["no member could open it"] += 1
+            continue
+        if dry_run:
+            _state["files"] += 1
+            continue
+        reason = await _transfer(str(item.get("room_id") or ""), str(item.get("message_id") or ""),
+                                 item.get("talk_file") or {}, [creds[person] for person in members])
+        if reason:
+            skipped[reason] += 1
+        else:
+            _state["files"] += 1
