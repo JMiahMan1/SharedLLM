@@ -104,56 +104,26 @@ provider defaults).
 
 ### Writing help in mail and Workspaces documents (gateway + ui + mail + workspace)
 
-**Requested 2026-12-23, planned.** Automatic writing help like Grammarly for
-mail and for typed and generated documents in Workspaces: it corrects spelling
-and grammar, improves sentences and makes the text easier to read and
-understand, while it still sounds like the person who wrote it.
+**Requested 2026-12-23.** Automatic writing help like Grammarly for mail and
+for typed and generated documents in Workspaces: it corrects spelling and
+grammar, improves sentences and makes the text easier to read and understand,
+while it still sounds like the person who wrote it.
 
 Done so far: spelling while typing in the rich text editor of Workspaces, on
-the device (see `FEATURE_MAP.md`). Next: the same in `DocxEditor`,
-`OdfViewer`, `RichNoteEditor` and the mail composer, then grammar and "improve
-this text".
+the device (see `FEATURE_MAP.md`). **This job:** spelling in the mail composer
+(quoted mail, addresses, links and numbers never marked; personal switch and
+word list count) plus an "Improve my text" button that asks the local model
+(PRIORITY_LOW, so voice goes first) to keep meaning/tone/language/length and
+returns marked changes with Use this / Keep mine / undo. Names, numbers, dates
+and links that change make the server refuse (422). Text is never logged or
+stored; model busy/down shows a plain "Try again". Gateway route
+`POST /api/mail/improve`, vitest composer tests, pytest route tests, one
+browser test at five sizes, screenshots at 390/820/1440.
 
-What "done" means:
-
-1. **While typing.** Spelling and grammar mistakes are underlined after a short
-   pause, without slowing the typing. A tap shows the correction and a short
-   reason; accept, ignore, or add the word to a personal word list (names,
-   places). Simple mistakes are found on the device or by a local checker, so
-   this works while the model is busy.
-2. **Whole text.** One button improves a selection or the whole text: clearer
-   sentences and structure, same meaning. The result is shown as marked
-   changes, to accept one by one or all at once, and always with undo.
-   Nothing changes or is sent by itself. An option "correct while I type"
-   applies plain spelling mistakes at once; it is off until a person turns it
-   on.
-3. **The writer's own voice.** Tone and character are kept: greeting, humour,
-   favourite words, length of sentences, formal or informal. Each person has a
-   private style profile learned from their own sent mail and documents, only
-   after they switch it on, and can look at it, correct it and delete it.
-   Another person's text never goes into it.
-4. **Never touched:** names, numbers, dates, links, quoted mail, Bible quotes,
-   code and signatures. A change that alters one of these is thrown away.
-5. **Generated documents** go through the same step before they are shown.
-6. **Private.** Text stays on the local model and is not logged. It is never
-   sent to an online model. The help is about language only: no judgement,
-   warnings or advice about what somebody writes, for adults or children.
-
-How to build it: one shared library in the UI and one gateway call used by
-all editors (`MarkdownEditor`, `DocxEditor`, `OdfViewer`, `RichNoteEditor` and
-the mail composer), so family notes and other text fields can use it later.
-Requests from somebody who is typing rank with other chats, behind the voice
-assistant and Bible questions. Formatting in documents must survive a
-correction.
-
-Order: the shared library and spelling in Workspaces, then "improve this text"
-with marked changes, then the mail composer (`services/ui/src/pages/Mail.tsx`),
-then the style profile. Drafts are saved before a text is changed.
-
-Tests: mistakes in a sample text are found; a text without mistakes stays as
-it is; protected parts stay exactly the same; a playful and a formal text keep
-their tone (compared by a second model and by a person); phone at 320 px with
-enlarged text; the editor stays fluent in a long document.
+Still open: spelling in `DocxEditor`, `OdfViewer`, `RichNoteEditor`; grammar
+checking; the style profile; generated documents run through the same step.
+Order after this: DocxEditor/OdfViewer/RichNoteEditor spelling → grammar →
+mail composer → style profile.
 
 ### Curator page chat + Workspaces progress artifacts + model-agnostic orchestrator (alpaca-curator + gateway + workspace + ui)
 
