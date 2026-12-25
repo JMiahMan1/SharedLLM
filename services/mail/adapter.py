@@ -37,6 +37,10 @@ _SNIPPET_FETCH = "<0.2048>"  # first bytes of the body text for list previews
 _SNIPPET_MAX = 200
 _PAGE_SIZE_MAX = 50
 _SPECIAL_USE = ("sent", "drafts", "trash", "junk", "spam", "archive", "flagged", "all")
+#: Folder names servers usually give trash and archive when they set no flag.
+_TRASH_NAMES = ("trash", "deleted items", "deleted messages", "bin", "wastebasket")
+_ARCHIVE_NAMES = ("archive", "archives", "all mail")
+_ACTIONS = ("mark_read", "mark_unread", "star", "unstar", "move", "archive", "delete")
 _LIST_RE = re.compile(r"^\((?P<flags>[^)]*)\)\s+(?P<delim>\"[^\"]*\"|NIL)\s+(?P<name>.*)$")
 # CR, LF and every other control character: none may travel inside an IMAP
 # command, where a newline would start a second command.
@@ -123,6 +127,14 @@ class MailProviderAdapter(Protocol):
     def search_messages(self, folder: str, query: str) -> list[MessageSummary]: ...
 
     def test_connection(self) -> dict[str, Any]: ...
+
+    def apply_action(
+        self,
+        folder: str,
+        uids: list[int],
+        action: str,
+        target: str | None = None,
+    ) -> dict[str, Any]: ...
 
 
 # --- header and body decoding ----------------------------------------------
@@ -397,7 +409,7 @@ class MailCowImapAdapter:
             with contextlib.suppress(Exception):
                 conn.logout()
 
-    def _select(self, conn: imaplib.IMAP4, folder: str) -> None:
+    def _select(self, conn: imaplib.IMAP4, folder: str, readonly: bool = True) -> None:
         # A folder name reaches SELECT verbatim; a CR or LF inside it would
         # end the command and start an injected one, so refuse those outright.
         if _CONTROL_CHARS_RE.search(folder):
@@ -406,7 +418,7 @@ class MailCowImapAdapter:
         # IMAP string is quoted, with backslashes and quotes escaped inside.
         encoded = _encode_folder_name(folder).replace("\\", "\\\\").replace('"', '\\"')
         try:
-            status, _data = conn.select(f'"{encoded}"', readonly=True)
+            status, _data = conn.select(f'"{encoded}"', readonly=readonly)
         except imaplib.IMAP4.error as err:
             log.warning("mail IMAP select failed folder=%s: %s", folder, err)
             raise MailError("The mail folder could not be opened") from err
@@ -611,6 +623,277 @@ class MailCowImapAdapter:
         return {"folder": folder, "page": page, "page_size": page_size, "total": total, "messages": rows}
 
 
+
+    # -- acting on messages --------------------------------------------------
+
+    def _capabilities(self, conn: imaplib.IMAP4) -> set[str]:
+        try:
+            status, data = conn.capability()
+            if status == "OK" and data and isinstance(data[0], bytes):
+                return {token.decode("ascii", "replace").upper() for token in data[0].split()}
+        except imaplib.IMAP4.error:
+            pass
+        return {str(token).upper() for token in getattr(conn, "capabilities", ())}
+
+    def _special_folder(self, conn: imaplib.IMAP4, use: str) -> str:
+        """The folder a server marks as ``use``, else one with a usual name.
+
+        Raises :class:`MailError` when the mailbox has none, so the caller is
+        told plainly instead of a message going somewhere unexpected.
+        """
+        status, lines = conn.list()
+        folders: list[tuple[str, list[str]]] = []
+        if status == "OK":
+            for line in lines or []:
+                if not isinstance(line, bytes):
+                    continue
+                match = _LIST_RE.match(line.decode("ascii", "replace").rstrip())
+                if not match:
+                    continue
+                flags = [flag.lstrip("\\").lower() for flag in match.group("flags").split() if flag]
+                folders.append((_decode_folder_name(match.group("name")), flags))
+        # SPECIAL-USE is the server's own answer and wins over any name.
+        for name, flags in folders:
+            if use in flags:
+                return name
+        usual = _TRASH_NAMES if use == "trash" else _ARCHIVE_NAMES
+        for wanted in usual:
+            for name, _flags in folders:
+                if name.strip().lower() == wanted:
+                    return name
+            for name, _flags in folders:
+                if name.strip().lower().endswith("/" + wanted) or name.strip().lower().split("/")[-1] == wanted:
+                    return name
+        raise MailError(
+            "Your mailbox has no trash folder"
+            if use == "trash"
+            else "Your mailbox has no archive folder"
+        )
+
+    def _ensure_archive(self, conn: imaplib.IMAP4, reference: str) -> str:
+        """Archive through SPECIAL-USE, else by name; make one if there is none."""
+        try:
+            return self._special_folder(conn, "archive")
+        except MailError:
+            pass
+        target = f"{reference.strip('/')}/Archive" if reference.strip("/") else "Archive"
+        encoded = _encode_folder_name(target).replace("\\", "\\\\").replace('"', '\\"')
+        try:
+            status, _data = conn.create(f'"{encoded}"')
+        except imaplib.IMAP4.error as err:
+            log.warning("mail IMAP create archive failed: %s", err)
+            raise MailError("The archive folder could not be created") from err
+        if status != "OK":
+            raise MailError("The archive folder could not be created")
+        return target
+
+    def _uid_flags(self, conn: imaplib.IMAP4, uids: list[int]) -> dict[int, str]:
+        """Flags for each UID that still exists in the selected folder."""
+        out: dict[int, str] = {}
+        for uid in uids:
+            try:
+                status, data = conn.uid("FETCH", str(uid), "(UID FLAGS)")
+            except imaplib.IMAP4.error:
+                continue
+            if status != "OK":
+                continue
+            for item in data or []:
+                text = item.decode("ascii", "replace") if isinstance(item, bytes) else str(item or "")
+                if not text or "FETCH" not in text:
+                    continue
+                out[uid] = _parse_fetch_flags(text)
+        return out
+
+    def _store_flags(self, conn: imaplib.IMAP4, uids: list[int], flags: str, add: bool) -> bool:
+        command = "+FLAGS.SILENT" if add else "-FLAGS.SILENT"
+        uid_set = ",".join(str(uid) for uid in uids)
+        try:
+            status, _data = conn.uid("STORE", uid_set, command, f"({flags})")
+        except imaplib.IMAP4.error as err:
+            log.warning("mail IMAP store failed: %s", err)
+            return False
+        return status == "OK"
+
+    def _copy(self, conn: imaplib.IMAP4, uids: list[int], target: str) -> bool:
+        encoded = _encode_folder_name(target).replace("\\", "\\\\").replace('"', '\\"')
+        uid_set = ",".join(str(uid) for uid in uids)
+        try:
+            status, _data = conn.uid("COPY", uid_set, f'"{encoded}"')
+        except imaplib.IMAP4.error as err:
+            log.warning("mail IMAP copy failed folder=%s: %s", target, err)
+            return False
+        return status == "OK"
+
+    def _expunge_uids(self, conn: imaplib.IMAP4, uids: list[int]) -> bool:
+        """Remove exactly these messages; never a plain EXPUNGE of the folder."""
+        caps = self._capabilities(conn)
+        uid_set = ",".join(str(uid) for uid in uids)
+        if "UIDPLUS" in caps:
+            try:
+                status, _data = conn.uid("EXPUNGE", uid_set)
+            except imaplib.IMAP4.error as err:
+                log.warning("mail IMAP uid expunge failed: %s", err)
+                return False
+            return status == "OK"
+        # Without UIDPLUS the server only knows EXPUNGE, which removes every
+        # message already flagged deleted in this folder. Take the flag off
+        # anything that is not ours first, so only these can go.
+        try:
+            status, data = conn.uid("SEARCH", "DELETED")
+            if status != "OK":
+                return False
+            flagged = [int(uid) for uid in (data[0] or b"").split()]
+            others = [uid for uid in flagged if uid not in uids]
+            if others:
+                if not self._store_flags(conn, others, "\\Deleted", add=False):
+                    return False
+            status, _data = conn.expunge()
+            return status == "OK"
+        except (imaplib.IMAP4.error, ValueError) as err:
+            log.warning("mail IMAP expunge fallback failed: %s", err)
+            return False
+
+    def apply_action(
+        self,
+        folder: str,
+        uids: list[int],
+        action: str,
+        target: str | None = None,
+    ) -> dict[str, Any]:
+        """Do one action for each UID and say, per message, whether it worked."""
+        if action not in _ACTIONS:
+            raise MailError("That mail action is not known")
+        wanted = sorted({int(uid) for uid in uids if int(uid) > 0})
+        if not wanted:
+            raise MailError("No message was chosen")
+        if action == "move" and not (target or "").strip():
+            raise MailError("Choose the folder the messages should move to")
+
+        results: dict[int, dict[str, Any]] = {uid: {"uid": uid, "ok": False, "error": ""} for uid in wanted}
+        destination = (target or "").strip() or None
+
+        with self._connection() as conn:
+            caps = self._capabilities(conn)
+            if action == "delete" or action == "archive":
+                # Both need to know where the message already is.
+                trash = None
+                try:
+                    trash = self._special_folder(conn, "trash")
+                except MailError:
+                    trash = None
+                in_trash = bool(trash) and folder.strip().lower() == trash.strip().lower()
+                permanent = action == "delete" and in_trash
+                if action == "archive":
+                    destination = self._ensure_archive(conn, "")
+                elif permanent:
+                    destination = None
+                else:
+                    if not trash:
+                        raise MailError("Your mailbox has no trash folder")
+                    destination = trash
+
+            self._select(conn, folder, readonly=False)
+
+            if action in ("mark_read", "mark_unread", "star", "unstar"):
+                flag = "\\Seen" if action in ("mark_read", "mark_unread") else "\\Flagged"
+                add = action in ("mark_read", "star")
+                if self._store_flags(conn, wanted, flag, add=add):
+                    flags = self._uid_flags(conn, wanted)
+                    for uid in wanted:
+                        if uid not in flags:
+                            results[uid]["error"] = "The message is no longer there"
+                        elif (flag.lower() in flags[uid].lower()) == add:
+                            results[uid]["ok"] = True
+                        else:
+                            results[uid]["error"] = "The mail server did not change the message"
+                else:
+                    for uid in wanted:
+                        results[uid]["error"] = "The mail server refused the change"
+            elif destination is None:
+                # For good, from the trash only.
+                if not self._store_flags(conn, wanted, "\\Deleted", add=True):
+                    for uid in wanted:
+                        results[uid]["error"] = "The mail server refused to delete the message"
+                elif not self._expunge_uids(conn, wanted):
+                    for uid in wanted:
+                        results[uid]["error"] = "The mail server did not delete the message"
+                else:
+                    left = self._uid_flags(conn, wanted)
+                    for uid in wanted:
+                        if uid in left:
+                            results[uid]["error"] = "The mail server did not delete the message"
+                        else:
+                            results[uid]["ok"] = True
+            elif "MOVE" in caps:
+                uid_set = ",".join(str(uid) for uid in wanted)
+                encoded = _encode_folder_name(destination).replace("\\", "\\\\").replace('"', '\\"')
+                moved = False
+                try:
+                    status, data = conn.uid("MOVE", uid_set, f'"{encoded}"')
+                    moved = status == "OK"
+                    if moved:
+                        # Servers answer with COPYUID; a partial move shows up
+                        # as the UIDs still in this folder.
+                        left = set(self._uid_flags(conn, wanted))
+                        for uid in wanted:
+                            results[uid]["ok"] = uid not in left
+                            if uid in left:
+                                results[uid]["error"] = "The mail server did not move this message"
+                        if all(row["ok"] for row in results.values()):
+                            return self._action_answer(folder, action, destination, results)
+                    else:
+                        _ = data
+                except imaplib.IMAP4.error as err:
+                    log.warning("mail IMAP move refused, copying instead: %s", err)
+                if not moved:
+                    self._copy_and_remove(conn, wanted, destination, results)
+            else:
+                self._copy_and_remove(conn, wanted, destination, results)
+
+        return self._action_answer(folder, action, destination, results)
+
+    def _copy_and_remove(
+        self,
+        conn: imaplib.IMAP4,
+        wanted: list[int],
+        destination: str,
+        results: dict[int, dict[str, Any]],
+    ) -> None:
+        """COPY, then delete exactly those UIDs — one step must not half happen."""
+        if not self._copy(conn, wanted, destination):
+            for uid in wanted:
+                results[uid]["error"] = "The message could not be copied to the folder"
+            return
+        if not self._store_flags(conn, wanted, "\\Deleted", add=True):
+            for uid in wanted:
+                results[uid]["error"] = "The copy was made but the message stayed here"
+            return
+        if not self._expunge_uids(conn, wanted):
+            for uid in wanted:
+                results[uid]["error"] = "The copy was made but the message stayed here"
+            return
+        left = set(self._uid_flags(conn, wanted))
+        for uid in wanted:
+            results[uid]["ok"] = uid not in left
+            if uid in left:
+                results[uid]["error"] = "The copy was made but the message stayed here"
+
+    def _action_answer(
+        self,
+        folder: str,
+        action: str,
+        destination: str | None,
+        results: dict[int, dict[str, Any]],
+    ) -> dict[str, Any]:
+        rows = [results[uid] for uid in sorted(results)]
+        return {
+            "action": action,
+            "folder": folder,
+            "target": destination,
+            "ok": all(row["ok"] for row in rows),
+            "failed": sum(1 for row in rows if not row["ok"]),
+            "results": rows,
+        }
 
     def get_attachment(self, folder: str, uid: int, index: int) -> dict[str, Any]:
         """Return one attachment's bytes and metadata (by walk order index)."""
