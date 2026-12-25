@@ -71,8 +71,9 @@ export function layoutBigTop(bottomRows: number[], width: number, height: number
 /** One tall picture on the left, with the rest stacked beside it. */
 
 export function layoutBigLeft(sideCount: number, width: number, height: number, border: number): CollageLayout {
-  let bigWidth = Math.max(Math.floor(width / 2), Math.floor(width * 0.58));
+  let bigWidth = Math.floor(width * 0.58);
   if (width - bigWidth - border < sideCount) {
+    // Narrow frame: give the side pictures half the width so they stay visible.
     bigWidth = Math.floor(width / 2);
   }
   const sideWidth = width - bigWidth - border;
@@ -107,10 +108,6 @@ export function layout2x2(width: number, height: number, border: number): Collag
   return layoutRows([2, 2], width, height, border);
 }
 
-export function layoutStagger4(width: number, height: number, border: number): CollageLayout {
-  return layoutRows([2, 2], width, height, border);
-}
-
 export function layout3x2(width: number, height: number, border: number): CollageLayout {
   return layoutRows([2, 2, 2], width, height, border);
 }
@@ -137,7 +134,6 @@ export const LAYOUTS: Array<{ id: string; name: string; count: CollageCount; ori
   { id: 'bigleft2', name: 'One big beside two', count: 3, orientation: 'landscape' },
   // 4 pictures
   { id: '2x2', name: 'Four square', count: 4, orientation: 'square' },
-  { id: 'stagger4', name: 'Two pairs', count: 4, orientation: 'landscape' },
   { id: '4row', name: 'Four in a row', count: 4, orientation: 'landscape' },
   { id: '4stack', name: 'Four stacked', count: 4, orientation: 'portrait' },
   { id: 'bigtop3', name: 'One big over three', count: 4, orientation: 'square' },
@@ -182,7 +178,6 @@ export function getLayout(id: string, width: number, height: number, border: num
     case 'stagger3':
       return layoutStagger3(width, height, border);
     case '2x2':
-    case 'stagger4':
       return layout2x2(width, height, border);
     case '4row':
       return layoutRows([4], width, height, border);
@@ -225,34 +220,4 @@ export function getLayout(id: string, width: number, height: number, border: num
     default:
       throw new Error(`Unknown layout: ${id}`);
   }
-}
-
-/** Calculate output dimensions for a collage */
-
-export function collageDimensions(count: CollageCount, maxWidth: number, maxHeight: number, orientation: 'portrait' | 'landscape' | 'square' = 'square'): { width: number; height: number } {
-  // Default to aspect ratio that fits the count
-  if (count <= 2) {
-    if (orientation === 'portrait') return { width: Math.floor(maxWidth * 0.45), height: maxHeight };
-    if (orientation === 'square') return { width: Math.floor(maxWidth * 0.45), height: Math.floor(maxWidth * 0.45) };
-    return { width: maxWidth, height: Math.floor(maxHeight * 0.45) };
-  }
-
-  // For 3+ pictures, use a grid-friendly aspect ratio
-  if (orientation === 'square') {
-    const side = Math.min(maxWidth, maxHeight);
-    return { width: side, height: side };
-  }
-
-  if (orientation === 'portrait') {
-    return { width: Math.floor(maxWidth * 0.6), height: maxHeight };
-  }
-
-  return { width: maxWidth, height: Math.floor(maxHeight * 0.6) };
-}
-
-/** Get alignments for each picture in a layout */
-
-export function getCellAlignments(count: CollageCount): Array<{ x: 'left' | 'center' | 'right'; y: 'top' | 'center' | 'bottom' }> {
-  // Default to center alignment for all pictures
-  return Array(count).fill(null).map(() => ({ x: 'center', y: 'center' }));
 }

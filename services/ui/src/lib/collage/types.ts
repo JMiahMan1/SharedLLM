@@ -8,23 +8,6 @@ export type CollageCount = 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
 /** The shape of the finished picture. */
 export type CollageOrientation = 'portrait' | 'landscape' | 'square';
 
-export interface CollageLayoutOption {
-  /** Layout identifier */
-  id: string;
-  /** Display name */
-  name: string;
-  /** Number of pictures this layout supports */
-  count: CollageCount;
-  /** Aspect ratio mode: 'portrait', 'landscape', or 'square' */
-  orientation: CollageOrientation;
-  /** Border width in pixels */
-  border: number;
-  /** Corner radius in pixels */
-  cornerRadius: number;
-  /** Fill background colour */
-  fillColor: string;
-}
-
 export interface CollageCell {
   /** Index of the picture in the input array */
   index: number;
@@ -50,35 +33,6 @@ export interface CollageLayout {
   width: number;
   /** Height of the output canvas */
   height: number;
-}
-
-/** Layout functions that handle cropping and positioning */
-export interface LayoutFunction {
-  /** The width and height of each picture cell (they may be cropped) */
-  cellDimensions: (index: number, options: CollageLayoutOptions) => { x: number; y: number; width: number; height: number };
-}
-
-/** Options for adjusting a picture to fit a cell */
-export interface CropFitOptions {
-  /** Horizontal alignment: 'left', 'center', or 'right' */
-  alignX?: 'left' | 'center' | 'right';
-  /** Vertical alignment: 'top', 'center', or 'bottom' */
-  alignY?: 'top' | 'center' | 'bottom';
-  /** Zoom factor (1 = fit to cell, >1 = zoom in, <1 = zoom out) */
-  zoom?: number;
-}
-
-export interface CollageLayoutOptions {
-  /** Canvas width */
-  width: number;
-  /** Canvas height */
-  height: number;
-  /** Border width between cells */
-  border: number;
-  /** Corner radius for cells */
-  cornerRadius: number;
-  /** Cell alignment for each picture index */
-  alignments: CropFitOptions[];
 }
 
 /**
