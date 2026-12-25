@@ -1,7 +1,9 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
-import { FileType2, Loader2 } from 'lucide-react';
+import { FileType2, Loader2, SpellCheck } from 'lucide-react';
 import { toast } from 'react-hot-toast';
 import { api } from '../../../services/api';
+import SpellingCard from '../../writing/SpellingCard';
+import { useSpelling } from '../../../lib/writingHelp/useSpelling';
 import { WordProcessorToolbar } from './WordProcessorToolbar';
 
 export interface MarkdownEditorHandle {
@@ -293,6 +295,12 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
     timerRef.current = setTimeout(emitChange, 300);
   }, [emitChange]);
 
+  const corrected = useCallback(() => {
+    markDirty(true);
+    scheduleChange();
+  }, [markDirty, scheduleChange]);
+  const spelling = useSpelling(editorRef, !readOnly, corrected);
+
   const exec = useCallback(
     (command: string, value?: string) => {
       if (readOnly) return;
@@ -338,6 +346,14 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
       <div className="flex items-center gap-1.5 px-3 py-1.5 border-b border-white/10 bg-[#0c1120]">
         <FileType2 size={14} className="text-indigo-400" />
         <span className="text-xs text-slate-400">Markdown ({readOnly ? 'read-only rich editor' : 'rich editor'})</span>
+        {spelling.available && (
+          <button
+            type="button" role="switch" aria-checked={spelling.on} aria-label="Spelling help" onClick={spelling.toggle}
+            className={`-my-1.5 ml-auto flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-xs font-medium hover:bg-white/10 ${spelling.on ? 'text-emerald-300' : 'text-slate-400'}`}
+          >
+            <SpellCheck size={16} className="shrink-0" aria-hidden /> Spelling {spelling.on ? 'on' : 'off'}
+          </button>
+        )}
       </div>
       {!readOnly && <WordProcessorToolbar dirty={dirty} saving={saving} onExec={exec} onSave={() => void save()} />}
       <div className="flex-1 min-h-0 overflow-auto bg-white p-8">
@@ -350,10 +366,12 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
             markDirty(true);
             scheduleChange();
           }}
+          onClick={(event) => spelling.tapped(event.clientX, event.clientY)}
           className="max-w-3xl mx-auto outline-none text-slate-900 leading-relaxed"
           style={{ fontFamily: 'Georgia, serif' }}
         />
       </div>
+      {spelling.asked && <SpellingCard asked={spelling.asked} close={spelling.close} correct={spelling.correct} leave={spelling.leave} />}
       {saving && (
         <div className="absolute inset-0 flex items-center justify-center bg-black/30 z-10">
           <Loader2 size={24} className="animate-spin text-white" />

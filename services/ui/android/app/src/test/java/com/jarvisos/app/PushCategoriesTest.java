@@ -20,7 +20,7 @@ public class PushCategoriesTest {
     private static final List<String> CONTRACT = Arrays.asList(
         "chat",
             "call", "family_presence", "family_safety", "guardian_apps", "leave_by", "calendar", "timers", "bible",
-        "games", "garden", "reports", "home", "jobs", "raven", "app_updates", "health", "admin");
+        "games", "garden", "memories", "reports", "home", "jobs", "raven", "app_updates", "health", "admin");
 
     @Test
     public void everyContractCategoryHasItsOwnChannel() {

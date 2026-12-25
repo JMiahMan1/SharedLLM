@@ -154,6 +154,7 @@ public class TokenBridgePlugin extends Plugin {
         UsageSyncWorker.cancel(context);
         CommsSyncWorker.cancel(context);
         PhotoScanWorker.cancel(context);
+        PhotoBackupWorker.cancel(context);
         // Nearby & offline is per person: back to the defaults, engine stopped.
         try {
             NearbyParts.reset(context);

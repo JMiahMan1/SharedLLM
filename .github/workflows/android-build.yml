@@ -148,6 +148,16 @@ jobs:
         FLAVOR_CAP="$(printf '%s' "$APK_FLAVOR" | awk '{print toupper(substr($0,1,1)) substr($0,2)}')"
         ./gradlew clean "assemble${FLAVOR_CAP}Debug" -Dorg.gradle.jvmargs="-Xmx4096m -XX:MaxMetaspaceSize=1024m" --no-daemon --stacktrace
 
+    # Robolectric fetches its Android images itself, past Gradle's cache and its
+    # retries: one hiccup of the server failed a whole build. Keep them;
+    # the tests below try again when a download fails.
+    - name: Keep Robolectric's Android images
+      uses: actions/cache@v4
+      with:
+        path: ~/.m2/repository/org/robolectric
+        key: robolectric-${{ hashFiles('services/ui/android/app/build.gradle', 'services/ui/android/variables.gradle') }}
+        restore-keys: robolectric-
+
     # The desktop-JVM tests (app/src/test: widget sizing, times, formats). They
     # never ran anywhere before this step; a failure stops the APK going out.
     - name: Android unit tests
@@ -156,7 +166,17 @@ jobs:
       run: |
         cd android
         FLAVOR_CAP="$(printf '%s' "$APK_FLAVOR" | awk '{print toupper(substr($0,1,1)) substr($0,2)}')"
-        ./gradlew "test${FLAVOR_CAP}DebugUnitTest" -Dorg.gradle.jvmargs="-Xmx4096m -XX:MaxMetaspaceSize=1024m" --no-daemon --stacktrace
+        run_tests() {
+          ./gradlew "test${FLAVOR_CAP}DebugUnitTest" -Dorg.gradle.jvmargs="-Xmx4096m -XX:MaxMetaspaceSize=1024m" --no-daemon --stacktrace
+        }
+        # Only a failed download is worth another try; a failed test is not.
+        for attempt in 1 2 3; do
+          run_tests && exit 0
+          grep -rq MavenArtifactFetcher app/build/test-results || exit 1
+          echo "Robolectric could not download an Android image (try $attempt)"
+          sleep $((attempt * 20))
+        done
+        exit 1
 
     # A call above minSdkVersion (28, Android 9) without a version check crashes
     # the oldest phones; app/build.gradle makes NewApi fatal, so this fails on

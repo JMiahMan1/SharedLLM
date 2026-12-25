@@ -704,6 +704,8 @@ if ssh $SSH_OPTS "$HOST" << EOF | tee "$REMOTE_LOG"
     mkdir -p data/trainer
     # What family chat messages were sent with (hearts, confetti): same reason.
     mkdir -p data/chat_effects
+    # Frameo frame keys/config and retry queue (volume-backed; owned by PUID).
+    mkdir -p data/frames
     # The wake-word clips (children's voice, kept on this server): same reason.
     # A folder an earlier deploy let Docker create as root is handed over when
     # this user may, so a fresh host records on its first try.

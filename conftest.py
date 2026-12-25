@@ -223,6 +223,10 @@ _TEST_ENV_DEFAULTS = {
     "MAIL_USER": "test-user",
     "MAIL_USER_PASS": "test-user-pass",
     "MEMORIES_PHOTO_FOLDERS": "",
+    "PHOTO_ALBUMS_DB": "",
+    "PHOTO_MARKS_DB": "",
+    "PHOTO_UPLOADS_DB": "",
+    "PHOTO_UPLOAD_MAX_MB": "",
     # Alpaca dashboard, which owns the podcast mixer and the /api/podcast/*
     # routes the execution handlers call. (ALPACA_AUDIO_URL above is the
     # audio-server itself; speaker identification needs OpenVoice's reference
@@ -279,6 +283,7 @@ _TEST_ENV_DEFAULTS = {
     "WORKSPACE_RUNTIME_PYTEST_TIMEOUT_SECONDS": "90",
     "WORKSPACE_UPLOAD_MAX_BYTES": "1073741824",
     "CHAT_SVC_URL": "http://localhost:8014",
+    "FRAMES_SVC_URL": "http://localhost:8015",
 }
 
 # Load real env config (.env.test > .env) first, then pin on top of it.

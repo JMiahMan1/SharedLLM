@@ -127,6 +127,9 @@ export function CollageEditor({ pictures, onCancel, onSave }: CollageEditorProps
     return order.map((sourceIndex) => loaded[sourceIndex]).filter(Boolean) as CollagePicture[];
   }, [loaded, order]);
 
+  // Zoom and position belong to the picture, so they come along when it changes places.
+  const orderedCrops = useMemo(() => order.map((sourceIndex) => crops[sourceIndex] ?? CENTRED_CROP), [order, crops]);
+
   // Draw the live preview whenever the choices change.
   useEffect(() => {
     const canvas = previewRef.current;
@@ -135,14 +138,14 @@ export function CollageEditor({ pictures, onCancel, onSave }: CollageEditorProps
     canvas.height = layout.height;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
-    drawCollage(ctx, layout, orderedPictures, crops, look);
-  }, [layout, orderedPictures, crops, look]);
+    drawCollage(ctx, layout, orderedPictures, orderedCrops, look);
+  }, [layout, orderedPictures, orderedCrops, look]);
 
   const moveCrop = (cellIndex: number, next: Partial<CollageCrop>) => {
     setCrops((current) => {
       const copy = current.slice();
-      const base = copy[cellIndex] ?? { ...CENTRED_CROP };
-      copy[cellIndex] = { ...base, ...next };
+      const sourceIndex = order[cellIndex];
+      copy[sourceIndex] = { ...(copy[sourceIndex] ?? CENTRED_CROP), ...next };
       return copy;
     });
   };
@@ -157,7 +160,7 @@ export function CollageEditor({ pictures, onCancel, onSave }: CollageEditorProps
     const cell = [...layout.cells].reverse().find((entry) => x >= entry.x && x < entry.x + entry.width && y >= entry.y && y < entry.y + entry.height);
     if (!cell) return;
     setSelected(cell.index);
-    const base = crops[cell.index] ?? { ...CENTRED_CROP };
+    const base = orderedCrops[cell.index] ?? { ...CENTRED_CROP };
     dragRef.current = { index: cell.index, pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, crop: base };
     canvas.setPointerCapture(event.pointerId);
   };
@@ -175,8 +178,8 @@ export function CollageEditor({ pictures, onCancel, onSave }: CollageEditorProps
     // Moving the picture right means the crop centre moves left.
     const scale = Math.max(cell.width / picture.width, cell.height / picture.height) * drag.crop.zoom;
     moveCrop(drag.index, {
-      x: clamp01(drag.crop.x - (dx * cell.width) / scale / picture.width),
-      y: clamp01(drag.crop.y - (dy * cell.height) / scale / picture.height),
+      x: clamp01(drag.crop.x - (dx * layout.width) / scale / picture.width),
+      y: clamp01(drag.crop.y - (dy * layout.height) / scale / picture.height),
     });
   };
 
@@ -202,7 +205,7 @@ export function CollageEditor({ pictures, onCancel, onSave }: CollageEditorProps
       const ctx = canvas.getContext('2d');
       if (!ctx) throw new Error('Could not prepare the collage.');
       const ordered = order.map((sourceIndex) => loaded[sourceIndex]).filter(Boolean) as CollagePicture[];
-      drawCollage(ctx, outLayout, ordered, crops, { ...look, border: outLayout.cells.length ? Math.round((look.border / layout.width) * out.width) : look.border, radius: Math.round((look.radius / layout.width) * out.width) });
+      drawCollage(ctx, outLayout, ordered, orderedCrops, { ...look, border: outLayout.cells.length ? Math.round((look.border / layout.width) * out.width) : look.border, radius: Math.round((look.radius / layout.width) * out.width) });
       const blob = await new Promise<Blob>((resolve, reject) => {
         canvas.toBlob((value) => {
           if (value) resolve(value);
@@ -217,7 +220,7 @@ export function CollageEditor({ pictures, onCancel, onSave }: CollageEditorProps
     }
   };
 
-  const selectedCrop = crops[selected] ?? CENTRED_CROP;
+  const selectedCrop = orderedCrops[selected] ?? CENTRED_CROP;
 
   return (
     <div className="fixed inset-0 z-[96] flex items-end justify-center bg-black/70 sm:items-center sm:p-4">

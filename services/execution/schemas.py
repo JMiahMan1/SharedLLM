@@ -806,6 +806,64 @@ class PhotoFileRequest(BaseModel):
     original: bool = False
 
 
+class PhotoStoriesRequest(BaseModel):
+    """Today's stories from the pictures the requesting person sees."""
+    model_config = {"extra": "ignore"}
+    user_context: UserContext
+
+
+class PhotoMarkRequest(BaseModel):
+    """A heart, words, or keeping a picture or its day out of the stories; ``look`` changes nothing."""
+    model_config = {"extra": "ignore"}
+    user_context: UserContext
+    source: Literal["family", "mine"]
+    file_id: int = Field(ge=1)
+    action: Literal["look", "heart", "write", "erase", "hide_photo", "hide_day"]
+    on: bool = True
+    text: str = Field("", max_length=500)
+    number: int = 0
+    everyone: bool = False
+
+
+class PhotoAlbumRequest(BaseModel):
+    """One step with the family's albums."""
+    model_config = {"extra": "ignore"}
+    user_context: UserContext
+    action: Literal["list", "look", "make", "rename", "delete", "add", "remove"]
+    album: int = 0
+    title: str = Field("", max_length=200)
+    source: Literal["family", "mine"] = "family"
+    file_id: int = 0
+
+
+class PhotoUnhideRequest(BaseModel):
+    """Bring a hidden picture or day back into the stories."""
+    model_config = {"extra": "ignore"}
+    user_context: UserContext
+    kind: Literal["photo", "day"]
+    what: str = Field(max_length=60)
+
+
+class PhotoToSend(BaseModel):
+    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    name: str = Field(max_length=255)
+    size: int = Field(ge=0)
+
+
+class PhotosKnownRequest(BaseModel):
+    """A phone asks which of these pictures its owner's Nextcloud has already."""
+    model_config = {"extra": "ignore"}
+    user_context: UserContext
+    pictures: list[PhotoToSend] = Field(max_length=200)
+
+
+class PhotoShareRequest(BaseModel):
+    """Copy one of the caller's own pictures to the family's account."""
+    model_config = {"extra": "ignore"}
+    user_context: UserContext
+    file_id: int = Field(ge=1)
+
+
 class TalkRequest(BaseRequest):
     user_context: UserContext
     action: Literal["list", "open", "messages", "wait", "send", "send_voice", "send_file", "edit_message", "delete_message", "message", "mentions", "reactions", "react", "unreact", "polls", "create_poll", "vote_poll", "mark_read", "post_card", "game", "call_join", "call_leave", "create_group", "delete_conversation", "participants", "add_participant", "remove_participant", "people"]

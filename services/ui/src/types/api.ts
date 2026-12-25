@@ -7625,6 +7625,65 @@ export interface MemoryPhoto {
   taken: number;
   width?: number;
   height?: number;
+  /** Left out for a picture. */
+  video?: boolean;
+  /** Left out when nobody has given a heart or written anything. */
+  hearts?: number;
+  hearted?: boolean;
+  words?: number;
+}
+
+/** An album the whole family sees and fills. `cover` is the number of one of its family photos. */
+export interface MemoryAlbum {
+  id: number;
+  title: string;
+  made_by: string;
+  count: number;
+  cover: number | null;
+  /** The signed-in person made it, or is a parent. */
+  may_change: boolean;
+}
+
+export interface MemoryAlbumWithPhotos extends Omit<MemoryAlbum, 'count' | 'cover'> {
+  photos: Array<MemoryPhoto & { may_remove: boolean }>;
+}
+
+/** A handful of pictures worth a minute: this day in earlier years, a holiday through the years, a year. */
+export interface MemoryStory {
+  id: string;
+  title: string;
+  subtitle: string;
+  pictures: MemoryPhoto[];
+}
+
+export interface HiddenMemory {
+  kind: 'photo' | 'day';
+  /** `family:12` for a picture, `2019-05-04` for a day. */
+  what: string;
+  everyone: boolean;
+}
+
+export interface MemoryStories {
+  sources: MemoryPhotosPage['sources'];
+  stories: MemoryStory[];
+  hidden: HiddenMemory[];
+}
+
+/** Hearts and words on one picture, under the names people go by. */
+export interface MemoryMarks {
+  hearts: string[];
+  hearted: boolean;
+  words: Array<{ id: number; name: string; text: string; at: number; may_erase: boolean }>;
+}
+
+/** A Frameo picture frame at home (or at the grandparents'). */
+export interface PictureFrame {
+  id: string;
+  name: string;
+  paired: boolean;
+  last_result: string;
+  last_error: string;
+  last_sent_at: number | null;
 }
 
 export interface MemoryPhotosPage {

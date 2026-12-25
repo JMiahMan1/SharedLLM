@@ -1,10 +1,11 @@
+import { getServerOrigin } from '../lib/serverUrl';
 import type { NearPerson } from '../lib/proximity';
 import type { VehicleBtLink } from '../lib/vehicleBluetooth';
 import axios, { type AxiosRequestConfig } from 'axios';
 import type { CollectorHealth } from '../lib/collectorHealth';
 import type { ProfileStats, SharingState, ShareArea } from '../lib/profileStats';
 import type { AdminPersonStats } from '../lib/adminPeople';
-import type { MemoryPhotosPage, MemorySource } from '../types/api';
+import type { MemoryAlbum, MemoryAlbumWithPhotos, MemoryMarks, PictureFrame, MemoryPhoto, MemoryPhotosPage, MemorySource, MemoryStories } from '../types/api';
 import type {
   InternetOutage, NetworkDevice, NetworkDeviceFields, NetworkStatus, NetworkUsage, OpenWrtPreviewResult, RouterLogLine,
 } from '../lib/network';
@@ -1289,6 +1290,14 @@ export interface IntegrationsStatus {
 
 /** Most trips a single request returns (geo caps it too). */
 export const TRIPS_FETCH_LIMIT = 500;
+
+type MemoryPhotoRef = Pick<MemoryPhoto, 'source' | 'id'>;
+
+/** Some browsers do not know a phone's picture formats and leave the type empty. */
+function pictureType(file: File): string {
+  const end = file.name.split('.').pop()?.toLowerCase() ?? '';
+  return file.type || ({ heic: 'image/heic', heif: 'image/heif', avif: 'image/avif', mp4: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', '3gp': 'video/3gpp' }[end] ?? 'image/jpeg');
+}
 
 export const api = {
   async login(username: string, password: string): Promise<{ api_key: string; username: string; is_admin: boolean }> {
@@ -2934,6 +2943,111 @@ export const api = {
   async getMemoryPhoto(source: MemorySource, id: number, options: { size?: number; original?: boolean }): Promise<Blob> {
     const resp = await apiClient.get(`/api/memories/photos/${source}/${id}`, { params: options, responseType: 'blob', timeout: 180_000 });
     return resp.data as Blob;
+  },
+
+  /** An address a `<video>` can open, for this one video and a few hours. */
+  async getMemoryVideoUrl(photo: MemoryPhotoRef): Promise<string> {
+    const { path } = (await apiClient.post(`/api/memories/videos/${photo.source}/${photo.id}/address`)).data;
+    return `${getServerOrigin().replace(/\/+$/, '')}${path}`;
+  },
+
+  /** Today's stories from those pictures, and what this person hid from them. */
+  async getMemoryStories(): Promise<MemoryStories> {
+    return (await apiClient.get('/api/memories/stories', { timeout: 60_000 })).data;
+  },
+
+  async getMemoryMarks(photo: MemoryPhotoRef): Promise<MemoryMarks> {
+    return (await apiClient.get(`/api/memories/photos/${photo.source}/${photo.id}/marks`)).data;
+  },
+
+  async heartMemory(photo: MemoryPhotoRef, on: boolean): Promise<MemoryMarks> {
+    const url = `/api/memories/photos/${photo.source}/${photo.id}/heart`;
+    return (await (on ? apiClient.put(url) : apiClient.delete(url))).data;
+  },
+
+  async writeOnMemory(photo: MemoryPhotoRef, text: string): Promise<MemoryMarks> {
+    return (await apiClient.post(`/api/memories/photos/${photo.source}/${photo.id}/words`, { text })).data;
+  },
+
+  async eraseFromMemory(photo: MemoryPhotoRef, number: number): Promise<MemoryMarks> {
+    return (await apiClient.delete(`/api/memories/photos/${photo.source}/${photo.id}/words/${number}`)).data;
+  },
+
+  /** Keep a picture, or everything of its day, out of the stories. The picture itself stays. */
+  async hideMemory(photo: MemoryPhotoRef, what: 'photo' | 'day', everyone: boolean): Promise<void> {
+    await apiClient.post(`/api/memories/photos/${photo.source}/${photo.id}/hide`, { what, everyone });
+  },
+
+  async bringMemoryBack(hidden: { kind: 'photo' | 'day'; what: string }): Promise<void> {
+    await apiClient.post('/api/memories/hidden/bring-back', { kind: hidden.kind, what: hidden.what });
+  },
+
+  /** Put a picture into the signed-in person's own Nextcloud. `new` is false when it was there already. */
+  async addMemoryPhoto(file: File, onProgress?: (part: number) => void): Promise<{ new: boolean }> {
+    const params = { name: file.name, taken: Math.max(0, Math.floor(file.lastModified / 1000)) };
+    return (await apiClient.post('/api/memories/photos/mine', file, {
+      params, timeout: 0, headers: { 'Content-Type': pictureType(file) },
+      onUploadProgress: (event) => onProgress?.(event.total ? event.loaded / event.total : 0),
+    })).data;
+  },
+
+  /** Give the family a copy of one of one's own pictures. */
+  async shareMemoryPhoto(id: number): Promise<{ new: boolean }> {
+    return (await apiClient.post(`/api/memories/photos/mine/${id}/share`, undefined, { timeout: 900_000 })).data;
+  },
+
+  /** The family's albums, newest first. */
+  async getAlbums(): Promise<MemoryAlbum[]> {
+    return (await apiClient.get('/api/memories/albums', { timeout: 60_000 })).data.albums;
+  },
+
+  async getAlbum(id: number): Promise<MemoryAlbumWithPhotos> {
+    return (await apiClient.get(`/api/memories/albums/${id}`, { timeout: 60_000 })).data;
+  },
+
+  async makeAlbum(title: string): Promise<{ id: number }> {
+    return (await apiClient.post('/api/memories/albums', { title })).data;
+  },
+
+  async renameAlbum(id: number, title: string): Promise<void> {
+    await apiClient.put(`/api/memories/albums/${id}`, { title });
+  },
+
+  /** The album goes; its photos stay. */
+  async deleteAlbum(id: number): Promise<void> {
+    await apiClient.delete(`/api/memories/albums/${id}`);
+  },
+
+  /** One of one's own photos is shared with the family for it. */
+  async addToAlbum(id: number, photo: MemoryPhotoRef): Promise<{ new: boolean }> {
+    return (await apiClient.post(`/api/memories/albums/${id}/photos`, { source: photo.source, id: photo.id }, { timeout: 900_000 })).data;
+  },
+
+  async takeOutOfAlbum(id: number, photo: number): Promise<void> {
+    await apiClient.delete(`/api/memories/albums/${id}/photos/${photo}`);
+  },
+
+  /** The household's Frameo picture frames. */
+  async getFrames(): Promise<PictureFrame[]> {
+    return (await apiClient.get('/api/frames')).data.frames ?? [];
+  },
+
+  /** With the code the frame itself shows; the frame has to answer, which takes a while. */
+  async pairFrame(name: string, code: string): Promise<PictureFrame> {
+    return (await apiClient.post('/api/frames', { name, code }, { timeout: 170_000 })).data.frame;
+  },
+
+  async renameFrame(id: string, name: string): Promise<PictureFrame> {
+    return (await apiClient.patch(`/api/frames/${id}`, { name })).data.frame;
+  },
+
+  async forgetFrame(id: string): Promise<void> {
+    await apiClient.delete(`/api/frames/${id}`);
+  },
+
+  /** "queued": the frame is off and gets the picture when it is on again. */
+  async sendMemoryToFrame(frame: string, photo: MemoryPhotoRef): Promise<{ status: 'sent' | 'queued' }> {
+    return (await apiClient.post(`/api/frames/${frame}/memories`, { source: photo.source, file_id: photo.id }, { timeout: 330_000 })).data;
   },
 
   /** One clip's bytes (the audio element cannot send the API key, so fetch it first). */

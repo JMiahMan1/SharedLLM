@@ -223,6 +223,19 @@
       "choices": {},
       "description": "The calendar, on a day"
     },
+    "memories": {
+      "path": "/memories",
+      "query": [
+        "story"
+      ],
+      "hashes": [],
+      "hash_pattern": "",
+      "focus": [],
+      "guard": "member",
+      "query_guards": {},
+      "choices": {},
+      "description": "The family's photos; story opens one of today's stories"
+    },
     "weather": {
       "path": "/weather",
       "query": [

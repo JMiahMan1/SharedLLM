@@ -128,6 +128,7 @@ ROUTES: dict[str, Route] = {
     "health": _r("/fitness", query=("tab",), choices={"tab": HEALTH_TABS},
                  description="The health hub (steps, fasting, screen time, chores)"),
     "calendar": _r("/calendar", query=("date",), description="The calendar, on a day"),
+    "memories": _r("/memories", query=("story",), description="The family's photos; story opens one of today's stories"),
     "weather": _r("/weather", query=("alert", "day"),
                   description="The weather page, at an alert or a day"),
     # A reading reminder opens the whole chapter at its verse: ``ref`` (or
