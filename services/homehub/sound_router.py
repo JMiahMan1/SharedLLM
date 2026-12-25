@@ -258,7 +258,8 @@ async def push_to_family(plan: RoutingPlan) -> None:
         log.info("sound guard found no family members to push %s to", plan.event_type)
         return
     tag = f"sound-guard-{plan.event_type}"
-    for user in users:
+
+    async def tell(user: str) -> str:
         payload = notify.notice(
             user,
             plan.push_category,
@@ -271,4 +272,17 @@ async def push_to_family(plan: RoutingPlan) -> None:
             emergency_bypass=plan.emergency_bypass,
             sender="homehub.sound_guard",
         )
-        await notify.send_result(payload)
+        # A person's own quiet hours may still hold a routine notice; an emergency is never held,
+        # and one that does not get through is sent once more.
+        outcome = await notify.send_result(payload)
+        if outcome.status == "failed" and plan.emergency_bypass:
+            outcome = await notify.send_result(payload)
+        return outcome.status
+
+    # Together: one phone that does not answer never holds up the others.
+    outcomes = await asyncio.gather(*(tell(user) for user in users))
+    failed = outcomes.count("failed")
+    if failed:
+        raise HubError(f"{failed} of {len(users)} phone notices did not get through")
+    if "sent" not in outcomes:
+        raise HubError("every phone notice was held by personal quiet hours")
