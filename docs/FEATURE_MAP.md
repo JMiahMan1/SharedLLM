@@ -97,6 +97,7 @@ disagree with this map, this map wins.
 | Phone notifications for new messages | Implemented | gateway | `chat_notify.py` | self-hosted ntfy; no outside push service |
 | Offline BLE chat (mesh hand-off) | Implemented | gateway | `family_mesh.py` (`/api/family-mesh/*`), sealed AES-256-GCM envelopes (`common/sealed.py`) | parents' E2EE private chats stay online-only |
 | Offline snapshot for phones that pass it on | Implemented | gateway | `offline_cache.py` (`/api/offline/snapshot`) | sealed per member; sources asked at the same time, one that is down keeps its last good item for a day |
+| Memories: family photos | Implemented | execution, gateway, ui | `services/execution/photos.py`; `memories_routes.py`; `components/memories/` | pictures only, no videos yet; reads the photo folders named in `memories_photo_folders` |
 | Backup watch | Implemented | control_plane | `backup_watch.py`; `scripts/backup_databases.sh` | tells admins when the newest archive is missing, older than 26 hours or half the size |
 | Family safety: On my way / SOS / battery alerts | Implemented | gateway, identity | `family_safety.py`, `battery_alerts.py` (15 % threshold, once/day) | rate-limited (1 SOS/min, 1 On-my-way/5 min) |
 | Family member page + Guardian | Implemented | gateway, identity, ui | `member_page.py`; `FamilyMember.tsx`, `Guardian.tsx`; `docs/FAMILY_MEMBER_PAGE.md` | open items listed in that doc's "Not built" section |

@@ -4,6 +4,7 @@ import axios, { type AxiosRequestConfig } from 'axios';
 import type { CollectorHealth } from '../lib/collectorHealth';
 import type { ProfileStats, SharingState, ShareArea } from '../lib/profileStats';
 import type { AdminPersonStats } from '../lib/adminPeople';
+import type { MemoryPhotosPage, MemorySource } from '../types/api';
 import type {
   InternetOutage, NetworkDevice, NetworkDeviceFields, NetworkStatus, NetworkUsage, OpenWrtPreviewResult, RouterLogLine,
 } from '../lib/network';
@@ -2918,6 +2919,17 @@ export const api = {
   async deleteWakeVoicePerson(person: string): Promise<number> {
     const resp = await apiClient.delete(`/api/wake-voice/people/${encodeURIComponent(person)}`);
     return typeof resp.data?.removed === 'number' ? resp.data.removed : 0;
+  },
+
+  /** One page of the Memories photos: the household's Nextcloud pictures and the caller's own, newest first. */
+  async getMemoryPhotos(params: { source?: MemorySource; month?: string; offset?: number; limit?: number }): Promise<MemoryPhotosPage> {
+    return (await apiClient.get('/api/memories/photos', { params, timeout: 60_000 })).data;
+  },
+
+  /** One of those pictures: a thumbnail of `size` pixels, or the original file. */
+  async getMemoryPhoto(source: MemorySource, id: number, options: { size?: number; original?: boolean }): Promise<Blob> {
+    const resp = await apiClient.get(`/api/memories/photos/${source}/${id}`, { params: options, responseType: 'blob', timeout: 180_000 });
+    return resp.data as Blob;
   },
 
   /** One clip's bytes (the audio element cannot send the API key, so fetch it first). */

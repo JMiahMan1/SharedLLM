@@ -455,6 +455,9 @@ export const server = setupServer(
   http.get('/api/geo/awards', () =>
     HttpResponse.json({ user_id: 'default', stars: 4, awards: [] })
   ),
+  http.get('/api/memories/photos', () =>
+    HttpResponse.json({ sources: {}, total: 0, months: [], offset: 0, next_offset: null, photos: [], on_this_day: [] })
+  ),
   http.get('/api/geo/allowances', () =>
     HttpResponse.json({ rules: [], today: '2026-05-06' })
   ),

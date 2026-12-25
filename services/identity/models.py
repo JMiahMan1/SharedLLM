@@ -937,6 +937,8 @@ DEFAULT_GLOBAL_SETTINGS = [
     {"key": "dns_health_path", "value": "", "description": "Optional HTTP path (e.g. /api/health) probed instead of a raw TCP port to check device health. Empty = use TCP port probes only."},
     {"key": "upstream_dns", "value": "", "description": "Upstream DNS forwarder used by the DNS service. Seeded from .env UPSTREAM_DNS."},
 
+    {"key": "memories_photo_folders", "value": "", "description": "Comma-separated Nextcloud folders whose pictures the Memories page shows, in the household account and in each person's own. Empty = Photos, InstantUpload, Camera."},
+
     # --- ALPACA NON-LLM BACKENDS & BENCHMARKS ---
     {"key": "alpaca_web_url", "value": "", "description": "Base URL for alpaca's dashboard (podcasts, cloned voices, audio bridge). Seeded from .env ALPACA_WEB_URL."},
     {"key": "alpaca_arcade_url", "value": "", "description": "Internal base URL for the alpaca Arcade game shelf. Seeded from .env ALPACA_ARCADE_URL."},

@@ -35,7 +35,7 @@ export default function OnThisDayCard<P extends { id: string }>({
         {thumb && (
           <span className="flex shrink-0 -space-x-2">
             {shown.map((entry) => (
-              <span key={entry.picture.id} className="h-12 w-12 overflow-hidden rounded-xl border border-white/10 bg-white/5 [&>*]:h-full [&>*]:w-full [&>*]:object-cover">
+              <span key={entry.picture.id} className="h-12 w-12 [&:nth-child(n+3)]:hidden sm:[&:nth-child(n+3)]:block overflow-hidden rounded-xl border border-white/10 bg-white/5 [&>*]:h-full [&>*]:w-full [&>*]:object-cover">
                 {thumb(entry.picture)}
               </span>
             ))}
@@ -44,7 +44,7 @@ export default function OnThisDayCard<P extends { id: string }>({
         <Sparkles size={18} className="shrink-0 text-rose-300" aria-hidden />
         <span className="min-w-0">
           <span className="block text-sm font-semibold text-white">{heading}</span>
-          <span className="block truncate text-xs text-slate-300" data-testid="gallery-on-this-day-line">
+          <span className="block text-xs text-slate-300" data-testid="gallery-on-this-day-line">
             {onThisDayLine(entries)}
           </span>
         </span>

@@ -7501,3 +7501,26 @@ export interface SimConsolidateResponse {
   model_specific: string[];
   retired: string[];
 }
+
+/** `family` is the household's shared Nextcloud account, `mine` the signed-in person's own. */
+export type MemorySource = 'family' | 'mine';
+
+export interface MemoryPhoto {
+  id: number;
+  source: MemorySource;
+  name: string;
+  /** Seconds; the camera's own clock written as UTC, so show it in UTC. */
+  taken: number;
+  width?: number;
+  height?: number;
+}
+
+export interface MemoryPhotosPage {
+  sources: Partial<Record<MemorySource, { state: 'ready' | 'loading' | 'unavailable'; count: number; message: string }>>;
+  total: number;
+  months: Array<{ month: string; count: number }>;
+  offset: number;
+  next_offset: number | null;
+  photos: MemoryPhoto[];
+  on_this_day: MemoryPhoto[];
+}
