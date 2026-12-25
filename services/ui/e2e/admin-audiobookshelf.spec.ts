@@ -1,0 +1,203 @@
+import { test, expect as baseExpect, type Page, type Route } from '@playwright/test';
+
+const expect = baseExpect.configure({ timeout: 15_000 });
+
+/**
+ * Audiobookshelf admin: accounts beside the people of the household.
+ * Small phone (320/360 px) at 130% text: no cut-off, no sideways scroll,
+ * tap targets at least 44 px.
+ */
+
+const ADMIN = { id: 1, username: 'alex', display_name: 'Alex', full_name: 'Alex', role: 'admin', is_admin: true, family_role: 'father' };
+
+const ANSWER = {
+  people: [
+    { username: 'robin', state: 'linked', audiobookshelf_user: 'robin', reason: null },
+    { username: 'sky', state: 'not_linked', audiobookshelf_user: null, reason: null },
+    { username: 'wren', state: 'refused', audiobookshelf_user: 'wren-gone', reason: 'The linked account is no longer on the server.' },
+    { username: 'river', state: 'not_linked', audiobookshelf_user: null, reason: null },
+  ],
+  accounts: [
+    { username: 'robin', state: 'linked', person: 'robin', is_active: true },
+    { username: 'household', state: 'linked', person: 'default', is_active: true },
+    { username: 'old-account', state: 'unowned', person: null, is_active: false },
+  ],
+};
+
+async function mockApi(page: Page) {
+  await page.addInitScript((profile) => {
+    localStorage.setItem('jarvis_api_key', 'test-key');
+    localStorage.setItem('jarvis_user', JSON.stringify(profile));
+  }, ADMIN);
+
+  const people = JSON.parse(JSON.stringify(ANSWER.people)) as typeof ANSWER.people;
+  const accounts = JSON.parse(JSON.stringify(ANSWER.accounts)) as typeof ANSWER.accounts;
+  let confirmCalls = 0;
+
+  await page.route((u: URL) => u.pathname.startsWith('/api/') || u.pathname.startsWith('/execute/'), async (route: Route) => {
+    const url = new URL(route.request().url());
+    const p = url.pathname;
+    const method = route.request().method();
+
+    if (p === '/api/users/me') return route.fulfill({ json: ADMIN });
+    if (p === '/api/media/audiobookshelf/admin/accounts') return route.fulfill({ json: { people, accounts } });
+    if (p === '/api/media/audiobookshelf/admin/setup/plan' && method === 'POST') {
+      const body = route.request().postDataJSON() as { usernames?: string[] } | null;
+      const names = body?.usernames?.length ? body.usernames : people.map((x) => x.username);
+      const plan = names.map((username) => {
+        const person = people.find((x) => x.username === username);
+        if (!person) return { username, action: 'blocked', detail: 'This person was not found.', reason: 'not found' };
+        if (person.state === 'linked') return { username, action: 'none', detail: 'Already linked.' };
+        if (person.state === 'refused') return { username, action: 'blocked', detail: person.reason || 'Access is refused.', reason: person.reason };
+        const same = accounts.find((a) => a.username === username && a.is_active);
+        if (same) return { username, action: 'link', detail: `Link the existing server account "${username}".` };
+        return { username, action: 'create', detail: 'Create a new Audiobookshelf account with its own password.' };
+      });
+      return route.fulfill({ json: { plan, changes_nothing: true, confirmed: false } });
+    }
+    if (p === '/api/media/audiobookshelf/admin/setup/confirm' && method === 'POST') {
+      confirmCalls += 1;
+      const body = route.request().postDataJSON() as { usernames?: string[] } | null;
+      const names = body?.usernames?.length ? body.usernames : people.filter((x) => x.state !== 'linked').map((x) => x.username);
+      // Deliberately fail river on the first "everyone" confirmation to exercise half-failed + Try again.
+      const failRiver = confirmCalls === 1 && names.includes('river') && names.length > 1;
+      const results = names.map((username) => {
+        const person = people.find((x) => x.username === username);
+        if (!person) return { username, ok: false, reason: 'This person was not found.' };
+        if (failRiver && username === 'river') return { username, ok: false, reason: 'The server refused the account.' };
+        if (person.state === 'not_linked') {
+          person.state = 'linked';
+          person.audiobookshelf_user = username;
+          person.reason = null;
+          return { username, ok: true, action: 'create', detail: 'Created an account and filed the token.' };
+        }
+        if (person.state === 'refused') {
+          return { username, ok: false, reason: person.reason || 'Access is refused.' };
+        }
+        return { username, ok: true, action: 'none', detail: 'Already linked.' };
+      });
+      const worked = results.filter((r) => r.ok).map((r) => r.username);
+      const failed = results.filter((r) => !r.ok).map((r) => ({ username: r.username, reason: r.reason || 'failed' }));
+      return route.fulfill({ json: { confirmed: true, worked, failed, results } });
+    }
+    if (p === '/api/media/audiobookshelf/users/tokens' && method === 'POST') {
+      const body = route.request().postDataJSON() as { usernames?: string[] } | null;
+      const names = body?.usernames || [];
+      return route.fulfill({ json: { status: 'ok', issued: names.map((u) => ({ username: u, audiobookshelf_user: u })), skipped: [] } });
+    }
+
+    // The admin shell reads lots of things; answer empty.
+    if (method === 'GET') return route.fulfill({ json: Array.isArray([]) ? [] : {} });
+    return route.fulfill({ json: {} });
+  });
+}
+
+async function expectNoSidewaysScroll(page: Page) {
+  const overflow = await page.evaluate(() => {
+    const el = document.documentElement;
+    return { scrollWidth: el.scrollWidth, clientWidth: el.clientWidth, diff: el.scrollWidth - el.clientWidth };
+  });
+  expect(overflow.diff, `sideways scroll: scrollWidth ${overflow.scrollWidth} > clientWidth ${overflow.clientWidth}`).toBeLessThanOrEqual(2);
+}
+
+async function expectTapTargetsAtLeast44(page: Page) {
+  const tooSmall = await page.evaluate(() => {
+    const out: string[] = [];
+    const root = document.querySelector('main') || document.body;
+    for (const el of Array.from(root.querySelectorAll('button, a, [role="button"], input, select, textarea'))) {
+      const r = (el as HTMLElement).getBoundingClientRect();
+      if (r.width === 0 || r.height === 0) continue;
+      const style = getComputedStyle(el as HTMLElement);
+      if (style.visibility === 'hidden' || style.display === 'none') continue;
+      if (r.width < 44 || r.height < 44) out.push(`${el.tagName.toLowerCase()}#${(el as HTMLElement).dataset.testid || el.textContent?.trim().slice(0, 20) || ''}=${Math.round(r.width)}x${Math.round(r.height)}`);
+    }
+    return out;
+  });
+  expect(tooSmall, `tap targets smaller than 44px: ${tooSmall.join(', ')}`).toEqual([]);
+}
+
+async function expectNoCutOffText(page: Page) {
+  const cut = await page.evaluate(() => {
+    const bad: string[] = [];
+    const root = document.querySelector('main') || document.body;
+    for (const el of Array.from(root.querySelectorAll('h1,h2,h3,p,span,button,a,li'))) {
+      const node = el as HTMLElement;
+      const r = node.getBoundingClientRect();
+      if (r.width === 0 || r.height === 0) continue;
+      const style = getComputedStyle(node);
+      if (style.visibility === 'hidden' || style.display === 'none') continue;
+      if (node.scrollWidth > node.clientWidth + 2) {
+        const txt = (node.textContent || '').trim().slice(0, 30);
+        if (txt) bad.push(`overflow:${txt}`);
+      }
+      if (node.scrollHeight > node.clientHeight + 2 && !['auto', 'scroll'].includes(style.overflowY)) {
+        const txt = (node.textContent || '').trim().slice(0, 30);
+        if (txt) bad.push(`vcut:${txt}`);
+      }
+    }
+    return bad;
+  });
+  // Allow nothing that overflows horizontally.
+  const horizontal = cut.filter((x) => x.startsWith('overflow:'));
+  expect(horizontal, `cut-off text: ${horizontal.join(' | ')}`).toEqual([]);
+}
+
+for (const viewport of [
+  { name: '360px', width: 360, height: 740 },
+  { name: '320px', width: 320, height: 640 },
+]) {
+  test(`audiobookshelf admin page is usable on a small phone (${viewport.name}, 130% text)`, async ({ browser }) => {
+    const context = await browser.newContext({ viewport: { width: viewport.width, height: viewport.height } });
+    const page = await context.newPage();
+    await mockApi(page);
+
+    await page.goto('/admin/audiobookshelf');
+    await page.addStyleTag({ content: 'html { font-size: 130% !important; }' });
+    await page.waitForTimeout(300); // let layout settle after font bump
+
+    await expect(page.getByRole('heading', { name: 'Audiobookshelf accounts' })).toBeVisible();
+    await expect(page.getByTestId('person-row-robin')).toBeVisible();
+    await expect(page.getByTestId('person-row-sky')).toBeVisible();
+    await expect(page.getByTestId('person-row-wren')).toBeVisible();
+    await expect(page.getByTestId('account-row-old-account')).toBeVisible();
+
+    await expectNoSidewaysScroll(page);
+    await expectNoCutOffText(page);
+    await expectTapTargetsAtLeast44(page);
+
+    await page.screenshot({ path: `test-results/abs-admin-${viewport.name.replace('px', '')}-130pct.png`, fullPage: true });
+
+    // Plan then confirm flow (set up everyone). Nothing changes until confirm.
+    await page.getByTestId('abs-setup-all').click();
+    await expect(page.getByTestId('abs-plan')).toBeVisible();
+    await expect(page.getByText('Nothing has changed yet.')).toBeVisible();
+    await expectNoSidewaysScroll(page);
+
+    await page.screenshot({ path: `test-results/abs-admin-${viewport.name.replace('px', '')}-plan.png`, fullPage: true });
+
+    await page.getByTestId('abs-confirm-setup').click();
+    await expect(page.getByTestId('abs-confirm-result')).toBeVisible();
+    // Half-failed: sky worked (created), river failed.
+    await expect(page.getByText('Worked: sky.')).toBeVisible();
+    await expect(page.getByText(/Did not work: river/)).toBeVisible();
+    await expectNoSidewaysScroll(page);
+
+    // Try again for the failed person.
+    const riverRow = page.getByTestId('person-row-river');
+    await expect(riverRow.getByText('Did not work:')).toBeVisible();
+    await expect(riverRow.getByRole('button', { name: /Try again|Set up/ })).toBeVisible();
+    await page.screenshot({ path: `test-results/abs-admin-${viewport.name.replace('px', '')}-half-failed.png`, fullPage: true });
+
+    // Try again only for river (plan then confirm) and it succeeds.
+    await riverRow.getByRole('button', { name: /Try again|Set up/ }).click();
+    await expect(page.getByTestId('abs-plan')).toBeVisible();
+    await expect(page.getByText('Nothing has changed yet.')).toBeVisible();
+    await page.getByTestId('abs-confirm-setup').click();
+    await expect(page.getByTestId('abs-confirm-result')).toBeVisible();
+    await expect(page.getByText('Worked: river.')).toBeVisible();
+    await expectNoSidewaysScroll(page);
+    await page.screenshot({ path: `test-results/abs-admin-${viewport.name.replace('px', '')}-retried.png`, fullPage: true });
+
+    await context.close();
+  });
+}
