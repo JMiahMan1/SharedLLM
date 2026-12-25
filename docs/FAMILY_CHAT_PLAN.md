@@ -90,11 +90,14 @@ People outside the household: grandparents, aunts and uncles, cousins, godparent
 
 ### Guest decisions
 
-- **G1.** Sign-in method: passkey or password plus an emailed code, or email code only (simplest for grandparents)?
-- **G2.** Private messages between guests and children: off by default, with parents allowing each pair?
-- **G3.** Photos of the kids in guest rooms: can guests download them, or view only?
-- **G4.** Guest messages after removal: keep them labeled, or delete them?
-- **G5.** Non-family guests, e.g. a church small group with other families: in scope?
+Decided 2026-12-24: guests are allowed, and locked down as far as possible. Everything not named here is refused.
+
+- **G1.** Sign-in only through a parent's single-use invitation, then a passkey, or a code sent by email. No open sign-up, no password reset by others, sessions end after 30 days without use.
+- **G2.** Private messages between a guest and a child are off. Only a parent switches them on, for one pair, and sees that they are on.
+- **G3.** Pictures are view-only for guests: no download button and no address that works outside their own session.
+- **G4.** Messages of a removed guest stay, labeled "(former guest)"; a parent can delete them.
+- **G5.** Only family and friends a parent invites by name. No groups from outside.
+- **Server side:** a guest session reaches the chat routes of its own rooms and nothing else. The gateway refuses every other route by default (a list of what is allowed, never a list of what is forbidden), and a test walks all routes to prove it. No search over people, no assistant, no files from elsewhere, limits on requests and uploads, every invitation, sign-in and removal in the audit log.
 
 ## Built into Jarvis
 
@@ -132,7 +135,7 @@ People outside the household: grandparents, aunts and uncles, cousins, godparent
 
 1. **Talk history (decided 2026-12-24):** the old messages and their files are copied over; Talk itself is left as it is.
 2. **Guardian and kids' messages:** Guardian already reviews children's messages from their phones for concerns. Should it also review the family chat, or should the family chat be off-limits to that?
-3. **Who's in it:** just the household, or extended family (grandparents and others) as guests? (Guest design: see [Guests](#guests) and decisions G1–G5.)
+3. **Who's in it (decided 2026-12-24):** the household, and guests a parent invites, locked down (see [Guests](#guests)).
 4. **Kind-speech nudge:** yes or no, and for kids only or everyone?
 5. **Devotion thread:** who posts it (Jarvis automatically, or a parent), and when?
 6. **Beloved (decided 2026-12-19):** removed from family chat entirely; its secure couple chat remains separate inside its own parents-only app. Decision 6 is no longer open.

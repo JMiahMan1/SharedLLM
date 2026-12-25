@@ -269,6 +269,15 @@ const GET: Record<string, unknown> = {
   // MailCow connected, with a long host and user name: the card on the integrations page.
   '/api/mail/mailcow/connection': { configured: true, url: 'https://household-mail.a-rather-long-domain-name.example.com', auth: 'password',
     admin_user: 'administrator-of-the-household-mail', own_certificate: true, has_secret: true },
+  // Its numbers, with a long address, a stopped part and one that cannot be read.
+  '/api/mail/mailcow/overview': { configured: true, url: 'https://household-mail.a-rather-long-domain-name.example.com', parts: {
+    mailboxes: { ok: true, data: { total: 14, active: 13, used_bytes: 51_539_607_552,
+      last_sign_ins: { 'someone.with.a.long.name@a-rather-long-domain-name.example.com': 1_766_400_000 } } },
+    domains: { ok: true, data: { total: 2, active: 1 } }, queue: { ok: true, data: { waiting: 2 } },
+    quarantine: { ok: false, message: 'MailCow did not answer in time.', hint: 'Try again in a moment.' },
+    services: { ok: true, data: { 'postfix-mailcow': 'running', 'sogo-mailcow': 'stopped' } },
+    disk: { ok: true, data: { disk: '/dev/vda1', used: '11G', total: '40G', used_percent: '28%' } },
+    version: { ok: true, data: '2026-11' } } },
   // Admin > Firmware: a device offering a newer version, one up to date, one
   // installing, and a Tasmota board that only knows how to fetch its own image.
   '/api/firmware': {
