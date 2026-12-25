@@ -283,6 +283,7 @@ export default function Guest() {
     if (code) {
       // Scrub the one-time code from the address bar at once and never keep or log it.
       scrubInviteFromAddress();
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- the page opens by fetching what the invitation gives it
       void acceptInvite(code);
       return;
     }
@@ -293,6 +294,7 @@ export default function Guest() {
   useEffect(() => {
     if (state.kind !== 'ready' || !activeRoomId) return;
     knownIdsRef.current = new Set();
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the selected room's messages are fetched when it changes
     void loadMessages(activeRoomId, false).then(() => scrollToBottom(false));
     if (pollRef.current) window.clearInterval(pollRef.current);
     pollRef.current = window.setInterval(() => {

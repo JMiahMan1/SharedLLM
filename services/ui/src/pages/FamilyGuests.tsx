@@ -111,6 +111,7 @@ export default function FamilyGuests() {
   }
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the page loads its list once on mount
     void load();
   }, []);
 
