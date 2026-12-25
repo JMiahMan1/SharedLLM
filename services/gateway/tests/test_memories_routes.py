@@ -96,3 +96,12 @@ def test_bad_questions_never_reach_nextcloud(web, path):
     client, sent, _ = web
     assert client.get(f"/api/memories/photos/{path}").status_code == 422
     assert sent == []
+
+
+@pytest.mark.parametrize("name", ["household", "anonymous", ""])
+def test_nobody_in_particular_gets_no_family_pictures(web, name):
+    client, sent, state = web
+    state["who"] = {"user": name, "nextcloud_user": "shared"}
+    assert client.get("/api/memories/photos").status_code == 401
+    assert client.get("/api/memories/photos/family/7").status_code == 401
+    assert sent == []
