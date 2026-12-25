@@ -526,6 +526,8 @@ class AutomationEngine:
         self._time_shutdown: datetime | None = None
         self._unsubs: list[Callable[[], None]] = []
         self._tasks: set[asyncio.Task] = set()
+        self._schedule_saves = asyncio.Lock()
+        self._saves: set[asyncio.Task] = set()
         self._services_registered = False
         self._service_watch: Callable[[], None] | None = None
         self._check_refs = False
@@ -648,6 +650,8 @@ class AutomationEngine:
             t.cancel()
         if tasks:
             await asyncio.gather(*tasks, return_exceptions=True)
+        if self._saves:  # finished, not cancelled: a run that is not on disk would run again after a restart
+            await asyncio.gather(*self._saves, return_exceptions=True)
         await self.scheduler.stop()
 
     async def reload(self) -> None:
@@ -2440,11 +2444,10 @@ class AutomationEngine:
     async def _run_slot_actions(self, s: Schedule, idx: int, at: datetime) -> None:
         slot = s.timeslots[idx]
         s.last_run = at
-        if self.store is not None:
-            try:
-                await asyncio.to_thread(self.store.set_kv, f"schedule:{s.id}", {"enabled": s.enabled, "last_run": at.isoformat()})
-            except Exception:
-                log.exception("store write failed for %s", s.entity_id)
+        # The thermostat or light acts at its time; it never waits for the disk.
+        save = _spawn(self._save_schedule(s))
+        self._saves.add(save)
+        save.add_done_callback(self._saves.discard)
         errors = []
         acts = list(slot.get("actions") or [])
         if self.action_filter is not None:
@@ -2510,13 +2513,20 @@ class AutomationEngine:
 
     async def set_schedule_enabled(self, s: Schedule, enabled: bool) -> None:
         s.enabled = enabled
-        if self.store is not None:
+        self._arm_schedule(s)
+        await self._save_schedule(s)
+
+    async def _save_schedule(self, s: Schedule) -> None:
+        """Keep whether it is on and when it last ran. One write at a time, each with what is true by then,
+        so an older one can never land on top of a newer one."""
+        if self.store is None:
+            return
+        async with self._schedule_saves:
+            state = {"enabled": s.enabled, "last_run": s.last_run.isoformat() if s.last_run else None}
             try:
-                await asyncio.to_thread(self.store.set_kv, f"schedule:{s.id}", {"enabled": enabled,
-                                                      "last_run": s.last_run.isoformat() if s.last_run else None})
+                await asyncio.to_thread(self.store.set_kv, f"schedule:{s.id}", state)
             except Exception:
                 log.exception("store write failed for %s", s.entity_id)
-        self._arm_schedule(s)
 
     def _publish_schedule(self, s: Schedule) -> None:
         slots = []
