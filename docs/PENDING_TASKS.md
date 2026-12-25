@@ -398,6 +398,14 @@ The Memories page shows the pictures of the shared account and each person's
 own. Videos in the same folders come next: a still with the length on it, and
 playback without downloading the whole file first.
 
+### Frameo picture frame: send Memories photos to a frame (frames + gateway + ui)
+
+Server side is in place (`services/frames`, pinned `unframeo` build, `/api/frames`
+for signed-in family members; pairing/renaming/forgetting parents+admins only;
+`POST /api/frames/{id}/memories` fetches the picture the caller can see the same
+way Memories does; unreachable sends queue on a volume and retry for up to 3 days).
+Still open: Memories page buttons to pick a frame and send a photo (next job).
+
 ### Jarvis OS: local-first apps, shared family brain, and collaboration suite (Android + gateway + ui + new services)
 
 Umbrella goal (`docs/JARVIS_OS.md`, updated 2026-12-20; already in progress):
