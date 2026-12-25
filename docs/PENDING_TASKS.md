@@ -473,9 +473,8 @@ existing Nextcloud private calendars need migration.
   albums everybody can add to, a child growing up year by year, a yearly recap to
   keep, videos in stories.
 - **Phone pictures to one's own Nextcloud, chosen ones to the family** (asked for
-  2026-12-25). Adding pictures in Memories and sharing them with the family are done.
-  Still open: the automatic backup in the Android app (Wi-Fi only, while charging,
-  which albums) against `POST /api/memories/photos/known` and `/photos/mine`.
+  2026-12-25). Adding pictures in Memories, sharing them with the family and the
+  backup in the Android app are done. Still open: a try on the family's own phones.
   Never automatic to the family, and nothing of Beloved.
 - **Send pictures to a Frameo picture frame** (asked for 2026-12-25), from
   Memories. Adding a frame and sending one picture are done. Still open: a whole

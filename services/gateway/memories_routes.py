@@ -133,8 +133,8 @@ class Known(BaseModel):
 
 @router.post("/photos/known")
 async def known(request: Request, body: Known) -> dict:
-    """Which of a phone's pictures its owner's Nextcloud has already."""
-    return await _ask("known", {"user_context": await _caller(request), **body.model_dump()})
+    """Which of a phone's pictures its owner's Nextcloud has already, and the largest file it may send (bytes)."""
+    return await _ask("known", {"user_context": await _caller(request), **body.model_dump()}) | {"largest": _max_mb() * 1024 * 1024}
 
 
 def _max_mb() -> int:

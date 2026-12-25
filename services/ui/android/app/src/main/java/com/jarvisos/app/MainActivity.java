@@ -54,6 +54,7 @@ public class MainActivity extends BridgeActivity {
 registerPlugin(MediaSessionPlugin.class);
 registerPlugin(CommsPlugin.class);
         registerPlugin(PhotoScanPlugin.class);
+        registerPlugin(PhotoBackupPlugin.class);
         registerPlugin(GuardPlugin.class);
         registerPlugin(HealthConnectPlugin.class);
         registerPlugin(DeviceInfoPlugin.class);

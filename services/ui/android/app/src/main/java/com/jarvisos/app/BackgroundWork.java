@@ -49,6 +49,8 @@ final class BackgroundWork {
             // New photos and videos on a protected child's phone (a no-op until
             // the media permission is on and a parent keeps scanning enabled).
             PhotoScanWorker.schedule(app);
+            // The photo backup to the person's own Nextcloud, for whoever switched it on.
+            PhotoBackupWorker.schedule(app);
             return true;
         } catch (Exception e) {
             Log.w(TAG, "could not schedule the collecting workers", e);

@@ -182,3 +182,12 @@ def test_no_picture_can_be_sent_straight_to_the_family(web):
     assert client.post("/api/memories/photos/family/5/share").status_code in (404, 405)
     client.post("/api/memories/photos/mine/5/share")
     assert sent[-1][0] == "share" and sent[-1][1]["user_context"]["user"] == "sam"
+
+
+def test_a_phone_hears_what_is_there_already_and_how_large_a_file_may_be(web, monkeypatch):
+    client, sent, state = web
+    monkeypatch.setenv("PHOTO_UPLOAD_MAX_MB", "3")
+    state["answer"] = Answer(data={"known": ["a" * 64]})
+    answer = client.post("/api/memories/photos/known", json={"pictures": [{"sha256": "a" * 64, "name": "x.jpg", "size": 5}]})
+    assert answer.json() == {"known": ["a" * 64], "largest": 3 * 1024 * 1024}
+    assert sent[0][1]["user_context"]["user"] == "sam"
