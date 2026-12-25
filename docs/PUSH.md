@@ -306,7 +306,8 @@ Targets, by sender (the item in brackets is the focus):
 | game encouragement, score notices, game invite | Family > Games (`?tab=games&play=<slug>[&room=<code>]`) |
 
 `scripts/notify_admins.sh` takes the page as its fifth argument (default
-`/admin/services`).
+`/admin/services`). A deploy passes its entry on the What's new page
+(`/changelog?focus=deploy-<id>`, written by `scripts/changelog.py`).
 
 ## Phones: the stream
 

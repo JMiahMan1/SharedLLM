@@ -3625,6 +3625,118 @@ export interface SleepEstimate {
 
 export type HealthWeeklyMetric = 'sleep_minutes' | 'sleep_score' | 'calories' | 'water_ml' | 'energy' | 'mood';
 
+/** The member's own switches for the summary a doctor can read. */
+export interface ClinicianConsent {
+  consented: boolean;
+  consented_at: string | null;
+  include_cycle: boolean;
+  /** Only an adult the cycle panel applies to may add cycle data. */
+  cycle_allowed: boolean;
+}
+
+export interface ClinicianMeasurement {
+  latest: { value: number; unit: string; recorded_at: string; source: string } | null;
+  count: number;
+  min: number | null;
+  max: number | null;
+  unit: string;
+  trend: Array<{ week_start: string; median: number | null }>;
+}
+
+export interface ClinicianExport {
+  generated_at: string;
+  user_id: string;
+  window_days: number;
+  first_day: string;
+  last_day: string;
+  profile: {
+    display_name: string;
+    birth_year: number | null;
+    age_years: number | null;
+    sex: string | null;
+    height_cm: number | null;
+    activity_level: string | null;
+    goal: string | null;
+    units: 'metric' | 'imperial' | null;
+    kid_mode: boolean;
+  };
+  measurements: Record<string, ClinicianMeasurement>;
+  sleep: {
+    nights: Array<{
+      night: string;
+      bedtime: string | null;
+      wake_time: string | null;
+      duration_minutes: number | null;
+      efficiency: number | null;
+      quality: number | null;
+      source: string;
+    }>;
+    average_minutes: number | null;
+    average_efficiency: number | null;
+    need_minutes: number | null;
+  };
+  checkins: {
+    days_logged: number;
+    average_energy: number | null;
+    average_mood: number | null;
+    average_soreness: number | null;
+    average_stress: number | null;
+  };
+  nutrition: {
+    days_logged: number;
+    average_calories: number | null;
+    average_protein_g: number | null;
+    average_carbs_g: number | null;
+    average_fat_g: number | null;
+    average_fiber_g: number | null;
+    average_water_ml: number | null;
+    water_goal_ml: number | null;
+  };
+  cycle: {
+    average_cycle_length: number | null;
+    average_period_length: number | null;
+    periods: Array<{ start_day: string; end_day: string | null; flow: string | null }>;
+    logs: Array<{ day: string; symptoms: string[]; mood: number | null; energy: number | null }>;
+  } | null;
+  excluded: string[];
+}
+
+/** One merged change that went live with a deploy. */
+export interface ChangelogChange {
+  sha: string;
+  pr: number | null;
+  title: string;
+  details: string[];
+  /** Service names; "*" is a change every service carries. */
+  services: string[];
+  at: string;
+}
+
+export interface ChangelogDeploy {
+  id: string;
+  at: string;
+  sha: string;
+  /** Only admins are sent the ones that did not finish. */
+  outcome: 'ok' | 'failed' | 'stopped';
+  services: string[];
+  changes: ChangelogChange[];
+  reason: string;
+}
+
+/** A birthday, anniversary or season the household can celebrate. */
+export interface CelebrationCard {
+  id: string;
+  name: string;
+  kind: string;
+  date: string;
+  days_until: number;
+  source: string;
+  person?: string | null;
+  announce: { text: string };
+  decoration_scenes: Array<{ name?: string; domain: string; service: string }>;
+  note?: string;
+}
+
 /** Seven days against the seven before; a metric nobody logged is null, never zero. */
 export interface HealthWeekly {
   user_id: string;

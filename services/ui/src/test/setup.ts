@@ -347,6 +347,10 @@ export const server = setupServer(
   ...mediaHandlers,
   ...curatorWorkspaceHandlers,
   // No deploy under way: Caddy answers 404 when there is no status file.
+  http.get('/api/changelog', () => HttpResponse.json({ deploys: [], more: false })),
+  http.get('/api/celebrations/cards', () => HttpResponse.json({ cards: [] })),
+  http.get('/api/health/clinician-export/consent', () =>
+    HttpResponse.json({ consented: false, consented_at: null, include_cycle: false, cycle_allowed: false })),
   http.get('/api/deploy-status', () => new HttpResponse(null, { status: 404 })),
   // The local AI is up: no offline banner (tests that need it down answer this themselves).
   http.get('/api/status/local-ai', () => HttpResponse.json({ local_ai: { state: 'up', offline: false, since: null, message: null, still_working: [] }, backends: {}, any_offline: false })),

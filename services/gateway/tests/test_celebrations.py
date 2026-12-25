@@ -4,6 +4,7 @@ from datetime import date
 
 import pytest
 from fastapi import HTTPException
+from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 
 from services.gateway import celebrations
@@ -31,6 +32,26 @@ def fixed_today(monkeypatch):
     monkeypatch.setattr(celebrations, "_today", lambda: date(2026, 12, 20))
     monkeypatch.setattr(celebrations, "_today_or_http_error", lambda: date(2026, 12, 20))
     return date(2026, 12, 20)
+
+
+def _execution(monkeypatch, answer=None):
+    """Execution's door: refuses what the real one refuses, and answers in its shape."""
+    from services.execution import schemas
+
+    doors = {
+        "/execute/announce": schemas.AnnouncementRequest,
+        "/execute/ha_service": schemas.HAServiceRequest,
+        "/execute/calendar": schemas.CalendarRequest,
+    }
+    calls = []
+
+    async def proxy(request, path, payload=None, **_):
+        doors[path](user_context={"user": "jordan"}, **payload)
+        calls.append((path, payload))
+        return JSONResponse(answer or {"status": "SUCCESS", "message": "Done", "service": "test"})
+
+    monkeypatch.setattr(gateway_main, "_proxy_execution_with_identity", proxy)
+    return calls
 
 
 def test_load_celebrations_catalog_has_seasonal_entries():
@@ -178,7 +199,7 @@ def test_cards_endpoint_returns_upcoming_cards(auth, fixed_today, monkeypatch):
 
 def test_cards_endpoint_includes_calendar_matches(auth, fixed_today, monkeypatch):
     monkeypatch.setattr(celebrations, "load_celebrations", lambda path=None: [])
-    async def fake_events(days_ahead, today=None):
+    async def fake_events(request, days_ahead, today=None):
         return [{"id": "ev1", "summary": "Pat's Birthday", "start_time": "2026-12-24T00:00:00"}]
     monkeypatch.setattr(celebrations, "_calendar_events", fake_events)
     client = TestClient(app)
@@ -195,11 +216,7 @@ def test_announce_endpoint_dispatches_to_execution(auth, fixed_today, monkeypatc
         {"id": "xmas", "name": "Christmas Day", "kind": "seasonal", "month": 12, "day": 25,
          "announcement_template": "Merry Christmas!", "prompt": "", "decoration_scenes": [], "calendar_keywords": [], "active": True, "source": "config"},
     ])
-    calls = []
-    async def fake_post(path, payload, timeout_s=20.0):
-        calls.append((path, payload))
-        return {"spoken": True}
-    monkeypatch.setattr(celebrations, "_execution_post", fake_post)
+    calls = _execution(monkeypatch)
     client = TestClient(app)
     resp = client.post("/api/celebrations/cards/xmas/announce", params={"days_ahead": 30}, headers=USER)
     assert resp.status_code == 200
@@ -219,18 +236,14 @@ def test_decorate_endpoint_triggers_scene_actions(auth, fixed_today, monkeypatch
          ],
          "calendar_keywords": [], "active": True, "source": "config"},
     ])
-    calls = []
-    async def fake_post(path, payload, timeout_s=20.0):
-        calls.append((path, payload))
-        return {"ok": True}
-    monkeypatch.setattr(celebrations, "_execution_post", fake_post)
+    calls = _execution(monkeypatch)
     client = TestClient(app)
     resp = client.post("/api/celebrations/cards/xmas/decorate", params={"days_ahead": 30}, headers=USER)
     assert resp.status_code == 200
     body = resp.json()
     assert body["ok"] is True
     assert body["applied"] == 2
-    assert calls[0] == ("/execute/ha_service", {"domain": "scene", "service": "turn_on", "service_data": {"entity_id": "scene.christmas"}})
+    assert calls[0] == ("/execute/ha_service", {"domain": "scene", "service": "turn_on", "entity_id": "scene.christmas", "service_data": {"entity_id": "scene.christmas"}})
     assert calls[1][1]["service_data"]["entity_id"] == "light.tree"
 
 
@@ -243,3 +256,33 @@ def test_decorate_endpoint_fails_clearly_when_no_scenes(auth, fixed_today, monke
     resp = client.post("/api/celebrations/cards/plain/decorate", params={"days_ahead": 30}, headers=USER)
     assert resp.status_code == 422
     assert "no decoration scenes configured" in resp.json()["detail"].lower()
+
+
+def test_the_calendar_is_read_as_the_person_who_asked(auth, fixed_today, monkeypatch):
+    monkeypatch.setattr(celebrations, "load_celebrations", lambda path=None: [])
+    calls = _execution(monkeypatch, {
+        "status": "SUCCESS", "message": "1 event", "service": "calendar",
+        "events": [{"id": "ev1", "summary": "Pat's Birthday", "start_time": "2026-12-24T00:00:00"}],
+    })
+    resp = TestClient(app).get("/api/celebrations/cards", params={"include_calendar": True}, headers=USER)
+    assert [card["name"] for card in resp.json()["cards"]] == ["Pat's Birthday"]
+    assert [path for path, _ in calls] == ["/execute/calendar"]
+
+
+def test_an_announcement_that_failed_is_not_reported_as_made(auth, fixed_today, monkeypatch):
+    monkeypatch.setattr(celebrations, "load_celebrations", lambda path=None: [
+        {"id": "xmas", "name": "Christmas Day", "kind": "seasonal", "month": 12, "day": 25,
+         "announcement_template": "Merry Christmas!", "active": True, "source": "config"},
+    ])
+    _execution(monkeypatch, {"status": "FAILURE", "message": "No speaker could be reached", "service": "announce"})
+    resp = TestClient(app).post("/api/celebrations/cards/xmas/announce", headers=USER)
+    assert resp.status_code == 502
+    assert resp.json()["detail"] == "No speaker could be reached"
+
+
+def test_a_decoration_without_a_device_is_refused_when_the_config_is_read():
+    with pytest.raises(ValueError, match="entity_id"):
+        celebrations.normalize_celebration({
+            "id": "xmas", "name": "Christmas", "kind": "seasonal", "month": 12, "day": 25,
+            "decoration_scenes": [{"domain": "scene", "service": "turn_on"}],
+        })
