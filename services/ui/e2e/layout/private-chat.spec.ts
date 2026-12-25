@@ -1844,7 +1844,8 @@ test.describe('private chat on every form factor', () => {
     await expect(gallery.getByTestId('private-gallery-tile')).toHaveCount(3);
     await expect(gallery.getByRole('heading', { name: /2016/ })).toBeVisible();
     await expect(gallery.getByRole('heading', { name: /2012/ })).toBeVisible();
-    await expect(gallery.locator('img[src^="blob:"]')).toHaveCount(3);
+    // Tiles only: on December 25 the 2012 picture is also shown under "On this day".
+    await expect(gallery.getByTestId('private-gallery-tile').locator('img[src^="blob:"]')).toHaveCount(3);
     await check(page, info, run, 'private gallery with imported pictures', gallery);
 
     await gallery.getByRole('button', { name: /taken .*2016/ }).click();

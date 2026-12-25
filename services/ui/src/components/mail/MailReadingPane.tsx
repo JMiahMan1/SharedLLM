@@ -1,5 +1,6 @@
 import { Archive, ArrowLeft, Download, Forward, Mail, MailOpen, Paperclip, Reply, Star, Trash2 } from 'lucide-react';
-import { mailAttachmentUrl, mailDate, mailReaderDocument, type MailMessageDetail } from '../../lib/mail';
+import { mailAttachmentUrl, mailDate, mailReaderDocument, type MailAction, type MailFolder, type MailMessageDetail } from '../../lib/mail';
+import MailMoveSelect from './MailMoveSelect';
 import { ErrorRetry } from '../ui/StateViews';
 
 /**
@@ -29,6 +30,7 @@ export default function MailReadingPane({
   onForward,
   onAct,
   acting = false,
+  folders = [],
 }: {
   detail: MailMessageDetail | null;
   loading?: boolean;
@@ -39,8 +41,9 @@ export default function MailReadingPane({
   accountId?: string | null;
   onReply?: (detail: MailMessageDetail) => void;
   onForward?: (detail: MailMessageDetail) => void;
-  onAct?: (action: 'mark_read' | 'mark_unread' | 'star' | 'unstar' | 'archive' | 'delete', detail: MailMessageDetail) => void;
+  onAct?: (action: MailAction, detail: MailMessageDetail, target?: string) => void;
   acting?: boolean;
+  folders?: MailFolder[];
 }) {
   if (loading) {
     return (
@@ -153,6 +156,7 @@ export default function MailReadingPane({
                 >
                   <Archive size={14} aria-hidden /> <span className="sr-only sm:not-sr-only">Archive</span>
                 </button>
+                <MailMoveSelect folders={folders} current={folder} disabled={acting} onMove={(target) => onAct('move', detail, target)} />
                 <button
                   type="button"
                   disabled={acting}

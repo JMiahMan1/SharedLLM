@@ -154,6 +154,52 @@ class MailcowClient:
         data = self.get(f"mailbox/{quote(address, safe='@')}")
         return data if isinstance(data, dict) and data.get("username") else None
 
+    def domains(self) -> list[dict[str, Any]]:
+        data = self.get("domain/all")
+        if data == {}:
+            return []
+        if not isinstance(data, list):
+            raise CheckFailed("read", "MailCow did not send a list of domains", "Check that the key or the admin may read domains.", "answer")
+        return [row for row in data if isinstance(row, dict) and row.get("domain")]
+
+    def mail_queue(self) -> list[dict[str, Any]]:
+        data = self.get("mailq/all")
+        if not isinstance(data, list):
+            raise CheckFailed("read", "MailCow did not send its mail queue", "Check that the key or the admin may read the queue.", "answer")
+        return [row for row in data if isinstance(row, dict)]
+
+    def quarantine(self) -> list[dict[str, Any]]:
+        """The quarantined mails as rows. Only how many there are is ever sent on."""
+        data = self.get("quarantine/all")
+        if not isinstance(data, list):
+            raise CheckFailed("read", "MailCow did not send its quarantine list", "Check that the key or the admin may read the quarantine.", "answer")
+        return [row for row in data if isinstance(row, dict)]
+
+    def containers(self) -> dict[str, dict[str, Any]]:
+        data = self.get("status/containers")
+        if not isinstance(data, dict) or not data:
+            raise CheckFailed("read", "MailCow did not send its service states", "Check that the key or the admin may read the services.", "answer")
+        return {str(name): row for name, row in data.items() if isinstance(row, dict) and row.get("state")}
+
+    def vmail(self) -> dict[str, Any]:
+        """The disk that holds the mail, in the words of ``df``: "11G" of "40G", "28%"."""
+        data = self.get("status/vmail")
+        wanted = {key: data[key] for key in ("disk", "used", "total", "used_percent") if isinstance(data, dict) and key in data}
+        if not any(key in wanted for key in ("used", "total", "used_percent")):
+            raise CheckFailed("read", "MailCow did not send its disk usage", "Check that the key or the admin may read the disk usage.", "answer")
+        return wanted
+
+
+def last_sign_in(row: dict[str, Any]) -> int:
+    """When somebody last used this mailbox, by a mail app or on the web; 0 when never."""
+    times = [0]
+    for way in ("last_imap_login", "last_pop3_login", "last_sso_login"):
+        try:
+            times.append(int(float(row.get(way) or 0)))
+        except (TypeError, ValueError):
+            continue
+    return max(times)
+
 
 def is_active(row: dict[str, Any]) -> bool:
     return str(row.get("active", "")) in ("1", "True", "true")

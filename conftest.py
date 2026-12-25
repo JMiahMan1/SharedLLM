@@ -222,6 +222,7 @@ _TEST_ENV_DEFAULTS = {
     "MAIL_PASS": "test-mail-pass",
     "MAIL_USER": "test-user",
     "MAIL_USER_PASS": "test-user-pass",
+    "MEMORIES_PHOTO_FOLDERS": "",
     # Alpaca dashboard, which owns the podcast mixer and the /api/podcast/*
     # routes the execution handlers call. (ALPACA_AUDIO_URL above is the
     # audio-server itself; speaker identification needs OpenVoice's reference
