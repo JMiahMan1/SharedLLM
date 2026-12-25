@@ -5,10 +5,28 @@
 
 import type { CollageCount, CollageLayout } from './types';
 
+function split(total: number, parts: number, gap: number): number[] {
+  const available = total - gap * (parts - 1);
+  const base = Math.floor(available / parts);
+  const remainder = available - base * parts;
+  return Array.from({ length: parts }, (_, i) => base + (i < remainder ? 1 : 0));
+}
+
+function offsets(sizes: number[], gap: number): number[] {
+  const out: number[] = [];
+  let pos = 0;
+  for (let i = 0; i < sizes.length; i++) {
+    out.push(pos);
+    pos += sizes[i] + gap;
+  }
+  return out;
+}
+
 /** Grid layouts for 2-9 pictures */
 
 export function layout2x1(width: number, height: number, border: number): CollageLayout {
-  const cellWidth = Math.floor((width - border) / 2);
+  const widths = split(width, 2, border);
+  const xs = offsets(widths, border);
   const cellHeight = height;
   
   return {
@@ -16,8 +34,8 @@ export function layout2x1(width: number, height: number, border: number): Collag
     width,
     height,
     cells: [
-      { index: 0, x: 0, y: 0, width: cellWidth, height: cellHeight, sourceIndex: 0 },
-      { index: 1, x: cellWidth + border, y: 0, width: cellWidth, height: cellHeight, sourceIndex: 1 },
+      { index: 0, x: xs[0], y: 0, width: widths[0], height: cellHeight, sourceIndex: 0 },
+      { index: 1, x: xs[1], y: 0, width: widths[1], height: cellHeight, sourceIndex: 1 },
     ],
   };
 }
@@ -40,7 +58,8 @@ export function layout2x2(width: number, height: number, border: number): Collag
 }
 
 export function layout3x1(width: number, height: number, border: number): CollageLayout {
-  const cellWidth = Math.floor((width - 2 * border) / 3);
+  const widths = split(width, 3, border);
+  const xs = offsets(widths, border);
   const cellHeight = height;
   
   return {
@@ -48,9 +67,9 @@ export function layout3x1(width: number, height: number, border: number): Collag
     width,
     height,
     cells: [
-      { index: 0, x: 0, y: 0, width: cellWidth, height: cellHeight, sourceIndex: 0 },
-      { index: 1, x: cellWidth + border, y: 0, width: cellWidth, height: cellHeight, sourceIndex: 1 },
-      { index: 2, x: 2 * (cellWidth + border), y: 0, width: cellWidth, height: cellHeight, sourceIndex: 2 },
+      { index: 0, x: xs[0], y: 0, width: widths[0], height: cellHeight, sourceIndex: 0 },
+      { index: 1, x: xs[1], y: 0, width: widths[1], height: cellHeight, sourceIndex: 1 },
+      { index: 2, x: xs[2], y: 0, width: widths[2], height: cellHeight, sourceIndex: 2 },
     ],
   };
 }
@@ -102,49 +121,53 @@ export function layout3x3(width: number, height: number, border: number): Collag
 /** Staggered layouts for 2-4 pictures */
 
 export function layoutStagger2(width: number, height: number, border: number): CollageLayout {
-  const cellWidth = Math.floor(width / 2);
-  const cellHeight = Math.floor(height / 2);
+  const heights = split(height, 2, border);
+  const ys = offsets(heights, border);
+  const cellWidth = width;
   
   return {
     count: 2,
     width,
     height,
     cells: [
-      { index: 0, x: 0, y: 0, width: cellWidth, height: cellHeight, sourceIndex: 0 },
-      { index: 1, x: 0, y: cellHeight + border, width: cellWidth, height: cellHeight, sourceIndex: 1 },
+      { index: 0, x: 0, y: ys[0], width: cellWidth, height: heights[0], sourceIndex: 0 },
+      { index: 1, x: 0, y: ys[1], width: cellWidth, height: heights[1], sourceIndex: 1 },
     ],
   };
 }
 
 export function layoutStagger3(width: number, height: number, border: number): CollageLayout {
+  const heights = split(height, 3, border);
+  const ys = offsets(heights, border);
   const cellWidth = width;
-  const cellHeight = Math.floor((height - border) / 3);
   
   return {
     count: 3,
     width,
     height,
     cells: [
-      { index: 0, x: 0, y: 0, width: cellWidth, height: cellHeight, sourceIndex: 0 },
-      { index: 1, x: 0, y: cellHeight + border, width: cellWidth, height: cellHeight, sourceIndex: 1 },
-      { index: 2, x: 0, y: 2 * (cellHeight + border), width: cellWidth, height: cellHeight, sourceIndex: 2 },
+      { index: 0, x: 0, y: ys[0], width: cellWidth, height: heights[0], sourceIndex: 0 },
+      { index: 1, x: 0, y: ys[1], width: cellWidth, height: heights[1], sourceIndex: 1 },
+      { index: 2, x: 0, y: ys[2], width: cellWidth, height: heights[2], sourceIndex: 2 },
     ],
   };
 }
 
 export function layoutStagger4(width: number, height: number, border: number): CollageLayout {
-  const cellWidth = Math.floor(width / 2);
-  const cellHeight = Math.floor((height - border) / 3);
+  const widths = split(width, 2, border);
+  const xs = offsets(widths, border);
+  const heights = split(height, 2, border);
+  const ys = offsets(heights, border);
   
   return {
     count: 4,
     width,
     height,
     cells: [
-      { index: 0, x: 0, y: 0, width: cellWidth, height: cellHeight, sourceIndex: 0 },
-      { index: 1, x: 0, y: cellHeight + border, width: cellWidth, height: cellHeight, sourceIndex: 1 },
-      { index: 2, x: cellWidth + border, y: 0, width: cellWidth, height: cellHeight, sourceIndex: 2 },
-      { index: 3, x: cellWidth + border, y: cellHeight + border, width: cellWidth, height: cellHeight, sourceIndex: 3 },
+      { index: 0, x: xs[0], y: ys[0], width: widths[0], height: heights[0], sourceIndex: 0 },
+      { index: 1, x: xs[1], y: ys[0], width: widths[1], height: heights[0], sourceIndex: 1 },
+      { index: 2, x: xs[0], y: ys[1], width: widths[0], height: heights[1], sourceIndex: 2 },
+      { index: 3, x: xs[1], y: ys[1], width: widths[1], height: heights[1], sourceIndex: 3 },
     ],
   };
 }
@@ -152,19 +175,21 @@ export function layoutStagger4(width: number, height: number, border: number): C
 /** Square grid for 5 pictures */
 
 export function layout5x1(width: number, height: number, border: number): CollageLayout {
-  const cellWidth = Math.floor((width - 2 * border) / 3);
-  const cellHeight = height;
+  const widths = split(width, 3, border);
+  const xs = offsets(widths, border);
+  const heights = split(height, 2, border);
+  const ys = offsets(heights, border);
   
   return {
     count: 5,
     width,
     height,
     cells: [
-      { index: 0, x: 0, y: 0, width: cellWidth, height: cellHeight, sourceIndex: 0 },
-      { index: 1, x: cellWidth + border, y: 0, width: cellWidth, height: cellHeight, sourceIndex: 1 },
-      { index: 2, x: 2 * (cellWidth + border), y: 0, width: cellWidth, height: cellHeight, sourceIndex: 2 },
-      { index: 3, x: 0, y: cellHeight + border, width: cellWidth, height: cellHeight, sourceIndex: 3 },
-      { index: 4, x: cellWidth + border, y: cellHeight + border, width: cellWidth, height: cellHeight, sourceIndex: 4 },
+      { index: 0, x: xs[0], y: ys[0], width: widths[0], height: heights[0], sourceIndex: 0 },
+      { index: 1, x: xs[1], y: ys[0], width: widths[1], height: heights[0], sourceIndex: 1 },
+      { index: 2, x: xs[2], y: ys[0], width: widths[2], height: heights[0], sourceIndex: 2 },
+      { index: 3, x: xs[0], y: ys[1], width: widths[0], height: heights[1], sourceIndex: 3 },
+      { index: 4, x: xs[1], y: ys[1], width: widths[1], height: heights[1], sourceIndex: 4 },
     ],
   };
 }

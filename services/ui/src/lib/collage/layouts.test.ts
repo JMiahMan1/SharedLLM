@@ -22,8 +22,9 @@ describe('collage layouts', () => {
     it('lays out two pictures stacked', () => {
       const layout = getLayout('stagger2', 200, 400, 4);
       expect(layout.count).toBe(2);
-      expect(layout.cells[0].height).toBe(200); // 400 / 2
-      expect(layout.cells[1].y).toBe(204); // 200 + 4
+      expect(layout.cells[0].height).toBe(198); // (400 - 4 border) / 2
+      expect(layout.cells[1].y).toBe(202); // 198 + 4
+      expect(layout.cells[0].height + 4 + layout.cells[1].height).toBe(400);
     });
   });
 
@@ -33,8 +34,9 @@ describe('collage layouts', () => {
       expect(layout.count).toBe(3);
       expect(layout.cells).toHaveLength(3);
       expect(layout.cells[0].x).toBe(0);
-      expect(layout.cells[1].x).toBe(104); // (300 - 8) / 3 + 4
-      expect(layout.cells[2].x).toBe(208);
+      expect(layout.cells[1].x).toBe(102); // 98px first cell + 4px border
+      expect(layout.cells[2].x).toBe(203); // 102 + 97px + 4px border
+      expect(layout.cells[0].width + 4 + layout.cells[1].width + 4 + layout.cells[2].width).toBe(300);
     });
 
     it('lays out three pictures stacked', () => {
