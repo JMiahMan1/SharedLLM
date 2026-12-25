@@ -13,7 +13,8 @@ RUN git init unframeo \
     && git checkout --detach FETCH_HEAD
 WORKDIR /src/unframeo
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/unframeo ./cmd/unframeo
-RUN mkdir -p /out/licences && cp LICENSE NOTICE /out/licences/ && cp LICENSE NOTICE /out/
+RUN mkdir -p /out/licences && cp LICENSE /out/licences/ && cp LICENSE /out/ \
+    && if [ -f NOTICE ]; then cp NOTICE /out/licences/ && cp NOTICE /out/; fi
 
 FROM ${BASE_IMAGE} AS base
 ARG GIT_SHA=unknown
@@ -28,8 +29,8 @@ ENV PYTHONPATH=/app
 COPY services/frames/requirements.txt /tmp/frames-requirements.txt
 RUN pip install --no-cache-dir -r /tmp/frames-requirements.txt
 
-COPY --from=unframeo-build /out/unframeo /out/LICENSE /out/NOTICE /usr/local/bin/
-COPY --from=unframeo-build /out/licences /usr/local/share/unframeo/
+COPY --from=unframeo-build /out/unframeo /out/LICENSE /usr/local/bin/
+COPY --from=unframeo-build /out/licences/ /usr/local/share/unframeo/
 
 COPY . .
 EXPOSE 8015
