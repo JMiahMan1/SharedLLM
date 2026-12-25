@@ -155,6 +155,21 @@ async def test_music_assistant_pushes_device_display_name_to_ma(monkeypatch, tmp
     store.close()
 
 
+async def test_the_name_goes_over_the_connection_with_the_real_command(monkeypatch, tmp_path):
+    """It was posted to a web address Music Assistant does not have, and the refusal was only a debug line."""
+    hub, store, _runtime, entry_ma = _make_hub_store(tmp_path)
+    drv = _driver(hub, entry_ma, [_fake_player("p1", "Den Speaker")])
+    sent: list[tuple[str, dict]] = []
+
+    async def fake_cmd(command: str, **args) -> None:
+        sent.append((command, args))
+
+    monkeypatch.setattr(drv, "cmd", fake_cmd)
+    await drv._save_player_name("p1", "Jarvis Show")
+    assert sent == [("config/players/save", {"player_id": "p1", "values": {"name": "Jarvis Show"}})]
+    store.close()
+
+
 async def test_music_assistant_does_not_push_when_device_has_no_user_name(monkeypatch, tmp_path):
     hub, store, _runtime, entry_ma = _make_hub_store(tmp_path)
     hub.states.set("media_player.echo_show_8", "idle",
