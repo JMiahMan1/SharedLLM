@@ -7322,6 +7322,55 @@ export const api = {
   },
 
   /**
+   * One admin answer: the server's accounts beside the people of the household
+   * (linked / not linked / refused / account without a person). No token or
+   * password is ever included.
+   */
+  async absAdminAccounts(): Promise<{
+    people: Array<{ username: string; state: 'linked' | 'not_linked' | 'refused'; audiobookshelf_user: string | null; reason: string | null }>;
+    accounts: Array<{ username: string; state: 'linked' | 'unowned'; person: string | null; is_active: boolean }>;
+  }> {
+    const resp = await apiClient.get('/api/media/audiobookshelf/admin/accounts', { timeout: 30000 });
+    return resp.data;
+  },
+
+  /**
+   * Plan the Audiobookshelf set-up for the named people (or everyone). Changes
+   * nothing - the answer says, for each person, what would happen.
+   */
+  async absAdminPlan(usernames?: string[]): Promise<{
+    plan: Array<{ username: string; action: 'create' | 'link' | 'none' | 'blocked'; detail: string; reason?: string | null }>;
+    changes_nothing: boolean;
+    confirmed: boolean;
+  }> {
+    const resp = await apiClient.post(
+      '/api/media/audiobookshelf/admin/setup/plan',
+      usernames && usernames.length ? { usernames } : {},
+      { timeout: 30000 },
+    );
+    return resp.data;
+  },
+
+  /**
+   * Confirm the Audiobookshelf set-up. Creates/links accounts and reports, per
+   * person, what worked and what did not. Each new account gets its own random
+   * password (never returned).
+   */
+  async absAdminConfirm(usernames?: string[]): Promise<{
+    confirmed: boolean;
+    worked: string[];
+    failed: Array<{ username: string; reason: string }>;
+    results: Array<{ username: string; ok: boolean; action?: string; reason?: string | null; detail?: string }>;
+  }> {
+    const resp = await apiClient.post(
+      '/api/media/audiobookshelf/admin/setup/confirm',
+      usernames && usernames.length ? { usernames } : {},
+      { timeout: 120000 },
+    );
+    return resp.data;
+  },
+
+  /**
    * The household's Music Assistant accounts, and the address people open it at.
    * Admin only: an account Jarvis made has a random password nobody knows (the
    * app signs in with a token), so this is what an administrator reads before
