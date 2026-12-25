@@ -335,3 +335,24 @@ async def translate_message(room_id: str, message_id: str, request: Request):
         "target_language": target_lang,
         "original_text": source_text,
     }
+
+
+@router.post("/import/talk")
+async def start_talk_import(request: Request):
+    """Copy the old Nextcloud Talk chats (admins only). ``dry_run`` only counts; it is the default."""
+    from services.gateway import talk_import
+    from services.gateway.main import _require_admin
+
+    await _require_admin(request)
+    body = await request.json()
+    return talk_import.start(dry_run=not (isinstance(body, dict) and body.get("dry_run") is False))
+
+
+@router.get("/import/talk")
+async def talk_import_status(request: Request):
+    """How far the copying is: numbers and reasons, never names or text."""
+    from services.gateway import talk_import
+    from services.gateway.main import _require_admin
+
+    await _require_admin(request)
+    return talk_import.status()
