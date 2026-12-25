@@ -1331,7 +1331,7 @@ def build_app(runtime: Runtime, auth: Auth, *, admin_hooks: dict[str, Any] | Non
             "entries": runtime.entry_status(),
             "automations": engine.status() if engine is not None and hasattr(engine, "status") else [],
             "import": runtime.store.get_kv("import_report"),
-            "counts": {t: runtime.store.count(t) for t in ("config_entries", "devices", "entities", "areas",
+            "counts": {t: await asyncio.to_thread(runtime.store.count, t) for t in ("config_entries", "devices", "entities", "areas",
                                                             "history", "automations", "refresh_tokens")},
         }
 
@@ -1661,6 +1661,9 @@ def build_app(runtime: Runtime, auth: Auth, *, admin_hooks: dict[str, Any] | Non
 
     # ---- Echo Tunnel Routes ----
 
+    #: Two admins at once must not lose each other's token or bring a revoked one back.
+    echo_tunnel_tokens_lock = asyncio.Lock()
+
     def _echo_tunnel_stored_hash(node: str) -> str | None:
         """The stored sha256 hex for this node's device token, or None when it has none."""
         tokens = runtime.store.get_kv(ECHO_TUNNEL_TOKENS_KV, {})
@@ -1679,24 +1682,26 @@ def build_app(runtime: Runtime, auth: Auth, *, admin_hooks: dict[str, Any] | Non
         if not _ECHO_TUNNEL_NODE_RE.match(node or ""):
             raise HTTPException(404, detail="Unknown node")
         token = secrets.token_urlsafe(32)
-        tokens = runtime.store.get_kv(ECHO_TUNNEL_TOKENS_KV, {})
-        if not isinstance(tokens, dict):
-            tokens = {}
-        tokens[node] = _echo_tunnel_token_hash(token)
-        runtime.store.set_kv(ECHO_TUNNEL_TOKENS_KV, tokens)
+        async with echo_tunnel_tokens_lock:
+            tokens = runtime.store.get_kv(ECHO_TUNNEL_TOKENS_KV, {})
+            if not isinstance(tokens, dict):
+                tokens = {}
+            tokens[node] = _echo_tunnel_token_hash(token)
+            await asyncio.to_thread(runtime.store.set_kv, ECHO_TUNNEL_TOKENS_KV, tokens)
         return {"node": node, "token": token}
 
     @app.delete("/hub/echo_tunnel/tokens/{node}")
     async def echo_tunnel_token_delete(node: str, request: Request) -> dict[str, Any]:
         """Revoke this node's device token."""
         admin(request)
-        tokens = runtime.store.get_kv(ECHO_TUNNEL_TOKENS_KV, {})
-        if not isinstance(tokens, dict):
-            tokens = {}
-        revoked = node in tokens
-        if revoked:
-            del tokens[node]
-            runtime.store.set_kv(ECHO_TUNNEL_TOKENS_KV, tokens)
+        async with echo_tunnel_tokens_lock:
+            tokens = runtime.store.get_kv(ECHO_TUNNEL_TOKENS_KV, {})
+            if not isinstance(tokens, dict):
+                tokens = {}
+            revoked = node in tokens
+            if revoked:
+                del tokens[node]
+                await asyncio.to_thread(runtime.store.set_kv, ECHO_TUNNEL_TOKENS_KV, tokens)
         return {"revoked": revoked}
 
     @app.get("/hub/echo_tunnel/tokens")

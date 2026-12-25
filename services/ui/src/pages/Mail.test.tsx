@@ -1,9 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import * as mail from '../lib/mail';
-import Mail from './Mail';
+import Mail, { protectedSpans } from './Mail';
 
 vi.mock('../services/api', () => ({ api: {}, apiClient: {} }));
 vi.mock('../lib/mail', async (importOriginal) => {
@@ -19,6 +20,7 @@ vi.mock('../lib/mail', async (importOriginal) => {
     testMailConnection: vi.fn(),
     sendMail: vi.fn(),
     saveDraft: vi.fn(),
+    improveMailText: vi.fn(),
     createMailAccount: vi.fn(),
     updateMailAccount: vi.fn(),
     deleteMailAccount: vi.fn(),
@@ -166,6 +168,126 @@ describe('the Mail page', () => {
     expect(payload.subject).toBe('Hello');
   });
 
+  it('improves the whole composed text', async () => {
+    vi.mocked(mail.improveMailText).mockResolvedValue({
+      ok: true,
+      improved: 'Hello there, friend.',
+      marked: [{ start: 0, end: 8, original: 'Hi there', improved: 'Hello there, friend.' }],
+      notes: [],
+    });
+    wrap();
+    fireEvent.click(await screen.findByRole('button', { name: /Compose/ }));
+    expect(screen.getByRole('heading', { name: 'New message' })).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('To'), { target: { value: 'person@example.invalid' } });
+    fireEvent.change(screen.getByLabelText('Message body'), { target: { value: 'Hi there' } });
+    fireEvent.click(screen.getByRole('button', { name: /Improve my text/ }));
+    await waitFor(() => expect(screen.getByText('Suggested improvement')).toBeTruthy());
+    expect(screen.getAllByText('Hi there').length).toBeGreaterThan(0);
+    expect(screen.getByText(/^Hello there, friend\.$/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^Take:/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Use this/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Keep mine/ })).toBeTruthy();
+    expect(vi.mocked(mail.improveMailText).mock.calls[0][0]).toBe('Hi there');
+  });
+
+  it('takes one marked change inline', async () => {
+    vi.mocked(mail.improveMailText).mockResolvedValue({
+      ok: true,
+      improved: 'Hello there, friend.',
+      marked: [{ start: 0, end: 8, original: 'Hi there', improved: 'Hello there, friend.' }],
+      notes: [],
+    });
+    wrap();
+    fireEvent.click(await screen.findByRole('button', { name: /Compose/ }));
+    fireEvent.change(screen.getByLabelText('Message body'), { target: { value: 'Hi there' } });
+    fireEvent.click(screen.getByRole('button', { name: /Improve my text/ }));
+    await waitFor(() => expect(screen.getByText('Suggested improvement')).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: /^Take:/ }));
+    await waitFor(() => expect(screen.queryByText('Suggested improvement')).toBeNull());
+    const body = screen.getByLabelText('Message body') as HTMLTextAreaElement;
+    expect(body.value).toBe('Hello there, friend.');
+  });
+
+  it('keeps improvement pane open when text changed while in flight', async () => {
+    vi.mocked(mail.improveMailText).mockResolvedValue({
+      ok: true,
+      improved: 'Hello there, friend.',
+      marked: [{ start: 0, end: 8, original: 'Hi there', improved: 'Hello there, friend.' }],
+      notes: [],
+    });
+    const user = userEvent.setup();
+    wrap();
+    fireEvent.click(await screen.findByRole('button', { name: /Compose/ }));
+    await user.type(screen.getByLabelText('Message body'), 'Hi there');
+    fireEvent.click(screen.getByRole('button', { name: /Improve my text/ }));
+    await waitFor(() => expect(screen.getByText('Suggested improvement')).toBeTruthy());
+    // User changes the text while the improvement pane is open
+    const bodyEl = screen.getByLabelText('Message body') as HTMLTextAreaElement;
+    fireEvent.change(bodyEl, { target: { value: 'Hi there, changed!' } });
+    // Verify the body actually changed in React state via the DOM
+    expect(bodyEl.value).toBe('Hi there, changed!');
+    fireEvent.click(screen.getByRole('button', { name: /^Take:/ }));
+    await waitFor(() => expect(screen.getByText(/changed while improving/)).toBeTruthy());
+    // Pane should still be open
+    expect(screen.getByText('Suggested improvement')).toBeTruthy();
+    // Body should still have the changed text, not the improvement
+    const body = screen.getByLabelText('Message body') as HTMLTextAreaElement;
+    expect(body.value).toBe('Hi there, changed!');
+  });
+
+  it('clears the improve Undo affordance on the next manual body edit', async () => {
+    vi.mocked(mail.improveMailText).mockResolvedValue({
+      ok: true,
+      improved: 'Hello there, friend.',
+      marked: [{ start: 0, end: 8, original: 'Hi there', improved: 'Hello there, friend.' }],
+      notes: [],
+    });
+    wrap();
+    fireEvent.click(await screen.findByRole('button', { name: /Compose/ }));
+    fireEvent.change(screen.getByLabelText('Message body'), { target: { value: 'Hi there' } });
+    fireEvent.click(screen.getByRole('button', { name: /Improve my text/ }));
+    await waitFor(() => expect(screen.getByText('Suggested improvement')).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: /^Take:/ }));
+    await waitFor(() => expect(screen.queryByText('Suggested improvement')).toBeNull());
+    // Undo is offered right after taking the improvement
+    expect(screen.getByRole('button', { name: 'Undo improvement' })).toBeTruthy();
+    // A manual body edit consumes the snapshot: Undo disappears and the typed text stays
+    fireEvent.change(screen.getByLabelText('Message body'), { target: { value: 'Hello there, friend. And more.' } });
+    expect(screen.queryByRole('button', { name: 'Undo improvement' })).toBeNull();
+    const body = screen.getByLabelText('Message body') as HTMLTextAreaElement;
+    expect(body.value).toBe('Hello there, friend. And more.');
+  });
+
+  it('takes one of two changes, then the other, and undoes both', async () => {
+    vi.mocked(mail.improveMailText).mockResolvedValue({
+      ok: true,
+      improved: 'Hello there,\nsee you tomorrow.',
+      marked: [{ start: 0, end: 2, original: 'Hi', improved: 'Hello' }, { start: 24, end: 24, original: '', improved: ' tomorrow.' }],
+      notes: [],
+    });
+    wrap();
+    fireEvent.click(await screen.findByRole('button', { name: /Compose/ }));
+    const body = screen.getByLabelText('Message body') as HTMLTextAreaElement;
+    fireEvent.change(body, { target: { value: 'Hi there,\nsee you' } });
+    fireEvent.click(screen.getByRole('button', { name: /Improve my text/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Take: Hello' }));
+    expect(body.value).toBe('Hello there,\nsee you');
+    expect(screen.queryByRole('button', { name: 'Take: Hello' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Use this/ }));
+    expect(body.value).toBe('Hello there,\nsee you tomorrow.');
+    fireEvent.click(screen.getByRole('button', { name: 'Undo improvement' }));
+    expect(body.value).toBe('Hi there,\nsee you');
+  });
+
+  it('shows an improve error when the route fails', async () => {
+    vi.mocked(mail.improveMailText).mockRejectedValue(new Error('The model is busy.'));
+    wrap();
+    fireEvent.click(await screen.findByRole('button', { name: /Compose/ }));
+    fireEvent.change(screen.getByLabelText('Message body'), { target: { value: 'Hi there' } });
+    fireEvent.click(screen.getByRole('button', { name: /Improve my text/ }));
+    await waitFor(() => expect(screen.getByText(/The model is busy/)).toBeTruthy());
+  });
+
   it('replies to a message', async () => {
     vi.mocked(mail.sendMail).mockResolvedValue({ ok: true });
     wrap();
@@ -295,5 +417,32 @@ describe('the Mail page', () => {
     fireEvent.click(screen.getByTestId('mail-manage-accounts'));
     expect(await screen.findByTestId('mail-account-manager')).toBeTruthy();
     expect(screen.getByText('No mail accounts yet.')).toBeTruthy();
+  });
+});
+
+describe('protectedSpans', () => {
+  const covers = (body: string, needle: string) => {
+    const at = body.indexOf(needle);
+    expect(at, `needle ${JSON.stringify(needle)} present`).toBeGreaterThanOrEqual(0);
+    return protectedSpans(body).some((s) => s.start <= at && s.end >= at + needle.length);
+  };
+
+  it('protects email addresses, links and numbers from the spelling checker', () => {
+    const body = 'Write to sam@example.com or see https://example.com/a at 5 o\'clock.';
+    expect(covers(body, 'sam@example.com')).toBe(true);
+    expect(covers(body, 'https://example.com/a')).toBe(true);
+    expect(covers(body, '5')).toBe(true);
+  });
+
+  it('protects the quoted-mail attribution line and quoted lines', () => {
+    const body = 'My answer here.\n\nOn Thu, 24 Dec 2026 09:00:00 -0700, Robin wrote:\n> Pasta or curry?';
+    expect(covers(body, 'On Thu, 24 Dec 2026 09:00:00 -0700, Robin wrote:')).toBe(true);
+    expect(covers(body, '> Pasta or curry?')).toBe(true);
+  });
+
+  it('leaves ordinary words unprotected', () => {
+    const spans = protectedSpans('just some plain words');
+    const at = 'just some plain words'.indexOf('plain');
+    expect(spans.some((s) => s.start <= at && s.end >= at + 'plain'.length)).toBe(false);
   });
 });
