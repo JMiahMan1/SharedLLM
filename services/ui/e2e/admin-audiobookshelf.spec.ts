@@ -30,8 +30,8 @@ async function mockApi(page: Page) {
     localStorage.setItem('jarvis_user', JSON.stringify(profile));
   }, ADMIN);
 
-  let people = JSON.parse(JSON.stringify(ANSWER.people)) as typeof ANSWER.people;
-  let accounts = JSON.parse(JSON.stringify(ANSWER.accounts)) as typeof ANSWER.accounts;
+  const people = JSON.parse(JSON.stringify(ANSWER.people)) as typeof ANSWER.people;
+  const accounts = JSON.parse(JSON.stringify(ANSWER.accounts)) as typeof ANSWER.accounts;
   let confirmCalls = 0;
 
   await page.route((u: URL) => u.pathname.startsWith('/api/') || u.pathname.startsWith('/execute/'), async (route: Route) => {
