@@ -248,7 +248,7 @@ export default function ChatComposer({
         </div>
       ) : (
         <div className="flex flex-wrap items-center gap-1.5">
-        <div role="group" aria-label="Harness mode" className="flex flex-1 min-w-[220px] gap-1 rounded-xl border border-white/5 bg-black/40 p-1">
+        <div role="group" aria-label="Harness mode" className="flex flex-1 flex-wrap min-w-[220px] gap-1 rounded-xl border border-white/5 bg-black/40 p-1">
           {ASK_MODES.map((m) => {
             const locked = m.id === 'curator' && !curatorAllowed;
             const active = mode === m.id;
@@ -267,7 +267,7 @@ export default function ChatComposer({
                 }
                 data-testid={`ask-mode-${m.id}`}
                 className={cn(
-                  'min-w-0 flex-1 inline-flex items-center justify-center gap-1 rounded-lg px-1.5 text-[11px] font-medium transition-colors sm:px-2',
+                  'flex-auto inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-lg px-1.5 text-[11px] font-medium transition-colors sm:px-2',
                   compact ? 'min-h-8' : 'min-h-9',
                   locked
                     ? 'cursor-not-allowed opacity-45 text-slate-500'
@@ -279,8 +279,8 @@ export default function ChatComposer({
                 )}
               >
                 {locked && <Lock size={10} className="shrink-0" />}
-                <span className="lg:hidden truncate">{m.shortLabel}</span>
-                <span className="hidden lg:inline truncate">{m.label}</span>
+                <span className="lg:hidden">{m.shortLabel}</span>
+                <span className="hidden lg:inline">{m.label}</span>
               </button>
             );
           })}

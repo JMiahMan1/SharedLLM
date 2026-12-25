@@ -12,6 +12,7 @@ import aiohttp
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import Response
 
+from services.common.task_permissions import is_household
 from services.gateway.config import EXECUTION_SVC, INTERNAL_SECRET
 
 router = APIRouter(prefix="/api/memories")
@@ -23,7 +24,8 @@ async def _caller(request: Request) -> dict:
     from services.gateway.main import _identity_cred_dict, _resolve_identity_from_request
 
     who = _identity_cred_dict(await _resolve_identity_from_request(request))
-    if not who.get("user"):
+    # Family pictures are for the family: a request nobody is recognised in gets none.
+    if not who.get("user") or is_household(who["user"]):
         raise HTTPException(status_code=401, detail="Please sign in")
     return who
 

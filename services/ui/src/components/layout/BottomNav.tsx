@@ -131,7 +131,7 @@ const BottomNav = () => {
                         }
                       >
                         <item.icon size={18} className="shrink-0" />
-                        <span className="text-sm font-medium truncate">{item.label}</span>
+                        <span className="min-w-0 text-sm font-medium leading-tight break-words">{item.label}</span>
                       </NavLink>
                     ))}
                   </div>
