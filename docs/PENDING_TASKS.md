@@ -478,8 +478,8 @@ existing Nextcloud private calendars need migration.
   which albums) against `POST /api/memories/photos/known` and `/photos/mine`.
   Never automatic to the family, and nothing of Beloved.
 - **Send pictures to a Frameo picture frame** (asked for 2026-12-25), from
-  Memories, one picture or a selection. Frameo has no official way in for other
-  programs; see which way works with the frame in the house.
+  Memories. Adding a frame and sending one picture are done. Still open: a whole
+  selection at once, a caption, and a try with the frame in the house.
 - **Internal family chat to replace Nextcloud Talk** (`docs/FAMILY_CHAT_PLAN.md`,
   updated 2026-12-19): build the household-internal chat service modeled on the
   in-app chat architecture Beloved uses, then move the family chat off

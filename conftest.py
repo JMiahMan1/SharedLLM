@@ -282,6 +282,7 @@ _TEST_ENV_DEFAULTS = {
     "WORKSPACE_RUNTIME_PYTEST_TIMEOUT_SECONDS": "90",
     "WORKSPACE_UPLOAD_MAX_BYTES": "1073741824",
     "CHAT_SVC_URL": "http://localhost:8014",
+    "FRAMES_SVC_URL": "http://localhost:8015",
 }
 
 # Load real env config (.env.test > .env) first, then pin on top of it.
