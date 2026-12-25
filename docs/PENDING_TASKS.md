@@ -394,6 +394,32 @@ router config integration.
 
 ## P1 — family, faith, marriage, kids
 
+### Parable Party and Jubilee: mobile regressions (games + ui) - do soon
+
+Asked for on 2026-12-24. Both games have got worse on phones. Compare with the
+earlier versions, play each one through on a small phone together with its TV
+view, and repair what broke. Nothing is taken out to make it fit.
+
+### Jarvis apps on TVs: webOS first, then Samsung and Roku (new TV apps + gateway + guardian) - do soon
+
+Asked for on 2026-12-24. Sideloaded Jarvis apps for the TVs in the house, in
+this order:
+
+1. **Our TV games on webOS.** The TV view of the arcade games as a webOS app
+   that joins a room by itself, with the phones as controllers.
+2. **Watch time.** The app reports what is on and for how long, so TV time can
+   count next to phone and computer time, under the parents' own rules.
+3. **Locking the TV, if the platform allows it.** Find out per brand what an
+   app may do and what has to go through the TV's network control instead.
+4. **Samsung (Tizen), then Roku.** Roku runs no web pages, so it needs an app
+   of its own.
+
+### Memories: videos from Nextcloud (execution + ui)
+
+The Memories page shows the pictures of the shared account and each person's
+own. Videos in the same folders come next: a still with the length on it, and
+playback without downloading the whole file first.
+
 ### Jarvis OS: local-first apps, shared family brain, and collaboration suite (Android + gateway + ui + new services)
 
 Umbrella goal (`docs/JARVIS_OS.md`, updated 2026-12-20; already in progress):
