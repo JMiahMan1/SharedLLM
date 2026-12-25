@@ -15,6 +15,7 @@ Assistant scene/service calls), and a calendar event suggestion.
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import os
@@ -24,8 +25,6 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
-
-from services.gateway.config import EXECUTION_SVC, INTERNAL_SECRET
 
 log = logging.getLogger("gateway.celebrations")
 
@@ -163,7 +162,10 @@ def _clean_decoration_scenes(value: Any) -> list[dict[str, Any]]:
             raise ValueError(f"decoration_scenes[{i}].service_data must be an object")
         # Ensure JSON-serializable primitive values only (no secrets, no callables).
         json.loads(json.dumps(service_data))
-        entry: dict[str, Any] = {"domain": domain, "service": service, "service_data": service_data}
+        entity_id = _clean_text(
+            item.get("entity_id") or service_data.get("entity_id"), f"decoration_scenes[{i}].entity_id", max_len=255, required=True,
+        )
+        entry: dict[str, Any] = {"domain": domain, "service": service, "entity_id": entity_id, "service_data": service_data}
         name = _clean_text(item.get("name"), f"decoration_scenes[{i}].name", max_len=120)
         if name:
             entry["name"] = name
@@ -489,32 +491,34 @@ async def _require_user(request: Request) -> str:
     return str(await _require_authenticated(request)).strip().lower()
 
 
-def _execution_headers() -> dict[str, str]:
-    return {"X-Internal-Secret": INTERNAL_SECRET}
+async def _execution_post(request: Request, path: str, payload: dict[str, Any], *, timeout_s: float = 20.0) -> dict[str, Any]:
+    """Have execution do something as the person who asked, and say so when it did not.
+
+    Execution needs to know who is asking: it refuses a request without them, and
+    their role decides what they may announce, switch on or read. It also answers
+    200 with ``status: FAILURE`` when something went wrong, which is not a success.
+    """
+    from services.gateway.main import _proxy_execution_with_identity
+
+    try:
+        resp = await asyncio.wait_for(_proxy_execution_with_identity(request, path, payload), timeout_s)
+    except TimeoutError as exc:
+        raise HTTPException(status_code=504, detail="That took too long; try again in a moment.") from exc
+    body = json.loads(bytes(resp.body))
+    if not isinstance(body, dict):
+        body = {"result": body}
+    if resp.status_code >= 400:
+        detail = body.get("detail")
+        raise HTTPException(
+            status_code=resp.status_code if resp.status_code < 500 else 502,
+            detail=detail if isinstance(detail, str) and detail else "Execution request failed",
+        )
+    if body.get("status") in ("FAILURE", "ERROR"):
+        raise HTTPException(status_code=502, detail=str(body.get("message") or "Execution request failed"))
+    return body
 
 
-async def _execution_post(path: str, payload: dict[str, Any], *, timeout_s: float = 20.0) -> dict[str, Any]:
-    import aiohttp
-
-    from services.gateway.main import shared_http_client
-
-    url = f"{EXECUTION_SVC.rstrip('/')}{path}"
-    timeout = aiohttp.ClientTimeout(total=timeout_s)
-    async with shared_http_client() as client, client.request(
-        "POST", url, json=payload, headers=_execution_headers(), timeout=timeout,
-    ) as resp:
-        body: Any
-        try:
-            body = await resp.json(content_type=None)
-        except Exception:
-            body = {"detail": (await resp.text())[:300]}
-        if resp.status >= 400:
-            detail = body.get("detail") if isinstance(body, dict) else str(body)
-            raise HTTPException(status_code=resp.status if resp.status < 500 else 502, detail=detail or "Execution request failed")
-        return body if isinstance(body, dict) else {"result": body}
-
-
-async def _calendar_events(days_ahead: int, today: date | None = None) -> list[dict[str, Any]]:
+async def _calendar_events(request: Request, days_ahead: int, today: date | None = None) -> list[dict[str, Any]]:
     """Fetch calendar events from execution (best-effort shape normalization)."""
     today = today or _today()
     end = today + timedelta(days=days_ahead)
@@ -523,7 +527,7 @@ async def _calendar_events(days_ahead: int, today: date | None = None) -> list[d
         "range_start": today.isoformat(),
         "range_end": end.isoformat(),
     }
-    body = await _execution_post("/execute/calendar", payload, timeout_s=15.0)
+    body = await _execution_post(request, "/execute/calendar", payload, timeout_s=15.0)
     # Execution may return events under various keys.
     for key in ("events", "items", "result"):
         val = body.get(key)
@@ -541,7 +545,7 @@ def _config_cards(days_ahead: int, today: date | None = None) -> list[dict[str, 
     return upcoming_cards(load_celebrations(), today, days_ahead=days_ahead)
 
 
-async def _all_cards(days_ahead: int, *, include_calendar: bool) -> list[dict[str, Any]]:
+async def _all_cards(request: Request, days_ahead: int, *, include_calendar: bool) -> list[dict[str, Any]]:
     today = _today_or_http_error()
     try:
         config_cards = _config_cards(days_ahead, today=today)
@@ -552,7 +556,7 @@ async def _all_cards(days_ahead: int, *, include_calendar: bool) -> list[dict[st
     if not include_calendar:
         return config_cards
     try:
-        events = await _calendar_events(days_ahead, today=today)
+        events = await _calendar_events(request, days_ahead, today=today)
     except Exception as exc:
         # Calendar is an optional enrichment source; fail clearly when explicitly requested.
         raise HTTPException(status_code=502, detail=f"Could not read calendar for celebration cards: {exc}") from exc
@@ -582,7 +586,7 @@ async def list_celebration_cards(request: Request, days_ahead: int = DEFAULT_DAY
     """Upcoming household celebration cards (config + optional calendar matches)."""
     await _require_user(request)
     days_ahead = _validate_days_ahead(days_ahead)
-    cards = await _all_cards(days_ahead, include_calendar=include_calendar)
+    cards = await _all_cards(request, days_ahead, include_calendar=include_calendar)
     return {"cards": cards, "days_ahead": days_ahead, "count": len(cards)}
 
 
@@ -591,7 +595,7 @@ async def get_celebration_card(card_id: str, request: Request, days_ahead: int =
     """One household celebration card by id."""
     await _require_user(request)
     days_ahead = _validate_days_ahead(days_ahead)
-    cards = await _all_cards(days_ahead, include_calendar=include_calendar)
+    cards = await _all_cards(request, days_ahead, include_calendar=include_calendar)
     card = _find_card(card_id, cards)
     if not card:
         raise HTTPException(status_code=404, detail="Celebration card not found")
@@ -603,14 +607,14 @@ async def announce_celebration_card(card_id: str, request: Request, days_ahead: 
     """Announce a celebration card through the household announcement service."""
     await _require_user(request)
     days_ahead = _validate_days_ahead(days_ahead)
-    cards = await _all_cards(days_ahead, include_calendar=include_calendar)
+    cards = await _all_cards(request, days_ahead, include_calendar=include_calendar)
     card = _find_card(card_id, cards)
     if not card:
         raise HTTPException(status_code=404, detail="Celebration card not found")
     text = ((card.get("announce") or {}).get("text") or "").strip()
     if not text:
         raise HTTPException(status_code=422, detail="Celebration card has no announcement text")
-    result = await _execution_post("/execute/announce", {"message": text}, timeout_s=30.0)
+    result = await _execution_post(request, "/execute/announce", {"message": text}, timeout_s=30.0)
     return {"ok": True, "card_id": card_id, "announcement": {"text": text}, "result": result}
 
 
@@ -619,7 +623,7 @@ async def decorate_celebration_card(card_id: str, request: Request, days_ahead: 
     """Trigger decoration scenes/actions for a celebration card."""
     await _require_user(request)
     days_ahead = _validate_days_ahead(days_ahead)
-    cards = await _all_cards(days_ahead, include_calendar=include_calendar)
+    cards = await _all_cards(request, days_ahead, include_calendar=include_calendar)
     card = _find_card(card_id, cards)
     if not card:
         raise HTTPException(status_code=404, detail="Celebration card not found")
@@ -638,11 +642,10 @@ async def decorate_celebration_card(card_id: str, request: Request, days_ahead: 
         payload = {
             "domain": scene["domain"],
             "service": scene["service"],
+            "entity_id": scene.get("entity_id") or (scene.get("service_data") or {}).get("entity_id"),
             "service_data": scene.get("service_data") or {},
         }
-        if scene.get("entity_id"):
-            payload["entity_id"] = scene["entity_id"]
-        result = await _execution_post("/execute/ha_service", payload, timeout_s=20.0)
+        result = await _execution_post(request, "/execute/ha_service", payload, timeout_s=20.0)
         results.append({"scene": scene, "result": result})
     return {"ok": True, "card_id": card_id, "applied": len(results), "results": results}
 

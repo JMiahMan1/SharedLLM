@@ -261,6 +261,9 @@ import type {
   HealthProfile,
   HealthSummary,
   HealthWeekly,
+  ClinicianConsent,
+  ClinicianExport,
+  CelebrationCard,
   HealthChallenge,
   HealthChallengeKind,
   HealthChallengeWeek,
@@ -3262,6 +3265,44 @@ export const api = {
   async getHealthWeekly(end?: string): Promise<HealthWeekly> {
     const resp = await apiClient.get('/api/health/weekly', { params: end ? { end } : {} });
     return resp.data;
+  },
+
+  async getClinicianConsent(): Promise<ClinicianConsent> {
+    const resp = await apiClient.get('/api/health/clinician-export/consent');
+    return resp.data;
+  },
+
+  async updateClinicianConsent(body: { consented: boolean; include_cycle: boolean }): Promise<ClinicianConsent> {
+    const resp = await apiClient.put('/api/health/clinician-export/consent', body);
+    return resp.data;
+  },
+
+  /** The member's own readings for a doctor; 403 until they switched it on. */
+  async getClinicianExport(days: number): Promise<ClinicianExport> {
+    const resp = await apiClient.get('/api/health/clinician-export', { params: { days } });
+    return resp.data;
+  },
+
+  /** Seasons and, when the calendar can be read, birthdays and anniversaries. */
+  async getCelebrations(daysAhead: number): Promise<CelebrationCard[]> {
+    const read = async (calendar: boolean): Promise<CelebrationCard[]> => {
+      const resp = await apiClient.get('/api/celebrations/cards', {
+        params: { days_ahead: daysAhead, include_calendar: calendar },
+      });
+      return resp.data?.cards ?? [];
+    };
+    try {
+      return await read(true);
+    } catch {
+      // An unreadable calendar must not hide the seasons.
+      return read(false);
+    }
+  },
+
+  async celebrate(card: CelebrationCard, action: 'announce' | 'decorate'): Promise<void> {
+    await apiClient.post(`/api/celebrations/cards/${encodeURIComponent(card.id)}/${action}`, null, {
+      params: { include_calendar: card.source !== 'config' },
+    });
   },
 
   /** The family's challenges for the week `day` falls in, with live standings. */
