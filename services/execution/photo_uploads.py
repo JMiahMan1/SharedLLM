@@ -30,6 +30,8 @@ DB = Path(os.getenv("PHOTO_UPLOADS_DB") or "/data/photo-uploads.db")
 _TABLES = """
 CREATE TABLE IF NOT EXISTS sent (account TEXT, sha256 TEXT, person TEXT, at INTEGER DEFAULT (unixepoch()), PRIMARY KEY (account, sha256));
 """
+#: Nextcloud's number of the stored file, so that a picture just shared can go straight into an album.
+_NUMBER = "ALTER TABLE sent ADD COLUMN file INTEGER"
 _KIND = re.compile(r"(image|video)/[a-z0-9.+-]+")
 _SHA = re.compile(r"[0-9a-f]{64}")
 
@@ -48,6 +50,8 @@ def _open() -> Iterator[sqlite3.Connection]:
     db = sqlite3.connect(DB, timeout=10)
     try:
         db.executescript(_TABLES)
+        if "file" not in {row[1] for row in db.execute("PRAGMA table_info(sent)")}:
+            db.execute(_NUMBER)
         with db:
             yield db
     finally:
@@ -64,9 +68,15 @@ def _is_sent(account: NextcloudPersonalDataProvider, hashes: list[str]) -> set[s
     return there.intersection(hashes)
 
 
-def _note(account: NextcloudPersonalDataProvider, sha256: str, person: str) -> None:
+def _note(account: NextcloudPersonalDataProvider, sha256: str, person: str, file: int = 0) -> None:
     with _open() as db:
-        db.execute("INSERT OR IGNORE INTO sent (account, sha256, person) VALUES (?, ?, ?)", (_label(account), sha256, person))
+        db.execute("INSERT OR IGNORE INTO sent (account, sha256, person, file) VALUES (?, ?, ?, ?)", (_label(account), sha256, person, file or None))
+
+
+def _number(account: NextcloudPersonalDataProvider, sha256: str) -> int:
+    with _open() as db:
+        row = db.execute("SELECT file FROM sent WHERE account = ? AND sha256 = ?", (_label(account), sha256)).fetchone()
+    return int(row[0] or 0) if row else 0
 
 
 def forget(person: str) -> int:
@@ -99,8 +109,8 @@ def _free_name(name: str, sha256: str, attempt: int) -> str:
 
 
 async def _put(account: NextcloudPersonalDataProvider, folder: str, name: str, opened: Callable[[], IO[bytes]], kind: str,
-               taken: int, sha256: str) -> None:
-    """Store a new file. ``If-None-Match`` makes Nextcloud refuse to write over one that is there."""
+               taken: int, sha256: str) -> int:
+    """Store a new file and give Nextcloud's number for it. ``If-None-Match`` makes Nextcloud refuse to write over one that is there."""
     await account.ensure_directory(folder)
     status = 0
     for attempt in range(3):
@@ -112,7 +122,9 @@ async def _put(account: NextcloudPersonalDataProvider, folder: str, name: str, o
             )
         status = answer["status_code"]
         if status in (200, 201, 204):
-            return
+            # The number, filled up with zeros, and then the name of the server: 00001234ocabcdef
+            number = re.match(r"\d+", next((v for k, v in answer["headers"].items() if k.lower() == "oc-fileid"), ""))
+            return int(number[0]) if number else 0
         if status != 412:
             break
     log.warning("a picture could not be stored: Nextcloud answered %s", status)
@@ -159,14 +171,17 @@ async def keep(user_context: Any, *, name: str, taken: int, sha256: str, kind: s
         again.seek(0)
         return again
 
-    await _put(account, _folder(taken, "Jarvis"), name, opened, kind, taken, found)
-    _note(account, found, photos._who(user_context))
+    number = await _put(account, _folder(taken, "Jarvis"), name, opened, kind, taken, found)
+    _note(account, found, photos._who(user_context), number)
     _soon(account)
     return True
 
 
-async def share(user_context: Any, file_id: int) -> bool:
-    """Copy one of the caller's own pictures to the family's account; False when the family has it already."""
+async def share(user_context: Any, file_id: int) -> tuple[bool, int]:
+    """Copy one of the caller's own pictures to the family's account.
+
+    Whether it is new there, and the number of the family's copy (0 when Nextcloud did not say).
+    """
     account = _own(user_context)
     family = photos.sources(user_context).get(photos.SHARED)
     if family is None:
@@ -179,10 +194,16 @@ async def share(user_context: Any, file_id: int) -> bool:
         raise Refused(502, "The picture could not be read right now. Please try again.")
     found = hashlib.sha256(data).hexdigest()
     if _is_sent(family, [found]):
-        return False
+        return False, _number(family, found) or await _look_for(family, item)
     kind = kind.split(";", 1)[0]
-    await _put(family, _folder(item["taken"], "From the family"), item["name"], lambda: io.BytesIO(data), kind if _KIND.fullmatch(kind) else "image/jpeg",
-               item["taken"], found)
-    _note(family, found, photos._who(user_context))
+    number = await _put(family, _folder(item["taken"], "From the family"), item["name"], lambda: io.BytesIO(data), kind if _KIND.fullmatch(kind) else "image/jpeg",
+                        item["taken"], found)
+    _note(family, found, photos._who(user_context), number)
     _soon(family)
-    return True
+    return True, number or await _look_for(family, item)
+
+
+async def _look_for(account: NextcloudPersonalDataProvider, item: dict[str, Any]) -> int:
+    """The same picture in another account's list, by name and time."""
+    items = (await photos._index_for(account, photos.FIRST_WAIT_S)).items or []
+    return next((one["id"] for one in items if (one["name"], one["taken"]) == (item["name"], item["taken"])), 0)

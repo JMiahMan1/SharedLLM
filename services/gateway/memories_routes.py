@@ -101,13 +101,18 @@ class Hide(BaseModel):
     everyone: bool = False
 
 
-async def _mark(request: Request, source: Source, file_id: int, action: str, **more: object) -> dict:
-    """Do it, and answer with the hearts and words the picture has now, under the names people go by."""
+async def _names() -> dict[str, str]:
+    """What people are called, by their user name."""
     from services.gateway.main import _household_users
 
+    return {str(u.get("username", "")).lower(): u.get("display_name") for u in await _household_users("memories")}
+
+
+async def _mark(request: Request, source: Source, file_id: int, action: str, **more: object) -> dict:
+    """Do it, and answer with the hearts and words the picture has now, under the names people go by."""
     who = await _caller(request)
     found = await _ask("mark", {"user_context": who, "source": source, "file_id": file_id, "action": action, **more})
-    names = {str(u.get("username", "")).lower(): u.get("display_name") for u in await _household_users("memories")}
+    names = await _names()
     me = str(who["user"]).strip().lower()
     parent = bool(who.get("is_admin")) or who.get("family_role") in ("father", "mother")
     return {
@@ -245,3 +250,60 @@ async def photo(request: Request, source: Source, file_id: int, size: int = Quer
         raise HTTPException(status_code=502, detail="The photo could not be read right now.")
     return Response(content=content, media_type=kind,
                     headers={"Cache-Control": "private, max-age=86400", "X-Content-Type-Options": "nosniff"})
+
+
+class AlbumTitle(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+
+
+class ForAlbum(BaseModel):
+    source: Source
+    id: int = Field(ge=1)
+
+
+async def _album(request: Request, action: str, **more: object) -> dict:
+    return await _ask("albums", {"user_context": await _caller(request), "action": action, **more})
+
+
+def _made_by(album: dict, names: dict[str, str]) -> dict:
+    maker = album.pop("maker", "")
+    return album | {"made_by": names.get(maker) or maker.capitalize()}
+
+
+@router.get("/albums")
+async def albums(request: Request) -> dict:
+    """The family's albums, newest first. Everybody in the family sees all of them."""
+    found, names = await _album(request, "list"), await _names()
+    return {"albums": [_made_by(album, names) for album in found["albums"]]}
+
+
+@router.post("/albums")
+async def make_album(request: Request, body: AlbumTitle) -> dict:
+    return await _album(request, "make", title=body.title)
+
+
+@router.get("/albums/{number}")
+async def album(request: Request, number: int) -> dict:
+    return _made_by(await _album(request, "look", album=number), await _names())
+
+
+@router.put("/albums/{number}")
+async def rename_album(request: Request, number: int, body: AlbumTitle) -> dict:
+    return await _album(request, "rename", album=number, title=body.title)
+
+
+@router.delete("/albums/{number}")
+async def delete_album(request: Request, number: int) -> dict:
+    """The album goes, its pictures stay."""
+    return await _album(request, "delete", album=number)
+
+
+@router.post("/albums/{number}/photos")
+async def add_to_album(request: Request, number: int, body: ForAlbum) -> dict:
+    """Add a picture. One of the caller's own is shared with the family for it."""
+    return await _album(request, "add", album=number, source=body.source, file_id=body.id)
+
+
+@router.delete("/albums/{number}/photos/{file_id}")
+async def take_out_of_album(request: Request, number: int, file_id: int) -> dict:
+    return await _album(request, "remove", album=number, file_id=file_id)

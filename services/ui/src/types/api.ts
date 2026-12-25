@@ -7631,6 +7631,21 @@ export interface MemoryPhoto {
   words?: number;
 }
 
+/** An album the whole family sees and fills. `cover` is the number of one of its family photos. */
+export interface MemoryAlbum {
+  id: number;
+  title: string;
+  made_by: string;
+  count: number;
+  cover: number | null;
+  /** The signed-in person made it, or is a parent. */
+  may_change: boolean;
+}
+
+export interface MemoryAlbumWithPhotos extends Omit<MemoryAlbum, 'count' | 'cover'> {
+  photos: Array<MemoryPhoto & { may_remove: boolean }>;
+}
+
 /** A handful of pictures worth a minute: this day in earlier years, a holiday through the years, a year. */
 export interface MemoryStory {
   id: string;

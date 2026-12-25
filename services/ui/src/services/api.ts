@@ -4,7 +4,7 @@ import axios, { type AxiosRequestConfig } from 'axios';
 import type { CollectorHealth } from '../lib/collectorHealth';
 import type { ProfileStats, SharingState, ShareArea } from '../lib/profileStats';
 import type { AdminPersonStats } from '../lib/adminPeople';
-import type { MemoryMarks, PictureFrame, MemoryPhoto, MemoryPhotosPage, MemorySource, MemoryStories } from '../types/api';
+import type { MemoryAlbum, MemoryAlbumWithPhotos, MemoryMarks, PictureFrame, MemoryPhoto, MemoryPhotosPage, MemorySource, MemoryStories } from '../types/api';
 import type {
   InternetOutage, NetworkDevice, NetworkDeviceFields, NetworkStatus, NetworkUsage, OpenWrtPreviewResult, RouterLogLine,
 } from '../lib/network';
@@ -2987,6 +2987,37 @@ export const api = {
   /** Give the family a copy of one of one's own pictures. */
   async shareMemoryPhoto(id: number): Promise<{ new: boolean }> {
     return (await apiClient.post(`/api/memories/photos/mine/${id}/share`, undefined, { timeout: 180_000 })).data;
+  },
+
+  /** The family's albums, newest first. */
+  async getAlbums(): Promise<MemoryAlbum[]> {
+    return (await apiClient.get('/api/memories/albums', { timeout: 60_000 })).data.albums;
+  },
+
+  async getAlbum(id: number): Promise<MemoryAlbumWithPhotos> {
+    return (await apiClient.get(`/api/memories/albums/${id}`, { timeout: 60_000 })).data;
+  },
+
+  async makeAlbum(title: string): Promise<{ id: number }> {
+    return (await apiClient.post('/api/memories/albums', { title })).data;
+  },
+
+  async renameAlbum(id: number, title: string): Promise<void> {
+    await apiClient.put(`/api/memories/albums/${id}`, { title });
+  },
+
+  /** The album goes; its photos stay. */
+  async deleteAlbum(id: number): Promise<void> {
+    await apiClient.delete(`/api/memories/albums/${id}`);
+  },
+
+  /** One of one's own photos is shared with the family for it. */
+  async addToAlbum(id: number, photo: MemoryPhotoRef): Promise<{ new: boolean }> {
+    return (await apiClient.post(`/api/memories/albums/${id}/photos`, { source: photo.source, id: photo.id }, { timeout: 180_000 })).data;
+  },
+
+  async takeOutOfAlbum(id: number, photo: number): Promise<void> {
+    await apiClient.delete(`/api/memories/albums/${id}/photos/${photo}`);
   },
 
   /** The household's Frameo picture frames. */

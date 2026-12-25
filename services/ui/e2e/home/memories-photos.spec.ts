@@ -25,6 +25,7 @@ test('family photos and my own by month, on this day, and one over the whole scr
   const asked: string[] = [];
   await page.route('**/api/memories/photos**', (route) => {
     const url = new URL(route.request().url());
+    if (url.pathname.endsWith('/albums')) return route.fulfill({ json: { albums: [] } });
     const one = url.pathname.match(/photos\/(family|mine)\/(\d+)$/);
     if (one) return route.fulfill({ contentType: 'image/svg+xml', body: picture(Number(one[2])) });
     asked.push(url.search);
@@ -40,6 +41,7 @@ test('family photos and my own by month, on this day, and one over the whole scr
   await page.goto('/memories');
   const section = page.getByTestId('family-photos');
   await expect(section.getByRole('heading', { name: 'August 2024' })).toBeVisible();
+  await section.getByTestId('memory-photo').first().scrollIntoViewIfNeeded();
   await expect(section.getByTestId('memory-photo').first().locator('img')).toBeVisible();
   await expect(section.getByTestId('gallery-on-this-day')).toBeVisible();
   await expectNoHorizontalOverflow(page);
