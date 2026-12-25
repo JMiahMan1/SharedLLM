@@ -69,6 +69,25 @@ class Message(SQLModel, table=True):
     meta: dict = Field(default_factory=dict, sa_column=Column(JSON))
 
 
+class ChatFile(SQLModel, table=True):
+    """A picture, recording or file of a message. The bytes are in the household's Nextcloud."""
+
+    __tablename__ = "chat_files"
+
+    id: str = Field(primary_key=True)
+    room_id: str = Field(index=True)
+    message_id: str = Field(index=True)
+    sender: str = Field(index=True)
+    name: str
+    content_type: str
+    size: int
+    sha256: str = Field(index=True)
+    path: str
+    preview_path: str = Field(default="")
+    created_at: datetime = Field(default_factory=utcnow)
+    deleted_at: datetime | None = Field(default=None)
+
+
 class Reaction(SQLModel, table=True):
     __tablename__ = "chat_reactions"
     __table_args__ = (
