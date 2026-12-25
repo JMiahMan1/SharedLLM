@@ -44,7 +44,7 @@ export function AlbumsRow({ onOpen }: { onOpen: (album: MemoryAlbum) => void }) 
                 <BookImage size={28} aria-hidden />
               </div>
               <div className="mt-2 min-w-0">
-                <p className="truncate text-sm font-medium text-white" title={album.title}>{album.title}</p>
+                <p className="break-words text-sm font-medium text-white [overflow-wrap:anywhere]" title={album.title}>{album.title}</p>
                 <p className="text-xs text-slate-400">{album.photo_count} {album.photo_count === 1 ? 'photo' : 'photos'}</p>
               </div>
             </button>
@@ -89,7 +89,7 @@ export function AlbumView({ album, onClose }: { album: MemoryAlbum; onClose: () 
           <ChevronLeft size={16} aria-hidden /> Back
         </button>
         <div className="min-w-0 flex-1">
-          <h2 className="truncate text-xl font-semibold text-white" title={album.title}>{album.title}</h2>
+          <h2 className="break-words text-xl font-semibold text-white [overflow-wrap:anywhere]" title={album.title}>{album.title}</h2>
           <p className="text-sm text-slate-400">{items.length} {items.length === 1 ? 'photo' : 'photos'}</p>
         </div>
         <button
