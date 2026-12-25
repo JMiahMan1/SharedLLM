@@ -263,6 +263,65 @@ async def mailcow_test(form: MailcowForm, request: Request) -> dict[str, Any]:
         return _problem(err)
 
 
+@router.get("/mailcow/overview")
+async def mailcow_overview(request: Request) -> dict[str, Any]:
+    """The numbers an admin asks for: counts, queue, services, disk, version.
+
+    Each part is answered on its own, so one refusal never hides the rest.
+    Only numbers and states travel here, never the content of a mail.
+    """
+    user = _user(request)
+    household = await _household(user)
+    if not household.get("may_manage"):
+        raise HTTPException(status_code=403, detail="Only an admin or a parent can see the MailCow overview")
+    if not household.get("connection"):
+        return {"configured": False, "parts": {}}
+    client = mailcow.MailcowClient(_connection(household["connection"]))
+
+    def ask() -> dict[str, Any]:
+        def part(work: Callable[[], Any]) -> dict[str, Any]:
+            try:
+                return {"ok": True, "data": work()}
+            except CheckFailed as err:
+                log.warning("MailCow overview part failed at step %s (%s)", err.step, err.code)
+                return {"ok": False, "message": err.message, "hint": err.hint, "code": err.code}
+
+        def domain_counts() -> dict[str, Any]:
+            rows = client.domains()
+            return {"total": len(rows), "active": sum(mailcow.is_active(row) for row in rows)}
+
+        rows = part(client.mailboxes)
+        boxes = rows["data"] if rows["ok"] else []
+        sign_ins = {
+            str(row.get("username") or "").lower(): row.get("last_imap_login")
+            for row in boxes
+            if row.get("last_imap_login")
+        }
+        return {
+            "configured": True,
+            "url": client._base,
+            "parts": {
+                "mailboxes": {
+                    "ok": rows["ok"],
+                    **({"data": {"total": len(boxes), "active": sum(mailcow.is_active(row) for row in boxes),
+                                 "used_bytes": sum(int(row.get("quota_used") or 0) for row in boxes),
+                                 "last_sign_ins": sign_ins}} if rows["ok"] else rows),
+                },
+                "domains": part(domain_counts),
+                "queue": part(lambda: {"waiting": len(client.mail_queue())}),
+                "quarantine": part(lambda: {"held": len(client.quarantine())}),
+                "services": part(lambda: {name: str(row.get("state") or "") for name, row in sorted(client.containers().items())}),
+                "disk": part(client.vmail),
+                "version": part(client.version),
+            },
+        }
+
+    try:
+        return await asyncio.to_thread(ask)
+    except CheckFailed as err:
+        return _problem(err)
+
+
 async def _may_link(user: str) -> dict[str, Any]:
     household = await _household(user)
     if not household.get("may_link"):
