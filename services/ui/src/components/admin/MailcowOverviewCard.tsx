@@ -22,6 +22,10 @@ const bytes = (value: number | undefined): string => {
   return `${size.toFixed(size >= 100 || Number.isInteger(size) ? 0 : 1)} ${units[unit]}`;
 };
 
+/** MailCow passes on the words of `df` ("11G", "28%"); a plain number is a size in bytes or a share. */
+const size = (value: string | number): string => (typeof value === 'number' ? bytes(value) : value);
+const share = (value: string | number): string => (typeof value === 'number' ? `${Math.round(value)}%` : value);
+
 const when = (unix: number | undefined): string => {
   if (unix === undefined || Number.isNaN(unix) || unix <= 0) return 'never';
   const date = new Date(unix * 1000);
@@ -75,7 +79,7 @@ function Part({ name, part }: { name: string; part: MailcowOverviewPart | undefi
     rows.push(
       ['Mailboxes', `${m.total ?? '?'} (${m.active ?? '?'} active)`],
       ['Storage used by mail', bytes(m.used_bytes)],
-      ...Object.entries(m.last_sign_ins ?? {}).map(
+      ...Object.entries(m.last_sign_ins ?? {}).sort((a, b) => b[1] - a[1]).map(
         ([address, at]) => [`Last sign-in ${address}`, when(at)] as [string, string],
       ),
     );
@@ -95,10 +99,10 @@ function Part({ name, part }: { name: string; part: MailcowOverviewPart | undefi
       ...down.map(([service, state]) => [service, state] as [string, string]),
     );
   } else if (name === 'Disk') {
-    const d = data as { disk?: string; used?: number; total?: number; used_percent?: number };
-    if (d.used_percent !== undefined) rows.push(['Disk usage', `${Math.round(d.used_percent)}%`]);
+    const d = data as { disk?: string; used?: string | number; total?: string | number; used_percent?: string | number };
+    if (d.used_percent !== undefined) rows.push(['Disk usage', share(d.used_percent)]);
     if (d.used !== undefined && d.total !== undefined) {
-      rows.push(['Space used', `${bytes(d.used)} of ${bytes(d.total)}`]);
+      rows.push(['Space used', `${size(d.used)} of ${size(d.total)}`]);
     }
     if (d.disk) rows.push(['Disk', d.disk]);
   } else if (name === 'Version') {

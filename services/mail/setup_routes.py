@@ -293,9 +293,8 @@ async def mailcow_overview(request: Request) -> dict[str, Any]:
         rows = part(client.mailboxes)
         boxes = rows["data"] if rows["ok"] else []
         sign_ins = {
-            str(row.get("username") or "").lower(): row.get("last_imap_login")
+            str(row.get("username") or "").lower(): mailcow.last_sign_in(row)
             for row in boxes
-            if row.get("last_imap_login")
         }
         return {
             "configured": True,

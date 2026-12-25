@@ -242,7 +242,7 @@ export interface MailcowOverview {
     queue?: MailcowOverviewPart<{ waiting: number }>;
     quarantine?: MailcowOverviewPart<{ held: number }>;
     services?: MailcowOverviewPart<Record<string, string>>;
-    disk?: MailcowOverviewPart<{ disk?: string; used?: number; total?: number; used_percent?: number }>;
+    disk?: MailcowOverviewPart<{ disk?: string; used?: string | number; total?: string | number; used_percent?: string | number }>;
     version?: MailcowOverviewPart<string>;
   };
 }

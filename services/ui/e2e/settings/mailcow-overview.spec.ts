@@ -19,7 +19,7 @@ const OVERVIEW = {
     queue: { ok: true, data: { waiting: 2 } },
     quarantine: { ok: true, data: { held: 3 } },
     services: { ok: true, data: { 'clamd-mailcow': 'running', 'postfix-mailcow': 'running', 'sogo-mailcow': 'stopped' } },
-    disk: { ok: true, data: { disk: '/dev/vda1', used: 53_687_091_200, total: 2_147_483_648_000, used_percent: 25 } },
+    disk: { ok: true, data: { disk: '/dev/vda1', used: '512G', total: '2.0T', used_percent: '25%' } },
     version: { ok: true, data: '2026-11' },
   },
 };

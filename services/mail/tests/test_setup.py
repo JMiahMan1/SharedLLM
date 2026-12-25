@@ -448,15 +448,17 @@ def test_a_switched_off_mailbox_cannot_be_linked(owner_client, identity, linked_
 
 
 def test_the_overview_counts_every_part(owner_client, identity, linked_cow):
-    import datetime
-
-    linked_cow.mailboxes[0]["last_imap_login"] = datetime.datetime.now(datetime.UTC).timestamp() - 60
+    first, second, third = linked_cow.mailboxes
+    first.update(last_imap_login=1_766_000_000, last_pop3_login=0, last_sso_login=1_766_400_000)
+    second.update(last_imap_login=0, last_pop3_login=1_766_200_000, last_sso_login=0)
+    third.update(last_imap_login=0, last_pop3_login=0, last_sso_login=0)
     body = owner_client.get("/mailcow/overview").json()
     assert body["configured"] is True and body["url"] == f"https://{HOST}:{linked_cow.port}"
     assert body["parts"]["version"] == {"ok": True, "data": "2026-11"}
     assert body["parts"]["mailboxes"] == {
         "ok": True,
-        "data": {"total": 3, "active": 2, "used_bytes": 99, "last_sign_ins": {USER: linked_cow.mailboxes[0]["last_imap_login"]}},
+        "data": {"total": 3, "active": 2, "used_bytes": 99, "last_sign_ins": {
+            first["username"].lower(): 1_766_400_000, second["username"].lower(): 1_766_200_000, third["username"].lower(): 0}},
     }
     assert body["parts"]["domains"] == {"ok": True, "data": {"total": 2, "active": 1}}
     assert body["parts"]["queue"] == {"ok": True, "data": {"waiting": 2}}
@@ -465,7 +467,7 @@ def test_the_overview_counts_every_part(owner_client, identity, linked_cow):
         "ok": True,
         "data": {"clamd-mailcow": "running", "postfix-mailcow": "running", "sogo-mailcow": "stopped"},
     }
-    assert body["parts"]["disk"] == {"ok": True, "data": linked_cow.vmail}
+    assert body["parts"]["disk"] == {"ok": True, "data": {"disk": "/dev/vda1", "used": "11G", "total": "40G", "used_percent": "28%"}}
     answer = owner_client.get("/mailcow/overview")
     assert linked_cow.KEY not in answer.text and linked_cow.ADMIN[1] not in answer.text
 

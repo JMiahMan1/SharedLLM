@@ -250,7 +250,7 @@ class FakeMailcow:
             "postfix-mailcow": {"type": "info", "state": "running", "started_at": "2026-11-01T00:00:00Z", "image": "postfix"},
             "sogo-mailcow": {"type": "info", "state": "stopped", "started_at": "2026-10-30T00:00:00Z", "image": "sogo"},
         }
-        self.vmail = {"disk": "/dev/vda1", "used": 512.0, "total": 2048.0, "used_percent": 25.0}
+        self.vmail = {"type": "info", "disk": "/dev/vda1", "used": "11G", "total": "40G", "used_percent": "28%"}  # as MailCow sends it
         self.login = "ok"  # ok | second_step | new_password
         self.key_refusal = ""  # "" | address
         self.error_as_200 = False

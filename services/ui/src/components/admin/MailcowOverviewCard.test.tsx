@@ -10,12 +10,12 @@ const okOverview = {
   configured: true,
   url: 'https://mail.example.com',
   parts: {
-    mailboxes: { ok: true, data: { total: 3, active: 2, used_bytes: 99, last_sign_ins: { 'casey@mail.invalid': 1766400000 } } },
+    mailboxes: { ok: true, data: { total: 3, active: 2, used_bytes: 99, last_sign_ins: { 'never@mail.invalid': 0, 'casey@mail.invalid': 1766400000 } } },
     domains: { ok: true, data: { total: 1, active: 1 } },
     queue: { ok: true, data: { waiting: 2 } },
     quarantine: { ok: true, data: { held: 3 } },
     services: { ok: true, data: { 'clamd-mailcow': 'running', 'sogo-mailcow': 'stopped' } },
-    disk: { ok: true, data: { disk: '/dev/vda1', used: 512, total: 2048, used_percent: 25 } },
+    disk: { ok: true, data: { disk: '/dev/vda1', used: '11G', total: '40G', used_percent: '28%' } },
     version: { ok: true, data: '2026-11' },
   },
 };
@@ -31,8 +31,8 @@ describe('MailcowOverviewCard', () => {
     expect(screen.getByText('3')).toBeInTheDocument(); // quarantine held
     expect(screen.getByText('1 of 2')).toBeInTheDocument(); // services running
     expect(screen.getByText('sogo-mailcow')).toBeInTheDocument(); // the stopped one is named
-    expect(screen.getByText('25%')).toBeInTheDocument();
-    expect(screen.getByText('512 B of 2 KiB')).toBeInTheDocument();
+    expect(screen.getByText('28%')).toBeInTheDocument();
+    expect(screen.getByText('11G of 40G')).toBeInTheDocument();
     expect(screen.getByText('2026-11')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
   });
