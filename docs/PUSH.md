@@ -130,7 +130,7 @@ Every service keeps calling telemetry; nobody else talks to ntfy.
   `chat`, `call`, `family_presence`, `family_safety`, `guardian_apps`,
   `leave_by`, `calendar`, `timers`, `bible`, `games`, `reports`, `home`, `jobs`,
   `raven`, `app_updates`, `health`, `weather`, `weather_warning`, `garden`,
-  `admin` (admins only). Official warnings use `weather_warning`, so they can
+  `memories`, `admin` (admins only). Official warnings use `weather_warning`, so they can
   have their own high-importance Android channel.
 - `priority` 1 to 5 (ntfy's scale; 5 = urgent, used for SOS and leaks).
 - `audience` is `"all"` (everyone, the default) or `"parents"`: a parents-only
@@ -646,7 +646,7 @@ notice is private to its recipients until someone classifies it.
 | `games`, `bible`, `calendar`, `weather`, `weather_warning`, `home` | `family` |
 | `admin`, `app_updates`, `raven` | `admin` |
 | `guardian_apps` | `parents` |
-| `chat`, `call`, `family_presence`, `family_safety`, `garden`, `health`, `jobs`, `leave_by`, `reports`, `timers`, `general` | `personal` |
+| `chat`, `call`, `family_presence`, `family_safety`, `garden`, `health`, `jobs`, `leave_by`, `memories`, `reports`, `timers`, `general` | `personal` |
 
 | Kind | Audience |
 | --- | --- |

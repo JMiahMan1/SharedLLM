@@ -134,6 +134,7 @@ from services.gateway import (
     mail_routes,
     mdm,
     memories_routes,
+    memory_notice,
     mission_live_state,
     network_routes,
     notices,
@@ -1143,6 +1144,12 @@ async def lifespan(app: FastAPI):
         _run_in_background(route_volume.report_loop(emit_log))
     except Exception as e:  # non-fatal
         log.warning(f"[route-volume] report could not start: {e}")
+
+    # "On this day" in the morning, when there are photos worth a look back.
+    try:
+        _run_in_background(memory_notice.loop())
+    except Exception as e:  # non-fatal
+        log.warning(f"[memories] morning notice could not start: {e}")
 
     yield
 
