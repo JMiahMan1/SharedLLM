@@ -5,6 +5,7 @@ All ids, names, addresses and values are made up.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import os
 import sqlite3
 import threading
@@ -100,16 +101,12 @@ async def test_event_loop_keeps_ticking_while_second_connection_holds_db(kv_stor
             gaps = [ticks[i + 1] - ticks[i] for i in range(len(ticks) - 1)]
             assert all(g < 0.2 for g in gaps), f"loop stall: max gap {max(gaps):.2f}s"
         finally:
-            try:
+            with contextlib.suppress(asyncio.CancelledError):
                 await hold_task
-            except asyncio.CancelledError:
-                pass
     finally:
         hb_task.cancel()
-        try:
+        with contextlib.suppress(asyncio.CancelledError):
             await hb_task
-        except asyncio.CancelledError:
-            pass
 
 
 # -- write-read-back and restart -------------------------------------------
@@ -195,11 +192,9 @@ def test_count_is_lock_free_in_wal_mode(kv_store):
     second = sqlite3.connect(str(kv_store.path), timeout=5.0)
     second.execute("BEGIN EXCLUSIVE")
 
-    start = time.monotonic()
     try:
         # In WAL mode, this may complete quickly even with lock held
         val = kv_store.count("config_entries")
-        elapsed = time.monotonic() - start
         # count() completes but it's still a read that could benefit from asyncio.to_thread for safety
         assert isinstance(val, int)
     finally:

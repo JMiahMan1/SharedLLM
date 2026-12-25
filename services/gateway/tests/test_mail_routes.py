@@ -9,9 +9,8 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
-from services.gateway import mail_routes
+from services.gateway import local_ai, mail_routes
 from services.gateway import main as gateway_main
-from services.gateway import local_ai
 from services.gateway.config import MAIL_SVC
 
 
