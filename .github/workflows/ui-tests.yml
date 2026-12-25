@@ -8,7 +8,7 @@ concurrency:
 
 on:
   push:
-    branches: [main, master, microservices, 'feat/**', 'land/**']
+    branches: [main, master, microservices, 'land/**']
     paths:
       - 'services/ui/**'
       - '.github/workflows/ui-tests.yml'

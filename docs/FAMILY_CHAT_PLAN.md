@@ -37,6 +37,7 @@ What prompted it: Talk makes whoever creates a room its owner. That is why a chi
   - **Children** are members. They can start chats, but parents are added to any group a child is in, and children can't remove parents or delete family rooms.
   - **Guests** (extended family and others) see only the rooms they're invited to; see [Guests](#guests).
 - **Media:** photos and videos come straight from the phone gallery. They are **not end-to-end encrypted**. Photos, videos, voice notes and files are stored in **Nextcloud with the household account's login**, the way camera recordings are (decided 2026-12-24); the chat service keeps the messages, thumbnails and who may open a file, and hands files out itself, so nobody needs a Nextcloud account of their own to see one. With an optional "save to my gallery".
+  - Done on the server (2026-12-25): `POST` and `GET /api/chat/rooms/{room}/files`. One folder per room under `CHAT_FILES_FOLDER` (default `Jarvis/Family chat`), at most `CHAT_FILES_MAX_MB` per file (default 100). Only members of the room can open a file, pictures get a small preview, web pages and drawings are only ever downloaded, and deleting a message deletes its file (it goes to Nextcloud's own trash). Without Nextcloud the chat works, only files are refused.
 - **The private chat is not part of this.** Its messages and files are encrypted on the phone and stay in the gateway's own store. They never go to Nextcloud.
 - **Privacy:** messages are kept on the household server. When an account is deleted, the new service gets the same `POST /internal/users/{username}/purge` endpoint as the other services, so its data is removed with the account and the orphan sweep covers it.
 
@@ -50,8 +51,8 @@ People outside the household: grandparents, aunts and uncles, cousins, godparent
 
 ### Account and sign-in
 
-- **A guest account in Identity with a new `guest` role.** It is not a family member: no `family_role`, no admin, no devices, no Guardian. Deleting it goes through the normal user-deletion cleanup and cross-service purge, so a removed guest leaves no orphans.
-- **Invite only.** A parent creates an invite naming the person and the rooms. The guest gets a **single-use link** (email or text) that expires in 7 days, and sets a passkey or password, with an emailed sign-in code as a fallback. No open sign-up.
+- **A guest exists in the chat service and nowhere else** (changed 2026-12-25; it was going to be an account in Identity). There is no account and no key any other service accepts, so no other part of Jarvis has to remember to keep a guest out.
+- **Invite only.** A parent creates an invite naming the person and the rooms. The guest gets a **single-use link** (email or text) that expires in 7 days, and is signed in with it. After signing out, on a new phone or after 30 days away, a parent makes a new link. No open sign-up, nothing to guess. A passkey, or a code by email, comes with the guest page.
 - **Where guests use it:**
   - **Phone or computer:** a **chat-only web app** at a guest address on the household domain. It is a separate, minimal page, not the full Jarvis app.
   - **Phone add-on (optional):** install it as a home-screen app for notifications.
@@ -97,7 +98,8 @@ Decided 2026-12-24: guests are allowed, and locked down as far as possible. Ever
 - **G3.** Pictures are view-only for guests: no download button and no address that works outside their own session.
 - **G4.** Messages of a removed guest stay, labeled "(former guest)"; a parent can delete them.
 - **G5.** Only family and friends a parent invites by name. No groups from outside.
-- **Server side:** a guest session reaches the chat routes of its own rooms and nothing else. The gateway refuses every other route by default (a list of what is allowed, never a list of what is forbidden), and a test walks all routes to prove it. No search over people, no assistant, no files from elsewhere, limits on requests and uploads, every invitation, sign-in and removal in the audit log.
+- **Done on the server (2026-12-25):** `services/chat/guests.py` and `services/gateway/guest_routes.py`. Parents invite, pause and remove guests and allow private messages per child (`/api/chat/guests`). Guests read their rooms from the moment they were invited, write text, react, mark as read and look at pictures (`/api/guest`). The session is a cookie no script can read. Every invitation, sign-in, removal and permission is noted and shown to the parents. Open: the guest page and the parents' page, a passkey, photos and voice notes from guests, notifications.
+- **Server side:** a guest session reaches the chat routes of its own rooms and nothing else. To every other route it is a stranger without a login, and a test walks the chat's routes to prove it. No search over people, no assistant, no files from elsewhere, limits on requests and uploads, every invitation, sign-in and removal in the audit log.
 
 ## Built into Jarvis
 

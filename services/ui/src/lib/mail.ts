@@ -161,6 +161,33 @@ export interface MailComposePayload {
   references?: string;
 }
 
+/** One message the server acted (or did not act) on. */
+export interface MailActionResult {
+  uid: number;
+  ok: boolean;
+  error: string;
+  /** Its number in the folder it went to. Undo needs it: the old number may be another message there. */
+  new_uid: number | null;
+}
+
+export interface MailActionAnswer {
+  action: string;
+  folder: string;
+  target: string | null;
+  ok: boolean;
+  failed: number;
+  results: MailActionResult[];
+}
+
+export type MailAction =
+  | 'mark_read'
+  | 'mark_unread'
+  | 'star'
+  | 'unstar'
+  | 'move'
+  | 'archive'
+  | 'delete';
+
 export interface MailAccountConfigInput {
   label: string;
   provider?: string;
@@ -300,6 +327,22 @@ export async function testMailConnection(accountId?: string | null): Promise<Mai
   return (await apiClient.post('/api/mail/connection/test', {}, { params: accountParams(accountId) })).data;
 }
 
+export async function actOnMail(
+  action: MailAction,
+  uids: number[],
+  folder: string,
+  accountId?: string | null,
+  target?: string | null,
+): Promise<MailActionAnswer> {
+  return (
+    await apiClient.post(
+      '/api/mail/messages/actions',
+      { action, uids, folder, target: target ?? null },
+      { params: accountParams(accountId) },
+    )
+  ).data;
+}
+
 export async function sendMail(payload: MailComposePayload, accountId?: string | null): Promise<{ ok: boolean }> {
   return (await apiClient.post('/api/mail/messages/send', payload, { params: accountParams(accountId) })).data;
 }
@@ -327,6 +370,12 @@ export function folderLabel(folder: MailFolder): string {
   if (folder.name.toUpperCase() === 'INBOX') return 'Inbox';
   if (folder.special_use) return folder.special_use[0].toUpperCase() + folder.special_use.slice(1);
   return folder.name;
+}
+
+/** Who it is from, for a list: the name when there is one, else the address. */
+export function senderName(sender: string): string {
+  const named = sender.match(/^\s*"?([^"<]*?)"?\s*<([^>]*)>\s*$/);
+  return (named ? named[1] || named[2] : sender.trim()) || 'Unknown sender';
 }
 
 /** A short, readable date or the raw header when it is not parseable. */
