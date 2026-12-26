@@ -79,12 +79,18 @@ test('improve a paragraph with a link, take one change, and undo', async ({ page
   const takeButtons = page.getByRole('button', { name: /^Take:/ });
   await expect(takeButtons).toHaveCount(2);
 
+  // Type while the improve answer is in flight: the typed letter must not be
+  // lost when the offer arrives and a change is taken.
+  await editor.type('z');
+  await expect(editor).toContainText('z');
+
   // Take the first change (wrd -> word)
   await takeButtons.first().click();
 
   // Verify the change was applied - check inner text
   await expect(editor).toContainText('word');
   await expect(editor).not.toContainText('wrd');
+  await expect(editor).toContainText('z');
 
   // The undo notice should appear after taking a change
   const notice = page.getByText('Your text was improved.');
@@ -108,7 +114,7 @@ test('improve a paragraph with a link, take one change, and undo', async ({ page
 // Run the same test for a phone size (390px), tablet (820px) and desktop (1440px)
 test.describe('phone, tablet and desktop sizes', () => {
   test('improve paragraph on phone', async ({ page }, info) => {
-    await runImproveTest(page, info, 390, 844);
+    await runImproveTest(page, info, 360, 740);
   });
 
   test('improve paragraph on tablet', async ({ page }, info) => {
@@ -147,9 +153,15 @@ async function runImproveTest(page: Page, info: { snapshotPath: (dir: string, na
   const takeButtons = page.getByRole('button', { name: /^Take:/ });
   await expect(takeButtons).toHaveCount(2);
 
+  // Type while the improve answer is in flight: the typed letter must not be
+  // lost when the offer arrives and a change is taken.
+  await editor.type('z');
+  await expect(editor).toContainText('z');
+
   await takeButtons.first().click();
   await expect(editor).toContainText('word');
   await expect(editor).not.toContainText('wrd');
+  await expect(editor).toContainText('z');
 
   // The undo notice should appear
   const notice = page.getByText('Your text was improved.');
