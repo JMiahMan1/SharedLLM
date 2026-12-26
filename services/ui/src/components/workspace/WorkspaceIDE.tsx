@@ -70,8 +70,7 @@ import { MarkdownViewer } from './viewers/MarkdownViewer';
 import { MarkdownEditor, type MarkdownEditorHandle } from './viewers/MarkdownEditor';
 import { ImageViewer } from './viewers/ImageViewer';
 import { PdfViewer } from './viewers/PdfViewer';
-import { DocxEditor } from './viewers/DocxEditor';
-import { OdfViewer } from './viewers/OdfViewer';
+import { OfficeEditor, type OfficeEditorHandle } from './viewers/OfficeEditor';
 import { ExcelViewer } from './viewers/ExcelViewer';
 import { TerminalPane } from './viewers/TerminalPane';
 import WorkspaceArtifactsPanel from './WorkspaceArtifactsPanel';
@@ -140,7 +139,12 @@ interface OpenTab {
   /** Full-file hash as opened; sent as expected_sha256 on save. */
   baseSha?: string;
   size?: number;
+  /** Word and OpenDocument tabs keep their editor while another tab is on the screen; a new number opens the file again. */
+  documentKey?: number;
 }
+
+let documentCount = 0;
+const isDocument = (tab: { kind: OpenTab['kind'] } | null | undefined) => tab?.kind === 'docx' || tab?.kind === 'odf';
 
 function formatBytes(n?: number | null): string {
   if (n == null) return '';
@@ -720,7 +724,7 @@ export default function WorkspaceIDE({
         : null;
       if (media) {
         const url = URL.createObjectURL(await api.fetchWorkspaceFileRaw(workspace.id, path));
-        return media === 'image' ? { ...blank, kind: media, imageUrl: url } : { ...blank, kind: media, blobUrl: url };
+        return media === 'image' ? { ...blank, kind: media, imageUrl: url } : { ...blank, kind: media, blobUrl: url, documentKey: (documentCount += 1) };
       }
       const res = await api.readWorkspaceFile(workspace.id, path);
       const content = typeof res?.content === 'string' ? res.content : '';
@@ -752,9 +756,14 @@ export default function WorkspaceIDE({
     setTabletDrawerOpen(false);
   }, []);
 
+  // What the person chose last. A file that takes long to load must not jump in front of it.
+  const chosenRef = useRef('');
+  useEffect(() => { if (activeTab) chosenRef.current = activeTab; }, [activeTab]);
+
   /** Open a file by its path. `quiet` is for files opened by themselves, not by the person. */
   const openByPath = useCallback(
     async (path: string, quiet = false) => {
+      chosenRef.current = path;
       if (tabs.some((t) => t.path === path)) {
         setActiveTab(path);
         return;
@@ -767,7 +776,7 @@ export default function WorkspaceIDE({
         const tab = await readTab(path);
         // Two quick taps both get here: only the first makes a tab.
         setTabs((prev) => (prev.some((t) => t.path === path) ? prev : [...prev, tab]));
-        setActiveTab(path);
+        if (chosenRef.current === path) setActiveTab(path);
         if (tab.kind === 'image') await loadImageModels();
       } catch (e: unknown) {
         if (!quiet) toast.error(`Could not open ${path.split('/').pop()}: ${apiErr(e)}`);
@@ -805,8 +814,7 @@ export default function WorkspaceIDE({
   // Open a file programmatically on mount (e.g. an artifact from the
   // Workspaces page). Runs once per (workspace, initialPath) pair.
   const initialPathHandledRef = useRef<string | null>(null);
-  const docxEditorRef = useRef<{ save: () => Promise<void> } | null>(null);
-  const odfViewerRef = useRef<{ save: () => Promise<void> } | null>(null);
+  const documentEditorsRef = useRef(new Map<number, OfficeEditorHandle>());
   const markdownEditorRef = useRef<MarkdownEditorHandle | null>(null);
   const [mdRichPaths, setMdRichPaths] = useState<Record<string, boolean>>({});
   useEffect(() => {
@@ -835,7 +843,7 @@ export default function WorkspaceIDE({
         if (tab.content === undefined) continue;
         setTabs((prev) =>
           prev.map((open) =>
-            open.path === tab.path ? { ...open, content: tab.content as string, dirty: true } : open,
+            open.path === tab.path && !isDocument(open) ? { ...open, content: tab.content as string, dirty: true } : open,
           ),
         );
       }
@@ -858,8 +866,9 @@ export default function WorkspaceIDE({
         .map((tab) => ({
           path: tab.path,
           kind: tab.kind,
-          dirty: tab.dirty,
-          ...(tab.dirty ? { content: tab.content, language: tab.language } : {}),
+          // The words of a Word document live in its editor, not here.
+          dirty: tab.dirty && !isDocument(tab),
+          ...(tab.dirty && !isDocument(tab) ? { content: tab.content, language: tab.language } : {}),
         })),
     }),
     [activeView, currentPath, terminalOpen, terminalPosition, terminalHeight, activeTab, tabs],
@@ -917,6 +926,15 @@ export default function WorkspaceIDE({
     };
   }, []);
 
+  // Text tabs come back from the saved session; the words of a document only live in this window.
+  const documentsUnsaved = tabs.some((t) => t.dirty && isDocument(t));
+  useEffect(() => {
+    if (!documentsUnsaved) return undefined;
+    const ask = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener('beforeunload', ask);
+    return () => window.removeEventListener('beforeunload', ask);
+  }, [documentsUnsaved]);
+
   // Close a tab (confirm if it has unsaved edits). Revokes image object URLs.
   const closeTab = useCallback(
     async (path: string) => {
@@ -924,6 +942,7 @@ export default function WorkspaceIDE({
       if (tab?.dirty && !(await confirmDialog({ title: 'Discard your changes?', body: `Discard unsaved changes to ${path}?`, confirmLabel: 'Discard', danger: true }))) return;
       if (tab?.imageUrl) URL.revokeObjectURL(tab.imageUrl);
       if (tab?.blobUrl) URL.revokeObjectURL(tab.blobUrl);
+      documentEditorsRef.current.get(tab?.documentKey ?? 0)?.discard();
       setTabs((prev) => {
         const idx = prev.findIndex((t) => t.path === path);
         const next = prev.filter((t) => t.path !== path);
@@ -944,6 +963,7 @@ export default function WorkspaceIDE({
       tabsRef.current.filter((t) => under(t.path)).forEach((t) => {
         if (t.imageUrl) URL.revokeObjectURL(t.imageUrl);
         if (t.blobUrl) URL.revokeObjectURL(t.blobUrl);
+        documentEditorsRef.current.get(t.documentKey ?? 0)?.discard();
       });
       setTabs((prev) => {
         const idx = prev.findIndex((t) => under(t.path));
@@ -968,21 +988,31 @@ export default function WorkspaceIDE({
     [activeTab],
   );
 
-  // Save a rich-text document tab (docx/odf) via its editor handle.
-  const saveDocumentTab = useCallback(async () => {
-    if (!active) return;
-    const editorRef = active.kind === 'docx' ? docxEditorRef : active.kind === 'odf' ? odfViewerRef : null;
-    if (!editorRef?.current) return;
+  // Save a Word or OpenDocument tab through its editor. False when it could not be saved.
+  const saveDocumentTab = useCallback(async (path?: string): Promise<boolean> => {
+    const tab = path ? tabsRef.current.find((t) => t.path === path) : active;
+    const editor = documentEditorsRef.current.get(tab?.documentKey ?? 0);
+    if (!editor) return false;
     setSaving(true);
     try {
-      await editorRef.current.save();
-      setTabs((prev) => prev.map((t) => (t.path === active.path ? { ...t, dirty: false } : t)));
-    } catch (e: unknown) {
-      toast.error(`Save failed: ${apiErr(e)}`);
+      return await editor.save();
     } finally {
       setSaving(false);
     }
   }, [active]);
+
+  const documentChanged = useCallback((key: number, dirty: boolean) => {
+    setTabs((prev) => (prev.some((t) => t.documentKey === key && t.dirty !== dirty)
+      ? prev.map((t) => (t.documentKey === key ? { ...t, dirty } : t)) : prev));
+  }, []);
+
+  // From now on "Download" gives the saved file, not the one that was opened.
+  const documentSaved = useCallback((key: number, file: Blob) => {
+    const old = tabsRef.current.find((t) => t.documentKey === key)?.blobUrl;
+    const blobUrl = URL.createObjectURL(file);
+    setTabs((prev) => prev.map((t) => (t.documentKey === key ? { ...t, blobUrl } : t)));
+    if (old) URL.revokeObjectURL(old);
+  }, []);
 
   /**
    * One guarded write path for text and markdown (source or rich). The hash
@@ -1119,12 +1149,12 @@ export default function WorkspaceIDE({
     const handler = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
         e.preventDefault();
-        void saveFile();
+        void (isDocument(active) ? saveDocumentTab() : saveFile());
       }
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [saveFile]);
+  }, [saveFile, saveDocumentTab, active]);
 
   const downloadFile = useCallback(async () => {
     if (!active || (active.kind !== 'text' && active.kind !== 'markdown')) return;
@@ -1262,14 +1292,17 @@ export default function WorkspaceIDE({
           for (const tab of affected.filter((t) => t.dirty && (t.kind === 'text' || t.kind === 'markdown'))) {
             if (!(await saveFile(undefined, tab.path))) return;
           }
-          if (affected.some((t) => t.dirty && t.kind !== 'text' && t.kind !== 'markdown')) return;
+          for (const tab of affected.filter((t) => t.dirty && isDocument(t))) {
+            if (!(await saveDocumentTab(tab.path))) return;
+          }
         } else if (choice === 'discard') {
           // Discarding means the move carries the saved bytes only: the dirty
           // buffer must not travel to the new path as if it were saved.
           const discarded = new Set(affected.filter((t) => t.dirty).map((t) => t.path));
           setTabs((prev) =>
-            prev.map((t) => (discarded.has(t.path) ? { ...t, content: t.baseContent, dirty: false } : t)),
+            prev.map((t) => (discarded.has(t.path) ? { ...t, content: t.baseContent, dirty: false, ...(isDocument(t) ? { documentKey: (documentCount += 1) } : {}) } : t)),
           );
+          affected.forEach((t) => documentEditorsRef.current.get(t.documentKey ?? 0)?.discard());
           if (active && discarded.has(active.path) && active.kind === 'markdown' && mdRichPaths[active.path]) {
             markdownEditorRef.current?.reload(active.baseContent);
           }
@@ -1293,7 +1326,7 @@ export default function WorkspaceIDE({
         toast.error(`Rename failed: ${apiErr(e)}`);
       }
     },
-    [active, mdRichPaths, workspace.id, currentPath, loadDir, saveFile, closeCtxMenu],
+    [active, mdRichPaths, workspace.id, currentPath, loadDir, saveFile, saveDocumentTab, closeCtxMenu],
   );
 
   const overwriteOriginSource = useCallback(
@@ -2287,7 +2320,7 @@ export default function WorkspaceIDE({
   };
   const saveActive = () => {
     if (!active) return;
-    if (active.kind === 'docx' || active.kind === 'odf') saveDocumentTab();
+    if (isDocument(active)) void saveDocumentTab();
     else saveFile();
   };
 
@@ -3167,7 +3200,7 @@ export default function WorkspaceIDE({
                     <button
                       type="button"
                       onClick={saveActive}
-                      disabled={saving || ((active.kind === 'text' || active.kind === 'markdown') && !active.dirty)}
+                      disabled={saving || !active.dirty}
                       className="flex min-h-11 shrink-0 items-center gap-1 rounded-lg bg-indigo-600 px-2.5 text-xs font-medium text-white disabled:opacity-40"
                     >
                       {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
@@ -3554,10 +3587,11 @@ export default function WorkspaceIDE({
                     <div className="flex items-center gap-2 min-w-0">
                       <FileText size={14} className="text-indigo-400 shrink-0" />
                       <span className="text-sm text-slate-300 truncate">{active.path}</span>
+                      {active.dirty && <span className="text-[10px] text-amber-400">* unsaved</span>}
                     </div>
                     <div className="flex items-center gap-1.5">
                       {(active.kind === 'docx' || active.kind === 'odf') && (
-                        <button onClick={saveDocumentTab} disabled={saving} className="flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded bg-indigo-600 hover:bg-indigo-500 text-white disabled:opacity-40" title="Save (Ctrl+S)">
+                        <button onClick={() => void saveDocumentTab()} disabled={saving || !active.dirty} className="flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded bg-indigo-600 hover:bg-indigo-500 text-white disabled:opacity-40" title="Save (Ctrl+S)">
                           {saving ? <Loader2 size={13} className="animate-spin" /> : <Save size={13} />}
                           Save
                         </button>
@@ -3570,12 +3604,12 @@ export default function WorkspaceIDE({
                       <button onClick={() => active.blobUrl && downloadBlobUrl(active.blobUrl, active.path)} disabled={!active.blobUrl} className="p-1.5 text-slate-400 hover:text-white hover:bg-white/10 rounded disabled:opacity-30" title="Download"><Download size={15} /></button>
                     </div>
                   </div>
-                  <div className="flex-1 min-h-0">
-                    {active.kind === 'pdf' && <PdfViewer url={active.blobUrl ?? ''} />}
-                    {active.kind === 'docx' && <DocxEditor ref={docxEditorRef} url={active.blobUrl ?? ''} workspaceId={workspace.id} path={active.path} />}
-                    {active.kind === 'xlsx' && <ExcelViewer url={active.blobUrl ?? ''} />}
-                    {active.kind === 'odf' && <OdfViewer ref={odfViewerRef} url={active.blobUrl ?? ''} workspaceId={workspace.id} path={active.path} />}
-                  </div>
+                  {!isDocument(active) && (
+                    <div className="flex-1 min-h-0">
+                      {active.kind === 'pdf' && <PdfViewer url={active.blobUrl ?? ''} />}
+                      {active.kind === 'xlsx' && <ExcelViewer url={active.blobUrl ?? ''} />}
+                    </div>
+                  )}
                 </>
               ) : (
                 <>
@@ -3713,6 +3747,28 @@ export default function WorkspaceIDE({
               </div>
             </div>
           )}
+          {/* Documents stay open behind the other tabs, so nothing typed in them is lost by looking elsewhere. */}
+          {tabs.filter(isDocument).map((tab) => {
+            const key = tab.documentKey ?? 0;
+            const shown = !showDiff && active?.path === tab.path;
+            return (
+              <div key={key} className={shown ? 'min-h-0 flex-1' : 'hidden'}>
+                <OfficeEditor
+                  ref={(editor) => {
+                    if (editor) documentEditorsRef.current.set(key, editor);
+                    else documentEditorsRef.current.delete(key);
+                  }}
+                  url={tab.blobUrl ?? ''}
+                  format={tab.kind === 'docx' ? 'docx' : 'odf'}
+                  workspaceId={workspace.id}
+                  path={tab.path}
+                  shown={shown}
+                  onDirtyChange={(dirty) => documentChanged(key, dirty)}
+                  onSaved={(file) => documentSaved(key, file)}
+                />
+              </div>
+            );
+          })}
           {/* Chat tabs stay mounted while hidden, so a running turn keeps going
               when another tab (or the diff) is in front of it. */}
           {tabs

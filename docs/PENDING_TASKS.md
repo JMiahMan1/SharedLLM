@@ -151,7 +151,7 @@ What "done" means:
    warnings or advice about what somebody writes, for adults or children.
 
 How to build it: one shared library in the UI and one gateway call used by
-all editors (`MarkdownEditor`, `DocxEditor`, `OdfViewer`, `RichNoteEditor` and
+all editors (`MarkdownEditor`, `OfficeEditor`, `RichNoteEditor` and
 the mail composer), so family notes and other text fields can use it later.
 Requests from somebody who is typing rank with other chats, behind the voice
 assistant and Bible questions. Formatting in documents must survive a
