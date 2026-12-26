@@ -2347,13 +2347,13 @@ const Wander = () => {
           </button>
         </div>
 
-        <div className="flex min-w-0 items-center gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2 sm:justify-end">
           <SafetyButtons fill />
           <button
             onClick={refreshAll}
             disabled={isRefreshing}
             title="Refresh trips and locations"
-            className="glass-button hidden sm:flex items-center gap-2 px-3 min-h-11 text-xs font-semibold text-slate-300 hover:text-white rounded-xl"
+            className="glass-button hidden shrink-0 sm:flex items-center gap-2 px-3 min-h-11 text-xs font-semibold text-slate-300 hover:text-white rounded-xl"
           >
             <RefreshCw size={14} className={isRefreshing ? 'animate-spin text-purple-400' : ''} />
             <span>Refresh</span>
