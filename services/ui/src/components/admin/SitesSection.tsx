@@ -27,7 +27,7 @@ const DeviceSites: FC<{ device: SiteDevice; hours: number; onBack: () => void }>
         </button>
         <div className="min-w-0">
           <p className="break-words text-sm font-semibold text-white">{device.name}</p>
-          <p className="text-[11px] text-slate-500">
+          <p className="text-xs text-slate-500">
             {[device.ip, device.network, `${groups.length} sites`].filter(Boolean).join(' | ')}
           </p>
         </div>
@@ -56,14 +56,14 @@ const DeviceSites: FC<{ device: SiteDevice; hours: number; onBack: () => void }>
                   <span className="mt-1 block h-1 overflow-hidden rounded-full bg-white/5">
                     <span className="block h-full rounded-full bg-cyan-500" style={{ width: `${Math.max(2, (100 * g.lookups) / top)}%` }} />
                   </span>
-                  <span className="mt-1 block text-[11px] text-slate-500">
+                  <span className="mt-1 block text-xs text-slate-500">
                     Last {lastSeen(g.last)}{g.domains.length > 1 ? ` | ${g.domains.length} names, tap to see` : ''}
                   </span>
                 </summary>
                 {g.domains.length > 1 && (
                   <ul className="space-y-0.5 px-3 pb-2">
                     {g.domains.map((d) => (
-                      <li key={d.domain} className="flex justify-between gap-2 text-[11px] text-slate-400">
+                      <li key={d.domain} className="flex justify-between gap-2 text-xs text-slate-400">
                         <span className="min-w-0 break-all">{d.domain}</span>
                         <span className="shrink-0 font-mono">{d.lookups.toLocaleString()}</span>
                       </li>
@@ -102,7 +102,7 @@ export const SitesSection: FC = () => {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h3 className="flex items-center gap-2 text-sm font-semibold text-white"><Globe size={15} aria-hidden />Sites by device</h3>
-          <p className="text-[11px] text-slate-500">
+          <p className="text-xs text-slate-500">
             From the router's lookups, kept 30 days. Apps look sites up on their own too, so a lookup is not always a visit.
           </p>
         </div>
@@ -143,7 +143,7 @@ export const SitesSection: FC = () => {
                       <span className="min-w-0 break-words text-slate-100">{d.name}</span>
                       <span className="shrink-0 font-mono text-slate-300">{d.lookups.toLocaleString()}</span>
                     </span>
-                    <span className="block text-[11px] text-slate-500">
+                    <span className="block text-xs text-slate-500">
                       {[d.ip, d.network, `${d.domains.toLocaleString()} names`, `last ${lastSeen(d.last)}`].filter(Boolean).join(' | ')}
                     </span>
                   </button>

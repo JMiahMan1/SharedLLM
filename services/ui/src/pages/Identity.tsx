@@ -223,16 +223,16 @@ const IntegrationTile: FC<IntegrationTileProps> = ({ name, icon: Icon, color, co
         </div>
         <div className="flex-1 md:flex-none min-w-0">
           <h3 className="font-bold text-white break-words">{name}</h3>
-          <p className="text-[10px] text-slate-500 mt-1 truncate md:max-w-[150px] font-mono" data-testid={`integration-status-${name}`}>
+          <p className="text-xs text-slate-500 mt-1 truncate md:max-w-[150px] font-mono" data-testid={`integration-status-${name}`}>
             {statusLine}
           </p>
         </div>
-        <button onClick={handleOpen} aria-label={`${isConnected || sharedSkylight ? 'Manage' : 'Connect'} ${name}`} className="glass-button shrink-0 md:w-full text-[10px] uppercase font-bold tracking-widest md:mt-2 min-h-11 px-3">
+        <button onClick={handleOpen} aria-label={`${isConnected || sharedSkylight ? 'Manage' : 'Connect'} ${name}`} className="glass-button shrink-0 md:w-full text-xs uppercase font-bold tracking-widest md:mt-2 min-h-11 px-3">
           {sharedSkylight ? (skylightStatus === 'not_set_up' ? 'Details' : 'Turn on or off') : isConnected ? 'Manage' : 'Connect'}
         </button>
         <div className="hidden md:flex items-center gap-2 mt-2">
           <div className={`w-1.5 h-1.5 rounded-full ${isConnected ? 'bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.6)]' : 'bg-slate-600'}`} />
-          <span className="text-[9px] uppercase font-black tracking-tighter text-slate-500">
+          <span className="text-xs uppercase font-black tracking-tighter text-slate-500">
             {sharedSkylight ? (isConnected ? 'Connected' : 'Not Connected') : isConnected ? 'Linked' : 'Not Linked'}
           </span>
         </div>
@@ -272,7 +272,7 @@ const IntegrationTile: FC<IntegrationTileProps> = ({ name, icon: Icon, color, co
               return (
                 <div key={key}>
                   <div className="flex items-center gap-2 mb-2">
-                    <span className="text-[10px] text-slate-400 uppercase font-black tracking-widest">{label}</span>
+                    <span className="text-xs text-slate-400 uppercase font-black tracking-widest">{label}</span>
                     <HelpTooltip docName="INTEGRATIONS.md" sectionTitle={name} label={label} />
                     {savedSecrets.has(key) && !isReadOnly && (
                       // Removing one saved value, not the whole login: a token
@@ -285,7 +285,7 @@ const IntegrationTile: FC<IntegrationTileProps> = ({ name, icon: Icon, color, co
                           updateMutation.mutate({ clear_fields: [key] } as Partial<UserProfile>);
                         }}
                         disabled={updateMutation.isPending}
-                        className="ml-auto text-[10px] font-bold uppercase tracking-widest text-rose-300 hover:underline min-h-11 px-2"
+                        className="ml-auto text-xs font-bold uppercase tracking-widest text-rose-300 hover:underline min-h-11 px-2"
                         title={`Remove the saved ${label}`}
                       >
                         Remove
@@ -301,7 +301,7 @@ const IntegrationTile: FC<IntegrationTileProps> = ({ name, icon: Icon, color, co
                       onReveal={userData?.username ? () => api.revealCredential(userData.username, key) : undefined}
                       onChange={(value) => setForm({ ...form, [key]: value })}
                       placeholder={isReadOnly ? 'Configured by system administrator' : `Enter ${label}...`}
-                      className="text-sm py-3 bg-black/20 focus:bg-black/40"
+                      className="text-base py-3 bg-black/20 focus:bg-black/40"
                     />
                   ) : (
                     <>
@@ -313,7 +313,7 @@ const IntegrationTile: FC<IntegrationTileProps> = ({ name, icon: Icon, color, co
                         // Select what is there, so typing replaces it instead of appending.
                         onFocus={(e) => e.currentTarget.select()}
                         disabled={isReadOnly}
-                        className={`glass-input w-full text-sm py-3 bg-black/20 focus:bg-black/40 ${isReadOnly ? 'opacity-60 cursor-not-allowed' : ''}`}
+                        className={`glass-input w-full text-base py-3 bg-black/20 focus:bg-black/40 ${isReadOnly ? 'opacity-60 cursor-not-allowed' : ''}`}
                         placeholder={isReadOnly ? 'Configured by system administrator' : `Enter ${label}...`}
                       />
                       {serviceDefaults.urls[key] ? (
@@ -325,7 +325,7 @@ const IntegrationTile: FC<IntegrationTileProps> = ({ name, icon: Icon, color, co
                         />
                       ) : (
                         prefilled[key] !== undefined &&
-                        form[key] === prefilled[key] && <p className="mt-1 text-[10px] text-slate-500">Suggested from your account name</p>
+                        form[key] === prefilled[key] && <p className="mt-1 text-xs text-slate-500">Suggested from your account name</p>
                       )}
                     </>
                   )}
@@ -338,7 +338,7 @@ const IntegrationTile: FC<IntegrationTileProps> = ({ name, icon: Icon, color, co
             <div className="p-4 glass-card border-white/5 bg-white/5 rounded-xl flex items-center justify-between">
               <div>
                 <p className="text-xs font-bold text-white">Enable Skylight for my Account</p>
-                <p className="text-[10px] text-slate-500 mt-1">Toggle whether Skylight chores and rewards are active for your profile.</p>
+                <p className="text-xs text-slate-500 mt-1">Toggle whether Skylight chores and rewards are active for your profile.</p>
               </div>
               <label className="relative inline-flex items-center cursor-pointer">
                 <input 
@@ -365,13 +365,13 @@ const IntegrationTile: FC<IntegrationTileProps> = ({ name, icon: Icon, color, co
             return (
               <div key={key} className="space-y-2">
                 <div className="flex items-center mb-2">
-                  <label htmlFor={`identity-list-${key}`} className="text-[10px] text-slate-400 uppercase font-black tracking-widest">{label}</label>
+                  <label htmlFor={`identity-list-${key}`} className="text-xs text-slate-400 uppercase font-black tracking-widest">{label}</label>
                   <HelpTooltip docName="INTEGRATIONS.md" sectionTitle={name} label={label} />
                 </div>
                 {/* Chip display */}
-                <div className="flex flex-wrap gap-2 min-h-[32px] p-2 glass-input rounded-xl bg-black/20">
+                <div className="flex flex-wrap gap-2 min-h-[32px] p-2 glass-input text-base rounded-xl bg-black/20">
                   {chips.map(chip => (
-                    <span key={chip} className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-purple-600/30 border border-purple-500/30 text-purple-300 text-[10px] font-bold">
+                    <span key={chip} className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-purple-600/30 border border-purple-500/30 text-purple-300 text-xs font-bold">
                       {chip}
                       <button
                         type="button"
@@ -397,10 +397,10 @@ const IntegrationTile: FC<IntegrationTileProps> = ({ name, icon: Icon, color, co
                     }
                   }}
                   onBlur={() => { if (listInputs[key]?.trim()) addChip(listInputs[key]); }}
-                  className="glass-input w-full text-sm py-2 bg-black/20 focus:bg-black/40"
+                  className="glass-input w-full text-base py-2 bg-black/20 focus:bg-black/40"
                   placeholder={`Type branch name and press Enter...`}
                 />
-                <p className="text-[9px] text-slate-600">Jarvis will never push directly to these branches. Press Enter or comma to add.</p>
+                <p className="text-xs text-slate-600">Jarvis will never push directly to these branches. Press Enter or comma to add.</p>
               </div>
             );
           })}
@@ -435,7 +435,7 @@ const IntegrationTile: FC<IntegrationTileProps> = ({ name, icon: Icon, color, co
               <button 
                 onClick={handleTest}
                 disabled={isTesting}
-                className="glass-button px-6 py-3 flex items-center gap-2 text-[10px] font-black uppercase tracking-widest"
+                className="glass-button px-6 py-3 flex items-center gap-2 text-xs font-black uppercase tracking-widest"
               >
                 <RefreshCcw size={16} className={isTesting ? 'animate-spin' : ''} />
                 {isTesting ? 'Testing...' : 'Test'}
@@ -461,14 +461,14 @@ const IntegrationTile: FC<IntegrationTileProps> = ({ name, icon: Icon, color, co
               }}
               disabled={updateMutation.isPending}
               title={missingList.length ? `Still needed before it works: ${missingList.join(', ')}` : undefined}
-              className="glass-button flex-1 py-3 bg-purple-600/40 border-purple-500/30 flex items-center justify-center gap-2 text-[10px] font-black uppercase tracking-widest"
+              className="glass-button flex-1 py-3 bg-purple-600/40 border-purple-500/30 flex items-center justify-center gap-2 text-xs font-black uppercase tracking-widest"
             >
               <Save size={18} />
               {updateMutation.isPending ? 'Saving...' : 'Save'}
             </button>
           </div>
           {missingList.length > 0 && (
-            <p className="text-[11px] text-amber-300">
+            <p className="text-xs text-amber-300">
               Still needed before {name} works: {missingList.join(', ')}. You can save what you have.
             </p>
           )}
@@ -535,11 +535,11 @@ const APIKeyRows = () => {
                  <div className="min-w-0">
                    <span className="block font-bold text-white tracking-tight break-words">{k.label}</span>
                    {/* Phones: the prefix column is hidden, so show it here. */}
-                   <span className="sm:hidden block font-mono text-slate-500 text-[10px]">****{k.prefix}</span>
+                   <span className="sm:hidden block font-mono text-slate-500 text-xs">****{k.prefix}</span>
                  </div>
               </div>
            </td>
-           <td className="hidden sm:table-cell px-6 py-4 font-mono text-slate-500 text-[10px]">sk-jarvis-****{k.prefix}</td>
+           <td className="hidden sm:table-cell px-6 py-4 font-mono text-slate-500 text-xs">sk-jarvis-****{k.prefix}</td>
            <td className="hidden sm:table-cell px-6 py-4">
               <span className={`px-2 py-0.5 rounded-full text-[8px] font-black uppercase tracking-widest ${isAdmin ? 'bg-purple-500/10 text-purple-400 border border-purple-500/20' : 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'}`}>
                 {isAdmin ? `Owner: ${k.owner_username}` : 'Active'}
@@ -550,11 +550,11 @@ const APIKeyRows = () => {
                 <span className="inline-flex items-center gap-1">
                   <button
                     onClick={() => { revokeMutation.mutate(k.id); setConfirmRevoke(null); }}
-                    className="min-h-11 px-3 rounded-lg text-[10px] font-bold uppercase tracking-widest text-red-300 bg-red-500/10 border border-red-500/30"
+                    className="min-h-11 px-3 rounded-lg text-xs font-bold uppercase tracking-widest text-red-300 bg-red-500/10 border border-red-500/30"
                   >
                     Revoke
                   </button>
-                  <button onClick={() => setConfirmRevoke(null)} className="min-h-11 px-2 text-[10px] text-slate-400">
+                  <button onClick={() => setConfirmRevoke(null)} className="min-h-11 px-2 text-xs text-slate-400">
                     Cancel
                   </button>
                 </span>
@@ -606,7 +606,7 @@ const NewApiKey = () => {
     <>
       <button
         onClick={() => setLabel('')}
-        className="glass-button text-[10px] min-h-11 px-4 bg-emerald-600/20 text-emerald-400 border-emerald-500/20"
+        className="glass-button text-xs min-h-11 px-4 bg-emerald-600/20 text-emerald-400 border-emerald-500/20"
       >
         <Plus size={14} /> Generate New Key
       </button>
@@ -622,7 +622,7 @@ const NewApiKey = () => {
             value={label ?? ''}
             onChange={(e) => setLabel(e.target.value)}
             placeholder="e.g. OpenWebUI"
-            className="glass-input w-full text-sm"
+            className="glass-input w-full text-base"
           />
           <button
             type="submit"
@@ -698,7 +698,7 @@ const AlarmSettingsPanel = () => {
 
       <div className="space-y-5">
         <div>
-          <label htmlFor="alarm-default-snooze" className="text-[9px] text-slate-500 uppercase font-black block mb-2 tracking-widest">
+          <label htmlFor="alarm-default-snooze" className="text-xs text-slate-500 uppercase font-black block mb-2 tracking-widest">
             Default snooze length
           </label>
           <div className="flex items-center gap-2">
@@ -711,17 +711,17 @@ const AlarmSettingsPanel = () => {
               aria-label="Default snooze minutes"
               value={minutes}
               onChange={(e) => setEdits((prev) => ({ ...prev, minutes: e.target.value }))}
-              className="glass-input w-28 text-sm"
+              className="glass-input w-28 text-base"
             />
             <span className="text-sm text-slate-400">minutes</span>
           </div>
-          <p className="mt-1.5 text-[11px] leading-relaxed text-slate-500">
+          <p className="mt-1.5 text-xs leading-relaxed text-slate-500">
             Every Snooze button (phone notice, kiosk, voice, Echo) waits this long, unless an alarm sets its own.
           </p>
         </div>
 
         <div>
-          <label htmlFor="alarm-default-music" className="text-[9px] text-slate-500 uppercase font-black block mb-2 tracking-widest">
+          <label htmlFor="alarm-default-music" className="text-xs text-slate-500 uppercase font-black block mb-2 tracking-widest">
             Wake music
           </label>
           <input
@@ -731,15 +731,15 @@ const AlarmSettingsPanel = () => {
             value={music}
             onChange={(e) => setEdits((prev) => ({ ...prev, music: e.target.value }))}
             placeholder="A playlist, artist or song (optional)"
-            className="glass-input w-full text-sm"
+            className="glass-input w-full text-base"
           />
-          <p className="mt-1.5 text-[11px] leading-relaxed text-slate-500">
+          <p className="mt-1.5 text-xs leading-relaxed text-slate-500">
             Plays when an alarm&apos;s experience includes music but names nothing of its own. Leave empty and the alarm uses its chime.
           </p>
         </div>
 
         <div className="flex items-center justify-between gap-3 pt-4 border-t border-white/5">
-          <p className="text-[11px] text-slate-500">{dirty ? 'Not saved yet.' : 'Saved.'}</p>
+          <p className="text-xs text-slate-500">{dirty ? 'Not saved yet.' : 'Saved.'}</p>
           <button
             type="button"
             onClick={save}
@@ -810,7 +810,7 @@ const Identity = () => {
              size={48}
            />
            <div>
-              <p className="text-[10px] text-slate-500 uppercase font-black tracking-widest">Signed in as</p>
+              <p className="text-xs text-slate-500 uppercase font-black tracking-widest">Signed in as</p>
               <p className="text-white font-mono font-bold text-sm">@{user?.username}</p>
            </div>
         </div>
@@ -991,14 +991,14 @@ const Identity = () => {
               <div className="p-4 md:p-6 border-b border-white/5 flex flex-wrap gap-3 items-center justify-between bg-emerald-500/5">
                  <div className="flex items-center gap-2">
                     <Globe size={16} className="text-emerald-400" />
-                    <span className="text-[10px] font-black uppercase tracking-widest text-emerald-400">OpenAI-Compatible Endpoints</span>
+                    <span className="text-xs font-black uppercase tracking-widest text-emerald-400">OpenAI-Compatible Endpoints</span>
                  </div>
                  <NewApiKey />
               </div>
               
               <div className="p-0 overflow-x-auto">
                  <table className="w-full text-left text-xs">
-                    <thead className="bg-white/5 text-slate-500 font-black uppercase text-[9px] tracking-widest">
+                    <thead className="bg-white/5 text-slate-500 font-black uppercase text-xs tracking-widest">
                        <tr>
                           <th className="px-4 md:px-6 py-4">Client Label</th>
                           <th className="hidden sm:table-cell px-6 py-4">API Key Prefix</th>
@@ -1042,7 +1042,7 @@ const Identity = () => {
                       </span>
                    </button>
                    {pickingAvatar && fullUser && <AvatarPicker user={fullUser} onClose={() => setPickingAvatar(false)} />}
-                   <p className="text-[10px] text-slate-500 uppercase font-black tracking-widest mb-1">Tap to change your picture</p>
+                   <p className="text-xs text-slate-500 uppercase font-black tracking-widest mb-1">Tap to change your picture</p>
                    <p className="text-white font-bold">{fullUser?.full_name || 'Set Full Name'}</p>
                 </div>
 
@@ -1066,7 +1066,7 @@ const Identity = () => {
                          </span>
                       </button>
                       {pickingPersona && fullUser && <PersonaPicker user={fullUser} onClose={() => setPickingPersona(false)} />}
-                      <p className="text-[10px] text-slate-500 uppercase font-black tracking-widest mb-1">Tap to change your assistant persona</p>
+                      <p className="text-xs text-slate-500 uppercase font-black tracking-widest mb-1">Tap to change your assistant persona</p>
                       <p className="text-white font-bold">
                         {fullUser?.persona
                           ? `Persona: ${fullUser.persona.replace(/-/g, ' ').replace(/\b\w/g, l => l.toUpperCase())}`
@@ -1083,7 +1083,7 @@ const Identity = () => {
                           data-testid="reading-level-open"
                           className="w-full min-h-11 flex items-center justify-between px-4 py-3 glass-card rounded-xl text-left group hover:bg-white/5 transition-colors"
                        >
-                          <span className="text-[10px] text-slate-500 uppercase font-black tracking-widest">Reading Level</span>
+                          <span className="text-xs text-slate-500 uppercase font-black tracking-widest">Reading Level</span>
                           <span className="text-white font-bold flex items-center gap-2">
                             {fullUser?.reading_level
                               ? fullUser.reading_level.charAt(0).toUpperCase() + fullUser.reading_level.slice(1)
@@ -1095,7 +1095,7 @@ const Identity = () => {
                      </div>
 
                     <div>
-                       <label htmlFor="identity-display-name" className="text-[9px] text-slate-500 uppercase font-black block mb-2 tracking-widest">Display Name</label>
+                       <label htmlFor="identity-display-name" className="text-xs text-slate-500 uppercase font-black block mb-2 tracking-widest">Display Name</label>
                       {/* Keyed on the loaded name: defaultValue is read once, so
                           before the profile arrived the box stayed empty and
                           blurring it saved an empty name over the real one. */}
@@ -1111,12 +1111,12 @@ const Identity = () => {
                             updateProfileMutation.mutate({ full_name: next });
                           }
                         }}
-                        className="glass-input w-full text-sm"
+                        className="glass-input w-full text-base"
                         placeholder="Display name"
                       />
                    </div>
                    <div>
-                      <label htmlFor="identity-phone-number" className="text-[9px] text-slate-500 uppercase font-black block mb-2 tracking-widest">Mobile number</label>
+                      <label htmlFor="identity-phone-number" className="text-xs text-slate-500 uppercase font-black block mb-2 tracking-widest">Mobile number</label>
                       <input id="identity-phone-number"
                         key={fullUser ? `phone-${fullUser.phone_number ?? ''}` : 'phone-loading'}
                         type="tel"
@@ -1131,10 +1131,10 @@ const Identity = () => {
                             updatePhoneMutation.mutate(next);
                           }
                         }}
-                        className="glass-input w-full text-sm"
+                        className="glass-input w-full text-base"
                         placeholder="+1 555 010 0100"
                       />
-                      <p className="mt-1.5 text-[11px] leading-relaxed text-slate-500">
+                      <p className="mt-1.5 text-xs leading-relaxed text-slate-500">
                         A parent's number is the one their children's phones can still call while locked (with 911).
                       </p>
                    </div>

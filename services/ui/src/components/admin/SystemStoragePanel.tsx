@@ -47,15 +47,15 @@ const SystemStoragePanel = () => {
     <div className="space-y-5">
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <div className="glass-card p-4">
-          <p className="text-[10px] uppercase tracking-widest text-slate-500">Artifacts used</p>
+          <p className="text-xs uppercase tracking-widest text-slate-500">Artifacts used</p>
           <p className="text-xl font-black text-white mt-1">{formatBytes(usage.data.used) || '0 B'}</p>
         </div>
         <div className="glass-card p-4">
-          <p className="text-[10px] uppercase tracking-widest text-slate-500">Allocated quota</p>
+          <p className="text-xs uppercase tracking-widest text-slate-500">Allocated quota</p>
           <p className="text-xl font-black text-white mt-1">{formatBytes(usage.data.quota) || '0 B'}</p>
         </div>
         <div className="glass-card p-4">
-          <p className="text-[10px] uppercase tracking-widest text-slate-500">Free on volume</p>
+          <p className="text-xs uppercase tracking-widest text-slate-500">Free on volume</p>
           <p className="text-xl font-black text-white mt-1">{formatBytes(usage.data.free) || '0 B'}</p>
         </div>
       </div>

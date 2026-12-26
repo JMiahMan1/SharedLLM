@@ -143,16 +143,16 @@ export default function BibleAdminPanel() {
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className="min-w-0 text-sm text-white font-medium [overflow-wrap:anywhere]">{version.name}</span>
                   {version.primary ? (
-                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 flex items-center gap-1">
+                    <span className="text-xs px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 flex items-center gap-1">
                       <Star size={9} /> Primary
                     </span>
                   ) : null}
-                  <span className="text-[11px] text-slate-500">{version.code}</span>
+                  <span className="text-xs text-slate-500">{version.code}</span>
                   <span
                     className={
                       version.installed
-                        ? 'ml-auto text-[11px] text-emerald-300 flex items-center gap-1'
-                        : 'ml-auto text-[11px] text-slate-500'
+                        ? 'ml-auto text-xs text-emerald-300 flex items-center gap-1'
+                        : 'ml-auto text-xs text-slate-500'
                     }
                   >
                     {version.installed ? (
@@ -173,7 +173,7 @@ export default function BibleAdminPanel() {
                       .map((edition) => (
                         <li
                           key={edition.code}
-                          className="text-[10px] px-1.5 py-0.5 rounded bg-white/5 text-slate-400"
+                          className="text-xs px-1.5 py-0.5 rounded bg-white/5 text-slate-400"
                         >
                           {edition.name} | {edition.note_count.toLocaleString()} notes
                         </li>
@@ -181,7 +181,7 @@ export default function BibleAdminPanel() {
                   </ul>
                 ) : null}
                 {version.note ? (
-                  <p className="mt-1 text-[11px] text-slate-500">{version.note}</p>
+                  <p className="mt-1 text-xs text-slate-500">{version.note}</p>
                 ) : null}
               </li>
             ))}
@@ -244,7 +244,7 @@ export default function BibleAdminPanel() {
           </p>
           {log.length ? (
             <pre
-              className="mt-2 max-h-48 overflow-auto text-[10px] leading-relaxed whitespace-pre-wrap text-slate-400 custom-scrollbar"
+              className="mt-2 max-h-48 overflow-auto text-xs leading-relaxed whitespace-pre-wrap text-slate-400 custom-scrollbar"
               data-testid="bible-admin-log"
             >
               {log.join('\n')}
@@ -321,12 +321,12 @@ function ProviderRow({
     <li className="space-y-1.5" data-testid={`bible-admin-translation-${item.id}`}>
       <div className="flex items-center gap-2 flex-wrap">
         <span className="text-xs text-slate-300 truncate">{item.name}</span>
-        <span className="text-[10px] text-slate-500">{item.language}</span>
+        <span className="text-xs text-slate-500">{item.language}</span>
         <button
           type="button"
           onClick={() => setAsking(true)}
           disabled={cost.isFetching}
-          className="ml-auto min-h-11 px-2.5 rounded-xl text-[11px] bg-white/5 text-slate-300 hover:bg-white/10 disabled:opacity-60"
+          className="ml-auto min-h-11 px-2.5 rounded-xl text-xs bg-white/5 text-slate-300 hover:bg-white/10 disabled:opacity-60"
           data-testid={`bible-admin-cost-${item.id}`}
         >
           {cost.isFetching ? <Loader2 size={12} className="animate-spin" /> : null}
@@ -336,7 +336,7 @@ function ProviderRow({
           type="button"
           disabled={busy || overBudget}
           onClick={() => onInstall(payload)}
-          className="min-h-11 px-3 rounded-xl text-[11px] bg-sky-500/15 text-sky-200 hover:bg-sky-500/25 disabled:opacity-60"
+          className="min-h-11 px-3 rounded-xl text-xs bg-sky-500/15 text-sky-200 hover:bg-sky-500/25 disabled:opacity-60"
         >
           Install
         </button>
@@ -344,7 +344,7 @@ function ProviderRow({
 
       {cost.data ? (
         <p
-          className={`text-[11px] ${cost.data.remaining === 0 ? 'text-emerald-300/90' : 'text-amber-300/90'}`}
+          className={`text-xs ${cost.data.remaining === 0 ? 'text-emerald-300/90' : 'text-amber-300/90'}`}
           data-testid={`bible-admin-cost-report-${item.id}`}
         >
           {cost.data.remaining === 0
@@ -364,7 +364,7 @@ function ProviderRow({
           type="button"
           disabled={busy}
           onClick={() => onInstall({ ...payload, dry_run: true })}
-          className="min-h-11 px-2.5 rounded-xl text-[11px] bg-white/5 text-slate-300 hover:bg-white/10 disabled:opacity-60"
+          className="min-h-11 px-2.5 rounded-xl text-xs bg-white/5 text-slate-300 hover:bg-white/10 disabled:opacity-60"
           data-testid={`bible-admin-dry-run-${item.id}`}
         >
           Test one book first
@@ -398,7 +398,7 @@ function ProviderCard({
         data-testid={`bible-admin-provider-${provider.code}`}
       >
         <p className="text-sm text-slate-200">{provider.title}</p>
-        <p className="mt-1 text-[11px] text-amber-300/90">{provider.reason}</p>
+        <p className="mt-1 text-xs text-amber-300/90">{provider.reason}</p>
       </div>
     );
   }
@@ -425,17 +425,17 @@ function ProviderCard({
           {code === 'open' ? 'Hide translations' : 'Show translations'}
         </button>
       </div>
-      {provider.note ? <p className="text-[11px] text-slate-500">{provider.note}</p> : null}
+      {provider.note ? <p className="text-xs text-slate-500">{provider.note}</p> : null}
 
       {available.isError ? (
-        <p className="text-[11px] text-amber-300/90" data-testid={`bible-admin-provider-error-${provider.code}`}>
+        <p className="text-xs text-amber-300/90" data-testid={`bible-admin-provider-error-${provider.code}`}>
           {available.error instanceof Error ? available.error.message : 'The provider could not be reached.'}
         </p>
       ) : null}
 
       {code === 'open' && !available.isError ? (
         translations.length === 0 && !available.isFetching ? (
-          <p className="text-[11px] text-slate-500">That provider returned no translations.</p>
+          <p className="text-xs text-slate-500">That provider returned no translations.</p>
         ) : (
           <ul className="space-y-2 max-h-72 overflow-auto custom-scrollbar">
             {translations.map((item) => (
@@ -547,14 +547,14 @@ function LibrarySection({
             <BookMarked size={13} className="text-slate-400" />
             Nextcloud book library
           </span>
-          <span className="text-[10px] text-slate-500">
+          <span className="text-xs text-slate-500">
             {root ? `Browse ${root}` : `${setting} is not set`}
           </span>
         </button>
         {error ? (
           <p
             data-testid="bible-admin-library-error"
-            className="px-1 text-[11px] leading-relaxed text-amber-300/90"
+            className="px-1 text-xs leading-relaxed text-amber-300/90"
           >
             {error}
           </p>
@@ -574,13 +574,13 @@ function LibrarySection({
           type="button"
           data-testid="bible-admin-library-close"
           onClick={() => setOpen(false)}
-          className="min-h-11 px-2 text-[11px] text-slate-400"
+          className="min-h-11 px-2 text-xs text-slate-400"
         >
           Close
         </button>
       </div>
 
-      <p className="px-1 text-[11px] leading-relaxed text-slate-400">
+      <p className="px-1 text-xs leading-relaxed text-slate-400">
         Files are fetched from the shelf and then installed exactly as if they had been uploaded,
         so a study Bible keeps its notes either way.
       </p>
@@ -606,7 +606,7 @@ function LibrarySection({
 
       {shown ? (
         <div className="space-y-1.5">
-          <div className="flex items-center gap-1.5 text-[10px] text-slate-500">
+          <div className="flex items-center gap-1.5 text-xs text-slate-500">
             {shown.parent ? (
               <button
                 type="button"
@@ -647,14 +647,14 @@ function LibrarySection({
                 <FileText size={13} className="shrink-0 text-slate-500" />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-slate-300">{entry.name}</span>
-                  <span className="block truncate text-[10px] text-slate-500">{entry.note}</span>
+                  <span className="block truncate text-xs text-slate-500">{entry.note}</span>
                 </span>
                 <button
                   type="button"
                   data-testid={`bible-admin-library-install-${entry.name}`}
                   disabled={!entry.installable || busy}
                   onClick={() => entry.kind && beginInstall(entry)}
-                  className="min-h-11 shrink-0 rounded-lg border border-white/10 px-2 text-[11px] text-emerald-300 disabled:opacity-40"
+                  className="min-h-11 shrink-0 rounded-lg border border-white/10 px-2 text-xs text-emerald-300 disabled:opacity-40"
                 >
                   Install
                 </button>
@@ -664,7 +664,7 @@ function LibrarySection({
                   className="rounded-xl border border-amber-500/20 bg-amber-500/[0.04] px-3 py-2.5 space-y-2"
                   data-testid="bible-admin-library-confirm"
                 >
-                  <p className="text-[11px] leading-relaxed text-slate-400">
+                  <p className="text-xs leading-relaxed text-slate-400">
                     Names are suggested from the file and every field is editable. The
                     translation code must be one the manifest knows, or the run is refused
                     with the list of codes that would work.
@@ -700,7 +700,7 @@ function LibrarySection({
           ))}
 
           {!folders.length && !files.length ? (
-            <p className="px-1 text-[11px] text-slate-500">
+            <p className="px-1 text-xs text-slate-500">
               Nothing in this folder. Use Up one level to go back.
             </p>
           ) : null}
@@ -755,7 +755,7 @@ function UploadSection({
         <FileUp size={13} /> Upload a Bible file
       </h3>
       <div className="rounded-xl border border-white/5 bg-white/[0.02] px-3 py-2.5 space-y-2">
-        <label htmlFor="bible-admin-upload" className="block text-[11px] text-slate-400">
+        <label htmlFor="bible-admin-upload" className="block text-xs text-slate-400">
           PDF or EPUB from this device
         </label>
         <input
@@ -768,7 +768,7 @@ function UploadSection({
           className="block w-full min-h-11 text-xs text-slate-300 file:mr-3 file:min-h-11 file:rounded-lg file:border-0 file:bg-white/10 file:px-3 file:text-xs file:text-slate-200"
         />
         {file && detected ? (
-          <p className="text-[10px] text-slate-500" data-testid="bible-admin-upload-kind">
+          <p className="text-xs text-slate-500" data-testid="bible-admin-upload-kind">
             {file.name} will install as {KIND_LABELS[detected] ?? detected}.
           </p>
         ) : null}
@@ -788,7 +788,7 @@ function UploadSection({
           {busy ? <Loader2 size={13} className="animate-spin" /> : <FileUp size={13} />}
           {busy ? 'Reading the file...' : 'Install this file'}
         </button>
-        <p className="text-[10px] text-slate-500">
+        <p className="text-xs text-slate-500">
           {Object.entries(KIND_LABELS)
             .filter(([kind]) => kinds.includes(kind as BibleImportKind))
             .map(([, label]) => label)
@@ -858,7 +858,7 @@ function PathSection({
           set={set}
           knownCodes={knownCodes}
         />
-        <label htmlFor="bible-admin-path-kind" className="block text-[11px] text-slate-400">
+        <label htmlFor="bible-admin-path-kind" className="block text-xs text-slate-400">
           File type
         </label>
         <select
@@ -907,18 +907,18 @@ function HistorySection({ runs }: { runs: BibleImportRun[] }) {
               <span
                 className={
                   run.status === 'failed'
-                    ? 'text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300'
-                    : 'text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300'
+                    ? 'text-xs px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300'
+                    : 'text-xs px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300'
                 }
               >
                 {run.status}
               </span>
               <span className="text-xs text-slate-200">{run.code || run.name || run.source}</span>
-              <span className="text-[10px] text-slate-500 ml-auto">
+              <span className="text-xs text-slate-500 ml-auto">
                 {run.verse_count ? `${run.verse_count.toLocaleString()} verses` : run.kind}
               </span>
             </div>
-            <p className="mt-1 text-[11px] text-slate-500">{run.message}</p>
+            <p className="mt-1 text-xs text-slate-500">{run.message}</p>
           </li>
         ))}
       </ul>
@@ -945,7 +945,7 @@ function Field({
 }) {
   return (
     <div>
-      <label htmlFor={id} className="block text-[11px] text-slate-400">
+      <label htmlFor={id} className="block text-xs text-slate-400">
         {label}
       </label>
       <input
@@ -1135,7 +1135,7 @@ function InstallFields({
             ))}
           </datalist>
           {unknown ? (
-            <p className="mt-1 text-[10px] leading-relaxed text-amber-300/90" data-testid={`${idPrefix}-code-hint`}>
+            <p className="mt-1 text-xs leading-relaxed text-amber-300/90" data-testid={`${idPrefix}-code-hint`}>
               {typed} is not a code the manifest knows, so the run would be refused. Known
               codes: {knownCodes.join(', ')}.
             </p>
@@ -1176,7 +1176,7 @@ function InstallFields({
         />
         Keep the study notes in this file
       </label>
-      <p className="text-[10px] leading-relaxed text-slate-500">
+      <p className="text-xs leading-relaxed text-slate-500">
         Tick this for a study Bible or commentary: its notes are filed against the study Bible
         code above, and a source with no verse text installs as notes alone.
       </p>

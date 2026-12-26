@@ -147,7 +147,7 @@ function sectionState<T>(section: Section<T>): { error: string | null; data: T |
 function Kv({ label, value }: { label: string; value: ReactNode }) {
   return (
     <div className="min-w-0 rounded-xl border border-white/5 bg-white/[0.02] px-3 py-2">
-      <p className="truncate text-[11px] text-slate-400">{label}</p>
+      <p className="truncate text-xs text-slate-400">{label}</p>
       <p className="truncate text-base font-semibold tabular-nums text-white">{value}</p>
     </div>
   );
@@ -177,7 +177,7 @@ function VoiceCard({ section }: { section: Section<AdminVoice | null> }) {
             <Kv label="Typical wait" value={data.latency.p50_ms != null ? `${(data.latency.p50_ms / 1000).toFixed(1)} s` : '-'} />
             <Kv label="Slowest tenth over" value={data.latency.p90_ms != null ? `${(data.latency.p90_ms / 1000).toFixed(1)} s` : '-'} />
           </div>
-          <ul className="flex flex-wrap gap-1.5 text-[11px]">
+          <ul className="flex flex-wrap gap-1.5 text-xs">
             {Object.entries(data.outcomes).filter(([, n]) => n > 0).map(([k, n]) => (
               <li key={k} className={`rounded-full border px-2 py-0.5 ${k === 'ok' ? 'border-emerald-400/30 text-emerald-200' : k === 'queued' ? 'border-sky-400/30 text-sky-200' : 'border-amber-400/30 text-amber-200'}`}>
                 {OUTCOME_WORDS[k] ?? k}: {n}
@@ -185,7 +185,7 @@ function VoiceCard({ section }: { section: Section<AdminVoice | null> }) {
             ))}
           </ul>
           {data.identity && Object.values(data.identity).some((n) => n > 0) && (
-            <ul className="flex flex-wrap gap-1.5 text-[11px]" data-testid="admin-voice-identity">
+            <ul className="flex flex-wrap gap-1.5 text-xs" data-testid="admin-voice-identity">
               {Object.entries(data.identity).filter(([, n]) => n > 0).map(([k, n]) => (
                 <li key={k} className="rounded-full border border-violet-400/30 px-2 py-0.5 text-violet-200">
                   {IDENTITY_WORDS[k] ?? k}: {n}
@@ -200,7 +200,7 @@ function VoiceCard({ section }: { section: Section<AdminVoice | null> }) {
           )}
           {data.tools.length > 0 && (
             <div>
-              <p className="px-1 pb-1 text-[11px] font-medium uppercase tracking-wider text-slate-500">Tools that failed most</p>
+              <p className="px-1 pb-1 text-xs font-medium uppercase tracking-wider text-slate-500">Tools that failed most</p>
               <ul className="space-y-1 text-sm">
                 {data.tools.slice(0, 6).map((t) => (
                   <li key={t.tool} className="flex justify-between gap-2 rounded-lg px-2 py-1 hover:bg-white/[0.03]">
@@ -239,7 +239,7 @@ function DevicesCard({ section, collector }: { section: Section<AdminPersonStats
                 {d.app_version ? `app ${d.app_version}` : d.kind}
               </span>
             </div>
-            <p className="truncate text-[11px] text-slate-500">
+            <p className="truncate text-xs text-slate-500">
               {[d.manufacturer, d.model, d.os_version ? `OS ${d.os_version}` : null].filter(Boolean).join(' ')} . seen {ago(d.last_seen_at)}
             </p>
           </li>
@@ -294,7 +294,7 @@ function FeaturesCard({ section, counts }: { section: UsageSection; counts: Admi
       aside="30 days">
       <div className="space-y-3">
         {rows.length > 0 && <Bars rows={rows} />}
-        {!rows.length && allTime.length > 0 && <><p className="text-[11px] text-slate-500">All time</p><Bars rows={allTime} /></>}
+        {!rows.length && allTime.length > 0 && <><p className="text-xs text-slate-500">All time</p><Bars rows={allTime} /></>}
         {unused.length > 0 && (
           <p className="text-xs text-slate-400" data-testid="admin-features-dropped">
             Not used for a month: {unused.map((f) => f.feature).join(', ')}
@@ -315,7 +315,7 @@ function GapsCard({ section }: { section: UsageSection }) {
         {open.slice(0, 8).map((g) => (
           <li key={`${g.capability}-${g.request}`} className="rounded-xl border border-white/5 bg-white/[0.02] px-3 py-2">
             <div className="flex justify-between gap-2 text-sm"><span className="truncate font-mono text-xs text-amber-100">{g.capability}</span><span className="shrink-0 text-xs text-slate-400">{plural(g.occurrences, 'time')}</span></div>
-            {g.request ? <p className="truncate text-[11px] text-slate-400">"{g.request}"</p> : null}
+            {g.request ? <p className="truncate text-xs text-slate-400">"{g.request}"</p> : null}
           </li>
         ))}
       </ul>

@@ -61,7 +61,7 @@ export default function ConcordanceSection({ onFailed }: { onFailed: (error: unk
           <RefreshCw size={14} className={listing.isFetching ? 'animate-spin' : ''} />
         </button>
       </div>
-      <p className="text-[11px] text-slate-500">
+      <p className="text-xs text-slate-500">
         Tag a Strong&apos;s concordance <span className="text-slate-300">Concordance</span> or{' '}
         <span className="text-slate-300">Strong&apos;s</span> in Calibre and its Hebrew and Greek dictionaries become the
         word study in the reader (tap a verse &gt; Word study).
@@ -88,11 +88,11 @@ export default function ConcordanceSection({ onFailed }: { onFailed: (error: unk
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div className="min-w-0">
                   <p className="text-sm font-semibold text-slate-100 break-words">{book.title}</p>
-                  <p className={`mt-0.5 flex items-center gap-1 text-[11px] ${STATE_STYLE[book.state]}`}>
+                  <p className={`mt-0.5 flex items-center gap-1 text-xs ${STATE_STYLE[book.state]}`}>
                     {book.state === 'installed' && <CheckCircle2 size={12} />}
                     {STATE_LABEL[book.state]}
                   </p>
-                  {book.reason ? <p className="mt-0.5 text-[11px] text-slate-500">{book.reason}</p> : null}
+                  {book.reason ? <p className="mt-0.5 text-xs text-slate-500">{book.reason}</p> : null}
                 </div>
                 <button
                   type="button"
