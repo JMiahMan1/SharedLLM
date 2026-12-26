@@ -76,7 +76,7 @@ export default function ShareTargetSheet({
         </div>
 
         <p
-          className="mb-3 line-clamp-3 rounded-xl border border-white/10 bg-white/5 p-3 text-xs text-slate-300"
+          className="mb-3 rounded-xl border border-white/10 bg-white/5 p-3 text-xs text-slate-300"
           data-testid="share-target-preview"
           data-preview
         >
