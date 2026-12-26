@@ -112,19 +112,19 @@ const ServerConfigBanner = () => {
           <WifiOff size={16} className="text-red-400 shrink-0 mt-0.5" />
           <div className="flex-1 min-w-0">
             <p className="text-xs font-medium text-red-400">Server not configured</p>
-            <p className="text-[11px] text-red-400/70 mt-0.5">Enter your server URL, e.g. {SERVER_URL_HINT}.</p>
+            <p className="text-xs text-red-400/70 mt-0.5">Enter your server URL, e.g. {SERVER_URL_HINT}.</p>
             <div className="flex items-center gap-2 mt-2">
               <input
                 value={serverInput}
                 onChange={(e) => setServerInput(e.target.value)}
                 aria-label="Server URL"
                 placeholder={SERVER_URL_HINT}
-                className="flex-1 min-w-0 px-2 min-h-11 rounded bg-black/30 border border-red-500/30 text-xs text-white placeholder-red-400/40 outline-none focus:border-red-400"
+                className="flex-1 min-w-0 px-2 min-h-11 rounded bg-black/30 border border-red-500/30 text-base text-white placeholder-red-400/40 outline-none focus:border-red-400"
               />
               <button
                 onClick={handleSave}
                 disabled={saving || !serverInput.trim()}
-                className="flex items-center gap-1 px-3 min-h-11 bg-red-500/30 border border-red-500/40 rounded text-[11px] text-red-200 hover:bg-red-500/40 transition-colors disabled:opacity-50"
+                className="flex items-center gap-1 px-3 min-h-11 bg-red-500/30 border border-red-500/40 rounded text-xs text-red-200 hover:bg-red-500/40 transition-colors disabled:opacity-50"
               >
                 <Check size={11} /> {saving ? 'Saving' : 'Save'}
               </button>
@@ -144,7 +144,7 @@ const ServerConfigBanner = () => {
         <AlertCircle size={16} className="text-red-400 shrink-0 mt-0.5" />
         <div className="flex-1 min-w-0">
           <p className="text-xs font-medium text-red-400">Server unreachable</p>
-          <p className="text-[11px] text-red-400/70 mt-0.5">Cannot connect to {serverUrl}. Check the URL or your network, then save.</p>
+          <p className="text-xs text-red-400/70 mt-0.5">Cannot connect to {serverUrl}. Check the URL or your network, then save.</p>
           <div className="flex items-center gap-2 mt-2">
             <input
               value={serverInput}
@@ -156,7 +156,7 @@ const ServerConfigBanner = () => {
             <button
               onClick={handleSave}
               disabled={saving || !serverInput.trim()}
-              className="flex items-center gap-1 px-3 min-h-11 bg-red-500/30 border border-red-500/40 rounded text-[11px] text-red-200 hover:bg-red-500/40 transition-colors disabled:opacity-50"
+              className="flex items-center gap-1 px-3 min-h-11 bg-red-500/30 border border-red-500/40 rounded text-xs text-red-200 hover:bg-red-500/40 transition-colors disabled:opacity-50"
             >
               <Check size={11} /> {saving ? 'Saving' : 'Save'}
             </button>
@@ -165,7 +165,7 @@ const ServerConfigBanner = () => {
         <div className="flex flex-col gap-1.5 shrink-0">
           <button
             onClick={check}
-            className="flex items-center gap-1 px-3 min-h-11 bg-red-500/20 border border-red-500/30 rounded text-[10px] text-red-300 hover:bg-red-500/30 transition-colors"
+            className="flex items-center gap-1 px-3 min-h-11 bg-red-500/20 border border-red-500/30 rounded text-xs text-red-300 hover:bg-red-500/30 transition-colors"
           >
             <Server size={10} /> Retry
           </button>

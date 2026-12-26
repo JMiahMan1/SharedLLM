@@ -359,3 +359,5 @@ disagree with this map, this map wins.
 Maintained as part of the 2026-12-18 docs cleanup. When a feature ships or a
 limitation closes, update the row here, the owning doc, and
 `docs/PENDING_TASKS.md` together.
+| Frame around every page: readable labels | In progress | ui | components/layout/ Header, BottomNav, LockedShell, NotificationActions, ServerConfigBanner; e2e/layout/frame-labels.spec.ts | Every word a person reads is at least 12 px (text-xs); every field at least 16 px (text-base); bottom bar keeps six entries at 320 px at 130 % text; no cut words, no sideways scrolling; tap targets of 44 px. Rows wrap, boxes grow with min-h-; names shown whole with [overflow-wrap:anywhere]. New browser test opens bottom bar More sheet, notices and profile menu at 100 % and 130 % text with long names; page is repaired not the test. | Add a row to FEATURE_MAP.md and shorten PENDING_TASKS.md entry to what is still open. |
+---

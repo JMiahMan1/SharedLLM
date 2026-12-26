@@ -214,11 +214,11 @@ const Header = () => {
           }}
           placeholder={isPhone ? 'Search...' : 'Search everything...'}
           data-global-search
-          className="w-full glass-input pl-11 md:pl-12 lg:pr-14 h-10 text-sm md:h-12 md:text-lg"
+          className="w-full glass-input pl-11 md:pl-12 lg:pr-14 h-10 text-base md:h-12 md:text-lg"
           aria-label="Search pages, tabs and settings"
         />
         {!navQuery && (
-          <kbd className="pointer-events-none hidden lg:inline-flex items-center gap-0.5 absolute right-3 top-1/2 -translate-y-1/2 rounded-md border border-white/10 bg-white/5 px-1.5 py-0.5 font-mono text-[10px] text-slate-400">
+          <kbd className="pointer-events-none hidden lg:inline-flex items-center gap-0.5 absolute right-3 top-1/2 -translate-y-1/2 rounded-md border border-white/10 bg-white/5 px-1.5 py-0.5 font-mono text-xs text-slate-400">
             ⌘K
           </kbd>
         )}
@@ -235,7 +235,7 @@ const Header = () => {
                   className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 pointer-coarse:min-h-11 rounded-lg text-left transition-colors ${idx === navActiveIndex ? 'bg-white/10' : 'hover:bg-white/5'}`}
                 >
                   <span className="text-sm text-white font-medium">{m.label}</span>
-                  <span className="text-[9px] font-black uppercase tracking-widest text-slate-500 bg-white/5 px-2 py-0.5 rounded-md">
+                  <span className="text-xs font-black uppercase tracking-widest text-slate-500 bg-white/5 px-2 py-0.5 rounded-md">
                     {m.section}
                   </span>
                 </button>
@@ -335,9 +335,9 @@ const Header = () => {
                         <>
                           <p className="text-xs text-white font-medium break-words">{n.title}</p>
                           {(n.body || n.error) && (
-                            <p className="text-[11px] text-slate-300 mt-1 break-words whitespace-pre-line">{n.body || n.error}</p>
+                            <p className="text-xs text-slate-300 mt-1 break-words whitespace-pre-line">{n.body || n.error}</p>
                           )}
-                          <p className="text-[10px] text-slate-500 mt-1.5">{relativeTime(n.created_at)}</p>
+                          <p className="text-xs text-slate-500 mt-1.5">{relativeTime(n.created_at)}</p>
                         </>
                       );
                       const open = (path: string) => {
@@ -421,7 +421,7 @@ const Header = () => {
                   />
                   <div className="min-w-0">
                     <p className="text-sm font-semibold text-white truncate">{account?.username || 'Guest'}</p>
-                    <p className="text-[11px] text-slate-500">
+                    <p className="text-xs text-slate-500">
                       {account?.is_admin ? 'Admin' : 'Family Member'}
                     </p>
                   </div>
