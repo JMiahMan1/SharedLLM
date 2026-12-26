@@ -112,9 +112,13 @@ steps behind every finished work.
 
 Done (this job): Workspaces list and workspace panels use normal text classes
 (>=12 px) instead of fixed 8-11 px sizes; long names wrap. Hermetic e2e check
-covers normal and 130% text.
+covers normal and 130% text. Devices and Knowledge pages now use text-xs
+(12 px reading floor), text-base (16 px at every width for inputs), min-h-
+instead of h- on text boxes, no truncate/line-clamp on names, and
+[overflow-wrap:anywhere] for very long words.
 
-Still open: the same pass on other screens that still use fixed sizes below 12 px.
+Still open: the same pass on other screens (family chat lists, other UI
+components) that still use fixed sizes below 12 px.
 
 ### Writing help in mail and Workspaces documents (gateway + ui + mail + workspace)
 
