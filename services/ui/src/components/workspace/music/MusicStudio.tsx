@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Download, Loader2, Music, Plus, X } from 'lucide-react';
+import { ArrowLeft, Download, Loader2, Mic, Music, Plus, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import Modal from '../../ui/Modal';
 import { errorText } from '../../../lib/errorText';
@@ -11,12 +11,16 @@ import {
 import { saveBlob } from '../../../lib/saveFile';
 import { api } from '../../../services/api';
 import MixDesk from './MixDesk';
+import NewTalk from './NewTalk';
 import SongSheets from './SongSheets';
 import SongPlayer, { type Marked } from './SongPlayer';
 
 const box = 'glass-input min-h-11 w-full min-w-0 px-3 py-2 text-base';
 const main = 'flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 font-semibold text-white hover:bg-indigo-500 disabled:opacity-50';
 const chip = (on: boolean) => `min-h-11 rounded-full border px-4 text-sm ${on ? 'border-indigo-400/60 bg-indigo-500/20 text-indigo-100' : 'border-white/10 text-slate-300 hover:bg-white/5'}`;
+
+/** Chosen instead of a path: the page for a new podcast. */
+const TALK = ':talk';
 
 const STYLES = [
   { label: 'Folk with harmonies', prompt: 'warm acoustic folk ballad, close three-part vocal harmonies, fingerpicked acoustic guitar, violin, clear vocals' },
@@ -241,7 +245,7 @@ function OneSong({ workspaceId, song, songs, sheets, onOrdered }: { workspaceId:
 /** The workspace's songs: write new ones, listen, change a part, mix, export. */
 export default function MusicStudio({ workspaceId, onClose }: { workspaceId: string; onClose: () => void }) {
   const client = useQueryClient();
-  const [chosen, setChosen] = useState<string | null>(null); // a path, or '' for a new song
+  const [chosen, setChosen] = useState<string | null>(null); // a path, '' for a new song, or TALK
   const list = useQuery({
     queryKey: ['studio', 'songs', workspaceId],
     queryFn: () => api.workspaceSongs(workspaceId),
@@ -256,7 +260,7 @@ export default function MusicStudio({ workspaceId, onClose }: { workspaceId: str
   const songs = list.data?.songs ?? [];
   const making = list.data?.making ?? [];
   const song = songs.find((one) => one.path === chosen);
-  const detail = chosen === '' || song;
+  const detail = chosen === '' || chosen === TALK || song;
 
   return (
     <Modal isOpen onClose={onClose} title="Music studio" fullScreen>
@@ -264,6 +268,7 @@ export default function MusicStudio({ workspaceId, onClose }: { workspaceId: str
       <div className="mx-auto grid w-full max-w-6xl gap-6 p-4 pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:p-6 lg:grid-cols-[20rem_1fr]">
         <div className={`space-y-2 ${detail ? 'hidden lg:block' : ''}`}>
           <button type="button" onClick={() => setChosen('')} className={main}><Plus size={18} /> New song</button>
+          <button type="button" onClick={() => setChosen(TALK)} className="glass-button flex min-h-12 w-full items-center justify-center gap-2 px-4 font-semibold"><Mic size={18} /> New podcast</button>
           {making.map((order) => (
             <div key={order.id} className="flex min-h-14 items-center gap-3 rounded-2xl border border-white/10 p-3" data-testid="song-order">
               {order.status === 'error' ? <X size={18} className="shrink-0 text-rose-300" /> : <Loader2 size={18} className="shrink-0 animate-spin text-indigo-300" />}
@@ -288,6 +293,7 @@ export default function MusicStudio({ workspaceId, onClose }: { workspaceId: str
         <div className={detail ? '' : 'hidden lg:block'}>
           {detail && <button type="button" onClick={() => setChosen(null)} className="mb-2 flex min-h-11 items-center gap-2 text-sm text-slate-300 lg:hidden"><ArrowLeft size={18} /> All songs</button>}
           {chosen === '' ? <NewSong workspaceId={workspaceId} onOrdered={() => { setChosen(null); void refresh(); }} />
+            : chosen === TALK ? <NewTalk workspaceId={workspaceId} onOrdered={() => { setChosen(null); void refresh(); }} />
             : song ? <OneSong key={song.path} workspaceId={workspaceId} song={song} songs={songs} sheets={list.data?.sheets ?? []} onOrdered={(path) => { void refresh().then(() => path && setChosen(path)); }} />
               : <p className="hidden p-6 text-slate-400 lg:block">Choose a song to listen to it and to change it.</p>}
         </div>

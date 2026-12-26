@@ -64,6 +64,9 @@ class NarrationBody(WorkspaceBody):
     text: str
     name: str = "narration"
     voice: str | None = None
+    voices: dict[str, str] | None = Field(
+        default=None, max_length=12, description="A conversation: who speaks and how each one sounds; text is then lines 'Name: words'")
+    wait: bool = Field(default=False, description="For a conversation: answer when it is saved instead of at once")
 
 
 class MusicBody(WorkspaceBody):
@@ -221,6 +224,12 @@ async def image(body: ImageBody, user: str) -> dict[str, Any]:
 
 
 async def narration(body: NarrationBody, user: str) -> dict[str, Any]:
+    if body.voices:
+        try:
+            talk = music_mod.script(body.text, body.voices)
+        except ValueError as exc:
+            raise StudioActionError(400, str(exc)) from exc
+        return await music_mod.order(body.workspace_id, {"talk": talk}, name=body.name, user=user, wait=body.wait)
     asset = await media.narrate(body.workspace_id, body.text, name=body.name, voice=body.voice, user=user)
     return asset.to_dict()
 
@@ -365,8 +374,8 @@ ACTIONS: dict[str, Action] = {
                "Generate a picture with the household's image model into assets/ and record it in the manifest.",
                "payload fields: prompt, name, size, model."),
         Action("narration", NarrationBody, narration,
-               "Speak text into assets/<name>.wav and record it in the manifest.",
-               "payload fields: text, name, voice."),
+               "Speak text, or a podcast of several people, into assets/<name>.wav.",
+               "payload fields: text, name, voice; voices ({Name: sound}) with 'Name: words' lines."),
         Action("music", MusicBody, music,
                "Compose music from a description into assets/<name>.wav and record it in the manifest.",
                "payload fields: prompt (style, instruments, mood), name, seconds."),
