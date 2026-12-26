@@ -30,6 +30,7 @@ from services.gateway.studio.actions import (
     NarrationBody,
     PreviewBody,
     RunBody,
+    SheetsEditBody,
     SongBody,
     SongChangeBody,
     SongForgetBody,
@@ -150,6 +151,12 @@ async def change_song(request: Request, body: SongChangeBody) -> dict[str, Any]:
 async def mix_songs(request: Request, body: SongMixBody) -> dict[str, Any]:
     """Mix, cut, fade, join or convert sounds of the workspace into one file."""
     return await _act(request, "song_mix", body)
+
+
+@router.post("/music/sheets")
+async def edit_sheets(request: Request, body: SheetsEditBody) -> dict[str, Any]:
+    """Correct the chords, notes, words, key or title of sheet music by hand."""
+    return await _act(request, "sheets_edit", body)
 
 
 @router.post("/music/list")

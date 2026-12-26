@@ -28,7 +28,8 @@ KNOBS = {
 
 def _sources(item: dict[str, Any]) -> list[str]:
     details = item.get("details") or {}
-    return [str(path) for path in (details.get("source"), *(track.get("path") for track in details.get("mix") or [])) if path]
+    return [str(path) for path in (details.get("source"), *(track.get("path") for track in details.get("mix") or []),
+                                *(line.get("music") for line in details.get("lines") or [] if isinstance(line, dict))) if path]
 
 
 def _line_up(path: str, told: dict[str, dict[str, Any]]) -> list[str]:
@@ -53,7 +54,8 @@ def _again(item: dict[str, Any]) -> tuple[str, dict[str, Any]]:
     if details.get("mix"):
         return "music/mix", {"tracks": details["mix"], "name": name, "format": str(item["path"]).rsplit(".", 1)[-1]}
     if details.get("voices"):
-        return "assets/narration", {"text": details.get("lyrics", ""), "voices": details["voices"], "name": name}
+        return "assets/narration", {"text": details.get("lyrics", ""), "voices": details["voices"], "name": name,
+                                    **({"takes": details["takes"]} if details.get("takes") else {})}
     if item.get("kind") == "sheets":
         return "music/change", {"path": details.get("source"), "change": "sheets", "name": name}
     kept = {key: details[key] for key in ("lyrics", "seed") if details.get(key) is not None}
@@ -84,6 +86,12 @@ def _step(number: int, path: str, item: dict[str, Any] | None) -> list[str]:
         turned = [say.format(track[knob]) for knob, (usual, say) in KNOBS.items() if track.get(knob) not in (None, usual)]
         out.append(f"   Track {track.get('path')}: {', '.join(turned) or 'as it is'}")
     out += [f"   {label}: {details[key]}" for key, label in SETTINGS.items() if details.get(key) not in (None, "")]
+    if details.get("takes") and details["takes"] > 1:
+        out.append(f"   Every line spoken {details['takes']} times, the best one used")
+    if details.get("words_heard"):
+        out.append(f"   Checked by listening: {details['words_heard'].get('heard')} of {details['words_heard'].get('words')} words can be made out")
+    if details.get("edited"):
+        out.append("   Changed by hand after it was written")
     if details.get("duration_s"):
         out.append(f"   Length: {int(details['duration_s'] // 60)}:{int(details['duration_s'] % 60):02d}")
     if details.get("lufs") is not None:

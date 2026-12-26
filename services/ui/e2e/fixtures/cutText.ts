@@ -14,10 +14,16 @@ export function findCutText(): string[] {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   const vw = document.documentElement.clientWidth;
   const vh = window.innerHeight;
+  /** A bar that stays at the edge of the same scroller: the words behind it come out by scrolling. */
+  const passes = (over: Element, el: Element) => {
+    let bar: Element | null = over;
+    while (bar && getComputedStyle(bar).position !== 'sticky') bar = bar.parentElement;
+    return !!bar?.parentElement?.contains(el);
+  };
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     const text = short(node.textContent ?? '');
     const el = node.parentElement;
-    if (!text || !el || /^(SCRIPT|STYLE|OPTION|TITLE|TEXTAREA)$/.test(el.tagName) || el.closest('.sr-only, [aria-hidden="true"], svg')) continue;
+    if (!text || !el || !el.checkVisibility() || /^(SCRIPT|STYLE|OPTION|TITLE|TEXTAREA)$/.test(el.tagName) || el.closest('.sr-only, [aria-hidden="true"], svg')) continue;
     const style = getComputedStyle(el);
     const box = el.getBoundingClientRect();
     if (style.visibility === 'hidden' || !box.width || !box.height) continue;
@@ -53,7 +59,7 @@ export function findCutText(): string[] {
     }
     if (x > 0 && x < vw && line.top >= clip.top && line.bottom <= clip.bottom && style.pointerEvents !== 'none') {
       const over = document.elementFromPoint(x, y);
-      if (over && !el.contains(over) && !over.contains(el) && !over.closest('label')?.contains(el)) out.add(`covered by <${over.tagName.toLowerCase()}> "${short(over.textContent ?? '')}": "${text}"`);
+      if (over && !el.contains(over) && !over.contains(el) && !over.closest('label')?.contains(el) && !passes(over, el)) out.add(`covered by <${over.tagName.toLowerCase()}> "${short(over.textContent ?? '')}": "${text}"`);
     }
   }
   const pen = document.createElement('canvas').getContext('2d')!;
