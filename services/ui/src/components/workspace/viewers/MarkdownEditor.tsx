@@ -338,6 +338,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
   const improveSelection = useCallback(() => {
     const root = editorRef.current;
     if (!root) return;
+    root.focus();
     const target = improveTarget(root);
     if (!target) {
       toast.error('Nothing to improve. Put the cursor in a paragraph or mark some text first.');
