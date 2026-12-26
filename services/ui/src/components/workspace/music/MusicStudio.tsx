@@ -13,6 +13,7 @@ import { api } from '../../../services/api';
 import MixDesk from './MixDesk';
 import NewTalk from './NewTalk';
 import SongSheets from './SongSheets';
+import SongSteps from './SongSteps';
 import SongPlayer, { type Marked } from './SongPlayer';
 
 const box = 'glass-input min-h-11 w-full min-w-0 px-3 py-2 text-base';
@@ -174,7 +175,7 @@ function ChangeSong({ song, change, marked, length, busy, onMark, onChange }: {
 }
 
 function OneSong({ workspaceId, song, songs, sheets, onOrdered }: { workspaceId: string; song: WorkspaceSong; songs: WorkspaceSong[]; sheets: SongSheet[]; onOrdered: (path?: string) => void }) {
-  const [tab, setTab] = useState<'about' | 'mix' | SongChange>('about');
+  const [tab, setTab] = useState<'about' | 'mix' | 'steps' | SongChange>('about');
   const [marked, setMarked] = useState<Marked | null>(null);
   const [length, setLength] = useState(song.details?.duration_s ?? 0);
   const sound = useQuery({
@@ -221,7 +222,7 @@ function OneSong({ workspaceId, song, songs, sheets, onOrdered }: { workspaceId:
         <p className="flex h-24 items-center gap-2 text-sm text-slate-400"><Loader2 size={18} className="animate-spin" /> Opening the song</p>
       )}
       <div className="flex flex-wrap gap-2" role="tablist" aria-label="What to do with the song">
-        {[{ id: 'about' as const, label: 'Words' }, ...CHANGES, { id: 'mix' as const, label: 'Mix and export' }].map((one) => (
+        {[{ id: 'about' as const, label: 'Words' }, ...CHANGES, { id: 'mix' as const, label: 'Mix and export' }, { id: 'steps' as const, label: 'How it was made' }].map((one) => (
           <button key={one.id} type="button" role="tab" aria-selected={tab === one.id} onClick={() => setTab(one.id)} className={chip(tab === one.id)}>{one.label}</button>
         ))}
       </div>
@@ -232,6 +233,8 @@ function OneSong({ workspaceId, song, songs, sheets, onOrdered }: { workspaceId:
         </div>
       ) : tab === 'mix' ? (
         <MixDesk key={song.path} songs={songs} first={song.path} busy={mix.isPending} onMix={(tracks, name, format) => mix.mutate({ tracks, name, format })} />
+      ) : tab === 'steps' ? (
+        <SongSteps workspaceId={workspaceId} path={song.path} />
       ) : (
         <>
           {tab === 'sheets' && <SongSheets workspaceId={workspaceId} sheets={sheets.filter((sheet) => sheet.details.source === song.path)} />}

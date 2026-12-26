@@ -7214,6 +7214,12 @@ export const api = {
     return resp.data;
   },
 
+  /** Every step, setting and word behind a sound, as text. */
+  async workspaceSongSteps(workspaceId: string, path: string): Promise<string> {
+    const resp = await apiClient.post<{ text: string }>('/api/studio/music/steps', { workspace_id: workspaceId, path });
+    return resp.data.text;
+  },
+
   async forgetWorkspaceSong(workspaceId: string, jobId: string): Promise<void> {
     await apiClient.post('/api/studio/music/forget', { workspace_id: workspaceId, job_id: jobId });
   },

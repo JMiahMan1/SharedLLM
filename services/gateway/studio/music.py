@@ -19,7 +19,7 @@ from collections.abc import Callable
 from typing import Any
 
 from services.gateway import workspace_api as ws
-from services.gateway.studio import media
+from services.gateway.studio import media, steps
 
 log = logging.getLogger("gateway.studio.music")
 
@@ -132,8 +132,23 @@ async def _store(workspace_id: str, asset: media.Asset, data: bytes, user: str) 
         asset.bytes = len(data)
         asset.made_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
         await media._record(workspace_id, asset, user)
+        await _keep_steps(workspace_id, asset, user)
         return asset
     raise media.MediaError(f"there are too many songs called {first}; choose another name")
+
+
+async def how_it_was_made(workspace_id: str, path: str, user: str) -> str:
+    """Every step to this sound or these sheets, from what the workspace keeps about them."""
+    return steps.story(path, (await media.manifest(workspace_id, user=user))["assets"])
+
+
+async def _keep_steps(workspace_id: str, asset: media.Asset, user: str) -> None:
+    """The steps as a file next to the work. The work itself is saved already, so a fault here never loses it."""
+    try:
+        await ws.write_file(workspace_id, steps.note_path(asset.path, asset.kind),
+                            await how_it_was_made(workspace_id, asset.path, user), user=user)
+    except (ws.WorkspaceError, media.MediaError) as exc:
+        log.warning("the steps of a finished work could not be written down: %s", exc)
 
 
 async def order(
@@ -249,6 +264,7 @@ async def _save_sheets(workspace_id: str, job: dict[str, Any], body: dict[str, A
                             bytes=sum(map(len, files.values())), details=details,
                             made_at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
         await media._record(workspace_id, asset, user)
+        await _keep_steps(workspace_id, asset, user)
         return asset
     raise media.MediaError(f"there are too many sheets called {job['path']}; choose another name")
 
