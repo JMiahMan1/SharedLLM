@@ -76,7 +76,7 @@ export default function ClinicianSummaryCard() {
     >
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <h2 id="clinician-heading" className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+          <h2 id="clinician-heading" className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-400">
             <Stethoscope size={13} className="shrink-0 text-purple-300" aria-hidden />
             Clinician summary
           </h2>
@@ -123,7 +123,7 @@ export default function ClinicianSummaryCard() {
               <select
                 value={days}
                 onChange={(event) => setDays(Number(event.target.value))}
-                className="glass-input mt-1 h-11 w-full px-2 text-sm"
+                className="glass-input mt-1 h-11 w-full px-2 text-base"
               >
                 {PERIODS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
               </select>

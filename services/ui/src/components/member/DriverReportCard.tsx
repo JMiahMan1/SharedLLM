@@ -56,7 +56,7 @@ export default function DriverReportCard({ username, name }: { username: string;
               <li key={row.key} className="flex min-w-0 items-center justify-between gap-2 rounded-xl bg-white/5 px-3 py-2">
                 <span className="flex min-w-0 items-center gap-2 text-slate-300">
                   <row.icon size={14} className={data.events[row.key] ? 'text-amber-300' : 'text-slate-500'} />
-                  <span className="truncate">{row.label}</span>
+                  <span className="break-words [overflow-wrap:anywhere]">{row.label}</span>
                 </span>
                 <span className="shrink-0 font-semibold text-slate-100">
                   {data.events[row.key]}
@@ -71,7 +71,7 @@ export default function DriverReportCard({ username, name }: { username: string;
                 <p className="break-words text-slate-200">
                   {placeName(t.start_location)} to {placeName(t.end_location)}
                 </p>
-                <p className="flex flex-wrap items-center gap-x-2 text-[10px] text-slate-500">
+                <p className="flex flex-wrap items-center gap-x-2 text-xs text-slate-500">
                   <span>{new Date(t.start_time * 1000).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}</span>
                   <span>{(t.distance_miles ?? 0).toFixed(1)} mi</span>
                   {t.top_speed_mph ? <span className="flex items-center gap-0.5"><TrendingUp size={10} /> {Math.round(t.top_speed_mph)} mph</span> : null}
@@ -89,8 +89,8 @@ export default function DriverReportCard({ username, name }: { username: string;
 function Stat({ label, value }: { label: string; value: string }) {
   return (
     <div className="min-w-0 rounded-xl bg-white/5 px-3 py-2">
-      <p className="text-[10px] uppercase tracking-wider text-slate-500">{label}</p>
-      <p className="truncate text-sm font-semibold text-white">{value}</p>
+      <p className="text-xs uppercase tracking-wider text-slate-500">{label}</p>
+      <p className="break-words [overflow-wrap:anywhere] text-sm font-semibold text-white">{value}</p>
     </div>
   );
 }

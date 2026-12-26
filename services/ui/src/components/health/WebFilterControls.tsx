@@ -68,7 +68,7 @@ export default function WebFilterControls({ username, name, rules }: { username:
     <div className={`flex items-center justify-between gap-3 px-3 py-2.5 ${key !== 'enabled' && !current.enabled ? 'opacity-60' : ''}`}>
       <div className="min-w-0 text-xs">
         <p className="font-medium text-slate-100">{label}</p>
-        <p className="text-[11px] text-slate-500">{hint}</p>
+        <p className="text-xs text-slate-500">{hint}</p>
       </div>
       <Toggle
         checked={Boolean(current[key])}
@@ -94,7 +94,7 @@ export default function WebFilterControls({ username, name, rules }: { username:
       </div>
       {current.enabled && (
         <div className="space-y-2">
-          <p className="text-[11px] text-slate-400">Block whole kinds of sites</p>
+          <p className="text-xs text-slate-400">Block whole kinds of sites</p>
           <div className="grid grid-cols-1 gap-x-4 divide-y divide-white/5 rounded-xl border border-white/10 bg-white/[0.03] sm:grid-cols-2 sm:divide-y-0" data-testid="web-filter-categories">
             {CATEGORIES.map((cat) => {
               const on = (current.categories || []).includes(cat.id);
@@ -102,7 +102,7 @@ export default function WebFilterControls({ username, name, rules }: { username:
                 <div key={cat.id} className="flex min-h-11 items-center justify-between gap-3 px-3 py-1.5 text-xs">
                   <span className="text-slate-200">{cat.label}</span>
                   <span className="flex items-center gap-2">
-                    <span className={`text-[10px] ${on ? 'text-amber-300' : 'text-slate-500'}`}>{on ? 'Blocked' : 'Allowed'}</span>
+                    <span className={`text-xs ${on ? 'text-amber-300' : 'text-slate-500'}`}>{on ? 'Blocked' : 'Allowed'}</span>
                     <Toggle
                       checked={on}
                       ariaLabel={`Block ${cat.label}`}
@@ -119,24 +119,24 @@ export default function WebFilterControls({ username, name, rules }: { username:
       )}
       {current.enabled && (
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-          <label className="block text-[11px] text-slate-400">
+          <label className="block text-xs text-slate-400">
             Always block (one site per line)
             <textarea
               rows={3}
               value={block ?? (current.block || []).join('\n')}
               onChange={(e) => setBlock(e.target.value)}
               placeholder="tiktok.com"
-              className="mt-1 w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:border-sky-400/50 focus:outline-none"
+              className="mt-1 w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-base text-slate-100 placeholder:text-slate-500 focus:border-sky-400/50 focus:outline-none"
             />
           </label>
-          <label className="block text-[11px] text-slate-400">
+          <label className="block text-xs text-slate-400">
             Always allow
             <textarea
               rows={3}
               value={allow ?? (current.allow || []).join('\n')}
               onChange={(e) => setAllow(e.target.value)}
               placeholder="khanacademy.org"
-              className="mt-1 w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:border-sky-400/50 focus:outline-none"
+              className="mt-1 w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-base text-slate-100 placeholder:text-slate-500 focus:border-sky-400/50 focus:outline-none"
             />
           </label>
           {(block !== null || allow !== null) && (
@@ -156,7 +156,7 @@ export default function WebFilterControls({ username, name, rules }: { username:
           )}
         </div>
       )}
-      <p className="text-[10px] text-slate-500">
+      <p className="text-xs text-slate-500">
         Filters by site name on the {device} (Wi-Fi and mobile data). A browser set to its own secure DNS can get around it; the
         guard keeps the filter from being switched off.
       </p>

@@ -3,7 +3,7 @@ import { mockHome } from '../fixtures/homeMocks';
 import { mockHealth } from '../fixtures/healthMocks';
 import { mockBible } from '../fixtures/bibleMocks';
 import { mockFamilyPages } from '../fixtures/familyPagesMocks';
-import { findCutText, enlargeText } from '../fixtures/cutText';
+import { findCutText, enlargeText, findCollisions } from '../fixtures/cutText';
 import { expectNoHorizontalOverflow } from '../fixtures/layoutChecks';
 import { settle, shot, quietHotReload } from '../fixtures/pageAudit';
 
@@ -47,7 +47,7 @@ async function look(page: Page, run: Run, where: string, zoom: number, tall: boo
   await settle(page);
   await enlargeText(page, zoom);
   await page.waitForTimeout(100);
-  run.found.push(...(await page.evaluate(findCutText, FAMILY_AREA)).map((f) => `${where}: ${f}`));
+  run.found.push(...([...await page.evaluate(findCutText, FAMILY_AREA), ...await page.evaluate(findCollisions, FAMILY_AREA)]).map((f) => `${where}: ${f}`));
   // The tiles' heading, value and detail stand on lines of their own, not run together ("0/1 doneFeed the hens").
   const runTogether = await page.evaluate((area) => [...document.querySelectorAll<HTMLElement>(`${area} span`)]
     .filter((el) => el.checkVisibility() && getComputedStyle(el).display === 'inline' && el.previousElementSibling?.tagName === 'SPAN' && /\w$/.test(el.previousElementSibling.textContent ?? '') && el.previousSibling === el.previousElementSibling && /^\w/.test(el.textContent ?? '') && /^(block|inline)$/.test(getComputedStyle(el.parentElement!).display) && getComputedStyle(el.previousElementSibling).display === 'inline')

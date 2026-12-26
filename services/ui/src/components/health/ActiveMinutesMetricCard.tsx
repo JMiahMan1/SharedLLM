@@ -57,13 +57,13 @@ export default function ActiveMinutesCard({ onOpen }: Props) {
               <div className="h-2 overflow-hidden rounded-full bg-white/[0.06]" aria-hidden>
                 <div className="h-full rounded-full bg-amber-400" style={{ width: `${data.percent}%` }} />
               </div>
-              <p className="mt-1 text-[10px] text-slate-500">
+              <p className="mt-1 text-xs text-slate-500">
                 {data.percent}% of {data.target_minutes} min
               </p>
             </div>
           )}
           {data.target_minutes === null && (
-            <p className="text-[11px] text-slate-500">
+            <p className="text-xs text-slate-500">
               Set a weekly target in Health. Guidelines suggest 150 minutes a week for adults and an hour a day for children.
             </p>
           )}
@@ -78,14 +78,14 @@ export default function ActiveMinutesCard({ onOpen }: Props) {
                     />
                   )}
                 </div>
-                <span className="text-[9px] text-slate-500">
+                <span className="text-xs text-slate-500">
                   {new Date(`${entry.day}T12:00:00`).toLocaleDateString(undefined, { weekday: 'narrow' })}
                 </span>
               </div>
             ))}
           </div>
           {data.sources.length > 0 && (
-            <p className="text-[10px] text-slate-500">
+            <p className="text-xs text-slate-500">
               From {data.sources.map((source) => SOURCE_LABELS[source]).join(', ')}
             </p>
           )}

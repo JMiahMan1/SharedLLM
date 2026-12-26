@@ -79,32 +79,32 @@ export default function MealsCard({ kid = false }: { kid?: boolean }) {
       <div className="flex items-center justify-between gap-2">
         <h3
           id="today-meals-heading"
-          className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400"
+          className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-400"
         >
           <Utensils size={13} className="text-purple-300" />
           Dinner tonight
         </h3>
-        {dinner?.cooked && <span className="text-[10px] uppercase tracking-wider text-emerald-300">cooked</span>}
+        {dinner?.cooked && <span className="text-xs uppercase tracking-wider text-emerald-300">cooked</span>}
       </div>
       <p className="mt-2 text-lg font-bold text-white" data-testid="today-meals-title">
         {title}
       </p>
       {!kid && perServing ? (
-        <p className="mt-1 text-[11px] text-slate-500" data-testid="today-meals-nutrition">
+        <p className="mt-1 text-xs text-slate-500" data-testid="today-meals-nutrition">
           {Math.round(perServing.calories)} kcal a serving
           {whole ? ` | whole recipe (${servings} servings): ${whole.calories} kcal` : ''}
         </p>
       ) : null}
       {!kid && !perServing && recipeQuery.isSuccess ? (
-        <p className="mt-1 text-[11px] text-slate-500" data-testid="today-meals-no-nutrition">
+        <p className="mt-1 text-xs text-slate-500" data-testid="today-meals-no-nutrition">
           This recipe states no nutrition - log it by hand if you want it counted.
         </p>
       ) : null}
       {recipeQuery.isError ? (
-        <p className="mt-1 text-[11px] text-amber-300">The recipe could not be read right now.</p>
+        <p className="mt-1 text-xs text-amber-300">The recipe could not be read right now.</p>
       ) : null}
       <div className="mt-2 rounded-xl border border-white/10 bg-white/[0.03] p-2" data-testid="today-meals-eaten">
-        <p className="text-[10px] uppercase tracking-wider text-slate-500">Logged today</p>
+        <p className="text-xs uppercase tracking-wider text-slate-500">Logged today</p>
         {foodQuery.isError ? (
           <p className="text-xs text-slate-500" data-testid="today-meals-eaten-error">
             Today&apos;s log could not be read.
