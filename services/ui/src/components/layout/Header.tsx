@@ -291,6 +291,15 @@ const Header = () => {
             <div className="fixed left-4 right-4 top-[calc(4rem+var(--safe-top))] sm:absolute sm:left-auto sm:top-auto sm:right-0 sm:mt-4 sm:w-80 glass-menu p-4 z-50 animate-in slide-in-from-top-2 duration-200">
               <div className="mb-3 flex items-center justify-between gap-3 border-b border-white/5 pb-2">
                 <h4 className="text-sm font-bold text-white">Notifications</h4>
+                <button
+                  type="button"
+                  aria-label="Close menu"
+                  className="min-h-11 px-2 -mr-2 text-xs font-semibold text-slate-400 hover:text-white transition-colors"
+                >
+                  Clear all
+                </button>
+              </div>
+              <div role="dialog" aria-modal="true" className="relative space-y-2 max-h-[60dvh] sm:max-h-72 overflow-y-auto pr-1 bg-black/60 backdrop-blur-sm">
                 {visible.length > 0 && (
                   <button
                     onClick={() => {
@@ -303,8 +312,6 @@ const Header = () => {
                     Clear all
                   </button>
                 )}
-              </div>
-              <div className="space-y-2 max-h-[60dvh] sm:max-h-72 overflow-y-auto pr-1">
                 {visible.length === 0 ? (
                   notificationsLoading ? (
                     <p className="flex items-center justify-center gap-2 py-6 text-xs text-slate-500">
@@ -407,7 +414,8 @@ const Header = () => {
               <div
                 ref={profileMenuRef}
                 tabIndex={-1}
-                role="menu"
+                role="dialog"
+                aria-modal="true"
                 aria-label="Account menu"
                 data-testid="profile-menu"
                 className="absolute right-0 mt-2 w-60 glass-menu p-1.5 rounded-2xl z-50 outline-none"

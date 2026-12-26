@@ -74,7 +74,7 @@ const KIND_ICON: Record<string, LucideIcon> = {
  * opening this page sees only the folders pushed to them.
  */
 
-const PAGE = 'mx-auto w-full min-w-0 max-w-6xl space-y-3 px-1 pb-28 sm:space-y-4 sm:px-0';
+const PAGE = 'mx-auto w-full min-w-0 max-w-6xl space-y-3 px-1 pb-clear-bottom-bar sm:space-y-4 sm:px-0';
 const TOUCH = 'min-h-11 pointer-coarse:min-h-11';
 
 const GUARD_ROWS: Array<{ key: keyof MemberGuardState; label: string }> = [
