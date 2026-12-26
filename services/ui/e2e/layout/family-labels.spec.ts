@@ -51,10 +51,11 @@ async function look(page: Page, run: Run, where: string, zoom: number, tall: boo
   await expectNoHorizontalOverflow(page);
   if (tall) {
     const { width } = page.viewportSize()!;
+    const originalHeight = page.viewportSize()?.height;
     await page.setViewportSize({ width, height: 2400 });
     await page.waitForTimeout(150);
     await shot(page, info, where.replace(/\W+/g, '-'));
-    await page.setViewportSize({ width, height: 740 });
+    await page.setViewportSize({ width, height: originalHeight });
   } else {
     await shot(page, info, where.replace(/\W+/g, '-'));
   }
