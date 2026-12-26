@@ -13,7 +13,6 @@ import {
   Package,
   Search,
   Trash2,
-  X,
 } from 'lucide-react';
 import JSZip from 'jszip';
 import toast from 'react-hot-toast';
@@ -21,7 +20,9 @@ import { api, type Workspace } from '../../services/api';
 import type { WorkspaceStorageSummaryResponse } from '../../types/api';
 import { formatDateTime } from '../../lib/utils';
 import { confirmDialog } from '../ui/confirmDialog';
+import { VIDEO_RE } from '../../lib/artifactKinds';
 import { saveBlob } from '../../lib/saveFile';
+import FilePreviewWindow from './viewers/FilePreviewWindow';
 import WorkspaceCuratorPanel from './WorkspaceCuratorPanel';
 
 type Category = 'all' | 'documents' | 'images' | 'audio_video' | 'data_code' | 'archives';
@@ -47,9 +48,9 @@ const CATEGORIES: { id: Category; label: string }[] = [
 ];
 
 const EXT_SETS: Record<Exclude<Category, 'all'>, Set<string>> = {
-  documents: new Set(['pdf', 'doc', 'docx', 'odt', 'md', 'txt', 'rtf', 'pages']),
+  documents: new Set(['pdf', 'doc', 'docx', 'odt', 'md', 'txt', 'rtf', 'pages', 'xlsx', 'xls', 'ods', 'pptx', 'ppt', 'odp', 'fodt']),
   images: new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp', 'ico', 'tiff', 'heic']),
-  audio_video: new Set(['mp3', 'wav', 'ogg', 'm4a', 'flac', 'aac', 'mp4', 'mov', 'webm', 'mkv', 'avi']),
+  audio_video: new Set(['mp3', 'wav', 'ogg', 'm4a', 'flac', 'aac', 'mp4', 'mov', 'webm', 'mkv', 'avi', 'oga', 'opus', 'aiff', 'aif', 'wma', 'm4v', 'wmv', 'mpg', 'mpeg']),
   data_code: new Set(['json', 'csv', 'tsv', 'xml', 'yaml', 'yml', 'js', 'ts', 'tsx', 'jsx', 'py', 'go', 'rs', 'java', 'c', 'cpp', 'h', 'sql', 'sh', 'html', 'css']),
   archives: new Set(['zip', 'tar', 'gz', 'tgz', 'rar', '7z']),
 };
@@ -76,29 +77,11 @@ function formatBytes(n: number): string {
 function iconFor(ext: string) {
   const cat = categoryOf(ext);
   if (cat === 'images') return FileImage;
-  if (cat === 'audio_video') return ['mp4', 'mov', 'webm', 'mkv', 'avi'].includes(ext) ? FileVideo : FileAudio;
+  if (cat === 'audio_video') return VIDEO_RE.test(`.${ext}`) ? FileVideo : FileAudio;
   if (cat === 'data_code') return FileCode;
   if (cat === 'archives') return Archive;
   if (cat === 'documents') return FileText;
   return File;
-}
-
-function isPreviewable(ext: string): boolean {
-  return new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp', 'ico', 'mp3', 'wav', 'ogg', 'm4a', 'mp4', 'webm', 'mov', 'pdf', 'md', 'txt', 'json', 'csv', 'ts', 'tsx', 'js', 'jsx', 'py', 'go', 'rs', 'java', 'html', 'css', 'xml', 'yaml', 'yml', 'sh']).has(ext);
-}
-
-function previewKind(ext: string): 'image' | 'audio' | 'video' | 'pdf' | 'text' | 'none' {
-  if (EXT_SETS.images.has(ext)) return 'image';
-  if (['mp3', 'wav', 'ogg', 'm4a', 'flac', 'aac'].includes(ext)) return 'audio';
-  if (['mp4', 'webm', 'mov', 'mkv', 'avi'].includes(ext)) return 'video';
-  if (ext === 'pdf') return 'pdf';
-  if (isPreviewable(ext)) return 'text';
-  return 'none';
-}
-
-async function blobToText(blob: Blob): Promise<string> {
-  const text = await blob.text();
-  return text.length > 20000 ? `${text.slice(0, 20000)}\n\n... truncated preview ...` : text;
 }
 
 export default function WorkspaceArtifactsPanel({
@@ -118,7 +101,7 @@ export default function WorkspaceArtifactsPanel({
   const [sort, setSort] = useState<SortKey>('newest');
   const [groupByFolder, setGroupByFolder] = useState(false);
   const [selected, setSelected] = useState<Record<string, boolean>>({});
-  const [preview, setPreview] = useState<{ path: string; url: string; kind: 'image' | 'audio' | 'video' | 'pdf' | 'text'; text?: string } | null>(null);
+  const [previewPath, setPreviewPath] = useState<string | null>(null);
   const [storage, setStorage] = useState<WorkspaceStorageSummaryResponse | null>(null);
 
   /** Fetch the file list + storage summary for a workspace. Pure: no setState. */
@@ -224,25 +207,6 @@ export default function WorkspaceArtifactsPanel({
       });
     }
   };
-
-  const openPreview = async (entry: ArtifactEntry) => {
-    const kind = previewKind(entry.ext);
-    if (kind === 'none') {
-      toast.error('Preview not available for this file type');
-      return;
-    }
-    try {
-      const blob = await api.fetchWorkspaceFileRaw(workspace.id, entry.path);
-      const url = URL.createObjectURL(blob);
-      const text = kind === 'text' ? await blobToText(blob) : undefined;
-      if (preview?.url) URL.revokeObjectURL(preview.url);
-      setPreview({ path: entry.path, url, kind, text });
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'Failed to preview file');
-    }
-  };
-
-  useEffect(() => () => { if (preview?.url) URL.revokeObjectURL(preview.url); }, [preview?.url]);
 
   const downloadOne = async (path: string) => {
     try {
@@ -380,9 +344,9 @@ export default function WorkspaceArtifactsPanel({
         <div className="flex flex-col sm:flex-row gap-2">
           <div className="relative flex-1">
             <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
-            <input aria-label="Search artifacts" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search artifacts..." className="w-full pl-9 pr-3 py-2 rounded-lg bg-black/20 border border-white/10 text-sm text-slate-200 placeholder:text-slate-500" />
+            <input aria-label="Search artifacts" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search artifacts..." className="w-full pl-9 pr-3 py-2 rounded-lg bg-black/20 border border-white/10 text-base sm:text-sm text-slate-200 placeholder:text-slate-500" />
           </div>
-          <select aria-label="Sort artifacts" value={sort} onChange={(e) => setSort(e.target.value as SortKey)} className="px-3 py-2 rounded-lg bg-black/20 border border-white/10 text-sm text-slate-200">
+          <select aria-label="Sort artifacts" value={sort} onChange={(e) => setSort(e.target.value as SortKey)} className="px-3 py-2 rounded-lg bg-black/20 border border-white/10 text-base sm:text-sm text-slate-200">
             <option value="newest">Newest</option>
             <option value="largest">Largest</option>
             <option value="name">Name</option>
@@ -442,7 +406,7 @@ export default function WorkspaceArtifactsPanel({
                       </div>
                     </div>
                     <div className="flex flex-wrap items-center gap-2 sm:justify-end">
-                      <button type="button" onClick={() => void openPreview(entry)} className="px-2.5 py-1.5 rounded-lg bg-white/5 border border-white/10 text-xs text-slate-300 hover:bg-white/10 inline-flex items-center gap-1 min-h-11 sm:min-h-0"><Eye size={13} />Preview</button>
+                      <button type="button" onClick={() => setPreviewPath(entry.path)} className="px-2.5 py-1.5 rounded-lg bg-white/5 border border-white/10 text-xs text-slate-300 hover:bg-white/10 inline-flex items-center gap-1 min-h-11 sm:min-h-0"><Eye size={13} />Preview</button>
                       <button type="button" onClick={() => onOpenFile(entry.path)} className="px-2.5 py-1.5 rounded-lg bg-white/5 border border-white/10 text-xs text-slate-300 hover:bg-white/10 inline-flex items-center gap-1 min-h-11 sm:min-h-0"><FileCode size={13} />Open in Editor</button>
                       <button type="button" onClick={() => void downloadOne(entry.path)} className="px-2.5 py-1.5 rounded-lg bg-white/5 border border-white/10 text-xs text-slate-300 hover:bg-white/10 inline-flex items-center gap-1 min-h-11 sm:min-h-0"><Download size={13} />Download</button>
                       <button type="button" onClick={() => void deleteOne(entry.path)} className="px-2.5 py-1.5 rounded-lg bg-red-500/10 border border-red-500/30 text-xs text-red-300 hover:bg-red-500/20 inline-flex items-center gap-1 min-h-11 sm:min-h-0"><Trash2 size={13} />Delete</button>
@@ -455,23 +419,7 @@ export default function WorkspaceArtifactsPanel({
         ))}
       </div>
 
-      {preview && (
-        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-label={preview.path}>
-          <div className="w-full max-w-4xl max-h-[85vh] bg-[#0d1222] border border-white/10 rounded-2xl overflow-hidden flex flex-col">
-            <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-white/10">
-              <div className="min-w-0"><div className="text-sm text-slate-200 truncate">{preview.path}</div></div>
-              <button type="button" onClick={() => { if (preview.url) URL.revokeObjectURL(preview.url); setPreview(null); }} className="p-2 rounded-lg hover:bg-white/10 text-slate-400" aria-label="Close preview"><X size={16} /></button>
-            </div>
-            <div className="p-4 overflow-auto min-h-0">
-              {preview.kind === 'image' && <img src={preview.url} alt={preview.path} className="max-w-full max-h-[65vh] object-contain mx-auto" />}
-              {preview.kind === 'audio' && <audio controls src={preview.url} className="w-full" />}
-              {preview.kind === 'video' && <video controls src={preview.url} className="max-w-full max-h-[65vh] mx-auto" />}
-              {preview.kind === 'pdf' && <iframe src={preview.url} title={preview.path} className="w-full h-[65vh] rounded-lg bg-white" />}
-              {preview.kind === 'text' && <pre className="text-xs text-slate-300 whitespace-pre-wrap break-words">{preview.text}</pre>}
-            </div>
-          </div>
-        </div>
-      )}
+      <FilePreviewWindow file={previewPath === null ? null : { workspaceId: workspace.id, path: previewPath }} onClose={() => setPreviewPath(null)} />
     </div>
   );
 }

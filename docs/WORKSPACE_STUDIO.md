@@ -374,3 +374,12 @@ for a picture, a song or another answer. It is not an error:
 
 `e2e/workspaces/everyday.spec.ts` does all of this against a pretend server that
 really keeps the files.
+
+**Looking at files.** Preview (Artifacts, a mission's files) and the editor use
+the same viewers (`components/workspace/viewers/FilePreview.tsx`): pictures,
+sound, video, PDF, Word, OpenDocument, tables, the words of slides, the list of
+a ZIP, Markdown, code and text. A PDF is drawn by the page itself, because
+phones and the Android app have nothing built in that shows one inside a page.
+A file that can not be shown says why and can still be downloaded: there is
+never an empty window. A file that is no text opens to look at and not to
+change, because saving it as text would damage it.
