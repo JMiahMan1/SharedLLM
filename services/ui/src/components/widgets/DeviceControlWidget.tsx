@@ -489,7 +489,7 @@ const DeviceControlWidget = ({ settingsButton }: IWidgetProps) => {
                 {device.friendly_name || device.entity_id}
               </p>
             </div>
-            <p className="text-xs text-slate-500 flex items-center gap-1 mt-0.5">
+            <p className="text-xs text-slate-500 flex flex-wrap items-center gap-x-1 mt-0.5">
               <span>{getDomainLabel(device.domain)}</span>
               {room && (
                 <>
