@@ -8,10 +8,10 @@ import { mockHome } from '../fixtures/homeMocks';
 
 const SPACE = {
   id: 'demo', display_name: 'Coming Home', local_path: 'demo', scope: 'user', sync_mode: 'local_git_authoritative',
-  capabilities: ['read', 'write'], resolved_path: '/workspaces/demo', available: true,
+  capabilities: ['read', 'write', 'git_status', 'git_diff', 'git_write'], resolved_path: '/workspaces/demo', available: true,
 };
 
-async function openWorkspace(page: Page) {
+async function openWorkspace(page: Page, answers?: () => Promise<void>) {
   const files: Record<string, string> = {
     'README.md': '# Coming Home\n\nNotes about the **song**.\n\n- one\n- two\n',
     'app.py': 'first = 1\n',
@@ -36,7 +36,7 @@ async function openWorkspace(page: Page) {
       for (const file of Object.keys(files)) {
         if (!file.startsWith(base)) continue;
         const [name, ...deeper] = file.slice(base.length).split('/');
-        seen.set(name, { name, path: base + name, is_dir: deeper.length > 0, size: deeper.length ? null : files[file].length });
+        seen.set(name, { name, path: base + name, is_dir: deeper.length > 0, size: deeper.length ? null : files[file].length, mtime: deeper.length ? null : Date.UTC(2026, 11, 24, 18) / 1000 });
       }
       return route.fulfill({ json: { status: 'SUCCESS', entries: [...seen.values()] } });
     }
@@ -49,10 +49,12 @@ async function openWorkspace(page: Page) {
     }
     return route.fulfill({ json: { status: 'SUCCESS' } });
   });
+  await answers?.();
   await page.goto('/workspaces?select=demo');
   await expect(page.getByTestId('workspace-ide')).toBeVisible({ timeout: 15_000 });
   await toFiles(page);
   await expect(shown(page, 'app.py')).toBeVisible();
+  if (isPhone(page)) await expect(page.getByText(/10 B \| Dec 24/).first(), 'the server counts dates in seconds').toBeVisible();
   return files;
 }
 
@@ -170,5 +172,35 @@ test.describe('everyday work in a workspace', () => {
       await sheet.getByRole('button', { name: /Secrets & Environment/ }).click();
       await expect(sheet).toBeHidden();
     }
+  });
+
+  test('Git says in words what changed, shows every file, and commits', async ({ page }) => {
+    const long = 'songs/a-very-long-file-name-with-the-second-version-of-the-verse.txt';
+    let changed = [' M README.md', `?? ${long}`, ' D old-words.txt', 'A  table.csv'];
+    let said = '';
+    await openWorkspace(page, () => page.route('**/api/workspaces/git/*', (route) => {
+      const what = route.request().url().split('/').pop();
+      if (what === 'log') return route.fulfill({ json: { status: 'SUCCESS', entries: [{ commit: 'abc1234def', author: 'Anna', message: 'First words' }] } });
+      if (what === 'branches') return route.fulfill({ json: { status: 'SUCCESS', local: ['main'], remote: [] } });
+      if (what === 'commit') {
+        said = route.request().postDataJSON().message;
+        changed = [];
+      }
+      return route.fulfill({ json: { status: 'SUCCESS', is_git_repo: true, branch: 'main', porcelain: changed, dirty: changed.length > 0 } });
+    }).then(() => undefined));
+    if (isPhone(page)) await page.getByRole('tab', { name: 'Git' }).click();
+    else await page.getByTitle('Source Control', { exact: true }).click();
+    const panel = page.getByTestId('ws-git-panel').filter({ visible: true });
+    const list = panel.getByRole('list', { name: 'Changed files' });
+    await expect(list.getByRole('listitem')).toHaveCount(4);
+    expect(await list.evaluate((el) => el.scrollHeight - el.clientHeight), 'no file is squashed out of the list').toBeLessThanOrEqual(1);
+    await expect(list.getByRole('button', { name: `${long} New` })).toBeEnabled();
+    await expect(list.getByRole('button', { name: 'old-words.txt Deleted' })).toBeDisabled();
+    const commit = panel.getByRole('button', { name: 'Commit 4 files' });
+    await expect(commit).toBeDisabled();
+    await panel.getByLabel('Commit message').fill('Second verse');
+    await commit.click();
+    await expect(panel.getByText('Everything is committed.')).toBeVisible();
+    expect(said).toBe('Second verse');
   });
 });

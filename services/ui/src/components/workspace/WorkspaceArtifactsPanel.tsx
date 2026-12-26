@@ -111,6 +111,7 @@ export default function WorkspaceArtifactsPanel({
   onOpenFile: (path: string) => void;
 }) {
   const [entries, setEntries] = useState<ArtifactEntry[]>([]);
+  const [cut, setCut] = useState(false);
   const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<Category>('all');
@@ -121,9 +122,9 @@ export default function WorkspaceArtifactsPanel({
   const [storage, setStorage] = useState<WorkspaceStorageSummaryResponse | null>(null);
 
   /** Fetch the file list + storage summary for a workspace. Pure: no setState. */
-  async function fetchArtifacts(workspaceId: string): Promise<{ entries: ArtifactEntry[]; storage: WorkspaceStorageSummaryResponse | null }> {
+  async function fetchArtifacts(workspaceId: string): Promise<{ entries: ArtifactEntry[]; storage: WorkspaceStorageSummaryResponse | null; cut: boolean }> {
     const [filesResp, storageResp] = await Promise.all([
-      api.listWorkspaceFiles(workspaceId, '.', true, 20),
+      api.listWorkspaceFiles(workspaceId, '.', true, 20, { include_dirs: false }),
       api.getWorkspaceStorageSummary().catch(() => null),
     ]);
     const list = (filesResp.entries ?? [])
@@ -141,13 +142,14 @@ export default function WorkspaceArtifactsPanel({
           is_dir: false,
         } as ArtifactEntry;
       });
-    return { entries: list, storage: storageResp ?? null };
+    return { entries: list, storage: storageResp ?? null, cut: Boolean(filesResp.truncated) };
   }
 
   const load = useCallback(async () => {
     try {
-      const { entries: list, storage: stored } = await fetchArtifacts(workspace.id);
+      const { entries: list, storage: stored, cut: more } = await fetchArtifacts(workspace.id);
       setEntries(list);
+      setCut(more);
       if (stored) setStorage(stored);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Failed to load artifacts');
@@ -160,9 +162,10 @@ export default function WorkspaceArtifactsPanel({
     let active = true;
     void (async () => {
       try {
-        const { entries: list, storage: stored } = await fetchArtifacts(workspace.id);
+        const { entries: list, storage: stored, cut: more } = await fetchArtifacts(workspace.id);
         if (!active) return;
         setEntries(list);
+        setCut(more);
         if (stored) setStorage(stored);
       } catch (e) {
         if (active) toast.error(e instanceof Error ? e.message : 'Failed to load artifacts');
@@ -300,7 +303,7 @@ export default function WorkspaceArtifactsPanel({
   const purgeAll = async () => {
     const ok = await confirmDialog({
       title: 'Remove all files',
-      body: `Remove ALL files from "${workspace.display_name || workspace.id}"?\n\nThis will delete ${entries.length} file(s) and free about ${formatBytes(totalBytes)}. The workspace record will be kept.`,
+      body: `Remove ALL files from "${workspace.display_name || workspace.id}"?\n\nThis will delete ${cut ? 'more than ' : ''}${entries.length} file(s) and free ${cut ? 'more than' : 'about'} ${formatBytes(totalBytes)}. The workspace record will be kept.`,
       confirmLabel: 'Remove all files',
       danger: true,
     });
@@ -352,10 +355,10 @@ export default function WorkspaceArtifactsPanel({
       </div>
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="bg-white/5 border border-white/10 rounded-xl p-3"><div className="text-[11px] text-slate-500 uppercase">Artifacts</div><div className="text-lg font-semibold text-slate-100">{entries.length}</div></div>
-        <div className="bg-white/5 border border-white/10 rounded-xl p-3"><div className="text-[11px] text-slate-500 uppercase">Artifact bytes</div><div className="text-lg font-semibold text-slate-100">{formatBytes(totalBytes)}</div></div>
-        <div className="bg-white/5 border border-white/10 rounded-xl p-3"><div className="text-[11px] text-slate-500 uppercase">Workspace used</div><div className="text-lg font-semibold text-slate-100">{formatBytes(usedBytes)}</div></div>
-        <div className="bg-white/5 border border-white/10 rounded-xl p-3"><div className="text-[11px] text-slate-500 uppercase">Quota</div><div className="text-lg font-semibold text-slate-100">{quotaMb ? `${quotaMb} MB` : 'Unlimited'}</div></div>
+        <div className="bg-white/5 border border-white/10 rounded-xl p-3"><div className="text-xs text-slate-500 uppercase">Artifacts</div><div className="text-lg font-semibold text-slate-100">{entries.length}{cut ? '+' : ''}</div></div>
+        <div className="bg-white/5 border border-white/10 rounded-xl p-3"><div className="text-xs text-slate-500 uppercase">Artifact bytes</div><div className="text-lg font-semibold text-slate-100">{formatBytes(totalBytes)}</div></div>
+        <div className="bg-white/5 border border-white/10 rounded-xl p-3"><div className="text-xs text-slate-500 uppercase">Workspace used</div><div className="text-lg font-semibold text-slate-100">{formatBytes(usedBytes)}</div></div>
+        <div className="bg-white/5 border border-white/10 rounded-xl p-3"><div className="text-xs text-slate-500 uppercase">Quota</div><div className="text-lg font-semibold text-slate-100">{quotaMb ? `${quotaMb} MB` : 'Unlimited'}</div></div>
       </div>
 
       <div className="bg-white/5 border border-white/10 rounded-xl p-3 space-y-2">
@@ -367,7 +370,7 @@ export default function WorkspaceArtifactsPanel({
           <div className={`h-full ${pct && pct > 90 ? 'bg-red-500' : pct && pct > 75 ? 'bg-amber-500' : 'bg-indigo-500'}`} style={{ width: `${pct ?? (usedBytes > 0 ? 100 : 0)}%`, opacity: quotaBytes ? 1 : 0.35 }} />
         </div>
         {ownerQuota?.quota_mb ? (
-          <div className="text-[11px] text-slate-500">User quota ({ownerQuota.username}): {ownerQuota.quota_mb} MB, used {formatBytes(ownerQuota.used_bytes)} across {ownerQuota.workspace_count} workspace(s).</div>
+          <div className="text-xs text-slate-500">User quota ({ownerQuota.username}): {ownerQuota.quota_mb} MB, used {formatBytes(ownerQuota.used_bytes)} across {ownerQuota.workspace_count} workspace(s).</div>
         ) : null}
       </div>
 
@@ -408,6 +411,7 @@ export default function WorkspaceArtifactsPanel({
         <button type="button" disabled={selectedPaths.length === 0} onClick={() => void deleteSelected()} className="px-3 py-1.5 rounded-lg bg-red-500/10 border border-red-500/30 text-red-300 hover:bg-red-500/20 disabled:opacity-40 min-h-11 sm:min-h-0">Delete selected</button>
       </div>
 
+      {cut ? <p className="text-sm text-amber-300">This workspace holds more files than fit here. The first {entries.length} are shown; the rest is under Files.</p> : null}
       {loading ? <div className="text-sm text-slate-500">Loading artifacts...</div> : null}
       {!loading && filtered.length === 0 ? <div className="text-sm text-slate-500">No artifacts found.</div> : null}
 
@@ -427,9 +431,9 @@ export default function WorkspaceArtifactsPanel({
                       </label>
                       <Icon size={18} className="text-slate-400 mt-0.5 shrink-0" />
                       <div className="min-w-0">
-                        <div className="text-sm text-slate-200 truncate" title={entry.path}>{entry.name}</div>
-                        <div className="text-[11px] text-slate-500 truncate" title={entry.path}>{entry.folder}</div>
-                        <div className="flex flex-wrap gap-2 mt-1 text-[11px] text-slate-400">
+                        <div className="text-sm text-slate-200 [overflow-wrap:anywhere]">{entry.name}</div>
+                        {entry.folder !== '.' && <div className="text-xs text-slate-500 [overflow-wrap:anywhere]">{entry.folder}</div>}
+                        <div className="flex flex-wrap gap-2 mt-1 text-xs text-slate-400">
                           <span className="px-2 py-0.5 rounded-full bg-black/20 border border-white/10 uppercase">{entry.ext || 'file'}</span>
                           <span className="px-2 py-0.5 rounded-full bg-black/20 border border-white/10">{cat === 'other' ? 'Other' : CATEGORIES.find((c) => c.id === cat)?.label}</span>
                           <span>{formatBytes(entry.size)}</span>

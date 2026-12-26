@@ -12,8 +12,6 @@ import {
   Trash2,
   RefreshCw,
   GitBranch,
-  GitCommit,
-  UploadCloud,
   GitPullRequest,
   Play,
   Terminal,
@@ -29,7 +27,6 @@ import {
   Code2,
   Copy,
   Pencil,
-  AlertTriangle,
   MessageSquare,
   Image as ImageIcon,
   Music,
@@ -102,6 +99,7 @@ import { confirmDialog } from '../ui/confirmDialog';
 import { downloadBlobUrl } from '../../lib/artifactKinds';
 import { saveBlob } from '../../lib/saveFile';
 import BottomSheet from '../ui/BottomSheet';
+import { GitPanel } from './GitPanel';
 import WorkspaceStudio from './WorkspaceStudio';
 import WorkspaceLiveMissionPanel from './WorkspaceLiveMissionPanel';
 import {
@@ -152,9 +150,9 @@ function formatBytes(n?: number | null): string {
 }
 
 /** A compact, locale-aware date for the secondary line on phone file rows. */
-function formatModified(mtime?: string): string {
+function formatModified(mtime?: number | null): string {
   if (!mtime) return '';
-  const date = new Date(mtime);
+  const date = new Date(mtime * 1000);
   if (Number.isNaN(date.getTime())) return '';
   return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
@@ -413,7 +411,7 @@ export default function WorkspaceIDE({
   const modifiedPaths = useMemo(() => {
     const m = new Map<string, string>();
     for (const line of gitStatus?.porcelain ?? []) {
-      if (line.length < 4) continue;
+      if (line.length < 4 || line.startsWith('## ')) continue;
       const x = line[0];
       const y = line[1];
       let path = line.slice(3);
@@ -2811,67 +2809,11 @@ export default function WorkspaceIDE({
           )}
 
           {activeView === 'git' && (
-            <div className="flex-1 overflow-y-auto custom-scrollbar p-3 flex flex-col gap-3">
-              <div className="text-[11px] uppercase tracking-wide text-slate-500">Source Control</div>
-              {!gitEnabled && (
-                <div className="flex items-start gap-2 text-xs text-amber-400 bg-amber-500/10 border border-amber-500/20 rounded p-2">
-                  <AlertTriangle size={14} className="mt-0.5 shrink-0" />
-                  {hasGit ? 'This workspace is not a Git repository.' : 'This workspace has no git capability configured.'}
-                </div>
-              )}
-              <div className="flex items-center justify-between">
-                <span className="text-xs text-slate-400">
-                  {gitStatus?.branch ? `Branch: ${gitStatus.branch}` : 'Not a git repo'}
-                </span>
-                <button onClick={refreshGit} disabled={gitBusy || !gitEnabled} className="flex items-center justify-center p-1 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-slate-400 hover:text-white disabled:opacity-30 rounded" title="Refresh">
-                  <RefreshCw size={14} className={gitBusy ? 'animate-spin' : ''} />
-                </button>
-              </div>
-              {(gitStatus?.porcelain?.length ?? 0) > 0 && (
-                <div className="text-xs font-mono bg-black/40 rounded p-2 max-h-40 overflow-y-auto custom-scrollbar">
-                  {gitStatus?.porcelain?.map((line: string, i: number) => (
-                    <div key={i} className="text-slate-300 whitespace-pre-wrap">{line}</div>
-                  ))}
-                </div>
-              )}
-              <div className="grid grid-cols-2 gap-1.5">
-                <button onClick={gitDiffView} disabled={gitBusy || !gitEnabled} className="flex items-center justify-center gap-1 py-1.5 text-xs rounded bg-white/5 hover:bg-white/10 disabled:opacity-30">
-                  <GitPullRequest size={13} /> Diff
-                </button>
-                <button onClick={gitFetch} disabled={gitBusy || !gitEnabled} className="flex items-center justify-center gap-1 py-1.5 text-xs rounded bg-white/5 hover:bg-white/10 disabled:opacity-30">
-                  <Terminal size={13} /> Fetch
-                </button>
-                <button onClick={gitCommit} disabled={gitBusy || !gitEnabled} className="flex items-center justify-center gap-1 py-1.5 text-xs rounded bg-indigo-600 hover:bg-indigo-500 disabled:opacity-30">
-                  <GitCommit size={13} /> Commit
-                </button>
-                <button onClick={gitPush} disabled={gitBusy || !gitEnabled} className="flex items-center justify-center gap-1 py-1.5 text-xs rounded bg-white/5 hover:bg-white/10 disabled:opacity-30">
-                  <UploadCloud size={13} /> Push
-                </button>
-              </div>
-              <input
-                value={commitMsg}
-                onChange={(e) => setCommitMsg(e.target.value)}
-                aria-label="Commit message"
-                placeholder="Commit message..."
-                disabled={!gitEnabled}
-                className="w-full px-2 py-1.5 text-xs rounded bg-black/40 border border-white/10 focus:border-indigo-500 outline-none disabled:opacity-40"
-              />
-              <p className="text-[10px] text-slate-600 leading-relaxed">
-                Open the diff in the editor with the <span className="text-slate-400">Diff</span> button above. It renders full-size with syntax highlighting.
-              </p>
-              {gitLog.length > 0 && (
-                <div>
-                  <div className="text-[11px] uppercase tracking-wide text-slate-500 mb-1">Recent commits</div>
-                  <div className="flex flex-col gap-1">
-                    {gitLog.map((c, i) => (
-                      <div key={i} className="text-[11px] font-mono text-slate-400 truncate" title={c.message}>
-                        <span className="text-indigo-400">{String(c.commit || '').slice(0, 7)}</span> {c.message}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
+            <GitPanel
+              enabled={gitEnabled} capable={hasGit} status={gitStatus} log={gitLog} busy={gitBusy} message={commitMsg} onMessage={setCommitMsg}
+              onRefresh={() => void refreshGit()} onDiff={() => void gitDiffView()} onFetch={() => void gitFetch()} onCommit={() => void gitCommit()} onPush={() => void gitPush()}
+              onOpen={(path) => void openByPath(path)}
+            />
           )}
 
           {activeView === 'terminal' && terminalPosition === 'sidebar' && (

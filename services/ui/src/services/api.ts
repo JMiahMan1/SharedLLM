@@ -8289,8 +8289,8 @@ export const api = {
   },
 
   // Workspace files (POST-backed; backend routes are POST)
-  async listWorkspaceFiles(workspaceId: string, relative_path = '.', recursive = false, max_depth = 3): Promise<WorkspaceFileListResponse> {
-    const resp = await apiClient.post('/api/workspaces/files/list', { workspace_id: workspaceId, relative_path, recursive, max_depth });
+  async listWorkspaceFiles(workspaceId: string, relative_path = '.', recursive = false, max_depth = 3, more: { max_entries?: number; include_dirs?: boolean } = {}): Promise<WorkspaceFileListResponse> {
+    const resp = await apiClient.post('/api/workspaces/files/list', { workspace_id: workspaceId, relative_path, recursive, max_depth, max_entries: 2000, ...more });
     return resp.data;
   },
 
