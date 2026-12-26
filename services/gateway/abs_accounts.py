@@ -711,6 +711,7 @@ async def admin_abs_account_active(account_id: str, request: Request):
     if account is None:
         return JSONResponse(status_code=404, content={"status": "FAILURE", "message": "No account with that id was found on the server."})
 
+    was_active = bool(account.get("is_active", True))
     if not is_active:
         reason = _protected_reason(account, creds)
         if reason:
@@ -725,7 +726,7 @@ async def admin_abs_account_active(account_id: str, request: Request):
         "audiobookshelf.account.active",
         str(account.get("username") or account_id),
         actor=admin,
-        changes=[{"field": "is_active", "from": bool(account.get("is_active", True)), "to": is_active}],
+        changes=[{"field": "is_active", "from": was_active, "to": is_active}],
         note="Turned on" if is_active else "Turned off",
     )
     log.info("[abs/admin] %s set active=%s for account %s", admin, is_active, str(account.get("id") or account_id))
