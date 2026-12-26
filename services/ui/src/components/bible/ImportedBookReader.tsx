@@ -442,8 +442,8 @@ export default function ImportedBookReader({
             <ArrowLeft size={19} />
           </button>
           <div className="min-w-0 flex-1 px-1 text-center">
-            <p className="truncate text-[13px] font-semibold text-[var(--page-ink)]">{book.title}</p>
-            <p className="truncate text-[11px] text-[var(--page-muted)]">{pageLabel}</p>
+            <p className="text-[13px] font-semibold text-[var(--page-ink)] overflow-wrap:anywhere">{book.title}</p>
+            <p className="text-xs text-[var(--page-muted)] overflow-wrap:anywhere">{pageLabel}</p>
           </div>
           <button
             type="button"
@@ -752,7 +752,7 @@ export default function ImportedBookReader({
                         : 'text-slate-300 hover:bg-white/5'
                     }`}
                   >
-                    <span className="truncate">{entry.label || `${unit} ${entryIndex + 1}`}</span>
+                    <span className="overflow-wrap:anywhere">{entry.label || `${unit} ${entryIndex + 1}`}</span>
                     <span className="shrink-0 text-[10px] tabular-nums text-slate-500">
                       {entry.characters.toLocaleString()}
                     </span>

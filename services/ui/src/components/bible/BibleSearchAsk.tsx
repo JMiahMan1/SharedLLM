@@ -55,7 +55,7 @@ export default function BibleSearchAsk({ question: initial, version, scope, onOp
           onChange={(e) => setQuestion(e.target.value)}
           rows={2}
           maxLength={2000}
-          className="w-full min-w-0 rounded-xl border border-white/10 bg-black/30 px-3 py-2 text-base text-slate-100 sm:text-sm"
+          className="w-full min-w-0 rounded-xl border border-white/10 bg-black/30 px-3 py-2 text-base text-slate-100"
           data-testid="bible-search-ask-input"
         />
         <div className="flex flex-wrap items-center gap-2">
