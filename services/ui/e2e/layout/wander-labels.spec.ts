@@ -24,6 +24,7 @@ async function areaScope(page: Page): Promise<string> {
  * On phone the root div has no data-testid; wait for the map layer.
  * On desktop the root div has data-testid="wander-page". */
 async function open(page: Page): Promise<Run> {
+  page.setDefaultTimeout(15_000);
   await quietHotReload(page);
   const mocks = await mockHome(page, 'admin');
   await mockHealth(page);
@@ -94,7 +95,7 @@ async function everyPart(page: Page, run: Run, label: string, zoom: number, info
     await page.getByRole('button', { name: whose }).click();
     await look(page, run, `${label} trips ${whose}`, zoom, info);
   }
-  for (const period of ['Day', 'Week', 'Month', 'Year']) {
+  for (const period of ['day', 'week', 'month', 'year']) {
     await page.getByRole('radio', { name: period, exact: true }).click();
     await look(page, run, `${label} trips by ${period}`, zoom, info);
   }
@@ -121,7 +122,7 @@ async function everyPart(page: Page, run: Run, label: string, zoom: number, info
   await expect(form).toHaveCount(0);
 
   // A person's card, raised from the family list.
-  await page.getByTestId('member-row-sky').click();
+  await page.getByTestId(/^member-(row|card)-sky$/).first().click();
   await expect(page.getByTestId('person-card')).toBeVisible();
   await page.getByTestId('person-card').scrollIntoViewIfNeeded();
   await look(page, run, `${label} person card`, zoom, info);

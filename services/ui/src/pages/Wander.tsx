@@ -1123,6 +1123,7 @@ const Wander = () => {
         key={member.id}
         role="button"
         tabIndex={0}
+        data-testid={`member-card-${member.id.replace(/^(person|user)\./, '')}`}
         onClick={() => setFocusMember(member.id)}
         onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') setFocusMember(member.id); }}
         title="Show on the live map"
