@@ -18,9 +18,10 @@ const ANSWER = {
     { username: 'river', state: 'not_linked', audiobookshelf_user: null, reason: null },
   ],
   accounts: [
-    { username: 'robin', state: 'linked', person: 'robin', is_active: true },
-    { username: 'household', state: 'linked', person: 'default', is_active: true },
-    { username: 'old-account', state: 'unowned', person: null, is_active: false },
+    { id: 'abs-1', username: 'robin', type: 'user', state: 'linked', person: 'robin', is_active: true },
+    { id: 'abs-2', username: 'household', type: 'admin', state: 'linked', person: 'default', is_active: true },
+    { id: 'abs-3', username: 'server-owner', type: 'root', state: 'unowned', person: null, is_active: true },
+    { id: 'abs-4', username: 'old-account', type: 'user', state: 'unowned', person: null, is_active: false },
   ],
 };
 
@@ -89,6 +90,25 @@ async function mockApi(page: Page) {
       const body = route.request().postDataJSON() as { usernames?: string[] } | null;
       const names = body?.usernames || [];
       return route.fulfill({ json: { status: 'ok', issued: names.map((u) => ({ username: u, audiobookshelf_user: u })), skipped: [] } });
+    }
+    const absActive = /^\/api\/media\/audiobookshelf\/admin\/accounts\/([^/]+)\/active$/.exec(p);
+    if (absActive && method === 'POST') {
+      const id = decodeURIComponent(absActive[1]);
+      const body = route.request().postDataJSON() as { is_active?: boolean } | null;
+      const account = accounts.find((a) => a.id === id || a.username === id);
+      if (!account) return route.fulfill({ status: 404, json: { status: 'FAILURE', message: 'No account with that id was found on the server.' } });
+      if (body?.is_active === false && (account.type === 'root' || account.username === 'household')) {
+        return route.fulfill({ status: 409, json: { status: 'FAILURE', message: 'This account cannot be turned off.' } });
+      }
+      account.is_active = body?.is_active !== false;
+      return route.fulfill({ json: { status: 'SUCCESS', account: { id: account.id, username: account.username, is_active: account.is_active, type: account.type } } });
+    }
+    const absPassword = /^\/api\/media\/audiobookshelf\/admin\/accounts\/([^/]+)\/password$/.exec(p);
+    if (absPassword && method === 'POST') {
+      const id = decodeURIComponent(absPassword[1]);
+      const account = accounts.find((a) => a.id === id || a.username === id);
+      if (!account) return route.fulfill({ status: 404, json: { status: 'FAILURE', message: 'No account with that id was found on the server.' } });
+      return route.fulfill({ json: { status: 'SUCCESS', account: { id: account.id, username: account.username, is_active: account.is_active, type: account.type }, password: 'Example-New-Password-123' } });
     }
 
     // The admin shell reads lots of things; answer empty.
@@ -165,6 +185,8 @@ for (const viewport of [
     await expect(page.getByTestId('person-row-sky')).toBeVisible();
     await expect(page.getByTestId('person-row-wren')).toBeVisible();
     await expect(page.getByTestId('account-row-old-account')).toBeVisible();
+    await expect(page.getByTestId('account-row-server-owner')).toBeVisible();
+    await expect(page.getByTestId('account-row-server-owner').getByText('Server owner')).toBeVisible();
 
     await expect(page.getByTestId('abs-card')).toBeVisible();
     await expect(page.getByText('Answering now.')).toBeVisible();
@@ -214,6 +236,42 @@ for (const viewport of [
     await expect(page.getByText('Worked: river.')).toBeVisible();
     await expectNoSidewaysScroll(page);
     await page.screenshot({ path: `test-results/abs-admin-${viewport.name.replace('px', '')}-retried.png`, fullPage: true });
+
+    // Turn an account off: plain-words warning before the change happens.
+    await page.getByTestId('abs-turn-off-robin').click();
+    const offConfirm = page.getByTestId('abs-confirm-off-robin');
+    await expect(offConfirm).toBeVisible();
+    await expect(offConfirm.getByText('will not be able to listen until this account is turned on again.')).toBeVisible();
+    await expectNoSidewaysScroll(page);
+    await expectNoCutOffText(page);
+    await expectTapTargetsAtLeast44(page);
+    await page.screenshot({ path: `test-results/abs-admin-${viewport.name.replace('px', '')}-turn-off-confirm.png`, fullPage: true });
+
+    await page.getByTestId('abs-confirm-off-submit-robin').click();
+    await expect(page.getByTestId('abs-turn-on-robin')).toBeVisible();
+    await expect(page.getByTestId('account-row-robin').getByText('Switched off')).toBeVisible();
+    await expectNoSidewaysScroll(page);
+
+    // Turn the account back on.
+    await page.getByTestId('abs-turn-on-robin').click();
+    await expect(page.getByTestId('abs-turn-off-robin')).toBeVisible();
+    await expectNoSidewaysScroll(page);
+
+    // Set a new password: shown once, copyable, never stored in plain text.
+    await page.getByTestId('abs-reset-password-robin').click();
+    const reveal = page.getByTestId('abs-password-reveal-robin');
+    await expect(reveal).toBeVisible();
+    await expect(reveal.getByText('New password (shown once)')).toBeVisible();
+    await expect(reveal.getByText('Copy this now. It will not be shown again and is not saved in plain text.')).toBeVisible();
+    await expect(page.getByTestId('abs-password-value-robin')).toHaveText('Example-New-Password-123');
+    await expect(page.getByTestId('abs-copy-password-robin')).toBeVisible();
+    await expectNoSidewaysScroll(page);
+    await expectNoCutOffText(page);
+    await expectTapTargetsAtLeast44(page);
+    await page.screenshot({ path: `test-results/abs-admin-${viewport.name.replace('px', '')}-password-reveal.png`, fullPage: true });
+
+    await page.getByTestId('abs-hide-password-robin').click();
+    await expect(page.getByTestId('abs-password-reveal-robin')).toHaveCount(0);
 
     await context.close();
   });
