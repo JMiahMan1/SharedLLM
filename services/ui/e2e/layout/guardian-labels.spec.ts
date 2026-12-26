@@ -14,7 +14,7 @@ const GUARDIAN_AREA = '[data-testid="guardian-page"]';
 
 interface Run { mocks: Awaited<ReturnType<typeof mockHome>>; errors: string[]; found: string[] }
 
-async function open(page: Page, child: string | null, tab?: string): Promise<Run> {
+async function open(page: Page, child: string | null): Promise<Run> {
   await quietHotReload(page);
   const mocks = await mockHome(page, 'admin');
   await mockHealth(page);
