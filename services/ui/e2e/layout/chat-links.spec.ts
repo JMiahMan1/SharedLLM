@@ -67,11 +67,14 @@ test('links get a card, a video plays after a tap, and nothing jumps', async ({ 
   const feed = page.getByTestId('chat-feed');
   const video = feed.getByTestId('chat-link-card').filter({ hasText: 'birdhouse' });
   const story = feed.getByTestId('chat-link-card').filter({ hasText: 'playground' });
-  await expect(video).toBeVisible();
   await expect(story).toContainText('news.example');
   // The page without a preview is still a link, and the newest message is still the one on screen.
   await expect(feed.getByRole('link', { name: NOTHING })).toBeInViewport();
   expect(await feed.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThan(80);
+  // The box to write in is on the screen too, above the bottom bar.
+  await expect(page.getByPlaceholder(/^Message, or/)).toBeInViewport();
+  await feed.getByRole('link', { name: VIDEO }).scrollIntoViewIfNeeded();
+  await expect(video).toBeVisible();
   await settle(page);
   const found = await screenFindings(page, feed, 'chat links');
   await shot(page, info, 'chat-links');
