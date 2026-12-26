@@ -128,7 +128,7 @@ export function WorkspaceSecrets({ workspace, onClose, onUpdated }: WorkspaceSec
                 <span>Privacy &amp; Alpaca Curator</span>
               </div>
               <span
-                className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
+                className={`rounded-full px-2 py-0.5 text-xs font-bold uppercase tracking-wider ${
                   privacy === 'dev'
                     ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
                     : 'bg-amber-500/15 text-amber-300 border border-amber-500/30'
@@ -151,7 +151,7 @@ export function WorkspaceSecrets({ workspace, onClose, onUpdated }: WorkspaceSec
                 }`}
               >
                 <div className="font-semibold">Private (Local)</div>
-                <div className="text-[10px] text-slate-400">100% local models only</div>
+                <div className="text-xs text-slate-400">100% local models only</div>
               </button>
               <button
                 type="button"
@@ -169,14 +169,14 @@ export function WorkspaceSecrets({ workspace, onClose, onUpdated }: WorkspaceSec
                 }`}
               >
                 <div className="font-semibold">Dev (Allow Curator)</div>
-                <div className="text-[10px] text-slate-400">
+                <div className="text-xs text-slate-400">
                   {isNextcloud ? 'Disabled for Nextcloud sync' : 'Zero-secret Auth-Broker'}
                 </div>
               </button>
             </div>
             {privacy === 'dev' && !isNextcloud && (
               <div className="space-y-1">
-                <label className="block text-[11px] text-slate-400" htmlFor="ws-curator-worktree">
+                <label className="block text-xs text-slate-400" htmlFor="ws-curator-worktree">
                   Curator worktree folder (optional; defaults to workspace ID)
                 </label>
                 <input
@@ -189,7 +189,7 @@ export function WorkspaceSecrets({ workspace, onClose, onUpdated }: WorkspaceSec
                 />
               </div>
             )}
-            <p className="text-[11px] text-slate-400 leading-snug">
+            <p className="text-xs text-slate-400 leading-snug">
               Zero-Secret Auth-Broker: even in <strong className="text-slate-200">Dev</strong> mode,
               Curator never sees your <code className="text-slate-300">.env</code> or secrets below; tests
               and feature-branch pushes run server-side with automatic secret scrubbing.

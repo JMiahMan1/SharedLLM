@@ -153,18 +153,18 @@ export default function WorkspaceLiveMissionPanel({ workspaceId }: { workspaceId
     <div className="rounded-lg border border-white/10 bg-black/20 p-3 space-y-3">
       <div className="flex items-center justify-between gap-2">
         <div className="min-w-0">
-          <div className="text-[10px] uppercase tracking-widest text-slate-500">Live mission</div>
+          <div className="text-xs uppercase tracking-widest text-slate-500">Live mission</div>
           <div className="text-xs font-semibold text-slate-200 truncate">
             #{current?.id ?? selectedId} {current?.mission_type ? `- ${current.mission_type}` : ''}
           </div>
         </div>
-        <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${active ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-500/20 text-slate-300'}`}>
+        <span className={`px-2 py-0.5 rounded text-xs font-bold uppercase ${active ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-500/20 text-slate-300'}`}>
           {status || 'unknown'}
         </span>
       </div>
 
       {sectionsTotal != null && sectionsTotal > 0 && (
-        <div className="text-[11px] text-slate-400">
+        <div className="text-xs text-slate-400">
           Sections: {sectionsAnswered ?? 0} / {sectionsTotal}
         </div>
       )}
@@ -175,7 +175,7 @@ export default function WorkspaceLiveMissionPanel({ workspaceId }: { workspaceId
         </div>
       )}
 
-      <div className="max-h-32 overflow-y-auto space-y-1 text-[11px] text-slate-300">
+      <div className="max-h-32 overflow-y-auto space-y-1 text-xs text-slate-300">
         {recent.length === 0 ? (
           <p className="text-slate-500 italic">No steps yet.</p>
         ) : (
@@ -187,9 +187,9 @@ export default function WorkspaceLiveMissionPanel({ workspaceId }: { workspaceId
 
       {guidanceEvents.length > 0 && (
         <div className="space-y-1">
-          <div className="text-[10px] uppercase tracking-widest text-slate-500">Guidance</div>
+          <div className="text-xs uppercase tracking-widest text-slate-500">Guidance</div>
           {guidanceEvents.slice(-3).map((e, i) => (
-            <div key={i} className="text-[11px] text-indigo-200 bg-indigo-500/10 rounded px-2 py-1">{String(e.data ?? '')}</div>
+            <div key={i} className="text-xs text-indigo-200 bg-indigo-500/10 rounded px-2 py-1">{String(e.data ?? '')}</div>
           ))}
         </div>
       )}
@@ -248,10 +248,10 @@ export default function WorkspaceLiveMissionPanel({ workspaceId }: { workspaceId
           </button>
         </div>
       ) : (
-        <p className="text-[11px] text-slate-500">Mission finished.</p>
+        <p className="text-xs text-slate-500">Mission finished.</p>
       )}
 
-      {feedback && <p className="text-[11px] text-emerald-300" data-testid="steer-feedback">{feedback}</p>}
+      {feedback && <p className="text-xs text-emerald-300" data-testid="steer-feedback">{feedback}</p>}
     </div>
   );
 }

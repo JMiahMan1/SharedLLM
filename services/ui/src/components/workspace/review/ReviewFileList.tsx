@@ -75,10 +75,10 @@ export default function ReviewFileList({
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2 min-w-0">
               <span className={`truncate text-sm ${active ? 'font-semibold' : ''}`}>{basename(f.path)}</span>
-              {seen && !active ? <span className="shrink-0 text-[10px] text-slate-500">viewed</span> : null}
+              {seen && !active ? <span className="shrink-0 text-xs text-slate-500">viewed</span> : null}
             </div>
-            <p className="truncate text-[11px] text-slate-500 mt-0.5">{dirLabel(f.path) || 'project root'}</p>
-            <div className="mt-1 flex items-center gap-2 text-[11px]">
+            <p className="truncate text-xs text-slate-500 mt-0.5">{dirLabel(f.path) || 'project root'}</p>
+            <div className="mt-1 flex items-center gap-2 text-xs">
               <span className="text-[var(--diff-add-fg)]">+{f.additions}</span>
               <span className="text-[var(--diff-del-fg)]">-{f.deletions}</span>
             </div>
@@ -92,7 +92,7 @@ export default function ReviewFileList({
   return (
     <div className="flex flex-col min-h-0" data-testid="review-file-list">
       <div className="px-3 py-3 border-b border-white/10">
-        <p className="text-[10px] font-black uppercase tracking-widest text-slate-500">Files in this change</p>
+        <p className="text-xs font-black uppercase tracking-widest text-slate-500">Files in this change</p>
         <p className="text-xs text-slate-400 mt-1" aria-live="polite">
           <span className="font-semibold text-slate-200">{viewedCount}</span> of {files.length} {files.length === 1 ? 'file' : 'files'} viewed
         </p>

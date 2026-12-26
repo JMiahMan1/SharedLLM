@@ -1,7 +1,9 @@
 import { defineConfig } from 'vitest/config'
+import type { Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import path from 'path'
+import fs from 'fs'
 import { execSync } from 'child_process'
 
 // Resolve the git SHA at config-load time so it can be embedded into the
@@ -31,21 +33,38 @@ const devProxy = proxyTarget
     }
   : undefined
 
+// The grammar checker's file (writing help). It is not part of the build, or every update of the phone
+// app would carry 8 MB more: the web image puts it beside the pages (Dockerfile), here it comes as it is.
+const harper = path.resolve(__dirname, 'node_modules/harper.js')
+const grammarFile: Plugin = {
+  name: 'grammar-file',
+  configureServer(server) {
+    server.middlewares.use('/grammar/harper.wasm', (_request, response) => {
+      response.setHeader('Content-Type', 'application/wasm')
+      fs.createReadStream(path.join(harper, 'dist/harper_wasm_slim_bg.wasm')).pipe(response)
+    })
+  },
+}
+
 // https://vite.dev/config/
 export default defineConfig({
   define: {
     __BUILD_SHA__: JSON.stringify(buildSha),
+    __HARPER_VERSION__: JSON.stringify(JSON.parse(fs.readFileSync(path.join(harper, 'package.json'), 'utf8')).version),
   },
   plugins: [
     react(),
     tailwindcss(),
+    grammarFile,
   ],
   esbuild: {
     jsx: 'automatic',
   },
+  // The grammar worker loads parts of its library on demand, which the old single-file form can not.
+  worker: { format: 'es' },
   optimizeDeps: {
     // Only a worker uses it: found late, it would reload the page in the middle of typing.
-    include: ['nspell'],
+    include: ['nspell', 'harper.js'],
     esbuildOptions: {
       jsx: 'automatic',
     },

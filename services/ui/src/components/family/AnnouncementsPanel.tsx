@@ -307,12 +307,12 @@ const AnnouncementsPanel = () => {
             ))}
           </div>
 
-          <div className="mb-4 flex flex-col sm:flex-row gap-3">
+          <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
             <input
               type="text"
               value={timerTitle}
               onChange={(event) => setTimerTitle(event.target.value)}
-              className="glass-input min-h-11 flex-1 min-w-0 text-base sm:text-sm"
+              className="glass-input min-h-11 sm:min-w-52 sm:flex-1 text-base"
               aria-label="Timer name"
               placeholder="Timer name"
             />
@@ -320,7 +320,7 @@ const AnnouncementsPanel = () => {
               type="text"
               value={timerDuration}
               onChange={(event) => setTimerDuration(event.target.value)}
-              className="glass-input min-h-11 w-full sm:w-40 shrink-0 text-base sm:text-sm"
+              className="glass-input min-h-11 w-full sm:w-56 shrink-0 text-base"
               placeholder="10m, 1h30m or 3pm"
               aria-label="Duration or time"
             />
@@ -347,7 +347,7 @@ const AnnouncementsPanel = () => {
                 trigger('success');
               }}
               disabled={createTimerMutation.isPending}
-              className="glass-button min-h-11 shrink-0 px-4 py-3 text-[10px] font-black uppercase tracking-widest"
+              className="glass-button min-h-11 shrink-0 px-4 py-3 text-xs font-black uppercase tracking-widest"
             >
               <Plus size={14} />
               Add Timer
@@ -393,7 +393,7 @@ const AnnouncementsPanel = () => {
                     aria-label="Alarm recurrence"
                     value={recurrence}
                     onChange={(e) => setRecurrence(e.target.value)}
-                    className="glass-input min-h-11 w-full px-2.5 text-xs bg-black/40"
+                    className="glass-input min-h-11 w-full px-2.5 text-base bg-black/40"
                   >
                     <option value="">One-time</option>
                     <option value="daily">Daily</option>
@@ -436,7 +436,7 @@ const AnnouncementsPanel = () => {
                       }`}
                     >
                       <span>{item.emoji}</span>
-                      <span className="text-[11px] text-slate-400">{item.label}</span>
+                      <span className="text-xs text-slate-400">{item.label}</span>
                     </button>
                   ))}
                 </div>
@@ -526,17 +526,17 @@ const AnnouncementsPanel = () => {
                         )}
                         <span>{dev.name}</span>
                         {platformBadge && (
-                          <span className="rounded bg-sky-500/20 px-1.5 py-0.5 text-[10px] text-sky-200">
+                          <span className="rounded bg-sky-500/20 px-1.5 py-0.5 text-xs text-sky-200">
                             {platformBadge}
                           </span>
                         )}
                         {dev.intercom_mode === 'twoway' && (
-                          <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] text-emerald-200">
+                          <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-xs text-emerald-200">
                             2-Way Mic
                           </span>
                         )}
                         {!dev.has_speaker && dev.has_screen && (
-                          <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] text-amber-200">
+                          <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-xs text-amber-200">
                             Screen Only
                           </span>
                         )}
@@ -564,9 +564,9 @@ const AnnouncementsPanel = () => {
                     value={snoozeMinutes}
                     onChange={(e) => setSnoozeMinutes(e.target.value)}
                     placeholder="Use my default"
-                    className="glass-input min-h-11 w-full text-xs sm:min-h-9 sm:w-48"
+                    className="glass-input min-h-11 w-full text-base sm:min-h-9 sm:w-48"
                   />
-                  <p className="mt-1 text-[11px] text-slate-500">
+                  <p className="mt-1 text-xs text-slate-500">
                     Leave empty to use the default in Settings. Both snooze buttons and the ringing screen use it.
                   </p>
                 </div>
@@ -597,7 +597,7 @@ const AnnouncementsPanel = () => {
                   onChange={(e) => setEsphomeScript(e.target.value)}
                   placeholder="Optional ESPHome script/service (e.g. flash_screen, alarm_flash, set_glance)"
                   aria-label="ESPHome script"
-                  className="glass-input min-h-11 w-full text-xs sm:min-h-9"
+                  className="glass-input min-h-11 w-full text-base sm:min-h-9"
                 />
               </div>
             </div>
@@ -617,19 +617,19 @@ const AnnouncementsPanel = () => {
                       {timer.type === 'alarm' && !timer.emoji && (
                         <AlarmClock size={15} className="text-amber-300 shrink-0" />
                       )}
-                      <p className="font-semibold text-white truncate">{timer.title}</p>
+                      <p className="font-semibold text-white break-words">{timer.title}</p>
                       {timer.scope === 'household' && (
-                        <span className="rounded-md bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
+                        <span className="rounded-md bg-emerald-500/15 px-2 py-0.5 text-xs font-semibold text-emerald-300">
                           Household
                         </span>
                       )}
                       {timer.recurrence && (
-                        <span className="rounded-md bg-purple-500/15 px-2 py-0.5 text-[10px] font-medium text-purple-300">
+                        <span className="rounded-md bg-purple-500/15 px-2 py-0.5 text-xs font-medium text-purple-300">
                           {timer.recurrence}
                         </span>
                       )}
                       {paused && (
-                        <span className="rounded-md bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-300">
+                        <span className="rounded-md bg-amber-500/15 px-2 py-0.5 text-xs font-medium text-amber-300">
                           Paused
                         </span>
                       )}
@@ -641,7 +641,7 @@ const AnnouncementsPanel = () => {
                       {timer.flash_screen && ' | ⚡ Screen Flash'}
                     </p>
                     {timer.alarm_content && timer.alarm_content.length > 0 && (
-                      <p className="mt-1 flex flex-wrap gap-1 text-[11px] text-indigo-300">
+                      <p className="mt-1 flex flex-wrap gap-1 text-xs text-indigo-300">
                         {(timer.alarm_labels?.length
                           ? timer.alarm_labels
                           : timer.alarm_content.map(contentLabel)
@@ -730,7 +730,7 @@ const AnnouncementsPanel = () => {
             <textarea
               value={announcementMessage}
               onChange={(event) => setAnnouncementMessage(event.target.value)}
-              className="glass-input min-h-28 w-full text-base sm:text-sm"
+              className="glass-input min-h-28 w-full text-base"
               placeholder="What should Jarvis say?"
               aria-label="Announcement message"
             />
@@ -760,7 +760,7 @@ const AnnouncementsPanel = () => {
                 trigger('success');
               }}
               disabled={announcementMutation.isPending}
-              className="glass-button min-h-11 w-full px-4 py-3 text-[10px] font-black uppercase tracking-widest"
+              className="glass-button min-h-11 w-full px-4 py-3 text-xs font-black uppercase tracking-widest"
             >
               <BellRing size={14} />
               Send Announcement

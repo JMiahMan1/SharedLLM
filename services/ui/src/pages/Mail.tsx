@@ -504,18 +504,18 @@ export default function Mail() {
                   >
                     {(() => {
                       const text = compose.body;
-                      const parts: Array<{ text: string; bad: boolean; key: string }> = [];
+                      const parts: Array<{ text: string; bad: '' | 'spelling' | 'grammar'; key: string }> = [];
                       let at = 0;
                       for (const m of spelling.mistakes) {
                         if (m.start < at || m.start > text.length) continue;
-                        if (m.start > at) parts.push({ text: text.slice(at, m.start), bad: false, key: `t-${at}` });
-                        parts.push({ text: text.slice(m.start, m.end), bad: true, key: `m-${m.start}` });
+                        if (m.start > at) parts.push({ text: text.slice(at, m.start), bad: '', key: `t-${at}` });
+                        parts.push({ text: text.slice(m.start, m.end), bad: m.why ? 'grammar' : 'spelling', key: `m-${m.start}` });
                         at = m.end;
                       }
-                      if (at < text.length) parts.push({ text: text.slice(at), bad: false, key: `t-${at}` });
-                      if (parts.length === 0) parts.push({ text, bad: false, key: 'all' });
+                      if (at < text.length) parts.push({ text: text.slice(at), bad: '', key: `t-${at}` });
+                      if (parts.length === 0) parts.push({ text, bad: '', key: 'all' });
                       return parts.map((p) => p.bad
-                        ? <span key={p.key} className="underline decoration-wavy decoration-rose-400 underline-offset-2">{p.text}</span>
+                        ? <span key={p.key} className={`underline decoration-wavy underline-offset-2 ${p.bad === 'grammar' ? 'decoration-sky-400' : 'decoration-rose-400'}`}>{p.text}</span>
                         : <span key={p.key}>{p.text}</span>);
                     })()}
                   </div>
