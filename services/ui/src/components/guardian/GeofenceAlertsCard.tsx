@@ -124,7 +124,7 @@ export default function GeofenceAlertsCard({ username, name }: GeofenceAlertsCar
                     className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-white/10 bg-white/[0.03] p-3"
                     data-testid={`geofence-row-${place.id}`}
                   >
-                    <div className="min-w-0 flex-1 pr-2">
+                    <div className="min-w-0 grow basis-[13em]">
                       <p className="break-words [overflow-wrap:anywhere] font-semibold text-white">{place.name}</p>
                     </div>
 
