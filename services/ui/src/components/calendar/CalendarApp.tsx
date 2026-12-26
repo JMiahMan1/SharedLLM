@@ -369,7 +369,7 @@ const AgendaEventRow = ({ ev, onSelect, people }: { ev: CalendarEvent; onSelect:
       type="button"
       onClick={() => onSelect(ev)}
       aria-label={`${when}: ${ev.summary}${label ? `, ${label}` : ''}`}
-      className="grid w-full grid-cols-[5em_minmax(0,1fr)] items-start gap-3 rounded-2xl px-1 py-1 text-left transition-colors hover:bg-[var(--os-paper-deep)] sm:grid-cols-[5.25rem_minmax(0,1fr)] sm:gap-4"
+      className="grid w-full grid-cols-[5em_minmax(0,1fr)] items-start gap-3 rounded-2xl px-1 py-1 text-left transition-colors hover:bg-[var(--os-paper-deep)] sm:grid-cols-[5.5em_minmax(0,1fr)] sm:gap-4"
     >
       <span className="flex flex-col items-end gap-0.5 pt-2.5">
         <span

@@ -76,7 +76,7 @@ export default function SharingPanel({ sharing }: { sharing: SharingState | null
         <span className="flex h-8 w-8 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04]"><Eye size={16} className="text-purple-300" aria-hidden /></span>
         <div>
           <h2 id="profile-sharing-title" className="text-sm font-semibold text-white">What your family sees</h2>
-          <p className="text-[11px] text-slate-400">You always see all of your own. Each area below is yours to share.</p>
+          <p className="text-xs text-slate-400">You always see all of your own. Each area below is yours to share.</p>
         </div>
       </div>
       <ul className="divide-y divide-white/5">
@@ -84,7 +84,7 @@ export default function SharingPanel({ sharing }: { sharing: SharingState | null
           <li key={area} className="flex min-h-11 items-center gap-3 py-2.5">
             <div className="min-w-0 flex-1">
               <p className="text-sm text-slate-100">{SHARE_AREA_TEXT[area].title}</p>
-              <p className="text-[11px] text-slate-400">{SHARE_AREA_TEXT[area].detail}</p>
+              <p className="text-xs text-slate-400">{SHARE_AREA_TEXT[area].detail}</p>
             </div>
             <Toggle
               checked={on.has(area)}
@@ -100,7 +100,7 @@ export default function SharingPanel({ sharing }: { sharing: SharingState | null
         <li className="flex min-h-11 items-center gap-3 py-2.5">
           <div className="min-w-0 flex-1">
             <p className="text-sm text-slate-100">Games</p>
-            <p className="text-[11px] text-slate-400">Arcade scores are on the family scoreboard already.</p>
+            <p className="text-xs text-slate-400">Arcade scores are on the family scoreboard already.</p>
           </div>
         </li>
       </ul>
@@ -115,7 +115,7 @@ function ExistingSwitch({ title, text, to, testId }: { title: string; text: stri
         className="group flex min-h-11 items-center gap-3 rounded-lg py-2.5 hover:bg-white/[0.03] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-400/70">
         <div className="min-w-0 flex-1">
           <p className="text-sm text-slate-100">{title}</p>
-          <p className="text-[11px] text-slate-400">{text} Change it where it is set.</p>
+          <p className="text-xs text-slate-400">{text} Change it where it is set.</p>
         </div>
         <ChevronRight size={16} aria-hidden className="shrink-0 text-slate-500 group-hover:text-slate-300" />
       </Link>

@@ -48,16 +48,16 @@ export default function AdminPeople() {
             <p className="text-xs text-slate-400">How Jarvis is working for each person, and how they are doing.</p>
           </div>
         </div>
-        <nav aria-label="People" className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1" data-testid="admin-people-strip">
+        <nav aria-label="People" className="flex flex-wrap gap-2" data-testid="admin-people-strip">
           {people.map((p) => {
             const current = p.username.toLowerCase() === chosen;
             return (
               <Link key={p.username} to={adminPeoplePath(p.username)} aria-current={current ? 'page' : undefined}
                 data-testid={`admin-person-${p.username}`}
-                className={`flex min-h-11 shrink-0 items-center gap-2 rounded-full border py-1 pl-1 pr-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-400/70 ${
+                className={`flex min-h-11 max-w-full items-center gap-2 rounded-3xl border py-1 pl-1 pr-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-400/70 ${
                   current ? 'border-sky-300/40 bg-sky-300/10 text-white' : 'border-white/10 text-slate-300 hover:bg-white/5'}`}>
                 <UserAvatar username={p.username} avatar={p.avatar} name={p.display_name} size={32} />
-                <span className="max-w-[9rem] truncate">{p.display_name || p.username}</span>
+                <span className="min-w-0 break-words [overflow-wrap:anywhere]">{p.display_name || p.username}</span>
               </Link>
             );
           })}
@@ -147,8 +147,8 @@ function sectionState<T>(section: Section<T>): { error: string | null; data: T |
 function Kv({ label, value }: { label: string; value: ReactNode }) {
   return (
     <div className="min-w-0 rounded-xl border border-white/5 bg-white/[0.02] px-3 py-2">
-      <p className="truncate text-[11px] text-slate-400">{label}</p>
-      <p className="truncate text-base font-semibold tabular-nums text-white">{value}</p>
+      <p className="min-w-0 break-words [overflow-wrap:anywhere] text-xs text-slate-400">{label}</p>
+      <p className="min-w-0 break-words [overflow-wrap:anywhere] text-base font-semibold tabular-nums text-white">{value}</p>
     </div>
   );
 }
@@ -177,7 +177,7 @@ function VoiceCard({ section }: { section: Section<AdminVoice | null> }) {
             <Kv label="Typical wait" value={data.latency.p50_ms != null ? `${(data.latency.p50_ms / 1000).toFixed(1)} s` : '-'} />
             <Kv label="Slowest tenth over" value={data.latency.p90_ms != null ? `${(data.latency.p90_ms / 1000).toFixed(1)} s` : '-'} />
           </div>
-          <ul className="flex flex-wrap gap-1.5 text-[11px]">
+          <ul className="flex flex-wrap gap-1.5 text-xs">
             {Object.entries(data.outcomes).filter(([, n]) => n > 0).map(([k, n]) => (
               <li key={k} className={`rounded-full border px-2 py-0.5 ${k === 'ok' ? 'border-emerald-400/30 text-emerald-200' : k === 'queued' ? 'border-sky-400/30 text-sky-200' : 'border-amber-400/30 text-amber-200'}`}>
                 {OUTCOME_WORDS[k] ?? k}: {n}
@@ -185,7 +185,7 @@ function VoiceCard({ section }: { section: Section<AdminVoice | null> }) {
             ))}
           </ul>
           {data.identity && Object.values(data.identity).some((n) => n > 0) && (
-            <ul className="flex flex-wrap gap-1.5 text-[11px]" data-testid="admin-voice-identity">
+            <ul className="flex flex-wrap gap-1.5 text-xs" data-testid="admin-voice-identity">
               {Object.entries(data.identity).filter(([, n]) => n > 0).map(([k, n]) => (
                 <li key={k} className="rounded-full border border-violet-400/30 px-2 py-0.5 text-violet-200">
                   {IDENTITY_WORDS[k] ?? k}: {n}
@@ -200,11 +200,11 @@ function VoiceCard({ section }: { section: Section<AdminVoice | null> }) {
           )}
           {data.tools.length > 0 && (
             <div>
-              <p className="px-1 pb-1 text-[11px] font-medium uppercase tracking-wider text-slate-500">Tools that failed most</p>
+              <p className="px-1 pb-1 text-xs font-medium uppercase tracking-wider text-slate-500">Tools that failed most</p>
               <ul className="space-y-1 text-sm">
                 {data.tools.slice(0, 6).map((t) => (
-                  <li key={t.tool} className="flex justify-between gap-2 rounded-lg px-2 py-1 hover:bg-white/[0.03]">
-                    <span className="truncate font-mono text-xs text-slate-200">{t.tool}</span>
+                  <li key={t.tool} className="flex flex-wrap justify-between gap-x-2 rounded-lg px-2 py-1 hover:bg-white/[0.03]">
+                    <span className="min-w-0 break-words [overflow-wrap:anywhere] font-mono text-xs text-slate-200">{t.tool}</span>
                     <span className="shrink-0 text-xs text-rose-200">{plural(t.failures, 'failure')}{t.calls ? ` of ${t.calls}` : ''}</span>
                   </li>
                 ))}
@@ -234,12 +234,12 @@ function DevicesCard({ section, collector }: { section: Section<AdminPersonStats
         {devices.map((d, i) => (
           <li key={`${d.label}-${i}`} className="rounded-xl border border-white/5 bg-white/[0.02] px-3 py-2 text-sm">
             <div className="flex items-center justify-between gap-2">
-              <span className="truncate text-slate-100">{d.label || d.model || d.kind}</span>
+              <span className="min-w-0 break-words [overflow-wrap:anywhere] text-slate-100">{d.label || d.model || d.kind}</span>
               <span className={`shrink-0 text-xs ${d.app_version && newest && d.app_version !== newest ? 'text-amber-300' : 'text-slate-400'}`}>
                 {d.app_version ? `app ${d.app_version}` : d.kind}
               </span>
             </div>
-            <p className="truncate text-[11px] text-slate-500">
+            <p className="min-w-0 break-words [overflow-wrap:anywhere] text-xs text-slate-500">
               {[d.manufacturer, d.model, d.os_version ? `OS ${d.os_version}` : null].filter(Boolean).join(' ')} . seen {ago(d.last_seen_at)}
             </p>
           </li>
@@ -269,7 +269,7 @@ function Bars({ rows }: { rows: Array<{ label: string; count: number }> }) {
     <ul className="space-y-1.5">
       {rows.map((r) => (
         <li key={r.label} className="text-xs">
-          <div className="flex justify-between gap-2"><span className="truncate text-slate-200">{r.label}</span><span className="tabular-nums text-slate-400">{r.count}</span></div>
+          <div className="flex flex-wrap justify-between gap-x-2"><span className="min-w-0 break-words [overflow-wrap:anywhere] text-slate-200">{r.label}</span><span className="tabular-nums text-slate-400">{r.count}</span></div>
           <div className="mt-0.5 h-1.5 rounded-full bg-white/5" aria-hidden><div className="h-full rounded-full bg-sky-400/70" style={{ width: `${(r.count / max) * 100}%` }} /></div>
         </li>
       ))}
@@ -294,7 +294,7 @@ function FeaturesCard({ section, counts }: { section: UsageSection; counts: Admi
       aside="30 days">
       <div className="space-y-3">
         {rows.length > 0 && <Bars rows={rows} />}
-        {!rows.length && allTime.length > 0 && <><p className="text-[11px] text-slate-500">All time</p><Bars rows={allTime} /></>}
+        {!rows.length && allTime.length > 0 && <><p className="text-xs text-slate-500">All time</p><Bars rows={allTime} /></>}
         {unused.length > 0 && (
           <p className="text-xs text-slate-400" data-testid="admin-features-dropped">
             Not used for a month: {unused.map((f) => f.feature).join(', ')}
@@ -314,8 +314,8 @@ function GapsCard({ section }: { section: UsageSection }) {
       <ul className="space-y-1.5">
         {open.slice(0, 8).map((g) => (
           <li key={`${g.capability}-${g.request}`} className="rounded-xl border border-white/5 bg-white/[0.02] px-3 py-2">
-            <div className="flex justify-between gap-2 text-sm"><span className="truncate font-mono text-xs text-amber-100">{g.capability}</span><span className="shrink-0 text-xs text-slate-400">{plural(g.occurrences, 'time')}</span></div>
-            {g.request ? <p className="truncate text-[11px] text-slate-400">"{g.request}"</p> : null}
+            <div className="flex flex-wrap justify-between gap-x-2 text-sm"><span className="min-w-0 break-words [overflow-wrap:anywhere] font-mono text-xs text-amber-100">{g.capability}</span><span className="shrink-0 text-xs text-slate-400">{plural(g.occurrences, 'time')}</span></div>
+            {g.request ? <p className="min-w-0 break-words [overflow-wrap:anywhere] text-xs text-slate-400">"{g.request}"</p> : null}
           </li>
         ))}
       </ul>

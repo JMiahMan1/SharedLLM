@@ -60,10 +60,10 @@ describe('Admin page', () => {
   it('renders tab navigation and default users tab', async () => {
     renderWithProviders(<Admin />);
 
-    expect(await screen.findByText('Users & Devices')).toBeInTheDocument();
-    expect(screen.getByText('Raven Ops')).toBeInTheDocument();
-    expect(screen.getByText('LLM & Settings')).toBeInTheDocument();
-    expect(screen.getByText('Database & Audit')).toBeInTheDocument();
+    expect(await screen.findByRole('tab', { name: 'Users & Devices' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Raven Ops' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'LLM & Settings' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Database & Audit' })).toBeInTheDocument();
     expect(await screen.findByText('User Management')).toBeInTheDocument();
     expect(await screen.findByText('Shared/Default User')).toBeInTheDocument();
   });
@@ -132,7 +132,7 @@ describe('Admin page', () => {
 
     expect(await screen.findByText('media_player.kitchen_echo')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByText('Database & Audit'));
+    fireEvent.click(screen.getByRole('tab', { name: 'Database & Audit' }));
     fireEvent.change(await screen.findByPlaceholderText('new_setting_key'), { target: { value: 'feature_flag' } });
     fireEvent.change(screen.getByPlaceholderText('value'), { target: { value: 'enabled' } });
     fireEvent.click(screen.getByText('Add'));
@@ -162,7 +162,7 @@ describe('Admin page', () => {
   it('shows Raven Ops panel when tab is clicked', async () => {
     renderWithProviders(<Admin />);
 
-    fireEvent.click(await screen.findByText('Raven Ops'));
+    fireEvent.click(await screen.findByRole('tab', { name: 'Raven Ops' }));
     expect(await screen.findByText('Raven Mission Control')).toBeInTheDocument();
     expect(screen.getByText('Proposed fixes')).toBeInTheDocument();
     expect(screen.getByText('Running now')).toBeInTheDocument();
@@ -171,14 +171,14 @@ describe('Admin page', () => {
   it('shows LLM settings when tab is clicked', async () => {
     renderWithProviders(<Admin />);
 
-    fireEvent.click(screen.getByText('LLM & Settings'));
+    fireEvent.click(screen.getByRole('tab', { name: 'LLM & Settings' }));
     expect(await screen.findByText('Local Model Mapping')).toBeInTheDocument();
   });
 
   it('shows database insights when tab is clicked', async () => {
     renderWithProviders(<Admin />);
 
-    fireEvent.click(screen.getByText('Database & Audit'));
+    fireEvent.click(screen.getByRole('tab', { name: 'Database & Audit' }));
     expect(await screen.findByText('Advanced Database Insights')).toBeInTheDocument();
     expect(screen.getByText('Audit Trail')).toBeInTheDocument();
   });
@@ -203,7 +203,7 @@ describe('Admin page', () => {
     confirmMock.mockResolvedValue(false);
     renderWithProviders(<Admin />);
 
-    fireEvent.click(await screen.findByText('System Services'));
+    fireEvent.click(await screen.findByRole('tab', { name: 'System Services' }));
     expect(await screen.findByText('geo')).toBeInTheDocument();
     await waitFor(() => expect(screen.getByText('Check Failed')).toBeInTheDocument());
     expect(screen.getByText('No data')).toBeInTheDocument();
