@@ -71,7 +71,9 @@ function finish(run: Run): void {
 
 async function adminTab(page: Page, label: string, ready: string | RegExp): Promise<void> {
   await openAdminSection(page, label);
-  await expect(page.locator('main').getByText(ready).first()).toBeVisible();
+  // The section's own content: neither its tab nor its entry in the phone's choice box counts.
+  const content = page.locator(':not(option):not([role="tab"])').filter({ visible: true });
+  await expect(page.locator('main').getByText(ready).and(content).first()).toBeVisible();
 }
 
 test.describe('settings, admin, identity and remote on every form factor', () => {
