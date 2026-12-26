@@ -2814,8 +2814,9 @@ export interface WorkspaceFileEntry {
   path: string;
   name: string;
   is_dir: boolean;
-  size?: number;
-  mtime?: string;
+  size?: number | null;
+  /** Seconds since 1970, as the server counts them. */
+  mtime?: number | null;
   content?: string;
 }
 

@@ -576,6 +576,12 @@ _PROTOCOL_LESSONS: list[dict] = [
         "tags": ["protocol", "workspace", "studio", "coding", "media"],
     },
     {
+        "id": "lesson-proto-studio-songs",
+        "topic": "Workspace protocol: write, change and mix songs",
+        "rule": "Songs: StudioSongRequest {prompt: style, voices, instruments, mood; lyrics with [Verse]/[Chorus] lines ('auto' writes them, empty is instrumental); seconds 10-240; name; key; bpm; seed}. It takes minutes, so it answers with an order; StudioSongsRequest lists finished songs under assets/ and what is still being made. StudioSongChangeRequest {path, change} always writes a new file: section {from_s, to_s, lyrics of the whole song} redoes one part, style {prompt, closeness 0-1}, longer {seconds, at}, separate {track: vocals|instruments|drums|bass|guitar|keyboard}, add or accompany {track, prompt}. StudioSongMixRequest {tracks: [{path, start_s, from_s, to_s, gain_db, pan, fade_in_s, fade_out_s, tempo, semitones, bass_db, treble_db, room}], name, format wav|flac|mp3} mixes sound files, also narration over music. To change only the band, separate vocals and instruments, change the instruments, then mix them with the vocals.",
+        "tags": ["protocol", "workspace", "studio", "music", "media"],
+    },
+    {
         "id": "lesson-proto-studio-verify",
         "topic": "Workspace protocol: prove the workspace works, and edit 3D models",
         "rule": "Before blaming your own code for a workspace failure call the StudioDiagnoseRequest tool: it runs safe probes (identity, HOME writability, the working directory, /bin/bash, python3, git) and returns each one's output plus a hint naming the cause. StudioVerifyRequest goes further: it writes a one-line program, runs it, deletes it, then runs the project's test step, and returns one verdict -- so 'it works' is proven, not assumed. A broken shell stops the check there, and a run with no tests is not a pass.",

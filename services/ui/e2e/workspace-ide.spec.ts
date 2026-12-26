@@ -73,9 +73,9 @@ test.describe('@live Workspace IDE', () => {
 
     // Source Control
     await modal.getByTitle('Source Control').click();
-    await expect(modal.getByRole('button', { name: /commit/i })).toBeVisible();
+    await expect(modal.getByRole('heading', { name: 'Changes' })).toBeVisible();
     await expect(modal.getByRole('button', { name: /push/i })).toBeVisible();
-    await expect(modal.getByRole('button', { name: /diff/i })).toBeVisible();
+    await expect(modal.getByRole('button', { name: /differences/i })).toBeVisible();
 
     // Tools
     await modal.getByTitle('Tools').click();
