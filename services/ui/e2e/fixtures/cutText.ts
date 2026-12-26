@@ -6,11 +6,16 @@ import type { Page } from '@playwright/test';
  * a field's hint or value wider than the field, or smaller than 12px. Unlike
  * the shared audit it does not accept "..." as a design: a deliberate preview
  * sits inside `[data-preview]`, next to a control that shows all of it.
+ * Pass `scope` to audit only inside one element (a page's own area), instead
+ * of the open dialog or the whole body.
  */
-export function findCutText(): string[] {
+export function findCutText(scope?: string): string[] {
   const out = new Set<string>();
   const short = (t: string) => t.trim().replace(/\s+/g, ' ').slice(0, 60);
-  const root = [...document.querySelectorAll<HTMLElement>('[role="dialog"][aria-modal="true"]')].at(-1) ?? document.body;
+  const root =
+    (scope ? document.querySelector<HTMLElement>(scope) : null) ??
+    [...document.querySelectorAll<HTMLElement>('[role="dialog"][aria-modal="true"]')].at(-1) ??
+    document.body;
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   const vw = document.documentElement.clientWidth;
   const vh = window.innerHeight;
