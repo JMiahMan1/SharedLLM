@@ -27,6 +27,9 @@ const SIZE_MAP: Record<string, string> = {
   '7xl': 'max-w-7xl',
 };
 
+/** The open dialogs, the one on top last. Only that one hears the keyboard. */
+const stack: symbol[] = [];
+
 /**
  * Centred dialog on desktop, **bottom sheet on phones**.
  *
@@ -65,7 +68,10 @@ const Modal: FC<ModalProps> = ({ isOpen, onClose, title, children, size, fullScr
     const restoreTo = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const first = focusableIn(panelRef.current)[0];
     (first ?? panelRef.current)?.focus();
+    const me = Symbol('dialog');
+    stack.push(me);
     const onKey = (e: KeyboardEvent) => {
+      if (stack[stack.length - 1] !== me) return;
       if (e.key === 'Escape') {
         closeRef.current();
         return;
@@ -76,6 +82,8 @@ const Modal: FC<ModalProps> = ({ isOpen, onClose, title, children, size, fullScr
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     return () => {
+      // After this key press is over: the dialog below must not take the same Escape as its own.
+      setTimeout(() => stack.splice(stack.indexOf(me), 1));
       document.removeEventListener('keydown', onKey);
       document.body.style.overflow = previousOverflow;
       restoreTo?.focus();

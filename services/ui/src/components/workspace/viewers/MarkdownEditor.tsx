@@ -1,9 +1,11 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
-import { FileType2, Loader2, SpellCheck } from 'lucide-react';
+import { FileType2, Loader2 } from 'lucide-react';
 import { toast } from 'react-hot-toast';
 import { api } from '../../../services/api';
 import SpellingCard from '../../writing/SpellingCard';
+import { WritingHelpAnswer, WritingHelpButtons } from '../../writing/EditorWritingHelp';
 import { useSpelling } from '../../../lib/writingHelp/useSpelling';
+import { useEditorImprove } from '../../../lib/writingHelp/useEditorImprove';
 import { WordProcessorToolbar } from './WordProcessorToolbar';
 
 export interface MarkdownEditorHandle {
@@ -301,6 +303,8 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
   }, [markDirty, scheduleChange]);
   const spelling = useSpelling(editorRef, !readOnly, corrected);
 
+  const improve = useEditorImprove(editorRef, !readOnly);
+
   const exec = useCallback(
     (command: string, value?: string) => {
       if (readOnly) return;
@@ -343,19 +347,13 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
 
   return (
     <div className="h-full flex flex-col">
-      <div className="flex items-center gap-1.5 px-3 py-1.5 border-b border-white/10 bg-[#0c1120]">
+      <div className="flex flex-wrap items-center gap-1.5 px-3 py-1.5 border-b border-white/10 bg-[#0c1120]">
         <FileType2 size={14} className="text-indigo-400" />
         <span className="text-xs text-slate-400">Markdown ({readOnly ? 'read-only rich editor' : 'rich editor'})</span>
-        {spelling.available && (
-          <button
-            type="button" role="switch" aria-checked={spelling.on} aria-label="Spelling help" onClick={spelling.toggle}
-            className={`-my-1.5 ml-auto flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-xs font-medium hover:bg-white/10 ${spelling.on ? 'text-emerald-300' : 'text-slate-400'}`}
-          >
-            <SpellCheck size={16} className="shrink-0" aria-hidden /> Spelling {spelling.on ? 'on' : 'off'}
-          </button>
-        )}
+        {!readOnly && <WritingHelpButtons spelling={spelling} improve={improve} />}
       </div>
-      {!readOnly && <WordProcessorToolbar dirty={dirty} saving={saving} onExec={exec} onSave={() => void save()} />}
+      {!readOnly && <WordProcessorToolbar onExec={exec} save={{ run: () => void save(), dirty, saving }} />}
+      <WritingHelpAnswer improve={improve} />
       <div className="flex-1 min-h-0 overflow-auto bg-white p-8">
         <div
           ref={editorRef}

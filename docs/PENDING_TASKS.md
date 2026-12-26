@@ -116,18 +116,14 @@ provider defaults).
 
 ### Writing help in mail and Workspaces documents (gateway + ui + mail + workspace)
 
-**Requested 2026-12-23, planned.** Automatic writing help like Grammarly for
-mail and for typed and generated documents in Workspaces: it corrects spelling
-and grammar, improves sentences and makes the text easier to read and
-understand, while it still sounds like the person who wrote it.
-
 Done so far: spelling while typing in the rich text editor of Workspaces, on
-the device (see `FEATURE_MAP.md`). Next: the same in `DocxEditor`,
-`OdfViewer`, `RichNoteEditor` and the mail composer, then grammar and "improve
-this text".
+the device (see `FEATURE_MAP.md`), and spelling and "Improve my text" in the
+mail composer, the rich note editor and the Word and OpenDocument editors of
+Workspaces (shared library `lib/writingHelp/`, gateway route
+`POST /api/documents/improve` beside `POST /api/mail/improve`).
 
-In the mail composer (spelling and "Improve my text") it is built; still open are
-the Word, OpenDocument and rich note editors in Workspaces, and grammar while typing.
+Still open: grammar while typing, and the writer's own voice (the private
+style profile learned from sent mail and documents).
 
 What "done" means:
 
@@ -155,15 +151,14 @@ What "done" means:
    warnings or advice about what somebody writes, for adults or children.
 
 How to build it: one shared library in the UI and one gateway call used by
-all editors (`MarkdownEditor`, `DocxEditor`, `OdfViewer`, `RichNoteEditor` and
+all editors (`MarkdownEditor`, `OfficeEditor`, `RichNoteEditor` and
 the mail composer), so family notes and other text fields can use it later.
 Requests from somebody who is typing rank with other chats, behind the voice
 assistant and Bible questions. Formatting in documents must survive a
 correction.
 
-Order: the shared library and spelling in Workspaces, then "improve this text"
-with marked changes, then the mail composer (`services/ui/src/pages/Mail.tsx`),
-then the style profile. Drafts are saved before a text is changed.
+Order: grammar while typing next, then the style profile. Drafts are saved
+before a text is changed.
 
 Tests: mistakes in a sample text are found; a text without mistakes stays as
 it is; protected parts stay exactly the same; a playful and a formal text keep

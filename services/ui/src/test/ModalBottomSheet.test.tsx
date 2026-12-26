@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import Modal from '../components/ui/Modal';
 
@@ -93,5 +93,26 @@ describe('Modal', () => {
     const close = screen.getByRole('button', { name: /close dialog/i });
     expect(close.className).toContain('pointer-coarse:h-11');
     expect(close.className).toContain('pointer-coarse:w-11');
+  });
+});
+describe('a dialog on top of another', () => {
+  it('is the only one that Escape closes', async () => {
+    const below = vi.fn();
+    const above = vi.fn();
+    const both = (open: boolean) => (
+      <>
+        <Modal isOpen onClose={below} title="Below"><button type="button">one</button></Modal>
+        <Modal isOpen={open} onClose={above} title="Above"><button type="button">two</button></Modal>
+      </>
+    );
+    const { rerender } = render(both(true));
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(above).toHaveBeenCalledTimes(1);
+    expect(below).not.toHaveBeenCalled();
+    rerender(both(false));
+    await new Promise((resolve) => { setTimeout(resolve, 0); });
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(above).toHaveBeenCalledTimes(1);
+    expect(below).toHaveBeenCalledTimes(1);
   });
 });

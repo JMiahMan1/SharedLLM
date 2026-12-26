@@ -1,21 +1,26 @@
 import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Download, Loader2, Music, Plus, X } from 'lucide-react';
+import { ArrowLeft, Download, Loader2, Mic, Music, Plus, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import Modal from '../../ui/Modal';
 import { errorText } from '../../../lib/errorText';
 import {
   CHANGES, MAX_SECONDS, PARTS, TRACKS, clock, orderLine, songLine, songName,
-  type MixFormat, type MixTrack, type SongChange, type SongChangeRequest, type WorkspaceSong,
+  type MixFormat, type MixTrack, type SongChange, type SongChangeRequest, type SongSheet, type WorkspaceSong,
 } from '../../../lib/songs';
 import { saveBlob } from '../../../lib/saveFile';
 import { api } from '../../../services/api';
 import MixDesk from './MixDesk';
+import NewTalk from './NewTalk';
+import SongSheets from './SongSheets';
 import SongPlayer, { type Marked } from './SongPlayer';
 
 const box = 'glass-input min-h-11 w-full min-w-0 px-3 py-2 text-base';
 const main = 'flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 font-semibold text-white hover:bg-indigo-500 disabled:opacity-50';
 const chip = (on: boolean) => `min-h-11 rounded-full border px-4 text-sm ${on ? 'border-indigo-400/60 bg-indigo-500/20 text-indigo-100' : 'border-white/10 text-slate-300 hover:bg-white/5'}`;
+
+/** Chosen instead of a path: the page for a new podcast. */
+const TALK = ':talk';
 
 const STYLES = [
   { label: 'Folk with harmonies', prompt: 'warm acoustic folk ballad, close three-part vocal harmonies, fingerpicked acoustic guitar, violin, clear vocals' },
@@ -88,7 +93,7 @@ function ChangeSong({ song, change, marked, length, busy, onMark, onChange }: {
   const about = CHANGES.find((one) => one.id === change) ?? CHANGES[0];
   const room = Math.max(0, Math.floor(MAX_SECONDS - length));
   const [prompt, setPrompt] = useState(change === 'style' || !song.prompt || song.prompt.startsWith('mix of') ? '' : song.prompt);
-  const [lyrics, setLyrics] = useState(song.details?.lyrics ?? '');
+  const [lyrics, setLyrics] = useState(song.details?.lyrics === '[Instrumental]' ? '' : song.details?.lyrics ?? '');
   const [track, setTrack] = useState(change === 'accompany' ? 'guitar' : change === 'add' ? 'backing_vocals' : 'vocals');
   const [closeness, setCloseness] = useState(0.4);
   const [seconds, setSeconds] = useState(30);
@@ -97,7 +102,7 @@ function ChangeSong({ song, change, marked, length, busy, onMark, onChange }: {
   const usesTrack = change === 'add' || change === 'separate' || change === 'accompany';
   const ready = (!describes || prompt.trim()) && (change !== 'section' || (marked && marked.to - marked.from >= 1)) && (change !== 'longer' || room >= 5);
   const send = () => onChange({
-    path: song.path, change, prompt: prompt.trim(),
+    path: song.path, change, ...(change === 'sheets' ? {} : { prompt: prompt.trim() }),
     ...(change === 'separate' ? {} : { lyrics: lyrics.trim() }),
     ...(usesTrack ? { track } : {}),
     ...(change === 'style' ? { closeness } : {}),
@@ -130,7 +135,7 @@ function ChangeSong({ song, change, marked, length, busy, onMark, onChange }: {
           </select>
         </label>
       )}
-      {change !== 'separate' && (
+      {change !== 'separate' && change !== 'sheets' && (
         <label className="block text-sm text-slate-300">
           How should it sound?
           <textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} rows={2} placeholder="Style, voice, instruments, mood" className={`${box} mt-1`} />
@@ -157,7 +162,7 @@ function ChangeSong({ song, change, marked, length, busy, onMark, onChange }: {
       ))}
       {change !== 'separate' && (
         <label className="block text-sm text-slate-300">
-          Words of the whole song
+          {change === 'sheets' ? 'Words, exactly as they are sung' : 'Words of the whole song'}
           <textarea value={lyrics} onChange={(event) => setLyrics(event.target.value)} rows={8} placeholder="Empty when nobody sings" className={`${box} mt-1`} />
         </label>
       )}
@@ -168,7 +173,7 @@ function ChangeSong({ song, change, marked, length, busy, onMark, onChange }: {
   );
 }
 
-function OneSong({ workspaceId, song, songs, onOrdered }: { workspaceId: string; song: WorkspaceSong; songs: WorkspaceSong[]; onOrdered: (path?: string) => void }) {
+function OneSong({ workspaceId, song, songs, sheets, onOrdered }: { workspaceId: string; song: WorkspaceSong; songs: WorkspaceSong[]; sheets: SongSheet[]; onOrdered: (path?: string) => void }) {
   const [tab, setTab] = useState<'about' | 'mix' | SongChange>('about');
   const [marked, setMarked] = useState<Marked | null>(null);
   const [length, setLength] = useState(song.details?.duration_s ?? 0);
@@ -180,8 +185,8 @@ function OneSong({ workspaceId, song, songs, onOrdered }: { workspaceId: string;
   });
   const change = useMutation({
     mutationFn: (request: SongChangeRequest) => api.changeWorkspaceSong(workspaceId, request),
-    onSuccess: () => {
-      toast.success('It is being made and will be a new song in the list.');
+    onSuccess: (_made, request) => {
+      toast.success(request.change === 'sheets' ? 'The notes are being written. It takes a few minutes.' : 'It is being made and will be a new song in the list.');
       onOrdered();
     },
     onError: (error) => toast.error(errorText(error, 'The song could not be changed')),
@@ -228,7 +233,10 @@ function OneSong({ workspaceId, song, songs, onOrdered }: { workspaceId: string;
       ) : tab === 'mix' ? (
         <MixDesk key={song.path} songs={songs} first={song.path} busy={mix.isPending} onMix={(tracks, name, format) => mix.mutate({ tracks, name, format })} />
       ) : (
-        <ChangeSong key={tab} song={song} change={tab} marked={marked} length={length} busy={change.isPending} onMark={setMarked} onChange={(request) => change.mutate(request)} />
+        <>
+          {tab === 'sheets' && <SongSheets workspaceId={workspaceId} sheets={sheets.filter((sheet) => sheet.details.source === song.path)} />}
+          <ChangeSong key={tab} song={song} change={tab} marked={marked} length={length} busy={change.isPending} onMark={setMarked} onChange={(request) => change.mutate(request)} />
+        </>
       )}
     </div>
   );
@@ -237,7 +245,7 @@ function OneSong({ workspaceId, song, songs, onOrdered }: { workspaceId: string;
 /** The workspace's songs: write new ones, listen, change a part, mix, export. */
 export default function MusicStudio({ workspaceId, onClose }: { workspaceId: string; onClose: () => void }) {
   const client = useQueryClient();
-  const [chosen, setChosen] = useState<string | null>(null); // a path, or '' for a new song
+  const [chosen, setChosen] = useState<string | null>(null); // a path, '' for a new song, or TALK
   const list = useQuery({
     queryKey: ['studio', 'songs', workspaceId],
     queryFn: () => api.workspaceSongs(workspaceId),
@@ -252,7 +260,7 @@ export default function MusicStudio({ workspaceId, onClose }: { workspaceId: str
   const songs = list.data?.songs ?? [];
   const making = list.data?.making ?? [];
   const song = songs.find((one) => one.path === chosen);
-  const detail = chosen === '' || song;
+  const detail = chosen === '' || chosen === TALK || song;
 
   return (
     <Modal isOpen onClose={onClose} title="Music studio" fullScreen>
@@ -260,6 +268,7 @@ export default function MusicStudio({ workspaceId, onClose }: { workspaceId: str
       <div className="mx-auto grid w-full max-w-6xl gap-6 p-4 pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:p-6 lg:grid-cols-[20rem_1fr]">
         <div className={`space-y-2 ${detail ? 'hidden lg:block' : ''}`}>
           <button type="button" onClick={() => setChosen('')} className={main}><Plus size={18} /> New song</button>
+          <button type="button" onClick={() => setChosen(TALK)} className="glass-button flex min-h-12 w-full items-center justify-center gap-2 px-4 font-semibold"><Mic size={18} /> New podcast</button>
           {making.map((order) => (
             <div key={order.id} className="flex min-h-14 items-center gap-3 rounded-2xl border border-white/10 p-3" data-testid="song-order">
               {order.status === 'error' ? <X size={18} className="shrink-0 text-rose-300" /> : <Loader2 size={18} className="shrink-0 animate-spin text-indigo-300" />}
@@ -284,7 +293,8 @@ export default function MusicStudio({ workspaceId, onClose }: { workspaceId: str
         <div className={detail ? '' : 'hidden lg:block'}>
           {detail && <button type="button" onClick={() => setChosen(null)} className="mb-2 flex min-h-11 items-center gap-2 text-sm text-slate-300 lg:hidden"><ArrowLeft size={18} /> All songs</button>}
           {chosen === '' ? <NewSong workspaceId={workspaceId} onOrdered={() => { setChosen(null); void refresh(); }} />
-            : song ? <OneSong key={song.path} workspaceId={workspaceId} song={song} songs={songs} onOrdered={(path) => { void refresh().then(() => path && setChosen(path)); }} />
+            : chosen === TALK ? <NewTalk workspaceId={workspaceId} onOrdered={() => { setChosen(null); void refresh(); }} />
+            : song ? <OneSong key={song.path} workspaceId={workspaceId} song={song} songs={songs} sheets={list.data?.sheets ?? []} onOrdered={(path) => { void refresh().then(() => path && setChosen(path)); }} />
               : <p className="hidden p-6 text-slate-400 lg:block">Choose a song to listen to it and to change it.</p>}
         </div>
       </div>

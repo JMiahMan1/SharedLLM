@@ -31,8 +31,7 @@ vi.mock('../components/workspace/viewers/MarkdownViewer', () => ({ MarkdownViewe
 vi.mock('../components/workspace/viewers/MarkdownEditor', () => ({ MarkdownEditor: ({ value }: { value: string }) => <textarea aria-label="Markdown editor" value={value} readOnly /> }));
 vi.mock('../components/workspace/viewers/ImageViewer', () => ({ ImageViewer: () => <div /> }));
 vi.mock('../components/workspace/viewers/PdfViewer', () => ({ PdfViewer: () => <div /> }));
-vi.mock('../components/workspace/viewers/DocxEditor', () => ({ DocxEditor: () => <div /> }));
-vi.mock('../components/workspace/viewers/OdfViewer', () => ({ OdfViewer: () => <div /> }));
+vi.mock('../components/workspace/viewers/OfficeEditor', () => ({ OfficeEditor: () => <div /> }));
 vi.mock('../components/workspace/viewers/ExcelViewer', () => ({ ExcelViewer: () => <div /> }));
 vi.mock('../components/workspace/chat/WorkspaceChatTab', () => ({ default: () => <div /> }));
 vi.mock('../components/workspace/chat/ChatComposer', () => ({ default: () => <div /> }));
