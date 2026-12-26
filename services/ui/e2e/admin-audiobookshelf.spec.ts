@@ -218,3 +218,24 @@ for (const viewport of [
     await context.close();
   });
 }
+
+test('audiobookshelf connection can be saved again without retyping the key (360px)', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 360, height: 740 } });
+  const page = await context.newPage();
+  await mockApi(page);
+
+  await page.goto('/admin/audiobookshelf');
+  await page.addStyleTag({ content: 'html { font-size: 130% !important; }' });
+  await expect(page.getByTestId('abs-card')).toBeVisible();
+  await page.getByRole('button', { name: 'Change' }).click();
+  await page.getByRole('button', { name: 'Test and save' }).click();
+  await expect(page.getByText('Audiobookshelf is connected, version 2.20.0.')).toBeVisible();
+
+  await page.reload();
+  await page.addStyleTag({ content: 'html { font-size: 130% !important; }' });
+  await expect(page.getByTestId('abs-card')).toBeVisible();
+  await page.getByRole('button', { name: 'Change' }).click();
+  await page.getByRole('button', { name: 'Test and save' }).click();
+  await expect(page.getByText('Audiobookshelf is connected, version 2.20.0.')).toBeVisible();
+  await context.close();
+});

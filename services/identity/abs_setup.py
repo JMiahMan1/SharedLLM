@@ -97,20 +97,18 @@ def build_router(
         parts = urlsplit(root or "")
         if parts.scheme != "https" or not parts.hostname:
             raise HTTPException(status_code=422, detail="The Audiobookshelf address must start with https://")
-        if body.auth == "password" and not body.admin_user.strip():
-            raise HTTPException(status_code=422, detail="Enter the name of the Audiobookshelf administrator")
         before = _read(session)
-        secret = body.secret.strip() if body.auth == "api_key" else body.secret
+        secret = body.secret.strip()
         if secret:
             sealed = encrypt(secret)
-        elif before.get(SECRET_KEY) and before.get(URL_KEY, "") == root and before.get(AUTH_KEY, "api_key") == body.auth:
+        elif before.get(SECRET_KEY) and before.get(URL_KEY, "") == root:
             sealed = before[SECRET_KEY]
         else:
-            raise HTTPException(status_code=422, detail="Enter the administrator's API key or the password")
+            raise HTTPException(status_code=422, detail="Enter the administrator's API key")
         values = {
             URL_KEY: root,
-            AUTH_KEY: body.auth,
-            USER_KEY: body.admin_user.strip() if body.auth == "password" else "",
+            AUTH_KEY: "api_key",
+            USER_KEY: "",
             SECRET_KEY: sealed,
         }
         for key, value in values.items():
@@ -133,6 +131,23 @@ def build_router(
         audit(request, session, "audiobookshelf.connection.remove", "audiobookshelf", actor=user, before={}, after={})
         return _public(session)
 
+    @router.get("/api/auth/audiobookshelf/connection/credentials")
+    def connection_credentials(username: str, session: Session = Depends(get_session), _: None = Depends(require_internal)) -> dict[str, Any]:
+        user = session.exec(select(User).where(User.username == username)).first()
+        if not user:
+            raise HTTPException(status_code=404, detail="User not found")
+        _manager(user)
+        conn = stored_connection(session)
+        if not conn:
+            return {"configured": False}
+        return {
+            "configured": True,
+            "audiobookshelf_url": conn.get("url", ""),
+            "audiobookshelf_user": conn.get("admin_user", ""),
+            "audiobookshelf_pass": "",
+            "audiobookshelf_api_key": conn.get("secret", ""),
+        }
+
     @router.get("/api/auth/audiobookshelf/connection/status")
     async def connection_status(session: Session = Depends(get_session), user: User = Depends(require_api_key)) -> dict[str, Any]:
         _manager(user)
@@ -140,27 +155,39 @@ def build_router(
         if not conn:
             return {"configured": False, "ok": False, "message": "Audiobookshelf is not connected yet."}
         import aiohttp
+        from services.common.abs_connection import abs_is_admin, abs_user_from_me, abs_version_from_authorize
 
-        url = f"{str(conn['url']).rstrip('/')}/api/me"
+        base = str(conn["url"]).rstrip("/")
         headers = {"Authorization": f"Bearer {conn['secret']}"}
         try:
             async with aiohttp.ClientSession() as client:
-                async with client.get(url, headers=headers, timeout=aiohttp.ClientTimeout(total=10.0)) as resp:
+                async with client.get(f"{base}/api/me", headers=headers, timeout=aiohttp.ClientTimeout(total=10.0)) as resp:
                     status = resp.status
                     try:
                         data = await resp.json(content_type=None)
                     except Exception:
                         data = {}
+                version = None
+                if status == 200:
+                    try:
+                        async with client.post(f"{base}/api/authorize", headers=headers, timeout=aiohttp.ClientTimeout(total=10.0)) as auth_resp:
+                            if auth_resp.status == 200:
+                                try:
+                                    auth_data = await auth_resp.json(content_type=None)
+                                except Exception:
+                                    auth_data = {}
+                                version = abs_version_from_authorize(auth_data)
+                    except Exception:
+                        version = None
         except Exception:
             return {"configured": True, "ok": False, "message": "The Audiobookshelf server did not answer.", "url": conn["url"]}
         if not isinstance(data, dict):
             data = {}
         if status == 200:
-            user_obj = data.get("user") or {}
-            user_type = str(user_obj.get("type") or "").strip().lower()
-            if user_type not in ("admin", "root") and user_obj.get("isAdmin") is not True:
+            user_obj = abs_user_from_me(data)
+            if not abs_is_admin(user_obj):
                 return {"configured": True, "ok": False, "message": "The saved key no longer belongs to an administrator.", "url": conn["url"]}
-            return {"configured": True, "ok": True, "version": data.get("version") or None, "message": "The server answers.", "url": conn["url"]}
+            return {"configured": True, "ok": True, "version": version, "message": "The server answers.", "url": conn["url"]}
         if status in (401, 403):
             return {"configured": True, "ok": False, "message": "The saved key is not accepted on that server.", "url": conn["url"]}
         return {"configured": True, "ok": False, "message": f"The server answered {status}.", "url": conn["url"]}
