@@ -158,17 +158,26 @@ _QUOTE_LINE_RE = re.compile(
 )
 # Common signature markers.
 _SIGNATURE_RE = re.compile(r"^\s*(--\s*|thanks[,]?$|thank you[,]?$|regards[,]?$|best[,]?$|cheers[,]?$|sincerely[,]?$|kind regards[,]?$|best regards[,]?$|yours[,]?$|sent from .+)$", re.IGNORECASE)
-# A "name-like" token: capitalized word (kept conservative; we drop the line
-# content that is clearly a name/signature block by removing remaining caps-heavy
-# short lines and by stripping proper-name-like tokens later).
-_NAME_TOKEN_RE = re.compile(r"\b[A-Z][a-z]{2,}\b")
+def _is_signature_tail_line(line: str) -> bool:
+    """A short name/contact-like line that belongs to a signature tail."""
+    stripped = line.strip()
+    if not stripped:
+        return True
+    without_contact = _LINK_RE.sub("", stripped)
+    without_contact = _NUMBER_RE.sub("", without_contact)
+    without_contact = re.sub(r"[^\w\s]", " ", without_contact).strip()
+    words = without_contact.split()
+    if not words:
+        return True
+    caps = sum(1 for w in words if re.match(r"^[A-Z][a-z]{1,}$", w) or re.match(r"^[A-Z]{2,}$", w))
+    return len(words) <= 6 and caps >= max(1, len(words) - 1)
 
 
 def _redact_for_learn(text: str) -> str:
     """Remove quoted/forwarded text, signatures, addresses, links, names and numbers.
 
-    This is best-effort sanitization before the text is given to the local model.
-    It keeps sentence shape (punctuation/spacing) so style can still be described.
+    Best-effort sanitization before text is given to the local model. It keeps
+    sentence shape (greetings, closings, sentence starts) so style can still be described.
     """
     if not text:
         return ""
@@ -182,25 +191,29 @@ def _redact_for_learn(text: str) -> str:
             continue
         if _QUOTE_LINE_RE.match(line):
             continue
-        if _SIGNATURE_RE.match(line):
-            in_signature = True
-            continue
-        if in_signature:
-            # Drop the signature block tail (names, titles, phone numbers etc.).
-            continue
-        # Drop forwarded blocks that start mid-line.
         lower = line.lower()
         if lower.startswith("forwarded message") or "original message" in lower:
             in_signature = True
             continue
+        if _SIGNATURE_RE.match(line):
+            # Drop the closing marker but do not swallow the whole message body.
+            in_signature = True
+            continue
+        if in_signature:
+            # Drop signature/contact tail lines, but resume on normal prose.
+            if _is_signature_tail_line(line):
+                continue
+            in_signature = False
+
         cleaned = _LINK_RE.sub("", line)
         cleaned = _NUMBER_RE.sub("", cleaned)
-        cleaned = _NAME_TOKEN_RE.sub("", cleaned)
-        # Collapse leftover punctuation/space noise.
+        # Redact names on signature/contact-like lines only; keep normal sentence
+        # starts and greetings so writing style remains visible.
+        if _is_signature_tail_line(line):
+            cleaned = re.sub(r"\b[A-Z][a-z]{2,}\b", "", cleaned)
         cleaned = re.sub(r"\s+", " ", cleaned).strip()
         cleaned = re.sub(r"\s+([,.;:!?])", r"\1", cleaned)
         cleaned = re.sub(r"([,;:])\s*,+", r"\1", cleaned)
-        # Drop lines that became empty or are just punctuation.
         if not cleaned or not re.search(r"[A-Za-zÀ-ÿ]", cleaned):
             continue
         # Skip very short leftovers that carry no style signal.
