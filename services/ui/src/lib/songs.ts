@@ -1,6 +1,22 @@
 /** Songs of a workspace: what the gateway's music studio answers, and how the page words it. */
 export type SongChange = 'style' | 'section' | 'longer' | 'add' | 'separate' | 'accompany' | 'sheets';
 
+/** One line of a podcast as it was recorded: spoken by somebody, or music. */
+export interface TalkLine {
+  speaker?: string;
+  text?: string;
+  how?: string;
+  music?: string;
+  from_s?: number;
+  to_s?: number;
+  under?: boolean;
+  start_s?: number;
+  end_s?: number;
+  words?: number;
+  heard?: number;
+  missing?: string[];
+}
+
 export interface SongDetails {
   duration_s?: number;
   bpm?: number;
@@ -10,6 +26,14 @@ export interface SongDetails {
   source?: string;
   change?: SongChange;
   track?: string;
+  /** How many of the words can be made out when listening to it. */
+  words_heard?: { words: number; heard: number; missing?: string[] };
+  voices?: Record<string, string>;
+  lines?: TalkLine[];
+  takes?: number;
+  /** Where the single lines are kept; without them a podcast can only be recorded as a whole. */
+  parts?: { path: string };
+  warnings?: string[] | null;
 }
 
 export interface WorkspaceSong {
@@ -42,6 +66,9 @@ export interface SheetDetails {
   tune_on_pitch_percent?: number | null;
   beats_with_the_written_chord_percent?: number;
   warnings?: string[];
+  files?: string[];
+  /** Changed by hand since it was written from the recording. */
+  edited?: boolean;
 }
 
 export interface SongSheet {
@@ -64,6 +91,7 @@ export interface SongRequest {
   key?: string;
   bpm?: number;
   seed?: number;
+  versions?: number;
 }
 
 export interface SongChangeRequest {
@@ -153,6 +181,7 @@ export function songLine(song: WorkspaceSong): string {
     about.duration_s ? clock(about.duration_s) : '',
     about.key ?? '',
     about.bpm ? `${about.bpm} beats a minute` : '',
+    about.words_heard?.words ? `${about.words_heard.heard} of ${about.words_heard.words} words heard` : '',
     song.path.split('.').pop()?.toUpperCase() ?? '',
   ].filter(Boolean).join(' | ');
 }
@@ -203,6 +232,11 @@ export interface TalkRequest {
   name: string;
   text: string;
   voices: Record<string, string>;
+  takes: number;
+  /** The podcast to change: only lines that are new or different are spoken. */
+  path?: string;
+  /** Lines, from 1, to speak once more although nothing changed. */
+  again?: number[];
 }
 
 /** Descriptions the voice model turns into a person. */
@@ -215,13 +249,15 @@ export const VOICES: { label: string; how: string }[] = [
   { label: 'Older woman, kind', how: 'A kind old woman with a soft, gentle voice, slow and full of affection.' },
 ];
 
+const MUSIC_LINE = /^\s*\[\s*music\s*:.*\]\s*$/i;
+
 /** Why this conversation cannot be recorded yet, or nothing. */
 export function talkProblem(voices: TalkVoice[], text: string): string {
   const names = voices.map((voice) => voice.name.trim().toLowerCase());
   if (names.some((name) => !name)) return 'Everybody needs a name.';
   if (new Set(names).size < names.length) return 'Two people have the same name.';
   if (voices.some((voice) => !voice.how.trim())) return 'Say how each voice sounds.';
-  const first = text.split('\n').find((line) => line.trim());
+  const first = text.split('\n').find((line) => line.trim() && !MUSIC_LINE.test(line));
   if (!first) return 'Write what they say.';
   const who = first.split(':')[0].replace(/\([^()]*\)|\*/g, '').trim().toLowerCase();
   return first.includes(':') && names.includes(who) ? '' : `The first line must begin with a name, like "${voices[0].name.trim()}: Welcome."`;
