@@ -223,7 +223,7 @@ const IntegrationTile: FC<IntegrationTileProps> = ({ name, icon: Icon, color, co
         </div>
         <div className="flex-1 md:flex-none min-w-0">
           <h3 className="font-bold text-white break-words">{name}</h3>
-          <p className="text-xs text-slate-500 mt-1 truncate md:max-w-[150px] font-mono" data-testid={`integration-status-${name}`}>
+          <p className="text-xs text-slate-500 mt-1 break-all overflow-wrap: anywhere font-mono" data-testid={`integration-status-${name}`}>
             {statusLine}
           </p>
         </div>
@@ -541,7 +541,7 @@ const APIKeyRows = () => {
            </td>
            <td className="hidden sm:table-cell px-6 py-4 font-mono text-slate-500 text-xs">sk-jarvis-****{k.prefix}</td>
            <td className="hidden sm:table-cell px-6 py-4">
-              <span className={`px-2 py-0.5 rounded-full text-[8px] font-black uppercase tracking-widest ${isAdmin ? 'bg-purple-500/10 text-purple-400 border border-purple-500/20' : 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'}`}>
+              <span className={`px-2 py-0.5 rounded-full text-xs font-black uppercase tracking-widest ${isAdmin ? 'bg-purple-500/10 text-purple-400 border border-purple-500/20' : 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'}`}>
                 {isAdmin ? `Owner: ${k.owner_username}` : 'Active'}
               </span>
            </td>
@@ -730,7 +730,7 @@ const AlarmSettingsPanel = () => {
             aria-label="Default wake music"
             value={music}
             onChange={(e) => setEdits((prev) => ({ ...prev, music: e.target.value }))}
-            placeholder="A playlist, artist or song (optional)"
+            placeholder="A playlist, artist or song"
             className="glass-input w-full text-base"
           />
           <p className="mt-1.5 text-xs leading-relaxed text-slate-500">
@@ -1156,7 +1156,7 @@ const Identity = () => {
                           {u.is_test_account === true && <TestAccountBadge />}
                        </div>
                        <div className="flex shrink-0 items-center gap-1">
-                          <span className="text-[8px] uppercase font-black px-2 py-0.5 rounded-full bg-white/5 text-slate-500">{u.is_admin ? 'Admin' : 'User'}</span>
+                          <span className="text-xs uppercase font-black px-2 py-0.5 rounded-full bg-white/5 text-slate-500">{u.is_admin ? 'Admin' : 'User'}</span>
                           <UserSignInResetButton username={u.username} name={u.full_name || u.username} />
                        </div>
                     </div>
