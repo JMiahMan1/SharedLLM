@@ -66,6 +66,7 @@ export function improveTarget(root: HTMLElement): ImproveTarget | null {
       }
       return null;
     }
+    // Collapsed selection (caret only): fall through to paragraph detection.
   }
   const caret = selection && selection.rangeCount > 0
     ? boundaryOffset(editor, selection.getRangeAt(0).startContainer, selection.getRangeAt(0).startOffset)
