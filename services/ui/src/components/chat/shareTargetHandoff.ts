@@ -1,14 +1,12 @@
 /**
  * One-shot handoff: a text shared in from another app, staged for a specific
- * family conversation. ChatPanel takes it when that conversation opens and puts
- * it in the message field (above nothing, below any text already written).
+ * family conversation. The message field (Composer) takes it when that conversation opens and puts
+ * it in the message field (below any text already written).
  */
 let pending: { token: string; text: string } | null = null;
-let version = 0;
 const listeners = new Set<() => void>();
 
 function notify(): void {
-  version += 1;
   listeners.forEach((fn) => fn());
 }
 
@@ -36,13 +34,8 @@ export function peekStagedShareText(): { token: string; text: string } | null {
   return pending;
 }
 
-/** Subscribe to share staging changes (for useSyncExternalStore). */
+/** Subscribe to share staging changes . */
 export function subscribeStagedShare(listener: () => void): () => void {
   listeners.add(listener);
   return () => { listeners.delete(listener); };
-}
-
-/** Current version, bumped on each stage. */
-export function getStagedShareVersion(): number {
-  return version;
 }
