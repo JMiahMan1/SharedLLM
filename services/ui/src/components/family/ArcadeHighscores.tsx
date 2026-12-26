@@ -27,7 +27,7 @@ export default function ArcadeHighscores({ collection = 'arcade' }: { collection
           <Trophy size={15} />
         </div>
         <h2 className="text-sm font-semibold text-white">High scores by game</h2>
-        <span className="ml-auto rounded-full border border-white/10 bg-white/5 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+        <span className="ml-auto rounded-full border border-white/10 bg-white/5 px-2.5 py-0.5 text-xs font-semibold uppercase tracking-wider text-slate-400">
           Top 3
         </span>
       </div>
@@ -41,11 +41,11 @@ export default function ArcadeHighscores({ collection = 'arcade' }: { collection
             <div className="truncate border-b border-white/5 pb-1.5 text-xs font-bold text-slate-100">{game.title}</div>
             <ol className="mt-2 space-y-1">
               {game.scores.slice(0, 3).map((entry, index) => (
-                <li key={`${entry.initials}-${entry.at ?? index}`} className="flex items-center gap-2 text-[11px]">
+                <li key={`${entry.initials}-${entry.at ?? index}`} className="flex items-center gap-2 text-xs">
                   <span className="w-4 text-center text-slate-500" aria-hidden>
                     {index === 0 ? '🥇' : index === 1 ? '🥈' : '🥉'}
                   </span>
-                  <span className="rounded bg-white/5 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-200">{entry.initials}</span>
+                  <span className="rounded bg-white/5 px-1.5 py-0.5 font-mono text-xs font-semibold text-slate-200">{entry.initials}</span>
                   <span className="ml-auto font-mono font-bold text-amber-200">{score(entry.score)}</span>
                 </li>
               ))}

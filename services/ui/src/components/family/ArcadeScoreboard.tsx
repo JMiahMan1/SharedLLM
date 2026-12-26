@@ -23,9 +23,9 @@ function PlayerRow({ player, rank }: { player: ArcadeScoreboardPlayer; rank: num
       <span className="min-w-0 flex-1">
         <span className="flex items-center gap-1.5 truncate text-sm font-semibold text-slate-100">
           {player.display_name}
-          {player.you && <span className="rounded-full bg-purple-500/20 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-purple-200">You</span>}
+          {player.you && <span className="rounded-full bg-purple-500/20 px-1.5 py-0.5 text-xs font-bold uppercase tracking-wide text-purple-200">You</span>}
         </span>
-        <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-slate-400">
+        <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-400">
           <span className="rounded bg-white/5 px-1.5 py-0.5 font-mono text-slate-300">{player.initials}</span>
           <span>{player.games_scored} {player.games_scored === 1 ? 'game' : 'games'}</span>
           {player.crowns > 0 && <span className="inline-flex items-center gap-0.5 text-amber-200"><Crown size={10} className="text-amber-300" /> {player.crowns}</span>}
@@ -34,7 +34,7 @@ function PlayerRow({ player, rank }: { player: ArcadeScoreboardPlayer; rank: num
       </span>
       <span className="shrink-0 text-right">
         <span className="block font-mono text-sm font-bold text-amber-200">{score(player.best_score)}</span>
-        <span className="text-[9px] uppercase tracking-wide text-slate-500">best</span>
+        <span className="text-xs uppercase tracking-wide text-slate-500">best</span>
       </span>
     </a>
   );
@@ -70,7 +70,7 @@ export default function ArcadeScoreboard({
       <div className="flex items-center gap-2">
         <Gamepad2 size={16} className="text-amber-300" />
         <h2 className="text-sm font-semibold text-slate-200">{title}</h2>
-        <span className="ml-auto hidden text-[10px] uppercase tracking-wider text-slate-500 sm:inline">Friendly competition</span>
+        <span className="ml-auto hidden text-xs uppercase tracking-wider text-slate-500 sm:inline">Friendly competition</span>
       </div>
       <p className="mt-1 text-xs text-slate-400">{description}</p>
       <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
