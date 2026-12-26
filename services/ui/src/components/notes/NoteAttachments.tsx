@@ -70,21 +70,21 @@ export function AttachmentView({
   const { url, isLoading, error } = useAttachmentUrl(fetchIt ? notePath : undefined, link, asUser);
   if (!fetchIt || !notePath) {
     return (
-      <span className="inline-flex items-center gap-1 rounded-full bg-white/5 px-2 py-0.5 text-[10px] text-slate-300">
+      <span className="inline-flex items-center gap-1 rounded-full bg-white/5 px-2 py-0.5 text-xs text-slate-300">
         {kind === 'audio' ? <Mic size={10} /> : <Paperclip size={10} />} {label}
       </span>
     );
   }
   if (isLoading) {
     return (
-      <span className="inline-flex items-center gap-1 text-[11px] text-slate-400" role="status">
+      <span className="inline-flex items-center gap-1 text-xs text-slate-400" role="status">
         <Loader2 size={11} className="animate-spin" /> Loading {label}...
       </span>
     );
   }
   if (error || !url) {
     return (
-      <span className="inline-flex items-center gap-1 text-[11px] text-rose-300" role="alert">
+      <span className="inline-flex items-center gap-1 text-xs text-rose-300" role="alert">
         <Paperclip size={11} /> {label}: {errorText(error, 'could not be loaded')}
       </span>
     );
@@ -329,7 +329,7 @@ export default function NoteAttachments({
             <li key={a.link} className="flex max-w-full flex-col gap-1 rounded-xl border border-white/10 p-2">
               {!drawnInText && <AttachmentView notePath={notePath} link={a.link} name={a.name} asUser={asUser} />}
               <div className="flex items-center justify-between gap-2">
-                <span className="truncate text-[11px] text-slate-400">{a.name}</span>
+                <span className="min-w-0 text-xs text-slate-400 [overflow-wrap:anywhere]">{a.name}</span>
                 <button
                   type="button"
                   aria-label={`Delete ${a.name}`}
@@ -391,7 +391,7 @@ export default function NoteAttachments({
           )}
         </div>
       ) : (
-        <p className="text-[11px] text-slate-500">Save the note first to add photos, drawings or voice notes.</p>
+        <p className="text-xs text-slate-500">Save the note first to add photos, drawings or voice notes.</p>
       )}
       {drawingOpen && notePath && (
         <DrawingPad

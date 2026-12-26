@@ -58,7 +58,7 @@ const PeoplePanel = ({ people, discovered, onSave, onClose }: Props) => {
           Assign Calendars to People
         </p>
         {discovered.length === 0 && (
-          <p className="text-[11px]" style={{ color: 'var(--os-ink-soft)' }}>No calendar accounts discovered yet.</p>
+          <p className="text-xs" style={{ color: 'var(--os-ink-soft)' }}>No calendar accounts discovered yet.</p>
         )}
         <div className="space-y-2">
           {discovered.map((acc) => {
@@ -67,8 +67,8 @@ const PeoplePanel = ({ people, discovered, onSave, onClose }: Props) => {
               <div key={acc} className="flex items-center justify-between gap-2 rounded-xl border p-2" style={{ background: 'var(--os-panel-bg)', borderColor: 'var(--os-line)' }}>
                 <div className="flex min-w-0 items-center gap-2">
                   <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: owner ? owner.color : '#a89f8d' }} />
-                  <span className="truncate text-xs font-semibold" style={{ color: 'var(--os-ink)' }}>{calendarLabel(acc)}</span>
-                  <span className="truncate text-[10px] opacity-60" style={{ color: 'var(--os-ink-soft)' }}>{acc}</span>
+                  <span className="text-xs font-semibold [overflow-wrap:anywhere]" style={{ color: 'var(--os-ink)' }}>{calendarLabel(acc)}</span>
+                  <span className="text-xs opacity-60 [overflow-wrap:anywhere]" style={{ color: 'var(--os-ink-soft)' }}>{acc}</span>
                 </div>
                 <select
                   aria-label={`Assign ${acc}`}
@@ -121,16 +121,16 @@ const PeoplePanel = ({ people, discovered, onSave, onClose }: Props) => {
               </div>
               <div className="mt-2 flex flex-wrap gap-1">
                 {p.accounts.map((a) => (
-                  <span key={a} className="flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold" style={{ background: 'var(--os-paper-deep)', color: 'var(--os-ink-soft)' }}>
+                  <span key={a} className="flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold" style={{ background: 'var(--os-paper-deep)', color: 'var(--os-ink-soft)' }}>
                     {calendarLabel(a)}
                     <button onClick={() => removeAccount(p.id, a)} className="flex h-11 min-w-6 items-center justify-center opacity-60 hover:opacity-100 sm:h-auto sm:min-w-0" aria-label={`Remove ${a}`}>×</button>
                   </span>
                 ))}
-                {p.accounts.length === 0 && <span className="text-[10px] opacity-60" style={{ color: 'var(--os-ink-soft)' }}>no calendars</span>}
+                {p.accounts.length === 0 && <span className="text-xs opacity-60" style={{ color: 'var(--os-ink-soft)' }}>no calendars</span>}
               </div>
               {draft.length > 1 && (
                 <div className="mt-2 flex items-center gap-2">
-                  <span className="text-[10px] uppercase tracking-wider" style={{ color: 'var(--os-ink-soft)' }}>Merge into</span>
+                  <span className="text-xs uppercase tracking-wider" style={{ color: 'var(--os-ink-soft)' }}>Merge into</span>
                   <select
                     aria-label={`Merge ${p.name} into`}
                     value=""
@@ -148,7 +148,7 @@ const PeoplePanel = ({ people, discovered, onSave, onClose }: Props) => {
             </div>
           ))}
           {draft.length === 0 && (
-            <p className="text-[11px]" style={{ color: 'var(--os-ink-soft)' }}>No people yet. Use "+ New person" on a calendar above.</p>
+            <p className="text-xs" style={{ color: 'var(--os-ink-soft)' }}>No people yet. Use "+ New person" on a calendar above.</p>
           )}
         </div>
       </div>
@@ -159,7 +159,7 @@ const PeoplePanel = ({ people, discovered, onSave, onClose }: Props) => {
         )}
         <button
           onClick={() => onSave(draft)}
-          className="min-h-11 rounded-xl px-4 py-2 text-[10px] font-black uppercase tracking-widest text-[#fffdf8] sm:min-h-0"
+          className="min-h-11 rounded-xl px-4 py-2 text-xs font-black uppercase tracking-widest text-[#fffdf8] sm:min-h-0"
           style={{ background: 'var(--os-ember)' }}
         >
           Save People
