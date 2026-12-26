@@ -1,4 +1,6 @@
+import json
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -18,6 +20,7 @@ def run(cmd, *, cwd, env=None):
 
 
 def test_clean_file_passes(tmp_path):
+    init_ruff_repo(tmp_path)
     clean = tmp_path / "clean.py"
     clean.write_text("def greet(name: str) -> str:\n    return f'hello {name}'\n")
     result = run(["bash", str(SCRIPT), "ruff", "clean.py"], cwd=tmp_path)
@@ -25,6 +28,7 @@ def test_clean_file_passes(tmp_path):
 
 
 def test_file_with_error_fails(tmp_path):
+    init_ruff_repo(tmp_path)
     bad = tmp_path / "bad.py"
     bad.write_text("def broken(\n")
     result = run(["bash", str(SCRIPT), "ruff", "bad.py"], cwd=tmp_path)
@@ -32,20 +36,135 @@ def test_file_with_error_fails(tmp_path):
 
 
 def test_missing_tool_fails(tmp_path):
+    init_ruff_repo(tmp_path)
     clean = tmp_path / "clean.py"
     clean.write_text("x = 1\n")
     bash_path = shutil.which("bash")
-    assert bash_path is not None
+    git_path = shutil.which("git")
+    python3_path = shutil.which("python3")
+    assert bash_path and git_path and python3_path
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
-    (bin_dir / "bash").symlink_to(bash_path)
+    for name, src in [("bash", bash_path), ("git", git_path), ("python3", python3_path)]:
+        (bin_dir / name).symlink_to(src)
     env = {"PATH": str(bin_dir), "HOME": os.environ.get("HOME", "")}
     result = run(["bash", str(SCRIPT), "ruff", "clean.py"], cwd=tmp_path, env=env)
     assert result.returncode != 0
 
 
 def test_path_with_space_works(tmp_path):
+    init_ruff_repo(tmp_path)
     spaced = tmp_path / "my file.py"
     spaced.write_text("value = 42\n")
     result = run(["bash", str(SCRIPT), "ruff", "my file.py"], cwd=tmp_path)
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+def curator_glob_to_re(pattern: str) -> re.Pattern[str]:
+    # Curator glob: **/ = any folders, * = anything but a slash, every other char literal.
+    i = 0
+    out = "^"
+    while i < len(pattern):
+        if pattern.startswith("**/", i):
+            out += "(?:[^/]+/)*"
+            i += 3
+        elif pattern[i] == "*":
+            out += "[^/]*"
+            i += 1
+        else:
+            out += re.escape(pattern[i])
+            i += 1
+    out += "$"
+    return re.compile(out)
+
+
+def curator_match(pattern: str, path: str) -> bool:
+    return curator_glob_to_re(pattern).match(path) is not None
+
+
+def test_checks_json_globs_match_expected_files():
+    checks = json.loads((REPO_ROOT / ".curator/checks.json").read_text())
+    by_name = {c["name"]: c for c in checks["checks"]}
+
+    def matches(check_name, path):
+        check = by_name[check_name]
+        return any(curator_match(glob, path) for glob in check["when_changed"])
+
+    for name in ("ui-eslint", "ui-tsc"):
+        assert matches(name, "services/ui/src/a/B.tsx")
+        assert matches(name, "services/ui/e2e/x.spec.ts")
+        assert not matches(name, "services/gateway/main.py")
+
+    assert matches("python-ruff", "services/gateway/main.py")
+    assert not matches("python-ruff", "services/ui/src/a/B.tsx")
+
+    assert matches("text-chars", "services/ui/src/a/B.tsx")
+    assert matches("text-chars", "services/ui/e2e/x.spec.ts")
+    assert matches("text-chars", "services/gateway/main.py")
+
+    for name in ("ui-eslint", "ui-tsc"):
+        spec = by_name[name]["changed_specs"]
+        assert curator_match(spec, "services/ui/src/a/B.tsx")
+        assert curator_match(spec, "services/ui/e2e/x.spec.ts")
+        assert curator_match(spec, "services/ui/src/foo.ts")
+    assert curator_match(by_name["python-ruff"]["changed_specs"], "services/gateway/main.py")
+
+
+def git(cwd, *args):
+    subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=True)
+
+
+def init_ruff_repo(tmp_path):
+    git(tmp_path, "init")
+    git(tmp_path, "config", "user.email", "t@example.com")
+    git(tmp_path, "config", "user.name", "t")
+    (tmp_path / "base.py").write_text("x = 1\n")
+    git(tmp_path, "add", "base.py")
+    git(tmp_path, "commit", "-m", "base")
+    git(tmp_path, "update-ref", "refs/remotes/origin/microservices", "HEAD")
+
+
+def test_ruff_old_error_alone_passes(tmp_path):
+    init_ruff_repo(tmp_path)
+    bad = tmp_path / "bad.py"
+    bad.write_text("import os\n")
+    git(tmp_path, "add", "bad.py")
+    git(tmp_path, "commit", "-m", "add bad")
+    git(tmp_path, "update-ref", "refs/remotes/origin/microservices", "HEAD")
+    bad.write_text("import os\n# changed comment\n")
+    result = run(["bash", str(SCRIPT), "ruff", "bad.py"], cwd=tmp_path)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_ruff_added_error_fails(tmp_path):
+    init_ruff_repo(tmp_path)
+    bad = tmp_path / "bad.py"
+    bad.write_text("import os\n")
+    git(tmp_path, "add", "bad.py")
+    git(tmp_path, "commit", "-m", "add bad")
+    git(tmp_path, "update-ref", "refs/remotes/origin/microservices", "HEAD")
+    bad.write_text("import os\nimport sys\n")
+    result = run(["bash", str(SCRIPT), "ruff", "bad.py"], cwd=tmp_path)
+    assert result.returncode != 0
+    assert "added by this change" in result.stderr
+
+
+def test_ruff_new_file_with_error_fails(tmp_path):
+    init_ruff_repo(tmp_path)
+    newf = tmp_path / "new.py"
+    newf.write_text("import os\n")
+    result = run(["bash", str(SCRIPT), "ruff", "new.py"], cwd=tmp_path)
+    assert result.returncode != 0
+    assert "new file must be clean" in result.stderr
+
+
+def test_ruff_missing_base_fails(tmp_path):
+    git(tmp_path, "init")
+    git(tmp_path, "config", "user.email", "t@example.com")
+    git(tmp_path, "config", "user.name", "t")
+    (tmp_path / "f.py").write_text("x = 1\n")
+    git(tmp_path, "add", "f.py")
+    git(tmp_path, "commit", "-m", "base")
+    result = run(["bash", str(SCRIPT), "ruff", "f.py"], cwd=tmp_path)
+    assert result.returncode != 0
+    assert "cannot determine merge base" in result.stderr
