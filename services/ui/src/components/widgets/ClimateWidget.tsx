@@ -845,7 +845,7 @@ export function DeviceSetupDialog({
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Filter entities..."
             aria-label="Filter climate entities"
-            className="glass-input h-9 w-full rounded-lg bg-white/5 px-2.5 text-xs text-white pointer-coarse:h-11"
+            className="glass-input min-h-9 w-full rounded-lg bg-white/5 px-2.5 text-base text-white pointer-coarse:h-11"
           />
           <div className="mt-2 grid grid-cols-3 gap-1" role="radiogroup" aria-label="Widget layout">
             {LAYOUT_OPTIONS.map((option) => (
@@ -896,8 +896,8 @@ export function DeviceSetupDialog({
                   {active && <Check size={12} />}
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-xs font-semibold text-white">{entityLabel(entity)}</span>
-                  <span className="block truncate font-mono text-xs text-slate-500">{entity.entity_id}</span>
+                  <span className="block text-xs font-semibold text-white [overflow-wrap:anywhere]">{entityLabel(entity)}</span>
+                  <span className="block font-mono text-xs text-slate-500 [overflow-wrap:anywhere]">{entity.entity_id}</span>
                 </span>
                 <span className="shrink-0 text-right text-xs tabular-nums text-slate-400">
                   {typeof attrs.current_temperature === 'number' ? `${Math.round(attrs.current_temperature)}°` : entity.state}

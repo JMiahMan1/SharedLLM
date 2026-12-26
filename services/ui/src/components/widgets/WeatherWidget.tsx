@@ -209,7 +209,7 @@ export default function WeatherWidget({ settingsButton, userSettings }: IWidgetP
           <HeadsUp items={heads} />
 
           {hours.length > 0 && (
-            <ol className="flex touch-pan-x gap-3 overflow-x-auto pb-1" aria-label="Next 12 hours">
+            <ol className="flex flex-wrap gap-x-3 gap-y-2 pb-1" aria-label="Next 12 hours">
               {hours.map((h) => {
                 const hDay = h.is_day == null ? true : Boolean(h.is_day);
                 return (
