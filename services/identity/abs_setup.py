@@ -69,8 +69,10 @@ def _public(session: Session) -> dict[str, Any]:
 
 
 def _manager(user: User) -> None:
-    if not user.is_admin:
-        raise HTTPException(status_code=403, detail="Only an administrator can set up the household's Audiobookshelf connection")
+    if (getattr(user, "account_scope", "family") or "family") != "family" or not (
+        user.is_admin or user.family_role in {"father", "mother"}
+    ):
+        raise HTTPException(status_code=403, detail="Only a household administrator can set up the Audiobookshelf connection")
 
 
 def build_router(
