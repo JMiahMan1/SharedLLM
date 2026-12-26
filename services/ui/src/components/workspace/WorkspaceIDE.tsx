@@ -3325,7 +3325,7 @@ export default function WorkspaceIDE({
                     )}
                     <span className="truncate max-w-[160px]">{t.kind === 'chat' ? t.content || 'Chat' : t.path.split('/').pop()}</span>
                     {t.dirty && (
-                      <span className="text-amber-400 text-xs leading-none" title="Unsaved changes">
+                      <span className="text-amber-400 text-xs leading-tight" title="Unsaved changes">
                         *
                       </span>
                     )}
@@ -3961,12 +3961,12 @@ export default function WorkspaceIDE({
             setMobilePane('panel');
           }}
           className={cn(
-            'relative min-w-0 flex-1 min-h-12 flex flex-col items-center justify-center gap-0.5 py-1.5 px-0.5 text-xs leading-none font-semibold transition-colors',
+            'relative min-w-0 flex-1 min-h-12 flex flex-col items-center justify-center gap-0.5 py-1.5 px-0.5 text-xs leading-tight font-semibold transition-colors',
             mobilePane === 'panel' && activeView === 'explorer' ? 'text-white bg-white/10' : 'text-slate-400',
           )}
         >
           <FolderOpen size={18} />
-          <span className="whitespace-normal break-words text-center leading-[1.1]">Files</span>
+          <span className="whitespace-normal break-words text-center leading-tight">Files</span>
         </button>
         <button
           type="button"
@@ -3977,12 +3977,12 @@ export default function WorkspaceIDE({
             setMobilePane('panel');
           }}
           className={cn(
-            'relative min-w-0 flex-1 min-h-12 flex flex-col items-center justify-center gap-0.5 py-1.5 px-0.5 text-xs leading-none font-semibold transition-colors',
+            'relative min-w-0 flex-1 min-h-12 flex flex-col items-center justify-center gap-0.5 py-1.5 px-0.5 text-xs leading-tight font-semibold transition-colors',
             mobilePane === 'panel' && activeView === 'artifacts' ? 'text-white bg-white/10' : 'text-slate-400',
           )}
         >
           <Package size={18} />
-          <span className="whitespace-normal break-words text-center leading-[1.1]">Artifacts</span>
+          <span className="whitespace-normal break-words text-center leading-tight">Artifacts</span>
         </button>
         <button
           type="button"
@@ -3991,17 +3991,17 @@ export default function WorkspaceIDE({
           aria-label="Editor"
           onClick={() => setMobilePane('editor')}
           className={cn(
-            'relative min-w-0 flex-1 min-h-12 flex flex-col items-center justify-center gap-0.5 py-1.5 px-0.5 text-xs leading-none font-semibold transition-colors',
+            'relative min-w-0 flex-1 min-h-12 flex flex-col items-center justify-center gap-0.5 py-1.5 px-0.5 text-xs leading-tight font-semibold transition-colors',
             mobilePane === 'editor' && active?.kind !== 'chat' ? 'text-white bg-white/10' : 'text-slate-400',
           )}
         >
           <Code2 size={18} />
           {/* The name of the file stands above it; a long one here pushed the other buttons off the screen. */}
-          <span className="whitespace-normal break-words text-center leading-[1.1]">Editor</span>
+          <span className="whitespace-normal break-words text-center leading-tight">Editor</span>
           {tabs.length > 0 && (
             <span
               aria-hidden="true"
-              className="absolute top-1 right-1 min-w-4 h-4 px-1 rounded-full bg-indigo-500 text-white text-xs leading-none font-bold flex items-center justify-center"
+              className="absolute top-1 right-1 min-w-4 h-4 px-1 rounded-full bg-indigo-500 text-white text-xs leading-tight font-bold flex items-center justify-center"
             >
               {tabs.length}
             </span>
@@ -4024,7 +4024,7 @@ export default function WorkspaceIDE({
             }
           }}
           className={cn(
-            'relative min-w-0 flex-1 min-h-12 flex flex-col items-center justify-center gap-0.5 py-1.5 px-0.5 text-xs leading-none font-semibold transition-colors',
+            'relative min-w-0 flex-1 min-h-12 flex flex-col items-center justify-center gap-0.5 py-1.5 px-0.5 text-xs leading-tight font-semibold transition-colors',
             (mobilePane === 'editor' && active?.kind === 'chat') ||
               (mobilePane === 'panel' && activeView === 'chat')
               ? 'text-white bg-white/10'
@@ -4032,17 +4032,17 @@ export default function WorkspaceIDE({
           )}
         >
           <MessageSquare size={18} />
-          <span className="whitespace-normal break-words text-center leading-[1.1]">Chat</span>
+          <span className="whitespace-normal break-words text-center leading-tight">Chat</span>
         </button>
         {barAction ? (
           <button
             type="button"
             aria-label={barAction.label}
             onClick={openMain}
-            className="relative flex min-h-12 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 bg-indigo-600/25 py-1.5 px-0.5 text-xs leading-none font-semibold text-indigo-100 transition-colors"
+            className="relative flex min-h-12 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 bg-indigo-600/25 py-1.5 px-0.5 text-xs leading-tight font-semibold text-indigo-100 transition-colors"
           >
             <barAction.icon size={18} />
-            <span className="whitespace-normal break-words text-center leading-[1.1]">{barAction.short}</span>
+            <span className="whitespace-normal break-words text-center leading-tight">{barAction.short}</span>
           </button>
         ) : (
           <button
@@ -4054,12 +4054,12 @@ export default function WorkspaceIDE({
               setMobilePane('panel');
             }}
             className={cn(
-              'relative min-w-0 flex-1 min-h-12 flex flex-col items-center justify-center gap-0.5 py-1.5 px-0.5 text-xs leading-none font-semibold transition-colors',
+              'relative min-w-0 flex-1 min-h-12 flex flex-col items-center justify-center gap-0.5 py-1.5 px-0.5 text-xs leading-tight font-semibold transition-colors',
               mobilePane === 'panel' && activeView === 'git' ? 'text-white bg-white/10' : 'text-slate-400',
             )}
           >
             <GitBranch size={18} />
-            <span className="whitespace-normal break-words text-center leading-[1.1]">Git</span>
+            <span className="whitespace-normal break-words text-center leading-tight">Git</span>
           </button>
         )}
         <button
@@ -4068,12 +4068,12 @@ export default function WorkspaceIDE({
           aria-selected={mobilePane === 'terminal'}
           onClick={() => setMobilePane('terminal')}
           className={cn(
-            'relative min-w-0 flex-1 min-h-12 flex flex-col items-center justify-center gap-0.5 py-1.5 px-0.5 text-xs leading-none font-semibold transition-colors',
+            'relative min-w-0 flex-1 min-h-12 flex flex-col items-center justify-center gap-0.5 py-1.5 px-0.5 text-xs leading-tight font-semibold transition-colors',
             mobilePane === 'terminal' ? 'text-white bg-white/10' : 'text-slate-400',
           )}
         >
           <Terminal size={18} />
-          <span className="whitespace-normal break-words text-center leading-[1.1]">Terminal</span>
+          <span className="whitespace-normal break-words text-center leading-tight">Terminal</span>
         </button>
       </nav>
       )}

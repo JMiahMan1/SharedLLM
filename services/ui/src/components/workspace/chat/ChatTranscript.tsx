@@ -221,7 +221,7 @@ function ReasoningPart({ text, active }: { text: string; active: boolean }) {
       </button>
       {isOpen ? (
         <div className="max-h-64 overflow-y-auto px-3 pb-2 custom-scrollbar">
-          <p className="whitespace-pre-wrap text-[12px] italic leading-relaxed text-slate-400">{text}</p>
+          <p className="whitespace-pre-wrap text-xs italic leading-relaxed text-slate-400">{text}</p>
         </div>
       ) : (
         preview && <p className="truncate px-3 pb-2 text-xs italic text-slate-500">{preview}</p>
@@ -246,7 +246,7 @@ function ToolPart({ part }: { part: Extract<WorkspaceChatPart, { type: 'tool' }>
   const missionId = part.mission_id ?? missionIdFromOutput(part.output) ?? missionIdFromInput(part.input);
   return (
     <div className="rounded-lg border border-white/10 bg-black/30" data-testid="tool-part">
-      <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-[12px]">
+      <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-xs">
         <ChevronRight size={12} className={`shrink-0 text-slate-500 transition-transform ${open ? 'rotate-90' : ''}`} />
         <Wrench size={12} className="shrink-0 text-slate-400" />
         <span className="shrink-0 font-medium text-slate-200">{presentation.label}</span>
@@ -283,7 +283,7 @@ function DelegationPart({
   const missionId = part.mission_id ?? missionIdFromOutput(part.output) ?? missionIdFromInput(part.input);
   return (
     <div className={`rounded-lg border ${presentation.tone}`} data-testid="delegation-part">
-      <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-[12px]">
+      <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-xs">
         <ChevronRight size={12} className={`shrink-0 opacity-60 transition-transform ${open ? 'rotate-90' : ''}`} />
         {presentation.kind === 'subagent' ? <Bot size={12} className="shrink-0" /> : <GitBranch size={12} className="shrink-0" />}
         <span className="shrink-0 font-semibold">{presentation.label}</span>
