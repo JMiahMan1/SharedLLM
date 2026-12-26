@@ -57,6 +57,8 @@ public class ShareTargetPlugin extends Plugin {
         String type = intent.getType();
         if (type == null || !type.toLowerCase().startsWith("text/")) return false;
         if (intent.getBooleanExtra(EXTRA_CONSUMED, false)) return false;
+        // Opened again from the recent apps after Android closed Jarvis: the old intent comes back without our mark.
+        if ((intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return false;
 
         CharSequence extra = intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
         String sanitized = ShareTargetRules.sanitize(extra == null ? null : extra.toString());
