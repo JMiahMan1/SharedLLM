@@ -126,9 +126,10 @@ export async function settle(page: Page): Promise<void> {
 
 /** A screenshot for the report (and for looking at by eye). */
 export async function shot(page: Page, info: TestInfo, name: string): Promise<void> {
-  const path = info.outputPath(`${name}-${info.project.name}.png`);
+  const projectName = info.project.name ?? 'unknown';
+  const path = info.outputPath(`${name}-${projectName}.png`);
   await page.screenshot({ path });
-  await info.attach(`${name} (${info.project.name})`, { path, contentType: 'image/png' });
+  await info.attach(`${name} (${projectName})`, { path, contentType: 'image/png' });
 }
 
 /**

@@ -110,11 +110,14 @@ steps behind every finished work.
 
 ### Readable labels (no text smaller than 12 px) (ui) - in progress
 
-Done (this job): Workspaces list and workspace panels use normal text classes
-(>=12 px) instead of fixed 8-11 px sizes; long names wrap. Hermetic e2e check
-covers normal and 130% text.
+Done (this job): Guardian labels (no text smaller than 12 px) across guardian/
+member/location components; every word >= 12 px, every field >= 16 px; long names
+wrap instead of being truncated; overflow-wrap:[anywhere] for one very long word;
+fixed heights replaced with min-heights; names shown whole, no truncate/line-clamp
+without a control that shows everything.
 
-Still open: the same pass on other screens that still use fixed sizes below 12 px.
+Still open: the same pass on other screens (sidebar, banners/dialogs not in the
+first set) and a real-device pass on the full app at 320/360 px with 130 % text.
 
 ### Writing help in mail and Workspaces documents (gateway + ui + mail + workspace)
 
