@@ -84,6 +84,7 @@ export default function MessageThread({
   loadingEarlier = false,
 }: MessageThreadProps) {
   const feedRef = useRef<HTMLDivElement | null>(null);
+  const contentRef = useRef<HTMLDivElement | null>(null);
   const dividerRef = useRef<HTMLDivElement | null>(null);
   const atBottomRef = useRef(true);
   /** Where the feed stood at its last scroll. Only scrolling up leaves the newest message: gliding down to it does not. */
@@ -194,12 +195,14 @@ export default function MessageThread({
     if (atBottomRef.current) setUnseen(0);
   };
 
-  // The box below grows with what is typed, and a keyboard opens: the same holds then.
+  // The box below grows with what is typed, a keyboard opens, a picture or a font arrives in
+  // a message: the same holds then. The messages are watched too, not only the window onto them.
   useEffect(() => {
     const feed = feedRef.current;
     if (!feed || typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(stayAtNewest);
     observer.observe(feed);
+    if (contentRef.current) observer.observe(contentRef.current);
     return () => observer.disconnect();
   }, [stayAtNewest]);
 
@@ -251,6 +254,7 @@ export default function MessageThread({
         aria-live="polite"
         aria-label="Messages"
       >
+        <div ref={contentRef} className="flow-root">
         {onLoadEarlier && messages.length > 0 && (
           <div className="mb-2 flex justify-center">
             <button
@@ -326,6 +330,7 @@ export default function MessageThread({
         )}
 
         {messages.length === 0 && !jarvisThinking && <p className="py-10 text-center text-sm text-slate-500">{emptyText}</p>}
+        </div>
       </div>
 
       {unseen > 0 && (
