@@ -24,7 +24,24 @@ const OVERVIEW = {
   },
 };
 
-async function mock(page: Page, overview: unknown): Promise<void> {
+const LOG_LINES = {
+  postfix: [
+    { time: '2026-12-23T10:11:12Z', level: 'info', text: 'postfix/smtpd: connect from unknown[203.0.113.9]' },
+    { time: '2026-12-23T10:11:13Z', level: 'warning', text: 'postfix/cleanup: milter-reject: END-OF-MESSAGE from mail.other.example[203.0.113.8]: 4.7.1 spam; from=<a***@example.org> to=<b***@example.net>' },
+    { time: '2026-12-23T10:11:14Z', level: 'error', text: 'postfix/smtp: 4B2C12345: to=<r***@example.net>, relay=mail.example.net[198.51.100.20]:25, delay=0.42, status=deferred (temporary failure while talking to mail.example.net[198.51.100.20]:25: this is a very long real-looking delivery status line that should wrap fully on a small phone without cutting any word)' },
+  ],
+  dovecot: [
+    { time: '2026-12-23T10:12:00Z', level: 'info', text: 'dovecot: imap-login: Login: user=<c***@example.org>, method=PLAIN, rip=203.0.113.7, lip=192.0.2.10' },
+  ],
+  'rspamd-history': [
+    { time: '2026-12-23T10:13:00Z', level: 'warning', text: 'reject; from p***@example.com; to r***@example.org score 12.5' },
+  ],
+  netfilter: [
+    { time: '2026-12-23T10:14:00Z', level: 'error', text: '1.2.3.4 matched rule id 3 (warning: dovecot: 1.2.3.4, user=<h***@example.org>)' },
+  ],
+};
+
+async function mock(page: Page, overview: unknown, logs: Record<string, unknown> = LOG_LINES): Promise<void> {
   await seedAuth(page);
   await page.route((u: URL) => u.pathname.startsWith('/api/') || u.pathname.startsWith('/execute/'), async (route: Route) => {
     const req = route.request();
@@ -32,6 +49,16 @@ async function mock(page: Page, overview: unknown): Promise<void> {
     if (p === '/api/users/me') return route.fallback();
     if (p === '/api/mail/mailcow/connection') return route.fulfill({ json: { configured: true, url: 'https://mail.example.com', auth: 'key', admin_user: '', own_certificate: false, has_secret: true } });
     if (p === '/api/mail/mailcow/overview') return route.fulfill({ json: overview });
+    if (p === '/api/mail/mailcow/logs') {
+      const kind = new URL(req.url()).searchParams.get('kind') || 'postfix';
+      const lines = (logs as Record<string, unknown[]>)[kind];
+      if (lines === undefined) return route.fulfill({ json: { configured: true, kind, ok: false, message: 'Could not load this log part.', hint: 'Try again.', lines: [] } });
+      if (typeof (logs as Record<string, unknown>)._error === 'string' && kind === (logs as Record<string, unknown>)._errorKind) {
+        return route.fulfill({ json: { configured: true, kind, ok: false, message: (logs as Record<string, unknown>)._error, hint: 'Check the MailCow connection.', lines: [] } });
+      }
+      if ((logs as Record<string, unknown>)._configured === false) return route.fulfill({ json: { configured: false, kind, lines: [] } });
+      return route.fulfill({ json: { configured: true, kind, ok: true, lines } });
+    }
     if (req.method() !== 'GET') return route.fulfill({ json: { status: 'SUCCESS' } });
     if (/\/api\/(health|info)\b/.test(p)) return route.fulfill({ json: { status: 'ok', version: 'e2e', git_sha: 'e2e' } });
     if (/\/api\/(config|calendar\/settings)\b/.test(p)) return route.fulfill({ json: { status: 'SUCCESS', settings: {}, config: {} } });
@@ -109,4 +136,77 @@ test('the numbers hold up at 320 px with enlarged text', async ({ page }, info) 
   await expect(card).toContainText('Mailboxes');
   await enlargeText(page, 1.3);
   await look(page, info, 'mailcow-overview-card', '4-small-text');
+});
+
+test('logs show newest lines and can be filtered by part, level and words', async ({ page }, info) => {
+  await mock(page, OVERVIEW);
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.goto('/admin/integrations');
+  const logs = page.getByTestId('mailcow-logs-section');
+  await logs.scrollIntoViewIfNeeded();
+  await expect(logs.getByRole('heading', { name: 'Logs' })).toBeVisible();
+  await expect(logs.getByTestId('mailcow-log-line')).toHaveCount(3);
+  await expect(logs).toContainText('postfix/smtpd');
+  await expect(logs).toContainText('a***@example.org');
+  await expect(logs).not.toContainText('alice.sender@example.org');
+
+  await logs.getByTestId('mailcow-logs-kind').selectOption('dovecot');
+  await expect(logs.getByTestId('mailcow-log-line')).toHaveCount(1);
+  await expect(logs).toContainText('c***@example.org');
+
+  await logs.getByTestId('mailcow-logs-kind').selectOption('postfix');
+  await logs.getByTestId('mailcow-logs-level').selectOption('error');
+  await expect(logs.getByTestId('mailcow-log-line')).toHaveCount(1);
+  await expect(logs).toContainText('status=deferred');
+
+  await logs.getByTestId('mailcow-logs-level').selectOption('all');
+  await logs.getByTestId('mailcow-logs-words').fill('milter-reject');
+  await expect(logs.getByTestId('mailcow-log-line')).toHaveCount(1);
+  await expect(logs).toContainText('a***@example.org');
+
+  await logs.getByRole('button', { name: 'Load logs again' }).click();
+  await expect(logs.getByTestId('mailcow-log-line')).toHaveCount(1);
+  await enlargeText(page, 1.3);
+  await look(page, info, 'mailcow-logs-section', '5-logs-filtered');
+});
+
+test('logs show an empty state and an error state in plain words', async ({ page }, info) => {
+  await mock(page, OVERVIEW, { postfix: [], dovecot: [], 'rspamd-history': [], netfilter: [] });
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.goto('/admin/integrations');
+  const logs = page.getByTestId('mailcow-logs-section');
+  await logs.scrollIntoViewIfNeeded();
+  await expect(logs.getByText('No log lines to show')).toBeVisible();
+  await expect(logs.getByText('There are no lines for this part right now.')).toBeVisible();
+  await enlargeText(page, 1.3);
+  await look(page, info, 'mailcow-logs-section', '6-logs-empty');
+
+  await mock(page, OVERVIEW);
+  await page.goto('/admin/integrations');
+  const logsFilter = page.getByTestId('mailcow-logs-section');
+  await logsFilter.scrollIntoViewIfNeeded();
+  await expect(logsFilter.getByTestId('mailcow-log-line')).toHaveCount(3);
+  await logsFilter.getByTestId('mailcow-logs-words').fill('zzzz-no-match');
+  await expect(logsFilter.getByText('No log lines to show')).toBeVisible();
+  await expect(logsFilter.getByText('Nothing matches this level or these words. Try another filter.')).toBeVisible();
+
+  await mock(page, OVERVIEW, { postfix: [], _error: 'MailCow did not answer as expected', _errorKind: 'postfix' });
+  await page.goto('/admin/integrations');
+  const logsErr = page.getByTestId('mailcow-logs-section');
+  await logsErr.scrollIntoViewIfNeeded();
+  await expect(logsErr.getByText('Could not load these logs')).toBeVisible();
+  await expect(logsErr.getByText('MailCow did not answer as expected')).toBeVisible();
+  await look(page, info, 'mailcow-logs-section', '7-logs-error');
+});
+
+test('log lines stay whole on a 320 px screen with enlarged text', async ({ page }, info) => {
+  await mock(page, OVERVIEW);
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.goto('/admin/integrations');
+  const logs = page.getByTestId('mailcow-logs-section');
+  await logs.scrollIntoViewIfNeeded();
+  await expect(logs.getByTestId('mailcow-log-line').first()).toBeVisible();
+  await enlargeText(page, 1.3);
+  await expect(logs).toContainText('status=deferred');
+  await look(page, info, 'mailcow-logs-section', '8-logs-small-text');
 });
