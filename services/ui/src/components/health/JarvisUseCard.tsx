@@ -29,7 +29,7 @@ export default function JarvisUseCard() {
   return (
     <section className="glass-panel rounded-2xl border border-white/5 p-4" aria-labelledby="jarvis-use-heading" data-testid="jarvis-use-card">
       <div className="flex items-center justify-between gap-2">
-        <h3 id="jarvis-use-heading" className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+        <h3 id="jarvis-use-heading" className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-400">
           <Compass size={13} className="text-purple-300" />
           What you do in Jarvis
         </h3>
@@ -40,7 +40,7 @@ export default function JarvisUseCard() {
               type="button"
               aria-pressed={days === window}
               onClick={() => setDays(window)}
-              className={`min-h-11 min-w-11 shrink-0 rounded-lg border px-2.5 text-[11px] sm:min-h-9 sm:min-w-0 ${
+              className={`min-h-11 min-w-11 shrink-0 rounded-lg border px-2.5 text-xs sm:min-h-9 sm:min-w-0 ${
                 days === window ? 'border-purple-400/40 bg-purple-400/10 text-white' : 'border-white/10 bg-white/[0.03] text-slate-400'
               }`}
             >
@@ -71,7 +71,7 @@ export default function JarvisUseCard() {
           {top.map((row) => (
             <li key={row.label} className="space-y-1 text-xs">
               <div className="flex justify-between gap-2">
-                <span className="truncate text-slate-200">{row.label}</span>
+                <span className="break-words [overflow-wrap:anywhere] text-slate-200">{row.label}</span>
                 <span className="shrink-0 tabular-nums text-slate-400">{row.count}</span>
               </div>
               <div className="h-1.5 rounded-full bg-white/5">
@@ -82,7 +82,7 @@ export default function JarvisUseCard() {
         </ul>
       )}
 
-      <p className="mt-2 text-[10px] text-slate-600">Only your own use, on your own screen. The record itself stays private.</p>
+      <p className="mt-2 text-xs text-slate-600">Only your own use, on your own screen. The record itself stays private.</p>
     </section>
   );
 }

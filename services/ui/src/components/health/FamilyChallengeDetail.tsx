@@ -66,7 +66,7 @@ export default function FamilyChallengeDetail() {
         <section className="glass-panel rounded-2xl border border-white/5 p-4 sm:p-5" data-testid="family-challenge-detail-week">
           <div className="flex items-start justify-between gap-3 sm:gap-4">
             <div className="min-w-0 flex-1">
-              <p className="text-[11px] text-slate-400 uppercase tracking-wider font-semibold">Challenge week</p>
+              <p className="text-xs text-slate-400 uppercase tracking-wider font-semibold">Challenge week</p>
               <p className="text-xl font-bold text-white mt-0.5">
                 {week?.week_start ? formatDayLabel(week.week_start) : '-'} -{' '}
                 {week?.week_end ? formatDayLabel(week.week_end) : '-'}
@@ -83,7 +83,7 @@ export default function FamilyChallengeDetail() {
         {canCreate && (
           <section className="space-y-3" data-testid="family-challenge-detail-create">
             <div className="flex items-center justify-between gap-3">
-              <h2 className="text-[11px] text-slate-400 uppercase tracking-wider font-semibold">Start a challenge</h2>
+              <h2 className="text-xs text-slate-400 uppercase tracking-wider font-semibold">Start a challenge</h2>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <select
@@ -92,7 +92,7 @@ export default function FamilyChallengeDetail() {
                 aria-label="Challenge"
                 disabled={createMutation.isPending}
                 data-testid="family-challenge-create-kind"
-                className="glass-input px-3 py-2 text-sm h-9 pointer-coarse:h-11 disabled:opacity-50"
+                className="glass-input px-3 py-2 text-base min-h-11 pointer-coarse:min-h-11 disabled:opacity-50"
               >
                 <option value="">Choose a challenge</option>
                 {kinds.map((kind) => (
@@ -109,7 +109,7 @@ export default function FamilyChallengeDetail() {
                 aria-label="Target days"
                 placeholder="Target days"
                 disabled={createMutation.isPending}
-                className="glass-input px-3 py-2 text-sm h-9 pointer-coarse:h-11 disabled:opacity-50"
+                className="glass-input px-3 py-2 text-base min-h-11 pointer-coarse:min-h-11 disabled:opacity-50"
               />
             </div>
             <button
@@ -134,7 +134,7 @@ export default function FamilyChallengeDetail() {
         {/* Challenges list. */}
         <section className="space-y-3" data-testid="family-challenge-detail-list">
           <div className="flex items-center justify-between gap-3">
-            <h2 className="text-[11px] text-slate-400 uppercase tracking-wider font-semibold">Challenges</h2>
+            <h2 className="text-xs text-slate-400 uppercase tracking-wider font-semibold">Challenges</h2>
           </div>
           {challenges.length === 0 ? (
             <p data-testid="family-challenge-detail-none" className="text-xs text-slate-500">
@@ -149,13 +149,13 @@ export default function FamilyChallengeDetail() {
                   className="flex items-start justify-between gap-3 px-3 py-2 rounded-xl border border-white/5 bg-white/[0.02]"
                 >
                   <div className="min-w-0 flex-1">
-                    <p className="text-sm font-medium text-white truncate" title={challenge.title}>
+                    <p className="text-sm font-medium text-white break-words [overflow-wrap:anywhere]" title={challenge.title}>
                       {challenge.title}
                     </p>
-                    <p className="text-[10px] text-slate-500 truncate" title={challenge.detail}>
+                    <p className="text-xs text-slate-500 break-words [overflow-wrap:anywhere]" title={challenge.detail}>
                       {challenge.detail}
                     </p>
-                    <p className="mt-0.5 text-[10px] text-slate-400">
+                    <p className="mt-0.5 text-xs text-slate-400">
                       {formatCount(challenge.target_days)} {challenge.unit}{challenge.target_days === 1 ? '' : 's'} - {challenge.leaderboard.length} member{challenge.leaderboard.length === 1 ? '' : 's'}
                     </p>
                   </div>
@@ -192,7 +192,7 @@ export default function FamilyChallengeDetail() {
         {challenges.length > 0 && (
           <section className="space-y-3" data-testid="family-challenge-detail-leaderboard">
             <div className="flex items-center justify-between gap-3">
-              <h2 className="text-[11px] text-slate-400 uppercase tracking-wider font-semibold">Standings</h2>
+              <h2 className="text-xs text-slate-400 uppercase tracking-wider font-semibold">Standings</h2>
             </div>
             <div className="glass-panel rounded-2xl border border-white/5 p-3 sm:p-4">
               <ul className="space-y-1">
@@ -202,7 +202,7 @@ export default function FamilyChallengeDetail() {
                     data-testid="family-challenge-detail-standing"
                     className="flex items-center justify-between px-2 py-1.5 text-xs"
                   >
-                    <span className="truncate" title={standing.user_id}>{standing.user_id}</span>
+                    <span className="break-words [overflow-wrap:anywhere]" title={standing.user_id}>{standing.user_id}</span>
                     <div className="flex items-center gap-1">
                       <span className="font-bold text-white">{formatCount(standing.count)}</span>
                       {standing.reached && <span className="text-emerald-300">reached</span>}

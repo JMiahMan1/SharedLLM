@@ -72,7 +72,7 @@ export default function CoachCard() {
 
   return (
     <section className="glass-panel rounded-2xl border border-white/5 p-4" aria-labelledby="coach-heading" data-testid="coach-card">
-      <h3 id="coach-heading" className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+      <h3 id="coach-heading" className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-400">
         <Target size={13} className="text-emerald-300" />
         Coach
       </h3>
@@ -101,7 +101,7 @@ export default function CoachCard() {
                   <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-white/[0.06]">
                     <div className="h-full rounded-full bg-emerald-500" style={{ width: `${Math.min(100, (goal.count / goal.target_days) * 100)}%` }} />
                   </div>
-                  {goal.guideline_goal && <p className="mt-0.5 text-[10px] text-slate-500">Measured against the guideline goal until you set your own.</p>}
+                  {goal.guideline_goal && <p className="mt-0.5 text-xs text-slate-500">Measured against the guideline goal until you set your own.</p>}
                 </div>
                 <button
                   type="button"
@@ -118,7 +118,7 @@ export default function CoachCard() {
                 <p className="text-emerald-100">
                   Try {week.suggestion.title.toLowerCase()}: {week.suggestion.target_days} {week.suggestion.unit} this week.
                 </p>
-                <p className="mt-0.5 text-[11px] text-slate-400">{week.suggestion.reason}</p>
+                <p className="mt-0.5 text-xs text-slate-400">{week.suggestion.reason}</p>
                 <button
                   type="button"
                   onClick={() => week.suggestion && addGoal.mutate({ kind: week.suggestion.kind, target_days: week.suggestion.target_days })}
@@ -131,12 +131,12 @@ export default function CoachCard() {
             )}
             {room && open.length > 0 && (
               <div className="flex flex-wrap items-end gap-2">
-                <label className="flex flex-col text-[11px] text-slate-500">
+                <label className="flex flex-col text-xs text-slate-500">
                   Or choose
                   <select
                     value={chosenKind}
                     onChange={(event) => setKind(event.target.value as HealthChallengeKind)}
-                    className="glass-input mt-1 min-h-11 px-2 text-base sm:text-sm"
+                    className="glass-input mt-1 min-h-11 px-2 text-base"
                   >
                     {open.map((option) => (
                       <option key={option.kind} value={option.kind}>
@@ -145,9 +145,9 @@ export default function CoachCard() {
                     ))}
                   </select>
                 </label>
-                <label className="flex flex-col text-[11px] text-slate-500">
+                <label className="flex flex-col text-xs text-slate-500">
                   Days
-                  <select value={target} onChange={(event) => setTarget(Number(event.target.value))} className="glass-input mt-1 min-h-11 px-2 text-base sm:text-sm">
+                  <select value={target} onChange={(event) => setTarget(Number(event.target.value))} className="glass-input mt-1 min-h-11 px-2 text-base">
                     {[1, 2, 3, 4, 5, 6, 7].map((value) => (
                       <option key={value} value={value}>
                         {value}
@@ -173,7 +173,7 @@ export default function CoachCard() {
         <p className="flex items-center gap-1.5 text-xs font-semibold text-slate-200">
           <Bell size={12} className="text-amber-300" /> Daily reminders
         </p>
-        {timersQuery.isError && <p className="mt-1 text-[11px] text-amber-300">Your reminders could not be loaded; setting one still works.</p>}
+        {timersQuery.isError && <p className="mt-1 text-xs text-amber-300">Your reminders could not be loaded; setting one still works.</p>}
         <ul className="mt-1 space-y-2">
           {HEALTH_REMINDERS.map((def) => {
             const existing = reminders[def.kind];
@@ -185,7 +185,7 @@ export default function CoachCard() {
                   <p className="text-slate-300">
                     {def.emoji} {def.label}
                   </p>
-                  <p className="text-[10px] text-slate-500">
+                  <p className="text-xs text-slate-500">
                     {existing ? `Every day at ${formatClockTime(existing.expires_at)}` : def.hint}
                   </p>
                 </div>
@@ -194,7 +194,7 @@ export default function CoachCard() {
                   value={clock}
                   onChange={(event) => setClocks((current) => ({ ...current, [def.kind]: event.target.value }))}
                   aria-label={`${def.label} reminder time`}
-                  className="glass-input min-h-11 min-w-0 flex-1 px-2 text-base sm:flex-none sm:text-sm"
+                  className="glass-input min-h-11 min-w-0 flex-1 px-2 text-base sm:flex-none"
                 />
                 <button
                   type="button"
@@ -220,7 +220,7 @@ export default function CoachCard() {
         </ul>
       </div>
 
-      <p className="mt-4 flex items-start gap-1.5 border-t border-white/5 pt-3 text-[11px] text-slate-400">
+      <p className="mt-4 flex items-start gap-1.5 border-t border-white/5 pt-3 text-xs text-slate-400">
         <MessageCircle size={12} className="mt-0.5 shrink-0 text-purple-300" />
         Ask Jarvis in chat: "How did I sleep?", "How much protein is left?", "How was my week?" or "How are my
         goals?" It answers from your own logs only.

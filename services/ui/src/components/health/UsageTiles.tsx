@@ -17,7 +17,7 @@ export default function UsageTiles({ day }: { day: UsageDay }) {
         { label: 'Sessions', value: String(day.sessions ?? 0) },
       ].map((tile) => (
         <div key={tile.label} className="rounded-xl border border-white/10 bg-white/5 px-3 py-2">
-          <p className="text-[10px] uppercase tracking-wider text-slate-500">{tile.label}</p>
+          <p className="text-xs uppercase tracking-wider text-slate-500">{tile.label}</p>
           <p className="text-sm font-semibold text-slate-100" data-testid={`wellbeing-${tile.label.toLowerCase().replace(' ', '-')}`}>{tile.value}</p>
         </div>
       ))}

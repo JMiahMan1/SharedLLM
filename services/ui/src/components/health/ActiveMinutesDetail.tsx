@@ -70,20 +70,20 @@ export default function ActiveMinutesDetail() {
         <section className="glass-panel rounded-2xl border border-white/5 p-4 sm:p-5" data-testid="active-minutes-detail-value">
           <div className="flex items-start justify-between gap-3 sm:gap-4">
             <div className="min-w-0 flex-1">
-              <p className="text-[11px] text-slate-400 uppercase tracking-wider font-semibold">Active minutes this week</p>
+              <p className="text-xs text-slate-400 uppercase tracking-wider font-semibold">Active minutes this week</p>
               <p className="text-4xl sm:text-5xl font-bold leading-none tabular-nums text-white mt-0.5">
                 {formatCount(total)}
               </p>
-              <p className="mt-1 text-[11px] text-slate-500">
+              <p className="mt-1 text-xs text-slate-500">
                 of {formatCount(target)} weekly target ({percent}%)
               </p>
               {data?.notes && data.notes.length > 0 && (
-                <p className="mt-1 text-[10px] text-slate-400">{data.notes.join(' ')}</p>
+                <p className="mt-1 text-xs text-slate-400">{data.notes.join(' ')}</p>
               )}
             </div>
             <div className="shrink-0 text-right hidden sm:block">
               <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Week</p>
-              <p className="text-sm font-medium text-white truncate" title={`${data?.week_start ?? '-'} to ${data?.week_end ?? '-'}`}>
+              <p className="text-sm font-medium text-white break-words [overflow-wrap:anywhere]" title={`${data?.week_start ?? '-'} to ${data?.week_end ?? '-'}`}>
                 {data?.week_start ?? '-'} - {data?.week_end ?? '-'}
               </p>
             </div>
@@ -96,7 +96,7 @@ export default function ActiveMinutesDetail() {
         {/* Per-day bars. */}
         <section className="space-y-3" data-testid="active-minutes-detail-days">
           <div className="flex items-center justify-between gap-3">
-            <h2 className="text-[11px] text-slate-400 uppercase tracking-wider font-semibold">
+            <h2 className="text-xs text-slate-400 uppercase tracking-wider font-semibold">
               Each day this week
             </h2>
           </div>
@@ -126,12 +126,12 @@ export default function ActiveMinutesDetail() {
                           title={formatDayLabel(day.day) + ': ' + formatCount(minutes) + ' minutes'}
                         />
                       </div>
-                      <p className="text-[10px] text-slate-500 truncate" title={formatDayLabel(day.day)}>
+                      <p className="text-xs text-slate-500 break-words [overflow-wrap:anywhere]" title={formatDayLabel(day.day)}>
                         {shortDayLabel(day.day)}
                       </p>
                       <p className="text-xs font-bold text-white tabular-nums">{formatCount(minutes)}</p>
                       {day.sources && day.sources.length > 0 && (
-                        <p className="text-[9px] text-slate-400 truncate" title={day.sources.join(', ')}>
+                        <p className="text-xs text-slate-400 break-words [overflow-wrap:anywhere]" title={day.sources.join(', ')}>
                           {day.sources.join(', ')}
                         </p>
                       )}
@@ -139,7 +139,7 @@ export default function ActiveMinutesDetail() {
                   );
                 })}
               </div>
-              <p className="mt-1 text-[10px] text-slate-500">
+              <p className="mt-1 text-xs text-slate-500">
                 Sources are steps, workouts, heart rate and device totals.
               </p>
             </>
@@ -163,14 +163,14 @@ export default function ActiveMinutesDetail() {
             loading={historyQuery.isLoading && !historyQuery.data}
             error={historyQuery.isError}
           />
-          <p className="mt-2 text-[10px] text-slate-500">
+          <p className="mt-2 text-xs text-slate-500">
             Months and longer use minutes your devices recorded directly. This week above can also count steps,
             workouts and heart rate.
           </p>
         </section>
 
         {data?.sources && data.sources.length > 0 && (
-          <p className="text-[10px] text-slate-500">
+          <p className="text-xs text-slate-500">
             Recorded from: {data.sources.join(', ')}.
           </p>
         )}
