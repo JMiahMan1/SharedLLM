@@ -179,7 +179,7 @@ const LogEntryCard = ({ log }: { log: LogEntry }) => {
     />
     <div className="min-w-0 flex-1">
       <div className="flex items-center justify-between gap-2 mb-0.5">
-        <p className="text-xs font-semibold text-slate-300 capitalize truncate min-w-0">{log.service}</p>
+        <p className="text-xs font-semibold text-slate-300 capitalize min-w-0 [overflow-wrap:anywhere]">{log.service}</p>
         <span className={`text-xs font-bold uppercase tracking-widest shrink-0 ${LOG_LEVEL_COLORS[level] ?? 'text-slate-500'}`}>
           {log.level}
         </span>
@@ -198,7 +198,7 @@ const WorkspaceCard = ({ workspace }: { workspace: Workspace }) => (
     <div className={`w-2 h-2 rounded-full mt-1.5 shrink-0 ${workspace.available ? 'bg-emerald-400' : 'bg-red-400'}`} />
     <div className="min-w-0 flex-1">
       <div className="flex items-center justify-between gap-2">
-        <p className="font-semibold text-sm text-white truncate min-w-0">
+        <p className="font-semibold text-sm text-white min-w-0 [overflow-wrap:anywhere]">
           {workspace.display_name || workspace.id}
         </p>
         <span className={`text-xs font-black uppercase tracking-widest shrink-0 px-2 py-0.5 rounded-md border ${
@@ -431,8 +431,8 @@ const Dashboard = () => {
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search knowledge & files..."
-              className="glass-input w-full py-2.5 pl-10 pr-14 text-sm"
+              placeholder="Search"
+              className="glass-input w-full py-2.5 pl-10 pr-14 text-base"
               enterKeyHint="search"
               aria-label="Search the knowledge base"
             />
@@ -691,9 +691,9 @@ const Dashboard = () => {
                             {mission.status}
                           </span>
                         </div>
-                        <p className="text-xs text-white truncate min-w-0">{mission.proposed_mission}</p>
+                        <p className="text-xs text-white min-w-0 [overflow-wrap:anywhere]">{mission.proposed_mission}</p>
                         {mission.error_summary && (
-                          <p className="text-xs text-red-400 truncate min-w-0">{mission.error_summary}</p>
+                          <p className="text-xs text-red-400 min-w-0 [overflow-wrap:anywhere]">{mission.error_summary}</p>
                         )}
                         {mission.progress > 0 && (
                           <div className="w-full bg-white/5 rounded-full h-1 mt-1">

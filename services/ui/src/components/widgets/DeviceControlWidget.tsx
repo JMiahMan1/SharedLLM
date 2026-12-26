@@ -485,7 +485,7 @@ const DeviceControlWidget = ({ settingsButton }: IWidgetProps) => {
           </span>
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
-              <p className="text-xs font-semibold text-white group-hover:text-purple-300 transition-colors truncate">
+              <p className="text-xs font-semibold text-white group-hover:text-purple-300 transition-colors [overflow-wrap:anywhere]">
                 {device.friendly_name || device.entity_id}
               </p>
             </div>
@@ -494,7 +494,7 @@ const DeviceControlWidget = ({ settingsButton }: IWidgetProps) => {
               {room && (
                 <>
                   <span>|</span>
-                  <span className="truncate">{room}</span>
+                  <span className="min-w-0 [overflow-wrap:anywhere]">{room}</span>
                 </>
               )}
             </p>

@@ -111,10 +111,11 @@ steps behind every finished work.
 ### Readable labels (no text smaller than 12 px) (ui) - in progress
 
 Done: Workspaces, the Family pages, the frame around every page, Devices and
-Knowledge. Each has a browser test at 100% and 130% text.
+Knowledge, and the dashboard's widgets. Each has a browser test at 100% and
+130% text.
 
 Still open: Health, Wander, Calendar, Notes, Guardian and Admin (under way), then
-Settings, Garden, Recipes, Bible, Jarvis Lab and the dashboard's widgets.
+Settings, Garden, Recipes, Bible and Jarvis Lab.
 
 ### Writing help in mail and Workspaces documents (gateway + ui + mail + workspace)
 
