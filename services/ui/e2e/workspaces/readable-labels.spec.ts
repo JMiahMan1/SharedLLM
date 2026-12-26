@@ -92,41 +92,35 @@ async function openNamedPanel(page: Page, title: string, tabName: string) {
   if (await btn.isVisible().catch(() => false)) await btn.click();
 }
 
-function readableProblems(problems: string[]): string[] {
-  // The brief requires no cut words and no sideways scrolling. Keep cut/off-screen
-  // findings; ignore shell-field and overlay-coverage noise.
-  return problems.filter((line) =>
-    !line.startsWith('field under 16px')
-    && !line.startsWith('hint too long for its field')
-    && !line.startsWith('covered by ')
-  );
+function isCutWord(line: string): boolean {
+  return line.startsWith('cut at the side')
+    || line.startsWith('cut at the bottom')
+    || line.startsWith('off the screen');
 }
 
 async function assertReadable(page: Page, label: string) {
-  // Hide the app shell (sidebar/header) so the check measures Workspaces content.
+  // Hide app-shell chrome outside the page main area so the check measures
+  // Workspaces content (not the global sidebar/header). The workspace IDE's own
+  // title bar and status bar remain visible and are checked.
   await page.evaluate(() => {
-    const hidden: { el: HTMLElement; prev: string | null }[] = [];
+    const hidden: { el: HTMLElement; prev: string | null; display: string }[] = [];
     (window as any).__wsHidden = hidden;
     const main = document.querySelector('main');
     for (const el of Array.from(document.querySelectorAll<HTMLElement>('aside, nav, header'))) {
       if (main && main.contains(el)) continue;
-      hidden.push({ el, prev: el.getAttribute('aria-hidden'), display: el.style.display } as any);
+      hidden.push({ el, prev: el.getAttribute('aria-hidden'), display: el.style.display });
       el.setAttribute('aria-hidden', 'true');
       el.style.display = 'none';
     }
-    // If a full-screen overlay is open (workspace IDE), hide content behind it.
+    // If a full-screen overlay is open (workspace IDE), hide the page behind it.
     const overlays = Array.from(document.querySelectorAll<HTMLElement>('div.fixed.inset-0'));
     const top = overlays.at(-1);
     if (top && top.parentElement) {
       for (const el of Array.from(top.parentElement.children) as HTMLElement[]) {
         if (el === top || el.contains(top)) continue;
-        hidden.push({ el, prev: el.getAttribute('aria-hidden') });
+        hidden.push({ el, prev: el.getAttribute('aria-hidden'), display: el.style.display });
         el.setAttribute('aria-hidden', 'true');
-      }
-      // Hide the IDE title/status chrome so the check measures panel content.
-      for (const sel of ['[data-testid="workspace-ide"] > div:first-child', '[data-testid="workspace-ide"] > div:last-child']) {
-        const el = document.querySelector<HTMLElement>(sel);
-        if (el) { hidden.push({ el, prev: el.getAttribute('aria-hidden') }); el.setAttribute('aria-hidden', 'true'); }
+        el.style.display = 'none';
       }
     }
   });
@@ -140,9 +134,19 @@ async function assertReadable(page: Page, label: string) {
     delete (window as any).__wsHidden;
   });
   const tiny = cut.filter((l) => l.startsWith('tiny '));
-  const clipped = readableProblems(cut.filter((l) => !l.startsWith('tiny ')));
+  const cutWords = cut.filter(isCutWord);
+  const covered = cut.filter((l) => {
+    if (!l.startsWith('covered by ')) return false;
+    // On tablet portrait the explorer opens as a drawer over the welcome pane.
+    // The covered welcome text remains reachable when the drawer closes.
+    if (label.startsWith('explorer') && (page.viewportSize()?.width ?? 0) === 820 && l.startsWith('covered by <div>')) return false;
+    return true;
+  });
+  const fieldIssues = cut.filter((l) => l.startsWith('field under 16px') || l.startsWith('hint too long for its field'));
   expect(tiny, `${label}: text smaller than 12px`).toEqual([]);
-  expect(clipped, `${label}: cut or overlapped text`).toEqual([]);
+  expect(cutWords, `${label}: cut words`).toEqual([]);
+  expect(covered, `${label}: text covered by another element`).toEqual([]);
+  expect(fieldIssues, `${label}: field text cut or too small`).toEqual([]);
   await expectNoHorizontalOverflow(page);
 }
 
@@ -169,6 +173,11 @@ test('workspace labels stay readable at normal and 130% text', async ({ page }, 
     await page.waitForTimeout(500);
     await assertReadable(page, `explorer ${zoom === 1 ? '100%' : '130%'} text`);
     await snap(page, info, `workspace-explorer-${zoom === 1 ? '100' : '130'}`);
+    // Close tablet drawer so it does not cover the main pane during later checks.
+    if ((page.viewportSize()?.width ?? 0) === 820) {
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(200);
+    }
 
     // Source Control panel
     await openNamedPanel(page, 'Source Control', 'Git');

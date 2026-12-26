@@ -117,7 +117,7 @@ export default function WorkspaceIntegrationsPanel({
       <div className="flex items-center justify-between gap-2 border-b border-white/10 px-3 py-2">
         <div className="flex items-center gap-2 min-w-0">
           <Cpu size={14} className="text-indigo-400 shrink-0" />
-          <span className="text-xs font-semibold text-slate-200 truncate">Alpaca &amp; SharedLLM Hub</span>
+          <span className="text-xs font-semibold text-slate-200 break-words min-w-0">Alpaca &amp; SharedLLM Hub</span>
         </div>
         <button
           type="button"
