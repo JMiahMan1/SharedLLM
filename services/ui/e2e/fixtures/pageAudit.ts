@@ -33,18 +33,24 @@ export interface Allowed {
   why: string;
 }
 
-/** Choice boxes whose chosen words do not fit beside the arrow (a browser reports no overflow for them, so the words are measured). */
+/** Choice boxes that do not show all of the chosen words (a browser reports no overflow for them, so the words are measured). */
 export async function cutChoices(scope: Locator): Promise<string[]> {
-  return scope.evaluate((root) => {
-    const pen = document.createElement('canvas').getContext('2d')!;
-    return [...root.querySelectorAll<HTMLSelectElement>('select')].filter((el) => el.checkVisibility() && el.clientWidth && !el.closest('.sr-only')).flatMap((el) => {
+  return scope.evaluate((root) => [...root.querySelectorAll<HTMLSelectElement>('select')]
+    .filter((el) => el.checkVisibility() && el.clientWidth && !el.closest('.sr-only'))
+    .flatMap((el) => {
       const s = getComputedStyle(el);
-      pen.font = `${s.fontWeight} ${s.fontSize} ${s.fontFamily}`;
       const text = el.selectedOptions[0]?.text.trim() ?? '';
       const room = el.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight);
-      return pen.measureText(text).width > room + 1 ? [`"${text}" needs ${Math.round(pen.measureText(text).width)}px, has ${Math.round(room)}px`] : [];
-    });
-  });
+      // The chosen words, set in the same width and type: do they need more height than the box has?
+      const copy = document.createElement('div');
+      copy.style.cssText = `position:absolute;visibility:hidden;width:${room}px;font:${s.font};letter-spacing:${s.letterSpacing};line-height:${s.lineHeight};white-space:${s.whiteSpace};overflow-wrap:${s.overflowWrap}`;
+      copy.textContent = text;
+      document.body.append(copy);
+      const [wide, high] = [copy.scrollWidth, copy.offsetHeight];
+      copy.remove();
+      const height = el.clientHeight - parseFloat(s.paddingTop) - parseFloat(s.paddingBottom);
+      return wide > room + 1 || high > height + 2 ? [`"${text}" needs ${wide}x${high}px, has ${Math.round(room)}x${Math.round(height)}px`] : [];
+    }));
 }
 
 /** Every problem on one screen, each prefixed with `where`. */
