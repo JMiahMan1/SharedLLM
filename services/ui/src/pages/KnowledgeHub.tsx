@@ -339,7 +339,7 @@ const KnowledgeHub = () => {
            <div className="glass-card flex items-center gap-3 px-6 py-3">
               <Database className="text-indigo-400" size={20} />
               <div>
-                <p className="text-[10px] font-black uppercase tracking-widest text-slate-500 leading-none">RAG Status</p>
+                <p className="text-xs font-black uppercase tracking-widest text-slate-500 leading-none">RAG Status</p>
                 {/* Derived from the stats request, not a fixed label. */}
                 <p
                   data-testid="rag-status"
@@ -363,7 +363,7 @@ const KnowledgeHub = () => {
         <div className="flex items-center gap-2 mb-4 flex-wrap">
           <Brain size={16} className="text-indigo-300" />
           <h3 className="font-bold text-indigo-300">Semantic Memory Search</h3>
-          <span className="text-[10px] uppercase tracking-widest text-slate-500">
+          <span className="text-xs uppercase tracking-widest text-slate-500">
             RAG | indexed files, home hub devices, missions &amp; more
           </span>
         </div>
@@ -374,7 +374,7 @@ const KnowledgeHub = () => {
             value={ragQuery}
             onChange={(e) => setRagQuery(e.target.value)}
             placeholder="Ask the brain: search indexed files, home hub devices, missions..."
-            className="glass-input w-full py-3 pl-10 pr-28 text-sm"
+            className="glass-input w-full py-3 pl-10 pr-28 text-base"
             aria-label="Semantic memory search"
           />
           <button
@@ -405,18 +405,18 @@ const KnowledgeHub = () => {
                 <li key={`${f.path}-${i}`} className="glass-card min-w-0 p-4">
                   <div className="flex min-w-0 items-center gap-2">
                     <File size={15} className="text-blue-400 shrink-0" />
-                    <p className="min-w-0 flex-1 truncate text-sm font-semibold text-white">{f.name}</p>
+                    <p className="min-w-0 flex-1 text-sm font-semibold text-white [overflow-wrap:anywhere]">{f.name}</p>
                     {f.collection && (
-                      <span className="shrink-0 rounded bg-white/5 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      <span className="shrink-0 rounded bg-white/5 px-2 py-0.5 text-xs font-bold uppercase tracking-wider text-slate-400">
                         {collectionLabel(f.collection)}
                       </span>
                     )}
                   </div>
                   {f.path && f.path !== f.name && (
-                    <p className="mt-1 truncate text-xs text-slate-500">{f.path}</p>
+                    <p className="mt-1 break-words text-xs text-slate-500 [overflow-wrap:anywhere]">{f.path}</p>
                   )}
                   {f.snippet && (
-                    <p className="mt-2 line-clamp-3 break-words text-xs leading-relaxed text-slate-300">{f.snippet}</p>
+                    <p className="mt-2 break-words text-xs leading-relaxed text-slate-300 [overflow-wrap:anywhere]">{f.snippet}</p>
                   )}
                 </li>
               ))}
@@ -432,12 +432,12 @@ const KnowledgeHub = () => {
             <Database size={80} />
           </div>
           <div className="relative z-10">
-            <p className="text-sm font-medium text-slate-400">Total Chunks</p>
+            <p className="text-base font-medium text-slate-400">Total Chunks</p>
             <h3 className="text-4xl font-bold text-white mt-2">
               {statsLoading ? '...' : statsError ? '-' : stats?.total_chunks?.toLocaleString() ?? '0'}
             </h3>
             {stats?.breakdown && (
-              <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[9px] font-black uppercase tracking-tighter text-slate-500">
+              <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-xs font-black uppercase tracking-tighter text-slate-500">
                 {Object.entries(stats.breakdown).filter(([, s]) => s.chunks > 0).map(([name, s]) => (
                   <span key={name}>{s.chunks.toLocaleString()} {collectionLabel(name)}</span>
                 ))}
@@ -460,7 +460,7 @@ const KnowledgeHub = () => {
               {statsLoading ? '...' : statsError ? '-' : stats?.total_documents?.toLocaleString() ?? '0'}
             </h3>
             {stats?.breakdown && (
-              <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[9px] font-black uppercase tracking-tighter text-indigo-400/50">
+              <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-xs font-black uppercase tracking-tighter text-indigo-400/50">
                 {Object.entries(stats.breakdown).filter(([, s]) => s.documents > 0).map(([name, s]) => (
                   <span key={name}>{s.documents.toLocaleString()} {collectionLabel(name)}</span>
                 ))}
@@ -490,7 +490,7 @@ const KnowledgeHub = () => {
             </h3>
             <div className="mt-4 flex flex-wrap gap-2">
                {Object.entries(stats?.breakdown ?? {}).filter(([, s]) => s.chunks > 0).map(([name]) => (
-                 <span key={name} className="px-2 py-0.5 rounded bg-white/5 border border-white/10 text-[10px] text-slate-400 uppercase font-bold tracking-tighter">
+                 <span key={name} className="px-2 py-0.5 rounded bg-white/5 border border-white/10 text-xs text-slate-400 uppercase font-bold tracking-tighter">
                    {collectionLabel(name)}
                  </span>
                ))}
@@ -513,9 +513,9 @@ const KnowledgeHub = () => {
             Useful for paths not currently visible in the explorer.
           </p>
           
-          <form onSubmit={handleManualIndex} className="flex flex-col md:flex-row gap-4 items-start md:items-end">
+          <form onSubmit={handleManualIndex} className="flex flex-col lg:flex-row gap-4 items-start lg:items-end">
             <div className="flex-1 w-full space-y-2">
-              <label htmlFor="path" className="text-[10px] font-black uppercase tracking-widest text-slate-500 ml-1">
+              <label htmlFor="path" className="text-xs font-black uppercase tracking-widest text-slate-500 ml-1">
                 Storage Path
               </label>
               <div className="relative">
@@ -525,7 +525,7 @@ const KnowledgeHub = () => {
                   name="path"
                   type="text" 
                   placeholder="/your/folder/path" 
-                  className="w-full bg-black/20 border border-white/10 rounded-lg py-2.5 pl-10 pr-4 text-sm text-white focus:outline-none focus:border-indigo-500 transition-colors"
+                  className="w-full bg-black/20 border border-white/10 rounded-lg py-2.5 pl-10 pr-4 text-base text-white focus:outline-none focus:border-indigo-500 transition-colors"
                 />
               </div>
             </div>
@@ -539,7 +539,7 @@ const KnowledgeHub = () => {
                   defaultChecked
                   className="w-4 h-4 rounded border-white/10 bg-black/20 text-indigo-600 focus:ring-indigo-500 focus:ring-offset-black"
                 />
-                <label htmlFor="recursive" className="text-sm text-slate-300 cursor-pointer">
+                <label htmlFor="recursive" className="text-base text-slate-300 cursor-pointer">
                   Recursive Ingestion
                 </label>
               </div>
@@ -551,7 +551,7 @@ const KnowledgeHub = () => {
                   type="checkbox" 
                   className="w-4 h-4 rounded border-white/10 bg-black/20 text-amber-600 focus:ring-amber-500 focus:ring-offset-black"
                 />
-                <label htmlFor="force" className="text-sm text-slate-300 cursor-pointer">
+                <label htmlFor="force" className="text-base text-slate-300 cursor-pointer">
                   Force Reindex
                 </label>
               </div>
@@ -560,7 +560,7 @@ const KnowledgeHub = () => {
             <button 
               type="submit"
               disabled={indexMutation.isPending}
-              className="glass-button w-full md:w-auto px-8 py-2.5 font-bold text-sm flex items-center justify-center gap-2"
+              className="glass-button w-full lg:w-auto px-8 py-2.5 font-bold text-sm flex items-center justify-center gap-2"
             >
               {indexMutation.isPending ? (
                 <RefreshCw size={16} className="animate-spin" />
@@ -602,16 +602,16 @@ const KnowledgeHub = () => {
           </div>
           <div className="flex w-full items-center gap-3 sm:w-auto">
              {filesFetching && <RefreshCw size={16} className="animate-spin text-indigo-400 shrink-0" />}
-             <div className="flex min-w-0 flex-1 items-center gap-3">
-                <div className="relative min-w-0 flex-1">
+             <div className="flex min-w-0 flex-1 flex-wrap items-center gap-3">
+                <div className="relative min-w-[13em] flex-1">
                    <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
                    <input 
                      type="search" 
                      value={fileFilter}
                      onChange={(e) => setFileFilter(e.target.value)}
-                     placeholder="Filter this folder..." 
+                     placeholder="Filter files"
                      aria-label="Filter files in this folder"
-                     className="w-full min-h-10 pointer-coarse:min-h-11 bg-black/20 border border-white/5 rounded-lg py-1.5 pl-9 pr-4 text-sm focus:outline-none focus:border-indigo-500/50 transition-colors"
+                     className="w-full min-h-10 pointer-coarse:min-h-11 bg-black/20 border border-white/5 rounded-lg py-1.5 pl-9 pr-4 text-base focus:outline-none focus:border-indigo-500/50 transition-colors"
                    />
                 </div>
                 <div className="flex min-h-10 pointer-coarse:min-h-11 shrink-0 items-center gap-2 px-3 bg-white/5 rounded-lg border border-white/5">
@@ -622,7 +622,7 @@ const KnowledgeHub = () => {
                      onChange={(e) => setIndexForce(e.target.checked)}
                      className="w-3.5 h-3.5 rounded border-white/10 bg-black/20 text-amber-600 focus:ring-amber-500 focus:ring-offset-black"
                    />
-                   <label htmlFor="indexForce" title="Re-read files even if they were indexed before" className="text-[10px] text-slate-400 cursor-pointer font-bold uppercase tracking-tighter">
+                   <label htmlFor="indexForce" title="Re-read files even if they were indexed before" className="text-xs text-slate-400 cursor-pointer font-bold uppercase tracking-tighter">
                      Force
                    </label>
                 </div>
@@ -636,11 +636,11 @@ const KnowledgeHub = () => {
         <div className="pb-4">
           <table className="w-full table-fixed text-left border-collapse">
             <thead>
-              <tr className="text-[10px] font-black uppercase tracking-widest text-slate-500 border-b border-white/5">
+              <tr className="text-xs font-black uppercase tracking-widest text-slate-500 border-b border-white/5">
                 <th className="px-4 sm:px-6 py-4">Name</th>
                 <th className="hidden lg:table-cell w-24 px-6 py-4">Size</th>
                 <th className="hidden lg:table-cell w-32 px-6 py-4">Status</th>
-                <th className="w-28 sm:w-48 px-4 sm:px-6 py-4 text-right">Actions</th>
+                <th className="w-[10em] sm:w-[16em] px-4 sm:px-6 py-4 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-white/5">
@@ -678,13 +678,13 @@ const KnowledgeHub = () => {
                         <div className="min-w-0">
                           <button 
                             onClick={() => file.is_dir && handleNavigate(file.path)}
-                            className={`block max-w-full min-h-9 pointer-coarse:min-h-11 text-left text-sm truncate ${file.is_dir ? 'hover:text-indigo-300 font-medium' : 'text-slate-300'}`}
+                            className={`block max-w-full min-h-9 pointer-coarse:min-h-11 text-left text-sm [overflow-wrap:anywhere] ${file.is_dir ? 'hover:text-indigo-300 font-medium' : 'text-slate-300'}`}
                             disabled={!file.is_dir}
                             title={file.name}
                           >
                             {file.name}
                           </button>
-                          <p className="lg:hidden text-[10px] text-slate-500">
+                          <p className="lg:hidden text-xs text-slate-500">
                             {file.is_dir ? 'Folder' : formatSize(file.size)}
                             {' | '}
                             <span className={file.indexed ? 'text-emerald-400' : ''}>{file.indexed ? 'Indexed' : 'Not indexed'}</span>
@@ -697,12 +697,12 @@ const KnowledgeHub = () => {
                     </td>
                     <td className="hidden lg:table-cell px-6 py-4">
                       {file.indexed ? (
-                        <div className="flex items-center gap-1.5 text-emerald-400 text-[10px] font-bold uppercase tracking-wider">
+                        <div className="flex items-center gap-1.5 text-emerald-400 text-xs font-bold uppercase tracking-wider">
                           <CheckCircle2 size={12} />
                           Indexed
                         </div>
                       ) : (
-                        <div className="flex items-center gap-1.5 text-slate-600 text-[10px] font-bold uppercase tracking-wider">
+                        <div className="flex items-center gap-1.5 text-slate-600 text-xs font-bold uppercase tracking-wider">
                           <div className="w-1.5 h-1.5 rounded-full bg-slate-700" />
                           Unindexed
                         </div>
@@ -714,7 +714,7 @@ const KnowledgeHub = () => {
                           onClick={() => indexMutation.mutate({ path: file.path, recursive: true, force: indexForce })}
                           aria-label={`Index folder ${file.name}`}
                           disabled={indexMutation.isPending}
-                          className="glass-button min-h-9 pointer-coarse:min-h-11 text-[10px] font-black uppercase tracking-widest py-1.5 px-3 flex items-center gap-2 ml-auto hover:border-indigo-500/50 hover:text-indigo-300 transition-all"
+                          className="glass-button min-h-9 pointer-coarse:min-h-11 text-xs font-black uppercase tracking-widest py-1.5 px-2 sm:px-3 flex items-center gap-2 ml-auto hover:border-indigo-500/50 hover:text-indigo-300 transition-all"
                         >
                           {indexMutation.isPending && indexMutation.variables?.path === file.path ? (
                              <RefreshCw size={12} className="animate-spin" />
@@ -728,7 +728,7 @@ const KnowledgeHub = () => {
                           onClick={() => indexMutation.mutate({ path: file.path, recursive: false, force: indexForce })}
                           aria-label={`Index file ${file.name}`}
                           disabled={indexMutation.isPending}
-                          className="glass-button min-h-9 pointer-coarse:min-h-11 text-[10px] font-black uppercase tracking-widest py-1.5 px-3 flex items-center gap-2 ml-auto hover:border-emerald-500/50 hover:text-emerald-300 transition-all"
+                          className="glass-button min-h-9 pointer-coarse:min-h-11 text-xs font-black uppercase tracking-widest py-1.5 px-2 sm:px-3 flex items-center gap-2 ml-auto hover:border-emerald-500/50 hover:text-emerald-300 transition-all"
                         >
                           {indexMutation.isPending && indexMutation.variables?.path === file.path ? (
                             <RefreshCw size={12} className="animate-spin" />
@@ -758,7 +758,7 @@ const KnowledgeHub = () => {
                      Raven Lessons
                      <Sparkles size={13} className="text-indigo-400" />
                   </h3>
-                  <p className="text-[11px] text-slate-500 leading-tight">
+                  <p className="text-xs text-slate-500 leading-tight">
                      Knowledge Raven learned | ♻ = times reused
                   </p>
                </div>
@@ -817,10 +817,10 @@ const KnowledgeHub = () => {
                                     <ChevronRight size={16} className="text-slate-500 shrink-0" />
                                  )}
                                  <div className="min-w-0 flex-1">
-                                    <p className="text-sm font-semibold text-white truncate">
+                                    <p className="text-sm font-semibold text-white [overflow-wrap:anywhere]">
                                        {group.topic || 'Untitled lesson'}
                                     </p>
-                                    <p className="text-[11px] text-slate-500 mt-0.5">
+                                    <p className="text-xs text-slate-500 mt-0.5">
                                        {group.items.length} lesson{group.items.length > 1 ? 's' : ''}
                                        {group.latestUsed !== 'never' ? ` | last reused ${group.latestUsed}` : ''}
                                     </p>
@@ -829,13 +829,13 @@ const KnowledgeHub = () => {
                                     {group.topTags.slice(0, 3).map((t) => (
                                        <span
                                           key={t}
-                                          className="px-2 py-0.5 rounded bg-indigo-500/10 text-indigo-300 text-[10px] font-medium hidden sm:inline"
+                                          className="px-2 py-0.5 rounded bg-indigo-500/10 text-indigo-300 text-xs font-medium hidden sm:inline"
                                        >
                                           {t}
                                        </span>
                                     ))}
                                     <span
-                                       className={`px-2.5 py-1 rounded-full text-[11px] font-bold ${
+                                       className={`px-2.5 py-1 rounded-full text-xs font-bold ${
                                           group.maxUsage > 0
                                              ? 'bg-emerald-500/15 text-emerald-400'
                                              : 'bg-white/5 text-slate-500'
@@ -873,7 +873,7 @@ const KnowledgeHub = () => {
                                         return (
                                            <div key={item.id} className="px-4 py-3 sm:pl-9 min-w-0 break-words">
                                               <div className="flex min-h-9 items-center justify-between gap-3 mb-2">
-                                                 <p className="text-[11px] text-slate-500">
+                                                 <p className="text-xs text-slate-500">
                                                     Created {created}
                                                  </p>
                                                  {isAdmin && (
@@ -904,30 +904,30 @@ const KnowledgeHub = () => {
 
                                               {item.rule && (
                                                  <div className="mb-2">
-                                                    <p className="text-[10px] uppercase tracking-wide text-indigo-400/80 mb-0.5">Rule</p>
+                                                    <p className="text-xs uppercase tracking-wide text-indigo-400/80 mb-0.5">Rule</p>
                                                     <p className="text-xs text-slate-200 leading-relaxed whitespace-pre-wrap">{item.rule}</p>
                                                  </div>
                                               )}
                                               {item.root_cause && (
                                                  <div className="mb-2">
-                                                    <p className="text-[10px] uppercase tracking-wide text-amber-400/80 mb-0.5">Why / Root cause</p>
+                                                    <p className="text-xs uppercase tracking-wide text-amber-400/80 mb-0.5">Why / Root cause</p>
                                                     <p className="text-xs text-slate-300 leading-relaxed whitespace-pre-wrap">{item.root_cause}</p>
                                                  </div>
                                               )}
 
                                               <div className="flex flex-wrap items-center gap-2 mb-2">
                                                  {outcome && (
-                                                    <span className={`px-2 py-0.5 rounded text-[10px] font-semibold uppercase ${outcomeColor}`}>
+                                                    <span className={`px-2 py-0.5 rounded text-xs font-semibold uppercase ${outcomeColor}`}>
                                                        {outcome}
                                                     </span>
                                                  )}
                                                  {confidence !== null && (
-                                                    <span className="px-2 py-0.5 rounded bg-slate-500/10 text-slate-400 text-[10px] font-medium">
+                                                    <span className="px-2 py-0.5 rounded bg-slate-500/10 text-slate-400 text-xs font-medium">
                                                        confidence {confidence.toFixed(2)}
                                                     </span>
                                                  )}
                                                  {Array.isArray(item.supersedes) && item.supersedes.length > 0 && (
-                                                    <span className="px-2 py-0.5 rounded bg-slate-500/10 text-slate-500 text-[10px] font-medium">
+                                                    <span className="px-2 py-0.5 rounded bg-slate-500/10 text-slate-500 text-xs font-medium">
                                                        supersedes {item.supersedes.length}
                                                     </span>
                                                  )}
@@ -939,7 +939,7 @@ const KnowledgeHub = () => {
                                                  </p>
                                               )}
 
-                                              <p className="text-[11px] text-slate-500">
+                                              <p className="text-xs text-slate-500">
                                                  ♻ retrieved {item.usage_count}
                                                  <span className="text-emerald-400/80"> | ✓ applied {item.applied_count}</span>
                                               </p>
@@ -949,7 +949,7 @@ const KnowledgeHub = () => {
                                                     {tags.map((t) => (
                                                        <span
                                                           key={t}
-                                                          className="px-2 py-0.5 rounded bg-indigo-500/10 text-indigo-300 text-[10px] font-medium"
+                                                          className="px-2 py-0.5 rounded bg-indigo-500/10 text-indigo-300 text-xs font-medium"
                                                        >
                                                           {t}
                                                        </span>
@@ -1017,7 +1017,7 @@ const KnowledgeHub = () => {
                   onChange={(e) => setFullReindexForce(e.target.checked)}
                   className="w-4 h-4 rounded border-white/10 bg-black/20 text-amber-600 focus:ring-amber-500 focus:ring-offset-black"
                 />
-                <label htmlFor="fullForce" className="text-sm text-slate-300 cursor-pointer">
+                <label htmlFor="fullForce" className="text-base text-slate-300 cursor-pointer">
                   Force bypass checkpoint
                 </label>
                 </div>
@@ -1025,7 +1025,7 @@ const KnowledgeHub = () => {
              <button 
                onClick={() => fullReindexMutation.mutate({ force: fullReindexForce, provider: reindexProvider })}
                disabled={fullReindexMutation.isPending}
-               className="w-full glass-button py-3 text-amber-400 border-amber-500/20 hover:bg-amber-500/10 font-black text-[10px] uppercase tracking-widest flex items-center justify-center gap-2"
+               className="w-full glass-button py-3 text-amber-400 border-amber-500/20 hover:bg-amber-500/10 font-black text-xs uppercase tracking-widest flex items-center justify-center gap-2"
              >
                {fullReindexMutation.isPending ? (
                  <RefreshCw size={16} className="animate-spin" />
@@ -1061,7 +1061,7 @@ const KnowledgeHub = () => {
                </div>
              )}
              {crawl && !crawl.active && !crawl.error && typeof crawl.files === 'number' && (
-               <p className="mt-3 text-[11px] text-slate-500">
+               <p className="mt-3 text-xs text-slate-500">
                  Last crawl: {crawl.files} entries to {crawl.chunks ?? 0} chunks ({crawl.synced ?? 0} synced)
                </p>
              )}
@@ -1078,7 +1078,7 @@ const KnowledgeHub = () => {
                 </div>
                 <button 
                   onClick={() => setPurgeModalCollection('nextcloud_files')}
-                  className="w-full glass-button py-3 text-red-400 border-red-500/20 hover:bg-red-500/10 font-black text-[10px] uppercase tracking-widest"
+                  className="w-full glass-button py-3 text-red-400 border-red-500/20 hover:bg-red-500/10 font-black text-xs uppercase tracking-widest"
                 >
                    Purge Nextcloud Data
                 </button>
@@ -1094,7 +1094,7 @@ const KnowledgeHub = () => {
                 </div>
                 <button 
                   onClick={() => setPurgeModalCollection('home_devices')}
-                  className="w-full glass-button py-3 text-red-400 border-red-500/20 hover:bg-red-500/10 font-black text-[10px] uppercase tracking-widest"
+                  className="w-full glass-button py-3 text-red-400 border-red-500/20 hover:bg-red-500/10 font-black text-xs uppercase tracking-widest"
                 >
                    Purge Home Devices
                 </button>
@@ -1110,7 +1110,7 @@ const KnowledgeHub = () => {
                 </div>
                 <button 
                   onClick={() => setPurgeModalCollection('calibre_files')}
-                  className="w-full glass-button py-3 text-red-400 border-red-500/20 hover:bg-red-500/10 font-black text-[10px] uppercase tracking-widest"
+                  className="w-full glass-button py-3 text-red-400 border-red-500/20 hover:bg-red-500/10 font-black text-xs uppercase tracking-widest"
                 >
                    Purge Calibre Data
                 </button>
@@ -1135,14 +1135,14 @@ const KnowledgeHub = () => {
            <div className="flex gap-3">
               <button 
                 onClick={() => setPurgeModalCollection(null)}
-                className="glass-button flex-1 py-3 font-bold text-[10px] uppercase tracking-widest"
+                className="glass-button flex-1 py-3 font-bold text-xs uppercase tracking-widest"
               >
                 Cancel
               </button>
               <button 
                 onClick={() => purgeMutation.mutate(purgeModalCollection!)}
                 disabled={purgeMutation.isPending}
-                className="glass-button flex-1 py-3 bg-red-600/30 border-red-500/30 text-red-400 font-bold text-[10px] uppercase tracking-widest"
+                className="glass-button flex-1 py-3 bg-red-600/30 border-red-500/30 text-red-400 font-bold text-xs uppercase tracking-widest"
               >
                 {purgeMutation.isPending ? 'Purging...' : 'Confirm Purge'}
               </button>
@@ -1161,12 +1161,12 @@ const KnowledgeHub = () => {
             onChange={(e) => setEditDraft(e.target.value)}
             aria-label="Lesson text"
             rows={12}
-            className="w-full bg-black/20 border border-white/10 rounded-lg p-3 text-sm text-white font-mono focus:outline-none focus:border-indigo-500 transition-colors resize-y"
+            className="w-full bg-black/20 border border-white/10 rounded-lg p-3 text-base text-white font-mono focus:outline-none focus:border-indigo-500 transition-colors resize-y"
           />
           <div className="flex gap-3">
             <button
               onClick={() => setEditLearning(null)}
-              className="glass-button flex-1 py-3 font-bold text-[10px] uppercase tracking-widest"
+              className="glass-button flex-1 py-3 font-bold text-xs uppercase tracking-widest"
             >
               Cancel
             </button>
@@ -1180,7 +1180,7 @@ const KnowledgeHub = () => {
                 );
               }}
               disabled={editSaving || !editDraft.trim()}
-              className="glass-button flex-1 py-3 bg-indigo-600/30 border-indigo-500/30 text-indigo-300 font-bold text-[10px] uppercase tracking-widest"
+              className="glass-button flex-1 py-3 bg-indigo-600/30 border-indigo-500/30 text-indigo-300 font-bold text-xs uppercase tracking-widest"
             >
               {editSaving ? 'Saving...' : 'Save Lesson'}
             </button>
