@@ -378,6 +378,21 @@ router config integration.
 
 ## P1 — family, faith, marriage, kids
 
+### Family chat: text from other apps (ui, android) - text and links done, pictures and files open
+
+Asked for on 2026-12-26. Built: the Jarvis app answers the Android share sheet
+for `text/plain`, keeps at most 8000 characters as plain text and never opens it
+as a link; it arrives once, whether the app was closed or already open, and a
+sheet "Share to" lists this person's family conversations (newest first, with a
+search field, never Beloved or private ones); picking one puts the text in the
+message field below whatever was already written, and nothing is sent until Send
+(`docs/FEATURE_MAP.md`).
+
+Still open: pictures, videos and files shared from other apps (the next piece;
+leave the sheet ready for them), a share target on iOS, and sharing into a
+conversation as the first step of a longer flow (for example "send this to the
+family group and open it").
+
 ### Family chat: links and videos as in the private chat (gateway + ui) - in progress
 
 Asked for on 2026-12-25. The family chat already shares its message bubbles,
@@ -535,6 +550,11 @@ existing Nextcloud private calendars need migration.
 - **Send pictures to a Frameo picture frame** (asked for 2026-12-25), from
   Memories. Adding a frame and sending one picture are done. Still open: a whole
   selection at once, a caption, and a try with the frame in the house.
+
+- **Frame around every page: labels large enough to read** (asked 2026-12-26):
+  still open: other frame surfaces (sidebar, banners/dialogs not in the first
+  set) and a real-device pass on the full app.
+
 - **Internal family chat to replace Nextcloud Talk** (`docs/FAMILY_CHAT_PLAN.md`):
   in use since 2026-12-25, with the old messages and files copied; the switch
   back to Talk (`family_chat_backend`) stays. Links have cards and play, as in
