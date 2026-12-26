@@ -226,6 +226,7 @@ export const DocxEditor = forwardRef<DocxEditorHandle, DocxEditorProps>(function
     (next: string) => {
       const root = editorRef.current;
       if (!root) return;
+      root.focus();
       const t = editorText();
       replaceEditorRange(root, 0, t.length, next);
     },

@@ -335,6 +335,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
     (next: string) => {
       const root = editorRef.current;
       if (!root) return;
+      root.focus();
       const t = editorText();
       replaceEditorRange(root, 0, t.length, next);
     },
