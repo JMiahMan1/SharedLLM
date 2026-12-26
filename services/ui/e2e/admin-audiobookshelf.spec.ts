@@ -259,18 +259,24 @@ for (const viewport of [
     await expectNoSidewaysScroll(page);
 
     // Set a new password: confirmation first, then shown once, copyable.
+    let passwordPosts = 0;
+    page.on('request', (req) => {
+      if (req.method() === 'POST' && /\/admin\/accounts\/[^/]+\/password$/.test(new URL(req.url()).pathname)) passwordPosts += 1;
+    });
     await page.getByTestId('abs-reset-password-robin').click();
     const pwConfirm = page.getByTestId('abs-confirm-password-robin');
     await expect(pwConfirm).toBeVisible();
     await expect(pwConfirm.getByText('will be signed out of the Audiobookshelf app on every device and needs the new password there. Listening in Jarvis keeps working.')).toBeVisible();
     await page.getByTestId('abs-confirm-password-cancel-robin').click();
     await expect(page.getByTestId('abs-confirm-password-robin')).toHaveCount(0);
+    expect(passwordPosts).toBe(0);
 
     await page.getByTestId('abs-reset-password-robin').click();
     await expect(page.getByTestId('abs-confirm-password-robin')).toBeVisible();
     await page.getByTestId('abs-confirm-password-submit-robin').click();
     const reveal = page.getByTestId('abs-password-reveal-robin');
     await expect(reveal).toBeVisible();
+    expect(passwordPosts).toBe(1);
     await expect(reveal.getByText('New password (shown once)')).toBeVisible();
     await expect(reveal.getByText('Listening in Jarvis keeps working.')).toBeVisible();
     await expect(page.getByTestId('abs-password-value-robin')).toHaveText('Example-New-Password-123');

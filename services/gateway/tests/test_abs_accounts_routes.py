@@ -378,9 +378,9 @@ def test_admin_can_turn_account_off_and_on_and_change_is_audited(client):
     assert len(audit_posts) == 2
     assert audit_posts[0]["json"]["action"] == "audiobookshelf.account.active"
     assert audit_posts[0]["json"]["target"] == "robin"
-    assert audit_posts[0]["json"]["changes"] == [{"field": "is_active", "from": True, "to": False}]
+    assert audit_posts[0]["json"]["changes"] == [{"field": "is_active", "change": "disabled", "from": True, "to": False}]
     assert "password" not in json.dumps(audit_posts[0]["json"]).lower()
-    assert audit_posts[1]["json"]["changes"] == [{"field": "is_active", "from": False, "to": True}]
+    assert audit_posts[1]["json"]["changes"] == [{"field": "is_active", "change": "enabled", "from": False, "to": True}]
 
 
 def test_root_account_cannot_be_turned_off_server_refuses(client):
