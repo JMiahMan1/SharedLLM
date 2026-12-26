@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import PasswordField from '../ui/PasswordField';
 import {
+  ChevronDown,
   X,
   Folder,
   FolderOpen,
@@ -45,7 +46,7 @@ import {
   Plus,
   Package,
 } from 'lucide-react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
 import { useAuth } from '../../context/AuthContext';
 import { api, type RavenMission, type Workspace } from '../../services/api';
@@ -54,6 +55,7 @@ import type {
   GitLogEntry,
   GitStatusResponse,
   WorkspaceAskMode,
+  WorkspaceMode,
   WorkspaceChatSummary,
   WorkspaceFileEntry,
 } from '../../types/api';
@@ -100,6 +102,8 @@ import { saveBlob } from '../../lib/saveFile';
 import BottomSheet from '../ui/BottomSheet';
 import { GitPanel } from './GitPanel';
 import WorkspaceStudio from './WorkspaceStudio';
+import ModePicker from './ModePicker';
+import { modeInfo, suggestMode } from '../../lib/workspaceModes';
 import WorkspaceLiveMissionPanel from './WorkspaceLiveMissionPanel';
 import {
   ImportFromNextcloudModal,
@@ -120,6 +124,8 @@ interface WorkspaceIDEProps {
    */
   initialSession?: WorkspaceSession | null;
 }
+
+const MusicStudio = lazy(() => import('./music/MusicStudio'));
 
 type View = 'explorer' | 'artifacts' | 'git' | 'tools' | 'integrations' | 'chat' | 'terminal';
 
@@ -330,6 +336,35 @@ export default function WorkspaceIDE({
       : workspacePropPrivacy;
   const [layoutMode, setLayoutMode] = useState<'chat' | 'ide'>('ide');
   const [tabletDrawerOpen, setTabletDrawerOpen] = useState(false);
+
+  // What the workspace is used for. It only decides which tools come first, so
+  // changing it touches no file, chat, tab or terminal.
+  const [chosenMode, setChosenMode] = useState(workspace.mode ?? null);
+  const [pickingMode, setPickingMode] = useState(false);
+  const [musicOpen, setMusicOpen] = useState(false);
+  const { data: likelyMode } = useQuery({
+    queryKey: ['workspace-likely-mode', workspace.id],
+    queryFn: async () => {
+      const list = await api.listWorkspaceFiles(workspace.id, '.', true, 3, { max_entries: 200, include_dirs: false });
+      return suggestMode((list.entries ?? []).map((entry) => entry.path));
+    },
+    enabled: chosenMode === null,
+    staleTime: Infinity,
+  });
+  const mode = modeInfo(chosenMode ?? likelyMode);
+  const queryClient = useQueryClient();
+  const chooseMode = async (next: WorkspaceMode) => {
+    const before = chosenMode;
+    setPickingMode(false);
+    setChosenMode(next);
+    try {
+      await api.setWorkspaceMode(workspace.id, next);
+      void queryClient.invalidateQueries({ queryKey: ['workspaces'] });
+    } catch (e: unknown) {
+      setChosenMode(before);
+      toast.error(`The mode could not be saved: ${apiErr(e)}`);
+    }
+  };
   const {
     data: integrationsData,
     isFetching: integrationsLoading,
@@ -1736,7 +1771,7 @@ export default function WorkspaceIDE({
     } finally {
       setFlashing(false);
     }
-  }, [flashDevice, flashPath, flashPassword, workspace.id]);
+  }, [flashDevice, flashPath, flashPassword, workspace.id, setShowFlashModal]);
 
   const refineLastMission = useCallback(async () => {
     const last = missions[0];
@@ -2313,10 +2348,19 @@ export default function WorkspaceIDE({
   const canSaveActive =
     (active?.kind === 'text' || active?.kind === 'markdown' || active?.kind === 'docx' || active?.kind === 'odf') &&
     !active.truncated;
-  const openPanel = (view: 'tools' | 'integrations') => {
+  const openPanel = (view: 'tools' | 'integrations' | 'git') => {
     setLayoutMode('ide');
     setActiveView(view);
     setMobilePane('panel');
+  };
+  /** The one thing this mode is for. */
+  const openMain = () => {
+    if (mode.id === 'music') setMusicOpen(true);
+    else if (mode.id === 'writing') void createNew('file');
+    else {
+      openPanel('tools');
+      if (isTablet) setTabletDrawerOpen(true);
+    }
   };
   const saveActive = () => {
     if (!active) return;
@@ -2334,8 +2378,18 @@ export default function WorkspaceIDE({
       {/* Title bar */}
       <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-white/10 bg-[#0d1222]">
         <div className="flex items-center gap-2 min-w-0">
-          <Code2 size={16} className="text-indigo-400 shrink-0" />
-          <span className="font-semibold text-white truncate">{workspace.display_name}</span>
+          <button
+            type="button"
+            onClick={() => setPickingMode(true)}
+            aria-label={`Mode: ${mode.label}. Change it`}
+            title="What this workspace is for"
+            className="flex min-h-9 shrink-0 items-center gap-1.5 rounded-lg border border-indigo-400/30 bg-indigo-500/15 px-2 text-xs font-semibold text-indigo-200 transition-colors hover:bg-indigo-500/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 pointer-coarse:min-h-11 pointer-coarse:min-w-11 max-md:justify-center"
+          >
+            <mode.icon size={16} className="shrink-0" />
+            <span className="max-md:hidden">{mode.label}</span>
+            <ChevronDown size={14} className="shrink-0 opacity-70 max-md:hidden" />
+          </button>
+          <span className="font-semibold text-white max-md:line-clamp-2 max-md:text-sm max-md:leading-tight md:truncate">{workspace.display_name}</span>
           <button
             type="button"
             onClick={() => setShowSecrets(true)}
@@ -2464,6 +2518,17 @@ export default function WorkspaceIDE({
           />
         )}
         <div className="hidden md:flex w-12 shrink-0 bg-[#0b0f1a] border-r border-white/10 flex-col items-center py-2 gap-1 z-30">
+          {mode.main ? (
+            <button
+              type="button"
+              title={mode.main.label}
+              aria-label={mode.main.label}
+              onClick={openMain}
+              className="mb-1 flex h-10 w-10 items-center justify-center rounded-lg bg-indigo-600 text-white transition-colors hover:bg-indigo-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+            >
+              <mode.main.icon size={20} />
+            </button>
+          ) : null}
           {ACTIVITY.map((a) => {
             const Icon = a.icon;
             const isActive =
@@ -2874,7 +2939,7 @@ export default function WorkspaceIDE({
           {activeView === 'tools' && (
             <div className="flex-1 overflow-y-auto custom-scrollbar p-3 flex flex-col gap-3">
               <div className="text-[11px] uppercase tracking-wide text-slate-500">Tools</div>
-              <WorkspaceStudio workspaceId={workspace.id} workspace={workspace} isAdmin={isAdmin} />
+              <WorkspaceStudio workspaceId={workspace.id} workspace={workspace} isAdmin={isAdmin} first={mode.part} />
               <button onClick={runLint} disabled={toolBusy} className="flex items-center justify-center gap-1.5 py-2 text-sm rounded bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40">
                 {toolBusy ? <Loader2 size={14} className="animate-spin" /> : <Play size={14} />}
                 Lint {activeTab ? 'file' : 'workspace'}
@@ -3017,6 +3082,20 @@ export default function WorkspaceIDE({
                   workspacePrivacy={workspacePrivacy}
                   compact
                 />
+                {mode.asks.length > 0 ? (
+                  <div className="mt-2 flex flex-col gap-1.5" aria-label="Suggestions">
+                    {mode.asks.map((ask) => (
+                      <button
+                        key={ask}
+                        type="button"
+                        onClick={() => void startChat(ask, 'auto')}
+                        className="min-h-9 rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-left text-xs text-slate-200 transition-colors hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 pointer-coarse:min-h-11"
+                      >
+                        {ask}
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
               </div>
               <div className="flex-1 overflow-y-auto custom-scrollbar p-2 space-y-1" aria-label="Chats in this workspace">
                 {chatsLoading && chats.length === 0 ? (
@@ -3717,11 +3796,23 @@ export default function WorkspaceIDE({
                 </p>
               </div>
               <div className="flex flex-wrap items-center justify-center gap-2">
+                {mode.main ? (
+                  <button
+                    type="button"
+                    onClick={openMain}
+                    className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-500 transition-colors"
+                  >
+                    <mode.main.icon size={15} /> {mode.main.label}
+                  </button>
+                ) : null}
                 <button
                   type="button"
                   onClick={() => void focusChatView()}
                   data-testid="ws-empty-start-chat"
-                  className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-500 transition-colors"
+                  className={cn(
+                    'inline-flex min-h-11 items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition-colors',
+                    mode.main ? 'border border-white/10 bg-white/5 text-slate-200 hover:bg-white/10' : 'bg-indigo-600 text-white hover:bg-indigo-500',
+                  )}
                 >
                   <MessageSquare size={15} /> Open Chat Interface
                 </button>
@@ -3953,22 +4044,34 @@ export default function WorkspaceIDE({
               : 'Chat'}
           </span>
         </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={mobilePane === 'panel' && activeView === 'git'}
-          onClick={() => {
-            setActiveView('git');
-            setMobilePane('panel');
-          }}
-          className={cn(
-            'relative flex-1 min-h-12 flex flex-col items-center justify-center gap-0.5 py-1.5 text-[10px] font-semibold transition-colors',
-            mobilePane === 'panel' && activeView === 'git' ? 'text-white bg-white/10' : 'text-slate-400',
-          )}
-        >
-          <GitBranch size={18} />
-          <span>Git</span>
-        </button>
+        {mode.main ? (
+          <button
+            type="button"
+            aria-label={mode.main.label}
+            onClick={openMain}
+            className="relative flex min-h-12 flex-1 flex-col items-center justify-center gap-0.5 bg-indigo-600/25 py-1.5 text-[10px] font-semibold text-indigo-100 transition-colors"
+          >
+            <mode.main.icon size={18} />
+            <span>{mode.main.short}</span>
+          </button>
+        ) : (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mobilePane === 'panel' && activeView === 'git'}
+            onClick={() => {
+              setActiveView('git');
+              setMobilePane('panel');
+            }}
+            className={cn(
+              'relative flex-1 min-h-12 flex flex-col items-center justify-center gap-0.5 py-1.5 text-[10px] font-semibold transition-colors',
+              mobilePane === 'panel' && activeView === 'git' ? 'text-white bg-white/10' : 'text-slate-400',
+            )}
+          >
+            <GitBranch size={18} />
+            <span>Git</span>
+          </button>
+        )}
         <button
           type="button"
           role="tab"
@@ -4020,6 +4123,13 @@ export default function WorkspaceIDE({
         <span className="ml-auto">{workspace.display_name}</span>
       </div>
 
+      <ModePicker open={pickingMode} mode={mode.id} onClose={() => setPickingMode(false)} onChoose={(next) => void chooseMode(next)} />
+      {musicOpen ? (
+        <Suspense fallback={null}>
+          <MusicStudio workspaceId={workspace.id} onClose={() => setMusicOpen(false)} />
+        </Suspense>
+      ) : null}
+
       <BottomSheet
         open={phoneSheet === 'workspace'}
         onClose={() => setPhoneSheet(null)}
@@ -4028,6 +4138,8 @@ export default function WorkspaceIDE({
       >
         <div className="py-1 text-sm">
           {[
+            { label: `Mode: ${mode.label}`, hint: 'What this workspace is for', icon: mode.icon, open: () => setPickingMode(true) },
+            ...(mode.main ? [{ label: 'Git', hint: 'Changes, branches and history', icon: GitBranch, open: () => openPanel('git') }] : []),
             { label: 'Tools', hint: 'Music, pictures, 3D, games, checks', icon: Wrench, open: () => openPanel('tools') },
             { label: 'Alpaca & Hub', hint: 'Which model answers, and Curator', icon: Cpu, open: () => openPanel('integrations') },
             { label: 'Secrets & Environment', hint: 'Keys, and private or dev', icon: KeyRound, open: () => setShowSecrets(true) },

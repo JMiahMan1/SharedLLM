@@ -61,7 +61,11 @@ def _patch_execution(monkeypatch, status=200, payload=None):
     async def fake():
         yield _Client()
 
+    async def signed_in(request, body=None):
+        return {"user": "u", "is_admin": False}
+
     monkeypatch.setattr(gateway_main, "shared_http_client", fake)
+    monkeypatch.setattr(gateway_main, "_resolve_identity_from_request", signed_in)
     return captured
 
 

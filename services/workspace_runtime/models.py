@@ -46,6 +46,9 @@ class Workspace(SQLModel, table=True):
     privacy: str = Field(default="private")
     # Optional folder name under Alpaca Curator's /app/data/curator/worktrees/.
     curator_worktree: str | None = Field(default=None)
+    # What the workspace is used for (WORKSPACE_MODES). It only decides which tools come
+    # first; none means nobody has chosen yet, so the page suggests one from the files.
+    mode: str | None = Field(default=None)
     # Must be timezone-aware: SQLModel rejects naive datetimes on write
     # ("Datetime values must have timezone information"), and datetime.utcnow()
     # is deprecated from Python 3.12.
