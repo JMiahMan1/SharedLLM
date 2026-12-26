@@ -14295,7 +14295,7 @@ def internal_get_writing_voice(
         return {"enabled": False, "description": ""}
     row = _writing_voice_row(session, name)
     if row is None or not row.enabled:
-        return {"enabled": False, "description": row.description if row else ""}
+        return {"enabled": False, "description": ""}
     desc = (row.description or "").strip()
     if not desc:
         return {"enabled": False, "description": ""}
