@@ -381,7 +381,8 @@ export function asksJarvis(text: string): boolean {
 
 export type RichPart =
   | { kind: 'text'; text: string }
-  | { kind: 'link'; text: string; href: string }
+  /** `quiet`: its writer wants no preview of it. */
+  | { kind: 'link'; text: string; href: string; quiet?: boolean }
   | { kind: 'mention'; id?: string; label: string }
   | { kind: 'file'; file: TalkParameter };
 
@@ -393,9 +394,12 @@ function linkify(text: string, out: RichPart[]): void {
     const start = match.index ?? 0;
     // Trailing punctuation belongs to the sentence, not the link.
     const href = match[0].replace(/[.,!?;:]+$/, '');
-    if (start > last) out.push({ kind: 'text', text: text.slice(last, start) });
-    out.push({ kind: 'link', text: href, href });
-    last = start + href.length;
+    // <address> is a link whose writer left the preview out; the marks themselves are never shown.
+    const quiet = text[start - 1] === '<' && text[start + href.length] === '>';
+    const before = text.slice(last, quiet ? start - 1 : start);
+    if (before) out.push({ kind: 'text', text: before });
+    out.push(quiet ? { kind: 'link', text: href, href, quiet } : { kind: 'link', text: href, href });
+    last = start + href.length + (quiet ? 1 : 0);
   }
   if (last < text.length) out.push({ kind: 'text', text: text.slice(last) });
 }
@@ -405,6 +409,24 @@ export function splitLinks(text: string): RichPart[] {
   const out: RichPart[] = [];
   linkify(text, out);
   return out;
+}
+
+/** The first web address in a text that may have a preview, or null. Pages of this app itself have none. */
+export function linkToPreview(text: string): string | null {
+  const part = splitLinks(text).find((p) => p.kind === 'link' && !p.quiet);
+  if (part?.kind !== 'link') return null;
+  try {
+    return new URL(part.href).origin === window.location.origin ? null : part.href;
+  } catch {
+    return null;
+  }
+}
+
+/** The text with this address marked as one without a preview. */
+export function withoutPreview(text: string, href: string): string {
+  return splitLinks(text)
+    .map((part) => (part.kind === 'link' ? (part.quiet || part.href === href ? `<${part.text}>` : part.text) : part.kind === 'text' ? part.text : ''))
+    .join('');
 }
 
 /**
@@ -459,7 +481,19 @@ export const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
 
 /** A message's readable text, with any Jarvis envelope removed. */
 export function plainText(raw: string | null | undefined): string {
+  return sourceText(raw).replace(/<(https?:\/\/[^\s<>]+)>/gi, '$1');
+}
+
+/** The text as its writer sent it, marks for links without a preview included: what an edit starts from. */
+export function sourceText(raw: string | null | undefined): string {
   return decodeEnvelope(raw).text.trim();
+}
+
+/** The link of a message that gets a card, or null (a game or an activity has a card of its own). */
+export function messageLink(message: TalkMessage): string | null {
+  if (message.deleted) return null;
+  const { text, envelope } = decodeEnvelope(message.message);
+  return envelope && envelope.kind !== 'assistant' ? null : linkToPreview(text);
 }
 
 /** A list out of an execution response's ``detail`` (empty when absent). */

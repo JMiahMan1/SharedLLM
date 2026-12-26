@@ -271,6 +271,78 @@ body {
 /* Component Classes */
 @layer components {
 
+  /* Written text: answers in chats, notes, help pages and the preview beside
+     the editor. Tailwind takes the look off headings, lists and tables, and
+     this gives it back in one place. */
+  .prose,
+  .markdown-body {
+    line-height: 1.65;
+    overflow-wrap: anywhere;
+  }
+
+  .prose > :first-child,
+  .markdown-body > :first-child {
+    margin-top: 0;
+  }
+
+  :is(.prose, .markdown-body) :is(p, ul, ol, blockquote, table, pre) {
+    margin: 0.75em 0;
+  }
+
+  :is(.prose, .markdown-body) :is(h1, h2, h3, h4) {
+    margin: 1.3em 0 0.5em;
+    font-weight: 700;
+    line-height: 1.25;
+  }
+
+  :is(.prose, .markdown-body) h1 { font-size: 1.6em; }
+  :is(.prose, .markdown-body) h2 { font-size: 1.35em; }
+  :is(.prose, .markdown-body) h3 { font-size: 1.15em; }
+
+  :is(.prose, .markdown-body) :is(ul, ol) { padding-left: 1.5em; }
+  :is(.prose, .markdown-body) ul { list-style: disc; }
+  :is(.prose, .markdown-body) ol { list-style: decimal; }
+  :is(.prose, .markdown-body) ul:has(input[type='checkbox']) { list-style: none; padding-left: 0.25em; }
+  :is(.prose, .markdown-body) li { margin: 0.25em 0; }
+  :is(.prose, .markdown-body) li > :is(p, ul, ol) { margin: 0.25em 0; }
+  :is(.prose, .markdown-body) a { text-decoration: underline; text-underline-offset: 2px; }
+
+  :is(.prose, .markdown-body) blockquote {
+    border-left: 3px solid currentColor;
+    padding-left: 1em;
+    opacity: 0.85;
+  }
+
+  :is(.prose, .markdown-body) hr { margin: 1.5em 0; opacity: 0.25; }
+
+  :is(.prose, .markdown-body) table {
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
+    overflow-wrap: normal;
+    border-collapse: collapse;
+  }
+
+  :is(.prose, .markdown-body) :is(th, td) {
+    border: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+    padding: 0.4em 0.75em;
+    text-align: left;
+  }
+
+  .markdown-body :is(pre, code) {
+    border-radius: 0.375rem;
+    background: color-mix(in srgb, currentColor 10%, transparent);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.9em;
+  }
+
+  .markdown-body code { padding: 0.1em 0.35em; }
+  .markdown-body pre { overflow-x: auto; padding: 0.75em 1em; }
+  .markdown-body pre code { padding: 0; background: none; }
+}
+
+@layer components {
+
   /* The prefixed backdrop-filter goes FIRST everywhere in this file. The
      production build minifies with lightningcss, which drops an unprefixed
      backdrop-filter that is followed by the -webkit- one, so Chrome and the

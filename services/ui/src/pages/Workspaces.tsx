@@ -721,14 +721,14 @@ const Workspaces = () => {
               <div className="flex flex-col xl:flex-row">
                 {/* Info Section */}
                 <div className="flex-1 min-w-0 p-4 sm:p-6 border-b xl:border-b-0 xl:border-r border-white/5">
-                  <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between mb-4">
+                  <div className="flex flex-col gap-4 mb-4">
                     <div className="flex items-center gap-3 min-w-0">
                       <div className="p-3 rounded-2xl bg-indigo-500/10 text-indigo-400 shrink-0">
                         <Database size={24} />
                       </div>
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
-                          <h3 className="text-xl font-bold text-white truncate max-w-full">{ws.display_name}</h3>
+                          <h3 className="text-xl font-bold text-white break-words max-w-full">{ws.display_name}</h3>
                           {ws.is_default && (
                             <span className="flex items-center gap-1 bg-emerald-500/10 text-emerald-400 px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-widest border border-emerald-500/20">
                               <Star size={10} /> Default
@@ -745,7 +745,7 @@ const Workspaces = () => {
                             </span>
                           )}
                         </div>
-                        <p className="text-xs font-mono text-slate-500 truncate">ID: {ws.id}</p>
+                        <p className="text-xs font-mono text-slate-500 break-all">ID: {ws.id}</p>
                       </div>
                     </div>
                     <div className="flex flex-wrap items-center gap-1 sm:gap-2">

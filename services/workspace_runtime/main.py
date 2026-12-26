@@ -490,8 +490,10 @@ class ZipRequest(BaseModel):
 class FileListRequest(WorkspaceRef):
     relative_path: str = "."
     recursive: bool = False
-    max_depth: int = Field(default=2, ge=0, le=8)
-    max_entries: int = Field(default=200, ge=1, le=2000)
+    # How much comes back is limited by max_entries. The depth is only a wish, and the
+    # Artifacts page asks for 20 folders: refusing that left the page empty for everybody.
+    max_depth: int = Field(default=2, ge=0, le=64)
+    max_entries: int = Field(default=200, ge=1, le=10000)
     include_dirs: bool = True
 
 
@@ -1563,19 +1565,23 @@ def _list_workspace_entries(
             if is_dir and child.name == ".sources":
                 continue
             if include_dirs or not is_dir:
+                is_file = child.is_file()
+                about = child.stat() if is_file else None
                 entries.append(
                     {
                         "path": rel_path,
                         "name": child.name,
                         "is_dir": is_dir,
-                        "size": child.stat().st_size if child.is_file() else None,
+                        "size": about.st_size if about else None,
+                        "mtime": about.st_mtime if about else None,
                     }
                 )
                 if len(entries) >= max_entries:
                     truncated = True
                     return
 
-            if recursive and is_dir and depth < max_depth:
+            # A link to a folder is shown but not walked into: it may lead back to where we are.
+            if recursive and is_dir and depth < max_depth and not child.is_symlink():
                 walk(child, depth + 1)
                 if truncated:
                     return

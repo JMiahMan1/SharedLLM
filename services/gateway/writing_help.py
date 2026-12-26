@@ -11,6 +11,7 @@ Text is never logged or stored. Model busy or down: 503 with a plain
 """
 from __future__ import annotations
 
+import asyncio
 import difflib
 import logging
 import re
@@ -28,21 +29,18 @@ log = logging.getLogger("gateway.writing_help")
 #: cannot stay honest about names, numbers, dates and links in one huge block.
 MAX_SEGMENT = 3000
 
-#: Longest total text the documents route will improve in one request; each
-#: paragraph is a separate model call, so an unbounded document would wait
-#: forever. The UI only ever sends a selection or a few paragraphs.
-MAX_TOTAL = 20000
+#: Longest text improved in one request: about a minute of the local model's work.
+MAX_TOTAL = 12000
 
-#: At most this many paragraphs are sent to the model at once; a long document
-#: is improved in groups of up to two, not one paragraph after another.
-MAX_PARAGRAPHS_PER_CALL = 2
+#: Paragraphs asked for at the same time; the household's model has two places.
+PARAGRAPHS_AT_ONCE = 2
 
 _TOO_LONG = "The text is too long to improve right now. Try a shorter passage."
 
+
 def _keep_note(count: int) -> str:
-    plural = "" if count == 1 else "s"
     return (
-        f"{count} paragraph{plural} kept their original words because the improvement changed "
+        f"{'1 paragraph kept its' if count == 1 else f'{count} paragraphs kept their'} original words because the improvement changed "
         "a name, number, date or link."
     )
 
@@ -142,63 +140,48 @@ def _marked_changes(original: str, improved: str) -> list[dict[str, str | int]]:
     return marked
 
 
-async def improve_text(text: str, *, source: str) -> dict:
+async def improve_text(text: str, *, source: str, by_paragraph: bool = False) -> dict:
     """Improve ``text`` with the household's local model; the shared payload.
 
-    Texts at or under :data:`MAX_SEGMENT` characters are improved in one call,
-    exactly as the mail route always behaved. Longer texts are improved
-    paragraph by paragraph (split on newlines); a paragraph whose answer breaks
-    the protected-token rule keeps the writer's original words and adds a note
-    instead of refusing the whole text.
+    A text of at most :data:`MAX_SEGMENT` characters is improved in one call, unless ``by_paragraph``.
+    Otherwise every paragraph is improved by itself, and lines and blank lines stay exactly where they are.
+    A paragraph whose answer breaks a name, number, date or link keeps the writer's own words and is counted
+    in ``notes``; when it is the only one, the caller is told instead.
     """
     if not isinstance(text, str) or not text.strip():
         raise HTTPException(status_code=422, detail="No text to improve")
-    if len(text) > MAX_TOTAL:
+    lines = text.split("\n")
+    if len(text) > MAX_TOTAL or any(len(line) > MAX_SEGMENT for line in lines):
         raise HTTPException(status_code=422, detail=_TOO_LONG)
 
-    segments = text.split("\n")
-    if any(len(segment) > MAX_SEGMENT for segment in segments):
-        raise HTTPException(status_code=422, detail=_TOO_LONG)
-
-    if len(text) <= MAX_SEGMENT:
+    if len(text) <= MAX_SEGMENT and not by_paragraph:
         improved_text = await _improve_once(text, source=source)
-        return {
-            "ok": True,
-            "improved": improved_text,
-            "marked": _marked_changes(text, improved_text),
-            "notes": [],
-        }
+        return {"ok": True, "improved": improved_text, "marked": _marked_changes(text, improved_text), "notes": []}
 
-    # Long text: improve up to two paragraphs at a time so every model call
-    # works on a piece small enough to stay honest about names, numbers,
-    # dates and links. A paragraph whose answer breaks the protected-token
-    # rule keeps the writer's own words and adds one note once.
-    out: list[str] = []
-    notes: list[str] = []
-    kept = 0
-    i = 0
-    while i < len(segments):
-        batch = segments[i:i + MAX_PARAGRAPHS_PER_CALL]
-        i += MAX_PARAGRAPHS_PER_CALL
-        batch_text = "\n".join(batch)
-        try:
-            improved_batch = await _improve_once(batch_text, source=source)
-            out.append(improved_batch)
-        except HTTPException as exc:
-            if exc.status_code != 422:
-                raise
-            # The model changed something protected in this paragraph. The
-            # writer's own words are already correct: keep them and say so.
-            out.append(batch_text)
-            kept += 1
-    if kept:
-        notes.append(_keep_note(kept))
-    improved_text = "\n".join(out)
+    written = [number for number, line in enumerate(lines) if line.strip()]
+    places = asyncio.Semaphore(PARAGRAPHS_AT_ONCE)
+
+    async def better(line: str) -> str | None:
+        words = line.strip()
+        async with places:
+            try:
+                answer = await _improve_once(words, source=source)
+            except HTTPException as exc:
+                if exc.status_code != 422 or len(written) == 1:
+                    raise
+                return None
+        return line.replace(words, " ".join(answer.split("\n")), 1)
+
+    answers = await asyncio.gather(*(better(lines[number]) for number in written))
+    for number, answer in zip(written, answers, strict=True):
+        lines[number] = lines[number] if answer is None else answer
+    kept = answers.count(None)
+    improved_text = "\n".join(lines)
     return {
         "ok": True,
         "improved": improved_text,
         "marked": _marked_changes(text, improved_text),
-        "notes": notes,
+        "notes": [_keep_note(kept)] if kept else [],
     }
 
 

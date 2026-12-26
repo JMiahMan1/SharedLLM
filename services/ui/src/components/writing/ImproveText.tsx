@@ -4,10 +4,12 @@ import type { TextChange } from '../../lib/writingHelp';
 const BUTTON = 'inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl px-4 text-sm font-semibold';
 
 /** A better version beside the person's own words: struck out what goes, highlighted what comes. */
-export default function ImproveText({ text, marked, taken, onTake, onTakeAll, onKeep }: {
+export default function ImproveText({ text, marked, taken, note, onTake, onTakeAll, onKeep }: {
   text: string;
   marked: TextChange[];
   taken: TextChange[];
+  /** What was left as it is, and why. */
+  note?: string;
   onTake: (change: TextChange) => void;
   onTakeAll: () => void;
   onKeep: () => void;
@@ -43,6 +45,7 @@ export default function ImproveText({ text, marked, taken, onTake, onTakeAll, on
       <h3 className="text-sm font-semibold text-white">Suggested improvement</h3>
       <p className="mt-0.5 text-xs text-slate-400">Tap a highlighted part to take only that one.</p>
       <div className="mt-2 max-h-80 overflow-y-auto whitespace-pre-wrap break-words text-base leading-[2.75rem] text-white">{parts}</div>
+      {note && <p className="mt-2 text-sm text-amber-300">{note}</p>}
       <div className="mt-3 flex flex-wrap gap-2">
         <button type="button" onClick={onTakeAll} className={`${BUTTON} bg-emerald-600 text-white hover:bg-emerald-500`}>
           <Check size={16} className="shrink-0" aria-hidden /> Use this

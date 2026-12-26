@@ -138,9 +138,15 @@ afterAll(() => {
   window.matchMedia = realMatchMedia;
 });
 
+/** Fill in the name the app asks for. */
+async function answerName(name: string) {
+  const field = await screen.findByLabelText(/name/i, { selector: 'dialog input, [role="dialog"] input' });
+  fireEvent.change(field, { target: { value: name } });
+  fireEvent.submit(field.closest('form') as HTMLFormElement);
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.stubGlobal('prompt', vi.fn());
 });
 
 afterEach(() => {
@@ -209,10 +215,10 @@ describe('workspace IDE file safety', () => {
       entries: () => [fileEntry('notes.txt')],
       write: () => HttpResponse.json({ detail: 'already exists' }, { status: 409 }),
     });
-    vi.stubGlobal('prompt', vi.fn().mockReturnValue('notes.txt'));
 
     renderIDE();
     fireEvent.click(screen.getByTitle('New file'));
+    await answerName('notes.txt');
 
     await waitFor(() =>
       expect(toast.error).toHaveBeenCalledWith('A file named notes.txt already exists'),
@@ -225,7 +231,6 @@ describe('workspace IDE file safety', () => {
     installHandlers({
       entries: (path) => (path === '.' ? [folderEntry('src')] : [fileEntry('src/main.ts')]),
     });
-    vi.stubGlobal('prompt', vi.fn().mockReturnValue('lib'));
 
     renderIDE();
     fireEvent.click(await screen.findByText('src'));
@@ -238,6 +243,7 @@ describe('workspace IDE file safety', () => {
 
     fireEvent.contextMenu(screen.getAllByTitle('src')[0]);
     fireEvent.click(screen.getByText('Rename'));
+    await answerName('lib');
 
     expect((await screen.findAllByTitle('lib/main.ts')).length).toBeGreaterThan(0);
     expect(screen.queryAllByTitle('src/main.ts')).toHaveLength(0);

@@ -38,4 +38,4 @@ async def documents_improve(request: Request):
     if not ident:
         raise HTTPException(status_code=401, detail="Authentication required")
 
-    return await improve_text(payload.get("text", ""), source="shared-llm/documents")
+    return await improve_text(payload.get("text", ""), source="shared-llm/documents", by_paragraph=True)

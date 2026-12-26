@@ -88,6 +88,7 @@ Example — web research:
 - `StudioImageRequest(prompt, name?, size?)` — Make a picture.
 - `StudioNarrationRequest(text, name?, voice?)` — Speak text.
 - `StudioMusicRequest(prompt, name?, seconds?)` — Compose music.
+- `StudioSongRequest(prompt, lyrics?, seconds?)`, `StudioSongChangeRequest(path, change)`, `StudioSongMixRequest(tracks)`, `StudioSongsRequest()`, `StudioSongForgetRequest(job_id)` — Sung songs.
 - `StudioAnimationRequest(images, name?)` — Animate pictures.
 - `StudioAssetsRequest()` — List made assets.
 - `StudioDiagnoseRequest()` — Probe the sandbox shell.

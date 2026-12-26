@@ -1,16 +1,13 @@
-import { useCallback, useEffect, useImperativeHandle, useRef, useState, forwardRef, type RefObject } from 'react';
+import { useCallback, useEffect, useImperativeHandle, useRef, useState, forwardRef } from 'react';
 import JSZip from 'jszip';
-import { Loader2, FileType2, SpellCheck, Sparkles } from 'lucide-react';
+import { Loader2, FileType2 } from 'lucide-react';
 import { api } from '../../../services/api';
 import toast from 'react-hot-toast';
 import { WordProcessorToolbar } from './WordProcessorToolbar';
 import SpellingCard from '../../writing/SpellingCard';
-import ImproveText from '../../writing/ImproveText';
+import { WritingHelpAnswer, WritingHelpButtons } from '../../writing/EditorWritingHelp';
 import { useSpelling } from '../../../lib/writingHelp/useSpelling';
-import { improveDocumentText, improveErrorText } from '../../../lib/writingHelp/documents';
-import { useImproveText } from '../../../lib/writingHelp/useImproveText';
-import { readEditor } from '../../../lib/writingHelp/editorText';
-import { improveTarget, replaceEditorRange } from '../../../lib/writingHelp/editorImprove';
+import { useEditorImprove } from '../../../lib/writingHelp/useEditorImprove';
 import { blobToBase64 } from '../../../lib/base64';
 
 // DOCX is a ZIP whose body lives in word/document.xml. We render its
@@ -196,62 +193,7 @@ export const DocxEditor = forwardRef<DocxEditorHandle, DocxEditorProps>(function
   // parts, the same as the rich note editor and the mail composer.
   const spelling = useSpelling(editorRef, true, useCallback(() => markDirty(true), [markDirty]));
 
-  // Selection offsets for useImproveText (contentEditable has no selectionStart/End natively).
-  // Set by improveSelection before calling improve.improve().
-  const selectionRef = useRef<{ selectionStart: number; selectionEnd: number }>({
-    selectionStart: 0,
-    selectionEnd: 0,
-  });
-
-  // The range (start, end) in editorField that the current improve offer covers,
-  // so the replace callback can splice only that stretch back in.
-  const improveRangeRef = useRef<{ start: number; end: number } | null>(null);
-
-  // Fresh editor text for useImproveText: read from DOM on mount so the hook
-  // gets a non-empty field (contentEditable ref is null on first render).
-  const [editorField, setEditorField] = useState('');
-  useEffect(() => {
-    if (editorRef.current) {
-      const text = readEditor(editorRef.current).text;
-      if (text !== editorField) setEditorField(text);
-    }
-  });
-
-  // "Improve my text" from the shared hook: the same parts as the mail
-  // composer, over this editor's text. Changes go in through the editor's own
-  // editing commands, so formatting and ordinary undo keep working.
-  const improve = useImproveText(
-    selectionRef as unknown as RefObject<HTMLTextAreaElement | null>,
-    editorField,
-    (next: string) => {
-      const root = editorRef.current;
-      if (!root) return;
-      root.focus();
-      const range = improveRangeRef.current;
-      if (range) {
-        replaceEditorRange(root, range.start, range.end, next.slice(range.start, range.end));
-      } else {
-        replaceEditorRange(root, 0, editorField.length, next);
-      }
-    },
-    editorField.length,
-    true,
-    (text) => improveDocumentText(text),
-    (err) => improveErrorText(err),
-  );
-
-  const improveSelection = useCallback(() => {
-    const root = editorRef.current;
-    if (!root) return;
-    const target = improveTarget(root);
-    if (!target) {
-      toast.error('Nothing to improve. Put the cursor in a paragraph or mark some text first.');
-      return;
-    }
-    selectionRef.current = { selectionStart: target.start, selectionEnd: target.end };
-    improveRangeRef.current = target;
-    void improve.improve();
-  }, [improve]);
+  const improve = useEditorImprove(editorRef, true);
 
   const makeW = (doc: Document, local: string, attrs: Record<string, string> = {}) => {
     const el = doc.createElementNS(W, qn(local));
@@ -533,55 +475,17 @@ export const DocxEditor = forwardRef<DocxEditorHandle, DocxEditorProps>(function
       <div className="flex flex-wrap items-center gap-1.5 px-3 py-1.5 border-b border-white/10 bg-[#0c1120]">
         <FileType2 size={14} className="text-indigo-400" />
         <span className="text-xs text-slate-400">Word document (editable)</span>
-        {spelling.available && (
-          <button
-            type="button" role="switch" aria-checked={spelling.on} aria-label="Spelling help" onClick={spelling.toggle}
-            className={`-my-1.5 ml-auto flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-xs font-medium hover:bg-white/10 ${spelling.on ? 'text-emerald-300' : 'text-slate-400'}`}
-          >
-            <SpellCheck size={16} className="shrink-0" aria-hidden /> Spelling {spelling.on ? 'on' : 'off'}
-          </button>
-        )}
-        <button
-          type="button"
-          disabled={improve.busy}
-          onClick={improveSelection}
-          aria-label="Improve my text"
-          className="-my-1.5 flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-xs font-medium bg-white/5 border border-white/10 text-white hover:bg-white/10 disabled:opacity-40"
-        >
-          <Sparkles size={14} className="shrink-0" aria-hidden /> {improve.busy ? 'Improving...' : 'Improve my text'}
-        </button>
+        <WritingHelpButtons spelling={spelling} improve={improve} />
       </div>
       <WordProcessorToolbar dirty={dirty} saving={saving} onExec={exec} onSave={() => void save()} />
-      {improve.error && <p className="px-3 py-1.5 text-sm text-rose-300" role="alert">{improve.error}</p>}
-      {improve.offer && (
-        <div className="px-3 pb-2">
-          <ImproveText
-            {...improve.offer}
-            onTake={improve.take}
-            onTakeAll={improve.takeAll}
-            onKeep={improve.keepMine}
-          />
-        </div>
-      )}
-      {improve.notice && (
-        <p className="mt-1 text-sm text-emerald-300">
-          {improve.notice}
-          {improve.canUndo && (
-            <button type="button" onClick={improve.undo} className="ml-2 hover:underline" aria-label="Undo improvement">
-              Undo
-            </button>
-          )}
-        </p>
-      )}
+      <WritingHelpAnswer improve={improve} />
       <div className="flex-1 min-h-0 overflow-auto bg-white p-8">
         <div
           ref={editorRef}
           contentEditable
           suppressContentEditableWarning
           spellCheck={false}
-          onInput={() => {
-            markDirty(true);
-          }}
+          onInput={() => markDirty(true)}
           onClick={(event) => spelling.tapped(event.clientX, event.clientY)}
           className="mx-auto max-w-3xl bg-white text-slate-900 text-sm leading-relaxed outline-none min-h-full shadow-lg rounded-sm px-10 py-8"
           style={{ fontFamily: 'Georgia, serif' }}

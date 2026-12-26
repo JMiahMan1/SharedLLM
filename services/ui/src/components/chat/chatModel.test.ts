@@ -18,6 +18,10 @@ import {
   newestMessageId,
   reactorNames,
   toggleReaction,
+  linkToPreview,
+  messageLink,
+  plainText,
+  withoutPreview,
   type TalkMessage,
 } from './chatModel';
 
@@ -175,5 +179,24 @@ describe('chat model', () => {
     // A card a person shares themselves stays theirs.
     expect(isFromJarvis({ id: 4, message: sharedCard, actor_id: 'sam' })).toBe(false);
     expect(groupIntoRuns([{ id: 1, message: game, actor_id: 'sam', timestamp: 1 }], sam)[0].author).toBe('Jarvis');
+  });
+
+  it('gives a message the card of its first link, unless its writer left it out', () => {
+    expect(linkToPreview('See https://a.example/1. And https://b.example/2')).toBe('https://a.example/1');
+    expect(linkToPreview('no address here')).toBeNull();
+    // A page of this app itself has nothing to preview.
+    expect(linkToPreview(`${window.location.origin}/family`)).toBeNull();
+    const quiet = withoutPreview('See https://a.example/1.', 'https://a.example/1');
+    expect(quiet).toBe('See <https://a.example/1>.');
+    expect(linkToPreview(quiet)).toBeNull();
+    // The marks are never shown, neither in the thread nor in a list or a quote.
+    expect(splitRichText(quiet, {})).toEqual([
+      { kind: 'text', text: 'See ' }, { kind: 'link', text: 'https://a.example/1', href: 'https://a.example/1', quiet: true }, { kind: 'text', text: '.' },
+    ]);
+    expect(plainText(quiet)).toBe('See https://a.example/1.');
+    // Marked once, however often it is asked; the other link keeps its card.
+    expect(withoutPreview(quiet, 'https://a.example/1')).toBe(quiet);
+    expect(linkToPreview(withoutPreview('https://a.example/1 https://b.example/2', 'https://a.example/1'))).toBe('https://b.example/2');
+    expect(messageLink({ id: 1, message: 'https://a.example/1', deleted: true } as TalkMessage)).toBeNull();
   });
 });

@@ -3,6 +3,7 @@ import { Brain, Brush, ChevronRight, Crown, Gamepad2, Megaphone, MessageCircle, 
 import ChatPanel from '../components/chat/ChatPanel';
 import AnnouncementsPanel from '../components/family/AnnouncementsPanel';
 import ArcadeGames from '../components/family/ArcadeGames';
+import ArcadeScores from '../components/family/ArcadeScores';
 import FamilyGames from '../components/family/FamilyGames';
 import FamilyMeetings from '../components/family/FamilyMeetings';
 import FamilyCalls from '../components/family/FamilyCalls';
@@ -142,6 +143,7 @@ export default function Family() {
       {effectiveTab === 'games' && (
         <div key="games" className="family-tab-in space-y-4" data-testid="family-games-tab">
           <FamilyGames />
+          <ArcadeScores />
           <FamilyMeetings />
           <ArcadeGames />
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
