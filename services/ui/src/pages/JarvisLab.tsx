@@ -57,7 +57,7 @@ const JarvisLab = () => {
               <button
                 key={key}
                 onClick={() => handleTabChange(key)}
-                className={`min-h-11 rounded-xl px-4 text-[10px] font-black uppercase tracking-widest ${
+                className={`min-h-11 rounded-xl px-4 text-xs font-black uppercase tracking-widest ${
                   activeTab === key ? 'bg-indigo-600/40 text-white' : 'text-slate-500 hover:text-white'
                 }`}
               >
@@ -68,7 +68,7 @@ const JarvisLab = () => {
           {isAdmin && (
             <button
               onClick={() => navigate('/lab/admin')}
-              className="flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-xl border border-purple-500/30 bg-purple-500/10 px-3 text-[10px] font-black uppercase tracking-widest text-purple-300 hover:bg-purple-500/20 transition-colors"
+              className="flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-xl border border-purple-500/30 bg-purple-500/10 px-3 text-xs font-black uppercase tracking-widest text-purple-300 hover:bg-purple-500/20 transition-colors"
               title="Switch to Admin Lab view"
               aria-label="Admin view"
             >
@@ -101,7 +101,7 @@ export const JarvisLabAdmin = () => {
         <p className="text-slate-400">You don't have permission to view this page.</p>
         <button
           onClick={() => navigate('/lab')}
-          className="glass-button px-6 py-3 text-[10px] font-black uppercase tracking-widest"
+          className="glass-button px-6 py-3 text-xs font-black uppercase tracking-widest"
         >
           Go to Jarvis Lab
         </button>
@@ -115,7 +115,7 @@ export const JarvisLabAdmin = () => {
         <div>
           <div className="flex items-center gap-3">
             <h2 className="text-3xl sm:text-4xl font-black tracking-tighter text-white uppercase">Advanced Lab</h2>
-            <span className="inline-flex items-center px-2 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider bg-purple-500/20 text-purple-300 border border-purple-500/20">
+            <span className="inline-flex items-center px-2 py-1 rounded-lg text-xs font-black uppercase tracking-wider bg-purple-500/20 text-purple-300 border border-purple-500/20">
               Admin
             </span>
           </div>
@@ -131,7 +131,7 @@ export const JarvisLabAdmin = () => {
               <button
                 key={key}
                 onClick={() => setActiveTab(key)}
-                className={`min-h-11 rounded-xl px-4 text-[10px] font-black uppercase tracking-widest ${
+                className={`min-h-11 rounded-xl px-4 text-xs font-black uppercase tracking-widest ${
                   activeTab === key ? 'bg-indigo-600/40 text-white' : 'text-slate-500 hover:text-white'
                 }`}
               >
@@ -141,7 +141,7 @@ export const JarvisLabAdmin = () => {
           </div>
           <button
             onClick={() => navigate('/lab')}
-            className="flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3 text-[10px] font-black uppercase tracking-widest text-slate-400 hover:text-white hover:bg-white/10 transition-colors"
+            className="flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3 text-xs font-black uppercase tracking-widest text-slate-400 hover:text-white hover:bg-white/10 transition-colors"
             title="Switch to User Lab view"
             aria-label="User view"
           >
@@ -197,8 +197,8 @@ const AdvancedOverviewPane = () => {
           <div className="space-y-3">
             {services.map(([service, status]) => (
               <div key={service} className="glass-card flex items-center justify-between p-4 gap-4 overflow-hidden">
-                <span className="font-semibold text-white truncate">{service}</span>
-                <span className={`text-[10px] font-black uppercase tracking-widest shrink-0 ${status === 'OK' ? 'text-emerald-300' : 'text-red-300'}`}>
+                <span className="font-semibold text-white [overflow-wrap:anywhere]">{service}</span>
+                <span className={`text-xs font-black uppercase tracking-widest shrink-0 ${status === 'OK' ? 'text-emerald-300' : 'text-red-300'}`}>
                   {status}
                 </span>
               </div>
@@ -226,8 +226,8 @@ const AdvancedOverviewPane = () => {
             {workspaces.map((workspace) => (
               <div key={workspace.id} className="glass-card p-4">
                 <div className="flex items-center justify-between gap-4 overflow-hidden">
-                  <p className="font-semibold text-white truncate">{workspace.display_name || workspace.id}</p>
-                  <span className={`text-[10px] font-black uppercase tracking-widest shrink-0 ${workspace.available ? 'text-emerald-300' : 'text-red-300'}`}>
+                  <p className="font-semibold text-white [overflow-wrap:anywhere]">{workspace.display_name || workspace.id}</p>
+                  <span className={`text-xs font-black uppercase tracking-widest shrink-0 ${workspace.available ? 'text-emerald-300' : 'text-red-300'}`}>
                     {workspace.available ? 'Available' : 'Unavailable'}
                   </span>
                 </div>
@@ -287,7 +287,7 @@ const TestsPane = ({ advanced = false }: { advanced?: boolean }) => {
             <button
               onClick={() => runUnitMutation.mutate()}
               disabled={!!activeMutation}
-              className="glass-button min-h-11 flex items-center gap-2 px-4 text-[10px] font-black uppercase tracking-widest disabled:opacity-50"
+              className="glass-button min-h-11 flex items-center gap-2 px-4 text-xs font-black uppercase tracking-widest disabled:opacity-50"
             >
               {runUnitMutation.isPending ? <RefreshCcw size={14} className="animate-spin" /> : <Terminal size={14} />}
               Run Unit Tests
@@ -296,7 +296,7 @@ const TestsPane = ({ advanced = false }: { advanced?: boolean }) => {
           <button
             onClick={() => runSmokeMutation.mutate()}
             disabled={!!activeMutation}
-            className="glass-button min-h-11 flex items-center gap-2 px-4 text-[10px] font-black uppercase tracking-widest disabled:opacity-50"
+            className="glass-button min-h-11 flex items-center gap-2 px-4 text-xs font-black uppercase tracking-widest disabled:opacity-50"
           >
             {runSmokeMutation.isPending ? <RefreshCcw size={14} className="animate-spin" /> : <Play size={14} />}
             Run Smoke Test
@@ -385,7 +385,7 @@ const LogTelemetryStream = () => {
             <h3 className="text-xl font-bold text-white">Live Telemetry</h3>
             <p className="text-sm text-slate-400">
               Every service&rsquo;s log lines as they arrive.{' '}
-              <span className={`text-[10px] font-black uppercase tracking-widest ${status.color}`}>{status.label}</span>
+              <span className={`text-xs font-black uppercase tracking-widest ${status.color}`}>{status.label}</span>
             </p>
           </div>
         </div>
@@ -399,15 +399,15 @@ const LogTelemetryStream = () => {
           <span aria-hidden className={`w-8 h-4 rounded-full relative transition-colors ${hideHealthChecks ? 'bg-indigo-600' : 'bg-slate-700'}`}>
             <span className={`absolute top-0.5 left-0.5 w-3 h-3 rounded-full bg-white transition-transform ${hideHealthChecks ? 'translate-x-4' : ''}`} />
           </span>
-          <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Hide health checks</span>
+          <span className="text-xs font-black uppercase tracking-widest text-slate-400">Hide health checks</span>
         </label>
       </div>
       <div className="space-y-3">
         {visibleLogs.map((log, index) => (
           <div key={`${log.timestamp}-${index}`} className="glass-card p-4 overflow-hidden">
             <div className="flex items-center justify-between gap-4">
-              <p className="font-semibold text-white truncate">{log.service}</p>
-              <span className="text-[10px] uppercase tracking-widest text-slate-500 shrink-0">{log.level}</span>
+              <p className="font-semibold text-white [overflow-wrap:anywhere]">{log.service}</p>
+              <span className="text-xs uppercase tracking-widest text-slate-500 shrink-0">{log.level}</span>
             </div>
             <p className="mt-2 text-sm text-slate-300 break-words">{String(log.message ?? '')}</p>
             <p className="mt-2 text-xs text-slate-500">{log.timestamp}</p>
@@ -427,7 +427,7 @@ const LogTelemetryStream = () => {
   );
 };
 
-const actionBtn = 'glass-button min-h-11 px-3 flex items-center gap-1 text-xs sm:text-[10px] font-black uppercase tracking-widest disabled:opacity-50';
+const actionBtn = 'glass-button min-h-11 px-3 flex items-center gap-1 text-xs sm:text-xs font-black uppercase tracking-widest disabled:opacity-50';
 
 const MissionsPane = () => {
   const [missionQuery, setMissionQuery] = useState('');
@@ -573,7 +573,7 @@ const MissionsPane = () => {
       </div>
 
       <div className="mb-4">
-        <h4 className="text-[10px] font-black uppercase tracking-widest text-slate-500 mb-2">Start from</h4>
+        <h4 className="text-xs font-black uppercase tracking-widest text-slate-500 mb-2">Start from</h4>
         <div className="flex flex-wrap gap-2">
           {MISSION_TEMPLATES.map(t => (
             <button
@@ -622,7 +622,7 @@ const MissionsPane = () => {
         <button
           onClick={dispatch}
           disabled={!missionQuery.trim() || createMissionMutation.isPending}
-          className="glass-button min-h-11 px-6 bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 hover:bg-indigo-500/30 text-[10px] font-black uppercase tracking-widest disabled:opacity-50 flex items-center justify-center gap-2"
+          className="glass-button min-h-11 px-6 bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 hover:bg-indigo-500/30 text-xs font-black uppercase tracking-widest disabled:opacity-50 flex items-center justify-center gap-2"
         >
           {createMissionMutation.isPending ? 'Dispatching...' : (<><Play size={14} /> Dispatch</>)}
         </button>
@@ -649,7 +649,7 @@ const MissionsPane = () => {
             onChange={(e) => setMissionSearch(e.target.value)}
             placeholder="Search missions or #id"
             aria-label="Search missions"
-            className="glass-input w-full min-h-11 text-base pl-9 sm:w-64 sm:text-sm"
+            className="glass-input w-full min-h-11 text-base pl-9 sm:w-64"
           />
         </div>
         <div className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto pb-1" role="group" aria-label="Filter by status">
@@ -659,7 +659,7 @@ const MissionsPane = () => {
               key={f.status}
               onClick={() => setStatusFilter(f.status)}
               aria-pressed={statusFilter === f.status}
-              className={`min-h-11 px-3 rounded-lg text-xs sm:text-[10px] font-black uppercase tracking-widest transition-colors whitespace-nowrap ${
+              className={`min-h-11 px-3 rounded-lg text-xs sm:text-xs font-black uppercase tracking-widest transition-colors whitespace-nowrap ${
                 statusFilter === f.status ? 'bg-indigo-500/30 text-indigo-300' : 'text-slate-500 hover:text-white'
               }`}
             >
@@ -689,7 +689,7 @@ const MissionsPane = () => {
             <div key={mission.id} className="glass-card p-4 border-l-4 border-l-indigo-500/50 flex flex-col gap-3 min-w-0">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mb-1">
-                  <span className={`px-2 py-0.5 rounded text-xs sm:text-[10px] font-black uppercase tracking-widest ${
+                  <span className={`px-2 py-0.5 rounded text-xs sm:text-xs font-black uppercase tracking-widest ${
                     mission.status === 'completed' ? 'bg-emerald-500/10 text-emerald-300' :
                     mission.status === 'failed' ? 'bg-red-500/10 text-red-300' :
                     MISSION_ACTIVE.includes(mission.status) ? 'bg-indigo-500/10 text-indigo-300 animate-pulse' :
@@ -698,11 +698,11 @@ const MissionsPane = () => {
                     {mission.status}
                   </span>
                   <span className="text-xs text-slate-400">#{mission.id}</span>
-                  <span className="text-xs sm:text-[10px] text-slate-500 font-mono">
+                  <span className="text-xs sm:text-xs text-slate-500 font-mono">
                     {new Date(mission.started_at ?? mission.created_at).toLocaleString()}
                   </span>
                 </div>
-                <p className="text-sm text-white line-clamp-2 break-words">{mission.proposed_mission}</p>
+                <p className="text-sm text-white [overflow-wrap:anywhere] break-words">{mission.proposed_mission}</p>
               </div>
 
               {(MISSION_ACTIVE.includes(mission.status) || mission.progress > 0) && (
@@ -717,7 +717,7 @@ const MissionsPane = () => {
               )}
 
               {mission.result && isStoppedResult(mission.result) && (
-                <span className="self-start px-2 py-0.5 rounded bg-slate-500/20 text-slate-300 text-xs sm:text-[10px] font-black uppercase tracking-widest">STOPPED</span>
+                <span className="self-start px-2 py-0.5 rounded bg-slate-500/20 text-slate-300 text-xs sm:text-xs font-black uppercase tracking-widest">STOPPED</span>
               )}
 
               {mission.result && (
