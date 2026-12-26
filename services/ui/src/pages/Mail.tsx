@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Mail as MailIcon, Menu, Pencil, Search, Send, Settings2, SpellCheck, Sparkles, Undo2, X } from 'lucide-react';
 import SpellingCard from '../components/writing/SpellingCard';
 import ImproveText from '../components/writing/ImproveText';
+import WritingVoice from '../components/writing/WritingVoice';
 import { useImproveText, useTextareaSpelling } from '../lib/writingHelp';
 import PageHeader, { HEADER_ACTION } from '../components/ui/PageHeader';
 import { CardSkeletons, ErrorRetry } from '../components/ui/StateViews';
@@ -492,6 +493,7 @@ export default function Mail() {
                   <Sparkles size={14} className="shrink-0" aria-hidden />
                   {improving.busy ? 'Improving...' : 'Improve my text'}
                 </button>
+                <WritingVoice />
               </div>
               <div className="relative rounded-xl border border-white/10 bg-white/5">
                 {spelling.on && spelling.mistakes.length > 0 && (

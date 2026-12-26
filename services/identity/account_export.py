@@ -53,6 +53,7 @@ from services.identity.models import (
     UserWeatherSetting,
     UserWidget,
     UserWorkspaceSession,
+    UserWritingVoice,
     WorkspaceChat,
     WorkspaceChatMessage,
 )
@@ -119,6 +120,7 @@ def specs() -> list[Table]:
         Table("avatar_image", UserAvatarImage, owner="username", updated="updated_at"),
         Table("theme", UserThemeSetting, owner="username"),
         Table("weather", UserWeatherSetting, owner="username"),
+        Table("writing_voice", UserWritingVoice, owner="username"),
         Table("calendar_settings", UserCalendarSetting, owner="username"),
         Table("notification_preferences", UserNotificationPreference, owner="username"),
         Table("nearby_settings", UserNearbySetting, owner="username"),
