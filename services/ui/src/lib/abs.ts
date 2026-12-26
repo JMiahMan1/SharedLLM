@@ -9,14 +9,14 @@ import { apiClient } from '../services/api';
 export interface AbsConnection {
   configured: boolean;
   url: string;
-  auth: 'api_key' | 'password';
+  auth: 'api_key';
   admin_user: string;
   has_secret: boolean;
 }
 
 export interface AbsConnectionInput {
   url: string;
-  auth: 'api_key' | 'password';
+  auth: 'api_key';
   admin_user: string;
   secret: string;
 }
