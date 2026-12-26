@@ -322,6 +322,25 @@ async def test_a_request_for_a_known_app_does_not_wait(wired):
     assert await redis.get(f"{app_catalog.WAITING_PREFIX}com.kiloo.subwaysurf") is None
 
 
+async def test_an_app_told_about_under_its_earlier_name_is_not_told_again(wired):
+    pkg = "com.example.game"
+    listing = {"title": pkg, "content_rating": "Mature 17+"}
+    review = {"status": "ready", "listing_hash": "h", "concerns": [
+        {"category": "violence", "severity": "medium", "why": "x", "evidence": []}]}
+    redis = wired["redis"]
+    await redis.set(f"{app_catalog.LISTING_PREFIX}{pkg}", json.dumps(
+        {"status": "found", "hash": "h", "fetched_ts": wired["clock"]["now"], "listing": listing}))
+    await redis.set(f"{app_catalog.REVIEW_PREFIX}{pkg}", json.dumps(review))
+    await app_catalog.save_inventory(redis, "kid", "phone-key-0000000001", _inventory(pkg))
+    apps, _devices = await app_catalog.merged_apps(redis, "kid")
+    verdict = app_catalog.app_vetting.assess(apps[0], await app_catalog.catalog_entry(redis, pkg),
+                                             app_catalog._policy(KIDS["kid"]), "com.jarvisos.app")
+    assert verdict["earlier_fingerprint"] != verdict["fingerprint"]
+    await redis.sadd(f"{app_catalog.NOTIFIED_PREFIX}kid",
+                     *[f"{p}|{pkg}|{verdict['earlier_fingerprint']}" for p in KIDS["kid"]["parents"]])
+    assert await app_catalog.notify_child(redis, KIDS["kid"], wired["deliver"]) == 0
+
+
 async def test_many_new_flags_at_once_are_one_notice(wired):
     packages = [f"com.example.game{i}" for i in range(5)]
     for pkg in packages:

@@ -101,6 +101,19 @@ provider defaults).
   a day; the offline snapshot takes 8 to 26 seconds. `error_alerts.py` must tell
   admins about such faults by itself.
 
+### Workspaces: modes and audio (ui + gateway + workspace + Alpaca) - in progress
+
+- **Modes** in the same workspace (music, writing, code, pictures, slides, games):
+  changing the mode only changes which tools are in front. Open tabs, the
+  terminal and unsaved text stay as they are.
+- **Chords and sheet music for any song**: a button in the music tools and a
+  Jarvis tool that write a chord sheet, sheet music, MusicXML and MIDI from a
+  song file, with a report of how well they match the recording.
+- **Podcasts and conversations** with natural voices, made from a script in the
+  workspace, with songs or clips between the lines.
+- The steps and settings behind a finished song, sheet or podcast are kept in
+  the workspace next to it.
+
 ### Writing help in mail and Workspaces documents (gateway + ui + mail + workspace)
 
 **Requested 2026-12-23, planned.** Automatic writing help like Grammarly for

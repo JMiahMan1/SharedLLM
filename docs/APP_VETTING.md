@@ -256,8 +256,22 @@ screen-time rule); the child never sees verdicts about their own apps. A flag
 over the age limit, a parent's flag, each review concern, and for apps not on
 Play their sensitive permissions, carry a level. Each parent hears about newly
 flagged installed apps at their own notify level (self-harm always), once per
-app and verdict; more than three at once become one notice. "Reviewed, keep"
-holds until the verdict changes.
+app and verdict; more than three at once become one notice.
+
+**One yes counts everywhere.** Approving an app request and pressing "Always
+allow" on the Apps card are the same answer: the app opens on the child's
+devices (it leaves the block list and the removal list, and an open request for
+it is settled), and it is not raised again. What a parent says last wins: Block
+closes it again, and refusing a request ends an earlier "Always allow".
+"Always flag" stays when the app is approved. Daily minutes for an app still
+apply. The only thing raised about an allowed app is that its file or package
+turned out to be known malware or stalkerware.
+
+"Reviewed, keep" holds until something about the app changes: its rating
+against the age limit, a parent's flag, its permissions, the security scan, or
+a severe concern in its reviews. The local model reads the reviews anew and
+grades milder concerns differently each time, so those alone never bring a
+kept app back, and never notify a second time.
 
 An app request (the guard holding a new install, or asking to unblock one)
 shows the verdict on its card and in the parent's notice. When the check is

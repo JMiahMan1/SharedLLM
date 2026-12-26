@@ -238,7 +238,7 @@ function AppDetail({ app, policy, name, run, busy }: { app: AppVerdict; policy: 
         )}
         {app.override !== 'allow' && (
           <button type="button" className={QUIET} disabled={busy}
-            onClick={() => run(`${app.label} will never be flagged`, () => api.putAppOverride(username, app.package, 'allow'))}>
+            onClick={() => run(`${app.label} is allowed on ${name}'s devices`, () => api.putAppOverride(username, app.package, 'allow'))}>
             Always allow
           </button>
         )}
@@ -256,7 +256,7 @@ function AppDetail({ app, policy, name, run, busy }: { app: AppVerdict; policy: 
         )}
       </div>
       <p className="text-[11px] leading-relaxed text-slate-500">
-        Block keeps it from opening on {name}&apos;s devices; it stays installed.{' '}
+        Always allow opens it, also when it was blocked, and it no longer comes up here. Block keeps it from opening on {name}&apos;s devices; it stays installed.{' '}
         {policy.can_uninstall
           ? 'Remove uninstalls it from devices where Jarvis is the device owner.'
           : 'Removing it from here needs Jarvis set up as the device owner; otherwise remove it on the device.'}
