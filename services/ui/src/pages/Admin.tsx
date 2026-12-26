@@ -1101,9 +1101,9 @@ const Admin = () => {
                 {filteredDiscoveredUsers.map((user) => (
                   <div key={`${user.source}-${user.username}`} className="glass-card flex flex-col sm:flex-row sm:items-center sm:justify-between p-4 gap-3">
                     <div className="min-w-0 flex-1">
-                      <p className="font-semibold text-white truncate">{user.display_name || user.username}</p>
-                      <p className="text-xs text-slate-400 truncate">@{user.username}</p>
-                      {user.email && <p className="text-xs text-slate-500 truncate">{user.email}</p>}
+                      <p className="font-semibold text-white min-w-0 break-words [overflow-wrap:anywhere]">{user.display_name || user.username}</p>
+                      <p className="text-xs text-slate-400 min-w-0 break-words [overflow-wrap:anywhere]">@{user.username}</p>
+                      {user.email && <p className="text-xs text-slate-500 min-w-0 break-words [overflow-wrap:anywhere]">{user.email}</p>}
                       <p className="mt-1 text-xs uppercase tracking-widest text-slate-500">{user.source}</p>
                       <ServiceAccessSetup
                         username={user.username}
@@ -1239,7 +1239,7 @@ const Admin = () => {
                 {devices.map((device) => (
                   <div key={device.id} className="glass-card flex flex-col sm:flex-row sm:items-center sm:justify-between p-4 gap-3">
                     <div className="min-w-0 flex-1">
-                      <p className="font-mono text-sm text-white truncate">{device.device_id}</p>
+                      <p className="font-mono text-sm text-white min-w-0 break-words [overflow-wrap:anywhere]">{device.device_id}</p>
                       <p className="mt-1 break-all text-xs text-slate-400">@{device.username}</p>
                     </div>
                     <button
@@ -1358,7 +1358,7 @@ const Admin = () => {
                     <div key={group.name} className="glass-card flex flex-col sm:flex-row sm:items-center sm:justify-between p-4 gap-3">
                       <div className="min-w-0 flex-1">
                         <p className="font-semibold text-white">{group.name}</p>
-                        <p className="mt-1 text-xs text-slate-400 truncate">
+                        <p className="mt-1 text-xs text-slate-400 min-w-0 break-words [overflow-wrap:anywhere]">
                           {group.member_entity_ids?.join(', ') || 'No members'}
                         </p>
                       </div>
@@ -2056,7 +2056,7 @@ const Admin = () => {
               ) : logs.map((log, index) => (
                 <div key={`${log.timestamp}-${index}`} className="glass-card p-4 overflow-hidden">
                   <div className="flex items-center justify-between gap-4">
-                    <p className="font-semibold text-white truncate text-sm">{log.service}</p>
+                    <p className="font-semibold text-white text-sm min-w-0 break-words [overflow-wrap:anywhere]">{log.service}</p>
                     <span className={`text-xs font-black uppercase tracking-widest shrink-0 ${
                       log.level === 'ERROR' ? 'text-red-400' :
                       log.level === 'WARNING' || log.level === 'WARN' ? 'text-yellow-400' :
@@ -2222,7 +2222,7 @@ const Admin = () => {
                              </div>
                              <p className="text-xs font-mono text-slate-500 break-all">{service.image}</p>
                              {isPulling && pullStatus?.progress && (
-                               <p className="mt-1 max-w-full truncate text-xs font-mono text-slate-400">
+                               <p className="mt-1 max-w-full text-xs font-mono text-slate-400 min-w-0 break-words [overflow-wrap:anywhere]">
                                  {pullStatus.progress}
                                </p>
                              )}
@@ -2698,7 +2698,7 @@ const Admin = () => {
                   </p>
                   <div className="grid grid-cols-2 gap-2 text-xs text-slate-500">
                     {Object.entries(item.metadata || {}).map(([k, v]) => (
-                      <div key={k} className="truncate">
+                      <div key={k} className="min-w-0 break-words [overflow-wrap:anywhere]">
                         <span className="text-slate-600">{k}:</span> {String(v)}
                       </div>
                     ))}

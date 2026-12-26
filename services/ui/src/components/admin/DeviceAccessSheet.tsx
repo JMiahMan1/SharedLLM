@@ -448,9 +448,9 @@ const DeviceAccessSheet: FC<DeviceAccessSheetProps> = ({
                           aria-label={`Grant full device access to @${person.username}`}
                         />
                         <label htmlFor={`person-${deviceId}-${person.username}`} className="min-w-0 flex-1 cursor-pointer">
-                          <span className="block truncate text-sm text-slate-100">@{person.username}</span>
+                          <span className="block text-sm text-slate-100 min-w-0 break-words [overflow-wrap:anywhere]">@{person.username}</span>
                           {(displayName || alreadyFull) && (
-                            <span className="block truncate text-xs text-slate-500">
+                            <span className="block text-xs text-slate-500 min-w-0 break-words [overflow-wrap:anywhere]">
                               {alreadyFull ? 'Already has full access' : displayName}
                             </span>
                           )}
@@ -490,7 +490,7 @@ const DeviceAccessSheet: FC<DeviceAccessSheetProps> = ({
           <ul className="mt-2 space-y-1" data-testid="covered-entities-list">
             {shownEntities.map((entityId) => (
               <li key={entityId} className="flex items-baseline justify-between gap-2 text-xs">
-                <span className="truncate text-slate-200">{entityName(entityId)}</span>
+                <span className="text-slate-200 min-w-0 break-words [overflow-wrap:anywhere]">{entityName(entityId)}</span>
                 <span className="shrink-0 font-mono text-xs text-slate-500">{entityId}</span>
               </li>
             ))}
@@ -599,8 +599,8 @@ const DeviceAccessSheet: FC<DeviceAccessSheetProps> = ({
                         aria-label={`Allow @${pickerPerson} to use ${entityName(entityId)}`}
                       />
                       <label htmlFor={`entity-${deviceId}-${entityId}`} className="min-w-0 flex-1 cursor-pointer">
-                        <span className="block truncate text-sm text-slate-100">{entityName(entityId)}</span>
-                        <span className="block truncate font-mono text-xs text-slate-500">{entityId}</span>
+                        <span className="block text-sm text-slate-100 min-w-0 break-words [overflow-wrap:anywhere]">{entityName(entityId)}</span>
+                        <span className="block font-mono text-xs text-slate-500 min-w-0 break-words [overflow-wrap:anywhere]">{entityId}</span>
                       </label>
                     </li>
                   ))}

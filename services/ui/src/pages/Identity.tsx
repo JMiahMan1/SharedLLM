@@ -217,13 +217,13 @@ const IntegrationTile: FC<IntegrationTileProps> = ({ name, icon: Icon, color, co
     <>
       {/* A compact row on phones (nine full-height cards were a 3000px
           scroll), the original card from md up. */}
-      <div className="glass-panel p-4 md:p-6 flex flex-row md:flex-col items-center text-left md:text-center gap-3 md:gap-4 group hover:border-purple-500/30 transition-all duration-500 hover:shadow-2xl hover:shadow-purple-500/10">
+      <div className="glass-panel p-4 md:p-6 flex flex-row flex-wrap md:flex-nowrap md:flex-col items-center text-left md:text-center gap-3 md:gap-4 group hover:border-purple-500/30 transition-all duration-500 hover:shadow-2xl hover:shadow-purple-500/10">
         <div className={`p-3 md:p-4 rounded-2xl shrink-0 ${TILE_TINT[color]} group-hover:scale-110 transition-transform duration-500`}>
           <Icon className="w-6 h-6 md:w-8 md:h-8" />
         </div>
-        <div className="flex-1 md:flex-none min-w-0">
+        <div className="min-w-0 grow basis-[9em] md:grow-0 md:basis-auto">
           <h3 className="font-bold text-white break-words">{name}</h3>
-          <p className="text-xs text-slate-500 mt-1 break-all overflow-wrap: anywhere font-mono" data-testid={`integration-status-${name}`}>
+          <p className="text-xs text-slate-500 mt-1 break-words [overflow-wrap:anywhere] font-mono" data-testid={`integration-status-${name}`}>
             {statusLine}
           </p>
         </div>

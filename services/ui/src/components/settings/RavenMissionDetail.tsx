@@ -77,8 +77,8 @@ export default function RavenMissionDetail({ missionId, onClose, onRefined }: Ra
           <>
             <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 bg-white/5 p-4 rounded-xl border border-white/5 text-xs">
               <div>
-                <span className="text-slate-500 uppercase font-black text-[10px] block">Status</span>
-                <span className={`px-2 py-0.5 rounded text-[10px] font-bold inline-block uppercase mt-1 ${
+                <span className="text-slate-500 uppercase font-black text-xs block">Status</span>
+                <span className={`px-2 py-0.5 rounded text-xs font-bold inline-block uppercase mt-1 ${
                   mission.status === 'completed' ? 'bg-emerald-500/20 text-emerald-300' :
                   mission.status === 'failed' ? 'bg-red-500/20 text-red-300' : 'bg-slate-500/20 text-slate-300'
                 }`}>
@@ -86,8 +86,8 @@ export default function RavenMissionDetail({ missionId, onClose, onRefined }: Ra
                 </span>
               </div>
               <div className="min-w-0">
-                <span className="text-slate-500 uppercase font-black text-[10px] block">Provider</span>
-                <span className={`px-2 py-0.5 rounded text-[10px] font-bold inline-block mt-1 ${
+                <span className="text-slate-500 uppercase font-black text-xs block">Provider</span>
+                <span className={`px-2 py-0.5 rounded text-xs font-bold inline-block mt-1 ${
                   mission.provider && mission.provider !== 'ollama'
                     ? 'bg-fuchsia-500/20 text-fuchsia-300'
                     : 'bg-slate-500/20 text-slate-300'
@@ -96,30 +96,30 @@ export default function RavenMissionDetail({ missionId, onClose, onRefined }: Ra
                 </span>
               </div>
               <div className="min-w-0">
-                <span className="text-slate-500 uppercase font-black text-[10px] block">Model</span>
-                <span className="text-white font-semibold block mt-1 truncate" title={mission.coding_model || undefined}>
+                <span className="text-slate-500 uppercase font-black text-xs block">Model</span>
+                <span className="text-white font-semibold block mt-1 min-w-0 break-words [overflow-wrap:anywhere]" title={mission.coding_model || undefined}>
                   {mission.coding_model || 'Unknown'}
                 </span>
               </div>
               <div className="min-w-0">
-                <span className="text-slate-500 uppercase font-black text-[10px] block">Container</span>
-                <span className="text-white font-semibold block mt-1 truncate">{mission.target_container || 'System'}</span>
+                <span className="text-slate-500 uppercase font-black text-xs block">Container</span>
+                <span className="text-white font-semibold block mt-1 min-w-0 break-words [overflow-wrap:anywhere]">{mission.target_container || 'System'}</span>
               </div>
               <div>
-                <span className="text-slate-500 uppercase font-black text-[10px] block">Duration</span>
+                <span className="text-slate-500 uppercase font-black text-xs block">Duration</span>
                 <span className="text-white font-semibold block mt-1">
                   {formatDuration(seconds)}
-                  {running && <span className="ml-1 text-[10px] text-emerald-400 animate-pulse">live</span>}
+                  {running && <span className="ml-1 text-xs text-emerald-400 animate-pulse">live</span>}
                 </span>
               </div>
               <div className="min-w-0">
-                <span className="text-slate-500 uppercase font-black text-[10px] block">Workspace</span>
+                <span className="text-slate-500 uppercase font-black text-xs block">Workspace</span>
                 {mission.workspace_id ? (
-                  <Link to={`/workspaces?select=${mission.workspace_id}`} className="text-blue-300 font-mono block sm:inline-block mt-1 truncate hover:text-blue-200">
+                  <Link to={`/workspaces?select=${mission.workspace_id}`} className="text-blue-300 font-mono block sm:inline-block mt-1 hover:text-blue-200 min-w-0 break-words [overflow-wrap:anywhere]">
                     {mission.workspace_id}
                   </Link>
                 ) : (
-                  <span className="text-blue-300 font-mono block mt-1 truncate">None</span>
+                  <span className="text-blue-300 font-mono block mt-1 min-w-0 break-words [overflow-wrap:anywhere]">None</span>
                 )}
               </div>
             </div>
@@ -133,7 +133,7 @@ export default function RavenMissionDetail({ missionId, onClose, onRefined }: Ra
             {mission.result && (
               <Section label={mission.status === 'failed' ? <span className="text-red-300">Why it failed</span> : 'Result'}>
                 {isStoppedResult(mission.result) && (
-                  <span className="inline-block mb-2 px-2 py-0.5 rounded bg-slate-500/20 text-slate-300 text-[10px] font-black uppercase tracking-widest">
+                  <span className="inline-block mb-2 px-2 py-0.5 rounded bg-slate-500/20 text-slate-300 text-xs font-black uppercase tracking-widest">
                     STOPPED
                   </span>
                 )}
@@ -144,7 +144,7 @@ export default function RavenMissionDetail({ missionId, onClose, onRefined }: Ra
             )}
             {mission.status === 'failed' && mission.error_summary && (
               <div className="bg-black/30 border border-red-500/20 p-3 rounded-lg text-xs text-red-300/90">
-                <span className="block text-[10px] font-black uppercase tracking-widest mb-1">Why it failed</span>
+                <span className="block text-xs font-black uppercase tracking-widest mb-1">Why it failed</span>
                 {mission.error_summary}
               </div>
             )}
@@ -168,7 +168,7 @@ export default function RavenMissionDetail({ missionId, onClose, onRefined }: Ra
               action={
                 <button
                   onClick={() => downloadMissionLog(mission.id, events, mission.result)}
-                  className="inline-flex items-center gap-1.5 min-h-11 px-3 rounded-lg text-[10px] font-black uppercase tracking-widest text-slate-300 hover:bg-white/10"
+                  className="inline-flex items-center gap-1.5 min-h-11 px-3 rounded-lg text-xs font-black uppercase tracking-widest text-slate-300 hover:bg-white/10"
                 >
                   <Download size={12} /> Download log
                 </button>
@@ -184,7 +184,7 @@ export default function RavenMissionDetail({ missionId, onClose, onRefined }: Ra
                 <label htmlFor="raven-steer" className="text-xs font-bold text-slate-300 mb-1 flex items-center gap-1.5">
                   Send guidance
                 </label>
-                <p className="text-[11px] text-slate-500 mb-2">
+                <p className="text-xs text-slate-500 mb-2">
                   Guidance is delivered to the running mission at the next step.
                 </p>
                 <div className="flex flex-col sm:flex-row gap-2">
@@ -195,7 +195,7 @@ export default function RavenMissionDetail({ missionId, onClose, onRefined }: Ra
                     placeholder="e.g. Focus on the failing test first"
                     rows={2}
                     disabled={steering}
-                    className="glass-input flex-1 text-sm resize-none"
+                    className="glass-input flex-1 text-base resize-none"
                   />
                   <button
                     onClick={async () => {
@@ -212,7 +212,7 @@ export default function RavenMissionDetail({ missionId, onClose, onRefined }: Ra
                       }
                     }}
                     disabled={!guidance.trim() || steering}
-                    className="glass-button min-h-11 px-4 text-[10px] font-black uppercase tracking-widest text-indigo-300 disabled:opacity-50"
+                    className="glass-button min-h-11 px-4 text-xs font-black uppercase tracking-widest text-indigo-300 disabled:opacity-50"
                   >
                     {steering ? 'Sending...' : 'Send guidance'}
                   </button>
@@ -227,7 +227,7 @@ export default function RavenMissionDetail({ missionId, onClose, onRefined }: Ra
                     <Activity size={14} className="text-indigo-400" />
                     Follow-up instructions
                   </label>
-                  <p className="text-[11px] text-slate-500 mb-2">
+                  <p className="text-xs text-slate-500 mb-2">
                     Raven runs this mission again. The current result and log are replaced - download the log first if you need it.
                   </p>
                   <div className="flex flex-col sm:flex-row gap-2">
@@ -238,7 +238,7 @@ export default function RavenMissionDetail({ missionId, onClose, onRefined }: Ra
                       placeholder="e.g. Fix the failing test and push again"
                       rows={2}
                       disabled={refine.isPending}
-                      className="glass-input flex-1 text-sm resize-none"
+                      className="glass-input flex-1 text-base resize-none"
                     />
                     <button
                       onClick={async () => {
@@ -250,7 +250,7 @@ export default function RavenMissionDetail({ missionId, onClose, onRefined }: Ra
                         })) refine.mutate({ id: mission.id, prompt: refinePrompt });
                       }}
                       disabled={!refinePrompt.trim() || refine.isPending}
-                      className="glass-button min-h-11 px-4 text-[10px] font-black uppercase tracking-widest text-indigo-300 disabled:opacity-50"
+                      className="glass-button min-h-11 px-4 text-xs font-black uppercase tracking-widest text-indigo-300 disabled:opacity-50"
                     >
                       {refine.isPending ? 'Sending...' : 'Refine'}
                     </button>
@@ -273,7 +273,7 @@ function Section({ label, action, children }: { label: React.ReactNode; action?:
   return (
     <div>
       <div className="flex items-center justify-between gap-2 mb-1.5">
-        <span className="text-[10px] uppercase font-black text-slate-500 tracking-wider">{label}</span>
+        <span className="text-xs uppercase font-black text-slate-500 tracking-wider">{label}</span>
         {action}
       </div>
       {children}
@@ -352,9 +352,9 @@ function MissionArtifacts({ workspaceId, refreshKey }: { workspaceId: string; re
         return (
           <div key={e.path} className="bg-black/30 border border-white/5 rounded-lg p-3 space-y-2 min-w-0">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] text-slate-300 font-mono truncate" title={e.path}>{e.path.split('/').pop()}</span>
+              <span className="text-xs text-slate-300 font-mono min-w-0 break-words [overflow-wrap:anywhere]" title={e.path}>{e.path.split('/').pop()}</span>
               <div className="flex items-center gap-1.5 shrink-0">
-                <span className="text-[10px] text-slate-500">{formatBytes(e.size)}</span>
+                <span className="text-xs text-slate-500">{formatBytes(e.size)}</span>
                 <button
                   onClick={() => setShown(e.path)}
                   className="min-h-11 px-2 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 border border-white/10"

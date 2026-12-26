@@ -1027,7 +1027,7 @@ export const WeatherRemindersPanel: FC<{ users: UserProfile[] }> = ({ users }) =
           return (
             <div key={rule.id} className="glass-card flex flex-wrap items-center justify-between gap-3 p-4">
               <div className="min-w-0 flex-1">
-                <p className={`truncate text-sm font-semibold ${rule.enabled === false ? 'text-slate-500 line-through' : 'text-white'}`}>
+                <p className={`text-sm font-semibold ${rule.enabled === false ? 'text-slate-500 line-through' : 'text-white'} min-w-0 break-words [overflow-wrap:anywhere]`}>
                   {rule.title}
                 </p>
                 <p className="mt-1 text-xs text-slate-400">
@@ -1039,7 +1039,7 @@ export const WeatherRemindersPanel: FC<{ users: UserProfile[] }> = ({ users }) =
                   {rule.followup ? ` | follow-up ${rule.followup.hours} h` : ''}
                   {(rule.actions ?? []).map((a) => ` | ${actionLabel(a)}`).join('')}
                 </p>
-                {rule.note && <p className="mt-1 truncate text-xs text-slate-500">{rule.note}</p>}
+                {rule.note && <p className="mt-1 text-xs text-slate-500 min-w-0 break-words [overflow-wrap:anywhere]">{rule.note}</p>}
               </div>
               <div className="flex gap-2">
                 <button

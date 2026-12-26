@@ -9,7 +9,7 @@ import { settle, shot, quietHotReload } from '../fixtures/pageAudit';
 const expect = baseExpect.configure({ timeout: 15_000 });
 
 /**
- * The Admin console (/admin, every section) and Identity (/identity) stay
+ * The Admin console (/admin, every section), Identity (/identity) and Settings (/settings) stay
  * readable at 100% and 130% text: every word a person reads is at least 12px,
  * every field at least 16px, nothing cut off, broken inside a word or on top of
  * something else, and the page never scrolls sideways, with the long made-up names settingsPagesMocks fills every list
@@ -99,7 +99,12 @@ async function auditAdmin(page: Page, width: number, zoom: number, info: TestInf
   const run = await boot(page);
   for (const tab of TABS) {
     await page.goto(tab.path);
-    await tab.wait(page);
+    try {
+      await tab.wait(page);
+    } catch {
+      run.found.push(`admin ${tab.label} ${width} ${zoom * 100}: did not open`);
+      continue;
+    }
     await look(page, run, `admin ${tab.label} ${width} ${zoom * 100}`, zoom, ADMIN_AREA, info);
     if (FORMS[tab.label]) await lookForm(page, run, FORMS[tab.label], `admin ${tab.label} form ${width} ${zoom * 100}`, zoom, info);
   }
@@ -115,11 +120,22 @@ async function auditIdentity(page: Page, width: number, zoom: number, info: Test
   done(run);
 }
 
-test.describe('Admin and Identity labels are readable', () => {
+/** Settings is one long page: every section must be there, then all of it is measured. */
+async function auditSettings(page: Page, width: number, zoom: number, info: TestInfo) {
+  const run = await boot(page);
+  await page.goto('/settings');
+  for (const section of ['appearance', 'voice', 'weather', 'family', 'device', 'watch', 'notifications']) {
+    await expect(page.locator(`[data-focus-id="section-${section}"]`)).toBeVisible();
+  }
+  await look(page, run, `settings ${width} ${zoom * 100}`, zoom, 'main', info);
+  done(run);
+}
+
+test.describe('Admin, Identity and Settings labels are readable', () => {
   test.describe.configure({ timeout: 300_000 });
 
   for (const zoom of [1, 1.3]) {
-    for (const [page_, audit] of [['the Admin sections', auditAdmin], ['Identity', auditIdentity]] as const) {
+    for (const [page_, audit] of [['the Admin sections', auditAdmin], ['Identity', auditIdentity], ['Settings', auditSettings]] as const) {
       test(`no text is cut off or tiny in ${page_} with ${zoom * 100}% text`, async ({ page }, info) => {
         await audit(page, page.viewportSize()!.width, zoom, info);
       });

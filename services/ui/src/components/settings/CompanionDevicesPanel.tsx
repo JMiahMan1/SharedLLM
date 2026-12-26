@@ -241,8 +241,8 @@ const CompanionDevicesPanel: React.FC<Props> = ({ scope = 'mine' }) => {
                   >
                     <Cpu size={18} className="text-sky-400 shrink-0" />
                     <span className="flex-1 min-w-0">
-                      <span className="block text-sm text-white truncate">{d.friendly_name}</span>
-                      <span className="block text-xs text-slate-500 truncate">{d.host}</span>
+                      <span className="block text-sm text-white min-w-0 break-words [overflow-wrap:anywhere]">{d.friendly_name}</span>
+                      <span className="block text-xs text-slate-500 min-w-0 break-words [overflow-wrap:anywhere]">{d.host}</span>
                     </span>
                     {start.isPending && start.variables?.host === d.host && <Loader2 size={16} className="animate-spin" />}
                   </button>
@@ -265,7 +265,7 @@ const CompanionDevicesPanel: React.FC<Props> = ({ scope = 'mine' }) => {
                   autoCapitalize="none"
                   autoCorrect="off"
                   spellCheck={false}
-                  className={`flex-1 rounded-xl bg-black/30 border border-white/10 px-4 text-sm text-white ${touch}`}
+                  className={`flex-1 rounded-xl bg-black/30 border border-white/10 px-4 text-base text-white ${touch}`}
                 />
                 <button type="submit" disabled={busy || !address.trim()} className={`glass-button px-5 text-sm ${touch}`}>
                   {start.isPending && !found?.some((d) => d.host === start.variables?.host) ? <Loader2 size={16} className="animate-spin" /> : <Search size={16} />} Find
@@ -349,12 +349,12 @@ const CompanionDevicesPanel: React.FC<Props> = ({ scope = 'mine' }) => {
                 onClick={() => setDetailFor(d)}
                 aria-label={`Details for ${name}`}
                 data-testid={`device-open-${d.device_key}`}
-                className={`flex flex-1 min-w-0 items-center gap-3 rounded-xl px-1 text-left hover:bg-white/5 ${touch}`}
+                className={`flex min-w-0 grow basis-[14em] items-center gap-3 rounded-xl px-1 text-left hover:bg-white/5 ${touch}`}
               >
                 <Icon size={20} className="text-sky-400 shrink-0" />
                 <span className="flex-1 min-w-0">
-                  <span className="block text-sm text-white break-all overflow-wrap: anywhere">{name}</span>
-                  <span className="block text-xs text-slate-500 break-all overflow-wrap: anywhere">{sub}</span>
+                  <span className="block text-sm text-white break-words [overflow-wrap:anywhere]">{name}</span>
+                  <span className="block text-xs text-slate-500 break-words [overflow-wrap:anywhere]">{sub}</span>
                 </span>
               </button>
               {d.battery && (
@@ -375,7 +375,7 @@ const CompanionDevicesPanel: React.FC<Props> = ({ scope = 'mine' }) => {
                   value={(d.owner_username || '').toLowerCase()}
                   disabled={assign.isPending}
                   onChange={(e) => assign.mutate({ deviceKey: d.device_key, owner: e.target.value })}
-                  className={`w-full sm:w-44 glass-input bg-black/30 text-sm ${touch}`}
+                  className={`w-full sm:w-44 glass-input bg-black/30 text-base ${touch}`}
                 >
                   <option value="">Unassigned</option>
                   {users.map((u) => (

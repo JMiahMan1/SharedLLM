@@ -117,7 +117,7 @@ export const NetworkPanel: FC = () => {
                   {pill.text}
                 </span>
               </div>
-              <p className="text-xs text-slate-400 truncate">
+              <p className="text-xs text-slate-400 min-w-0 break-words [overflow-wrap:anywhere]">
                 {s.router?.model ? `${s.router.model} | OpenWrt ${s.router.version ?? ''} | up ${formatUptime(s.router.uptime)}` : 'Router monitoring'}
                 {s.checked_at ? ` | checked ${relativeTime(s.checked_at)}` : ''}
               </p>
@@ -321,8 +321,8 @@ const RadioCard: FC<{ radio: NetworkRadio }> = ({ radio }) => {
           {radio.clients.map((c) => (
             <li key={c.mac} className="flex items-center justify-between gap-3 py-2">
               <div className="min-w-0">
-                <p className="truncate text-sm text-white">{c.name}</p>
-                <p className="truncate text-xs text-slate-500">
+                <p className="text-sm text-white min-w-0 break-words [overflow-wrap:anywhere]">{c.name}</p>
+                <p className="text-xs text-slate-500 min-w-0 break-words [overflow-wrap:anywhere]">
                   {[c.ip, c.signal != null ? `${signalLabel(c.signal)} (${c.signal} dBm)` : null, `${c.tx_mbps} Mbit/s`].filter(Boolean).join(' | ')}
                 </p>
               </div>
@@ -434,7 +434,7 @@ const UsageSection: FC<{ hours: number; onHours: (h: number) => void; usage: Net
             {usage.devices.slice(0, 15).map((d) => (
               <li key={d.mac}>
                 <div className="flex items-baseline justify-between gap-2 text-xs">
-                  <span className="min-w-0 truncate text-slate-200">
+                  <span className="text-slate-200 min-w-0 break-words [overflow-wrap:anywhere]">
                     {d.name}
                     <span className="text-slate-500">{[d.ip, d.network].filter(Boolean).map((x) => ` | ${x}`).join('')}</span>
                   </span>

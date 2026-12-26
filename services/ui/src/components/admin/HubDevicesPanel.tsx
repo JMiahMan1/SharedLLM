@@ -162,9 +162,9 @@ export const HubDevicesPanel: FC<{ users: UserProfile[] }> = ({ users }) => {
               <div className="min-w-0 flex-1">
                 <p className="flex items-center gap-2 font-semibold text-white">
                   <KindIcon kind={d.kind} />
-                  <span className="truncate">{d.label}</span>
+                  <span className="min-w-0 break-words [overflow-wrap:anywhere]">{d.label}</span>
                 </p>
-                <p className="mt-0.5 truncate text-xs text-slate-400">
+                <p className="mt-0.5 text-xs text-slate-400 min-w-0 break-words [overflow-wrap:anywhere]">
                   {KIND_WORDS[d.kind]}
                   {d.hub_area ? ` | ${d.hub_area}` : ''}
                   {d.model ? ` | ${d.model}` : ''}

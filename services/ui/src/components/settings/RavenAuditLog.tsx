@@ -63,7 +63,7 @@ export default function RavenAuditLog({ isOpen, onClose }: RavenAuditLogProps) {
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2 mb-1">
-                    <span className="text-xs font-bold text-white truncate">
+                    <span className="text-xs font-bold text-white min-w-0 break-words [overflow-wrap:anywhere]">
                       #{mission.id} | {mission.target_container || mission.mission_type}
                     </span>
                     {mission.status === 'completed' ? (
@@ -83,8 +83,8 @@ export default function RavenAuditLog({ isOpen, onClose }: RavenAuditLogProps) {
                       </>
                     )}
                   </div>
-                  <div className="text-[11px] text-slate-400 truncate mb-1">{mission.error_summary || mission.proposed_mission}</div>
-                  <div className="text-xs sm:text-[10px] text-slate-500">{formatTs(mission.created_at)}</div>
+                  <div className="text-xs text-slate-400 mb-1 min-w-0 break-words [overflow-wrap:anywhere]">{mission.error_summary || mission.proposed_mission}</div>
+                  <div className="text-xs text-slate-500">{formatTs(mission.created_at)}</div>
                 </button>
               ))}
             </div>
@@ -109,7 +109,7 @@ export default function RavenAuditLog({ isOpen, onClose }: RavenAuditLogProps) {
                   <ArrowLeft size={14} /> All missions
                 </button>
                 <div className="flex flex-wrap items-center gap-3 mb-2">
-                  <span className={`px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-widest ${
+                  <span className={`px-2 py-0.5 rounded text-xs font-black uppercase tracking-widest ${
                     selected.status === 'completed' ? 'bg-emerald-500/10 text-emerald-400' :
                     selected.status === 'failed' ? 'bg-red-500/10 text-red-400' : 'bg-blue-500/10 text-blue-400'
                   }`}>
@@ -118,13 +118,13 @@ export default function RavenAuditLog({ isOpen, onClose }: RavenAuditLogProps) {
                   <h3 className="text-lg font-bold text-white">Mission #{selected.id}</h3>
                   <button
                     onClick={() => downloadMissionLog(selected.id, events, selected.result)}
-                    className="ml-auto inline-flex items-center gap-1.5 min-h-11 px-3 rounded text-[11px] font-bold uppercase tracking-widest bg-white/10 hover:bg-white/20 border border-white/10 text-slate-200"
+                    className="ml-auto inline-flex items-center gap-1.5 min-h-11 px-3 rounded text-xs font-bold uppercase tracking-widest bg-white/10 hover:bg-white/20 border border-white/10 text-slate-200"
                   >
                     <Download size={12} /> Download
                   </button>
                 </div>
                 <p className="text-sm text-slate-300 line-clamp-3 break-words">{selected.proposed_mission}</p>
-                <div className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-[11px] text-slate-400">
+                <div className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-xs text-slate-400">
                   <div><span className="text-slate-500">Queued:</span> {formatTs(selected.queued_at ?? selected.created_at)}</div>
                   <div><span className="text-slate-500">Started:</span> {formatTs(selected.started_at)}</div>
                   <div><span className="text-slate-500">Finished:</span> {formatTs(selected.completed_at)}</div>

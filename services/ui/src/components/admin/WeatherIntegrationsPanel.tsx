@@ -203,7 +203,7 @@ export const WeatherIntegrationsPanel: FC = () => {
             <li key={m.name} className="flex items-center justify-between gap-3 rounded-lg border border-white/5 bg-black/20 p-2">
               <span className="min-w-0 text-xs text-slate-300">
                 <span className="font-semibold text-white">{m.label}</span>
-                <span className="block truncate text-slate-500 sm:inline">
+                <span className="block text-slate-500 sm:inline min-w-0 break-words [overflow-wrap:anywhere]">
                   {' '}{m.entity_id} | {METRIC_MODES[m.mode].label}{unitOf(m.unit ?? '')}
                 </span>
               </span>

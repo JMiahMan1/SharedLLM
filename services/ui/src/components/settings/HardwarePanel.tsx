@@ -108,9 +108,9 @@ const HardwarePanel: React.FC = () => {
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-2 min-w-0">
                 <Cpu size={16} className={`shrink-0 ${testing === device.name ? 'text-emerald-400 animate-pulse' : 'text-slate-500'}`} />
-                <span className="font-bold text-sm text-white truncate">{device.name}</span>
+                <span className="font-bold text-sm text-white min-w-0 break-words [overflow-wrap:anywhere]">{device.name}</span>
                 <span
-                  className={`shrink-0 px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-widest ${
+                  className={`shrink-0 px-2 py-0.5 rounded-full text-xs font-black uppercase tracking-widest ${
                     device.ha_entity_id
                       ? 'bg-indigo-500/20 text-indigo-300 border border-indigo-500/30'
                       : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
@@ -126,7 +126,7 @@ const HardwarePanel: React.FC = () => {
                 <button
                   onClick={() => testMutation.mutate(device.name)}
                   disabled={testMutation.isPending}
-                  className="glass-button px-3 py-1.5 text-[10px] font-black uppercase tracking-widest flex items-center gap-1"
+                  className="glass-button px-3 py-1.5 text-xs font-black uppercase tracking-widest flex items-center gap-1"
                   title="Connect to the device and list its entities"
                 >
                   <Radio size={12} />
@@ -135,7 +135,7 @@ const HardwarePanel: React.FC = () => {
                 <button
                   onClick={() => handleRemove(device.name)}
                   disabled={saveMutation.isPending}
-                  className="glass-button px-3 py-1.5 text-[10px] font-black uppercase tracking-widest text-red-300 hover:text-red-200 flex items-center gap-1"
+                  className="glass-button px-3 py-1.5 text-xs font-black uppercase tracking-widest text-red-300 hover:text-red-200 flex items-center gap-1"
                   title={`Remove ${device.name}`}
                 >
                   <Trash2 size={12} />
@@ -147,7 +147,7 @@ const HardwarePanel: React.FC = () => {
                 type="text"
                 value={device.host}
                 onChange={e => handleFieldChange(device.name, 'host', e.target.value)}
-                className="glass-input w-full text-xs"
+                className="glass-input w-full text-base"
                 placeholder="Host / IP"
                 aria-label={`${device.name} host`}
               />
@@ -155,14 +155,14 @@ const HardwarePanel: React.FC = () => {
                 type="number"
                 value={device.port ?? 6053}
                 onChange={e => handleFieldChange(device.name, 'port', e.target.value)}
-                className="glass-input w-full text-xs"
+                className="glass-input w-full text-base"
                 placeholder="Port"
                 aria-label={`${device.name} port`}
               />
               <PasswordField
                 value={device.noise_psk ?? ''}
                 onChange={e => handleFieldChange(device.name, 'noise_psk', e.target.value)}
-                className="glass-input min-h-11 w-full text-xs"
+                className="glass-input min-h-11 w-full text-base"
                 placeholder="Noise PSK (optional)"
                 aria-label={`${device.name} noise psk`}
               />
@@ -170,7 +170,7 @@ const HardwarePanel: React.FC = () => {
                 type="text"
                 value={device.ha_entity_id ?? ''}
                 onChange={e => handleFieldChange(device.name, 'ha_entity_id', e.target.value)}
-                className="glass-input w-full text-xs"
+                className="glass-input w-full text-base"
                 placeholder="HA entity (e.g. light.office)"
                 aria-label={`${device.name} home assistant mapping`}
               />
@@ -181,7 +181,7 @@ const HardwarePanel: React.FC = () => {
 
       {/* Add device */}
       <div className="glass-panel p-4 border-white/10 space-y-3">
-        <h5 className="text-[10px] font-black uppercase tracking-widest text-slate-400 flex items-center gap-2">
+        <h5 className="text-xs font-black uppercase tracking-widest text-slate-400 flex items-center gap-2">
           <Link2 size={14} />
           Add Device
         </h5>
@@ -190,7 +190,7 @@ const HardwarePanel: React.FC = () => {
             type="text"
             value={newDevice.name ?? ''}
             onChange={e => setNewDevice({ ...newDevice, name: e.target.value })}
-            className="glass-input w-full text-xs"
+            className="glass-input w-full text-base"
             placeholder="Name *"
             aria-label="New device name"
           />
@@ -198,7 +198,7 @@ const HardwarePanel: React.FC = () => {
             type="text"
             value={newDevice.host ?? ''}
             onChange={e => setNewDevice({ ...newDevice, host: e.target.value })}
-            className="glass-input w-full text-xs"
+            className="glass-input w-full text-base"
             placeholder="Host / IP *"
             aria-label="New device host"
           />
@@ -206,14 +206,14 @@ const HardwarePanel: React.FC = () => {
             type="number"
             value={newDevice.port ?? ''}
             onChange={e => setNewDevice({ ...newDevice, port: e.target.value ? Number(e.target.value) : undefined })}
-            className="glass-input w-full text-xs"
+            className="glass-input w-full text-base"
             placeholder="Port"
             aria-label="New device port"
           />
           <PasswordField
             value={newDevice.noise_psk ?? ''}
             onChange={e => setNewDevice({ ...newDevice, noise_psk: e.target.value })}
-            className="glass-input min-h-11 w-full text-xs"
+            className="glass-input min-h-11 w-full text-base"
             placeholder="Noise PSK"
             aria-label="New device noise psk"
           />
@@ -221,7 +221,7 @@ const HardwarePanel: React.FC = () => {
             type="text"
             value={newDevice.ha_entity_id ?? ''}
             onChange={e => setNewDevice({ ...newDevice, ha_entity_id: e.target.value })}
-            className="glass-input w-full text-xs"
+            className="glass-input w-full text-base"
             placeholder="HA entity mapping"
             aria-label="New device home assistant mapping"
           />
@@ -229,7 +229,7 @@ const HardwarePanel: React.FC = () => {
         <button
           onClick={handleAdd}
           disabled={saveMutation.isPending}
-          className="glass-button px-4 py-2 text-[10px] font-black uppercase tracking-widest flex items-center gap-2"
+          className="glass-button px-4 py-2 text-xs font-black uppercase tracking-widest flex items-center gap-2"
         >
           <Plus size={14} />
           Add Device
@@ -237,7 +237,7 @@ const HardwarePanel: React.FC = () => {
       </div>
 
       {saveMutation.isPending && (
-        <div className="flex items-center justify-end gap-2 text-[10px] uppercase tracking-widest text-slate-500">
+        <div className="flex items-center justify-end gap-2 text-xs uppercase tracking-widest text-slate-500">
           <Save size={12} className="animate-spin" />
           Saving registry...
         </div>

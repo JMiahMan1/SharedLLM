@@ -7,7 +7,7 @@ import type { BreakerSnapshot, FailedAnnouncement, ParkedTimer } from '../../ser
 function ServiceRow({ name, status }: { name: string; status: string }) {
   return (
     <div className="glass-card flex items-center justify-between gap-4 p-3 overflow-hidden" data-testid="readiness-service">
-      <span className="font-semibold text-white truncate text-sm">{name}</span>
+      <span className="font-semibold text-white text-sm min-w-0 break-words [overflow-wrap:anywhere]">{name}</span>
       <span
         className={`text-xs font-black uppercase tracking-widest shrink-0 ${
           status === 'OK' ? 'text-emerald-300' : status === 'STARTING' ? 'text-yellow-300' : 'text-red-300'
@@ -77,7 +77,7 @@ function BreakerRow({ item }: { item: BreakerSnapshot }) {
     item.state === 'closed' ? 'text-emerald-300' : item.state === 'half_open' ? 'text-yellow-300' : 'text-red-300';
   return (
     <div className="glass-card flex items-center justify-between gap-4 p-3 overflow-hidden" data-testid="breaker">
-      <span className="font-semibold text-white truncate text-sm font-mono">{item.name}</span>
+      <span className="font-semibold text-white text-sm font-mono min-w-0 break-words [overflow-wrap:anywhere]">{item.name}</span>
       <span className={`text-xs font-black uppercase tracking-widest shrink-0 ${stateClass}`}>
         {item.state} - {item.failures}/{item.fail_max}
       </span>
@@ -246,7 +246,7 @@ export default function HealthOverviewPanel() {
               return (
                 <div key={`${event.timestamp}-${index}`} className="glass-card p-3 overflow-hidden" data-testid="audit-event">
                   <div className="flex items-center justify-between gap-4">
-                    <p className="font-semibold text-white truncate text-sm">{what}</p>
+                    <p className="font-semibold text-white text-sm min-w-0 break-words [overflow-wrap:anywhere]">{what}</p>
                     <span className="text-xs font-black uppercase tracking-widest text-slate-400 shrink-0">
                       {who}
                     </span>

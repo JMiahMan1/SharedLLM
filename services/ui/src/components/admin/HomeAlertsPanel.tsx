@@ -204,7 +204,7 @@ export const HomeAlertsPanel: FC<{ users: UserProfile[] }> = ({ users }) => {
         {alerts.map((alert) => (
           <div key={`${alert.entity_id}:${alert.event}`} className="glass-card flex flex-wrap items-center justify-between gap-3 p-4">
             <div className="min-w-0 flex-1">
-              <p className="truncate font-mono text-sm text-white">{alert.entity_id}</p>
+              <p className="font-mono text-sm text-white min-w-0 break-words [overflow-wrap:anywhere]">{alert.entity_id}</p>
               <p className="mt-1 text-xs text-slate-400">
                 {HOME_ALERT_EVENTS[alert.event].label}
                 {alert.minutes ? ` | ${alert.minutes} min` : ''}

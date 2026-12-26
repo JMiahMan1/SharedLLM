@@ -220,7 +220,7 @@ export default function VoiceSignaturePanel() {
 
       {(canAdd || purpose === 'enroll') && (
         <div className="rounded-xl bg-black/20 border border-white/10 p-4">
-          <p className="text-[10px] uppercase tracking-widest text-slate-500 font-semibold">
+          <p className="text-xs uppercase tracking-widest text-slate-500 font-semibold">
             {status.enrolled ? 'Optional: one more recording' : `Recording ${status.samples + 1} of ${status.min_samples}: read this aloud`}
           </p>
           <p className="mt-2 text-base sm:text-lg text-white leading-snug" data-testid="voice-phrase">"{phrase}"</p>

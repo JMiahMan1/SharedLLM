@@ -117,7 +117,7 @@ export default function WakeVoiceRetrainPanel() {
         <label className="text-xs text-slate-400">
           Person
           <select
-            className="glass-input mt-1 min-h-11 w-full px-3 text-base sm:text-sm"
+            className="glass-input mt-1 min-h-11 w-full px-3 text-base"
             value={selectedPerson}
             onChange={(event) => setPerson(event.target.value)}
             disabled={!people.length || active}
@@ -135,7 +135,7 @@ export default function WakeVoiceRetrainPanel() {
         <label className="text-xs text-slate-400">
           Voice satellite
           <select
-            className="glass-input mt-1 min-h-11 w-full px-3 text-base sm:text-sm"
+            className="glass-input mt-1 min-h-11 w-full px-3 text-base"
             value={selectedSatellite}
             onChange={(event) => setSatellite(event.target.value)}
             disabled={!satellites.length || active}
