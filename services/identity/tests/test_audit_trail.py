@@ -253,3 +253,25 @@ def test_seeding_a_url_stores_it_plain(client, session):
     session.refresh(owner)
     assert owner.audiobookshelf_url == "https://abs.example"
     assert "secret" not in json.loads(_events(session)[-1].changes)[0]
+
+
+def test_internal_audit_accepts_abs_active_change_payload(client, session):
+    """Gateway posts ABS account active changes; audit.record must not fail on them."""
+    resp = client.post(
+        "/api/internal/audit",
+        json={
+            "action": "audiobookshelf.account.active",
+            "target": "robin",
+            "actor": "alex",
+            "actor_kind": "user",
+            "changes": [{"field": "is_active", "change": "disabled", "from": True, "to": False}],
+            "note": "Turned off",
+            "source": "gateway/abs_accounts",
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    event = _events(session)[-1]
+    assert event.action == "audiobookshelf.account.active"
+    assert event.target == "robin"
+    changes = json.loads(event.changes)
+    assert changes == [{"field": "is_active", "change": "disabled", "from": True, "to": False}]

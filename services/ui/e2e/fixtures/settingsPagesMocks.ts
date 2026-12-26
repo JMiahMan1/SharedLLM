@@ -434,6 +434,70 @@ export async function mockSettingsPages(page: Page): Promise<void> {
     // Remote reads the house's players as a POST to execution.
     if (p === '/execute/media/status') return json({ status: 'SUCCESS', message: 'ok', detail: { all_players: PLAYERS } });
     if (p === '/execute/media/transport') return json({ status: 'SUCCESS', message: 'ok' });
+
+    // Audiobookshelf admin (used by the admin page and by other settings tests that open it).
+    if (p === '/api/media/audiobookshelf/admin/accounts' && req.method() === 'GET') {
+      return json({
+        status: 'SUCCESS',
+        people: [
+          { username: 'robin', state: 'linked', audiobookshelf_user: 'robin', reason: null },
+          { username: 'sky', state: 'not_linked', audiobookshelf_user: null, reason: null },
+          { username: 'wren', state: 'refused', audiobookshelf_user: 'wren-gone', reason: 'The linked account is no longer on the server.' },
+          { username: 'averylongname_' + LONG_WORD.toLowerCase().slice(0, 24), state: 'linked', audiobookshelf_user: 'averylongname_' + LONG_WORD.toLowerCase().slice(0, 24), reason: null },
+        ],
+        accounts: [
+          { id: 'abs-1', username: 'robin', type: 'user', is_active: true, has_token: true, state: 'linked', person: 'robin', is_own: false },
+          { id: 'abs-2', username: 'household-admin', type: 'admin', is_active: true, has_token: true, state: 'unowned', person: null, is_own: true },
+          { id: 'abs-3', username: 'server-owner', type: 'root', is_active: true, has_token: true, state: 'unowned', person: null, is_own: false },
+          { id: 'abs-4', username: 'old-account', type: 'user', is_active: false, has_token: false, state: 'unowned', person: null, is_own: false },
+          { id: 'abs-5', username: 'averylongname_' + LONG_WORD.toLowerCase().slice(0, 24), type: 'user', is_active: true, has_token: true, state: 'linked', person: 'averylongname_' + LONG_WORD.toLowerCase().slice(0, 24), is_own: false },
+        ],
+      });
+    }
+    if (p === '/api/media/audiobookshelf/admin/setup/plan' && req.method() === 'POST') {
+      return json({ status: 'SUCCESS', confirmed: false, changes_nothing: true, plan: [
+        { username: 'sky', action: 'create', detail: 'Will create a new account with its own random password and file its token.' },
+      ] });
+    }
+    if (p === '/api/media/audiobookshelf/admin/setup/confirm' && req.method() === 'POST') {
+      return json({ status: 'SUCCESS', confirmed: true, worked: ['sky'], failed: [], results: [{ username: 'sky', ok: true, action: 'create', detail: 'Account created.' }] });
+    }
+    const absAccounts = [
+      { id: 'abs-1', username: 'robin', type: 'user' },
+      { id: 'abs-2', username: 'household-admin', type: 'admin' },
+      { id: 'abs-3', username: 'server-owner', type: 'root' },
+      { id: 'abs-4', username: 'old-account', type: 'user' },
+      { id: 'abs-5', username: 'averylongname_' + LONG_WORD.toLowerCase().slice(0, 24), type: 'user' },
+    ];
+    const absActive = /^\/api\/media\/audiobookshelf\/admin\/accounts\/([^/]+)\/active$/.exec(p);
+    if (absActive && req.method() === 'POST') {
+      const body = req.postDataJSON() as { is_active?: boolean };
+      const id = decodeURIComponent(absActive[1]);
+      const known = absAccounts.find((a) => a.id === id);
+      return json({ status: 'SUCCESS', account: { id, username: known?.username || 'account', is_active: body?.is_active !== false, type: known?.type || 'user' } });
+    }
+    const absPassword = /^\/api\/media\/audiobookshelf\/admin\/accounts\/([^/]+)\/password$/.exec(p);
+    if (absPassword && req.method() === 'POST') {
+      const id = decodeURIComponent(absPassword[1]);
+      const known = absAccounts.find((a) => a.id === id);
+      return json({ status: 'SUCCESS', account: { id, username: known?.username || 'account', is_active: true, type: known?.type || 'user' }, password: 'Example-New-Password-123' });
+    }
+    if (p === '/api/media/audiobookshelf/admin/connection' && req.method() === 'GET') {
+      return json({ configured: false, url: '', auth: 'api_key', admin_user: '', has_secret: false });
+    }
+    if (p === '/api/media/audiobookshelf/admin/connection/status' && req.method() === 'GET') {
+      return json({ configured: false, state: 'not_configured', ok: false, message: 'No Audiobookshelf connection is set up.' });
+    }
+    if (p === '/api/media/audiobookshelf/admin/connection/test' && req.method() === 'POST') {
+      return json({ ok: true, version: '2.20.0', message: 'The server answers, and the key belongs to admin.' });
+    }
+    if (p === '/api/media/audiobookshelf/admin/connection' && req.method() === 'PUT') {
+      return json({ configured: true, url: 'https://abs.example.test', auth: 'api_key', admin_user: 'admin', has_secret: true });
+    }
+    if (p === '/api/media/audiobookshelf/admin/connection' && req.method() === 'DELETE') {
+      return json({ configured: false, url: '', auth: 'api_key', admin_user: '', has_secret: false });
+    }
+
     if (req.method() !== 'GET') return route.fallback();
     if (p in GET) return json(GET[p]);
     if (p in BIBLE_ADMIN) return json(BIBLE_ADMIN[p]);

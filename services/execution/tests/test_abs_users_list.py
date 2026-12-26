@@ -25,7 +25,12 @@ async def test_the_accounts_are_listed_with_whether_a_token_exists(monkeypatch):
         assert (abs_url, abs_api_key) == ("http://abs.local:13378", "admin-key")
         return ABS_USERS
 
+    async def fake_abs_get(abs_url, abs_api_key, path, params=None):
+        assert path == "/api/me"
+        return {"id": "u1", "username": "admin", "type": "root"}
+
     monkeypatch.setattr(abs_client, "get_users", fake_get_users)
+    monkeypatch.setattr(abs_client, "abs_get", fake_abs_get)
     result = await _handle_users("http://abs.local:13378", "admin-key")
 
     assert result.status == "SUCCESS"
@@ -36,6 +41,7 @@ async def test_the_accounts_are_listed_with_whether_a_token_exists(monkeypatch):
     assert users[1]["token"] == "sam-token"
     assert users[2]["has_token"] is False
     assert users[2]["token"] == ""
+    assert result.detail["own_id"] == "u1"
 
 
 @pytest.mark.asyncio
