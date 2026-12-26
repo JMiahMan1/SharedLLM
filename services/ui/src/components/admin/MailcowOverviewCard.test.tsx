@@ -6,6 +6,8 @@ import MailcowOverviewCard from './MailcowOverviewCard';
 import { renderWithProviders } from '../../test/render';
 import { server } from '../../test/setup';
 
+const okLogs = { configured: true, kind: 'postfix', ok: true, lines: [] };
+
 const okOverview = {
   configured: true,
   url: 'https://mail.example.com',
@@ -22,7 +24,10 @@ const okOverview = {
 
 describe('MailcowOverviewCard', () => {
   it('shows the numbers of every part when MailCow answers', async () => {
-    server.use(http.get('/api/mail/mailcow/overview', () => HttpResponse.json(okOverview)));
+    server.use(
+      http.get('/api/mail/mailcow/overview', () => HttpResponse.json(okOverview)),
+      http.get('/api/mail/mailcow/logs', () => HttpResponse.json(okLogs)),
+    );
     renderWithProviders(<MailcowOverviewCard />);
     expect(await screen.findByText('3 (2 active)')).toBeInTheDocument();
     expect(screen.getByText('99 B')).toBeInTheDocument();
@@ -49,6 +54,7 @@ describe('MailcowOverviewCard', () => {
           },
         }),
       ),
+      http.get('/api/mail/mailcow/logs', () => HttpResponse.json(okLogs)),
     );
     renderWithProviders(<MailcowOverviewCard />);
     expect(await screen.findByText('Services unavailable')).toBeInTheDocument();
@@ -71,6 +77,7 @@ describe('MailcowOverviewCard', () => {
         }
         return HttpResponse.json(okOverview);
       }),
+      http.get('/api/mail/mailcow/logs', () => HttpResponse.json(okLogs)),
     );
     renderWithProviders(<MailcowOverviewCard />);
     expect(await screen.findByText('Mail queue unavailable')).toBeInTheDocument();
@@ -81,14 +88,20 @@ describe('MailcowOverviewCard', () => {
   });
 
   it('asks to connect first when no connection is set up', async () => {
-    server.use(http.get('/api/mail/mailcow/overview', () => HttpResponse.json({ configured: false, parts: {} })));
+    server.use(
+      http.get('/api/mail/mailcow/overview', () => HttpResponse.json({ configured: false, parts: {} })),
+      http.get('/api/mail/mailcow/logs', () => HttpResponse.json({ configured: false, kind: 'postfix', lines: [] })),
+    );
     renderWithProviders(<MailcowOverviewCard />);
     expect(await screen.findByText('Connect MailCow first, then this shows its numbers.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
   });
 
   it('says when the whole overview cannot be loaded', async () => {
-    server.use(http.get('/api/mail/mailcow/overview', () => HttpResponse.json({ detail: 'Only an admin or a parent can see the MailCow overview' }, { status: 403 })));
+    server.use(
+      http.get('/api/mail/mailcow/overview', () => HttpResponse.json({ detail: 'Only an admin or a parent can see the MailCow overview' }, { status: 403 })),
+      http.get('/api/mail/mailcow/logs', () => HttpResponse.json({ configured: false, kind: 'postfix', lines: [] })),
+    );
     renderWithProviders(<MailcowOverviewCard />);
     expect(await screen.findByRole('alert')).toHaveTextContent('Only an admin or a parent can see the MailCow overview');
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();

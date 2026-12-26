@@ -15,6 +15,7 @@ import json
 import re
 import ssl
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import quote, urlencode, urlsplit
 
@@ -189,6 +190,18 @@ class MailcowClient:
             raise CheckFailed("read", "MailCow did not send its disk usage", "Check that the key or the admin may read the disk usage.", "answer")
         return wanted
 
+    def logs(self, kind: str, limit: int = 200) -> list[dict[str, str]]:
+        """The newest log lines of one kind, made safe for an admin to read."""
+        if kind not in LOG_KINDS:
+            raise CheckFailed("read", "This log part is not known", "Choose one of the offered log parts.", "answer")
+        count = max(1, min(int(limit or LOG_LIMIT), LOG_LIMIT))
+        data = self.get(f"logs/{kind}/{count}")
+        if data == {}:
+            return []
+        if not isinstance(data, list):
+            raise CheckFailed("read", "MailCow did not send log lines", "Check that the key or the admin may read the logs.", "answer")
+        return normalize_logs(kind, data, count)
+
 
 def last_sign_in(row: dict[str, Any]) -> int:
     """When somebody last used this mailbox, by a mail app or on the web; 0 when never."""
@@ -203,6 +216,131 @@ def last_sign_in(row: dict[str, Any]) -> int:
 
 def is_active(row: dict[str, Any]) -> bool:
     return str(row.get("active", "")) in ("1", "True", "true")
+
+
+# --- Logs ----------------------------------------------------------------------
+# MailCow returns log entries as lists (or {} when empty). Each kind has its own
+# shape; we keep only time, a level and a plain text, and we never expose a
+# message subject or body. Mail addresses inside the text are shortened.
+
+LOG_KINDS = ("postfix", "dovecot", "rspamd-history", "netfilter")
+LOG_LIMIT = 200
+
+_EMAIL_RE = re.compile(r"([A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+)@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)")
+
+
+def _shorten_email(match: re.Match[str]) -> str:
+    local, domain = match.group(1), match.group(2)
+    keep = local[:1] if local else "?"
+    return f"{keep}***@{domain}"
+
+
+# Postfix header checks and Dovecot's mail log can be set up to write a subject.
+_SUBJECT_RE = re.compile(r"(\bsubject\s*[:=]\s*).*", re.IGNORECASE | re.DOTALL)
+
+
+def redact_text(value: object) -> str:
+    """Plain text with every mail address shortened and a subject left out."""
+    return _SUBJECT_RE.sub(r"\1(not shown)", _EMAIL_RE.sub(_shorten_email, str(value or "")))
+
+
+def _pick_time(row: dict[str, Any], *keys: str) -> str:
+    for key in keys:
+        value = row.get(key)
+        if value is None or value == "":
+            continue
+        try:
+            number = int(float(value))
+        except (TypeError, ValueError):
+            text = str(value).strip()
+            if text:
+                return text
+            continue
+        # unix seconds (MailCow uses seconds for most logs)
+        if number > 10_000_000_000:  # milliseconds
+            number = number // 1000
+        if number > 0:
+            try:
+                return datetime.fromtimestamp(number, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            except (OverflowError, OSError, ValueError):
+                return str(number)
+    return ""
+
+
+def _normalize_level(value: object) -> str:
+    text = str(value or "").strip().lower()
+    if not text:
+        return "info"
+    if any(word in text for word in ("err", "crit", "alert", "emerg", "fatal", "fail", "reject", "banned", "ban")):
+        return "error"
+    if any(word in text for word in ("warn",)):
+        return "warning"
+    if any(word in text for word in ("notice",)):
+        return "notice"
+    if any(word in text for word in ("debug",)):
+        return "debug"
+    return "info"
+
+
+def _line(kind: str, row: dict[str, Any]) -> dict[str, str] | None:
+    """One log row turned into {time, level, text}, or None when empty.
+
+    Only fields that are safe to show are read. Subjects and message bodies are
+    never included.
+    """
+    if not isinstance(row, dict):
+        return None
+    if kind == "rspamd-history":
+        # Shape from MailCow API: unix_time, score, action, sender_smtp, rcpt_smtp,
+        # rcpt_mime, sender_mime, subject, message-id, ip, user, size, symbols...
+        # subject and message content must never leave the server.
+        sender = redact_text(row.get("sender_smtp") or row.get("sender_mime") or "")
+        rcpts = row.get("rcpt_smtp") or row.get("rcpt_mime") or []
+        if isinstance(rcpts, list):
+            rcpt_text = ", ".join(redact_text(r) for r in rcpts if r)
+        else:
+            rcpt_text = redact_text(rcpts)
+        action = str(row.get("action") or "")
+        score = row.get("score")
+        score_text = "" if score is None else f" score {score}"
+        parts = [p for p in (action, f"from {sender}" if sender else "", f"to {rcpt_text}" if rcpt_text else "") if p]
+        text = "; ".join(parts) + score_text
+        level = "warning" if action in ("reject", "soft reject", "greylist", "add header") else "info"
+        if str(row.get("is_skipped")) == "True":
+            level = "notice"
+        return {"time": _pick_time(row, "unix_time", "time"), "level": _normalize_level(level), "text": redact_text(text.strip()) or "Spam filter entry"}
+    # syslog-like: time, program, priority/message OR message/msg
+    time = _pick_time(row, "time", "created")
+    # netfilter uses priority like "crit"/"warn" and message; dovecot/postfix use priority+message
+    priority = row.get("priority") or row.get("level") or ""
+    # Some entries carry "program" + "message"
+    program = str(row.get("program") or "").strip()
+    message = row.get("message") if row.get("message") not in (None, "") else row.get("msg")
+    if message is None:
+        # fallback: join safe scalar fields except obvious subject/body keys
+        safe = []
+        for k, v in row.items():
+            if k.lower() in {"subject", "header_subject", "content", "body", "html", "text_plain", "text_html"}:
+                continue
+            if isinstance(v, (str, int, float)) and str(v).strip():
+                safe.append(f"{k}={v}")
+        message = " ".join(safe)
+    text = str(message or "").strip()
+    if program and program.lower() not in text.lower():
+        text = f"{program}: {text}" if text else program
+    return {"time": time, "level": _normalize_level(priority), "text": redact_text(text) or "Log entry"}
+
+
+def normalize_logs(kind: str, data: Any, limit: int = LOG_LIMIT) -> list[dict[str, str]]:
+    """Turn a MailCow log answer into safe {time, level, text} rows."""
+    if not isinstance(data, list):
+        return []
+    out: list[dict[str, str]] = []
+    for row in data[: max(0, min(limit, LOG_LIMIT))]:
+        line = _line(kind, row if isinstance(row, dict) else {})
+        if line and line.get("text"):
+            out.append(line)
+    return out
 
 
 def household_choices(rows: list[dict[str, Any]], *, mailcow_address: str = "", mail_user: str = "", username: str = "") -> dict[str, Any]:

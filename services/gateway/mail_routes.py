@@ -13,6 +13,7 @@ from __future__ import annotations
 import json as _json
 import logging
 import re
+import urllib.parse
 from typing import Any
 
 import aiohttp
@@ -271,6 +272,12 @@ async def mailcow_mailboxes(request: Request):
 async def mailcow_overview(request: Request):
     """The MailCow numbers for admins; the mail service checks who may manage."""
     return await _call("GET", "/mailcow/overview", user=await _verified_user(request))
+
+
+@router.get("/mailcow/logs")
+async def mailcow_logs(request: Request, kind: str = "postfix", limit: int = 200):
+    """MailCow log lines for admins; the mail service checks who may manage and redacts content."""
+    return await _call("GET", f"/mailcow/logs?{urllib.parse.urlencode({'kind': kind, 'limit': limit})}", user=await _verified_user(request))
 
 
 @router.post("/mailcow/link")
