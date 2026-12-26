@@ -155,7 +155,7 @@ const BottomNav = () => {
               onClick={handleTap}
               className={({ isActive }) =>
                 cn(
-                  'flex flex-col items-center justify-center gap-1 min-h-11 py-1.5 px-0.5 flex-1 min-w-0 transition-colors',
+                  'flex flex-col items-center justify-center gap-1 min-h-11 py-1.5 px-0.5 flex-auto min-w-min transition-colors',
                   isActive
                     ? 'text-purple-400 font-bold'
                     : 'text-slate-400 hover:text-slate-200'
@@ -163,7 +163,7 @@ const BottomNav = () => {
               }
             >
               <item.icon size={19} className="shrink-0" />
-              <span className="w-full whitespace-normal break-words [overflow-wrap:anywhere] text-center text-xs font-medium leading-tight tracking-tight">
+              <span className="w-full whitespace-normal text-center text-xs font-medium leading-tight tracking-tight">
                 {item.mobileLabel ?? item.label}
               </span>
             </NavLink>
@@ -177,7 +177,7 @@ const BottomNav = () => {
             aria-expanded={moreOpen}
             aria-label="More pages"
             className={cn(
-              'flex flex-col items-center justify-center gap-1 min-h-11 py-1.5 px-0.5 flex-1 min-w-0 transition-colors',
+              'flex flex-col items-center justify-center gap-1 min-h-11 py-1.5 px-0.5 flex-auto min-w-min transition-colors',
               moreOpen || moreActive
                 ? 'text-purple-400 font-bold'
                 : 'text-slate-400 hover:text-slate-200'
@@ -190,7 +190,7 @@ const BottomNav = () => {
                 <span className="absolute top-1/2 right-0 -translate-y-1/2 w-[4px] h-[4px] rounded-full bg-current" />
               </span>
             </span>
-            <span className="w-full whitespace-normal break-words [overflow-wrap:anywhere] text-center text-xs font-medium leading-tight tracking-tight">
+            <span className="w-full whitespace-normal text-center text-xs font-medium leading-tight tracking-tight">
               More
             </span>
           </button>
