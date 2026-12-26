@@ -20,6 +20,7 @@ import {
 import { api } from '../../services/api';
 import type { Workspace } from '../../services/api';
 import WorkspaceCuratorPanel from './WorkspaceCuratorPanel';
+import { confirmDialog } from '../ui/confirmDialog';
 
 const MusicStudio = lazy(() => import('./music/MusicStudio'));
 
@@ -118,14 +119,22 @@ export default function WorkspaceStudio({ workspaceId, workspace, isAdmin = fals
 
   // A deck or game that already exists is never overwritten silently (the
   // server answers 409): the person is asked, and only a yes replaces it.
+  const askToReplace = async (error: unknown, replace: () => void) => {
+    const answer = await confirmDialog({
+      title: 'Replace what is there?',
+      body: errorText(error, 'It exists already.'),
+      choices: [{ label: 'Replace', value: 'replace', danger: true }],
+    });
+    if (answer === 'replace') replace();
+  };
   const buildDeck = useMutation({
     mutationFn: (replace: boolean) =>
       api.studioBuildDeck(workspaceId, deckBody, deckTitle.trim(), replace),
     onMutate: () => setBusy(true),
     onSuccess: (built) => toast.success(`Wrote ${built.path} (${built.slides} slides)`),
     onError: (error) => {
-      if (isConflict(error) && window.confirm(`${errorText(error)}\n\nReplace it?`)) {
-        buildDeck.mutate(true);
+      if (isConflict(error)) {
+        void askToReplace(error, () => buildDeck.mutate(true));
         return;
       }
       toast.error(errorText(error, 'The deck could not be built'));
@@ -139,8 +148,8 @@ export default function WorkspaceStudio({ workspaceId, workspace, isAdmin = fals
     onMutate: () => setBusy(true),
     onSuccess: (built) => toast.success(`Wrote ${built.path}`),
     onError: (error) => {
-      if (isConflict(error) && window.confirm(`${errorText(error)}\n\nReplace it?`)) {
-        scaffoldGame.mutate(true);
+      if (isConflict(error)) {
+        void askToReplace(error, () => scaffoldGame.mutate(true));
         return;
       }
       toast.error(errorText(error, 'The game could not be created'));
@@ -193,7 +202,7 @@ export default function WorkspaceStudio({ workspaceId, workspace, isAdmin = fals
 
   const state = previewState(preview);
   const field =
-    'w-full rounded-lg border border-white/10 bg-black/30 px-2 py-1.5 text-xs text-white placeholder:text-slate-600';
+    'w-full rounded-lg border border-white/10 bg-black/30 min-h-11 px-3 py-2 text-base text-white placeholder:text-slate-500 md:text-sm';
 
 
   return (
@@ -214,42 +223,42 @@ export default function WorkspaceStudio({ workspaceId, workspace, isAdmin = fals
           <MusicStudio workspaceId={workspaceId} onClose={() => setMusic(false)} />
         </Suspense>
       ) : null}
-      <div className="rounded-xl border border-white/10 bg-black/20 p-2.5">
-        <p className="text-[10px] font-black uppercase tracking-widest text-slate-500">Studio</p>
+      <div className="rounded-xl border border-white/10 bg-black/20 p-3">
+        <p className="text-sm font-semibold text-white">This project</p>
         <p className="mt-1 text-xs text-slate-300" data-testid="studio-stack">
           {stackLine(profileQuery.data)}
         </p>
         {profileQuery.data?.stack === 'unknown' ? (
-          <p className="mt-1 text-[11px] text-slate-500">
+          <p className="mt-1 text-xs text-slate-500">
             A deck, a game or a folder of documents works without a project file.
           </p>
         ) : null}
 
-        <div className="mt-2 flex flex-wrap gap-1.5">
+        <div className="mt-2 flex flex-wrap gap-2">
           {steps.map((step) => (
             <button
               key={step.name}
               onClick={() => run.mutate(step.name)}
               disabled={busy}
               title={step.command}
-              className="rounded-lg border border-white/10 bg-white/5 px-2 py-1 text-[10px] font-black uppercase tracking-wider text-slate-300 hover:bg-white/10 disabled:opacity-40"
+              className="rounded-lg border border-white/10 bg-white/5 min-h-11 px-3 text-sm font-medium text-slate-300 hover:bg-white/10 disabled:opacity-40"
             >
-              {step.name}
+              {step.name.charAt(0).toUpperCase() + step.name.slice(1)}
             </button>
           ))}
           <button
             onClick={() => startPreview.mutate()}
             disabled={busy || profileQuery.data?.stack === 'unknown'}
-            className="flex items-center gap-1 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2 py-1 text-[10px] font-black uppercase tracking-wider text-emerald-300 disabled:opacity-40"
+            className="flex items-center gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 min-h-11 px-3 text-sm font-medium text-emerald-300 disabled:opacity-40"
           >
-            <Play size={11} /> preview
+            <Play size={16} /> Preview
           </button>
           {state.live ? (
             <button
               onClick={() => stopPreview.mutate()}
-              className="flex items-center gap-1 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2 py-1 text-[10px] font-black uppercase tracking-wider text-rose-300"
+              className="flex items-center gap-2 rounded-lg border border-rose-500/30 bg-rose-500/10 min-h-11 px-3 text-sm font-medium text-rose-300"
             >
-              <Square size={11} /> stop
+              <Square size={16} /> Stop
             </button>
           ) : null}
         </div>
@@ -259,32 +268,32 @@ export default function WorkspaceStudio({ workspaceId, workspace, isAdmin = fals
             href={state.label}
             target="_blank"
             rel="noreferrer"
-            className="mt-2 flex items-center gap-1 text-[11px] text-emerald-300 underline decoration-dotted"
+            className="mt-2 flex items-center gap-2 text-xs text-emerald-300 underline decoration-dotted"
           >
-            <ExternalLink size={11} /> {state.label}
+            <ExternalLink size={16} /> {state.label}
           </a>
         ) : preview ? (
-          <p className="mt-2 text-[11px] text-amber-300">{state.label}</p>
+          <p className="mt-2 text-xs text-amber-300">{state.label}</p>
         ) : null}
       </div>
 
-      <div className="rounded-xl border border-white/10 bg-black/20 p-2.5">
-        <p className="flex items-center gap-1 text-[10px] font-black uppercase tracking-widest text-slate-500">
-          <Stethoscope size={11} /> Check
+      <div className="rounded-xl border border-white/10 bg-black/20 p-3">
+        <p className="flex items-center gap-2 text-sm font-semibold text-white">
+          <Stethoscope size={16} /> Check
         </p>
-        <p className="mt-1 text-[11px] text-slate-500">
-          Proves the shell, a real program and the tests, in that order.
+        <p className="mt-1 text-xs text-slate-500">
+          Tries the terminal, a small program and your tests, one after the other.
         </p>
         <button
           onClick={() => verify.mutate()}
           disabled={busy}
-          className="mt-1.5 rounded-lg border border-sky-500/30 bg-sky-500/10 px-2 py-1 text-[10px] font-black uppercase tracking-wider text-sky-300 disabled:opacity-40"
+          className="mt-2 rounded-lg border border-sky-500/30 bg-sky-500/10 min-h-11 px-3 text-sm font-medium text-sky-300 disabled:opacity-40"
         >
-          run check
+          Run the check
         </button>
         {verdict ? (
           <p
-            className={`mt-1.5 text-[11px] ${verdict.ok ? 'text-emerald-300' : 'text-rose-300'}`}
+            className={`mt-2 text-xs ${verdict.ok ? 'text-emerald-300' : 'text-rose-300'}`}
             data-testid="studio-verdict"
           >
             {verifyLine(verdict)}
@@ -293,60 +302,60 @@ export default function WorkspaceStudio({ workspaceId, workspace, isAdmin = fals
         {verdict && !verdict.shell.ok ? (
           <button
             onClick={() => verify.reset()}
-            className="mt-1 text-[10px] text-slate-500 underline decoration-dotted"
+            className="mt-1 text-xs text-slate-500 underline decoration-dotted"
           >
-            clear
+            Clear
           </button>
         ) : null}
       </div>
 
-      <div className="rounded-xl border border-white/10 bg-black/20 p-2.5">
-        <p className="flex items-center gap-1 text-[10px] font-black uppercase tracking-widest text-slate-500">
-          <Hammer size={11} /> 3D model (STL)
+      <div className="rounded-xl border border-white/10 bg-black/20 p-3">
+        <p className="flex items-center gap-2 text-sm font-semibold text-white">
+          <Hammer size={16} /> 3D model (STL)
         </p>
         <input
           value={modelPath}
           onChange={(event) => setModelPath(event.target.value)}
           placeholder="parts/bracket.stl"
           aria-label="model path"
-          className={`mt-1.5 ${field}`}
+          className={`mt-2 ${field}`}
         />
-        <div className="mt-1.5 flex gap-1.5">
+        <div className="mt-2 flex gap-2">
           <input
             value={fitMm}
             onChange={(event) => setFitMm(event.target.value)}
             inputMode="decimal"
-            placeholder="longest side (mm)"
+            placeholder="Size in mm"
           aria-label="longest side in millimetres"
             className={field}
           />
           <button
             onClick={() => inspectModel.mutate()}
             disabled={busy || !modelPath.trim()}
-            className="rounded-lg border border-white/10 bg-white/5 px-2 py-1 text-[10px] font-black uppercase tracking-wider text-slate-300 disabled:opacity-40"
+            className="rounded-lg border border-white/10 bg-white/5 min-h-11 px-3 text-sm font-medium text-slate-300 disabled:opacity-40"
           >
-            read
+            Read
           </button>
           <button
             onClick={() => editModel.mutate()}
             disabled={busy || !modelPath.trim()}
-            className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-[10px] font-black uppercase tracking-wider text-amber-300 disabled:opacity-40"
+            className="rounded-lg border border-amber-500/30 bg-amber-500/10 min-h-11 px-3 text-sm font-medium text-amber-300 disabled:opacity-40"
           >
-            edit
+            Edit
           </button>
         </div>
         {model ? (
-          <p className="mt-1.5 text-[11px] text-slate-300" data-testid="studio-model">
+          <p className="mt-2 text-xs text-slate-300" data-testid="studio-model">
             {stlSizeLine(model)} - {stlVerdict(model)}
           </p>
         ) : null}
         {edit ? (
-          <p className="mt-1 text-[11px] text-emerald-300" data-testid="studio-model-edit">
+          <p className="mt-1 text-xs text-emerald-300" data-testid="studio-model-edit">
             {stlEditLine(edit)} - saved to {edit.path}
           </p>
         ) : null}
         {model?.warnings?.length ? (
-          <ul className="mt-1 list-disc pl-4 text-[10px] text-amber-300">
+          <ul className="mt-1 list-disc pl-4 text-xs text-amber-300">
             {model.warnings.map((warning) => (
               <li key={warning}>{warning}</li>
             ))}
@@ -355,42 +364,42 @@ export default function WorkspaceStudio({ workspaceId, workspace, isAdmin = fals
       </div>
 
       {output ? (
-        <pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-xl border border-white/10 bg-black/40 p-2 text-[11px] text-slate-300">
+        <pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-xl border border-white/10 bg-black/40 p-2 text-xs text-slate-300">
           {output}
         </pre>
       ) : null}
 
-      <div className="rounded-xl border border-white/10 bg-black/20 p-2.5">
-        <p className="flex items-center gap-1 text-[10px] font-black uppercase tracking-widest text-slate-500">
-          <ImageIcon size={11} /> Art
+      <div className="rounded-xl border border-white/10 bg-black/20 p-3">
+        <p className="flex items-center gap-2 text-sm font-semibold text-white">
+          <ImageIcon size={16} /> Pictures
         </p>
         <input
           value={artPrompt}
           onChange={(event) => setArtPrompt(event.target.value)}
-          placeholder="a friendly blue robot, flat cartoon, transparent background"
+          placeholder="A friendly blue robot"
           aria-label="art prompt"
-          className={`mt-1.5 ${field}`}
+          className={`mt-2 ${field}`}
         />
-        <div className="mt-1.5 flex gap-1.5">
+        <div className="mt-2 flex gap-2">
           <input
             value={artName}
             onChange={(event) => setArtName(event.target.value)}
-            placeholder="name (hero)"
+            placeholder="File name"
           aria-label="asset name"
             className={field}
           />
           <button
             onClick={() => makeArt.mutate()}
             disabled={busy || !artPrompt.trim()}
-            className="flex shrink-0 items-center gap-1 rounded-lg bg-indigo-600 px-2 py-1 text-[10px] font-black uppercase tracking-wider text-white disabled:opacity-40"
+            className="flex shrink-0 items-center gap-2 rounded-lg bg-indigo-600 min-h-11 px-3 text-sm font-medium text-white disabled:opacity-40"
           >
-            <Sparkles size={11} /> make
+            <Sparkles size={16} /> Make
           </button>
         </div>
         {(assetsQuery.data?.assets ?? []).length ? (
-          <ul className="mt-1.5 space-y-0.5">
+          <ul className="mt-2 space-y-0.5">
             {(assetsQuery.data?.assets ?? []).slice(-4).map((asset) => (
-              <li key={asset.path} className="truncate text-[11px] text-slate-400" title={asset.prompt}>
+              <li key={asset.path} className="break-words text-xs text-slate-400" title={asset.prompt}>
                 {asset.path}
               </li>
             ))}
@@ -398,45 +407,45 @@ export default function WorkspaceStudio({ workspaceId, workspace, isAdmin = fals
         ) : null}
       </div>
 
-      <div className="rounded-xl border border-white/10 bg-black/20 p-2.5">
-        <p className="flex items-center gap-1 text-[10px] font-black uppercase tracking-widest text-slate-500">
-          <Hammer size={11} /> Deck &amp; game
+      <div className="rounded-xl border border-white/10 bg-black/20 p-3">
+        <p className="flex items-center gap-2 text-sm font-semibold text-white">
+          <Hammer size={16} /> Slides and games
         </p>
         <input
           value={deckTitle}
           onChange={(event) => setDeckTitle(event.target.value)}
-          placeholder="deck title"
+          placeholder="Title of the slides"
           aria-label="deck title"
-          className={`mt-1.5 ${field}`}
+          className={`mt-2 ${field}`}
         />
         <textarea
           aria-label="deck markdown"
           value={deckBody}
           onChange={(event) => setDeckBody(event.target.value)}
           rows={4}
-          className={`mt-1.5 ${field} font-mono`}
+          className={`mt-2 ${field} font-mono`}
         />
         <button
           onClick={() => buildDeck.mutate(false)}
           disabled={busy || !deckBody.trim()}
-          className="mt-1.5 flex w-full items-center justify-center gap-1 rounded-lg border border-white/10 bg-white/5 py-1.5 text-[10px] font-black uppercase tracking-wider text-slate-300 hover:bg-white/10 disabled:opacity-40 pointer-coarse:min-h-11"
+          className="mt-2 flex w-full items-center justify-center gap-1 rounded-lg border border-white/10 bg-white/5 min-h-11 px-3 text-sm font-medium text-slate-300 hover:bg-white/10 disabled:opacity-40"
         >
-          <Wand2 size={11} /> build slides
+          <Wand2 size={16} /> Build the slides
         </button>
-        <div className="mt-1.5 flex gap-1.5">
+        <div className="mt-2 flex gap-2">
           <input
             value={gameTitle}
             onChange={(event) => setGameTitle(event.target.value)}
-            placeholder="game title"
+            placeholder="Name of the game"
           aria-label="game title"
             className={field}
           />
           <button
             onClick={() => scaffoldGame.mutate(false)}
             disabled={busy || !gameTitle.trim()}
-            className="shrink-0 rounded-lg border border-purple-500/30 bg-purple-500/10 px-2 py-1 text-[10px] font-black uppercase tracking-wider text-purple-300 disabled:opacity-40"
+            className="shrink-0 rounded-lg border border-purple-500/30 bg-purple-500/10 min-h-11 px-3 text-sm font-medium text-purple-300 disabled:opacity-40"
           >
-            new game
+            New game
           </button>
         </div>
       </div>

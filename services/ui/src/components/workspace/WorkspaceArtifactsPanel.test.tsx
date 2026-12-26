@@ -128,4 +128,19 @@ describe('WorkspaceArtifactsPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Remove all files' }));
     await waitFor(() => expect(purged).toHaveLength(1));
   });
+
+  it('asks for what the server allows, and says when not everything fits', async () => {
+    const asked: Record<string, unknown>[] = [];
+    server.use(
+      http.post('/api/workspaces/files/list', async ({ request }) => {
+        asked.push((await request.json()) as Record<string, unknown>);
+        return HttpResponse.json({ status: 'SUCCESS', truncated: true, entries: [{ name: 'old.txt', path: 'old.txt', is_dir: false, size: 1, mtime: 1 }, { name: 'new.txt', path: 'a/new.txt', is_dir: false, size: 1, mtime: 2 }] });
+      }),
+      http.get('/api/workspaces/storage/summary', () => HttpResponse.json({ status: 'SUCCESS', workspaces: [], users: [] })),
+    );
+    renderWithProviders(<WorkspaceArtifactsPanel workspace={workspace} isAdmin onOpenFile={() => {}} />);
+    expect(await screen.findByText(/holds more files than fit here/)).toBeInTheDocument();
+    expect(asked[0]).toMatchObject({ recursive: true, max_entries: 2000, include_dirs: false });
+    expect(screen.getAllByText(/^(old|new)\.txt$/).map((el) => el.textContent)).toEqual(['new.txt', 'old.txt']);
+  });
 });

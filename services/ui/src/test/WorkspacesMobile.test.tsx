@@ -158,7 +158,7 @@ describe('WorkspaceIDE mobile navigation', () => {
 
     fireEvent.click(screen.getByRole('tab', { name: 'Git' }));
     expect(screen.getByRole('tab', { name: 'Git' })).toHaveAttribute('aria-selected', 'true');
-    expect(await screen.findByText('Source Control')).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Changes' })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('tab', { name: 'Chat' }));
     expect(screen.getByRole('tab', { name: 'Chat' })).toHaveAttribute('aria-selected', 'true');
