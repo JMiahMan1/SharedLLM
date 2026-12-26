@@ -133,4 +133,36 @@ def build_router(
         audit(request, session, "audiobookshelf.connection.remove", "audiobookshelf", actor=user, before={}, after={})
         return _public(session)
 
+    @router.get("/api/auth/audiobookshelf/connection/status")
+    async def connection_status(session: Session = Depends(get_session), user: User = Depends(require_api_key)) -> dict[str, Any]:
+        _manager(user)
+        conn = stored_connection(session)
+        if not conn:
+            return {"configured": False, "ok": False, "message": "Audiobookshelf is not connected yet."}
+        import aiohttp
+
+        url = f"{str(conn['url']).rstrip('/')}/api/me"
+        headers = {"Authorization": f"Bearer {conn['secret']}"}
+        try:
+            async with aiohttp.ClientSession() as client:
+                async with client.get(url, headers=headers, timeout=aiohttp.ClientTimeout(total=10.0)) as resp:
+                    status = resp.status
+                    try:
+                        data = await resp.json(content_type=None)
+                    except Exception:
+                        data = {}
+        except Exception:
+            return {"configured": True, "ok": False, "message": "The Audiobookshelf server did not answer.", "url": conn["url"]}
+        if not isinstance(data, dict):
+            data = {}
+        if status == 200:
+            user_obj = data.get("user") or {}
+            user_type = str(user_obj.get("type") or "").strip().lower()
+            if user_type not in ("admin", "root") and user_obj.get("isAdmin") is not True:
+                return {"configured": True, "ok": False, "message": "The saved key no longer belongs to an administrator.", "url": conn["url"]}
+            return {"configured": True, "ok": True, "version": data.get("version") or None, "message": "The server answers.", "url": conn["url"]}
+        if status in (401, 403):
+            return {"configured": True, "ok": False, "message": "The saved key is not accepted on that server.", "url": conn["url"]}
+        return {"configured": True, "ok": False, "message": f"The server answered {status}.", "url": conn["url"]}
+
     return router

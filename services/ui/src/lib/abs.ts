@@ -28,11 +28,23 @@ export interface AbsCheck {
   hint?: string;
 }
 
+export interface AbsStatus {
+  configured: boolean;
+  ok: boolean;
+  version?: string | null;
+  message?: string;
+  url?: string;
+}
+
 /** Real sign-ins to a real server take longer than an ordinary call. */
 const SLOW = { timeout: 40_000 };
 
 export async function getAbsConnection(): Promise<AbsConnection> {
   return (await apiClient.get('/api/media/audiobookshelf/admin/connection')).data;
+}
+
+export async function getAbsConnectionStatus(): Promise<AbsStatus> {
+  return (await apiClient.get('/api/media/audiobookshelf/admin/connection/status', SLOW)).data;
 }
 
 export async function testAbsConnection(payload: AbsConnectionInput): Promise<AbsCheck> {

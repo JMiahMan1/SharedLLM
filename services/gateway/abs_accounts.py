@@ -501,6 +501,15 @@ async def abs_connection(request: Request):
     return await _call_identity("GET", "/api/auth/audiobookshelf/connection", token=_token(request))
 
 
+@router.get("/api/media/audiobookshelf/admin/connection/status")
+async def abs_connection_status(request: Request):
+    """Live status of the household's Audiobookshelf connection (admin only)."""
+    from services.gateway import main as gateway
+
+    await gateway._require_admin(request)
+    return await _call_identity("GET", "/api/auth/audiobookshelf/connection/status", token=_token(request))
+
+
 @router.post("/api/media/audiobookshelf/admin/connection/test")
 async def abs_connection_test(request: Request):
     """Can this Audiobookshelf be reached, and does the key belong to an admin?"""

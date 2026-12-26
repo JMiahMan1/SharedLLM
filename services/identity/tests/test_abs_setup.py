@@ -77,3 +77,14 @@ def test_disconnecting_forgets_it(home):
     assert client.get("/api/auth/audiobookshelf/connection").json()["configured"] is False
     with Session(engine) as session:
         assert session.exec(select(GlobalSetting).where(GlobalSetting.key.in_({"abs_url", "abs_secret_enc"}))).all() == []
+
+
+def test_saved_connection_is_used_when_no_personal_login_exists(home):
+    client, _who, _engine, internal = home
+    client.put("/api/auth/audiobookshelf/connection", json=FORM)
+    resp = client.post("/api/resolve", json={"rag_user": "casey"}, headers=internal)
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body.get("audiobookshelf_url") == FORM["url"]
+    assert body.get("audiobookshelf_api_key") == FORM["secret"]
+    assert body.get("credential_sources", {}).get("audiobookshelf") == "household_connection"
