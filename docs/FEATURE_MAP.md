@@ -351,7 +351,7 @@ disagree with this map, this map wins.
 | Avatars (picker/cropper, family directory) | Implemented | ui | `AvatarPicker.tsx`, `AvatarCropper.tsx` | — |
 | Challenges / rewards (family health challenges, stars) | Implemented | health, geo | `challenges.py`; stars ledger | see §8 |
 | Game home-screen shortcuts + notification dots | Implemented | Android | `GameIconArt.java`, `GameShortcutPickerActivity.java` | unverified in-repo |
-| Family page readable labels (all tabs: calls/announce/games/create; text ≥ 12px, rows wrap, no cut words, no sideways scroll) | In progress | ui | `services/ui/src/components/family/`; this spec | chat tab still has separate list-truncation tracking |
+| Stories / karaoke / dance party / jokes / celebrations | Proposed | — | none found | celebrations exist only via Beloved special days + game nights |
 
 ---
 
