@@ -110,9 +110,9 @@ export const WidgetCard: React.FC<WidgetCardProps> = ({
   };
 
   const header = (
-    <div className="flex items-center justify-between mb-4 shrink-0">
-      {/* Left: icon + title */}
-      <div className="flex items-center gap-2.5 min-w-0">
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mb-4 shrink-0">
+      {/* Left: icon + title. With too little room the buttons go below it, so no word of the title breaks. */}
+      <div className="flex min-w-0 grow basis-[9.5em] items-center gap-2.5">
         {icon && (
           <span
             className="shrink-0 flex items-center justify-center w-8 h-8 rounded-lg text-base"
@@ -125,7 +125,7 @@ export const WidgetCard: React.FC<WidgetCardProps> = ({
       </div>
 
       {/* Right: actions + expand + settings */}
-      <div className="flex items-center gap-1.5 shrink-0 relative z-20">
+      <div className="ml-auto flex items-center gap-1.5 shrink-0 relative z-20">
         {actions && <div className="flex items-center gap-1">{actions}</div>}
 
         {isExpandable && (
