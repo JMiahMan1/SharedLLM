@@ -995,8 +995,9 @@ async def notify_child(rc, child: dict[str, Any], deliver: Deliver, packages: li
         fresh = []
         for verdict in verdicts:
             flags = app_vetting.notifies(verdict, level)
-            marker = f"{parent}|{verdict['package']}|{verdict['fingerprint']}"
-            if flags and marker not in already:
+            told = f"{parent}|{verdict['package']}|"
+            marker = told + verdict["fingerprint"]
+            if flags and marker not in already and told + verdict["earlier_fingerprint"] not in already:
                 fresh.append((verdict, flags, marker))
         if not fresh:
             continue

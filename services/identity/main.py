@@ -960,6 +960,7 @@ async def lifespan(app: FastAPI):
         _migrate_api_key_material(session)
         _migrate_device_kinds(session)
         _migrate_unchosen_voices(session)
+        _migrate_approved_apps(session)
         roles.seed_default_roles(session)
         family_synced = False
         auto_synced = False
@@ -9063,6 +9064,29 @@ def _app_policy_read(session: Session, subject: User, caller: User) -> dict:
     }
 
 
+def _allow_app(rules: dict, package: str) -> None:
+    """A parent said yes to an app, wherever they said it: it opens on every
+    device and is not raised with them again. One answer in one place, or an
+    app approved on the request stays on the list of apps to look at, and one
+    allowed on the list stays closed on the child's device. "Always flag" stays:
+    that parent asked to go on hearing about it."""
+    policy = app_vetting.clean_policy(rules.get("app_policy"))
+    if policy["apps"].get(package) != "flag":
+        policy["apps"][package] = "allow"
+    rules["app_policy"] = policy
+    for key in ("blocked_apps", "uninstall_apps"):
+        if package in (rules.get(key) or []):
+            rules[key] = [p for p in rules[key] if p != package]
+
+
+def _refuse_app(rules: dict, package: str) -> None:
+    """A parent said no to an app: an earlier "always allow" no longer stands."""
+    policy = app_vetting.clean_policy(rules.get("app_policy"))
+    if policy["apps"].get(package) == "allow":
+        policy["apps"].pop(package)
+        rules["app_policy"] = policy
+
+
 def _save_app_policy(session: Session, subject: User, policy: dict, by: str) -> None:
     rules = _screen_rules(session, subject.username)
     rules["app_policy"] = {k: v for k, v in policy.items() if k in ("max_rating", "apps", "unused_days", "dismissed", "kept")}
@@ -9113,7 +9137,8 @@ def put_app_policy(username: str, body: dict, session: Session = Depends(get_ses
 
 @app.put("/api/apps/{username}/policy/apps/{package}")
 def put_app_override(username: str, package: str, body: dict, session: Session = Depends(get_session), caller: User = Depends(require_api_key)):
-    """A parent's choice for one app: ``{"mode": "allow"}`` (never flag it),
+    """A parent's choice for one app: ``{"mode": "allow"}`` (it opens on the
+    child's devices, also when it was blocked or waiting, and is not flagged),
     ``{"mode": "flag"}`` (always flag it) or ``{"mode": null}`` (the rules decide)."""
     subject = _app_subject(session, username, caller)
     if not app_vetting.is_package(package):
@@ -9121,12 +9146,24 @@ def put_app_override(username: str, package: str, body: dict, session: Session =
     mode = (body or {}).get("mode")
     if mode is not None and mode not in app_vetting.APP_OVERRIDES:
         raise HTTPException(status_code=422, detail="mode must be allow, flag or null")
-    policy = app_vetting.clean_policy(_screen_rules(session, subject.username).get("app_policy"))
+    rules = _screen_rules(session, subject.username)
+    policy = app_vetting.clean_policy(rules.get("app_policy"))
     if mode is None:
         policy["apps"].pop(package, None)
     else:
         policy["apps"][package] = mode
-    _save_app_policy(session, subject, policy, caller.username)
+    rules["app_policy"] = policy
+    if mode == "allow":
+        _allow_app(rules, package)
+        # A request for it that is still open has its answer now.
+        for asked in session.exec(select(GuardRequest).where(
+                GuardRequest.username == subject.username, GuardRequest.kind == "app",
+                GuardRequest.target == package, GuardRequest.status == "pending")).all():
+            asked.status = "approved"
+            asked.decided_by = caller.username
+            asked.decided_at = datetime.now(UTC).isoformat()
+            session.add(asked)
+    _save_screen_rules(session, subject.username, rules, caller.username)
     session.commit()
     return _app_policy_read(session, subject, caller)
 
@@ -9533,6 +9570,9 @@ def _guard_approvals(session: Session, username: str) -> dict:
     out: dict = {"apps": {}, "permissions": {}}
     for r in sorted(rows, key=lambda r: (r.created_at, r.id or 0)):
         out["apps" if r.kind == "app" else "permissions"][r.target] = r.status
+    # "Always allow" on the Apps card is a yes as well, also for an app nobody asked about.
+    policy = app_vetting.clean_policy(_screen_rules(session, username).get("app_policy"))
+    out["apps"].update({pkg: "approved" for pkg, mode in policy["apps"].items() if mode == "allow"})
     return out
 
 
@@ -9702,6 +9742,10 @@ def decide_guard_request(request_id: int, body: dict, session: Session = Depends
             minutes=None if always else minutes, app=request.target, until=request.until or None,
             requested_at=request.created_at,
         )
+    if request.kind == "app":
+        rules = _screen_rules(session, subject.username)
+        (_allow_app if approve else _refuse_app)(rules, request.target)
+        _save_screen_rules(session, subject.username, rules, caller.username)
     request.status = "approved" if approve else "denied"
     request.decided_by = caller.username
     request.decided_at = now.isoformat()
@@ -12829,6 +12873,34 @@ def _migrate_unchosen_voices(session: Session) -> None:
         session.add(user)
     session.add(GlobalSetting(key=_VOICE_MIGRATION_KEY, value="done",
                               description="Voices stored before people could choose one were cleared"))
+    session.commit()
+
+
+_APPROVED_APPS_MIGRATION_KEY = "approved_apps_are_allowed"
+
+
+def _migrate_approved_apps(session: Session) -> None:
+    """Apps parents approved before an approval counted as "always allow" kept
+    coming up as apps to look at: carry those answers over once. A parent's own
+    choice for the app, and an app blocked since, stay as they are."""
+    if session.exec(select(GlobalSetting).where(GlobalSetting.key == _APPROVED_APPS_MIGRATION_KEY)).first():
+        return
+    answers: dict[str, dict[str, str]] = {}
+    rows = session.exec(select(GuardRequest).where(GuardRequest.kind == "app")).all()
+    for row in sorted(rows, key=lambda r: (r.created_at, r.id or 0)):
+        answers.setdefault(row.username, {})[row.target] = row.status
+    for username, apps in answers.items():
+        rules = _screen_rules(session, username)
+        policy = app_vetting.clean_policy(rules.get("app_policy"))
+        blocked = set(rules.get("blocked_apps") or [])
+        for package, status in apps.items():
+            if status == "approved" and package not in blocked:
+                policy["apps"].setdefault(package, "allow")
+        rules["app_policy"] = policy
+        row = session.get(ScreenRules, username)
+        _save_screen_rules(session, username, rules, row.updated_by if row else "")
+    session.add(GlobalSetting(key=_APPROVED_APPS_MIGRATION_KEY, value="done",
+                              description="Apps parents had approved were marked as allowed"))
     session.commit()
 
 

@@ -317,6 +317,31 @@ def _common_sense_view(entry: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _flag_name(flag: dict[str, Any]) -> str:
+    return f"{flag['reason']}:{flag['category']}:{flag['level']}"
+
+
+def _known_harmful(flags: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The flags a parent's yes does not cover: the app matched a list of known
+    malware or stalkerware, which nobody knew when they said it."""
+    return [f for f in flags if f["reason"] in ("malware", "stalkerware")]
+
+
+def _lasting_facts(flags: list[dict[str, Any]]) -> list[str]:
+    """What names a verdict, so a parent who kept an app is asked again only
+    when something about the app changed. The model reads the reviews anew each
+    week and words or grades its concerns differently each time, so of those
+    only a severe one, or one that always reaches parents (self-harm), counts;
+    the rest are together one plain "concern" when there is nothing else."""
+    facts = [_flag_name(f) for f in flags if f["reason"] != "concern" or f["level"] == "severe"
+             or f["category"] in concern_monitor.ALWAYS_ON]
+    return facts or (["concern"] if flags else [])
+
+
+def _fingerprint(names: list[str]) -> str:
+    return hashlib.sha256("|".join(sorted(names)).encode()).hexdigest()[:16] if names else ""
+
+
 def assess(
     app: dict[str, Any],
     catalog: dict[str, Any] | None,
@@ -389,11 +414,12 @@ def assess(
                 "text": "Installed from outside an app store",
             })
 
-    level = None if override == "allow" else max_level([f["level"] for f in flags])
-    fingerprint = hashlib.sha256(
-        "|".join(sorted(f"{f['reason']}:{f['category']}:{f['level']}" for f in flags)).encode()
-    ).hexdigest()[:16] if flags else ""
-    dismissed = bool(fingerprint) and (policy.get("dismissed") or {}).get(package) == fingerprint
+    level = max_level([f["level"] for f in (_known_harmful(flags) if override == "allow" else flags)])
+    fingerprint = _fingerprint(_lasting_facts(flags))
+    # How verdicts were named before the model's own opinions were left out: an
+    # app kept, or told about, under the old name stays so.
+    earlier_fingerprint = _fingerprint([_flag_name(f) for f in flags])
+    dismissed = bool(fingerprint) and (policy.get("dismissed") or {}).get(package) in (fingerprint, earlier_fingerprint)
 
     if lookup == "found" and review is None:
         review_state = review_entry.get("status") or "checking"
@@ -425,6 +451,7 @@ def assess(
         "level": level,
         "override": override,
         "fingerprint": fingerprint,
+        "earlier_fingerprint": earlier_fingerprint,
         "dismissed": dismissed,
         "store": installer_name(app.get("installer")),
         "age_source": age["source"],
@@ -496,10 +523,10 @@ def verdict_line(verdict: dict[str, Any]) -> str:
 
 def flagged_for(verdict: dict[str, Any], notify_level: str | None) -> list[dict[str, Any]]:
     """The flags one parent should see first: the age limit and their own
-    flags always, a concern when it reaches their notify level. None when a
-    parent allowed the app."""
+    flags always, a concern when it reaches their notify level. For an app a
+    parent allowed, only that it turned out to be known malware."""
     if verdict.get("override") == "allow":
-        return []
+        return _known_harmful(verdict.get("flags") or [])
     return [
         f for f in verdict.get("flags") or []
         if f["reason"] in ("over_age", "parent_flag") or passes(f["level"], str(f.get("category") or ""), notify_level)
@@ -509,9 +536,12 @@ def flagged_for(verdict: dict[str, Any], notify_level: str | None) -> list[dict[
 def notifies(verdict: dict[str, Any], notify_level: str | None) -> list[dict[str, Any]]:
     """The flags that notify one parent now: those that reach their level (a
     parent at "off" hears only about self-harm), unless they kept the app."""
-    if verdict.get("override") == "allow" or verdict.get("dismissed"):
+    if verdict.get("dismissed"):
         return []
-    return [f for f in verdict.get("flags") or [] if passes(f["level"], str(f.get("category") or ""), notify_level)]
+    flags = verdict.get("flags") or []
+    if verdict.get("override") == "allow":
+        flags = _known_harmful(flags)
+    return [f for f in flags if passes(f["level"], str(f.get("category") or ""), notify_level)]
 
 
 def sort_for_parent(verdicts: list[dict[str, Any]], notify_level: str | None) -> list[dict[str, Any]]:
