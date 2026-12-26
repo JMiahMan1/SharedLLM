@@ -363,7 +363,7 @@ export default function WorkspaceChatTab({
           ) : chat.messages.length === 0 && !running ? (
             <div className="py-4 sm:py-10 space-y-6" data-testid="workspace-chat-welcome">
               <div className="text-center space-y-2">
-                <div className="mx-auto inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-3 py-1 text-[11px] font-medium text-slate-300">
+                <div className="mx-auto inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-3 py-1 text-xs font-medium text-slate-300">
                   <Sparkles size={12} className="text-indigo-400" />
                   <span>{workspaceName || workspaceId}</span>
                   <span className="text-slate-600">/</span>
@@ -421,7 +421,7 @@ export default function WorkspaceChatTab({
                         </span>
                         {locked && <Lock size={12} className="text-slate-500" />}
                       </div>
-                      <p className="mt-1.5 text-[11px] leading-snug text-slate-400">
+                      <p className="mt-1.5 text-xs leading-snug text-slate-400">
                         {locked ? 'Private workspace: tap to opt into Dev in Privacy settings' : card.subtitle}
                       </p>
                     </button>

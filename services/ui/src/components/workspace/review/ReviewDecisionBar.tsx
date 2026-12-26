@@ -50,7 +50,7 @@ export default function ReviewDecisionBar({
           </div>
           {unresolved.length > 0 ? (
             <div className="rounded-lg border border-white/10 bg-black/20 p-3 max-h-32 overflow-auto">
-              <p className="text-[11px] font-semibold text-slate-400 mb-2">Open comments that will be sent</p>
+              <p className="text-xs font-semibold text-slate-400 mb-2">Open comments that will be sent</p>
               <ul className="space-y-1.5">
                 {unresolved.map((c) => (
                   <li key={c.id} className="text-xs text-slate-300">
@@ -65,7 +65,7 @@ export default function ReviewDecisionBar({
             <p className="text-xs text-slate-400">No open comments yet. Add a message so the AI knows what to change.</p>
           )}
           <label className="block">
-            <span className="text-[11px] text-slate-400">Message to the AI</span>
+            <span className="text-xs text-slate-400">Message to the AI</span>
             <textarea
               value={message}
               onChange={(e) => setMessage(e.target.value)}
@@ -94,7 +94,7 @@ export default function ReviewDecisionBar({
             <button type="button" onClick={() => { setMode('idle'); setConfirmDisapprove(false); }} className="text-sm text-slate-400 hover:text-white px-2 py-1 pointer-coarse:min-h-11">Cancel</button>
           </div>
           <label className="block">
-            <span className="text-[11px] text-slate-400">Reason for disapproving</span>
+            <span className="text-xs text-slate-400">Reason for disapproving</span>
             <textarea
               value={reason}
               onChange={(e) => setReason(e.target.value)}
@@ -135,7 +135,7 @@ export default function ReviewDecisionBar({
         </div>
       ) : (
         <div className="flex flex-col gap-2">
-          <p className="text-[11px] text-slate-500 hidden sm:block">Choose what should happen to this change.</p>
+          <p className="text-xs text-slate-500 hidden sm:block">Choose what should happen to this change.</p>
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"

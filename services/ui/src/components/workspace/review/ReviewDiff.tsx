@@ -243,12 +243,12 @@ function CommentThread({ comments }: { comments: CuratorComment[] }) {
               : 'border-sky-500/30 bg-sky-500/10'
           }`}
         >
-          <div className="flex flex-wrap items-center gap-2 text-[11px] mb-1">
+          <div className="flex flex-wrap items-center gap-2 text-xs mb-1">
             <span className={`font-semibold ${c.author_kind === 'ai' ? 'text-amber-200' : 'text-sky-200'}`}>
               {c.author_kind === 'ai' ? 'AI finding' : (c.author || 'Person')}
             </span>
             {c.severity ? (
-              <span className={`px-1.5 py-0.5 rounded-full border text-[10px] font-bold uppercase tracking-wide ${
+              <span className={`px-1.5 py-0.5 rounded-full border text-xs font-bold uppercase tracking-wide ${
                 c.severity === 'high' ? 'text-rose-200 border-rose-400/40 bg-rose-500/10'
                   : c.severity === 'medium' ? 'text-amber-200 border-amber-400/40 bg-amber-500/10'
                   : 'text-slate-200 border-slate-400/30 bg-white/5'
@@ -734,7 +734,7 @@ export default function ReviewDiff({
         ) : null}
       </div>
 
-      <div className="hidden sm:flex px-3 py-2 border-t border-white/10 text-[11px] text-slate-500 items-center gap-2">
+      <div className="hidden sm:flex px-3 py-2 border-t border-white/10 text-xs text-slate-500 items-center gap-2">
         <MessageSquare size={12} />
         <span>Tap a line number to leave a comment.</span>
       </div>

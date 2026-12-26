@@ -173,20 +173,6 @@ function formatModified(mtime?: number | null): string {
   return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
 
-/**
- * Shortens a long name in the middle so the extension and the start of the
- * name both survive. CSS ellipsis only trims the end, which on a phone can
- * leave two files looking identical ("very-long-report-hop..." / "very-long-report-hq...").
- */
-function middleTruncate(name: string, max = 30): string {
-  if (name.length <= max) return name;
-  const dot = name.lastIndexOf('.');
-  const ext = dot > 0 ? name.slice(dot) : '';
-  const head = Math.max(6, max - ext.length - 6);
-  const tailLength = Math.max(4, max - head - ext.length - 1);
-  return `${name.slice(0, head)}...${name.slice(-(tailLength + ext.length))}`;
-}
-
 /** A name inside the folder that is open: it may hold folders, never lead out of it. */
 function wrongName(name: string): string | null {
   if (name.startsWith('/') || name.split('/').some((part) => part === '..' || part === '.' || !part.trim())) {
@@ -2031,6 +2017,7 @@ export default function WorkspaceIDE({
   const statusMission = missions[0];
 
   const sheetItemClass = 'min-h-12 rounded-lg text-sm';
+  const longName = workspace.display_name.length > 14;
 
   /** One row's actions, shared by the desktop context menu and the phone sheet. */
   const renderEntryActions = (entry: WorkspaceFileEntry, close: () => void, phone = false) => {
@@ -2087,7 +2074,7 @@ export default function WorkspaceIDE({
         {origin && (
           <>
             <div className="my-1 h-px bg-white/10" />
-            <div className="px-3 py-1 text-[11px] uppercase tracking-wide text-slate-500">
+            <div className="px-3 py-1 text-xs uppercase tracking-wide text-slate-500">
               {origin.source_kind === 'nextcloud' ? 'Copied from Nextcloud' : 'Copied from Notes'}
             </div>
             <FileCtxMenuItem
@@ -2221,7 +2208,7 @@ export default function WorkspaceIDE({
             />
             {activeOrigin && (
               <>
-                <div className="px-3 py-1 text-[11px] uppercase tracking-wide text-slate-500">
+                <div className="px-3 py-1 text-xs uppercase tracking-wide text-slate-500">
                   {activeOrigin.source_kind === 'nextcloud' ? 'Copied from Nextcloud' : 'Copied from Notes'}
                 </div>
                 <FileCtxMenuItem
@@ -2392,8 +2379,9 @@ export default function WorkspaceIDE({
       data-active-view={activeView}
     >
       {/* Title bar */}
-      <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-white/10 bg-[#0d1222]">
-        <div className="flex items-center gap-2 min-w-0">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-b border-white/10 bg-[#0d1222]">
+        {/* On a phone a long name gets a line of its own under the buttons. */}
+        <div className={cn('flex md:flex-wrap items-center gap-2 min-w-0 flex-1', longName && 'max-md:contents')}>
           <button
             type="button"
             onClick={() => setPickingMode(true)}
@@ -2405,7 +2393,7 @@ export default function WorkspaceIDE({
             <span className="max-md:hidden">{mode.label}</span>
             <ChevronDown size={14} className="shrink-0 opacity-70 max-md:hidden" />
           </button>
-          <span className="font-semibold text-white max-md:line-clamp-2 max-md:text-sm max-md:leading-tight md:truncate">{workspace.display_name}</span>
+          <span className={cn('font-semibold text-white text-sm leading-tight break-words min-w-0 max-w-full', longName && 'max-md:order-last max-md:basis-full')}>{workspace.display_name}</span>
           <button
             type="button"
             onClick={() => setShowSecrets(true)}
@@ -2416,7 +2404,7 @@ export default function WorkspaceIDE({
                 : 'Private workspace: 100% local models only'
             }
             className={cn(
-              'hidden sm:inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider transition-colors',
+              'hidden sm:inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-bold uppercase tracking-wider transition-colors',
               workspacePrivacy === 'dev'
                 ? 'border-emerald-500/35 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25'
                 : 'border-amber-500/35 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20',
@@ -2435,17 +2423,17 @@ export default function WorkspaceIDE({
               }}
               title={`Active Alpaca model override: ${selectedModel}`}
               data-testid="ws-active-model-pill"
-              className="hidden md:inline-flex shrink-0 items-center gap-1 rounded-full border border-indigo-400/35 bg-indigo-500/15 px-2 py-0.5 text-[10px] font-medium text-indigo-200 hover:bg-indigo-500/25 max-w-[160px]"
+              className="hidden md:inline-flex shrink-0 items-center gap-1 rounded-full border border-indigo-400/35 bg-indigo-500/15 px-2 py-0.5 text-xs font-medium text-indigo-200 hover:bg-indigo-500/25 max-w-[160px]"
             >
               <Cpu size={10} className="shrink-0" />
-              <span className="truncate">{selectedModel}</span>
+              <span className="break-all">{selectedModel}</span>
             </button>
           )}
-          <span className="text-xs text-slate-500 truncate hidden xl:inline">
+          <span className="text-xs text-slate-500 break-all hidden xl:inline">
             {workspace.resolved_path ?? workspace.local_path}
           </span>
         </div>
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex flex-wrap items-center gap-1.5 shrink-0 max-w-full">
           {/* OpenWebUI / Antigravity layout toggle: Chat Focus vs IDE Split */}
           <div
             role="group"
@@ -2775,7 +2763,7 @@ export default function WorkspaceIDE({
                 data-testid="ws-upload-folder"
               />
               {uploadProgress && (
-                <div className="px-2 py-1.5 border-b border-white/5 text-[11px] text-slate-400" role="status">
+                <div className="px-2 py-1.5 border-b border-white/5 text-xs text-slate-400" role="status">
                   <div className="flex justify-between mb-1">
                     <span>Uploading...</span>
                     <span>
@@ -2843,12 +2831,12 @@ export default function WorkspaceIDE({
                         )}
                         <div className="min-w-0 flex-1">
                           <div className={cn('flex items-center gap-1.5', isPhone && 'text-[15px] leading-5 text-slate-100')}>
-                            <span className={cn('truncate', !isPhone && 'flex-1')} title={entry.name}>
-                              {isPhone ? middleTruncate(entry.name) : entry.name}
+                            <span className={cn('[overflow-wrap:anywhere] min-w-0', !isPhone && 'flex-1')} title={entry.name}>
+                              {entry.name}
                             </span>
                             {modifiedPaths.has(entry.path) && (
                               <span
-                                className="shrink-0 text-[10px] font-bold px-1 rounded bg-amber-500/20 text-amber-300"
+                                className="shrink-0 text-xs font-bold px-1 rounded bg-amber-500/20 text-amber-300"
                                 title="Uncommitted changes"
                               >
                                 {modifiedPaths.get(entry.path)}
@@ -2856,7 +2844,7 @@ export default function WorkspaceIDE({
                             )}
                             {origins[entry.path] && (
                               <span
-                                className="shrink-0 rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] text-sky-200"
+                                className="shrink-0 rounded bg-sky-500/15 px-1.5 py-0.5 text-xs text-sky-200"
                                 title={
                                   origins[entry.path].source_kind === 'nextcloud'
                                     ? `Copied from Nextcloud: ${origins[entry.path].source_path}`
@@ -2869,11 +2857,11 @@ export default function WorkspaceIDE({
                             )}
                           </div>
                           {isPhone && detail && (
-                            <div className="truncate text-[11px] text-slate-500">{detail}</div>
+                            <div className="break-all text-xs text-slate-500">{detail}</div>
                           )}
                         </div>
                         {!isPhone && !entry.is_dir && entry.size != null && (
-                          <span className="text-[10px] text-slate-600">{formatBytes(entry.size)}</span>
+                          <span className="text-xs text-slate-600">{formatBytes(entry.size)}</span>
                         )}
                         {isPhone ? (
                           <button
@@ -2933,7 +2921,7 @@ export default function WorkspaceIDE({
           {activeView === 'terminal' && terminalPosition === 'sidebar' && (
             <div className="flex-1 flex flex-col min-h-0 bg-[#0b0f1a]">
               <div className="flex items-center justify-between px-3 py-1.5 border-b border-white/5 bg-[#0d1222]">
-                <span className="text-[11px] uppercase tracking-wide text-slate-400 font-semibold">Terminal</span>
+                <span className="text-xs uppercase tracking-wide text-slate-400 font-semibold">Terminal</span>
                 <button
                   onClick={() => {
                     setTerminalPosition('bottom');
@@ -2954,7 +2942,7 @@ export default function WorkspaceIDE({
 
           {activeView === 'tools' && (
             <div className="flex-1 overflow-y-auto custom-scrollbar p-3 flex flex-col gap-3">
-              <div className="text-[11px] uppercase tracking-wide text-slate-500">Tools</div>
+              <div className="text-xs uppercase tracking-wide text-slate-500">Tools</div>
               <WorkspaceStudio workspaceId={workspace.id} workspace={workspace} isAdmin={isAdmin} first={mode.part} />
               <button onClick={runLint} disabled={toolBusy} className="flex items-center justify-center gap-1.5 py-2 text-sm rounded bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40">
                 {toolBusy ? <Loader2 size={14} className="animate-spin" /> : <Play size={14} />}
@@ -2989,7 +2977,7 @@ export default function WorkspaceIDE({
                 </div>
               )}
               {workspace.nextcloud_path && (
-                <div className="text-[11px] text-slate-500" data-testid="ws-sync-status">
+                <div className="text-xs text-slate-500" data-testid="ws-sync-status">
                   {syncInfo.at ? (
                     <>
                       Last sync {new Date(syncInfo.at).toLocaleString()}:{' '}
@@ -3011,11 +2999,11 @@ export default function WorkspaceIDE({
               )}
 
               <div className="rounded-xl border border-indigo-500/20 bg-indigo-500/5 p-3 flex flex-col gap-2" data-testid="ws-esphome-studio">
-                <div className="flex items-center justify-between text-[11px] uppercase tracking-wide text-indigo-300 font-semibold">
+                <div className="flex items-center justify-between text-xs uppercase tracking-wide text-indigo-300 font-semibold">
                   <span>ESPHome Studio</span>
                   <Cpu size={14} />
                 </div>
-                <p className="text-[11px] text-slate-400">
+                <p className="text-xs text-slate-400">
                   Edit configurations, test YAML syntax and platform components, use Jarvis for assistance, and flash OTA.
                 </p>
                 <button
@@ -3051,7 +3039,7 @@ export default function WorkspaceIDE({
                 )}
               </div>
               {toolOutput && (
-                <pre className="text-[11px] font-mono bg-black/40 rounded p-2 max-h-[60vh] overflow-y-auto custom-scrollbar whitespace-pre-wrap text-slate-300">
+                <pre className="text-xs font-mono bg-black/40 rounded p-2 max-h-[60vh] overflow-y-auto custom-scrollbar whitespace-pre-wrap text-slate-300">
                   {toolOutput}
                 </pre>
               )}
@@ -3090,7 +3078,7 @@ export default function WorkspaceIDE({
               <div className="px-3 py-2 border-b border-white/5 flex items-center gap-2">
                 <MessageSquare size={15} className="text-fuchsia-300" />
                 <span className="text-xs font-semibold text-slate-200">Chats</span>
-                <span className="text-[10px] text-slate-500">each opens as a tab</span>
+                <span className="text-xs text-slate-500">each opens as a tab</span>
               </div>
               <div className="border-b border-white/10 p-2">
                 <ChatComposer
@@ -3135,8 +3123,8 @@ export default function WorkspaceIDE({
                       ) : (
                         <MessageSquare size={12} className="shrink-0 text-slate-500" />
                       )}
-                      <span className="flex-1 truncate">{c.title}</span>
-                      <span className="shrink-0 text-[10px] text-slate-600">{c.message_count ?? 0}</span>
+                      <span className="flex-1 break-words min-w-0">{c.title}</span>
+                      <span className="shrink-0 text-xs text-slate-600">{c.message_count ?? 0}</span>
                       <button
                         type="button"
                         aria-label={`Delete chat ${c.title}`}
@@ -3154,11 +3142,11 @@ export default function WorkspaceIDE({
 
                 <div className="pt-3">
                   <div className="flex items-center justify-between px-1 pb-1">
-                    <p className="text-[10px] uppercase tracking-wide text-slate-500">Raven missions</p>
+                    <p className="text-xs uppercase tracking-wide text-slate-500">Raven missions</p>
                     <button
                       type="button"
                       onClick={() => setShowLiveMission((v) => !v)}
-                      className="text-[10px] text-indigo-300 hover:text-indigo-200"
+                      className="text-xs text-indigo-300 hover:text-indigo-200"
                       aria-label="Toggle live mission panel"
                     >
                       {showLiveMission ? 'Hide live' : 'Live mission'}
@@ -3174,17 +3162,17 @@ export default function WorkspaceIDE({
                       <Loader2 size={14} className="animate-spin mr-2" /> Loading...
                     </div>
                   ) : missions.length === 0 ? (
-                    <p className="px-2 py-2 text-[11px] text-slate-600">No missions yet. Pick Raven in a chat to start one.</p>
+                    <p className="px-2 py-2 text-xs text-slate-600">No missions yet. Pick Raven in a chat to start one.</p>
                   ) : (
                     missions.map((m) => (
                       <div key={m.id} className={cn('mb-1.5 rounded border border-white/10 p-2 text-xs', m.id === statusMission?.id && 'border-indigo-500/40 bg-indigo-500/5')}>
                         <div className="flex items-center justify-between mb-1">
                           <span className="font-semibold text-slate-200">#{m.id}</span>
-                          <span className="text-[10px] uppercase text-slate-500">{m.status}</span>
+                          <span className="text-xs uppercase text-slate-500">{m.status}</span>
                         </div>
                         <div className="text-slate-400 line-clamp-2">{m.proposed_mission}</div>
                         {m.last_llm_reply && (
-                          <div className="mt-1.5 text-[11px] text-slate-300 bg-black/30 rounded p-1.5 max-h-24 overflow-y-auto custom-scrollbar whitespace-pre-wrap">
+                          <div className="mt-1.5 text-xs text-slate-300 bg-black/30 rounded p-1.5 max-h-24 overflow-y-auto custom-scrollbar whitespace-pre-wrap">
                             {m.last_llm_reply.slice(0, 400)}
                             {m.last_llm_reply.length > 400 && '...'}
                           </div>
@@ -3230,7 +3218,7 @@ export default function WorkspaceIDE({
               <div className="flex items-center justify-between px-3 py-1.5 border-b border-white/10 bg-[#0c1120]">
                 <div className="flex items-center gap-2 min-w-0">
                   <GitPullRequest size={14} className="text-indigo-400 shrink-0" />
-                  <span className="text-sm text-slate-300 truncate">Git Diff: working tree vs HEAD</span>
+                  <span className="text-sm text-slate-300 break-words min-w-0">Git Diff: working tree vs HEAD</span>
                 </div>
                 <button
                   onClick={() => setShowDiff(false)}
@@ -3290,7 +3278,7 @@ export default function WorkspaceIDE({
                   <span className="min-w-0 flex-1 text-sm leading-tight text-slate-200 [overflow-wrap:anywhere]" title={active.kind === 'chat' ? active.content : active.path}>
                     {active.kind === 'chat' ? active.content || 'Chat' : active.path.split('/').pop()}
                   </span>
-                  {active.dirty && <span className="shrink-0 text-[10px] text-amber-400">*</span>}
+                  {active.dirty && <span className="shrink-0 text-xs text-amber-400">*</span>}
                   {canSaveActive && (
                     <button
                       type="button"
@@ -3341,7 +3329,7 @@ export default function WorkspaceIDE({
                     )}
                     <span className="truncate max-w-[160px]">{t.kind === 'chat' ? t.content || 'Chat' : t.path.split('/').pop()}</span>
                     {t.dirty && (
-                      <span className="text-amber-400 text-[10px] leading-none" title="Unsaved changes">
+                      <span className="text-amber-400 text-xs leading-tight" title="Unsaved changes">
                         *
                       </span>
                     )}
@@ -3398,7 +3386,7 @@ export default function WorkspaceIDE({
                       )}
                     </div>
                     <div className="w-full lg:w-80 shrink-0 max-h-[45dvh] lg:max-h-none border-t lg:border-t-0 lg:border-l border-white/10 bg-[#0c1120] overflow-y-auto custom-scrollbar p-3 flex flex-col gap-3">
-                      <div className="flex items-center gap-1.5 text-[11px] uppercase tracking-wide text-slate-500">
+                      <div className="flex items-center gap-1.5 text-xs uppercase tracking-wide text-slate-500">
                         <Wand2 size={13} className="text-indigo-400" /> Stable Diffusion
                       </div>
                       <AiCapabilityStrip
@@ -3438,14 +3426,14 @@ export default function WorkspaceIDE({
                         <option value="1280x960">1280x960</option>
                         <option value="2048x1536">2048x1536</option>
                       </select>
-                      <div className="text-[11px] uppercase tracking-wide text-slate-500">Restyle presets</div>
+                      <div className="text-xs uppercase tracking-wide text-slate-500">Restyle presets</div>
                       <div className="flex flex-wrap gap-1.5">
                         {RESTYLE_PRESETS.map((p) => (
                           <button
                             key={p.label}
                             onClick={() => void runRestyle(p.prompt)}
                             disabled={sdBusy}
-                            className="px-2 py-1 text-[11px] rounded-full bg-white/5 hover:bg-indigo-500/30 disabled:opacity-40 text-slate-200 border border-white/10 transition-colors"
+                            className="px-2 py-1 text-xs rounded-full bg-white/5 hover:bg-indigo-500/30 disabled:opacity-40 text-slate-200 border border-white/10 transition-colors"
                             title={p.prompt}
                           >
                             {p.label}
@@ -3474,10 +3462,10 @@ export default function WorkspaceIDE({
                         <Maximize2 size={13} /> Upscale
                       </button>
                       <div className="mt-1 border-t border-white/10 pt-3">
-                        <div className="flex items-center gap-1.5 text-[11px] uppercase tracking-wide text-slate-500 mb-2">
+                        <div className="flex items-center gap-1.5 text-xs uppercase tracking-wide text-slate-500 mb-2">
                           <UserRound size={13} className="text-indigo-400" /> Face swap
                         </div>
-                        <p className="text-[11px] text-slate-500 mb-2">
+                        <p className="text-xs text-slate-500 mb-2">
                           Copies the face from a second photo onto the image you have open.
                           Both photos stay in the workspace; the result opens automatically.
                         </p>
@@ -3517,22 +3505,22 @@ export default function WorkspaceIDE({
                           Swap face onto this image
                         </button>
                         {swapBlocked && (
-                          <p className="mt-1 text-[11px] text-amber-300/80">
+                          <p className="mt-1 text-xs text-amber-300/80">
                             {swapCap?.detail ?? 'This image backend does not accept a second image.'}
                           </p>
                         )}
                         {!swapBlocked && swapCap?.available === null && (
-                          <p className="mt-1 text-[11px] text-slate-500">
+                          <p className="mt-1 text-xs text-slate-500">
                             Unconfirmed: this backend may only accept one image. Try it; the answer
                             is recorded either way.
                           </p>
                         )}
                       </div>
                       <div className="mt-1 border-t border-white/10 pt-3">
-                        <div className="flex items-center gap-1.5 text-[11px] uppercase tracking-wide text-slate-500 mb-2">
+                        <div className="flex items-center gap-1.5 text-xs uppercase tracking-wide text-slate-500 mb-2">
                           <UserRound size={13} className="text-emerald-400" /> New image, same face
                         </div>
-                        <p className="text-[11px] text-slate-500 mb-2">
+                        <p className="text-xs text-slate-500 mb-2">
                           Describe a new scene and the people in this photo are re-drawn into it with
                           their faces kept. The face is held by instruction, so the closer the new
                           scene is to the original pose and lighting, the more it stays recognisable.
@@ -3551,7 +3539,7 @@ export default function WorkspaceIDE({
                               key={s}
                               onClick={() => setFaceKeepScene(s)}
                               disabled={sdBusy}
-                              className="rounded-full bg-white/5 hover:bg-white/10 disabled:opacity-40 px-2.5 py-1.5 text-[10px] text-slate-300 min-h-11 pointer-coarse:min-h-11"
+                              className="rounded-full bg-white/5 hover:bg-white/10 disabled:opacity-40 px-2.5 py-1.5 text-xs text-slate-300 min-h-11 pointer-coarse:min-h-11"
                             >
                               {s}
                             </button>
@@ -3579,7 +3567,7 @@ export default function WorkspaceIDE({
                         </button>
                       </div>
                       <div className="mt-1 border-t border-white/10 pt-3">
-                        <div className="flex items-center gap-1.5 text-[11px] uppercase tracking-wide text-slate-500 mb-2">
+                        <div className="flex items-center gap-1.5 text-xs uppercase tracking-wide text-slate-500 mb-2">
                           <ScanText size={13} className="text-indigo-400" /> Read text (OCR)
                         </div>
                         <button
@@ -3598,7 +3586,7 @@ export default function WorkspaceIDE({
                               <span className="text-slate-500">No text found</span>
                             )}
                             {(ocrResult.headline || ocrResult.subtext || ocrResult.badge) && (
-                              <div className="mt-2 pt-2 border-t border-white/10 text-[11px] text-slate-500">
+                              <div className="mt-2 pt-2 border-t border-white/10 text-xs text-slate-500">
                                 {ocrResult.headline && <div><span className="text-slate-400">Headline:</span> {ocrResult.headline}</div>}
                                 {ocrResult.subtext && <div><span className="text-slate-400">Details:</span> {ocrResult.subtext}</div>}
                                 {ocrResult.badge && <div><span className="text-slate-400">Badge:</span> {ocrResult.badge}</div>}
@@ -3612,7 +3600,7 @@ export default function WorkspaceIDE({
                           <Loader2 size={13} className="animate-spin" /> Processing...
                         </div>
                       )}
-                      <p className="text-[10px] text-slate-600 leading-relaxed">
+                      <p className="text-xs text-slate-600 leading-relaxed">
                         Results are saved into the current folder and open automatically. Edit and Upscale use the selected image as the source; Face swap additionally uses the donor photo you pick.
                       </p>
                     </div>
@@ -3624,7 +3612,7 @@ export default function WorkspaceIDE({
                     <div className="flex items-center gap-2 min-w-0">
                       <FileText size={14} className="text-indigo-400 shrink-0" />
                       <span className="text-sm text-slate-300 truncate">{active.path}</span>
-                      {active.dirty && <span className="text-[10px] text-amber-400">* unsaved</span>}
+                      {active.dirty && <span className="text-xs text-amber-400">* unsaved</span>}
                     </div>
                     <div className="flex items-center gap-1.5">
                       <button
@@ -3678,7 +3666,7 @@ export default function WorkspaceIDE({
                     <div className="flex items-center gap-2 min-w-0">
                       <FileText size={14} className="text-indigo-400 shrink-0" />
                       <span className="text-sm text-slate-300 truncate">{active.path}</span>
-                      {active.dirty && <span className="text-[10px] text-amber-400">* unsaved</span>}
+                      {active.dirty && <span className="text-xs text-amber-400">* unsaved</span>}
                     </div>
                     <div className="flex items-center gap-1.5">
                       {(active.kind === 'docx' || active.kind === 'odf') && (
@@ -3709,7 +3697,7 @@ export default function WorkspaceIDE({
                     <div className="flex items-center gap-2 min-w-0">
                       <FileText size={14} className="text-indigo-400 shrink-0" />
                       <span className="text-sm text-slate-300 truncate">{active.path}</span>
-                      {active.dirty && <span className="text-[10px] text-amber-400">* unsaved</span>}
+                      {active.dirty && <span className="text-xs text-amber-400">* unsaved</span>}
                     </div>
                     <div className="flex items-center gap-1.5">
                       <button onClick={() => setVimMode((v) => !v)} className={cn('px-2.5 py-1.5 text-xs font-medium rounded', vimMode ? 'bg-emerald-600/30 text-emerald-300 hover:bg-emerald-600/50' : 'bg-white/10 hover:bg-white/20 text-slate-200')} title="Toggle VIM keybindings">
@@ -3781,14 +3769,14 @@ export default function WorkspaceIDE({
                     {problems.open && (
                       <div className="shrink-0 h-44 border-t border-white/10 bg-[#0b0f1a] flex flex-col">
                         <div className="flex items-center justify-between px-3 py-1 border-b border-white/5">
-                          <span className="text-[11px] uppercase tracking-wide text-slate-400">
+                          <span className="text-xs uppercase tracking-wide text-slate-400">
                             Problems {problems.count > 0 ? `(${problems.count})` : ''}
                           </span>
                           <button onClick={() => setProblems((p) => ({ ...p, open: false }))} className="p-1 text-slate-500 hover:text-white rounded" title="Close">
                             <X size={12} />
                           </button>
                         </div>
-                        <pre className="flex-1 overflow-auto custom-scrollbar text-[11px] font-mono text-slate-300 p-2 whitespace-pre-wrap">
+                        <pre className="flex-1 overflow-auto custom-scrollbar text-xs font-mono text-slate-300 p-2 whitespace-pre-wrap">
                           {problems.text}
                         </pre>
                       </div>
@@ -3914,7 +3902,7 @@ export default function WorkspaceIDE({
               
               {/* Header bar */}
               <div className="flex items-center justify-between px-3 py-1.5 border-b border-white/5 bg-[#0d1222]">
-                <span className="text-[11px] uppercase tracking-wide text-slate-400 font-semibold">
+                <span className="text-xs uppercase tracking-wide text-slate-400 font-semibold">
                   Terminal
                 </span>
                 <div className="flex items-center gap-1.5">
@@ -3951,7 +3939,7 @@ export default function WorkspaceIDE({
         {mobilePane === 'terminal' && (
           <div className="md:hidden flex-1 min-w-0 min-h-0 flex flex-col bg-[#0b0f1a]">
             <div className="flex items-center justify-between px-3 py-1.5 min-h-11 border-b border-white/5 bg-[#0d1222]">
-              <span className="text-[11px] uppercase tracking-wide text-slate-400 font-semibold">Terminal</span>
+              <span className="text-xs uppercase tracking-wide text-slate-400 font-semibold">Terminal</span>
             </div>
             <div className="flex-1 min-h-0">
               <TerminalPane workspace={workspace} />
@@ -3966,7 +3954,7 @@ export default function WorkspaceIDE({
       <nav
         role="tablist"
         aria-label="Workspace views"
-        className="md:hidden shrink-0 border-t border-white/10 bg-[#0d1222] flex items-stretch safe-area-bottom"
+        className="md:hidden shrink-0 border-t border-white/10 bg-[#0d1222] flex flex-wrap items-stretch safe-area-bottom"
       >
         <button
           type="button"
@@ -3977,12 +3965,12 @@ export default function WorkspaceIDE({
             setMobilePane('panel');
           }}
           className={cn(
-            'relative min-w-0 flex-1 min-h-12 flex flex-col items-center justify-center gap-0.5 py-1.5 text-[10px] font-semibold transition-colors',
+            'relative flex-auto min-h-12 flex flex-col items-center justify-center gap-0.5 py-1.5 px-0.5 text-xs leading-tight font-semibold transition-colors',
             mobilePane === 'panel' && activeView === 'explorer' ? 'text-white bg-white/10' : 'text-slate-400',
           )}
         >
           <FolderOpen size={18} />
-          <span>Files</span>
+          <span className="whitespace-normal break-words text-center leading-tight">Files</span>
         </button>
         <button
           type="button"
@@ -3993,12 +3981,12 @@ export default function WorkspaceIDE({
             setMobilePane('panel');
           }}
           className={cn(
-            'relative min-w-0 flex-1 min-h-12 flex flex-col items-center justify-center gap-0.5 py-1.5 text-[10px] font-semibold transition-colors',
+            'relative flex-auto min-h-12 flex flex-col items-center justify-center gap-0.5 py-1.5 px-0.5 text-xs leading-tight font-semibold transition-colors',
             mobilePane === 'panel' && activeView === 'artifacts' ? 'text-white bg-white/10' : 'text-slate-400',
           )}
         >
           <Package size={18} />
-          <span>Artifacts</span>
+          <span className="whitespace-normal break-words text-center leading-tight">Artifacts</span>
         </button>
         <button
           type="button"
@@ -4007,17 +3995,17 @@ export default function WorkspaceIDE({
           aria-label="Editor"
           onClick={() => setMobilePane('editor')}
           className={cn(
-            'relative min-w-0 flex-1 min-h-12 flex flex-col items-center justify-center gap-0.5 py-1.5 text-[10px] font-semibold transition-colors',
+            'relative flex-auto min-h-12 flex flex-col items-center justify-center gap-0.5 py-1.5 px-0.5 text-xs leading-tight font-semibold transition-colors',
             mobilePane === 'editor' && active?.kind !== 'chat' ? 'text-white bg-white/10' : 'text-slate-400',
           )}
         >
           <Code2 size={18} />
           {/* The name of the file stands above it; a long one here pushed the other buttons off the screen. */}
-          <span>Editor</span>
+          <span className="whitespace-normal break-words text-center leading-tight">Editor</span>
           {tabs.length > 0 && (
             <span
               aria-hidden="true"
-              className="absolute top-1 right-2 min-w-4 h-4 px-1 rounded-full bg-indigo-500 text-white text-[9px] font-bold flex items-center justify-center"
+              className="absolute top-1 right-1 min-w-4 h-4 px-1 rounded-full bg-indigo-500 text-white text-xs leading-tight font-bold flex items-center justify-center"
             >
               {tabs.length}
             </span>
@@ -4040,7 +4028,7 @@ export default function WorkspaceIDE({
             }
           }}
           className={cn(
-            'relative min-w-0 flex-1 min-h-12 flex flex-col items-center justify-center gap-0.5 py-1.5 text-[10px] font-semibold transition-colors',
+            'relative flex-auto min-h-12 flex flex-col items-center justify-center gap-0.5 py-1.5 px-0.5 text-xs leading-tight font-semibold transition-colors',
             (mobilePane === 'editor' && active?.kind === 'chat') ||
               (mobilePane === 'panel' && activeView === 'chat')
               ? 'text-white bg-white/10'
@@ -4048,17 +4036,17 @@ export default function WorkspaceIDE({
           )}
         >
           <MessageSquare size={18} />
-          <span>Chat</span>
+          <span className="whitespace-normal break-words text-center leading-tight">Chat</span>
         </button>
         {barAction ? (
           <button
             type="button"
             aria-label={barAction.label}
             onClick={openMain}
-            className="relative flex min-h-12 flex-1 flex-col items-center justify-center gap-0.5 bg-indigo-600/25 py-1.5 text-[10px] font-semibold text-indigo-100 transition-colors"
+            className="relative flex min-h-12 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 bg-indigo-600/25 py-1.5 px-0.5 text-xs leading-tight font-semibold text-indigo-100 transition-colors"
           >
             <barAction.icon size={18} />
-            <span>{barAction.short}</span>
+            <span className="whitespace-normal break-words text-center leading-tight">{barAction.short}</span>
           </button>
         ) : (
           <button
@@ -4070,12 +4058,12 @@ export default function WorkspaceIDE({
               setMobilePane('panel');
             }}
             className={cn(
-              'relative min-w-0 flex-1 min-h-12 flex flex-col items-center justify-center gap-0.5 py-1.5 text-[10px] font-semibold transition-colors',
+              'relative flex-auto min-h-12 flex flex-col items-center justify-center gap-0.5 py-1.5 px-0.5 text-xs leading-tight font-semibold transition-colors',
               mobilePane === 'panel' && activeView === 'git' ? 'text-white bg-white/10' : 'text-slate-400',
             )}
           >
             <GitBranch size={18} />
-            <span>Git</span>
+            <span className="whitespace-normal break-words text-center leading-tight">Git</span>
           </button>
         )}
         <button
@@ -4084,18 +4072,18 @@ export default function WorkspaceIDE({
           aria-selected={mobilePane === 'terminal'}
           onClick={() => setMobilePane('terminal')}
           className={cn(
-            'relative min-w-0 flex-1 min-h-12 flex flex-col items-center justify-center gap-0.5 py-1.5 text-[10px] font-semibold transition-colors',
+            'relative flex-auto min-h-12 flex flex-col items-center justify-center gap-0.5 py-1.5 px-0.5 text-xs leading-tight font-semibold transition-colors',
             mobilePane === 'terminal' ? 'text-white bg-white/10' : 'text-slate-400',
           )}
         >
           <Terminal size={18} />
-          <span>Terminal</span>
+          <span className="whitespace-normal break-words text-center leading-tight">Terminal</span>
         </button>
       </nav>
       )}
 
       {/* Status bar */}
-      <div className="hidden md:flex h-7 shrink-0 bg-[#0d1222] border-t border-white/10 items-center gap-4 px-3 text-[11px] text-slate-400">
+      <div className="hidden md:flex min-h-7 shrink-0 bg-[#0d1222] border-t border-white/10 flex-wrap items-center gap-x-4 gap-y-1 px-3 py-1 text-xs text-slate-400">
         <span className="flex items-center gap-1">
           <GitBranch size={12} />
           {gitEnabled ? (
@@ -4112,7 +4100,7 @@ export default function WorkspaceIDE({
                 }
               }}
               disabled={branchBusy || (branches.length === 0 && !gitStatus?.branch)}
-              className="bg-transparent text-[11px] text-slate-200 outline-none cursor-pointer disabled:opacity-50 max-w-[140px]"
+              className="bg-transparent text-xs text-slate-200 outline-none cursor-pointer disabled:opacity-50 max-w-[140px]"
               title="Switch branch"
             >
               {(branches.length ? branches : gitStatus?.branch ? [gitStatus.branch] : []).map((b) => (
@@ -4124,7 +4112,7 @@ export default function WorkspaceIDE({
             'no git repo'
           )}
         </span>
-        <span className="truncate max-w-[40%]">{activeTab ? `📄 ${activeTab}` : 'No file open'}</span>
+        <span className="break-words min-w-0">{activeTab ? `📄 ${activeTab}` : 'No file open'}</span>
         {tabs.length > 1 && <span className="text-slate-600">{tabs.length} open</span>}
         <span className="ml-auto">{workspace.display_name}</span>
       </div>
@@ -4264,7 +4252,7 @@ export default function WorkspaceIDE({
                   ))}
                 </select>
                 {(esphomeDevs ?? []).length === 0 && (
-                  <p className="mt-1 text-[11px] text-slate-500">
+                  <p className="mt-1 text-xs text-slate-500">
                     No ESPHome devices found in settings. Add one in Admin &gt; Hardware or pair one.
                   </p>
                 )}
