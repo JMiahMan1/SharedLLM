@@ -19,16 +19,7 @@ import aiohttp
 from fastapi import APIRouter, HTTPException, Request, Response
 
 from services.gateway.config import IDENTITY_SVC, INTERNAL_SECRET, MAIL_SVC
-from services.gateway.writing_help import (
-    improve_text,
-    _changed_fact as _changed_fact,
-    _marked_changes as _marked_changes,
-    _exact_facts as _exact_facts,
-    _names as _names,
-    _char_before as _char_before,
-    _GREETING_WORDS as _GREETING_WORDS,
-)
-from services.gateway.llm_providers import get_provider
+from services.gateway.writing_help import improve_text
 
 log = logging.getLogger("gateway.mail_routes")
 
