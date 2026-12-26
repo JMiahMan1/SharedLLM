@@ -169,6 +169,30 @@ async def test_a_song_the_studio_forgot_is_said_to_be_lost(host):
     assert "order it again" in (await music.songs("w", "u"))["making"][0]["error"]
 
 
+def _sheets(host, number="song0001", **report):
+    pages = {name: base64.b64encode(f"{name} of {number}".encode()).decode() for name in music.SHEET_FILES}
+    host.jobs[number] = {"id": number, "status": "done", "files": pages, "meta": {"report": {"key": "G", "bpm": 82, **report}}}
+
+
+async def test_chords_and_notes_get_a_folder_of_their_own_and_never_replace_older_ones(host, files):
+    files["assets/coming-home.wav"] = b"RIFFold"
+    for number in (1, 2):
+        waiting = asyncio.create_task(tools.call("StudioSongChangeRequest", {
+            "path": "assets/coming-home.wav", "change": "sheets", "lyrics": "[Verse]\nHome", "prompt": "folk"}, user="u", workspace_id="w"))
+        await asyncio.sleep(0.02)
+        _sheets(host, f"song000{number}", tune_on_pitch_percent=79)
+        made = await waiting
+        assert made["kind"] == "sheets" and made["details"]["tune_on_pitch_percent"] == 79
+    posted = [payload for method, _, payload in host.asked if method == "POST"]
+    assert all(set(one) == {"change", "title", "lyrics", "source_b64"} and one["title"] == "Coming home" for one in posted)
+    assert files["sheets/coming-home/chords.html"] == b"chords.html of song0001"
+    assert files["sheets/coming-home-2/song.mid"] == b"song.mid of song0002"
+    listed = await music.songs("w", "u")
+    assert {one["path"] for one in listed["sheets"]} == {"sheets/coming-home", "sheets/coming-home-2"} and len(listed["songs"]) == 1
+    del files["sheets/coming-home/chords.html"]
+    assert [one["path"] for one in (await music.songs("w", "u"))["sheets"]] == ["sheets/coming-home-2"], "a deleted sheet is gone"
+
+
 @pytest.mark.parametrize("change,track,fine", [
     ("separate", "instruments", True), ("separate", "vocals", True), ("separate", "strings", False),
     ("separate", None, False), ("add", "strings", True), ("add", "instruments", False), ("accompany", None, False),

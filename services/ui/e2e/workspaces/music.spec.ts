@@ -29,12 +29,15 @@ async function openMusic(page: Page) {
       { kind: 'audio', path: 'assets/coming-home.wav', made_at: '2026-12-25T20:00:00Z', prompt: 'warm acoustic folk ballad with close three-part vocal harmonies', details: { duration_s: 4, bpm: 86, key: 'D major', lyrics: WORDS } },
       { kind: 'audio', path: 'assets/coming-home-backing-vocals-with-a-very-long-name-that-somebody-gave-it.wav', made_at: '2026-12-25T19:00:00Z', details: { duration_s: 200 } },
     ] as Record<string, unknown>[],
+    sheets: [{ kind: 'sheets', path: 'sheets/coming-home', made_at: '2026-12-25T21:00:00Z', details: { source: 'assets/coming-home.wav', key: 'G', bpm: 82, chords: ['G', 'D', 'Em7', 'Csus2', 'Em', 'Cmaj7', 'C', 'Bm', 'Gsus4', 'Dsus4'], tune_on_pitch_percent: 79, beats_with_the_written_chord_percent: 97, warnings: ['12 of 40 words could not be heard clearly, so they may stand in the wrong place. Check that the lyrics are what is sung.'] } }] as Record<string, unknown>[],
     making: [{ id: 'job00001', status: 'queued', path: 'assets/coming-home-strings.wav', position: 2 }] as Record<string, unknown>[],
   };
   await mockHome(page, 'admin');
   await page.route('**/api/workspaces', (route) => route.fulfill({ json: { status: 'SUCCESS', workspaces: [SPACE] } }));
   await page.route('**/api/workspaces/files/list', (route) => route.fulfill({ json: { status: 'SUCCESS', entries: [] } }));
-  await page.route('**/api/workspaces/files/raw', (route) => route.fulfill({ body: wave(), contentType: 'audio/wav' }));
+  await page.route('**/api/workspaces/files/raw', (route) => (route.request().postData()?.includes('.html')
+    ? route.fulfill({ body: `<!DOCTYPE html><html lang=en><body><h1>${route.request().postData()?.includes('chords') ? 'Words with chords' : 'Five lines'}</h1><script>document.body.textContent = 'a script ran'</script></body></html>`, contentType: 'text/html' })
+    : route.fulfill({ body: wave(), contentType: 'audio/wav' })));
   await page.route('**/api/workspaces/song/integrations', (route) => route.fulfill({ json: { workspace_id: 'song', alpaca: {}, curator: {}, services: [] } }));
   await page.route('**/api/studio/profile**', (route) => route.fulfill({ json: { stack: 'unknown', commands: {} } }));
   await page.route('**/api/studio/assets**', (route) => route.fulfill({ json: { assets: [], updated_at: null } }));
@@ -129,4 +132,27 @@ test('mixes two sounds into an MP3', async ({ page }, info) => {
   await expect.poll(() => asked.length).toBe(1);
   expect(asked[0].body).toMatchObject({ format: 'mp3', name: 'Coming home mix' });
   expect((asked[0].body.tracks as { start_s: number }[])[1].start_s).toBe(2.5);
+});
+
+test('shows the chords and notes of a song, and writes new ones', async ({ page }, info) => {
+  const { studio, asked } = await openMusic(page);
+  await studio.getByRole('button', { name: /^Coming home 0:04/ }).click();
+  await studio.getByRole('tab', { name: 'Chords and notes' }).click();
+  await expect(studio.getByTestId('song-sheet')).toContainText('Key G | 82 beats a minute');
+  await expect(studio.getByTestId('song-sheet')).toContainText('the tune fits 79 % of the singing');
+  await snap(page, info, 'sheets');
+  await looksRight(page);
+  await studio.getByRole('button', { name: 'Words and chords' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Words and chords' });
+  await expect(sheet.frameLocator('iframe').getByRole('heading', { name: 'Words with chords' })).toBeVisible();
+  await expect(sheet.getByRole('button', { name: 'Print' })).toBeVisible();
+  await snap(page, info, 'sheet-page');
+  await page.keyboard.press('Escape');
+  await expect(sheet).toHaveCount(0);
+  await expect(studio).toBeVisible();
+  await studio.getByRole('button', { name: 'Write chords and notes' }).click();
+  await expect.poll(() => asked.length).toBe(1);
+  expect(asked[0].body).toEqual({ workspace_id: 'song', path: 'assets/coming-home.wav', change: 'sheets', lyrics: WORDS });
+  await enlargeText(page);
+  await looksRight(page);
 });
