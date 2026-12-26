@@ -180,7 +180,7 @@ const Header = () => {
   const statusText = error ? 'Offline' : (isLoading ? 'Polling...' : (health?.status || 'Unknown'));
 
   return (
-    <header className="h-14 md:h-20 flex items-center justify-between px-4 md:px-8 bg-transparent">
+    <header className="min-h-14 md:min-h-20 flex items-center justify-between px-4 md:px-8 bg-transparent">
       {/* On a phone this used to be `md:flex hidden`, so the only way to reach
           the pages that are not pinned to the bottom bar was to scroll the More
           sheet. The phone header renders it too now, just smaller. */}
@@ -379,8 +379,8 @@ const Header = () => {
         </div>
 
         <div className="flex items-center gap-3">
-          <div className="text-right hidden sm:block max-w-40 lg:max-w-72">
-            <p className="text-sm font-semibold leading-tight text-white [overflow-wrap:anywhere]">{account?.username || 'Guest'}</p>
+          <div className="text-right hidden sm:block" data-testid="header-account">
+            <p className="ml-auto max-w-[12em] lg:max-w-[21em] text-sm font-semibold leading-tight text-white [overflow-wrap:anywhere]">{account?.username || 'Guest'}</p>
             <p className="text-xs text-slate-500">{account?.is_admin ? 'Admin' : 'Family Member'}</p>
           </div>
           <div className="relative" ref={profileRef} data-testid="profile-menu-root">
