@@ -86,7 +86,9 @@ describe('WorkspaceArtifactsPanel', () => {
     const row = (await screen.findByText('report.pdf')).closest('.rounded-xl') as HTMLElement;
     fireEvent.click(within(row).getByRole('button', { name: 'Preview' }));
     expect(await screen.findByRole('dialog')).toBeInTheDocument();
-    expect(document.querySelector('iframe[title="docs/report.pdf"]')).not.toBeNull();
+    // Drawn page by page: a built-in frame stays empty on phones.
+    expect(await screen.findByTestId('pdf-pages')).toBeInTheDocument();
+    expect(document.querySelector('iframe')).toBeNull();
 
     fireEvent.click(screen.getByLabelText('Select docs/report.pdf'));
     fireEvent.click(screen.getByLabelText('Select images/photo.png'));
