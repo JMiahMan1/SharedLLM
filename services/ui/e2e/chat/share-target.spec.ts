@@ -151,9 +151,9 @@ test.describe('share text from another app into the family chat', () => {
 
   test('text already written is kept above the shared text', async ({ page }) => {
     const run = await open(page, null);
-    await page.goto('/family?tab=chat');
+    await page.goto('/family?chat=room-family');
 
-    // A draft half written in the chat that is open on launch.
+    // A draft half written in the chat that is open.
     const draft = 'Meet at the car at five';
     await composer(page).fill(draft);
 

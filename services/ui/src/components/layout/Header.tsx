@@ -7,7 +7,7 @@ import type { TelemetryNotification } from '../../types/api';
 import { useAuth } from '../../context/AuthContext';
 import { useLocation } from '../../context/LocationContext';
 import { useSystemHealth } from '../../hooks/useSystemHealth';
-import { PHONE_QUERY, useMediaQuery } from '../../hooks/useMediaQuery';
+import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { relativeTime } from '../../lib/wanderTrips';
 import { useClearedAt, useDismissed, newerThan } from '../../lib/clearedAt';
 import SwipeToDismiss from '../ui/SwipeToDismiss';
@@ -124,10 +124,10 @@ const Header = () => {
   
   const { data: health, isLoading, error } = useSystemHealth();
 
-  // The full prompt overflows the phone header (the bar shares its row with the
-  // mic), so the narrow screen gets a short one. The aria-label stays the full
+  // The full prompt overflows a phone's or an upright tablet's header (the bar shares
+  // its row with the mic), so the narrow screen gets a short one. The aria-label stays the full
   // sentence, so the control is still described the same way everywhere.
-  const isPhone = useMediaQuery(PHONE_QUERY);
+  const isNarrow = useMediaQuery('(max-width: 1023px)');
 
   // The bell shows this user's own notices from the telemetry outbox: family
   // arrivals/departures, leave-by reminders, finished reports: the same
@@ -185,7 +185,7 @@ const Header = () => {
           the pages that are not pinned to the bottom bar was to scroll the More
           sheet. The phone header renders it too now, just smaller. */}
       <div className="flex-1 min-w-0 max-w-2xl relative group flex mr-3 md:mr-6" ref={navRef}>
-        <div className="absolute inset-y-0 left-3 md:left-4 flex items-center pointer-events-none text-slate-400 group-focus-within:text-purple-400 transition-colors">
+        <div className="absolute inset-y-0 left-3 md:left-4 z-10 flex items-center pointer-events-none text-slate-400 group-focus-within:text-purple-400 transition-colors">
           <Search size={20} />
         </div>
         <input
@@ -212,7 +212,7 @@ const Header = () => {
               setNavOpen(false); setNavQuery(''); setNavActiveIndex(0);
             }
           }}
-          placeholder={isPhone ? 'Search...' : 'Search everything...'}
+          placeholder={isNarrow ? 'Search...' : 'Search everything...'}
           data-global-search
           className="w-full glass-input pl-11 md:pl-12 lg:pr-14 h-10 text-base md:h-12 md:text-lg"
           aria-label="Search pages, tabs and settings"
@@ -379,8 +379,8 @@ const Header = () => {
         </div>
 
         <div className="flex items-center gap-3">
-          <div className="text-right hidden sm:block">
-            <p className="text-sm font-semibold text-white">{account?.username || 'Guest'}</p>
+          <div className="text-right hidden sm:block max-w-40 lg:max-w-72">
+            <p className="text-sm font-semibold leading-tight text-white [overflow-wrap:anywhere]">{account?.username || 'Guest'}</p>
             <p className="text-xs text-slate-500">{account?.is_admin ? 'Admin' : 'Family Member'}</p>
           </div>
           <div className="relative" ref={profileRef} data-testid="profile-menu-root">
