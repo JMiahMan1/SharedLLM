@@ -244,6 +244,10 @@ when a real decision is needed, and gets better from what it missed.
   stopped, and waiting for a free model is not reported as a problem.
 - **Runs a project's own screen tests** (being built) before a job counts as
   finished, and gives the screenshots to the reviewer.
+- **Pre-handover checks** (first piece done): `.curator/checks.json` and
+  `scripts/check_changed.sh` run eslint (errors only) and `tsc -b` on changed
+  `services/ui` ts/tsx, `ruff check` on changed Python files, and the text-char
+  scan on every change. Still open: add more checks when new file kinds need them.
 - **Learns from misses** (being built): lessons from reviews go into later
   briefs. Next: look back over merged work when idle and repair what was missed,
   each repair proven by a test that failed before; share the lessons with Raven.
