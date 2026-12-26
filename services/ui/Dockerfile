@@ -44,9 +44,13 @@ ENV NODE_OPTIONS="--max-old-space-size=4096"
 
 RUN npm run build
 
+# The grammar checker of the writing help sits beside the pages, not in the phone app's update.
+RUN mkdir -p /grammar && cp node_modules/harper.js/dist/harper_wasm_slim_bg.wasm /grammar/harper.wasm && gzip -9 -k /grammar/harper.wasm
+
 # Production stage
 FROM nginx:alpine
 COPY --from=build /app/dist /usr/share/nginx/html
+COPY --from=build /grammar /usr/share/nginx/html/grammar
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 EXPOSE 8008
 CMD ["nginx", "-g", "daemon off;"]

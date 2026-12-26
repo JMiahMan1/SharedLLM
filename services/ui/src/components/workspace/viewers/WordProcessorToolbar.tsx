@@ -68,7 +68,8 @@ export function WordProcessorToolbar({ onExec, save }: WordProcessorToolbarProps
           type="button"
           onClick={save.run}
           disabled={save.saving || !save.dirty}
-          className="sticky right-0 ml-auto flex shrink-0 items-center gap-1.5 rounded-md bg-indigo-600 px-2.5 py-1.5 text-xs font-medium text-white transition-colors hover:bg-indigo-500 disabled:opacity-40"
+          // A phone has one in the head of the file, and here it would lie on top of the other tools.
+          className="sticky right-0 ml-auto flex shrink-0 max-md:hidden items-center gap-1.5 rounded-md bg-indigo-600 px-2.5 py-1.5 text-xs font-medium text-white transition-colors hover:bg-indigo-500 disabled:opacity-40"
           title="Save (Ctrl+S)"
         >
           {save.saving ? <Loader2 size={13} className="animate-spin" /> : <Save size={13} />}

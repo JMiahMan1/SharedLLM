@@ -116,8 +116,11 @@ mail composer, the rich note editor and the Word and OpenDocument editors of
 Workspaces (shared library `lib/writingHelp/`, gateway route
 `POST /api/documents/improve` beside `POST /api/mail/improve`).
 
-Still open: grammar while typing, and the writer's own voice (the private
-style profile learned from sent mail and documents).
+Grammar while typing is done too: on the device, with the reason, and without
+correcting anybody's tone.
+
+Still open: the writer's own voice (the private style profile learned from sent
+mail and documents), and "correct while I type".
 
 What "done" means:
 
@@ -151,8 +154,7 @@ Requests from somebody who is typing rank with other chats, behind the voice
 assistant and Bible questions. Formatting in documents must survive a
 correction.
 
-Order: grammar while typing next, then the style profile. Drafts are saved
-before a text is changed.
+Next: the style profile. Drafts are saved before a text is changed.
 
 Tests: mistakes in a sample text are found; a text without mistakes stays as
 it is; protected parts stay exactly the same; a playful and a formal text keep
@@ -385,7 +387,7 @@ screen like an app.
    the best games of its kind.
 2. **Invitations inside the Jarvis app:** send a game's invitation straight into
    the family chat, with a card that opens the game.
-3. **Two people on one phone** for Checkers.
+3. **Two people on one phone** for Checkers: done.
 4. **The TV app uses what a local app can:** pages and sounds stored on the TV,
    sound without a key press, no screensaver during a game.
 5. **An Android app of its own (APK)** for phones, tablets and Android TV, built
