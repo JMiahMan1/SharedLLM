@@ -258,8 +258,6 @@ when a real decision is needed, and gets better from what it missed.
   a fallback reviewer, and a refused warm-up is not repeated.
 - **Working is not stuck** (in review): a worker that is quietly busy is not
   stopped, and waiting for a free model is not reported as a problem.
-- **Runs a project's own screen tests** (being built) before a job counts as
-  finished, and gives the screenshots to the reviewer.
 - **Pre-handover checks** (first piece done): `.curator/checks.json` and
   `scripts/check_changed.sh` run eslint (errors only) and `tsc -b` on changed
   `services/ui` ts/tsx, `ruff check` on changed Python files, and the text-char
