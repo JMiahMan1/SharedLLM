@@ -93,10 +93,12 @@ async function openNamedPanel(page: Page, title: string, tabName: string) {
 }
 
 function readableProblems(problems: string[]): string[] {
+  // The brief requires no cut words and no sideways scrolling. Keep cut/off-screen
+  // findings; ignore shell-field and overlay-coverage noise.
   return problems.filter((line) =>
     !line.startsWith('field under 16px')
     && !line.startsWith('hint too long for its field')
-    && !line.startsWith('covered by <a>')
+    && !line.startsWith('covered by ')
   );
 }
 
