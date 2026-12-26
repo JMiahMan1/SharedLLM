@@ -26,18 +26,18 @@ const OVERVIEW = {
 
 const LOG_LINES = {
   postfix: [
-    { time: '2026-12-23 10:11:12 UTC', level: 'info', text: 'postfix/smtpd: connect from unknown[203.0.113.9]' },
-    { time: '2026-12-23 10:11:13 UTC', level: 'warning', text: 'postfix/cleanup: milter-reject: END-OF-MESSAGE from mail.other.example[203.0.113.8]: 4.7.1 spam; from=<a***@example.org> to=<b***@example.net>' },
-    { time: '2026-12-23 10:11:14 UTC', level: 'error', text: 'postfix/smtp: 4B2C12345: to=<r***@example.net>, relay=mail.example.net[198.51.100.20]:25, delay=0.42, status=deferred (temporary failure while talking to mail.example.net[198.51.100.20]:25: this is a very long real-looking delivery status line that should wrap fully on a small phone without cutting any word)' },
+    { time: '2026-12-23T10:11:12Z', level: 'info', text: 'postfix/smtpd: connect from unknown[203.0.113.9]' },
+    { time: '2026-12-23T10:11:13Z', level: 'warning', text: 'postfix/cleanup: milter-reject: END-OF-MESSAGE from mail.other.example[203.0.113.8]: 4.7.1 spam; from=<a***@example.org> to=<b***@example.net>' },
+    { time: '2026-12-23T10:11:14Z', level: 'error', text: 'postfix/smtp: 4B2C12345: to=<r***@example.net>, relay=mail.example.net[198.51.100.20]:25, delay=0.42, status=deferred (temporary failure while talking to mail.example.net[198.51.100.20]:25: this is a very long real-looking delivery status line that should wrap fully on a small phone without cutting any word)' },
   ],
   dovecot: [
-    { time: '2026-12-23 10:12:00 UTC', level: 'info', text: 'dovecot: imap-login: Login: user=<c***@example.org>, method=PLAIN, rip=203.0.113.7, lip=192.0.2.10' },
+    { time: '2026-12-23T10:12:00Z', level: 'info', text: 'dovecot: imap-login: Login: user=<c***@example.org>, method=PLAIN, rip=203.0.113.7, lip=192.0.2.10' },
   ],
   'rspamd-history': [
-    { time: '2026-12-23 10:13:00 UTC', level: 'warning', text: 'reject; from p***@example.com; to r***@example.org score 12.5' },
+    { time: '2026-12-23T10:13:00Z', level: 'warning', text: 'reject; from p***@example.com; to r***@example.org score 12.5' },
   ],
   netfilter: [
-    { time: '2026-12-23 10:14:00 UTC', level: 'error', text: '1.2.3.4 matched rule id 3 (warning: dovecot: 1.2.3.4, user=<h***@example.org>)' },
+    { time: '2026-12-23T10:14:00Z', level: 'error', text: '1.2.3.4 matched rule id 3 (warning: dovecot: 1.2.3.4, user=<h***@example.org>)' },
   ],
 };
 
