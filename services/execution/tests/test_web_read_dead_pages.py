@@ -189,6 +189,8 @@ async def test_plain_text_document_with_not_found_content_is_a_success():
 
 async def test_github_file_not_found_title_is_an_error(monkeypatch):
     url = BLOB_URL
+    # A file on GitHub is asked for in its raw form first: never the real GitHub from a test.
+    _patch_fetch(monkeypatch, browser.FetchedDocument(url, 404, "text/plain", b"404: Not Found", "server.py"))
     _patch_page(
         monkeypatch,
         _Page(

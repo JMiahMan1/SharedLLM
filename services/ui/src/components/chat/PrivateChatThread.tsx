@@ -1321,7 +1321,7 @@ function UnlockedChat({ partnerName, partner, token, conversation, messages, ope
         </p>
       )}
 
-      <div ref={feedRef} className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-3 py-3 sm:px-4" data-testid="private-feed" role="log" aria-label="Messages">
+      <div ref={feedRef} style={{ scrollBehavior: 'auto' }} className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-3 py-3 sm:px-4" data-testid="private-feed" role="log" aria-label="Messages">
         {visible.length === 0 && <p className="py-10 text-center text-sm text-slate-500">No messages yet. Only the two of you will ever see what you write here.</p>}
         {visible.map((message, index) => {
           const previous = visible[index - 1];

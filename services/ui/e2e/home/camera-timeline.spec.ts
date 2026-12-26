@@ -1,15 +1,17 @@
 import { test, expect as baseExpect, type Page } from '@playwright/test';
 import { mockHome } from '../fixtures/homeMocks';
+import { MIDDAY_ZONE } from '../fixtures/midday';
 import { expectNoHorizontalOverflow, expectTapTargets, snap } from '../fixtures/layoutChecks';
 
 const expect = baseExpect.configure({ timeout: 15_000 });
+test.use({ timezoneId: MIDDAY_ZONE });
 
 /**
  * The recordings timeline on the Cameras page, at every size: a busy day (150
  * recordings of every type) is a horizontal track under the player, not a list
  * that pushes the player off the screen. Hermetic: homeMocks answers everything,
- * and the day's recordings are made up here, spread over whatever part of today
- * has passed so the test works at any hour.
+ * and the day's recordings are made up here, spread over the part of today that
+ * has passed: half of it, whenever the test runs.
  */
 
 const TYPES: string[][] = [['person', 'motion'], ['vehicle'], ['animal'], ['motion'], ['timer']];

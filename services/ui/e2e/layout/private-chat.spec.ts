@@ -4,6 +4,7 @@ import { mockHealth } from '../fixtures/healthMocks';
 import { mockBible } from '../fixtures/bibleMocks';
 import { mockBelovedShell } from '../fixtures/belovedMocks';
 import { mockFamilyPages, CONVERSATIONS } from '../fixtures/familyPagesMocks';
+import { MIDDAY_ZONE } from '../fixtures/midday';
 import { screenFindings, settle, shot, quietHotReload, type Allowed } from '../fixtures/pageAudit';
 import JSZip from 'jszip';
 import { deriveKey, encryptBytes, encryptVideo, makeVerifier, openMessage, openRecord, randomBytes, sealMessage, sealRecord, toBase64, PBKDF2_ITERATIONS, type PrivatePayload } from '../../src/lib/privateChatCrypto';
@@ -371,6 +372,8 @@ function done(run: Run) {
  * so there a stand-in a page script plants must change nothing; the dev-server jobs run the app flows.
  */
 const PRODUCTION_BUILD = process.env.UI_SERVE === 'preview';
+
+test.use({ timezoneId: MIDDAY_ZONE });
 
 test.describe('private chat on every form factor', () => {
   test.describe.configure({ timeout: 120_000 });

@@ -8708,6 +8708,87 @@ async def proxy_arcade_live(request: Request):
     return {"success": True, "arcade_available": True, "rooms": rooms}
 
 
+@app.get("/api/arcade/scores")
+async def proxy_arcade_scores(request: Request):
+    """Every finished match of the family games (Jubilee, Checkers, Parable
+    Party) and the people of the household the arcade knows: who won most,
+    the last matches, and a name for the guests. Any signed-in member of the
+    household; external accounts get empty lists like live rooms."""
+    creds = await _require_identity_from_request(request)
+    from services.gateway.external_account_guard import is_external_account
+    is_admin = await _caller_is_admin(request)  # the same people whose changes are accepted below
+    if is_external_account(creds):
+        # Scores name the household's people; they are family-only.
+        return {"success": True, "arcade_available": True, "is_admin": False, "results": [], "people": []}
+    if not ARCADE_ADMIN_TOKEN:
+        raise HTTPException(
+            status_code=503,
+            detail="ARCADE_ADMIN_TOKEN is not set on the gateway; set it to the arcade's token to read the family scores",
+        )
+    try:
+        async with shared_http_client() as client:
+            resp = await client.get(
+                f"{_arcade_url()}/api/family/scores",
+                headers={"X-Arcade-Token": ARCADE_ADMIN_TOKEN},
+                timeout=_lan_timeout(8.0),
+            )
+            local_ai.ARCADE.record_success()
+            data = await _safe_json(resp)
+        if resp.status >= 400 or not isinstance(data, dict) or not data.get("success"):
+            raise ValueError(f"arcade responded {resp.status}")
+        return {
+            "success": True,
+            "arcade_available": True, "is_admin": is_admin,
+            "results": data.get("results") if isinstance(data.get("results"), list) else [],
+            "people": data.get("people") if isinstance(data.get("people"), list) else [],
+        }
+    except (TimeoutError, aiohttp.ClientError, ValueError, BackendUnavailable) as exc:
+        _arcade_failed("family scores fetch", exc)
+        return {"success": False, "arcade_available": False, "is_admin": is_admin, "results": [], "people": []}
+
+
+@app.post("/api/arcade/people/{person}")
+async def proxy_arcade_person_update(person: int, request: Request):
+    """Admin: tidy a person the arcade keeps scores under - name them, mark
+    them guest or family, or say two records are the same person. Only a name,
+    a kind or a same-as passes on; the arcade explains a refusal itself."""
+    await _require_admin(request)
+    body = await request.json()
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=422, detail="Send a JSON object")
+    payload: dict = {}
+    if "name" in body:
+        name = str(body.get("name") or "").strip()
+        if not name or len(name) > 40:
+            raise HTTPException(status_code=422, detail="name must be 1 to 40 characters")
+        payload["name"] = name
+    if "kind" in body:
+        kind = body.get("kind")
+        if kind not in ("family", "guest"):
+            raise HTTPException(status_code=422, detail="kind must be family or guest")
+        payload["kind"] = kind
+    if "same_as" in body:
+        same_as = body.get("same_as")
+        if type(same_as) is not int:
+            raise HTTPException(status_code=422, detail="same_as must be the number of another person")
+        payload["same_as"] = same_as
+    if not payload:
+        raise HTTPException(status_code=422, detail="Send a name, a kind or a same_as to change")
+    if not ARCADE_ADMIN_TOKEN:
+        raise HTTPException(status_code=503, detail="ARCADE_ADMIN_TOKEN is not set on the gateway")
+    try:
+        async with shared_http_client() as client:
+            resp = await client.post(
+                f"{_arcade_url()}/api/family/people/{person}",
+                json=payload,
+                headers={"X-Arcade-Token": ARCADE_ADMIN_TOKEN},
+                timeout=aiohttp.ClientTimeout(total=8.0),
+            )
+            return await _proxy_json_response(resp)
+    except (aiohttp.ClientError, BackendUnavailable) as exc:
+        raise HTTPException(status_code=_arcade_status(exc), detail=_arcade_error(exc)) from exc
+
+
 @app.get("/api/arcade/party/rooms")
 async def proxy_party_rooms(request: Request):
     """Admin: every live party-game room (to end one that was left running)."""
