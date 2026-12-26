@@ -1,0 +1,163 @@
+/** Songs of a workspace: what the gateway's music studio answers, and how the page words it. */
+export type SongChange = 'style' | 'section' | 'longer' | 'add' | 'separate' | 'accompany';
+
+export interface SongDetails {
+  duration_s?: number;
+  bpm?: number;
+  key?: string;
+  seed?: number;
+  lyrics?: string;
+  source?: string;
+  change?: SongChange;
+  track?: string;
+}
+
+export interface WorkspaceSong {
+  kind: string;
+  path: string;
+  prompt?: string;
+  model?: string;
+  bytes?: number;
+  made_at?: string;
+  details?: SongDetails;
+}
+
+export interface SongOrder {
+  id: string;
+  status: string;
+  path: string;
+  position?: number | null;
+  section?: string | null;
+  error?: string;
+  note?: string;
+}
+
+export interface WorkspaceSongs {
+  songs: WorkspaceSong[];
+  making: SongOrder[];
+}
+
+export interface SongRequest {
+  prompt: string;
+  lyrics: string;
+  seconds: number;
+  name: string;
+  key?: string;
+  bpm?: number;
+  seed?: number;
+}
+
+export interface SongChangeRequest {
+  path: string;
+  change: SongChange;
+  prompt?: string;
+  lyrics?: string;
+  track?: string;
+  from_s?: number;
+  to_s?: number;
+  seconds?: number;
+  at?: 'start' | 'end';
+  closeness?: number;
+  name?: string;
+}
+
+export interface MixTrack {
+  path: string;
+  start_s: number;
+  from_s: number;
+  to_s?: number;
+  gain_db: number;
+  pan: number;
+  fade_in_s: number;
+  fade_out_s: number;
+  tempo: number;
+  semitones: number;
+  bass_db: number;
+  treble_db: number;
+  room: number;
+}
+
+export type MixFormat = 'wav' | 'flac' | 'mp3';
+
+export const TRACKS: { id: string; label: string }[] = [
+  { id: 'vocals', label: 'Lead voice' },
+  { id: 'backing_vocals', label: 'Harmony voices' },
+  { id: 'guitar', label: 'Guitar' },
+  { id: 'keyboard', label: 'Piano and keys' },
+  { id: 'strings', label: 'Strings' },
+  { id: 'bass', label: 'Bass' },
+  { id: 'drums', label: 'Drums' },
+  { id: 'percussion', label: 'Percussion' },
+  { id: 'woodwinds', label: 'Flute and woodwinds' },
+  { id: 'brass', label: 'Brass' },
+  { id: 'synth', label: 'Synthesizer' },
+  { id: 'fx', label: 'Effects' },
+];
+
+/** What a finished song can be taken apart into. */
+export const PARTS: { id: string; label: string }[] = [
+  { id: 'vocals', label: 'The voices' },
+  { id: 'instruments', label: 'Everything but the voices' },
+  { id: 'guitar', label: 'Guitar' },
+  { id: 'keyboard', label: 'Piano' },
+  { id: 'bass', label: 'Bass' },
+  { id: 'drums', label: 'Drums' },
+];
+
+export const CHANGES: { id: SongChange; label: string; help: string; action: string }[] = [
+  { id: 'section', label: 'Redo a part', help: 'Mark a part in the song. Only that part is played and sung again.', action: 'Redo this part' },
+  { id: 'style', label: 'Other style', help: 'The same song with other instruments, another voice or another mood.', action: 'Change the style' },
+  { id: 'longer', label: 'Longer', help: 'The song goes on, or gets a longer beginning.', action: 'Make it longer' },
+  { id: 'add', label: 'Add instrument', help: 'One more instrument or voice that goes with the song, as its own file for the mixing desk.', action: 'Play it' },
+  { id: 'separate', label: 'Take apart', help: 'Only the voices, only the band or only one instrument, each as its own file.', action: 'Take it out' },
+  { id: 'accompany', label: 'Add a band', help: 'For a single voice or instrument: the rest of the band around it.', action: 'Add the band' },
+];
+
+export const MAX_SECONDS = 240;
+
+export function songName(path: string): string {
+  const file = path.split('/').pop() ?? path;
+  const name = file.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ');
+  return name.charAt(0).toUpperCase() + name.slice(1);
+}
+
+export function clock(seconds: number): string {
+  const whole = Math.max(0, Math.floor(seconds));
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
+}
+
+/** One line under a song: how long, how fast, which key. */
+export function songLine(song: WorkspaceSong): string {
+  const about = song.details ?? {};
+  return [
+    about.duration_s ? clock(about.duration_s) : '',
+    about.key ?? '',
+    about.bpm ? `${about.bpm} beats a minute` : '',
+    song.path.split('.').pop()?.toUpperCase() ?? '',
+  ].filter(Boolean).join(' | ');
+}
+
+export function orderLine(order: SongOrder): string {
+  if (order.status === 'error') return order.error || 'This song could not be made';
+  if (order.note) return order.note;
+  if (order.status === 'running') return 'Being made now';
+  const ahead = (order.position ?? 1) - 1;
+  return ahead > 0 ? `Waiting, ${ahead} before it` : 'Up next';
+}
+
+export function freshTrack(path: string): MixTrack {
+  return { path, start_s: 0, from_s: 0, gain_db: 0, pan: 0, fade_in_s: 0, fade_out_s: 0, tempo: 1, semitones: 0, bass_db: 0, treble_db: 0, room: 0 };
+}
+
+/** The highest point of each of `bars` pieces of the sound, 0..1. */
+export function peaks(samples: Float32Array, bars: number): number[] {
+  const size = Math.max(1, Math.floor(samples.length / bars));
+  const found = Array.from({ length: bars }, (_, bar) => {
+    let top = 0;
+    // Every 16th sample is enough to draw with, and a phone has to do this for minutes of sound.
+    for (let at = bar * size; at < Math.min(samples.length, (bar + 1) * size); at += 16) top = Math.max(top, Math.abs(samples[at]));
+    return top;
+  });
+  const loudest = Math.max(...found, 0.001);
+  return found.map((value) => value / loudest);
+}

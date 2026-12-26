@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
-import { ExternalLink, Hammer, Image as ImageIcon, Play, Square, Sparkles, Stethoscope, Wand2 } from 'lucide-react';
+import { ExternalLink, Hammer, Image as ImageIcon, Music, Play, Square, Sparkles, Stethoscope, Wand2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { errorText } from '../../lib/errorText';
 import {
@@ -20,6 +20,8 @@ import {
 import { api } from '../../services/api';
 import type { Workspace } from '../../services/api';
 import WorkspaceCuratorPanel from './WorkspaceCuratorPanel';
+
+const MusicStudio = lazy(() => import('./music/MusicStudio'));
 
 /** The server refused because the file already exists (it never overwrites unasked). */
 function isConflict(error: unknown): boolean {
@@ -49,6 +51,7 @@ export default function WorkspaceStudio({ workspaceId, workspace, isAdmin = fals
   const [model, setModel] = useState<StlSummary | null>(null);
   const [edit, setEdit] = useState<StlEdit | null>(null);
   const [busy, setBusy] = useState(false);
+  const [music, setMusic] = useState(false);
 
   const profileQuery = useQuery({
     queryKey: ['studio', 'profile', workspaceId],
@@ -195,6 +198,22 @@ export default function WorkspaceStudio({ workspaceId, workspace, isAdmin = fals
 
   return (
     <div className="flex flex-col gap-3" data-testid="workspace-studio">
+      <button
+        type="button"
+        onClick={() => setMusic(true)}
+        className="flex min-h-14 items-center gap-3 rounded-xl border border-indigo-500/30 bg-indigo-500/10 p-3 text-left hover:bg-indigo-500/20"
+      >
+        <Music size={20} className="shrink-0 text-indigo-300" />
+        <span>
+          <span className="block text-sm font-semibold text-white">Music studio</span>
+          <span className="block text-xs text-slate-400">Write songs, change a part, mix</span>
+        </span>
+      </button>
+      {music ? (
+        <Suspense fallback={null}>
+          <MusicStudio workspaceId={workspaceId} onClose={() => setMusic(false)} />
+        </Suspense>
+      ) : null}
       <div className="rounded-xl border border-white/10 bg-black/20 p-2.5">
         <p className="text-[10px] font-black uppercase tracking-widest text-slate-500">Studio</p>
         <p className="mt-1 text-xs text-slate-300" data-testid="studio-stack">

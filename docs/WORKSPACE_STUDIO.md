@@ -95,6 +95,10 @@ leaving you with a dead link.
 | `POST /api/studio/assets/image` | `assets/<name>.png` from a prompt (Alpaca's image proxy) |
 | `POST /api/studio/assets/narration` | `assets/<name>.wav` from text (the TTS engine) |
 | `POST /api/studio/assets/music` | `assets/<name>.wav` from a description (Alpaca's Audio Studio) |
+| `POST /api/studio/music/song` | a song with lyrics, key, tempo and seed; answers with an order, see below |
+| `POST /api/studio/music/change` | a new file from a song of the workspace: one part again, another style, longer, taken apart, an instrument or band added |
+| `POST /api/studio/music/mix` | several sound files as one WAV, FLAC or MP3 |
+| `POST /api/studio/music/list` and `/forget` | finished songs and orders; take a failed order off the list |
 | `POST /api/studio/assets/animation` | `assets/<name>.webp` from workspace pictures (Alpaca's Image Studio) |
 | `POST /api/studio/deck` | `decks/<slug>/index.html` + `source.md` |
 | `POST /api/studio/game` | `games/<slug>/index.html` + `README.md` |
@@ -112,6 +116,16 @@ A deck or game that already exists is **not** overwritten: the answer is a `409`
 naming the file, and `"replace": true` rebuilds it (hand edits to it are lost).
 The panel asks before sending that. Titles are HTML-escaped and sprite paths are
 JSON-escaped for a `<script>` element, so neither can inject markup.
+
+**Songs** take minutes, longer than a browser or a tunnel keeps a request open.
+A song is therefore an order, written down in `assets/music-jobs.json`; the
+finished file lands under `assets/` with its lyrics, key, tempo and seed, also
+when the page was closed or the service restarted in between. A new take never
+replaces an older file. Tools, Music in the workspace is the same thing with a
+player, marking of a part in the waveform and a mixing desk. A song can be taken
+apart into `vocals`, `instruments`, `drums`, `bass`, `guitar` and `keyboard`; the
+parts keep their level, so mixing them again gives the song back. To change only
+the band: take out voices and instruments, change the instruments, mix both.
 
 **Decks** are Markdown in, one self-contained HTML file out:
 
@@ -268,6 +282,8 @@ lessons taught. `tool_registry` now has one row per action (`StudioProfileReques
 `StudioDiagnoseRequest`, `StudioVerifyRequest`, `StudioRunRequest`,
 `StudioPreviewRequest`, `StudioPreviewStopRequest`, `StudioAssetsRequest`,
 `StudioImageRequest`, `StudioNarrationRequest`, `StudioMusicRequest`,
+`StudioSongRequest`, `StudioSongChangeRequest`, `StudioSongMixRequest`,
+`StudioSongsRequest`, `StudioSongForgetRequest`,
 `StudioAnimationRequest`, `StudioDeckRequest`,
 `StudioGameRequest`, `StlInspectRequest`, `StlTransformRequest`), served by the
 gateway itself. The single-turn executor and Raven's agent loop run them
@@ -281,6 +297,7 @@ the model as a failure.
 ## 11. Where it lives
 
 - `services/gateway/studio/profiles.py` — detection and commands (pure)
+- `services/gateway/studio/music.py` — songs: orders, changes, the mixing desk
 - `services/gateway/studio/runtime.py` — run, preview, stop, diagnose, verify
 - `services/gateway/studio/stl.py` — reading, measuring and editing STL models (pure)
 - `services/gateway/studio/media.py` — image generation and narration into `assets/`
