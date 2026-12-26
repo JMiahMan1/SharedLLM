@@ -76,7 +76,7 @@ test('improve a paragraph with a link, take one change, and undo', async ({ page
   await expect(pane).toBeVisible();
 
   // Check that both changes are shown with Take buttons
-  const takeButtons = page.getByRole('button', { name: /Take this improvement:/ });
+  const takeButtons = page.getByRole('button', { name: /^Take:/ });
   await expect(takeButtons).toHaveCount(2);
 
   // Take the first change (wrd -> word)
@@ -87,11 +87,11 @@ test('improve a paragraph with a link, take one change, and undo', async ({ page
   await expect(editor).toContainText('word');
 
   // The undo notice should appear after taking a change
-  const notice = page.getByText('Change applied to the document.');
+  const notice = page.getByText('Your text was improved.');
   await expect(notice).toBeVisible();
 
-  // Click undo - the button appears with the notice when undoText is set
-  const undoButton = notice.locator('xpath=.//button[contains(text(), "Undo")]');
+  // Click undo - the button appears with the notice when canUndo is set
+  const undoButton = page.getByRole('button', { name: 'Undo improvement' });
   await expect(undoButton).toBeVisible();
 
   // Click undo
@@ -144,7 +144,7 @@ async function runImproveTest(page: Page, info: { snapshotPath: (dir: string, na
   const pane = page.getByText('Suggested improvement').first();
   await expect(pane).toBeVisible();
 
-  const takeButtons = page.getByRole('button', { name: /Take this improvement:/ });
+  const takeButtons = page.getByRole('button', { name: /^Take:/ });
   await expect(takeButtons).toHaveCount(2);
 
   await takeButtons.first().click();
@@ -152,11 +152,11 @@ async function runImproveTest(page: Page, info: { snapshotPath: (dir: string, na
   await expect(editor).toContainText('word');
 
   // The undo notice should appear
-  const notice = page.getByText('Change applied to the document.');
+  const notice = page.getByText('Your text was improved.');
   await expect(notice).toBeVisible();
 
   // Click undo
-  const undoButton = notice.locator('xpath=.//button[contains(text(), "Undo")]');
+  const undoButton = page.getByRole('button', { name: 'Undo improvement' });
   await undoButton.click();
   await expect(editor).toContainText('wrd');
 
