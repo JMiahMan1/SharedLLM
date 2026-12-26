@@ -478,7 +478,7 @@ function GuardianChildren() {
         data-stuck={stuck || undefined}
       >
         <div
-          className="grid grid-cols-[repeat(5,auto)] gap-1 rounded-2xl border border-white/10 bg-slate-900/80 p-1 md:flex md:gap-1.5 md:p-1.5"
+          className="grid grid-cols-[repeat(5,auto)] gap-1 rounded-2xl border border-white/10 bg-slate-900/80 p-1 md:flex md:flex-wrap md:gap-1.5 md:p-1.5"
           role="tablist"
           aria-label={`Guardian areas for ${name}`}
           data-testid="guardian-domain-nav"
