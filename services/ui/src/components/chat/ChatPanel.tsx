@@ -202,6 +202,7 @@ export default function ChatPanel({ className = '', onOpenTab, fillContainer = f
     if (!shared) return;
     const existing = drafts.get(activeToken) || '';
     drafts.set(activeToken, existing ? `${existing}\n${shared}` : shared);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- remounts the composer so the merged draft shows
     setDraftVersion((v) => v + 1);
   }, [activeToken, drafts, location.key]);
 
