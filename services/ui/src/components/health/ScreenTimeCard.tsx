@@ -201,7 +201,7 @@ export default function ScreenTimeCard({ onOpen }: { onOpen?: () => void }) {
                 maxLength={200}
                 placeholder="What is it for? (optional)"
                 aria-label="What is the extra time for?"
-                className="min-h-11 w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-xs text-slate-100 placeholder:text-slate-500 focus:border-emerald-400/50 focus:outline-none"
+                className="min-h-11 w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-base text-slate-100 placeholder:text-slate-500 focus:border-emerald-400/50 focus:outline-none"
               />
               <div className="grid grid-cols-3 gap-2">
                 {ASK_OPTIONS.map((minutes) => (

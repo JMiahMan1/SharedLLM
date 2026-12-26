@@ -66,7 +66,7 @@ function rulesFrom(draft: Draft, current: ScreenRules): ScreenRules {
   };
 }
 
-const input = 'mt-1.5 min-h-11 w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm text-slate-100 focus:border-amber-400/50 focus:outline-none';
+const input = 'mt-1.5 min-h-11 w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-base text-slate-100 focus:border-amber-400/50 focus:outline-none';
 
 export default function ScreenTimeControls({ username, name, suggestedLimit }: { username: string; name: string; suggestedLimit?: number }) {
   const queryClient = useQueryClient();
@@ -130,9 +130,9 @@ export default function ScreenTimeControls({ username, name, suggestedLimit }: {
             {field('weekend', 'Weekends (min)', 'number')}
           </div>
           <div className="overflow-x-auto rounded-xl border border-white/10 bg-white/[0.02] p-2.5 sm:p-3.5">
-            <table className="w-full text-xs" data-testid="weekly-schedule">
+            <table className="w-full text-base" data-testid="weekly-schedule">
               <thead>
-                <tr className="border-b border-white/10 text-left text-xs uppercase tracking-wider text-slate-400">
+                <tr className="border-b border-white/10 text-left text-base uppercase tracking-wider text-slate-400">
                   <th className="pb-2 font-semibold">Day</th>
                   <th className="pb-2 font-semibold">Limit (min)</th>
                   <th className="pb-2 text-right font-semibold">School day</th>
@@ -160,7 +160,7 @@ export default function ScreenTimeControls({ username, name, suggestedLimit }: {
                           placeholder={effective === null ? 'no limit' : `${effective} (${duration(effective * 60000)})`}
                           value={draft.days[d] ?? ''}
                           onChange={(e) => setDraft({ ...draft, days: { ...draft.days, [d]: e.target.value } })}
-                          className="min-h-11 w-full rounded-xl border border-white/10 bg-white/5 px-3 text-sm text-slate-100 placeholder:text-slate-500 focus:border-amber-400/50 focus:outline-none"
+                          className="min-h-11 w-full rounded-xl border border-white/10 bg-white/5 px-3 text-base text-slate-100 placeholder:text-slate-500 focus:border-amber-400/50 focus:outline-none"
                         />
                       </td>
                       <td className="py-2 text-right">

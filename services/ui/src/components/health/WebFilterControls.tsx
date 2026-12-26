@@ -126,7 +126,7 @@ export default function WebFilterControls({ username, name, rules }: { username:
               value={block ?? (current.block || []).join('\n')}
               onChange={(e) => setBlock(e.target.value)}
               placeholder="tiktok.com"
-              className="mt-1 w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:border-sky-400/50 focus:outline-none"
+              className="mt-1 w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-base text-slate-100 placeholder:text-slate-500 focus:border-sky-400/50 focus:outline-none"
             />
           </label>
           <label className="block text-xs text-slate-400">
@@ -136,7 +136,7 @@ export default function WebFilterControls({ username, name, rules }: { username:
               value={allow ?? (current.allow || []).join('\n')}
               onChange={(e) => setAllow(e.target.value)}
               placeholder="khanacademy.org"
-              className="mt-1 w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:border-sky-400/50 focus:outline-none"
+              className="mt-1 w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-base text-slate-100 placeholder:text-slate-500 focus:border-sky-400/50 focus:outline-none"
             />
           </label>
           {(block !== null || allow !== null) && (
