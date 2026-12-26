@@ -393,12 +393,12 @@ function TodayTab({
             <span>| {task.location_name}</span>
           )}
           {task.toxicity_level && task.toxicity_level !== 'non_toxic' && (
-            <span className="px-1.5 py-0.5 rounded text-[10px] bg-amber-500/10 text-amber-400 border border-amber-500/20">
+            <span className="px-1.5 py-0.5 rounded text-xs bg-amber-500/10 text-amber-400 border border-amber-500/20">
               {task.toxicity_level}
             </span>
           )}
           {task.assigned_to && (
-            <span className="px-1.5 py-0.5 rounded text-[10px] bg-purple-500/10 text-purple-400 border border-purple-500/20">
+            <span className="px-1.5 py-0.5 rounded text-xs bg-purple-500/10 text-purple-400 border border-purple-500/20">
               {task.assigned_to}
             </span>
           )}
@@ -480,12 +480,12 @@ function TodayTab({
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-semibold text-white">{item.nickname || item.common_name}</span>
                     {item.in_cooldown && (
-                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-400 border border-amber-500/30">
+                      <span className="text-xs px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-400 border border-amber-500/30">
                         Cooldown
                       </span>
                     )}
                   </div>
-                  <span className={`text-[10px] px-1.5 py-0.5 rounded shrink-0 ${item.in_cooldown ? 'bg-amber-500/20 text-amber-400 border border-amber-500/30' : 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'}`}>
+                  <span className={`text-xs px-1.5 py-0.5 rounded shrink-0 ${item.in_cooldown ? 'bg-amber-500/20 text-amber-400 border border-amber-500/30' : 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'}`}>
                     {item.category}
                   </span>
                 </div>
@@ -655,7 +655,7 @@ function PlantCard({ plant, locationName }: { plant: GardenPlant; locationName: 
           <Flower size={18} className="text-slate-400 shrink-0" />
           <h3 className="font-semibold text-white truncate max-w-[200px]">{plant.nickname || plant.species_ref}</h3>
         </div>
-        <span className={`text-[10px] px-2 py-0.5 rounded ${getStatusColor()} border`}>
+        <span className={`text-xs px-2 py-0.5 rounded ${getStatusColor()} border`}>
           {plant.status}
         </span>
       </div>
@@ -683,7 +683,7 @@ function PlantCard({ plant, locationName }: { plant: GardenPlant; locationName: 
         </span>
         {typeof plant.live_moisture_pct === 'number' && (
           <span
-            className={`ml-auto text-[11px] px-2 py-0.5 rounded-full border ${
+            className={`ml-auto text-xs px-2 py-0.5 rounded-full border ${
               plant.live_moisture_pct < 30
                 ? 'bg-amber-500/15 border-amber-500/30 text-amber-200'
                 : 'bg-sky-500/15 border-sky-500/30 text-sky-200'
@@ -1537,7 +1537,7 @@ export function PlantDetail() {
               <Scissors size={14} className="shrink-0" />
               <span>Log Harvest</span>
               {plant.regrowth_cooldown_days && plant.last_harvested_at && (
-                <span className="text-[10px] text-emerald-200">
+                <span className="text-xs text-emerald-200">
                   ({plant.regrowth_cooldown_days}d cooldown)
                 </span>
               )}
@@ -1572,7 +1572,7 @@ export function PlantDetail() {
               <div key={h.id} className="flex items-center gap-2 text-xs text-slate-300 pb-1 border-b border-white/5">
                 <span className="text-slate-500">{new Date(h.harvested_at).toLocaleDateString()}</span>
                 <span className="text-white">{h.quantity} {h.unit}</span>
-                <span className="ml-2 px-1 py-0.5 rounded text-[10px] bg-amber-500/10 text-amber-400 border border-amber-500/20">
+                <span className="ml-2 px-1 py-0.5 rounded text-xs bg-amber-500/10 text-amber-400 border border-amber-500/20">
                   {h.disposition}
                 </span>
                 {h.notes && <span className="ml-2 text-slate-400">- {h.notes}</span>}
@@ -2295,11 +2295,11 @@ function AddPlantModal({
                   {identify.identified.scientific_name ? (
                     <span className="text-xs text-slate-400 italic"> | {identify.identified.scientific_name}</span>
                   ) : null}
-                  <span className="ml-2 text-[10px] px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-300">
+                  <span className="ml-2 text-xs px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-300">
                     {identify.identified.confidence} confidence
                   </span>
                   {identify.identified.is_seed_packet && (
-                    <span className="ml-1 text-[10px] px-2 py-0.5 rounded-full bg-white/10 text-slate-300">seed packet</span>
+                    <span className="ml-1 text-xs px-2 py-0.5 rounded-full bg-white/10 text-slate-300">seed packet</span>
                   )}
                 </p>
                 {identify.matches.length > 0 ? (
@@ -2316,7 +2316,7 @@ function AddPlantModal({
                     ))}
                   </div>
                 ) : (
-                  <p className="text-[11px] text-amber-200">
+                  <p className="text-xs text-amber-200">
                     Not in the catalog yet. Type the name below and Jarvis can draft a care profile for it.
                   </p>
                 )}
@@ -2345,7 +2345,7 @@ function AddPlantModal({
           {showSpeciesList && (
             <div className="max-h-48 overflow-y-auto space-y-1">
               {query.trim().length < 2 && (
-                <p className="text-[11px] uppercase tracking-wider text-slate-400 mb-1">
+                <p className="text-xs uppercase tracking-wider text-slate-400 mb-1">
                   Popular species
                 </p>
               )}
@@ -2486,7 +2486,7 @@ function AddPlantModal({
                       </option>
                     ))}
                   </select>
-                  <p className="mt-1 text-[11px] text-slate-400">
+                  <p className="mt-1 text-xs text-slate-400">
                     Adding a plant for another adult assigns them its care, and they can manage it from their own garden.
                   </p>
                 </div>
@@ -2517,7 +2517,7 @@ function AddPlantModal({
                     +
                   </button>
                 </div>
-                <p className="mt-1 text-[11px] text-slate-400">
+                <p className="mt-1 text-xs text-slate-400">
                   Rooms come from Home Hub, so a room added here appears on the Rooms page too.{' '}
                   <Link to="/devices#devices-areas" className="text-purple-400 hover:text-purple-300 underline">
                     Manage rooms in Home Hub

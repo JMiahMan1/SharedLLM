@@ -68,7 +68,7 @@ export function TagScanCard({ tagId, onDismiss }: { tagId: string; onDismiss: ()
     <div className={cardClass} role="status">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <p className="text-[10px] uppercase tracking-wider text-emerald-300 inline-flex items-center gap-1">
+          <p className="text-xs uppercase tracking-wider text-emerald-300 inline-flex items-center gap-1">
             <MapPin size={11} /> Scanned tag
           </p>
           <h2 className="text-lg font-semibold text-white overflow-wrap:anywhere">{target.target_name || 'Garden'}</h2>

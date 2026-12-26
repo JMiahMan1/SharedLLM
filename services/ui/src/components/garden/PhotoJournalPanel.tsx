@@ -12,7 +12,7 @@ const buttonClass =
   'inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-11 rounded-lg bg-white/5 border border-white/10 text-slate-300 hover:bg-white/10 text-xs transition-colors disabled:opacity-50';
 const inputClass =
   'w-full px-3 py-2 bg-white/5 border border-white/10 rounded-lg text-white placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-500 text-sm pointer-coarse:min-h-11';
-const labelClass = 'flex flex-col gap-1 text-[10px] text-slate-400';
+const labelClass = 'flex flex-col gap-1 text-xs text-slate-400';
 
 const URGENCY_STYLE: Record<string, string> = {
   high: 'border-rose-500/40 bg-rose-500/10 text-rose-200',
@@ -73,17 +73,17 @@ function DiagnosisBody({ diagnosis }: { diagnosis: GardenDiagnosis }) {
   return (
     <div className="space-y-2">
       <div className={`rounded-lg border p-3 ${URGENCY_STYLE[diagnosis.urgency] || URGENCY_STYLE.low}`}>
-        <p className="text-[11px] font-semibold inline-flex items-center gap-1.5">
+        <p className="text-xs font-semibold inline-flex items-center gap-1.5">
           <AlertTriangle size={13} /> {diagnosis.urgency.toUpperCase()} urgency | {diagnosis.confidence} confidence
         </p>
         <p className="text-sm mt-1">{diagnosis.summary}</p>
       </div>
       {diagnosis.likely_causes.length > 0 && (
         <div>
-          <h4 className="text-[11px] font-semibold text-slate-300">Likely causes</h4>
+          <h4 className="text-xs font-semibold text-slate-300">Likely causes</h4>
           <ul className="mt-1 space-y-1">
             {diagnosis.likely_causes.map((cause) => (
-              <li key={cause.cause} className="text-[11px] text-slate-300">
+              <li key={cause.cause} className="text-xs text-slate-300">
                 <span className="text-white">{cause.cause}</span> ({cause.confidence})
                 {cause.why ? `: ${cause.why}` : ''}
               </li>
@@ -93,20 +93,20 @@ function DiagnosisBody({ diagnosis }: { diagnosis: GardenDiagnosis }) {
       )}
       {diagnosis.recovery_steps.length > 0 && (
         <div>
-          <h4 className="text-[11px] font-semibold text-slate-300">What to do, in order</h4>
+          <h4 className="text-xs font-semibold text-slate-300">What to do, in order</h4>
           <ol className="mt-1 space-y-1 list-decimal list-inside">
             {diagnosis.recovery_steps.map((step) => (
-              <li key={step} className="text-[11px] text-slate-300">{step}</li>
+              <li key={step} className="text-xs text-slate-300">{step}</li>
             ))}
           </ol>
         </div>
       )}
       {diagnosis.care_adjustments.length > 0 && (
         <div>
-          <h4 className="text-[11px] font-semibold text-slate-300">Care changes</h4>
+          <h4 className="text-xs font-semibold text-slate-300">Care changes</h4>
           <ul className="mt-1 space-y-1">
             {diagnosis.care_adjustments.map((step) => (
-              <li key={step} className="text-[11px] text-slate-300">- {step}</li>
+              <li key={step} className="text-xs text-slate-300">- {step}</li>
             ))}
           </ul>
         </div>
@@ -176,7 +176,7 @@ export function PlantDoctorModal({ plant, onClose }: { plant: GardenPlant; onClo
             disabled={diagnose.isPending}
           />
         </div>
-        {warning && <p className="mt-3 text-[11px] text-amber-200">{warning}</p>}
+        {warning && <p className="mt-3 text-xs text-amber-200">{warning}</p>}
         {diagnosis && (
           <div className="mt-4">
             <DiagnosisBody diagnosis={diagnosis} />
@@ -272,24 +272,24 @@ export function PhotoJournalPanel({
                     loading="lazy"
                   />
                 ) : (
-                  <div className="w-full h-28 rounded-md bg-slate-800 flex items-center justify-center text-[10px] text-slate-500">
+                  <div className="w-full h-28 rounded-md bg-slate-800 flex items-center justify-center text-xs text-slate-500">
                     no preview
                   </div>
                 )}
-                <p className="mt-1 text-[10px] text-slate-400">
+                <p className="mt-1 text-xs text-slate-400">
                   {new Date(photo.taken_at).toLocaleDateString()}
                   {photo.taken_by ? ` | ${photo.taken_by}` : ''}
                   {photo.kind === 'diagnosis' ? ' | diagnosis' : ''}
                 </p>
                 {diagnosis && (
                   <div className="mt-1 rounded bg-sky-500/10 border border-sky-500/20 p-1.5">
-                    <p className="text-[10px] text-sky-200">{diagnosis.issue}</p>
+                    <p className="text-xs text-sky-200">{diagnosis.issue}</p>
                     {diagnosis.action && (
-                      <p className="text-[10px] text-slate-300">Next: {diagnosis.action}</p>
+                      <p className="text-xs text-slate-300">Next: {diagnosis.action}</p>
                     )}
                   </div>
                 )}
-                {photo.notes && <p className="text-[10px] text-slate-300">{photo.notes}</p>}
+                {photo.notes && <p className="text-xs text-slate-300">{photo.notes}</p>}
                 {(canDeleteAny || mine) && (
                   <button
                     type="button"

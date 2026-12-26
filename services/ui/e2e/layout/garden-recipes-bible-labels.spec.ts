@@ -79,7 +79,7 @@ const GARDEN_ROUTES: Record<string, unknown> = {
   '/api/garden/pantry-batches': { generated_on: '2026-11-20', include_empty: false, goal_id: null, count: 1, use_first_count: 1, batches: [{ id: 'batch-1', goal_id: 'goal-marinara', label: 'Marinara sauce', method: 'water_bath_canning', method_label: 'Water-bath canning', batch_date: '2026-09-15', qty_initial: 12, qty_remaining: 8, unit: 'quarts', storage_location: 'Basement shelf', use_by_date: '2027-12-15', logged_by: 'parent', notes: null, created_at: '2026-09-15T00:00:00Z', updated_at: '2026-09-15T00:00:00Z', days_until_use_by: 30, past_use_by: false, use_first: true, oldest_in_label: true }], goal_progress: [{ goal_id: 'goal-marinara', item: 'Marinara sauce', unit: 'quarts', target_qty: 40, qty_put_up: 28, qty_remaining: 8, percent_complete: 70, batch_count: 1, unit_mismatch: false, mismatched_units: [], season_year: 2026 }] },
   '/api/garden/preservation/advice': { generated_on: '2026-11-20', crop_count: 1, plant_count: 1, crops: [{ species_ref: 'basil_sweet', common_name: 'Bush Green Bean', category: 'vegetable', culinary_aliases: ['green bean'], usda_acidity_class: 'low_acid', safety: { level: 'pressure_canner_required', title: 'Low-acid: Pressure Canner Required', message: 'Pressure canning is required.', source: 'USDA Complete Guide to Home Canning' }, blanching_minutes: 3, herb_preservation_tips: null, preservation_conversion: null, plant_ids: ['plant-basil'], plant_count: 1, methods: [{ method: 'freezing', recorded_as: 'freezing', label: 'Freezing', storage: 'Chest freezer', use_by_months: 10, blanching_minutes: 3, requires_acidification: false, supplies: ['Freezer bags or containers'] }] }], combos: [{ key: 'marinara', label: 'Marinara sauce', method: 'water_bath_canning', method_label: 'Water-bath canning', note: 'Acidify with bottled lemon juice.', required: ['tomato'], optional: [], matched_crops: ['Roma (Plum) Tomato'], missing_crops: [], optional_matched: [], optional_missing: [], ready: true, matched_count: 1, required_count: 1, safety: { level: 'water_bath_safe', title: 'High-acid: Water-Bath Safe', message: 'Water-bath canning is safe.', source: 'USDA Complete Guide to Home Canning' }, supplies: ['Quart canning jars'] }], prep_checklist: { horizon_days: 21, crops: ['Bush Green Bean'], methods: [{ method: 'freezing', label: 'Freezing' }], combos: ['Marinara sauce'], count: 1, items: ['Quart canning jars'], categories: [{ key: 'jars_and_lids', label: 'Jars & lids', items: ['Quart canning jars'] }] }, safety_sources: ['USDA Complete Guide to Home Canning'] },
   '/api/garden/harvest/forecast': { generated_on: '2026-11-20', window_days: 28, weather_used: true, gdd_adjusted_count: 1, count: 1, items: [{ plant_id: 'plant-basil', nickname: 'Sir Basil', common_name: 'Sweet Basil', category: 'herb', species_ref: 'basil_sweet', planted_date: '2026-06-01', estimated_ready_date: '2026-11-24', harvest_window_end: '2026-12-24', days_until_ready: 4, ready_now: false, gdd_adjusted: false, gdd_base_f: 50, gdd_daily_rate: 0, gdd_shift_days: 0, days_to_maturity: 55, harvest_window_days: 30, culinary_aliases: ['basil'], preservation_methods: ['freezing'], usda_acidity_class: 'low_acid', blanching_minutes: null, location_id: 'loc-bed-north', assigned_to: null }] },
-  '/api/garden/herbal-batches': { generated_on: '2026-11-20', count: 1, use_first_count: 1, batches: [{ id: 'batch-h-1', label: 'Chamomile tea', method: 'tea', method_label: 'Tea', batch_date: '2026-09-15', qty_initial: 6, qty_remaining: 4, unit: 'cups', storage_location: 'Airtight jar', use_by_date: '2027-12-15', logged_by: 'parent', notes: null, created_at: '2026-09-15T00:00:00Z', updated_at: '2026-09-15T00:00:00Z', days_until_use_by: 30, past_use_by: false, use_first: true, oldest_in_label: true }] },
+  '/api/garden/herbal-batches': [{ id: 'batch-h-1', label: 'Chamomile tea', method: 'tea', method_label: 'Tea', batch_date: '2026-09-15', qty_initial: 6, qty_remaining: 4, unit: 'cups', storage_location: 'Airtight jar', use_by_date: '2027-12-15', logged_by: 'parent', notes: null, created_at: '2026-09-15T00:00:00Z', updated_at: '2026-09-15T00:00:00Z', days_until_use_by: 30, past_use_by: false, use_first: true, oldest_in_label: true }],
   '/api/garden/herbal/catalog': { herbs: { chamomile: { key: 'chamomile', common_name: 'Chamomile', scientific_name: 'Matricaria chamomilla', plant_part: 'flowers', harvest_window: { part: 'flowers', peak_start_mmdd: '06-15', peak_end_mmdd: '08-15', description: 'Harvest fully open flowers' }, preparations: [{ method: 'tea', label: 'Chamomile tea', steps: ['Steep flowers'], traditional_uses: 'Calming', safety: { level: 'mild', notes: 'Safe', contraindications: 'Ragweed allergy', source: 'https://www.ema.europa.eu/en/medicines/herbal/matricariae-flos' }, shelf_life_days: 365, storage: 'Airtight jar' }] }, lavender: { key: 'lavender', common_name: 'Lavender', scientific_name: 'Lavandula angustifolia', plant_part: 'flowers', harvest_window: { part: 'flowers', peak_start_mmdd: '07-01', peak_end_mmdd: '08-15', description: 'Harvest when lower florets open' }, preparations: [{ method: 'tea', label: 'Lavender tea', steps: ['Steep flowers'], traditional_uses: 'Calming', safety: { level: 'mild', notes: 'Safe', contraindications: 'None', source: 'https://www.ema.europa.eu/en/medicines/herbal/lavandulae-flos' }, shelf_life_days: 365, storage: 'Airtight jar' }] } }, preparation_methods: {}, seed_suggestions: [] },
   '/api/garden/herbal/harvest-windows': [{ herb_key: 'chamomile', common_name: 'Chamomile', status: 'now', part: 'flowers', peak_start: '06-15', peak_end: '08-15', description: 'Harvest fully open flowers', days_to_peak: 0 }],
   '/api/garden/herbal/seed-suggestions': [{ key: 'chamomile', common_name: 'Chamomile', why: 'Easy from seed', difficulty: 'easy', sowing_notes: 'Surface sow', container_friendly: true, perennial: false }],
@@ -138,7 +138,7 @@ async function look(page: Page, scope: string, where: string, zoom: number, info
 }
 
 async function garden(page: Page, zoom: number, where: string, info: TestInfo): Promise<void> {
-  const errors = await openGarden(page);
+  const { errors } = await openGarden(page);
   const main = page.locator('main');
   // Today
   await expect(main.getByText(/Overnight low 31/)).toBeVisible();
@@ -167,15 +167,15 @@ async function garden(page: Page, zoom: number, where: string, info: TestInfo): 
 }
 
 async function recipes(page: Page, zoom: number, where: string, info: TestInfo): Promise<void> {
-  const errors = await openRecipes(page);
+  const { errors } = await openRecipes(page);
   const main = page.locator('main');
   // Recipes
   await expect(main.getByText(LONG_RECIPE_TITLE, { exact: true }).first()).toBeVisible();
   // This week (the cookbook's tabs are plain buttons with aria-current, not role=tab)
   await main.getByRole('button', { name: 'This week' }).click();
   await expect(main.getByText(/Pick a dinner| dinners? planned/i).first()).toBeVisible();
-  // Shopping list
-  await main.getByRole('button', { name: 'Shopping list' }).click();
+  // Shopping list (the tab button lives in the page's nav)
+  await main.locator('nav').getByRole('button', { name: 'Shopping list' }).click();
   await expect(main.getByText(/Shopping list|Add something/i).first()).toBeVisible();
   // Recipes tab again for the final measurement
   await main.getByRole('button', { name: 'Recipes', exact: true }).click();
@@ -184,7 +184,7 @@ async function recipes(page: Page, zoom: number, where: string, info: TestInfo):
 }
 
 async function bible(page: Page, zoom: number, where: string, info: TestInfo): Promise<void> {
-  const errors = await openBible(page);
+  const { errors } = await openBible(page);
   const main = page.locator('main');
   for (const tab of ['read', 'today', 'play', 'memorize', 'studies', 'progress']) {
     await main.getByTestId(`bible-tab-${tab}`).click();
