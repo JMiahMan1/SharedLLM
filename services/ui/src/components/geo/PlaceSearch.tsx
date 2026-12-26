@@ -44,7 +44,7 @@ export default function PlaceSearch({
   onPick,
   localPlaces = [],
   getNear,
-  placeholder = 'Search an address or place',
+  placeholder = 'Address or place',
   className = '',
   label = 'Search places',
 }: Props) {
