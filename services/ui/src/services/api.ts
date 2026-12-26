@@ -164,6 +164,7 @@ import type {
   ArcadeGamesResponse,
   ArcadeScoreboardResponse,
   ArcadeSort,
+  ArcadeFamilyScoresResponse,
   ArcadeHighscoresResponse,
   ArcadeCollection,
   FamilyGamesResponse,
@@ -6268,6 +6269,21 @@ export const api = {
     const resp = await apiClient.get('/api/arcade/highscores', {
       params: collection === 'family' ? { collection } : undefined,
     });
+    return resp.data;
+  },
+
+  /** Finished matches of the family games and the people their scores sit under. */
+  async getArcadeFamilyScores(): Promise<ArcadeFamilyScoresResponse> {
+    const resp = await apiClient.get('/api/arcade/scores');
+    return resp.data;
+  },
+
+  /** Admin: name a person, mark them guest or family, or join two records. */
+  async updateArcadePerson(
+    personId: number,
+    body: { name?: string; kind?: 'family' | 'guest'; same_as?: number },
+  ): Promise<{ success?: boolean; error?: string }> {
+    const resp = await apiClient.post(`/api/arcade/people/${personId}`, body);
     return resp.data;
   },
 
