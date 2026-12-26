@@ -7,7 +7,7 @@ import {
   learnWritingVoice,
   saveWritingVoice,
   writingVoiceError,
-  type WritingVoice,
+  type WritingVoice as WritingVoiceData,
 } from '../../lib/writingHelp';
 
 const MAX = 800;
@@ -24,7 +24,7 @@ export default function WritingVoice() {
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [voice, setVoice] = useState<WritingVoice>({ enabled: false, description: '' });
+  const [voice, setVoice] = useState<WritingVoiceData>({ enabled: false, description: '' });
 
   useEffect(() => {
     if (!open) return;
