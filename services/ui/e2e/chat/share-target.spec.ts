@@ -25,7 +25,7 @@ const LINK = 'https://example.test/recipe/lemon-loaf';
 const LONG = 'Lemon loaf crumbs everywhere. '.repeat(340); // 9,180 chars
 const CAPPED = LONG.slice(0, 8000);
 
-interface Run { mocks: HomeMocks; errors: string[]; found: string[] }
+interface Run { mocks: HomeMocks; errors: string[]; found: string[]; shareText: string | null }
 
 declare global {
   interface Window {
@@ -55,7 +55,7 @@ async function open(page: Page, shareText: string | null, conversations: unknown
   page.on('console', (m) => {
     if (m.type() === 'error' && /React UI error|Uncaught|is not a function|Cannot read prop/.test(m.text())) errors.push(m.text().slice(0, 400));
   });
-  return { mocks, errors, found: [] };
+  return { mocks, errors, found: [], shareText };
 }
 
 function done(run: Run) {
@@ -80,6 +80,7 @@ test.describe('share text from another app into the family chat', () => {
   test('a shared link lands in the chosen chat and nothing is sent', async ({ page }, info) => {
     const run = await open(page, LINK);
     await page.goto('/family?tab=chat');
+    await page.evaluate((text) => window.__jarvisShareTargetFire?.(text), run.shareText);
 
     // The sheet is up with the shared text shown as a preview.
     const sheet = page.getByTestId('share-target-sheet');
@@ -100,6 +101,7 @@ test.describe('share text from another app into the family chat', () => {
 
     // Picking one opens the chat with the text in the field, nothing sent.
     await rows.first().click();
+    await page.waitForLoadState('networkidle');
     await expect(composer(page)).toHaveValue(LINK);
     await settle(page);
     expect(sends(run.mocks), JSON.stringify(sends(run.mocks))).toEqual([]);
@@ -109,6 +111,7 @@ test.describe('share text from another app into the family chat', () => {
   test('private conversations are never listed; the search field filters', async ({ page }, info) => {
     const run = await open(page, 'Made-up plan for Saturday', WITH_PRIVATE);
     await page.goto('/family?tab=chat');
+    await page.evaluate((text) => window.__jarvisShareTargetFire?.(text), run.shareText);
 
     const sheet = page.getByTestId('share-target-sheet');
     await expect(sheet).toBeVisible();
@@ -130,6 +133,7 @@ test.describe('share text from another app into the family chat', () => {
   test('cancel throws the shared text away', async ({ page }) => {
     const run = await open(page, LINK);
     await page.goto('/family?tab=chat');
+    await page.evaluate((text) => window.__jarvisShareTargetFire?.(text), run.shareText);
 
     const sheet = page.getByTestId('share-target-sheet');
     await expect(sheet).toBeVisible();
@@ -168,6 +172,7 @@ test.describe('share text from another app into the family chat', () => {
   test('a very long text is cut to what the Android side keeps', async ({ page }, info) => {
     const run = await open(page, LONG);
     await page.goto('/family?tab=chat');
+    await page.evaluate((text) => window.__jarvisShareTargetFire?.(text), run.shareText);
 
     const sheet = page.getByTestId('share-target-sheet');
     await expect(sheet).toBeVisible();
@@ -182,6 +187,7 @@ test.describe('share text from another app into the family chat', () => {
   test('the sheet fits 320 and 360 px at 130 % text', async ({ page }) => {
     const run = await open(page, LONG);
     await page.goto('/family?tab=chat');
+    await page.evaluate((text) => window.__jarvisShareTargetFire?.(text), run.shareText);
     const sheet = page.getByTestId('share-target-sheet');
     await expect(sheet).toBeVisible();
 
