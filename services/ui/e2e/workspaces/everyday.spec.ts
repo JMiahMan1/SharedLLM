@@ -150,9 +150,10 @@ test.describe('everyday work in a workspace', () => {
   test('written text looks written, and the name of the workspace is readable', async ({ page }) => {
     await openWorkspace(page);
     await shown(page, 'README.md').click();
-    const read = page.getByRole('button', { name: 'Read', exact: true });
-    if (await read.isVisible()) await read.click();
     const preview = page.getByTestId('ws-markdown-preview');
+    const read = page.getByRole('button', { name: 'Read', exact: true });
+    await expect(read.or(preview).first()).toBeVisible();  // a phone shows one of the two at a time
+    if (await read.isVisible()) await read.click();
     await expect(preview.getByRole('heading', { name: 'Coming Home' })).toBeVisible();
     const looks = await preview.evaluate((el) => ({
       heading: parseFloat(getComputedStyle(el.querySelector('h1')!).fontSize) / parseFloat(getComputedStyle(el).fontSize),
