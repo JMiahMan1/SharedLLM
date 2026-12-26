@@ -357,7 +357,9 @@ def test_terminal_resize_failure_doesnt_crash(client):
             ws.send_text(json.dumps({"type": "resize", "width": 120, "height": 40}))
             import time
 
-            time.sleep(0.2)
+            until = time.monotonic() + 10  # a busy test machine needed longer than a fixed 0.2 s
+            while not mock_client.api.exec_resize.called and time.monotonic() < until:
+                time.sleep(0.02)
 
         mock_client.api.exec_resize.assert_called_once()
 
