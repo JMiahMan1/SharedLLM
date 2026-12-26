@@ -7613,6 +7613,81 @@ export const api = {
   },
 
   /**
+   * The household's Audiobookshelf connection without its secret. Admin only.
+   */
+  async absAdminConnection(): Promise<{
+    configured: boolean;
+    url: string;
+    auth: 'api_key' | 'password';
+    admin_user: string;
+    has_secret: boolean;
+  }> {
+    const resp = await apiClient.get('/api/media/audiobookshelf/admin/connection', { timeout: 30000 });
+    return resp.data;
+  },
+
+  /**
+   * Can this Audiobookshelf be reached, and does the key belong to an admin?
+   * Nothing is saved. Admin only.
+   */
+  async absAdminTestConnection(payload: {
+    url: string;
+    auth: 'api_key' | 'password';
+    admin_user: string;
+    secret: string;
+  }): Promise<{
+    ok: boolean;
+    version?: string;
+    message?: string;
+    hint?: string;
+  }> {
+    const resp = await apiClient.post(
+      '/api/media/audiobookshelf/admin/connection/test',
+      payload,
+      { timeout: 40000 },
+    );
+    return resp.data;
+  },
+
+  /**
+   * Save the household's Audiobookshelf connection, only after it worked.
+   * The key is encrypted by Identity and never comes back. Admin only.
+   */
+  async absAdminSaveConnection(payload: {
+    url: string;
+    auth: 'api_key' | 'password';
+    admin_user: string;
+    secret: string;
+  }): Promise<{
+    configured: boolean;
+    url: string;
+    auth: 'api_key' | 'password';
+    admin_user: string;
+    has_secret: boolean;
+  }> {
+    const resp = await apiClient.put(
+      '/api/media/audiobookshelf/admin/connection',
+      payload,
+      { timeout: 40000 },
+    );
+    return resp.data;
+  },
+
+  /**
+   * Forget the household's Audiobookshelf connection. Admin only.
+   */
+  async absAdminRemoveConnection(): Promise<{
+    configured: boolean;
+    url: string;
+    auth: 'api_key' | 'password';
+    admin_user: string;
+    has_secret: boolean;
+  }> {
+    const resp = await apiClient.delete('/api/media/audiobookshelf/admin/connection', { timeout: 30000 });
+    return resp.data;
+  },
+
+  /**
    * The household's Music Assistant accounts, and the address people open it at.
    * Admin only: an account Jarvis made has a random password nobody knows (the
    * app signs in with a token), so this is what an administrator reads before
