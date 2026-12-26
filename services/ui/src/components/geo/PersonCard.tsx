@@ -40,7 +40,7 @@ interface PersonCardProps {
 /** A quiet one-line request state: text, not a spinner wall. */
 function QuietLine({ children, error }: { children: ReactNode; error?: boolean }) {
   return (
-    <p role={error ? 'alert' : undefined} className={`text-[11px] ${error ? 'text-red-400' : 'text-slate-500'}`}>
+    <p role={error ? 'alert' : undefined} className={`text-xs ${error ? 'text-red-400' : 'text-slate-500'}`}>
       {children}
     </p>
   );
@@ -195,7 +195,7 @@ export default function PersonCard({ member, username, avatar, places, onClose, 
         <UserAvatar username={username} avatar={avatar} name={member.name} size={40} className="shrink-0" />
         <div className="min-w-0 flex-1">
           <div className="flex items-center justify-between gap-2">
-            <h3 data-testid="person-card-name" className="min-w-0 truncate text-base font-bold text-slate-100">
+            <h3 data-testid="person-card-name" className="min-w-0 break-words [overflow-wrap:anywhere] text-xs font-bold text-slate-100">
               {member.name}
             </h3>
             <button
@@ -208,9 +208,9 @@ export default function PersonCard({ member, username, avatar, places, onClose, 
               <X size={18} />
             </button>
           </div>
-          <p data-testid="person-card-status" className="flex min-w-0 items-center gap-1.5 text-[11px] text-slate-400">
+          <p data-testid="person-card-status" className="flex min-w-0 items-center gap-1.5 text-xs text-slate-400">
             <MapPin size={11} className="shrink-0 text-purple-400" />
-            <span className="min-w-0 truncate">
+            <span className="min-w-0 break-words [overflow-wrap:anywhere]">
               {member.lastUpdated ? `Updated ${relativeTime(member.lastUpdated)}` : 'Not reporting'}
               {activityLabel(member) ? ` | ${activityLabel(member)}` : ''}
             </span>
@@ -234,11 +234,11 @@ export default function PersonCard({ member, username, avatar, places, onClose, 
           data-testid="person-heading"
           className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2"
         >
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-emerald-300">
+          <p className="text-xs font-semibold uppercase tracking-wide text-emerald-300">
             Heading {headingTarget.name.trim().toLowerCase() === 'home' ? 'home' : `to ${headingTarget.name}`}
           </p>
           <p className="text-base font-bold text-emerald-200">Arrives about {headingArrival}</p>
-          <p className="text-[11px] text-emerald-300">{formatRouteDuration(heading.data.eta_s)} left</p>
+          <p className="text-xs text-emerald-300">{formatRouteDuration(heading.data.eta_s)} left</p>
         </div>
       )}
 
@@ -282,7 +282,7 @@ export default function PersonCard({ member, username, avatar, places, onClose, 
 
       {/* Tell me when: the viewer's one-shot watches on this person. */}
       <section data-testid="person-watches" className="space-y-2">
-        <h4 className="text-[11px] font-bold uppercase tracking-wide text-slate-400">Tell me when {member.name}</h4>
+        <h4 className="text-xs font-bold uppercase tracking-wide text-slate-400">Tell me when {member.name}</h4>
         {watches.isPending && <QuietLine>Loading your watches...</QuietLine>}
         {watches.isError && (
           <QuietLine error>Could not load your watches: {errorText(watches.error, 'try again later')}</QuietLine>
@@ -317,7 +317,7 @@ export default function PersonCard({ member, username, avatar, places, onClose, 
               );
             }}
           >
-            <label className="flex min-w-0 flex-1 flex-col gap-1 text-[11px] text-slate-400">
+            <label className="flex min-w-0 flex-1 flex-col gap-1 text-xs text-slate-400">
               Place
               <select
                 data-testid="watch-form-place"
@@ -333,7 +333,7 @@ export default function PersonCard({ member, username, avatar, places, onClose, 
                 ))}
               </select>
             </label>
-            <label className="flex flex-col gap-1 text-[11px] text-slate-400">
+            <label className="flex flex-col gap-1 text-xs text-slate-400">
               By
               <input
                 type="time"
@@ -367,11 +367,11 @@ export default function PersonCard({ member, username, avatar, places, onClose, 
       {/* Today: where they have been, newest first. */}
       <section data-testid="person-today" className="space-y-1.5">
         <div className="flex items-center justify-between gap-2">
-          <h4 className="text-[11px] font-bold uppercase tracking-wide text-slate-400">Today</h4>
+          <h4 className="text-xs font-bold uppercase tracking-wide text-slate-400">Today</h4>
           <Link
             to={memberPath(username, 'location')}
             data-testid="person-today-whole-day"
-            className="text-[11px] text-purple-300 underline-offset-2 hover:underline"
+            className="text-xs text-purple-300 underline-offset-2 hover:underline"
           >
             Whole day
           </Link>
@@ -383,9 +383,9 @@ export default function PersonCard({ member, username, avatar, places, onClose, 
           {todayRows.map((row) => (
             <li key={`${row.at}-${row.text}`} data-testid="person-today-row" className="flex items-baseline gap-2 text-[13px] text-slate-300">
               <span className="w-14 shrink-0 text-right text-slate-500">{clock(row.at)}</span>
-              <span className="min-w-0 truncate">{row.text}</span>
+              <span className="min-w-0 break-words [overflow-wrap:anywhere]">{row.text}</span>
             </li>
-          ))}
+          ))
         </ul>
       </section>
     </div>
