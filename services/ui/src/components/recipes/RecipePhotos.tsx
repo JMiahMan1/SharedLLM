@@ -153,7 +153,7 @@ export default function RecipePhotos({
                   )}
                 </a>
                 <figcaption className="flex items-center justify-between gap-1 px-2 py-1">
-                  <span className="overflow-wrap:anywhere text-xs text-slate-400">{picture.label}</span>
+                  <span className="[overflow-wrap:anywhere] text-xs text-slate-400">{picture.label}</span>
                   {canChange && (
                     <span className="flex shrink-0">
                       {!cover && (

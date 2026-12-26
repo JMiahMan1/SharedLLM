@@ -71,7 +71,7 @@ export function TagScanCard({ tagId, onDismiss }: { tagId: string; onDismiss: ()
           <p className="text-xs uppercase tracking-wider text-emerald-300 inline-flex items-center gap-1">
             <MapPin size={11} /> Scanned tag
           </p>
-          <h2 className="text-lg font-semibold text-white overflow-wrap:anywhere">{target.target_name || 'Garden'}</h2>
+          <h2 className="text-lg font-semibold text-white [overflow-wrap:anywhere]">{target.target_name || 'Garden'}</h2>
           <p className="text-xs text-slate-400">
             {target.target_kind === 'plant'
               ? target.plant?.species_ref

@@ -227,7 +227,7 @@ export default function ReferenceBar({
                   onRecentSearch(term);
                   close();
                 }}
-                className="min-h-11 max-w-full overflow-wrap:anywhere rounded-full border border-white/10 bg-white/[0.04] px-3 text-xs text-slate-200 hover:bg-white/10"
+                className="min-h-11 max-w-full [overflow-wrap:anywhere] rounded-full border border-white/10 bg-white/[0.04] px-3 text-xs text-slate-200 hover:bg-white/10"
               >
                 {term}
               </button>
@@ -317,7 +317,7 @@ export default function ReferenceBar({
                           b.osis === position.book ? 'font-semibold text-amber-200' : 'text-slate-200'
                         }`}
                       >
-                        <span className="overflow-wrap:anywhere">{b.name}</span>
+                        <span className="[overflow-wrap:anywhere]">{b.name}</span>
                         {b.chapters > 1 && <ChevronDown size={15} className={`shrink-0 text-slate-500 transition ${expanded ? 'rotate-180' : ''}`} aria-hidden />}
                       </button>
                       {expanded && (
@@ -694,7 +694,7 @@ export default function ReferenceBar({
           data-testid="bible-browse-open"
           className={`${PILL} min-w-0 flex-initial !shrink !px-3 sm:!px-3.5`}
         >
-          <span className="font-medium overflow-wrap:anywhere">{passageLabel}</span>
+          <span className="font-medium [overflow-wrap:anywhere]">{passageLabel}</span>
           <ChevronDown size={15} className="shrink-0 text-slate-400" aria-hidden />
         </button>
         <button
@@ -706,7 +706,7 @@ export default function ReferenceBar({
           className={`${PILL} max-w-[7.5rem] !px-2.5 opacity-80 hover:opacity-100 sm:!px-3.5`}
         >
           {isFavorite && <Star size={12} className="shrink-0 fill-amber-300 text-amber-300" aria-hidden />}
-          <span className="truncate tabular-nums text-slate-300 overflow-wrap:anywhere">{versionLabel}</span>
+          <span className="truncate tabular-nums text-slate-300 [overflow-wrap:anywhere]">{versionLabel}</span>
           <ChevronDown size={15} className="hidden shrink-0 text-slate-500 sm:block" aria-hidden />
         </button>
         <div className="ml-auto flex shrink-0 items-center">

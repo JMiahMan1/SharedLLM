@@ -219,7 +219,7 @@ export default function WeekPlan({
                 <div className="flex flex-1 flex-col gap-2 p-3">
                   <button type="button" onClick={() => recipe && onOpen(recipe)} disabled={!recipe} className="overflow-hidden rounded-xl text-left">
                     <RecipePhoto path={recipe?.image ? recipe.path : null} meal={recipe?.meal} className={`aspect-[16/9] w-full ${entry.cooked ? 'opacity-50' : ''}`} />
-                    <span className="mt-1.5 overflow-wrap:anywhere text-sm font-semibold ${entry.cooked ? 'text-slate-500 line-through' : 'text-slate-100'}">{entry.title}</span>
+                    <span className="mt-1.5 [overflow-wrap:anywhere] text-sm font-semibold ${entry.cooked ? 'text-slate-500 line-through' : 'text-slate-100'}">{entry.title}</span>
                   </button>
                   <div className="mt-auto flex flex-wrap gap-1.5">
                     <button type="button" onClick={() => setPicking(day)} className="glass-button min-h-9 px-2 text-[11px] pointer-coarse:min-h-11">Change</button>
@@ -274,7 +274,7 @@ export default function WeekPlan({
                   <button type="button" onClick={() => void choose(picking, recipe.title)} className="flex min-h-14 w-full items-center gap-3 rounded-xl p-1.5 text-left hover:bg-white/10">
                     <RecipePhoto path={recipe.image ? recipe.path : null} meal={recipe.meal} className="h-12 w-16 shrink-0 rounded-lg !text-xl" />
                     <span className="min-w-0 flex-1">
-                      <span className="block overflow-wrap:anywhere text-sm text-slate-100">{recipe.title}</span>
+                      <span className="block [overflow-wrap:anywhere] text-sm text-slate-100">{recipe.title}</span>
                       <span className="block text-xs text-slate-500">
                         {[recipe.total_minutes ? `${recipe.total_minutes} min` : '', recipe.made ? `made ${recipe.made}×` : '', recipe.rating ? `${recipe.rating.toFixed(1)}★` : ''].filter(Boolean).join(' | ')}
                       </span>

@@ -3,7 +3,7 @@ import { mockHome } from '../fixtures/homeMocks';
 import { mockLibraryPages, LONG_RECIPE_TITLE } from '../fixtures/libraryPagesMocks';
 import { mockBible } from '../fixtures/bibleMocks';
 import { mockGarden, defaultStarts } from '../fixtures/gardenMocks';
-import { findCutText, enlargeText } from '../fixtures/cutText';
+import { findCutText, findCollisions, enlargeText } from '../fixtures/cutText';
 import { expectNoHorizontalOverflow } from '../fixtures/layoutChecks';
 import { settle, shot, quietHotReload } from '../fixtures/pageAudit';
 
@@ -105,7 +105,12 @@ async function look(page: Page, scope: string, where: string, zoom: number, info
   await settle(page);
   if (zoom !== 1) await enlargeText(page, zoom);
   await page.waitForTimeout(150);
-  const found = await page.evaluate(findCutText, scope);
+  // Both shared audits: cutText (tiny / cut / off-screen / small fields) and
+  // collisions (words broken mid-word, text on text, overlapping buttons).
+  const found = [
+    ...(await page.evaluate(findCutText, scope)),
+    ...(await page.evaluate(findCollisions, scope)),
+  ];
   await expectNoHorizontalOverflow(page);
   const size = page.viewportSize()!;
   await page.setViewportSize({ width: size.width, height: 3600 });
@@ -115,67 +120,112 @@ async function look(page: Page, scope: string, where: string, zoom: number, info
   expect(found, found.join('\n')).toEqual([]);
 }
 
+/**
+ * Load the page again before the next tab: enlargeText multiplies the font
+ * sizes that are already on the page, so measuring a second tab on the same
+ * load would compound the zoom. The route mocks stay registered across the
+ * reload, so the page answers from them again with fresh, un-zoomed styles.
+ */
+async function freshTab(page: Page): Promise<void> {
+  await page.reload();
+  await settle(page);
+}
+
 async function garden(page: Page, zoom: number, where: string, info: TestInfo): Promise<void> {
   const { errors } = await openGarden(page);
   const main = page.locator('main');
-  // Today
+  // Today (the tab the page opens on)
   await expect(main.getByText(/Overnight low 31/)).toBeVisible();
+  await look(page, 'main', `${where}-today`, zoom, info);
   // Plants
+  await freshTab(page);
   await main.getByRole('tab', { name: 'Plants' }).click();
   await expect(main.getByText('Sir Basil', { exact: true }).first()).toBeVisible();
+  await look(page, 'main', `${where}-plants`, zoom, info);
   // Plan
+  await freshTab(page);
   await main.getByRole('tab', { name: 'Plan', exact: true }).click();
   await expect(main.getByText(/Spring\/Summer 2027/)).toBeVisible();
+  await look(page, 'main', `${where}-plan`, zoom, info);
   // Seeds
+  await freshTab(page);
   await main.getByRole('tab', { name: 'Seeds' }).click();
   await expect(main.getByText(/Brandywine Tomato/).first()).toBeVisible();
+  await look(page, 'main', `${where}-seeds`, zoom, info);
   // Pantry
+  await freshTab(page);
   await main.getByRole('tab', { name: 'Pantry', exact: true }).click();
   await expect(main.getByText(/Marinara sauce/).first()).toBeVisible();
+  await look(page, 'main', `${where}-pantry`, zoom, info);
   // Preserve (opens the preservation tools menu)
+  await freshTab(page);
   await main.getByRole('tab', { name: 'Preserve', exact: true }).click();
   await expect(main.getByRole('button', { name: /^Can/ }).first()).toBeVisible();
+  await look(page, 'main', `${where}-preserve`, zoom, info);
   // Herbal
+  await freshTab(page);
   await main.getByRole('tab', { name: 'Herbal' }).click();
   await expect(main.getByText(/Chamomile/).first()).toBeVisible();
-  // Today again for the final measurement
-  await main.getByRole('tab', { name: 'Today' }).click();
-  await look(page, 'main', where, zoom, info);
+  await look(page, 'main', `${where}-herbal`, zoom, info);
   expect(errors).toEqual([]);
 }
 
 async function recipes(page: Page, zoom: number, where: string, info: TestInfo): Promise<void> {
   const { errors } = await openRecipes(page);
   const main = page.locator('main');
-  // Recipes
+  // Recipes (the tab the page opens on)
   await expect(main.getByText(LONG_RECIPE_TITLE, { exact: true }).first()).toBeVisible();
+  await look(page, 'main', `${where}-recipes`, zoom, info);
   // This week (the cookbook's tabs are plain buttons with aria-current, not role=tab)
+  await freshTab(page);
   await main.getByRole('button', { name: 'This week' }).click();
   await expect(main.getByText(/Pick a dinner| dinners? planned/i).first()).toBeVisible();
+  await look(page, 'main', `${where}-this-week`, zoom, info);
   // Shopping list (the tab button lives in the page's nav)
+  await freshTab(page);
   await main.locator('nav').getByRole('button', { name: 'Shopping list' }).click();
   await expect(main.getByText(/Shopping list|Add something/i).first()).toBeVisible();
-  // Recipes tab again for the final measurement
-  await main.getByRole('button', { name: 'Recipes', exact: true }).click();
-  await look(page, 'main', where, zoom, info);
+  await look(page, 'main', `${where}-shopping-list`, zoom, info);
   expect(errors).toEqual([]);
 }
 
 async function bible(page: Page, zoom: number, where: string, info: TestInfo): Promise<void> {
   const { errors } = await openBible(page);
   const main = page.locator('main');
-  for (const tab of ['read', 'today', 'play', 'memorize', 'studies', 'progress']) {
-    await main.getByTestId(`bible-tab-${tab}`).click();
-    await expect(page.getByTestId(`bible-tab-${tab}`)).toBeVisible();
-  }
-  // Read is the default tab; go back to it for the measurement.
+  // Read (the tab the page opens on): the chapter's verses are its own content.
   await main.getByTestId('bible-tab-read').click();
-  await look(page, 'main', where, zoom, info);
+  await expect(main.getByText(/Made-up verse 1/).first()).toBeVisible();
+  await look(page, 'main', `${where}-read`, zoom, info);
+  // Today: the day's devotional title is its own content.
+  await freshTab(page);
+  await main.getByTestId('bible-tab-today').click();
+  await expect(main.getByText(/A morning reading/).first()).toBeVisible();
+  await look(page, 'main', `${where}-today`, zoom, info);
+  // Play: the game modes are its own content.
+  await freshTab(page);
+  await main.getByTestId('bible-tab-play').click();
+  await expect(main.getByText(/Verse Race/).first()).toBeVisible();
+  await look(page, 'main', `${where}-play`, zoom, info);
+  // Memorize: its own heading is its own content.
+  await freshTab(page);
+  await main.getByTestId('bible-tab-memorize').click();
+  await expect(main.getByText(/Hide it in your heart/)).toBeVisible();
+  await look(page, 'main', `${where}-memorize`, zoom, info);
+  // Studies: the study book's title is its own content.
+  await freshTab(page);
+  await main.getByTestId('bible-tab-studies').click();
+  await expect(main.getByText(/A Made-up Study/).first()).toBeVisible();
+  await look(page, 'main', `${where}-studies`, zoom, info);
+  // Progress: the reading calendar is its own content.
+  await freshTab(page);
+  await main.getByTestId('bible-tab-progress').click();
+  await expect(main.getByText(/Reading calendar/)).toBeVisible();
+  await look(page, 'main', `${where}-progress`, zoom, info);
   expect(errors).toEqual([]);
 }
 
 test.describe('Garden, Recipes and Bible readable labels', () => {
-  test.describe.configure({ timeout: 120_000 });
+  test.describe.configure({ timeout: 300_000 });
   for (const [name, visit] of [['Garden', garden], ['Recipes', recipes], ['Bible', bible]] as const) {
     for (const [width, zoom] of [[360, 1], [320, 1], [360, 1.3]]) {
       test(`${name} at ${width}px with ${zoom * 100}% text`, async ({ page }, info) => {

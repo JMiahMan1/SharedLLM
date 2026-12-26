@@ -30,7 +30,7 @@ export interface RecipeShareRequest {
 function Stat({ label, value }: { label: string; value: React.ReactNode }) {
   return (
     <div className="min-w-0 px-2 text-center">
-      <p className="text-base font-semibold text-white sm:text-lg overflow-wrap:anywhere">{value}</p>
+      <p className="text-base font-semibold text-white sm:text-lg [overflow-wrap:anywhere]">{value}</p>
       <p className="text-[10px] uppercase tracking-wider text-slate-500">{label}</p>
     </div>
   );
@@ -306,7 +306,7 @@ export default function RecipeView({
                       className="flex min-h-11 w-full items-center justify-between rounded-lg px-3 text-left text-xs text-slate-200 hover:bg-white/10"
                     >
                       <span className={day === planDayOf() ? 'font-semibold text-white' : ''}>{dayLabel(day, dates[day])}</span>
-                      <span className="max-w-24 overflow-wrap:anywhere text-xs text-slate-500">{plan[day].title ?? ''}</span>
+                      <span className="max-w-24 [overflow-wrap:anywhere] text-xs text-slate-500">{plan[day].title ?? ''}</span>
                     </button>
                   ))}
                 </div>

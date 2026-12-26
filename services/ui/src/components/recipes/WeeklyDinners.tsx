@@ -113,7 +113,7 @@ function DayList({
             className="flex min-h-11 w-full items-center justify-between gap-3 rounded-xl px-3 text-left text-xs text-slate-200 hover:bg-white/10 focus-visible:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-purple-400"
           >
             <span className="w-8 shrink-0 font-semibold text-slate-100">{day}</span>
-            <span className={`min-w-0 flex-1 overflow-wrap:anywhere text-right ${planned ? 'text-slate-400' : 'text-slate-600'}`}>
+            <span className={`min-w-0 flex-1 [overflow-wrap:anywhere] text-right ${planned ? 'text-slate-400' : 'text-slate-600'}`}>
               {planned ?? 'No dinner yet'}
             </span>
           </button>
@@ -471,7 +471,7 @@ export default function WeeklyDinners({
             aria-label={`${day}: ${title ?? 'No dinner'}${cooked ? ' (cooked)' : ''}`}
           >
             <span className="font-semibold text-slate-100">{day}</span>
-            <span className={`w-full text-center overflow-wrap:anywhere ${isEmpty ? 'text-slate-500' : 'text-slate-300'}`}>
+            <span className={`w-full text-center [overflow-wrap:anywhere] ${isEmpty ? 'text-slate-500' : 'text-slate-300'}`}>
               {title ?? '-'}
             </span>
             {justFilledDay === day && !prefersReducedMotion && (
@@ -487,7 +487,7 @@ export default function WeeklyDinners({
         {(hasTarget || targetsExpanded) && (
           <div className="flex items-end gap-2">
             <label className="flex min-w-0 gap-2 items-center text-[11px] text-slate-400">
-              <span className="overflow-wrap:anywhere">Calories</span>
+              <span className="[overflow-wrap:anywhere]">Calories</span>
               <span className="relative block">
                 <input
                   type="text"
@@ -508,7 +508,7 @@ export default function WeeklyDinners({
               </span>
             </label>
             <label className="flex min-w-0 gap-2 items-center text-[11px] text-slate-400">
-              <span className="overflow-wrap:anywhere">Protein</span>
+              <span className="[overflow-wrap:anywhere]">Protein</span>
               <span className="relative block">
                 <input
                   type="text"

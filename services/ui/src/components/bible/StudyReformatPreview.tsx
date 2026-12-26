@@ -107,7 +107,7 @@ export default function StudyReformatPreview({ bookId, title, onApplied }: Props
           <div className="grid gap-2 sm:grid-cols-2">
             <div className="min-w-0 rounded-lg border border-white/10 p-2">
               <p className="mb-1 text-xs uppercase tracking-wider text-slate-500">Before: {data.before.sample?.label}</p>
-              <p className="whitespace-pre-wrap break-words text-[11px] text-slate-400 overflow-wrap:anywhere">{data.before.sample?.text}</p>
+              <p className="whitespace-pre-wrap break-words text-[11px] text-slate-400 [overflow-wrap:anywhere]">{data.before.sample?.text}</p>
             </div>
             <div className="min-w-0 rounded-lg border border-amber-400/30 p-2">
               <p className="mb-1 text-xs uppercase tracking-wider text-slate-500">After: {data.after.sample?.label}</p>
@@ -129,7 +129,7 @@ export default function StudyReformatPreview({ bookId, title, onApplied }: Props
             <summary className="min-h-11 cursor-pointer py-2">Where each current section goes</summary>
             <ul className="max-h-48 space-y-0.5 overflow-y-auto">
               {data.mapping.map((entry) => (
-                <li key={entry.old_ordinal} className="overflow-wrap:anywhere">
+                <li key={entry.old_ordinal} className="[overflow-wrap:anywhere]">
                   {entry.old_label || `Section ${entry.old_ordinal}`} to {entry.label}
                 </li>
               ))}

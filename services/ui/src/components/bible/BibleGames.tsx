@@ -253,7 +253,7 @@ function ModeCard({ info, loading, disabled, onStart }: { info: BibleGameInfo; l
         <div className="absolute inset-0 bg-gradient-to-t from-black/40 via-transparent to-transparent" aria-hidden />
       </div>
       <div className="space-y-2">
-        <span className="font-bold text-white overflow-wrap:anywhere">{info.name}</span>
+        <span className="font-bold text-white [overflow-wrap:anywhere]">{info.name}</span>
         {info.seconds ? (
           <span className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-[11px] font-medium text-slate-300">
             <Timer size={12} /> {info.seconds}s

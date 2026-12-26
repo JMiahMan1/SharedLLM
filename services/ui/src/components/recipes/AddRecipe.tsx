@@ -261,7 +261,7 @@ export default function AddRecipe({
                     const done = fixed.includes(phrase);
                     return (
                       <div key={phrase} className="flex flex-wrap items-center gap-1.5">
-                        <span className={`min-w-0 max-w-full overflow-wrap:anywhere ${done ? 'line-through opacity-60' : ''}`} title={phrase}>
+                        <span className={`min-w-0 max-w-full [overflow-wrap:anywhere] ${done ? 'line-through opacity-60' : ''}`} title={phrase}>
                           {done ? '✓' : '-'} {phrase}
                         </span>
                         <input
@@ -272,7 +272,7 @@ export default function AddRecipe({
                           className="glass-input min-w-0 flex-1 px-2 py-1 text-[11px]"
                         />
                         {readings.slice(1).map((reading) => (
-                          <button key={reading} type="button" onClick={() => setFixes((prev) => ({ ...prev, [phrase]: reading }))} className="glass-button min-w-0 max-w-full overflow-wrap:anywhere px-2 py-1 text-[11px]" title={`Use "${reading}"`}>
+                          <button key={reading} type="button" onClick={() => setFixes((prev) => ({ ...prev, [phrase]: reading }))} className="glass-button min-w-0 max-w-full [overflow-wrap:anywhere] px-2 py-1 text-[11px]" title={`Use "${reading}"`}>
                             {reading}
                           </button>
                         ))}
@@ -347,7 +347,7 @@ export default function AddRecipe({
                         )}
                       </div>
                       <span className="space-y-1 p-2.5">
-                        <span className="overflow-wrap:anywhere text-xs font-semibold text-slate-100">{result.title}</span>
+                        <span className="[overflow-wrap:anywhere] text-xs font-semibold text-slate-100">{result.title}</span>
                         <span className="flex flex-wrap gap-1 text-[10px] text-slate-400" data-testid="meal-result-nutrition">
                           {result.total_minutes ? <span className="flex items-center gap-0.5"><Clock size={9} /> {result.total_minutes} min</span> : null}
                           {typeof result.calories === 'number' ? <span className="flex items-center gap-0.5"><Flame size={9} /> {Math.round(result.calories)} kcal</span> : null}
