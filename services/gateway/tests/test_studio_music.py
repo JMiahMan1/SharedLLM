@@ -207,3 +207,39 @@ async def test_only_parts_that_can_be_made_are_ordered(host, files, change, trac
         with pytest.raises(actions.StudioActionError, match="Say what to"):
             await actions.invoke("song_change", body, "u")
         assert host.asked == []
+
+
+VOICES = {"Ann": "a warm woman", "Mr. Lee": "a calm man", "Nobody": "never speaks"}
+
+
+def test_a_script_becomes_lines_for_the_voices():
+    talk = music.script("**Ann:** Good morning.\nIt is 9:30 already.\n\nmr. lee (amused): (laugh) So early?\nNote: this is Lee.\n" + "ANN: " + "One more word. " * 100, VOICES)
+    assert talk["speakers"] == {"Ann": {"how": "a warm woman"}, "Mr. Lee": {"how": "a calm man"}}, "only who speaks"
+    assert talk["lines"][0] == {"speaker": "Ann", "text": "Good morning. It is 9:30 already."}
+    assert talk["lines"][1] == {"speaker": "Mr. Lee", "how": "amused", "text": "(laugh) So early? Note: this is Lee."}
+    rest = [line["text"] for line in talk["lines"][2:]]
+    assert len(rest) == 2 and all(len(one) <= music.LINE_CHARS and one.endswith(".") for one in rest)
+    assert " ".join(rest) == ("One more word. " * 100).strip(), "not a word is lost"
+    endless = music.script("Ann: " + "word " * 400, VOICES)["lines"]
+    assert " ".join(line["text"] for line in endless).split() == ["word"] * 400
+
+
+@pytest.mark.parametrize("text,why", [("Hello there", "line 1 does not begin with"), ("  ", "nobody says anything"), ("Ann:", "nobody says anything"),
+                                      ("Ann: a\nMr. Lee: b\n" * 101, "at most 200")])
+def test_a_script_nobody_can_speak_says_why(text, why):
+    with pytest.raises(ValueError, match=why):
+        music.script(text, VOICES)
+
+
+async def test_a_podcast_is_ordered_with_the_narration_tool_and_keeps_its_script(host, files):
+    waiting = asyncio.create_task(tools.call("StudioNarrationRequest", {
+        "name": "Porch talk", "text": "Ann: Welcome.\nMr. Lee (amused): Thank you.", "voices": VOICES}, user="u", workspace_id="w"))
+    await asyncio.sleep(0.02)
+    host.jobs["song0001"] = {"id": "song0001", "status": "done", "audio_b64": SOUND, "meta": {"duration_s": 4.2, "lines": [{"speaker": "Ann", "start_s": 0, "end_s": 1}]}}
+    made = await waiting
+    assert made["path"] == "assets/porch-talk.wav" and files["assets/porch-talk.wav"] == b"RIFFsound"
+    assert host.asked[0][2]["talk"]["lines"][1] == {"speaker": "Mr. Lee", "text": "Thank you.", "how": "amused"}
+    assert made["details"]["lyrics"] == "Ann: Welcome.\nMr. Lee (amused): Thank you." and made["details"]["lines"][0]["end_s"] == 1
+    with pytest.raises(actions.StudioActionError, match="does not begin with one of the names: Ann") as refused:
+        await actions.invoke("narration", actions.NarrationBody(workspace_id="w", text="Hello", voices={"Ann": "warm"}), "u")
+    assert refused.value.status == 400

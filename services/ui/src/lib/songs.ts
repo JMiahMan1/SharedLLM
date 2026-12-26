@@ -192,3 +192,37 @@ export function peaks(samples: Float32Array, bars: number): number[] {
   const loudest = Math.max(...found, 0.001);
   return found.map((value) => value / loudest);
 }
+
+export interface TalkVoice {
+  id: number;
+  name: string;
+  how: string;
+}
+
+export interface TalkRequest {
+  name: string;
+  text: string;
+  voices: Record<string, string>;
+}
+
+/** Descriptions the voice model turns into a person. */
+export const VOICES: { label: string; how: string }[] = [
+  { label: 'Warm man, calm', how: 'A warm, calm man in his forties with a low, relaxed voice, talking the way friends talk on a porch.' },
+  { label: 'Warm woman, thoughtful', how: 'A warm, thoughtful woman in her thirties with a natural, slightly husky voice, unhurried and sincere.' },
+  { label: 'Lively young man', how: 'A lively, friendly man in his twenties, quick and curious, with a smile in his voice.' },
+  { label: 'Lively young woman', how: 'A bright, cheerful woman in her twenties, expressive and quick to laugh.' },
+  { label: 'Older man, storyteller', how: 'An old man with a deep, weathered voice, a patient storyteller who takes his time.' },
+  { label: 'Older woman, kind', how: 'A kind old woman with a soft, gentle voice, slow and full of affection.' },
+];
+
+/** Why this conversation cannot be recorded yet, or nothing. */
+export function talkProblem(voices: TalkVoice[], text: string): string {
+  const names = voices.map((voice) => voice.name.trim().toLowerCase());
+  if (names.some((name) => !name)) return 'Everybody needs a name.';
+  if (new Set(names).size < names.length) return 'Two people have the same name.';
+  if (voices.some((voice) => !voice.how.trim())) return 'Say how each voice sounds.';
+  const first = text.split('\n').find((line) => line.trim());
+  if (!first) return 'Write what they say.';
+  const who = first.split(':')[0].replace(/\([^()]*\)|\*/g, '').trim().toLowerCase();
+  return first.includes(':') && names.includes(who) ? '' : `The first line must begin with a name, like "${voices[0].name.trim()}: Welcome."`;
+}

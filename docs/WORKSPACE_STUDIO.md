@@ -135,6 +135,13 @@ of the given words is sung. They land in a folder of their own, `sheets/<name>/`
 tune fits the recording. Harmony voices and picking patterns are not written, and
 words can only be placed in English songs.
 
+**Podcasts and scenes** ("New podcast" in the music studio, or
+`StudioNarrationRequest` with `voices`): every person gets a described voice, the
+text is lines `Name: words` or `Name (amused): words`, and `(laugh)` or `(sigh)`
+may stand in the words. It is ordered like a song and lands in `assets/`; its
+record keeps the script and says when each line is said, so that music can be
+mixed in between with the mixing desk.
+
 **Decks** are Markdown in, one self-contained HTML file out:
 
 ```markdown

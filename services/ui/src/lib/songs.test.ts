@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PARTS, TRACKS, clock, freshTrack, orderLine, peaks, sheetFit, songLine, songName } from './songs';
+import { PARTS, TRACKS, clock, freshTrack, orderLine, peaks, sheetFit, songLine, songName, talkProblem } from './songs';
 
 describe('songs', () => {
   it('names a song after its file', () => {
@@ -39,5 +39,18 @@ describe('songs', () => {
   it('offers everything but the voices only for taking a song apart', () => {
     expect(PARTS.map((part) => part.id)).toContain('instruments');
     expect(TRACKS.map((track) => track.id)).not.toContain('instruments');
+  });
+});
+
+describe('talkProblem', () => {
+  const both = [{ id: 0, name: 'Host', how: 'calm' }, { id: 1, name: 'Mr. Lee', how: 'old' }];
+  it('lets a good conversation through', () => {
+    expect(talkProblem(both, '\n**mr. lee** (amused): Hello')).toBe('');
+  });
+  it('says what is missing', () => {
+    expect(talkProblem(both, ' ')).toContain('what they say');
+    expect(talkProblem(both, 'Hello: there')).toContain('"Host: Welcome."');
+    expect(talkProblem([both[0], { ...both[1], name: 'host ' }], 'Host: a')).toContain('same name');
+    expect(talkProblem([both[0], { ...both[1], how: ' ' }], 'Host: a')).toContain('how each voice sounds');
   });
 });
