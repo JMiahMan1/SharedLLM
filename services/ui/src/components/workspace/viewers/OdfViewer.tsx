@@ -7,7 +7,6 @@ import { WordProcessorToolbar } from './WordProcessorToolbar';
 import SpellingCard from '../../writing/SpellingCard';
 import ImproveText from '../../writing/ImproveText';
 import { useSpelling } from '../../../lib/writingHelp/useSpelling';
-import { replaceEditorRange } from '../../../lib/writingHelp/editorImprove';
 import { improveDocumentText, improveErrorText } from '../../../lib/writingHelp/documents';
 import { useImproveText } from '../../../lib/writingHelp/useImproveText';
 import { readEditor } from '../../../lib/writingHelp/editorText';
@@ -184,8 +183,8 @@ export const OdfViewer = forwardRef<OdfViewerHandle, OdfViewerProps>(function Od
       const root = editorRef.current;
       if (!root) return;
       root.focus();
-      const t = editorText();
-      replaceEditorRange(root, 0, t.length, next);
+      document.execCommand('selectAll', false);
+      document.execCommand('insertText', false, next);
     },
     editorField.length,
     isEditable,
