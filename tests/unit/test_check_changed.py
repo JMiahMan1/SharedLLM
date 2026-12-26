@@ -119,6 +119,59 @@ def test_checks_json_globs_match_expected_files():
     assert curator_match(by_name["python-ruff"]["changed_specs"], "services/gateway/main.py")
 
 
+def test_changed_browser_tests_are_run():
+    checks = json.loads((REPO_ROOT / ".curator/checks.json").read_text())
+    check = next(c for c in checks["checks"] if c["name"] == "ui-browser")
+    assert "browser" in check["run"] and "{changed_specs}" in check["run"]
+    for key in (check["when_changed"][0], check["changed_specs"]):
+        assert curator_match(key, "services/ui/e2e/layout/x.spec.ts")
+        assert curator_match(key, "services/ui/e2e/x.spec.ts")
+        assert not curator_match(key, "services/ui/e2e/fixtures/homeMocks.ts")
+
+
+def browser_check(tmp_path, *, listed="Total: 3 tests in 1 file", ran="  3 passed (2.0s)", code=0, spec="e2e/a.spec.ts"):
+    """The script in a small copy of the folders, with a stand-in for npx that answers as Playwright does."""
+    ui = tmp_path / "services" / "ui"
+    (ui / "node_modules").mkdir(parents=True)
+    (ui / "e2e").mkdir()
+    (ui / "e2e" / "a.spec.ts").write_text("")
+    (tmp_path / "scripts").mkdir()
+    shutil.copy(SCRIPT, tmp_path / "scripts")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    npx = bin_dir / "npx"
+    npx.write_text(f'''#!/bin/bash
+echo "$@" >> "{tmp_path}/asked"
+case "$*" in *--list*) echo "{listed}"; exit 0;; esac
+echo "{ran}"; exit {code}
+''')
+    npx.chmod(0o755)
+    env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}"}
+    result = run(["bash", "scripts/check_changed.sh", "browser", f"services/ui/{spec}"], cwd=tmp_path, env=env)
+    asked = tmp_path / "asked"
+    return result, asked.read_text() if asked.exists() else ""
+
+
+def test_browser_tests_that_pass(tmp_path):
+    result, asked = browser_check(tmp_path)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "/e2e/a\\.spec\\.ts$" in asked and "hermetic-mobile" in asked and "hermetic-desktop" in asked
+
+
+def test_browser_tests_that_fail_or_check_nothing(tmp_path):
+    result, _ = browser_check(tmp_path / "fails", ran="  1 failed", code=1)
+    assert result.returncode == 1 and "browser tests failed" in result.stdout
+    result, _ = browser_check(tmp_path / "skips", ran="  3 skipped")
+    assert result.returncode == 1 and "nothing was checked" in result.stdout
+
+
+def test_browser_check_leaves_out_other_and_removed_files(tmp_path):
+    result, asked = browser_check(tmp_path / "live", listed="Total: 0 tests in 0 files", ran="", code=1)
+    assert result.returncode == 0 and asked.count("\n") == 1
+    result, asked = browser_check(tmp_path / "gone", spec="e2e/removed.spec.ts")
+    assert result.returncode == 0 and not asked
+
+
 def git(cwd, *args):
     subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=True)
 
