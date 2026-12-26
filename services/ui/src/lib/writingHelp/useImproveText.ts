@@ -56,6 +56,8 @@ export function useImproveText(
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const noticeRef = useRef<string | null>(null);
+  noticeRef.current = notice;
   const [offer, setOffer] = useState<Offer | null>(null);
   const [undo, setUndo] = useState<{ before: string; after: string } | null>(null);
   const round = useRef(0);
@@ -64,6 +66,7 @@ export function useImproveText(
   if (wasOpen !== open) {
     setWasOpen(open);
     setBusy(false); setError(null); setNotice(null); setOffer(null); setUndo(null);
+    noticeRef.current = null;
   }
   // An answer still on its way belongs to the window that was closed.
   useEffect(() => { round.current += 1; }, [open]);
@@ -102,13 +105,14 @@ export function useImproveText(
     setUndo({ before: offer.field, after });
     setError(null);
     setNotice('Your text was improved.');
+    noticeRef.current = 'Your text was improved.';
     setOffer(taken.length === offer.marked.length ? null : { ...offer, taken });
   };
 
   return {
     busy,
     error,
-    notice: undo && field !== undo.after ? null : notice,
+    notice: undo && field !== undo.after ? null : noticeRef.current,
     improve,
     /** What is offered: the asked text and every change, taken or not. */
     offer: offer && { text: offer.field.slice(offer.from, offer.to), marked: offer.marked, taken: offer.taken },
