@@ -103,12 +103,16 @@ def area_of(tool: str) -> str | None:
 
 
 def short_purpose(description: str, limit: int = PURPOSE_MAX_CHARS) -> str:
-    """The first sentence of a registry description, cut at a word near ``limit``."""
+    """The first sentence of a registry description; a long one ends at its colon or at a word near ``limit``."""
     text = " ".join((description or "").split())
     match = re.search(r"(?<=[.!?])\s", text)
     first = text[: match.start()] if match else text
     if len(first) <= limit:
         return first
+    # "Family chores on the chore chart: add a chore for..." says as much without its cut-off half.
+    head = first.split(": ", 1)[0]
+    if 20 <= len(head) <= limit:
+        return f"{head}."
     cut = first[:limit].rsplit(" ", 1)[0].rstrip(",;:(")
     return f"{cut}..."
 
@@ -221,7 +225,9 @@ def knowledge_map_for(surface: str, *, is_admin: bool, guide: str = "") -> str:
     headings = re.findall(r"(?m)^###? .*$", guide or "")
     # The protocol's compact schema is one line per tool: ``- `NameRequest(fields)`: ...``.
     # Recognize those too, so the map never lists a tool the prompt already documents.
-    compact = re.findall(r"(?m)^- `?([A-Za-z]+Request)\(", guide or "")
+    # Tools that belong together may share a line: ``- `ARequest(x)`, `BRequest(y)`: ...``.
+    schema_lines = re.findall(r"(?m)^- `?[A-Za-z]+Request\(.*$", guide or "")
+    compact = [n for line in schema_lines for n in re.findall(r"(?:^- `?|`)([A-Za-z]+Request)\(", line)]
     documented = frozenset(
         [n.lower() for h in headings for n in re.findall(r"\b([A-Za-z]+Request|garden_[a-z_]+)\b", h)]
         + [n.lower() for n in compact]

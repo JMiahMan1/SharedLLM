@@ -5,6 +5,9 @@ import pytest
 from services.execution.handlers import household_meetings
 from services.execution.schemas import HouseholdMeetingRequest, UserContext
 
+#: A fixed day (it was Christmas 2026) made these tests fail from that evening on.
+SOON = (datetime.now(UTC) + timedelta(days=2)).replace(microsecond=0).isoformat()
+
 
 class FakeRedis:
     """In-memory Redis double matching the subset of commands household_meetings uses."""
@@ -49,7 +52,7 @@ def user_context(user: str = "alex") -> UserContext:
 def meeting(
     meeting_id="hm-1",
     title="Family sync",
-    start="2026-12-25T19:00:00-07:00",
+    start=SOON,
     duration=60,
     repeat="",
     invitees=None,
@@ -183,7 +186,7 @@ async def test_create_stores_meeting_and_runs_side_effects(monkeypatch):
         action="create",
         title="Family sync",
         agenda="Review the week",
-        start_time="2026-12-25T19:00:00-07:00",
+        start_time=SOON,
         duration_minutes=60,
         repeat_weekly_on="friday",
         invitees=["sam", "mia", "nobody"],
@@ -242,7 +245,7 @@ async def test_create_requires_start_time():
 
 
 async def test_list_returns_upcoming_meetings():
-    await household_meetings._save(meeting(meeting_id="hm-future", start="2026-12-25T19:00:00-07:00", title="Future sync"))
+    await household_meetings._save(meeting(meeting_id="hm-future", start=SOON, title="Future sync"))
     past = meeting(meeting_id="hm-past", start="2020-01-01T12:00:00Z", title="Past sync", status="scheduled")
     await household_meetings._save(past)
 
