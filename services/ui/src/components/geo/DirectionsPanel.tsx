@@ -65,7 +65,7 @@ export default function DirectionsPanel({
   return (
     <section className="glass-panel rounded-2xl border border-white/5 p-4" aria-label={`Directions to ${to.name}`} data-testid="directions-panel">
       <div className="flex items-center justify-between gap-3">
-        <h3 className="min-w-0 truncate text-sm font-semibold text-slate-200">To {to.name}</h3>
+        <h3 className="min-w-0 break-words [overflow-wrap:anywhere] text-sm font-semibold text-slate-200">To {to.name}</h3>
         <button type="button" onClick={onClose} aria-label="Close directions" className="glass-button flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xl text-slate-300">
           <X size={16} />
         </button>
@@ -142,7 +142,7 @@ export default function DirectionsPanel({
                 <span className="shrink-0 text-lg font-semibold text-slate-100">{formatRouteDuration(r.duration_s)}</span>
                 <span className="min-w-0 flex-1">
                   {/* Wrap, never truncate: a road name cut mid-word reads as broken. */}
-                  <span className="block text-xs font-medium text-slate-300 line-clamp-2">
+                  <span className="block text-xs font-medium text-slate-300 [overflow-wrap:anywhere]">
                     {label}
                     {label && r.summary && <> &middot; </>}
                     {r.summary ? `via ${r.summary}` : label ? '' : formatRouteDistance(r.distance_m)}
