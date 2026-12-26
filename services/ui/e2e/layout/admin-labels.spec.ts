@@ -24,6 +24,11 @@ const IDENTITY_AREA = '[data-testid="identity-page"]';
 
 interface Run { mocks: Awaited<ReturnType<typeof mockHome>>; errors: string[]; found: string[] }
 
+/** Wait for a heading the page's own content renders. */
+const heading = (name: string) => async (page: Page) => {
+  await expect(page.getByRole('heading', { name })).toBeVisible();
+};
+
 /** Wait for a panel the page's own content renders. */
 const panel = (testId: string) => async (page: Page) => {
   await expect(page.getByTestId(testId)).toBeVisible();
@@ -31,21 +36,21 @@ const panel = (testId: string) => async (page: Page) => {
 
 /** The marker each Admin section must show before any measuring starts. */
 const TABS: { path: string; label: string; wait: (page: Page) => Promise<void> }[] = [
-  { path: '/admin/users', label: 'users', wait: panel('admin-people') },
+  { path: '/admin/users', label: 'users', wait: heading('User Management') },
   { path: '/admin/device-access', label: 'device-access', wait: panel('device-access-list') },
   { path: '/admin/people', label: 'people', wait: panel('admin-people') },
-  { path: '/admin/groups', label: 'groups', wait: panel('admin-people') },
-  { path: '/admin/hardware', label: 'hardware', wait: panel('readiness-service') },
+  { path: '/admin/groups', label: 'groups', wait: panel('admin-page') },
+  { path: '/admin/hardware', label: 'hardware', wait: heading('Hardware Registry') },
   { path: '/admin/firmware', label: 'firmware', wait: panel('firmware-panel') },
-  { path: '/admin/monitor', label: 'telemetry', wait: panel('readiness-service') },
-  { path: '/admin/storage', label: 'storage', wait: panel('readiness-service') },
+  { path: '/admin/monitor', label: 'telemetry', wait: panel('admin-page') },
+  { path: '/admin/storage', label: 'storage', wait: panel('admin-page') },
   { path: '/admin/network', label: 'network', wait: panel('network-panel') },
-  { path: '/admin/intercom', label: 'intercom', wait: panel('readiness-service') },
-  { path: '/admin/ops', label: 'raven', wait: panel('readiness-service') },
-  { path: '/admin/integrations', label: 'settings', wait: panel('readiness-service') },
-  { path: '/admin/database', label: 'database', wait: panel('readiness-service') },
+  { path: '/admin/intercom', label: 'intercom', wait: panel('admin-page') },
+  { path: '/admin/ops', label: 'raven', wait: panel('admin-page') },
+  { path: '/admin/integrations', label: 'settings', wait: panel('admin-page') },
+  { path: '/admin/database', label: 'database', wait: panel('admin-page') },
   { path: '/admin/health', label: 'health', wait: panel('readiness-service') },
-  { path: '/admin/services', label: 'services', wait: panel('readiness-service') },
+  { path: '/admin/services', label: 'services', wait: panel('admin-page') },
   { path: '/admin/bible', label: 'bible', wait: panel('bible-admin') },
 ];
 
