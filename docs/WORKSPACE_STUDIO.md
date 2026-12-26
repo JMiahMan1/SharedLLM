@@ -98,6 +98,7 @@ leaving you with a dead link.
 | `POST /api/studio/music/song` | a song with lyrics, key, tempo and seed; answers with an order, see below |
 | `POST /api/studio/music/change` | a new file from a song of the workspace: one part again, another style, longer, taken apart, an instrument or band added |
 | `POST /api/studio/music/mix` | several sound files as one WAV, FLAC or MP3 |
+| `POST /api/studio/music/sheets` | chords, notes, words, key, tempo or title of sheet music changed by hand; `undo` brings back what was heard |
 | `POST /api/studio/music/list` and `/forget` | finished songs and orders; take a failed order off the list |
 | `POST /api/studio/assets/animation` | `assets/<name>.webp` from workspace pictures (Alpaca's Image Studio) |
 | `POST /api/studio/deck` | `decks/<slug>/index.html` + `source.md` |
@@ -126,6 +127,9 @@ player, marking of a part in the waveform and a mixing desk. A song can be taken
 apart into `vocals`, `instruments`, `drums`, `bass`, `guitar` and `keyboard`; the
 parts keep their level, so mixing them again gives the song back. To change only
 the band: take out voices and instruments, change the instruments, mix both.
+`versions` (1 to 4) orders several takes with different seeds. Every sung song
+says how many of its words can be made out and which cannot (`words_heard`), so
+the clearest one can be chosen.
 
 **Chords and sheet music** (`change: "sheets"`, the tab "Chords and notes") are
 heard in the recording itself: beats, bars, key, chords, the tune, and where each
@@ -135,12 +139,30 @@ of the given words is sung. They land in a folder of their own, `sheets/<name>/`
 tune fits the recording. Harmony voices and picking patterns are not written, and
 words can only be placed in English songs.
 
+Sheet music can be corrected by hand ("Change chords, notes and words"): title,
+tempo, all of it higher or lower, the chords of a bar, the names of the parts,
+and each note with its height, length, place and words. A bar can be played to
+hear whether it fits. The folder keeps `song.json`, the score itself, and
+`as-heard.json`, the score before the first change; "Back to how it was heard"
+uses that one. Sheets written before this exist without `song.json` and have to
+be written once more first.
+
 **Podcasts and scenes** ("New podcast" in the music studio, or
 `StudioNarrationRequest` with `voices`): every person gets a described voice, the
 text is lines `Name: words` or `Name (amused): words`, and `(laugh)` or `(sigh)`
 may stand in the words. It is ordered like a song and lands in `assets/`; its
-record keeps the script and says when each line is said, so that music can be
-mixed in between with the mixing desk.
+record keeps the script and says when each line is said.
+
+- A line `[Music: assets/song.wav 1:05-1:32]` plays that part of a song between
+  two lines. With `under` at the end it goes on softly under the words, for the
+  beginning or the end of a show.
+- `takes` (1 to 5, normally 3): every line is spoken so often, listened to, and
+  the clearest one that sounds most like its person is used.
+- "Edit the podcast" shows a finished one line by line: play a line, change words
+  or mood, have it said again, move, delete or add lines and music, change a
+  voice. Only lines that are new or different are spoken; the others stay exactly
+  as they are. The result is a new file. For this the single lines are kept in
+  `assets/podcast-parts/`; a podcast without them is recorded as a whole.
 
 **How it was made**: every finished song, change, mix, conversation and sheet
 gets a text next to it (`assets/<name>.how-it-was-made.txt`, or
@@ -304,7 +326,8 @@ lessons taught. `tool_registry` now has one row per action (`StudioProfileReques
 `StudioPreviewRequest`, `StudioPreviewStopRequest`, `StudioAssetsRequest`,
 `StudioImageRequest`, `StudioNarrationRequest`, `StudioMusicRequest`,
 `StudioSongRequest`, `StudioSongChangeRequest`, `StudioSongMixRequest`,
-`StudioSongsRequest`, `StudioSongStepsRequest`, `StudioSongForgetRequest`,
+`StudioSongsRequest`, `StudioSongStepsRequest`, `StudioSheetsEditRequest`,
+`StudioSongForgetRequest`,
 `StudioAnimationRequest`, `StudioDeckRequest`,
 `StudioGameRequest`, `StlInspectRequest`, `StlTransformRequest`), served by the
 gateway itself. The single-turn executor and Raven's agent loop run them

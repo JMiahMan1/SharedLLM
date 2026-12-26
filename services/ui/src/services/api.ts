@@ -91,6 +91,7 @@ import type {
   StudioVerdict,
 } from '../lib/studio';
 import type { MixFormat, MixTrack, SongChangeRequest, TalkRequest, SongOrder, SongRequest, WorkspaceSong, WorkspaceSongs } from '../lib/songs';
+import type { Score, SheetChanges } from '../lib/sheets';
 import { Capacitor } from '@capacitor/core';
 import { nativeBinaryAdapter, wantsNativeBinary } from '../lib/nativeBinary';
 import { nearbyState, type NearbyParts, type NearbySettingsState } from '../lib/nearbySettings';
@@ -7216,6 +7217,16 @@ export const api = {
   async mixWorkspaceSongs(workspaceId: string, tracks: MixTrack[], name: string, format: MixFormat): Promise<WorkspaceSong> {
     const resp = await apiClient.post('/api/studio/music/mix', { workspace_id: workspaceId, tracks, name, format }, { timeout: 600_000 });
     return resp.data;
+  },
+
+  /** Sheet music as it is written, to be changed by hand. */
+  async workspaceScore(workspaceId: string, path: string): Promise<Score> {
+    const file = await this.fetchWorkspaceFileRaw(workspaceId, `${path}/song.json`);
+    return JSON.parse(await file.text()) as Score;
+  },
+
+  async changeWorkspaceSheets(workspaceId: string, path: string, changes: SheetChanges): Promise<void> {
+    await apiClient.post('/api/studio/music/sheets', { workspace_id: workspaceId, path, ...changes }, { timeout: 180_000 });
   },
 
   /** Every step, setting and word behind a sound, as text. */
