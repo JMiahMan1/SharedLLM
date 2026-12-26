@@ -3,7 +3,7 @@
     {
       "name": "ui-eslint",
       "when_changed": ["services/ui/**/*.ts", "services/ui/**/*.tsx"],
-      "changed_specs": "services/ui/**/*.{ts,tsx}",
+      "changed_specs": "services/ui/**/*.ts*",
       "run": ["bash", "scripts/check_changed.sh", "eslint", "{changed_specs}"],
       "cwd": ".",
       "timeout_s": 300
@@ -11,7 +11,7 @@
     {
       "name": "ui-tsc",
       "when_changed": ["services/ui/**/*.ts", "services/ui/**/*.tsx"],
-      "changed_specs": "services/ui/**/*.{ts,tsx}",
+      "changed_specs": "services/ui/**/*.ts*",
       "run": ["bash", "scripts/check_changed.sh", "tsc", "{changed_specs}"],
       "cwd": ".",
       "timeout_s": 300
