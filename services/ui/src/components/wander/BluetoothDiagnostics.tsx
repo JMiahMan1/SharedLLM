@@ -83,7 +83,7 @@ export default function BluetoothDiagnostics() {
         {error && <p className="text-xs text-amber-300">{error}</p>}
         {vehicle && (
           <section>
-            <h4 className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Vehicle detection</h4>
+            <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-500">Vehicle detection</h4>
             <dl className="divide-y divide-white/5">
               <DiagRow label="Android API" value={String(vehicle.apiLevel)} />
               <DiagRow label="Nearby devices (connect)" value={vehicle.permissionGranted ? 'Allowed' : 'Not allowed'} ok={vehicle.permissionGranted} testId="diag-bt-permission" />
@@ -103,7 +103,7 @@ export default function BluetoothDiagnostics() {
         )}
         {nearby && (
           <section>
-            <h4 className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Family nearby</h4>
+            <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-500">Family nearby</h4>
             <dl className="divide-y divide-white/5">
               <DiagRow label="Turned on" value={nearby.enabled ? 'Yes' : 'No'} ok={nearby.enabled} />
               <DiagRow label="Nearby devices (scan)" value={nearby.scanPermission ? 'Allowed' : 'Not allowed'} ok={nearby.scanPermission} />
@@ -136,7 +136,7 @@ export default function BluetoothDiagnostics() {
         )}
         {mesh && (
           <section>
-            <h4 className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Offline chat</h4>
+            <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-500">Offline chat</h4>
             <dl className="divide-y divide-white/5">
               <DiagRow label="Turned on" value={mesh.enabled ? 'Yes' : 'No'} ok={mesh.enabled} />
               <DiagRow label="Nearby devices (connect)" value={mesh.connectPermission ? 'Allowed' : 'Not allowed'} ok={mesh.connectPermission} />
@@ -157,7 +157,7 @@ export default function BluetoothDiagnostics() {
         )}
         {offlineDiag && (
           <section>
-            <h4 className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Offline mode</h4>
+            <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-500">Offline mode</h4>
             <dl className="divide-y divide-white/5">
               <DiagRow label="Server reachable" value={offlineDiag.online ? 'Yes' : 'No'} ok={offlineDiag.online} />
               <DiagRow label="Family phone heard (5 min)" value={offlineDiag.peerNearby ? 'Yes' : 'No'} ok={offlineDiag.peerNearby ? true : null} />
@@ -175,7 +175,7 @@ export default function BluetoothDiagnostics() {
         )}
         {own && (
           <section data-testid="diag-own">
-            <h4 className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">My devices</h4>
+            <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-500">My devices</h4>
             <dl className="divide-y divide-white/5">
               <DiagRow label="Turned on" value={own.turnedOn ? (own.enabled ? 'Yes' : 'Yes, waiting for Nearby devices') : 'No'}
                 ok={own.enabled} testId="diag-own-on" />

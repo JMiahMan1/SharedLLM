@@ -104,13 +104,13 @@ export default function OfflineModePanel() {
       </div>
 
       <section className="space-y-2" aria-label="Ask the Voice Assistant offline">
-        <h4 className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+        <h4 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-500">
           <Sparkles size={12} /> Ask the Voice Assistant
         </h4>
         <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); void ask(); }}>
           <label htmlFor="offline-ask" className="sr-only">Question or command for the Voice Assistant</label>
           <input id="offline-ask" value={question} onChange={(e) => setQuestion(e.target.value)} maxLength={1000}
-            placeholder="Where is...? Turn off the lights..." className="glass-input min-h-11 min-w-0 flex-1 px-3 text-sm" />
+            placeholder="Where is...? Turn off the lights..." className="glass-input min-h-11 min-w-0 flex-1 px-3 text-base" />
           <button type="submit" disabled={busy || !question.trim()} className="min-h-11 rounded-lg bg-purple-600 px-3 text-xs font-semibold text-white disabled:opacity-50">
             Ask
           </button>
@@ -131,7 +131,7 @@ export default function OfflineModePanel() {
       </section>
 
       <section className="space-y-1.5" aria-label="Family">
-        <h4 className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+        <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
           Family {item('locations') && <span className="normal-case tracking-normal text-slate-500">({asOf(item('locations')?.version)})</span>}
         </h4>
         {item('locations') ? (
@@ -146,7 +146,7 @@ export default function OfflineModePanel() {
       </section>
 
       <section className="space-y-1.5" aria-label="Shopping list">
-        <h4 className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+        <h4 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-500">
           <ShoppingCart size={12} /> Shopping list {item('shopping') && <span className="normal-case tracking-normal">({asOf(item('shopping')?.version)})</span>}
         </h4>
         <ul className="space-y-1" data-testid="offline-shopping">
@@ -157,7 +157,7 @@ export default function OfflineModePanel() {
                 className="flex min-h-11 w-full items-center gap-2 rounded-lg px-2 text-left text-sm text-slate-200 hover:bg-white/5 disabled:cursor-default">
                 {row.checked ? <CheckSquare size={15} aria-hidden /> : <Square size={15} aria-hidden />}
                 <span className={`min-w-0 flex-1 break-words ${row.checked ? 'line-through text-slate-500' : ''}`}>{row.text}</span>
-                {row.provisional && <span className="shrink-0 text-[10px] text-amber-200">Not confirmed yet</span>}
+                {row.provisional && <span className="shrink-0 text-xs text-amber-200">Not confirmed yet</span>}
               </button>
             </li>
           ))}
@@ -165,7 +165,7 @@ export default function OfflineModePanel() {
         <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); if (newItem.trim()) void queue('shopping_add', { item: newItem.trim() }).then((ok) => ok && setNewItem('')); }}>
           <label htmlFor="offline-shopping-add" className="sr-only">Add to the shopping list</label>
           <input id="offline-shopping-add" value={newItem} onChange={(e) => setNewItem(e.target.value)} maxLength={120}
-            placeholder="Add an item" className="glass-input min-h-11 min-w-0 flex-1 px-3 text-sm" />
+            placeholder="Add an item" className="glass-input min-h-11 min-w-0 flex-1 px-3 text-base" />
           <button type="submit" disabled={busy || !newItem.trim()} className="min-h-11 rounded-lg bg-white/10 px-3 text-xs font-semibold text-sky-200 disabled:opacity-50">Add</button>
         </form>
       </section>
@@ -175,7 +175,7 @@ export default function OfflineModePanel() {
           <summary className="min-h-11 cursor-pointer content-center font-semibold text-slate-200">
             {{ calendar: "Today's calendar", reminders: 'Timers and reminders', bible: "Today's Bible reading" }[key]} ({asOf(item(key)?.version)})
           </summary>
-          <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-words text-[11px]">{JSON.stringify(item(key)?.data, null, 1).slice(0, 4000)}</pre>
+          <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-words text-xs">{JSON.stringify(item(key)?.data, null, 1).slice(0, 4000)}</pre>
         </details>
       ))}
 

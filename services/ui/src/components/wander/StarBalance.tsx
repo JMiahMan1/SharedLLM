@@ -114,13 +114,13 @@ export default function StarBalance({ userId, admin = false }: { userId?: string
           aria-label="Star amount"
           min={-100}
           max={100}
-          className="glass-input w-20 px-2.5 py-2 text-sm min-h-11 pointer-coarse:min-h-11"
+          className="glass-input w-20 px-2.5 py-2 text-base min-h-11 pointer-coarse:min-h-11"
         />
         <select
           value={reason}
           onChange={(event) => setReason(event.target.value)}
           aria-label="Star reason"
-          className="glass-input px-2.5 py-2 text-sm min-h-11 pointer-coarse:min-h-11"
+          className="glass-input px-2.5 py-2 text-base min-h-11 pointer-coarse:min-h-11"
         >
           {REASONS.map((r) => (
             <option key={r.id} value={r.id}>
@@ -133,7 +133,7 @@ export default function StarBalance({ userId, admin = false }: { userId?: string
           onChange={(event) => setNote(event.target.value)}
           placeholder="Why?"
           aria-label="Star note"
-          className="glass-input flex-1 min-w-[8rem] px-2.5 py-2 text-sm min-h-11 pointer-coarse:min-h-11"
+          className="glass-input flex-1 min-w-[8rem] px-2.5 py-2 text-base min-h-11 pointer-coarse:min-h-11"
         />
         <button
           type="submit"
@@ -149,7 +149,7 @@ export default function StarBalance({ userId, admin = false }: { userId?: string
           recorded twice (here and in Skylight) is a deliberate choice, and the
           default stays the behaviour the rest of the app already relies on. */}
       {admin && target && (
-        <label className="flex items-center gap-2 min-h-11 pointer-coarse:min-h-11 text-[11px] text-slate-400 cursor-pointer">
+        <label className="flex items-center gap-2 min-h-11 pointer-coarse:min-h-11 text-xs text-slate-400 cursor-pointer">
           <input
             type="checkbox"
             checked={mirror}
@@ -166,10 +166,10 @@ export default function StarBalance({ userId, admin = false }: { userId?: string
           data-status={outcome.status}
           className={
             outcome.status === 'SUCCESS'
-              ? 'text-[11px] text-emerald-300'
+              ? 'text-xs text-emerald-300'
               : outcome.status === 'SKIPPED'
-                ? 'text-[11px] text-amber-300'
-                : 'text-[11px] text-red-300'
+                ? 'text-xs text-amber-300'
+                : 'text-xs text-red-300'
           }
         >
           {outcome.status === 'SUCCESS'
@@ -183,9 +183,9 @@ export default function StarBalance({ userId, admin = false }: { userId?: string
       )}
 
       {data && data.grants.length > 0 && (
-        <ul className="space-y-1 text-[11px] text-slate-400" data-testid="star-ledger">
+        <ul className="space-y-1 text-xs text-slate-400" data-testid="star-ledger">
           {data.grants.slice(0, 5).map((grant_, i) => (
-            <li key={`${grant_.at}-${i}`} className="truncate">
+            <li key={`${grant_.at}-${i}`} className="break-words [overflow-wrap:anywhere]">
               <span className={grant_.stars >= 0 ? 'text-emerald-300' : 'text-rose-300'}>
                 {grant_.stars >= 0 ? `+${grant_.stars}` : grant_.stars}
               </span>{' '}
