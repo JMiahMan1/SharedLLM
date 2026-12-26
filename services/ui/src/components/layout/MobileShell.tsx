@@ -39,7 +39,7 @@ const MobileShell = ({ children }: MobileShellProps) => {
         <DeployBanner />
         <LocalAIBanner />
       </div>
-      <main className="flex-1 overflow-y-auto overflow-x-hidden p-4 pb-clear-bottom-bar scroll-smooth transition-all duration-300">
+      <main className="flex-1 overflow-y-auto overflow-x-hidden p-4 scroll-smooth transition-all duration-300">
         {children}
       </main>
       {/* The app only mounts this shell for a phone or tablet (App.tsx: native,
