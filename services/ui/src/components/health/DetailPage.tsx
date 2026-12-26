@@ -36,7 +36,7 @@ export default function DetailPage({
 }: Props) {
   return (
     <section
-      className="mx-auto w-full min-w-0 max-w-6xl space-y-4 pb-24 sm:space-y-5"
+      className="mx-auto w-full min-w-0 max-w-6xl space-y-4 pb-12 sm:space-y-5"
       data-testid={testId}
     >
       <DetailHeader title={title} rangeLabel={rangeLabel} subtitle={subtitle} onBack={onBack} />

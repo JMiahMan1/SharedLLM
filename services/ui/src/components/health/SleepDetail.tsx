@@ -109,7 +109,7 @@ export default function SleepDetail() {
           </div>
           <div className="min-w-0 px-1.5 text-center sm:px-3">
             <p className="text-xs font-semibold uppercase tracking-wider text-slate-400 sm:text-xs">Source</p>
-            <p className="mt-0.5 break-words [overflow-wrap:anywhere] text-xs font-bold leading-tight text-white sm:text-sm">
+            <p className="mt-0.5 break-words [overflow-wrap:anywhere] text-xs font-bold leading-tight text-white">
               {lastNight ? healthSourceName(lastNight.source) : '-'}
             </p>
           </div>
