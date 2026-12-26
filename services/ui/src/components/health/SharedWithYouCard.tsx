@@ -46,7 +46,7 @@ export default function SharedWithYouCard({
       >
         <h3
           id="health-family-heading"
-          className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400"
+          className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-400"
         >
           <Users size={13} className="text-purple-300" />
           Shared with you
@@ -73,7 +73,7 @@ export default function SharedWithYouCard({
     >
       <h3
         id="health-family-heading"
-        className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400"
+        className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-400"
       >
         <Users size={13} className="text-purple-300" />
         Shared with you
@@ -90,7 +90,7 @@ export default function SharedWithYouCard({
             <li key={person.user_id} className="min-w-0 space-y-1.5 py-2.5 text-xs" data-testid={`shared-${person.user_id}`}>
               <p className="break-words font-semibold text-slate-200">{name}</p>
               {person.sleep && (
-                <p className="flex min-w-0 items-center gap-1.5 text-[11px] text-slate-400">
+                <p className="flex min-w-0 items-center gap-1.5 text-xs text-slate-400">
                   <Moon size={12} className="shrink-0 text-sky-300" aria-hidden />
                   <span className="min-w-0 break-words">
                     {person.sleep.logged
@@ -102,7 +102,7 @@ export default function SharedWithYouCard({
                 </p>
               )}
               {person.nutrition && (
-                <p className="flex min-w-0 items-center gap-1.5 text-[11px] text-slate-400">
+                <p className="flex min-w-0 items-center gap-1.5 text-xs text-slate-400">
                   <Utensils size={12} className="shrink-0 text-emerald-300" aria-hidden />
                   <span className="min-w-0 break-words">
                     {!person.nutrition.logged
@@ -114,7 +114,7 @@ export default function SharedWithYouCard({
                 </p>
               )}
               {digital && (
-                <p className="flex min-w-0 items-center gap-1.5 text-[11px] text-slate-400" data-testid={`shared-digital-${person.user_id}`}>
+                <p className="flex min-w-0 items-center gap-1.5 text-xs text-slate-400" data-testid={`shared-digital-${person.user_id}`}>
                   <Smartphone size={12} className="shrink-0 text-sky-300" aria-hidden />
                   <span className="min-w-0 break-words">
                     {!digital.available
@@ -126,27 +126,27 @@ export default function SharedWithYouCard({
                 </p>
               )}
               {fastingLine && (
-                <p className="flex min-w-0 items-center gap-1.5 text-[11px] text-slate-400" data-testid={`shared-fasting-${person.user_id}`}>
+                <p className="flex min-w-0 items-center gap-1.5 text-xs text-slate-400" data-testid={`shared-fasting-${person.user_id}`}>
                   <Hourglass size={12} className="shrink-0 text-amber-300" aria-hidden />
                   <span className="min-w-0 break-words">{fastingLine}</span>
                 </p>
               )}
               {cycle && (
-                <p className="text-[11px] text-slate-400" data-testid={`shared-cycle-${person.user_id}`}>
+                <p className="text-xs text-slate-400" data-testid={`shared-cycle-${person.user_id}`}>
                   {cycleLine ?? (cycle.enabled ? 'Cycle shared | no estimate yet' : 'Cycle tracking is off')}
                 </p>
               )}
               {cycle?.enabled && cycle.support && cycle.support.tips.length > 0 && (
                 <div className="rounded-xl border border-white/5 bg-white/[0.03] p-3">
-                  <p className="text-[11px] font-semibold text-slate-300">{cycle.support.title}</p>
-                  <ul className="mt-1.5 list-disc space-y-1 pl-4 text-[11px] leading-relaxed text-slate-400">
+                  <p className="text-xs font-semibold text-slate-300">{cycle.support.title}</p>
+                  <ul className="mt-1.5 list-disc space-y-1 pl-4 text-xs leading-relaxed text-slate-400">
                     {cycle.support.tips.map((tip) => (
                       <li key={tip}>{tip}</li>
                     ))}
                   </ul>
                 </div>
               )}
-              {nothing && <p className="text-[11px] text-slate-500">Nothing shared yet</p>}
+              {nothing && <p className="text-xs text-slate-500">Nothing shared yet</p>}
               {renderActions?.(person)}
             </li>
           );

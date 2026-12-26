@@ -87,7 +87,7 @@ export default function StepHourChart({ hours, currentHour, className = '' }: Pr
       </div>
 
       <figcaption
-        className="flex items-center justify-between mt-2 text-[10px] text-slate-500"
+        className="flex items-center justify-between mt-2 text-xs text-slate-500"
         data-testid="hour-chart-caption"
       >
         <span>{hourOfDay(0)}</span>

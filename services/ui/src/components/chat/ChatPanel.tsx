@@ -1,4 +1,4 @@
-import { useRoomLeft } from '../../lib/fillScreen';
+import { showEndOf, useRoomLeft } from '../../lib/fillScreen';
 import { useOfflineMode } from '../../hooks/useOfflineMode';
 import FamilyMesh from '../../plugins/familyMesh';
 import { roomOfflineMessages } from '../../lib/offlineChat';
@@ -801,6 +801,14 @@ export default function ChatPanel({ className = '', onOpenTab, fillContainer = f
 
   const panelRef = useRef<HTMLDivElement | null>(null);
   useRoomLeft(panelRef);
+  // Beside the list (a wide screen) the chat may start below the fold: opening a
+  // conversation or choosing files shows its message box. On a phone the thread
+  // is the whole screen already.
+  const hasStaged = staged.length > 0;
+  useEffect(() => {
+    if (!(selectedToken || hasStaged) || !window.matchMedia?.('(min-width: 1024px)').matches) return;
+    return showEndOf(panelRef.current);
+  }, [selectedToken, hasStaged]);
 
   return (
     <div

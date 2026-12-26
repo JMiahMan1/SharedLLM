@@ -135,7 +135,7 @@ export default function LogRecipeSheet({
                 ['carbs', 'Carbs (g)'],
                 ['fat', 'Fat (g)'],
               ] as Array<[keyof typeof EMPTY_TYPED, string]>).map(([key, label]) => (
-                <label key={key} className="text-[11px] text-slate-400">
+                <label key={key} className="text-xs text-slate-400">
                   {label}
                   <input
                     type="number"
@@ -144,7 +144,7 @@ export default function LogRecipeSheet({
                     value={typed[key]}
                     onChange={(event) => setTyped({ ...typed, [key]: event.target.value })}
                     aria-label={label}
-                    className="glass-input mt-1 min-h-11 w-full px-2 text-base sm:text-sm"
+                    className="glass-input mt-1 min-h-11 w-full px-2 text-base"
                   />
                 </label>
               ))}
@@ -152,7 +152,7 @@ export default function LogRecipeSheet({
           </div>
         )}
 
-        <p className="mb-1 text-[11px] uppercase tracking-wider text-slate-500">Portion</p>
+        <p className="mb-1 text-xs uppercase tracking-wider text-slate-500">Portion</p>
         <div className="mb-3 flex gap-2" role="group" aria-label="Servings">
           {PORTIONS.map((portion) => (
             <button
@@ -172,13 +172,13 @@ export default function LogRecipeSheet({
           ))}
         </div>
 
-        <label className="mb-3 block text-[11px] uppercase tracking-wider text-slate-500">
+        <label className="mb-3 block text-xs uppercase tracking-wider text-slate-500">
           Meal
           <select
             value={meal}
             onChange={(event) => setMeal(event.target.value as FoodEntry['meal'])}
             aria-label="Meal"
-            className="glass-input mt-1 min-h-11 w-full px-2 text-base sm:text-sm"
+            className="glass-input mt-1 min-h-11 w-full px-2 text-base"
           >
             {MEALS.map((option) => (
               <option key={option} value={option}>

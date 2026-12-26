@@ -11,6 +11,8 @@ import type { Page } from '@playwright/test';
  */
 export function findCutText(scope?: string): string[] {
   const out = new Set<string>();
+  // The page that crashed has readable words of its own: a test once passed on it.
+  if (/This screen could not be shown/.test(document.body.innerText)) out.add('the screen crashed');
   const short = (t: string) => t.trim().replace(/\s+/g, ' ').slice(0, 60);
   const root =
     [...document.querySelectorAll<HTMLElement>('[role="dialog"][aria-modal="true"]')].at(-1) ??
@@ -122,4 +124,70 @@ export async function enlargeText(page: Page, factor: number): Promise<void> {
       if (sizes[i][1]) el.style.setProperty('line-height', `${sizes[i][1] * f}px`, 'important');
     });
   }, factor);
+}
+
+/**
+ * Text that is whole but still unreadable: a short word broken in the middle,
+ * words lying on other words, and buttons that overlap each other or are
+ * smaller than the words on them. Run it next to `findCutText`.
+ */
+export function findCollisions(scope?: string): string[] {
+  const root = (scope && document.querySelector<HTMLElement>(scope)) || document.body;
+  const found: string[] = [];
+  const say = (text: string) => { if (found.length < 40 && !found.includes(text)) found.push(text); };
+  const short = (text: string) => text.replace(/\s+/g, ' ').trim().slice(0, 40);
+  const floats = (el: Element | null): boolean => {
+    for (let at = el; at && at !== root; at = at.parentElement) {
+      const style = getComputedStyle(at);
+      if (/^(absolute|fixed|sticky)$/.test(style.position) || style.transform !== 'none') return true;
+      if (at !== el && /auto|scroll|hidden|clip/.test(style.overflowX + style.overflowY)) return true;
+    }
+    return false;
+  };
+  const lines: Array<{ el: Element; text: string; box: DOMRect }> = [];
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const el = node.parentElement;
+    const text = node.textContent ?? '';
+    if (!el || !text.trim() || !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+    if (el.closest('option, script, style, svg, .sr-only, [class*="maplibregl"]')) continue;
+    const range = document.createRange();
+    // Longer words than this may break: they fit on no small phone.
+    for (const word of text.matchAll(/[\p{L}\p{N}]{2,14}/gu)) {
+      // Part of a longer run without a space: an address, an e-mail, a hyphenated name.
+      const run = (text.slice(0, word.index).match(/\S*$/)?.[0] ?? '') + (text.slice(word.index).match(/^\S*/)?.[0] ?? '');
+      if (run.length > 18 || /[/@_]/.test(run)) continue;
+      range.setStart(node, word.index);
+      range.setEnd(node, word.index + word[0].length);
+      const tops = [...range.getClientRects()].filter((r) => r.width > 0).map((r) => r.top);
+      if (tops.length > 1 && Math.max(...tops) - Math.min(...tops) > 6) say(`word broken in the middle: "${word[0]}" in "${short(text)}"`);
+    }
+    range.selectNodeContents(node);
+    if (!floats(el)) for (const box of range.getClientRects()) if (box.width > 2 && box.height > 6) lines.push({ el, text: short(text), box });
+  }
+  for (let i = 0; i < lines.length; i += 1) {
+    for (let j = i + 1; j < lines.length; j += 1) {
+      const [a, b] = [lines[i], lines[j]];
+      if (a.el === b.el) continue;
+      const wide = Math.min(a.box.right, b.box.right) - Math.max(a.box.left, b.box.left);
+      const high = Math.min(a.box.bottom, b.box.bottom) - Math.max(a.box.top, b.box.top);
+      if (wide > 2 && high > Math.min(a.box.height, b.box.height) * 0.5) say(`text on text: "${a.text}" and "${b.text}"`);
+    }
+  }
+  for (const button of root.querySelectorAll<HTMLElement>('button, [role="tab"], a[href]')) {
+    if (!button.checkVisibility() || getComputedStyle(button).display === 'inline') continue;
+    const box = button.getBoundingClientRect();
+    for (const line of lines) {
+      if (!button.contains(line.el)) continue;
+      if (line.box.left < box.left - 1 || line.box.right > box.right + 1) say(`text wider than its button: "${line.text}"`);
+    }
+    const next = button.nextElementSibling;
+    if (next?.matches('button, [role="tab"]') && !floats(button) && !floats(next)) {
+      const other = next.getBoundingClientRect();
+      if (Math.min(box.right, other.right) - Math.max(box.left, other.left) > 1 && Math.min(box.bottom, other.bottom) - Math.max(box.top, other.top) > 1) {
+        say(`buttons overlap: "${short(button.textContent ?? '')}" and "${short(next.textContent ?? '')}"`);
+      }
+    }
+  }
+  return found;
 }

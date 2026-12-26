@@ -283,7 +283,7 @@ export default function WorkspaceStudio({ workspaceId, workspace, isAdmin = fals
           <input
             value={gameTitle}
             onChange={(event) => setGameTitle(event.target.value)}
-            placeholder="Name of the game"
+            placeholder="Game name"
           aria-label="game title"
             className={field}
           />

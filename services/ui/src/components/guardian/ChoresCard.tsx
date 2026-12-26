@@ -89,10 +89,10 @@ export default function ChoresCard({ username, name }: { username: string; name:
               <li key={check.id} className="flex flex-wrap items-center gap-2" data-testid="chore-check" data-focus-id={`chore-${check.id}`}>
                 {/* On a phone the chore gets its own line and the two answers share the next one,
                     instead of the buttons cutting its name to "Take out the tr...". */}
-                <span className="min-w-0 basis-full break-words text-sm text-slate-100 sm:basis-0 sm:flex-1 sm:truncate">
+                <span className="min-w-0 basis-full break-words text-sm text-slate-100 [overflow-wrap:anywhere] sm:basis-0 sm:flex-1">
                   {check.title || 'A chore'}
                   {check.day !== today && (
-                    <span className="ml-1 text-[11px] text-slate-400">
+                    <span className="ml-1 text-xs text-slate-400">
                       {new Date(`${check.day}T12:00:00`).toLocaleDateString(undefined, { weekday: 'short' })}
                     </span>
                   )}
@@ -126,12 +126,12 @@ export default function ChoresCard({ username, name }: { username: string; name:
               ) : (
                 <Circle size={16} className="shrink-0 text-slate-500" aria-label="Not done yet" />
               )}
-              <span className={`min-w-0 flex-1 truncate text-sm ${chore.completed ? 'text-slate-400 line-through' : 'text-slate-100'}`}>
+              <span className={`min-w-0 flex-1 break-words [overflow-wrap:anywhere] text-sm ${chore.completed ? 'text-slate-400 line-through' : 'text-slate-100'}`}>
                 {chore.emoji_icon ? `${chore.emoji_icon} ` : ''}{chore.title}
               </span>
-              {chore.reward ? <span className="shrink-0 text-[11px] font-semibold text-amber-300">★ {chore.reward}</span> : null}
+              {chore.reward ? <span className="shrink-0 text-xs font-semibold text-amber-300">★ {chore.reward}</span> : null}
               {chore.recurrence && <Repeat size={13} className="shrink-0 text-slate-500" aria-label="Repeats" />}
-              {chore.start_time && <span className="shrink-0 text-[11px] text-slate-400">{clockLabel(chore.start_time)}</span>}
+              {chore.start_time && <span className="shrink-0 text-xs text-slate-400">{clockLabel(chore.start_time)}</span>}
               <button
                 type="button"
                 onClick={() => ask(chore)}

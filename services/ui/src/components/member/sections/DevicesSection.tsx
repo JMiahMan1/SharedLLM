@@ -119,14 +119,14 @@ function DeviceCard({ device, latest }: { device: MemberDevice; latest?: number 
       )}
       {esphome ? (
         <div className="space-y-1 border-t border-white/5 pt-2 text-xs" data-testid="member-device-esphome">
-          <p className="text-[10px] uppercase tracking-wider text-indigo-300">ESPHome companion node</p>
+          <p className="text-xs uppercase tracking-wider text-indigo-300">ESPHome companion node</p>
           <p className="text-slate-400">
             Managed over ESPHome native protocol (see Device management or Settings &gt; Companion devices to probe entities or sync credentials).
           </p>
         </div>
       ) : (
         <div className="space-y-1 border-t border-white/5 pt-2 text-xs">
-          <p className="text-[10px] uppercase tracking-wider text-slate-500">
+          <p className="text-xs uppercase tracking-wider text-slate-500">
             Protection {guard?.reportedAt ? `| reported ${relativeTime(guard.reportedAt)}` : ''}
           </p>
           {guard ? (
@@ -229,7 +229,7 @@ function TamperCard({ username, name, tamper }: { username: string; name: string
         {shown.map((t, i) => (
           <li key={`${t.at}-${i}`} className="flex justify-between gap-2">
             <span className="min-w-0 break-words text-slate-200">{tamperText(t.extra)}</span>
-            <span className="shrink-0 text-[10px] text-slate-500">{relativeTime(t.at)}</span>
+            <span className="shrink-0 text-xs text-slate-500">{relativeTime(t.at)}</span>
           </li>
         ))}
       </ul>
@@ -291,11 +291,11 @@ export default function DevicesSection({ username, name }: { username: string; n
           ))}
         </ul>
         {anyCode ? (
-          <p className="mt-2 text-[11px] text-slate-400" data-testid="member-offline-codes-note">
+          <p className="mt-2 text-xs text-slate-400" data-testid="member-offline-codes-note">
             New codes sync the next time a device is online.
           </p>
         ) : (
-          <p className="mt-2 text-[11px] text-amber-300" data-testid="member-offline-codes-none">
+          <p className="mt-2 text-xs text-amber-300" data-testid="member-offline-codes-none">
             No offline unlock code set. <span className="text-slate-300">Set one in Time.</span>
           </p>
         )}

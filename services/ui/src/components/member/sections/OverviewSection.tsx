@@ -91,7 +91,7 @@ export function TopAppsCard({ username }: { username: string }) {
         {apps.map((a) => (
           <li key={a.package} className="space-y-1 text-xs" title={`${appName(a.package)}: ${duration(a.millis)}`}>
             <div className="flex justify-between gap-2">
-              <span className="truncate text-slate-200">{appName(a.package)}</span>
+              <span className="break-words [overflow-wrap:anywhere] text-slate-200">{appName(a.package)}</span>
               <span className="shrink-0 text-slate-400">{duration(a.millis)}</span>
             </div>
             <div className="h-1.5 rounded-full bg-white/5">
