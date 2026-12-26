@@ -278,6 +278,28 @@ export async function getMailcowOverview(): Promise<MailcowOverview> {
   return (await apiClient.get('/api/mail/mailcow/overview', SLOW)).data;
 }
 
+export type MailcowLogKind = 'postfix' | 'dovecot' | 'rspamd-history' | 'netfilter';
+
+export interface MailcowLogLine {
+  time: string;
+  level: string;
+  text: string;
+}
+
+export interface MailcowLogs {
+  configured: boolean;
+  kind: string;
+  ok?: boolean;
+  message?: string;
+  hint?: string;
+  code?: string;
+  lines: MailcowLogLine[];
+}
+
+export async function getMailcowLogs(kind: MailcowLogKind, limit = 200): Promise<MailcowLogs> {
+  return (await apiClient.get('/api/mail/mailcow/logs', { ...SLOW, params: { kind, limit } })).data;
+}
+
 export async function testMailcowConnection(payload: MailcowConnectionInput): Promise<MailcowCheck> {
   return (await apiClient.post('/api/mail/mailcow/connection/test', payload, SLOW)).data;
 }

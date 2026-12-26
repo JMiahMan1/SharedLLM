@@ -251,6 +251,22 @@ class FakeMailcow:
             "sogo-mailcow": {"type": "info", "state": "stopped", "started_at": "2026-10-30T00:00:00Z", "image": "sogo"},
         }
         self.vmail = {"type": "info", "disk": "/dev/vda1", "used": "11G", "total": "40G", "used_percent": "28%"}  # as MailCow sends it
+        self.logs = {
+            "postfix": [
+                {"time": "1715424812", "program": "postfix/smtpd", "priority": "info", "message": "connect from unknown[203.0.113.9]"},
+                {"time": "1715424811", "program": "postfix/cleanup", "priority": "info", "message": "A1: warning: header Subject: Secret birthday surprise from local; from=<x@example.org>"},
+                {"time": "1715424813", "program": "postfix/cleanup", "priority": "warn", "message": "milter-reject: END-OF-MESSAGE from mail.other.example[203.0.113.8]: 4.7.1 spam; from=<alice.sender@example.org> to=<bob.receiver@example.net>"},
+            ],
+            "dovecot": [
+                {"time": "1715424900", "program": "dovecot", "priority": "info", "message": "imap-login: Login: user=<casey.person@example.org>, method=PLAIN, rip=203.0.113.7, lip=192.0.2.10"},
+            ],
+            "rspamd-history": [
+                {"unix_time": 1715425000, "score": 12.5, "action": "reject", "sender_smtp": "promo.sender@example.com", "rcpt_smtp": ["real.person@example.org"], "subject": "Secret subject line", "message-id": "<abc@example.com>", "ip": "203.0.113.55", "user": "unknown", "size": 1234},
+            ],
+            "netfilter": [
+                {"time": 1715425100, "priority": "crit", "message": "1.2.3.4 matched rule id 3 (warning: dovecot: 1.2.3.4, user=<hidden.person@example.org>)"},
+            ],
+        }
         self.login = "ok"  # ok | second_step | new_password
         self.key_refusal = ""  # "" | address
         self.error_as_200 = False
@@ -303,6 +319,13 @@ class FakeMailcow:
                     self._reply(200, json.dumps(outer.containers))
                 elif self.path.endswith("/status/vmail"):
                     self._reply(200, json.dumps(outer.vmail))
+                elif "/logs/" in self.path:
+                    # /api/v1/get/logs/<kind>/<count>
+                    tail = self.path.split("/logs/", 1)[1]
+                    parts = tail.split("/")
+                    kind = parts[0]
+                    data = outer.logs.get(kind, {})
+                    self._reply(200, json.dumps(data))
                 else:
                     self._reply(200, json.dumps(next((m for m in outer.mailboxes if self.path.endswith(m["username"])), {})))
 

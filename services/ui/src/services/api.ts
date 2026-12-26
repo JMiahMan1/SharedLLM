@@ -7645,6 +7645,38 @@ export const api = {
   },
 
   /**
+   * Turn an Audiobookshelf account on or off. Admin only.
+   */
+  async absAdminSetActive(accountId: string, isActive: boolean): Promise<{
+    status: string;
+    account: { id: string; username: string; is_active: boolean; type?: string };
+  }> {
+    const resp = await apiClient.post(
+      `/api/media/audiobookshelf/admin/accounts/${encodeURIComponent(accountId)}/active`,
+      { is_active: isActive },
+      { timeout: 30000 },
+    );
+    return resp.data;
+  },
+
+  /**
+   * Set a new random password for an Audiobookshelf account. Admin only.
+   * The password is returned once for copying and is never stored in plain text.
+   */
+  async absAdminResetPassword(accountId: string): Promise<{
+    status: string;
+    account: { id: string; username: string; is_active: boolean; type?: string };
+    password: string;
+  }> {
+    const resp = await apiClient.post(
+      `/api/media/audiobookshelf/admin/accounts/${encodeURIComponent(accountId)}/password`,
+      {},
+      { timeout: 30000 },
+    );
+    return resp.data;
+  },
+
+  /**
    * The household's Audiobookshelf connection without its secret. Admin only.
    */
   async absAdminConnection(): Promise<{

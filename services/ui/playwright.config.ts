@@ -140,7 +140,8 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,
   workers: 1,
-  reporter: 'html',
+  // On GitHub each failure is also written beside the run, so that whoever repairs it, a person or Curator, reads the reason.
+  reporter: process.env.GITHUB_ACTIONS ? [['html'], ['github']] : 'html',
   webServer: {
     command: SERVE_PREVIEW
       ? `npx vite preview --port ${HERMETIC_PORT} --strictPort`
