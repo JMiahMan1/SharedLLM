@@ -1,10 +1,10 @@
-import { test, expect as baseExpect, type Page, type TestInfo } from '@playwright/test';
+import { test, expect as baseExpect, type Page } from '@playwright/test';
 import { mockHome } from '../fixtures/homeMocks';
 import { mockLibraryPages, UNBROKEN } from '../fixtures/libraryPagesMocks';
 import { mockBible } from '../fixtures/bibleMocks';
 import { findCutText, enlargeText } from '../fixtures/cutText';
 import { expectNoHorizontalOverflow } from '../fixtures/layoutChecks';
-import { settle, shot, quietHotReload } from '../fixtures/pageAudit';
+import { settle, shot } from '../fixtures/pageAudit';
 
 /**
  * Garden, Recipes and Bible: labels large enough to read.
@@ -65,7 +65,7 @@ const RESULTS = { files: [
 
 interface Run { errors: string[]; findings: string[] }
 
-async function openGarden(page: Page, zoom: number, info: TestInfo): Promise<Run> {
+async function openGarden(page: Page, zoom: number): Promise<Run> {
   await settle(page);
   if (zoom !== 1) await enlargeText(page, zoom);
   await page.waitForTimeout(150);
@@ -86,7 +86,7 @@ async function openGarden(page: Page, zoom: number, info: TestInfo): Promise<Run
   return {};
 }
 
-async function openRecipes(page: Page, zoom: number, info: TestInfo): Promise<Run> {
+async function openRecipes(page: Page, zoom: number): Promise<Run> {
   await settle(page);
   if (zoom !== 1) await enlargeText(page, zoom);
   await page.waitForTimeout(150);
@@ -113,7 +113,7 @@ async function openRecipes(page: Page, zoom: number, info: TestInfo): Promise<Ru
   return {};
 }
 
-async function openBible(page: Page, zoom: number, info: TestInfo): Promise<Run> {
+async function openBible(page: Page, zoom: number): Promise<Run> {
   await settle(page);
   if (zoom !== 1) await enlargeText(page, zoom);
   await page.waitForTimeout(150);
@@ -145,7 +145,7 @@ async function openBible(page: Page, zoom: number, info: TestInfo): Promise<Run>
 const iso = (offsetMin = 0) => new Date(Date.now() + offsetMin * 60_000).toISOString();
 
 /** Check that a specific element's text is readable (no cut text) */
-function checkReadable(page: Page, selector: string, info: TestInfo) {
+function checkReadable(page: Page, selector: string) {
   const found = page.evaluate(findCutText, selector);
   return found;
 }
@@ -156,11 +156,11 @@ test.describe('Garden, Recipes and Bible readable labels', () => {
   /** Garden tab tests */
   test.describe('Garden', () => {
     for (const [width, zoom] of [[360, 1], [320, 1], [360, 1.3]]) {
-      test(`Garden at ${width}px with ${zoom * 100}% text`, async ({ page }, info) => {
+      test(`Garden at ${width}px with ${zoom * 100}% text`, async ({ page }) => {
         await page.setViewportSize({ width, height: 740 });
         await openGarden(page, zoom, info);
         // Check that long names are not cut
-        const found = await checkReadable(page, 'main', info);
+        const found = await checkReadable(page, 'main');
         expect(found, found.join('\n')).toEqual([]);
         await expectNoHorizontalOverflow(page);
         const size = page.viewportSize()!;
@@ -171,7 +171,7 @@ test.describe('Garden, Recipes and Bible readable labels', () => {
       });
     }
     for (const zoom of [1, 1.3]) {
-      test(`Garden on this screen with ${zoom * 100}% text`, async ({ page }, info) => {
+      test(`Garden on this screen with ${zoom * 100}% text`, async ({ page }) => {
         await visit(page, zoom, 'garden-${zoom * 100}'.toLowerCase(), info);
       });
     }
@@ -180,11 +180,11 @@ test.describe('Garden, Recipes and Bible readable labels', () => {
   /** Recipes tab tests */
   test.describe('Recipes', () => {
     for (const [width, zoom] of [[360, 1], [320, 1], [360, 1.3]]) {
-      test(`Recipes at ${width}px with ${zoom * 100}% text`, async ({ page }, info) => {
+      test(`Recipes at ${width}px with ${zoom * 100}% text`, async ({ page }) => {
         await page.setViewportSize({ width, height: 740 });
         await openRecipes(page, zoom, info);
         // Check that long recipe titles are not cut
-        const found = await checkReadable(page, 'main', info);
+        const found = await checkReadable(page, 'main');
         expect(found, found.join('\n')).toEqual([]);
         await expectNoHorizontalOverflow(page);
         const size = page.viewportSize()!;
@@ -195,7 +195,7 @@ test.describe('Garden, Recipes and Bible readable labels', () => {
       });
     }
     for (const zoom of [1, 1.3]) {
-      test(`Recipes on this screen with ${zoom * 100}% text`, async ({ page }, info) => {
+      test(`Recipes on this screen with ${zoom * 100}% text`, async ({ page }) => {
         await visit(page, zoom, 'recipes-${zoom * 100}'.toLowerCase(), info);
       });
     }
@@ -204,11 +204,11 @@ test.describe('Garden, Recipes and Bible readable labels', () => {
   /** Bible tab tests */
   test.describe('Bible', () => {
     for (const [width, zoom] of [[360, 1], [320, 1], [360, 1.3]]) {
-      test(`Bible at ${width}px with ${zoom * 100}% text`, async ({ page }, info) => {
+      test(`Bible at ${width}px with ${zoom * 100}% text`, async ({ page }) => {
         await page.setViewportSize({ width, height: 740 });
         await openBible(page, zoom, info);
         // Check that long book names are not cut
-        const found = await checkReadable(page, 'main', info);
+        const found = await checkReadable(page, 'main');
         expect(found, found.join('\n')).toEqual([]);
         await expectNoHorizontalOverflow(page);
         const size = page.viewportSize()!;
@@ -219,7 +219,7 @@ test.describe('Garden, Recipes and Bible readable labels', () => {
       });
     }
     for (const zoom of [1, 1.3]) {
-      test(`Bible on this screen with ${zoom * 100}% text`, async ({ page }, info) => {
+      test(`Bible on this screen with ${zoom * 100}% text`, async ({ page }) => {
         await visit(page, zoom, 'bible-${zoom * 100}'.toLowerCase(), info);
       });
     }
@@ -227,7 +227,7 @@ test.describe('Garden, Recipes and Bible readable labels', () => {
 });
 
 /** Helper to visit a page with zoom */
-async function visit(page: Page, zoom: number, suffix: string, info: TestInfo) {
+async function visit(page: Page, zoom: number, suffix: string) {
   await page.setViewportSize({ width: 360, height: 740 });
   if (zoom !== 1) await enlargeText(page, zoom);
   await page.waitForTimeout(150);
