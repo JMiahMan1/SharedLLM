@@ -141,7 +141,7 @@ const Sidebar = () => {
                     aria-expanded={open}
                     aria-controls={listId}
                     className={cn(
-                      'hidden w-full min-h-8 pointer-coarse:min-h-11 items-center justify-between px-4 text-[10px] font-black uppercase tracking-widest text-slate-500 hover:text-slate-300',
+                      'hidden w-full min-h-8 pointer-coarse:min-h-11 items-center justify-between px-4 text-xs font-black uppercase tracking-widest text-slate-500 hover:text-slate-300',
                       !compact && 'md:flex',
                     )}
                   >
@@ -198,7 +198,7 @@ const SystemStatusFooter = ({ compact }: { compact: boolean }) => {
         {/* The build hash is for whoever is looking after the server, not for
             the family using it. */}
         {!compact && isAdmin && info && info.git_sha && info.git_sha !== 'unknown' && (
-          <span className="ml-auto font-mono text-[10px] text-slate-600">{info.git_sha}</span>
+          <span className="ml-auto font-mono text-xs text-slate-600">{info.git_sha}</span>
         )}
       </div>
     </div>
