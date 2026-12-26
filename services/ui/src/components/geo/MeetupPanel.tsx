@@ -276,7 +276,7 @@ export default function MeetupPanel({
                     })}
                   </div>
                   {fuelPriceText(query.data.fuel_prices) && (
-                    <p data-testid="meetup-fuel-prices" className="mt-2 text-[11px] text-slate-400">
+                    <p data-testid="meetup-fuel-prices" className="mt-2 text-xs text-slate-400">
                       {fuelPriceText(query.data.fuel_prices)}
                     </p>
                   )}
