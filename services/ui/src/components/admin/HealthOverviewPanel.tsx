@@ -9,7 +9,7 @@ function ServiceRow({ name, status }: { name: string; status: string }) {
     <div className="glass-card flex items-center justify-between gap-4 p-3 overflow-hidden" data-testid="readiness-service">
       <span className="font-semibold text-white truncate text-sm">{name}</span>
       <span
-        className={`text-[10px] font-black uppercase tracking-widest shrink-0 ${
+        className={`text-xs font-black uppercase tracking-widest shrink-0 ${
           status === 'OK' ? 'text-emerald-300' : status === 'STARTING' ? 'text-yellow-300' : 'text-red-300'
         }`}
       >
@@ -35,7 +35,7 @@ function AnnouncementRow({ item }: { item: FailedAnnouncement }) {
       <div className="flex items-start justify-between gap-4">
         <p className="font-semibold text-white text-sm break-words min-w-0">{item.message || '(no message recorded)'}</p>
         {item.emergency_bypass && (
-          <span className="text-[9px] font-black uppercase tracking-widest text-red-300 shrink-0">Emergency</span>
+          <span className="text-xs font-black uppercase tracking-widest text-red-300 shrink-0">Emergency</span>
         )}
       </div>
       <p className="mt-1.5 text-xs text-slate-400 break-words">
@@ -57,7 +57,7 @@ function ParkedTimerRow({ item }: { item: ParkedTimer }) {
     <div className="glass-card p-4 overflow-hidden" data-testid="parked-timer">
       <div className="flex items-start justify-between gap-4">
         <p className="font-semibold text-white text-sm break-words min-w-0">{item.title || item.id}</p>
-        <span className="text-[9px] font-black uppercase tracking-widest text-red-300 shrink-0">Parked</span>
+        <span className="text-xs font-black uppercase tracking-widest text-red-300 shrink-0">Parked</span>
       </div>
       <p className="mt-1.5 text-xs text-slate-400 break-words">
         {item.user_id ? `${item.user_id} - ` : ''}
@@ -78,7 +78,7 @@ function BreakerRow({ item }: { item: BreakerSnapshot }) {
   return (
     <div className="glass-card flex items-center justify-between gap-4 p-3 overflow-hidden" data-testid="breaker">
       <span className="font-semibold text-white truncate text-sm font-mono">{item.name}</span>
-      <span className={`text-[10px] font-black uppercase tracking-widest shrink-0 ${stateClass}`}>
+      <span className={`text-xs font-black uppercase tracking-widest shrink-0 ${stateClass}`}>
         {item.state} - {item.failures}/{item.fail_max}
       </span>
     </div>
@@ -119,7 +119,7 @@ export default function HealthOverviewPanel() {
           <div className="flex items-center gap-3">
             {readinessStatus && (
               <span
-                className={`text-[10px] font-black uppercase tracking-widest ${
+                className={`text-xs font-black uppercase tracking-widest ${
                   readinessStatus === 'READY' ? 'text-emerald-300' : 'text-red-300'
                 }`}
                 data-testid="overview-status"
@@ -130,7 +130,7 @@ export default function HealthOverviewPanel() {
             <button
               type="button"
               onClick={() => refetch()}
-              className="glass-button min-h-11 rounded-xl px-4 text-[10px] font-black uppercase tracking-widest inline-flex items-center gap-2"
+              className="glass-button min-h-11 rounded-xl px-4 text-xs font-black uppercase tracking-widest inline-flex items-center gap-2"
               data-testid="overview-refresh"
             >
               <RefreshCw size={14} className={isFetching ? 'animate-spin' : ''} />
@@ -247,7 +247,7 @@ export default function HealthOverviewPanel() {
                 <div key={`${event.timestamp}-${index}`} className="glass-card p-3 overflow-hidden" data-testid="audit-event">
                   <div className="flex items-center justify-between gap-4">
                     <p className="font-semibold text-white truncate text-sm">{what}</p>
-                    <span className="text-[10px] font-black uppercase tracking-widest text-slate-400 shrink-0">
+                    <span className="text-xs font-black uppercase tracking-widest text-slate-400 shrink-0">
                       {who}
                     </span>
                   </div>

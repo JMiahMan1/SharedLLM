@@ -96,7 +96,7 @@ export const MusicAssistantUsersCard: FC = () => {
       data-testid="ma-hub-link-connect"
       onClick={() => connectHub.mutate()}
       disabled={connectHub.isPending}
-      className="glass-button min-h-11 px-3 text-[10px] font-black uppercase tracking-widest flex items-center gap-2 disabled:opacity-40"
+      className="glass-button min-h-11 px-3 text-xs font-black uppercase tracking-widest flex items-center gap-2 disabled:opacity-40"
     >
       <Link2 size={14} />
       {connectHub.isPending ? 'Connecting...' : hubLink.data?.connected ? 'Reconnect' : 'Connect'}
@@ -109,7 +109,7 @@ export const MusicAssistantUsersCard: FC = () => {
         <Users size={16} className="text-purple-400" />
         <p className="text-xs font-bold text-white">Music Assistant accounts</p>
       </div>
-      <p className="text-[10px] text-slate-500 leading-relaxed">
+      <p className="text-xs text-slate-500 leading-relaxed">
         Accounts Jarvis made are signed in with a token, so their password is a random one nobody knows.
         Set one here and that person can open Music Assistant&apos;s own web interface as themselves.
         Music Assistant keeps only a hash: a password set here cannot be read back, only replaced.
@@ -119,41 +119,41 @@ export const MusicAssistantUsersCard: FC = () => {
           href={data.server}
           target="_blank"
           rel="noreferrer"
-          className="inline-flex items-center gap-1 text-[10px] text-sky-300 hover:text-sky-200"
+          className="inline-flex items-center gap-1 text-xs text-sky-300 hover:text-sky-200"
         >
           Open Music Assistant <ExternalLink size={11} aria-hidden />
         </a>
       ) : null}
 
       <div className="p-3 rounded-lg bg-black/20 border border-white/5 space-y-2" data-testid="ma-hub-link">
-        <p className="text-[10px] font-bold text-white uppercase tracking-widest">Home Assistant sign-in</p>
-        <p className="text-[10px] text-slate-500 leading-relaxed">
+        <p className="text-xs font-bold text-white uppercase tracking-widest">Home Assistant sign-in</p>
+        <p className="text-xs text-slate-500 leading-relaxed">
           &ldquo;Sign in with Home Assistant&rdquo; routes through your Jarvis account: Music Assistant asks
           HomeHub, HomeHub asks Jarvis, and the person signs in once - no second password. Local Music
           Assistant passwords keep working as they are.
         </p>
         {hubLink.isLoading ? (
-          <p className="text-[10px] text-slate-500">Checking the Home Assistant link...</p>
+          <p className="text-xs text-slate-500">Checking the Home Assistant link...</p>
         ) : hubLink.isError ? (
           <>
-            <p className="text-[10px] text-amber-300">Could not read the Home Assistant link status.</p>
+            <p className="text-xs text-amber-300">Could not read the Home Assistant link status.</p>
             {connectButton}
           </>
         ) : (
           <>
-            <p className="text-[10px] text-slate-400" data-testid="ma-hub-link-state">
+            <p className="text-xs text-slate-400" data-testid="ma-hub-link-state">
               {hubLink.data?.connected
                 ? `Linked to ${hubLink.data.hub_url ?? 'the hub'}.`
                 : 'Music Assistant is not linked to the hub yet.'}
               {hubLink.data?.sso_available ? ' Jarvis sign-in is available.' : ''}
             </p>
             {!hubLink.data?.sso_available && hubLink.data?.sso_reason ? (
-              <p className="text-[10px] text-amber-300 leading-relaxed" data-testid="ma-hub-link-sso-reason">
+              <p className="text-xs text-amber-300 leading-relaxed" data-testid="ma-hub-link-sso-reason">
                 {hubLink.data.sso_reason}
               </p>
             ) : null}
             {hubLink.data?.browser_signin ? (
-              <p className="text-[10px] text-amber-300 leading-relaxed" data-testid="ma-hub-link-warning">
+              <p className="text-xs text-amber-300 leading-relaxed" data-testid="ma-hub-link-warning">
                 {hubLink.data.browser_signin}
               </p>
             ) : null}
@@ -172,7 +172,7 @@ export const MusicAssistantUsersCard: FC = () => {
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs text-white font-mono">{user.username}</span>
                 <span
-                  className={`text-[9px] uppercase tracking-widest ${
+                  className={`text-xs uppercase tracking-widest ${
                     user.role === 'admin' ? 'text-purple-300' : 'text-slate-500'
                   }`}
                 >
@@ -187,14 +187,14 @@ export const MusicAssistantUsersCard: FC = () => {
                   placeholder={`Password (${MIN_PASSWORD}+ characters)`}
                   value={draft}
                   onChange={(e) => setDrafts((current) => ({ ...current, [key]: e.target.value }))}
-                  className="glass-input flex-1 text-xs py-2 bg-black/20"
+                  className="glass-input text-base flex-1 py-2 bg-black/20"
                 />
                 <button
                   type="button"
                   data-testid={`ma-password-${key}`}
                   onClick={() => setPassword.mutate({ username: user.username, password: draft })}
                   disabled={draft.length < MIN_PASSWORD || pending}
-                  className="glass-button min-h-11 px-3 text-[10px] font-black uppercase tracking-widest flex items-center gap-2 disabled:opacity-40"
+                  className="glass-button min-h-11 px-3 text-xs font-black uppercase tracking-widest flex items-center gap-2 disabled:opacity-40"
                 >
                   <KeyRound size={14} />
                   {pending ? 'Setting...' : 'Set'}
@@ -205,7 +205,7 @@ export const MusicAssistantUsersCard: FC = () => {
         })}
       </ul>
       {users.length === 0 ? (
-        <p className="text-[10px] text-slate-500">Music Assistant has no accounts yet.</p>
+        <p className="text-xs text-slate-500">Music Assistant has no accounts yet.</p>
       ) : null}
     </div>
   );

@@ -66,7 +66,7 @@ export default function SecretInput({ value, onChange, saved, onReveal, label, p
           onChange(revealed !== null && next === revealed ? '' : next);
         }}
         placeholder={saved ? 'Blank keeps it' : placeholder ?? `Enter ${label}`}
-        className={`glass-input w-full ${saved && value === '' && !visible ? 'pr-28' : 'pr-11'} ${className}`}
+        className={`glass-input w-full text-base ${saved && value === '' && !visible ? 'pr-28' : 'pr-11'} ${className}`}
       />
       <button
         type="button"
@@ -80,7 +80,7 @@ export default function SecretInput({ value, onChange, saved, onReveal, label, p
         {loading ? <Loader2 size={15} className="animate-spin" /> : visible ? <EyeOff size={15} /> : <Eye size={15} />}
       </button>
       {saved && value === '' && !visible && (
-        <span className="pointer-events-none absolute right-12 top-1/2 -translate-y-1/2 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
+        <span className="pointer-events-none absolute right-12 top-1/2 -translate-y-1/2 rounded-full bg-emerald-500/15 px-2 py-0.5 text-xs font-semibold text-emerald-300">
           Saved
         </span>
       )}

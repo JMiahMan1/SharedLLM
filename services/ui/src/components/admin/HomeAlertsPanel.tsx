@@ -113,7 +113,7 @@ export const HomeAlertsPanel: FC<{ users: UserProfile[] }> = ({ users }) => {
           value={event}
           aria-label="Home alert event"
           onChange={(e) => setEvent(e.target.value as HomeAlertEvent)}
-          className="glass-input bg-black/30"
+          className="glass-input text-base bg-black/30"
         >
           {EVENTS.map((key) => (
             <option key={key} value={key}>
@@ -125,13 +125,13 @@ export const HomeAlertsPanel: FC<{ users: UserProfile[] }> = ({ users }) => {
           type="button"
           disabled={!entityId || saveMutation.isPending}
           onClick={add}
-          className="glass-button px-4 py-3 text-[10px] font-black uppercase tracking-widest disabled:opacity-40 pointer-coarse:min-h-11"
+          className="glass-button px-4 py-3 text-xs font-black uppercase tracking-widest disabled:opacity-40 pointer-coarse:min-h-11"
         >
           Save alert
         </button>
       </div>
 
-      <p className="mb-3 text-[11px] text-slate-500">{info.hint}</p>
+      <p className="mb-3 text-xs text-slate-500">{info.hint}</p>
 
       {(info.minutes !== undefined || info.watts !== undefined) && (
         <div className="mb-4 flex flex-wrap gap-3">
@@ -145,7 +145,7 @@ export const HomeAlertsPanel: FC<{ users: UserProfile[] }> = ({ users }) => {
                 placeholder={String(info.minutes)}
                 onChange={(e) => setMinutes(e.target.value)}
                 aria-label="Alert minutes"
-                className="glass-input w-24 bg-black/30"
+                className="glass-input text-base w-24 bg-black/30"
               />
             </label>
           )}
@@ -159,7 +159,7 @@ export const HomeAlertsPanel: FC<{ users: UserProfile[] }> = ({ users }) => {
                 placeholder={String(info.watts)}
                 onChange={(e) => setWatts(e.target.value)}
                 aria-label="Alert watts"
-                className="glass-input w-24 bg-black/30"
+                className="glass-input text-base w-24 bg-black/30"
               />
             </label>
           )}
@@ -167,7 +167,7 @@ export const HomeAlertsPanel: FC<{ users: UserProfile[] }> = ({ users }) => {
       )}
 
       <fieldset className="mb-4 rounded-xl border border-white/5 bg-black/20 p-3">
-        <legend className="px-1 text-[11px] font-semibold text-slate-300">
+        <legend className="px-1 text-xs font-semibold text-slate-300">
           Who is notified {people.length === 0 && <span className="text-slate-500">(nobody picked: everyone)</span>}
         </legend>
         <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -217,7 +217,7 @@ export const HomeAlertsPanel: FC<{ users: UserProfile[] }> = ({ users }) => {
               <button
                 type="button"
                 onClick={() => edit(alert)}
-                className="glass-button px-3 py-2 text-[10px] font-black uppercase tracking-widest pointer-coarse:min-h-11"
+                className="glass-button px-3 py-2 text-xs font-black uppercase tracking-widest pointer-coarse:min-h-11"
               >
                 Edit
               </button>
