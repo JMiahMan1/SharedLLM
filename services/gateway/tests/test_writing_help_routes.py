@@ -157,8 +157,8 @@ def test_documents_improve_word_added_at_end(client, monkeypatch):
     assert body["notes"] == []
     marked = body["marked"]
     assert len(marked) == 1
-    assert marked[0]["start"] == 11
-    assert marked[0]["end"] == 11
+    assert marked[0]["start"] == 12
+    assert marked[0]["end"] == 12
     assert marked[0]["original"] == ""
     assert marked[0]["improved"] == " today"
 
