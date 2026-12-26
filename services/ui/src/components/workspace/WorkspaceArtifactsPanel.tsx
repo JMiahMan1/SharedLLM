@@ -21,6 +21,7 @@ import { api, type Workspace } from '../../services/api';
 import type { WorkspaceStorageSummaryResponse } from '../../types/api';
 import { formatDateTime } from '../../lib/utils';
 import { confirmDialog } from '../ui/confirmDialog';
+import { saveBlob } from '../../lib/saveFile';
 import WorkspaceCuratorPanel from './WorkspaceCuratorPanel';
 
 type Category = 'all' | 'documents' | 'images' | 'audio_video' | 'data_code' | 'archives';
@@ -243,14 +244,7 @@ export default function WorkspaceArtifactsPanel({
   const downloadOne = async (path: string) => {
     try {
       const blob = await api.fetchWorkspaceFileRaw(workspace.id, path);
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = path.split('/').pop() || 'download';
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
+      await saveBlob(blob, path);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Download failed');
     }
@@ -289,23 +283,18 @@ export default function WorkspaceArtifactsPanel({
   const downloadSelectedZip = async () => {
     if (selectedPaths.length === 0) return;
     const zip = new JSZip();
+    const missing: string[] = [];
     for (const path of selectedPaths) {
       try {
         const blob = await api.fetchWorkspaceFileRaw(workspace.id, path);
         zip.file(path, blob);
       } catch {
-        /* skip failed file */
+        missing.push(path);
       }
     }
     const out = await zip.generateAsync({ type: 'blob' });
-    const url = URL.createObjectURL(out);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${workspace.id}-artifacts.zip`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
+    if (missing.length) toast.error(`Left out, could not be read: ${missing.join(', ')}`);
+    await saveBlob(out, `${workspace.id}-artifacts.zip`).catch((e: unknown) => toast.error(e instanceof Error ? e.message : 'Download failed'));
   };
 
   const purgeAll = async () => {

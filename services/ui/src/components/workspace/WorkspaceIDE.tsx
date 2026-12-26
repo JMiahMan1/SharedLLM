@@ -97,7 +97,10 @@ import {
   type UploadSelection,
 } from '../../lib/workspaceUpload';
 import type { WorkspaceSyncDirection } from '../../types/api';
+import { askText } from '../ui/askText';
 import { confirmDialog } from '../ui/confirmDialog';
+import { downloadBlobUrl } from '../../lib/artifactKinds';
+import { saveBlob } from '../../lib/saveFile';
 import BottomSheet from '../ui/BottomSheet';
 import WorkspaceStudio from './WorkspaceStudio';
 import WorkspaceLiveMissionPanel from './WorkspaceLiveMissionPanel';
@@ -170,13 +173,12 @@ function middleTruncate(name: string, max = 30): string {
   return `${name.slice(0, head)}...${name.slice(-(tailLength + ext.length))}`;
 }
 
-function downloadBlob(url: string, filename: string) {
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename.split('/').pop() || 'download';
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
+/** A name inside the folder that is open: it may hold folders, never lead out of it. */
+function wrongName(name: string): string | null {
+  if (name.startsWith('/') || name.split('/').some((part) => part === '..' || part === '.' || !part.trim())) {
+    return 'This name cannot be used';
+  }
+  return null;
 }
 
 function apiErr(e: unknown): string {
@@ -350,7 +352,7 @@ export default function WorkspaceIDE({
       void loadIntegrations();
     }
   }, [activeView, loadIntegrations]);
-  const [phoneSheet, setPhoneSheet] = useState<'folder' | 'row' | 'editor' | null>(null);
+  const [phoneSheet, setPhoneSheet] = useState<'folder' | 'row' | 'editor' | 'workspace' | null>(null);
   const [sheetEntry, setSheetEntry] = useState<WorkspaceFileEntry | null>(null);
   const [pullNotesOpen, setPullNotesOpen] = useState(false);
   const [importNextcloudOpen, setImportNextcloudOpen] = useState(false);
@@ -704,99 +706,42 @@ export default function WorkspaceIDE({
 
   // Open a file from the explorer. Directories recurse into the listing; files
   // open a (new) tab without re-fetching if already open.
-  const openFile = useCallback(
-    async (entry: WorkspaceFileEntry) => {
-      if (entry.is_dir) {
-        await loadDir(entry.path);
-        return;
+  /** Read a file and make the tab for it. `asText` opens a table as plain text. */
+  const readTab = useCallback(
+    async (path: string, asText = false): Promise<OpenTab> => {
+      const blank = { path, content: '', imageUrl: null, dirty: false, language: 'plaintext', baseContent: '', truncated: false };
+      const media: OpenTab['kind'] | null = asText
+        ? null
+        : isImagePath(path) ? 'image'
+        : isAudioPath(path) ? 'audio'
+        : isVideoPath(path) ? 'video'
+        : isPdfPath(path) ? 'pdf'
+        : isDocxPath(path) ? 'docx'
+        : isOdfPath(path) ? 'odf'
+        : isExcelPath(path) ? 'xlsx'
+        : null;
+      if (media) {
+        const url = URL.createObjectURL(await api.fetchWorkspaceFileRaw(workspace.id, path));
+        return media === 'image' ? { ...blank, kind: media, imageUrl: url } : { ...blank, kind: media, blobUrl: url };
       }
-      if (tabs.some((t) => t.path === entry.path)) {
-        setActiveTab(entry.path);
-        setTabletDrawerOpen(false);
-        return;
-      }
-      if (isImagePath(entry.path)) {
-        try {
-          const blob = await api.fetchWorkspaceFileRaw(workspace.id, entry.path);
-          const url = URL.createObjectURL(blob);
-          setTabs((prev) => [
-            ...prev,
-            { path: entry.path, kind: 'image', content: '', imageUrl: url, dirty: false, language: 'plaintext', baseContent: '', truncated: false },
-          ]);
-          setActiveTab(entry.path);
-          await loadImageModels();
-        } catch (e: unknown) {
-          toast.error(`Failed to open image: ${apiErr(e)}`);
-        }
-        return;
-      }
-      if (isAudioPath(entry.path) || isVideoPath(entry.path)) {
-        try {
-          const blob = await api.fetchWorkspaceFileRaw(workspace.id, entry.path);
-          const url = URL.createObjectURL(blob);
-          setTabs((prev) => [
-            ...prev,
-            { path: entry.path, kind: isAudioPath(entry.path) ? 'audio' : 'video', content: '', imageUrl: null, blobUrl: url, dirty: false, language: 'plaintext', baseContent: '', truncated: false },
-          ]);
-          setActiveTab(entry.path);
-        } catch (e: unknown) {
-          toast.error(`Failed to open media file: ${apiErr(e)}`);
-        }
-        return;
-      }
-      if (isPdfPath(entry.path) || isDocxPath(entry.path) || isExcelPath(entry.path) || isOdfPath(entry.path)) {
-        const kind = isPdfPath(entry.path) ? 'pdf' : isDocxPath(entry.path) ? 'docx' : isOdfPath(entry.path) ? 'odf' : 'xlsx';
-        try {
-          const blob = await api.fetchWorkspaceFileRaw(workspace.id, entry.path);
-          const url = URL.createObjectURL(blob);
-          setTabs((prev) => [
-            ...prev,
-            { path: entry.path, kind, content: '', imageUrl: null, blobUrl: url, dirty: false, language: 'plaintext', baseContent: '', truncated: false },
-          ]);
-          setActiveTab(entry.path);
-        } catch (e: unknown) {
-          toast.error(`Failed to open ${kind} file: ${apiErr(e)}`);
-        }
-        return;
-      }
-      if (isMarkdownPath(entry.path)) {
-        try {
-          const res = await api.readWorkspaceFile(workspace.id, entry.path);
-          const content = typeof res?.content === 'string' ? res.content : '';
-          const truncated = res?.truncated === true;
-          setTabs((prev) => [
-            ...prev,
-            {
-              path: entry.path, kind: 'markdown', content, imageUrl: null, dirty: false, language: 'markdown', baseContent: content,
-              truncated, baseSha: truncated ? undefined : res?.sha256 ?? undefined, size: res?.size,
-            },
-          ]);
-          setActiveTab(entry.path);
-        } catch (e: unknown) {
-          toast.error(`Failed to read file: ${apiErr(e)}`);
-        }
-        return;
-      }
-      try {
-        const res = await api.readWorkspaceFile(workspace.id, entry.path);
-        const content = typeof res?.content === 'string' ? res.content : '';
-        const truncated = res?.truncated === true;
-        setTabs((prev) => [
-          ...prev,
-          {
-            path: entry.path, kind: 'text', content, imageUrl: null, dirty: false, language: detectLanguage(entry.path), baseContent: content,
-            truncated, baseSha: truncated ? undefined : res?.sha256 ?? undefined, size: res?.size,
-          },
-        ]);
-        setActiveTab(entry.path);
-      } catch (e: unknown) {
-        toast.error(`Failed to read file: ${apiErr(e)}`);
-      }
+      const res = await api.readWorkspaceFile(workspace.id, path);
+      const content = typeof res?.content === 'string' ? res.content : '';
+      const truncated = res?.truncated === true;
+      const markdown = isMarkdownPath(path);
+      return {
+        ...blank,
+        kind: markdown ? 'markdown' : 'text',
+        language: markdown ? 'markdown' : detectLanguage(path),
+        content,
+        baseContent: content,
+        truncated,
+        baseSha: truncated ? undefined : res?.sha256 ?? undefined,
+        size: res?.size,
+      };
     },
-    [workspace.id, loadDir, isImagePath, isAudioPath, isVideoPath, isMarkdownPath, isPdfPath, isDocxPath, isExcelPath, isOdfPath, loadImageModels, tabs],
+    [workspace.id, isImagePath, isAudioPath, isVideoPath, isMarkdownPath, isPdfPath, isDocxPath, isExcelPath, isOdfPath],
   );
 
-  // Programmatic open by path (e.g. a freshly generated image from Stable Diffusion).
   const openChatTab = useCallback((chatId: string, title = 'Chat') => {
     const path = `chat:${chatId}`;
     setTabs((prev) =>
@@ -809,8 +754,9 @@ export default function WorkspaceIDE({
     setTabletDrawerOpen(false);
   }, []);
 
+  /** Open a file by its path. `quiet` is for files opened by themselves, not by the person. */
   const openByPath = useCallback(
-    async (path: string) => {
+    async (path: string, quiet = false) => {
       if (tabs.some((t) => t.path === path)) {
         setActiveTab(path);
         return;
@@ -819,85 +765,43 @@ export default function WorkspaceIDE({
         openChatTab(path.slice('chat:'.length));
         return;
       }
-      if (isImagePath(path)) {
-        try {
-          const blob = await api.fetchWorkspaceFileRaw(workspace.id, path);
-          const url = URL.createObjectURL(blob);
-          setTabs((prev) => [
-            ...prev,
-            { path, kind: 'image', content: '', imageUrl: url, dirty: false, language: 'plaintext', baseContent: '', truncated: false },
-          ]);
-          setActiveTab(path);
-          await loadImageModels();
-        } catch {
-          /* preview optional */
-        }
-        return;
-      }
-      if (isAudioPath(path) || isVideoPath(path)) {
-        try {
-          const blob = await api.fetchWorkspaceFileRaw(workspace.id, path);
-          const url = URL.createObjectURL(blob);
-          setTabs((prev) => [
-            ...prev,
-            { path, kind: isAudioPath(path) ? 'audio' : 'video', content: '', imageUrl: null, blobUrl: url, dirty: false, language: 'plaintext', baseContent: '', truncated: false },
-          ]);
-          setActiveTab(path);
-        } catch {
-          /* preview optional */
-        }
-        return;
-      }
-      if (isPdfPath(path) || isDocxPath(path) || isExcelPath(path) || isOdfPath(path)) {
-        const kind = isPdfPath(path) ? 'pdf' : isDocxPath(path) ? 'docx' : isOdfPath(path) ? 'odf' : 'xlsx';
-        try {
-          const blob = await api.fetchWorkspaceFileRaw(workspace.id, path);
-          const url = URL.createObjectURL(blob);
-          setTabs((prev) => [
-            ...prev,
-            { path, kind, content: '', imageUrl: null, blobUrl: url, dirty: false, language: 'plaintext', baseContent: '', truncated: false },
-          ]);
-          setActiveTab(path);
-        } catch {
-          /* preview optional */
-        }
-        return;
-      }
-      if (isMarkdownPath(path)) {
-        try {
-          const res = await api.readWorkspaceFile(workspace.id, path);
-          const content = typeof res?.content === 'string' ? res.content : '';
-          const truncated = res?.truncated === true;
-          setTabs((prev) => [
-            ...prev,
-            {
-              path, kind: 'markdown', content, imageUrl: null, dirty: false, language: 'markdown', baseContent: content,
-              truncated, baseSha: truncated ? undefined : res?.sha256 ?? undefined, size: res?.size,
-            },
-          ]);
-          setActiveTab(path);
-        } catch {
-          /* open optional */
-        }
-        return;
-      }
       try {
-        const res = await api.readWorkspaceFile(workspace.id, path);
-        const content = typeof res?.content === 'string' ? res.content : '';
-        const truncated = res?.truncated === true;
-        setTabs((prev) => [
-          ...prev,
-          {
-            path, kind: 'text', content, imageUrl: null, dirty: false, language: detectLanguage(path), baseContent: content,
-            truncated, baseSha: truncated ? undefined : res?.sha256 ?? undefined, size: res?.size,
-          },
-        ]);
+        const tab = await readTab(path);
+        // Two quick taps both get here: only the first makes a tab.
+        setTabs((prev) => (prev.some((t) => t.path === path) ? prev : [...prev, tab]));
         setActiveTab(path);
-      } catch {
-        /* open optional */
+        if (tab.kind === 'image') await loadImageModels();
+      } catch (e: unknown) {
+        if (!quiet) toast.error(`Could not open ${path.split('/').pop()}: ${apiErr(e)}`);
       }
     },
-    [workspace.id, isImagePath, isAudioPath, isVideoPath, isMarkdownPath, isPdfPath, isDocxPath, isExcelPath, isOdfPath, loadImageModels, tabs, openChatTab],
+    [tabs, openChatTab, readTab, loadImageModels],
+  );
+
+  const openFile = useCallback(
+    async (entry: WorkspaceFileEntry) => {
+      if (entry.is_dir) {
+        await loadDir(entry.path);
+        return;
+      }
+      await openByPath(entry.path);
+      // On a tablet the list lies over the file that was just opened.
+      setTabletDrawerOpen(false);
+    },
+    [loadDir, openByPath],
+  );
+
+  /** A .csv shown as a table, opened again as the text it is, so it can be changed. */
+  const editTableAsText = useCallback(
+    async (path: string) => {
+      try {
+        const tab = await readTab(path, true);
+        setTabs((prev) => prev.map((t) => (t.path === path ? tab : t)));
+      } catch (e: unknown) {
+        toast.error(`Could not open ${path.split('/').pop()}: ${apiErr(e)}`);
+      }
+    },
+    [readTab],
   );
 
   // Open a file programmatically on mount (e.g. an artifact from the
@@ -927,7 +831,7 @@ export default function WorkspaceIDE({
     if (!savedSession || savedSession.tabs.length === 0) return;
     void (async () => {
       for (const tab of savedSession.tabs) {
-        await openByPath(tab.path);
+        await openByPath(tab.path, true);
       }
       for (const tab of savedSession.tabs) {
         if (tab.content === undefined) continue;
@@ -1245,12 +1149,7 @@ export default function WorkspaceIDE({
       const blob = useBuffer
         ? new Blob([active.content], { type: 'text/plain;charset=utf-8' })
         : await api.fetchWorkspaceFileRaw(workspace.id, active.path);
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = active.path.split('/').pop() || 'file';
-      a.click();
-      URL.revokeObjectURL(url);
+      await saveBlob(blob, active.path);
     } catch (e: unknown) {
       toast.error(`Download failed: ${apiErr(e)}`);
     }
@@ -1260,12 +1159,7 @@ export default function WorkspaceIDE({
     if (!active || active.kind !== 'image') return;
     try {
       const blob = await api.fetchWorkspaceFileRaw(workspace.id, active.path);
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = active.path.split('/').pop() || 'image';
-      a.click();
-      URL.revokeObjectURL(url);
+      await saveBlob(blob, active.path);
     } catch (e: unknown) {
       toast.error(`Download failed: ${apiErr(e)}`);
     }
@@ -1288,7 +1182,14 @@ export default function WorkspaceIDE({
 
   const createNew = useCallback(
     async (kind: 'file' | 'folder') => {
-      const name = prompt(`New ${kind} name:`);
+      const name = await askText({
+        title: kind === 'file' ? 'New file' : 'New folder',
+        label: 'Name',
+        placeholder: kind === 'file' ? 'notes.md' : 'songs',
+        hint: currentPath === '.' ? undefined : `In ${currentPath}`,
+        confirmLabel: 'Create',
+        check: wrongName,
+      });
       if (!name) return;
       const rel = currentPath === '.' ? name : `${currentPath}/${name}`;
       try {
@@ -1302,12 +1203,16 @@ export default function WorkspaceIDE({
         }
         toast.success(`Created ${rel}`);
         await loadDir(currentPath);
+        if (kind === 'file') {
+          await openByPath(rel);
+          if (isPhone) setMobilePane('editor');
+        }
       } catch (e: unknown) {
         if (isConflict(e)) toast.error(`A file named ${rel} already exists`);
         else toast.error(`Create failed: ${apiErr(e)}`);
       }
     },
-    [workspace.id, currentPath, loadDir],
+    [workspace.id, currentPath, loadDir, openByPath, isPhone],
   );
 
   const closeCtxMenu = useCallback(() => setCtxMenu(null), []);
@@ -1326,12 +1231,7 @@ export default function WorkspaceIDE({
       closeCtxMenu();
       try {
         const blob = await api.fetchWorkspaceFileRaw(workspace.id, entry.path);
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = entry.name;
-        a.click();
-        URL.revokeObjectURL(url);
+        await saveBlob(blob, entry.name);
       } catch (e: unknown) {
         toast.error(`Download failed: ${apiErr(e)}`);
       }
@@ -1345,7 +1245,7 @@ export default function WorkspaceIDE({
       const idx = entry.path.lastIndexOf('/');
       const parent = idx >= 0 ? entry.path.slice(0, idx) : '.';
       const base = idx >= 0 ? entry.path.slice(idx + 1) : entry.path;
-      const name = prompt(`Rename ${entry.path} to:`, base);
+      const name = await askText({ title: 'Rename', label: 'New name', value: base, confirmLabel: 'Rename', check: wrongName });
       if (!name || name === base) return;
       const newPath = parent === '.' ? name : `${parent}/${name}`;
       const affected = tabsRef.current.filter((t) => t.path === entry.path || t.path.startsWith(`${entry.path}/`));
@@ -2268,6 +2168,17 @@ export default function WorkspaceIDE({
             <div className="my-1 h-px bg-white/10" />
           </>
         )}
+        {active.kind === 'xlsx' && active.path.toLowerCase().endsWith('.csv') && (
+          <FileCtxMenuItem
+            icon={<FileText size={14} />}
+            label="Edit as text"
+            className={phone ? sheetItemClass : undefined}
+            onClick={() => {
+              close();
+              void editTableAsText(active.path);
+            }}
+          />
+        )}
         {active.kind === 'text' && (
           <>
             <FileCtxMenuItem
@@ -2357,7 +2268,7 @@ export default function WorkspaceIDE({
               close();
               if (active.kind === 'image') downloadImage();
               else if (active.kind === 'audio' || active.kind === 'video' || active.kind === 'pdf' || active.kind === 'docx' || active.kind === 'xlsx' || active.kind === 'odf') {
-                if (active.blobUrl) downloadBlob(active.blobUrl, active.path);
+                if (active.blobUrl) downloadBlobUrl(active.blobUrl, active.path);
               } else {
                 downloadFile();
               }
@@ -2371,6 +2282,11 @@ export default function WorkspaceIDE({
   const canSaveActive =
     (active?.kind === 'text' || active?.kind === 'markdown' || active?.kind === 'docx' || active?.kind === 'odf') &&
     !active.truncated;
+  const openPanel = (view: 'tools' | 'integrations') => {
+    setLayoutMode('ide');
+    setActiveView(view);
+    setMobilePane('panel');
+  };
   const saveActive = () => {
     if (!active) return;
     if (active.kind === 'docx' || active.kind === 'odf') saveDocumentTab();
@@ -2449,7 +2365,7 @@ export default function WorkspaceIDE({
               )}
             >
               <MessageSquare size={13} />
-              <span>Chat</span>
+              <span className="max-md:sr-only">Chat</span>
             </button>
             <button
               type="button"
@@ -2467,37 +2383,22 @@ export default function WorkspaceIDE({
               )}
             >
               <Code2 size={13} />
-              <span>IDE</span>
+              <span className="max-md:sr-only">IDE</span>
             </button>
           </div>
+          {/* On a phone the bottom bar has the main places; the rest sits behind
+              one button, so the name of the workspace has room. */}
           <button
-            onClick={() => {
-              setLayoutMode('ide');
-              setActiveView('integrations');
-              setMobilePane('panel');
-            }}
-            className="md:hidden flex items-center gap-1 pointer-coarse:min-h-11 pointer-coarse:min-w-11 justify-center rounded-lg px-2 text-indigo-300 hover:text-white hover:bg-white/10"
-            aria-label="Alpaca & Hub"
-            title="Alpaca & SharedLLM Hub"
+            type="button"
+            onClick={() => setPhoneSheet('workspace')}
+            className="md:hidden flex min-h-11 min-w-11 items-center justify-center rounded-lg text-slate-300 hover:text-white hover:bg-white/10"
+            aria-label="More in this workspace"
           >
-            <Cpu size={16} />
-          </button>
-          <button
-            onClick={() => {
-              setLayoutMode('ide');
-              setActiveView('tools');
-              setMobilePane('panel');
-            }}
-            className="md:hidden flex items-center gap-1 pointer-coarse:min-h-11 pointer-coarse:min-w-11 justify-center rounded-lg px-2 text-slate-300 hover:text-white hover:bg-white/10"
-            aria-label="Tools"
-            title="Tools"
-          >
-            <Wrench size={16} />
-            <span className="text-xs font-semibold hidden xs:inline">Tools</span>
+            <MoreHorizontal size={20} />
           </button>
           <button
             onClick={() => setShowSecrets(true)}
-            className="flex items-center justify-center p-1.5 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-slate-400 hover:text-white hover:bg-white/10 rounded-lg transition-all"
+            className="hidden md:flex items-center justify-center p-1.5 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-slate-400 hover:text-white hover:bg-white/10 rounded-lg transition-all"
             aria-label="Secrets & Environment"
             title="Secrets, Privacy & Curator Broker"
           >
@@ -2604,7 +2505,7 @@ export default function WorkspaceIDE({
           )}
         >
           <div className="md:hidden flex items-center justify-between gap-2 border-b border-white/10 px-3 py-2 min-h-11">
-            <span className="text-xs font-black uppercase tracking-widest text-slate-400">{activeView}</span>
+            <span className="text-xs font-black uppercase tracking-widest text-slate-400">{ACTIVITY.find((a) => a.id === activeView)?.label ?? activeView}</span>
           </div>
           {activeView === 'explorer' && (
             <>
@@ -2636,11 +2537,21 @@ export default function WorkspaceIDE({
                   );
                 })}
               </div>
-              <div className="hidden md:flex items-center gap-1 px-2 py-1.5 pointer-coarse:min-h-11 text-xs text-slate-400 border-b border-white/5 overflow-x-auto whitespace-nowrap custom-scrollbar">
+              <div className="hidden md:flex min-h-8 shrink-0 items-center gap-0.5 px-2 pointer-coarse:min-h-11 text-xs text-slate-400 border-b border-white/5 overflow-x-auto whitespace-nowrap custom-scrollbar">
                 {breadcrumbs.map((b, i) => (
                   <span key={i} className="flex items-center">
                     {i > 0 && <ChevronRight size={12} className="mx-0.5 text-slate-600" />}
-                    <span className={i === breadcrumbs.length - 1 ? 'text-slate-200' : ''}>{b}</span>
+                    <button
+                      type="button"
+                      onClick={() => void loadDir(i === 0 ? '.' : breadcrumbs.slice(1, i + 1).join('/'))}
+                      aria-label={i === 0 ? 'Top folder' : undefined}
+                      className={cn(
+                        'inline-flex min-h-7 items-center rounded px-1 pointer-coarse:min-h-11 hover:bg-white/10 hover:text-white',
+                        i === breadcrumbs.length - 1 && 'text-slate-200',
+                      )}
+                    >
+                      {i === 0 ? <Home size={13} /> : b}
+                    </button>
                   </span>
                 ))}
               </div>
@@ -3664,6 +3575,7 @@ export default function WorkspaceIDE({
                   <div className="flex-1 min-h-0">
                     {mdRichPaths[active.path] ? (
                       <MarkdownEditor
+                        key={active.path}
                         ref={markdownEditorRef}
                         workspaceId={workspace.id}
                         path={active.path}
@@ -3674,7 +3586,7 @@ export default function WorkspaceIDE({
                         onSave={(md) => saveFile(md)}
                       />
                     ) : (
-                      <MarkdownViewer value={active.content} onChange={onEditorChange} height="100%" readOnly={active.truncated} />
+                      <MarkdownViewer key={active.path} value={active.content} onChange={onEditorChange} height="100%" readOnly={active.truncated} />
                     )}
                   </div>
                 </>
@@ -3686,7 +3598,7 @@ export default function WorkspaceIDE({
                       <span className="text-sm text-slate-300 truncate">{active.path}</span>
                     </div>
                     <div className="flex items-center gap-1.5">
-                      <button onClick={() => active.blobUrl && downloadBlob(active.blobUrl, active.path)} disabled={!active.blobUrl} className="p-1.5 text-slate-400 hover:text-white hover:bg-white/10 rounded disabled:opacity-30" title="Download"><Download size={15} /></button>
+                      <button onClick={() => active.blobUrl && downloadBlobUrl(active.blobUrl, active.path)} disabled={!active.blobUrl} className="p-1.5 text-slate-400 hover:text-white hover:bg-white/10 rounded disabled:opacity-30" title="Download"><Download size={15} /></button>
                     </div>
                   </div>
                   <div className="flex-1 min-h-0 flex items-center justify-center p-4">
@@ -3711,7 +3623,12 @@ export default function WorkspaceIDE({
                           Save
                         </button>
                       )}
-                      <button onClick={() => active.blobUrl && downloadBlob(active.blobUrl, active.path)} disabled={!active.blobUrl} className="p-1.5 text-slate-400 hover:text-white hover:bg-white/10 rounded disabled:opacity-30" title="Download"><Download size={15} /></button>
+                      {active.kind === 'xlsx' && active.path.toLowerCase().endsWith('.csv') && (
+                        <button type="button" onClick={() => void editTableAsText(active.path)} className="rounded bg-white/10 px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:bg-white/20 pointer-coarse:min-h-11">
+                          Edit as text
+                        </button>
+                      )}
+                      <button onClick={() => active.blobUrl && downloadBlobUrl(active.blobUrl, active.path)} disabled={!active.blobUrl} className="p-1.5 text-slate-400 hover:text-white hover:bg-white/10 rounded disabled:opacity-30" title="Download"><Download size={15} /></button>
                     </div>
                   </div>
                   <div className="flex-1 min-h-0">
@@ -3787,6 +3704,7 @@ export default function WorkspaceIDE({
                   <div className="flex-1 min-h-0 flex flex-col">
                     <div className="flex-1 min-h-0">
                       <CodeEditor
+                        key={active.path}
                         value={active.content}
                         onChange={onEditorChange}
                         language={language as never}
@@ -4082,8 +4000,9 @@ export default function WorkspaceIDE({
               onChange={(e) => {
                 const v = e.target.value;
                 if (v === '__new__') {
-                  const name = prompt('New branch name:');
-                  if (name) void switchBranch(name.trim(), true);
+                  void askText({ title: 'New branch', label: 'Name', confirmLabel: 'Create' }).then((name) => {
+                    if (name) void switchBranch(name, true);
+                  });
                 } else if (v) {
                   void switchBranch(v);
                 }
@@ -4105,6 +4024,37 @@ export default function WorkspaceIDE({
         {tabs.length > 1 && <span className="text-slate-600">{tabs.length} open</span>}
         <span className="ml-auto">{workspace.display_name}</span>
       </div>
+
+      <BottomSheet
+        open={phoneSheet === 'workspace'}
+        onClose={() => setPhoneSheet(null)}
+        title={workspace.display_name}
+        testId="ws-more-sheet"
+      >
+        <div className="py-1 text-sm">
+          {[
+            { label: 'Tools', hint: 'Music, pictures, 3D, games, checks', icon: Wrench, open: () => openPanel('tools') },
+            { label: 'Alpaca & Hub', hint: 'Which model answers, and Curator', icon: Cpu, open: () => openPanel('integrations') },
+            { label: 'Secrets & Environment', hint: 'Keys, and private or dev', icon: KeyRound, open: () => setShowSecrets(true) },
+          ].map(({ label, hint, icon: Icon, open }) => (
+            <button
+              key={label}
+              type="button"
+              onClick={() => {
+                setPhoneSheet(null);
+                open();
+              }}
+              className="flex min-h-14 w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-slate-200 hover:bg-white/10"
+            >
+              <Icon size={18} className="shrink-0 text-indigo-300" />
+              <span className="min-w-0">
+                <span className="block font-medium">{label}</span>
+                <span className="block text-xs text-slate-400">{hint}</span>
+              </span>
+            </button>
+          ))}
+        </div>
+      </BottomSheet>
 
       <BottomSheet
         open={phoneSheet === 'folder'}
