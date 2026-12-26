@@ -113,7 +113,7 @@ export default function RingsCard({ onOpen }: Props) {
         </div>
       )}
       {stepsMissing && (
-        <p className="text-[11px] text-slate-400" data-testid="rings-steps-missing">
+        <p className="text-xs text-slate-400" data-testid="rings-steps-missing">
           No step data recorded yet. Active minutes may come from heart rate or a device.
         </p>
       )}

@@ -53,7 +53,7 @@ export default function SleepCard({ onOpen }: Props) {
       openLabel="Open sleep"
     >
       {last && (
-        <div className="flex flex-wrap items-center gap-2 text-[11px]">
+        <div className="flex flex-wrap items-center gap-2 text-xs">
           {score && <span className={`font-semibold ${tone.text}`}>{score.label}</span>}
           <span className="text-slate-500">{healthSourceName(last.source)}</span>
           {last.quality ? <span className="text-slate-500">Felt {last.quality}/5</span> : null}

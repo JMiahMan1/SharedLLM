@@ -53,13 +53,13 @@ function EventRow({ event }: { event: TimelineEvent }) {
       <span className="min-w-0 flex-1">
         <span className="block text-xs font-medium text-slate-100">{event.title}</span>
         {event.detail && (
-          <span className="block text-[11px] text-slate-400">{event.detail}</span>
+          <span className="block text-xs text-slate-400">{event.detail}</span>
         )}
       </span>
       {/* The server sends the time of day it used when it bucketed the day, in
           the same zone. Formatting `at` here would use the device's zone and
           could file the event on a different day than the group above it. */}
-      <span className="shrink-0 text-[10px] text-slate-500 font-mono">
+      <span className="shrink-0 text-xs text-slate-500 font-mono">
         {event.time_label || event.label}
       </span>
     </li>
@@ -89,7 +89,7 @@ export default function EventTimeline({ userId, days = 30 }: Props) {
       <div className="flex items-center justify-between px-1">
         <h2 className="text-sm font-semibold text-slate-300">Timeline</h2>
         {data && !data.empty && (
-          <span className="text-[10px] text-slate-500 font-mono">
+          <span className="text-xs text-slate-500 font-mono">
             {data.total_events} event{data.total_events === 1 ? '' : 's'} | last{' '}
             {data.window_days} days
           </span>
@@ -111,7 +111,7 @@ export default function EventTimeline({ userId, days = 30 }: Props) {
         <div className="mt-1">
           {data.groups.map((group) => (
             <div key={group.day} data-testid="timeline-day" data-day={group.day}>
-              <p className="sticky top-0 z-[1] bg-slate-900/80 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500 backdrop-blur">
+              <p className="sticky top-0 z-[1] bg-slate-900/80 py-1 text-xs font-semibold uppercase tracking-wider text-slate-500 backdrop-blur">
                 {group.relative}
               </p>
               <ul className="divide-y divide-white/5">

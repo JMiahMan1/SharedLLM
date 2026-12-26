@@ -79,7 +79,7 @@ export default function RingsDetail() {
                   size={140}
                   fit
                 />
-                <p className="text-center text-[10px] text-slate-500">
+                <p className="text-center text-xs text-slate-500">
                   of {formatCount(ring.goal)} {ring.unit}
                 </p>
               </div>

@@ -165,7 +165,7 @@ export default function HealthConnectCard() {
               Disconnect
             </button>
           </div>
-          <p className="text-[11px] text-slate-500">
+          <p className="text-xs text-slate-500">
             Disconnecting stops the import and removes Jarvis's access. Readings already imported stay in Health (marked Health Connect).
           </p>
         </div>

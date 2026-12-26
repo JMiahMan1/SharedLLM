@@ -38,7 +38,7 @@ export default function CheersCard() {
 
   return (
     <section className="glass-panel rounded-2xl border border-white/5 p-4" aria-labelledby="cheers-heading" data-testid="cheers-card">
-      <h3 id="cheers-heading" className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+      <h3 id="cheers-heading" className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-400">
         <PartyPopper size={13} className="text-pink-300" />
         Cheers
       </h3>
@@ -64,7 +64,7 @@ export default function CheersCard() {
             const already = new Set(data.sent.filter((cheer) => cheer.to_user === user).map((cheer) => cheer.kind));
             return (
               <div key={user} data-testid={`cheer-${user}`}>
-                <p className="text-[11px] text-slate-400">Cheer {nameOf(user)}&apos;s day</p>
+                <p className="text-xs text-slate-400">Cheer {nameOf(user)}&apos;s day</p>
                 <div className="mt-1 flex flex-wrap gap-1.5">
                   {data.kinds.map((kind) => (
                     <button

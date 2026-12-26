@@ -81,7 +81,7 @@ export default function EarnTimeControls({ username, name }: { username: string;
 
   const row = (label: string, body: ReactNode) => (
     <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
-      <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">{label}</p>
+      <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">{label}</p>
       <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-slate-300">{body}</div>
     </div>
   );

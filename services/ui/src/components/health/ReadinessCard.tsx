@@ -85,14 +85,14 @@ export default function ReadinessCard({ showReadiness = true, showCheckin = true
       {showReadiness && readiness && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <span className={`text-sm font-semibold capitalize ${tone.text}`}>{readiness.label}</span>
-          <span className="text-[10px] uppercase tracking-wider text-slate-500">
+          <span className="text-xs uppercase tracking-wider text-slate-500">
             {readiness.confidence} confidence
           </span>
           {confidenceLabel(readiness) && (
-            <span className="w-full text-[11px] text-slate-500">{confidenceLabel(readiness)}</span>
+            <span className="w-full text-xs text-slate-500">{confidenceLabel(readiness)}</span>
           )}
           {readiness.missing.length > 0 && (
-            <span className="w-full text-[11px] text-slate-500">Missing: {readiness.missing.join(', ')}.</span>
+            <span className="w-full text-xs text-slate-500">Missing: {readiness.missing.join(', ')}.</span>
           )}
         </div>
       )}
@@ -109,10 +109,10 @@ export default function ReadinessCard({ showReadiness = true, showCheckin = true
       {showCheckin && (
         <div className="space-y-2 border-t border-white/5 pt-3" data-testid="checkin-card">
           <div className="flex items-center justify-between gap-3">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Morning check-in</p>
-            {checkin && <span className="text-[10px] text-emerald-300">Saved today</span>}
+            <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">Morning check-in</p>
+            {checkin && <span className="text-xs text-emerald-300">Saved today</span>}
           </div>
-          <p className="text-[11px] text-slate-500">Two taps is enough. With no watch, this is the signal readiness uses.</p>
+          <p className="text-xs text-slate-500">Two taps is enough. With no watch, this is the signal readiness uses.</p>
           <CheckinScaleRow
             label="Energy"
             value={energy}

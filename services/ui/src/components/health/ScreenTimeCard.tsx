@@ -171,7 +171,7 @@ export default function ScreenTimeCard({ onOpen }: { onOpen?: () => void }) {
           {week.days.length > 0 && (
             <div className="flex flex-wrap gap-1.5 pt-0.5" data-testid="screen-time-week-days">
               {week.days.map((d) => (
-                <span key={d.day} className="rounded-lg border border-white/5 bg-white/5 px-2.5 py-1 text-[11px] text-slate-300">
+                <span key={d.day} className="rounded-lg border border-white/5 bg-white/5 px-2.5 py-1 text-xs text-slate-300">
                   {d.day.slice(5)}: {duration(d.minutes * 60000)}
                 </span>
               ))}

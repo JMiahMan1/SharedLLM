@@ -212,7 +212,7 @@ export default function DashboardGrid({
       </div>
 
       {editing && (
-        <p className="mt-1 text-[11px] text-slate-500">
+        <p className="mt-1 text-xs text-slate-500">
           Drag a card, or use its up and down buttons, to change the order. Choose a size, then Done to save.
         </p>
       )}
@@ -253,7 +253,7 @@ export default function DashboardGrid({
 
       {editing && hiddenAvailable.length > 0 && (
         <div className="mt-4" data-testid="hidden-cards">
-          <h3 id="hidden-cards-heading" className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+          <h3 id="hidden-cards-heading" className="text-xs font-semibold uppercase tracking-wider text-slate-400">
             Hidden cards
           </h3>
           <ul className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3" aria-labelledby="hidden-cards-heading">
@@ -266,7 +266,7 @@ export default function DashboardGrid({
                   aria-label={`Show ${item.label ?? item.key}`}
                   className="glass-button flex min-h-11 w-full items-center justify-between gap-2 px-3 text-xs disabled:opacity-50"
                 >
-                  <span className="truncate">{item.label ?? item.key}</span>
+                  <span className="break-words [overflow-wrap:anywhere]">{item.label ?? item.key}</span>
                   <RotateCcw size={14} aria-hidden className="shrink-0 text-slate-400" />
                 </button>
               </li>
@@ -361,7 +361,7 @@ function SortableCard({
 
       {editing && (
         <div className="mt-1 flex items-center justify-end gap-1 rounded-xl border border-white/10 bg-black/30 p-1">
-          <span className="mr-auto pl-1 text-[10px] uppercase tracking-wider text-slate-500">Size</span>
+          <span className="mr-auto pl-1 text-xs uppercase tracking-wider text-slate-500">Size</span>
           {SIZES.map((size) => (
             <button
               key={size}
@@ -370,7 +370,7 @@ function SortableCard({
               disabled={saving}
               aria-label={`${label} size ${size}`}
               aria-pressed={item.size === size}
-              className={`min-h-11 rounded-lg px-2 text-[10px] capitalize ${
+              className={`min-h-11 rounded-lg px-2 text-xs capitalize ${
                 item.size === size
                   ? 'bg-white/15 font-semibold text-white'
                   : 'text-slate-400 hover:bg-white/5 hover:text-slate-200'

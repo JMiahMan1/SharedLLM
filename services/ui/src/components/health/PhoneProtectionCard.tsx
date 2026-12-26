@@ -83,12 +83,12 @@ export default function PhoneProtectionCard() {
           </div>
           <h3 className="text-sm font-semibold text-white">Phone protection</h3>
         </div>
-        <span className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${allOn ? 'border-emerald-400/30 bg-emerald-400/10 text-emerald-200' : 'border-amber-400/30 bg-amber-400/10 text-amber-200'}`}>
+        <span className={`rounded-full border px-2.5 py-0.5 text-xs font-medium ${allOn ? 'border-emerald-400/30 bg-emerald-400/10 text-emerald-200' : 'border-amber-400/30 bg-amber-400/10 text-amber-200'}`}>
           {allOn ? 'Active' : 'Setup needed'}
         </span>
       </div>
       {status.offline_schedule && (
-        <p className="text-[11px] leading-relaxed text-slate-400" data-testid="phone-protection-schedule">
+        <p className="text-xs leading-relaxed text-slate-400" data-testid="phone-protection-schedule">
           Offline schedule synced {new Date(status.offline_schedule.synced_at).toLocaleString()}.
         </p>
       )}
@@ -218,12 +218,12 @@ export default function PhoneProtectionCard() {
             <b>device owner</b>. On a computer with <code>adb</code>, run this once:
           </p>
           <code
-            className="block break-words rounded-lg bg-black/40 px-2.5 py-1.5 font-mono text-[11px] text-emerald-200"
+            className="block break-words rounded-lg bg-black/40 px-2.5 py-1.5 font-mono text-xs text-emerald-200"
             data-testid="phone-protection-device-owner-command"
           >
             adb shell dpm set-device-owner com.jarvisos.app/.GuardAdminReceiver
           </code>
-          <p className="text-[11px] leading-relaxed text-slate-400">
+          <p className="text-xs leading-relaxed text-slate-400">
             This only works on a phone with <b>no accounts signed in</b> (a freshly factory-reset phone). Android refuses it
             otherwise, so remove every account or factory reset the phone, run the command before signing in, then sign in to Jarvis.
           </p>

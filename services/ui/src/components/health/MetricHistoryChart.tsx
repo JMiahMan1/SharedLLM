@@ -59,7 +59,7 @@ export default function MetricHistoryChart({ buckets, format, metricLabel, class
         ))}
       </div>
 
-      <figcaption className="flex items-center justify-between mt-2 text-[10px] text-slate-500">
+      <figcaption className="flex items-center justify-between mt-2 text-xs text-slate-500">
         <span>{buckets[0]?.label}</span>
         <span data-testid="metric-chart-days">
           {activeDays} active {activeDays === 1 ? 'day' : 'days'}

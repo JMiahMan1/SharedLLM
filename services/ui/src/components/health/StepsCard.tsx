@@ -123,7 +123,7 @@ export default function StepsCard({ onOpen }: Props) {
               className="rounded-lg border border-white/5 bg-white/[0.03] p-2"
               data-testid={`steps-tile-${tile.key}`}
             >
-              <dt className="text-[10px] leading-tight text-slate-500">{tile.label}</dt>
+              <dt className="text-xs leading-tight text-slate-500">{tile.label}</dt>
               <dd className="mt-0.5 text-sm font-semibold tabular-nums text-white">{tile.value}</dd>
             </div>
           ))}
