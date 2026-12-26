@@ -509,9 +509,10 @@ def test_logs_need_a_manager(owner_client, identity):
 def test_logs_return_safe_lines_without_subject_or_full_address(owner_client, identity, linked_cow):
     body = owner_client.get("/mailcow/logs?kind=postfix&limit=200").json()
     assert body["configured"] is True and body["ok"] is True and body["kind"] == "postfix"
-    assert len(body["lines"]) == 2
-    line = body["lines"][1]
-    assert line["time"]
+    assert len(body["lines"]) == 3
+    assert "birthday" not in json.dumps(body)
+    line = body["lines"][2]
+    assert line["time"] == "2024-05-11T10:53:33Z"
     assert line["level"] in ("info", "warning", "error", "notice", "debug")
     assert "postfix/cleanup" in line["text"]
     # full addresses are never exposed

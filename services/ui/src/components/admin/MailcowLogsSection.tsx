@@ -28,6 +28,8 @@ const levelLabel = (level: Level): string => {
   }
 };
 
+const levelName = (level: string): string => ({ error: 'Error', warning: 'Warning', notice: 'Notice', debug: 'Debug' })[level] ?? 'Info';
+
 const levelTone = (level: string): string => {
   switch (level) {
     case 'error': return 'text-red-200 bg-red-400/10 border-red-400/30';
@@ -38,16 +40,22 @@ const levelTone = (level: string): string => {
   }
 };
 
+/** In the reader's own time zone; what is not a time stays as MailCow wrote it. */
+const localTime = (time: string): string => {
+  const at = new Date(time);
+  return Number.isNaN(at.getTime()) ? time : at.toLocaleString();
+};
+
 function LineCard({ line }: { line: MailcowLogLine }) {
   const level = line.level || 'info';
   return (
     <li className="min-w-0 overflow-hidden rounded-xl border border-white/10 bg-white/5 p-3" data-testid="mailcow-log-line">
       <div className="flex flex-wrap items-start gap-x-3 gap-y-1">
         <p className="min-w-0 text-xs text-slate-400 break-words">
-          <time>{line.time || 'No time'}</time>
+          <time>{line.time ? localTime(line.time) : 'No time'}</time>
         </p>
         <span className={`inline-flex min-h-6 items-center rounded-full border px-2 py-0.5 text-xs font-medium ${levelTone(level)}`}>
-          {level}
+          {levelName(level)}
         </span>
       </div>
       <p className="mt-2 whitespace-normal break-words [overflow-wrap:anywhere] text-sm leading-6 text-slate-100">{line.text || 'No details for this line.'}</p>
@@ -74,7 +82,7 @@ export default function MailcowLogsSection({ configured }: { configured: boolean
     return lines.filter((line) => {
       if (level !== 'all' && (line.level || 'info') !== level) return false;
       if (!needle) return true;
-      const hay = `${line.time} ${line.level} ${line.text}`.toLowerCase();
+      const hay = `${localTime(line.time)} ${line.level} ${line.text}`.toLowerCase();
       return hay.includes(needle);
     });
   }, [lines, level, words]);

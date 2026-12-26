@@ -15,6 +15,7 @@ import json
 import re
 import ssl
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import quote, urlencode, urlsplit
 
@@ -227,14 +228,21 @@ LOG_LIMIT = 200
 
 _EMAIL_RE = re.compile(r"([A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+)@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)")
 
+
 def _shorten_email(match: re.Match[str]) -> str:
     local, domain = match.group(1), match.group(2)
     keep = local[:1] if local else "?"
     return f"{keep}***@{domain}"
 
+
+# Postfix header checks and Dovecot's mail log can be set up to write a subject.
+_SUBJECT_RE = re.compile(r"(\bsubject\s*[:=]\s*).*", re.IGNORECASE | re.DOTALL)
+
+
 def redact_text(value: object) -> str:
-    """Plain text with every mail address shortened."""
-    return _EMAIL_RE.sub(_shorten_email, str(value or ""))
+    """Plain text with every mail address shortened and a subject left out."""
+    return _SUBJECT_RE.sub(r"\1(not shown)", _EMAIL_RE.sub(_shorten_email, str(value or "")))
+
 
 def _pick_time(row: dict[str, Any], *keys: str) -> str:
     for key in keys:
@@ -252,12 +260,12 @@ def _pick_time(row: dict[str, Any], *keys: str) -> str:
         if number > 10_000_000_000:  # milliseconds
             number = number // 1000
         if number > 0:
-            from datetime import datetime, timezone
             try:
-                return datetime.fromtimestamp(number, tz=timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+                return datetime.fromtimestamp(number, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
             except (OverflowError, OSError, ValueError):
                 return str(number)
     return ""
+
 
 def _normalize_level(value: object) -> str:
     text = str(value or "").strip().lower()
@@ -272,6 +280,7 @@ def _normalize_level(value: object) -> str:
     if any(word in text for word in ("debug",)):
         return "debug"
     return "info"
+
 
 def _line(kind: str, row: dict[str, Any]) -> dict[str, str] | None:
     """One log row turned into {time, level, text}, or None when empty.
@@ -320,6 +329,7 @@ def _line(kind: str, row: dict[str, Any]) -> dict[str, str] | None:
     if program and program.lower() not in text.lower():
         text = f"{program}: {text}" if text else program
     return {"time": time, "level": _normalize_level(priority), "text": redact_text(text) or "Log entry"}
+
 
 def normalize_logs(kind: str, data: Any, limit: int = LOG_LIMIT) -> list[dict[str, str]]:
     """Turn a MailCow log answer into safe {time, level, text} rows."""

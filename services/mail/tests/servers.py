@@ -254,6 +254,7 @@ class FakeMailcow:
         self.logs = {
             "postfix": [
                 {"time": "1715424812", "program": "postfix/smtpd", "priority": "info", "message": "connect from unknown[203.0.113.9]"},
+                {"time": "1715424811", "program": "postfix/cleanup", "priority": "info", "message": "A1: warning: header Subject: Secret birthday surprise from local; from=<x@example.org>"},
                 {"time": "1715424813", "program": "postfix/cleanup", "priority": "warn", "message": "milter-reject: END-OF-MESSAGE from mail.other.example[203.0.113.8]: 4.7.1 spam; from=<alice.sender@example.org> to=<bob.receiver@example.net>"},
             ],
             "dovecot": [
