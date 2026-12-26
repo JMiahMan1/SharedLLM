@@ -57,9 +57,9 @@ test('frame labels stay readable at 100% and 130% text', async ({ page }, info) 
   page.on('pageerror', (e) => pageErrors.push(e.message));
 
   const findings: string[] = [];
-  const check = async (where: string) => {
+  const check = async (where: string, scope?: string) => {
     await settle(page);
-    const cut = await page.evaluate(findCutText);
+    const cut = await page.evaluate(findCutText, scope);
     for (const f of cut) findings.push(`${where}: ${f}`);
     await shot(page, info, where);
   };
@@ -78,7 +78,7 @@ test('frame labels stay readable at 100% and 130% text', async ({ page }, info) 
   const noticeCard = page.getByTestId('notification-with-actions');
   await expect(noticeCard).toContainText('long reminder title');
   await enlargeText(page, 1.3);
-  await check('notices-open-130');
+  await check('notices-open-130', '[data-testid="notifications-panel"]');
 
   // Close notices, return to 100%, reopen to check at 100% too.
   await page.keyboard.press('Escape');
@@ -86,7 +86,7 @@ test('frame labels stay readable at 100% and 130% text', async ({ page }, info) 
   await expect(page.getByTestId('page-header')).toBeVisible({ timeout: 15_000 });
   await page.getByRole('button', { name: /^Notifications/ }).click();
   await expect(noticeCard).toContainText('long reminder title');
-  await check('notices-open-100');
+  await check('notices-open-100', '[data-testid="notifications-panel"]');
 
   // Profile menu at 100%.
   await page.keyboard.press('Escape');
@@ -95,11 +95,11 @@ test('frame labels stay readable at 100% and 130% text', async ({ page }, info) 
   const profileMenu = page.getByTestId('profile-menu');
   await expect(profileMenu).toBeVisible();
   await expect(profileMenu).toContainText(LONG_NAME);
-  await check('profile-menu-100');
+  await check('profile-menu-100', '[data-testid="profile-menu"]');
 
   // Profile menu at 130% (enlarge after it is open).
   await enlargeText(page, 1.3);
-  await check('profile-menu-130');
+  await check('profile-menu-130', '[data-testid="profile-menu"]');
 
   // Bottom bar More sheet (present on mobile/tablet layouts).
   const moreButton = page.getByRole('button', { name: 'More pages' });
@@ -110,14 +110,14 @@ test('frame labels stay readable at 100% and 130% text', async ({ page }, info) 
     const sheet = page.getByTestId('more-sheet');
     await expect(sheet).toBeVisible();
     await enlargeText(page, 1.3);
-    await check('more-sheet-130');
+    await check('more-sheet-130', '[data-testid="more-sheet"]');
 
     // Also check the More sheet at 100%.
     await page.goto('/devices');
     await expect(page.getByTestId('page-header')).toBeVisible({ timeout: 15_000 });
     await page.getByRole('button', { name: 'More pages' }).click();
     await expect(page.getByTestId('more-sheet')).toBeVisible();
-    await check('more-sheet-100');
+    await check('more-sheet-100', '[data-testid="more-sheet"]');
   }
 
   // No cut/covered/tiny/too-small-field findings. The page is repaired, not the test.

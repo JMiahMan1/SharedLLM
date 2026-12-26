@@ -288,11 +288,9 @@ const Header = () => {
           </button>
 
           {showNotifications && (
-            <div className="fixed left-4 right-4 top-[calc(4rem+var(--safe-top))] sm:absolute sm:left-auto sm:top-auto sm:right-0 sm:mt-4 sm:w-80 glass-menu p-4 z-50 animate-in slide-in-from-top-2 duration-200">
+            <div data-testid="notifications-panel" className="fixed left-4 right-4 top-[calc(4rem+var(--safe-top))] sm:absolute sm:left-auto sm:top-auto sm:right-0 sm:mt-4 sm:w-80 glass-menu p-4 z-50 animate-in slide-in-from-top-2 duration-200">
               <div className="mb-3 flex items-center justify-between gap-3 border-b border-white/5 pb-2">
                 <h4 className="text-sm font-bold text-white">Notifications</h4>
-              </div>
-              <div role="dialog" aria-modal="true" aria-label="Notifications" className="relative space-y-2 max-h-[60dvh] sm:max-h-72 overflow-y-auto pr-1">
                 {visible.length > 0 && (
                   <button
                     onClick={() => {
@@ -305,6 +303,8 @@ const Header = () => {
                     Clear all
                   </button>
                 )}
+              </div>
+              <div className="space-y-2 max-h-[60dvh] sm:max-h-72 overflow-y-auto pr-1">
                 {visible.length === 0 ? (
                   notificationsLoading ? (
                     <p className="flex items-center justify-center gap-2 py-6 text-xs text-slate-500">
@@ -412,7 +412,6 @@ const Header = () => {
                 data-testid="profile-menu"
                 className="absolute right-0 mt-2 w-60 glass-menu p-1.5 rounded-2xl z-50 outline-none"
               >
-                <div role="dialog" aria-modal="true" aria-label="Account menu">
                 <div className="flex items-center gap-2.5 px-3 py-2.5 border-b border-white/5 mb-1">
                   <UserAvatar
                     username={account?.username || 'guest'}
@@ -476,7 +475,6 @@ const Header = () => {
                 >
                   <LogOut size={15} /> Log Out
                 </button>
-                </div>
               </div>
             )}
           </div>

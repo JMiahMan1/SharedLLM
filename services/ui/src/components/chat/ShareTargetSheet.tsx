@@ -93,7 +93,7 @@ export default function ShareTargetSheet({
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search"
             aria-label="Search conversations"
-            className="glass-input w-full rounded-full pl-8 text-base sm:text-sm"
+            className="glass-input w-full rounded-full pl-8 text-base"
             data-testid="share-target-search"
           />
         </label>
@@ -116,7 +116,7 @@ export default function ShareTargetSheet({
                 data-token={c.token}
               >
                 <ConversationAvatar conversation={c} people={people} size={48} />
-                <span className="min-w-0 flex-1 truncate text-[15px] font-semibold text-slate-100">
+                <span className="min-w-0 flex-1 break-words text-[15px] font-semibold text-slate-100">
                   {c.display_name || c.token}
                 </span>
               </button>
