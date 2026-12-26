@@ -103,10 +103,8 @@ provider defaults).
 
 ### Workspaces: modes and audio (ui + gateway + workspace + Alpaca) - in progress
 
-Shipped (see the feature map): modes, chords and sheet music, podcasts. Still open:
-
-- The steps and settings behind a finished song, sheet or podcast are kept in
-  the workspace next to it.
+Shipped (see the feature map): modes, chords and sheet music, podcasts, and the
+steps behind every finished work.
 
 ### Writing help in mail and Workspaces documents (gateway + ui + mail + workspace)
 
