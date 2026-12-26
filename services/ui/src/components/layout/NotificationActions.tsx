@@ -54,7 +54,7 @@ const NotificationActions = ({ actions, onOpen }: Props) => {
   if (shown.length === 0) return null;
   if (done !== null) {
     return (
-      <p className="mt-2 text-[11px] font-semibold text-emerald-300" role="status" data-testid="notification-action-done">
+      <p className="mt-2 text-xs font-semibold text-emerald-300" role="status" data-testid="notification-action-done">
         Sent: {shown[done]?.label}
       </p>
     );
@@ -103,7 +103,7 @@ const NotificationActions = ({ actions, onOpen }: Props) => {
             onChange={(e) => setText(e.target.value)}
             aria-label={replyAction.label}
             placeholder="Type an answer"
-            className="glass-input min-h-11 min-w-0 flex-1 px-3 text-xs"
+            className="glass-input min-h-11 min-w-0 flex-1 px-3 text-base"
             autoFocus
           />
           <button
@@ -115,7 +115,7 @@ const NotificationActions = ({ actions, onOpen }: Props) => {
           </button>
         </form>
       )}
-      {error && <p className="mt-2 text-[11px] text-rose-300" role="alert">{error}</p>}
+      {error && <p className="mt-2 text-xs text-rose-300" role="alert">{error}</p>}
     </div>
   );
 };

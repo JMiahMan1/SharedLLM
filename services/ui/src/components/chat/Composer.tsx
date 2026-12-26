@@ -31,6 +31,7 @@ import EffectSendButton from '../conversation/EffectSendButton';
 import { LinkCardDraft } from '../conversation/LinkCard';
 import { FAMILY_LOOK } from '../conversation/looks';
 import { useChatLinkPreview } from '../../hooks/useChatLinkPreview';
+import { subscribeStagedShare, takeStagedShareText } from './shareTargetHandoff';
 
 interface VoicePayload {
   audio_base64: string;
@@ -156,6 +157,17 @@ export default function Composer({
   useEffect(() => {
     if (drafts && token && !editingNow) drafts.set(token, draft);
   }, [drafts, token, draft, editingNow]);
+  // Text shared in from another app for this conversation goes below what is already written.
+  // Not while a sent message is being edited: it waits for the person's own next message.
+  useEffect(() => {
+    if (!drafts || !token || editingNow) return;
+    const take = () => {
+      const shared = takeStagedShareText(token);
+      if (shared) setDraft((written) => (written ? `${written}\n${shared}` : shared));
+    };
+    queueMicrotask(take);
+    return subscribeStagedShare(take);
+  }, [drafts, token, editingNow]);
   const recorder = useAudioRecorder({
     // Preview before sending: recording is easy to do by accident, and a
     // caption often carries the point of a voice note.
