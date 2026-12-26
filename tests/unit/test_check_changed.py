@@ -103,6 +103,10 @@ def test_checks_json_globs_match_expected_files():
     assert matches("docs-toc", "README.md")
     assert not matches("docs-toc", "scripts/check_changed.sh")
 
+    docs_toc_spec = by_name["docs-toc"]["changed_specs"]
+    assert curator_match(docs_toc_spec, "docs/FEATURE_MAP.md")
+    assert curator_match(docs_toc_spec, "README.md")
+
     assert matches("text-chars", "services/ui/src/a/B.tsx")
     assert matches("text-chars", "services/ui/e2e/x.spec.ts")
     assert matches("text-chars", "services/gateway/main.py")

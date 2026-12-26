@@ -27,7 +27,7 @@
     {
       "name": "docs-toc",
       "when_changed": ["docs/**/*.md", "*.md"],
-      "changed_specs": "docs/**/*.md",
+      "changed_specs": "**/*.md",
       "run": ["python3", "scripts/gen_docs_toc.py", "--check"],
       "cwd": ".",
       "timeout_s": 120
