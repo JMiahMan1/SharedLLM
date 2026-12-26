@@ -150,48 +150,61 @@ async function assertReadable(page: Page, label: string) {
   await expectNoHorizontalOverflow(page);
 }
 
-test('workspace labels stay readable at normal and 130% text', async ({ page }, info) => {
-  await mockWorkspace(page);
-
+async function runReadableCheck(page: Page, info: import('@playwright/test').TestInfo, label: string) {
   for (const zoom of [1, 1.3] as const) {
+    const tag = `${label}-${zoom === 1 ? '100' : '130'}`;
+
     // --- Workspaces list page (long workspace name) ---
     await page.goto('/workspaces');
     await expect(page.getByText(LONG_NAME).first()).toBeVisible({ timeout: 15_000 });
-    // Open the workspace details panel.
     await page.getByText(LONG_NAME).first().click();
+    await expect(page.getByText('Workspace ID').first()).toBeVisible({ timeout: 10_000 });
     if (zoom !== 1) await enlargeText(page, zoom);
-    await assertReadable(page, `workspaces list ${zoom === 1 ? '100%' : '130%'} text`);
-    await snap(page, info, `workspaces-list-${zoom === 1 ? '100' : '130'}`);
+    await assertReadable(page, `workspaces list ${tag} text`);
+    await snap(page, info, `workspaces-list-${tag}`);
 
     // --- Workspace IDE (long file names, panels) ---
     await page.goto('/workspaces?select=alpha-long');
-    await page.waitForTimeout(1000);
+    await expect(page.locator('[data-testid="workspace-ide"]')).toBeVisible({ timeout: 15_000 });
     if (zoom !== 1) await enlargeText(page, zoom);
 
     // Explorer / files panel with long file names.
     await showFilesPanel(page);
-    await page.waitForTimeout(500);
-    await assertReadable(page, `explorer ${zoom === 1 ? '100%' : '130%'} text`);
-    await snap(page, info, `workspace-explorer-${zoom === 1 ? '100' : '130'}`);
+    await expect(page.getByText(LONG_FILE).first()).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText(LONG_FILE_2).first()).toBeVisible({ timeout: 15_000 });
+    await assertReadable(page, `explorer ${tag} text`);
+    await snap(page, info, `workspace-explorer-${tag}`);
     // Close tablet drawer so it does not cover the main pane during later checks.
     if ((page.viewportSize()?.width ?? 0) === 820) {
       await page.keyboard.press('Escape');
-      await page.waitForTimeout(200);
+      await expect(page.getByRole('button', { name: /Browse Files/i })).toBeVisible({ timeout: 10_000 }).catch(() => {});
     }
 
     // Source Control panel
     await openNamedPanel(page, 'Source Control', 'Git');
-    await page.waitForTimeout(300);
-    await assertReadable(page, `source-control ${zoom === 1 ? '100%' : '130%'} text`);
+    await expect(page.getByText(/Changes|Source Control|No changes/i).first()).toBeVisible({ timeout: 10_000 });
+    await assertReadable(page, `source-control ${tag} text`);
 
     // Tools panel
     await openNamedPanel(page, 'Tools', 'Tools');
-    await page.waitForTimeout(300);
-    await assertReadable(page, `tools ${zoom === 1 ? '100%' : '130%'} text`);
+    await expect(page.getByText(/Lint|Sync to Nextcloud|Tools/i).first()).toBeVisible({ timeout: 10_000 });
+    await assertReadable(page, `tools ${tag} text`);
 
     // Chat panel
     await openNamedPanel(page, 'Raven Chat', 'Chat');
-    await page.waitForTimeout(300);
-    await assertReadable(page, `chat ${zoom === 1 ? '100%' : '130%'} text`);
+    await expect(page.getByText(/Raven Chat|Describe a task|Chat/i).first()).toBeVisible({ timeout: 10_000 });
+    await assertReadable(page, `chat ${tag} text`);
   }
+}
+
+test('workspace labels stay readable at normal and 130% text', async ({ page }, info) => {
+  await mockWorkspace(page);
+  await runReadableCheck(page, info, `${page.viewportSize()?.width ?? 'default'}px`);
+});
+
+// Hermetic config covers 360/390/820/1180/1440; 320px is not a project, so check it explicitly.
+test('workspace labels stay readable at 320px width and 130% text', async ({ page }, info) => {
+  await page.setViewportSize({ width: 320, height: 740 });
+  await mockWorkspace(page);
+  await runReadableCheck(page, info, '320px');
 });
