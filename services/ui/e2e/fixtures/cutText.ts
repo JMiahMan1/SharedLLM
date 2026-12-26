@@ -75,9 +75,16 @@ export function findCutText(): string[] {
   }
   for (const select of root.querySelectorAll<HTMLSelectElement>('select')) {
     const s = getComputedStyle(select);
-    pen.font = `${s.fontWeight} ${s.fontSize} ${s.fontFamily}`;
-    const chosen = select.selectedOptions[0]?.text ?? '';
-    if (select.clientWidth && pen.measureText(chosen).width > select.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight) + 1) out.add(`choice cut: "${chosen}"`);
+    const chosen = select.selectedOptions[0]?.text.trim() ?? '';
+    if (!select.clientWidth) continue;
+    const room = select.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight);
+    // Long choices wrap: the words, set in the same width and type, must not need more than the box has.
+    const copy = document.createElement('div');
+    copy.style.cssText = `position:absolute;visibility:hidden;width:${room}px;font:${s.font};letter-spacing:${s.letterSpacing};line-height:${s.lineHeight};white-space:${s.whiteSpace};overflow-wrap:${s.overflowWrap}`;
+    copy.textContent = chosen;
+    document.body.append(copy);
+    if (copy.scrollWidth > room + 1 || copy.offsetHeight > select.clientHeight - parseFloat(s.paddingTop) - parseFloat(s.paddingBottom) + 2) out.add(`choice cut: "${chosen}"`);
+    copy.remove();
   }
   return [...out];
 }
