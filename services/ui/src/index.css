@@ -307,6 +307,41 @@ body {
   :is(.prose, .markdown-body) li > :is(p, ul, ol) { margin: 0.25em 0; }
   :is(.prose, .markdown-body) a { text-decoration: underline; text-underline-offset: 2px; }
 
+/* The page of a Word or OpenDocument text: always paper, as it will be printed. */
+  .office-page {
+    background: #ffffff;
+    color: #111827;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+
+  .office-page :is(p, h1, h2, h3, h4, h5, h6) { margin: 0 0 0.5em; }
+  .office-page :is(h1, h2, h3, h4, h5, h6) { margin-top: 0.8em; font-weight: 700; line-height: 1.25; }
+  .office-page > :first-child { margin-top: 0; }
+  .office-page h1 { font-size: 1.6em; }
+  .office-page h2 { font-size: 1.35em; }
+  .office-page h3 { font-size: 1.15em; }
+  .office-page :is(ul, ol) { margin: 0 0 0.5em; padding-left: 1.75em; }
+  .office-page ul { list-style: disc; }
+  .office-page ol { list-style: decimal; }
+  .office-page li > :is(p, ul, ol) { margin: 0.15em 0; }
+  .office-page a { color: #1d4ed8; text-decoration: underline; }
+  .office-page table { width: 100%; margin: 0.5em 0; border-collapse: collapse; }
+  .office-page td { min-width: 3em; border: 1px solid #9ca3af; padding: 0.3em 0.5em; vertical-align: top; }
+  .office-page td > :last-child { margin-bottom: 0; }
+  .office-page img { display: inline-block; max-width: 100%; height: auto; }
+
+  .office-page [data-label]::before {
+    content: attr(data-label);
+    border-radius: 0.35em;
+    background: #e0e7ff;
+    color: #3730a3;
+    padding: 0.1em 0.45em;
+    font-size: 0.8em;
+    user-select: none;
+  }
+
   :is(.prose, .markdown-body) blockquote {
     border-left: 3px solid currentColor;
     padding-left: 1em;

@@ -13,6 +13,7 @@ import asyncio
 import base64
 import json
 import logging
+import re
 import time
 from collections.abc import Callable
 from typing import Any
@@ -31,6 +32,9 @@ ORDER_TIMEOUT_S = 90.0
 MIX_TIMEOUT_S = 900.0
 #: A failed or lost order stays listed this long, so that the person sees why.
 FAILED_KEPT_S = 24 * 3600.0
+SHEETS_DIR = "sheets"
+#: What the music studio writes for ``sheets``, the pages to print first.
+SHEET_FILES = ("chords.html", "sheet.html", "song.musicxml", "song.mid", "song.chordpro")
 SOUNDS = (".wav", ".flac", ".mp3", ".m4a", ".ogg")
 
 _locks: dict[str, asyncio.Lock] = {}
@@ -39,6 +43,51 @@ _followers: set[asyncio.Task] = set()
 
 def _lock(workspace_id: str) -> asyncio.Lock:
     return _locks.setdefault(workspace_id, asyncio.Lock())
+
+
+#: The voices take this much in one breath.
+LINE_CHARS, SCRIPT_LINES = 900, 200
+_SAID_BY = re.compile(r"^\s*\**([^\W\d_][\w .'-]{0,39}?)\**\s*(?:\(([^()]{1,120})\))?\s*:\**\s*(.*)$")
+
+
+def script(text: str, voices: dict[str, str]) -> dict[str, Any]:
+    """Lines ``Name: words`` (or ``Name (amused): words``) as an order for the voices.
+
+    A line without a name goes on with whoever spoke last. Long passages are cut between sentences.
+    """
+    names = {name.strip().casefold(): name.strip() for name in voices if name.strip() and str(voices[name]).strip()}
+    said: list[dict[str, str]] = []
+    for number, raw in enumerate(text.splitlines(), 1):
+        if not raw.strip():
+            continue
+        found = _SAID_BY.match(raw)
+        who = names.get(found.group(1).strip().casefold()) if found else None
+        if found and who:
+            said.append({"speaker": who, "text": found.group(3).strip(), **({"how": found.group(2).strip()} if found.group(2) else {})})
+        elif said:
+            said[-1]["text"] = f"{said[-1]['text']} {raw.strip()}".strip()
+        else:
+            raise ValueError(f"line {number} does not begin with one of the names: {', '.join(names.values()) or 'none is described'}")
+    lines = []
+    for line in said:
+        pieces = [""]
+        for sentence in re.split(r"(?<=[.!?])\s+", line["text"]):
+            while len(sentence) > LINE_CHARS:  # no sentence ends here: between two words
+                cut = sentence.rfind(" ", 0, LINE_CHARS)
+                pieces.append(sentence[:cut if cut > 0 else LINE_CHARS])
+                sentence = sentence[len(pieces[-1]):].strip()
+            if len(pieces[-1]) + len(sentence) < LINE_CHARS:
+                pieces[-1] = f"{pieces[-1]} {sentence}".strip()
+            else:
+                pieces.append(sentence)
+        lines += [{**line, "text": piece} for piece in pieces if piece]
+    if not lines:
+        raise ValueError("nobody says anything yet")
+    if len(lines) > SCRIPT_LINES:
+        raise ValueError(f"{len(lines)} passages are too many for one recording, at most {SCRIPT_LINES}; make it in two parts")
+    speaking = {line["speaker"] for line in lines}
+    return {"speakers": {names[key]: {"how": how.strip()} for key, how in ((n.strip().casefold(), str(h)) for n, h in voices.items())
+                         if key in names and names[key] in speaking}, "lines": lines}
 
 
 async def _change_jobs(
@@ -97,7 +146,8 @@ async def order(
     status, body = await _host("POST", ORDERS, payload, ORDER_TIMEOUT_S)
     if not 200 <= status < 300 or not body.get("id"):
         raise media.MediaError(str(body.get("error") or f"the music studio answered HTTP {status}")[:300], status=status)
-    path = media.asset_path(name, suffix=".wav")
+    sheets = request.get("change") == "sheets"
+    path = media.asset_path(name, suffix="", folder=SHEETS_DIR) if sheets else media.asset_path(name, suffix=".wav")
     made = {"id": str(body["id"]), "status": "queued", "path": path, "request": request, "source": source,
             "ordered_at": time.time()}
     async with _lock(workspace_id):
@@ -106,7 +156,7 @@ async def order(
     _followers.add(task)
     task.add_done_callback(_followers.discard)
     if not wait:
-        return {"ok": True, "job": made, "message": f"The song is being made; it will be saved as {path}."}
+        return {"ok": True, "job": made, "message": f"{'The sheet music' if sheets else 'The conversation' if request.get('talk') else 'The song'} is being made; it will be saved as {path}."}
     done = await asyncio.shield(task)
     if done is None or done.get("status") != "done":
         raise media.MediaError(str((done or {}).get("error") or "the song was not finished in time"))
@@ -140,8 +190,8 @@ async def bring_in(workspace_id: str, job_id: str, user: str) -> dict[str, Any] 
             body = {"status": "error", "error": "the music studio was restarted and forgot this song; order it again"}
         elif not 200 <= status < 300:
             raise media.MediaError(f"the music studio answered HTTP {status}")
-        if body.get("audio_b64"):
-            asset = await _save(workspace_id, job, body, user)
+        if body.get("audio_b64") or body.get("files"):
+            asset = await (_save_sheets if body.get("files") else _save)(workspace_id, job, body, user)
             await _change_jobs(workspace_id, user, lambda jobs: [one for one in jobs if one.get("id") != job_id])
             _finished[job_id] = {**job, "status": "done", "asset": asset.to_dict()}
             while len(_finished) > 200:
@@ -164,6 +214,12 @@ _finished: dict[str, dict[str, Any]] = {}
 async def _save(workspace_id: str, job: dict[str, Any], body: dict[str, Any], user: str) -> media.Asset:
     meta = body.get("meta") if isinstance(body.get("meta"), dict) else {}
     request = job["request"]
+    if request.get("talk"):
+        talk = request["talk"]
+        asset = media.Asset(kind="audio", path=job["path"], prompt=f"conversation of {', '.join(talk['speakers'])}", model=str(meta.get("model") or ""), details={
+            "duration_s": meta.get("duration_s"), "voices": {name: voice["how"] for name, voice in talk["speakers"].items()}, "lines": meta.get("lines"),
+            "lyrics": "\n".join(f"{line['speaker']}{' (' + line['how'] + ')' if line.get('how') else ''}: {line['text']}" for line in talk["lines"])})
+        return await _store(workspace_id, asset, media._decoded(body["audio_b64"], "conversation"), user)
     details = {name: meta.get(name) for name in ("duration_s", "bpm", "key", "seed", "lyrics", "track") if meta.get(name)}
     details.update({name: value for name, value in request.items() if value is not None and name != "duration_s"})
     if meta.get("seed") is not None:
@@ -173,6 +229,28 @@ async def _save(workspace_id: str, job: dict[str, Any], body: dict[str, Any], us
     asset = media.Asset(kind="audio", path=job["path"], prompt=str(request.get("prompt") or ""),
                         model=str(meta.get("model") or ""), details=details)
     return await _store(workspace_id, asset, media._decoded(body["audio_b64"], "music"), user)
+
+
+async def _save_sheets(workspace_id: str, job: dict[str, Any], body: dict[str, Any], user: str) -> media.Asset:
+    """Every page and file in a folder of its own, one that nothing has yet."""
+    files = {name: media._decoded(body["files"].get(name), name) for name in SHEET_FILES}
+    meta = body.get("meta") if isinstance(body.get("meta"), dict) else {}
+    details = {**(meta.get("report") or {}), "source": job.get("source"), "files": list(SHEET_FILES)}
+    for number in range(1, 500):
+        folder = f"{job['path']}{f'-{number}' if number > 1 else ''}"
+        first, *others = SHEET_FILES
+        try:
+            await ws.write_bytes(workspace_id, f"{folder}/{first}", files[first], user=user, expected_sha256=ws.CREATE_ONLY)
+        except ws.WorkspaceConflict:
+            continue
+        for name in others:
+            await ws.write_bytes(workspace_id, f"{folder}/{name}", files[name], user=user)
+        asset = media.Asset(kind="sheets", path=folder, prompt=str(job["request"].get("title") or ""), model="music_sheets",
+                            bytes=sum(map(len, files.values())), details=details,
+                            made_at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
+        await media._record(workspace_id, asset, user)
+        return asset
+    raise media.MediaError(f"there are too many sheets called {job['path']}; choose another name")
 
 
 async def songs(workspace_id: str, user: str) -> dict[str, Any]:
@@ -199,7 +277,10 @@ async def songs(workspace_id: str, user: str) -> dict[str, Any]:
         told.get(str(entry.get("path"))) or {"kind": "audio", "path": str(entry.get("path")), "bytes": entry.get("size") or 0}
         for entry in files if str(entry.get("path")).lower().endswith(SOUNDS)]
     sounds.sort(key=lambda item: str(item.get("made_at") or ""), reverse=True)
-    return {"songs": sounds, "making": making}
+    there = {str(entry.get("path")) for entry in files}
+    sheets = [item for item in told.values() if item.get("kind") == "sheets" and f"{item['path']}/{SHEET_FILES[0]}" in there]
+    sheets.sort(key=lambda item: str(item.get("made_at") or ""), reverse=True)
+    return {"songs": sounds, "sheets": sheets, "making": making}
 
 
 async def forget(workspace_id: str, job_id: str, user: str) -> dict[str, Any]:

@@ -1,5 +1,5 @@
 /** Songs of a workspace: what the gateway's music studio answers, and how the page words it. */
-export type SongChange = 'style' | 'section' | 'longer' | 'add' | 'separate' | 'accompany';
+export type SongChange = 'style' | 'section' | 'longer' | 'add' | 'separate' | 'accompany' | 'sheets';
 
 export interface SongDetails {
   duration_s?: number;
@@ -32,8 +32,27 @@ export interface SongOrder {
   note?: string;
 }
 
+/** What was heard in the song, and how well the written notes fit it. */
+export interface SheetDetails {
+  source?: string;
+  key?: string;
+  bpm?: number;
+  duration_s?: number;
+  chords?: string[];
+  tune_on_pitch_percent?: number | null;
+  beats_with_the_written_chord_percent?: number;
+  warnings?: string[];
+}
+
+export interface SongSheet {
+  path: string;
+  made_at?: string;
+  details: SheetDetails;
+}
+
 export interface WorkspaceSongs {
   songs: WorkspaceSong[];
+  sheets?: SongSheet[];
   making: SongOrder[];
 }
 
@@ -111,6 +130,7 @@ export const CHANGES: { id: SongChange; label: string; help: string; action: str
   { id: 'add', label: 'Add instrument', help: 'One more instrument or voice that goes with the song, as its own file for the mixing desk.', action: 'Play it' },
   { id: 'separate', label: 'Take apart', help: 'Only the voices, only the band or only one instrument, each as its own file.', action: 'Take it out' },
   { id: 'accompany', label: 'Add a band', help: 'For a single voice or instrument: the rest of the band around it.', action: 'Add the band' },
+  { id: 'sheets', label: 'Chords and notes', help: 'Listens to the song and writes its chords, its tune and its words, to print or to open in a music program.', action: 'Write chords and notes' },
 ];
 
 export const MAX_SECONDS = 240;
@@ -145,6 +165,17 @@ export function orderLine(order: SongOrder): string {
   return ahead > 0 ? `Waiting, ${ahead} before it` : 'Up next';
 }
 
+/** How far the written notes can be trusted, in plain words. */
+export function sheetFit(about: SheetDetails): string {
+  const chords = about.beats_with_the_written_chord_percent;
+  const tune = about.tune_on_pitch_percent;
+  const found = [
+    chords === undefined ? '' : `the chords fit ${chords} % of the beats`,
+    tune === undefined || tune === null ? '' : `the tune fits ${tune} % of the singing`,
+  ].filter(Boolean).join(' and ');
+  return `${found ? `Checked against the recording: ${found}. ` : ''}Harmony voices and picking patterns are not written down.`;
+}
+
 export function freshTrack(path: string): MixTrack {
   return { path, start_s: 0, from_s: 0, gain_db: 0, pan: 0, fade_in_s: 0, fade_out_s: 0, tempo: 1, semitones: 0, bass_db: 0, treble_db: 0, room: 0 };
 }
@@ -160,4 +191,38 @@ export function peaks(samples: Float32Array, bars: number): number[] {
   });
   const loudest = Math.max(...found, 0.001);
   return found.map((value) => value / loudest);
+}
+
+export interface TalkVoice {
+  id: number;
+  name: string;
+  how: string;
+}
+
+export interface TalkRequest {
+  name: string;
+  text: string;
+  voices: Record<string, string>;
+}
+
+/** Descriptions the voice model turns into a person. */
+export const VOICES: { label: string; how: string }[] = [
+  { label: 'Warm man, calm', how: 'A warm, calm man in his forties with a low, relaxed voice, talking the way friends talk on a porch.' },
+  { label: 'Warm woman, thoughtful', how: 'A warm, thoughtful woman in her thirties with a natural, slightly husky voice, unhurried and sincere.' },
+  { label: 'Lively young man', how: 'A lively, friendly man in his twenties, quick and curious, with a smile in his voice.' },
+  { label: 'Lively young woman', how: 'A bright, cheerful woman in her twenties, expressive and quick to laugh.' },
+  { label: 'Older man, storyteller', how: 'An old man with a deep, weathered voice, a patient storyteller who takes his time.' },
+  { label: 'Older woman, kind', how: 'A kind old woman with a soft, gentle voice, slow and full of affection.' },
+];
+
+/** Why this conversation cannot be recorded yet, or nothing. */
+export function talkProblem(voices: TalkVoice[], text: string): string {
+  const names = voices.map((voice) => voice.name.trim().toLowerCase());
+  if (names.some((name) => !name)) return 'Everybody needs a name.';
+  if (new Set(names).size < names.length) return 'Two people have the same name.';
+  if (voices.some((voice) => !voice.how.trim())) return 'Say how each voice sounds.';
+  const first = text.split('\n').find((line) => line.trim());
+  if (!first) return 'Write what they say.';
+  const who = first.split(':')[0].replace(/\([^()]*\)|\*/g, '').trim().toLowerCase();
+  return first.includes(':') && names.includes(who) ? '' : `The first line must begin with a name, like "${voices[0].name.trim()}: Welcome."`;
 }

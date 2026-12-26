@@ -9,7 +9,7 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
-from services.gateway import local_ai, mail_routes
+from services.gateway import local_ai, mail_routes, writing_help
 from services.gateway import main as gateway_main
 from services.gateway.config import MAIL_SVC
 
@@ -34,8 +34,8 @@ def test_anonymous_is_refused(monkeypatch):
         return None
 
     monkeypatch.setattr(gateway_main, "_resolve_strict_identity", nobody)
-    with TestClient(gateway_main.app) as anon:
-        resp = anon.get("/api/mail/account")
+    anon = TestClient(gateway_main.app)
+    resp = anon.get("/api/mail/account")
     assert resp.status_code == 401
 
 
@@ -256,8 +256,8 @@ def test_improve_requires_auth(monkeypatch):
         return None
 
     monkeypatch.setattr(gateway_main, "_resolve_strict_identity", nobody)
-    with TestClient(gateway_main.app) as anon:
-        resp = anon.post("/api/mail/improve", json={"text": "Please meet at noon."})
+    anon = TestClient(gateway_main.app)
+    resp = anon.post("/api/mail/improve", json={"text": "Please meet at noon."})
     assert resp.status_code == 401
 
 
@@ -269,16 +269,16 @@ def test_improve_altered_number_is_refused(client, monkeypatch, caplog):
 
     # The model returns the same sentence but with the number changed.
     monkeypatch.setattr(
-        mail_routes,
+        writing_help,
         "get_provider",
         lambda settings: _fake_provider(settings, _FakeProvider(text="Please meet at 5 o'clock.")),
     )
 
-    with TestClient(gateway_main.app, headers=client.headers) as c:
-        resp = c.post(
-            "/api/mail/improve",
-            json={"text": "Please meet at 3 o'clock."},
-        )
+    c = TestClient(gateway_main.app, headers=client.headers)
+    resp = c.post(
+        "/api/mail/improve",
+        json={"text": "Please meet at 3 o'clock."},
+    )
     assert resp.status_code == 422
     body = resp.json()
     assert "number" in body["detail"].lower() or "3" in body["detail"]
@@ -295,16 +295,16 @@ def test_improve_missing_name_is_refused(client, monkeypatch):
     monkeypatch.setattr(local_ai, "uses_local_llm", lambda settings: True)
     monkeypatch.setattr(gateway_main, "get_assistant_model", _fake_model)
     monkeypatch.setattr(
-        mail_routes,
+        writing_help,
         "get_provider",
         lambda settings: _fake_provider(settings, _FakeProvider(text="See you soon.")),
     )
 
-    with TestClient(gateway_main.app, headers=client.headers) as c:
-        resp = c.post(
-            "/api/mail/improve",
-            json={"text": "See you soon, Robin."},
-        )
+    c = TestClient(gateway_main.app, headers=client.headers)
+    resp = c.post(
+        "/api/mail/improve",
+        json={"text": "See you soon, Robin."},
+    )
     assert resp.status_code == 422
     assert "Robin" in resp.json()["detail"]
 
@@ -315,18 +315,18 @@ def test_improve_link_preserved_is_ok(client, monkeypatch):
     monkeypatch.setattr(local_ai, "uses_local_llm", lambda settings: True)
     monkeypatch.setattr(gateway_main, "get_assistant_model", _fake_model)
     monkeypatch.setattr(
-        mail_routes,
+        writing_help,
         "get_provider",
         lambda settings: _fake_provider(
             settings, _FakeProvider(text="Please read https://example.com/page for details.")
         ),
     )
 
-    with TestClient(gateway_main.app, headers=client.headers) as c:
-        resp = c.post(
-            "/api/mail/improve",
-            json={"text": "Please read https://example.com/page for details."},
-        )
+    c = TestClient(gateway_main.app, headers=client.headers)
+    resp = c.post(
+        "/api/mail/improve",
+        json={"text": "Please read https://example.com/page for details."},
+    )
     assert resp.status_code == 200, resp.text
     body = resp.json()
     assert body["ok"] is True
@@ -342,13 +342,13 @@ def test_improve_model_busy_returns_503(client, monkeypatch):
     monkeypatch.setattr(local_ai, "uses_local_llm", lambda settings: True)
     monkeypatch.setattr(gateway_main, "get_assistant_model", _fake_model)
     monkeypatch.setattr(
-        mail_routes,
+        writing_help,
         "get_provider",
         lambda settings: _fake_provider(settings, _FakeProvider(exc=SlotBusyError("no slots available"))),
     )
 
-    with TestClient(gateway_main.app, headers=client.headers) as c:
-        resp = c.post("/api/mail/improve", json={"text": "Hello world."})
+    c = TestClient(gateway_main.app, headers=client.headers)
+    resp = c.post("/api/mail/improve", json={"text": "Hello world."})
     assert resp.status_code == 503
     assert "try again" in resp.json()["detail"].lower()
 
@@ -361,13 +361,13 @@ def test_improve_model_down_returns_503(client, monkeypatch):
     monkeypatch.setattr(local_ai, "uses_local_llm", lambda settings: True)
     monkeypatch.setattr(gateway_main, "get_assistant_model", _fake_model)
     monkeypatch.setattr(
-        mail_routes,
+        writing_help,
         "get_provider",
         lambda settings: _fake_provider(settings, _FakeProvider(exc=aiohttp.ClientError("connection refused"))),
     )
 
-    with TestClient(gateway_main.app, headers=client.headers) as c:
-        resp = c.post("/api/mail/improve", json={"text": "Hello world."})
+    c = TestClient(gateway_main.app, headers=client.headers)
+    resp = c.post("/api/mail/improve", json={"text": "Hello world."})
     assert resp.status_code == 503
     assert "try again" in resp.json()["detail"].lower()
 
@@ -377,8 +377,8 @@ def test_improve_empty_text_refused(client, monkeypatch):
     monkeypatch.setattr(gateway_main, "get_llm_settings", _fake_settings)
     monkeypatch.setattr(local_ai, "uses_local_llm", lambda settings: True)
 
-    with TestClient(gateway_main.app, headers=client.headers) as c:
-        resp = c.post("/api/mail/improve", json={"text": "   "})
+    c = TestClient(gateway_main.app, headers=client.headers)
+    resp = c.post("/api/mail/improve", json={"text": "   "})
     assert resp.status_code == 422
 
 
@@ -387,8 +387,8 @@ def test_improve_cloud_model_refused(client, monkeypatch):
     monkeypatch.setattr(gateway_main, "get_llm_settings", _fake_settings)
     monkeypatch.setattr(local_ai, "uses_local_llm", lambda settings: False)
 
-    with TestClient(gateway_main.app, headers=client.headers) as c:
-        resp = c.post("/api/mail/improve", json={"text": "Hello world."})
+    c = TestClient(gateway_main.app, headers=client.headers)
+    resp = c.post("/api/mail/improve", json={"text": "Hello world."})
     assert resp.status_code == 503
     assert "local model" in resp.json()["detail"].lower()
 
@@ -400,7 +400,7 @@ def test_improve_realistic_mail_sentence_beginnings_pass(client, monkeypatch):
     monkeypatch.setattr(local_ai, "uses_local_llm", lambda settings: True)
     monkeypatch.setattr(gateway_main, "get_assistant_model", _fake_model)
     monkeypatch.setattr(
-        mail_routes,
+        writing_help,
         "get_provider",
         lambda settings: _fake_provider(
             settings,
@@ -409,13 +409,13 @@ def test_improve_realistic_mail_sentence_beginnings_pass(client, monkeypatch):
             ),
         ),
     )
-    with TestClient(gateway_main.app, headers=client.headers) as c:
-        resp = c.post(
-            "/api/mail/improve",
-            json={
-                "text": "Thanks. We will come at 5 o'clock. Please confirm."
-            },
-        )
+    c = TestClient(gateway_main.app, headers=client.headers)
+    resp = c.post(
+        "/api/mail/improve",
+        json={
+            "text": "Thanks. We will come at 5 o'clock. Please confirm."
+        },
+    )
     assert resp.status_code == 200, resp.text
     assert resp.json()["ok"] is True
 
@@ -426,15 +426,15 @@ def test_improve_changed_name_in_middle_refused(client, monkeypatch):
     monkeypatch.setattr(local_ai, "uses_local_llm", lambda settings: True)
     monkeypatch.setattr(gateway_main, "get_assistant_model", _fake_model)
     monkeypatch.setattr(
-        mail_routes,
+        writing_help,
         "get_provider",
         lambda settings: _fake_provider(settings, _FakeProvider(text="See John tomorrow.")),
     )
-    with TestClient(gateway_main.app, headers=client.headers) as c:
-        resp = c.post(
-            "/api/mail/improve",
-            json={"text": "See Robin tomorrow."},
-        )
+    c = TestClient(gateway_main.app, headers=client.headers)
+    resp = c.post(
+        "/api/mail/improve",
+        json={"text": "See Robin tomorrow."},
+    )
     assert resp.status_code == 422
     assert "Robin" in resp.json()["detail"]
 
@@ -445,17 +445,17 @@ def test_improve_changed_date_refused(client, monkeypatch):
     monkeypatch.setattr(local_ai, "uses_local_llm", lambda settings: True)
     monkeypatch.setattr(gateway_main, "get_assistant_model", _fake_model)
     monkeypatch.setattr(
-        mail_routes,
+        writing_help,
         "get_provider",
         lambda settings: _fake_provider(
             settings, _FakeProvider(text="Meet on 2026-12-26.")
         ),
     )
-    with TestClient(gateway_main.app, headers=client.headers) as c:
-        resp = c.post(
-            "/api/mail/improve",
-            json={"text": "Meet on 2026-12-25."},
-        )
+    c = TestClient(gateway_main.app, headers=client.headers)
+    resp = c.post(
+        "/api/mail/improve",
+        json={"text": "Meet on 2026-12-25."},
+    )
     assert resp.status_code == 422
 
 
@@ -465,17 +465,17 @@ def test_improve_dropped_link_refused(client, monkeypatch):
     monkeypatch.setattr(local_ai, "uses_local_llm", lambda settings: True)
     monkeypatch.setattr(gateway_main, "get_assistant_model", _fake_model)
     monkeypatch.setattr(
-        mail_routes,
+        writing_help,
         "get_provider",
         lambda settings: _fake_provider(
             settings, _FakeProvider(text="See the details.")
         ),
     )
-    with TestClient(gateway_main.app, headers=client.headers) as c:
-        resp = c.post(
-            "/api/mail/improve",
-            json={"text": "See https://example.com/page for details."},
-        )
+    c = TestClient(gateway_main.app, headers=client.headers)
+    resp = c.post(
+        "/api/mail/improve",
+        json={"text": "See https://example.com/page for details."},
+    )
     assert resp.status_code == 422
 
 
@@ -487,12 +487,12 @@ def test_improve_long_text_not_cut(client, monkeypatch):
     monkeypatch.setattr(local_ai, "uses_local_llm", lambda settings: True)
     monkeypatch.setattr(gateway_main, "get_assistant_model", _fake_model)
     monkeypatch.setattr(
-        mail_routes,
+        writing_help,
         "get_provider",
         lambda settings: _fake_provider(settings, _FakeProvider(text=improved.strip())),
     )
-    with TestClient(gateway_main.app, headers=client.headers) as c:
-        resp = c.post("/api/mail/improve", json={"text": long_text})
+    c = TestClient(gateway_main.app, headers=client.headers)
+    resp = c.post("/api/mail/improve", json={"text": long_text})
     assert resp.status_code == 200, resp.text
     assert resp.json()["improved"] == improved.strip()
 
@@ -505,10 +505,10 @@ def test_improve_output_hit_limit_returns_503(client, monkeypatch):
     provider = _FakeProvider(text="some improved text")
     provider.last_done_reason = "length"
     monkeypatch.setattr(
-        mail_routes, "get_provider", lambda settings: _fake_provider(settings, provider)
+        writing_help, "get_provider", lambda settings: _fake_provider(settings, provider)
     )
-    with TestClient(gateway_main.app, headers=client.headers) as c:
-        resp = c.post("/api/mail/improve", json={"text": "Hello world."})
+    c = TestClient(gateway_main.app, headers=client.headers)
+    resp = c.post("/api/mail/improve", json={"text": "Hello world."})
     assert resp.status_code == 503
     assert "limit" in resp.json()["detail"].lower()
 
@@ -521,7 +521,7 @@ def test_improve_output_hit_limit_returns_503(client, monkeypatch):
 ])
 def test_marked_changes_lead_from_one_text_to_the_other(before, after):
     text = before
-    for change in reversed(mail_routes._marked_changes(before, after)):
+    for change in reversed(writing_help._marked_changes(before, after)):
         assert before[change["start"]:change["end"]] == change["original"]
         text = text[:change["start"]] + change["improved"] + text[change["end"]:]
     assert " ".join(text.split()) == " ".join(after.split())
@@ -537,4 +537,4 @@ def test_marked_changes_lead_from_one_text_to_the_other(before, after):
     ("Write to a@example.com", "Write to b@example.com", "a@example.com"),
 ])
 def test_a_correction_is_fine_and_a_changed_fact_is_not(before, after, changed):
-    assert mail_routes._changed_fact(before, after) == changed
+    assert writing_help._changed_fact(before, after) == changed

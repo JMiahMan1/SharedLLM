@@ -34,7 +34,8 @@ export function readEditor(root: HTMLElement): EditorText {
   return { text, nodes, protectedSpans };
 }
 
-function place({ nodes }: EditorText, at: number, atEnd: boolean): { node: Text; offset: number } | null {
+/** The text node and the place in it; `atEnd` prefers the end of a node to the start of the next. */
+export function place({ nodes }: EditorText, at: number, atEnd: boolean): { node: Text; offset: number } | null {
   for (const { node, start } of nodes) {
     const offset = at - start;
     if (offset >= 0 && (atEnd ? offset <= node.length && offset > 0 : offset < node.length)) return { node, offset };

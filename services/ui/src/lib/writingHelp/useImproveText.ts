@@ -11,6 +11,8 @@ export interface TextChange {
 export interface Improvement {
   improved: string;
   marked: TextChange[];
+  /** What was left as it is, and why. */
+  notes?: string[];
 }
 
 interface Offer extends Improvement {
@@ -52,6 +54,8 @@ export function useImproveText(
   open: boolean,
   ask: (text: string) => Promise<Improvement>,
   errorText: (err: unknown) => string,
+  /** The field as it is at this moment, where `field` can lag behind (a rich editor). */
+  current?: () => string,
 ) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -68,11 +72,7 @@ export function useImproveText(
   // An answer still on its way belongs to the window that was closed.
   useEffect(() => { round.current += 1; }, [open]);
 
-  const improve = async () => {
-    const area = areaRef.current;
-    const picked = area && area.selectionEnd > area.selectionStart && area.selectionEnd <= end;
-    const from = picked ? area.selectionStart : 0;
-    const to = picked ? area.selectionEnd : end;
+  const improveStretch = async (field: string, from: number, to: number) => {
     setError(null); setNotice(null); setOffer(null); setUndo(null);
     if (!field.slice(from, to).trim()) { setError('Write something first.'); return; }
     round.current += 1;
@@ -81,7 +81,7 @@ export function useImproveText(
     try {
       const answer = await ask(field.slice(from, to));
       if (mine !== round.current) return;
-      if (answer.marked.length === 0) setNotice('Your text already reads well.');
+      if (answer.marked.length === 0) setNotice(answer.notes?.[0] ?? 'Your text already reads well.');
       else setOffer({ ...answer, field, from, to, taken: [] });
     } catch (err) {
       if (mine === round.current) setError(errorText(err));
@@ -90,9 +90,15 @@ export function useImproveText(
     }
   };
 
+  const improve = () => {
+    const area = areaRef.current;
+    const picked = area && area.selectionEnd > area.selectionStart && area.selectionEnd <= end;
+    return improveStretch(field, picked ? area.selectionStart : 0, picked ? area.selectionEnd : end);
+  };
+
   const take = (changes: TextChange[]) => {
     if (!offer) return;
-    if (field !== fieldOf(offer, offer.taken)) {
+    if ((current ? current() : field) !== fieldOf(offer, offer.taken)) {
       setError('The text was changed while improving. Press "Improve my text" again.');
       return;
     }
@@ -110,15 +116,17 @@ export function useImproveText(
     error,
     notice: undo && field !== undo.after ? null : notice,
     improve,
+    /** The same for this stretch of this text. */
+    improveStretch,
     /** What is offered: the asked text and every change, taken or not. */
-    offer: offer && { text: offer.field.slice(offer.from, offer.to), marked: offer.marked, taken: offer.taken },
+    offer: offer && { text: offer.field.slice(offer.from, offer.to), marked: offer.marked, taken: offer.taken, note: offer.notes?.[0] },
     take: (change: TextChange) => take([change]),
     takeAll: () => offer && take(offer.marked.filter((c) => !offer.taken.includes(c))),
     keepMine: () => { setOffer(null); setError(null); },
     /** Only offered until the person types again. */
     canUndo: Boolean(undo && field === undo.after),
     undo: () => {
-      if (!undo) return;
+      if (!undo || (current && current() !== undo.after)) return;
       setField(undo.before);
       setUndo(null); setOffer(null); setNotice(null);
     },

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PARTS, TRACKS, clock, freshTrack, orderLine, peaks, songLine, songName } from './songs';
+import { PARTS, TRACKS, clock, freshTrack, orderLine, peaks, sheetFit, songLine, songName, talkProblem } from './songs';
 
 describe('songs', () => {
   it('names a song after its file', () => {
@@ -30,8 +30,27 @@ describe('songs', () => {
     expect(freshTrack('a.wav')).toMatchObject({ path: 'a.wav', gain_db: 0, tempo: 1, semitones: 0 });
   });
 
+  it('says how far written notes can be trusted', () => {
+    expect(sheetFit({ beats_with_the_written_chord_percent: 97, tune_on_pitch_percent: 79 })).toContain('the chords fit 97 % of the beats and the tune fits 79 % of the singing.');
+    expect(sheetFit({ beats_with_the_written_chord_percent: 97, tune_on_pitch_percent: null })).not.toContain('tune');
+    expect(sheetFit({})).toBe('Harmony voices and picking patterns are not written down.');
+  });
+
   it('offers everything but the voices only for taking a song apart', () => {
     expect(PARTS.map((part) => part.id)).toContain('instruments');
     expect(TRACKS.map((track) => track.id)).not.toContain('instruments');
+  });
+});
+
+describe('talkProblem', () => {
+  const both = [{ id: 0, name: 'Host', how: 'calm' }, { id: 1, name: 'Mr. Lee', how: 'old' }];
+  it('lets a good conversation through', () => {
+    expect(talkProblem(both, '\n**mr. lee** (amused): Hello')).toBe('');
+  });
+  it('says what is missing', () => {
+    expect(talkProblem(both, ' ')).toContain('what they say');
+    expect(talkProblem(both, 'Hello: there')).toContain('"Host: Welcome."');
+    expect(talkProblem([both[0], { ...both[1], name: 'host ' }], 'Host: a')).toContain('same name');
+    expect(talkProblem([both[0], { ...both[1], how: ' ' }], 'Host: a')).toContain('how each voice sounds');
   });
 });
