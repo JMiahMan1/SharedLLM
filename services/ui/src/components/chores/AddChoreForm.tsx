@@ -112,15 +112,16 @@ export default function AddChoreForm({ person, personName, people, onAdded, auto
           })}
         </div>
       )}
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-[1fr_1fr_5rem]">
+      {/* As many side by side as this card has room for: it is narrow on a tablet. */}
+      <div className="flex flex-wrap gap-2">
         <select value={repeat} onChange={(e) => setRepeat(e.target.value)} aria-label="How often"
-          className="glass-input min-h-11 min-w-0 bg-black/30">
+          className="glass-input min-h-11 min-w-0 flex-[1_1_9rem] bg-black/30">
           {CHORE_REPEATS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select>
         <input type="time" value={time} onChange={(e) => setTime(e.target.value)} aria-label="Time (optional)"
-          className="glass-input min-h-11 min-w-0 bg-black/30" />
+          className="glass-input min-h-11 min-w-0 flex-[1_1_8rem] bg-black/30" />
         <input value={stars} onChange={(e) => setStars(e.target.value)} inputMode="numeric" placeholder="Stars"
-          aria-label="Stars (optional)" className="glass-input col-span-2 min-h-11 min-w-0 bg-black/30 sm:col-span-1" />
+          aria-label="Stars (optional)" className="glass-input min-h-11 min-w-0 flex-[1_1_5rem] bg-black/30" />
       </div>
       <button type="submit" disabled={add.isPending}
         className="flex min-h-11 w-full items-center justify-center gap-1.5 rounded-xl border border-[var(--site-accent-border)] bg-[var(--site-accent-soft)] text-sm font-medium text-[var(--site-accent-text)] disabled:opacity-50">

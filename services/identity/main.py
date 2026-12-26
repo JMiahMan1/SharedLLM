@@ -4879,6 +4879,34 @@ def internal_device_key_verify(body: dict, session: Session = Depends(get_sessio
     return {"device_key": device.device_key, "owner_username": device.owner_username, "kind": device.kind}
 
 
+@app.post("/api/internal/audit")
+def internal_audit_event(body: dict, session: Session = Depends(get_session), _: None = Depends(require_internal)):
+    """Internal: record an audit event (never secrets)."""
+    payload = body or {}
+    action = str(payload.get("action") or "").strip()
+    if not action:
+        raise HTTPException(status_code=400, detail="action is required")
+    target = str(payload.get("target") or "").strip() or None
+    actor = str(payload.get("actor") or "internal").strip() or "internal"
+    actor_kind = str(payload.get("actor_kind") or "user").strip() or "user"
+    changes = payload.get("changes") if isinstance(payload.get("changes"), list) else []
+    note = str(payload.get("note") or "") or None
+    source = str(payload.get("source") or "") or None
+    audit.record(
+        session,
+        actor=actor,
+        actor_kind=actor_kind,
+        action=action,
+        target=target,
+        changes=changes,
+        source=source,
+        client=None,
+        user_agent=None,
+        note=note,
+    )
+    return {"ok": True}
+
+
 @app.get("/api/internal/user-device-assignments")
 def internal_user_device_assignments(
     username: str,
