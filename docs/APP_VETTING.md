@@ -261,8 +261,10 @@ app and verdict; more than three at once become one notice.
 **One yes counts everywhere.** Approving an app request and pressing "Always
 allow" on the Apps card are the same answer: the app opens on the child's
 devices (it leaves the block list and the removal list, and an open request for
-it is settled), and it is not raised again. What a parent says last wins: Block
-closes it again, and refusing a request ends an earlier "Always allow".
+it is settled), and it is not raised again. What a parent says last wins,
+wherever they say it (the request, the Apps card, the lists in the screen time
+rules): Block closes it again and ends an earlier "Always allow", a place on the
+always-allowed list and an unblock for a while; unblocking it allows it again.
 "Always flag" stays when the app is approved. Daily minutes for an app still
 apply. The only thing raised about an allowed app is that its file or package
 turned out to be known malware or stalkerware.
