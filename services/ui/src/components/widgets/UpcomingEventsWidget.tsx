@@ -144,7 +144,7 @@ const formatTime = (hour: number, minute: number): string => {
                 : 'bg-slate-900/50 border-slate-800 hover:border-slate-700/50'
             }`}
           >
-            <div className="flex items-start gap-3">
+            <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
               <div className="flex flex-col items-center min-w-[4.25rem] shrink-0 bg-slate-950/40 p-2 rounded-lg border border-white/5">
                 <span className={`text-sm font-bold ${isVerySoon ? 'text-amber-400' : 'text-purple-400'}`}>
                   {formatTime(event.startHour, event.startMinute)}
@@ -154,7 +154,7 @@ const formatTime = (hour: number, minute: number): string => {
                 </span>
               </div>
 
-              <div className="flex-1 min-w-0">
+              <div className="min-w-0 grow basis-[8em]">
                 {/* Title gets its own line: sharing one with the calendar
                     label left a phone-width card a few characters of it. */}
                 <p className={`text-sm font-semibold [overflow-wrap:anywhere] ${isVerySoon ? 'text-amber-300' : 'text-white'}`}>
