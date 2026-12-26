@@ -1,265 +1,218 @@
-import { test, expect as baseExpect, type Page } from '@playwright/test';
+import { test, expect as baseExpect, type Page, type TestInfo } from '@playwright/test';
 import { mockHome } from '../fixtures/homeMocks';
-import { mockLibraryPages, UNBROKEN } from '../fixtures/libraryPagesMocks';
+import { mockLibraryPages, UNBROKEN, LONG_RECIPE_TITLE } from '../fixtures/libraryPagesMocks';
 import { mockBible } from '../fixtures/bibleMocks';
+import { mockGarden, defaultStarts } from '../fixtures/gardenMocks';
 import { findCutText, enlargeText } from '../fixtures/cutText';
 import { expectNoHorizontalOverflow } from '../fixtures/layoutChecks';
-import { settle, shot } from '../fixtures/pageAudit';
+import { settle, shot, quietHotReload } from '../fixtures/pageAudit';
 
 /**
- * Garden, Recipes and Bible: labels large enough to read.
- * Every text is 12 px or larger, no name is cut and nothing scrolls sideways,
- * also with Android's 130% text. All names are made up.
+ * Garden, Recipes and Bible: every text is 12 px or larger, no name is cut,
+ * nothing scrolls sideways, also with Android's 130% text. Every tab and panel
+ * is opened and checked. All names are made up.
  */
 const expect = baseExpect.configure({ timeout: 20_000 });
 
-const LONG_NAME = "The youngest one's hand-me-down tablet for homework and audiobooks";
+interface Run { errors: string[] }
+
+const longName = "The youngest one's hand-me-down tablet for homework and audiobooks";
 const seen = new Date(Date.now() - 40 * 60_000).toISOString();
-const device = (extra: Record<string, unknown>) => ({
-  kind: 'phone', manufacturer: 'Examplefone', model: 'Model 7 Extra Large Edition', os_version: '14', os_build: 'UQ1A',
-  app_version: '1.9.0', app_build: '42', last_seen_at: seen, first_seen_at: seen, last_ip_address: '192.0.2.9', battery: null,
-  capabilities: { guard: { deviceOwner: true, guardEnabled: true, webFilterActive: false, reportedAt: seen } },
-  owner_username: 'robin', owner_display_name: 'Robin', ...extra,
-});
-const DEVICES = {
-  devices: [
-    device({ device_key: 'example-tablet-0001-with-a-long-key-0123456789abcdef', kind: 'tablet', label: LONG_NAME }),
-    device({ device_key: 'watch-0001', kind: 'watch', platform: 'esphome', label: 'Example wrist watch', entity_id: null, capabilities: {} }),
-    device({ device_key: 'unclaimed-0001', label: UNBROKEN, owner_username: null, owner_display_name: '', capabilities: {} }),
-  ],
-  members: [
-    { username: 'robin', display_name: 'Robin With A Long Display Name For Small Phones', device_count: 2, readable: true, reason: null },
-    { username: 'sam', display_name: 'Sam', device_count: null, readable: false, reason: 'Only a parent or an admin can see the details of this device' },
-  ],
-  generated_at: seen,
-};
-const file = (name: string) => ({ name, size: 52_000, sha256: 'x', content_type: 'application/pdf', uploaded_by: 'robin', uploaded_at: seen });
-const FOLDERS = {
-  folders: [
-    { folder: 'school', files: [file('Worksheet for the third week of the spring term, corrected version.pdf'), file(`${UNBROKEN}.pdf`)], pushed_to: ['robin'] },
-    { folder: 'library', files: [], pushed_to: [] },
-  ],
-};
-const BOOKS = { configured: true, root: '/Books', count: 1, truncated: true,
-  books: [{ name: 'A long book title about a journey through the mountains - An Author With A Long Name.epub', path: '/Books/a.epub', format: 'epub', size: 2048 }] };
-const AUDIT = { events: [{ at: seen, action: 'file_upload', actor: 'robin', target: `school/${UNBROKEN}.pdf`, detail: { size: 10 } }] };
-const entity = (domain: string, object_id: string, name: string, extra: Record<string, unknown> = {}) => ({ domain, object_id, name, key: object_id, ...extra });
-const WATCH = {
-  status: 'SUCCESS', message: 'ok', service: 'esphome', detail: {
-    device: { friendly_name: 'Example wrist watch', model: 'Example board', esphome_version: '2026.12.0' },
-    services: ['find_watch', 'set_time', 'set_glance', 'notify', 'show_page', 'set_rotation', 'show_dlg'].map((name) => ({ name })),
-    entities: [
-      entity('sensor', 'battery_level', 'Battery level of the wrist watch', { state: 82, unit_of_measurement: '%' }),
-      entity('text_sensor', 'long_state', 'Last message', { state: UNBROKEN }),
-      entity('light', 'screen', 'Screen brightness', { state: 'ON' }),
-      entity('select', 'face', 'Watch face', { options: ['Plain', 'A watch face with a very long name'], state: 'Plain' }),
-      entity('number', 'timeout', 'Seconds until the screen turns off', { state: 15 }),
-      entity('text', 'greeting', 'Greeting', { state: 'Hello' }),
-      entity('media_player', 'speaker', 'Speaker', { state: 'idle' }),
+const isoStamp = () => new Date().toISOString();
+
+/** The four most useful long made-up names per page (per brief: long names). */
+const RECIPES_LONG = [
+  LONG_RECIPE_TITLE,
+  UNBROKEN,
+];
+
+async function open(page: Page, path: string, routes: Record<string, unknown>): Promise<Run> {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await quietHotReload(page);
+  await mockHome(page, 'admin');
+  for (const [route, body] of Object.entries(routes)) {
+    await page.route(`**${route}**`, (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) }));
+  }
+  await page.goto(path);
+  return { errors };
+}
+
+const GARDEN_ROUTES: Record<string, unknown> = {
+  '/api/garden/today': {
+    date: '2026-11-20',
+    due_count: 1,
+    overdue_count: 0,
+    weather: {
+      rain_skipped: [],
+      frost_alerts: [{ plant_id: 'plant-monty', advice: 'Bring Monty inside tonight.' }],
+      heat_advisory: null,
+      wind_advisory: null,
+      summary: 'Overnight low 31F: protect tender plants overnight.',
+    },
+    by_room: {
+      'Living Room': [
+        { plant_id: 'plant-monty', nickname: 'Monty', common_name: 'Monstera Deliciosa', action: 'water', care_cue: 'Top 2 in dry: water thoroughly', location_name: 'Living Room', toxicity_level: 'toxic_pets', assigned_to: 'mother', overdue: false, next_due_at: '2026-11-20' },
+      ],
+    },
+    all: [],
+  },
+  '/api/garden/harvest/ready': {
+    count: 1,
+    ready: [
+      { plant_id: 'plant-basil', nickname: 'Sir Basil', common_name: 'Sweet Basil', category: 'herb', species_ref: 'basil_sweet', culinary_aliases: ['basil'], in_cooldown: false, pinching_bolting_notes: 'Pinch flower buds early.', herb_preservation_tips: 'Freeze in olive oil cubes.' },
     ],
   },
+  '/api/garden/plants': [
+    { id: 'plant-monty', category: 'houseplant', species_ref: 'monstera_deliciosa', location_id: 'loc-living', nickname: 'Monty', status: 'active', assigned_to: 'mother', skylight_sync_enabled: true, live_moisture_pct: 22, pot_size_in: 10, pot_material: 'terracotta', has_drainage: true, window_direction: 'e', distance_from_window: 4, species: { key: 'monstera_deliciosa', category: 'houseplant', common_name: 'Monstera Deliciosa', scientific_name: 'Monstera deliciosa', watering_interval_days: 7, light_level: 'bright_indirect', toxicity_level: 'toxic_pets', description: 'Fenestrated tropical climber.' } },
+    { id: 'plant-basil', category: 'herb', species_ref: 'basil_sweet', location_id: 'loc-living', nickname: 'Sir Basil', status: 'active', assigned_to: null, skylight_sync_enabled: false, pot_size_in: 6, pot_material: 'ceramic', has_drainage: true, window_direction: 's', distance_from_window: 1, species: { key: 'basil_sweet', category: 'herb', common_name: 'Sweet Basil', scientific_name: 'Ocimum basilicum', watering_interval_days: 3, light_level: 'full_sun', toxicity_level: 'non_toxic', description: 'Fragrant kitchen herb.' } },
+  ],
+  '/api/garden/profile': { user_id: 'household', family_size: 7, hardiness_zone: '5b', zone_source: 'auto', last_spring_frost_mmdd: '05-15', first_fall_frost_mmdd: '10-15', units: 'imperial', preservation_prefs: null, daily_digest_time: '08:00', yard_canvas_json: null, created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z' },
+  '/api/garden/streaks': { user_id: 'admin', current_streak: 5, longest_streak: 12, total_logs: 24 },
+  '/api/garden/locations': [
+    { id: 'loc-living', name: 'Living Room', kind: 'indoor_room', indoor: true },
+    { id: 'loc-bed-north', name: 'North Raised Bed', kind: 'raised_bed', indoor: false, width_ft: 4, length_ft: 8, map_x: 2, map_y: 2, rotation_deg: 0 },
+  ],
+  '/api/garden/species': { category: null, usda_zone: null, count: 1, results: [{ key: 'monstera_deliciosa', category: 'houseplant', common_name: 'Monstera Deliciosa', scientific_name: 'Monstera deliciosa', watering_interval_days: 7, light_level: 'bright_indirect', toxicity_level: 'toxic_pets', description: 'Fenestrated tropical climber.' }], seed_present: true },
+  '/api/garden/plans': [
+    { id: 'plan-2027', name: 'Spring/Summer 2027 Family Garden', season: 'spring_summer', year: 2027, family_size: 7, mode: 'fresh_plus_preserving', status: 'active', created_at: '2026-11-20T00:00:00Z', updated_at: '2026-11-20T00:00:00Z' },
+  ],
+  '/api/garden/pantry-goals': { count: 1, goals: [{ id: 'goal-marinara', item: 'Marinara sauce', crop_refs_json: '["tomato_roma"]', target_qty: 40, unit: 'quarts', method: 'water_bath_canning', season_year: 2027, notes: null, created_at: '2026-11-20T00:00:00Z', updated_at: '2026-11-20T00:00:00Z' }] },
+  '/api/garden/pantry-batches': { generated_on: '2026-11-20', include_empty: false, goal_id: null, count: 1, use_first_count: 1, batches: [{ id: 'batch-1', goal_id: 'goal-marinara', label: 'Marinara sauce', method: 'water_bath_canning', method_label: 'Water-bath canning', batch_date: '2026-09-15', qty_initial: 12, qty_remaining: 8, unit: 'quarts', storage_location: 'Basement shelf', use_by_date: '2027-12-15', logged_by: 'parent', notes: null, created_at: '2026-09-15T00:00:00Z', updated_at: '2026-09-15T00:00:00Z', days_until_use_by: 30, past_use_by: false, use_first: true, oldest_in_label: true }], goal_progress: [{ goal_id: 'goal-marinara', item: 'Marinara sauce', unit: 'quarts', target_qty: 40, qty_put_up: 28, qty_remaining: 8, percent_complete: 70, batch_count: 1, unit_mismatch: false, mismatched_units: [], season_year: 2026 }] },
+  '/api/garden/preservation/advice': { generated_on: '2026-11-20', crop_count: 1, plant_count: 1, crops: [{ species_ref: 'basil_sweet', common_name: 'Bush Green Bean', category: 'vegetable', culinary_aliases: ['green bean'], usda_acidity_class: 'low_acid', safety: { level: 'pressure_canner_required', title: 'Low-acid: Pressure Canner Required', message: 'Pressure canning is required.', source: 'USDA Complete Guide to Home Canning' }, blanching_minutes: 3, herb_preservation_tips: null, preservation_conversion: null, plant_ids: ['plant-basil'], plant_count: 1, methods: [{ method: 'freezing', recorded_as: 'freezing', label: 'Freezing', storage: 'Chest freezer', use_by_months: 10, blanching_minutes: 3, requires_acidification: false, supplies: ['Freezer bags or containers'] }] }], combos: [{ key: 'marinara', label: 'Marinara sauce', method: 'water_bath_canning', method_label: 'Water-bath canning', note: 'Acidify with bottled lemon juice.', required: ['tomato'], optional: [], matched_crops: ['Roma (Plum) Tomato'], missing_crops: [], optional_matched: [], optional_missing: [], ready: true, matched_count: 1, required_count: 1, safety: { level: 'water_bath_safe', title: 'High-acid: Water-Bath Safe', message: 'Water-bath canning is safe.', source: 'USDA Complete Guide to Home Canning' }, supplies: ['Quart canning jars'] }], prep_checklist: { horizon_days: 21, crops: ['Bush Green Bean'], methods: [{ method: 'freezing', label: 'Freezing' }], combos: ['Marinara sauce'], count: 1, items: ['Quart canning jars'], categories: [{ key: 'jars_and_lids', label: 'Jars & lids', items: ['Quart canning jars'] }] }, safety_sources: ['USDA Complete Guide to Home Canning'] },
+  '/api/garden/harvest/forecast': { generated_on: '2026-11-20', window_days: 28, weather_used: true, gdd_adjusted_count: 1, count: 1, items: [{ plant_id: 'plant-basil', nickname: 'Sir Basil', common_name: 'Sweet Basil', category: 'herb', species_ref: 'basil_sweet', planted_date: '2026-06-01', estimated_ready_date: '2026-11-24', harvest_window_end: '2026-12-24', days_until_ready: 4, ready_now: false, gdd_adjusted: false, gdd_base_f: 50, gdd_daily_rate: 0, gdd_shift_days: 0, days_to_maturity: 55, harvest_window_days: 30, culinary_aliases: ['basil'], preservation_methods: ['freezing'], usda_acidity_class: 'low_acid', blanching_minutes: null, location_id: 'loc-bed-north', assigned_to: null }] },
+  '/api/garden/herbal-batches': { generated_on: '2026-11-20', count: 1, use_first_count: 1, batches: [{ id: 'batch-h-1', label: 'Chamomile tea', method: 'tea', method_label: 'Tea', batch_date: '2026-09-15', qty_initial: 6, qty_remaining: 4, unit: 'cups', storage_location: 'Airtight jar', use_by_date: '2027-12-15', logged_by: 'parent', notes: null, created_at: '2026-09-15T00:00:00Z', updated_at: '2026-09-15T00:00:00Z', days_until_use_by: 30, past_use_by: false, use_first: true, oldest_in_label: true }] },
+  '/api/garden/herbal/catalog': { count: 1, herbs: [{ key: 'chamomile', common_name: 'Chamomile', scientific_name: 'Matricaria chamomilla', category: 'herb', description: 'A gentle herb.', preparation_methods: [{ method: 'tea', label: 'Chamomile tea', steps: ['Steep flowers'], traditional_uses: 'Calming', safety: { level: 'mild', notes: 'Safe', contraindications: 'Ragweed allergy', source: 'https://www.ema.europa.eu/en/medicines/herbal/matricariae-flos' }, shelf_life_days: 365, storage: 'Airtight jar' }], seed_suggestions: [] }] },
+  '/api/garden/herbal/harvest-windows': { count: 1, windows: [{ key: 'chamomile', common_name: 'Chamomile', category: 'herb', windows: [{ method: 'tea', label: 'Chamomile tea', start: '2026-09-01', end: '2026-09-30', notes: 'Best when flowers are open.' }] }] },
+  '/api/garden/herbal/seed-suggestions': { count: 1, suggestions: [{ key: 'chamomile', common_name: 'Chamomile', recommended: true, suggested_window: '2026-09-01' }] },
+  '/api/garden/herbal/preparation-methods': { count: 2, methods: [{ method: 'tea', label: 'Chamomile tea', steps: ['Steep flowers'], traditional_uses: 'Calming', safety: { level: 'mild', notes: 'Safe', contraindications: 'Ragweed allergy', source: 'https://www.ema.europa.eu/en/medicines/herbal/matricariae-flos' }, shelf_life_days: 365, storage: 'Airtight jar' }] },
+  '/api/garden/herbal/remedies/suggest': { count: 1, suggestions: [{ key: 'chamomile', common_name: 'Chamomile', suggestions: [{ method: 'tea', label: 'Chamomile tea', steps: ['Steep flowers'], traditional_uses: 'Calming', safety: { level: 'mild', notes: 'Safe', contraindications: 'Ragweed allergy', source: 'https://www.ema.europa.eu/en/medicines/herbal/matricariae-flos' }, shelf_life_days: 365, storage: 'Airtight jar' }] }] },
+  '/api/users/family-directory': [
+    { username: 'mother', display_name: 'Pat', nextcloud_user: null, avatar: null, family_role: 'mother' },
+    { username: 'father', display_name: 'Sam', nextcloud_user: null, avatar: null, family_role: 'father' },
+  ],
 };
-const RESULTS = { files: [
-  { name: `${UNBROKEN}.md`, path: `/Notes/Projects/${UNBROKEN}.md`, snippet: 'A made-up line of placeholder text that runs on for a while. '.repeat(6), collection: 'nextcloud_files', score: 0.9 },
-], entities: [], missions: [] };
 
-interface Run { errors: string[]; findings: string[] }
-
-async function openGarden(page: Page, zoom: number): Promise<Run> {
-  await settle(page);
-  if (zoom !== 1) await enlargeText(page, zoom);
-  await page.waitForTimeout(150);
-  await mockHome(page, 'admin');
-  await mockLibraryPages(page);
-  const answers: Record<string, unknown> = {
-    '/api/mdm/devices': DEVICES, '/api/mdm/files': FOLDERS, '/api/mdm/library/books': BOOKS, '/api/mdm/audit': AUDIT,
-    '/api/admin/devices/duplicates': { pairs: [] }, '/execute/esphome': WATCH, '/api/search': RESULTS,
-    '/api/garden/today': { plants: [], due_count: 0 },
-    '/api/garden/profile': { profile: {} },
-    '/api/garden/plants': [],
-    '/api/garden/locations': [],
-    '/api/garden/streaks': { current_streak: 0 },
-    '/api/garden/harvest-ready': { due_items: [] },
-  };
-  await page.route((url) => url.pathname in answers, (route) => route.fulfill({ json: answers[new URL(route.request().url()).pathname] }));
+async function openGarden(page: Page): Promise<Run> {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await quietHotReload(page);
+  await mockGarden(page, { starts: defaultStarts() as never, promoteBodies: [], nextId: 1 });
+  for (const [route, body] of Object.entries(GARDEN_ROUTES)) {
+    await page.route(`**${route}**`, (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) }));
+  }
   await page.goto('/garden');
-  return {};
+  return { errors };
 }
 
-async function openRecipes(page: Page, zoom: number): Promise<Run> {
-  await settle(page);
-  if (zoom !== 1) await enlargeText(page, zoom);
-  await page.waitForTimeout(150);
+async function openRecipes(page: Page): Promise<Run> {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await quietHotReload(page);
   await mockHome(page, 'admin');
   await mockLibraryPages(page);
-  const answers: Record<string, unknown> = {
-    '/api/mdm/devices': DEVICES, '/api/mdm/files': FOLDERS, '/api/mdm/library/books': BOOKS, '/api/mdm/audit': AUDIT,
-    '/api/admin/devices/duplicates': { pairs: [] }, '/execute/esphome': WATCH, '/api/search': RESULTS,
-    '/api/recipes/catalog': { recipes: [{
-      title: 'Grandmother\'s slow-cooked chicken and vegetable stew with herb dumplings',
-      path: 'Recipes/test.md', modified: iso(-120), tags: ['dinner'], meal: 'main', proteins: ['chicken'],
-      total_minutes: 45, servings: 4, calories: 520, ingredients: 9, level: 2, owner: 'parent', owner_label: 'Parent',
-      can_change: true, source: 'https://recipes.example.test/a-very-long-recipe-address-for-small-screens', image: null,
-      staples: ['rice'], rating: 4.5, ratings: 3, my_rating: 5, made: 6, made_by_me: 2, last_made: iso(-60 * 24 * 3),
-    }, {
-      title: 'Pancakes', path: 'Recipes/test2.md', modified: iso(-120), tags: ['breakfast'], meal: 'breakfast', proteins: ['vegetarian'],
-      total_minutes: 20, rating: 5, ratings: 4, made: 14 },
-    ], me: 'parent', is_admin: true },
-    '/api/recipes/cookbook/suggestions': { suggestions: [] },
-    '/api/recipes/cookbook/personal': { titles: ['Old family soup'] },
-  };
-  await page.route((url) => url.pathname in answers, (route) => route.fulfill({ json: answers[new URL(route.request().url()).pathname] }));
   await page.goto('/recipes');
-  return {};
+  return { errors };
 }
 
-async function openBible(page: Page, zoom: number): Promise<Run> {
+async function openBible(page: Page): Promise<Run> {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await quietHotReload(page);
+  await mockHome(page, 'admin');
+  await mockBible(page);
+  await page.goto('/bible?ref=Genesis+1');
+  return { errors };
+}
+
+async function look(page: Page, scope: string, where: string, zoom: number, info: TestInfo): Promise<void> {
   await settle(page);
   if (zoom !== 1) await enlargeText(page, zoom);
   await page.waitForTimeout(150);
-  await mockHome(page, 'admin');
-  await mockLibraryPages(page);
-  await mockBible(page);
-  const answers: Record<string, unknown> = {
-    '/api/mdm/devices': DEVICES, '/api/mdm/files': FOLDERS, '/api/mdm/library/books': BOOKS, '/api/mdm/audit': AUDIT,
-    '/api/admin/devices/duplicates': { pairs: [] }, '/execute/esphome': WATCH, '/api/search': RESULTS,
-    '/api/bible/versions': { versions: [{ code: 'tst', name: 'Test Translation', language: 'en', license_class: 'public_domain',
-      rights_holder: '', installed: true, verse_count: 40, imported_at: null, editions: 0, primary: true }] },
-    '/api/bible/books': { version: 'tst', books: [{ osis: 'Gen', name: 'Genesis', order: 1, chapters: 2 },
-      { osis: '1Thess', name: '1 Thessalonians', order: 52, chapters: 5 }] },
-    '/api/bible/passages': { version: 'tst', requested: 'Genesis 1', reference: 'Genesis 1',
-      spans: [{ book: 'Gen', book_name: 'Genesis', chapter_start: 1, chapter_end: 1, verse_start: 1, verse_end: null, whole_book: false, display: 'Genesis 1' }],
-      verses: Array.from({ length: 40 }, (_, i) => ({
-        version: 'tst', osis: 'Gen', book_name: 'Genesis', chapter: 1, verse: i + 1, reference: `Genesis 1:${i + 1}`,
-        text: `Made-up verse ${i + 1}: a long line of placeholder words so the chapter is taller than any screen it is read on, and the reader has to scroll to reach the end of it.`,
-      })),
-    },
-    '/api/bible/state': { username: 'parent', position: { book: 'Gen', chapter: 1, verse: 1, version: 'tst' }, preferences: { reminder_time: '07:30' } },
-    '/api/bible/daily': { day: new Date().toISOString().slice(0, 10), verse_of_day: { day: new Date().toISOString().slice(0, 10), day_of_year: 1, version: 'tst', scope: 'all', osis: 'Gen', book: 'Gen', chapter: 1, verse: 3, reference: 'Genesis 1:3', text: 'Made-up verse 3: a long line of placeholder words so the chapter is taller than any screen it is read on, and the reader has to scroll to reach the end of it.', context: null }, devotional: { day: new Date().toISOString().slice(0, 10), day_of_year: 1, source: 'test', skipped: [], stored: false, entry: { source: 'test', work: 'A morning reading', day_of_year: 1, kind: 'text', reference: 'Genesis 1:3', text: 'Placeholder devotional text for the day, a few sentences long so it wraps on a phone.', url: '' } }, sources: [], streaks: { read_streak_current: 3, read_streak_longest: 9, open_streak_current: 4, days_read: 20, chapters_read: 41 }, position: { book: 'Gen', chapter: 1, verse: 1, version: 'tst', reference: 'Genesis 1' }, plans: [], memory_due: 2 },
-  };
-  await page.route((url) => url.pathname in answers, (route) => route.fulfill({ json: answers[new URL(route.request().url()).pathname] }));
-  await page.goto('/bible');
-  return {};
+  const found = await page.evaluate(findCutText, scope);
+  await expectNoHorizontalOverflow(page);
+  const size = page.viewportSize()!;
+  await page.setViewportSize({ width: size.width, height: 3600 });
+  await page.waitForTimeout(200);
+  await shot(page, info, where);
+  await page.setViewportSize(size);
+  expect(found, found.join('\n')).toEqual([]);
 }
 
-const iso = (offsetMin = 0) => new Date(Date.now() + offsetMin * 60_000).toISOString();
+async function garden(page: Page, zoom: number, where: string, info: TestInfo): Promise<void> {
+  const errors = await openGarden(page);
+  const main = page.locator('main');
+  // Today
+  await expect(main.getByText(/Overnight low 31/)).toBeVisible();
+  // Plants
+  await main.getByRole('tab', { name: 'Plants' }).click();
+  await expect(main.getByText('Sir Basil', { exact: true }).first()).toBeVisible();
+  // Plan
+  await main.getByRole('tab', { name: 'Plan', exact: true }).click();
+  await expect(main.getByText(/Spring\/Summer 2027/)).toBeVisible();
+  // Seeds
+  await main.getByRole('tab', { name: 'Seeds' }).click();
+  await expect(main.getByText(/Brandywine Tomato/).first()).toBeVisible();
+  // Pantry
+  await main.getByRole('tab', { name: 'Pantry', exact: true }).click();
+  await expect(main.getByText(/Marinara sauce/).first()).toBeVisible();
+  // Preserve
+  await main.getByRole('tab', { name: 'Preserve', exact: true }).click();
+  await expect(main.getByText(/USDA|Water-bath|Freezing|Perishable/i).first()).toBeVisible();
+  // Herbal
+  await main.getByRole('tab', { name: 'Herbal' }).click();
+  await expect(main.getByText(/Chamomile/).first()).toBeVisible();
+  // Today again for the final measurement
+  await main.getByRole('tab', { name: 'Today' }).click();
+  await look(page, 'main', where, zoom, info);
+  expect(errors).toEqual([]);
+}
 
-/** Check that a specific element's text is readable (no cut text) */
-function checkReadable(page: Page, selector: string) {
-  const found = page.evaluate(findCutText, selector);
-  return found;
+async function recipes(page: Page, zoom: number, where: string, info: TestInfo): Promise<void> {
+  const errors = await openRecipes(page);
+  const main = page.locator('main');
+  // Recipes
+  await expect(main.getByText(LONG_RECIPE_TITLE, { exact: true }).first()).toBeVisible();
+  // This week
+  await main.getByRole('tab', { name: 'This week' }).click();
+  await expect(main.getByText(/This week|dinner|Dinner/i).first()).toBeVisible();
+  // Shopping list
+  await main.getByRole('tab', { name: 'Shopping list' }).click();
+  await expect(main.getByText(/shopping|Shopping|list/i).first()).toBeVisible();
+  // Recipes tab again for the final measurement
+  await main.getByRole('tab', { name: 'Recipes' }).click();
+  await look(page, 'main', where, zoom, info);
+  expect(errors).toEqual([]);
+}
+
+async function bible(page: Page, zoom: number, where: string, info: TestInfo): Promise<void> {
+  const errors = await openBible(page);
+  const main = page.locator('main');
+  for (const tab of ['read', 'today', 'play', 'memorize', 'studies', 'progress']) {
+    await main.getByTestId(`bible-tab-${tab}`).click();
+    await expect(page.getByTestId(`bible-tab-${tab}`)).toBeVisible();
+  }
+  // Read is the default tab; go back to it for the measurement.
+  await main.getByTestId('bible-tab-read').click();
+  await look(page, 'main', where, zoom, info);
+  expect(errors).toEqual([]);
 }
 
 test.describe('Garden, Recipes and Bible readable labels', () => {
   test.describe.configure({ timeout: 120_000 });
-
-  /** Garden tab tests */
-  test.describe('Garden', () => {
+  for (const [name, visit] of [['Garden', garden], ['Recipes', recipes], ['Bible', bible]] as const) {
     for (const [width, zoom] of [[360, 1], [320, 1], [360, 1.3]]) {
-      test(`Garden at ${width}px with ${zoom * 100}% text`, async ({ page }) => {
+      test(`${name} at ${width}px with ${zoom * 100}% text`, async ({ page }, info) => {
+        test.skip(info.project.name !== 'hermetic-mobile', 'sets its own phone size');
         await page.setViewportSize({ width, height: 740 });
-        await openGarden(page, zoom, info);
-        // Check that long names are not cut
-        const found = await checkReadable(page, 'main');
-        expect(found, found.join('\n')).toEqual([]);
-        await expectNoHorizontalOverflow(page);
-        const size = page.viewportSize()!;
-        await page.setViewportSize({ width: size.width, height: 3600 });
-        await page.waitForTimeout(200);
-        await shot(page, info, `garden-${width}-${zoom * 100}`);
-        await page.setViewportSize(size);
+        await visit(page, zoom, `${name}-${width}-${zoom * 100}`.toLowerCase(), info);
       });
     }
     for (const zoom of [1, 1.3]) {
-      test(`Garden on this screen with ${zoom * 100}% text`, async ({ page }) => {
-        await visit(page, zoom, 'garden-${zoom * 100}'.toLowerCase(), info);
+      test(`${name} on this screen with ${zoom * 100}% text`, async ({ page }, info) => {
+        test.skip(info.project.name === 'hermetic-mobile', 'covered above with its own sizes');
+        await visit(page, zoom, `${name}-${zoom * 100}`.toLowerCase(), info);
       });
     }
-  });
-
-  /** Recipes tab tests */
-  test.describe('Recipes', () => {
-    for (const [width, zoom] of [[360, 1], [320, 1], [360, 1.3]]) {
-      test(`Recipes at ${width}px with ${zoom * 100}% text`, async ({ page }) => {
-        await page.setViewportSize({ width, height: 740 });
-        await openRecipes(page, zoom, info);
-        // Check that long recipe titles are not cut
-        const found = await checkReadable(page, 'main');
-        expect(found, found.join('\n')).toEqual([]);
-        await expectNoHorizontalOverflow(page);
-        const size = page.viewportSize()!;
-        await page.setViewportSize({ width: size.width, height: 3600 });
-        await page.waitForTimeout(200);
-        await shot(page, info, `recipes-${width}-${zoom * 100}`);
-        await page.setViewportSize(size);
-      });
-    }
-    for (const zoom of [1, 1.3]) {
-      test(`Recipes on this screen with ${zoom * 100}% text`, async ({ page }) => {
-        await visit(page, zoom, 'recipes-${zoom * 100}'.toLowerCase(), info);
-      });
-    }
-  });
-
-  /** Bible tab tests */
-  test.describe('Bible', () => {
-    for (const [width, zoom] of [[360, 1], [320, 1], [360, 1.3]]) {
-      test(`Bible at ${width}px with ${zoom * 100}% text`, async ({ page }) => {
-        await page.setViewportSize({ width, height: 740 });
-        await openBible(page, zoom, info);
-        // Check that long book names are not cut
-        const found = await checkReadable(page, 'main');
-        expect(found, found.join('\n')).toEqual([]);
-        await expectNoHorizontalOverflow(page);
-        const size = page.viewportSize()!;
-        await page.setViewportSize({ width: size.width, height: 3600 });
-        await page.waitForTimeout(200);
-        await shot(page, info, `bible-${width}-${zoom * 100}`);
-        await page.setViewportSize(size);
-      });
-    }
-    for (const zoom of [1, 1.3]) {
-      test(`Bible on this screen with ${zoom * 100}% text`, async ({ page }) => {
-        await visit(page, zoom, 'bible-${zoom * 100}'.toLowerCase(), info);
-      });
-    }
-  });
+  }
 });
-
-/** Helper to visit a page with zoom */
-async function visit(page: Page, zoom: number, suffix: string) {
-  await page.setViewportSize({ width: 360, height: 740 });
-  if (zoom !== 1) await enlargeText(page, zoom);
-  await page.waitForTimeout(150);
-  await mockHome(page, 'admin');
-  await mockLibraryPages(page);
-  await mockBible(page);
-  const answers: Record<string, unknown> = {
-    '/api/mdm/devices': DEVICES, '/api/mdm/files': FOLDERS, '/api/mdm/library/books': BOOKS, '/api/mdm/audit': AUDIT,
-    '/api/admin/devices/duplicates': { pairs: [] }, '/execute/esphome': WATCH, '/api/search': RESULTS,
-    '/api/bible/versions': { versions: [{ code: 'tst', name: 'Test Translation', language: 'en', license_class: 'public_domain',
-      rights_holder: '', installed: true, verse_count: 40, imported_at: null, editions: 0, primary: true }] },
-    '/api/bible/books': { version: 'tst', books: [{ osis: 'Gen', name: 'Genesis', order: 1, chapters: 2 },
-      { osis: '1Thess', name: '1 Thessalonians', order: 52, chapters: 5 }] },
-    '/api/bible/passages': { version: 'tst', requested: 'Genesis 1', reference: 'Genesis 1',
-      spans: [{ book: 'Gen', book_name: 'Genesis', chapter_start: 1, chapter_end: 1, verse_start: 1, verse_end: null, whole_book: false, display: 'Genesis 1' }],
-      verses: Array.from({ length: 40 }, (_, i) => ({
-        version: 'tst', osis: 'Gen', book_name: 'Genesis', chapter: 1, verse: i + 1, reference: `Genesis 1:${i + 1}`,
-        text: `Made-up verse ${i + 1}: a long line of placeholder words so the chapter is taller than any screen it is read on, and the reader has to scroll to reach the end of it.`,
-      })),
-    },
-    '/api/garden/today': { plants: [], due_count: 0 },
-    '/api/garden/profile': { profile: {} },
-    '/api/garden/plants': [],
-    '/api/garden/locations': [],
-    '/api/garden/streaks': { current_streak: 0 },
-    '/api/garden/harvest-ready': { due_items: [] },
-  };
-  await page.route((url) => url.pathname in answers, (route) => route.fulfill({ json: answers[new URL(route.request().url()).pathname] }));
-  await page.goto('/');
-  const suffixLower = suffix.toLowerCase();
-  if (suffixLower.includes('garden')) await page.goto('/garden');
-  if (suffixLower.includes('recipes')) await page.goto('/recipes');
-  if (suffixLower.includes('bible')) await page.goto('/bible');
-  await page.waitForTimeout(300);
-}
