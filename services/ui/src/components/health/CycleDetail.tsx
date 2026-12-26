@@ -176,9 +176,9 @@ function formatAverage(value: number | null | undefined): string {
 function StatTile({ label, value, sub }: { label: string; value: string; sub?: string }) {
   return (
     <div className="rounded-xl border border-white/5 bg-white/[0.02] p-3">
-      <p className="text-[10px] uppercase tracking-wider text-slate-500">{label}</p>
+      <p className="text-xs uppercase tracking-wider text-slate-500">{label}</p>
       <p className="mt-1 text-xl font-bold text-white">{value}</p>
-      {sub && <p className="mt-0.5 text-[10px] text-slate-500">{sub}</p>}
+      {sub && <p className="mt-0.5 text-xs text-slate-500">{sub}</p>}
     </div>
   );
 }
@@ -229,9 +229,9 @@ function PhaseRing({ summary }: { summary: HealthCycleState['summary'] }) {
         />
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-        <span className="text-[9px] font-semibold uppercase tracking-wider text-slate-500">Cycle day</span>
+        <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">Cycle day</span>
         <span className="text-2xl font-bold text-white">{summary?.cycle_day ?? '-'}</span>
-        <span className="text-[9px] text-slate-500">of {length}</span>
+        <span className="text-xs text-slate-500">of {length}</span>
       </div>
     </div>
   );
@@ -243,10 +243,10 @@ function GuidanceSection({ guidance, ageBand }: { guidance: HealthCycleGuidance 
     <section className="glass-panel rounded-2xl border border-white/5 p-4 sm:p-5" data-testid="cycle-guidance">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 className="text-[11px] text-slate-400 uppercase tracking-wider font-semibold">Health advice - {guidance.title}</h2>
-          <p className="mt-0.5 text-[10px] text-slate-500">{guidance.disclaimer}</p>
+          <h2 className="text-xs text-slate-400 uppercase tracking-wider font-semibold">Health advice - {guidance.title}</h2>
+          <p className="mt-0.5 text-xs text-slate-500">{guidance.disclaimer}</p>
         </div>
-        <span className="rounded-full border border-white/10 bg-white/[0.03] px-2 py-0.5 text-[10px] text-slate-400">
+        <span className="rounded-full border border-white/10 bg-white/[0.03] px-2 py-0.5 text-xs text-slate-400">
           {guidance.teen ? 'Teen-friendly' : 'Adult'} guidance
         </span>
       </div>
@@ -256,14 +256,14 @@ function GuidanceSection({ guidance, ageBand }: { guidance: HealthCycleGuidance 
             <h3 className="text-xs font-semibold text-slate-200">{section.label}</h3>
             <ul className="mt-2 space-y-2">
               {section.items.map((item, idx) => (
-                <li key={idx} className="text-[11px] text-slate-400">
+                <li key={idx} className="text-xs text-slate-400">
                   <p>{item.text}</p>
                   <div className="mt-1 flex flex-wrap items-center gap-2">
-                    <span className={`rounded-full px-2 py-0.5 text-[9px] font-semibold uppercase tracking-wider ${item.confidence === 'well_supported' ? 'bg-emerald-500/15 text-emerald-300' : 'bg-amber-500/15 text-amber-300'}`}>
+                    <span className={`rounded-full px-2 py-0.5 text-xs font-semibold uppercase tracking-wider ${item.confidence === 'well_supported' ? 'bg-emerald-500/15 text-emerald-300' : 'bg-amber-500/15 text-amber-300'}`}>
                       {item.confidence === 'well_supported' ? 'Well supported' : 'May help'}
                     </span>
                     {item.links?.map((link) => (
-                      <Link key={link.href} to={link.href} className="inline-flex items-center text-[10px] font-semibold text-purple-300 hover:text-purple-200 pointer-coarse:min-h-11">
+                      <Link key={link.href} to={link.href} className="inline-flex items-center text-xs font-semibold text-purple-300 hover:text-purple-200 pointer-coarse:min-h-11">
                         {link.label}
                       </Link>
                     ))}
@@ -275,7 +275,7 @@ function GuidanceSection({ guidance, ageBand }: { guidance: HealthCycleGuidance 
         ))}
       </div>
       {ageBand === 'teen_11_15' && (
-        <p className="mt-3 text-[10px] text-slate-500">Teen mode: fertility and ovulation features are off for this age group.</p>
+        <p className="mt-3 text-xs text-slate-500">Teen mode: fertility and ovulation features are off for this age group.</p>
       )}
     </section>
   );
@@ -324,7 +324,7 @@ function LogEditor({
   return (
     <div className="mt-3 space-y-3" data-testid="cycle-quick-log">
       <div>
-        <p className="text-[10px] uppercase tracking-wider text-slate-500">How does today feel?</p>
+        <p className="text-xs uppercase tracking-wider text-slate-500">How does today feel?</p>
         <div className="mt-1.5 flex flex-wrap gap-1.5">
           {SYMPTOM_OPTIONS.map(([value, label]) => {
             const active = symptoms.includes(value);
@@ -334,7 +334,7 @@ function LogEditor({
                 type="button"
                 aria-pressed={active}
                 onClick={() => setSymptoms((cur) => active ? cur.filter((s) => s !== value) : [...cur, value])}
-                className={`inline-flex items-center justify-center rounded-full border px-2.5 py-1 text-[10px] font-medium transition-colors pointer-coarse:min-h-11 pointer-coarse:py-1.5 ${active ? 'border-purple-500/40 bg-purple-500/20 text-purple-200' : 'border-white/10 bg-white/[0.03] text-slate-400 hover:text-white'}`}
+                className={`inline-flex items-center justify-center rounded-full border px-2.5 py-1 text-xs font-medium transition-colors pointer-coarse:min-h-11 pointer-coarse:py-1.5 ${active ? 'border-purple-500/40 bg-purple-500/20 text-purple-200' : 'border-white/10 bg-white/[0.03] text-slate-400 hover:text-white'}`}
               >
                 {label}
               </button>
@@ -343,24 +343,24 @@ function LogEditor({
         </div>
       </div>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <label className="text-[10px] text-slate-500">Mood
-          <select value={mood} onChange={(e) => setMood(e.target.value)} className="glass-input mt-1 h-9 w-full px-2 text-xs pointer-coarse:h-10">
+        <label className="text-xs text-slate-500">Mood
+          <select value={mood} onChange={(e) => setMood(e.target.value)} className="glass-input mt-1 min-h-11 w-full px-2 text-base pointer-coarse:min-h-11">
             <option value="">-</option>
             {[1,2,3,4,5].map((v) => <option key={v} value={v}>{v}</option>)}
           </select>
         </label>
-        <label className="text-[10px] text-slate-500">Energy
-          <select value={energy} onChange={(e) => setEnergy(e.target.value)} className="glass-input mt-1 h-9 w-full px-2 text-xs pointer-coarse:h-10">
+        <label className="text-xs text-slate-500">Energy
+          <select value={energy} onChange={(e) => setEnergy(e.target.value)} className="glass-input mt-1 min-h-11 w-full px-2 text-base pointer-coarse:min-h-11">
             <option value="">-</option>
             {[1,2,3,4,5].map((v) => <option key={v} value={v}>{v}</option>)}
           </select>
         </label>
-        <label className="text-[10px] text-slate-500">Temp C
-          <input type="number" step="0.01" inputMode="decimal" value={bbt} onChange={(e) => setBbt(e.target.value)} placeholder="optional" className="glass-input mt-1 h-9 w-full px-2 text-xs pointer-coarse:h-10" />
+        <label className="text-xs text-slate-500">Temp C
+          <input type="number" step="0.01" inputMode="decimal" value={bbt} onChange={(e) => setBbt(e.target.value)} placeholder="optional" className="glass-input mt-1 min-h-11 w-full px-2 text-base pointer-coarse:min-h-11" />
         </label>
         {canUseOvulationTest && (
-          <label className="text-[10px] text-slate-500">Ovulation test
-            <select value={ovulation} onChange={(e) => setOvulation(e.target.value)} className="glass-input mt-1 h-9 w-full px-2 text-xs pointer-coarse:h-10">
+          <label className="text-xs text-slate-500">Ovulation test
+            <select value={ovulation} onChange={(e) => setOvulation(e.target.value)} className="glass-input mt-1 min-h-11 w-full px-2 text-base pointer-coarse:min-h-11">
               <option value="">-</option>
               <option value="negative">Negative</option>
               <option value="positive">Positive</option>
@@ -369,8 +369,8 @@ function LogEditor({
           </label>
         )}
       </div>
-      <label className="block text-[10px] text-slate-500">Note
-        <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} placeholder="Anything worth remembering" className="glass-input mt-1 h-9 w-full px-2 text-xs pointer-coarse:h-10" />
+      <label className="block text-xs text-slate-500">Note
+        <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} placeholder="Anything worth remembering" className="glass-input mt-1 min-h-11 w-full px-2 text-base pointer-coarse:min-h-11" />
       </label>
       <div className="flex items-center gap-2">
         <button type="button" onClick={() => save.mutate()} disabled={save.isPending} className="glass-button inline-flex min-h-9 items-center gap-1.5 px-3 text-xs font-semibold disabled:opacity-50 pointer-coarse:min-h-11">
@@ -396,10 +396,10 @@ function PartnerSupportPreview({ token }: { token: string }) {
   const support = supportQuery.data;
   return (
     <section className="glass-panel rounded-2xl border border-white/5 p-4" data-testid="cycle-beloved-preview">
-      <h2 className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+      <h2 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-400">
         <HeartPulse size={13} className="text-rose-300" /> For your husband
       </h2>
-      <p className="mt-1.5 text-[10px] text-slate-500">
+      <p className="mt-1.5 text-xs text-slate-500">
         Beloved shares gentle phase words and support ideas. He never sees your logs, symptoms, flow or notes.
       </p>
       {supportQuery.isLoading ? (
@@ -410,15 +410,15 @@ function PartnerSupportPreview({ token }: { token: string }) {
           {support.tips?.length ? (
             <ul className="space-y-1">
               {support.tips.slice(0, 3).map((tip, index) => (
-                <li key={index} className="flex gap-1.5 text-[11px] text-slate-400">
+                <li key={index} className="flex gap-1.5 text-xs text-slate-400">
                   <span className="mt-1 h-1 w-1 shrink-0 rounded-full" style={{ background: 'var(--ht-ring)' }} />
                   {tip}
                 </li>
               ))}
             </ul>
           ) : null}
-          {support.gentle_reminder && <p className="text-[10px] text-slate-500">{support.gentle_reminder}</p>}
-          {support.disclaimer && <p className="text-[10px] text-slate-500">{support.disclaimer}</p>}
+          {support.gentle_reminder && <p className="text-xs text-slate-500">{support.gentle_reminder}</p>}
+          {support.disclaimer && <p className="text-xs text-slate-500">{support.disclaimer}</p>}
         </div>
       ) : (
         <p className="mt-2 text-xs text-slate-500">Preview unavailable right now.</p>
@@ -622,7 +622,7 @@ export default function CycleDetail() {
     return (
       <DetailPage title="Cycle" subtitle="Private cycle tracking" onBack={() => navigate(-1)} testId="cycle-detail">
         <section className="glass-panel rounded-2xl border border-white/5 p-4 sm:p-5" data-testid="cycle-detail-not-enabled">
-          <p className="flex items-center gap-1 text-[11px] text-slate-500"><Lock size={11} /> Private: only you, plus anyone you explicitly share with.</p>
+          <p className="flex items-center gap-1 text-xs text-slate-500"><Lock size={11} /> Private: only you, plus anyone you explicitly share with.</p>
           <h2 className="mt-2 text-lg font-semibold text-white">Turn on cycle tracking</h2>
           <p className="mt-2 text-sm text-slate-400">Log period dates and symptoms to see an estimated phase and next period. This is a calendar estimate, not a diagnosis, and not contraception.</p>
           <button type="button" onClick={() => settingsMutation.mutate({ enabled: true })} disabled={settingsMutation.isPending} className="glass-button mt-4 inline-flex min-h-10 items-center gap-1.5 px-3 text-xs font-semibold disabled:opacity-50">
@@ -668,7 +668,7 @@ export default function CycleDetail() {
       }
     >
       <div className="space-y-4 sm:space-y-5">
-        <p className="flex items-center gap-1 text-[11px] text-slate-500" data-testid="cycle-privacy-banner">
+        <p className="flex items-center gap-1 text-xs text-slate-500" data-testid="cycle-privacy-banner">
           <Lock size={11} /> Private: only you, plus anyone you explicitly share with.
         </p>
 
@@ -678,30 +678,30 @@ export default function CycleDetail() {
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
-                  <p className="flex items-center gap-1.5 text-[11px] text-slate-400 uppercase tracking-wider font-semibold">
+                  <p className="flex items-center gap-1.5 text-xs text-slate-400 uppercase tracking-wider font-semibold">
                     <Droplets size={12} style={{ color: 'var(--ht-ring-2)' }} /> Today
                   </p>
                   <h2 className="mt-1 text-2xl font-bold text-white sm:text-3xl">{summary?.phase_label ?? 'Getting to know your cycle'}</h2>
                 </div>
-                <span className="rounded-full border border-white/10 bg-white/[0.03] px-2 py-0.5 text-[10px] text-slate-400">{confidenceLabel(summary?.confidence)}</span>
+                <span className="rounded-full border border-white/10 bg-white/[0.03] px-2 py-0.5 text-xs text-slate-400">{confidenceLabel(summary?.confidence)}</span>
               </div>
               <div className="mt-2 flex flex-wrap gap-2">
                 {summary?.next_period_start && (
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.03] px-2.5 py-1 text-[11px] text-slate-400">
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.03] px-2.5 py-1 text-xs text-slate-400">
                     <CalendarDays size={12} style={{ color: 'var(--ht-ring-2)' }} />
                     Next period {nextLabel ?? formatDayLabel(summary.next_period_start)}
                     {nextLabel ? ` - ${formatDayLabel(summary.next_period_start)}` : ''}
                   </span>
                 )}
                 {summary?.cycle_length_used != null && (
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.03] px-2.5 py-1 text-[11px] text-slate-400">
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.03] px-2.5 py-1 text-xs text-slate-400">
                     Average {summary.cycle_length_used}-day cycle
                   </span>
                 )}
               </div>
-              <p className="mt-2 text-[11px] text-slate-400">{summary?.detail}</p>
-              {summary?.irregular && <p className="mt-1 text-[10px] text-amber-300/90">Your logged cycles vary widely; treat dates as a loose estimate.</p>}
-              <p className="mt-1.5 text-[10px] text-slate-500">{summary?.disclaimer ?? 'Estimates only, based on logged dates.'} Not a diagnosis, not contraception.</p>
+              <p className="mt-2 text-xs text-slate-400">{summary?.detail}</p>
+              {summary?.irregular && <p className="mt-1 text-xs text-amber-300/90">Your logged cycles vary widely; treat dates as a loose estimate.</p>}
+              <p className="mt-1.5 text-xs text-slate-500">{summary?.disclaimer ?? 'Estimates only, based on logged dates.'} Not a diagnosis, not contraception.</p>
               <div className="mt-3 flex flex-wrap gap-2">
                 <button type="button" onClick={openQuickLog} className="glass-button inline-flex min-h-9 items-center gap-1.5 px-3 text-xs font-semibold pointer-coarse:min-h-11">
                   <CalendarDays size={13} /> Log today
@@ -728,17 +728,17 @@ export default function CycleDetail() {
         <section className="glass-panel rounded-2xl border border-white/5 p-4 sm:p-5" data-testid="cycle-calendar">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 className="text-[11px] text-slate-400 uppercase tracking-wider font-semibold">Calendar</h2>
-              <p className="mt-0.5 text-[10px] text-slate-500">Period, fertile and PMS estimates at a glance.</p>
+              <h2 className="text-xs text-slate-400 uppercase tracking-wider font-semibold">Calendar</h2>
+              <p className="mt-0.5 text-xs text-slate-500">Period, fertile and PMS estimates at a glance.</p>
             </div>
             <div className="flex items-center gap-1">
               <button type="button" aria-label="Previous month" onClick={() => setMonthDate(new Date(monthDate.getFullYear(), monthDate.getMonth() - 1, 1))} className="flex h-11 w-11 items-center justify-center rounded-lg text-slate-400 hover:text-white"><ChevronLeft size={14} /></button>
               <p className="min-w-[9rem] text-center text-xs font-semibold text-slate-200">{monthLabel(monthDate.getFullYear(), monthDate.getMonth())}</p>
               <button type="button" aria-label="Next month" onClick={() => setMonthDate(new Date(monthDate.getFullYear(), monthDate.getMonth() + 1, 1))} className="flex h-11 w-11 items-center justify-center rounded-lg text-slate-400 hover:text-white"><ChevronRight size={14} /></button>
-              <button type="button" onClick={() => { const d = new Date(`${today}T12:00:00`); setMonthDate(new Date(d.getFullYear(), d.getMonth(), 1)); setSelectedDay(today); }} className="ml-1 inline-flex min-h-11 items-center rounded-lg border border-white/10 px-3 text-[10px] font-semibold text-slate-400 hover:text-white">Today</button>
+              <button type="button" onClick={() => { const d = new Date(`${today}T12:00:00`); setMonthDate(new Date(d.getFullYear(), d.getMonth(), 1)); setSelectedDay(today); }} className="ml-1 inline-flex min-h-11 items-center rounded-lg border border-white/10 px-3 text-xs font-semibold text-slate-400 hover:text-white">Today</button>
             </div>
           </div>
-          <div className="mt-3 grid grid-cols-7 gap-1 text-center text-[10px] text-slate-500">
+          <div className="mt-3 grid grid-cols-7 gap-1 text-center text-xs text-slate-500">
             {['S','M','T','W','T','F','S'].map((d, i) => <div key={`${d}-${i}`} className="py-1">{d}</div>)}
           </div>
           <div className="grid grid-cols-7 gap-1">
@@ -800,7 +800,7 @@ export default function CycleDetail() {
               );
             })}
           </div>
-          <div className="mt-3 flex flex-wrap gap-x-3 gap-y-1.5 text-[10px] text-slate-500">
+          <div className="mt-3 flex flex-wrap gap-x-3 gap-y-1.5 text-xs text-slate-500">
             <LegendDot color="var(--ht-ring-2)" label="Period" />
             <LegendDot color="var(--ht-ring-2)" label="Predicted" dashed />
             <LegendDot color="var(--ht-ring)" label="Fertile" />
@@ -813,27 +813,27 @@ export default function CycleDetail() {
         <section className="glass-panel rounded-2xl border border-white/5 p-4 sm:p-5" data-testid="cycle-log-panel">
           <div className="flex flex-wrap items-end justify-between gap-2">
             <div>
-              <h2 className="text-[11px] text-slate-400 uppercase tracking-wider font-semibold">Quick log</h2>
-              <p className="mt-0.5 text-[11px] text-slate-500">Logging {formatDayLabel(selectedDay)}</p>
+              <h2 className="text-xs text-slate-400 uppercase tracking-wider font-semibold">Quick log</h2>
+              <p className="mt-0.5 text-xs text-slate-500">Logging {formatDayLabel(selectedDay)}</p>
             </div>
-            <label className="text-[10px] text-slate-500">Jump to day
-              <input type="date" value={selectedDay} max={today} onChange={(e) => { setSelectedDay(e.target.value); setStartDay(e.target.value); }} className="glass-input ml-2 h-9 px-2 text-xs pointer-coarse:h-11" />
+            <label className="text-xs text-slate-500">Jump to day
+              <input type="date" value={selectedDay} max={today} onChange={(e) => { setSelectedDay(e.target.value); setStartDay(e.target.value); }} className="glass-input ml-2 min-h-11 px-2 text-base pointer-coarse:min-h-11" />
             </label>
           </div>
           <div className="mt-3 grid gap-4 lg:grid-cols-2">
             <div className="rounded-xl border border-white/5 bg-white/[0.02] p-3">
-              <h3 className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-300"><CalendarDays size={13} className="text-rose-300" /> Log a period</h3>
+              <h3 className="flex items-center gap-1.5 text-xs font-semibold text-slate-300"><CalendarDays size={13} className="text-rose-300" /> Log a period</h3>
               <div className="mt-2 grid grid-cols-2 gap-2">
-                <label className="text-[10px] text-slate-500">Start
-                  <input type="date" value={startDay} max={today} onChange={(e) => setStartDay(e.target.value)} className="glass-input mt-1 h-9 w-full px-2 text-xs pointer-coarse:h-10" />
+                <label className="text-xs text-slate-500">Start
+                  <input type="date" value={startDay} max={today} onChange={(e) => setStartDay(e.target.value)} className="glass-input mt-1 min-h-11 w-full px-2 text-base pointer-coarse:min-h-11" />
                 </label>
-                <label className="text-[10px] text-slate-500">End (optional)
-                  <input type="date" value={endDay} min={startDay} max={today} onChange={(e) => setEndDay(e.target.value)} className="glass-input mt-1 h-9 w-full px-2 text-xs pointer-coarse:h-10" />
+                <label className="text-xs text-slate-500">End (optional)
+                  <input type="date" value={endDay} min={startDay} max={today} onChange={(e) => setEndDay(e.target.value)} className="glass-input mt-1 min-h-11 w-full px-2 text-base pointer-coarse:min-h-11" />
                 </label>
               </div>
               <div className="mt-2 flex items-end gap-2">
-                <label className="flex-1 text-[10px] text-slate-500">Flow
-                  <select value={flow} onChange={(e) => setFlow(e.target.value as CycleFlow)} className="glass-input mt-1 h-9 w-full px-2 text-xs pointer-coarse:h-10">
+                <label className="flex-1 text-xs text-slate-500">Flow
+                  <select value={flow} onChange={(e) => setFlow(e.target.value as CycleFlow)} className="glass-input mt-1 min-h-11 w-full px-2 text-base pointer-coarse:min-h-11">
                     {FLOW_OPTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                   </select>
                 </label>
@@ -841,20 +841,20 @@ export default function CycleDetail() {
                   {addPeriod.isPending ? <Loader2 size={13} className="animate-spin" /> : <Plus size={13} />} Log
                 </button>
               </div>
-              <label className="mt-2 block text-[10px] text-slate-500">Note
-                <input value={periodNote} onChange={(e) => setPeriodNote(e.target.value)} maxLength={200} placeholder="Note (optional)" className="glass-input mt-1 h-9 w-full px-2 text-xs pointer-coarse:h-10" />
+              <label className="mt-2 block text-xs text-slate-500">Note
+                <input value={periodNote} onChange={(e) => setPeriodNote(e.target.value)} maxLength={200} placeholder="Note (optional)" className="glass-input mt-1 min-h-11 w-full px-2 text-base pointer-coarse:min-h-11" />
               </label>
             </div>
             <div className="rounded-xl border border-white/5 bg-white/[0.02] p-3">
-              <h3 className="text-[11px] font-semibold text-slate-300">Daily symptoms</h3>
-              <p className="mt-1 text-[10px] text-slate-500">One color cue per signal, so a day is readable at a glance.</p>
+              <h3 className="text-xs font-semibold text-slate-300">Daily symptoms</h3>
+              <p className="mt-1 text-xs text-slate-500">One color cue per signal, so a day is readable at a glance.</p>
               <LogEditor key={`${selectedDay}-${currentLog?.updated_at ?? 'new'}`} day={selectedDay} existing={currentLog} onSaved={invalidate} canUseOvulationTest={canUseOvulationTest} />
             </div>
           </div>
         </section>
 
         <section className="glass-panel rounded-2xl border border-white/5 p-4 sm:p-5" data-testid="cycle-predictions">
-          <h2 className="text-[11px] text-slate-400 uppercase tracking-wider font-semibold">Predictions and insights</h2>
+          <h2 className="text-xs text-slate-400 uppercase tracking-wider font-semibold">Predictions and insights</h2>
           <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
             <StatTile label="Average cycle" value={summary?.cycle_length_used != null ? `${summary.cycle_length_used}` : '-'} sub="days" />
             <StatTile label="Average period" value={summary?.period_length_used != null ? `${summary.period_length_used}` : '-'} sub="days" />
@@ -864,7 +864,7 @@ export default function CycleDetail() {
           <div className="mt-3 rounded-xl border border-white/5 bg-white/[0.02] p-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-xs text-slate-400">Cycle length history</p>
-              <p className="text-[11px] text-slate-500">
+              <p className="text-xs text-slate-500">
                 Next period: {summary?.next_period_start ? formatDayLabel(summary.next_period_start) : 'Not enough data yet'}
                 {nextLabel ? ` (${nextLabel})` : ''}
               </p>
@@ -877,9 +877,9 @@ export default function CycleDetail() {
               <p className="mt-2 text-xs text-slate-500">Log at least two periods to see your cycle-length trend.</p>
             )}
             {summary?.estimated_ovulation_day != null && canShowFertile && (
-              <p className="mt-2 text-[11px] text-slate-400">Estimated ovulation day: {summary.estimated_ovulation_day} (estimate, not contraception)</p>
+              <p className="mt-2 text-xs text-slate-400">Estimated ovulation day: {summary.estimated_ovulation_day} (estimate, not contraception)</p>
             )}
-            <p className="mt-2 text-[10px] text-slate-500">Estimates only, based on logged dates. Not a diagnosis, not contraception.</p>
+            <p className="mt-2 text-xs text-slate-500">Estimates only, based on logged dates. Not a diagnosis, not contraception.</p>
           </div>
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
             <div className="rounded-xl border border-white/5 bg-white/[0.02] p-3">
@@ -891,7 +891,7 @@ export default function CycleDetail() {
                     const max = symptomStats.top[0]?.[1] ?? 1;
                     return (
                       <div key={key}>
-                        <div className="flex items-center justify-between text-[11px] text-slate-400">
+                        <div className="flex items-center justify-between text-xs text-slate-400">
                           <span>{label}</span>
                           <span>{count} day{count === 1 ? '' : 's'}</span>
                         </div>
@@ -911,28 +911,28 @@ export default function CycleDetail() {
               <div className="mt-2 grid grid-cols-3 gap-2 text-center">
                 <div>
                   <p className="text-lg font-semibold text-white">{formatAverage(symptomStats.moodAvg)}</p>
-                  <p className="text-[10px] text-slate-500">Mood avg</p>
+                  <p className="text-xs text-slate-500">Mood avg</p>
                 </div>
                 <div>
                   <p className="text-lg font-semibold text-white">{formatAverage(symptomStats.energyAvg)}</p>
-                  <p className="text-[10px] text-slate-500">Energy avg</p>
+                  <p className="text-xs text-slate-500">Energy avg</p>
                 </div>
                 <div>
                   <p className="text-lg font-semibold text-white">{symptomStats.loggedDays}</p>
-                  <p className="text-[10px] text-slate-500">Days logged</p>
+                  <p className="text-xs text-slate-500">Days logged</p>
                 </div>
               </div>
-              <p className="mt-2 text-[10px] text-slate-500">Only you see these logs. Sharing shows phase words, never symptoms.</p>
+              <p className="mt-2 text-xs text-slate-500">Only you see these logs. Sharing shows phase words, never symptoms.</p>
             </div>
           </div>
           <div className="mt-4" data-testid="cycle-detail-periods">
-            <h3 className="text-[11px] font-semibold text-slate-300">Period history</h3>
+            <h3 className="text-xs font-semibold text-slate-300">Period history</h3>
             {periods.length === 0 ? (
               <p className="mt-2 text-xs text-slate-500">No periods logged yet.</p>
             ) : (
               <ul className="mt-2 space-y-1">
                 {periods.slice(0, 12).map((period) => (
-                  <li key={period.id} className="flex items-center justify-between gap-2 rounded-lg border border-white/5 bg-white/[0.02] px-2 py-1.5 text-[11px] text-slate-300">
+                  <li key={period.id} className="flex items-center justify-between gap-2 rounded-lg border border-white/5 bg-white/[0.02] px-2 py-1.5 text-xs text-slate-300">
                     <span>{formatDayLabel(period.start_day)}{period.end_day ? ` - ${formatDayLabel(period.end_day)}` : ''}<span className="ml-1.5 capitalize text-slate-500">{period.flow}</span></span>
                     <button type="button" aria-label={`Remove period starting ${period.start_day}`} onClick={() => removePeriod.mutate(period.id)} disabled={removePeriod.isPending} className="inline-flex items-center justify-center text-slate-500 hover:text-red-300 disabled:opacity-50 pointer-coarse:min-h-11 pointer-coarse:min-w-11"><X size={12} /></button>
                   </li>
@@ -945,10 +945,10 @@ export default function CycleDetail() {
         <section className="glass-panel rounded-2xl border border-white/5 p-4 sm:p-5" data-testid="cycle-body-signals">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
-              <h2 className="text-[11px] text-slate-400 uppercase tracking-wider font-semibold">Body signals</h2>
-              <p className="mt-0.5 text-[10px] text-slate-500">Your cycle beside sleep, readiness, mood and energy.</p>
+              <h2 className="text-xs text-slate-400 uppercase tracking-wider font-semibold">Body signals</h2>
+              <p className="mt-0.5 text-xs text-slate-500">Your cycle beside sleep, readiness, mood and energy.</p>
             </div>
-            <Link to="/fitness" className="inline-flex items-center text-[11px] font-semibold text-slate-400 hover:text-white pointer-coarse:min-h-11">Health hub</Link>
+            <Link to="/fitness" className="inline-flex items-center text-xs font-semibold text-slate-400 hover:text-white pointer-coarse:min-h-11">Health hub</Link>
           </div>
           <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
             <StatTile label="Sleep" value={sleepScore?.score != null ? `${sleepScore.score}` : '-'} sub={sleepMinutes != null ? formatDuration(sleepMinutes) : 'No sleep logged yet'} />
@@ -960,23 +960,23 @@ export default function CycleDetail() {
             <Link to="/fitness/sleep" className="glass-button inline-flex min-h-9 items-center px-3 text-xs font-semibold pointer-coarse:min-h-11">Sleep detail</Link>
             <Link to="/fitness/nutrition" className="glass-button inline-flex min-h-9 items-center px-3 text-xs font-semibold pointer-coarse:min-h-11">Nutrition detail</Link>
             <Link to="/fitness/rings" className="glass-button inline-flex min-h-9 items-center px-3 text-xs font-semibold pointer-coarse:min-h-11">Activity rings</Link>
-            {weekly && <span className="inline-flex min-h-9 items-center text-[10px] text-slate-500">{weekly.days_logged} day{weekly.days_logged === 1 ? '' : 's'} logged this week</span>}
+            {weekly && <span className="inline-flex min-h-9 items-center text-xs text-slate-500">{weekly.days_logged} day{weekly.days_logged === 1 ? '' : 's'} logged this week</span>}
           </div>
-          <p className="mt-2 text-[10px] text-slate-500">Sleep, activity and food come from the same private Health profile. Nothing here is shared unless you choose it.</p>
+          <p className="mt-2 text-xs text-slate-500">Sleep, activity and food come from the same private Health profile. Nothing here is shared unless you choose it.</p>
         </section>
 
         <section id="cycle-settings" className="glass-panel rounded-2xl border border-white/5 p-4 sm:p-5" data-testid="cycle-settings">
           <div className="flex items-center justify-between gap-2">
-            <h2 className="text-[11px] text-slate-400 uppercase tracking-wider font-semibold">Reminders and settings</h2>
+            <h2 className="text-xs text-slate-400 uppercase tracking-wider font-semibold">Reminders and settings</h2>
             <button type="button" onClick={() => setShowSettings((v) => !v)} className="inline-flex min-h-9 items-center px-2 text-xs text-slate-400 hover:text-white pointer-coarse:min-h-11">{showSettings ? 'Hide' : 'Show'}</button>
           </div>
           <div className={`mt-3 space-y-4 ${showSettings ? '' : 'hidden sm:block'}`}>
             <div className="grid gap-3 sm:grid-cols-2">
-              <label className="text-[10px] text-slate-500">Average cycle (days)
-                <input type="number" min={15} max={90} value={avgCycle || (data?.average_cycle_length ? String(data.average_cycle_length) : '')} onChange={(e) => setAvgCycle(e.target.value)} placeholder="learned" className="glass-input mt-1 h-9 w-full px-2 text-xs pointer-coarse:h-10" />
+              <label className="text-xs text-slate-500">Average cycle (days)
+                <input type="number" min={15} max={90} value={avgCycle || (data?.average_cycle_length ? String(data.average_cycle_length) : '')} onChange={(e) => setAvgCycle(e.target.value)} placeholder="learned" className="glass-input mt-1 min-h-11 w-full px-2 text-base pointer-coarse:min-h-11" />
               </label>
-              <label className="text-[10px] text-slate-500">Average period (days)
-                <input type="number" min={1} max={20} value={avgPeriod || (data?.average_period_length ? String(data.average_period_length) : '')} onChange={(e) => setAvgPeriod(e.target.value)} placeholder="learned" className="glass-input mt-1 h-9 w-full px-2 text-xs pointer-coarse:h-10" />
+              <label className="text-xs text-slate-500">Average period (days)
+                <input type="number" min={1} max={20} value={avgPeriod || (data?.average_period_length ? String(data.average_period_length) : '')} onChange={(e) => setAvgPeriod(e.target.value)} placeholder="learned" className="glass-input mt-1 min-h-11 w-full px-2 text-base pointer-coarse:min-h-11" />
               </label>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -987,8 +987,8 @@ export default function CycleDetail() {
             </div>
 
             <div className="rounded-xl border border-white/5 bg-white/[0.02] p-3">
-              <h3 className="text-[11px] font-semibold text-slate-300">Reminders</h3>
-              <p className="mt-1 text-[10px] text-slate-500">Reminders are stored on this device.</p>
+              <h3 className="text-xs font-semibold text-slate-300">Reminders</h3>
+              <p className="mt-1 text-xs text-slate-500">Reminders are stored on this device.</p>
               <div className="mt-2 space-y-2">
                 <label className="flex items-center gap-2 text-xs text-slate-300">
                   <input type="checkbox" checked={localStorage.getItem('cycle-remind-period') === '1'} onChange={(e) => { localStorage.setItem('cycle-remind-period', e.target.checked ? '1' : '0'); invalidate(); }} />
@@ -1003,8 +1003,8 @@ export default function CycleDetail() {
 
             {!data?.is_minor && (
               <div className="rounded-xl border border-white/5 bg-white/[0.02] p-3">
-                <h3 className="text-[11px] font-semibold text-slate-300">Fertile window (adults only)</h3>
-                <p className="mt-1 text-[10px] text-slate-500">Off by default. Estimate, not contraception.</p>
+                <h3 className="text-xs font-semibold text-slate-300">Fertile window (adults only)</h3>
+                <p className="mt-1 text-xs text-slate-500">Off by default. Estimate, not contraception.</p>
                 <label className="mt-2 flex items-center gap-2 text-xs text-slate-300">
                   <input type="checkbox" checked={Boolean(data?.show_fertile_window)} onChange={(e) => settingsMutation.mutate({ show_fertile_window: e.target.checked })} />
                   Show fertile window estimate
@@ -1013,20 +1013,20 @@ export default function CycleDetail() {
             )}
 
             <div className="rounded-xl border border-white/5 bg-white/[0.02] p-3">
-              <h3 className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-300"><Share2 size={13} /> Sharing</h3>
-              <p className="mt-1 text-[10px] text-slate-500">Off by default. A shared person sees only the current phase and next-period estimate, never symptoms, flow, or notes.</p>
+              <h3 className="flex items-center gap-1.5 text-xs font-semibold text-slate-300"><Share2 size={13} /> Sharing</h3>
+              <p className="mt-1 text-xs text-slate-500">Off by default. A shared person sees only the current phase and next-period estimate, never symptoms, flow, or notes.</p>
               {data?.is_minor ? (
                 <div className="mt-2 space-y-2">
-                  <label className="block text-[10px] text-slate-500">Mother / trusted adult
-                    <input value={guardian || data?.guardian_username || ''} onChange={(e) => setGuardian(e.target.value)} placeholder="username" className="glass-input mt-1 h-9 w-full px-2 text-xs pointer-coarse:h-10" />
+                  <label className="block text-xs text-slate-500">Mother / trusted adult
+                    <input value={guardian || data?.guardian_username || ''} onChange={(e) => setGuardian(e.target.value)} placeholder="username" className="glass-input mt-1 min-h-11 w-full px-2 text-base pointer-coarse:min-h-11" />
                   </label>
                   <button type="button" onClick={() => settingsMutation.mutate({ guardian_username: guardian.trim() || null })} disabled={settingsMutation.isPending} className="glass-button inline-flex min-h-9 items-center px-3 text-xs font-semibold disabled:opacity-50 pointer-coarse:min-h-11">Save guardian</button>
-                  <p className="text-[10px] text-slate-500">Choose a mother or trusted adult above before sharing.</p>
+                  <p className="text-xs text-slate-500">Choose a mother or trusted adult above before sharing.</p>
                 </div>
               ) : (
                 <div className="mt-2 flex items-end gap-2">
-                  <label className="flex-1 text-[10px] text-slate-500">Share with
-                    <select value={shareViewer} onChange={(e) => setShareViewer(e.target.value)} className="glass-input mt-1 h-9 w-full px-2 text-xs pointer-coarse:h-10">
+                  <label className="flex-1 text-xs text-slate-500">Share with
+                    <select value={shareViewer} onChange={(e) => setShareViewer(e.target.value)} className="glass-input mt-1 min-h-11 w-full px-2 text-base pointer-coarse:min-h-11">
                       <option value="">Choose a person...</option>
                       {(familyQuery.data ?? []).filter((p) => p.username !== user?.username).map((p) => <option key={p.username} value={p.username}>{p.display_name || p.username}</option>)}
                     </select>
@@ -1037,7 +1037,7 @@ export default function CycleDetail() {
               {cycleShares.length > 0 && (
                 <ul className="mt-2 space-y-1">
                   {cycleShares.map((entry) => (
-                    <li key={entry.viewer} className="flex items-center justify-between rounded-lg border border-white/5 bg-white/[0.02] px-2 py-1.5 text-[11px] text-slate-300">
+                    <li key={entry.viewer} className="flex items-center justify-between rounded-lg border border-white/5 bg-white/[0.02] px-2 py-1.5 text-xs text-slate-300">
                       <span>{entry.viewer}</span>
                       <button type="button" aria-label={`Stop sharing cycle data with ${entry.viewer}`} onClick={() => shareMutation.mutate({ viewer: entry.viewer, enabled: false })} className="inline-flex items-center justify-center text-slate-500 hover:text-red-300 pointer-coarse:min-h-11 pointer-coarse:min-w-11"><X size={12} /></button>
                     </li>
@@ -1048,8 +1048,8 @@ export default function CycleDetail() {
 
             {belovedSupportStatus.data?.available && belovedSupportStatus.data?.role === 'mother' && !data?.is_minor && (
               <div className="rounded-xl border border-white/5 bg-white/[0.02] p-3" data-testid="cycle-beloved-support-optin">
-                <h3 className="text-[11px] font-semibold text-slate-300">Beloved husband support</h3>
-                <p className="mt-1 text-[10px] text-slate-500">Off by default. If you turn this on, your husband sees gentle phase words and support suggestions only. He never sees raw logs, symptoms, flow, temperature, or notes. You can pause or stop anytime.</p>
+                <h3 className="text-xs font-semibold text-slate-300">Beloved husband support</h3>
+                <p className="mt-1 text-xs text-slate-500">Off by default. If you turn this on, your husband sees gentle phase words and support suggestions only. He never sees raw logs, symptoms, flow, temperature, or notes. You can pause or stop anytime.</p>
                 <label className="mt-2 flex items-center gap-2 text-xs text-slate-300">
                   <input
                     type="checkbox"
@@ -1063,7 +1063,7 @@ export default function CycleDetail() {
             )}
 
             <div className="rounded-xl border border-white/5 bg-white/[0.02] p-3">
-              <h3 className="text-[11px] font-semibold text-slate-300">Data</h3>
+              <h3 className="text-xs font-semibold text-slate-300">Data</h3>
               <div className="mt-2 flex flex-wrap gap-2">
                 <a href="/api/health/export" className="glass-button inline-flex min-h-9 items-center px-3 text-xs font-semibold pointer-coarse:min-h-11">Export data</a>
                 <Link to="/fitness?tab=health" className="inline-flex min-h-9 items-center px-3 text-xs text-slate-400 hover:text-white pointer-coarse:min-h-11">Health settings</Link>

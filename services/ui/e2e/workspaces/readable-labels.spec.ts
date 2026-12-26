@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { mockHome } from '../fixtures/homeMocks';
 import { expectNoHorizontalOverflow, snap } from '../fixtures/layoutChecks';
-import { enlargeText, findCutText } from '../fixtures/cutText';
+import { enlargeText, findCutText, findCollisions } from '../fixtures/cutText';
 
 /**
  * Workspaces labels stay readable at every hermetic size: nothing a person
@@ -73,6 +73,12 @@ async function mockWorkspace(page: Page) {
   await page.route('**/api/workspaces/git/branches**', (route) => route.fulfill({ json: { status: 'SUCCESS', current: 'main', branches: ['main'] } }));
   await page.route('**/api/settings', (route) => route.fulfill({ json: {} }));
   await page.route('**/api/ai/capabilities', (route) => route.fulfill({ json: {} }));
+  const chat = { id: 'c1', workspace_id: SPACE.id, title: 'Discussion guide for the whole letter to the Romans', created_at: '2026-12-24T10:00:00Z', updated_at: '2026-12-24T10:00:00Z', message_count: 2 };
+  await page.route(`**/api/workspaces/${SPACE.id}/chats`, (route) => route.fulfill({ json: route.request().method() === 'POST' ? chat : { chats: [chat] } }));
+  await page.route(`**/api/workspaces/${SPACE.id}/chats/c1`, (route) => route.fulfill({ json: { ...chat, messages: [
+    { id: 1, role: 'user', parts: [{ type: 'text', text: 'Prepare the discussion guide with three questions for teenagers.' }], meta: { mode: 'single_task' } },
+    { id: 2, role: 'assistant', parts: [{ type: 'text', text: 'Here is the guide. It opens with a reading of the whole chapter.' }], meta: { status: 'done' } },
+  ] } }));
   await page.route('**/api/chats**', (route) => route.fulfill({ json: { status: 'SUCCESS', chats: [] } }));
   await page.route('**/api/raven/missions**', (route) => route.fulfill({ json: { status: 'SUCCESS', missions: [] } }));
 }
@@ -108,7 +114,7 @@ async function assertReadable(page: Page, label: string) {
   });
   expect.soft(small, `${label}: text smaller than 12 px`).toEqual([]);
   const width = page.viewportSize()!.width;
-  const cut = (await page.evaluate(findCutText, '[data-testid="workspace-ide"]')).filter((line) =>
+  const cut = ([...await page.evaluate(findCutText, '[data-testid="workspace-ide"]'), ...await page.evaluate(findCollisions, '[data-testid="workspace-ide"]')]).filter((line) =>
     // A mouse does not zoom into small fields; a drawer on an upright tablet lies over the welcome text until it is closed.
     !(width >= 1024 && line.startsWith('field under 16px')) && !(width >= 768 && width < 1024 && line.startsWith('covered by')));
   expect.soft(cut, `${label}: cut or covered text`).toEqual([]);
@@ -138,6 +144,16 @@ for (const zoom of [1, 1.3] as const) {
     if (zoom !== 1) await enlargeText(page, zoom);
     for (const [name, phoneName] of PANELS) {
       await openPanel(page, name, phoneName);
+      if (name === 'Chat') {
+        if (page.viewportSize()!.width < 768) {
+          await assertReadable(page, 'the list of chats');
+          await page.getByTestId('workspace-ide').getByText('Discussion guide for the whole letter to the Romans').first().click();
+        }
+      }
+      if (name === 'Chat') await expect(page.getByText('It opens with a reading of the whole chapter.')).toBeVisible();
+      // Again for each panel: what opens later comes in its normal size.
+      await page.waitForTimeout(300);
+      if (zoom !== 1) await enlargeText(page, zoom);
       await assertReadable(page, name);
       await snap(page, info, `workspace-${phoneName.toLowerCase()}-${size}`);
     }

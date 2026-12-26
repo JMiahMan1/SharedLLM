@@ -180,11 +180,11 @@ const Header = () => {
   const statusText = error ? 'Offline' : (isLoading ? 'Polling...' : (health?.status || 'Unknown'));
 
   return (
-    <header className="min-h-14 md:min-h-20 flex items-center justify-between px-4 md:px-8 bg-transparent">
+    <header className="min-h-14 md:min-h-20 flex items-center justify-between px-3 sm:px-4 md:px-8 bg-transparent">
       {/* On a phone this used to be `md:flex hidden`, so the only way to reach
           the pages that are not pinned to the bottom bar was to scroll the More
           sheet. The phone header renders it too now, just smaller. */}
-      <div className="flex-1 min-w-0 max-w-2xl relative group flex mr-3 md:mr-6" ref={navRef}>
+      <div className="flex-1 min-w-0 max-w-2xl relative group flex mr-2 sm:mr-3 md:mr-6" ref={navRef}>
         <div className="absolute inset-y-0 left-3 md:left-4 z-10 flex items-center pointer-events-none text-slate-400 group-focus-within:text-purple-400 transition-colors">
           <Search size={20} />
         </div>
@@ -212,9 +212,9 @@ const Header = () => {
               setNavOpen(false); setNavQuery(''); setNavActiveIndex(0);
             }
           }}
-          placeholder={isNarrow ? 'Search...' : 'Search everything...'}
+          placeholder={isNarrow ? 'Search' : 'Search everything...'}
           data-global-search
-          className="w-full glass-input pl-11 md:pl-12 lg:pr-14 h-10 text-base md:h-12 md:text-lg"
+          className="w-full glass-input pl-10 pr-1 sm:pl-11 md:pl-12 lg:pr-14 h-10 text-base md:h-12 md:text-lg"
           aria-label="Search pages, tabs and settings"
         />
         {!navQuery && (

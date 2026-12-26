@@ -45,13 +45,13 @@ export default function DetailHeader({ title, rangeLabel, subtitle, onBack }: Pr
             <ArrowLeft size={15} />
           </button>
           <div className="min-w-0 flex-1">
-            <h1 className="text-xl sm:text-2xl font-bold text-white truncate">{title}</h1>
+            <h1 className="text-xl sm:text-2xl font-bold text-white break-words [overflow-wrap:anywhere]">{title}</h1>
             {rangeLabel ? (
-              <p className="mt-0.5 text-[11px] text-slate-400 uppercase tracking-wider font-semibold">
+              <p className="mt-0.5 text-xs text-slate-400 uppercase tracking-wider font-semibold">
                 Date range: {rangeLabel}
               </p>
             ) : subtitle ? (
-              <p className="mt-0.5 text-[11px] text-slate-400 uppercase tracking-wider font-semibold">
+              <p className="mt-0.5 text-xs text-slate-400 uppercase tracking-wider font-semibold">
                 {subtitle}
               </p>
             ) : null}

@@ -308,13 +308,13 @@ export default function FamilyDashboardWidgets() {
       data-testid="family-dashboard-widgets"
       className="min-w-0 shrink-0"
     >
-      <div className="flex w-full min-w-0 snap-x snap-proximity gap-2 overflow-x-auto pb-1 [scrollbar-width:none] md:flex md:overflow-x-auto md:pb-1 lg:grid lg:w-full lg:auto-cols-fr lg:grid-flow-col lg:overflow-visible lg:pb-0">
+      <div className="flex w-full min-w-0 snap-x snap-proximity gap-2 overflow-x-auto pb-1 [scrollbar-width:none] md:flex md:overflow-x-auto md:pb-1 lg:grid lg:w-full lg:grid-cols-[repeat(auto-fit,minmax(9.5em,1fr))] lg:overflow-visible lg:pb-0">
         {cards.map(({ key, to, icon: Icon, label, primary, detail, color }) => (
           <Link
             key={key}
             to={to}
             data-testid={`family-widget-${key}`}
-            className="glass-panel group flex min-h-14 min-w-[9.25rem] snap-start items-center gap-2 rounded-2xl border border-white/10 p-2.5 transition-all hover:border-purple-400/40 hover:bg-white/[0.04] sm:min-h-16 sm:min-w-[12rem] sm:gap-2.5 sm:p-3 md:min-w-[11rem] lg:min-w-0"
+            className="glass-panel group flex min-h-14 w-max min-w-[9.25rem] max-w-[min(18em,75vw)] shrink-0 snap-start items-center gap-2 rounded-2xl border border-white/10 p-2.5 transition-all hover:border-purple-400/40 hover:bg-white/[0.04] sm:min-h-16 sm:min-w-[11rem] sm:gap-2.5 sm:p-3 lg:w-auto lg:min-w-0 lg:max-w-none"
           >
             <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-slate-950/50 ${color} sm:h-9 sm:w-9`}>
               <Icon size={16} />

@@ -192,7 +192,7 @@ export default function DevicePolicyCard({ username, name }: DevicePolicyCardPro
             </span>
             <div>
               <p className="font-semibold text-white">System updates</p>
-              <p className="text-[11px] leading-relaxed text-slate-400">Controls how Android OS system updates are installed on {name}&apos;s device.</p>
+              <p className="text-xs leading-relaxed text-slate-400">Controls how Android OS system updates are installed on {name}&apos;s device.</p>
             </div>
           </div>
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
@@ -202,7 +202,7 @@ export default function DevicePolicyCard({ username, name }: DevicePolicyCardPro
                 id="os-update-policy-select"
                 value={draft.policyType}
                 onChange={(e) => setDraft({ ...draft, policyType: e.target.value as OsUpdatePolicyType })}
-                className="min-h-11 w-full rounded-xl border border-white/10 bg-slate-900 px-3 text-xs text-white"
+                className="min-h-11 w-full rounded-xl border border-white/10 bg-slate-900 px-3 text-base text-white"
                 data-testid="os-update-policy-select"
               >
                 <option value="default">The phone decides (default)</option>
@@ -220,7 +220,7 @@ export default function DevicePolicyCard({ username, name }: DevicePolicyCardPro
                     type="time"
                     value={draft.windowStart}
                     onChange={(e) => setDraft({ ...draft, windowStart: e.target.value })}
-                    className="min-h-11 w-full rounded-xl border border-white/10 bg-black/20 px-2.5 text-xs text-white"
+                    className="min-h-11 w-full rounded-xl border border-white/10 bg-black/20 px-2.5 text-base text-white"
                     data-testid="os-update-window-start"
                   />
                 </div>
@@ -231,7 +231,7 @@ export default function DevicePolicyCard({ username, name }: DevicePolicyCardPro
                     type="time"
                     value={draft.windowEnd}
                     onChange={(e) => setDraft({ ...draft, windowEnd: e.target.value })}
-                    className="min-h-11 w-full rounded-xl border border-white/10 bg-black/20 px-2.5 text-xs text-white"
+                    className="min-h-11 w-full rounded-xl border border-white/10 bg-black/20 px-2.5 text-base text-white"
                     data-testid="os-update-window-end"
                   />
                 </div>
@@ -244,7 +244,7 @@ export default function DevicePolicyCard({ username, name }: DevicePolicyCardPro
         <div className="flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/[0.03] p-3.5">
           <div className="min-w-0 space-y-0.5">
             <p className="font-semibold text-white">Always-on VPN lockdown</p>
-            <p className="text-[11px] leading-relaxed text-slate-400">
+            <p className="text-xs leading-relaxed text-slate-400">
               No internet on {name}&apos;s phone unless the Jarvis web filter is connected.
             </p>
           </div>
@@ -270,7 +270,7 @@ export default function DevicePolicyCard({ username, name }: DevicePolicyCardPro
             </span>
             <span className="min-w-0 flex-1">
               <span className="block font-semibold text-white">Wi-Fi networks</span>
-              <span className="block text-[11px] leading-relaxed text-slate-400">
+              <span className="block text-xs leading-relaxed text-slate-400">
                 {draft.wifiNetworks.length ? `${draft.wifiNetworks.length} set up on ${name}'s phone` : `Family Wi-Fi set up on ${name}'s phone`}
               </span>
             </span>
@@ -283,7 +283,7 @@ export default function DevicePolicyCard({ username, name }: DevicePolicyCardPro
                 <li key={net.ssid} className="flex items-center justify-between gap-2 py-1.5">
                   <div className="min-w-0">
                     <span className="font-medium text-white">{net.ssid}</span>
-                    <span className="ml-2 text-[10px] text-slate-400">({net.security || 'wpa2'}{net.hidden ? ', hidden' : ''})</span>
+                    <span className="ml-2 text-xs text-slate-400">({net.security || 'wpa2'}{net.hidden ? ', hidden' : ''})</span>
                   </div>
                   <button
                     type="button"
@@ -331,7 +331,7 @@ export default function DevicePolicyCard({ username, name }: DevicePolicyCardPro
                 id="new-wifi-security"
                 value={newSecurity}
                 onChange={(e) => setNewSecurity(e.target.value as 'open' | 'wpa2' | 'wpa3' | 'wep')}
-                className="min-h-11 flex-1 rounded-xl border border-white/10 bg-slate-900 px-3 text-xs text-white"
+                className="min-h-11 flex-1 rounded-xl border border-white/10 bg-slate-900 px-3 text-base text-white"
                 data-testid="select-wifi-security"
               >
                 <option value="wpa2">WPA2</option>
@@ -377,7 +377,7 @@ export default function DevicePolicyCard({ username, name }: DevicePolicyCardPro
             </span>
             <span className="min-w-0 flex-1">
               <span className="block font-semibold text-white">Trusted certificates</span>
-              <span className="block text-[11px] leading-relaxed text-slate-400">
+              <span className="block text-xs leading-relaxed text-slate-400">
                 {draft.caCerts.length ? `${draft.caCerts.length} installed` : 'Advanced: root certificates the phone trusts'}
               </span>
             </span>
@@ -388,7 +388,7 @@ export default function DevicePolicyCard({ username, name }: DevicePolicyCardPro
             <ul className="divide-y divide-white/5 rounded-xl border border-white/5 bg-black/20 px-3" data-testid="ca-cert-list">
               {draft.caCerts.map((cert) => (
                 <li key={cert.alias} className="flex items-center justify-between gap-2 py-1.5">
-                  <span className="truncate font-medium text-white">{cert.alias}</span>
+                  <span className="break-words [overflow-wrap:anywhere] font-medium text-white">{cert.alias}</span>
                   <button
                     type="button"
                     onClick={() => handleRemoveCaCert(cert.alias)}
@@ -412,7 +412,7 @@ export default function DevicePolicyCard({ username, name }: DevicePolicyCardPro
                 placeholder="Name (e.g. JarvisHomeCA)"
                 value={newCertAlias}
                 onChange={(e) => setNewCertAlias(e.target.value)}
-                className="min-h-11 w-full rounded-xl border border-white/10 bg-black/20 px-3 text-xs text-white"
+                className="min-h-11 w-full rounded-xl border border-white/10 bg-black/20 px-3 text-base text-white"
                 data-testid="input-cert-alias"
               />
             </div>
@@ -424,7 +424,7 @@ export default function DevicePolicyCard({ username, name }: DevicePolicyCardPro
                 placeholder="-----BEGIN CERTIFICATE----- ... -----END CERTIFICATE-----"
                 value={newCertPem}
                 onChange={(e) => setNewCertPem(e.target.value)}
-                className="w-full rounded-xl border border-white/10 bg-black/20 px-3 py-2 font-mono text-[11px] text-white"
+                className="w-full rounded-xl border border-white/10 bg-black/20 px-3 py-2 font-mono text-base text-white"
                 data-testid="input-cert-pem"
               />
             </div>
