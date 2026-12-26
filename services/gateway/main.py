@@ -138,7 +138,6 @@ from services.gateway import (
     mission_live_state,
     network_routes,
     notices,
-    writing_help_routes,
     offline_cache,
     offline_guard,
     offline_relay,
@@ -160,6 +159,8 @@ from services.gateway import (
     voice_outcomes,
     voice_transcript,
     weather_routes,
+    writing_help_routes,
+    writing_voice_routes,
 )
 from services.gateway import beloved as beloved_routes
 from services.gateway import calls as _calls
@@ -1265,6 +1266,7 @@ app.include_router(helper_routes.router)  # Helpers (toggles, numbers, timers...
 app.include_router(email_routes.router)  # Email settings and notifications
 app.include_router(mail_routes.router)  # Mail client: the caller's own mailbox only
 app.include_router(writing_help_routes.router)  # Writing help for Workspaces documents
+app.include_router(writing_voice_routes.router)  # Writing voice (per-person style)
 app.include_router(guest_routes.parents)  # Parents invite and manage guests of the family chat
 app.include_router(guest_routes.guest_side)  # What those guests may do, with a session only these routes know
 app.include_router(chat_routes.router)  # Family chat (internal chat service, Talk replacement foundation)
@@ -3462,7 +3464,12 @@ async def _acting_identity(request: Request) -> dict | None:
         or ident.get("family_role") == "father"
         or ident.get("user") == "default"
     )
-    return {"user": str(ident["user"]), "is_admin": is_admin, "family_role": ident.get("family_role")}
+    return {
+        "user": str(ident["user"]),
+        "is_admin": is_admin,
+        "family_role": ident.get("family_role"),
+        "is_system_default": bool(ident.get("is_system_default")),
+    }
 
 
 async def _user_id_from_request(request: Request) -> str | None:
