@@ -21,6 +21,7 @@ async function start(page: Page, files: string[], mode: string | null = null) {
     saved.mode = (route.request().postDataJSON() as { mode: string }).mode;
     return route.fulfill({ json: { status: 'SUCCESS', mode: saved.mode } });
   });
+  await page.route('**/api/studio/music/list', (route) => route.fulfill({ json: { songs: [], sheets: [], making: [] } }));
   await page.goto('/workspaces?select=songs');
   await expect(page.getByTestId('workspace-ide')).toBeVisible({ timeout: 20_000 });
   return saved;
@@ -38,6 +39,8 @@ test('a workspace full of songs opens with the music studio at hand', async ({ p
   await expect(chip(page)).toHaveAccessibleName('Mode: Music. Change it');
   await expectNoHorizontalOverflow(page);
   await snap(page, info, 'mode-music');
+  const more = page.getByRole('button', { name: 'More in this workspace' });
+  if (await more.isVisible()) await more.click();
   await page.getByRole('button', { name: 'Music studio' }).locator('visible=true').first().click();
   await expect(page.getByRole('dialog', { name: /music/i })).toBeVisible();
 });

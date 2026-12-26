@@ -3,6 +3,7 @@ import { Loader2 } from 'lucide-react';
 import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
+import PasswordField from '../../ui/PasswordField';
 import { NotShown } from './NotShown';
 import { ZoomBar } from './ZoomBar';
 
@@ -200,7 +201,7 @@ export function PdfViewer({ url }: { url: string }) {
             <label className="text-sm text-slate-200" htmlFor="pdf-password">
               {ask.again ? 'That was not the right password. Try again.' : 'This PDF is protected with a password.'}
             </label>
-            <input id="pdf-password" type="password" autoComplete="off" value={word} onChange={(e) => setWord(e.target.value)} className="min-h-11 rounded-lg border border-white/10 bg-black/40 px-3 text-base text-white outline-none focus:border-indigo-500" />
+            <PasswordField id="pdf-password" autoComplete="off" value={word} onChange={(e) => setWord(e.target.value)} className="min-h-11 w-full rounded-lg border border-white/10 bg-black/40 px-3 text-base text-white outline-none focus:border-indigo-500" />
             <button type="submit" disabled={!word} className="min-h-11 rounded-lg bg-indigo-600 px-4 text-sm font-semibold text-white hover:bg-indigo-500 disabled:opacity-40">Open</button>
           </form>
         ) : !opened ? (
