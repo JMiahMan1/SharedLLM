@@ -65,7 +65,7 @@ export default function LockedShell({ children, sections: chosen }: { children: 
         style={{ paddingBottom: 'var(--safe-bottom)' }}
         data-testid="locked-nav"
       >
-        <div className="mx-auto flex h-16 w-full max-w-lg items-center justify-around px-1">
+        <div className="mx-auto flex min-h-16 w-full max-w-lg items-center justify-around px-1">
           <NavItem to="/" label="Home" icon={Home} end />
           {nav.map((s) => (
             <NavItem key={s.id} to={s.to as string} label={s.label} icon={s.icon} />
@@ -87,11 +87,11 @@ function NavItem({ to, label, icon: Icon, end }: { to: string; label: string; ic
     <NavLink
       to={to}
       end={end}
-      className={`flex min-w-0 flex-1 flex-col items-center justify-center gap-1 py-1.5 text-[11px] ${active ? 'text-purple-300' : 'text-slate-400'}`}
+      className={`flex min-w-0 flex-1 flex-col items-center justify-center gap-1 py-1.5 text-xs ${active ? 'text-purple-300' : 'text-slate-400'}`}
       aria-current={active ? 'page' : undefined}
     >
       <Icon size={20} aria-hidden />
-      <span className="truncate">{label}</span>
+      <span className="w-full whitespace-normal break-words [overflow-wrap:anywhere] text-center leading-tight">{label}</span>
     </NavLink>
   );
 }

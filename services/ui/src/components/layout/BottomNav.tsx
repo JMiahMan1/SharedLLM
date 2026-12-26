@@ -110,7 +110,7 @@ const BottomNav = () => {
             <div className="max-h-[70dvh] overflow-y-auto overscroll-contain space-y-3 pb-1">
               {moreSections.map((section) => (
                 <section key={section.key} aria-label={section.label} data-testid={`more-section-${section.key}`}>
-                  <h2 className="px-2 pb-1.5 text-[10px] font-black uppercase tracking-widest text-slate-500">{section.label}</h2>
+                  <h2 className="px-2 pb-1.5 text-xs font-black uppercase tracking-widest text-slate-500">{section.label}</h2>
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                     {section.pages.map((item) => (
                       <NavLink
@@ -146,7 +146,7 @@ const BottomNav = () => {
         className="fixed bottom-0 left-0 right-0 z-50 border-t border-white/10 bg-slate-950 shadow-[0_-8px_30px_rgba(0,0,0,0.2)]"
         style={{ paddingBottom: 'var(--safe-bottom)' }}
       >
-        <div className="flex items-center justify-around h-16 w-full max-w-xl mx-auto px-1">
+        <div className="flex min-h-16 items-center justify-around w-full max-w-xl mx-auto px-1 py-1">
           {pinnedItems.map((item) => (
             <NavLink
               key={item.path}
@@ -163,7 +163,7 @@ const BottomNav = () => {
               }
             >
               <item.icon size={19} className="shrink-0" />
-              <span className="text-[10px] font-medium truncate w-full text-center tracking-tight leading-none">
+              <span className="w-full whitespace-normal break-words [overflow-wrap:anywhere] text-center text-xs font-medium leading-tight tracking-tight">
                 {item.mobileLabel ?? item.label}
               </span>
             </NavLink>
@@ -190,7 +190,7 @@ const BottomNav = () => {
                 <span className="absolute top-1/2 right-0 -translate-y-1/2 w-[4px] h-[4px] rounded-full bg-current" />
               </span>
             </span>
-            <span className="text-[10px] font-medium truncate w-full text-center tracking-tight leading-none">
+            <span className="w-full whitespace-normal break-words [overflow-wrap:anywhere] text-center text-xs font-medium leading-tight tracking-tight">
               More
             </span>
           </button>

@@ -23,6 +23,7 @@ import AppInventorySync from './components/layout/AppInventorySync';
 import GuardWatch from './components/layout/GuardWatch';
 import PageErrorBoundary from './components/layout/PageErrorBoundary';
 import DeepLinkFocus from './components/layout/DeepLinkFocus';
+import ShareTargetHandler from './components/chat/ShareTargetHandler';
 import AccessRefused from './components/layout/AccessRefused';
 import MediaSessionSync from './components/layout/MediaSessionSync';
 import CommsSync from './components/layout/CommsSync';
@@ -225,6 +226,7 @@ function App() {
           <AppInventorySync />
           <GuardWatch />
           <DeepLinkFocus />
+          <ShareTargetHandler />
           <CompanionAppRedirect />
 <MediaSessionSync />
 <CommsSync />
