@@ -1080,3 +1080,8 @@ input[type="range"] {
   text-decoration-skip-ink: none;
   background-color: rgb(217 119 6 / 0.12);
 }
+::highlight(grammar) {
+  text-decoration: underline wavy #0284c7 1.5px;
+  text-decoration-skip-ink: none;
+  background-color: rgb(2 132 199 / 0.12);
+}

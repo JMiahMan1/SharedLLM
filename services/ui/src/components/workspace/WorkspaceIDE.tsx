@@ -2376,10 +2376,12 @@ export default function WorkspaceIDE({
       if (isTablet) setTabletDrawerOpen(true);
     }
   };
-  const saveActive = () => {
+  const saveActive = async () => {
     if (!active) return;
-    if (isDocument(active)) void saveDocumentTab();
-    else saveFile();
+    if (isDocument(active)) return void saveDocumentTab();
+    // The rich editor hands its words over after a short pause; Save does not wait for that.
+    const rich = active.kind === 'markdown' && mdRichPaths[active.path] ? await markdownEditorRef.current?.flush() : undefined;
+    void saveFile(typeof rich === 'string' ? rich : undefined);
   };
 
   return (

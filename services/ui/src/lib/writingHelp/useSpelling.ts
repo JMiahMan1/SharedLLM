@@ -1,13 +1,16 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
-import { addMyWord, checkSpelling, myWords, setSpellingOn, spellingOn, suggestSpelling } from '.';
+import { addMyWord, checkGrammar, checkSpelling, myWords, setSpellingOn, spellingOn, suggestSpelling, together, type Mistake } from '.';
 import { rangeOf, readEditor } from './editorText';
 
 const NAME = 'spelling';
+const GRAMMAR = 'grammar';
 const PAUSE_MS = 500;
 
 export interface AskedWord {
   word: string;
   range: Range;
+  /** Grammar only: what is wrong. */
+  why?: string;
   /** Undefined until the dictionary has answered. */
   suggestions?: string[];
 }
@@ -15,19 +18,19 @@ export interface AskedWord {
 /** The browser draws the underlines beside the text (CSS highlights), so the cursor and undo are never disturbed. */
 const canMark = () => typeof CSS !== 'undefined' && 'highlights' in CSS && typeof Worker !== 'undefined';
 
-/** Spelling while typing for one contentEditable. `changed` is called after a correction. */
+/** Spelling and grammar while typing for one contentEditable. `changed` is called after a correction. */
 export function useSpelling(editorRef: RefObject<HTMLElement | null>, active: boolean, changed: () => void) {
   const available = active && canMark();
   const [on, setOn] = useState(spellingOn);
   const [asked, setAsked] = useState<AskedWord | null>(null);
-  const marked = useRef<{ range: Range; word: string }[]>([]);
+  const marked = useRef<(Pick<Mistake, 'word' | 'why' | 'instead'> & { range: Range })[]>([]);
   const ignored = useRef(new Set<string>());
   const timer = useRef<number | undefined>(undefined);
   const round = useRef(0);
 
   const clear = useCallback(() => {
     marked.current = [];
-    if (canMark()) CSS.highlights.delete(NAME);
+    if (canMark()) for (const name of [NAME, GRAMMAR]) CSS.highlights.delete(name);
   }, []);
 
   const check = useCallback(async () => {
@@ -36,24 +39,31 @@ export function useSpelling(editorRef: RefObject<HTMLElement | null>, active: bo
     round.current += 1;
     const mine = round.current;
     const before = readEditor(root);
-    let mistakes;
+    let spelling: Mistake[];
+    const grammar = checkGrammar(before.text, before.protectedSpans).catch(() => [] as Mistake[]); // Its file is not there (offline).
     try {
-      mistakes = await checkSpelling(before.text, [...myWords(), ...ignored.current], before.protectedSpans);
+      spelling = await checkSpelling(before.text, [...myWords(), ...ignored.current], before.protectedSpans);
     } catch {
       return; // No dictionary (offline at the very first check): the next pause asks again.
     }
-    // Written on meanwhile: the check after that is on its way.
-    if (mine !== round.current || editorRef.current !== root) return;
-    const now = readEditor(root);
-    if (now.text !== before.text) return;
-    // The word being written is not wrong yet.
-    const cursor = document.activeElement === root ? window.getSelection() : null;
-    marked.current = mistakes.flatMap(({ word, start, end }) => {
-      const range = rangeOf(now, { start, end });
-      const writing = range && cursor?.isCollapsed && cursor.anchorNode === range.endContainer && cursor.anchorOffset === range.endOffset;
-      return range && !writing ? [{ range, word }] : [];
-    });
-    CSS.highlights.set(NAME, new Highlight(...marked.current.map((one) => one.range)));
+    const mark = (mistakes: Mistake[]) => {
+      // Written on meanwhile: the check after that is on its way.
+      if (mine !== round.current || editorRef.current !== root) return;
+      const now = readEditor(root);
+      if (now.text !== before.text) return;
+      // The word being written is not wrong yet.
+      const cursor = document.activeElement === root ? window.getSelection() : null;
+      marked.current = mistakes.flatMap(({ word, start, end, why, instead }) => {
+        const range = rangeOf(now, { start, end });
+        const writing = range && cursor?.isCollapsed && cursor.anchorNode === range.endContainer && cursor.anchorOffset === range.endOffset;
+        return range && !writing ? [{ range, word, why, instead }] : [];
+      });
+      CSS.highlights.set(NAME, new Highlight(...marked.current.filter((one) => !one.why).map((one) => one.range)));
+      CSS.highlights.set(GRAMMAR, new Highlight(...marked.current.filter((one) => one.why).map((one) => one.range)));
+    };
+    // The spelling is ready at once; the grammar follows, the first time after its file has arrived.
+    mark(spelling);
+    mark(together(spelling, (await grammar).filter((one) => !ignored.current.has(one.word))));
   }, [editorRef]);
 
   const soon = useCallback(() => {
@@ -88,7 +98,8 @@ export function useSpelling(editorRef: RefObject<HTMLElement | null>, active: bo
       return;
     }
     const range = hit.range.cloneRange();
-    setAsked({ word: hit.word, range });
+    setAsked({ word: hit.word, range, why: hit.why, suggestions: hit.instead });
+    if (hit.instead) return;
     suggestSpelling(hit.word)
       .catch(() => [] as string[])
       .then((suggestions) => setAsked((now) => (now?.range === range ? { ...now, suggestions } : now)));

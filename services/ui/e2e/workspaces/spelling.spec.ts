@@ -43,11 +43,11 @@ async function openNote(page: Page, content: string) {
   return { editor, sent };
 }
 
-const marked = (page: Page) => page.evaluate(() => [...(CSS.highlights.get('spelling') ?? [])].map((range) => String(range)));
+const marked = (page: Page, what = 'spelling') => page.evaluate((name) => [...(CSS.highlights.get(name) ?? [])].map((range) => String(range)), what);
 
 async function tapWord(page: Page, word: string) {
   const at = await page.evaluate((wanted) => {
-    const range = [...(CSS.highlights.get('spelling') ?? [])].find((one) => String(one) === wanted) as Range | undefined;
+    const range = [...(CSS.highlights.get('spelling') ?? []), ...(CSS.highlights.get('grammar') ?? [])].find((one) => String(one) === wanted) as Range | undefined;
     range?.startContainer.parentElement?.scrollIntoView({ block: 'center' });
     const box = range?.getBoundingClientRect();
     return box && { x: box.left + box.width / 2, y: box.top + box.height / 2 };
@@ -115,4 +115,53 @@ test('fits with enlarged text', async ({ page }, info) => {
   const cut = (await page.evaluate(findCutText)).filter((one) => !one.startsWith('covered by'));
   expect(cut.filter((one) => /spelling|definite|my words|this time/i.test(one))).toEqual([]);
   await snap(page, info, 'enlarged');
+});
+
+test('marks grammar too, says why, and leaves the tone and quoted words alone', async ({ page }, info) => {
+  const { editor, sent } = await openNote(page, 'I could of danced \u{1F600} all night. We are gonna sing.\n\nHe have two sisters. She said "he have".\n');
+  await expect.poll(() => marked(page, 'grammar'), { timeout: 30_000 }).toEqual(['could of', 'have']);
+  await tapWord(page, 'could of');
+  const card = page.getByTestId('spelling-card');
+  await expect(card).toContainText('Use "have"');
+  await expect(card.getByRole('button', { name: 'Add to my words' })).toHaveCount(0);
+  await expectTapTargets(card);
+  await expect(card).toBeInViewport({ ratio: 1 });
+  await snap(page, info, 'grammar');
+  await card.getByRole('button', { name: 'could have', exact: true }).click();
+  await expect(editor).toContainText('I could have danced');
+  await expect.poll(() => marked(page, 'grammar')).toEqual(['have']);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(editor).toContainText('I could of danced');
+
+  await expect.poll(() => marked(page, 'grammar')).toContain('have');
+  await tapWord(page, 'have');
+  await card.getByRole('button', { name: 'Leave it this time' }).click();
+  await expect.poll(() => marked(page, 'grammar')).toEqual(['could of']);
+  expect(sent.filter((one) => /could of/.test(one)), 'the text stays on the device').toEqual([]);
+});
+
+test('spelling goes on when the grammar file is not there', async ({ page }) => {
+  await page.route('**/grammar/**', (route) => route.fulfill({ status: 404, body: '' }));
+  await openNote(page, 'I could of helpd.\n');
+  await expect.poll(() => marked(page), { timeout: 15_000 }).toEqual(['helpd']);
+  await page.waitForTimeout(1500);
+  expect(await marked(page, 'grammar')).toEqual([]);
+});
+
+test('one Save button on a phone, and it saves the last letter at once', async ({ page }) => {
+  const { editor } = await openNote(page, 'Hello there.\n');
+  const written: string[] = [];
+  await page.route('**/api/workspaces/files/write', (route) => {
+    written.push((route.request().postDataJSON() as { content: string }).content);
+    return route.fulfill({ json: { status: 'SUCCESS', sha256: 'new' } });
+  });
+  const save = page.getByRole('button', { name: 'Save', exact: true }).filter({ visible: true });
+  if ((page.viewportSize()?.width ?? 0) < 768) await expect(save).toHaveCount(1);
+  await editor.click();
+  await page.keyboard.press('ControlOrMeta+End');
+  await page.keyboard.type(' Good.', { delay: 80 });
+  await page.keyboard.type('!');
+  await save.first().click();
+  await expect.poll(() => written.length).toBe(1);
+  expect(written[0]).toContain('Hello there. Good.!');
 });
