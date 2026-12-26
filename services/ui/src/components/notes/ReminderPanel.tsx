@@ -91,7 +91,7 @@ function PlaceReminderSection({
             aria-label="Reminder place"
             value={chosen?.zone ?? ''}
             onChange={(e) => setZone(e.target.value)}
-            className="glass-input min-h-9 pointer-coarse:min-h-11 px-2 py-1 text-base sm:text-xs"
+            className="glass-input min-h-9 pointer-coarse:min-h-11 px-2 py-1 text-base"
           >
             {!chosen && <option value="">Pick a place</option>}
             {places.map((p) => (
@@ -104,7 +104,7 @@ function PlaceReminderSection({
             aria-label="Remind me when I"
             value={on}
             onChange={(e) => setOn(e.target.value === 'leave' ? 'leave' : 'arrive')}
-            className="glass-input min-h-9 pointer-coarse:min-h-11 px-2 py-1 text-base sm:text-xs"
+            className="glass-input min-h-9 pointer-coarse:min-h-11 px-2 py-1 text-base"
           >
             <option value="arrive">arrive</option>
             <option value="leave">leave</option>
@@ -135,7 +135,7 @@ function PlaceReminderSection({
           {error}
         </p>
       )}
-      <p className="text-[11px] text-slate-500">
+      <p className="text-xs text-slate-500">
         Goes off on your next arrival or departure, from the location your phone or tablet shares with the family (Location set
         to "Allow all the time"). Only you get it.
       </p>
@@ -242,7 +242,7 @@ export default function ReminderPanel({
           onChange={(e) => setValue(e.target.value)}
           // Its own row on a phone: a date-and-time field will not shrink below
           // its contents, which ran off the screen with larger text.
-          className="glass-input min-h-9 pointer-coarse:min-h-11 w-full min-w-0 max-w-full px-2 py-1 text-base sm:w-auto sm:text-xs"
+          className="glass-input min-h-9 pointer-coarse:min-h-11 w-full min-w-0 max-w-full px-2 py-1 text-base"
         />
         <button
           type="button"
@@ -268,7 +268,7 @@ export default function ReminderPanel({
           {error}
         </p>
       )}
-      <p className="text-[11px] text-slate-500">
+      <p className="text-xs text-slate-500">
         A personal reminder: it rings for you like your other reminders, and tapping it opens this note.
       </p>
       {place && <PlaceReminderSection {...place} />}
