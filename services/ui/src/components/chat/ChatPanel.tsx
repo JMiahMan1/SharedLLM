@@ -4,7 +4,7 @@ import FamilyMesh from '../../plugins/familyMesh';
 import { roomOfflineMessages } from '../../lib/offlineChat';
 import { OfflineChatNotice, OfflineRoomComposer, OfflineRoomMessages } from './OfflineRoom';
 import { useOfflineChat } from './useOfflineChat';
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Capacitor } from '@capacitor/core';
 import ChatNotify from '../../plugins/chatNotify';
@@ -30,7 +30,6 @@ import { useCall } from '../../context/CallContext';
 import MessageThread from './MessageThread';
 import { useTalkLongPoll } from './useTalkLongPoll';
 import Composer from './Composer';
-import { takeStagedShareText, subscribeStagedShare, getStagedShareVersion } from './shareTargetHandoff';
 import { readEffect, type EffectKind } from '../../lib/messageEffects';
 import PollStrip, { type TalkPoll } from './PollStrip';
 import {
@@ -178,7 +177,6 @@ export default function ChatPanel({ className = '', onOpenTab, fillContainer = f
   // conversation on screen, and the reply then went to the wrong room. The
   // unsent text is kept per conversation (the composer swaps it).
   const [drafts] = useState(() => new Map<string, string>());
-  const [draftVersion, setDraftVersion] = useState(0);
   const [shownToken, setShownToken] = useState(activeToken);
   if (shownToken !== activeToken) {
     setShownToken(activeToken);
@@ -189,26 +187,6 @@ export default function ChatPanel({ className = '', onOpenTab, fillContainer = f
       setShowPollForm(false);
     }
   }
-
-  // A text shared in from another app: put it in this conversation's field once.
-  // The draft map is the source the composer reads; bumping the version remounts
-  // it so the new text appears even when the conversation was already open.
-  // useSyncExternalStore subscribes to staged-share version changes (not location.key),
-  // so the effect only runs when new shared text actually arrives, not on every navigation.
-  const stagedVersion = useSyncExternalStore(
-    subscribeStagedShare,
-    getStagedShareVersion,
-    getStagedShareVersion,
-  );
-  useEffect(() => {
-    if (!activeToken) return;
-    const shared = takeStagedShareText(activeToken);
-    if (!shared) return;
-    const existing = drafts.get(activeToken) || '';
-    drafts.set(activeToken, existing ? `${existing}\n${shared}` : shared);
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- remounts the composer so the merged draft shows
-    setDraftVersion((v) => v + 1);
-  }, [activeToken, stagedVersion]);
 
   // "Add to home screen": the Android app only, and only where the launcher pins shortcuts.
   const shortcutSupport = useQuery({
@@ -1148,7 +1126,6 @@ export default function ChatPanel({ className = '', onOpenTab, fillContainer = f
           />
         ) : (
         <Composer
-          key={`composer-${draftVersion}`}
           token={activeToken}
           drafts={drafts}
           disabled={!activeToken}

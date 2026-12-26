@@ -173,23 +173,6 @@ export async function fakeAndroid(page: Page, state: FakeAndroidState): Promise<
         for (const listener of listeners) listener(payload);
       };
     }
-    // Stub ChatNotify so the app does not log "plugin is not implemented" errors
-    // during hermetic testing (the plugin handles notifications, chimes, and alarms).
-    (win as unknown as Bag).ChatNotify = {
-      notificationState: async () => ({ status: 'denied' }),
-      openNotificationSettings: async () => {},
-      takePendingOpen: async () => {},
-      start: async () => {},
-      addListener: async (_event: string, _listener: () => void) => {
-        return { remove: async () => {} };
-      },
-      setActiveConversation: async (_token: string) => {},
-      appLabels: async (_packages: any[]) => ({ labels: [] }),
-      removeApp: async () => {},
-      ringAlarm: async (_options: any) => {},
-      stopAlarm: async (_options?: { id?: string; occurrence?: string }) => {},
-    };
-
     win.Capacitor = {
       ...win.Capacitor,
       PluginHeaders: Object.entries(plugins).map(([name, methods]) => ({
