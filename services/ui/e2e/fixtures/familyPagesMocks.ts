@@ -503,6 +503,25 @@ function memberAnswer(p: string, url: URL): unknown {
 // ---- The handler -------------------------------------------------------------
 
 /** Paths answered here (exact). */
+/** As the games server sends it: Checkers keeps no points, and the computer is nobody on the board. */
+const player = (name: string, place: number, score: number | null, person: number | null, won = place === 1) => (
+  { name, score, won, computer: name === 'Computer', place, person }
+);
+const ARCADE_SCORES = {
+  success: true, arcade_available: true, is_admin: true,
+  results: [
+    { game: 'checkers', ended_at: 1767000000, players: [player('Robin', 1, null, 2), player('Computer', 2, null, null)] },
+    { game: 'checkers', ended_at: 1766990000, players: [player('Sky', 1, null, 3, false), player('Robin', 1, null, 2, false)] },
+    { game: 'party', ended_at: 1766913600, players: [player(LONG_NAME, 1, 1250, 3), player('Robin', 2, 980, 2), player('Jo', 3, 400, 4)] },
+    { game: 'jubilee', ended_at: 1766800000, players: [player('Robin', 1, 12480, 2), player('Jo', 2, 0, 4)] },
+  ],
+  people: [
+    { id: 2, name: 'Robin', kind: 'family', last_played: 1767000000, games: 4, wins: 2, by_game: { checkers: { games: 2, wins: 1, best: null }, party: { games: 1, wins: 0, best: 980 }, jubilee: { games: 1, wins: 1, best: 12480 } } },
+    { id: 3, name: LONG_NAME, kind: 'guest', last_played: 1766990000, games: 2, wins: 1, by_game: { checkers: { games: 1, wins: 0, best: null }, party: { games: 1, wins: 1, best: 1250 } } },
+    { id: 4, name: 'Jo', kind: 'guest', last_played: 1766913600, games: 2, wins: 0, by_game: { party: { games: 1, wins: 0, best: 400 }, jubilee: { games: 1, wins: 0, best: 0 } } },
+  ],
+};
+
 function answer(p: string, url: URL, method: string, today?: Date, rawBody?: string): unknown {
   if (method !== 'GET') {
     // Person watches are remembered, so a chip set in the UI stays set on reload.
@@ -622,6 +641,7 @@ function answer(p: string, url: URL, method: string, today?: Date, rawBody?: str
     case '/api/arcade/scoreboard': return SCOREBOARD;
     case '/api/arcade/highscores': return HIGHSCORES;
     case '/api/arcade/games': return ARCADE_GAMES;
+    case '/api/arcade/scores': return ARCADE_SCORES;
     case '/api/arcade/party/rooms': return { success: true, rooms: [] };
     case '/api/arcade/tvs': return { success: true, tvs: [
       { id: 'media_player.den_tv', name: 'Den TV', platform: 'webos', state: 'on', display: 'web', methods: ['webos_app'], method_labels: ['Games app'], games_app: true },

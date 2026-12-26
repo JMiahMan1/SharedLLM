@@ -388,7 +388,8 @@ screen like an app.
    sound without a key press, no screensaver during a game.
 5. **An Android app of its own (APK)** for phones, tablets and Android TV, built
    by GitHub Actions.
-6. **Scores of guests** who play with the family.
+6. **Scores of guests** who play with the family: done, on the Games page and at
+   `/games/scores` on the phone they played with.
 7. **TVs outside the house,** paired once with a code, later.
 
 ### Jarvis apps on TVs: webOS first, then Samsung and Roku (new TV apps + gateway + guardian) - do soon
