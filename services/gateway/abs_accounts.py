@@ -727,7 +727,7 @@ async def admin_abs_account_active(account_id: str, request: Request):
         "audiobookshelf.account.active",
         str(account.get("username") or account_id),
         actor=admin,
-        changes=[{"field": "is_active", "from": was_active, "to": is_active}],
+        changes=[{"field": "is_active", "change": "enabled" if is_active else "disabled", "from": was_active, "to": is_active}],
         note="Turned on" if is_active else "Turned off",
     )
     log.info("[abs/admin] %s set active=%s for account %s", admin, is_active, str(account.get("id") or account_id))
