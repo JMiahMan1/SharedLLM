@@ -161,16 +161,16 @@ export default function RavenLiveTrace({ isOpen, onClose, missionId }: RavenLive
             <Terminal size={14} className="text-slate-400 shrink-0" />
             <div className="flex items-center gap-2 min-w-0">
               {isConnected ? (
-                <span className="flex items-center gap-1.5 text-[10px] text-emerald-400 uppercase tracking-widest shrink-0">
+                <span className="flex items-center gap-1.5 text-xs text-emerald-400 uppercase tracking-widest shrink-0">
                   <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" /> Live
                 </span>
               ) : (
-                <span className="flex items-center gap-1.5 text-[10px] text-slate-400 uppercase tracking-widest shrink-0">
+                <span className="flex items-center gap-1.5 text-xs text-slate-400 uppercase tracking-widest shrink-0">
                   <span className="w-2 h-2 rounded-full bg-slate-500" /> {finished ? 'Finished' : 'Polling saved log'}
                 </span>
               )}
               {source && (
-                <span className="text-xs sm:text-[10px] text-slate-500 uppercase tracking-wider shrink-0 border border-white/10 rounded px-1 py-0.5">
+                <span className="text-xs text-slate-500 uppercase tracking-wider shrink-0 border border-white/10 rounded px-1 py-0.5">
                   {SOURCE_LABELS[source] ?? source}
                 </span>
               )}
@@ -178,7 +178,7 @@ export default function RavenLiveTrace({ isOpen, onClose, missionId }: RavenLive
           </div>
           <button
             onClick={() => missionId && downloadMissionLog(missionId, logs, missionResult)}
-            className="min-h-11 px-3 flex items-center gap-1 text-[10px] font-black uppercase tracking-widest text-slate-400 hover:text-slate-200"
+            className="min-h-11 px-3 flex items-center gap-1 text-xs font-black uppercase tracking-widest text-slate-400 hover:text-slate-200"
           >
             <Download size={12} /> Download
           </button>
@@ -201,12 +201,12 @@ export default function RavenLiveTrace({ isOpen, onClose, missionId }: RavenLive
         {finished && missionResult && (
           <div className="border-t border-white/10">
             <div className="bg-white/5 px-3 py-1.5 border-b border-white/10 flex items-center gap-2">
-              <span className={`px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-widest ${
+              <span className={`px-2 py-0.5 rounded text-xs font-black uppercase tracking-widest ${
                 missionStatus === 'completed' ? 'bg-emerald-500/10 text-emerald-400' : 'bg-red-500/10 text-red-400'
               }`}>
                 {missionStatus}
               </span>
-              <span className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Result</span>
+              <span className="text-xs font-bold uppercase tracking-widest text-slate-400">Result</span>
             </div>
             <div className="max-h-32 overflow-y-auto p-3 custom-scrollbar text-xs font-mono text-emerald-300/80 whitespace-pre-wrap break-words bg-black/30">
               {missionResult}

@@ -1,4 +1,5 @@
 import { test, expect as baseExpect, type Locator, type Page, type TestInfo } from '@playwright/test';
+import { openAdminSection } from '../fixtures/adminSections';
 import { mockHome, type HomeMocks } from '../fixtures/homeMocks';
 import { mockHealth } from '../fixtures/healthMocks';
 import { mockBible } from '../fixtures/bibleMocks';
@@ -69,10 +70,10 @@ function finish(run: Run): void {
 }
 
 async function adminTab(page: Page, label: string, ready: string | RegExp): Promise<void> {
-  const tab = page.getByRole('tablist', { name: 'Admin sections' }).getByRole('tab', { name: label });
-  await tab.scrollIntoViewIfNeeded();
-  await tab.click();
-  await expect(page.locator('main').getByText(ready).first()).toBeVisible();
+  await openAdminSection(page, label);
+  // The section's own content: neither its tab nor its entry in the phone's choice box counts.
+  const content = page.locator(':not(option):not([role="tab"])').filter({ visible: true });
+  await expect(page.locator('main').getByText(ready).and(content).first()).toBeVisible();
 }
 
 test.describe('settings, admin, identity and remote on every form factor', () => {

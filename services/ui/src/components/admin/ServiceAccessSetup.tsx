@@ -94,7 +94,7 @@ export default function ServiceAccessSetup({
               type="button"
               onClick={() => activate(service)}
               disabled={pending === service.id || isDone}
-              className="glass-button min-h-11 px-2.5 py-1.5 text-[11px] disabled:opacity-60"
+              className="glass-button min-h-11 px-2.5 py-1.5 text-xs disabled:opacity-60"
               title={service.hint}
             >
               {pending === service.id ? (
@@ -104,7 +104,7 @@ export default function ServiceAccessSetup({
               )}
               {isDone ? `${service.label} ready` : `Set up ${service.label}`}
             </button>
-            {!isDone && <span className="text-[10px] text-slate-500 hidden sm:inline">{service.hint}</span>}
+            {!isDone && <span className="text-xs text-slate-500 hidden sm:inline">{service.hint}</span>}
           </div>
         );
       })}
@@ -127,9 +127,9 @@ export default function ServiceAccessSetup({
             placeholder={`${username}'s password (used once, not stored)`}
             aria-label={`${asking} password`}
             wrapperClassName="min-w-0 flex-1"
-            className="glass-input min-h-11 w-full px-2.5 py-1.5 text-[11px]"
+            className="glass-input text-base min-h-11 w-full px-2.5 py-1.5"
           />
-          <button type="submit" disabled={pending === asking} className="glass-button min-h-11 px-2.5 py-1.5 text-[11px]">
+          <button type="submit" disabled={pending === asking} className="glass-button min-h-11 px-2.5 py-1.5 text-xs">
             {pending === asking ? <Loader2 size={12} className="animate-spin" /> : 'Create token'}
           </button>
           <button
@@ -138,7 +138,7 @@ export default function ServiceAccessSetup({
               setAsking(null);
               setPassword('');
             }}
-            className="glass-button min-h-11 px-2.5 py-1.5 text-[11px]"
+            className="glass-button min-h-11 px-2.5 py-1.5 text-xs"
           >
             Cancel
           </button>

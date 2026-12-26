@@ -124,7 +124,7 @@ function BibleBody({ data, who }: { data: BibleData; who: Who }) {
                 className="flex-1 rounded-sm bg-amber-300/70" style={{ height: `${Math.max(8, (d.count / max) * 100)}%` }} />
             ))}
           </div>
-          <span className="mt-1 block text-[11px] text-slate-500">Reading, last {days.length} active days</span>
+          <span className="mt-1 block text-xs text-slate-500">Reading, last {days.length} active days</span>
         </Link>
       )}
       {data.achievements.length > 0 && (
@@ -201,7 +201,7 @@ function RecipesBody({ data, who }: { data: RecipesData; who: Who }) {
       </TileGrid>
       {data.most_made.length > 0 && (
         <div>
-          <p className="px-1 pb-1 text-[11px] font-medium uppercase tracking-wider text-slate-500">{lead} cook{who.own ? '' : 's'} these most</p>
+          <p className="px-1 pb-1 text-xs font-medium uppercase tracking-wider text-slate-500">{lead} cook{who.own ? '' : 's'} these most</p>
           <div className="space-y-0.5">
             {data.most_made.map((r) => (
               <StatRow key={r.id} to={recipeLink(r.id)} testId={`profile-recipe-${r.id}`} title={r.title}
@@ -274,7 +274,7 @@ function UseBody({ data }: { data: UseData }) {
         return to ? (
           <StatRow key={t.label} to={to} title={t.label} detail={<>{plural(t.count, 'time')}{bar}</>} />
         ) : (
-          <div key={t.label} className="px-2.5 py-2 text-sm text-slate-100">{t.label}<span className="block text-[11px] text-slate-400">{plural(t.count, 'time')}</span>{bar}</div>
+          <div key={t.label} className="px-2.5 py-2 text-sm text-slate-100">{t.label}<span className="block text-xs text-slate-400">{plural(t.count, 'time')}</span>{bar}</div>
         );
       })}
     </div>

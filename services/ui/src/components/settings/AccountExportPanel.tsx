@@ -187,7 +187,7 @@ export function ExportSheet({ onClose, person }: { onClose: () => void; person?:
               spellCheck={false}
               disabled={phase === 'working'}
               data-testid="account-export-password"
-              className="glass-input min-h-11 w-full text-base sm:text-sm"
+              className="glass-input min-h-11 w-full text-base"
             />
           </div>
           {password && (
@@ -214,7 +214,7 @@ export function ExportSheet({ onClose, person }: { onClose: () => void; person?:
               spellCheck={false}
               disabled={phase === 'working'}
               data-testid="account-export-confirm"
-              className="glass-input min-h-11 w-full text-base sm:text-sm"
+              className="glass-input min-h-11 w-full text-base"
             />
           </div>
           {password && confirm && problem && (
@@ -352,7 +352,7 @@ export function OpenExportSheet({ onClose }: { onClose: () => void }) {
           </p>
           <label className="flex min-h-12 cursor-pointer items-center gap-3 rounded-xl border border-dashed border-white/20 px-3 text-sm text-slate-200">
             <FileLock2 size={18} className="shrink-0 text-slate-400" aria-hidden />
-            <span className="min-w-0 flex-1 truncate">{file ? file.name : 'Choose the export file'}</span>
+            <span className="flex-1 min-w-0 break-words [overflow-wrap:anywhere]">{file ? file.name : 'Choose the export file'}</span>
             <input
               type="file"
               className="sr-only"
@@ -373,7 +373,7 @@ export function OpenExportSheet({ onClose }: { onClose: () => void }) {
               autoCapitalize="off"
               spellCheck={false}
               data-testid="account-open-password"
-              className="glass-input min-h-11 w-full text-base sm:text-sm"
+              className="glass-input min-h-11 w-full text-base"
             />
           </div>
           {error && (
@@ -592,7 +592,7 @@ function CollectionList({ collection }: { collection: PresentedCollection }) {
       >
         <span className="min-w-0">
           {collection.label}
-          {collection.readOnly && <span className="ml-2 text-[11px] text-slate-500">for reading</span>}
+          {collection.readOnly && <span className="ml-2 text-xs text-slate-500">for reading</span>}
         </span>
         <span className="shrink-0 text-xs text-slate-400">{collection.count}</span>
       </button>
@@ -601,7 +601,7 @@ function CollectionList({ collection }: { collection: PresentedCollection }) {
           {visible.map((g, gi) => (
             <div key={`${g.label}-${gi}`} className="space-y-2">
               {g.label && (
-                <p className="pt-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                <p className="pt-1 text-xs font-semibold uppercase tracking-wider text-slate-400">
                   {g.label} <span className="font-normal normal-case tracking-normal text-slate-500">| {g.count}</span>
                 </p>
               )}

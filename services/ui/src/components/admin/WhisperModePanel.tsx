@@ -101,7 +101,7 @@ export const WhisperModePanel: FC = () => {
               disabled={!saved.enabled}
               onChange={(e) => setDrop(Number(e.target.value))}
               aria-label="What counts as a whisper"
-              className="min-h-11 w-full rounded-xl border border-white/10 bg-slate-900/80 px-3 text-sm text-white"
+              className="min-h-11 w-full rounded-xl border border-white/10 bg-slate-900/80 px-3 text-base text-white"
             >
               {options.map((o) => (
                 <option key={o.db} value={o.db}>{o.label}</option>
