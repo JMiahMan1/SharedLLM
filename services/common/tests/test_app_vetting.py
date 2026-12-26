@@ -151,8 +151,37 @@ def test_a_dismissal_holds_until_the_verdict_changes():
     again = av.assess({"package": "com.roblox.client"}, _entry("Teen"), kept)
     assert again["dismissed"] and av.notifies(again, "all") == []
     worse = av.assess({"package": "com.roblox.client"}, _entry("Teen", [
-        {"category": "contact_strangers", "severity": "high", "why": "x", "evidence": []}]), kept)
+        {"category": "contact_strangers", "severity": "severe", "why": "x", "evidence": []}]), kept)
     assert not worse["dismissed"] and av.notifies(worse, "all")
+
+
+def test_a_kept_app_does_not_come_back_because_the_model_words_its_review_differently():
+    def seen(concerns, policy=POLICY_10, rating="Teen"):
+        return av.assess({"package": "com.roblox.client"}, _entry(rating, [
+            {"category": c, "severity": s, "why": "x", "evidence": []} for c, s in concerns]), policy)
+
+    first = seen([("contact_strangers", "high")])
+    for kept_as in (first["fingerprint"], first["earlier_fingerprint"]):
+        kept = av.effective_policy({"dismissed": {"com.roblox.client": kept_as}}, "2016-01-01", TODAY)
+        assert seen([("contact_strangers", "high")], kept)["dismissed"]
+    kept = av.effective_policy({"dismissed": {"com.roblox.client": first["fingerprint"]}}, "2016-01-01", TODAY)
+    for later in ([], [("ads", "medium")], [("contact_strangers", "medium"), ("ads", "high")]):
+        assert seen(later, kept)["dismissed"], later
+    # An app raised only for what its reviews say is kept the same way.
+    only = seen([("ads", "high")], rating="Everyone")
+    kept = av.effective_policy({"dismissed": {"com.roblox.client": only["fingerprint"]}}, "2016-01-01", TODAY)
+    assert seen([("contact_strangers", "medium")], kept, "Everyone")["dismissed"]
+    assert not seen([("ads", "high")], kept, "Teen")["dismissed"]  # now over the age limit: new
+    assert not seen([("self_harm", "medium")], kept, "Everyone")["dismissed"]  # self-harm is always told
+
+
+def test_a_parents_yes_does_not_cover_an_app_found_to_be_malware_later():
+    allowed = av.effective_policy({"apps": {"com.example.app": "allow"}}, "2016-01-01", TODAY)
+    app = {"package": "com.example.app", "malware_check": {"state": "malware", "signature": "Joker"}}
+    found = av.assess(app, _entry("Teen"), allowed)
+    assert found["level"] == "severe"
+    assert [f["reason"] for f in av.flagged_for(found, "high")] == ["malware"]
+    assert [f["reason"] for f in av.notifies(found, "high")] == ["malware"]
 
 
 def test_questionable_apps_sort_first_most_serious_first():

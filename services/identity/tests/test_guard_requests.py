@@ -284,3 +284,80 @@ def test_a_request_waiting_from_before_the_phone_knew_its_profile_gains_one(fami
         "kind": "app", "target": "com.example.notes",
         "profile": {"version_name": "9.9"},
     }).json()["request"]["meta"]["version_name"] == "1.1"
+
+
+# --- one yes counts everywhere -------------------------------------------------
+
+
+def _ask(family, target="com.example.game"):
+    return family("kid").post("/api/guard/requests", json={"kind": "app", "target": target}).json()["request"]["id"]
+
+
+def _phone(family):
+    body = family("kid").get("/api/screen-time/kid/rules").json()
+    return body["approvals"]["apps"], body["rules"].get("blocked_apps") or []
+
+
+def test_an_approved_app_is_allowed_everywhere_and_no_longer_blocked(family):
+    family("dad").post("/api/apps/kid/policy/action", json={"package": "com.example.game", "action": "block"})
+    rid = _ask(family)
+    family("dad").post(f"/api/guard/requests/{rid}", json={"approve": True})
+    assert _phone(family) == ({"com.example.game": "approved"}, [])
+    assert family("mom").get("/api/apps/kid/policy").json()["apps"] == {"com.example.game": "allow"}
+
+
+def test_always_allow_opens_an_app_that_waits_was_refused_or_was_blocked(family):
+    waiting = _ask(family)
+    refused = _ask(family, "com.example.refused")
+    family("mom").post(f"/api/guard/requests/{refused}", json={"approve": False})
+    family("mom").post("/api/apps/kid/policy/action", json={"package": "com.example.blocked", "action": "block"})
+    for package in ("com.example.game", "com.example.refused", "com.example.blocked"):
+        family("mom").put(f"/api/apps/kid/policy/apps/{package}", json={"mode": "allow"})
+    approvals, blocked = _phone(family)
+    assert approvals == dict.fromkeys(("com.example.game", "com.example.refused", "com.example.blocked"), "approved")
+    assert blocked == []
+    assert family("mom").get("/api/guard/requests").json()["requests"] == []  # nothing left to answer
+    assert family("mom").post(f"/api/guard/requests/{waiting}", json={"approve": True}).status_code == 409
+
+
+def test_the_last_answer_wins(family):
+    rid = _ask(family)
+    family("dad").post(f"/api/guard/requests/{rid}", json={"approve": True})
+    family("dad").post("/api/apps/kid/policy/action", json={"package": "com.example.game", "action": "block"})
+    assert _phone(family)[1] == ["com.example.game"]
+    # "Use the rules" and "Always flag" are about the list only: the approval itself stands.
+    for mode in (None, "flag"):
+        family("dad").put("/api/apps/kid/policy/apps/com.example.game", json={"mode": mode})
+        assert _phone(family)[0] == {"com.example.game": "approved"}
+
+
+def test_a_parent_who_wants_to_go_on_hearing_about_an_app_does(family):
+    family("mom").put("/api/apps/kid/policy/apps/com.example.game", json={"mode": "flag"})
+    rid = _ask(family)
+    family("dad").post(f"/api/guard/requests/{rid}", json={"approve": True})
+    assert family("mom").get("/api/apps/kid/policy").json()["apps"] == {"com.example.game": "flag"}
+
+
+def test_earlier_approvals_are_carried_over_once(family):
+    from services.identity.models import GuardRequest, ScreenRules
+
+    with Session(main.engine) as s:
+        for n, (package, status) in enumerate((
+            ("com.example.game", "approved"), ("com.example.no", "denied"), ("com.example.watch", "approved"),
+            ("com.example.later", "approved"), ("com.example.wait", "pending"),
+        )):
+            s.add(GuardRequest(username="kid", kind="app", target=package, status=status, created_at=f"2026-01-0{n + 1}"))
+        s.add(ScreenRules(username="kid", data='{"bedtime_start": "21:00", "blocked_apps": ["com.example.later"], '
+                                               '"app_policy": {"apps": {"com.example.watch": "flag"}}}'))
+        s.commit()
+        main._migrate_approved_apps(s)
+    def apps():
+        return family("dad").get("/api/apps/kid/policy").json()["apps"]
+    assert apps() == {"com.example.game": "allow", "com.example.watch": "flag"}
+    assert _phone(family)[1] == ["com.example.later"]
+    assert family("dad").get("/api/screen-time/kid/rules").json()["rules"]["bedtime_start"] == "21:00"
+    # A parent who then goes back to the rules is not overruled at the next start.
+    family("dad").put("/api/apps/kid/policy/apps/com.example.game", json={"mode": None})
+    with Session(main.engine) as s:
+        main._migrate_approved_apps(s)
+    assert apps() == {"com.example.watch": "flag"}
