@@ -136,7 +136,7 @@ export default function SharePanel({ path, asUser }: { path: string; asUser?: 'a
             aria-label="Share with"
             value={person}
             onChange={(e) => setPerson(e.target.value)}
-            className="glass-input min-h-9 pointer-coarse:min-h-11 px-2 py-1 text-base sm:text-xs"
+            className="glass-input min-h-9 pointer-coarse:min-h-11 px-2 py-1 text-base"
           >
             <option value="">Choose someone...</option>
             {candidates.map((p) => (
@@ -158,7 +158,7 @@ export default function SharePanel({ path, asUser }: { path: string; asUser?: 'a
           </button>
         </div>
       )}
-      <p className="text-[11px] text-slate-500">
+      <p className="text-xs text-slate-500">
         They get the same file through Nextcloud (Files &gt; Shared with you), so edits on either side change the same
         note. It shows in their Notes here once they move it into their Notes folder.
       </p>

@@ -123,8 +123,8 @@ describe('ScreenTimeControls (a parent): the weekly schedule', () => {
 
   it('shows a row per day with what each day falls back to', async () => {
     wrap(<ScreenTimeControls username="kid" name="Morgan" />);
-    expect(await screen.findByLabelText('Monday limit in minutes')).toHaveAttribute('placeholder', '120 (2 h)');
-    expect(screen.getByLabelText('Saturday limit in minutes')).toHaveAttribute('placeholder', '180 (3 h)');
+    expect(await screen.findByLabelText('Monday limit in minutes')).toHaveAttribute('placeholder', '120');
+    expect(screen.getByLabelText('Saturday limit in minutes')).toHaveAttribute('placeholder', '180');
     expect(screen.getByLabelText('Friday limit in minutes')).toHaveValue(150);
     expect(screen.getByRole('switch', { name: 'Saturday is a school day' })).toHaveAttribute('aria-checked', 'false');
   });

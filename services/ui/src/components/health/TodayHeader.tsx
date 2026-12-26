@@ -36,13 +36,13 @@ export default function TodayHeader({ onNavigate }: Props) {
   return (
     <div className="space-y-3 sm:space-y-4">
       <div className="flex items-center justify-between gap-2 px-1">
-        <p className="text-[11px] text-slate-500">{formatDayLabel(day)}</p>
+        <p className="text-xs text-slate-500">{formatDayLabel(day)}</p>
         {summary && (
           <button
             type="button"
             onClick={() => setSharing(true)}
             data-testid="share-my-day"
-            className="flex min-h-11 items-center gap-1.5 rounded-xl px-2 text-[11px] font-semibold text-purple-300 hover:text-white"
+            className="flex min-h-11 items-center gap-1.5 rounded-xl px-2 text-xs font-semibold text-purple-300 hover:text-white"
           >
             <Share2 size={13} /> Share my day
           </button>

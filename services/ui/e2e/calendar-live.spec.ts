@@ -159,9 +159,9 @@ test.describe('@live Calendar Sources panel', () => {
     const afterLabel = (await page.getByRole('button', { name: /^(Disable|Enable)$/ }).first().innerText()).trim();
     expect(afterLabel).not.toBe(beforeLabel);
 
-    const icalInput = page.getByPlaceholder('https://example.com/feed.ics');
+    const icalInput = page.getByLabel('iCal feed URL');
     await icalInput.fill('https://example.com/test-feed.ics');
-    await page.locator('input[placeholder="https://example.com/feed.ics"]').locator('xpath=../..')
+    await page.getByLabel('iCal feed URL').locator('xpath=../..')
       .getByRole('button', { name: 'Add', exact: true }).click();
     const put2 = await waitForCall('/api/calendar/settings');
     expect(put2.status).toBe(200);

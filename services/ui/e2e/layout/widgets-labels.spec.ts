@@ -3,7 +3,7 @@ import { mockHome } from '../fixtures/homeMocks';
 import { mockHealth } from '../fixtures/healthMocks';
 import { mockBible } from '../fixtures/bibleMocks';
 import { mockDashboard, LONG_PERSON, LONG_WORD } from '../fixtures/dashboardMocks';
-import { findCutText, enlargeText } from '../fixtures/cutText';
+import { findCollisions, findCutText, enlargeText } from '../fixtures/cutText';
 import { expectNoHorizontalOverflow } from '../fixtures/layoutChecks';
 import { settle, shot, quietHotReload } from '../fixtures/pageAudit';
 
@@ -45,7 +45,7 @@ async function look(page: Page, scope: string, where: string, zoom: number, info
   await settle(page);
   if (zoom !== 1) await enlargeText(page, zoom);
   await page.waitForTimeout(150);
-  const found = await page.evaluate(findCutText, scope);
+  const found = [...await page.evaluate(findCutText, scope), ...await page.evaluate(findCollisions, scope)];
   await expectNoHorizontalOverflow(page);
   const size = page.viewportSize()!;
   await page.setViewportSize({ width: size.width, height: 3600 });
