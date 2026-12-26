@@ -141,7 +141,7 @@ async function everyPart(page: Page, run: Run, label: string, zoom: number, info
   if (await row.count()) {
     await row.click();
     await expect(page.getByTestId('person-card')).toBeVisible();
-    await page.locator('person-card').scrollIntoViewIfNeeded();
+    await page.getByTestId('person-card').scrollIntoViewIfNeeded();
     await look(page, run, `${label} person card`, zoom, info);
   }
 }
