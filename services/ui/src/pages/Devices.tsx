@@ -160,7 +160,7 @@ function AppControls({ owner }: { owner: string }) {
       <label className="block text-xs text-slate-300">
         Blocked app packages (comma separated)
         <input
-          className="glass-input mt-1 w-full bg-black/30 text-sm"
+          className="glass-input mt-1 w-full bg-black/30 text-base"
           value={currentBlocked}
           placeholder="com.example.game, com.example.chat"
           onChange={(e) => setBlocked(e.target.value)}
@@ -170,7 +170,7 @@ function AppControls({ owner }: { owner: string }) {
       <label className="block text-xs text-slate-300">
         Remote uninstall packages (removed silently on device-owner phones, blocked everywhere)
         <input
-          className="glass-input mt-1 w-full bg-black/30 text-sm"
+          className="glass-input mt-1 w-full bg-black/30 text-base"
           value={currentUninstall}
           placeholder="com.roblox.client, com.zhiliaoapp.musically"
           onChange={(e) => setUninstall(e.target.value)}
@@ -180,7 +180,7 @@ function AppControls({ owner }: { owner: string }) {
       <label className="block text-xs text-slate-300">
         Pre-approved / required install packages (comma separated)
         <input
-          className="glass-input mt-1 w-full bg-black/30 text-sm"
+          className="glass-input mt-1 w-full bg-black/30 text-base"
           value={currentInstall}
           placeholder="org.khanacademy.android, com.duolingo"
           onChange={(e) => setInstall(e.target.value)}
@@ -200,7 +200,7 @@ function AppControls({ owner }: { owner: string }) {
       <label className="block text-xs text-slate-300">
         Kiosk allowed packages (comma separated)
         <input
-          className="glass-input mt-1 w-full bg-black/30 text-sm"
+          className="glass-input mt-1 w-full bg-black/30 text-base"
           value={currentKioskApps}
           placeholder="org.khanacademy.android, com.sirma.mobile.bible.android"
           onChange={(e) => setKioskApps(e.target.value)}
@@ -436,7 +436,7 @@ function EsphomeDeviceSection({
     <div className="space-y-2" data-testid={`mdm-esphome-${device.device_key}`}>
       <div className="rounded-xl border border-indigo-500/20 bg-indigo-500/5 p-2.5 text-xs space-y-2">
         <div>
-          <p className="text-[10px] font-semibold uppercase tracking-wider text-indigo-300">
+          <p className="text-xs font-semibold uppercase tracking-wider text-indigo-300">
             ESPHome companion device | native TCP API &amp; OTA
           </p>
           <p className="mt-1 text-slate-300">
@@ -461,7 +461,7 @@ function EsphomeDeviceSection({
 
         {sensorEntities.length > 0 && (
           <div className="border-t border-white/10 pt-2" data-testid={`mdm-esphome-telemetry-${device.device_key}`}>
-            <p className="text-[10px] uppercase tracking-wider text-slate-400">
+            <p className="text-xs uppercase tracking-wider text-slate-400">
               Live telemetry ({sensorEntities.length})
             </p>
             <dl className="mt-1 grid grid-cols-2 sm:grid-cols-3 gap-1.5">
@@ -473,8 +473,8 @@ function EsphomeDeviceSection({
                     key={`sensor-${ent.object_id || idx}`}
                     className="rounded-lg border border-white/5 bg-black/25 px-2 py-1"
                   >
-                    <dt className="truncate text-[10px] text-slate-400">{label}</dt>
-                    <dd className="truncate font-medium text-slate-100">{val}</dd>
+                    <dt className="text-xs text-slate-400 [overflow-wrap:anywhere]">{label}</dt>
+                    <dd className="font-medium text-slate-100 [overflow-wrap:anywhere]">{val}</dd>
                   </div>
                 );
               })}
@@ -484,7 +484,7 @@ function EsphomeDeviceSection({
 
         {(hasWatchActions || hasScreenActions) && (
           <div className="border-t border-white/10 pt-2 space-y-2" data-testid={`mdm-esphome-services-${device.device_key}`}>
-            <p className="text-[10px] uppercase tracking-wider text-slate-400">
+            <p className="text-xs uppercase tracking-wider text-slate-400">
               Device quick actions
             </p>
             {hasWatchActions && (
@@ -494,7 +494,7 @@ function EsphomeDeviceSection({
                     <button
                       type="button"
                       onClick={() => triggerEntity.mutate({ entityName: 'find_watch' })}
-                      className="inline-flex items-center gap-1 rounded-lg border border-sky-500/30 bg-sky-500/10 px-2.5 py-1 text-[11px] text-sky-200 hover:bg-sky-500/20"
+                      className="inline-flex items-center gap-1 rounded-lg border border-sky-500/30 bg-sky-500/10 min-h-9 pointer-coarse:min-h-11 px-2.5 py-1 text-xs text-sky-200 hover:bg-sky-500/20"
                       data-testid={`mdm-esphome-svc-${device.device_key}-find_watch`}
                     >
                       <Bell size={12} /> Find watch
@@ -509,7 +509,7 @@ function EsphomeDeviceSection({
                           params: { epoch: Math.floor(Date.now() / 1000) },
                         })
                       }
-                      className="inline-flex items-center gap-1 rounded-lg border border-sky-500/30 bg-sky-500/10 px-2.5 py-1 text-[11px] text-sky-200 hover:bg-sky-500/20"
+                      className="inline-flex items-center gap-1 rounded-lg border border-sky-500/30 bg-sky-500/10 min-h-9 pointer-coarse:min-h-11 px-2.5 py-1 text-xs text-sky-200 hover:bg-sky-500/20"
                       data-testid={`mdm-esphome-svc-${device.device_key}-set_time`}
                     >
                       <Clock size={12} /> Sync clock
@@ -524,7 +524,7 @@ function EsphomeDeviceSection({
                       value={glanceLine}
                       onChange={(e) => setGlanceLine(e.target.value)}
                       placeholder="Watch face glance text..."
-                      className="glass-input flex-1 min-w-[140px] bg-black/30 px-2 py-1 text-xs"
+                      className="glass-input flex-1 min-w-[8.75em] bg-black/30 px-2 py-1 text-xs"
                       data-testid={`mdm-esphome-glance-input-${device.device_key}`}
                     />
                     <button
@@ -535,7 +535,7 @@ function EsphomeDeviceSection({
                           params: { line: glanceLine },
                         })
                       }
-                      className="rounded-lg border border-white/10 bg-white/5 px-2.5 py-1 text-[11px] text-sky-300 hover:bg-white/10"
+                      className="rounded-lg border border-white/10 bg-white/5 min-h-9 pointer-coarse:min-h-11 px-2.5 py-1 text-xs text-sky-300 hover:bg-white/10"
                       data-testid={`mdm-esphome-svc-${device.device_key}-set_glance`}
                     >
                       Set glance
@@ -559,7 +559,7 @@ function EsphomeDeviceSection({
                       value={notifyMsg}
                       onChange={(e) => setNotifyMsg(e.target.value)}
                       placeholder="Message to show on watch..."
-                      className="glass-input flex-1 min-w-[140px] bg-black/30 px-2 py-1 text-xs"
+                      className="glass-input flex-1 min-w-[8.75em] bg-black/30 px-2 py-1 text-xs"
                       data-testid={`mdm-esphome-notify-msg-${device.device_key}`}
                     />
                     <button
@@ -571,7 +571,7 @@ function EsphomeDeviceSection({
                           params: { title: notifyTitle.trim() || 'Jarvis', message: notifyMsg.trim() },
                         })
                       }
-                      className="rounded-lg border border-white/10 bg-white/5 px-2.5 py-1 text-[11px] text-sky-300 hover:bg-white/10"
+                      className="rounded-lg border border-white/10 bg-white/5 min-h-9 pointer-coarse:min-h-11 px-2.5 py-1 text-xs text-sky-300 hover:bg-white/10"
                       data-testid={`mdm-esphome-svc-${device.device_key}-notify`}
                     >
                       Send notice
@@ -585,7 +585,7 @@ function EsphomeDeviceSection({
               <div className="space-y-1.5">
                 {serviceNames.has('show_page') && (
                   <div className="flex flex-wrap items-center gap-1">
-                    <span className="text-[10px] text-slate-400 mr-1">Screen page:</span>
+                    <span className="text-xs text-slate-400 mr-1">Screen page:</span>
                     {SCREEN_PAGES.map((p) => (
                       <button
                         key={p.page}
@@ -593,7 +593,7 @@ function EsphomeDeviceSection({
                         onClick={() =>
                           triggerEntity.mutate({ entityName: 'show_page', params: { page: p.page } })
                         }
-                        className="rounded-lg border border-white/10 bg-white/5 px-2 py-0.5 text-[11px] text-sky-300 hover:bg-white/10"
+                        className="rounded-lg border border-white/10 bg-white/5 min-h-9 pointer-coarse:min-h-11 px-2 py-0.5 text-xs text-sky-300 hover:bg-white/10"
                         data-testid={`mdm-esphome-page-${device.device_key}-${p.page}`}
                       >
                         {p.label}
@@ -603,7 +603,7 @@ function EsphomeDeviceSection({
                 )}
                 {serviceNames.has('set_rotation') && (
                   <div className="flex flex-wrap items-center gap-1">
-                    <span className="text-[10px] text-slate-400 mr-1">Orientation:</span>
+                    <span className="text-xs text-slate-400 mr-1">Orientation:</span>
                     {[0, 180].map((angle) => (
                       <button
                         key={angle}
@@ -611,7 +611,7 @@ function EsphomeDeviceSection({
                         onClick={() =>
                           triggerEntity.mutate({ entityName: 'set_rotation', params: { angle } })
                         }
-                        className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2 py-0.5 text-[11px] text-sky-300 hover:bg-white/10"
+                        className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/5 min-h-9 pointer-coarse:min-h-11 px-2 py-0.5 text-xs text-sky-300 hover:bg-white/10"
                         data-testid={`mdm-esphome-rot-${device.device_key}-${angle}`}
                       >
                         <RotateCw size={11} /> {angle}°
@@ -621,7 +621,7 @@ function EsphomeDeviceSection({
                 )}
                 {serviceNames.has('show_dlg') && (
                   <div className="flex flex-wrap items-center gap-1">
-                    <span className="text-[10px] text-slate-400 mr-1">Dialog:</span>
+                    <span className="text-xs text-slate-400 mr-1">Dialog:</span>
                     {SCREEN_DIALOGS.map((d) => (
                       <button
                         key={d.dlg}
@@ -629,7 +629,7 @@ function EsphomeDeviceSection({
                         onClick={() =>
                           triggerEntity.mutate({ entityName: 'show_dlg', params: { dlg: d.dlg } })
                         }
-                        className="rounded-lg border border-white/10 bg-white/5 px-2 py-0.5 text-[11px] text-slate-300 hover:bg-white/10"
+                        className="rounded-lg border border-white/10 bg-white/5 min-h-9 pointer-coarse:min-h-11 px-2 py-0.5 text-xs text-slate-300 hover:bg-white/10"
                         data-testid={`mdm-esphome-dlg-${device.device_key}-${d.dlg}`}
                       >
                         {d.label}
@@ -644,7 +644,7 @@ function EsphomeDeviceSection({
 
         {entities && (
           <div className="border-t border-white/10 pt-2" data-testid={`mdm-esphome-entities-${device.device_key}`}>
-            <p className="text-[10px] uppercase tracking-wider text-slate-400">
+            <p className="text-xs uppercase tracking-wider text-slate-400">
               Exposed entities ({entities.length})
             </p>
             {entities.length === 0 ? (
@@ -662,11 +662,11 @@ function EsphomeDeviceSection({
                       key={`${domain}-${targetEntity}-${idx}`}
                       className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/5 bg-black/20 px-2 py-1"
                     >
-                      <span className="min-w-0 truncate text-slate-200">
+                      <span className="min-w-0 break-words text-slate-200 [overflow-wrap:anywhere]">
                         {label}{' '}
-                        <span className="text-[10px] uppercase text-slate-500">({domain || 'entity'})</span>
+                        <span className="text-xs uppercase text-slate-500">({domain || 'entity'})</span>
                         {stateSummary ? (
-                          <span className="ml-1.5 text-[11px] text-emerald-300">| {stateSummary}</span>
+                          <span className="ml-1.5 text-xs text-emerald-300">| {stateSummary}</span>
                         ) : null}
                       </span>
 
@@ -700,7 +700,7 @@ function EsphomeDeviceSection({
                                     : undefined,
                               })
                             }
-                            className="rounded-lg border border-white/10 bg-white/5 px-2 py-0.5 text-[11px] text-sky-300 hover:bg-white/10"
+                            className="rounded-lg border border-white/10 bg-white/5 min-h-9 pointer-coarse:min-h-11 px-2 py-0.5 text-xs text-sky-300 hover:bg-white/10"
                             data-testid={`mdm-esphome-call-${device.device_key}-${targetEntity}`}
                           >
                             {domain === 'button' ? 'Press' : domain === 'update' ? 'Install' : 'Toggle'}
@@ -718,7 +718,7 @@ function EsphomeDeviceSection({
                               params: { option: e.target.value },
                             })
                           }
-                          className="glass-input bg-black/40 px-2 py-0.5 text-xs text-slate-100"
+                          className="glass-input bg-black/40 px-2 py-0.5 text-base text-slate-100"
                           data-testid={`mdm-esphome-select-${device.device_key}-${targetEntity}`}
                         >
                           {ent.options.map((opt) => (
@@ -741,7 +741,7 @@ function EsphomeDeviceSection({
                             onChange={(e) =>
                               setNumDrafts((prev) => ({ ...prev, [targetEntity]: e.target.value }))
                             }
-                            className="glass-input w-20 bg-black/40 px-2 py-0.5 text-xs text-slate-100"
+                            className="glass-input w-[5em] bg-black/40 px-2 py-0.5 text-base text-slate-100"
                             data-testid={`mdm-esphome-num-input-${device.device_key}-${targetEntity}`}
                           />
                           <button
@@ -753,7 +753,7 @@ function EsphomeDeviceSection({
                                 triggerEntity.mutate({ entityName: targetEntity, params: { value: num } });
                               }
                             }}
-                            className="rounded-lg border border-white/10 bg-white/5 px-2 py-0.5 text-[11px] text-sky-300 hover:bg-white/10"
+                            className="rounded-lg border border-white/10 bg-white/5 min-h-9 pointer-coarse:min-h-11 px-2 py-0.5 text-xs text-sky-300 hover:bg-white/10"
                             data-testid={`mdm-esphome-num-set-${device.device_key}-${targetEntity}`}
                           >
                             Set
@@ -770,7 +770,7 @@ function EsphomeDeviceSection({
                             onChange={(e) =>
                               setTextDrafts((prev) => ({ ...prev, [targetEntity]: e.target.value }))
                             }
-                            className="glass-input w-32 bg-black/40 px-2 py-0.5 text-xs text-slate-100"
+                            className="glass-input w-[8em] bg-black/40 px-2 py-0.5 text-base text-slate-100"
                             data-testid={`mdm-esphome-text-input-${device.device_key}-${targetEntity}`}
                           />
                           <button
@@ -779,7 +779,7 @@ function EsphomeDeviceSection({
                               const val = textDrafts[targetEntity] ?? (typeof ent.state === 'string' ? ent.state : '');
                               triggerEntity.mutate({ entityName: targetEntity, params: { value: val } });
                             }}
-                            className="rounded-lg border border-white/10 bg-white/5 px-2 py-0.5 text-[11px] text-sky-300 hover:bg-white/10"
+                            className="rounded-lg border border-white/10 bg-white/5 min-h-9 pointer-coarse:min-h-11 px-2 py-0.5 text-xs text-sky-300 hover:bg-white/10"
                             data-testid={`mdm-esphome-text-set-${device.device_key}-${targetEntity}`}
                           >
                             Send
@@ -798,7 +798,7 @@ function EsphomeDeviceSection({
                               })
                             }
                             aria-label={`Play or pause ${label}`}
-                            className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2 py-0.5 text-[11px] text-sky-300 hover:bg-white/10"
+                            className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/5 min-h-9 pointer-coarse:min-h-11 px-2 py-0.5 text-xs text-sky-300 hover:bg-white/10"
                             data-testid={`mdm-esphome-media-play-${device.device_key}-${targetEntity}`}
                           >
                             {ent.state === 'playing' ? <Pause size={11} /> : <Play size={11} />}
@@ -813,7 +813,7 @@ function EsphomeDeviceSection({
                               })
                             }
                             aria-label={`Stop ${label}`}
-                            className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2 py-0.5 text-[11px] text-slate-300 hover:bg-white/10"
+                            className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/5 min-h-9 pointer-coarse:min-h-11 px-2 py-0.5 text-xs text-slate-300 hover:bg-white/10"
                             data-testid={`mdm-esphome-media-stop-${device.device_key}-${targetEntity}`}
                           >
                             <Square size={11} /> Stop
@@ -827,7 +827,7 @@ function EsphomeDeviceSection({
                               })
                             }
                             aria-label={ent.muted ? `Unmute ${label}` : `Mute ${label}`}
-                            className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2 py-0.5 text-[11px] text-slate-300 hover:bg-white/10"
+                            className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/5 min-h-9 pointer-coarse:min-h-11 px-2 py-0.5 text-xs text-slate-300 hover:bg-white/10"
                             data-testid={`mdm-esphome-media-mute-${device.device_key}-${targetEntity}`}
                           >
                             {ent.muted ? <VolumeX size={11} /> : <Volume2 size={11} />}
@@ -1131,8 +1131,8 @@ function DeviceCard({
       <div className="flex flex-wrap items-center gap-2">
         <Icon size={18} className={`shrink-0 ${esphome ? 'text-indigo-400' : 'text-sky-400'}`} />
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm text-white">{device.label || device.model || deviceKindLabel(device.kind)}</span>
-          <span className="block truncate text-xs text-slate-500" data-testid={`mdm-device-badge-${device.device_key}`}>
+          <span className="block text-sm text-white [overflow-wrap:anywhere]">{device.label || device.model || deviceKindLabel(device.kind)}</span>
+          <span className="block break-words text-xs text-slate-500 [overflow-wrap:anywhere]" data-testid={`mdm-device-badge-${device.device_key}`}>
             {devicePlatformLabel(device)} | {deviceKindLabel(device.kind)} | {device.device_key}
           </span>
         </span>
@@ -1174,7 +1174,7 @@ function DeviceCard({
             type="button"
             disabled={reclassify.isPending}
             onClick={() => reclassify.mutate(nextMobileKind)}
-            className="rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-[11px] text-slate-300 hover:bg-white/10"
+            className="rounded-full border border-white/10 bg-white/5 min-h-9 pointer-coarse:min-h-11 px-2.5 py-1 text-xs text-slate-300 hover:bg-white/10"
             data-testid={`mdm-kind-toggle-${device.device_key}`}
           >
             Mark as {deviceKindLabel(nextMobileKind).toLowerCase()}
@@ -1199,7 +1199,7 @@ function DeviceCard({
       ) : (
         <>
           <div className="rounded-xl border border-white/5 bg-black/20 p-2 text-xs">
-            <p className="text-[10px] uppercase tracking-wider text-slate-500">
+            <p className="text-xs uppercase tracking-wider text-slate-500">
               Protection {guard?.reportedAt ? `| reported ${relativeTime(guard.reportedAt)}` : ''}
             </p>
             {guard ? (
@@ -1278,7 +1278,7 @@ function DeviceCard({
             </div>
           )}
           {!hasOwner && (
-            <p className="text-[11px] text-amber-200/90" data-testid={`mdm-no-owner-${device.device_key}`}>
+            <p className="text-xs text-amber-200/90" data-testid={`mdm-no-owner-${device.device_key}`}>
               Assign an owner above to push updates, lock or wipe this {noun}.
             </p>
           )}
@@ -1341,11 +1341,11 @@ function FolderCard({ folder, members }: { folder: MdmFolder; members: MdmMember
           {folder.files.map((f) => (
             <li key={f.name} className="flex items-center justify-between gap-2">
               <button type="button" onClick={() => void download(f.name)} disabled={downloadBusy === f.name}
-                className={`flex min-w-0 flex-1 items-center gap-2 truncate text-left text-slate-200 hover:text-white disabled:opacity-60 ${TOUCH}`}>
+                className={`flex min-w-0 flex-1 items-center gap-2 text-left text-slate-200 [overflow-wrap:anywhere] hover:text-white disabled:opacity-60 ${TOUCH}`}>
                 {downloadBusy === f.name
                   ? <Loader2 size={12} className="shrink-0 animate-spin" />
                   : <Download size={12} className="shrink-0 text-slate-400" />}
-                <span className="min-w-0 truncate">{f.name}</span>
+                <span className="min-w-0 [overflow-wrap:anywhere]">{f.name}</span>
               </button>
               <button type="button" onClick={() => remove.mutate(f.name)} aria-label={`Remove ${f.name}`}
                 className={`shrink-0 rounded-lg p-2 text-slate-400 hover:text-red-300 ${TOUCH}`}>
@@ -1368,7 +1368,7 @@ function FolderCard({ folder, members }: { folder: MdmFolder; members: MdmMember
         </label>
         {folder.folder === 'library' && <LibraryBooks />}
         <div className="space-y-1 border-t border-white/5 pt-2">
-          <p className="text-[10px] uppercase tracking-wider text-slate-500">Push to</p>
+          <p className="text-xs uppercase tracking-wider text-slate-500">Push to</p>
           <div className="flex flex-wrap gap-1.5">
             {members.length === 0 && <span className="text-xs text-slate-500">No family members found.</span>}
             {members.map((m) => {
@@ -1407,7 +1407,7 @@ function LibraryBooks() {
   });
   return (
     <div className="border-t border-white/5 pt-2" data-testid="mdm-library-books">
-      <p className="text-[10px] uppercase tracking-wider text-slate-500">From the family library (read-only)</p>
+      <p className="text-xs uppercase tracking-wider text-slate-500">From the family library (read-only)</p>
       {isLoading && <p className="mt-1 text-xs text-slate-500">Loading library...</p>}
       {error && <p className="mt-1 text-xs text-amber-300/90">The family library could not be loaded.</p>}
       {data && !data.configured && <p className="mt-1 text-xs text-slate-500">{data.reason}</p>}
@@ -1419,8 +1419,8 @@ function LibraryBooks() {
         <ul className="mt-1 max-h-56 space-y-1 overflow-auto text-xs">
           {data.books.map((b) => (
             <li key={b.path} className="flex items-center justify-between gap-2">
-              <span className="min-w-0 truncate text-slate-200">{b.name}</span>
-              <span className="shrink-0 text-[10px] uppercase tracking-wider text-slate-500">{b.format}</span>
+              <span className="min-w-0 break-words text-slate-200 [overflow-wrap:anywhere]">{b.name}</span>
+              <span className="shrink-0 text-xs uppercase tracking-wider text-slate-500">{b.format}</span>
             </li>
           ))}
         </ul>
@@ -1711,7 +1711,7 @@ export default function Devices() {
         </ul>
         {members.some((m) => !m.readable) && (
           <div className="border-t border-white/5 p-4" data-testid="mdm-unreadable">
-            <p className="text-[10px] uppercase tracking-wider text-slate-500">Not readable</p>
+            <p className="text-xs uppercase tracking-wider text-slate-500">Not readable</p>
             <ul className="mt-1 space-y-1 text-xs">
               {members.filter((m) => !m.readable).map((m) => (
                 <li key={m.username} className="flex justify-between gap-2">
