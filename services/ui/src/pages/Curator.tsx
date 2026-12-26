@@ -175,14 +175,14 @@ function MessageBubble({ message }: { message: CuratorOperatorMessage }) {
   return (
     <div className={`flex ${isUser ? 'justify-end' : 'justify-start'}`}>
       <div className={`max-w-[92%] md:max-w-[78%] rounded-2xl border px-4 py-3 ${isUser ? 'bg-indigo-600/20 border-indigo-500/30 text-slate-100' : 'bg-white/5 border-white/10 text-slate-200'}`}>
-        <div className="flex items-center gap-2 text-[10px] uppercase tracking-widest text-slate-500 mb-2">
+        <div className="flex items-center gap-2 text-xs uppercase tracking-widest text-slate-500 mb-2">
           <span>{isUser ? 'You' : 'Operator'}</span>
           {message.delivery ? <span className="px-1.5 py-0.5 rounded bg-black/20 border border-white/10">{message.delivery}</span> : null}
           {message.ts ? <span>{fmtTime(message.ts)}</span> : null}
         </div>
         <div className="whitespace-pre-wrap break-words text-sm leading-relaxed">{message.content}</div>
         {!isUser && (meta.resolved_model || meta.resolved_provider || meta.selection_reason) ? (
-          <div className="mt-3 flex flex-wrap gap-2 text-[10px] text-slate-400">
+          <div className="mt-3 flex flex-wrap gap-2 text-xs text-slate-400">
             {meta.resolved_model ? <span className="px-2 py-1 rounded-full bg-black/20 border border-white/10">Model: {String(meta.resolved_model)}</span> : null}
             {meta.resolved_provider ? <span className="px-2 py-1 rounded-full bg-black/20 border border-white/10">Provider: {String(meta.resolved_provider)}</span> : null}
             {meta.selection_reason ? <span className="px-2 py-1 rounded-full bg-black/20 border border-white/10">Reason: {String(meta.selection_reason)}</span> : null}
@@ -220,7 +220,7 @@ function ConfirmationCard({
           </div>
           <p className="text-xs text-slate-500 mt-1">Confirmation {confirmation.id}</p>
         </div>
-        <span className={`px-2 py-1 rounded-full text-[10px] font-black uppercase tracking-widest border ${statusTone(String(confirmation.status))}`}>
+        <span className={`px-2 py-1 rounded-full text-xs font-black uppercase tracking-widest border ${statusTone(String(confirmation.status))}`}>
           {confirmation.status}
         </span>
       </div>
@@ -228,12 +228,12 @@ function ConfirmationCard({
       {confirmation.reason ? <p className="text-xs text-slate-400">Reason: {confirmation.reason}</p> : null}
       {pending ? (
         <div className="space-y-2">
-          <label htmlFor={`curator-confirmation-note-${confirmation.id}`} className="block text-[10px] font-black uppercase tracking-widest text-slate-500">Decision note (optional)</label>
+          <label htmlFor={`curator-confirmation-note-${confirmation.id}`} className="block text-xs font-black uppercase tracking-widest text-slate-500">Decision note (optional)</label>
           <input
             id={`curator-confirmation-note-${confirmation.id}`}
             value={note}
             onChange={(e) => setNote(e.target.value)}
-            className="w-full bg-black/20 border border-white/10 rounded-xl px-3 py-2 text-sm text-white placeholder:text-slate-600 focus:outline-none focus:border-indigo-500/40"
+            className="w-full bg-black/20 border border-white/10 rounded-xl px-3 py-2 text-base text-white placeholder:text-slate-600 focus:outline-none focus:border-indigo-500/40"
             placeholder="Why you approved or rejected this action"
             aria-label="Decision note"
           />
@@ -242,7 +242,7 @@ function ConfirmationCard({
               type="button"
               disabled={busy}
               onClick={() => onDecide(confirmation.id, 'approved', note)}
-              className="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-emerald-600/20 border border-emerald-500/30 text-emerald-200 text-sm font-bold disabled:opacity-50"
+              className="inline-flex items-center gap-2 px-3 py-2 rounded-xl min-h-11 bg-emerald-600/20 border border-emerald-500/30 text-emerald-200 text-sm font-bold disabled:opacity-50"
             >
               <ShieldCheck size={14} /> Approve
             </button>
@@ -250,7 +250,7 @@ function ConfirmationCard({
               type="button"
               disabled={busy}
               onClick={() => onDecide(confirmation.id, 'rejected', note)}
-              className="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-red-600/20 border border-red-500/30 text-red-200 text-sm font-bold disabled:opacity-50"
+              className="inline-flex items-center gap-2 px-3 py-2 rounded-xl min-h-11 bg-red-600/20 border border-red-500/30 text-red-200 text-sm font-bold disabled:opacity-50"
             >
               <XCircle size={14} /> Reject
             </button>
@@ -535,7 +535,7 @@ export default function Curator() {
     <div className="space-y-6 animate-in fade-in duration-500">
       <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
         <div>
-          <p className="text-[10px] font-black uppercase tracking-widest text-indigo-300/80">Admin / Curator</p>
+          <p className="text-xs font-black uppercase tracking-widest text-indigo-300/80">Admin / Curator</p>
           <h1 className="text-3xl font-bold text-white mt-1">Curator Operator</h1>
           <p className="text-slate-400 mt-2 max-w-3xl">
             Chat with the Curator Operator, choose from live eligible models, review confirmation-gated actions, and inspect job progress.
@@ -567,12 +567,12 @@ export default function Curator() {
               <p className="text-xs text-slate-500 mt-1">Session: {activeSessionId || 'loading...'} {activeSession?.title ? `(${activeSession.title})` : ''}</p>
             </div>
             <div className="flex items-center gap-2">
-              <label htmlFor="curator-operator-session" className="text-[10px] font-black uppercase tracking-widest text-slate-500">Session</label>
+              <label htmlFor="curator-operator-session" className="text-xs font-black uppercase tracking-widest text-slate-500">Session</label>
               <select
                 id="curator-operator-session"
                 value={activeSessionId}
                 onChange={(e) => setSelectedSessionId(e.target.value)}
-                className="bg-black/20 border border-white/10 rounded-xl px-3 py-2 text-sm text-white max-w-[260px]"
+                className="bg-black/20 border border-white/10 rounded-xl px-3 py-2 text-base text-white max-w-[260px]"
               >
                 {(sessionsQuery.data?.chats || []).map((s) => (
                   <option key={s.id} value={s.id}>{shortId(s.id, 24)}{s.title ? ` - ${s.title}` : ''}</option>
@@ -598,23 +598,23 @@ export default function Curator() {
           <div className="space-y-3">
             <div className="flex flex-wrap gap-3 items-end">
               <div className="flex-1 min-w-[220px]">
-                <label htmlFor="curator-operator-message" className="block text-[10px] font-black uppercase tracking-widest text-slate-500 mb-2">Message</label>
+                <label htmlFor="curator-operator-message" className="block text-xs font-black uppercase tracking-widest text-slate-500 mb-2">Message</label>
                 <textarea
                   id="curator-operator-message"
                   value={messageText}
                   onChange={(e) => setMessageText(e.target.value)}
                   rows={4}
                   placeholder="Describe what you want the Curator Operator to do..."
-                  className="w-full bg-black/20 border border-white/10 rounded-2xl px-4 py-3 text-sm text-white placeholder:text-slate-600 focus:outline-none focus:border-indigo-500/40"
+                  className="w-full bg-black/20 border border-white/10 rounded-2xl px-4 py-3 text-base text-white placeholder:text-slate-600 focus:outline-none focus:border-indigo-500/40"
                 />
               </div>
               <div className="w-full sm:w-44">
-                <label htmlFor="curator-operator-delivery" className="block text-[10px] font-black uppercase tracking-widest text-slate-500 mb-2">Delivery mode</label>
+                <label htmlFor="curator-operator-delivery" className="block text-xs font-black uppercase tracking-widest text-slate-500 mb-2">Delivery mode</label>
                 <select
                   id="curator-operator-delivery"
                   value={delivery}
                   onChange={(e) => setDelivery(e.target.value as CuratorDelivery)}
-                  className="w-full bg-black/20 border border-white/10 rounded-xl px-3 py-3 text-sm text-white"
+                  className="w-full bg-black/20 border border-white/10 rounded-xl px-3 py-3 text-base text-white"
                 >
                   {DELIVERY_OPTIONS.map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
                 </select>
@@ -625,7 +625,7 @@ export default function Curator() {
                 type="button"
                 disabled={sendMutation.isPending || !messageText.trim() || !activeSessionId}
                 onClick={() => sendMutation.mutate()}
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-sm disabled:opacity-50"
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl min-h-11 bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-sm disabled:opacity-50"
               >
                 {sendMutation.isPending ? <Loader2 size={15} className="animate-spin" /> : <Send size={15} />}
                 Send message
@@ -669,9 +669,9 @@ export default function Curator() {
                         <p className="text-sm font-bold text-white break-all">{model.name}</p>
                         <p className="text-xs text-slate-400 mt-1">{model.provider} {model.privacy ? `| ${model.privacy}` : ''}</p>
                       </div>
-                      {active ? <span className="text-[10px] font-black uppercase tracking-widest text-indigo-300">Active</span> : null}
+                      {active ? <span className="text-xs font-black uppercase tracking-widest text-indigo-300">Active</span> : null}
                     </div>
-                    <div className="mt-2 flex flex-wrap gap-2 text-[10px] text-slate-400">
+                    <div className="mt-2 flex flex-wrap gap-2 text-xs text-slate-400">
                       <span className="px-2 py-1 rounded-full bg-black/20 border border-white/10">health: {model.health || 'unknown'}</span>
                       <span className="px-2 py-1 rounded-full bg-black/20 border border-white/10">tools: {model.tool_calling ? 'yes' : 'no'}</span>
                       <span className="px-2 py-1 rounded-full bg-black/20 border border-white/10">context: {model.context_window || 0}</span>
@@ -724,13 +724,13 @@ export default function Curator() {
             onChange={(e) => setJobIdInput(e.target.value)}
             placeholder="Job ID"
             aria-label="Job ID"
-            className="flex-1 bg-black/20 border border-white/10 rounded-xl px-3 py-2.5 text-sm text-white placeholder:text-slate-600"
+            className="flex-1 bg-black/20 border border-white/10 rounded-xl px-3 py-2.5 text-base text-white placeholder:text-slate-600"
           />
           <button
             type="button"
             disabled={jobBusy || !jobIdInput.trim()}
             onClick={() => void loadJob(jobIdInput)}
-            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600/20 border border-indigo-500/30 text-indigo-200 font-bold text-sm disabled:opacity-50"
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl min-h-11 bg-indigo-600/20 border border-indigo-500/30 text-indigo-200 font-bold text-sm disabled:opacity-50"
           >
             {jobBusy ? <Loader2 size={14} className="animate-spin" /> : <ChevronDown size={14} />} Load job
           </button>
@@ -738,7 +738,7 @@ export default function Curator() {
             type="button"
             disabled={jobBusy}
             onClick={() => void loadJobsList()}
-            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-white/5 border border-white/10 text-slate-200 font-bold text-sm disabled:opacity-50"
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl min-h-11 bg-white/5 border border-white/10 text-slate-200 font-bold text-sm disabled:opacity-50"
           >
             List jobs
           </button>
@@ -747,9 +747,9 @@ export default function Curator() {
         {jobsFromInspect.length > 0 ? (
           <div className="rounded-2xl border border-white/10 bg-black/20 p-4">
             <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-              <p className="text-[10px] font-black uppercase tracking-widest text-slate-500">Jobs</p>
+              <p className="text-xs font-black uppercase tracking-widest text-slate-500">Jobs</p>
               {providerSummary.length > 0 ? (
-                <div className="flex flex-wrap items-center gap-2 text-[10px] text-slate-400">
+                <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
                   <span className="font-black uppercase tracking-widest text-slate-500">Active by provider:</span>
                   {providerSummary.map((entry) => (
                     <span key={entry.provider} className="px-2 py-1 rounded-full bg-black/20 border border-white/10">
@@ -787,22 +787,22 @@ export default function Curator() {
                   >
                     <div className="flex items-center justify-between gap-2">
                       <p className="text-sm font-bold text-white break-all">{id}</p>
-                      {state ? <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-widest border ${statusTone(state)}`}>{state}</span> : null}
+                      {state ? <span className={`px-2 py-0.5 rounded-full text-xs font-black uppercase tracking-widest border ${statusTone(state)}`}>{state}</span> : null}
                     </div>
                     <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-indigo-600/15 border border-indigo-500/30 text-indigo-200">
+                      <span className="px-2 py-0.5 rounded-full text-xs font-black uppercase tracking-wider bg-indigo-600/15 border border-indigo-500/30 text-indigo-200">
                         {provider || 'provider unknown'}
                       </span>
-                      <span className="px-2 py-0.5 rounded-full text-[10px] bg-black/20 border border-white/10 text-slate-300 break-all">
+                      <span className="px-2 py-0.5 rounded-full text-xs bg-black/20 border border-white/10 text-slate-300 break-all">
                         model: {model || 'unknown'}
                       </span>
                       {harness ? (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] bg-black/20 border border-white/10 text-slate-300 break-all">
+                        <span className="px-2 py-0.5 rounded-full text-xs bg-black/20 border border-white/10 text-slate-300 break-all">
                           harness: {harness}
                         </span>
                       ) : null}
                     </div>
-                    <div className="mt-2 grid grid-cols-2 sm:grid-cols-3 gap-1 text-[10px] text-slate-400">
+                    <div className="mt-2 grid grid-cols-2 sm:grid-cols-3 gap-1 text-xs text-slate-400">
                       <span className="break-all">worktree: {worktree || 'unknown'}</span>
                       <span>elapsed: {elapsed || 'unknown'}</span>
                       <span>attempts: {attempts || 'unknown'}</span>
@@ -820,7 +820,7 @@ export default function Curator() {
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
           <div className="rounded-2xl border border-white/10 bg-black/20 p-4 space-y-3">
-            <p className="text-[10px] font-black uppercase tracking-widest text-slate-500">Job details</p>
+            <p className="text-xs font-black uppercase tracking-widest text-slate-500">Job details</p>
             {selectedJobId ? <p className="text-xs text-slate-400 break-all">Selected: {selectedJobId}</p> : <p className="text-sm text-slate-500">No job selected.</p>}
             {inspectedJob && Object.keys(inspectedJob).length > 0 ? (
               <div className="space-y-2 text-sm">
@@ -845,7 +845,7 @@ export default function Curator() {
           </div>
 
           <div className="rounded-2xl border border-white/10 bg-black/20 p-4 space-y-3">
-            <p className="text-[10px] font-black uppercase tracking-widest text-slate-500">Progress / review</p>
+            <p className="text-xs font-black uppercase tracking-widest text-slate-500">Progress / review</p>
             {progressJob && Object.keys(progressJob).length > 0 ? (
               <>
                 <div className="space-y-2 text-sm">
@@ -876,7 +876,7 @@ export default function Curator() {
           </div>
 
           <div className="rounded-2xl border border-white/10 bg-black/20 p-4 space-y-3">
-            <p className="text-[10px] font-black uppercase tracking-widest text-slate-500">Event timeline</p>
+            <p className="text-xs font-black uppercase tracking-widest text-slate-500">Event timeline</p>
             {jobEvents.length === 0 ? (
               <p className="text-sm text-slate-500">No events loaded.</p>
             ) : (
@@ -889,7 +889,7 @@ export default function Curator() {
                     <div key={String(seq) + String(type) + String(idx)} className="rounded-xl border border-white/10 bg-black/20 px-3 py-2">
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-xs font-bold text-slate-200">{type}</span>
-                        <span className="text-[10px] text-slate-500">#{String(seq)}</span>
+                        <span className="text-xs text-slate-500">#{String(seq)}</span>
                       </div>
                       {summary ? <p className="text-xs text-slate-400 mt-1 whitespace-pre-wrap break-words">{summary}</p> : null}
                     </div>
@@ -903,12 +903,12 @@ export default function Curator() {
         {selectedJobId ? (
           <div className="rounded-2xl border border-white/10 bg-black/20 p-4 space-y-3">
             <div>
-              <p className="text-[10px] font-black uppercase tracking-widest text-slate-500">Job actions</p>
+              <p className="text-xs font-black uppercase tracking-widest text-slate-500">Job actions</p>
               <p className="text-xs text-slate-500 mt-1 break-all">Session messages and cancel for {selectedJobId}.</p>
             </div>
             <div className="flex flex-col md:flex-row gap-3 md:items-end">
               <div className="flex-1 w-full">
-                <label htmlFor="curator-job-message" className="block text-[10px] font-black uppercase tracking-widest text-slate-500 mb-2">Message to job session</label>
+                <label htmlFor="curator-job-message" className="block text-xs font-black uppercase tracking-widest text-slate-500 mb-2">Message to job session</label>
                 <textarea
                   id="curator-job-message"
                   value={jobMessageText}
@@ -916,11 +916,11 @@ export default function Curator() {
                   rows={3}
                   placeholder="Message to the job session..."
                   aria-label="Message to job session"
-                  className="w-full bg-black/20 border border-white/10 rounded-xl px-3 py-2 text-sm text-white placeholder:text-slate-600 focus:outline-none focus:border-indigo-500/40"
+                  className="w-full bg-black/20 border border-white/10 rounded-xl px-3 py-2 text-base text-white placeholder:text-slate-600 focus:outline-none focus:border-indigo-500/40"
                 />
               </div>
               <div className="w-full md:w-40">
-                <label htmlFor="curator-job-delivery" className="block text-[10px] font-black uppercase tracking-widest text-slate-500 mb-2">Delivery</label>
+                <label htmlFor="curator-job-delivery" className="block text-xs font-black uppercase tracking-widest text-slate-500 mb-2">Delivery</label>
                 <select
                   id="curator-job-delivery"
                   value={jobDelivery}
@@ -937,7 +937,7 @@ export default function Curator() {
                 type="button"
                 disabled={jobActionBusy || !jobMessageText.trim()}
                 onClick={() => void sendJobMessage()}
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600/20 border border-indigo-500/30 text-indigo-200 font-bold text-sm disabled:opacity-50"
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl min-h-11 bg-indigo-600/20 border border-indigo-500/30 text-indigo-200 font-bold text-sm disabled:opacity-50"
               >
                 {jobActionBusy ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />} Send to job
               </button>
@@ -945,7 +945,7 @@ export default function Curator() {
                 type="button"
                 disabled={jobActionBusy}
                 onClick={() => void cancelJob()}
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-red-600/15 border border-red-500/30 text-red-200 font-bold text-sm disabled:opacity-50"
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl min-h-11 bg-red-600/15 border border-red-500/30 text-red-200 font-bold text-sm disabled:opacity-50"
               >
                 {jobActionBusy ? <Loader2 size={14} className="animate-spin" /> : <XCircle size={14} />}
                 {cancelConfirmationId ? 'Retry cancel (awaiting confirmation)' : 'Cancel job'}
