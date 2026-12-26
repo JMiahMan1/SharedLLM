@@ -131,7 +131,7 @@ export default function MeetupPanel({
   return (
     <section className="glass-panel rounded-2xl border border-white/5 p-4" data-testid="meetup-panel" aria-label="Meet in the middle">
       <div className="flex items-center justify-between gap-3">
-        <h3 className="min-w-0 truncate text-sm font-semibold text-slate-200">Meet in the middle</h3>
+        <h3 className="min-w-0 break-words [overflow-wrap:anywhere] text-sm font-semibold text-slate-200">Meet in the middle</h3>
         <button type="button" onClick={onClose} aria-label="Close" className="glass-button flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xl text-slate-300">
           <X size={16} />
         </button>
@@ -248,7 +248,7 @@ export default function MeetupPanel({
                             }`}
                           >
                             <span className="flex w-full items-center justify-between gap-2">
-                              <span className="min-w-0 truncate text-sm font-semibold text-slate-100">
+                              <span className="min-w-0 break-words [overflow-wrap:anywhere] text-sm font-semibold text-slate-100">
                                 <span aria-hidden="true" className="mr-1.5 text-slate-500">{i + 1}.</span>
                                 {place.name}
                               </span>
