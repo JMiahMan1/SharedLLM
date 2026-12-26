@@ -59,7 +59,7 @@ function Editor({ stored, onSaved }: { stored: MailcowConnection; onSaved: (mess
       <label className={LABEL}>
         <span>Sign in with</span>
         <select className={INPUT} value={form.auth} onChange={(e) => change({ auth: e.target.value as 'key' | 'password', secret: '' })}>
-          <option value="key" className="bg-slate-950">API key (recommended)</option>
+          <option value="key" className="bg-slate-950">API key (best)</option>
           <option value="password" className="bg-slate-950">Admin name and password</option>
         </select>
       </label>

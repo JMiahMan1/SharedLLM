@@ -1,6 +1,7 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { enlargeText } from './fixtures/cutText';
-import { expectNoHorizontalOverflow, expectTapTargets, snap } from './fixtures/layoutChecks';
+import { cutChoices } from './fixtures/pageAudit';
+import { expectNoHorizontalOverflow, snap } from './fixtures/layoutChecks';
 import { mockHome } from './fixtures/homeMocks';
 
 /**
@@ -9,8 +10,8 @@ import { mockHome } from './fixtures/homeMocks';
  * never run under it. Checked at every hermetic size with text at 130%.
  */
 
-async function expectChoiceBoxLooksRight(page: Page, label: string, scope?: import('@playwright/test').Locator) {
-  const box = (scope ?? page).locator('select:visible').first();
+async function expectChoiceBoxLooksRight(page: Page, label: string, scope: Locator) {
+  const box = scope.locator('select:visible').first();
   await expect(box, `${label}: no choice box visible`).toBeVisible();
   await box.scrollIntoViewIfNeeded();
   await box.evaluate((el) => el.scrollIntoView({ block: 'center', inline: 'nearest' }));
@@ -18,7 +19,6 @@ async function expectChoiceBoxLooksRight(page: Page, label: string, scope?: impo
   const m = await box.evaluate((el) => {
     const s = getComputedStyle(el);
     const r = el.getBoundingClientRect();
-    const opt = (el as HTMLSelectElement).selectedOptions[0]?.text ?? '';
     return {
       appearance: s.appearance,
       webkitAppearance: s.getPropertyValue('-webkit-appearance'),
@@ -26,9 +26,6 @@ async function expectChoiceBoxLooksRight(page: Page, label: string, scope?: impo
       paddingRight: parseFloat(s.paddingRight),
       fontSize: parseFloat(s.fontSize),
       height: r.height,
-      scrollWidth: el.scrollWidth,
-      clientWidth: el.clientWidth,
-      text: opt,
     };
   });
 
@@ -39,7 +36,7 @@ async function expectChoiceBoxLooksRight(page: Page, label: string, scope?: impo
 
   // Long choices never run under the arrow.
   expect(m.paddingRight, `${label}: no room kept for the arrow`).toBeGreaterThanOrEqual(28);
-  expect(m.scrollWidth, `${label}: "${m.text}" runs under the arrow`).toBeLessThanOrEqual(m.clientWidth + 2);
+  expect(await cutChoices(scope), `${label}: a choice runs under the arrow`).toEqual([]);
 
   // Readable and tappable at 130% text.
   expect(m.height, `${label}: too short to tap`).toBeGreaterThanOrEqual(44);

@@ -33,6 +33,20 @@ export interface Allowed {
   why: string;
 }
 
+/** Choice boxes whose chosen words do not fit beside the arrow (a browser reports no overflow for them, so the words are measured). */
+export async function cutChoices(scope: Locator): Promise<string[]> {
+  return scope.evaluate((root) => {
+    const pen = document.createElement('canvas').getContext('2d')!;
+    return [...root.querySelectorAll<HTMLSelectElement>('select')].filter((el) => el.checkVisibility() && el.clientWidth && !el.closest('.sr-only')).flatMap((el) => {
+      const s = getComputedStyle(el);
+      pen.font = `${s.fontWeight} ${s.fontSize} ${s.fontFamily}`;
+      const text = el.selectedOptions[0]?.text.trim() ?? '';
+      const room = el.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight);
+      return pen.measureText(text).width > room + 1 ? [`"${text}" needs ${Math.round(pen.measureText(text).width)}px, has ${Math.round(room)}px`] : [];
+    });
+  });
+}
+
 /** Every problem on one screen, each prefixed with `where`. */
 export async function screenFindings(page: Page, scope: Locator, where: string, allowed: Allowed[] = []): Promise<string[]> {
   const f = await audit(scope, isPhone(page));
@@ -42,6 +56,7 @@ export async function screenFindings(page: Page, scope: Locator, where: string, 
     ...f.escaped.map((s) => `${where}: outside its card: ${s}`),
     ...(await controlsOffScreen(page)).map((s) => `${where}: off the screen: ${s}`),
   ];
+  out.push(...(await cutChoices(scope)).map((s) => `${where}: choice cut: ${s}`));
   const o = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   if (o > 1) out.push(`${where}: the page scrolls sideways by ${o}px`);
   // When the screen under audit is a dialog, a card behind it (one with
