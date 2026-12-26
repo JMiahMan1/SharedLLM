@@ -98,6 +98,11 @@ def test_checks_json_globs_match_expected_files():
     assert matches("python-ruff", "services/gateway/main.py")
     assert not matches("python-ruff", "services/ui/src/a/B.tsx")
 
+    assert matches("docs-toc", "docs/FEATURE_MAP.md")
+    assert matches("docs-toc", "docs/design/plan.md")
+    assert matches("docs-toc", "README.md")
+    assert not matches("docs-toc", "scripts/check_changed.sh")
+
     assert matches("text-chars", "services/ui/src/a/B.tsx")
     assert matches("text-chars", "services/ui/e2e/x.spec.ts")
     assert matches("text-chars", "services/gateway/main.py")
