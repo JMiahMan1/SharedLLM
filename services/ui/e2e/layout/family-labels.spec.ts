@@ -50,8 +50,7 @@ async function look(page: Page, run: Run, where: string, zoom: number, tall: boo
   run.found.push(...(await page.evaluate(findCutText, FAMILY_AREA)).map((f) => `${where}: ${f}`));
   await expectNoHorizontalOverflow(page);
   if (tall) {
-    const { width } = page.viewportSize()!;
-    const originalHeight = page.viewportSize()?.height;
+    const { width, height: originalHeight } = page.viewportSize()!;
     await page.setViewportSize({ width, height: 2400 });
     await page.waitForTimeout(150);
     await shot(page, info, where.replace(/\W+/g, '-'));

@@ -321,7 +321,7 @@ export default function FamilyDashboardWidgets() {
             </span>
             <span className="min-w-0 flex-1">
               <span className="block text-xs font-semibold uppercase tracking-wider text-slate-400">{label}</span>
-              <span className="mt-0.5 text-[13px] font-bold leading-snug text-white sm:text-sm">
+              <span className="mt-0.5 font-bold leading-snug text-white sm:text-sm">
                 {key === 'stars' && typeof stars === 'number' ? <StarCount value={stars} /> : primary}
               </span>
               <span className="text-xs leading-normal text-slate-400 sm:text-xs">{detail}</span>
