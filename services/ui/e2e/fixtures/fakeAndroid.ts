@@ -26,6 +26,8 @@ export interface FakeAndroidState {
   own?: { state?: Record<string, unknown>; diag?: Record<string, unknown> };
   /** The photo backup's state; without it the app has no photo backup (an older version). */
   photoBackup?: Record<string, unknown>;
+  /** Text shared into the app from another app (ShareTarget plugin). */
+  shareTarget?: { text: string | null };
 }
 
 const PLUGINS: Record<string, string[]> = {
@@ -144,6 +146,24 @@ export async function fakeAndroid(page: Page, state: FakeAndroidState): Promise<
       }
       return {};
     };
+    if ((initial as Bag).shareTarget) {
+      const share = (initial as Bag).shareTarget as { text: string | null };
+      let pending = typeof share.text === 'string' ? share.text : null;
+      const listeners = new Set<(payload: { text: string }) => void>();
+      (win as unknown as Bag).__jarvisShareTargetMock = {
+        takePending: async () => {
+          const text = pending || '';
+          pending = null;
+          return { text };
+        },
+        clear: async () => { pending = null; },
+        addListener: async (_event: string, listener: (payload: { text: string }) => void) => {
+          listeners.add(listener);
+          return { remove: async () => { listeners.delete(listener); } };
+        },
+      };
+    }
+
     win.Capacitor = {
       ...win.Capacitor,
       PluginHeaders: Object.entries(plugins).map(([name, methods]) => ({

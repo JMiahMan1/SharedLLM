@@ -30,6 +30,7 @@ import { useCall } from '../../context/CallContext';
 import MessageThread from './MessageThread';
 import { useTalkLongPoll } from './useTalkLongPoll';
 import Composer from './Composer';
+import { takeStagedShareText } from './shareTargetHandoff';
 import { readEffect, type EffectKind } from '../../lib/messageEffects';
 import PollStrip, { type TalkPoll } from './PollStrip';
 import {
@@ -177,6 +178,7 @@ export default function ChatPanel({ className = '', onOpenTab, fillContainer = f
   // conversation on screen, and the reply then went to the wrong room. The
   // unsent text is kept per conversation (the composer swaps it).
   const [drafts] = useState(() => new Map<string, string>());
+  const [draftVersion, setDraftVersion] = useState(0);
   const [shownToken, setShownToken] = useState(activeToken);
   if (shownToken !== activeToken) {
     setShownToken(activeToken);
@@ -187,6 +189,18 @@ export default function ChatPanel({ className = '', onOpenTab, fillContainer = f
       setShowPollForm(false);
     }
   }
+
+  // A text shared in from another app: put it in this conversation's field once.
+  // The draft map is the source the composer reads; bumping the version remounts
+  // it so the new text appears even when the conversation was already open.
+  useEffect(() => {
+    if (!activeToken) return;
+    const shared = takeStagedShareText(activeToken);
+    if (!shared) return;
+    const existing = drafts.get(activeToken) || '';
+    drafts.set(activeToken, existing ? `${existing}\n${shared}` : shared);
+    setDraftVersion((v) => v + 1);
+  }, [activeToken, drafts]);
 
   // "Add to home screen": the Android app only, and only where the launcher pins shortcuts.
   const shortcutSupport = useQuery({
@@ -1126,6 +1140,7 @@ export default function ChatPanel({ className = '', onOpenTab, fillContainer = f
           />
         ) : (
         <Composer
+          key={`composer-${draftVersion}`}
           token={activeToken}
           drafts={drafts}
           disabled={!activeToken}
