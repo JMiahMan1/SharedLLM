@@ -214,11 +214,11 @@ const Header = () => {
           }}
           placeholder={isPhone ? 'Search...' : 'Search everything...'}
           data-global-search
-          className="w-full glass-input pl-11 md:pl-12 lg:pr-14 h-10 text-sm md:h-12 md:text-lg"
+          className="w-full glass-input pl-11 md:pl-12 lg:pr-14 h-10 text-base md:h-12 md:text-lg"
           aria-label="Search pages, tabs and settings"
         />
         {!navQuery && (
-          <kbd className="pointer-events-none hidden lg:inline-flex items-center gap-0.5 absolute right-3 top-1/2 -translate-y-1/2 rounded-md border border-white/10 bg-white/5 px-1.5 py-0.5 font-mono text-[10px] text-slate-400">
+          <kbd className="pointer-events-none hidden lg:inline-flex items-center gap-0.5 absolute right-3 top-1/2 -translate-y-1/2 rounded-md border border-white/10 bg-white/5 px-1.5 py-0.5 font-mono text-xs text-slate-400">
             ⌘K
           </kbd>
         )}
@@ -235,7 +235,7 @@ const Header = () => {
                   className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 pointer-coarse:min-h-11 rounded-lg text-left transition-colors ${idx === navActiveIndex ? 'bg-white/10' : 'hover:bg-white/5'}`}
                 >
                   <span className="text-sm text-white font-medium">{m.label}</span>
-                  <span className="text-[9px] font-black uppercase tracking-widest text-slate-500 bg-white/5 px-2 py-0.5 rounded-md">
+                  <span className="text-xs font-black uppercase tracking-widest text-slate-500 bg-white/5 px-2 py-0.5 rounded-md">
                     {m.section}
                   </span>
                 </button>
@@ -291,6 +291,8 @@ const Header = () => {
             <div className="fixed left-4 right-4 top-[calc(4rem+var(--safe-top))] sm:absolute sm:left-auto sm:top-auto sm:right-0 sm:mt-4 sm:w-80 glass-menu p-4 z-50 animate-in slide-in-from-top-2 duration-200">
               <div className="mb-3 flex items-center justify-between gap-3 border-b border-white/5 pb-2">
                 <h4 className="text-sm font-bold text-white">Notifications</h4>
+              </div>
+              <div role="dialog" aria-modal="true" aria-label="Notifications" className="relative space-y-2 max-h-[60dvh] sm:max-h-72 overflow-y-auto pr-1">
                 {visible.length > 0 && (
                   <button
                     onClick={() => {
@@ -303,8 +305,6 @@ const Header = () => {
                     Clear all
                   </button>
                 )}
-              </div>
-              <div className="space-y-2 max-h-[60dvh] sm:max-h-72 overflow-y-auto pr-1">
                 {visible.length === 0 ? (
                   notificationsLoading ? (
                     <p className="flex items-center justify-center gap-2 py-6 text-xs text-slate-500">
@@ -335,9 +335,9 @@ const Header = () => {
                         <>
                           <p className="text-xs text-white font-medium break-words">{n.title}</p>
                           {(n.body || n.error) && (
-                            <p className="text-[11px] text-slate-300 mt-1 break-words whitespace-pre-line">{n.body || n.error}</p>
+                            <p className="text-xs text-slate-300 mt-1 break-words whitespace-pre-line">{n.body || n.error}</p>
                           )}
-                          <p className="text-[10px] text-slate-500 mt-1.5">{relativeTime(n.created_at)}</p>
+                          <p className="text-xs text-slate-500 mt-1.5">{relativeTime(n.created_at)}</p>
                         </>
                       );
                       const open = (path: string) => {
@@ -412,6 +412,7 @@ const Header = () => {
                 data-testid="profile-menu"
                 className="absolute right-0 mt-2 w-60 glass-menu p-1.5 rounded-2xl z-50 outline-none"
               >
+                <div role="dialog" aria-modal="true" aria-label="Account menu">
                 <div className="flex items-center gap-2.5 px-3 py-2.5 border-b border-white/5 mb-1">
                   <UserAvatar
                     username={account?.username || 'guest'}
@@ -420,8 +421,8 @@ const Header = () => {
                     size={32}
                   />
                   <div className="min-w-0">
-                    <p className="text-sm font-semibold text-white truncate">{account?.username || 'Guest'}</p>
-                    <p className="text-[11px] text-slate-500">
+                    <p className="text-sm font-semibold text-white break-words [overflow-wrap:anywhere]">{account?.username || 'Guest'}</p>
+                    <p className="text-xs text-slate-500">
                       {account?.is_admin ? 'Admin' : 'Family Member'}
                     </p>
                   </div>
@@ -475,6 +476,7 @@ const Header = () => {
                 >
                   <LogOut size={15} /> Log Out
                 </button>
+                </div>
               </div>
             )}
           </div>
