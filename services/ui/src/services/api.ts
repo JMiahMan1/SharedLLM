@@ -1155,6 +1155,10 @@ apiClient.interceptors.response.use(
   async (error) => {
     const isAxiosError = axios.isAxiosError(error);
     const config = error.config;
+    // A request for a file gets its refusal as a file too: read the server's words out of it.
+    if (error.response?.data instanceof Blob && error.response.data.size < 100_000) {
+      try { error.response.data = JSON.parse(await error.response.data.text()); } catch { /* not in words */ }
+    }
 
     // Check if error is retryable
     const status = error.response?.status;

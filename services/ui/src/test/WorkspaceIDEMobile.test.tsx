@@ -27,9 +27,10 @@ const listedPaths: string[] = [];
 const phoneServer = () =>
   server.use(
     http.post('/api/workspaces/files/list', async ({ request }) => {
-      const body = (await request.json()) as { relative_path?: string };
+      const body = (await request.json()) as { relative_path?: string; recursive?: boolean };
       const path = body.relative_path ?? '.';
-      listedPaths.push(path);
+      // Looking for what the workspace is used for reads deeper; it is not the folder on the screen.
+      if (!body.recursive) listedPaths.push(path);
       const entries =
         path === '.'
           ? [

@@ -71,7 +71,9 @@ import AiCapabilityStrip from './AiCapabilityStrip';
 import { MarkdownViewer } from './viewers/MarkdownViewer';
 import { MarkdownEditor, type MarkdownEditorHandle } from './viewers/MarkdownEditor';
 import { ImageViewer } from './viewers/ImageViewer';
-import { PdfViewer } from './viewers/PdfViewer';
+import { MediaViewer } from './viewers/MediaViewer';
+import { FilePreview } from './viewers/FilePreview';
+import { isPlainText } from '../../lib/filePreview';
 import { OfficeEditor, type OfficeEditorHandle } from './viewers/OfficeEditor';
 import { ExcelViewer } from './viewers/ExcelViewer';
 import { TerminalPane } from './viewers/TerminalPane';
@@ -125,6 +127,7 @@ interface WorkspaceIDEProps {
   initialSession?: WorkspaceSession | null;
 }
 
+const PdfViewer = lazy(() => import('./viewers/PdfViewer').then((m) => ({ default: m.PdfViewer })));
 const MusicStudio = lazy(() => import('./music/MusicStudio'));
 
 type View = 'explorer' | 'artifacts' | 'git' | 'tools' | 'integrations' | 'chat' | 'terminal';
@@ -133,7 +136,7 @@ type View = 'explorer' | 'artifacts' | 'git' | 'tools' | 'integrations' | 'chat'
 // preserves edits; image tabs cache an object URL for preview.
 interface OpenTab {
   path: string;
-  kind: 'text' | 'image' | 'markdown' | 'pdf' | 'docx' | 'xlsx' | 'odf' | 'audio' | 'video' | 'terminal' | 'chat';
+  kind: 'text' | 'image' | 'markdown' | 'pdf' | 'docx' | 'xlsx' | 'odf' | 'audio' | 'video' | 'other' | 'terminal' | 'chat';
   content: string;
   imageUrl: string | null;
   blobUrl?: string | null;
@@ -148,6 +151,9 @@ interface OpenTab {
   /** Word and OpenDocument tabs keep their editor while another tab is on the screen; a new number opens the file again. */
   documentKey?: number;
 }
+
+/** Files that open to look at and not to change. */
+const LOOK_ONLY = /\.(doc|xls|ppt|pptx|odp|zip|jar|epub|apk)$/i;
 
 let documentCount = 0;
 const isDocument = (tab: { kind: OpenTab['kind'] } | null | undefined) => tab?.kind === 'docx' || tab?.kind === 'odf';
@@ -352,6 +358,8 @@ export default function WorkspaceIDE({
     staleTime: Infinity,
   });
   const mode = modeInfo(chosenMode ?? likelyMode);
+  // On a phone it takes the place of Git, which only a mode somebody chose may do.
+  const barAction = chosenMode ? mode.main : undefined;
   const queryClient = useQueryClient();
   const chooseMode = async (next: WorkspaceMode) => {
     const before = chosenMode;
@@ -635,7 +643,7 @@ export default function WorkspaceIDE({
 
   const isVideoPath = useCallback((p: string | null): boolean => {
     if (!p) return false;
-    return /\.(mp4|m4v|mov|mkv|webm|avi|wmv|mpg|mpeg|ts|m2ts)$/i.test(p);
+    return /\.(mp4|m4v|mov|mkv|webm|avi|wmv|mpg|mpeg|mts|m2ts)$/i.test(p);
   }, []);
 
   const isMarkdownPath = useCallback((p: string | null): boolean => {
@@ -650,17 +658,17 @@ export default function WorkspaceIDE({
 
   const isDocxPath = useCallback((p: string | null): boolean => {
     if (!p) return false;
-    return /\.docx?$/i.test(p);
+    return /\.docx$/i.test(p);
   }, []);
 
   const isExcelPath = useCallback((p: string | null): boolean => {
     if (!p) return false;
-    return /\.(xlsx?|csv)$/i.test(p);
+    return /\.(xlsx|csv|ods)$/i.test(p);
   }, []);
 
   const isOdfPath = useCallback((p: string | null): boolean => {
     if (!p) return false;
-    return /\.(odt|ods|odp|fodt)$/i.test(p);
+    return /\.odt$/i.test(p);
   }, []);
 
   const baseDirOf = useCallback((path: string) => {
@@ -756,6 +764,7 @@ export default function WorkspaceIDE({
         : isDocxPath(path) ? 'docx'
         : isOdfPath(path) ? 'odf'
         : isExcelPath(path) ? 'xlsx'
+        : LOOK_ONLY.test(path) ? 'other'
         : null;
       if (media) {
         const url = URL.createObjectURL(await api.fetchWorkspaceFileRaw(workspace.id, path));
@@ -764,6 +773,11 @@ export default function WorkspaceIDE({
       const res = await api.readWorkspaceFile(workspace.id, path);
       const content = typeof res?.content === 'string' ? res.content : '';
       const truncated = res?.truncated === true;
+      // Saving a file that is no text would damage it, so it opens to look at and not to change.
+      if (/[\0\uFFFD]/.test(content)) {
+        const raw = await api.fetchWorkspaceFileRaw(workspace.id, path);
+        if (!isPlainText(await raw.arrayBuffer())) return { ...blank, kind: 'other', blobUrl: URL.createObjectURL(raw) };
+      }
       const markdown = isMarkdownPath(path);
       return {
         ...blank,
@@ -2333,7 +2347,7 @@ export default function WorkspaceIDE({
             onClick={() => {
               close();
               if (active.kind === 'image') downloadImage();
-              else if (active.kind === 'audio' || active.kind === 'video' || active.kind === 'pdf' || active.kind === 'docx' || active.kind === 'xlsx' || active.kind === 'odf') {
+              else if (active.kind === 'audio' || active.kind === 'video' || active.kind === 'pdf' || active.kind === 'docx' || active.kind === 'xlsx' || active.kind === 'odf' || active.kind === 'other') {
                 if (active.blobUrl) downloadBlobUrl(active.blobUrl, active.path);
               } else {
                 downloadFile();
@@ -3271,7 +3285,7 @@ export default function WorkspaceIDE({
                   ) : (
                     <FileText size={16} className="shrink-0 text-indigo-400" />
                   )}
-                  <span className="min-w-0 flex-1 truncate text-sm text-slate-200" title={active.kind === 'chat' ? active.content : active.path}>
+                  <span className="min-w-0 flex-1 text-sm leading-tight text-slate-200 [overflow-wrap:anywhere]" title={active.kind === 'chat' ? active.content : active.path}>
                     {active.kind === 'chat' ? active.content || 'Chat' : active.path.split('/').pop()}
                   </span>
                   {active.dirty && <span className="shrink-0 text-[10px] text-amber-400">*</span>}
@@ -3376,7 +3390,7 @@ export default function WorkspaceIDE({
                   <div className="flex-1 min-h-0 flex flex-col lg:flex-row">
                     <div className="flex-1 min-w-0 min-h-0 flex items-center justify-center bg-black/40 p-4 overflow-auto">
                       {active.imageUrl ? (
-                        <ImageViewer url={active.imageUrl} />
+                        <ImageViewer key={active.imageUrl} url={active.imageUrl} name={active.path} />
                       ) : (
                         <span className="text-sm text-slate-600">No preview</span>
                       )}
@@ -3652,15 +3666,11 @@ export default function WorkspaceIDE({
                       <button onClick={() => active.blobUrl && downloadBlobUrl(active.blobUrl, active.path)} disabled={!active.blobUrl} className="p-1.5 text-slate-400 hover:text-white hover:bg-white/10 rounded disabled:opacity-30" title="Download"><Download size={15} /></button>
                     </div>
                   </div>
-                  <div className="flex-1 min-h-0 flex items-center justify-center p-4">
-                    {active.kind === 'audio' ? (
-                      <audio controls src={active.blobUrl ?? undefined} className="w-full max-w-2xl" />
-                    ) : (
-                      <video controls src={active.blobUrl ?? undefined} className="max-w-full max-h-full" />
-                    )}
+                  <div className="flex-1 min-h-0">
+                    {active.blobUrl && <MediaViewer key={active.blobUrl} url={active.blobUrl} name={active.path} video={active.kind === 'video'} />}
                   </div>
                 </>
-              ) : active.kind === 'pdf' || active.kind === 'docx' || active.kind === 'xlsx' || active.kind === 'odf' ? (
+              ) : active.kind === 'pdf' || active.kind === 'docx' || active.kind === 'xlsx' || active.kind === 'odf' || active.kind === 'other' ? (
                 <>
                   <div className="hidden md:flex items-center justify-between px-3 py-1.5 border-b border-white/10 bg-[#0c1120]">
                     <div className="flex items-center gap-2 min-w-0">
@@ -3685,8 +3695,9 @@ export default function WorkspaceIDE({
                   </div>
                   {!isDocument(active) && (
                     <div className="flex-1 min-h-0">
-                      {active.kind === 'pdf' && <PdfViewer url={active.blobUrl ?? ''} />}
-                      {active.kind === 'xlsx' && <ExcelViewer url={active.blobUrl ?? ''} />}
+                      {active.kind === 'pdf' && <Suspense fallback={null}><PdfViewer key={active.blobUrl} url={active.blobUrl ?? ''} /></Suspense>}
+                      {active.kind === 'xlsx' && <ExcelViewer key={active.blobUrl} url={active.blobUrl ?? ''} name={active.path} />}
+                      {active.kind === 'other' && active.blobUrl && <FilePreview key={active.blobUrl} url={active.blobUrl} name={active.path} />}
                     </div>
                   )}
                 </>
@@ -3964,7 +3975,7 @@ export default function WorkspaceIDE({
             setMobilePane('panel');
           }}
           className={cn(
-            'relative flex-1 min-h-12 flex flex-col items-center justify-center gap-0.5 py-1.5 text-[10px] font-semibold transition-colors',
+            'relative min-w-0 flex-1 min-h-12 flex flex-col items-center justify-center gap-0.5 py-1.5 text-[10px] font-semibold transition-colors',
             mobilePane === 'panel' && activeView === 'explorer' ? 'text-white bg-white/10' : 'text-slate-400',
           )}
         >
@@ -3980,7 +3991,7 @@ export default function WorkspaceIDE({
             setMobilePane('panel');
           }}
           className={cn(
-            'relative flex-1 min-h-12 flex flex-col items-center justify-center gap-0.5 py-1.5 text-[10px] font-semibold transition-colors',
+            'relative min-w-0 flex-1 min-h-12 flex flex-col items-center justify-center gap-0.5 py-1.5 text-[10px] font-semibold transition-colors',
             mobilePane === 'panel' && activeView === 'artifacts' ? 'text-white bg-white/10' : 'text-slate-400',
           )}
         >
@@ -3994,16 +4005,13 @@ export default function WorkspaceIDE({
           aria-label="Editor"
           onClick={() => setMobilePane('editor')}
           className={cn(
-            'relative flex-1 min-h-12 flex flex-col items-center justify-center gap-0.5 py-1.5 text-[10px] font-semibold transition-colors',
+            'relative min-w-0 flex-1 min-h-12 flex flex-col items-center justify-center gap-0.5 py-1.5 text-[10px] font-semibold transition-colors',
             mobilePane === 'editor' && active?.kind !== 'chat' ? 'text-white bg-white/10' : 'text-slate-400',
           )}
         >
           <Code2 size={18} />
-          <span className="truncate max-w-full px-1">
-            {active && active.kind !== 'chat'
-              ? active.path.split('/').pop()
-              : 'Editor'}
-          </span>
+          {/* The name of the file stands above it; a long one here pushed the other buttons off the screen. */}
+          <span>Editor</span>
           {tabs.length > 0 && (
             <span
               aria-hidden="true"
@@ -4030,7 +4038,7 @@ export default function WorkspaceIDE({
             }
           }}
           className={cn(
-            'relative flex-1 min-h-12 flex flex-col items-center justify-center gap-0.5 py-1.5 text-[10px] font-semibold transition-colors',
+            'relative min-w-0 flex-1 min-h-12 flex flex-col items-center justify-center gap-0.5 py-1.5 text-[10px] font-semibold transition-colors',
             (mobilePane === 'editor' && active?.kind === 'chat') ||
               (mobilePane === 'panel' && activeView === 'chat')
               ? 'text-white bg-white/10'
@@ -4038,21 +4046,17 @@ export default function WorkspaceIDE({
           )}
         >
           <MessageSquare size={18} />
-          <span className="truncate max-w-full px-1">
-            {isPhone && mobilePane === 'editor' && active?.kind === 'chat'
-              ? active.content || 'Chat'
-              : 'Chat'}
-          </span>
+          <span>Chat</span>
         </button>
-        {mode.main ? (
+        {barAction ? (
           <button
             type="button"
-            aria-label={mode.main.label}
+            aria-label={barAction.label}
             onClick={openMain}
             className="relative flex min-h-12 flex-1 flex-col items-center justify-center gap-0.5 bg-indigo-600/25 py-1.5 text-[10px] font-semibold text-indigo-100 transition-colors"
           >
-            <mode.main.icon size={18} />
-            <span>{mode.main.short}</span>
+            <barAction.icon size={18} />
+            <span>{barAction.short}</span>
           </button>
         ) : (
           <button
@@ -4064,7 +4068,7 @@ export default function WorkspaceIDE({
               setMobilePane('panel');
             }}
             className={cn(
-              'relative flex-1 min-h-12 flex flex-col items-center justify-center gap-0.5 py-1.5 text-[10px] font-semibold transition-colors',
+              'relative min-w-0 flex-1 min-h-12 flex flex-col items-center justify-center gap-0.5 py-1.5 text-[10px] font-semibold transition-colors',
               mobilePane === 'panel' && activeView === 'git' ? 'text-white bg-white/10' : 'text-slate-400',
             )}
           >
@@ -4078,7 +4082,7 @@ export default function WorkspaceIDE({
           aria-selected={mobilePane === 'terminal'}
           onClick={() => setMobilePane('terminal')}
           className={cn(
-            'relative flex-1 min-h-12 flex flex-col items-center justify-center gap-0.5 py-1.5 text-[10px] font-semibold transition-colors',
+            'relative min-w-0 flex-1 min-h-12 flex flex-col items-center justify-center gap-0.5 py-1.5 text-[10px] font-semibold transition-colors',
             mobilePane === 'terminal' ? 'text-white bg-white/10' : 'text-slate-400',
           )}
         >
@@ -4139,7 +4143,7 @@ export default function WorkspaceIDE({
         <div className="py-1 text-sm">
           {[
             { label: `Mode: ${mode.label}`, hint: 'What this workspace is for', icon: mode.icon, open: () => setPickingMode(true) },
-            ...(mode.main ? [{ label: 'Git', hint: 'Changes, branches and history', icon: GitBranch, open: () => openPanel('git') }] : []),
+            ...(barAction ? [{ label: 'Git', hint: 'Changes, branches and history', icon: GitBranch, open: () => openPanel('git') }] : []),
             { label: 'Tools', hint: 'Music, pictures, 3D, games, checks', icon: Wrench, open: () => openPanel('tools') },
             { label: 'Alpaca & Hub', hint: 'Which model answers, and Curator', icon: Cpu, open: () => openPanel('integrations') },
             { label: 'Secrets & Environment', hint: 'Keys, and private or dev', icon: KeyRound, open: () => setShowSecrets(true) },
