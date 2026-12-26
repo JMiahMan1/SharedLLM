@@ -84,7 +84,7 @@ def meeting(
 
 def test_household_meeting_card_shows_organiser_and_rsvp_tally():
     card = household_meetings.household_meeting_card(
-        meeting(title="Family sync", rsvp={"sam": "join", "mia": "decline"})
+        meeting(title="Family sync", start="2026-12-25T19:00:00-07:00", rsvp={"sam": "join", "mia": "decline"})
     )
 
     assert card["kind"] == "activity"
