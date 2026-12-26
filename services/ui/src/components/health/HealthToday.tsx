@@ -437,7 +437,7 @@ export default function HealthToday({ onNavigate }: Props) {
                   +{ml} ml
                 </button>
               ))}
-              <div className="flex min-w-0 flex-1 gap-1">
+              <div className="flex min-w-[8.5em] flex-1 gap-1">
                 <input
                   type="number"
                   min={1}

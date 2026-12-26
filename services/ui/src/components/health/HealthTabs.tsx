@@ -49,7 +49,7 @@ export default function HealthTabs({ value, onChange }: Props) {
             aria-controls={`health-panel-${tab.id}`}
             data-testid={`health-tab-${tab.id}`}
             onClick={() => onChange(tab.id)}
-            className={`flex min-h-11 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1.5 text-xs font-semibold transition-colors sm:min-h-10 sm:flex-row sm:gap-1.5 sm:px-3 sm:py-2 sm:text-xs pointer-coarse:min-h-11 ${
+            className={`flex min-h-11 min-w-0 flex-auto flex-col items-center justify-center gap-0.5 rounded-xl px-0.5 py-1.5 sm:flex-1 text-xs font-semibold transition-colors sm:min-h-10 sm:flex-row sm:gap-1.5 sm:px-3 sm:py-2 sm:text-xs pointer-coarse:min-h-11 ${
               selected
                 ? 'bg-purple-500/20 text-purple-200 border border-purple-500/30'
                 : 'border border-transparent text-slate-400 hover:text-white'

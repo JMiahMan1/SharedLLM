@@ -138,7 +138,7 @@ export default function AppControls({ username, name, rules }: { username: strin
                         onBlur={() => { if (limitDraft[pkg] !== undefined) setLimit(pkg); }}
                         onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
                         disabled={save.isPending}
-                        className="min-h-11 w-20 rounded-xl border border-white/10 bg-white/5 px-2 text-center text-base text-slate-100 placeholder:text-xs placeholder:text-slate-500 focus:border-sky-400/50 focus:outline-none"
+                        className="min-h-11 w-[5.5em] rounded-xl border border-white/10 bg-white/5 px-2 text-center text-base text-slate-100 placeholder:text-xs placeholder:text-slate-500 focus:border-sky-400/50 focus:outline-none"
                       />
                       min/day
                     </label>

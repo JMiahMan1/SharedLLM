@@ -76,7 +76,7 @@ function Ring({
   const numberSize = size >= 120 ? 'text-2xl' : 'text-lg';
   return (
     <div
-      className={`relative aspect-square shrink-0 ${fit ? 'w-full' : ''}`}
+      className={`relative aspect-square shrink-0 ${fit ? 'w-full [container-type:inline-size]' : ''}`}
       style={fit ? { maxWidth: size } : { width: size, height: size }}
     >
       <svg
@@ -110,7 +110,11 @@ function Ring({
         />
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center">
-        <span className={`${numberSize} font-bold text-white tabular-nums leading-none`}>
+        <span
+          className={`${numberSize} font-bold text-white tabular-nums leading-none`}
+          // In a narrow column the number shrinks with its ring, with room left for enlarged text.
+          style={fit ? { fontSize: `min(1.125rem, ${Math.round(95 / spec.actual.toLocaleString().length)}cqw)` } : undefined}
+        >
           {spec.actual.toLocaleString()}
         </span>
         {showUnit && (

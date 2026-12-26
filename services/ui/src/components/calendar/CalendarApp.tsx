@@ -283,7 +283,7 @@ const MobileMonthGrid = ({
               </span>
               <span className="flex h-3 items-center"><DayWeather dateKey={key} variant="icon" /></span>
               <span
-                className="flex min-h-4 items-center gap-0.5"
+                className="flex min-h-4 flex-wrap items-center justify-center gap-0.5"
                 role="img"
                 aria-label={dots.length === 1 ? '1 event' : `${dots.length} events`}
               >
@@ -348,7 +348,7 @@ const AgendaEventRow = ({ ev, onSelect, people }: { ev: CalendarEvent; onSelect:
       type="button"
       onClick={() => onSelect(ev)}
       aria-label={`${when}: ${ev.summary}${label ? `, ${label}` : ''}`}
-      className="grid w-full grid-cols-[4.5rem_minmax(0,1fr)] items-start gap-3 rounded-2xl px-1 py-1 text-left transition-colors hover:bg-[var(--os-paper-deep)] sm:grid-cols-[5.25rem_minmax(0,1fr)] sm:gap-4"
+      className="grid w-full grid-cols-[4.3em_minmax(0,1fr)] items-start gap-3 rounded-2xl px-1 py-1 text-left transition-colors hover:bg-[var(--os-paper-deep)] sm:grid-cols-[5.25rem_minmax(0,1fr)] sm:gap-4"
     >
       <span className="flex flex-col items-end gap-0.5 pt-2.5">
         <span
@@ -1104,7 +1104,7 @@ ${isDark ? PLANNER_DARK : PLANNER_LIGHT}
         <p className="mb-3 text-xs font-black uppercase tracking-widest" style={{ color: 'var(--os-ink-faint)' }}>Add Event</p>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
           <input ref={addTitleRef} type="text" value={summary} onChange={(e) => setSummary(e.target.value)} aria-label="Event title" className="min-h-11 rounded-xl border px-3 py-2 text-base outline-none" style={{ borderColor: 'var(--os-line)', background: 'var(--os-input-bg)', color: 'var(--os-ink)' }} placeholder="Event title" />
-          <input type="text" value={startInput} onChange={(e) => setStartInput(e.target.value)} aria-label="Event time" className="min-h-11 rounded-xl border px-3 py-2 text-base outline-none" style={{ borderColor: 'var(--os-line)', background: 'var(--os-input-bg)', color: 'var(--os-ink)' }} placeholder="When (e.g. tomorrow at 2pm)" />
+          <input type="text" value={startInput} onChange={(e) => setStartInput(e.target.value)} aria-label="Event time" className="min-h-11 rounded-xl border px-3 py-2 text-base outline-none" style={{ borderColor: 'var(--os-line)', background: 'var(--os-input-bg)', color: 'var(--os-ink)' }} placeholder="e.g. tomorrow at 2pm" />
           <div className="flex gap-2">
             <select aria-label="Target calendar" value={addIntegration} onChange={(e) => setAddIntegration(e.target.value)} className="min-h-11 min-w-0 flex-1 rounded-xl border px-3 py-2 text-base outline-none" style={{ borderColor: 'var(--os-line)', background: 'var(--os-input-bg)', color: 'var(--os-ink)' }}>
               <option value="">Default ({integrationMeta(detail?.default).label})</option>
@@ -1156,7 +1156,7 @@ ${isDark ? PLANNER_DARK : PLANNER_LIGHT}
           <div className="pt-2 border-t" style={{ borderColor: 'var(--os-line)' }}>
             <p className="mb-2 text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--os-ink-soft)' }}>iCal Subscriptions</p>
             <div className="flex gap-2">
-              <input type="url" value={icalUrl} onChange={(e) => setIcalUrl(e.target.value)} aria-label="iCal feed URL" className="min-h-11 min-w-0 flex-1 rounded-xl border px-3 py-2 text-base outline-none" style={{ borderColor: 'var(--os-line)', background: 'var(--os-input-bg)', color: 'var(--os-ink)' }} placeholder="https://example.com/feed.ics" />
+              <input type="url" value={icalUrl} onChange={(e) => setIcalUrl(e.target.value)} aria-label="iCal feed URL" className="min-h-11 min-w-0 flex-1 rounded-xl border px-3 py-2 text-base outline-none" style={{ borderColor: 'var(--os-line)', background: 'var(--os-input-bg)', color: 'var(--os-ink)' }} placeholder="Feed link" />
               <button onClick={() => { if (!icalUrl.trim()) { toast.error('Enter a .ics URL'); return; } addIcalMutation.mutate(icalUrl.trim()); }} disabled={addIcalMutation.isPending}
                   className="inline-flex min-h-11 items-center gap-1 rounded-xl px-4 text-xs font-black uppercase tracking-widest text-[var(--os-on-ember)] disabled:opacity-50" style={{ background: 'var(--os-ember)' }}><Plus size={12} />Add</button>
             </div>
@@ -1228,7 +1228,7 @@ ${isDark ? PLANNER_DARK : PLANNER_LIGHT}
                 aria-label="Private calendar host"
                 className="min-h-11 rounded-xl border px-3 py-2 text-base outline-none"
                 style={{ borderColor: 'var(--os-line)', background: 'var(--os-input-bg)', color: 'var(--os-ink)' }}
-                placeholder="https://calendar.example.com"
+                placeholder="Server address"
               />
               <input
                 type="text"

@@ -1255,9 +1255,9 @@ export default function Notes() {
                 // Escape leaves the search box, back to the shelf's shortcuts.
                 if (e.key === 'Escape') e.currentTarget.blur();
               }}
-              placeholder="Search notes (tag:...)"
+              placeholder="Search notes"
               aria-label="Search notes"
-              title="Search notes (/)"
+              title="Search notes (/), or a label with tag:name"
               className="glass-input min-h-11 pl-8 pr-3 py-2 text-base w-full sm:w-[14em]"
             />
           </div>
@@ -1389,7 +1389,7 @@ export default function Notes() {
             }`}
           >
             {tab.label}
-            {tab.count > 0 && <span className="ml-1.5 text-slate-500">{tab.count}</span>}
+            {tab.count > 0 && <>{' '}<span className="ml-1 text-slate-500">{tab.count}</span></>}
           </button>
         ))}
         {view === 'trash' && trashedNotes.length > 0 && (

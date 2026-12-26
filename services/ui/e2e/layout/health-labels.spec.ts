@@ -3,7 +3,7 @@ import { mockHome } from '../fixtures/homeMocks';
 import { mockHealth } from '../fixtures/healthMocks';
 import { mockBible } from '../fixtures/bibleMocks';
 import { mockFamilyPages } from '../fixtures/familyPagesMocks';
-import { findCutText, enlargeText } from '../fixtures/cutText';
+import { findCollisions, findCutText, enlargeText } from '../fixtures/cutText';
 import { expectNoHorizontalOverflow } from '../fixtures/layoutChecks';
 import { settle, shot, quietHotReload } from '../fixtures/pageAudit';
 
@@ -36,7 +36,7 @@ async function look(page: Page, run: Run, where: string, zoom: number, tall: boo
   // Wait until the page's own content is there before measuring.
   await page.waitForTimeout(200);
   await settle(page);
-  run.found.push(...(await page.evaluate(findCutText)).map((f) => `${where}: ${f}`));
+  run.found.push(...[...await page.evaluate(findCutText), ...await page.evaluate(findCollisions, 'main')].map((f) => `${where}: ${f}`));
   await expectNoHorizontalOverflow(page);
   if (tall) {
     const { width, height: originalHeight } = page.viewportSize()!;
@@ -49,11 +49,12 @@ async function look(page: Page, run: Run, where: string, zoom: number, tall: boo
   }
 }
 
-function done(run: Run) {
-  // No finding may be filtered out or skipped: repair the page, not the test.
-  expect(run.found, run.found.join('\n')).toEqual([]);
-  expect(run.errors, `page errors: ${run.errors.join(' | ')}`).toEqual([]);
-  expect(run.mocks.unmocked, `unmocked: ${run.mocks.unmocked.join(', ')}`).toEqual([]);
+/** Every screen is measured before the test fails, so one run shows all there is to repair. */
+function done(...runs: Run[]) {
+  const all = (pick: (run: Run) => string[]) => [...new Set(runs.flatMap(pick))];
+  expect(all((run) => run.found)).toEqual([]);
+  expect(all((run) => run.errors)).toEqual([]);
+  expect(all((run) => run.mocks.unmocked)).toEqual([]);
 }
 
 const TABS = ['today', 'fitness', 'sleep', 'nutrition', 'health'] as const;
@@ -78,13 +79,15 @@ test.describe('Health labels are readable', () => {
     test(`no text is cut off or tiny on Health tabs at ${zoom * 100}% text`, async ({ page }, info) => {
       const { width, height } = page.viewportSize()!;
       const tall = height < 1200;
+      const runs: Run[] = [];
       for (const tab of TABS) {
         const run = await openPath(page, `/fitness?tab=${tab}`, HEALTH_AREA);
         // Wait until the tab's own content is there before measuring.
         await expect(page.locator(HEALTH_AREA)).toBeVisible();
         await look(page, run, `health ${tab} ${width}px ${zoom * 100}%`, zoom, tall, info);
-        done(run);
+        runs.push(run);
       }
+      done(...runs);
     });
   }
 
@@ -92,31 +95,37 @@ test.describe('Health labels are readable', () => {
     test(`no text is cut off or tiny on Health detail views at ${zoom * 100}% text`, async ({ page }, info) => {
       const { width, height } = page.viewportSize()!;
       const tall = height < 1200;
+      const runs: Run[] = [];
       for (const view of DETAIL_VIEWS) {
         const run = await openPath(page, view.path, view.ready);
         await look(page, run, `health ${view.name} ${width}px ${zoom * 100}%`, zoom, tall, info);
-        done(run);
+        runs.push(run);
       }
+      done(...runs);
     });
   }
 
   test('no text is cut off or tiny on Health tabs at 320px with 130% text', async ({ page }, info) => {
     await page.setViewportSize({ width: 320, height: 640 });
+    const runs: Run[] = [];
     for (const tab of TABS) {
       const run = await openPath(page, `/fitness?tab=${tab}`, HEALTH_AREA);
       await expect(page.locator(HEALTH_AREA)).toBeVisible();
       await look(page, run, `health ${tab} 320px 130%`, 1.3, true, info);
-      done(run);
+      runs.push(run);
     }
+    done(...runs);
   });
 
   test('no text is cut off or tiny on Health detail views at 320px with 130% text', async ({ page }, info) => {
     await page.setViewportSize({ width: 320, height: 640 });
+    const runs: Run[] = [];
     for (const view of DETAIL_VIEWS) {
       const run = await openPath(page, view.path, view.ready);
       await look(page, run, `health ${view.name} 320px 130%`, 1.3, true, info);
-      done(run);
+      runs.push(run);
     }
+    done(...runs);
   });
 
   for (const zoom of [1, 1.3]) {

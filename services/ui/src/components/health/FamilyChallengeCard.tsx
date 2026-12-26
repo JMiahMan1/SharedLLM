@@ -172,7 +172,7 @@ export default function FamilyChallengeCard({ onOpen }: { onOpen?: () => void })
                   value={chosenKind}
                   onChange={(event) => setKind(event.target.value as HealthChallengeKind)}
                   aria-label="Challenge"
-                  className="glass-input min-h-11 min-w-0 flex-1 px-2 text-base"
+                  className="glass-input min-h-11 min-w-0 basis-[12em] grow px-2 text-base"
                 >
                   {open.map((option) => (
                     <option key={option.kind} value={option.kind}>

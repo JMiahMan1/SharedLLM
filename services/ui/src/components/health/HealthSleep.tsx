@@ -309,13 +309,13 @@ export default function HealthSleep() {
               max={100}
               value={efficiency}
               onChange={(event) => setEfficiency(event.target.value)}
-              placeholder="device only"
+              placeholder="e.g. 90"
               className="glass-input mt-1 h-10 w-full px-2 text-base pointer-coarse:min-h-11"
             />
           </label>
         </div>
 
-        <div className="mt-3 flex items-center justify-between gap-2">
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
           <span className="text-xs text-slate-400">How did it feel?</span>
           <div className="flex gap-1" role="group" aria-label="Sleep quality">
             {[1, 2, 3, 4, 5].map((value) => (
@@ -342,7 +342,7 @@ export default function HealthSleep() {
           value={note}
           onChange={(event) => setNote(event.target.value)}
           aria-label="Morning note"
-          placeholder="Anything worth remembering? (optional)"
+          placeholder="A note (optional)"
           className="glass-input mt-3 h-10 w-full px-3 text-base pointer-coarse:min-h-11"
         />
 

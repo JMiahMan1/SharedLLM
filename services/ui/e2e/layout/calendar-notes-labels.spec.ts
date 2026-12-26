@@ -1,122 +1,119 @@
 import { test, expect as baseExpect, type Page, type TestInfo } from '@playwright/test';
 import { mockHome } from '../fixtures/homeMocks';
-import { mockHealth } from '../fixtures/healthMocks';
-import { mockBible } from '../fixtures/bibleMocks';
-import { mockCalendarPages } from '../fixtures/calendarPagesMocks';
-import { mockNotesPages } from '../fixtures/notesPagesMocks';
-import { findCutText, enlargeText } from '../fixtures/cutText';
+import { mockFamilyPages } from '../fixtures/familyPagesMocks';
+import { LONG_NOTE_TITLE, mockLibraryPages } from '../fixtures/libraryPagesMocks';
+import { findCollisions, findCutText, enlargeText } from '../fixtures/cutText';
 import { expectNoHorizontalOverflow } from '../fixtures/layoutChecks';
 import { settle, shot, quietHotReload } from '../fixtures/pageAudit';
 
-const expect = baseExpect.configure({ timeout: 15_000 });
-
 /**
- * The Calendar pages whose text comes from components/calendar/ with long made-up
- * names at 100 % and 130 % text: every word a person reads is at least 12 px,
- * nothing is cut off, and the page never scrolls sideways. Hermetic:
- * fixtures/calendarPagesMocks.ts answers this page and mockHome's catch-all stays
- * empty.
+ * Every view of the Calendar (with its sources panel and an open event) and
+ * every shelf of Notes (with an open note), filled with long made-up names:
+ * text is 12 px or larger, nothing is cut off and nothing scrolls sideways,
+ * also with 130% text.
  */
+const expect = baseExpect.configure({ timeout: 20_000 });
 
-interface Run { mocks: Awaited<ReturnType<typeof mockHome>>; errors: string[]; found: string[] }
-
-async function openCalendar(page: Page): Promise<Run> {
-  await quietHotReload(page);
-  const mocks = await mockHome(page, 'admin');
-  await mockHealth(page);
-  await mockBible(page);
-  await mockCalendarPages(page, {});
+async function start(page: Page, mock: (page: Page) => Promise<unknown>): Promise<string[]> {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  page.on('console', (m) => {
-    if (m.type() === 'error' && /React UI error|Uncaught|is not a function|Cannot read prop/.test(m.text())) errors.push(m.text().slice(0, 400));
-  });
-  await page.goto(`/calendar`);
-  await page.waitForLoadState('networkidle');
-  return { mocks, errors, found: [] };
-}
-
-async function openNotes(page: Page): Promise<Run> {
   await quietHotReload(page);
-  const mocks = await mockHome(page, 'admin');
-  await mockHealth(page);
-  await mockBible(page);
-  await mockNotesPages(page, {});
-  const errors: string[] = [];
-  page.on('pageerror', (e) => errors.push(e.message));
-  page.on('console', (m) => {
-    if (m.type() === 'error' && /React UI error|Uncaught|is not a function|Cannot read prop/.test(m.text())) errors.push(m.text().slice(0, 400));
-  });
-  await page.goto(`/notes`);
-  await page.waitForLoadState('networkidle');
-  return { mocks, errors, found: [] };
+  await mockHome(page, 'admin');
+  await mock(page);
+  return errors;
 }
 
-/** Enlarge, audit the page with findCutText on body, then screenshot. */
-async function look(page: Page, run: Run, where: string, zoom: number, info: TestInfo): Promise<void> {
+async function look(page: Page, scope: string, where: string, zoom: number, info: TestInfo): Promise<string[]> {
   await settle(page);
-  await enlargeText(page, zoom);
+  if (zoom !== 1) await enlargeText(page, zoom);
   await page.waitForTimeout(100);
-  run.found.push(...(await page.evaluate(findCutText, 'body')).map((f) => `${where}: ${f}`));
+  const found = [...await page.evaluate(findCutText, scope), ...await page.evaluate(findCollisions, scope)].map((f) => `${where}: ${f}`);
   await expectNoHorizontalOverflow(page);
-  await shot(page, info, where.replace(/\W+/g, '-'));
+  const size = page.viewportSize()!;
+  await page.setViewportSize({ width: size.width, height: 2400 });
+  await page.waitForTimeout(150);
+  await shot(page, info, where);
+  await page.setViewportSize(size);
+  return found;
 }
 
-function done(run: Run) {
-  expect(run.found, run.found.join('\n')).toEqual([]);
-  expect(run.errors, `page errors: ${run.errors.join(' | ')}`).toEqual([]);
-  expect(run.mocks.unmocked, `unmocked: ${run.mocks.unmocked.join(', ')}`).toEqual([]);
-}
-
-const CALENDAR_TABS = ['day', 'week', 'agenda', 'month'];
-const NOTES_SECTIONS = ['all', 'trash', 'arranging'];
-
-test.describe('Calendar and Notes labels are readable', () => {
-  test.describe.configure({ timeout: 180_000 });
-
-  // Narrow phones are the hard case: 360px and 320px, and 130% text like
-  // Android's font-size setting.
-  for (const [width, height, zoom] of [[360, 740, 1], [320, 640, 1], [360, 740, 1.3]]) {
-    test(`no text is cut off or tiny on Calendar at ${width}px with ${zoom * 100}% text`, async ({ page }, info) => {
-      test.skip(info.project.name !== 'hermetic-mobile', 'sets its own phone size');
-      await page.setViewportSize({ width, height });
-      for (const tab of CALENDAR_TABS) {
-        const run = await openCalendar(page);
-        await look(page, run, `calendar ${tab} ${width} ${zoom * 100}`, zoom, info);
-        done(run);
-      }
-    });
-    test(`no text is cut off or tiny on Notes at ${width}px with ${zoom * 100}% text`, async ({ page }, info) => {
-      test.skip(info.project.name !== 'hermetic-mobile', 'sets its own phone size');
-      await page.setViewportSize({ width, height });
-      for (const section of NOTES_SECTIONS) {
-        const run = await openNotes(page);
-        run.found.push(...(await page.evaluate(findCutText, 'body')).map((f) => `${section} ${width} ${zoom * 100}: ${f}`));
-        await expectNoHorizontalOverflow(page);
-        await shot(page, info, `notes-${section}-${width}-${zoom*100}`);
-        done(run);
-      }
-    });
+async function calendar(page: Page, zoom: number, info: TestInfo) {
+  const errors = await start(page, mockFamilyPages);
+  const found: string[] = [];
+  const views = page.getByRole('group', { name: 'Calendar view' });
+  for (const view of ['Agenda', 'Day', 'Week', 'Month']) {
+    await page.goto('/calendar');
+    const button = views.getByRole('button', { name: view, exact: true });
+    await button.click();
+    await expect(button).toHaveAttribute('aria-pressed', 'true');
+    if (view !== 'Month') await expect(page.getByText(/Soccer practice/).filter({ visible: true }).first()).toBeVisible();
+    found.push(...await look(page, 'main', `calendar-${view.toLowerCase()}-${zoom * 100}`, zoom, info));
   }
+  await page.goto('/calendar');
+  await page.getByRole('button', { name: 'Sources' }).click();
+  found.push(...await look(page, 'main', `calendar-sources-${zoom * 100}`, zoom, info));
+  await page.goto('/calendar');
+  await page.getByText(/Soccer practice/).filter({ visible: true }).first().click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  found.push(...await look(page, '[role="dialog"]', `calendar-event-${zoom * 100}`, zoom, info));
+  expect(found, found.join('\n')).toEqual([]);
+  expect(errors).toEqual([]);
+}
 
-  test('no text is cut off or tiny on the other form factors', async ({ page }, info) => {
-    test.skip(info.project.name === 'hermetic-mobile', 'covered above with its own sizes');
-
-    for (const tab of CALENDAR_TABS) {
-      for (const zoom of [1, 1.3]) {
-        const run = await openCalendar(page);
-        await look(page, run, `calendar ${tab} ${width} ${zoom * 100}`, zoom, info);
-        done(run);
-      }
-    }
-    for (const section of NOTES_SECTIONS) {
-      for (const zoom of [1, 1.3]) {
-        const run = await openNotes(page);
-        run.found.push(...(await page.evaluate(findCutText, 'body')).map((f) => `notes-${section}-${width}-${zoom*100}: ${f}`));
-        await expectNoHorizontalOverflow(page);
-        await shot(page, info, `notes-${section}-${width}-${zoom*100}`);
-        done(run);
-      }
-    }
+/** Library notes, with one more on the archive shelf and one in the trash. */
+async function mockNotes(page: Page) {
+  await mockLibraryPages(page);
+  await page.route('**/api/communication/notes/list', async (route) => {
+    const more = ['Archive', 'Trash'].map((shelf) => ({
+      title: `${shelf}: ${LONG_NOTE_TITLE}`, path: `Notes/${shelf}/${LONG_NOTE_TITLE}.md`, size: 90,
+      modified: new Date().toISOString(), content: `# ${shelf}\nCategory: Notes\n\nKept for later. #home`,
+    }));
+    await route.fulfill({ json: { status: 'SUCCESS', message: 'Notes listed', detail: { directories: ['Notes'], notes: [
+      { title: LONG_NOTE_TITLE, path: `Notes/${LONG_NOTE_TITLE}.md`, size: 90, modified: new Date().toISOString(),
+        content: `# ${LONG_NOTE_TITLE}\nCategory: Notes\n\n- [ ] Milk\n- [x] Apples\n\n#shopping #a-rather-long-label-for-a-note` },
+      ...more,
+    ] } } });
   });
+}
+
+async function notes(page: Page, zoom: number, info: TestInfo) {
+  const errors = await start(page, mockNotes);
+  const found: string[] = [];
+  for (const shelf of ['Notes', 'Archive', 'Trash']) {
+    await page.goto('/notes');
+    await page.locator('main').getByRole('button', { name: new RegExp(`^${shelf}\\b`) }).first().click();
+    await expect(page.getByTestId('note-card')).toHaveCount(1);
+    found.push(...await look(page, 'main', `notes-${shelf.toLowerCase()}-${zoom * 100}`, zoom, info));
+  }
+  await page.goto('/notes');
+  await page.getByTestId('note-card').first().getByText(LONG_NOTE_TITLE).first().click();
+  await expect(page.getByTestId('note-editor')).toBeVisible();
+  found.push(...await look(page, '[data-testid="note-editor"]', `notes-open-${zoom * 100}`, zoom, info));
+  for (const panel of ['Share', 'Remind me', 'History']) {
+    const button = page.getByTestId('note-editor').locator('button[aria-pressed]', { hasText: panel }).first();
+    await button.click();
+    found.push(...await look(page, '[data-testid="note-editor"]', `notes-${panel.toLowerCase().replace(' ', '-')}-${zoom * 100}`, 1, info));
+    await button.click();
+  }
+  expect(found, found.join('\n')).toEqual([]);
+  expect(errors).toEqual([]);
+}
+
+test.describe('Calendar and Notes readable labels', () => {
+  test.describe.configure({ timeout: 180_000 });
+  for (const [name, visit] of [['Calendar', calendar], ['Notes', notes]] as const) {
+    for (const [width, zoom] of [[360, 1], [320, 1], [360, 1.3]]) {
+      test(`${name} at ${width}px with ${zoom * 100}% text`, async ({ page }, info) => {
+        test.skip(info.project.name !== 'hermetic-mobile', 'sets its own phone size');
+        await page.setViewportSize({ width, height: 740 });
+        await visit(page, zoom, info);
+      });
+    }
+    for (const zoom of [1, 1.3]) {
+      test(`${name} on this screen with ${zoom * 100}% text`, async ({ page }, info) => {
+        test.skip(info.project.name === 'hermetic-mobile', 'covered above with its own sizes');
+        await visit(page, zoom, info);
+      });
+    }
+  }
 });
