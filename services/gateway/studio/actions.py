@@ -93,7 +93,7 @@ class SongBody(WorkspaceBody):
 
 class SongChangeBody(WorkspaceBody):
     path: str = Field(..., description="Workspace-relative song (.wav, .mp3)")
-    change: Literal["style", "section", "longer", "add", "separate", "accompany"]
+    change: Literal["style", "section", "longer", "add", "separate", "accompany", "sheets"]
     prompt: str = Field(default="", description="How it should sound")
     lyrics: str = Field(default="", max_length=6000, description="The words of the whole song, with the new ones in place")
     track: Track | None = Field(default=None, description="For add, separate and accompany")
@@ -244,7 +244,7 @@ async def song(body: SongBody, user: str) -> dict[str, Any]:
 
 async def song_change(body: SongChangeBody, user: str) -> dict[str, Any]:
     used = {"section": ("from_s", "to_s"), "longer": ("seconds", "at"), "style": ("closeness",),
-            "add": ("track",), "separate": ("track",), "accompany": ("track",)}[body.change]
+            "add": ("track",), "separate": ("track",), "accompany": ("track",), "sheets": ()}[body.change]
     request = {"change": body.change, "prompt": body.prompt.strip() or None, "lyrics": body.lyrics.strip() or None,
                "seed": body.seed, **{name: getattr(body, name) for name in used}}
     if body.change == "separate" and body.track not in PARTS:
@@ -252,6 +252,11 @@ async def song_change(body: SongChangeBody, user: str) -> dict[str, Any]:
     if body.change in ("add", "accompany") and body.track in (None, "instruments"):
         raise StudioActionError(400, "Say what to add, for example strings")
     stem = body.path.rsplit("/", 1)[-1].rsplit(".", 1)[0]
+    if body.change == "sheets":
+        title = (body.name or stem.replace("-", " ").replace("_", " ").strip().capitalize())[:120]
+        return await music_mod.order(
+            body.workspace_id, {"change": "sheets", "title": title, **({"lyrics": body.lyrics.strip()} if body.lyrics.strip() else {})},
+            name=body.name or stem, user=user, source=body.path, wait=body.wait)
     name = body.name or f"{stem}-{body.track if 'track' in used and body.track else body.change}"
     return await music_mod.order(
         body.workspace_id, {k: v for k, v in request.items() if v is not None}, name=name, user=user,
@@ -371,8 +376,8 @@ ACTIONS: dict[str, Action] = {
                " name, key, bpm, seed."),
         Action("song_change", SongChangeBody, song_change,
                "Change a song of the workspace into a new file: style, one section, longer, add or separate an"
-               " instrument or the voices, or a band around one voice.",
-               "payload fields: path, change (style|section|longer|add|separate|accompany), prompt, lyrics, track, from_s,"
+               " instrument or the voices, a band around one voice, or sheets (chords, notes).",
+               "payload fields: path, change (style|section|longer|add|separate|accompany|sheets), prompt, lyrics, track, from_s,"
                " to_s, seconds, at, closeness, name, seed."),
         Action("song_mix", SongMixBody, song_mix,
                "Mix, cut, fade, join, retune or convert sounds of the workspace into one file (wav, flac, mp3).",

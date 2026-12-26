@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PARTS, TRACKS, clock, freshTrack, orderLine, peaks, songLine, songName } from './songs';
+import { PARTS, TRACKS, clock, freshTrack, orderLine, peaks, sheetFit, songLine, songName } from './songs';
 
 describe('songs', () => {
   it('names a song after its file', () => {
@@ -28,6 +28,12 @@ describe('songs', () => {
 
   it('starts a track on the mixing desk without changing it', () => {
     expect(freshTrack('a.wav')).toMatchObject({ path: 'a.wav', gain_db: 0, tempo: 1, semitones: 0 });
+  });
+
+  it('says how far written notes can be trusted', () => {
+    expect(sheetFit({ beats_with_the_written_chord_percent: 97, tune_on_pitch_percent: 79 })).toContain('the chords fit 97 % of the beats and the tune fits 79 % of the singing.');
+    expect(sheetFit({ beats_with_the_written_chord_percent: 97, tune_on_pitch_percent: null })).not.toContain('tune');
+    expect(sheetFit({})).toBe('Harmony voices and picking patterns are not written down.');
   });
 
   it('offers everything but the voices only for taking a song apart', () => {
