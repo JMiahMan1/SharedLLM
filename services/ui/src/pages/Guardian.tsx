@@ -110,7 +110,7 @@ function Header({ description, child }: { description: string; child?: FamilyRec
               <h1 className="whitespace-nowrap text-lg font-bold tracking-tight text-white sm:text-2xl">Family guardian</h1>
               {/* The child's role, not the viewer's: on a phone it read as if the parent were the child. */}
               {child && (
-                <span className="hidden rounded-full border border-sky-400/25 bg-sky-400/10 px-2.5 py-0.5 text-[11px] font-medium text-sky-200 sm:inline">
+                <span className="hidden rounded-full border border-sky-400/25 bg-sky-400/10 px-2.5 py-0.5 text-base font-medium text-sky-200 sm:inline">
                   {ROLE_WORDS[child.family_role || ''] || 'Child'}
                 </span>
               )}
@@ -191,12 +191,12 @@ function ChildStatusBanner({ child, status }: { child: FamilyRecord; status?: Sc
           <UserAvatar username={username} avatar={child.avatar} name={name} size={44} />
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="truncate text-sm font-bold text-white">{name}</span>
-              <span className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${statusBadge.cls}`}>
+              <span className="text-base font-bold text-white">{name}</span>
+              <span className={`rounded-full border px-2 py-0.5 text-base font-semibold ${statusBadge.cls}`}>
                 {statusBadge.label}
               </span>
               {status.bonus_min > 0 && (
-                <span className="rounded-full border border-sky-400/25 bg-sky-400/10 px-2 py-0.5 text-[10px] font-medium text-sky-200">
+                <span className="rounded-full border border-sky-400/25 bg-sky-400/10 px-2 py-0.5 text-base font-medium text-sky-200">
                   +{status.bonus_min}m bonus
                 </span>
               )}
@@ -206,7 +206,7 @@ function ChildStatusBanner({ child, status }: { child: FamilyRecord; status?: Sc
           <div className="flex shrink-0 flex-col items-center gap-0.5" data-testid="guardian-status-ring">
             <TimeRing used={status.used_min} limit={status.limit_min} size={40} label={false} />
             {/* The line beside it already says the minutes used; on a phone the ring alone is enough. */}
-            <span className={`hidden text-[10px] font-medium sm:inline ${status.limit_min !== null && status.used_min > status.limit_min ? 'text-amber-300' : 'text-slate-400'}`} aria-hidden>
+            <span className={`hidden text-base font-medium sm:inline ${status.limit_min !== null && status.used_min > status.limit_min ? 'text-amber-300' : 'text-slate-400'}`} aria-hidden>
               {duration(status.used_min * 60000)}
             </span>
           </div>
@@ -257,7 +257,7 @@ function ChildStatusBanner({ child, status }: { child: FamilyRecord; status?: Sc
           aria-label={openAction === 'bonus' ? `Give ${name} extra time today` : `Lock ${name}'s devices for`}
           data-testid="guardian-quick-options"
         >
-          <span className="w-full text-[11px] font-medium text-slate-400 sm:w-auto">
+          <span className="w-full text-base font-medium text-slate-400 sm:w-auto">
             {openAction === 'bonus' ? 'Give extra time today:' : 'Lock devices for:'}
           </span>
           {(openAction === 'bonus' ? BONUS : LOCK_FOR).map((m) => (
@@ -296,7 +296,7 @@ function SectionHeading({ icon: Icon, title, subtitle }: { icon: LucideIcon; tit
       </div>
       <div className="min-w-0">
         <h2 className="text-xs font-bold uppercase tracking-wider text-slate-200">{title}</h2>
-        <p className="text-[11px] text-slate-400">{subtitle}</p>
+        <p className="text-base text-slate-400">{subtitle}</p>
       </div>
     </div>
   );
@@ -432,10 +432,9 @@ function GuardianChildren() {
 
       {children.length > 1 && (
         <nav
-          className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1"
+          className="-mx-1 flex gap-2 overflow-x-auto flex-wrap px-1 pb-1"
           aria-label="Choose a child"
           data-testid="guardian-children"
-          data-scroll-x
         >
           {children.map((c) => {
             const label = c.display_name || c.username;
@@ -447,7 +446,7 @@ function GuardianChildren() {
                 aria-label={label}
                 aria-pressed={active}
                 onClick={() => setSelected(c.username)}
-                className={`flex min-h-11 shrink-0 items-center gap-2.5 rounded-2xl border px-3.5 py-1.5 text-sm font-semibold transition-all ${
+                className={`flex min-h-0 shrink-1 items-center gap-2.5 rounded-2xl border px-3.5 py-1.5 text-base font-semibold transition-all ${
                   active
                     ? 'border-sky-400/50 bg-sky-400/15 text-white shadow-sm'
                     : 'border-white/10 bg-white/5 text-slate-300 hover:border-white/20 hover:text-white'
@@ -456,7 +455,7 @@ function GuardianChildren() {
                 <span aria-hidden="true" className="shrink-0">
                   <UserAvatar username={c.username} avatar={c.avatar} name={label} size={28} />
                 </span>
-                <span>{label}</span>
+                <span className="overflow-wrap-[anywhere]">{label}</span>
               </button>
             );
           })}
@@ -496,7 +495,7 @@ function GuardianChildren() {
                 aria-label={d.label}
                 title={d.description}
                 onClick={() => setDomain(d.id)}
-                className={`flex min-h-12 min-w-0 flex-col items-center justify-center gap-0.5 rounded-xl px-1 text-[11px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/60 md:min-h-11 md:shrink-0 md:flex-row md:gap-2 md:px-3.5 md:text-xs ${
+                className={`flex min-h-12 min-w-0 flex-col items-center justify-center gap-0.5 rounded-xl px-1 text-base font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/60 md:min-h-11 md:shrink-0 md:flex-row md:gap-2 md:px-3.5 md:text-base ${
                   active
                     ? 'border border-sky-400/40 bg-sky-400/15 text-white'
                     : 'border border-transparent text-slate-400 hover:bg-white/5 hover:text-slate-200'
@@ -504,7 +503,7 @@ function GuardianChildren() {
                 data-testid={`guardian-area-${d.id}`}
               >
                 <Icon size={16} aria-hidden className={active ? 'text-sky-300' : 'text-slate-400'} />
-                <span className="max-w-full truncate md:hidden">{d.short}</span>
+                <span className="max-w-full [overflow-wrap:anywhere] md:hidden">{d.short}</span>
                 <span className="hidden md:inline">{d.label}</span>
               </button>
             );
