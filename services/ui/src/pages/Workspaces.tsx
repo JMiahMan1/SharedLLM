@@ -853,11 +853,11 @@ const Workspaces = () => {
 
                   {/* Storage summary: always visible so Pull/Sync stays one tap away on mobile. */}
                   <div className="flex flex-wrap items-center justify-between gap-2 mt-1">
-                    <div className="flex items-center gap-2 text-sm text-slate-300 min-w-0 flex-1">
+                    <div className="flex items-center gap-2 text-sm text-slate-300 min-w-0 grow basis-[11em]">
                       {usesGit(ws.sync_mode) ? (
                         <>
                           <GitPullRequest size={14} className="text-slate-600 shrink-0" />
-                          <span className="[overflow-wrap:anywhere]">{ws.git_remote || 'origin'}/{ws.default_branch || 'main'}</span>
+                          <span className="[overflow-wrap:anywhere]">{ws.git_remote || 'origin'}/<wbr />{ws.default_branch || 'main'}</span>
                         </>
                       ) : (
                         <>
