@@ -110,9 +110,9 @@ steps behind every finished work.
 
 ### Readable labels (no text smaller than 12 px) (ui) - in progress
 
-Done (this job): Workspaces list and workspace panels use normal text classes
-(>=12 px) instead of fixed 8-11 px sizes; long names wrap. Hermetic e2e check
-covers normal and 130% text.
+Shortened: calendar and notes pages still need text-size bump from 9-11px to >=12px,
+fields to text-base, wrap with overflow-wrap, min-h instead of fixed h, and e2e check
+at 320/360px with 100%/130% text (this job).
 
 Still open: the same pass on other screens that still use fixed sizes below 12 px.
 
