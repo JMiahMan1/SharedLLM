@@ -521,7 +521,7 @@ def test_improve_output_hit_limit_returns_503(client, monkeypatch):
 ])
 def test_marked_changes_lead_from_one_text_to_the_other(before, after):
     text = before
-    for change in reversed(mail_routes._marked_changes(before, after)):
+    for change in reversed(writing_help._marked_changes(before, after)):
         assert before[change["start"]:change["end"]] == change["original"]
         text = text[:change["start"]] + change["improved"] + text[change["end"]:]
     assert " ".join(text.split()) == " ".join(after.split())
@@ -537,4 +537,4 @@ def test_marked_changes_lead_from_one_text_to_the_other(before, after):
     ("Write to a@example.com", "Write to b@example.com", "a@example.com"),
 ])
 def test_a_correction_is_fine_and_a_changed_fact_is_not(before, after, changed):
-    assert mail_routes._changed_fact(before, after) == changed
+    assert writing_help._changed_fact(before, after) == changed
