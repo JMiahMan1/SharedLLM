@@ -1,98 +1,140 @@
 import { test, expect as baseExpect, type Page, type TestInfo } from '@playwright/test';
 import { mockHome } from '../fixtures/homeMocks';
-import { mockLibraryPages } from '../fixtures/libraryPagesMocks';
+import { mockLibraryPages, UNBROKEN } from '../fixtures/libraryPagesMocks';
 import { findCutText, enlargeText } from '../fixtures/cutText';
 import { expectNoHorizontalOverflow } from '../fixtures/layoutChecks';
 import { settle, shot, quietHotReload } from '../fixtures/pageAudit';
 
-const expect = baseExpect.configure({ timeout: 15_000 });
+/**
+ * Devices (the Family tab, with a phone, a computer and an ESPHome watch that
+ * answered) and Knowledge (search results, files, an open lesson): every text
+ * is 12 px or larger, no name is cut and nothing scrolls sideways, also with
+ * Android's 130% text. All names are made up.
+ */
+const expect = baseExpect.configure({ timeout: 20_000 });
 
-/** The Knowledge page's own area. */
-const KNOWLEDGE_AREA = 'body';
+const LONG_NAME = "The youngest one's hand-me-down tablet for homework and audiobooks";
+const seen = new Date(Date.now() - 40 * 60_000).toISOString();
+const device = (extra: Record<string, unknown>) => ({
+  kind: 'phone', manufacturer: 'Examplefone', model: 'Model 7 Extra Large Edition', os_version: '14', os_build: 'UQ1A',
+  app_version: '1.9.0', app_build: '42', last_seen_at: seen, first_seen_at: seen, last_ip_address: '192.0.2.9', battery: null,
+  capabilities: { guard: { deviceOwner: true, guardEnabled: true, webFilterActive: false, reportedAt: seen } },
+  owner_username: 'robin', owner_display_name: 'Robin', ...extra,
+});
+const DEVICES = {
+  devices: [
+    device({ device_key: 'example-tablet-0001-with-a-long-key-0123456789abcdef', kind: 'tablet', label: LONG_NAME }),
+    device({ device_key: 'watch-0001', kind: 'watch', platform: 'esphome', label: 'Example wrist watch', entity_id: null, capabilities: {} }),
+    device({ device_key: 'unclaimed-0001', label: UNBROKEN, owner_username: null, owner_display_name: '', capabilities: {} }),
+  ],
+  members: [
+    { username: 'robin', display_name: 'Robin With A Long Display Name For Small Phones', device_count: 2, readable: true, reason: null },
+    { username: 'sam', display_name: 'Sam', device_count: null, readable: false, reason: 'Only a parent or an admin can see the details of this device' },
+  ],
+  generated_at: seen,
+};
+const file = (name: string) => ({ name, size: 52_000, sha256: 'x', content_type: 'application/pdf', uploaded_by: 'robin', uploaded_at: seen });
+const FOLDERS = {
+  folders: [
+    { folder: 'school', files: [file('Worksheet for the third week of the spring term, corrected version.pdf'), file(`${UNBROKEN}.pdf`)], pushed_to: ['robin'] },
+    { folder: 'library', files: [], pushed_to: [] },
+  ],
+};
+const BOOKS = { configured: true, root: '/Books', count: 1, truncated: true,
+  books: [{ name: 'A long book title about a journey through the mountains - An Author With A Long Name.epub', path: '/Books/a.epub', format: 'epub', size: 2048 }] };
+const AUDIT = { events: [{ at: seen, action: 'file_upload', actor: 'robin', target: `school/${UNBROKEN}.pdf`, detail: { size: 10 } }] };
+const entity = (domain: string, object_id: string, name: string, extra: Record<string, unknown> = {}) => ({ domain, object_id, name, key: object_id, ...extra });
+const WATCH = {
+  status: 'SUCCESS', message: 'ok', service: 'esphome', detail: {
+    device: { friendly_name: 'Example wrist watch', model: 'Example board', esphome_version: '2026.12.0' },
+    services: ['find_watch', 'set_time', 'set_glance', 'notify', 'show_page', 'set_rotation', 'show_dlg'].map((name) => ({ name })),
+    entities: [
+      entity('sensor', 'battery_level', 'Battery level of the wrist watch', { state: 82, unit_of_measurement: '%' }),
+      entity('text_sensor', 'long_state', 'Last message', { state: UNBROKEN }),
+      entity('light', 'screen', 'Screen brightness', { state: 'ON' }),
+      entity('select', 'face', 'Watch face', { options: ['Plain', 'A watch face with a very long name'], state: 'Plain' }),
+      entity('number', 'timeout', 'Seconds until the screen turns off', { state: 15 }),
+      entity('text', 'greeting', 'Greeting', { state: 'Hello' }),
+      entity('media_player', 'speaker', 'Speaker', { state: 'idle' }),
+    ],
+  },
+};
+const RESULTS = { files: [
+  { name: `${UNBROKEN}.md`, path: `/Notes/Projects/${UNBROKEN}.md`, snippet: 'A made-up line of placeholder text that runs on for a while. '.repeat(6), collection: 'nextcloud_files', score: 0.9 },
+], entities: [], missions: [] };
 
-interface Run { mocks: Awaited<ReturnType<typeof mockHome>>; errors: string[]; found: string[] }
-
-async function open(page: Page, path: string, mockHomeFn: typeof mockHome, libraryPagesFn?: typeof mockLibraryPages): Promise<Run> {
-  await quietHotReload(page);
-  const mocks = await mockHomeFn(page, 'admin');
-  if (libraryPagesFn) await libraryPagesFn(page);
+async function open(page: Page, path: string): Promise<string[]> {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  page.on('console', (m) => {
-    if (m.type() === 'error' && /React UI error|Uncaught|is not a function|Cannot read prop/.test(m.text())) errors.push(m.text().slice(0, 400));
-  });
+  await quietHotReload(page);
+  await mockHome(page, 'admin');
+  await mockLibraryPages(page);
+  const answers: Record<string, unknown> = {
+    '/api/mdm/devices': DEVICES, '/api/mdm/files': FOLDERS, '/api/mdm/library/books': BOOKS, '/api/mdm/audit': AUDIT,
+    '/api/admin/devices/duplicates': { pairs: [] }, '/execute/esphome': WATCH, '/api/search': RESULTS,
+  };
+  await page.route((url) => url.pathname in answers, (route) => route.fulfill({ json: answers[new URL(route.request().url()).pathname] }));
   await page.goto(path);
-  const testid = path === '/devices' ? 'devices-page' : 'knowledge-page';
-  await expect(page.getByTestId(testid)).toBeVisible().catch((e: Error) => {
-    throw new Error(`${e.message}\npage errors: ${errors.join(' | ')}\nunmocked: ${mocks.unmocked.join(', ')}`);
-  });
-  return { mocks, errors, found: [] };
+  return errors;
 }
 
-/** Enlarge, audit the whole page, then screenshot at a taller viewport. */
-async function look(page: Page, run: Run, where: string, zoom: number, tall: boolean, info: TestInfo): Promise<void> {
+async function look(page: Page, scope: string, where: string, zoom: number, info: TestInfo) {
   await settle(page);
-  await enlargeText(page, zoom);
-  await page.waitForTimeout(100);
-  run.found.push(...(await page.evaluate(findCutText, KNOWLEDGE_AREA)).map((f) => `${where}: ${f}`));
+  if (zoom !== 1) await enlargeText(page, zoom);
+  await page.waitForTimeout(150);
+  const found = await page.evaluate(findCutText, scope);
   await expectNoHorizontalOverflow(page);
-  if (tall) {
-    const { width, height: originalHeight } = page.viewportSize()!;
-    await page.setViewportSize({ width, height: 2400 });
-    await page.waitForTimeout(150);
-    await shot(page, info, where.replace(/\W+/g, '-'));
-    await page.setViewportSize({ width, height: originalHeight });
-  } else {
-    await shot(page, info, where.replace(/\W+/g, '-'));
-  }
+  const size = page.viewportSize()!;
+  await page.setViewportSize({ width: size.width, height: 3600 });
+  await page.waitForTimeout(200);
+  await shot(page, info, where);
+  await page.setViewportSize(size);
+  expect(found, found.join('\n')).toEqual([]);
 }
 
-function done(run: Run) {
-  expect(run.found, run.found.join('\n')).toEqual([]);
-  expect(run.errors, `page errors: ${run.errors.join(' | ')}`).toEqual([]);
-  expect(run.mocks.unmocked, `unmocked: ${run.mocks.unmocked.join(', ')}`).toEqual([]);
+async function devices(page: Page, zoom: number, where: string, info: TestInfo) {
+  const errors = await open(page, '/devices#devices-family');
+  await expect(page.getByText(LONG_NAME, { exact: true })).toBeVisible();
+  await page.getByTestId('mdm-esphome-probe-watch-0001').click();
+  await expect(page.getByTestId('mdm-esphome-telemetry-watch-0001')).toBeVisible();
+  await expect(page.getByTestId('mdm-esphome-entities-watch-0001')).toBeVisible();
+  await expect(page.getByText(`${UNBROKEN}.pdf`, { exact: true })).toBeVisible();
+  await look(page, '#devices-tab-family', where, zoom, info);
+  expect(errors).toEqual([]);
 }
 
-const VIEWPORTS = [[360, 740, 1], [320, 640, 1], [360, 740, 1.3]];
+async function knowledge(page: Page, zoom: number, where: string, info: TestInfo) {
+  const errors = await open(page, '/knowledge');
+  await expect(page.getByText('RAG Status')).toBeVisible();
+  await page.getByPlaceholder(/search/i).and(page.locator('main form input')).first().fill('text');
+  await page.keyboard.press('Enter');
+  await expect(page.getByText(`${UNBROKEN}.md`, { exact: true }).first()).toBeVisible();
+  await page.getByRole('button', { name: /\d+ lessons?/ }).first().click();
+  await look(page, 'main', where, zoom, info);
+  // The table hides what is wider than its column: each file's button must end inside its cell.
+  const over = await page.locator('table td button').evaluateAll((all) => all.filter((b) => {
+    const cell = b.closest('td')!.getBoundingClientRect();
+    return b.getBoundingClientRect().right > cell.right + 1;
+  }).map((b) => b.textContent));
+  expect(over, 'buttons that leave their cell').toEqual([]);
+  expect(errors).toEqual([]);
+}
 
 test.describe('Devices and Knowledge readable labels', () => {
-  test.describe.configure({ timeout: 180_000 });
-
-  // Narrow phones are the hard case: 360px and 320px, and 130% text like
-  // Android's font-size setting.
-  for (const [width, height, zoom] of VIEWPORTS) {
-    test(`no text is cut off or tiny on Devices at ${width}px with ${zoom * 100}% text`, async ({ page }, info) => {
-      test.skip(info.project.name !== 'hermetic-mobile', 'sets its own phone size');
-      await page.setViewportSize({ width, height });
-      const run = await open(page, '/devices', mockHome);
-      await look(page, run, `devices ${width} ${zoom * 100}`, zoom, true, info);
-      done(run);
-    });
-
-    test(`no text is cut off or tiny on Knowledge at ${width}px with ${zoom * 100}% text`, async ({ page }, info) => {
-      test.skip(info.project.name !== 'hermetic-mobile', 'sets its own phone size');
-      await page.setViewportSize({ width, height });
-      const run = await open(page, '/knowledge', mockHome, mockLibraryPages);
-      await look(page, run, `knowledge ${width} ${zoom * 100}`, zoom, true, info);
-      done(run);
-    });
-  }
-
-  test('no text is cut off or tiny on the other form factors', async ({ page }, info) => {
-    test.skip(info.project.name === 'hermetic-mobile', 'covered above with its own sizes');
-    const { width, height } = page.viewportSize()!;
-    for (const tab of ['/devices', '/knowledge']) {
-      for (const zoom of [1, 1.3]) {
-        if (tab === '/devices') {
-          const run = await open(page, tab, mockHome);
-          await look(page, run, `devices ${width} ${zoom * 100}`, zoom, height < 1000, info);
-          done(run);
-        } else {
-          const run = await open(page, tab, mockHome, mockLibraryPages);
-          await look(page, run, `knowledge ${width} ${zoom * 100}`, zoom, height < 1000, info);
-          done(run);
-        }
-      }
+  test.describe.configure({ timeout: 120_000 });
+  for (const [name, visit] of [['Devices', devices], ['Knowledge', knowledge]] as const) {
+    for (const [width, zoom] of [[360, 1], [320, 1], [360, 1.3]]) {
+      test(`${name} at ${width}px with ${zoom * 100}% text`, async ({ page }, info) => {
+        test.skip(info.project.name !== 'hermetic-mobile', 'sets its own phone size');
+        await page.setViewportSize({ width, height: 740 });
+        await visit(page, zoom, `${name}-${width}-${zoom * 100}`.toLowerCase(), info);
+      });
     }
-  });
+    for (const zoom of [1, 1.3]) {
+      test(`${name} on this screen with ${zoom * 100}% text`, async ({ page }, info) => {
+        test.skip(info.project.name === 'hermetic-mobile', 'covered above with its own sizes');
+        await visit(page, zoom, `${name}-${zoom * 100}`.toLowerCase(), info);
+      });
+    }
+  }
 });

@@ -405,7 +405,7 @@ const KnowledgeHub = () => {
                 <li key={`${f.path}-${i}`} className="glass-card min-w-0 p-4">
                   <div className="flex min-w-0 items-center gap-2">
                     <File size={15} className="text-blue-400 shrink-0" />
-                    <p className="min-w-0 flex-1 text-xs font-semibold text-white [overflow-wrap:anywhere]">{f.name}</p>
+                    <p className="min-w-0 flex-1 text-sm font-semibold text-white [overflow-wrap:anywhere]">{f.name}</p>
                     {f.collection && (
                       <span className="shrink-0 rounded bg-white/5 px-2 py-0.5 text-xs font-bold uppercase tracking-wider text-slate-400">
                         {collectionLabel(f.collection)}
@@ -513,7 +513,7 @@ const KnowledgeHub = () => {
             Useful for paths not currently visible in the explorer.
           </p>
           
-          <form onSubmit={handleManualIndex} className="flex flex-col md:flex-row gap-4 items-start md:items-end">
+          <form onSubmit={handleManualIndex} className="flex flex-col lg:flex-row gap-4 items-start lg:items-end">
             <div className="flex-1 w-full space-y-2">
               <label htmlFor="path" className="text-xs font-black uppercase tracking-widest text-slate-500 ml-1">
                 Storage Path
@@ -560,7 +560,7 @@ const KnowledgeHub = () => {
             <button 
               type="submit"
               disabled={indexMutation.isPending}
-              className="glass-button w-full md:w-auto px-8 py-2.5 font-bold text-xs flex items-center justify-center gap-2"
+              className="glass-button w-full lg:w-auto px-8 py-2.5 font-bold text-sm flex items-center justify-center gap-2"
             >
               {indexMutation.isPending ? (
                 <RefreshCw size={16} className="animate-spin" />
@@ -609,7 +609,7 @@ const KnowledgeHub = () => {
                      type="search" 
                      value={fileFilter}
                      onChange={(e) => setFileFilter(e.target.value)}
-                     placeholder="Filter this folder..." 
+                     placeholder="Filter files"
                      aria-label="Filter files in this folder"
                      className="w-full min-h-10 pointer-coarse:min-h-11 bg-black/20 border border-white/5 rounded-lg py-1.5 pl-9 pr-4 text-base focus:outline-none focus:border-indigo-500/50 transition-colors"
                    />
@@ -640,7 +640,7 @@ const KnowledgeHub = () => {
                 <th className="px-4 sm:px-6 py-4">Name</th>
                 <th className="hidden lg:table-cell w-24 px-6 py-4">Size</th>
                 <th className="hidden lg:table-cell w-32 px-6 py-4">Status</th>
-                <th className="w-28 sm:w-48 px-4 sm:px-6 py-4 text-right">Actions</th>
+                <th className="w-[10em] sm:w-[16em] px-4 sm:px-6 py-4 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-white/5">
@@ -678,7 +678,7 @@ const KnowledgeHub = () => {
                         <div className="min-w-0">
                           <button 
                             onClick={() => file.is_dir && handleNavigate(file.path)}
-                            className={`block max-w-full min-h-9 pointer-coarse:min-h-11 text-left [overflow-wrap:anywhere] ${file.is_dir ? 'hover:text-indigo-300 font-medium' : 'text-slate-300'}`}
+                            className={`block max-w-full min-h-9 pointer-coarse:min-h-11 text-left text-sm [overflow-wrap:anywhere] ${file.is_dir ? 'hover:text-indigo-300 font-medium' : 'text-slate-300'}`}
                             disabled={!file.is_dir}
                             title={file.name}
                           >
@@ -714,7 +714,7 @@ const KnowledgeHub = () => {
                           onClick={() => indexMutation.mutate({ path: file.path, recursive: true, force: indexForce })}
                           aria-label={`Index folder ${file.name}`}
                           disabled={indexMutation.isPending}
-                          className="glass-button min-h-9 pointer-coarse:min-h-11 text-xs font-black uppercase tracking-widest py-1.5 px-3 flex items-center gap-2 ml-auto hover:border-indigo-500/50 hover:text-indigo-300 transition-all"
+                          className="glass-button min-h-9 pointer-coarse:min-h-11 text-xs font-black uppercase tracking-widest py-1.5 px-2 sm:px-3 flex items-center gap-2 ml-auto hover:border-indigo-500/50 hover:text-indigo-300 transition-all"
                         >
                           {indexMutation.isPending && indexMutation.variables?.path === file.path ? (
                              <RefreshCw size={12} className="animate-spin" />
@@ -728,7 +728,7 @@ const KnowledgeHub = () => {
                           onClick={() => indexMutation.mutate({ path: file.path, recursive: false, force: indexForce })}
                           aria-label={`Index file ${file.name}`}
                           disabled={indexMutation.isPending}
-                          className="glass-button min-h-9 pointer-coarse:min-h-11 text-xs font-black uppercase tracking-widest py-1.5 px-3 flex items-center gap-2 ml-auto hover:border-emerald-500/50 hover:text-emerald-300 transition-all"
+                          className="glass-button min-h-9 pointer-coarse:min-h-11 text-xs font-black uppercase tracking-widest py-1.5 px-2 sm:px-3 flex items-center gap-2 ml-auto hover:border-emerald-500/50 hover:text-emerald-300 transition-all"
                         >
                           {indexMutation.isPending && indexMutation.variables?.path === file.path ? (
                             <RefreshCw size={12} className="animate-spin" />
@@ -817,7 +817,7 @@ const KnowledgeHub = () => {
                                     <ChevronRight size={16} className="text-slate-500 shrink-0" />
                                  )}
                                  <div className="min-w-0 flex-1">
-                                    <p className="text-xs font-semibold text-white [overflow-wrap:anywhere]">
+                                    <p className="text-sm font-semibold text-white [overflow-wrap:anywhere]">
                                        {group.topic || 'Untitled lesson'}
                                     </p>
                                     <p className="text-xs text-slate-500 mt-0.5">

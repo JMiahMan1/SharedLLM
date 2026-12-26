@@ -110,15 +110,11 @@ steps behind every finished work.
 
 ### Readable labels (no text smaller than 12 px) (ui) - in progress
 
-Done (this job): Workspaces list and workspace panels use normal text classes
-(>=12 px) instead of fixed 8-11 px sizes; long names wrap. Hermetic e2e check
-covers normal and 130% text. Devices and Knowledge pages now use text-xs
-(12 px reading floor), text-base (16 px at every width for inputs), min-h-
-instead of h- on text boxes, no truncate/line-clamp on names, and
-[overflow-wrap:anywhere] for very long words.
+Done: Workspaces, the Family pages, the frame around every page, Devices and
+Knowledge. Each has a browser test at 100% and 130% text.
 
-Still open: the same pass on other screens (family chat lists, other UI
-components) that still use fixed sizes below 12 px.
+Still open: Health, Wander, Calendar, Notes, Guardian and Admin (under way), then
+Settings, Garden, Recipes, Bible, Jarvis Lab and the dashboard's widgets.
 
 ### Writing help in mail and Workspaces documents (gateway + ui + mail + workspace)
 

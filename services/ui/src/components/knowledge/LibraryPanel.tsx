@@ -58,7 +58,7 @@ function BookTags({ book, isAdmin }: { book: LibraryBook; isAdmin: boolean }) {
             list="library-tag-list"
             placeholder="+ tag"
             aria-label={`Add a tag to ${book.title}`}
-            className="glass-input min-h-8 w-[7em] px-2 text-base"
+            className="glass-input min-h-9 pointer-coarse:min-h-11 w-[7em] px-2 text-base"
           />
           {adding.trim() && (
             <button type="submit" disabled={change.isPending} className="glass-button min-h-9 pointer-coarse:min-h-11 px-2 text-xs" aria-label="Save tag">
@@ -289,14 +289,14 @@ function AddBook({ onDone }: { onDone: () => void }) {
 
       <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_7rem]">
         <div className="grid gap-2 sm:grid-cols-2">
-          <input value={fields.title} onChange={(e) => set('title', e.target.value)} placeholder="Title" aria-label="Title" className="glass-input min-h-11 px-3 text-base " data-testid="library-add-title" />
-          <input value={fields.authors} onChange={(e) => set('authors', e.target.value)} placeholder="Author(s), separated by &" aria-label="Authors" className="glass-input min-h-11 px-3 text-base " data-testid="library-add-authors" />
-          <input value={fields.series} onChange={(e) => set('series', e.target.value)} placeholder="Series (optional)" aria-label="Series" className="glass-input min-h-11 px-3 text-base " />
-          <input value={fields.publisher} onChange={(e) => set('publisher', e.target.value)} placeholder="Publisher" aria-label="Publisher" className="glass-input min-h-11 px-3 text-base " />
-          <input value={fields.published} onChange={(e) => set('published', e.target.value)} placeholder="Published (e.g. 1969 or 1969-05-01)" aria-label="Published" className="glass-input min-h-11 px-3 text-base " />
+          <input value={fields.title} onChange={(e) => set('title', e.target.value)} placeholder="Title" aria-label="Title" className="glass-input min-h-11 px-3 text-base" data-testid="library-add-title" />
+          <input value={fields.authors} onChange={(e) => set('authors', e.target.value)} placeholder="Author(s), separated by &" aria-label="Authors" className="glass-input min-h-11 px-3 text-base" data-testid="library-add-authors" />
+          <input value={fields.series} onChange={(e) => set('series', e.target.value)} placeholder="Series (optional)" aria-label="Series" className="glass-input min-h-11 px-3 text-base" />
+          <input value={fields.publisher} onChange={(e) => set('publisher', e.target.value)} placeholder="Publisher" aria-label="Publisher" className="glass-input min-h-11 px-3 text-base" />
+          <input value={fields.published} onChange={(e) => set('published', e.target.value)} placeholder="Published (e.g. 1969 or 1969-05-01)" aria-label="Published" className="glass-input min-h-11 px-3 text-base" />
           <div className="grid grid-cols-2 gap-2">
-            <input value={fields.isbn} onChange={(e) => set('isbn', e.target.value)} placeholder="ISBN" aria-label="ISBN" className="glass-input min-h-11 px-3 text-base " />
-            <input value={fields.language} onChange={(e) => set('language', e.target.value)} placeholder="Language (en)" aria-label="Language" className="glass-input min-h-11 px-3 text-base " />
+            <input value={fields.isbn} onChange={(e) => set('isbn', e.target.value)} placeholder="ISBN" aria-label="ISBN" className="glass-input min-h-11 px-3 text-base" />
+            <input value={fields.language} onChange={(e) => set('language', e.target.value)} placeholder="Language (en)" aria-label="Language" className="glass-input min-h-11 px-3 text-base" />
           </div>
         </div>
         {cover ? (
@@ -305,8 +305,8 @@ function AddBook({ onDone }: { onDone: () => void }) {
           <div className="hidden aspect-[2/3] w-28 items-center justify-center rounded-lg border border-dashed border-white/10 text-xs text-slate-500 sm:flex">No cover</div>
         )}
       </div>
-      <textarea value={fields.comments} onChange={(e) => set('comments', e.target.value)} placeholder="Description" aria-label="Description" rows={3} className="glass-input w-full resize-y px-3 py-2 text-base " />
-      <input value={fields.tags} onChange={(e) => set('tags', e.target.value)} list="library-tag-list" placeholder="Tags, comma separated (e.g. fasting, lent)" aria-label="Tags" className="glass-input min-h-11 w-full px-3 text-base " data-testid="library-add-tags" />
+      <textarea value={fields.comments} onChange={(e) => set('comments', e.target.value)} placeholder="Description" aria-label="Description" rows={3} className="glass-input w-full resize-y px-3 py-2 text-base" />
+      <input value={fields.tags} onChange={(e) => set('tags', e.target.value)} list="library-tag-list" placeholder="Tags, comma separated (e.g. fasting, lent)" aria-label="Tags" className="glass-input min-h-11 w-full px-3 text-base" data-testid="library-add-tags" />
       {found && found.tags.length > 0 && (
         <div className="flex flex-wrap gap-1.5" data-testid="library-suggested-tags">
           {found.tags.map((tag) => {
@@ -450,11 +450,11 @@ export default function LibraryPanel({ isAdmin }: { isAdmin: boolean }) {
           setPage(0);
           setSubmitted(query.trim());
         }}
-        className="mt-3 flex gap-2"
+        className="mt-3 flex flex-wrap gap-2"
       >
-        <label className="relative min-w-0 flex-1">
+        <label className="relative min-w-[11em] flex-1">
           <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" aria-hidden />
-          <input value={query} onChange={(e) => setQuery(e.target.value)} type="search" placeholder="Title, author, series or tag" aria-label="Search the library" className="glass-input min-h-11 w-full pl-8 pr-3 text-base " />
+          <input value={query} onChange={(e) => setQuery(e.target.value)} type="search" placeholder="Search books" aria-label="Search the library" className="glass-input min-h-11 w-full pl-8 pr-3 text-base" />
         </label>
         <button type="submit" className="glass-button min-h-11 px-4 text-xs">Find books</button>
       </form>

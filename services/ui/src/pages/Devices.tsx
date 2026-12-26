@@ -160,7 +160,7 @@ function AppControls({ owner }: { owner: string }) {
       <label className="block text-xs text-slate-300">
         Blocked app packages (comma separated)
         <input
-          className="glass-input mt-1 w-full bg-black/30 text-base"
+          className="glass-input min-h-9 pointer-coarse:min-h-11 mt-1 w-full bg-black/30 text-base"
           value={currentBlocked}
           placeholder="com.example.game, com.example.chat"
           onChange={(e) => setBlocked(e.target.value)}
@@ -170,7 +170,7 @@ function AppControls({ owner }: { owner: string }) {
       <label className="block text-xs text-slate-300">
         Remote uninstall packages (removed silently on device-owner phones, blocked everywhere)
         <input
-          className="glass-input mt-1 w-full bg-black/30 text-base"
+          className="glass-input min-h-9 pointer-coarse:min-h-11 mt-1 w-full bg-black/30 text-base"
           value={currentUninstall}
           placeholder="com.roblox.client, com.zhiliaoapp.musically"
           onChange={(e) => setUninstall(e.target.value)}
@@ -180,7 +180,7 @@ function AppControls({ owner }: { owner: string }) {
       <label className="block text-xs text-slate-300">
         Pre-approved / required install packages (comma separated)
         <input
-          className="glass-input mt-1 w-full bg-black/30 text-base"
+          className="glass-input min-h-9 pointer-coarse:min-h-11 mt-1 w-full bg-black/30 text-base"
           value={currentInstall}
           placeholder="org.khanacademy.android, com.duolingo"
           onChange={(e) => setInstall(e.target.value)}
@@ -200,7 +200,7 @@ function AppControls({ owner }: { owner: string }) {
       <label className="block text-xs text-slate-300">
         Kiosk allowed packages (comma separated)
         <input
-          className="glass-input mt-1 w-full bg-black/30 text-base"
+          className="glass-input min-h-9 pointer-coarse:min-h-11 mt-1 w-full bg-black/30 text-base"
           value={currentKioskApps}
           placeholder="org.khanacademy.android, com.sirma.mobile.bible.android"
           onChange={(e) => setKioskApps(e.target.value)}
@@ -523,8 +523,8 @@ function EsphomeDeviceSection({
                       aria-label={`Glance text for ${device.label || target}`}
                       value={glanceLine}
                       onChange={(e) => setGlanceLine(e.target.value)}
-                      placeholder="Watch face glance text..."
-                      className="glass-input flex-1 min-w-[8.75em] bg-black/30 px-2 py-1 text-xs"
+                      placeholder="Glance text"
+                      className="glass-input min-h-9 pointer-coarse:min-h-11 flex-1 min-w-[8.75em] bg-black/30 px-2 py-1 text-base"
                       data-testid={`mdm-esphome-glance-input-${device.device_key}`}
                     />
                     <button
@@ -550,7 +550,7 @@ function EsphomeDeviceSection({
                       value={notifyTitle}
                       onChange={(e) => setNotifyTitle(e.target.value)}
                       placeholder="Title"
-                      className="glass-input w-28 bg-black/30 px-2 py-1 text-xs"
+                      className="glass-input min-h-9 pointer-coarse:min-h-11 w-[8em] bg-black/30 px-2 py-1 text-base"
                       data-testid={`mdm-esphome-notify-title-${device.device_key}`}
                     />
                     <input
@@ -558,8 +558,8 @@ function EsphomeDeviceSection({
                       aria-label={`Notification message for ${device.label || target}`}
                       value={notifyMsg}
                       onChange={(e) => setNotifyMsg(e.target.value)}
-                      placeholder="Message to show on watch..."
-                      className="glass-input flex-1 min-w-[8.75em] bg-black/30 px-2 py-1 text-xs"
+                      placeholder="Message"
+                      className="glass-input min-h-9 pointer-coarse:min-h-11 flex-1 min-w-[8.75em] bg-black/30 px-2 py-1 text-base"
                       data-testid={`mdm-esphome-notify-msg-${device.device_key}`}
                     />
                     <button
@@ -718,7 +718,7 @@ function EsphomeDeviceSection({
                               params: { option: e.target.value },
                             })
                           }
-                          className="glass-input bg-black/40 px-2 py-0.5 text-base text-slate-100"
+                          className="glass-input min-h-9 pointer-coarse:min-h-11 bg-black/40 px-2 py-0.5 text-base text-slate-100"
                           data-testid={`mdm-esphome-select-${device.device_key}-${targetEntity}`}
                         >
                           {ent.options.map((opt) => (
@@ -741,7 +741,7 @@ function EsphomeDeviceSection({
                             onChange={(e) =>
                               setNumDrafts((prev) => ({ ...prev, [targetEntity]: e.target.value }))
                             }
-                            className="glass-input w-[5em] bg-black/40 px-2 py-0.5 text-base text-slate-100"
+                            className="glass-input min-h-9 pointer-coarse:min-h-11 w-[5em] bg-black/40 px-2 py-0.5 text-base text-slate-100"
                             data-testid={`mdm-esphome-num-input-${device.device_key}-${targetEntity}`}
                           />
                           <button
@@ -770,7 +770,7 @@ function EsphomeDeviceSection({
                             onChange={(e) =>
                               setTextDrafts((prev) => ({ ...prev, [targetEntity]: e.target.value }))
                             }
-                            className="glass-input w-[8em] bg-black/40 px-2 py-0.5 text-base text-slate-100"
+                            className="glass-input min-h-9 pointer-coarse:min-h-11 w-[8em] bg-black/40 px-2 py-0.5 text-base text-slate-100"
                             data-testid={`mdm-esphome-text-input-${device.device_key}-${targetEntity}`}
                           />
                           <button
@@ -867,9 +867,9 @@ function EsphomeDeviceSection({
               aria-label={`OTA password for ${device.label || target}`}
               value={otaPassword}
               onChange={(e) => setOtaPassword(e.target.value)}
-              placeholder="OTA password (optional)"
-              wrapperClassName="w-56 max-w-full"
-              className="glass-input min-h-11 w-full bg-black/30 px-2.5 py-1 text-xs"
+              placeholder="OTA password"
+              wrapperClassName="w-[16em] max-w-full"
+              className="glass-input min-h-11 w-full bg-black/30 px-2.5 py-1 text-base"
               data-testid={`mdm-esphome-ota-pass-${device.device_key}`}
             />
             <label
@@ -1142,7 +1142,7 @@ function DeviceCard({
             value={device.owner_username || ''}
             disabled={assignOwner.isPending}
             onChange={(e) => assignOwner.mutate(e.target.value)}
-            className="glass-input max-w-[10rem] bg-black/30 px-2.5 py-1 text-xs text-slate-200"
+            className="glass-input min-h-9 pointer-coarse:min-h-11 max-w-full min-w-0 bg-black/30 px-2.5 py-1 text-base text-slate-200"
             data-testid={`mdm-device-owner-${device.device_key}`}
           >
             <option value="">(Unassigned)</option>
@@ -1159,7 +1159,7 @@ function DeviceCard({
             value={ESPHOME_KIND_OPTIONS.includes(device.kind as (typeof ESPHOME_KIND_OPTIONS)[number]) ? device.kind : 'assistant'}
             disabled={reclassify.isPending}
             onChange={(e) => reclassify.mutate(e.target.value)}
-            className="glass-input max-w-[10rem] bg-black/30 px-2.5 py-1 text-xs text-slate-200"
+            className="glass-input min-h-9 pointer-coarse:min-h-11 max-w-full min-w-0 bg-black/30 px-2.5 py-1 text-base text-slate-200"
             data-testid={`mdm-esphome-kind-${device.device_key}`}
           >
             {ESPHOME_KIND_OPTIONS.map((k) => (
