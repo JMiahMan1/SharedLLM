@@ -86,7 +86,7 @@ function IconPicker({ name, value, disabled, onChange }: { name: string; value: 
         value={value}
         disabled={disabled}
         onChange={(e) => onChange(e.target.value)}
-        className="glass-input min-h-11 min-w-0 max-w-full px-2 text-xs"
+        className="glass-input min-h-11 min-w-0 max-w-full px-2 text-base"
       >
         <option value="">Automatic</option>
         {PLACE_KINDS.map((k) => (
@@ -264,7 +264,7 @@ export default function PlacesPanel({ places, members, canEdit, onSaved, current
             aria-pressed={on2}
             disabled={disabled || !on}
             onClick={() => toggle(m.username)}
-            className={`min-h-11 rounded-full border px-3 text-xs transition ${
+            className={`min-h-11 rounded-full border px-3 text-base transition ${
               on2 ? 'border-purple-400/60 bg-purple-500/20 text-purple-100' : 'border-white/10 text-slate-400 hover:text-slate-200'
             }`}
           >
@@ -302,7 +302,7 @@ export default function PlacesPanel({ places, members, canEdit, onSaved, current
               <div className="flex min-h-11 items-center justify-between gap-3">
                 <span className="flex min-w-0 items-center gap-2 text-sm text-slate-200">
                   {place.important && <ShieldAlert size={14} className="shrink-0 text-amber-300" />}
-                  <span className="truncate">{place.name}</span>
+                  <span className="min-w-0 break-words [overflow-wrap:anywhere]">{place.name}</span>
                 </span>
                 {canEdit ? (
                   <span className="flex flex-wrap items-center justify-end gap-2 text-xs text-slate-400">
@@ -363,8 +363,8 @@ export default function PlacesPanel({ places, members, canEdit, onSaved, current
                 <div className="flex min-h-11 items-center justify-between gap-3">
                   <span className="flex min-w-0 items-center gap-2 text-sm text-slate-200">
                     {place.important && <ShieldAlert size={14} className="shrink-0 text-amber-300" />}
-                    <span className="truncate">{place.name}</span>
-                    <span className="shrink-0 rounded-full border border-white/10 px-2 py-0.5 text-[10px] uppercase text-slate-400">
+                    <span className="min-w-0 break-words [overflow-wrap:anywhere]">{place.name}</span>
+                    <span className="shrink-0 rounded-full border border-white/10 px-2 py-0.5 text-xs uppercase text-slate-400">
                       {place.scope === 'family' ? 'Family' : 'Private'}
                     </span>
                   </span>
@@ -432,7 +432,7 @@ export default function PlacesPanel({ places, members, canEdit, onSaved, current
               value={draft.name}
               onChange={(e) => setDraft({ ...draft, name: e.target.value })}
               placeholder="Name (e.g. Grandma's house)"
-              className="glass-input w-full px-2 py-1 text-sm"
+              className="glass-input min-h-11 w-full px-2 py-1.5 text-base"
             />
             <PlaceSearch
               label="Find the place's address"
@@ -449,14 +449,14 @@ export default function PlacesPanel({ places, members, canEdit, onSaved, current
                 value={draft.lat}
                 onChange={(e) => setDraft({ ...draft, lat: e.target.value })}
                 placeholder="Latitude"
-                className="glass-input w-full min-w-0 flex-1 px-2 py-1 text-sm sm:w-32"
+                className="glass-input min-h-11 w-full min-w-0 flex-1 px-2 py-1.5 text-base sm:w-32"
               />
               <input
                 aria-label="Longitude"
                 value={draft.lon}
                 onChange={(e) => setDraft({ ...draft, lon: e.target.value })}
                 placeholder="Longitude"
-                className="glass-input w-full min-w-0 flex-1 px-2 py-1 text-sm sm:w-32"
+                className="glass-input min-h-11 w-full min-w-0 flex-1 px-2 py-1.5 text-base sm:w-32"
               />
               <button type="button" onClick={useMyLocation} className="glass-button flex min-h-11 items-center gap-1.5 px-2 text-xs text-slate-300">
                 <Crosshair size={13} /> Use mine
@@ -468,7 +468,7 @@ export default function PlacesPanel({ places, members, canEdit, onSaved, current
                 value={draft.radius}
                 onChange={(e) => setDraft({ ...draft, radius: e.target.value })}
                 placeholder="Radius (m)"
-                className="glass-input w-28 px-2 py-1 text-sm"
+                className="glass-input min-h-11 w-[7em] px-2 py-1.5 text-base"
               />
               <div className="flex items-center gap-1 text-xs text-slate-400">
                 {(['user', 'family'] as const).map((scope) => (
@@ -477,7 +477,7 @@ export default function PlacesPanel({ places, members, canEdit, onSaved, current
                     type="button"
                     aria-pressed={draft.scope === scope}
                     onClick={() => setDraft({ ...draft, scope })}
-                    className={`min-h-11 rounded-full border px-3 text-xs ${
+                    className={`min-h-11 rounded-full border px-3 text-base ${
                       draft.scope === scope
                         ? 'border-purple-400/60 bg-purple-500/20 text-purple-100'
                         : 'border-white/10 text-slate-400 hover:text-slate-200'

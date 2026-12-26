@@ -49,7 +49,7 @@ export default function MemberDirections({
       onKeyDown={(e) => e.stopPropagation()}
     >
       <span
-        className="flex items-center gap-1.5 text-[11px] text-slate-400"
+        className="flex items-center gap-1.5 text-xs text-slate-400"
         data-testid="member-drive-time"
       >
         {eta.data && !eta.data.arrived ? (
