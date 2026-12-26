@@ -233,7 +233,7 @@ function ActivitySection({ deviceKey }: { deviceKey: string }) {
         {counts.map(([event, n]) => (
           <span
             key={event}
-            className="rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-xs text-slate-300"
+            className="min-w-0 max-w-full rounded-xl border border-white/10 bg-white/5 px-2 py-0.5 text-xs text-slate-300 [overflow-wrap:anywhere]"
             data-testid={`device-count-${event}`}
           >
             {event.replace(/_/g, ' ')} | {n}
@@ -245,7 +245,7 @@ function ActivitySection({ deviceKey }: { deviceKey: string }) {
           const extra = summariseExtra(e.extra);
           return (
             <li key={`${e.at}-${i}`} className="text-xs text-slate-400 flex flex-wrap gap-x-2">
-              <span className="text-slate-300">{e.event.replace(/_/g, ' ')}</span>
+              <span className="min-w-0 text-slate-300 [overflow-wrap:anywhere]">{e.event.replace(/_/g, ' ')}</span>
               <span className="text-slate-500">{new Date(e.at).toLocaleString()}</span>
               {extra && <span className="text-slate-500">{extra}</span>}
             </li>
