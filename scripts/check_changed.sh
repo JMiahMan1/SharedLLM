@@ -150,5 +150,42 @@ PY
   exit 0
 fi
 
-echo "Usage: $0 {eslint|tsc|ruff} [files...]" >&2
+if [ "$mode" = "browser" ]; then
+  # Runs the browser tests that a change adds or edits, on a phone, a computer and an upright
+  # tablet. A test file in which nothing ran (all skipped) has proven nothing, so it fails too.
+  files=()
+  for f in "$@"; do
+    if [ -f "$repo_root/services/ui/${f#services/ui/}" ]; then files+=("${f#services/ui/}"); fi
+  done
+  if [ "${#files[@]}" -eq 0 ]; then
+    echo "check_changed.sh browser: only removed test files, nothing to run"
+    exit 0
+  fi
+  ensure_ui_deps
+  cd "$repo_root/services/ui"
+  projects=(--project=hermetic-mobile --project=hermetic-desktop --project=hermetic-tablet-portrait)
+  failed=0
+  log="$(mktemp)"
+  trap 'rm -f "$log"' EXIT
+  for file in "${files[@]}"; do
+    # The file name is a pattern to Playwright: anchor it, so a.spec.ts does not also run ba.spec.ts.
+    pattern="/${file//./\\.}\$"
+    if ! listed="$(npx --no-install playwright test "$pattern" "${projects[@]}" --list --pass-with-no-tests 2>&1)"; then
+      echo "$listed"; echo "$file: the test file does not load"; failed=1; continue
+    fi
+    if grep -q "^Total: 0 tests" <<<"$listed"; then
+      echo "$file: not a test for these screen sizes, left to the full run"; continue
+    fi
+    status=0
+    npx --no-install playwright test "$pattern" "${projects[@]}" --workers=2 --retries=1 --reporter=list 2>&1 | tee "$log" || status=$?
+    if [ "$status" -ne 0 ]; then
+      echo "$file: browser tests failed"; failed=1
+    elif ! grep -qE "^ *[0-9]+ (passed|flaky)" "$log"; then
+      echo "$file: every test was skipped, so nothing was checked"; failed=1
+    fi
+  done
+  exit "$failed"
+fi
+
+echo "Usage: $0 {eslint|tsc|ruff|browser} [files...]" >&2
 exit 2
