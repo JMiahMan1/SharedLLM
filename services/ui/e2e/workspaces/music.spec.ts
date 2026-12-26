@@ -20,6 +20,21 @@ function wave(seconds = 4): Buffer {
   return data;
 }
 
+const STEPS = `How assets/coming-home.wav was made
+
+1. A new song: assets/coming-home.wav
+
+   Asked for: warm acoustic folk ballad with close three-part vocal harmonies
+   Beats a minute: 86
+   Key: D major
+
+   Words:
+${WORDS.split('\n').map((line) => `   ${line}`).join('\n')}
+
+   To make it again: POST /api/studio/music/song
+   {"workspace_id": "<this workspace>", "prompt": "warm acoustic folk ballad with close three-part vocal harmonies", "seconds": 200, "name": "coming-home"}
+`;
+
 test.setTimeout(60_000);
 
 async function openMusic(page: Page) {
@@ -49,6 +64,7 @@ async function openMusic(page: Page) {
     const path = route.request().url().split('/').pop() ?? '';
     const body = route.request().postDataJSON() as Record<string, unknown>;
     if (path === 'list') return route.fulfill({ json: state });
+    if (path === 'steps') return route.fulfill({ json: { text: STEPS } });
     asked.push({ path, body });
     if (path === 'forget') state.making = [];
     if (path === 'mix') return route.fulfill({ json: { ok: true, kind: 'audio', path: 'assets/mix.mp3' } });
@@ -116,6 +132,20 @@ test('plays a song, and has a marked part sung again', async ({ page }, info) =>
   expect(asked[0].body).toMatchObject({ change: 'section', path: 'assets/coming-home.wav', lyrics: WORDS });
   expect(asked[0].body.from_s).toBeCloseTo(1, 0);
   expect(asked[0].body.to_s).toBeCloseTo(3, 0);
+});
+
+test('tells how a song was made', async ({ page }, info) => {
+  const { studio } = await openMusic(page);
+  await studio.getByRole('button', { name: /^Coming home 0:04/ }).click();
+  await studio.getByRole('tab', { name: 'How it was made' }).click();
+  await expect(studio.getByTestId('song-steps')).toContainText('To make it again: POST /api/studio/music/song');
+  await snap(page, info, 'steps');
+  await looksRight(page);
+  await enlargeText(page);
+  await looksRight(page);
+  const saved = page.waitForEvent('download');
+  await studio.getByRole('button', { name: 'Save as a file' }).click();
+  expect((await saved).suggestedFilename()).toContain('how it was made');
 });
 
 test('mixes two sounds into an MP3', async ({ page }, info) => {

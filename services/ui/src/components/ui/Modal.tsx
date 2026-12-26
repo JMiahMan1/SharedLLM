@@ -119,7 +119,7 @@ const Modal: FC<ModalProps> = ({ isOpen, onClose, title, children, size, fullScr
             }
           >
             <div className={`border-b border-white/5 flex items-center justify-between bg-white/5 ${fullScreen ? 'px-3 py-2' : 'p-4 sm:p-6'}`}>
-              <h3 className="text-lg sm:text-xl font-bold text-white tracking-tight">{title}</h3>
+              <h3 className="min-w-0 text-lg sm:text-xl font-bold text-white tracking-tight [overflow-wrap:anywhere]">{title}</h3>
               <button
                 onClick={onClose}
                 aria-label="Close dialog"

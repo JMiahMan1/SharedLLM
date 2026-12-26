@@ -6,7 +6,8 @@ import java.util.regex.Pattern;
  * The pages a home-screen shortcut may open.
  *
  * <p>Only pages that are safe to show on a lock screen and that the SPA routes
- * are allowed: a conversation, one game, or the media player. Everything else
+ * are allowed: a conversation, Beloved (locked until its owner opens it), one
+ * game, or the media player. Everything else
  * is refused, so a shortcut can never be talked into opening an arbitrary URL.
  *
  * <p>Pure, so the allow-list is tested on the JVM.
@@ -16,6 +17,7 @@ public final class ShortcutPaths {
     static final String CHAT_PREFIX = "/family?chat=";
     static final String GAME_PREFIX = "/family?tab=games&play=";
     static final String MEDIA_PATH = "/media";
+    static final String BELOVED_PATH = "/beloved";
 
     static final String CHAT_ID_PREFIX = "chat:";
     static final String GAME_ID_PREFIX = "game:";
@@ -26,8 +28,9 @@ public final class ShortcutPaths {
 
     private ShortcutPaths() {}
 
-    /** A conversation in the Family hub (the original chat shortcut). */
+    /** A conversation in the Family hub, or Beloved, which is the private chat on a page of its own. */
     public static boolean validChatPath(String path) {
+        if (BELOVED_PATH.equals(path)) return true;
         return path != null && path.startsWith(CHAT_PREFIX) && path.length() > CHAT_PREFIX.length();
     }
 

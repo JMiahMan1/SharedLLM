@@ -341,13 +341,13 @@ def test_http_probe_hands_every_answer_to_the_judge_and_silence_is_not_ready():
 
     class Handler(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
+            seen.append(self.headers.get("X-API-Key"))  # before the answer: the test looks as soon as it has it
             code = 200 if self.path == "/ok" else 502
             body = b'{"detail": "Failed to fetch props: All connection attempts failed"}'
             self.send_response(code)
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
-            seen.append(self.headers.get("X-API-Key"))
 
         def log_message(self, *a):
             pass

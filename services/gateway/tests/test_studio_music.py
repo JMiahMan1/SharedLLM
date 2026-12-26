@@ -243,3 +243,69 @@ async def test_a_podcast_is_ordered_with_the_narration_tool_and_keeps_its_script
     with pytest.raises(actions.StudioActionError, match="does not begin with one of the names: Ann") as refused:
         await actions.invoke("narration", actions.NarrationBody(workspace_id="w", text="Hello", voices={"Ann": "warm"}), "u")
     assert refused.value.status == 400
+
+
+async def _finished(host, files, body, number, path, **meta):
+    """Order something, let the host finish it, wait until it is saved."""
+    await actions.invoke(*body, "u")
+    host.finish(number)
+    host.jobs[number]["meta"].update(meta)
+    for _ in range(100):
+        await asyncio.sleep(0.01)
+        if path in files and not json.loads(files[music.JOBS_PATH])["jobs"]:
+            return
+    raise AssertionError(f"{path} never came: {sorted(files)}")
+
+
+async def test_every_finished_sound_has_its_steps_next_to_it(host, files):
+    files["assets/rain.wav"] = b"RIFFrain"
+    await _finished(host, files, ("song", actions.SongBody(workspace_id="w", prompt="warm folk", lyrics="[Verse]\nHome again", name="Home", seed=21)),
+                    "song0001", "assets/home.wav", bpm=86.13)
+    note = files["assets/home.how-it-was-made.txt"].decode()
+    assert "1. A new song: assets/home.wav" in note and "Asked for: warm folk" in note and "Home again" in note and "Seed: 21" in note
+    again = json.loads(note.split("POST /api/studio/music/song\n")[1])
+    assert actions.SongBody(**again).model_dump(include={"prompt", "lyrics", "seed", "seconds", "bpm"}) == {
+        "prompt": "warm folk", "lyrics": "[Verse]\nHome again", "seed": 21, "seconds": 200, "bpm": 86}
+
+    await _finished(host, files, ("song_change", actions.SongChangeBody(workspace_id="w", path="assets/home.wav", change="add", track="strings", name="Home strings")),
+                    "song0002", "assets/home-strings.wav")
+    await actions.invoke("song_mix", actions.SongMixBody(workspace_id="w", name="Final", format="mp3", tracks=[
+        actions.MixTrack(path="assets/home-strings.wav", gain_db=-3, fade_out_s=2), actions.MixTrack(path="assets/rain.wav", start_s=1.5), actions.MixTrack(path="assets/home.wav")]), "u")
+    note = files["assets/final.how-it-was-made.txt"].decode()
+    steps = [line for line in note.splitlines() if line[:1].isdigit()]
+    assert steps == ["1. A new song: assets/home.wav", "2. A voice or an instrument added: assets/home-strings.wav", "3. assets/rain.wav", "4. Sounds mixed together: assets/final.mp3"]
+    assert "Part: strings" in note and "nothing is known about how it was made" in note
+    assert "Track assets/home-strings.wav: volume -3 dB, fades out over 2" in note and "Track assets/home.wav: as it is" in note
+    actions.SongMixBody(**json.loads(note.split("POST /api/studio/music/mix\n")[1]))
+    actions.SongChangeBody(**json.loads(note.split("POST /api/studio/music/change\n")[1].splitlines()[0]))
+    told = await actions.invoke("song_steps", actions.SongStepsBody(workspace_id="w", path="assets/final.mp3"), "u")
+    assert told["text"] == note
+    assert [one["path"] for one in (await music.songs("w", "u"))["songs"] if one["path"].endswith(".txt")] == []
+
+
+async def test_a_podcast_keeps_its_voices_and_script_as_steps(host, files):
+    await _finished(host, files, ("narration", actions.NarrationBody(workspace_id="w", name="Porch", text="Ann: Welcome.\nMr. Lee (amused): Thanks.", voices=VOICES)),
+                    "song0001", "assets/porch.wav")
+    note = files["assets/porch.how-it-was-made.txt"].decode()
+    assert "Voice of Ann: a warm woman" in note and "Mr. Lee (amused): Thanks." in note
+    again = actions.NarrationBody(**json.loads(note.split("POST /api/studio/assets/narration\n")[1]))
+    assert music.script(again.text, again.voices)["lines"][1] == {"speaker": "Mr. Lee", "how": "amused", "text": "Thanks."}
+
+
+async def test_a_song_is_kept_even_when_its_steps_cannot_be_written(host, files, monkeypatch):
+    write = ws.write_file
+
+    async def full(_id, path, content, **more):
+        if path.endswith(".txt"):
+            raise ws.WorkspaceError("disk full", 507)
+        await write(_id, path, content, **more)
+
+    monkeypatch.setattr(ws, "write_file", full)
+    await _finished(host, files, ("song", actions.SongBody(workspace_id="w", prompt="folk", name="Home")), "song0001", "assets/home.wav")
+    assert [one["path"] for one in (await music.songs("w", "u"))["songs"]] == ["assets/home.wav"]
+
+
+def test_sounds_that_name_each_other_do_not_go_round_for_ever():
+    from services.gateway.studio import steps
+    text = steps.story("a.wav", [{"path": "a.wav", "details": {"source": "b.wav", "change": "add"}}, {"path": "b.wav", "details": {"source": "a.wav", "change": "add"}}])
+    assert text.count("A voice or an instrument added") == 2
