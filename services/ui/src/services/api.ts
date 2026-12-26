@@ -342,6 +342,7 @@ import type {
   WorkspaceSyncDirection,
   WorkspaceSyncResponse,
   WorkspaceUploadResponse,
+  WorkspaceMode,
   WorkspaceStorageSummaryResponse,
   UserWorkspaceQuotaRow,
   BibleVersionInfo,
@@ -4912,6 +4913,11 @@ export const api = {
       `/api/workspaces/sessions/${encodeURIComponent(workspaceId)}`,
       session,
     );
+  },
+
+  /** Anyone who may write in a workspace may choose what it is for. */
+  async setWorkspaceMode(id: string, mode: WorkspaceMode): Promise<void> {
+    await apiClient.put(`/api/workspaces/${encodeURIComponent(id)}/mode`, { mode });
   },
 
   async updateWorkspace(id: string, data: Partial<Workspace>): Promise<Workspace> {

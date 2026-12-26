@@ -64,6 +64,7 @@ WORKSPACE_COLUMNS: tuple[tuple[str, str], ...] = (
     ("quota_mb", "INTEGER"),
     ("privacy", "VARCHAR DEFAULT 'private'"),
     ("curator_worktree", "VARCHAR"),
+    ("mode", "VARCHAR"),
 )
 
 
