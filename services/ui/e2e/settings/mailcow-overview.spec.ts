@@ -140,6 +140,7 @@ test('the numbers hold up at 320 px with enlarged text', async ({ page }, info) 
 
 test('logs show newest lines and can be filtered by part, level and words', async ({ page }, info) => {
   await mock(page, OVERVIEW);
+  await page.setViewportSize({ width: 360, height: 740 });
   await page.goto('/admin/integrations');
   const logs = page.getByTestId('mailcow-logs-section');
   await logs.scrollIntoViewIfNeeded();
@@ -165,16 +166,19 @@ test('logs show newest lines and can be filtered by part, level and words', asyn
 
   await logs.getByRole('button', { name: 'Load logs again' }).click();
   await expect(logs.getByTestId('mailcow-log-line')).toHaveCount(1);
+  await enlargeText(page, 1.3);
   await look(page, info, 'mailcow-logs-section', '5-logs-filtered');
 });
 
 test('logs show an empty state and an error state in plain words', async ({ page }, info) => {
   await mock(page, OVERVIEW, { postfix: [], dovecot: [], 'rspamd-history': [], netfilter: [] });
+  await page.setViewportSize({ width: 320, height: 700 });
   await page.goto('/admin/integrations');
   const logs = page.getByTestId('mailcow-logs-section');
   await logs.scrollIntoViewIfNeeded();
   await expect(logs.getByText('No log lines to show')).toBeVisible();
   await expect(logs.getByText('There are no lines for this part right now.')).toBeVisible();
+  await enlargeText(page, 1.3);
   await look(page, info, 'mailcow-logs-section', '6-logs-empty');
 
   await mock(page, OVERVIEW);

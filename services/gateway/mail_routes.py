@@ -13,6 +13,7 @@ from __future__ import annotations
 import json as _json
 import logging
 import re
+import urllib.parse
 from typing import Any
 
 import aiohttp
