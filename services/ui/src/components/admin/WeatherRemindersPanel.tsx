@@ -509,7 +509,7 @@ export const WeatherRemindersPanel: FC<{ users: UserProfile[] }> = ({ users }) =
         <input
           value={draft.title}
           onChange={(e) => setDraft((d) => ({ ...d, title: e.target.value }))}
-          placeholder={`Title (${info.title}), e.g. Cover the hay`}
+          placeholder={info.title}
           aria-label="Weather reminder title"
           maxLength={80}
           className="glass-input text-base bg-black/30"
@@ -517,7 +517,7 @@ export const WeatherRemindersPanel: FC<{ users: UserProfile[] }> = ({ users }) =
         <input
           value={draft.note}
           onChange={(e) => setDraft((d) => ({ ...d, note: e.target.value }))}
-          placeholder="Message (optional), e.g. Cover the hay by {start_time}"
+          placeholder="Message (optional)"
           aria-label="Weather reminder note"
           maxLength={200}
           className="glass-input text-base bg-black/30"
@@ -790,7 +790,7 @@ export const WeatherRemindersPanel: FC<{ users: UserProfile[] }> = ({ users }) =
           <EntitySearchDropdown
             value={draft.haEntity}
             onChange={(v) => setDraft((d) => ({ ...d, haEntity: v }))}
-            placeholder="Entity it acts on (optional)"
+            placeholder="Entity (optional)"
             testId="weather-action-entity"
           />
         </div>
@@ -798,17 +798,17 @@ export const WeatherRemindersPanel: FC<{ users: UserProfile[] }> = ({ users }) =
           <EntitySearchDropdown
             value={draft.haIfEntity}
             onChange={(v) => setDraft((d) => ({ ...d, haIfEntity: v }))}
-            placeholder="Only if this device says... (optional)"
+            placeholder="Device (optional)"
             testId="weather-action-condition-entity"
           />
           <input
             value={draft.haIfState}
             onChange={(e) => setDraft((d) => ({ ...d, haIfState: e.target.value }))}
-            placeholder="State, e.g. open"
+            placeholder="e.g. open"
             aria-label="Weather action condition state"
             className="glass-input text-base bg-black/30"
           />
-          <label className="flex items-center gap-2 text-xs text-slate-400">
+          <label className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
             fresher than
             <input
               type="number"

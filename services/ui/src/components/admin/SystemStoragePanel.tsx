@@ -73,9 +73,9 @@ const SystemStoragePanel = () => {
               const pct = row.quota > 0 ? Math.min(100, (row.used / row.quota) * 100) : 0;
               return (
                 <div key={row.user} className="p-4 flex flex-wrap items-center gap-3">
-                  <div className="min-w-0 flex-1">
+                  <div className="min-w-0 grow basis-[12em]">
                     <div className="flex flex-wrap items-baseline justify-between gap-2">
-                      <p className="min-w-0 break-all text-sm font-semibold text-white">{row.user}</p>
+                      <p className="min-w-0 break-words text-sm [overflow-wrap:anywhere] font-semibold text-white">{row.user}</p>
                       <p className="text-xs text-slate-400">
                         {formatBytes(row.used) || '0 B'} of {formatBytes(row.quota) || '0 B'} | {row.count} file{row.count === 1 ? '' : 's'}
                       </p>
@@ -93,7 +93,7 @@ const SystemStoragePanel = () => {
                       value={drafts[row.user] ?? String(gib(row.quota))}
                       onChange={(e) => setDrafts((current) => ({ ...current, [row.user]: e.target.value }))}
                       aria-label={`Quota in GB for ${row.user}`}
-                      className="w-20 glass-card px-2 py-1 text-sm text-white bg-transparent"
+                      className="w-20 glass-card px-2 py-1 text-base text-white bg-transparent"
                     />
                     GB
                   </label>

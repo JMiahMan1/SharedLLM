@@ -285,13 +285,13 @@ export default function TelemetryReportsPanel() {
               data-testid="report-item"
               data-focus-id={`report-${report.id}`}
             >
-              <div className="flex items-center justify-between text-xs text-slate-500">
+              <div className="flex flex-wrap items-center justify-between gap-x-3 text-xs text-slate-500">
                 <span className="uppercase tracking-wider">
                   {report.period} | {report.type}
                 </span>
                 <span>{new Date(report.generated_at).toLocaleString()}</span>
               </div>
-              <p className="text-xs text-slate-300 mt-1 whitespace-pre-wrap">
+              <p className="text-xs text-slate-300 mt-1 whitespace-pre-wrap break-words">
                 {report.analysis ?? 'No data recorded for this period yet.'}
               </p>
             </article>

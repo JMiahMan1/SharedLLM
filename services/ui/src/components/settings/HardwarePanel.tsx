@@ -222,7 +222,7 @@ const HardwarePanel: React.FC = () => {
             value={newDevice.ha_entity_id ?? ''}
             onChange={e => setNewDevice({ ...newDevice, ha_entity_id: e.target.value })}
             className="glass-input w-full text-base"
-            placeholder="HA entity mapping"
+            placeholder="Entity"
             aria-label="New device home assistant mapping"
           />
         </div>

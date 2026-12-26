@@ -142,7 +142,7 @@ const LLMSettings: React.FC = () => {
                   value={getSetting('llm_local_url')} 
                   onChange={e => setDrafts({...drafts, llm_local_url: e.target.value})}
                   className="glass-input w-full text-base"
-                  placeholder="Base URL for Ollama / llama.cpp / /api/chat-compatible endpoint"
+                  placeholder="http://host:port"
                 />
                 <p className="text-xs text-slate-600 mt-1">Works with Ollama, llama.cpp server, or any /api/chat compatible endpoint.</p>
               </div>
@@ -153,7 +153,7 @@ const LLMSettings: React.FC = () => {
                   value={getSetting('llm_cloud_url')} 
                   onChange={e => setDrafts({...drafts, llm_cloud_url: e.target.value})}
                   className="glass-input w-full text-base"
-                  placeholder="https://openrouter.ai/api/v1"
+                  placeholder="https://host/api/v1"
                 />
               </div>
               <div>
@@ -181,7 +181,7 @@ const LLMSettings: React.FC = () => {
                   value={getSetting('vision_ocr_proxy_url')} 
                   onChange={e => setDrafts({...drafts, vision_ocr_proxy_url: e.target.value})}
                   className="glass-input w-full text-base"
-                  placeholder="http://host:port for Qwen2.5-VL / Vision OCR endpoint"
+                  placeholder="http://host:port"
                 />
               </div>
               <div>
@@ -249,9 +249,9 @@ const LLMSettings: React.FC = () => {
               </div>
               <div className="space-y-6">
                 {[
-                  { label: 'Assistant', key: 'assistant_model', icon: Brain, placeholder: 'google/gemini-2.0-flash-001' },
-                  { label: 'Coding / Repair', key: 'coding_model', icon: Code, placeholder: 'anthropic/claude-3.5-sonnet' },
-                  { label: 'Librarian / RAG', key: 'librarian_model', icon: Library, placeholder: 'google/gemini-2.0-flash-001' }
+                  { label: 'Assistant', key: 'assistant_model', icon: Brain, placeholder: 'provider/model' },
+                  { label: 'Coding / Repair', key: 'coding_model', icon: Code, placeholder: 'provider/model' },
+                  { label: 'Librarian / RAG', key: 'librarian_model', icon: Library, placeholder: 'provider/model' }
                 ].map(role => (
                   <div key={role.key} className="glass-card p-4 bg-white/5">
                     <div className="flex items-center gap-2 mb-3">

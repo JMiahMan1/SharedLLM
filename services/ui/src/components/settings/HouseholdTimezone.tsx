@@ -109,7 +109,7 @@ const HouseholdTimezone: FC = () => {
               aria-label="Search time zones"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search, e.g. Berlin or New York"
+              placeholder="Find a city"
               className="glass-input w-full min-h-11 text-base"
             />
             <select

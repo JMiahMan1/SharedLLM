@@ -114,14 +114,14 @@ export default function MobileMenuPanel() {
         {pinned.map((page, index) => (
           <div
             key={page.path}
-            className="flex items-center gap-2 p-2.5 rounded-xl bg-white/5"
+            className="flex flex-wrap items-center gap-2 p-2.5 rounded-xl bg-white/5"
             data-testid={`mobile-pin-${page.path}`}
           >
             <span className="w-5 text-center text-xs font-mono text-slate-500 shrink-0">
               {index + 1}
             </span>
             <page.icon size={18} className="text-purple-300 shrink-0" />
-            <div className="min-w-0 flex-1">
+            <div className="min-w-0 grow basis-[7em]">
               <p className="text-white text-sm font-medium min-w-0 break-words [overflow-wrap:anywhere]">{page.label}</p>
               {page.mobileLabel && page.mobileLabel !== page.label && (
                 <p className="text-xs text-slate-500 min-w-0 break-words [overflow-wrap:anywhere]">Shown as "{page.mobileLabel}"</p>
@@ -168,11 +168,11 @@ export default function MobileMenuPanel() {
         {others.map((page) => (
           <div
             key={page.path}
-            className="flex items-center gap-3 p-2.5 rounded-xl bg-white/5"
+            className="flex flex-wrap items-center gap-3 p-2.5 rounded-xl bg-white/5"
             data-testid={`mobile-other-${page.path}`}
           >
             <page.icon size={18} className="text-slate-400 shrink-0" />
-            <div className="min-w-0 flex-1">
+            <div className="min-w-0 grow basis-[7em]">
               <p className="text-white text-sm font-medium min-w-0 break-words [overflow-wrap:anywhere]">{page.label}</p>
               {page.adminOnly && <p className="text-xs text-amber-400/80">Admin only</p>}
             </div>

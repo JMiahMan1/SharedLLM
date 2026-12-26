@@ -129,7 +129,7 @@ export default function FamilyPanel() {
               className="rounded-xl border border-white/10 bg-white/5 p-3 space-y-3"
               data-testid={`family-row-${person.username}`}
             >
-              <div className="flex items-start justify-between gap-3">
+              <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
                 <div className="min-w-0">
                   <p className="text-sm font-medium text-white min-w-0 break-words [overflow-wrap:anywhere]">
                     {person.display_name || person.username}

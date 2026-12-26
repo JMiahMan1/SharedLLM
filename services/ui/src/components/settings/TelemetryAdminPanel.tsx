@@ -195,33 +195,33 @@ const TelemetryAdminPanel = () => {
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-          <div className="glass-card p-3 text-center">
-            <p className="text-xs font-black uppercase tracking-widest text-slate-500">Total Devices</p>
+          <div className="glass-card px-1.5 py-3 text-center">
+            <p className="text-xs font-black uppercase tracking-tight text-slate-500">Total Devices</p>
             <p className="text-lg font-bold text-white mt-1">{stats.totalDevices}</p>
           </div>
-          <div className="glass-card p-3 text-center">
-            <p className="text-xs font-black uppercase tracking-widest text-slate-500">Power Tracking</p>
+          <div className="glass-card px-1.5 py-3 text-center">
+            <p className="text-xs font-black uppercase tracking-tight text-slate-500">Power Tracking</p>
             <div className="flex items-center justify-center gap-1 mt-1">
               <Power size={12} className="text-amber-400" />
               <p className="text-lg font-bold text-amber-400">{stats.powerTracking}</p>
             </div>
           </div>
-          <div className="glass-card p-3 text-center">
-            <p className="text-xs font-black uppercase tracking-widest text-slate-500">Availability</p>
+          <div className="glass-card px-1.5 py-3 text-center">
+            <p className="text-xs font-black uppercase tracking-tight text-slate-500">Availability</p>
             <div className="flex items-center justify-center gap-1 mt-1">
               <Radio size={12} className="text-emerald-400" />
               <p className="text-lg font-bold text-emerald-400">{stats.availabilityTracking}</p>
             </div>
           </div>
-          <div className="glass-card p-3 text-center">
-            <p className="text-xs font-black uppercase tracking-widest text-slate-500">Usage Tracking</p>
+          <div className="glass-card px-1.5 py-3 text-center">
+            <p className="text-xs font-black uppercase tracking-tight text-slate-500">Usage Tracking</p>
             <div className="flex items-center justify-center gap-1 mt-1">
               <Monitor size={12} className="text-blue-400" />
               <p className="text-lg font-bold text-blue-400">{stats.usageTracking}</p>
             </div>
           </div>
-          <div className="glass-card p-3 text-center">
-            <p className="text-xs font-black uppercase tracking-widest text-slate-500">Data Points</p>
+          <div className="glass-card px-1.5 py-3 text-center">
+            <p className="text-xs font-black uppercase tracking-tight text-slate-500">Data Points</p>
             <p className="text-lg font-bold text-slate-400 mt-1">~{stats.totalDevices * 1440}</p>
             <p className="text-xs text-slate-600 mt-0.5">per 24h (est.)</p>
           </div>
@@ -261,7 +261,7 @@ const TelemetryAdminPanel = () => {
             <EntitySearchDropdown
               value={telemetryEntityId}
               onChange={setTelemetryEntityId}
-              placeholder="Search HA entities for telemetry..."
+              placeholder="Find an entity"
               domainFilter="sensor"
             />
           </div>
@@ -272,7 +272,7 @@ const TelemetryAdminPanel = () => {
               type="number"
               value={telemetryOfflineThreshold}
               onChange={(e) => setTelemetryOfflineThreshold(Number(e.target.value))}
-              className="glass-input w-full"
+              className="glass-input text-base w-full"
               min={1}
               max={1440}
             />
@@ -286,7 +286,7 @@ const TelemetryAdminPanel = () => {
               value={telemetryGroupId}
               onChange={(e) => setTelemetryGroupId(e.target.value)}
               placeholder="Optional grouping"
-              className="glass-input w-full"
+              className="glass-input text-base w-full"
             />
             <p className="text-xs text-slate-600 mt-1">Group related devices</p>
           </div>
@@ -371,7 +371,7 @@ const TelemetryAdminPanel = () => {
                 {/* Header */}
                 <div className="flex items-center justify-between gap-3">
                   <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-x-2">
                       <h4 className="font-semibold text-white min-w-0 break-words [overflow-wrap:anywhere]">{enrollment.entity_id}</h4>
                       <span className="text-xs font-bold uppercase tracking-widest text-slate-600 shrink-0">
                         {enrollment.entity_id.split('.')[0]}
@@ -440,20 +440,20 @@ const TelemetryAdminPanel = () => {
                     {/* Summary */}
                     {enrolledEntitySummary?.summary && (
                       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                        <div className="glass-card p-3 text-center">
-                          <p className="text-xs font-black uppercase tracking-widest text-slate-500">Current</p>
+                        <div className="glass-card px-1.5 py-3 text-center">
+                          <p className="text-xs font-black uppercase tracking-tight text-slate-500">Current</p>
                           <p className="text-base font-bold text-amber-400">{formatPower(enrolledEntitySummary.summary.current_power_w)}</p>
                         </div>
-                        <div className="glass-card p-3 text-center">
-                          <p className="text-xs font-black uppercase tracking-widest text-slate-500">Peak</p>
+                        <div className="glass-card px-1.5 py-3 text-center">
+                          <p className="text-xs font-black uppercase tracking-tight text-slate-500">Peak</p>
                           <p className="text-base font-bold text-red-400">{formatPower(enrolledEntitySummary.summary.peak_power_w)}</p>
                         </div>
-                        <div className="glass-card p-3 text-center">
-                          <p className="text-xs font-black uppercase tracking-widest text-slate-500">Average</p>
+                        <div className="glass-card px-1.5 py-3 text-center">
+                          <p className="text-xs font-black uppercase tracking-tight text-slate-500">Average</p>
                           <p className="text-base font-bold text-blue-400">{formatPower(enrolledEntitySummary.summary.avg_power_w)}</p>
                         </div>
-                        <div className="glass-card p-3 text-center">
-                          <p className="text-xs font-black uppercase tracking-widest text-slate-500">Availability</p>
+                        <div className="glass-card px-1.5 py-3 text-center">
+                          <p className="text-xs font-black uppercase tracking-tight text-slate-500">Availability</p>
                           <p className="text-base font-bold text-emerald-400">
                             {typeof enrolledEntitySummary.summary.availability_pct === 'number'
                               ? `${enrolledEntitySummary.summary.availability_pct.toFixed(1)}%`
@@ -544,7 +544,7 @@ const TelemetryAdminPanel = () => {
                           type="number"
                           value={editOfflineThreshold}
                           onChange={(e) => setEditOfflineThreshold(Number(e.target.value))}
-                          className="glass-input w-full"
+                          className="glass-input text-base w-full"
                           min={1}
                           max={1440}
                         />

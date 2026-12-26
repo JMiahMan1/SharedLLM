@@ -840,7 +840,7 @@ const Admin = () => {
   };
 
   return (
-    <div className="space-y-6 pb-12" data-testid="admin-page">
+    <div className="space-y-6 break-words pb-12" data-testid="admin-page">
       <header className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
         <div>
           <h2 className="text-3xl sm:text-4xl font-black tracking-tighter text-white uppercase">System Matrix</h2>
@@ -870,8 +870,25 @@ const Admin = () => {
 
       {/* Tab Navigation. Wraps rather than scrolling sideways: twelve tabs on
           one line meant the last few were off-screen with no sign they were
-          there. */}
-      <div className="flex flex-wrap gap-2 border-b border-white/10 pb-2" role="tablist" aria-label="Admin sections">
+          there. On a phone sixteen tabs filled the whole screen before the
+          section itself, so there it is one choice box. */}
+      <label className="block sm:hidden">
+        <span className="mb-1 block text-xs font-semibold text-slate-400">Section</span>
+        <select
+          value={activeTab}
+          onChange={(e) => {
+            const chosen = tabs.find((tab) => tab.id === e.target.value);
+            if (chosen) navigate(chosen.path);
+          }}
+          className="glass-input min-h-12 w-full text-base font-semibold"
+          data-testid="admin-section-select"
+        >
+          {tabs.filter((tab) => anyHub || !HUB_TABS.has(tab.id)).map((tab) => (
+            <option key={tab.id} value={tab.id}>{tab.label}</option>
+          ))}
+        </select>
+      </label>
+      <div className="hidden flex-wrap gap-2 border-b border-white/10 pb-2 sm:flex" role="tablist" aria-label="Admin sections">
         {tabs.filter((tab) => anyHub || !HUB_TABS.has(tab.id)).map((tab) => {
           const Icon = tab.icon;
           return (
@@ -931,8 +948,8 @@ const Admin = () => {
                 {users.map((user) => (
                   <div key={user.username} className="glass-card flex flex-col sm:flex-row sm:items-center sm:justify-between p-4 gap-3 sm:gap-4 overflow-hidden">
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-3">
-                        <p className="font-semibold text-white">{user.full_name || user.username}</p>
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                        <p className="min-w-0 break-words font-semibold text-white">{user.full_name || user.username}</p>
                         <span className={`rounded-full px-2 py-0.5 text-xs font-black uppercase tracking-widest ${
                           user.is_admin ? 'bg-indigo-500/10 text-indigo-300' : 'bg-white/5 text-slate-400'
                         }`}>
@@ -972,7 +989,7 @@ const Admin = () => {
                         {user.is_test_account === true && <TestAccountBadge />}
                         {user.is_household === true && <HouseholdBadge />}
                       </div>
-                      <p className="mt-1 break-all text-xs text-slate-400">@{user.username}</p>
+                      <p className="mt-1 break-words text-xs text-slate-400">@{user.username}</p>
                       <p className="mt-2 text-xs text-slate-500 [overflow-wrap:anywhere]">
                         HA: {user.ha_url || 'Not configured'} | Nextcloud: {user.nextcloud_url || 'Not configured'}
                       </p>
@@ -1203,7 +1220,7 @@ const Admin = () => {
                 <EntitySearchDropdown
                   value={deviceId}
                   onChange={setDeviceId}
-                  placeholder="Search Home Assistant entities..."
+                  placeholder="Find an entity"
                   testId="entity-search"
                 />
                 <select
@@ -1319,13 +1336,13 @@ const Admin = () => {
                     value={newGroupName}
                     onChange={(e) => setNewGroupName(e.target.value)}
                     aria-label="Media group name"
-                    placeholder="Group name (e.g., Living Room TVs)"
+                    placeholder="Group name"
                     className="glass-input text-base"
                   />
                   <EntityMultiSelect
                     values={newGroupMembers.split(',').map((s) => s.trim()).filter(Boolean)}
                     onChange={(vals) => setNewGroupMembers(vals.join(', '))}
-                    placeholder="Search and add media entities..."
+                    placeholder="Find a player"
                     domainFilter="media_player"
                   />
                   <button
@@ -1357,7 +1374,7 @@ const Admin = () => {
                   {mediaGroups.map((group) => (
                     <div key={group.name} className="glass-card flex flex-col sm:flex-row sm:items-center sm:justify-between p-4 gap-3">
                       <div className="min-w-0 flex-1">
-                        <p className="font-semibold text-white">{group.name}</p>
+                        <p className="break-words font-semibold text-white">{group.name}</p>
                         <p className="mt-1 text-xs text-slate-400 min-w-0 break-words [overflow-wrap:anywhere]">
                           {group.member_entity_ids?.join(', ') || 'No members'}
                         </p>
@@ -1580,7 +1597,7 @@ const Admin = () => {
                     value={intercomSessionTarget}
                     onChange={(e) => setIntercomSessionTarget(e.target.value)}
                     aria-label="Intercom target"
-                    placeholder="Target user ID or room name"
+                    placeholder="Person or room"
                     className="glass-input text-base"
                   />
                   <select
@@ -1928,17 +1945,17 @@ const Admin = () => {
                     onClick={() => setInspectingCollection(name)}
                     className="w-full text-left glass-card p-4 transition hover:bg-white/5 active:scale-[0.98]"
                   >
-                    <div className="flex items-center justify-between gap-2 mb-3">
-                       <p className="min-w-0 break-all font-bold text-white uppercase tracking-tighter">{name.replace('_', ' ')}</p>
+                    <div className="flex flex-wrap items-center justify-between gap-x-2 mb-3">
+                       <p className="min-w-0 break-words font-bold text-white uppercase [overflow-wrap:anywhere] tracking-tighter">{name.replace('_', ' ')}</p>
                        <span className="shrink-0 text-xs font-black uppercase tracking-widest text-indigo-300">View Data &rarr;</span>
                     </div>
-                    <div className="grid grid-cols-2 gap-4">
+                    <div className="grid grid-cols-[repeat(auto-fit,minmax(7.5em,1fr))] gap-3">
                        <div className="bg-white/5 rounded-xl p-3 border border-white/5">
-                          <p className="text-xs font-black uppercase tracking-widest text-slate-500 mb-1">Chunks</p>
+                          <p className="text-xs font-black uppercase tracking-tight text-slate-500 mb-1">Chunks</p>
                           <p className="text-xl font-bold text-white">{stats.chunks.toLocaleString()}</p>
                        </div>
                        <div className="bg-white/5 rounded-xl p-3 border border-white/5">
-                          <p className="text-xs font-black uppercase tracking-widest text-slate-500 mb-1">Documents</p>
+                          <p className="text-xs font-black uppercase tracking-tight text-slate-500 mb-1">Documents</p>
                           <p className="text-xl font-bold text-white">{stats.documents.toLocaleString()}</p>
                        </div>
                     </div>

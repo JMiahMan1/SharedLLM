@@ -35,7 +35,7 @@ const DeviceSites: FC<{ device: SiteDevice; hours: number; onBack: () => void }>
       <label className="flex min-h-11 items-center gap-2 rounded-xl bg-white/5 border border-white/10 px-3">
         <Search size={14} className="text-slate-500" aria-hidden />
         <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Find a site"
-          aria-label="Find a site" className="min-h-11 w-full bg-transparent text-sm text-white outline-none" />
+          aria-label="Find a site" className="min-h-11 w-full bg-transparent text-base text-white outline-none" />
       </label>
       {sites.isLoading ? (
         <div className="flex justify-center py-6" role="status" aria-label="Loading sites"><Loader2 className="animate-spin text-slate-500" /></div>
@@ -129,7 +129,7 @@ export const SitesSection: FC = () => {
           <label className="flex min-h-11 items-center gap-2 rounded-xl bg-white/5 border border-white/10 px-3">
             <Search size={14} className="text-slate-500" aria-hidden />
             <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Find a device"
-              aria-label="Find a device" className="min-h-11 w-full bg-transparent text-sm text-white outline-none" />
+              aria-label="Find a device" className="min-h-11 w-full bg-transparent text-base text-white outline-none" />
           </label>
           {shown.length === 0 ? (
             <p className="text-xs text-slate-500">{needle ? 'No device matches.' : 'No lookups in this period.'}</p>

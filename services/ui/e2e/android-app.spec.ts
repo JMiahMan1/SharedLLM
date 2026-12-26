@@ -234,7 +234,7 @@ test.describe('@live Android App - Entity Dropdowns (Mobile)', () => {
 
   test('@live entity multi-select works on mobile', async ({ page }) => {
     await page.getByRole('button', { name: 'Device Groups' }).click();
-    const multiSelect = page.getByPlaceholder('Search and add media entities...');
+    const multiSelect = page.getByPlaceholder('Find a player');
     await expect(multiSelect).toBeVisible({ timeout: 10000 });
     await multiSelect.tap();
     await page.waitForTimeout(2000);
