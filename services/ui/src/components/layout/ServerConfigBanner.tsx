@@ -151,7 +151,7 @@ const ServerConfigBanner = () => {
               onChange={(e) => setServerInput(e.target.value)}
               aria-label="Server URL"
               placeholder={serverUrl || SERVER_URL_HINT}
-              className="flex-1 min-w-0 px-2 min-h-11 rounded bg-black/30 border border-red-500/30 text-xs text-white placeholder-red-400/40 outline-none focus:border-red-400"
+              className="flex-1 min-w-0 px-2 min-h-11 rounded bg-black/30 border border-red-500/30 text-base text-white placeholder-red-400/40 outline-none focus:border-red-400"
             />
             <button
               onClick={handleSave}

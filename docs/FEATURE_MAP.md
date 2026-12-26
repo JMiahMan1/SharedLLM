@@ -353,11 +353,10 @@ disagree with this map, this map wins.
 | Challenges / rewards (family health challenges, stars) | Implemented | health, geo | `challenges.py`; stars ledger | see §8 |
 | Game home-screen shortcuts + notification dots | Implemented | Android | `GameIconArt.java`, `GameShortcutPickerActivity.java` | unverified in-repo |
 | Stories / karaoke / dance party / jokes / celebrations | Proposed | — | none found | celebrations exist only via Beloved special days + game nights |
+| Frame around every page: readable labels | In progress | ui | `services/ui/src/components/layout/Header.tsx`, `BottomNav.tsx`, `LockedShell.tsx`, `NotificationActions.tsx`, `ServerConfigBanner.tsx`; `services/ui/e2e/layout/frame-labels.spec.ts` | First piece: frame labels/fields raised to 12/16 px, bottom bar wraps at 320 px/130% text, More sheet/notices/profile-menu covered by e2e. Still open: other frame surfaces beyond these five components. |
 
 ---
 
 Maintained as part of the 2026-12-18 docs cleanup. When a feature ships or a
 limitation closes, update the row here, the owning doc, and
 `docs/PENDING_TASKS.md` together.
-| Frame around every page: readable labels | In progress | ui | components/layout/ Header, BottomNav, LockedShell, NotificationActions, ServerConfigBanner; e2e/layout/frame-labels.spec.ts | Every word a person reads is at least 12 px (text-xs); every field at least 16 px (text-base); bottom bar keeps six entries at 320 px at 130 % text; no cut words, no sideways scrolling; tap targets of 44 px. Rows wrap, boxes grow with min-h-; names shown whole with [overflow-wrap:anywhere]. New browser test opens bottom bar More sheet, notices and profile menu at 100 % and 130 % text with long names; page is repaired not the test. | Add a row to FEATURE_MAP.md and shorten PENDING_TASKS.md entry to what is still open. |
----
