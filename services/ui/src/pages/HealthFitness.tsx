@@ -222,7 +222,7 @@ const Health = () => {
           </button>
         </div>
         {isRefreshing && (
-          <p className="mt-2 text-[11px] text-slate-500" role="status">
+          <p className="mt-2 text-xs text-slate-500" role="status">
             Refreshing...
           </p>
         )}
@@ -300,7 +300,7 @@ const Health = () => {
             />
           ) : (
             <>
-              <p className="text-[11px] text-slate-400 mb-2.5 flex items-center gap-1.5">
+              <p className="text-xs text-slate-400 mb-2.5 flex items-center gap-1.5">
                 <Play size={11} className="text-purple-400" />
                 Start tracking an activity
               </p>
@@ -428,7 +428,7 @@ function StepsCard({
         <div className="min-w-0 flex-1 basis-[10rem]">
           <h3
             id="steps-heading"
-            className="text-[11px] text-slate-400 uppercase tracking-wider font-semibold"
+            className="text-xs text-slate-400 uppercase tracking-wider font-semibold"
           >
             Steps Today
           </h3>
@@ -442,14 +442,14 @@ function StepsCard({
               <p className="text-3xl font-bold text-white mt-0.5 leading-none">
                 {formatCount(summary.today)}
               </p>
-              <p className="text-[11px] text-slate-500 mt-1">
+              <p className="text-xs text-slate-500 mt-1">
                 of {formatCount(summary.goal)} goal
                 {summary.reachedGoal ? ' (reached)' : ''}
               </p>
               <button
                 type="button"
                 onClick={onOpenGoal}
-                className="mt-0.5 text-[11px] text-purple-300 hover:text-purple-200 underline underline-offset-2 min-h-11 min-w-11"
+                className="mt-0.5 text-xs text-purple-300 hover:text-purple-200 underline underline-offset-2 min-h-11 min-w-11"
               >
                 Edit goal
               </button>
@@ -472,7 +472,7 @@ function StepsCard({
             value={goalDraft}
             onChange={(e) => onGoalDraft(e.target.value)}
             aria-label="Daily step goal"
-            className="glass-input px-3 py-2 text-sm w-32 h-9 pointer-coarse:h-11"
+            className="glass-input px-3 py-2 text-base w-32 min-h-11 pointer-coarse:min-h-11"
           />
           <button
             type="button"
@@ -498,7 +498,7 @@ function StepsCard({
           The 7-day sparkline it replaces is what this chart supersedes. */}
       <div className="border-t border-white/5 pt-3 flex flex-col gap-3">
         <div className="flex items-center justify-between gap-3 flex-wrap">
-          <div className="flex items-center gap-1.5 text-[11px] text-slate-400 uppercase tracking-wider font-semibold">
+          <div className="flex items-center gap-1.5 text-xs text-slate-400 uppercase tracking-wider font-semibold">
             <TrendingUp size={13} className="text-purple-400" />
             <h4 id="steps-history-heading">Step History</h4>
           </div>
@@ -515,7 +515,7 @@ function StepsCard({
           <div className="space-y-3">
             <div className="flex flex-wrap gap-4 text-center">
               <div>
-                <p className="text-[10px] uppercase tracking-wider text-slate-500">Total</p>
+                <p className="text-xs uppercase tracking-wider text-slate-500">Total</p>
                 <p data-testid="history-total" className="text-lg font-bold text-white tabular-nums">
                   {formatCount(rangeData.total)}
                 </p>
@@ -525,7 +525,7 @@ function StepsCard({
                   it is when the day happened. */}
               {range === 'D' ? (
                 <div>
-                  <p className="text-[10px] uppercase tracking-wider text-slate-500">Busiest hour</p>
+                  <p className="text-xs uppercase tracking-wider text-slate-500">Busiest hour</p>
                   <p data-testid="history-peak-hour" className="text-lg font-bold text-white tabular-nums">
                     {rangeData.peak ? hourOfDay(rangeData.peak.hour) : 'No data'}
                   </p>
@@ -533,13 +533,13 @@ function StepsCard({
               ) : (
                 <>
                   <div>
-                    <p className="text-[10px] uppercase tracking-wider text-slate-500">Daily avg</p>
+                    <p className="text-xs uppercase tracking-wider text-slate-500">Daily avg</p>
                     <p data-testid="history-average" className="text-lg font-bold text-white tabular-nums">
                       {formatCount(Math.round(rangeData.daily_average))}
                     </p>
                   </div>
                   <div>
-                    <p className="text-[10px] uppercase tracking-wider text-slate-500">Best</p>
+                    <p className="text-xs uppercase tracking-wider text-slate-500">Best</p>
                     <p className="text-lg font-bold text-white tabular-nums">
                       {rangeData.best ? formatCount(rangeData.best.steps) : 'No data'}
                     </p>
@@ -565,7 +565,7 @@ function StepsCard({
                 "ahead" because the day is not over. */}
             {range === 'D' && (
               <>
-                <h4 className="text-[11px] text-slate-400 uppercase tracking-wider font-semibold">
+                <h4 className="text-xs text-slate-400 uppercase tracking-wider font-semibold">
                   By the Hour
                 </h4>
                 <StepHourChart hours={rangeData.hourly} />
@@ -573,7 +573,7 @@ function StepsCard({
             )}
 
             {!rangeData.thin && rangeData.baseline ? (
-              <p className="text-[10px] text-slate-500">
+              <p className="text-xs text-slate-500">
                 Your usual day is about {formatCount(rangeData.baseline)} steps (median of your history).
               </p>
             ) : null}
@@ -582,7 +582,7 @@ function StepsCard({
       </div>
 
       {(sources || sync.label || syncHint) && (
-        <div className="text-[11px] text-slate-500 space-y-0.5">
+        <div className="text-xs text-slate-500 space-y-0.5">
           {sources && <p data-testid="steps-sources">Reported by {sources}</p>}
           {(sync.label || syncHint) && (
             <p
@@ -619,11 +619,11 @@ function ActiveWorkoutRow({
         <div className="min-w-0">
           <p className="text-sm font-semibold text-white flex items-center gap-2">
             <Icon size={16} className="text-purple-400 shrink-0" />
-            <span className="truncate">
+            <span className="break-words [overflow-wrap:anywhere]">
               {ACTIVITY_LABELS[workout.activity_type] || workout.activity_type} in progress
             </span>
           </p>
-          <p className="text-[11px] text-slate-400">
+          <p className="text-xs text-slate-400">
             Started{' '}
             {new Date(workout.start_time * 1000).toLocaleTimeString([], {
               hour: 'numeric',
@@ -693,7 +693,7 @@ function TrendsPanel({ currentUsername }: { currentUsername?: string }) {
   return (
     <section className="glass-panel p-4 rounded-2xl border border-white/5" aria-labelledby="trends-heading">
       <div className="flex items-center justify-between gap-3 mb-3">
-        <div className="flex items-center gap-1.5 text-[11px] text-slate-400 uppercase tracking-wider font-semibold">
+        <div className="flex items-center gap-1.5 text-xs text-slate-400 uppercase tracking-wider font-semibold">
           <TrendingUp size={13} className="text-purple-400" />
           <h2 id="trends-heading">7-Day Activity Trends</h2>
           <HelpTooltip docName="HEALTH_STEPS.md" sectionTitle="## Surfaces" />
@@ -705,7 +705,7 @@ function TrendsPanel({ currentUsername }: { currentUsername?: string }) {
           }}
           disabled={loading}
           data-testid="analyze-activity"
-          className="glass-button flex items-center gap-1.5 px-3 text-[11px] font-semibold min-h-11 pointer-coarse:min-h-11"
+          className="glass-button flex items-center gap-1.5 px-3 text-xs font-semibold min-h-11 pointer-coarse:min-h-11"
           title="AI analysis runs only when you request it"
         >
           {loading ? (
@@ -754,7 +754,7 @@ function TrendsPanel({ currentUsername }: { currentUsername?: string }) {
 
           {insights ? (
             <div className="p-3 rounded-xl bg-purple-500/10 border border-purple-500/20">
-              <div className="flex items-center gap-1.5 text-[11px] font-semibold text-purple-300 uppercase tracking-wider mb-1">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-purple-300 uppercase tracking-wider mb-1">
                 <Sparkles size={11} />
                 AI Insight
               </div>
@@ -763,7 +763,7 @@ function TrendsPanel({ currentUsername }: { currentUsername?: string }) {
               </p>
             </div>
           ) : (
-            <div className="p-3 rounded-xl bg-white/[0.02] border border-white/5 text-[11px] text-slate-500">
+            <div className="p-3 rounded-xl bg-white/[0.02] border border-white/5 text-xs text-slate-500">
               {loading
                 ? 'Analyzing your activity with AI...'
                 : 'AI analysis unavailable right now. The stats above are live from your recorded data.'}
@@ -799,7 +799,7 @@ function TrendsPanel({ currentUsername }: { currentUsername?: string }) {
 function Stat({ label, value }: { label: string; value: string }) {
   return (
     <div className="p-2.5 rounded-xl bg-white/[0.03] border border-white/5">
-      <span className="text-[10px] text-slate-400 uppercase font-semibold">{label}</span>
+      <span className="text-xs text-slate-400 uppercase font-semibold">{label}</span>
       <p className="text-base font-bold text-purple-300 mt-0.5">{value}</p>
     </div>
   );
@@ -826,27 +826,27 @@ function WorkoutCard({ workout }: { workout: Workout }) {
           </div>
           <div className="min-w-0">
             <div className="flex items-center gap-2 min-w-0">
-              <p className="text-sm font-semibold text-white truncate">
+              <p className="text-sm font-semibold text-white break-words [overflow-wrap:anywhere]">
                 {ACTIVITY_LABELS[workout.activity_type] || workout.activity_type}
               </p>
               {workout.auto_detected && (
-                <span className="shrink-0 rounded-full border border-sky-400/30 bg-sky-400/10 px-1.5 py-0.5 text-[9px] uppercase tracking-wide text-sky-200">
+                <span className="shrink-0 rounded-full border border-sky-400/30 bg-sky-400/10 px-1.5 py-0.5 text-xs uppercase tracking-wide text-sky-200">
                   Auto-detected
                 </span>
               )}
             </div>
-            <p className="text-[11px] text-slate-500 flex items-center gap-1">
+            <p className="text-xs text-slate-500 flex items-center gap-1">
               <CalendarIcon size={10} />
               {formatTimeRange(workout.start_time, workout.end_time || workout.start_time)}
             </p>
           </div>
         </div>
         {workout.steps != null && (
-          <div className="flex items-center gap-1 px-2 py-1 rounded-lg bg-purple-500/10 border border-purple-500/20 text-[11px] font-semibold text-purple-300 shrink-0">
+          <div className="flex items-center gap-1 px-2 py-1 rounded-lg bg-purple-500/10 border border-purple-500/20 text-xs font-semibold text-purple-300 shrink-0">
             <Footprints size={11} />
             {formatCount(workout.steps)}
             {workout.steps_source === 'gps_estimate' && (
-              <span className="text-[9px] text-slate-500 font-normal">est</span>
+              <span className="text-xs text-slate-500 font-normal">est</span>
             )}
           </div>
         )}
@@ -854,19 +854,19 @@ function WorkoutCard({ workout }: { workout: Workout }) {
 
       <div className="grid grid-cols-3 gap-2 text-center">
         <div className="p-2 rounded-lg bg-white/[0.02]">
-          <span className="text-[9px] text-slate-500 uppercase">Distance</span>
+          <span className="text-xs text-slate-500 uppercase">Distance</span>
           <p className="text-xs font-bold text-white">
             {(workout.distance_miles || 0).toFixed(2)} mi
           </p>
         </div>
         <div className="p-2 rounded-lg bg-white/[0.02]">
-          <span className="text-[9px] text-slate-500 uppercase">Duration</span>
+          <span className="text-xs text-slate-500 uppercase">Duration</span>
           <p className="text-xs font-bold text-white">
             {formatDuration(workout.duration_seconds || 0)}
           </p>
         </div>
         <div className="p-2 rounded-lg bg-white/[0.02]">
-          <span className="text-[9px] text-slate-500 uppercase">Pace</span>
+          <span className="text-xs text-slate-500 uppercase">Pace</span>
           <p className="text-xs font-bold text-white">{pace ? `${pace} /mi` : 'No data'}</p>
         </div>
       </div>
@@ -876,7 +876,7 @@ function WorkoutCard({ workout }: { workout: Workout }) {
           type="button"
           onClick={() => dismiss.mutate()}
           disabled={dismiss.isPending}
-          className="mt-2 inline-flex min-h-9 items-center gap-1 rounded-lg border border-white/10 px-2.5 text-[11px] text-slate-400 hover:bg-white/5 hover:text-slate-200 disabled:opacity-50"
+          className="mt-2 inline-flex min-h-9 items-center gap-1 rounded-lg border border-white/10 px-2.5 text-xs text-slate-400 hover:bg-white/5 hover:text-slate-200 disabled:opacity-50"
         >
           <X size={11} />
           Not a workout
@@ -884,7 +884,7 @@ function WorkoutCard({ workout }: { workout: Workout }) {
       )}
 
       {workout.notes && (
-        <p className="text-[11px] text-slate-400 mt-2 italic">{workout.notes}</p>
+        <p className="text-xs text-slate-400 mt-2 italic">{workout.notes}</p>
       )}
 
       <RoutePreview

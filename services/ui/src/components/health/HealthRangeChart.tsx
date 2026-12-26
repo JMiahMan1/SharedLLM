@@ -51,7 +51,7 @@ export default function HealthRangeChart({
           <div className="mb-1.5 flex justify-end">
             <span
               data-testid="health-range-goal-label"
-              className="whitespace-nowrap rounded bg-white/5 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-slate-400"
+              className="whitespace-nowrap rounded bg-white/5 px-1.5 py-0.5 text-xs font-semibold uppercase tracking-wider text-slate-400"
             >
               Goal {formatValue(goal)}
             </span>
@@ -93,9 +93,9 @@ export default function HealthRangeChart({
           </div>
         </div>
 
-        <figcaption className="mt-2 flex items-center justify-between gap-2 text-[10px] text-slate-500">
+        <figcaption className="mt-2 flex items-center justify-between gap-2 text-xs text-slate-500">
           <span className="shrink-0">{buckets[0]?.label}</span>
-          <span className="min-w-0 truncate text-center text-slate-400">{label}</span>
+          <span className="min-w-0 break-words [overflow-wrap:anywhere] text-center text-slate-400">{label}</span>
           <span className="shrink-0">{buckets[buckets.length - 1]?.label}</span>
         </figcaption>
 

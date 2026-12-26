@@ -57,7 +57,7 @@ export default function CelebrationWidget() {
         type="button"
         onClick={() => setOpen(true)}
         data-testid="family-widget-celebration"
-        className="glass-panel group flex min-h-14 min-w-[9.25rem] snap-start items-center gap-2 rounded-2xl border border-white/10 p-2.5 text-left transition-all hover:border-purple-400/40 hover:bg-white/[0.04] sm:min-h-16 sm:min-w-[12rem] sm:gap-2.5 sm:p-3 md:min-w-[11rem] lg:min-w-0"
+        className="glass-panel group flex min-h-14 w-max min-w-[9.25rem] max-w-[min(18em,75vw)] shrink-0 snap-start items-center gap-2 rounded-2xl border border-white/10 p-2.5 text-left transition-all hover:border-purple-400/40 hover:bg-white/[0.04] sm:min-h-16 sm:min-w-[11rem] sm:gap-2.5 sm:p-3 lg:w-auto lg:min-w-0 lg:max-w-none"
       >
         <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-slate-950/50 text-pink-300 sm:h-9 sm:w-9">
           <PartyPopper size={16} aria-hidden />

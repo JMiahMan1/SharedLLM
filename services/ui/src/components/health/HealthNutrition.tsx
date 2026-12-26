@@ -51,7 +51,7 @@ function MacroBar({ label, consumed, target }: { label: string; consumed: number
   const percent = macroPercent(consumed, target);
   return (
     <div>
-      <div className="flex items-baseline justify-between text-[10px]">
+      <div className="flex items-baseline justify-between text-xs">
         <span className="text-slate-500">{label}</span>
         <span className="tabular-nums text-slate-400">
           {Math.round(consumed)}g{target ? ` / ${target}g` : ''}
@@ -231,7 +231,7 @@ export default function HealthNutrition({ onNavigate }: Props) {
           type="button"
           onClick={() => setDay(shiftDay(day, -1))}
           aria-label="Previous day"
-          className="glass-button flex h-10 w-10 items-center justify-center px-0 pointer-coarse:h-11 pointer-coarse:w-11"
+          className="glass-button flex min-h-11 min-w-11 items-center justify-center px-0"
         >
           <ChevronLeft size={16} />
         </button>
@@ -240,7 +240,7 @@ export default function HealthNutrition({ onNavigate }: Props) {
           <button
             type="button"
             onClick={() => setDay(localDay())}
-            className="inline-flex min-h-11 items-center px-2 text-[10px] text-purple-300 underline underline-offset-2 sm:min-h-0"
+            className="inline-flex min-h-11 items-center px-2 text-xs text-purple-300 underline underline-offset-2 sm:min-h-0"
           >
             Today
           </button>
@@ -249,7 +249,7 @@ export default function HealthNutrition({ onNavigate }: Props) {
           type="button"
           onClick={() => setDay(shiftDay(day, 1))}
           aria-label="Next day"
-          className="glass-button flex h-10 w-10 items-center justify-center px-0 pointer-coarse:h-11 pointer-coarse:w-11"
+          className="glass-button flex min-h-11 min-w-11 items-center justify-center px-0"
         >
           <ChevronRight size={16} />
         </button>
@@ -264,7 +264,7 @@ export default function HealthNutrition({ onNavigate }: Props) {
           <div>
             <h2
               id="nutrition-summary-heading"
-              className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400"
+              className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-400"
             >
               <Utensils size={13} className="text-emerald-300" />
               {target?.kind === 'teen_guidance' && !kid ? 'Guidance for today' : 'Today'}
@@ -291,7 +291,7 @@ export default function HealthNutrition({ onNavigate }: Props) {
                     </>
                   )}
                 </p>
-                <p className="text-[11px] text-slate-500">
+                <p className="text-xs text-slate-500">
                   {nutritionQuery.isError
                     ? 'Today\'s totals are unknown'
                     : nutrition
@@ -303,9 +303,9 @@ export default function HealthNutrition({ onNavigate }: Props) {
           </div>
           {!kid && (
             <div className="text-right">
-              <p className="text-[11px] text-slate-400">{targetLabel(target)}</p>
+              <p className="text-xs text-slate-400">{targetLabel(target)}</p>
               {target?.kind === 'teen_guidance' && (
-                <p className="mt-1 max-w-[11rem] text-[10px] text-slate-500">
+                <p className="mt-1 max-w-[11rem] text-xs text-slate-500">
                   A wide range for growing bodies. No deficit, ever.
                 </p>
               )}
@@ -321,7 +321,7 @@ export default function HealthNutrition({ onNavigate }: Props) {
             <button
               type="button"
               onClick={() => void nutritionQuery.refetch()}
-              className="glass-button inline-flex min-h-10 items-center gap-1.5 px-3 text-xs font-semibold disabled:opacity-50 pointer-coarse:min-h-11"
+              className="glass-button inline-flex min-h-11 items-center gap-1.5 px-3 text-xs font-semibold disabled:opacity-50"
             >
               Try again
             </button>
@@ -349,7 +349,7 @@ export default function HealthNutrition({ onNavigate }: Props) {
             <button
               type="button"
               onClick={() => onNavigate('health')}
-              className="mt-2 text-[11px] font-semibold text-purple-300 underline underline-offset-2"
+              className="mt-2 text-xs font-semibold text-purple-300 underline underline-offset-2"
             >
               Set up your health profile
             </button>
@@ -362,7 +362,7 @@ export default function HealthNutrition({ onNavigate }: Props) {
           </div>
         )}
         {nutrition && nutrition.logged && (
-          <p className="mt-3 text-[10px] text-slate-500">
+          <p className="mt-3 text-xs text-slate-500">
             {nutrition.entries_count} {nutrition.entries_count === 1 ? 'entry' : 'entries'} |{' '}
             Protein {Math.round(nutrition.totals.protein_g)}g | Carbs {Math.round(nutrition.totals.carbs_g)}g | Fat{' '}
             {Math.round(nutrition.totals.fat_g)}g
@@ -374,19 +374,19 @@ export default function HealthNutrition({ onNavigate }: Props) {
         <section className="glass-panel rounded-2xl border border-purple-500/20 p-4" data-testid="add-food-panel">
           <div className="flex items-center justify-between gap-3">
             <h3 className="text-sm font-semibold text-white">Add to {MEAL_LABELS[addingMeal]}</h3>
-            <button type="button" onClick={resetAdd} className="-my-2 min-h-11 px-2 text-[11px] text-slate-400 hover:text-white sm:my-0 sm:min-h-0 sm:px-0">
+            <button type="button" onClick={resetAdd} className="-my-2 min-h-11 px-2 text-xs text-slate-400 hover:text-white sm:my-0 sm:min-h-0 sm:px-0">
               {(nutrition?.meals[addingMeal]?.entries.length ?? 0) > 0 ? 'Done' : 'Cancel'}
             </button>
           </div>
           {(nutrition?.meals[addingMeal]?.entries.length ?? 0) > 0 && (
             <div className="mt-2 rounded-xl border border-white/5 bg-white/[0.02] px-3 py-2" data-testid="add-food-so-far">
-              <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+              <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
                 In {MEAL_LABELS[addingMeal]} so far{kid ? '' : ` | ${Math.round(nutrition?.meals[addingMeal]?.calories ?? 0)} kcal`}
               </p>
-              <ul className="mt-1 space-y-0.5 text-[11px] text-slate-300">
+              <ul className="mt-1 space-y-0.5 text-xs text-slate-300">
                 {nutrition?.meals[addingMeal]?.entries.map((entry: FoodEntry) => (
                   <li key={entry.id} className="flex justify-between gap-2">
-                    <span className="min-w-0 truncate">{entry.name}</span>
+                    <span className="min-w-0 break-words [overflow-wrap:anywhere]">{entry.name}</span>
                     {!kid && <span className="shrink-0 text-slate-500">{Math.round(entry.calories * entry.servings)} kcal</span>}
                   </li>
                 ))}
@@ -438,12 +438,12 @@ export default function HealthNutrition({ onNavigate }: Props) {
                   onChange={(event) => setQuery(event.target.value)}
                   placeholder="Oats, yoghurt, bread..."
                   aria-label="Search foods"
-                  className="glass-input h-10 min-w-0 flex-1 px-3 text-sm pointer-coarse:h-11"
+                  className="glass-input min-h-11 min-w-0 flex-1 px-3 text-base pointer-coarse:min-h-11"
                 />
                 <button
                   type="submit"
                   disabled={search.isPending || !query.trim()}
-                  className="glass-button flex min-h-10 items-center gap-1.5 px-3 text-xs font-semibold disabled:opacity-50 pointer-coarse:min-h-11"
+                  className="glass-button flex min-h-11 items-center gap-1.5 px-3 text-xs font-semibold disabled:opacity-50"
                 >
                   {search.isPending ? <Loader2 size={13} className="animate-spin" /> : <Search size={13} />}
                   Search
@@ -452,7 +452,7 @@ export default function HealthNutrition({ onNavigate }: Props) {
               {results && (
                 <div className="mt-2 divide-y divide-white/5" data-testid="food-search-results">
                   {offlineSources.includes('openfoodfacts') && (
-                    <p className="py-2 text-[10px] text-amber-300" data-testid="food-search-offline">
+                    <p className="py-2 text-xs text-amber-300" data-testid="food-search-offline">
                       Branded products are offline right now - generic foods still work.
                     </p>
                   )}
@@ -480,8 +480,8 @@ export default function HealthNutrition({ onNavigate }: Props) {
                           </span>
                         )}
                         <span className="min-w-0 flex-1">
-                          <span className="block truncate text-xs font-medium text-slate-200">{item.name}</span>
-                          <span className="block truncate text-[10px] text-slate-500">
+                          <span className="block break-words [overflow-wrap:anywhere] text-xs font-medium text-slate-200">{item.name}</span>
+                          <span className="block break-words [overflow-wrap:anywhere] text-xs text-slate-500">
                             {item.source === 'usda_fdc' ? (item.brand ? `USDA | ${item.brand}` : 'USDA') : item.brand}
                             {kid ? '' : item.per_100g.calories !== null ? ` | ${Math.round(item.per_100g.calories)} kcal / 100g` : ' | no calorie data'}
                           </span>
@@ -498,7 +498,7 @@ export default function HealthNutrition({ onNavigate }: Props) {
           {mode === 'search' && selected && (
             <div className="mt-3 rounded-xl border border-white/10 bg-white/[0.03] p-3" data-testid="food-portion-panel">
               <p className="text-sm font-semibold text-white">{selected.name}</p>
-              <p className="text-[11px] text-slate-500">
+              <p className="text-xs text-slate-500">
                 {selected.brand}
                 {!kid && selected.per_100g.calories !== null ? ` | ${Math.round(selected.per_100g.calories)} kcal / 100g` : ''}
               </p>
@@ -509,7 +509,7 @@ export default function HealthNutrition({ onNavigate }: Props) {
                       key={`${portion.label}-${portion.grams}`}
                       type="button"
                       onClick={() => setGrams(String(portion.grams))}
-                      className="rounded-full border border-white/10 bg-white/[0.05] px-2 py-1 text-[10px] text-slate-300"
+                      className="rounded-full border border-white/10 bg-white/[0.05] px-2 py-1 text-xs text-slate-300"
                     >
                       {portion.label}
                     </button>
@@ -517,17 +517,17 @@ export default function HealthNutrition({ onNavigate }: Props) {
                 </div>
               )}
               <div className="mt-2 grid grid-cols-2 gap-2">
-                <label className="text-[11px] text-slate-500">
+                <label className="text-xs text-slate-500">
                   Portion (g)
                   <input
                     type="number"
                     min={1}
                     value={grams}
                     onChange={(event) => setGrams(event.target.value)}
-                    className="glass-input mt-1 h-10 w-full px-2 text-xs pointer-coarse:h-11"
+                    className="glass-input mt-1 min-h-11 w-full px-2 text-base pointer-coarse:min-h-11"
                   />
                 </label>
-                <label className="text-[11px] text-slate-500">
+                <label className="text-xs text-slate-500">
                   Servings
                   <input
                     type="number"
@@ -535,7 +535,7 @@ export default function HealthNutrition({ onNavigate }: Props) {
                     step={0.1}
                     value={servings}
                     onChange={(event) => setServings(event.target.value)}
-                    className="glass-input mt-1 h-10 w-full px-2 text-xs pointer-coarse:h-11"
+                    className="glass-input mt-1 min-h-11 w-full px-2 text-base pointer-coarse:min-h-11"
                   />
                 </label>
               </div>
@@ -544,7 +544,7 @@ export default function HealthNutrition({ onNavigate }: Props) {
                   {kid ? '' : selectedPreview !== null ? `≈ ${selectedPreview} kcal` : 'No calorie data'}
                 </span>
                 <div className="flex gap-2">
-                  <button type="button" onClick={() => setSelected(null)} className="text-[11px] text-slate-400">
+                  <button type="button" onClick={() => setSelected(null)} className="text-xs text-slate-400">
                     Back
                   </button>
                   <button
@@ -552,7 +552,7 @@ export default function HealthNutrition({ onNavigate }: Props) {
                     onClick={() => addFood.mutate()}
                     disabled={addFood.isPending}
                     data-testid="confirm-add-food"
-                    className="glass-button min-h-10 px-3 text-xs font-semibold disabled:opacity-50 pointer-coarse:min-h-11"
+                    className="glass-button min-h-11 px-3 text-xs font-semibold disabled:opacity-50"
                   >
                     {addFood.isPending ? 'Adding...' : 'Add'}
                   </button>
@@ -600,7 +600,7 @@ export default function HealthNutrition({ onNavigate }: Props) {
           )}
 
           {mode === 'manual' && photoRead && (
-            <div className="mt-3 rounded-xl border border-amber-500/20 bg-amber-500/[0.06] p-3 text-[11px] text-amber-100" data-testid="photo-draft-note">
+            <div className="mt-3 rounded-xl border border-amber-500/20 bg-amber-500/[0.06] p-3 text-xs text-amber-100" data-testid="photo-draft-note">
               <p>
                 Read from your photo. Check every number and give it a name before adding.
                 {photoRead.missing.length > 0 &&
@@ -610,7 +610,7 @@ export default function HealthNutrition({ onNavigate }: Props) {
               </p>
               <details className="mt-1 text-slate-300">
                 <summary className="cursor-pointer">What the photo said</summary>
-                <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap text-[10px]">{photoRead.text}</pre>
+                <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap text-xs">{photoRead.text}</pre>
               </details>
             </div>
           )}
@@ -623,7 +623,7 @@ export default function HealthNutrition({ onNavigate }: Props) {
                 onChange={(event) => setManual({ ...manual, name: event.target.value })}
                 aria-label="Food name"
                 placeholder="Food name"
-                className="glass-input h-10 w-full px-3 text-sm pointer-coarse:h-11"
+                className="glass-input min-h-11 w-full px-3 text-base pointer-coarse:min-h-11"
               />
               <input
                 type="text"
@@ -631,7 +631,7 @@ export default function HealthNutrition({ onNavigate }: Props) {
                 onChange={(event) => setManual({ ...manual, brand: event.target.value })}
                 aria-label="Brand"
                 placeholder="Brand (optional)"
-                className="glass-input h-10 w-full px-3 text-xs pointer-coarse:h-11"
+                className="glass-input min-h-11 w-full px-3 text-base pointer-coarse:min-h-11"
               />
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                 {([
@@ -640,20 +640,20 @@ export default function HealthNutrition({ onNavigate }: Props) {
                   ['carbs', 'Carbs g'],
                   ['fat', 'Fat g'],
                 ] as Array<[keyof typeof manual, string]>).map(([key, label]) => (
-                  <label key={key} className="text-[11px] text-slate-500">
+                  <label key={key} className="text-xs text-slate-500">
                     {label}
                     <input
                       type="number"
                       min={0}
                       value={manual[key]}
                       onChange={(event) => setManual({ ...manual, [key]: event.target.value })}
-                      className="glass-input mt-1 h-10 w-full px-2 text-xs pointer-coarse:h-11"
+                      className="glass-input mt-1 min-h-11 w-full px-2 text-base pointer-coarse:min-h-11"
                     />
                   </label>
                 ))}
               </div>
               <div className="flex items-end gap-2">
-                <label className="w-24 text-[11px] text-slate-500">
+                <label className="w-24 text-xs text-slate-500">
                   Servings
                   <input
                     type="number"
@@ -661,14 +661,14 @@ export default function HealthNutrition({ onNavigate }: Props) {
                     step={0.1}
                     value={manual.servings}
                     onChange={(event) => setManual({ ...manual, servings: event.target.value })}
-                    className="glass-input mt-1 h-10 w-full px-2 text-xs pointer-coarse:h-11"
+                    className="glass-input mt-1 min-h-11 w-full px-2 text-base pointer-coarse:min-h-11"
                   />
                 </label>
                 <button
                   type="button"
                   onClick={() => addFood.mutate()}
                   disabled={addFood.isPending}
-                  className="glass-button ml-auto min-h-10 px-4 text-xs font-semibold disabled:opacity-50 pointer-coarse:min-h-11"
+                  className="glass-button ml-auto min-h-11 px-4 text-xs font-semibold disabled:opacity-50"
                 >
                   {addFood.isPending ? 'Adding...' : 'Add food'}
                 </button>
@@ -691,12 +691,12 @@ export default function HealthNutrition({ onNavigate }: Props) {
                 onChange={(event) => setBarcode(event.target.value)}
                 placeholder="Barcode number"
                 aria-label="Barcode"
-                className="glass-input h-10 min-w-0 flex-1 px-3 text-sm pointer-coarse:h-11"
+                className="glass-input min-h-11 min-w-0 flex-1 px-3 text-base pointer-coarse:min-h-11"
               />
               <button
                 type="submit"
                 disabled={lookup.isPending || !barcode.trim()}
-                className="glass-button min-h-10 px-3 text-xs font-semibold disabled:opacity-50 pointer-coarse:min-h-11"
+                className="glass-button min-h-11 px-3 text-xs font-semibold disabled:opacity-50"
               >
                 {lookup.isPending ? 'Looking...' : 'Look up'}
               </button>
@@ -706,23 +706,23 @@ export default function HealthNutrition({ onNavigate }: Props) {
           {mode === 'barcode' && selected && (
             <div className="mt-3 rounded-xl border border-white/10 bg-white/[0.03] p-3">
               <p className="text-sm font-semibold text-white">{selected.name}</p>
-              <p className="text-[11px] text-slate-500">{selected.brand}</p>
+              <p className="text-xs text-slate-500">{selected.brand}</p>
               <div className="mt-2 flex items-end gap-2">
-                <label className="text-[11px] text-slate-500">
+                <label className="text-xs text-slate-500">
                   Portion (g)
                   <input
                     type="number"
                     min={1}
                     value={grams}
                     onChange={(event) => setGrams(event.target.value)}
-                    className="glass-input mt-1 h-10 w-24 px-2 text-xs pointer-coarse:h-11"
+                    className="glass-input mt-1 min-h-11 w-24 px-2 text-base pointer-coarse:min-h-11"
                   />
                 </label>
                 <button
                   type="button"
                   onClick={() => addFood.mutate()}
                   disabled={addFood.isPending}
-                  className="glass-button ml-auto min-h-10 px-4 text-xs font-semibold disabled:opacity-50 pointer-coarse:min-h-11"
+                  className="glass-button ml-auto min-h-11 px-4 text-xs font-semibold disabled:opacity-50"
                 >
                   Add
                 </button>
@@ -745,7 +745,7 @@ export default function HealthNutrition({ onNavigate }: Props) {
               <h3 id={`meal-${meal}`} className="min-w-0 text-sm font-semibold text-white">
                 <span>{MEAL_LABELS[meal]}</span>
                 {entries.length > 0 && (
-                  <span className="ml-1.5 text-[11px] font-medium text-slate-400" data-testid={`meal-total-${meal}`}>
+                  <span className="ml-1.5 text-xs font-medium text-slate-400" data-testid={`meal-total-${meal}`}>
                     | {entries.length} {entries.length === 1 ? 'item' : 'items'}
                     {kid ? '' : ` | ${Math.round(nutrition?.meals[meal]?.calories ?? 0).toLocaleString()} kcal`}
                   </span>
@@ -754,23 +754,23 @@ export default function HealthNutrition({ onNavigate }: Props) {
               <button
                 type="button"
                 onClick={() => setAddingMeal(meal)}
-                className="flex min-h-9 items-center gap-1 rounded-lg border border-white/10 bg-white/[0.03] px-2.5 text-[11px] font-semibold text-slate-300 hover:text-white pointer-coarse:min-h-11"
+                className="flex min-h-9 items-center gap-1 rounded-lg border border-white/10 bg-white/[0.03] px-2.5 text-xs font-semibold text-slate-300 hover:text-white pointer-coarse:min-h-11"
               >
                 <Plus size={12} /> Add
               </button>
             </div>
             {entries.length === 0 ? (
-              <p className="mt-1 text-[11px] text-slate-500">Nothing logged.</p>
+              <p className="mt-1 text-xs text-slate-500">Nothing logged.</p>
             ) : (
               <div className="mt-1 divide-y divide-white/5">
                 {entries.map((entry: FoodEntry) => (
                   <div key={entry.id} className="flex items-center gap-2 py-2.5" data-testid={`food-row-${entry.id}`}>
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-xs font-medium text-slate-200">
+                      <p className="break-words [overflow-wrap:anywhere] text-xs font-medium text-slate-200">
                         {entry.name}
                         {entry.brand ? <span className="ml-1 text-slate-500">| {entry.brand}</span> : null}
                       </p>
-                      <p className="text-[10px] text-slate-500">
+                      <p className="text-xs text-slate-500">
                         {kid
                           ? entry.servings !== 1
                             ? `${entry.servings} servings`
@@ -779,7 +779,7 @@ export default function HealthNutrition({ onNavigate }: Props) {
                       </p>
                     </div>
                     {entry.density && !kid && (
-                      <span className={`shrink-0 rounded-full border px-1.5 py-0.5 text-[9px] font-semibold ${densityTone(entry.density.band)}`}>
+                      <span className={`shrink-0 rounded-full border px-1.5 py-0.5 text-xs font-semibold ${densityTone(entry.density.band)}`}>
                         {entry.density.band}
                       </span>
                     )}
@@ -801,7 +801,7 @@ export default function HealthNutrition({ onNavigate }: Props) {
       })}
 
       {nutrition && !nutrition.logged && (
-        <p className="px-1 text-center text-[11px] text-slate-500">
+        <p className="px-1 text-center text-xs text-slate-500">
           Nothing logged for this day. Adding food here never infers a zero-calorie day - it records
           what you enter.
         </p>

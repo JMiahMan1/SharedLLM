@@ -229,8 +229,8 @@ function NotePreview({
             ),
           strong: (props) => <strong className="font-semibold text-slate-100" {...props} />,
           em: (props) => <em className="italic" {...props} />,
-          code: (props) => <code className="rounded bg-black/40 px-1 py-0.5 font-mono text-[11px]" {...props} />,
-          pre: (props) => <pre className="mt-1 overflow-x-auto rounded-lg bg-black/40 p-2 font-mono text-[11px]" {...props} />,
+          code: (props) => <code className="rounded bg-black/40 px-1 py-0.5 font-mono text-xs" {...props} />,
+          pre: (props) => <pre className="mt-1 overflow-x-auto rounded-lg bg-black/40 p-2 font-mono text-xs" {...props} />,
           blockquote: (props) => <blockquote className="mt-1 border-l-2 border-white/20 pl-2 text-slate-400" {...props} />,
           hr: (props) => <hr className="my-2 border-white/10" {...props} />,
         }}
@@ -1255,10 +1255,10 @@ export default function Notes() {
                 // Escape leaves the search box, back to the shelf's shortcuts.
                 if (e.key === 'Escape') e.currentTarget.blur();
               }}
-              placeholder="Search notes (tag:...)"
+              placeholder="Search notes"
               aria-label="Search notes"
-              title="Search notes (/)"
-              className="glass-input min-h-11 pl-8 pr-3 py-2 text-base sm:text-sm w-full sm:w-56"
+              title="Search notes (/), or a label with tag:name"
+              className="glass-input min-h-11 pl-8 pr-3 py-2 text-base w-full sm:w-[14em]"
             />
           </div>
           <div className="relative">
@@ -1279,23 +1279,23 @@ export default function Notes() {
                 data-testid="teach-menu"
                 className="absolute right-0 z-30 mt-2 max-h-80 w-64 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-2xl border border-white/10 bg-slate-900/98 p-2 shadow-xl"
               >
-                <p className="px-2 pb-1 text-[11px] text-slate-400">What should Jarvis learn?</p>
+                <p className="px-2 pb-1 text-xs text-slate-400">What should Jarvis learn?</p>
                 <button type="button" role="menuitem" onClick={() => void syncRag({}, 'all your notes')} className="flex min-h-11 w-full items-center rounded-xl px-2 text-left text-sm text-slate-100 hover:bg-white/10">
                   All notes
                 </button>
-                {noteFolders.length > 0 && <p className="px-2 pt-2 text-[10px] uppercase tracking-wider text-slate-500">A folder</p>}
+                {noteFolders.length > 0 && <p className="px-2 pt-2 text-xs uppercase tracking-wider text-slate-500">A folder</p>}
                 {noteFolders.map((folder) => (
                   <button key={folder} type="button" role="menuitem" onClick={() => void syncRag({ directories: [`Notes/${folder}`] }, `the ${folder} folder`)} className="flex min-h-11 w-full items-center rounded-xl px-2 text-left text-sm text-slate-100 hover:bg-white/10">
                     📁 {folder}
                   </button>
                 ))}
-                {tagChips.length > 0 && <p className="px-2 pt-2 text-[10px] uppercase tracking-wider text-slate-500">A label</p>}
+                {tagChips.length > 0 && <p className="px-2 pt-2 text-xs uppercase tracking-wider text-slate-500">A label</p>}
                 {tagChips.map(({ tag }) => (
                   <button key={tag} type="button" role="menuitem" onClick={() => void syncRag({ tags: [tag] }, `the notes labelled #${tag}`)} className="flex min-h-11 w-full items-center rounded-xl px-2 text-left text-sm text-slate-100 hover:bg-white/10">
                     #{tag}
                   </button>
                 ))}
-                <p className="px-2 pt-2 text-[11px] text-slate-500">To teach one note or a few, select them, or use Teach Jarvis in an open note.</p>
+                <p className="px-2 pt-2 text-xs text-slate-500">To teach one note or a few, select them, or use Teach Jarvis in an open note.</p>
               </div>
             )}
           </div>
@@ -1332,7 +1332,7 @@ export default function Notes() {
           <Plus size={16} className="text-purple-400" />
           Take a note...
           {/* The shortcut hint only where there is a keyboard-and-mouse desktop. */}
-          <kbd className="ml-auto hidden rounded border border-white/15 px-1.5 text-[10px] text-slate-500 [@media(hover:hover)]:inline">C</kbd>
+          <kbd className="ml-auto hidden rounded border border-white/15 px-1.5 text-xs text-slate-500 [@media(hover:hover)]:inline">C</kbd>
         </button>
       )}
 
@@ -1389,7 +1389,7 @@ export default function Notes() {
             }`}
           >
             {tab.label}
-            {tab.count > 0 && <span className="ml-1.5 text-slate-500">{tab.count}</span>}
+            {tab.count > 0 && <>{' '}<span className="ml-1 text-slate-500">{tab.count}</span></>}
           </button>
         ))}
         {view === 'trash' && trashedNotes.length > 0 && (
@@ -1402,7 +1402,7 @@ export default function Notes() {
       {arranging && (
         <div
           aria-hidden
-          className="pointer-events-none fixed z-50 max-w-[60vw] -translate-x-1/2 -translate-y-full truncate rounded-xl border border-purple-400/50 bg-slate-900/95 px-3 py-2 text-sm text-slate-100 shadow-xl"
+          className="pointer-events-none fixed z-50 max-w-[20em] -translate-x-1/2 -translate-y-full rounded-xl border border-purple-400/50 bg-slate-900/95 px-3 py-2 text-sm text-slate-100 shadow-xl [overflow-wrap:anywhere]"
           style={{ left: arranging.x, top: arranging.y - 12 }}
           data-testid="arranging"
         >
@@ -1421,7 +1421,7 @@ export default function Notes() {
             onClick={() =>
               setSelected(selectedNotes.length === visible.length ? new Set() : new Set(visible.map((note) => note.path)))
             }
-            className="min-h-9 rounded-full px-3 text-[11px] text-slate-300 hover:bg-white/10"
+            className="min-h-9 rounded-full px-3 text-xs text-slate-300 hover:bg-white/10"
           >
             {selectedNotes.length === visible.length ? 'Clear all' : 'Select all'}
           </button>
@@ -1438,7 +1438,7 @@ export default function Notes() {
                     'Archived',
                   )
                 }
-                className="min-h-9 rounded-full px-3 text-[11px] text-slate-200 hover:bg-white/10 disabled:opacity-50"
+                className="min-h-9 rounded-full px-3 text-xs text-slate-200 hover:bg-white/10 disabled:opacity-50"
               >
                 Archive
               </button>
@@ -1453,7 +1453,7 @@ export default function Notes() {
                     'Moved to trash:',
                   )
                 }
-                className="min-h-9 rounded-full px-3 text-[11px] text-rose-300 hover:bg-white/10 disabled:opacity-50"
+                className="min-h-9 rounded-full px-3 text-xs text-rose-300 hover:bg-white/10 disabled:opacity-50"
               >
                 Trash
               </button>
@@ -1471,7 +1471,7 @@ export default function Notes() {
                   'Moved to trash:',
                 )
               }
-              className="min-h-9 rounded-full px-3 text-[11px] text-rose-300 hover:bg-white/10 disabled:opacity-50"
+              className="min-h-9 rounded-full px-3 text-xs text-rose-300 hover:bg-white/10 disabled:opacity-50"
             >
               Trash
             </button>
@@ -1481,7 +1481,7 @@ export default function Notes() {
               type="button"
               disabled={!selectedNotes.length || bulkBusy}
               onClick={() => void bulkMove(selectedNotes, restoreDestinationFor, () => null, 'Restored')}
-              className="min-h-9 rounded-full px-3 text-[11px] text-emerald-300 hover:bg-white/10 disabled:opacity-50"
+              className="min-h-9 rounded-full px-3 text-xs text-emerald-300 hover:bg-white/10 disabled:opacity-50"
             >
               Restore
             </button>
@@ -1496,7 +1496,7 @@ export default function Notes() {
                 void syncRag({ paths: chosen.map((n) => n.path) }, `${chosen.length} note${chosen.length === 1 ? '' : 's'}`);
               }}
               data-testid="bulk-teach"
-              className="min-h-9 rounded-full px-3 text-[11px] text-sky-300 hover:bg-white/10 disabled:opacity-50"
+              className="min-h-9 rounded-full px-3 text-xs text-sky-300 hover:bg-white/10 disabled:opacity-50"
             >
               Teach Jarvis
             </button>
@@ -1506,7 +1506,7 @@ export default function Notes() {
               type="button"
               disabled={!selectedNotes.length || bulkBusy}
               onClick={() => void bulkDelete(selectedNotes)}
-              className="min-h-9 rounded-full px-3 text-[11px] text-rose-300 hover:bg-white/10 disabled:opacity-50"
+              className="min-h-9 rounded-full px-3 text-xs text-rose-300 hover:bg-white/10 disabled:opacity-50"
             >
               Delete forever
             </button>
@@ -1514,7 +1514,7 @@ export default function Notes() {
           <button
             type="button"
             onClick={exitSelection}
-            className="ml-auto min-h-9 rounded-full px-3 text-[11px] text-slate-400 hover:bg-white/10"
+            className="ml-auto min-h-9 rounded-full px-3 text-xs text-slate-400 hover:bg-white/10"
           >
             Cancel
           </button>
@@ -1528,7 +1528,7 @@ export default function Notes() {
             type="button"
             aria-pressed={!tagFilter}
             onClick={() => setTagFilter('')}
-            className={`min-h-9 pointer-coarse:min-h-11 rounded-full px-3 py-1 text-[11px] transition-colors ${
+            className={`min-h-9 pointer-coarse:min-h-11 rounded-full px-3 py-1 text-xs transition-colors ${
               tagFilter ? 'text-slate-400 hover:bg-white/5' : 'bg-white/10 text-slate-100'
             }`}
           >
@@ -1540,7 +1540,7 @@ export default function Notes() {
               type="button"
               aria-pressed={tagFilter === tag}
               onClick={() => setTagFilter(tagFilter === tag ? '' : tag)}
-              className={`min-h-9 pointer-coarse:min-h-11 rounded-full px-3 py-1 text-[11px] transition-colors ${
+              className={`min-h-9 pointer-coarse:min-h-11 rounded-full px-3 py-1 text-xs transition-colors ${
                 tagFilter === tag ? 'bg-purple-500/20 text-purple-100' : 'text-slate-400 hover:bg-white/5'
               }`}
             >
@@ -1671,7 +1671,7 @@ export default function Notes() {
                       </li>
                     ))}
                     {checklist.length > 6 && (
-                      <li className="text-[10px] text-slate-500 pl-5">+{checklist.length - 6} more</li>
+                      <li className="text-xs text-slate-500 pl-5">+{checklist.length - 6} more</li>
                     )}
                   </ul>
                 ) : (
@@ -1685,12 +1685,12 @@ export default function Notes() {
                 )}
 
                 {meta.reminder && Date.parse(meta.reminder.at) > shelfNow && (
-                  <p className="mt-2 flex items-center gap-1 text-[10px] text-amber-200" data-testid="note-reminder-chip">
+                  <p className="mt-2 flex items-center gap-1 text-xs text-amber-200" data-testid="note-reminder-chip">
                     <Bell size={11} /> {new Date(meta.reminder.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}
                   </p>
                 )}
                 {meta.placeReminder && placeWaiting(meta.placeReminder) !== false && (
-                  <p className="mt-2 flex items-center gap-1 text-[10px] text-amber-200" data-testid="note-place-reminder-chip">
+                  <p className="mt-2 flex items-center gap-1 text-xs text-amber-200" data-testid="note-place-reminder-chip">
                     <MapPin size={11} /> {placeReminderText(meta.placeReminder)}
                   </p>
                 )}
@@ -1708,14 +1708,14 @@ export default function Notes() {
                           setTagFilter(tag);
                         }}
                       >
-                        <span className="rounded-full bg-white/5 px-1.5 py-0.5 text-[10px] text-purple-200 group-hover/tag:bg-white/10">#{tag}</span>
+                        <span className="rounded-full bg-white/5 px-1.5 py-0.5 text-xs text-purple-200 group-hover/tag:bg-white/10">#{tag}</span>
                       </button>
                     ))}
-                    {tags.length > 3 && <span className="text-[10px] text-slate-500">+{tags.length - 3}</span>}
+                    {tags.length > 3 && <span className="text-xs text-slate-500">+{tags.length - 3}</span>}
                   </div>
                 )}
 
-                <div className="mt-3 flex items-center justify-between text-[10px] text-slate-500">
+                <div className="mt-3 flex items-center justify-between text-xs text-slate-500">
                   <span>{new Date(note.modified).toLocaleDateString()}</span>
                   {/* Quick actions for mouse users; on a phone they live in the editor. */}
                   {!selectMode && (
@@ -2328,7 +2328,7 @@ const NoteEditor = forwardRef<
       style={{ background: NOTE_COLOR_BG[draft.color] ?? NOTE_COLOR_BG.default }}
     >
       {initial.restoredAt && !conflict && (
-        <p className="text-[11px] text-amber-200" role="note">
+        <p className="text-xs text-amber-200" role="note">
           Showing unsaved changes this device kept {new Date(initial.restoredAt).toLocaleString()}.{' '}
           <button type="button" className="underline" onClick={takeStored}>
             Discard them
@@ -2375,7 +2375,7 @@ const NoteEditor = forwardRef<
         />
       ) : (
         <>
-          <p className="text-[11px] text-slate-400" role="note">
+          <p className="text-xs text-slate-400" role="note">
             This note uses formatting the visual editor cannot keep exactly, so it is open as text.
           </p>
           <textarea
@@ -2384,7 +2384,7 @@ const NoteEditor = forwardRef<
             placeholder="Write something...  Use - [ ] for a checklist item and #label to tag it"
             aria-label="Note content"
             rows={12}
-            className="glass-input w-full text-base sm:text-sm font-mono resize-y"
+            className="glass-input w-full text-base font-mono resize-y"
           />
         </>
       )}
@@ -2415,7 +2415,7 @@ const NoteEditor = forwardRef<
             onChange={(e) => setDraft({ ...draft, folder: e.target.value })}
             aria-label="Note folder"
             placeholder="(none)"
-            className="glass-input min-h-11 px-2 py-1 text-base sm:text-xs w-32"
+            className="glass-input min-h-11 px-2 py-1 text-base w-[8em]"
           />
         </label>
         <div className="flex min-w-0 items-center gap-2">
@@ -2424,7 +2424,7 @@ const NoteEditor = forwardRef<
             onChange={(e) => setLabelDraft(e.target.value)}
             placeholder="Label"
             aria-label="Note label"
-            className="glass-input min-h-11 px-2 py-1 text-base sm:text-xs w-28"
+            className="glass-input min-h-11 px-2 py-1 text-base w-[7em]"
           />
           <button
             type="button"
@@ -2545,7 +2545,7 @@ const NoteEditor = forwardRef<
           >
             <X size={13} /> Close
           </button>
-          <span className="min-w-0 break-words text-[11px] text-slate-500" aria-live="polite" data-testid="note-save-status">
+          <span className="min-w-0 break-words text-xs text-slate-500" aria-live="polite" data-testid="note-save-status">
             {status}
           </span>
         </div>

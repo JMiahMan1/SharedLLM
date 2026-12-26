@@ -1130,7 +1130,7 @@ function DeviceCard({
     <li className="space-y-2 px-4 py-3 sm:px-6" data-testid={`mdm-device-${device.device_key}`}>
       <div className="flex flex-wrap items-center gap-2">
         <Icon size={18} className={`shrink-0 ${esphome ? 'text-indigo-400' : 'text-sky-400'}`} />
-        <span className="min-w-0 flex-1">
+        <span className="min-w-0 grow basis-[13em]">
           <span className="block text-sm text-white [overflow-wrap:anywhere]">{device.label || device.model || deviceKindLabel(device.kind)}</span>
           <span className="block break-words text-xs text-slate-500 [overflow-wrap:anywhere]" data-testid={`mdm-device-badge-${device.device_key}`}>
             {devicePlatformLabel(device)} | {deviceKindLabel(device.kind)} | {device.device_key}

@@ -70,7 +70,7 @@ export function DayWeather({ dateKey, variant = 'compact', className = '' }: {
   // Wraps rather than spills: in a narrow week column the low drops under
   // the high instead of running into the next day.
   return (
-    <span className={`inline-flex max-w-full flex-wrap items-center gap-x-1 gap-y-0.5 text-[10px] font-bold leading-none ${className}`}
+    <span className={`inline-flex max-w-full flex-wrap items-center gap-x-1 gap-y-0.5 text-xs font-bold leading-none ${className}`}
       style={{ color: 'var(--os-ink-soft)' }} role="img" aria-label={label} title={label} data-testid="day-weather">
       {icon}
       <span aria-hidden="true" className="whitespace-nowrap" style={{ color: 'var(--os-ink)' }}>{round(day.high)}°</span>

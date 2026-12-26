@@ -37,8 +37,8 @@ function StripMember({ child, selected }: { child: FamilyRecord; selected: boole
         <span className={`absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full ring-2 ring-slate-900 ${DOT[state]}`} aria-hidden />
       </span>
       <span className="min-w-0 max-w-[7.5rem]">
-        <span className="block truncate text-sm font-semibold text-white">{name}</span>
-        <span className="block text-[11px] text-slate-400" data-testid={`member-state-${child.username}`}>{STATE_LABELS[state]}</span>
+        <span className="block break-words [overflow-wrap:anywhere] text-sm font-semibold text-white">{name}</span>
+        <span className="block text-xs text-slate-400" data-testid={`member-state-${child.username}`}>{STATE_LABELS[state]}</span>
       </span>
       {status && <TimeRing used={status.used_min} limit={status.limit_min} size={30} label={false} />}
     </Link>
