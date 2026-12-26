@@ -1,4 +1,5 @@
 import { test, expect as baseExpect, type Page, type Route } from '@playwright/test';
+import { findCutText } from './fixtures/cutText';
 
 const expect = baseExpect.configure({ timeout: 15_000 });
 
@@ -18,9 +19,10 @@ const ANSWER = {
     { username: 'river', state: 'not_linked', audiobookshelf_user: null, reason: null },
   ],
   accounts: [
-    { username: 'robin', state: 'linked', person: 'robin', is_active: true },
-    { username: 'household', state: 'linked', person: 'default', is_active: true },
-    { username: 'old-account', state: 'unowned', person: null, is_active: false },
+    { id: 'abs-1', username: 'robin', type: 'user', state: 'linked', person: 'robin', is_active: true },
+    { id: 'abs-2', username: 'household', type: 'admin', state: 'linked', person: 'default', is_active: true, is_own: true },
+    { id: 'abs-3', username: 'server-owner', type: 'root', state: 'unowned', person: null, is_active: true },
+    { id: 'abs-4', username: 'old-account', type: 'user', state: 'unowned', person: null, is_active: false },
   ],
 };
 
@@ -89,6 +91,25 @@ async function mockApi(page: Page) {
       const body = route.request().postDataJSON() as { usernames?: string[] } | null;
       const names = body?.usernames || [];
       return route.fulfill({ json: { status: 'ok', issued: names.map((u) => ({ username: u, audiobookshelf_user: u })), skipped: [] } });
+    }
+    const absActive = /^\/api\/media\/audiobookshelf\/admin\/accounts\/([^/]+)\/active$/.exec(p);
+    if (absActive && method === 'POST') {
+      const id = decodeURIComponent(absActive[1]);
+      const body = route.request().postDataJSON() as { is_active?: boolean } | null;
+      const account = accounts.find((a) => a.id === id || a.username === id);
+      if (!account) return route.fulfill({ status: 404, json: { status: 'FAILURE', message: 'No account with that id was found on the server.' } });
+      if (body?.is_active === false && (account.type === 'root' || account.username === 'household')) {
+        return route.fulfill({ status: 409, json: { status: 'FAILURE', message: 'This account cannot be turned off.' } });
+      }
+      account.is_active = body?.is_active !== false;
+      return route.fulfill({ json: { status: 'SUCCESS', account: { id: account.id, username: account.username, is_active: account.is_active, type: account.type } } });
+    }
+    const absPassword = /^\/api\/media\/audiobookshelf\/admin\/accounts\/([^/]+)\/password$/.exec(p);
+    if (absPassword && method === 'POST') {
+      const id = decodeURIComponent(absPassword[1]);
+      const account = accounts.find((a) => a.id === id || a.username === id);
+      if (!account) return route.fulfill({ status: 404, json: { status: 'FAILURE', message: 'No account with that id was found on the server.' } });
+      return route.fulfill({ json: { status: 'SUCCESS', account: { id: account.id, username: account.username, is_active: account.is_active, type: account.type }, password: 'Example-New-Password-123' } });
     }
 
     // The admin shell reads lots of things; answer empty.
@@ -165,6 +186,8 @@ for (const viewport of [
     await expect(page.getByTestId('person-row-sky')).toBeVisible();
     await expect(page.getByTestId('person-row-wren')).toBeVisible();
     await expect(page.getByTestId('account-row-old-account')).toBeVisible();
+    await expect(page.getByTestId('account-row-server-owner')).toBeVisible();
+    await expect(page.getByTestId('account-row-server-owner').getByText('Server owner', { exact: true })).toBeVisible();
 
     await expect(page.getByTestId('abs-card')).toBeVisible();
     await expect(page.getByText('Answering now.')).toBeVisible();
@@ -215,6 +238,57 @@ for (const viewport of [
     await expectNoSidewaysScroll(page);
     await page.screenshot({ path: `test-results/abs-admin-${viewport.name.replace('px', '')}-retried.png`, fullPage: true });
 
+    // Turn an account off: plain-words warning before the change happens.
+    await page.getByTestId('abs-turn-off-robin').click();
+    const offConfirm = page.getByTestId('abs-confirm-off-robin');
+    await expect(offConfirm).toBeVisible();
+    await expect(offConfirm.getByText('will not be able to listen until this account is turned on again.')).toBeVisible();
+    await expectNoSidewaysScroll(page);
+    await expectNoCutOffText(page);
+    await expectTapTargetsAtLeast44(page);
+    await page.screenshot({ path: `test-results/abs-admin-${viewport.name.replace('px', '')}-turn-off-confirm.png`, fullPage: true });
+
+    await page.getByTestId('abs-confirm-off-submit-robin').click();
+    await expect(page.getByTestId('abs-turn-on-robin')).toBeVisible();
+    await expect(page.getByTestId('account-row-robin').getByText('Switched off')).toBeVisible();
+    await expectNoSidewaysScroll(page);
+
+    // Turn the account back on.
+    await page.getByTestId('abs-turn-on-robin').click();
+    await expect(page.getByTestId('abs-turn-off-robin')).toBeVisible();
+    await expectNoSidewaysScroll(page);
+
+    // Set a new password: confirmation first, then shown once, copyable.
+    let passwordPosts = 0;
+    page.on('request', (req) => {
+      if (req.method() === 'POST' && /\/admin\/accounts\/[^/]+\/password$/.test(new URL(req.url()).pathname)) passwordPosts += 1;
+    });
+    await page.getByTestId('abs-reset-password-robin').click();
+    const pwConfirm = page.getByTestId('abs-confirm-password-robin');
+    await expect(pwConfirm).toBeVisible();
+    await expect(pwConfirm.getByText('will be signed out of the Audiobookshelf app on every device and needs the new password there. Listening in Jarvis keeps working.')).toBeVisible();
+    await page.getByTestId('abs-confirm-password-cancel-robin').click();
+    await expect(page.getByTestId('abs-confirm-password-robin')).toHaveCount(0);
+    expect(passwordPosts).toBe(0);
+
+    await page.getByTestId('abs-reset-password-robin').click();
+    await expect(page.getByTestId('abs-confirm-password-robin')).toBeVisible();
+    await page.getByTestId('abs-confirm-password-submit-robin').click();
+    const reveal = page.getByTestId('abs-password-reveal-robin');
+    await expect(reveal).toBeVisible();
+    expect(passwordPosts).toBe(1);
+    await expect(reveal.getByText('New password (shown once)')).toBeVisible();
+    await expect(reveal.getByText('Listening in Jarvis keeps working.')).toBeVisible();
+    await expect(page.getByTestId('abs-password-value-robin')).toHaveText('Example-New-Password-123');
+    await expect(page.getByTestId('abs-copy-password-robin')).toBeVisible();
+    await expectNoSidewaysScroll(page);
+    await expectNoCutOffText(page);
+    await expectTapTargetsAtLeast44(page);
+    await page.screenshot({ path: `test-results/abs-admin-${viewport.name.replace('px', '')}-password-reveal.png`, fullPage: true });
+
+    await page.getByTestId('abs-hide-password-robin').click();
+    await expect(page.getByTestId('abs-password-reveal-robin')).toHaveCount(0);
+
     await context.close();
   });
 }
@@ -239,3 +313,52 @@ test('audiobookshelf connection can be saved again without retyping the key (360
   await expect(page.getByText('Audiobookshelf is connected, version 2.20.0.')).toBeVisible();
   await context.close();
 });
+
+for (const viewport of [
+  { name: 'hermetic-small-phone', width: 360, height: 740 },
+  { name: 'hermetic-desktop', width: 1440, height: 900 },
+]) {
+  test(`protected Audiobookshelf accounts cannot be changed (${viewport.name}, 130% text)`, async ({ browser }) => {
+    const context = await browser.newContext({ viewport: { width: viewport.width, height: viewport.height } });
+    const page = await context.newPage();
+    await mockApi(page);
+
+    await page.goto('/admin/audiobookshelf');
+    await page.addStyleTag({ content: 'html { font-size: 130% !important; }' });
+    await page.waitForTimeout(300);
+
+    await expect(page.getByTestId('account-row-server-owner')).toBeVisible();
+    await expect(page.getByTestId('account-row-server-owner').getByText('Server owner', { exact: true })).toBeVisible();
+    await expect(page.getByTestId('abs-protected-server-owner')).toBeVisible();
+    await expect(page.getByTestId('abs-turn-off-server-owner')).toBeDisabled();
+    await expect(page.getByTestId('abs-reset-password-server-owner')).toBeDisabled();
+
+    await expect(page.getByTestId('account-row-household')).toBeVisible();
+    await expect(page.getByTestId('account-row-household').getByText('Used by Jarvis', { exact: true })).toBeVisible();
+    await expect(page.getByTestId('abs-protected-household')).toBeVisible();
+    await expect(page.getByTestId('abs-turn-off-household')).toBeDisabled();
+    await expect(page.getByTestId('abs-reset-password-household')).toBeDisabled();
+
+    const cut = (await page.evaluate(findCutText)).filter((one) => {
+      if (one.startsWith('covered by')) return false;
+      // Pre-existing app-shell chrome (not this page): nav labels render at 10px and global search hint.
+      if (one.startsWith('tiny 10px: "Home"')) return false;
+      if (one.startsWith('tiny 10px: "Wander"')) return false;
+      if (one.startsWith('tiny 10px: "Family"')) return false;
+      if (one.startsWith('tiny 10px: "Media"')) return false;
+      if (one.startsWith('tiny 10px: "Health"')) return false;
+      if (one.startsWith('tiny 10px: "More"')) return false;
+      if (one.startsWith('tiny 10px: "Manage home"')) return false;
+      if (one.startsWith('tiny 10px: "Files and knowledge"')) return false;
+      if (one.startsWith('tiny 10px: "System"')) return false;
+      if (one.startsWith('tiny 10px: "⌘K"')) return false;
+      if (one.startsWith('hint too long for its field: "Search...')) return false;
+      return true;
+    });
+    expect(cut, `cut-off/overlapping text at ${viewport.name}: ${cut.join(' | ')}`).toEqual([]);
+    await expectNoSidewaysScroll(page);
+
+    await page.screenshot({ path: `test-results/abs-admin-${viewport.name}-protected-130pct.png`, fullPage: true });
+    await context.close();
+  });
+}

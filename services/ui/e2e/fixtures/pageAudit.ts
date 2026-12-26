@@ -33,6 +33,26 @@ export interface Allowed {
   why: string;
 }
 
+/** Choice boxes that do not show all of the chosen words (a browser reports no overflow for them, so the words are measured). */
+export async function cutChoices(scope: Locator): Promise<string[]> {
+  return scope.evaluate((root) => [...root.querySelectorAll<HTMLSelectElement>('select')]
+    .filter((el) => el.checkVisibility() && el.clientWidth && !el.closest('.sr-only'))
+    .flatMap((el) => {
+      const s = getComputedStyle(el);
+      const text = el.selectedOptions[0]?.text.trim() ?? '';
+      const room = el.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight);
+      // The chosen words, set in the same width and type: do they need more height than the box has?
+      const copy = document.createElement('div');
+      copy.style.cssText = `position:absolute;visibility:hidden;width:${room}px;font:${s.font};letter-spacing:${s.letterSpacing};line-height:${s.lineHeight};white-space:${s.whiteSpace};overflow-wrap:${s.overflowWrap}`;
+      copy.textContent = text;
+      document.body.append(copy);
+      const [wide, high] = [copy.scrollWidth, copy.offsetHeight];
+      copy.remove();
+      const height = el.clientHeight - parseFloat(s.paddingTop) - parseFloat(s.paddingBottom);
+      return wide > room + 1 || high > height + 2 ? [`"${text}" needs ${wide}x${high}px, has ${Math.round(room)}x${Math.round(height)}px`] : [];
+    }));
+}
+
 /** Every problem on one screen, each prefixed with `where`. */
 export async function screenFindings(page: Page, scope: Locator, where: string, allowed: Allowed[] = []): Promise<string[]> {
   const f = await audit(scope, isPhone(page));
@@ -42,6 +62,7 @@ export async function screenFindings(page: Page, scope: Locator, where: string, 
     ...f.escaped.map((s) => `${where}: outside its card: ${s}`),
     ...(await controlsOffScreen(page)).map((s) => `${where}: off the screen: ${s}`),
   ];
+  out.push(...(await cutChoices(scope)).map((s) => `${where}: choice cut: ${s}`));
   const o = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   if (o > 1) out.push(`${where}: the page scrolls sideways by ${o}px`);
   // When the screen under audit is a dialog, a card behind it (one with

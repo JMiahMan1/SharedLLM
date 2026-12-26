@@ -7,6 +7,9 @@ export interface Span {
 
 export interface Mistake extends Span {
   word: string;
+  /** Grammar only: what is wrong, and what may stand there instead. */
+  why?: string;
+  instead?: string[];
 }
 
 /** What the dictionary (nspell) can say. */
@@ -33,7 +36,7 @@ const WORD = /\p{L}[\p{L}\p{M}]*(?:['\u2019]\p{L}+)*/gu;
 
 const plain = (word: string) => word.replace(/\u2019/g, "'");
 
-function leftAlone(text: string): Span[] {
+export function leftAlone(text: string): Span[] {
   return LEFT_ALONE.flatMap((what) => [...text.matchAll(what)].map((m) => ({ start: m.index, end: m.index + m[0].length })));
 }
 

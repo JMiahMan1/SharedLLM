@@ -151,9 +151,9 @@ export default function MakeMusic() {
       <input
         value={prompt}
         onChange={(event) => setPrompt(event.target.value)}
-        placeholder="Describe the song, e.g. 'a bouncy tune about a very slow turtle'"
+        placeholder="What is the song about?"
         aria-label="Song prompt"
-        className="glass-input min-h-11 w-full px-3 py-2 text-base sm:text-sm"
+        className="glass-input min-h-11 w-full px-3 py-2 text-base"
       />
 
       <div role="radiogroup" aria-label="Song shape" className="flex flex-wrap gap-1.5">
@@ -173,7 +173,7 @@ export default function MakeMusic() {
           </button>
         ))}
       </div>
-      <p className="text-[11px] text-slate-500" data-testid="song-shape">
+      <p className="text-xs text-slate-500" data-testid="song-shape">
         {shape.detail}
       </p>
 

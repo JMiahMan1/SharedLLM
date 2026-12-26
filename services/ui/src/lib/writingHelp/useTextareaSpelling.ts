@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
-import { addMyWord, checkSpelling, myWords, setSpellingOn, spellingOn, suggestSpelling } from '.';
+import { addMyWord, checkGrammar, checkSpelling, myWords, setSpellingOn, spellingOn, suggestSpelling, together } from '.';
 import type { Mistake } from './spelling';
 
 const PAUSE_MS = 500;
@@ -8,7 +8,10 @@ export interface AskedPlainWord {
   word: string;
   start: number;
   end: number;
-  rect: DOMRect;
+  /** Where the word is now: the field scrolls, and a phone's keyboard moves the page. */
+  range: Pick<Range, 'getBoundingClientRect'>;
+  /** Grammar only: what is wrong. */
+  why?: string;
   /** Undefined until the dictionary has answered. */
   suggestions?: string[];
 }
@@ -56,7 +59,7 @@ function caretRect(area: HTMLTextAreaElement, start: number, end: number): DOMRe
 }
 
 /**
- * Spelling while typing for a plain textarea. Reuses the same checker and
+ * Spelling and grammar while typing for a plain textarea. Reuses the same checker and
  * personal word list as the rich editor, but works on plain text.
  * `protectedSpans` (e.g. quoted mail) are never marked.
  */
@@ -82,17 +85,22 @@ export function useTextareaSpelling(
     round.current += 1;
     const mine = round.current;
     let found: Mistake[];
+    const grammar = checkGrammar(text, protRef.current).catch(() => [] as Mistake[]); // Its file is not there (offline).
     try {
       found = await checkSpelling(text, [...myWords(), ...ignored.current], protRef.current);
     } catch {
       return;
     }
-    if (mine !== round.current || latest.current !== text) return;
-    // Don't mark the word being typed at the caret.
-    const area = textareaRef.current;
-    const caret = area && document.activeElement === area ? area.selectionStart : -1;
-    const writingEnd = caret >= 0 ? caret : -1;
-    setMistakes(found.filter((m) => !(writingEnd > m.start && writingEnd <= m.end)));
+    const mark = (all: Mistake[]) => {
+      if (mine !== round.current || latest.current !== text) return;
+      // Don't mark the word being typed at the caret.
+      const area = textareaRef.current;
+      const caret = area && document.activeElement === area ? area.selectionStart : -1;
+      setMistakes(all.filter((m) => !(caret > m.start && caret <= m.end)));
+    };
+    // The spelling is ready at once; the grammar follows, the first time after its file has arrived.
+    mark(found);
+    mark(together(found, (await grammar).filter((one) => !ignored.current.has(one.word))));
   }, [textareaRef]);
 
   useEffect(() => {
@@ -115,8 +123,8 @@ export function useTextareaSpelling(
         return clientX >= r.left - 2 && clientX <= r.right + 2 && clientY >= r.top - 4 && clientY <= r.bottom + 6;
       });
     if (!hit) { setAsked(null); return; }
-    const rect = caretRect(area, hit.start, hit.end);
-    setAsked({ word: hit.word, start: hit.start, end: hit.end, rect });
+    setAsked({ word: hit.word, start: hit.start, end: hit.end, range: { getBoundingClientRect: () => caretRect(area, hit.start, hit.end) }, why: hit.why, suggestions: hit.instead });
+    if (hit.instead) return;
     suggestSpelling(hit.word)
       .catch(() => [] as string[])
       .then((suggestions) => setAsked((now) => (now && now.start === hit.start && now.end === hit.end && now.word === hit.word ? { ...now, suggestions } : now)));

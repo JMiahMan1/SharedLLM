@@ -114,7 +114,7 @@ export default function Family() {
                 aria-label={label}
                 title={label}
                 onClick={() => changeTab(id)}
-                className={`relative flex min-h-[44px] min-w-0 flex-col items-center justify-center gap-0.5 rounded-full px-0.5 py-1.5 text-[11px] font-medium leading-tight transition sm:flex-row sm:items-center sm:justify-center sm:gap-1.5 sm:px-3 sm:text-sm ${
+                className={`relative flex min-h-[44px] min-w-0 flex-col items-center justify-center gap-0.5 rounded-full px-0.5 py-1.5 text-xs font-medium leading-tight transition sm:flex-row sm:items-center sm:justify-center sm:gap-1.5 sm:px-3 sm:text-sm ${
                   effectiveTab === id ? 'bg-gradient-to-br from-purple-500 to-indigo-600 text-white shadow' : 'text-slate-400 hover:text-slate-200'
                 }`}
               >

@@ -160,10 +160,10 @@ export default function ChatComposer({
       {queued.length > 0 && (
         <ul className="space-y-1" aria-label="Queued messages">
           {queued.map((q, i) => (
-            <li key={`${i}-${q}`} className="flex items-center gap-2 rounded-lg border border-dashed border-white/15 bg-white/5 px-2 py-1 text-[11px] text-slate-300">
+            <li key={`${i}-${q}`} className="flex items-center gap-2 rounded-lg border border-dashed border-white/15 bg-white/5 px-2 py-1 text-xs text-slate-300">
               <ListPlus size={12} className="shrink-0 text-slate-500" />
               <span className="flex-1 truncate">{q}</span>
-              <span className="shrink-0 text-[10px] text-slate-500">sends after this turn</span>
+              <span className="shrink-0 text-xs text-slate-500">sends after this turn</span>
               {onUnqueue && (
                 <button type="button" aria-label="Remove queued message" onClick={() => onUnqueue(i)} className="text-slate-500 hover:text-slate-200">
                   <X size={12} />
@@ -181,7 +181,7 @@ export default function ChatComposer({
           data-testid="chat-slash-menu"
           className="absolute bottom-full left-0 right-0 z-20 mb-2 max-h-64 overflow-y-auto rounded-xl border border-indigo-400/30 bg-[#10172b]/95 p-1.5 shadow-2xl backdrop-blur-md"
         >
-          <div className="flex items-center gap-1.5 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+          <div className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-bold uppercase tracking-wider text-slate-400">
             <Sparkles size={11} className="text-indigo-400" /> Commands &amp; Integrations
           </div>
           {slashMatches.map((cmd, idx) => (
@@ -199,10 +199,10 @@ export default function ChatComposer({
               <div className="min-w-0">
                 <span className="font-mono text-xs font-semibold text-indigo-300">{cmd.command}</span>
                 <span className="ml-2 text-xs font-medium text-slate-100">{cmd.label}</span>
-                <p className="truncate text-[11px] text-slate-400">{cmd.description}</p>
+                <p className="truncate text-xs text-slate-400">{cmd.description}</p>
               </div>
               {cmd.mode && (
-                <span className="shrink-0 rounded-full border border-white/10 bg-black/40 px-2 py-0.5 text-[10px] uppercase tracking-wider text-slate-400">
+                <span className="shrink-0 rounded-full border border-white/10 bg-black/40 px-2 py-0.5 text-xs uppercase tracking-wider text-slate-400">
                   {cmd.mode}
                 </span>
               )}
@@ -225,16 +225,16 @@ export default function ChatComposer({
             <span>{askModeMeta(mode).label}</span>
             <ChevronDown size={14} className="text-slate-500" />
           </button>
-          <span className="min-w-0 truncate text-[10px] text-slate-500">{askModeMeta(mode).blurb}</span>
+          <span className="min-w-0 truncate text-xs text-slate-500">{askModeMeta(mode).blurb}</span>
           {availableModels.length > 0 && onSelectModel && (
-            <label className="ml-auto inline-flex min-h-9 max-w-[140px] shrink-0 items-center gap-1 rounded-full border border-white/10 bg-black/40 px-2 text-[11px] text-slate-300">
+            <label className="ml-auto inline-flex min-h-9 max-w-[140px] shrink-0 items-center gap-1 rounded-full border border-white/10 bg-black/40 px-2 text-xs text-slate-300">
               <Cpu size={11} className="shrink-0 text-indigo-300" />
               <select
                 aria-label="Alpaca model"
                 data-testid="composer-model-select"
                 value={selectedModel}
                 onChange={(e) => onSelectModel(e.target.value)}
-                className="min-w-0 max-w-[110px] truncate bg-transparent text-[11px] text-slate-200 outline-none"
+                className="min-w-0 max-w-[110px] truncate bg-transparent text-xs text-slate-200 outline-none"
               >
                 <option value="" className="bg-[#0d1222]">Auto</option>
                 {availableModels.map((m) => (
@@ -267,7 +267,7 @@ export default function ChatComposer({
                 }
                 data-testid={`ask-mode-${m.id}`}
                 className={cn(
-                  'flex-auto inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-lg px-1.5 text-[11px] font-medium transition-colors sm:px-2',
+                  'flex-auto inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-lg px-1.5 text-xs font-medium transition-colors sm:px-2',
                   compact ? 'min-h-8' : 'min-h-9',
                   locked
                     ? 'cursor-not-allowed opacity-45 text-slate-500'
@@ -288,7 +288,7 @@ export default function ChatComposer({
         {availableModels.length > 0 && onSelectModel && !compact && (
           <label
             title="Select an Alpaca model for this workspace chat"
-            className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-xl border border-white/10 bg-black/40 px-2.5 text-[11px] text-slate-300 hover:border-indigo-400/40"
+            className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-xl border border-white/10 bg-black/40 px-2.5 text-xs text-slate-300 hover:border-indigo-400/40"
           >
             <Cpu size={12} className="shrink-0 text-indigo-300" />
             <select
@@ -296,7 +296,7 @@ export default function ChatComposer({
               data-testid="composer-model-select"
               value={selectedModel}
               onChange={(e) => onSelectModel(e.target.value)}
-              className="max-w-[165px] truncate bg-transparent text-[11px] text-slate-200 outline-none"
+              className="max-w-[165px] truncate bg-transparent text-xs text-slate-200 outline-none"
             >
               <option value="" className="bg-[#0d1222]">Alpaca Auto</option>
               {availableModels.map((m) => (
@@ -312,14 +312,14 @@ export default function ChatComposer({
 
       {!compact && (
         <div
-          className="hidden flex-wrap items-center gap-1.5 text-[10px] leading-tight sm:flex"
+          className="hidden flex-wrap items-center gap-1.5 text-xs leading-tight sm:flex"
           data-testid="ask-mode-hint"
         >
           <span className="text-slate-400">{askModeMeta(mode).hint}</span>
           {askModeMeta(mode).capabilities.map((capability) => (
             <span
               key={capability}
-              className="rounded-full border border-white/10 bg-white/5 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-slate-400"
+              className="rounded-full border border-white/10 bg-white/5 px-1.5 py-0.5 text-xs font-black uppercase tracking-wider text-slate-400"
             >
               {capability}
             </span>
@@ -392,7 +392,7 @@ export default function ChatComposer({
         </button>
       </div>
       {!compact && (
-        <p className="hidden md:flex items-center gap-1 text-[10px] text-slate-500">
+        <p className="hidden md:flex items-center gap-1 text-xs text-slate-500">
           <CornerDownLeft size={10} /> Enter to {running ? 'queue' : 'send'} | Shift+Enter for a new line | Type <span className="font-mono text-slate-400">/</span> for commands{running ? ' | Esc to stop' : ''}
         </p>
       )}

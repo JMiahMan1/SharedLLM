@@ -26,7 +26,7 @@ export default function AiCapabilityStrip({ capabilities, loading, onRefresh }: 
 
   if (loading && capabilities.length === 0) {
     return (
-      <div className="flex items-center gap-2 px-3 py-2 text-[11px] text-slate-400">
+      <div className="flex items-center gap-2 px-3 py-2 text-xs text-slate-400">
         <Loader2 size={12} className="animate-spin" /> Checking AI tools...
       </div>
     );
@@ -46,7 +46,7 @@ export default function AiCapabilityStrip({ capabilities, loading, onRefresh }: 
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
         aria-label="AI tool availability"
-        className="w-full flex items-center gap-2 px-3 py-2 text-[11px] text-left min-h-11 pointer-coarse:min-h-11"
+        className="w-full flex items-center gap-2 px-3 py-2 text-xs text-left min-h-11 pointer-coarse:min-h-11"
       >
         {summary.unavailable > 0 ? (
           <AlertTriangle size={12} className="shrink-0" />
@@ -67,7 +67,7 @@ export default function AiCapabilityStrip({ capabilities, loading, onRefresh }: 
           {capabilities.map((cap) => {
             const s = statusOf(cap);
             return (
-              <li key={cap.key} className="text-[11px] leading-snug">
+              <li key={cap.key} className="text-xs leading-snug">
                 <span className="flex items-center gap-1.5">
                   {s === 'ok' ? (
                     <CheckCircle2 size={11} className="text-emerald-400 shrink-0" />
@@ -91,7 +91,7 @@ export default function AiCapabilityStrip({ capabilities, loading, onRefresh }: 
             <li>
               <button
                 onClick={onRefresh}
-                className="ml-5 mt-1 text-[11px] text-indigo-300 hover:text-indigo-200 min-h-11 pointer-coarse:min-h-11"
+                className="ml-5 mt-1 text-xs text-indigo-300 hover:text-indigo-200 min-h-11 pointer-coarse:min-h-11"
               >
                 Re-check
               </button>

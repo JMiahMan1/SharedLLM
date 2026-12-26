@@ -45,7 +45,7 @@ def test_the_household_can_do_what_anyone_at_home_does(client, path, body):
     ("todo", {"action": "remove"}), ("calendar", {"action": "delete"}), ("calendar", {"action": "update"}),
     ("note", {"action": "delete"}), ("note", {"action": "write"}), ("note", {"action": "empty_trash"}),
     ("chores", {"action": "remove"}), ("talk", {"action": "delete_conversation"}), ("game_nights", {"action": "cancel"}),
-    ("audiobookshelf", {"action": "user_create"}), ("esphome", {"action": "ota"}), ("groups/lights", {"action": "delete"}),
+    ("audiobookshelf", {"action": "user_create"}), ("audiobookshelf", {"action": "user_update"}), ("esphome", {"action": "ota"}), ("groups/lights", {"action": "delete"}),
     ("ha_service", {"domain": "update", "service": "install"}), ("ha_service", {"domain": "homeassistant", "service": "restart"}),
     ("ha_service", {"domain": "automation", "service": "turn_off"}), ("workspace_shell", {}), ("git", {}), ("docker", {}),
     ("deploy", {}), ("identity", {}), ("storage_file_write", {}), ("ha_config", {}), ("a_tool_made_tomorrow", {}),
@@ -77,7 +77,7 @@ def test_every_action_a_tool_has_belongs_to_a_task_on_purpose():
         assert actions, name
         system[path] = {a for a in actions if tasks.task_of(path, {"action": a}) == tasks.SYSTEM}
     assert {k: v for k, v in system.items() if v} == {
-        "audiobookshelf": {"podcast_auto_download", "users", "user_create"},
+        "audiobookshelf": {"podcast_auto_download", "users", "user_create", "user_update"},
         "esphome": {"configure_jarvis", "ota", "forget"},
     }
 
