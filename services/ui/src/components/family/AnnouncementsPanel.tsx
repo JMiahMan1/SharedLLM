@@ -307,12 +307,12 @@ const AnnouncementsPanel = () => {
             ))}
           </div>
 
-          <div className="mb-4 flex flex-col sm:flex-row gap-3">
+          <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
             <input
               type="text"
               value={timerTitle}
               onChange={(event) => setTimerTitle(event.target.value)}
-              className="glass-input min-h-11 flex-1 min-w-0 text-base sm:text-sm"
+              className="glass-input min-h-11 sm:min-w-52 sm:flex-1 text-base"
               aria-label="Timer name"
               placeholder="Timer name"
             />
@@ -320,7 +320,7 @@ const AnnouncementsPanel = () => {
               type="text"
               value={timerDuration}
               onChange={(event) => setTimerDuration(event.target.value)}
-              className="glass-input min-h-11 w-full sm:w-40 shrink-0 text-base sm:text-sm"
+              className="glass-input min-h-11 w-full sm:w-56 shrink-0 text-base"
               placeholder="10m, 1h30m or 3pm"
               aria-label="Duration or time"
             />
@@ -393,7 +393,7 @@ const AnnouncementsPanel = () => {
                     aria-label="Alarm recurrence"
                     value={recurrence}
                     onChange={(e) => setRecurrence(e.target.value)}
-                    className="glass-input min-h-11 w-full px-2.5 text-xs bg-black/40"
+                    className="glass-input min-h-11 w-full px-2.5 text-base bg-black/40"
                   >
                     <option value="">One-time</option>
                     <option value="daily">Daily</option>
@@ -564,7 +564,7 @@ const AnnouncementsPanel = () => {
                     value={snoozeMinutes}
                     onChange={(e) => setSnoozeMinutes(e.target.value)}
                     placeholder="Use my default"
-                    className="glass-input min-h-11 w-full text-xs sm:min-h-9 sm:w-48"
+                    className="glass-input min-h-11 w-full text-base sm:min-h-9 sm:w-48"
                   />
                   <p className="mt-1 text-xs text-slate-500">
                     Leave empty to use the default in Settings. Both snooze buttons and the ringing screen use it.
@@ -597,7 +597,7 @@ const AnnouncementsPanel = () => {
                   onChange={(e) => setEsphomeScript(e.target.value)}
                   placeholder="Optional ESPHome script/service (e.g. flash_screen, alarm_flash, set_glance)"
                   aria-label="ESPHome script"
-                  className="glass-input min-h-11 w-full text-xs sm:min-h-9"
+                  className="glass-input min-h-11 w-full text-base sm:min-h-9"
                 />
               </div>
             </div>
@@ -730,7 +730,7 @@ const AnnouncementsPanel = () => {
             <textarea
               value={announcementMessage}
               onChange={(event) => setAnnouncementMessage(event.target.value)}
-              className="glass-input min-h-28 w-full text-base sm:text-sm"
+              className="glass-input min-h-28 w-full text-base"
               placeholder="What should Jarvis say?"
               aria-label="Announcement message"
             />

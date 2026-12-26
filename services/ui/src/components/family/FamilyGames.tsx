@@ -119,7 +119,7 @@ function ShelfCard({ game, playBase, onPlay, className = '' }: { game: FamilyGam
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0 flex-1">
             <h3 className="break-words text-base font-bold leading-tight text-white">{game.title}</h3>
-            {game.tagline && <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-slate-400">{game.tagline}</p>}
+            {game.tagline && <p className="mt-1 text-xs leading-relaxed text-slate-400">{game.tagline}</p>}
           </div>
           {tvHref && (
             <a

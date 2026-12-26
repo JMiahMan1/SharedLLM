@@ -108,7 +108,7 @@ async function assertReadable(page: Page, label: string) {
   });
   expect.soft(small, `${label}: text smaller than 12 px`).toEqual([]);
   const width = page.viewportSize()!.width;
-  const cut = (await page.evaluate(findCutText)).filter((line) =>
+  const cut = (await page.evaluate(findCutText, '[data-testid="workspace-ide"]')).filter((line) =>
     // A mouse does not zoom into small fields; a drawer on an upright tablet lies over the welcome text until it is closed.
     !(width >= 1024 && line.startsWith('field under 16px')) && !(width >= 768 && width < 1024 && line.startsWith('covered by')));
   expect.soft(cut, `${label}: cut or covered text`).toEqual([]);

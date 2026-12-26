@@ -3965,7 +3965,7 @@ export default function WorkspaceIDE({
             setMobilePane('panel');
           }}
           className={cn(
-            'relative flex-auto min-h-12 flex flex-col items-center justify-center gap-0.5 py-1.5 px-0.5 text-xs leading-tight font-semibold transition-colors',
+            'relative min-w-11 flex-auto min-h-12 flex flex-col items-center justify-center gap-0.5 py-1.5 px-0.5 text-xs leading-tight font-semibold transition-colors',
             mobilePane === 'panel' && activeView === 'explorer' ? 'text-white bg-white/10' : 'text-slate-400',
           )}
         >
@@ -3981,7 +3981,7 @@ export default function WorkspaceIDE({
             setMobilePane('panel');
           }}
           className={cn(
-            'relative flex-auto min-h-12 flex flex-col items-center justify-center gap-0.5 py-1.5 px-0.5 text-xs leading-tight font-semibold transition-colors',
+            'relative min-w-11 flex-auto min-h-12 flex flex-col items-center justify-center gap-0.5 py-1.5 px-0.5 text-xs leading-tight font-semibold transition-colors',
             mobilePane === 'panel' && activeView === 'artifacts' ? 'text-white bg-white/10' : 'text-slate-400',
           )}
         >
@@ -3995,7 +3995,7 @@ export default function WorkspaceIDE({
           aria-label="Editor"
           onClick={() => setMobilePane('editor')}
           className={cn(
-            'relative flex-auto min-h-12 flex flex-col items-center justify-center gap-0.5 py-1.5 px-0.5 text-xs leading-tight font-semibold transition-colors',
+            'relative min-w-11 flex-auto min-h-12 flex flex-col items-center justify-center gap-0.5 py-1.5 px-0.5 text-xs leading-tight font-semibold transition-colors',
             mobilePane === 'editor' && active?.kind !== 'chat' ? 'text-white bg-white/10' : 'text-slate-400',
           )}
         >
@@ -4028,7 +4028,7 @@ export default function WorkspaceIDE({
             }
           }}
           className={cn(
-            'relative flex-auto min-h-12 flex flex-col items-center justify-center gap-0.5 py-1.5 px-0.5 text-xs leading-tight font-semibold transition-colors',
+            'relative min-w-11 flex-auto min-h-12 flex flex-col items-center justify-center gap-0.5 py-1.5 px-0.5 text-xs leading-tight font-semibold transition-colors',
             (mobilePane === 'editor' && active?.kind === 'chat') ||
               (mobilePane === 'panel' && activeView === 'chat')
               ? 'text-white bg-white/10'
@@ -4058,7 +4058,7 @@ export default function WorkspaceIDE({
               setMobilePane('panel');
             }}
             className={cn(
-              'relative flex-auto min-h-12 flex flex-col items-center justify-center gap-0.5 py-1.5 px-0.5 text-xs leading-tight font-semibold transition-colors',
+              'relative min-w-11 flex-auto min-h-12 flex flex-col items-center justify-center gap-0.5 py-1.5 px-0.5 text-xs leading-tight font-semibold transition-colors',
               mobilePane === 'panel' && activeView === 'git' ? 'text-white bg-white/10' : 'text-slate-400',
             )}
           >
@@ -4072,7 +4072,7 @@ export default function WorkspaceIDE({
           aria-selected={mobilePane === 'terminal'}
           onClick={() => setMobilePane('terminal')}
           className={cn(
-            'relative flex-auto min-h-12 flex flex-col items-center justify-center gap-0.5 py-1.5 px-0.5 text-xs leading-tight font-semibold transition-colors',
+            'relative min-w-11 flex-auto min-h-12 flex flex-col items-center justify-center gap-0.5 py-1.5 px-0.5 text-xs leading-tight font-semibold transition-colors',
             mobilePane === 'terminal' ? 'text-white bg-white/10' : 'text-slate-400',
           )}
         >

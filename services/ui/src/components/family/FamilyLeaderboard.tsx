@@ -251,7 +251,7 @@ function ChampionCard({ champion, onPlay }: { champion: Champion; onPlay: () => 
       className="group flex w-48 shrink-0 snap-start flex-col overflow-hidden rounded-2xl border border-white/10 bg-slate-900/75 shadow-md transition-all hover:border-amber-400/30"
       data-testid={`family-champion-${game.slug}`}
     >
-      <div className="relative flex h-20 items-center justify-between overflow-hidden px-3">
+      <div className="relative flex min-h-20 items-center justify-between overflow-hidden px-3">
         <GameArtwork
           slug={game.slug}
           emoji={game.emoji || '🎮'}
