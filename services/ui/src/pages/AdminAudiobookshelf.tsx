@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { BookOpen, Link2, Loader2, RefreshCcw, UserPlus, AlertCircle, CheckCircle2, XCircle, MinusCircle } from 'lucide-react';
+import { BookOpen, Link2, Loader2, RefreshCcw, UserPlus, AlertCircle, CheckCircle2, XCircle, MinusCircle, Power, KeyRound, Copy, Check } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { api } from '../services/api';
 import { errorText } from '../lib/errorText';
@@ -14,7 +14,9 @@ type PersonRow = {
 };
 
 type AccountRow = {
+  id?: string;
   username: string;
+  type?: string;
   state: 'linked' | 'unowned';
   person: string | null;
   is_active: boolean;
@@ -88,6 +90,10 @@ export default function AdminAudiobookshelf() {
   const [plan, setPlan] = useState<PlanAnswer | null>(null);
   const [confirmResult, setConfirmResult] = useState<ConfirmAnswer | null>(null);
   const [busyPerson, setBusyPerson] = useState<string | null>(null);
+  const [busyAccountId, setBusyAccountId] = useState<string | null>(null);
+  const [confirmOffAccountId, setConfirmOffAccountId] = useState<string | null>(null);
+  const [revealedPassword, setRevealedPassword] = useState<{ accountId: string; username: string; password: string } | null>(null);
+  const [copied, setCopied] = useState(false);
 
   const query = useQuery({
     queryKey: ['abs-admin-accounts'],
@@ -139,6 +145,35 @@ export default function AdminAudiobookshelf() {
     onError: (err) => {
       setBusyPerson(null);
       toast.error(errorText(err, 'Could not link this person'));
+    },
+  });
+
+  const activeMutation = useMutation({
+    mutationFn: ({ accountId, isActive }: { accountId: string; isActive: boolean }) => api.absAdminSetActive(accountId, isActive),
+    onMutate: ({ accountId }) => setBusyAccountId(accountId),
+    onSuccess: (_data, vars) => {
+      setBusyAccountId(null);
+      setConfirmOffAccountId(null);
+      toast.success(vars.isActive ? 'Account turned on.' : 'Account turned off.');
+      qc.invalidateQueries({ queryKey: ['abs-admin-accounts'] });
+    },
+    onError: (err) => {
+      setBusyAccountId(null);
+      toast.error(errorText(err, 'Could not change this account'));
+    },
+  });
+
+  const passwordMutation = useMutation({
+    mutationFn: ({ accountId, username }: { accountId: string; username: string }) => api.absAdminResetPassword(accountId),
+    onMutate: ({ accountId }) => { setBusyAccountId(accountId); setCopied(false); },
+    onSuccess: (data, vars) => {
+      setBusyAccountId(null);
+      setRevealedPassword({ accountId: vars.accountId, username: vars.username, password: data.password });
+      toast.success('New password made. Copy it now. It will not be shown again.');
+    },
+    onError: (err) => {
+      setBusyAccountId(null);
+      toast.error(errorText(err, 'Could not make a new password'));
     },
   });
 
@@ -350,24 +385,144 @@ export default function AdminAudiobookshelf() {
               {accounts.length === 0 ? (
                 <p className="text-sm text-slate-400">No accounts found on the server.</p>
               ) : null}
-              {accounts.map((account) => (
-                <div key={account.username} className="rounded-xl border border-slate-700/80 bg-slate-800/40 p-3" data-testid={`account-row-${account.username}`}>
-                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-sm font-semibold text-white break-words">{account.username}</span>
-                        <StateBadge state={account.state} />
-                        {!account.is_active ? (
-                          <span className="inline-flex items-center rounded-full border border-rose-500/40 bg-rose-500/10 px-2 py-1 text-xs text-rose-200">Switched off</span>
-                        ) : null}
+              {accounts.map((account) => {
+                const accountId = account.id || account.username;
+                const isBusy = busyAccountId === accountId;
+                const isRoot = (account.type || '').toLowerCase() === 'root';
+                const confirmOff = confirmOffAccountId === accountId;
+                const showingPassword = revealedPassword?.accountId === accountId ? revealedPassword : null;
+                return (
+                  <div key={accountId} className="rounded-xl border border-slate-700/80 bg-slate-800/40 p-3" data-testid={`account-row-${account.username}`}>
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-sm font-semibold text-white break-words">{account.username}</span>
+                          <StateBadge state={account.state} />
+                          {!account.is_active ? (
+                            <span className="inline-flex items-center rounded-full border border-rose-500/40 bg-rose-500/10 px-2 py-1 text-xs text-rose-200">Switched off</span>
+                          ) : null}
+                          {isRoot ? (
+                            <span className="inline-flex items-center rounded-full border border-slate-500/40 bg-slate-500/10 px-2 py-1 text-xs text-slate-300">Server owner</span>
+                          ) : null}
+                        </div>
+                        <p className="mt-1 text-sm text-slate-400 break-words">
+                          {account.person ? `Linked to ${account.person}.` : 'No person of the household is linked to this account.'}
+                        </p>
                       </div>
-                      <p className="mt-1 text-sm text-slate-400 break-words">
-                        {account.person ? `Linked to ${account.person}.` : 'No person of the household is linked to this account.'}
-                      </p>
+                      <div className="flex flex-wrap gap-2">
+                        {account.is_active ? (
+                          <button
+                            type="button"
+                            onClick={() => { setConfirmOffAccountId(accountId); setRevealedPassword(null); setCopied(false); }}
+                            disabled={isBusy || isRoot}
+                            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-2 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-sm font-medium text-rose-100 hover:bg-rose-500/20 disabled:cursor-not-allowed disabled:opacity-50"
+                            data-testid={`abs-turn-off-${account.username}`}
+                            aria-label={`Turn off ${account.username}`}
+                            title={isRoot ? 'The server owner account cannot be turned off.' : 'Turn this account off'}
+                          >
+                            <Power size={16} aria-hidden="true" />
+                            <span>Turn off</span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => activeMutation.mutate({ accountId, isActive: true })}
+                            disabled={isBusy}
+                            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-sm font-medium text-emerald-100 hover:bg-emerald-500/20 disabled:cursor-not-allowed disabled:opacity-50"
+                            data-testid={`abs-turn-on-${account.username}`}
+                            aria-label={`Turn on ${account.username}`}
+                          >
+                            {isBusy && activeMutation.variables?.accountId === accountId ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <Power size={16} aria-hidden="true" />}
+                            <span>Turn on</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => { setConfirmOffAccountId(null); passwordMutation.mutate({ accountId, username: account.username }); }}
+                          disabled={isBusy}
+                          className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-2 rounded-lg border border-slate-600 bg-slate-900 px-3 py-2 text-sm font-medium text-slate-100 hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-50"
+                          data-testid={`abs-reset-password-${account.username}`}
+                          aria-label={`Make a new password for ${account.username}`}
+                        >
+                          {isBusy && passwordMutation.variables?.accountId === accountId ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <KeyRound size={16} aria-hidden="true" />}
+                          <span>New password</span>
+                        </button>
+                      </div>
                     </div>
+
+                    {confirmOff ? (
+                      <div className="mt-3 rounded-xl border border-rose-500/40 bg-rose-500/10 p-3" data-testid={`abs-confirm-off-${account.username}`}>
+                        <p className="text-sm font-medium text-rose-100">Turn off this account?</p>
+                        <p className="mt-1 text-sm text-rose-100/90 break-words">
+                          {account.person ? `${account.person} will not be able to listen until this account is turned on again.` : 'This person will not be able to listen until this account is turned on again.'}
+                        </p>
+                        <div className="mt-3 flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            onClick={() => activeMutation.mutate({ accountId, isActive: false })}
+                            disabled={isBusy}
+                            className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-rose-600 px-4 py-2 text-sm font-medium text-white hover:bg-rose-500 disabled:cursor-not-allowed disabled:opacity-50"
+                            data-testid={`abs-confirm-off-submit-${account.username}`}
+                          >
+                            {isBusy ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : null}
+                            <span>Turn off account</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmOffAccountId(null)}
+                            disabled={isBusy}
+                            className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-slate-600 px-4 py-2 text-sm font-medium text-slate-200 hover:bg-slate-800 disabled:opacity-50"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </div>
+                    ) : null}
+
+                    {showingPassword ? (
+                      <div className="mt-3 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3" data-testid={`abs-password-reveal-${account.username}`}>
+                        <p className="text-sm font-medium text-amber-100">New password (shown once)</p>
+                        <p className="mt-1 text-sm text-amber-100/90 break-words">
+                          Copy this now. It will not be shown again and is not saved in plain text.
+                          {account.person ? ` ${account.person}'s saved login will keep working.` : ''}
+                        </p>
+                        <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
+                          <code className="min-w-0 flex-1 rounded-lg bg-slate-950/70 px-3 py-3 text-sm text-white break-all select-all" data-testid={`abs-password-value-${account.username}`}>
+                            {showingPassword.password}
+                          </code>
+                          <div className="flex flex-wrap gap-2">
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                try {
+                                  await navigator.clipboard.writeText(showingPassword.password);
+                                  setCopied(true);
+                                  toast.success('Password copied.');
+                                } catch {
+                                  toast.error('Could not copy. You can still select the password.');
+                                }
+                              }}
+                              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/15 px-3 py-2 text-sm font-medium text-amber-100 hover:bg-amber-500/25"
+                              data-testid={`abs-copy-password-${account.username}`}
+                            >
+                              {copied ? <Check size={16} aria-hidden="true" /> : <Copy size={16} aria-hidden="true" />}
+                              <span>{copied ? 'Copied' : 'Copy'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => { setRevealedPassword(null); setCopied(false); }}
+                              className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-slate-600 px-3 py-2 text-sm font-medium text-slate-200 hover:bg-slate-800"
+                              data-testid={`abs-hide-password-${account.username}`}
+                            >
+                              Done
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    ) : null}
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </section>
 

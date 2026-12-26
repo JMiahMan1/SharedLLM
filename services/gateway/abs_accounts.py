@@ -24,6 +24,7 @@ This is its own module on purpose: the routes that already existed stay in
 """
 from __future__ import annotations
 
+import json
 import logging
 import secrets
 import socket
@@ -609,3 +610,176 @@ async def abs_connection_remove(request: Request):
 
     await gateway._require_admin(request)
     return await _call_identity("DELETE", "/api/auth/audiobookshelf/connection", token=_token(request))
+
+
+async def _post_audit(action: str, target: str, *, actor: str, changes: list[dict] | None = None, note: str | None = None) -> None:
+    """Record an admin action in Identity's audit trail. Never raises."""
+    from services.gateway import main as gateway
+    try:
+        async with gateway.shared_http_client() as client:
+            await client.post(
+                f"{gateway.IDENTITY_SVC}/api/internal/audit",
+                json={
+                    "action": action,
+                    "target": target,
+                    "actor": actor,
+                    "actor_kind": "user",
+                    "changes": changes or [],
+                    "note": note,
+                    "source": "gateway/abs_accounts",
+                },
+                headers={"X-Internal-Secret": gateway.INTERNAL_SECRET},
+                timeout=aiohttp.ClientTimeout(total=5.0),
+            )
+    except Exception as exc:
+        log.warning(f"[abs/admin] audit record failed for {action} {target}: {exc}")
+
+
+def _protected_reason(account: dict, creds: dict[str, Any]) -> str | None:
+    """Reason this account may never be turned off, or None when allowed."""
+    if str(account.get("type") or "").strip().lower() == "root":
+        return "This is the server's own root account. It cannot be turned off."
+    configured = _lower(creds.get("audiobookshelf_user"))
+    if configured and _lower(account.get("username")) == configured:
+        return "This account is used by Jarvis to manage Audiobookshelf. It cannot be turned off."
+    return None
+
+
+async def _abs_user_update(creds: Any, user_id: str, *, is_active: bool | None = None, password: str | None = None) -> dict:
+    """Change one Audiobookshelf account through execution and return its user."""
+    from services.gateway import main as gateway
+
+    payload: dict[str, Any] = {"action": "user_update", "user_id": user_id}
+    if is_active is not None:
+        payload["is_active"] = bool(is_active)
+    if password is not None:
+        payload["password"] = password
+    try:
+        resp = await gateway._execution_post_as(creds, "/execute/audiobookshelf", payload)
+    except (TimeoutError, aiohttp.ClientError) as e:
+        raise gateway._MediaUpstreamError(f"Audiobookshelf is unreachable ({type(e).__name__})") from e
+    try:
+        body = json.loads(bytes(resp.body) or b"{}")
+    except (json.JSONDecodeError, ValueError):
+        body = {}
+    if body.get("status") != "SUCCESS":
+        raise gateway._MediaUpstreamError(body.get("message") or "Audiobookshelf refused the change")
+    return ((body.get("detail") or {}).get("user") or {})
+
+
+def _account_row(entry: dict, owners: dict[str, dict]) -> dict:
+    """One account row for the admin answer (never includes token/secret)."""
+    row = _account_view(entry, owners)
+    row["type"] = entry.get("type")
+    return row
+
+
+async def _find_account_by_id(creds: Any, account_id: str) -> dict | None:
+    """Resolve one account by its id from the server (the real subject)."""
+    wanted = str(account_id or "").strip()
+    if not wanted:
+        return None
+    for entry in await _server_accounts(creds):
+        if str(entry.get("id") or "").strip() == wanted:
+            return entry
+    return None
+
+
+@router.post("/api/media/audiobookshelf/admin/accounts/{account_id}/active")
+async def admin_abs_account_active(account_id: str, request: Request):
+    """Turn an Audiobookshelf account on or off (admin only).
+
+    The server refuses to turn off its own root account or the account Jarvis
+    uses to manage Audiobookshelf. The change is audited without secrets.
+    """
+    from services.gateway import main as gateway
+
+    admin = await gateway._require_admin(request)
+    creds = await _management_creds(request)
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    if "is_active" not in body:
+        return JSONResponse(status_code=400, content={"status": "FAILURE", "message": "is_active is required."})
+    is_active = bool(body.get("is_active"))
+
+    try:
+        account = await _find_account_by_id(creds, account_id)
+    except gateway._MediaUpstreamError as e:
+        return JSONResponse(status_code=502, content={"status": "FAILURE", "message": str(e)})
+    if account is None:
+        return JSONResponse(status_code=404, content={"status": "FAILURE", "message": "No account with that id was found on the server."})
+
+    if not is_active:
+        reason = _protected_reason(account, creds)
+        if reason:
+            return JSONResponse(status_code=409, content={"status": "FAILURE", "message": reason})
+
+    try:
+        updated = await _abs_user_update(creds, str(account.get("id") or account_id), is_active=is_active)
+    except gateway._MediaUpstreamError as e:
+        return JSONResponse(status_code=502, content={"status": "FAILURE", "message": str(e)})
+
+    await _post_audit(
+        "audiobookshelf.account.active",
+        str(account.get("username") or account_id),
+        actor=admin,
+        changes=[{"field": "is_active", "from": bool(account.get("is_active", True)), "to": is_active}],
+        note="Turned on" if is_active else "Turned off",
+    )
+    log.info("[abs/admin] %s set active=%s for account %s", admin, is_active, str(account.get("id") or account_id))
+    return {
+        "status": "SUCCESS",
+        "account": {
+            "id": updated.get("id") or account.get("id"),
+            "username": updated.get("username") or account.get("username"),
+            "is_active": bool(updated.get("is_active", is_active)),
+            "type": updated.get("type") or account.get("type"),
+        },
+    }
+
+
+@router.post("/api/media/audiobookshelf/admin/accounts/{account_id}/password")
+async def admin_abs_account_password(account_id: str, request: Request):
+    """Set a new random password for an Audiobookshelf account (admin only).
+
+    The password is generated on the server, returned once for copying, and
+    never written to a log or stored in plain text. The account's token is not
+    changed, so a linked household member's saved login keeps working.
+    """
+    from services.gateway import main as gateway
+
+    admin = await gateway._require_admin(request)
+    creds = await _management_creds(request)
+    try:
+        account = await _find_account_by_id(creds, account_id)
+    except gateway._MediaUpstreamError as e:
+        return JSONResponse(status_code=502, content={"status": "FAILURE", "message": str(e)})
+    if account is None:
+        return JSONResponse(status_code=404, content={"status": "FAILURE", "message": "No account with that id was found on the server."})
+
+    password = _random_password()
+    try:
+        updated = await _abs_user_update(creds, str(account.get("id") or account_id), password=password)
+    except gateway._MediaUpstreamError as e:
+        return JSONResponse(status_code=502, content={"status": "FAILURE", "message": str(e)})
+
+    await _post_audit(
+        "audiobookshelf.account.password_reset",
+        str(account.get("username") or account_id),
+        actor=admin,
+        changes=[{"field": "password", "change": "reset"}],
+        note="Password reset (password not recorded)",
+    )
+    log.info("[abs/admin] %s reset password for account %s", admin, str(account.get("id") or account_id))
+    return {
+        "status": "SUCCESS",
+        "account": {
+            "id": updated.get("id") or account.get("id"),
+            "username": updated.get("username") or account.get("username"),
+            "is_active": bool(updated.get("is_active", account.get("is_active", True))),
+            "type": updated.get("type") or account.get("type"),
+        },
+        "password": password,
+    }

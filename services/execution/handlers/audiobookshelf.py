@@ -146,6 +146,9 @@ async def handle_audiobookshelf(req: AudiobookshelfRequest) -> ExecutionResult:
         elif action == "user_create":
             return await _handle_user_create(abs_url, abs_key, req)
 
+        elif action == "user_update":
+            return await _handle_user_update(abs_url, abs_key, req)
+
         return ExecutionResult(
             status="FAILURE",
             message=f"Action '{action}' not supported.",
@@ -1586,6 +1589,58 @@ async def _handle_user_create(abs_url: str, abs_key: str, req: AudiobookshelfReq
                 "type": user.get("type"),
                 "has_token": bool(user.get("token")),
                 "token": user.get("token"),
+            }
+        },
+    )
+
+
+async def _handle_user_update(abs_url: str, abs_key: str, req: AudiobookshelfRequest) -> ExecutionResult:
+    """Change one Audiobookshelf account (active state and/or password).
+
+    Only the fields the caller asked for are sent. The password is never logged
+    and never returned.
+    """
+    user_id = str(req.user_id or "").strip()
+    if not user_id:
+        return ExecutionResult(status="FAILURE", message="user_id is required to update an Audiobookshelf account.", service="audiobookshelf")
+
+    payload: dict = {}
+    if req.is_active is not None:
+        payload["isActive"] = bool(req.is_active)
+    if req.password is not None:
+        if not req.password:
+            return ExecutionResult(status="FAILURE", message="A password is required.", service="audiobookshelf")
+        payload["password"] = req.password
+    if not payload:
+        return ExecutionResult(status="FAILURE", message="Nothing to change.", service="audiobookshelf")
+
+    reply = await abs_client.update_user(abs_url, abs_key, user_id, payload)
+    if (reply or {}).get("error"):
+        return ExecutionResult(
+            status="FAILURE",
+            message=f"Could not update the Audiobookshelf account: {reply['error']}",
+            service="audiobookshelf",
+        )
+    # Real ABS PATCH returns {"success": true, "user": {...}} (per API docs).
+    # Be defensive: accept a wrapped user or a top-level user object.
+    user = (reply or {}).get("user") or {}
+    if not user and reply and (reply.get("id") or reply.get("username")):
+        user = reply
+    if not user and reply.get("success") is False:
+        return ExecutionResult(status="FAILURE", message="Audiobookshelf refused the change.", service="audiobookshelf")
+    if not user:
+        # A 200 with no user body is still a failure we cannot confirm.
+        return ExecutionResult(status="FAILURE", message="Audiobookshelf did not confirm the change.", service="audiobookshelf")
+    return ExecutionResult(
+        status="SUCCESS",
+        message=f"Updated the Audiobookshelf account {user.get('username') or user_id}.",
+        service="audiobookshelf",
+        detail={
+            "user": {
+                "id": user.get("id") or user_id,
+                "username": user.get("username"),
+                "type": user.get("type"),
+                "is_active": bool(user.get("isActive", True)),
             }
         },
     )
