@@ -449,14 +449,14 @@ export default function PlacesPanel({ places, members, canEdit, onSaved, current
                 value={draft.lat}
                 onChange={(e) => setDraft({ ...draft, lat: e.target.value })}
                 placeholder="Latitude"
-                className="glass-input min-h-11 w-full min-w-0 flex-1 px-2 py-1.5 text-base sm:w-32"
+                className="glass-input min-h-11 w-full min-w-0 flex-1 px-2 py-1.5 text-base min-w-24 sm:w-32"
               />
               <input
                 aria-label="Longitude"
                 value={draft.lon}
                 onChange={(e) => setDraft({ ...draft, lon: e.target.value })}
                 placeholder="Longitude"
-                className="glass-input min-h-11 w-full min-w-0 flex-1 px-2 py-1.5 text-base sm:w-32"
+                className="glass-input min-h-11 w-full min-w-0 flex-1 px-2 py-1.5 text-base min-w-24 sm:w-32"
               />
               <button type="button" onClick={useMyLocation} className="glass-button flex min-h-11 items-center gap-1.5 px-2 text-xs text-slate-300">
                 <Crosshair size={13} /> Use mine
