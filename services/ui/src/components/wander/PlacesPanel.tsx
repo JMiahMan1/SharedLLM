@@ -360,8 +360,8 @@ export default function PlacesPanel({ places, members, canEdit, onSaved, current
             const editable = mayEdit(place, currentUser, isAdmin);
             return (
               <li key={place.id} className="py-2" data-testid={`saved-place-${place.id}`}>
-                <div className="flex min-h-11 items-center justify-between gap-3">
-                  <span className="flex min-w-0 items-center gap-2 text-sm text-slate-200">
+                <div className="flex min-h-11 flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                  <span className="flex min-w-0 grow basis-[11em] flex-wrap items-center gap-x-2 gap-y-1 text-sm text-slate-200">
                     {place.important && <ShieldAlert size={14} className="shrink-0 text-amber-300" />}
                     <span className="min-w-0 break-words [overflow-wrap:anywhere]">{place.name}</span>
                     <span className="shrink-0 rounded-full border border-white/10 px-2 py-0.5 text-xs uppercase text-slate-400">
