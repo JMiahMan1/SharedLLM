@@ -63,8 +63,10 @@ test.describe('Widgets readable labels', () => {
     for (const key of ALL_WIDGETS) {
       await expect(page.locator(`[data-widget="${key}"]`)).toBeVisible();
     }
-    // A long person name from the mocks is on the board.
+    // The long made-up names the mocks plant must be on the board whole.
     await expect(page.getByText('Unload the dishwasher')).toBeVisible();
+    await expect(page.getByText(LONG_PERSON, { exact: true }).first()).toBeVisible();
+    await expect(page.getByText(`Slow reply from ${LONG_WORD}`)).toBeVisible();
     expect(errors).toEqual([]);
   });
 
