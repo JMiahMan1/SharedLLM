@@ -352,7 +352,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
         <span className="text-xs text-slate-400">Markdown ({readOnly ? 'read-only rich editor' : 'rich editor'})</span>
         {!readOnly && <WritingHelpButtons spelling={spelling} improve={improve} />}
       </div>
-      {!readOnly && <WordProcessorToolbar dirty={dirty} saving={saving} onExec={exec} onSave={() => void save()} />}
+      {!readOnly && <WordProcessorToolbar onExec={exec} save={{ run: () => void save(), dirty, saving }} />}
       <WritingHelpAnswer improve={improve} />
       <div className="flex-1 min-h-0 overflow-auto bg-white p-8">
         <div
