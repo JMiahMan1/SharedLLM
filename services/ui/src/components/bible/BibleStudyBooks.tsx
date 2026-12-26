@@ -163,12 +163,12 @@ export default function BibleStudyBooks({
                     className="flex aspect-[2/3] w-20 shrink-0 flex-col justify-between rounded-r-lg rounded-l-sm border-l-4 border-black/30 p-2 shadow-lg"
                     style={{ background: `linear-gradient(150deg, hsl(${hue} 45% 42%), hsl(${(hue + 25) % 360} 50% 20%))` }}
                   >
-                    <span className="line-clamp-4 font-serif text-[11px] font-semibold leading-tight text-white">{item.title}</span>
+                    <span className="font-serif text-xs font-semibold leading-tight text-white overflow-wrap:anywhere">{item.title}</span>
                     <BookOpen size={14} className="text-white/70" />
                   </span>
                   <span className="flex min-w-0 flex-1 flex-col py-1">
-                    <span className="line-clamp-2 text-base font-semibold text-white">{item.title}</span>
-                    {item.author?.trim() && <span className="mt-0.5 line-clamp-1 text-sm text-slate-400">{item.author.trim()}</span>}
+                    <span className="text-base font-semibold text-white overflow-wrap:anywhere">{item.title}</span>
+                    <span className="mt-0.5 text-sm text-slate-400">{item.author.trim()}</span>
                     <span className="mt-auto flex items-center justify-between gap-2 pt-3 text-sm">
                       <span className="text-slate-400">{item.chapter_count} section{item.chapter_count === 1 ? '' : 's'}</span>
                       <span className="flex items-center gap-1 font-medium text-amber-200">Open <ChevronRight size={15} aria-hidden /></span>

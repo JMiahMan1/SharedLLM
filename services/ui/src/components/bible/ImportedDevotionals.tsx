@@ -121,8 +121,8 @@ export default function ImportedDevotionals({
                 <BookOpen size={17} />
               </span>
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-xs text-slate-200">{item.title}</span>
-                <span className="block truncate text-[10px] text-slate-500">
+                <span className="block text-xs text-slate-200 overflow-wrap:anywhere">{item.title}</span>
+                <span className="block text-xs text-slate-500 overflow-wrap:anywhere">
                   {item.author.trim() ? `${item.author.trim()} | ` : ''}
                   {item.chapter_count} readings | {cadenceOf(item) === 'week' ? 'weekly' : 'daily'}
                 </span>

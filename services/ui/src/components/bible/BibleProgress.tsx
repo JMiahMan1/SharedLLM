@@ -88,7 +88,7 @@ export default function BibleProgress({ marks, onDeleteMark, onOpenRef, onOpenPl
         icon: Target,
         testId: 'bible-progress-plan',
         note: (
-          <p className="mt-0.5 text-[11px] text-slate-400 truncate" title={currentPlan.name}>
+          <p className="mt-0.5 text-xs text-slate-400 overflow-wrap:anywhere" title={currentPlan.name}>
             {currentPlan.finished ? `Finished: ${currentPlan.name}` : currentPlan.name}
           </p>
         ),
@@ -179,7 +179,7 @@ export default function BibleProgress({ marks, onDeleteMark, onOpenRef, onOpenPl
             <div key={label} className="glass-panel rounded-2xl p-3" data-testid={testId}>
               <div className="flex items-center gap-1.5 text-slate-500 mb-1">
                 <Icon size={12} />
-                <span className="text-[10px] uppercase tracking-wider truncate">{label}</span>
+                <span className="text-xs uppercase tracking-wider overflow-wrap:anywhere">{label}</span>
               </div>
               <p className="text-xl font-bold text-white tabular-nums">
                 {value}
@@ -230,7 +230,7 @@ export default function BibleProgress({ marks, onDeleteMark, onOpenRef, onOpenPl
               {achievements.next_up.slice(0, 3).map((next) => (
                 <div key={next.id} className="space-y-1">
                   <div className="flex items-baseline justify-between gap-2">
-                    <span className="text-xs text-slate-300 truncate">{next.name}</span>
+                    <span className="text-xs text-slate-300 overflow-wrap:anywhere">{next.name}</span>
                     <span className="text-[11px] text-slate-500 tabular-nums shrink-0">
                       {next.current}/{next.target}
                     </span>
@@ -267,11 +267,11 @@ export default function BibleProgress({ marks, onDeleteMark, onOpenRef, onOpenPl
                   onClick={() => onOpenRef(`${mark.book_name} ${mark.chapter}:${mark.verse_start}`)}
                   className="flex-1 min-w-0 text-left min-h-11 pointer-coarse:min-h-11"
                 >
-                  <span className="block text-xs font-semibold text-amber-300 truncate">
+                  <span className="block text-xs font-semibold text-amber-300 overflow-wrap:anywhere">
                     {mark.book_name} {mark.chapter}:{mark.verse_start}
                     {mark.verse_end && mark.verse_end !== mark.verse_start ? `-${mark.verse_end}` : ''}
                   </span>
-                  <span className="block text-xs text-slate-400 truncate">
+                  <span className="block text-xs text-slate-400 overflow-wrap:anywhere">
                     {mark.note_preview || (mark.kind === 'bookmark' ? 'Bookmark' : 'Highlight')}
                   </span>
                 </button>
@@ -314,7 +314,7 @@ export default function BibleProgress({ marks, onDeleteMark, onOpenRef, onOpenPl
               {feed.entries.map((entry) => (
                 <li key={entry.username} className="flex items-center gap-3 rounded-xl bg-black/20 border border-white/5 px-3 py-2.5">
                   <span className="flex-1 min-w-0">
-                    <span className="block text-sm text-slate-200 truncate">{entry.username}</span>
+                    <span className="block text-sm text-slate-200 overflow-wrap:anywhere">{entry.username}</span>
                     <span className="block text-[11px] text-slate-500">
                       {entry.read_streak_current} day streak | {entry.days_read} days read
                       {entry.achievements.length ? ` | ${entry.achievements.length} badges` : ''}

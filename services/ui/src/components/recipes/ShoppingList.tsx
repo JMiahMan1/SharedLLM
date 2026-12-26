@@ -154,7 +154,7 @@ export default function ShoppingList({
           })}
         </ul>
         <form className="mt-3 flex gap-2" onSubmit={(event) => { event.preventDefault(); add(); }}>
-          <input value={adding} onChange={(event) => setAdding(event.target.value)} placeholder="Add something..." aria-label="Add to the shopping list" className="glass-input min-h-11 min-w-0 flex-1 px-3 text-base sm:text-sm" />
+          <input value={adding} onChange={(event) => setAdding(event.target.value)} placeholder="Add something..." aria-label="Add to the shopping list" className="glass-input min-h-11 min-w-0 flex-1 px-3 text-base" />
           <button type="submit" className="glass-button min-h-11 px-3 text-xs"><Plus size={14} /> Add</button>
         </form>
         {items.some((item) => item.checked) && (

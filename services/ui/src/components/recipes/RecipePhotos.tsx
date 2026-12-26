@@ -129,7 +129,7 @@ export default function RecipePhotos({
             placeholder="https://... (a photo's address)"
             aria-label="Photo web address"
             type="url"
-            className="glass-input min-h-11 min-w-0 flex-1 px-3 text-base sm:text-sm"
+            className="glass-input min-h-11 min-w-0 flex-1 px-3 text-base"
           />
           <button type="button" onClick={() => void addUrl()} disabled={busy !== null} className="glass-button min-h-11 px-4 text-xs disabled:opacity-60">
             Add
@@ -153,7 +153,7 @@ export default function RecipePhotos({
                   )}
                 </a>
                 <figcaption className="flex items-center justify-between gap-1 px-2 py-1">
-                  <span className="truncate text-[11px] text-slate-400">{picture.label}</span>
+                  <span className="overflow-wrap:anywhere text-xs text-slate-400">{picture.label}</span>
                   {canChange && (
                     <span className="flex shrink-0">
                       {!cover && (

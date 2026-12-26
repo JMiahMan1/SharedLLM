@@ -300,7 +300,7 @@ export default function VerseActionSheet({
               {verse.reference}
               {version ? <span className="ml-1.5 text-xs font-normal text-slate-400">{version.toUpperCase()}</span> : null}
             </p>
-            {tokens.length === 0 && <p className="text-xs text-slate-400 mt-1 line-clamp-2">{verse.text}</p>}
+            {tokens.length === 0 && <p className="text-xs text-slate-400 mt-1 overflow-wrap:anywhere">{verse.text}</p>}
           </div>
           <button
             type="button"

@@ -114,7 +114,7 @@ export default function RecipeEditor({
 
       <label className={label}>
         Name
-        <input id="recipe-name" value={title} onChange={(event) => setTitle(event.target.value)} aria-label="Recipe name" disabled={suggesting} className="glass-input mt-1 min-h-11 w-full px-3 text-base normal-case tracking-normal text-white sm:text-sm" />
+        <input id="recipe-name" value={title} onChange={(event) => setTitle(event.target.value)} aria-label="Recipe name" disabled={suggesting} className="glass-input mt-1 min-h-11 w-full px-3 text-base normal-case tracking-normal text-white" />
       </label>
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -131,7 +131,7 @@ export default function RecipeEditor({
               value={doc[key] ?? ''}
               onChange={(event) => set(key, numberOrNull(event.target.value))}
               aria-label={text}
-              className="glass-input mt-1 min-h-11 w-full px-3 text-base normal-case tracking-normal text-white sm:text-sm"
+              className="glass-input mt-1 min-h-11 w-full px-3 text-base normal-case tracking-normal text-white"
             />
           </label>
         ))}
@@ -156,24 +156,24 @@ export default function RecipeEditor({
 
       <label className={label}>
         Ingredients <span className="font-normal normal-case tracking-normal text-slate-500">(one per line, amount first: "1 ½ cups flour")</span>
-        <textarea value={ingredients} onChange={(event) => setIngredients(event.target.value)} aria-label="Ingredients" rows={8} className="glass-input mt-1 w-full resize-y px-3 py-2 text-base normal-case tracking-normal text-white sm:text-sm" />
+        <textarea value={ingredients} onChange={(event) => setIngredients(event.target.value)} aria-label="Ingredients" rows={8} className="glass-input mt-1 w-full resize-y px-3 py-2 text-base normal-case tracking-normal text-white" />
       </label>
       <label className={label}>
         Steps <span className="font-normal normal-case tracking-normal text-slate-500">(one per line)</span>
-        <textarea value={steps} onChange={(event) => setSteps(event.target.value)} aria-label="Steps" rows={8} className="glass-input mt-1 w-full resize-y px-3 py-2 text-base normal-case tracking-normal text-white sm:text-sm" />
+        <textarea value={steps} onChange={(event) => setSteps(event.target.value)} aria-label="Steps" rows={8} className="glass-input mt-1 w-full resize-y px-3 py-2 text-base normal-case tracking-normal text-white" />
       </label>
       <label className={label}>
         Notes
-        <textarea value={doc.notes} onChange={(event) => set('notes', event.target.value)} aria-label="Notes" rows={3} className="glass-input mt-1 w-full resize-y px-3 py-2 text-base normal-case tracking-normal text-white sm:text-sm" />
+        <textarea value={doc.notes} onChange={(event) => set('notes', event.target.value)} aria-label="Notes" rows={3} className="glass-input mt-1 w-full resize-y px-3 py-2 text-base normal-case tracking-normal text-white" />
       </label>
       <label className={label}>
         Source
-        <input value={doc.source} onChange={(event) => set('source', event.target.value)} aria-label="Source" placeholder="Grandma, a cookbook, a link..." className="glass-input mt-1 min-h-11 w-full px-3 text-base normal-case tracking-normal text-white sm:text-sm" />
+        <input value={doc.source} onChange={(event) => set('source', event.target.value)} aria-label="Source" placeholder="Grandma, a cookbook, a link..." className="glass-input mt-1 min-h-11 w-full px-3 text-base normal-case tracking-normal text-white" />
       </label>
       {suggesting && (
         <label className={label}>
           Why the change?
-          <input value={message} onChange={(event) => setMessage(event.target.value)} aria-label="Note for the recipe's owner" maxLength={500} className="glass-input mt-1 min-h-11 w-full px-3 text-base normal-case tracking-normal text-white sm:text-sm" />
+          <input value={message} onChange={(event) => setMessage(event.target.value)} aria-label="Note for the recipe's owner" maxLength={500} className="glass-input mt-1 min-h-11 w-full px-3 text-base normal-case tracking-normal text-white" />
         </label>
       )}
 
