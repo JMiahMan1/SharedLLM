@@ -116,7 +116,7 @@ function AssistantMessage({
         <Bot size={14} />
       </span>
       <div className="min-w-0 flex-1 space-y-2">
-        <div className="flex flex-wrap items-center gap-2 text-[10px] text-slate-500">
+        <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
           {meta?.resolved_mode && (
             <span className={`rounded border px-1.5 py-0.5 uppercase tracking-wide ${ASK_MODE_CHIPS[meta.resolved_mode]}`}>
               {RESOLVED_MODE_LABEL[meta.resolved_mode]}
@@ -139,7 +139,7 @@ function AssistantMessage({
           <button
             type="button"
             onClick={onHandToRaven}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600/20 px-2.5 py-1 text-[11px] text-indigo-200 hover:bg-indigo-600/30"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600/20 px-2.5 py-1 text-xs text-indigo-200 hover:bg-indigo-600/30"
           >
             <Bot size={12} /> Hand this to Raven
           </button>
@@ -212,19 +212,19 @@ function ReasoningPart({ text, active }: { text: string; active: boolean }) {
         type="button"
         onClick={() => setOpen(!isOpen)}
         aria-expanded={isOpen}
-        className="flex w-full items-center gap-1.5 px-2.5 py-1.5 text-left text-[11px] text-slate-400 hover:text-slate-200"
+        className="flex w-full items-center gap-1.5 px-2.5 py-1.5 text-left text-xs text-slate-400 hover:text-slate-200"
       >
         <ChevronRight size={12} className={`transition-transform ${isOpen ? 'rotate-90' : ''}`} />
         <Brain size={12} className={active ? 'animate-pulse text-fuchsia-300' : ''} />
         {active ? 'Thinking...' : 'Thought'}
-        {!isOpen && text.length > 0 && <span className="ml-auto text-[10px] text-slate-600">{text.length.toLocaleString()} chars</span>}
+        {!isOpen && text.length > 0 && <span className="ml-auto text-xs text-slate-600">{text.length.toLocaleString()} chars</span>}
       </button>
       {isOpen ? (
         <div className="max-h-64 overflow-y-auto px-3 pb-2 custom-scrollbar">
-          <p className="whitespace-pre-wrap text-[12px] italic leading-relaxed text-slate-400">{text}</p>
+          <p className="whitespace-pre-wrap text-xs italic leading-relaxed text-slate-400">{text}</p>
         </div>
       ) : (
-        preview && <p className="truncate px-3 pb-2 text-[11px] italic text-slate-500">{preview}</p>
+        preview && <p className="truncate px-3 pb-2 text-xs italic text-slate-500">{preview}</p>
       )}
     </div>
   );
@@ -246,11 +246,11 @@ function ToolPart({ part }: { part: Extract<WorkspaceChatPart, { type: 'tool' }>
   const missionId = part.mission_id ?? missionIdFromOutput(part.output) ?? missionIdFromInput(part.input);
   return (
     <div className="rounded-lg border border-white/10 bg-black/30" data-testid="tool-part">
-      <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-[12px]">
+      <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-xs">
         <ChevronRight size={12} className={`shrink-0 text-slate-500 transition-transform ${open ? 'rotate-90' : ''}`} />
         <Wrench size={12} className="shrink-0 text-slate-400" />
         <span className="shrink-0 font-medium text-slate-200">{presentation.label}</span>
-        {summary && <span className="truncate font-mono text-[11px] text-slate-500">{summary}</span>}
+        {summary && <span className="truncate font-mono text-xs text-slate-500">{summary}</span>}
         <span className="ml-auto shrink-0">{statusIcon(part.status)}</span>
       </button>
       {missionId != null && (
@@ -260,9 +260,9 @@ function ToolPart({ part }: { part: Extract<WorkspaceChatPart, { type: 'tool' }>
       )}
       {open && (
         <div className="space-y-2 border-t border-white/5 px-3 py-2">
-          <pre className="max-h-40 overflow-auto whitespace-pre-wrap font-mono text-[11px] text-slate-400">{JSON.stringify(part.input, null, 2)}</pre>
+          <pre className="max-h-40 overflow-auto whitespace-pre-wrap font-mono text-xs text-slate-400">{JSON.stringify(part.input, null, 2)}</pre>
           {part.output !== undefined && (
-            <pre className="max-h-64 overflow-auto whitespace-pre-wrap rounded bg-black/40 p-2 font-mono text-[11px] text-slate-300">{part.output}</pre>
+            <pre className="max-h-64 overflow-auto whitespace-pre-wrap rounded bg-black/40 p-2 font-mono text-xs text-slate-300">{part.output}</pre>
           )}
         </div>
       )}
@@ -283,16 +283,16 @@ function DelegationPart({
   const missionId = part.mission_id ?? missionIdFromOutput(part.output) ?? missionIdFromInput(part.input);
   return (
     <div className={`rounded-lg border ${presentation.tone}`} data-testid="delegation-part">
-      <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-[12px]">
+      <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-xs">
         <ChevronRight size={12} className={`shrink-0 opacity-60 transition-transform ${open ? 'rotate-90' : ''}`} />
         {presentation.kind === 'subagent' ? <Bot size={12} className="shrink-0" /> : <GitBranch size={12} className="shrink-0" />}
         <span className="shrink-0 font-semibold">{presentation.label}</span>
         {presentation.targetLabel && (
-          <span className="shrink-0 rounded border border-current/30 bg-black/20 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider opacity-80">
+          <span className="shrink-0 rounded border border-current/30 bg-black/20 px-1.5 py-0.5 text-xs font-black uppercase tracking-wider opacity-80">
             {presentation.targetLabel}
           </span>
         )}
-        {summary && <span className="truncate font-mono text-[11px] opacity-70">{summary}</span>}
+        {summary && <span className="truncate font-mono text-xs opacity-70">{summary}</span>}
         <span className="ml-auto shrink-0">{statusIcon(part.status)}</span>
       </button>
       {missionId != null && (
@@ -302,9 +302,9 @@ function DelegationPart({
       )}
       {open && (
         <div className="space-y-2 border-t border-current/10 px-3 py-2">
-          <pre className="max-h-40 overflow-auto whitespace-pre-wrap font-mono text-[11px] opacity-80">{JSON.stringify(part.input, null, 2)}</pre>
+          <pre className="max-h-40 overflow-auto whitespace-pre-wrap font-mono text-xs opacity-80">{JSON.stringify(part.input, null, 2)}</pre>
           {part.output !== undefined && (
-            <pre className="max-h-64 overflow-auto whitespace-pre-wrap rounded bg-black/30 p-2 font-mono text-[11px] opacity-90">{part.output}</pre>
+            <pre className="max-h-64 overflow-auto whitespace-pre-wrap rounded bg-black/30 p-2 font-mono text-xs opacity-90">{part.output}</pre>
           )}
         </div>
       )}
@@ -321,7 +321,7 @@ function MissionLink({ missionId }: { missionId: number }) {
         type="button"
         onClick={() => setOpen(true)}
         data-testid="mission-link"
-        className="inline-flex items-center gap-1 rounded-md border border-indigo-500/30 bg-indigo-500/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-indigo-200 hover:bg-indigo-500/20"
+        className="inline-flex items-center gap-1 rounded-md border border-indigo-500/30 bg-indigo-500/10 px-2 py-0.5 text-xs font-bold uppercase tracking-wider text-indigo-200 hover:bg-indigo-500/20"
       >
         <ArrowUpRight size={11} /> Open mission #{missionId}
       </button>
@@ -359,7 +359,7 @@ function MissionPart({ missionId }: { missionId: number }) {
       <div className="flex items-center gap-2 text-indigo-100">
         {done ? <Check size={13} /> : <Loader2 size={13} className="animate-spin" />}
         <span className="font-semibold">Raven mission #{missionId}</span>
-        <span className="ml-auto uppercase tracking-wide text-[10px] text-indigo-300">{status}</span>
+        <span className="ml-auto uppercase tracking-wide text-xs text-indigo-300">{status}</span>
       </div>
       {typeof mission?.progress === 'number' && !done && (
         <div className="mt-2 h-1 overflow-hidden rounded bg-white/10">
@@ -367,7 +367,7 @@ function MissionPart({ missionId }: { missionId: number }) {
         </div>
       )}
       {mission?.last_llm_reply && (
-        <p className="mt-2 line-clamp-4 whitespace-pre-wrap text-[11px] text-slate-300">{mission.last_llm_reply}</p>
+        <p className="mt-2 line-clamp-4 whitespace-pre-wrap text-xs text-slate-300">{mission.last_llm_reply}</p>
       )}
       <div className="mt-2">
         <MissionLink missionId={missionId} />

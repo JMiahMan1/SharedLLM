@@ -108,6 +108,14 @@ provider defaults).
 Shipped (see the feature map): modes, chords and sheet music, podcasts, and the
 steps behind every finished work.
 
+### Readable labels (no text smaller than 12 px) (ui) - in progress
+
+Done (this job): Workspaces list and workspace panels use normal text classes
+(>=12 px) instead of fixed 8-11 px sizes; long names wrap. Hermetic e2e check
+covers normal and 130% text.
+
+Still open: the same pass on other screens that still use fixed sizes below 12 px.
+
 ### Writing help in mail and Workspaces documents (gateway + ui + mail + workspace)
 
 Done so far: spelling while typing in the rich text editor of Workspaces, on
@@ -116,8 +124,11 @@ mail composer, the rich note editor and the Word and OpenDocument editors of
 Workspaces (shared library `lib/writingHelp/`, gateway route
 `POST /api/documents/improve` beside `POST /api/mail/improve`).
 
-Still open: grammar while typing, and the writer's own voice (the private
-style profile learned from sent mail and documents).
+Grammar while typing is done too: on the device, with the reason, and without
+correcting anybody's tone.
+
+Still open: the writer's own voice (the private style profile learned from sent
+mail and documents), and "correct while I type".
 
 What "done" means:
 
@@ -151,8 +162,7 @@ Requests from somebody who is typing rank with other chats, behind the voice
 assistant and Bible questions. Formatting in documents must survive a
 correction.
 
-Order: grammar while typing next, then the style profile. Drafts are saved
-before a text is changed.
+Next: the style profile. Drafts are saved before a text is changed.
 
 Tests: mistakes in a sample text are found; a text without mistakes stays as
 it is; protected parts stay exactly the same; a playful and a formal text keep
@@ -389,7 +399,7 @@ screen like an app.
    the best games of its kind.
 2. **Invitations inside the Jarvis app:** send a game's invitation straight into
    the family chat, with a card that opens the game.
-3. **Two people on one phone** for Checkers.
+3. **Two people on one phone** for Checkers: done.
 4. **The TV app uses what a local app can:** pages and sounds stored on the TV,
    sound without a key press, no screensaver during a game.
 5. **An Android app of its own (APK)** for phones, tablets and Android TV, built
@@ -573,9 +583,10 @@ existing Nextcloud private calendars need migration.
 - Beloved is readable and whole on every phone (asked 2026-12-23): it follows
   the Jarvis theme inside Jarvis OS, has its own readable day and night theme
   as a separate app, and no text is cut off on small phones or with enlarged
-  text. Shipped for the Beloved page and the private chat. Open: the same
-  check for the private gallery, slideshow, calls, family chat, and the
-  Family and Bible pages. Owner: ui.
+  text. Shipped for the Beloved page, the private chat and four tabs of the
+  Family page (calls, announcements, games, create). Open: the same check for
+  the private gallery, slideshow, calls, family chat, the rest of the Family
+  pages and the Bible pages. Owner: ui.
 - Voice-accessible private briefings: **Shipped (2026-12-22):** "our
   briefing"/"the beloved briefing" on the voice fast path reads a daily
   briefing aloud for one of the couple only (`services/gateway/beloved_briefing.py`):

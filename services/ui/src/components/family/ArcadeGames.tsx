@@ -66,18 +66,18 @@ function GameCard({ game, playBase, onPlay }: { game: ArcadeGameCard; playBase: 
         />
         <div className="absolute left-3 right-3 top-2.5 z-20 flex items-center justify-between gap-2">
           {game.category ? (
-            <span className="rounded-full border border-white/20 bg-black/45 px-2.5 py-0.5 text-[10px] font-semibold capitalize text-slate-100 backdrop-blur-md">
+            <span className="rounded-full border border-white/20 bg-black/45 px-2.5 py-0.5 text-xs font-semibold capitalize text-slate-100 backdrop-blur-md">
               {game.category}
             </span>
           ) : <span />}
           <div className="flex items-center gap-1.5">
             {game.kind === 'code' && (
-              <span className="rounded-full border border-sky-400/40 bg-sky-950/70 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-sky-200 backdrop-blur-md">
+              <span className="rounded-full border border-sky-400/40 bg-sky-950/70 px-2 py-0.5 text-xs font-semibold uppercase tracking-wider text-sky-200 backdrop-blur-md">
                 Desktop
               </span>
             )}
             {game.featured && (
-              <span className="rounded-full border border-amber-400/50 bg-amber-950/70 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-amber-200 backdrop-blur-md">
+              <span className="rounded-full border border-amber-400/50 bg-amber-950/70 px-2 py-0.5 text-xs font-semibold uppercase tracking-wider text-amber-200 backdrop-blur-md">
                 Featured
               </span>
             )}
@@ -87,14 +87,14 @@ function GameCard({ game, playBase, onPlay }: { game: ArcadeGameCard; playBase: 
 
       <div className="flex flex-1 flex-col gap-2.5 p-4">
         <div className="flex items-start justify-between gap-2">
-          <span className="min-w-0 truncate text-sm font-bold leading-tight text-white">{game.title}</span>
+          <span className="min-w-0 break-words text-sm font-bold leading-tight text-white">{game.title}</span>
           {typeof game.top_score === 'number' && (
-            <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-amber-400/25 bg-amber-400/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-amber-200">
+            <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-amber-400/25 bg-amber-400/10 px-2 py-0.5 font-mono text-xs font-semibold text-amber-200">
               <Trophy size={10} /> best {game.top_score}
             </span>
           )}
         </div>
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-400">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-400">
           <span className="inline-flex items-center gap-1" data-testid={`arcade-rating-${game.slug}`}>
             <Star size={11} className={rating.count ? 'text-amber-300' : 'text-slate-500'} fill={rating.count ? 'currentColor' : 'none'} />
             {rating.count ? `${rating.average.toFixed(1)} (${rating.count})` : 'No votes'}
@@ -122,8 +122,8 @@ function GameCard({ game, playBase, onPlay }: { game: ArcadeGameCard; playBase: 
               />
             </button>
           ))}
-          {rate.isSuccess && <span className="ml-1 text-[11px] font-medium text-emerald-300">Thanks!</span>}
-          {rate.isError && <span className="ml-1 text-[11px] text-rose-300">Could not save</span>}
+          {rate.isSuccess && <span className="ml-1 text-xs font-medium text-emerald-300">Thanks!</span>}
+          {rate.isError && <span className="ml-1 text-xs text-rose-300">Could not save</span>}
         </div>
         <a
           href={`${playBase}/play/${game.slug}`}
@@ -299,7 +299,7 @@ export default function ArcadeGames() {
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-base font-bold text-white">Arcade</h2>
-                <span className="rounded-full border border-white/10 bg-white/5 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-slate-300">
+                <span className="rounded-full border border-white/10 bg-white/5 px-2.5 py-0.5 text-xs font-semibold uppercase tracking-wider text-slate-300">
                   {data.count} {data.count === 1 ? 'game' : 'games'}
                 </span>
               </div>
@@ -394,21 +394,21 @@ export default function ArcadeGames() {
               allowFullScreen
             />
             <div className="flex flex-wrap items-center gap-2 border-t border-white/10 px-1 pt-2 pb-[var(--safe-bottom)]">
-              <span className="text-[11px] text-slate-400">
+              <span className="text-xs text-slate-400">
                 Playing as <b className="font-mono text-slate-200">{me?.initials ?? 'YOU'}</b>
               </span>
-              <span className="text-[10px] text-slate-500">
+              <span className="text-xs text-slate-500">
                 Scores save automatically when you finish.
               </span>
               {submitScore.isPending && (
-                <span className="text-[10px] text-sky-300">Saving captured score...</span>
+                <span className="text-xs text-sky-300">Saving captured score...</span>
               )}
               {submitScore.isSuccess && (
-                <span className="text-[10px] text-emerald-300">
+                <span className="text-xs text-emerald-300">
                   Saved to the family board{typeof submitScore.data?.rank === 'number' ? ` (#${submitScore.data.rank})` : ''}
                 </span>
               )}
-              {submitScore.isError && <span className="text-[10px] text-rose-300">Could not save the captured score</span>}
+              {submitScore.isError && <span className="text-xs text-rose-300">Could not save the captured score</span>}
             </div>
           </div>
         )}

@@ -5,8 +5,8 @@
  */
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { seedAuth } from '../fixtures/mediaMocks';
-import { expectNoHorizontalOverflow, expectTapTargets } from '../fixtures/layoutChecks';
-import { enlargeText } from '../fixtures/cutText';
+import { expectNoHorizontalOverflow, expectTapTargets, snap } from '../fixtures/layoutChecks';
+import { enlargeText, findCutText } from '../fixtures/cutText';
 
 async function mailbox(page: Page) {
   await seedAuth(page);
@@ -169,3 +169,34 @@ test('composer fits with enlarged text at all sizes', async ({ page }, info) => 
   await expectTapTargets(page.getByTestId('page-header'));
   await page.screenshot({ path: info.outputPath('mail-compose-enlarged.png'), fullPage: true });
 });
+
+for (const size of [1, 1.3]) {
+  test(`grammar and spelling are marked while typing, quoted mail is not, at ${size * 100} % text`, async ({ page }, info) => {
+    await mailbox(page);
+    await page.getByRole('button', { name: /Compose/ }).click();
+    const body = page.getByLabel('Message body');
+    const text = 'Your welcome! I could of helpd you.\n\nOn Friday, Robin wrote:\n> We could of teh same';
+    await body.fill(text);
+    await enlargeText(page, size);
+    const marks = page.locator('[aria-hidden="true"] > span.underline');
+    await expect.poll(() => marks.allTextContents(), { timeout: 30_000 }).toEqual(['Your', 'could of', 'helpd']);
+
+    // The caret goes where a tap would put it.
+    await body.evaluate((field: HTMLTextAreaElement) => { field.scrollIntoView({ block: 'center' }); field.focus(); field.setSelectionRange(18, 18); });
+    await body.dispatchEvent('click');
+    const card = page.getByTestId('spelling-card');
+    await expect(card).toContainText('Use "have"');
+    await expect(card).toBeInViewport({ ratio: 1 });
+    await expectTapTargets(card);
+    await expectNoHorizontalOverflow(page);
+    expect((await page.evaluate(findCutText)).filter((one) => /could|have|this time/.test(one) && !one.startsWith('covered by'))).toEqual([]);
+    await snap(page, info, `mail-grammar-${size * 100}`);
+    // A phone's keyboard moves the page after the tap: the card stays, beside its word.
+    await page.evaluate(() => [...document.querySelectorAll('*')].filter((one) => one.scrollTop > 0).forEach((one) => one.scrollBy({ top: -60, behavior: 'instant' })));
+    await page.waitForTimeout(300);
+    await expect(card).toBeInViewport({ ratio: 1 });
+    await card.getByRole('button', { name: 'could have', exact: true }).click();
+    await expect(body).toHaveValue(text.replace('I could of', 'I could have'));
+    await expect.poll(() => marks.allTextContents()).toEqual(['Your', 'helpd']);
+  });
+}

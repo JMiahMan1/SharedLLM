@@ -117,7 +117,7 @@ export default function WorkspaceIntegrationsPanel({
       <div className="flex items-center justify-between gap-2 border-b border-white/10 px-3 py-2">
         <div className="flex items-center gap-2 min-w-0">
           <Cpu size={14} className="text-indigo-400 shrink-0" />
-          <span className="text-xs font-semibold text-slate-200 truncate">Alpaca &amp; SharedLLM Hub</span>
+          <span className="text-xs font-semibold text-slate-200 break-words min-w-0">Alpaca &amp; SharedLLM Hub</span>
         </div>
         <button
           type="button"
@@ -143,7 +143,7 @@ export default function WorkspaceIntegrationsPanel({
                 <span className="text-xs font-semibold text-white">Alpaca Local Engine</span>
                 <span
                   className={cn(
-                    'rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider',
+                    'rounded-full border px-2 py-0.5 text-xs font-bold uppercase tracking-wider',
                     snapshot?.alpaca.status === 'online'
                       ? 'border-emerald-500/35 bg-emerald-500/15 text-emerald-300'
                       : 'border-slate-500/35 bg-slate-500/15 text-slate-300',
@@ -155,10 +155,10 @@ export default function WorkspaceIntegrationsPanel({
 
               {gpu && (
                 <div className="space-y-1">
-                  <div className="flex items-center justify-between text-[11px] text-slate-400">
+                  <div className="flex items-center justify-between text-xs text-slate-400">
                     <span className="truncate">{gpu.name || 'Local GPU'}</span>
                     {gpu.vram_used_mb != null && gpu.vram_total_mb != null && (
-                      <span className="font-mono text-[10px] text-slate-300 shrink-0">
+                      <span className="font-mono text-xs text-slate-300 shrink-0">
                         {(gpu.vram_used_mb / 1024).toFixed(1)} / {(gpu.vram_total_mb / 1024).toFixed(1)} GiB
                       </span>
                     )}
@@ -175,7 +175,7 @@ export default function WorkspaceIntegrationsPanel({
               )}
 
               <div className="space-y-1">
-                <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-400" htmlFor="ws-alpaca-model">
+                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400" htmlFor="ws-alpaca-model">
                   Chat Model Override
                 </label>
                 <select
@@ -210,13 +210,13 @@ export default function WorkspaceIntegrationsPanel({
                 <button
                   type="button"
                   onClick={onOpenSecrets}
-                  className="text-[10px] font-semibold text-indigo-300 hover:text-indigo-200"
+                  className="text-xs font-semibold text-indigo-300 hover:text-indigo-200"
                 >
                   Privacy
                 </button>
               </div>
 
-              <p className="text-[11px] leading-snug text-slate-400">
+              <p className="text-xs leading-snug text-slate-400">
                 {snapshot?.curator.enabled_for_workspace ? (
                   <>
                     <span className="font-semibold text-emerald-300">Zero-Secret Auth-Broker ready</span> for{' '}
@@ -246,7 +246,7 @@ export default function WorkspaceIntegrationsPanel({
 
               {jobs.length > 0 && (
                 <div className="space-y-1.5 pt-1">
-                  <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                  <div className="text-xs font-semibold uppercase tracking-wider text-slate-500">
                     Recent Curator Jobs
                   </div>
                   {jobs.slice(0, 5).map((job) => {
@@ -256,7 +256,7 @@ export default function WorkspaceIntegrationsPanel({
                         <button
                           type="button"
                           onClick={() => void toggleJob(job.id)}
-                          className="flex w-full items-center justify-between gap-2 px-2.5 py-2 text-left text-[11px] hover:bg-white/5"
+                          className="flex w-full items-center justify-between gap-2 px-2.5 py-2 text-left text-xs hover:bg-white/5"
                         >
                           <div className="flex items-center gap-1.5 min-w-0">
                             {isOpen ? (
@@ -266,12 +266,12 @@ export default function WorkspaceIntegrationsPanel({
                             )}
                             <span className="font-mono text-slate-200 truncate">{job.id}</span>
                           </div>
-                          <span className={cn('shrink-0 rounded-full border px-1.5 py-0.5 text-[9px] font-bold uppercase', jobTone(job.state))}>
+                          <span className={cn('shrink-0 rounded-full border px-1.5 py-0.5 text-xs font-bold uppercase', jobTone(job.state))}>
                             {job.state}
                           </span>
                         </button>
                         {isOpen && (
-                          <div className="border-t border-white/10 px-2.5 py-2 text-[10px] text-slate-400 space-y-1">
+                          <div className="border-t border-white/10 px-2.5 py-2 text-xs text-slate-400 space-y-1">
                             {job.model && (
                               <div>
                                 Model: <span className="font-mono text-slate-300">{job.model}</span>
@@ -282,7 +282,7 @@ export default function WorkspaceIntegrationsPanel({
                                 <Loader2 size={11} className="animate-spin" /> Loading events...
                               </div>
                             ) : (jobEvents[job.id] ?? []).length > 0 ? (
-                              <ul className="space-y-0.5 font-mono text-[10px] text-slate-400">
+                              <ul className="space-y-0.5 font-mono text-xs text-slate-400">
                                 {(jobEvents[job.id] ?? []).slice(-4).map((ev, i) => (
                                   <li key={i} className="truncate">
                                     #{ev.sequence} {ev.type}: {ev.summary}
@@ -303,7 +303,7 @@ export default function WorkspaceIntegrationsPanel({
 
             {/* 3. SharedLLM Services Hub */}
             <section className="space-y-2" data-testid="ws-sharedllm-services">
-              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-0.5">
+              <div className="text-xs font-bold uppercase tracking-wider text-slate-400 px-0.5">
                 SharedLLM Services
               </div>
               <div className="space-y-1.5">
@@ -333,7 +333,7 @@ export default function WorkspaceIntegrationsPanel({
                               title={svc.status}
                             />
                           </div>
-                          <p className="mt-0.5 text-[11px] leading-snug text-slate-400">{svc.description}</p>
+                          <p className="mt-0.5 text-xs leading-snug text-slate-400">{svc.description}</p>
                         </div>
                       </button>
                       {svc.route && (

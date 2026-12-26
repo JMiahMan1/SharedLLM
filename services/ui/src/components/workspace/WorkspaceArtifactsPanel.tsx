@@ -341,12 +341,12 @@ export default function WorkspaceArtifactsPanel({
       <WorkspaceCuratorPanel workspace={workspace} isAdmin={isAdmin} />
 
       <div className="flex flex-col gap-3">
-        <div className="flex flex-col sm:flex-row gap-2">
-          <div className="relative flex-1">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap gap-2">
+          <div className="relative sm:flex-[1_1_14rem]">
             <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
-            <input aria-label="Search artifacts" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search artifacts..." className="w-full pl-9 pr-3 py-2 rounded-lg bg-black/20 border border-white/10 text-base sm:text-sm text-slate-200 placeholder:text-slate-500" />
+            <input aria-label="Search artifacts" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search artifacts..." className="w-full pl-9 pr-3 py-2 rounded-lg bg-black/20 border border-white/10 text-base text-slate-200 placeholder:text-slate-500" />
           </div>
-          <select aria-label="Sort artifacts" value={sort} onChange={(e) => setSort(e.target.value as SortKey)} className="px-3 py-2 rounded-lg bg-black/20 border border-white/10 text-base sm:text-sm text-slate-200">
+          <select aria-label="Sort artifacts" value={sort} onChange={(e) => setSort(e.target.value as SortKey)} className="px-3 py-2 rounded-lg bg-black/20 border border-white/10 text-base text-slate-200">
             <option value="newest">Newest</option>
             <option value="largest">Largest</option>
             <option value="name">Name</option>
@@ -388,8 +388,8 @@ export default function WorkspaceArtifactsPanel({
                 const Icon = iconFor(entry.ext);
                 const cat = categoryOf(entry.ext);
                 return (
-                  <div key={entry.path} className="bg-white/5 border border-white/10 rounded-xl p-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                    <div className="flex items-start gap-3 min-w-0">
+                  <div key={entry.path} className="bg-white/5 border border-white/10 rounded-xl p-3 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+                    <div className="flex items-start gap-3 min-w-0 sm:flex-[1_1_18rem]">
                       <label className="px-2 py-1 min-h-11 sm:min-h-0 inline-flex items-center shrink-0" aria-label={`Select ${entry.path}`}>
                         <input type="checkbox" checked={Boolean(selected[entry.path])} onChange={() => toggleSelect(entry.path)} className="mt-0.5 shrink-0" />
                       </label>
