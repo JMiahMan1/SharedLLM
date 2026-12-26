@@ -203,6 +203,16 @@ export const DocxEditor = forwardRef<DocxEditorHandle, DocxEditorProps>(function
     selectionEnd: 0,
   });
 
+  // Fresh editor text for useImproveText: read from DOM on mount so the hook
+  // gets a non-empty field (contentEditable ref is null on first render).
+  const [editorField, setEditorField] = useState('');
+  useEffect(() => {
+    if (editorRef.current) {
+      const text = readEditor(editorRef.current).text;
+      if (text !== editorField) setEditorField(text);
+    }
+  });
+
   const editorText = useCallback(() => {
     return editorRef.current ? readEditor(editorRef.current).text : '';
   }, []);
@@ -212,14 +222,14 @@ export const DocxEditor = forwardRef<DocxEditorHandle, DocxEditorProps>(function
   // editing commands, so formatting and ordinary undo keep working.
   const improve = useImproveText(
     selectionRef as unknown as RefObject<HTMLTextAreaElement | null>,
-    editorText(),
+    editorField,
     (next: string) => {
       const root = editorRef.current;
       if (!root) return;
       const t = editorText();
       replaceEditorRange(root, 0, t.length, next);
     },
-    editorText().length,
+    editorField.length,
     true,
     (text) => improveDocumentText(text),
     (err) => improveErrorText(err),
