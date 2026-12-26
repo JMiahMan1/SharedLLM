@@ -778,7 +778,7 @@ export const WeatherRemindersPanel: FC<{ users: UserProfile[] }> = ({ users }) =
         <legend className="px-1 text-xs font-semibold text-slate-300">
           Also run a home hub action <span className="text-slate-500">(optional)</span>
         </legend>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,200px)_minmax(0,1fr)]">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,15em)_minmax(0,1fr)]">
           <input
             value={draft.haService}
             onChange={(e) => setDraft((d) => ({ ...d, haService: e.target.value }))}
