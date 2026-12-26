@@ -59,20 +59,20 @@ export default function StepsDetail() {
         <section className="glass-panel rounded-2xl border border-white/5 p-4 sm:p-5" data-testid="steps-detail-value">
           <div className="flex items-start justify-between gap-3 sm:gap-4">
             <div className="min-w-0 flex-1">
-              <p className="text-[11px] text-slate-400 uppercase tracking-wider font-semibold">Steps today</p>
+              <p className="text-xs text-slate-400 uppercase tracking-wider font-semibold">Steps today</p>
               <p className="text-4xl sm:text-5xl font-bold leading-none tabular-nums text-white mt-0.5">
                 {formatCount(today)}
               </p>
-              <p className="mt-1 text-[11px] text-slate-500">
+              <p className="mt-1 text-xs text-slate-500">
                 of {formatCount(goal)} goal {today >= goal ? '(reached)' : ''}
               </p>
-              <p className="mt-1 text-[11px] text-slate-400">
+              <p className="mt-1 text-xs text-slate-400">
                 {formatMiles(miles)} miles walked today
               </p>
             </div>
             <p className="shrink-0 text-2xl font-bold tabular-nums text-purple-300">{percent}%</p>
           </div>
-          <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-white/10">
+          <div className="mt-3 min-h-2 w-full overflow-hidden rounded-full bg-white/10">
             <div className="h-full rounded-full bg-gradient-to-r from-purple-500 to-purple-400" style={{ width: `${percent}%` }} />
           </div>
         </section>
@@ -80,14 +80,14 @@ export default function StepsDetail() {
         {/* Range selector + chart. */}
         <section className="space-y-3 sm:space-y-4" data-testid="steps-detail-history">
           <div className="flex items-center justify-between gap-3 flex-wrap">
-            <div className="flex items-center gap-1.5 text-[11px] text-slate-400 uppercase tracking-wider font-semibold">
+            <div className="flex items-center gap-1.5 text-xs text-slate-400 uppercase tracking-wider font-semibold">
               <span data-testid="steps-detail-chart-title">Step history</span>
             </div>
             <StepRangeSelector value={range} onChange={setRange} narrow />
           </div>
 
           {rangeQuery.isLoading && !rangeData ? (
-            <div className="h-32 skeleton rounded-xl" aria-hidden />
+            <div className="min-h-32 skeleton rounded-xl" aria-hidden />
           ) : rangeQuery.isError ? (
             <p data-testid="steps-detail-history-error" className="text-xs text-red-300">
               Could not load step history.
@@ -96,14 +96,14 @@ export default function StepsDetail() {
             <div className="space-y-3">
               <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4 sm:gap-3">
                 <div className="rounded-xl border border-white/5 bg-white/[0.02] px-3 py-2">
-                  <p className="text-[9px] uppercase tracking-wider text-slate-500">Total</p>
+                  <p className="text-xs uppercase tracking-wider text-slate-500">Total</p>
                   <p data-testid="steps-detail-total" className="mt-0.5 text-lg font-bold text-white tabular-nums">
                     {formatCount(rangeData.total)}
                   </p>
                 </div>
                 {range === 'D' ? (
                   <div className="rounded-xl border border-white/5 bg-white/[0.02] px-3 py-2">
-                    <p className="text-[9px] uppercase tracking-wider text-slate-500">Busiest hour</p>
+                    <p className="text-xs uppercase tracking-wider text-slate-500">Busiest hour</p>
                     <p data-testid="steps-detail-peak-hour" className="mt-0.5 text-lg font-bold text-white tabular-nums">
                       {rangeData.peak ? hourOfDay(rangeData.peak.hour) : 'No data'}
                     </p>
@@ -111,13 +111,13 @@ export default function StepsDetail() {
                 ) : (
                   <>
                     <div className="rounded-xl border border-white/5 bg-white/[0.02] px-3 py-2">
-                      <p className="text-[9px] uppercase tracking-wider text-slate-500">Daily avg</p>
+                      <p className="text-xs uppercase tracking-wider text-slate-500">Daily avg</p>
                       <p data-testid="steps-detail-average" className="mt-0.5 text-lg font-bold text-white tabular-nums">
                         {formatCount(Math.round(rangeData.daily_average))}
                       </p>
                     </div>
                     <div className="rounded-xl border border-white/5 bg-white/[0.02] px-3 py-2">
-                      <p className="text-[9px] uppercase tracking-wider text-slate-500">Best day</p>
+                      <p className="text-xs uppercase tracking-wider text-slate-500">Best day</p>
                       <p className="mt-0.5 text-lg font-bold text-white tabular-nums">
                         {rangeData.best ? formatCount(rangeData.best.steps) : 'No data'}
                       </p>
@@ -125,7 +125,7 @@ export default function StepsDetail() {
                   </>
                 )}
                 <div className="rounded-xl border border-white/5 bg-white/[0.02] px-3 py-2">
-                  <p className="text-[9px] uppercase tracking-wider text-slate-500">Miles</p>
+                  <p className="text-xs uppercase tracking-wider text-slate-500">Miles</p>
                   <p data-testid="steps-detail-miles" className="mt-0.5 text-lg font-bold text-white tabular-nums">
                     {formatMiles(milesFromSteps(rangeData.total))}
                   </p>
@@ -147,7 +147,7 @@ export default function StepsDetail() {
 
               {range === 'D' && rangeData.hourly && rangeData.hourly.length ? (
                 <>
-                  <h4 className="text-[11px] text-slate-400 uppercase tracking-wider font-semibold">
+                  <h4 className="text-xs text-slate-400 uppercase tracking-wider font-semibold">
                     By the hour
                   </h4>
                   <StepHourChart hours={rangeData.hourly} />
@@ -155,7 +155,7 @@ export default function StepsDetail() {
               ) : null}
 
               {!rangeData.thin && rangeData.baseline ? (
-                <p className="text-[10px] text-slate-500">
+                <p className="text-xs text-slate-500">
                   Your usual day is about {formatCount(rangeData.baseline)} steps (median of your history).
                 </p>
               ) : null}

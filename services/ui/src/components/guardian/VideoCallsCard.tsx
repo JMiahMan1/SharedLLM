@@ -19,7 +19,7 @@ function seconds(s: number): string {
 }
 
 const SELECT =
-  'min-h-11 w-full rounded-lg border border-white/10 bg-black/20 px-2 text-xs text-slate-100 focus:border-sky-300/40 focus:outline-none disabled:opacity-50';
+  'min-h-11 w-full rounded-lg border border-white/10 bg-black/20 px-2 text-base text-slate-100 focus:border-sky-300/40 focus:outline-none disabled:opacity-50';
 const BUTTON =
   'inline-flex min-h-11 items-center justify-center gap-1 rounded-lg border px-3 text-xs font-semibold transition disabled:cursor-wait disabled:opacity-50';
 
@@ -99,7 +99,7 @@ export default function VideoCallsCard({ username, name }: { username: string; n
                 </span>
                 <div className="min-w-0 space-y-1">
                   <p className="font-semibold text-white">Check video calls</p>
-                  <p className="text-[11px] leading-relaxed text-slate-400">
+                  <p className="text-xs leading-relaxed text-slate-400">
                     While {name} is on a video call (a FaceTime link in Chrome, WhatsApp, Zoom and the rest of the list
                     below), a small downscaled screenshot is checked by your household AI now and then. You are only
                     notified when two separate checks agree on at least {v.corroborate_frames} screenshots of the same
@@ -118,7 +118,7 @@ export default function VideoCallsCard({ username, name }: { username: string; n
             {v.scan && (
               <div className="grid grid-cols-1 gap-2 pt-1 sm:grid-cols-3">
                 <label className="space-y-1">
-                  <span className="text-[11px] text-slate-300">Every</span>
+                  <span className="text-xs text-slate-300">Every</span>
                   <select
                     className={SELECT}
                     value={v.interval_s}
@@ -132,7 +132,7 @@ export default function VideoCallsCard({ username, name }: { username: string; n
                   </select>
                 </label>
                 <label className="space-y-1">
-                  <span className="text-[11px] text-slate-300">At most, per call</span>
+                  <span className="text-xs text-slate-300">At most, per call</span>
                   <select
                     className={SELECT}
                     value={v.max_frames}
@@ -146,7 +146,7 @@ export default function VideoCallsCard({ username, name }: { username: string; n
                   </select>
                 </label>
                 <label className="space-y-1">
-                  <span className="text-[11px] text-slate-300">Notify me after</span>
+                  <span className="text-xs text-slate-300">Notify me after</span>
                   <select
                     className={SELECT}
                     value={v.corroborate_frames}
@@ -170,7 +170,7 @@ export default function VideoCallsCard({ username, name }: { username: string; n
               </span>
               <div className="min-w-0 space-y-1">
                 <p className="font-semibold text-white">Block video calls</p>
-                <p className="text-[11px] leading-relaxed text-slate-400">
+                <p className="text-xs leading-relaxed text-slate-400">
                   Closes every app and site in the lists below on {name}'s phone ({v.apps.length} apps,{' '}
                   {v.sites.length} sites). Sites are closed in the browser, and by the web filter when it is on.
                 </p>
@@ -191,27 +191,27 @@ export default function VideoCallsCard({ username, name }: { username: string; n
             </summary>
             <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
               <label className="min-w-0 space-y-1">
-                <span className="text-[11px] text-slate-300">Apps (one package name per line)</span>
+                <span className="text-xs text-slate-300">Apps (one package name per line)</span>
                 <textarea
                   value={appsText}
                   onChange={(e) => setApps(e.target.value)}
                   rows={8}
                   spellCheck={false}
-                  className="w-full rounded-lg border border-white/10 bg-black/20 p-2 font-mono text-[11px] text-slate-100 focus:border-sky-300/40 focus:outline-none"
+                  className="w-full rounded-lg border border-white/10 bg-black/20 p-2 font-mono text-base text-slate-100 focus:border-sky-300/40 focus:outline-none"
                   data-testid="video-call-apps"
                 />
-                <span className="block text-[10px] leading-relaxed text-slate-500">
+                <span className="block text-xs leading-relaxed text-slate-500">
                   {(v.apps || []).map((p) => v.labels[p]).filter(Boolean).join(', ')}
                 </span>
               </label>
               <label className="min-w-0 space-y-1">
-                <span className="text-[11px] text-slate-300">Sites (each covers the names under it)</span>
+                <span className="text-xs text-slate-300">Sites (each covers the names under it)</span>
                 <textarea
                   value={sitesText}
                   onChange={(e) => setSites(e.target.value)}
                   rows={8}
                   spellCheck={false}
-                  className="w-full rounded-lg border border-white/10 bg-black/20 p-2 font-mono text-[11px] text-slate-100 focus:border-sky-300/40 focus:outline-none"
+                  className="w-full rounded-lg border border-white/10 bg-black/20 p-2 font-mono text-base text-slate-100 focus:border-sky-300/40 focus:outline-none"
                   data-testid="video-call-sites"
                 />
               </label>

@@ -160,7 +160,7 @@ export default function FastingCard({ onOpen }: { onOpen?: () => void }) {
               <p className="text-3xl font-bold tabular-nums text-white" data-testid="fasting-remaining">
                 {clock.reached ? 'Complete' : formatCountdown(clock.remainingSeconds)}
               </p>
-              <p className="text-[11px] text-slate-400">
+              <p className="text-xs text-slate-400">
                 {clock.reached ? 'Thanks be to God. Break it gently, then end the fast.' : 'left'}
                 {clock.day && active.days ? ` | day ${Math.min(clock.day, active.days)} of ${active.days}` : ''}
               </p>
@@ -168,7 +168,7 @@ export default function FastingCard({ onOpen }: { onOpen?: () => void }) {
           ) : (
             <p className="text-3xl font-bold tabular-nums text-white" data-testid="fasting-elapsed">{formatCountdown(clock.elapsedSeconds)}</p>
           )}
-          <p className="mt-1 text-[11px] text-slate-500" data-testid="fasting-times">
+          <p className="mt-1 text-xs text-slate-500" data-testid="fasting-times">
             Began {localWhen(active.started_at, now)}
             {clock.ends ? ` | ends ${localWhen(clock.ends, now)}` : ' | no end set'}
             {clock.remainingSeconds !== null ? ` | ${formatCountdown(clock.elapsedSeconds)} so far` : ''}
@@ -191,14 +191,14 @@ export default function FastingCard({ onOpen }: { onOpen?: () => void }) {
                 if (correcting) adjust.mutate(correcting);
               }}
             >
-              <label className="block min-w-0 flex-1 text-[11px] text-slate-500">
+              <label className="block min-w-0 flex-1 text-xs text-slate-500">
                 Began
                 <input
                   type="datetime-local"
                   value={correcting}
                   max={localInput(new Date().toISOString())}
                   onChange={(e) => setCorrecting(e.target.value)}
-                  className="glass-input mt-1 min-h-11 w-full px-2 text-base sm:text-sm"
+                  className="glass-input mt-1 min-h-11 w-full px-2 text-base"
                   data-testid="fasting-correct-input"
                 />
               </label>
@@ -210,7 +210,7 @@ export default function FastingCard({ onOpen }: { onOpen?: () => void }) {
               </button>
             </form>
           )}
-          {activeKind?.pattern.type === 'days' ? <p className="mt-1 text-[11px] text-slate-400">Each day: {activeKind.pattern.daily}</p> : null}
+          {activeKind?.pattern.type === 'days' ? <p className="mt-1 text-xs text-slate-400">Each day: {activeKind.pattern.daily}</p> : null}
           {active.intention ? <p className="mt-1 text-[12px] text-slate-300">Praying for: {active.intention}</p> : null}
           {clock.percent !== null && (
             <div className="mt-2 h-2 overflow-hidden rounded-full bg-white/[0.06]" role="progressbar" aria-valuenow={clock.percent} aria-valuemin={0} aria-valuemax={100} aria-label="Fasting progress">
@@ -246,9 +246,9 @@ export default function FastingCard({ onOpen }: { onOpen?: () => void }) {
               >
                 <span className="flex items-baseline justify-between gap-2">
                   <span className="text-xs font-semibold text-slate-100">{kind.name}</span>
-                  <span className="shrink-0 text-[10px] text-slate-500">{patternLabel(kind)}</span>
+                  <span className="shrink-0 text-xs text-slate-500">{patternLabel(kind)}</span>
                 </span>
-                {kind.era ? <span className="block text-[10px] text-slate-500">{kind.era}</span> : null}
+                {kind.era ? <span className="block text-xs text-slate-500">{kind.era}</span> : null}
               </button>
             ))}
             {traditions.isLoading && <Loader2 size={14} className="animate-spin text-slate-500" />}
@@ -277,32 +277,32 @@ export default function FastingCard({ onOpen }: { onOpen?: () => void }) {
                 </div>
               )}
               {chosen.pattern.type === 'until' && (
-                <label className="block text-[11px] text-slate-500">
+                <label className="block text-xs text-slate-500">
                   Until
-                  <input type="time" value={until || chosen.pattern.clock} onChange={(e) => setUntil(e.target.value)} className="glass-input mt-1 min-h-11 w-full px-2 text-base sm:text-sm" />
+                  <input type="time" value={until || chosen.pattern.clock} onChange={(e) => setUntil(e.target.value)} className="glass-input mt-1 min-h-11 w-full px-2 text-base" />
                 </label>
               )}
               {chosen.pattern.type === 'days' && (
-                <label className="block text-[11px] text-slate-500">
+                <label className="block text-xs text-slate-500">
                   Days
                   <NumberField
                     inputMode="numeric"
                     value={days ?? chosen.pattern.days}
                     onValue={(n) => setDays(Math.max(1, Math.min(50, Math.round(n ?? 1))))}
-                    className="glass-input mt-1 min-h-11 w-full px-2 text-base sm:text-sm"
+                    className="glass-input mt-1 min-h-11 w-full px-2 text-base"
                   />
                 </label>
               )}
             </div>
           )}
 
-          <label className="block text-[11px] text-slate-500">
+          <label className="block text-xs text-slate-500">
             Praying for (optional, shown to those you share with)
             <input
               value={intention}
               onChange={(e) => setIntention(e.target.value.slice(0, 280))}
               placeholder="e.g. guidance for our family"
-              className="glass-input mt-1 min-h-11 w-full px-2 text-base sm:text-sm"
+              className="glass-input mt-1 min-h-11 w-full px-2 text-base"
               data-testid="fasting-intention"
             />
           </label>
@@ -314,11 +314,11 @@ export default function FastingCard({ onOpen }: { onOpen?: () => void }) {
             <input type="checkbox" checked={prayerReminders} onChange={(e) => setPrayerReminders(e.target.checked)} className="h-4 w-4 accent-amber-400" />
             Remind me at the hours of prayer (9, 12, 3)
           </label>
-          <label className="block text-[11px] text-slate-500">
+          <label className="block text-xs text-slate-500">
             Started at (leave empty for now)
-            <input type="time" value={startClock} onChange={(e) => setStartClock(e.target.value)} className="glass-input mt-1 min-h-11 w-full px-2 text-base sm:text-sm" />
+            <input type="time" value={startClock} onChange={(e) => setStartClock(e.target.value)} className="glass-input mt-1 min-h-11 w-full px-2 text-base" />
             {startClock && (
-              <span className="mt-1 block text-[11px] text-amber-200" data-testid="fasting-start-preview">
+              <span className="mt-1 block text-xs text-amber-200" data-testid="fasting-start-preview">
                 Begins {localWhen(startedAtFromClock(startClock), new Date())}
               </span>
             )}
@@ -337,7 +337,7 @@ export default function FastingCard({ onOpen }: { onOpen?: () => void }) {
         </div>
       )}
       {data && data.recent.length > 0 && (
-        <ul className="mt-3 space-y-1 border-t border-white/5 pt-2 text-[11px] text-slate-400" aria-label="Recent fasts">
+        <ul className="mt-3 space-y-1 border-t border-white/5 pt-2 text-xs text-slate-400" aria-label="Recent fasts">
           {data.recent.map((fast) => (
             <li key={fast.id} className="flex justify-between gap-2">
               <span>

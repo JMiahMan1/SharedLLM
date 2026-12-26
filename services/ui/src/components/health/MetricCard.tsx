@@ -100,7 +100,7 @@ export default function MetricCard({
               <Icon size={14} aria-hidden />
             </span>
           )}
-          <span className="truncate">{title}</span>
+          <span className="break-words [overflow-wrap:anywhere]">{title}</span>
         </h3>
         {editControls}
       </div>

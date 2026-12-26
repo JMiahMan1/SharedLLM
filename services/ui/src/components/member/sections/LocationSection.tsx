@@ -38,7 +38,7 @@ function TripsCard({ username, name }: { username: string; name: string }) {
               Left {placeName(t.start_location)} at {clock(t.start_time)}
               {t.status === 'completed' ? `, arrived at ${placeName(t.end_location)} at ${clock(t.end_time)}` : ', on the way now'}
             </p>
-            <p className="text-[10px] text-slate-500">{t.distance_miles.toFixed(1)} mi | {Math.round(t.duration_seconds / 60)} min{t.activity_type ? ` | ${t.activity_type}` : ''}</p>
+            <p className="text-xs text-slate-500">{t.distance_miles.toFixed(1)} mi | {Math.round(t.duration_seconds / 60)} min{t.activity_type ? ` | ${t.activity_type}` : ''}</p>
           </li>
         ))}
       </ol>
@@ -62,9 +62,9 @@ function PlacesCard() {
     >
       <ul className="space-y-1.5 text-xs">
         {places.map((p) => (
-          <li key={p.id} className="flex items-center justify-between gap-2">
-            <span className="truncate text-slate-200">{p.name}</span>
-            <span className="shrink-0 text-[10px] text-slate-500">{p.important ? 'arrivals and departures are announced' : `${Math.round(p.radius)} m`}</span>
+          <li key={p.id} className="flex flex-wrap items-center justify-between gap-x-2">
+            <span className="break-words [overflow-wrap:anywhere] text-slate-200">{p.name}</span>
+            <span className="text-xs text-slate-500">{p.important ? 'arrivals and departures are announced' : `${Math.round(p.radius)} m`}</span>
           </li>
         ))}
       </ul>

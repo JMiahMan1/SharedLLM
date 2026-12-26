@@ -577,6 +577,8 @@ test.describe('the photo editor everywhere a picture is chosen', () => {
     const tray = page.getByTestId('attachment-tray');
     await expect(tray.getByTestId('staged-edit')).toHaveCount(2);
     await expect(page.getByTestId('photo-editor')).toHaveCount(0);
+    // However much stands above it, the chat is never taller than the screen: it once grew to the length of its messages.
+    expect(await page.getByTestId('chat-thread').evaluate((el) => el.getBoundingClientRect().height)).toBeLessThanOrEqual(page.viewportSize()!.height);
     const viewport = page.viewportSize()!;
     await settle(page);
     for (const box of await tray.getByTestId('staged-edit').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().toJSON() as DOMRect))) {

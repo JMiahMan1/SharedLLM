@@ -105,7 +105,7 @@ export default function AppControls({ username, name, rules }: { username: strin
       aside={shown ? [blocked.size && `${blocked.size} off`, Object.keys(limits).length && `${Object.keys(limits).length} limited`].filter(Boolean).join(' | ') || undefined : undefined}
     >
       {apps.length === 0 ? (
-        <p className="text-[11px] text-slate-400">No app use reported yet. Apps show up here once {name}'s {device} shares its usage.</p>
+        <p className="text-xs text-slate-400">No app use reported yet. Apps show up here once {name}'s {device} shares its usage.</p>
       ) : (
         <ul className="divide-y divide-white/5">
           {apps.map(([pkg, millis]) => {
@@ -116,16 +116,16 @@ export default function AppControls({ username, name, rules }: { username: strin
             return (
               <li key={pkg} className="space-y-1.5 py-2.5 text-xs first:pt-0 last:pb-0" data-testid={`app-row-${pkg}`}>
                 <div className="flex items-center gap-3">
-                  <span className={`min-w-0 flex-1 truncate text-sm ${off ? 'text-slate-500 line-through' : 'text-slate-100'}`}>{appName(pkg)}</span>
+                  <span className={`min-w-0 flex-1 break-words [overflow-wrap:anywhere] text-sm ${off ? 'text-slate-500 line-through' : 'text-slate-100'}`}>{appName(pkg)}</span>
                   <Toggle checked={!off} ariaLabel={`${appName(pkg)} allowed`} disabled={save.isPending} onChange={() => toggle(pkg)} />
                 </div>
                 <div className="flex items-center gap-2">
-                  <span className="min-w-0 flex-1 text-[11px] text-slate-500">
+                  <span className="min-w-0 flex-1 text-xs text-slate-500">
                     {todayMs.get(pkg) ? `${duration(todayMs.get(pkg) || 0)} today | ` : ''}
                     {millis ? `${duration(millis)} this week` : 'not used this week'} | <span className={tone} data-testid={`app-state-${pkg}`}>{state}</span>
                   </span>
                   {!off && (
-                    <label className="flex shrink-0 items-center gap-1.5 text-[11px] text-slate-400">
+                    <label className="flex shrink-0 items-center gap-1.5 text-xs text-slate-400">
                       <input
                         type="number"
                         min={0}
@@ -138,7 +138,7 @@ export default function AppControls({ username, name, rules }: { username: strin
                         onBlur={() => { if (limitDraft[pkg] !== undefined) setLimit(pkg); }}
                         onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
                         disabled={save.isPending}
-                        className="min-h-11 w-20 rounded-xl border border-white/10 bg-white/5 px-2 text-center text-sm text-slate-100 placeholder:text-[11px] placeholder:text-slate-500 focus:border-sky-400/50 focus:outline-none"
+                        className="min-h-11 w-[5.5em] rounded-xl border border-white/10 bg-white/5 px-2 text-center text-base text-slate-100 placeholder:text-xs placeholder:text-slate-500 focus:border-sky-400/50 focus:outline-none"
                       />
                       min/day
                     </label>
@@ -152,7 +152,7 @@ export default function AppControls({ username, name, rules }: { username: strin
       <div className="flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2.5">
         <div className="min-w-0 text-xs">
           <p className="font-medium text-slate-100">New apps wait for a parent's OK</p>
-          <p className="text-[11px] text-slate-500">A new app stays closed until a parent approves it.</p>
+          <p className="text-xs text-slate-500">A new app stays closed until a parent approves it.</p>
         </div>
         <Toggle
           checked={approvals}
@@ -163,7 +163,7 @@ export default function AppControls({ username, name, rules }: { username: strin
         />
       </div>
       <div className="space-y-1.5">
-        <p className="text-[11px] text-slate-400">Ask a parent before an app gets:</p>
+        <p className="text-xs text-slate-400">Ask a parent before an app gets:</p>
         <div className="flex flex-wrap gap-1.5" role="group" aria-label="Permissions a parent approves first" data-testid="permission-gating">
           {(Object.keys(PERMISSION_WORDS) as PermissionGroup[]).map((group) => {
             const on = gated.has(group);
@@ -174,7 +174,7 @@ export default function AppControls({ username, name, rules }: { username: strin
                 aria-pressed={on}
                 disabled={save.isPending}
                 onClick={() => toggleGroup(group)}
-                className={`inline-flex min-h-11 items-center gap-1 rounded-xl border px-2.5 text-[11px] transition-colors ${on ? 'border-sky-400/40 bg-sky-400/15 text-white' : 'border-white/10 bg-white/5 text-slate-400 hover:text-slate-200'}`}
+                className={`inline-flex min-h-11 items-center gap-1 rounded-xl border px-2.5 text-xs transition-colors ${on ? 'border-sky-400/40 bg-sky-400/15 text-white' : 'border-white/10 bg-white/5 text-slate-400 hover:text-slate-200'}`}
               >
                 {on && <Check size={12} aria-hidden />}
                 {PERMISSION_WORDS[group]}
