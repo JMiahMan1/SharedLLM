@@ -21,6 +21,8 @@ const TASTE = /comma|dash|hyphen|ellips|quot|exclam|currency|spaces|title.?case|
 /** Very common slips the checker does not know. */
 const OWN: { find: RegExp; instead: string; why: string }[] = [
   { find: /(?<!\bfor )\byour(?= (?:welcome(?=\s*(?:[.!?,)]|$|to\b|and\b))|not(?![-\w])|so(?![-\w])|the\b))/gi, instead: "you're", why: "Short for \"you are\": you're." },
+  // "I am glad about your going to church" is right: only where a sentence or a part of one begins.
+  { find: /(?<=^|[.!?,;:\n]\s?|\b(?:if|that|think|know|when|and|but|so|hope|because|sure|say|heard|where|what|since|while) )your(?= (?:going to|gonna)\b)/gi, instead: "you're", why: "Short for \"you are\": you're." },
   { find: /\bits(?= (?:raining|snowing|been\b|not(?![-\w])|okay\b|going to\b|getting\b|time (?:to|for)\b))/gi, instead: "it's", why: "Short for \"it is\" or \"it has\": it's." },
 ];
 
