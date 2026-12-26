@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { CHAT_SHORTCUT_GONE, belovedShortcutId, belovedShortcutRequest, chatShortcutId, chatShortcutPath, chatShortcutRequest, chatShortcutTarget } from './chatShortcut';
 import { buildFamilyLookup } from './familyDirectory';
@@ -56,6 +58,18 @@ describe('chat shortcut payload', () => {
     expect(request).toMatchObject({ id: 'chat:roomprivate1:beloved', label: 'Beloved', path: '/beloved', icon: 'cG5n' });
     expect(request.color).toBe(chatShortcutRequest(target).color);
     expect(belovedShortcutId('roomprivate1')).toBe('chat:roomprivate1:beloved');
+  });
+
+  it('every page a shortcut opens is one the Android app lets through', () => {
+    const java = readFileSync(resolve(process.cwd(), 'android/app/src/main/java/com/jarvisos/app/ShortcutPaths.java'), 'utf8');
+    const value = (name: string) => new RegExp(`String ${name} = "([^"]+)"`).exec(java)?.[1] ?? `no ${name}`;
+    const conversation = { token: 'roomprivate1', display_name: 'Private chat', type: 2, private: true };
+    const target = chatShortcutTarget({ conversation, people, privateInfo: { token: 'roomprivate1', partner: 'robin', partner_name: 'Robin Sample' }, mayUsePrivate: true })!;
+    // Beloved moved to its own page once and the app refused its shortcut (Dec 2026).
+    expect(belovedShortcutRequest(target).path).toBe(value('BELOVED_PATH'));
+    expect(java).toContain('BELOVED_PATH.equals(path)');
+    expect(chatShortcutRequest(target).path.startsWith(value('CHAT_PREFIX'))).toBe(true);
+    for (const request of [belovedShortcutRequest(target), chatShortcutRequest(target)]) expect(request.id.startsWith(value('CHAT_ID_PREFIX'))).toBe(true);
   });
 
   it('a private chat is not offered to someone without the private chat, or before its record loads', () => {
