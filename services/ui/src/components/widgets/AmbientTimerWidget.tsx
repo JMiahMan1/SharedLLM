@@ -762,8 +762,8 @@ const AmbientTimerWidget = ({ settingsButton }: IWidgetProps) => {
             </button>
           )}
         </div>
-        <div className="flex items-end justify-between gap-3">
-          <div>
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div className="shrink-0">
             <p className="text-3xl sm:text-4xl font-light tracking-tight text-white leading-none" aria-label={`Current time ${formatAmbientTime(now)}`}>
               {formatAmbientTime(now)}
             </p>
@@ -774,10 +774,10 @@ const AmbientTimerWidget = ({ settingsButton }: IWidgetProps) => {
           {hero && (
             <div className="text-right min-w-0 max-w-[55%]">
               <p className="text-xs font-black uppercase tracking-widest text-slate-500 mb-1">Next up</p>
-              <p className="text-sm font-semibold text-white truncate">
+              <p className="text-sm font-semibold text-white [overflow-wrap:anywhere]">
                 {hero.emoji ? `${hero.emoji} ` : ''}{hero.title}
               </p>
-              <p className="text-xs text-purple-300 truncate">
+              <p className="text-xs text-purple-300 [overflow-wrap:anywhere]">
                 {isRepeating(hero.recurrence) && isAlarmLike(hero.type)
                   ? formatNextOccurrenceLabel(hero.expiresAt, hero.recurrence, now).primary
                   : (isAlarmLike(hero.type) ? 'Upcoming alarm' : 'Timer running')}
@@ -809,8 +809,8 @@ const AmbientTimerWidget = ({ settingsButton }: IWidgetProps) => {
                   expiredIds.has(timer.id) ? 'ring-2 ring-purple-400/60 bg-purple-500/10' : ''
                 } ${isHero ? 'border border-purple-400/20 bg-purple-500/[0.06]' : ''}`}
               >
-                <div className="flex items-start justify-between gap-3 mb-1.5">
-                  <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-start justify-between gap-3 mb-1.5">
+                  <div className="min-w-0 flex-1 basis-[14em]">
                     <div className="flex items-center gap-1.5 min-w-0">
                       {timer.emoji ? (
                         <span className="text-sm shrink-0">{timer.emoji}</span>
@@ -821,7 +821,7 @@ const AmbientTimerWidget = ({ settingsButton }: IWidgetProps) => {
                       ) : (
                         <Timer size={13} className="text-purple-300 shrink-0" />
                       )}
-                      <span className="text-sm font-semibold text-white truncate">
+                      <span className="min-w-0 flex-1 text-sm font-semibold text-white [overflow-wrap:anywhere]">
                         {timer.title}
                       </span>
                       {timer.scope === 'household' && (
@@ -831,7 +831,7 @@ const AmbientTimerWidget = ({ settingsButton }: IWidgetProps) => {
                       )}
                       {timer.paused && <span className="ml-1 text-xs font-normal text-amber-300 shrink-0">Paused</span>}
                     </div>
-                    <p className="mt-1 text-xs text-slate-400 truncate">
+                    <p className="mt-1 text-xs text-slate-400 [overflow-wrap:anywhere]">
                       {secondary}
                       {relative ? <span className="text-slate-500"> - {relative}</span> : null}
                     </p>
@@ -877,7 +877,7 @@ const AmbientTimerWidget = ({ settingsButton }: IWidgetProps) => {
                     <div className="flex items-center justify-between gap-2">
                       <p className="text-xs font-mono text-purple-400 shrink-0" aria-label={`Time remaining ${formatTime(timer.remainingMs)}`} data-testid="timer-countdown">{formatTime(timer.remainingMs)}</p>
                       {timer.targetDevices && timer.targetDevices.length > 0 && (
-                        <span className="text-xs text-slate-400 truncate">
+                        <span className="min-w-0 text-right text-xs text-slate-400 [overflow-wrap:anywhere]">
                           {timer.targetDevices.length === 1
                             ? timer.targetDevices[0].replace(/^media_player\./, '')
                             : `${timer.targetDevices.length} devices`}
@@ -889,7 +889,7 @@ const AmbientTimerWidget = ({ settingsButton }: IWidgetProps) => {
                 ) : (
                   <div className="flex items-end justify-between gap-3">
                     <div className="min-w-0">
-                      <p className={`text-base font-semibold ${repeating ? 'text-amber-200' : 'text-purple-200'} truncate`}>
+                      <p className={`text-base font-semibold ${repeating ? 'text-amber-200' : 'text-purple-200'} [overflow-wrap:anywhere]`}>
                         {primary}
                       </p>
                       {relative && (
@@ -898,7 +898,7 @@ const AmbientTimerWidget = ({ settingsButton }: IWidgetProps) => {
                     </div>
                     <div className="text-right shrink-0">
                       {timer.targetDevices && timer.targetDevices.length > 0 && (
-                        <span className="text-xs text-slate-400 block [overflow-wrap:anywhere] max-w-[140px]">
+                        <span className="text-xs text-slate-400 block [overflow-wrap:anywhere] max-w-[11.5em]">
                           {timer.targetDevices.length === 1
                             ? timer.targetDevices[0].replace(/^media_player\./, '')
                             : `${timer.targetDevices.length} devices`}
@@ -1119,7 +1119,7 @@ const AmbientTimerWidget = ({ settingsButton }: IWidgetProps) => {
                       ) : (
                         <Bell size={11} />
                       )}
-                      <span className="[overflow-wrap:anywhere] max-w-[130px]">{dev.name}</span>
+                      <span className="[overflow-wrap:anywhere] max-w-[10.8em]">{dev.name}</span>
                       {isTv && dev.platform && (
                         <span className="text-xs text-sky-300 uppercase">({dev.platform.replace(/_/g, ' ')})</span>
                       )}
@@ -1172,7 +1172,7 @@ const AmbientTimerWidget = ({ settingsButton }: IWidgetProps) => {
             inputMode="numeric"
             value={newDuration}
             onValue={(n) => setNewDuration(Math.max(1, Math.round(n ?? 1)))}
-            className="glass-input w-20 px-3 py-2 text-sm shrink-0"
+            className="glass-input w-20 px-3 py-2 text-base shrink-0"
             aria-label="Timer duration in seconds"
             placeholder="Sec"
             min={1}
@@ -1181,9 +1181,9 @@ const AmbientTimerWidget = ({ settingsButton }: IWidgetProps) => {
             type="text"
             value={newTitle}
             onChange={(e) => setNewTitle(e.target.value)}
-            className="glass-input flex-1 px-3 py-2 text-sm min-w-0"
+            className="glass-input flex-1 px-3 py-2 text-base min-w-0"
             aria-label="Timer name"
-            placeholder="Timer name..."
+            placeholder="Name"
           />
           <button
             onClick={addTimer}
@@ -1205,7 +1205,7 @@ const AmbientTimerWidget = ({ settingsButton }: IWidgetProps) => {
                 setSelectedDevice(e.target.value);
                 setSelectedDevices(e.target.value ? [e.target.value] : []);
               }}
-              className="glass-input flex-1 px-3 py-2 text-sm min-w-0"
+              className="glass-input flex-1 px-3 py-2 text-base min-w-0"
             >
               <option value="">No alert (silent)</option>
               {alertTargets.map((dev) => (

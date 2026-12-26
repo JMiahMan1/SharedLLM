@@ -212,7 +212,7 @@ const Header = () => {
               setNavOpen(false); setNavQuery(''); setNavActiveIndex(0);
             }
           }}
-          placeholder={isNarrow ? 'Search...' : 'Search everything...'}
+          placeholder={isNarrow ? 'Find' : 'Search everything...'}
           data-global-search
           className="w-full glass-input pl-11 md:pl-12 lg:pr-14 h-10 text-base md:h-12 md:text-lg"
           aria-label="Search pages, tabs and settings"

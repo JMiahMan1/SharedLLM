@@ -627,7 +627,7 @@ export function ClimateWidget({ settingsButton, userSettings }: ClimateWidgetPro
       >
         <span className="flex w-full items-center gap-1 text-xs font-semibold text-slate-400">
           <Icon size={11} className={`shrink-0 ${tone.text}`} aria-hidden="true" />
-          <span className="truncate">{deviceName(device)}</span>
+          <span className="min-w-0 [overflow-wrap:anywhere]">{deviceName(device)}</span>
         </span>
         <span className={`tabular-nums font-bold leading-none ${dual ? 'text-base' : 'text-xl'} ${off ? 'text-slate-400' : tone.text}`}>
           {headline}°
