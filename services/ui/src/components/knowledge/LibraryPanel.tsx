@@ -27,7 +27,7 @@ function BookTags({ book, isAdmin }: { book: LibraryBook; isAdmin: boolean }) {
   return (
     <div className="mt-1 flex flex-wrap items-center gap-1">
       {book.tags.map((tag) => (
-        <span key={tag} className="inline-flex items-center gap-1 rounded-full bg-indigo-500/15 px-2 py-0.5 text-[11px] text-indigo-200">
+        <span key={tag} className="inline-flex items-center gap-1 rounded-full bg-indigo-500/15 px-2 py-0.5 text-xs text-indigo-200">
           {tag}
           {isAdmin && (
             <button
@@ -58,10 +58,10 @@ function BookTags({ book, isAdmin }: { book: LibraryBook; isAdmin: boolean }) {
             list="library-tag-list"
             placeholder="+ tag"
             aria-label={`Add a tag to ${book.title}`}
-            className="glass-input h-8 w-28 px-2 text-xs"
+            className="glass-input min-h-9 pointer-coarse:min-h-11 w-[7em] px-2 text-base"
           />
           {adding.trim() && (
-            <button type="submit" disabled={change.isPending} className="glass-button h-8 px-2 text-xs" aria-label="Save tag">
+            <button type="submit" disabled={change.isPending} className="glass-button min-h-9 pointer-coarse:min-h-11 px-2 text-xs" aria-label="Save tag">
               {change.isPending ? <Loader2 size={12} className="animate-spin" /> : <Plus size={12} />}
             </button>
           )}
@@ -79,9 +79,9 @@ function BookRow({ book, isAdmin }: { book: LibraryBook; isAdmin: boolean }) {
         <p className="text-sm font-semibold text-slate-100">
           {book.title}
           <span className="font-normal text-slate-400"> | {book.authors.join(' & ') || 'Unknown'}</span>
-          {book.series ? <span className="text-[11px] text-slate-500"> | {book.series}{book.series_index ? ` #${book.series_index}` : ''}</span> : null}
+          {book.series ? <span className="text-xs text-slate-500"> | {book.series}{book.series_index ? ` #${book.series_index}` : ''}</span> : null}
         </p>
-        <span className={`text-[10px] ${book.readable ? 'text-slate-500' : 'text-amber-300'}`}>
+        <span className={`text-xs ${book.readable ? 'text-slate-500' : 'text-amber-300'}`}>
           {book.formats.join(', ') || 'no file'}
           {!book.readable && book.formats.length ? ' | Jarvis sees the title only' : ''}
         </span>
@@ -118,14 +118,14 @@ function CataloguesNote() {
   );
   if (catalogues.isError || !catalogues.data || catalogues.data.error) {
     return (
-      <p className="text-[11px] text-amber-300" data-testid="library-catalogues">
+      <p className="text-xs text-amber-300" data-testid="library-catalogues">
         {catalogues.data?.error ?? errorText(catalogues.error, 'The book catalogue settings could not be read')}. No catalogue is asked until they can be. {settingsLink}
       </p>
     );
   }
   const { using, notUsed, problems } = cataloguesSummary(catalogues.data);
   return (
-    <div className="space-y-0.5 text-[11px]" data-testid="library-catalogues">
+    <div className="space-y-0.5 text-xs" data-testid="library-catalogues">
       <p className="text-slate-400">
         {using.length ? `Book details from ${using.join(', then ')}.` : 'No book catalogue is turned on, so only the file itself fills a book in.'}{' '}
         Change it in {settingsLink}.
@@ -238,13 +238,13 @@ function AddBook({ onDone }: { onDone: () => void }) {
           <>
             <FileCheck size={22} className="text-emerald-300" aria-hidden />
             <span className="text-sm font-semibold text-slate-100" data-testid="library-chosen-file">{file.name}</span>
-            <span className="text-[11px] text-slate-400">{(file.size / 1_048_576).toFixed(1)} MB | click to choose a different file</span>
+            <span className="text-xs text-slate-400">{(file.size / 1_048_576).toFixed(1)} MB | click to choose a different file</span>
           </>
         ) : (
           <>
             <Upload size={22} className="text-indigo-300" aria-hidden />
             <span className="text-sm font-semibold text-slate-100">Choose a book file, or drop it here</span>
-            <span className="text-[11px] text-slate-400">EPUB is best: Jarvis can read it, and it brings its own details and cover. PDF, MOBI, AZW3 and others work too.</span>
+            <span className="text-xs text-slate-400">EPUB is best: Jarvis can read it, and it brings its own details and cover. PDF, MOBI, AZW3 and others work too.</span>
           </>
         )}
         <input
@@ -274,12 +274,12 @@ function AddBook({ onDone }: { onDone: () => void }) {
 
       {inspect.isPending && <p className="flex items-center gap-2 text-xs text-slate-400"><Loader2 size={13} className="animate-spin" /> Reading the book and looking it up...</p>}
       {found && (
-        <p className="text-[11px] text-slate-400" data-testid="library-found">
+        <p className="text-xs text-slate-400" data-testid="library-found">
           {sourcesLine(found.sources) || 'Nothing found; fill it in by hand.'} Check everything before adding.
         </p>
       )}
       {found?.catalogues && (
-        <ul className="space-y-0.5 text-[11px]" data-testid="library-found-catalogues">
+        <ul className="space-y-0.5 text-xs" data-testid="library-found-catalogues">
           {catalogueReportLines(found.catalogues).map((line) => (
             <li key={line.text} className={line.problem ? 'text-rose-300' : 'text-slate-500'}>{line.text}</li>
           ))}
@@ -289,24 +289,24 @@ function AddBook({ onDone }: { onDone: () => void }) {
 
       <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_7rem]">
         <div className="grid gap-2 sm:grid-cols-2">
-          <input value={fields.title} onChange={(e) => set('title', e.target.value)} placeholder="Title" aria-label="Title" className="glass-input min-h-11 px-3 text-base sm:text-sm" data-testid="library-add-title" />
-          <input value={fields.authors} onChange={(e) => set('authors', e.target.value)} placeholder="Author(s), separated by &" aria-label="Authors" className="glass-input min-h-11 px-3 text-base sm:text-sm" data-testid="library-add-authors" />
-          <input value={fields.series} onChange={(e) => set('series', e.target.value)} placeholder="Series (optional)" aria-label="Series" className="glass-input min-h-11 px-3 text-base sm:text-sm" />
-          <input value={fields.publisher} onChange={(e) => set('publisher', e.target.value)} placeholder="Publisher" aria-label="Publisher" className="glass-input min-h-11 px-3 text-base sm:text-sm" />
-          <input value={fields.published} onChange={(e) => set('published', e.target.value)} placeholder="Published (e.g. 1969 or 1969-05-01)" aria-label="Published" className="glass-input min-h-11 px-3 text-base sm:text-sm" />
+          <input value={fields.title} onChange={(e) => set('title', e.target.value)} placeholder="Title" aria-label="Title" className="glass-input min-h-11 px-3 text-base" data-testid="library-add-title" />
+          <input value={fields.authors} onChange={(e) => set('authors', e.target.value)} placeholder="Author(s), separated by &" aria-label="Authors" className="glass-input min-h-11 px-3 text-base" data-testid="library-add-authors" />
+          <input value={fields.series} onChange={(e) => set('series', e.target.value)} placeholder="Series (optional)" aria-label="Series" className="glass-input min-h-11 px-3 text-base" />
+          <input value={fields.publisher} onChange={(e) => set('publisher', e.target.value)} placeholder="Publisher" aria-label="Publisher" className="glass-input min-h-11 px-3 text-base" />
+          <input value={fields.published} onChange={(e) => set('published', e.target.value)} placeholder="Published (e.g. 1969 or 1969-05-01)" aria-label="Published" className="glass-input min-h-11 px-3 text-base" />
           <div className="grid grid-cols-2 gap-2">
-            <input value={fields.isbn} onChange={(e) => set('isbn', e.target.value)} placeholder="ISBN" aria-label="ISBN" className="glass-input min-h-11 px-3 text-base sm:text-sm" />
-            <input value={fields.language} onChange={(e) => set('language', e.target.value)} placeholder="Language (en)" aria-label="Language" className="glass-input min-h-11 px-3 text-base sm:text-sm" />
+            <input value={fields.isbn} onChange={(e) => set('isbn', e.target.value)} placeholder="ISBN" aria-label="ISBN" className="glass-input min-h-11 px-3 text-base" />
+            <input value={fields.language} onChange={(e) => set('language', e.target.value)} placeholder="Language (en)" aria-label="Language" className="glass-input min-h-11 px-3 text-base" />
           </div>
         </div>
         {cover ? (
           <img src={cover} alt="Cover" className="hidden aspect-[2/3] w-28 rounded-lg object-cover sm:block" data-testid="library-add-cover" />
         ) : (
-          <div className="hidden aspect-[2/3] w-28 items-center justify-center rounded-lg border border-dashed border-white/10 text-[10px] text-slate-500 sm:flex">No cover</div>
+          <div className="hidden aspect-[2/3] w-28 items-center justify-center rounded-lg border border-dashed border-white/10 text-xs text-slate-500 sm:flex">No cover</div>
         )}
       </div>
-      <textarea value={fields.comments} onChange={(e) => set('comments', e.target.value)} placeholder="Description" aria-label="Description" rows={3} className="glass-input w-full resize-y px-3 py-2 text-base sm:text-sm" />
-      <input value={fields.tags} onChange={(e) => set('tags', e.target.value)} list="library-tag-list" placeholder="Tags, comma separated (e.g. fasting, lent)" aria-label="Tags" className="glass-input min-h-11 w-full px-3 text-base sm:text-sm" data-testid="library-add-tags" />
+      <textarea value={fields.comments} onChange={(e) => set('comments', e.target.value)} placeholder="Description" aria-label="Description" rows={3} className="glass-input w-full resize-y px-3 py-2 text-base" />
+      <input value={fields.tags} onChange={(e) => set('tags', e.target.value)} list="library-tag-list" placeholder="Tags, comma separated (e.g. fasting, lent)" aria-label="Tags" className="glass-input min-h-11 w-full px-3 text-base" data-testid="library-add-tags" />
       {found && found.tags.length > 0 && (
         <div className="flex flex-wrap gap-1.5" data-testid="library-suggested-tags">
           {found.tags.map((tag) => {
@@ -321,8 +321,8 @@ function AddBook({ onDone }: { onDone: () => void }) {
                 className={`min-h-9 rounded-full border px-3 text-xs ${on ? 'border-indigo-400/60 bg-indigo-500/25 text-white' : 'border-white/10 text-slate-400'}`}
               >
                 {tag.name}
-                {!tag.existing ? <span className="ml-1 text-[10px] text-amber-300">new</span> : null}
-                <span className="ml-1 text-[10px] text-slate-500">| {tag.why}</span>
+                {!tag.existing ? <span className="ml-1 text-xs text-amber-300">new</span> : null}
+                <span className="ml-1 text-xs text-slate-500">| {tag.why}</span>
               </button>
             );
           })}
@@ -340,7 +340,7 @@ function AuditGroups({ title, groups }: { title: string; groups: LibraryAuditGro
   return (
     <div>
       <p className="text-xs font-semibold text-slate-200">{title} ({groups.length})</p>
-      <p className="text-[11px] text-slate-500">{groups[0].why}</p>
+      <p className="text-xs text-slate-500">{groups[0].why}</p>
       <ul className="mt-1 space-y-1">
         {groups.map((group) => (
           <li key={group.keep.id} className="text-[12px] text-slate-300">
@@ -358,7 +358,7 @@ function AuditList({ title, list }: { title: string; list: LibraryAuditList }) {
   return (
     <details>
       <summary className="cursor-pointer text-xs font-semibold text-slate-200">{title} ({list.count.toLocaleString()})</summary>
-      <p className="text-[11px] text-slate-500">{list.why}</p>
+      <p className="text-xs text-slate-500">{list.why}</p>
       <ul className="mt-1 space-y-0.5 text-[12px] text-slate-300">
         {list.books.map((b) => <li key={b.id}>{b.title} | {b.authors.join(' & ')} (id {b.id})</li>)}
         {list.count > list.books.length ? <li className="text-slate-500">and {list.count - list.books.length} more</li> : null}
@@ -404,7 +404,7 @@ export default function LibraryPanel({ isAdmin }: { isAdmin: boolean }) {
         <div className="flex items-center gap-2">
           <Library size={16} className="text-indigo-300" />
           <h3 className="font-bold text-indigo-300">Family library</h3>
-          <span className="text-[10px] uppercase tracking-widest text-slate-500">Calibre</span>
+          <span className="text-xs uppercase tracking-widest text-slate-500">Calibre</span>
         </div>
         <div className="flex flex-wrap gap-2">
           <button type="button" onClick={() => setAuditing((a) => !a)} aria-pressed={auditing} className="glass-button min-h-11 px-3 text-xs" data-testid="library-audit-button">
@@ -450,11 +450,11 @@ export default function LibraryPanel({ isAdmin }: { isAdmin: boolean }) {
           setPage(0);
           setSubmitted(query.trim());
         }}
-        className="mt-3 flex gap-2"
+        className="mt-3 flex flex-wrap gap-2"
       >
-        <label className="relative min-w-0 flex-1">
+        <label className="relative min-w-[11em] flex-1">
           <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" aria-hidden />
-          <input value={query} onChange={(e) => setQuery(e.target.value)} type="search" placeholder="Title, author, series or tag" aria-label="Search the library" className="glass-input min-h-11 w-full pl-8 pr-3 text-base sm:text-sm" />
+          <input value={query} onChange={(e) => setQuery(e.target.value)} type="search" placeholder="Search books" aria-label="Search the library" className="glass-input min-h-11 w-full pl-8 pr-3 text-base" />
         </label>
         <button type="submit" className="glass-button min-h-11 px-4 text-xs">Find books</button>
       </form>
@@ -482,7 +482,7 @@ export default function LibraryPanel({ isAdmin }: { isAdmin: boolean }) {
         <p className="mt-3 text-xs text-amber-300">{errorText(books.error, 'The library could not be read.')}</p>
       ) : (
         <>
-          <p className="mt-3 text-[11px] text-slate-500" aria-live="polite">{total.toLocaleString()} book{total === 1 ? '' : 's'}</p>
+          <p className="mt-3 text-xs text-slate-500" aria-live="polite">{total.toLocaleString()} book{total === 1 ? '' : 's'}</p>
           <ul className="mt-1 space-y-1.5">
             {(books.data?.books ?? []).map((book) => <BookRow key={book.id} book={book} isAdmin={isAdmin} />)}
           </ul>

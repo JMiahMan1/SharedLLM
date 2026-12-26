@@ -110,14 +110,11 @@ steps behind every finished work.
 
 ### Readable labels (no text smaller than 12 px) (ui) - in progress
 
-Done (this job): Guardian labels (no text smaller than 12 px) across guardian/
-member/location components; every word >= 12 px, every field >= 16 px; long names
-wrap instead of being truncated; overflow-wrap:[anywhere] for one very long word;
-fixed heights replaced with min-heights; names shown whole, no truncate/line-clamp
-without a control that shows everything.
+Done: Workspaces, the Family pages, the frame around every page, Devices and
+Knowledge. Each has a browser test at 100% and 130% text.
 
-Still open: the same pass on other screens (sidebar, banners/dialogs not in the
-first set) and a real-device pass on the full app at 320/360 px with 130 % text.
+Still open: Health, Wander, Calendar, Notes, Guardian and Admin (under way), then
+Settings, Garden, Recipes, Bible, Jarvis Lab and the dashboard's widgets.
 
 ### Writing help in mail and Workspaces documents (gateway + ui + mail + workspace)
 
@@ -261,8 +258,6 @@ when a real decision is needed, and gets better from what it missed.
   a fallback reviewer, and a refused warm-up is not repeated.
 - **Working is not stuck** (in review): a worker that is quietly busy is not
   stopped, and waiting for a free model is not reported as a problem.
-- **Runs a project's own screen tests** (being built) before a job counts as
-  finished, and gives the screenshots to the reviewer.
 - **Pre-handover checks** (first piece done): `.curator/checks.json` and
   `scripts/check_changed.sh` run eslint (errors only) and `tsc -b` on changed
   `services/ui` ts/tsx, `ruff check` on changed Python files, and the text-char
