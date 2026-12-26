@@ -1,4 +1,5 @@
 import { test, expect as baseExpect, type Page, type Route } from '@playwright/test';
+import { findCutText } from './fixtures/cutText';
 
 const expect = baseExpect.configure({ timeout: 15_000 });
 
@@ -19,7 +20,7 @@ const ANSWER = {
   ],
   accounts: [
     { id: 'abs-1', username: 'robin', type: 'user', state: 'linked', person: 'robin', is_active: true },
-    { id: 'abs-2', username: 'household', type: 'admin', state: 'linked', person: 'default', is_active: true },
+    { id: 'abs-2', username: 'household', type: 'admin', state: 'linked', person: 'default', is_active: true, is_own: true },
     { id: 'abs-3', username: 'server-owner', type: 'root', state: 'unowned', person: null, is_active: true },
     { id: 'abs-4', username: 'old-account', type: 'user', state: 'unowned', person: null, is_active: false },
   ],
@@ -257,12 +258,21 @@ for (const viewport of [
     await expect(page.getByTestId('abs-turn-off-robin')).toBeVisible();
     await expectNoSidewaysScroll(page);
 
-    // Set a new password: shown once, copyable, never stored in plain text.
+    // Set a new password: confirmation first, then shown once, copyable.
     await page.getByTestId('abs-reset-password-robin').click();
+    const pwConfirm = page.getByTestId('abs-confirm-password-robin');
+    await expect(pwConfirm).toBeVisible();
+    await expect(pwConfirm.getByText('will be signed out of the Audiobookshelf app on every device and needs the new password there. Listening in Jarvis keeps working.')).toBeVisible();
+    await page.getByTestId('abs-confirm-password-cancel-robin').click();
+    await expect(page.getByTestId('abs-confirm-password-robin')).toHaveCount(0);
+
+    await page.getByTestId('abs-reset-password-robin').click();
+    await expect(page.getByTestId('abs-confirm-password-robin')).toBeVisible();
+    await page.getByTestId('abs-confirm-password-submit-robin').click();
     const reveal = page.getByTestId('abs-password-reveal-robin');
     await expect(reveal).toBeVisible();
     await expect(reveal.getByText('New password (shown once)')).toBeVisible();
-    await expect(reveal.getByText('Copy this now. It will not be shown again and is not saved in plain text.')).toBeVisible();
+    await expect(reveal.getByText('Listening in Jarvis keeps working.')).toBeVisible();
     await expect(page.getByTestId('abs-password-value-robin')).toHaveText('Example-New-Password-123');
     await expect(page.getByTestId('abs-copy-password-robin')).toBeVisible();
     await expectNoSidewaysScroll(page);
@@ -297,3 +307,37 @@ test('audiobookshelf connection can be saved again without retyping the key (360
   await expect(page.getByText('Audiobookshelf is connected, version 2.20.0.')).toBeVisible();
   await context.close();
 });
+
+for (const viewport of [
+  { name: 'hermetic-small-phone', width: 360, height: 740 },
+  { name: 'hermetic-desktop', width: 1440, height: 900 },
+]) {
+  test(`protected Audiobookshelf accounts cannot be changed (${viewport.name}, 130% text)`, async ({ browser }) => {
+    const context = await browser.newContext({ viewport: { width: viewport.width, height: viewport.height } });
+    const page = await context.newPage();
+    await mockApi(page);
+
+    await page.goto('/admin/audiobookshelf');
+    await page.addStyleTag({ content: 'html { font-size: 130% !important; }' });
+    await page.waitForTimeout(300);
+
+    await expect(page.getByTestId('account-row-server-owner')).toBeVisible();
+    await expect(page.getByTestId('account-row-server-owner').getByText('Server owner')).toBeVisible();
+    await expect(page.getByTestId('abs-protected-server-owner')).toBeVisible();
+    await expect(page.getByTestId('abs-turn-off-server-owner')).toBeDisabled();
+    await expect(page.getByTestId('abs-reset-password-server-owner')).toBeDisabled();
+
+    await expect(page.getByTestId('account-row-household')).toBeVisible();
+    await expect(page.getByTestId('account-row-household').getByText('Used by Jarvis')).toBeVisible();
+    await expect(page.getByTestId('abs-protected-household')).toBeVisible();
+    await expect(page.getByTestId('abs-turn-off-household')).toBeDisabled();
+    await expect(page.getByTestId('abs-reset-password-household')).toBeDisabled();
+
+    const cut = await findCutText(page);
+    expect(cut, `cut-off/overlapping text at ${viewport.name}: ${cut.join(' | ')}`).toEqual([]);
+    await expectNoSidewaysScroll(page);
+
+    await page.screenshot({ path: `test-results/abs-admin-${viewport.name}-protected-130pct.png`, fullPage: true });
+    await context.close();
+  });
+}

@@ -82,8 +82,8 @@ async def _household_people(request: Request) -> list[dict]:
     return [person for person in (people if isinstance(people, list) else []) if isinstance(person, dict)]
 
 
-async def _server_accounts(creds: Any) -> list[dict]:
-    """The accounts the Audiobookshelf server has, tokens included for filing.
+async def _server_accounts(creds: Any) -> tuple[list[dict], str]:
+    """The accounts the Audiobookshelf server has, and the key owner's id.
 
     Tokens are used only to file them onto a member's identity row; they are
     never put in an answer.
@@ -91,7 +91,9 @@ async def _server_accounts(creds: Any) -> list[dict]:
     from services.gateway import main as gateway
 
     detail = await gateway._media_exec_audiobookshelf(creds, {"action": "users"}, timeout=gateway.ABS_PODCAST_TIMEOUT)
-    return [entry for entry in detail.get("users") or [] if isinstance(entry, dict)]
+    accounts = [entry for entry in detail.get("users") or [] if isinstance(entry, dict)]
+    own_id = str(detail.get("own_id") or "").strip()
+    return accounts, own_id
 
 
 def _account_key(entry: dict) -> str:
@@ -143,10 +145,11 @@ def _person_view(person: dict, accounts: list[dict]) -> dict:
     }
 
 
-def _account_view(entry: dict, owners: dict[str, dict]) -> dict:
+def _account_view(entry: dict, owners: dict[str, dict], own_id: str) -> dict:
     """One account of the server, with the person it belongs to, if any."""
     key = _account_key(entry)
     owner = owners.get(key)
+    entry_id = str(entry.get("id") or "").strip()
     return {
         "id": entry.get("id"),
         "username": entry.get("username"),
@@ -155,19 +158,20 @@ def _account_view(entry: dict, owners: dict[str, dict]) -> dict:
         "has_token": entry.get("has_token", False),
         "state": "linked" if owner is not None else "unowned",
         "person": (owner or {}).get("username"),
+        "is_own": bool(own_id and entry_id and entry_id == own_id),
     }
 
 
-async def _gather(request: Request, creds: Any) -> tuple[list[dict], list[dict]]:
-    """Both raw lists, read at the time of the call: people, then server accounts."""
+async def _gather(request: Request, creds: Any) -> tuple[list[dict], list[dict], str]:
+    """Both raw lists, read at the time of the call: people, then server accounts, then own id."""
     people = await _household_people(request)
-    accounts = await _server_accounts(creds)
-    return people, accounts
+    accounts, own_id = await _server_accounts(creds)
+    return people, accounts, own_id
 
 
 async def _household_view(request: Request, creds: Any) -> dict:
     """The one answer: the server's accounts beside the people of the household."""
-    people, accounts = await _gather(request, creds)
+    people, accounts, own_id = await _gather(request, creds)
     owners = _link_owner(people, accounts)
     return {
         "status": "SUCCESS",
@@ -177,7 +181,7 @@ async def _household_view(request: Request, creds: Any) -> dict:
             if not person.get("is_system_default")
             and _lower(person.get("username")) not in _ADMIN_ACCOUNT_NAMES
         ],
-        "accounts": [_account_view(entry, owners) for entry in accounts],
+        "accounts": [_account_view(entry, owners, own_id) for entry in accounts],
     }
 
 
@@ -241,7 +245,7 @@ async def plan_abs_setup(request: Request):
     except Exception:
         body = {}
     try:
-        people, accounts = await _gather(request, creds)
+        people, accounts, _own_id = await _gather(request, creds)
     except gateway._MediaUpstreamError as e:
         return JSONResponse(status_code=502, content={"status": "FAILURE", "message": str(e)})
     wanted = {str(name).strip().lower() for name in (body.get("usernames") or []) if str(name).strip()}
@@ -327,7 +331,7 @@ async def confirm_abs_setup(request: Request):
     except Exception:
         body = {}
     try:
-        people, accounts = await _gather(request, creds)
+        people, accounts, _own_id = await _gather(request, creds)
     except gateway._MediaUpstreamError as e:
         return JSONResponse(status_code=502, content={"status": "FAILURE", "message": str(e)})
     by_name = {_account_key(entry): entry for entry in accounts}
@@ -635,13 +639,16 @@ async def _post_audit(action: str, target: str, *, actor: str, changes: list[dic
         log.warning(f"[abs/admin] audit record failed for {action} {target}: {exc}")
 
 
-def _protected_reason(account: dict, creds: dict[str, Any]) -> str | None:
-    """Reason this account may never be turned off, or None when allowed."""
-    if str(account.get("type") or "").strip().lower() == "root":
-        return "This is the server's own root account. It cannot be turned off."
-    configured = _lower(creds.get("audiobookshelf_user"))
-    if configured and _lower(account.get("username")) == configured:
-        return "This account is used by Jarvis to manage Audiobookshelf. It cannot be turned off."
+def _protected_reason(account: dict, own_id: str) -> str | None:
+    """Reason this account may never be turned off/reset here, or None."""
+    account_type = str(account.get("type") or "").strip().lower()
+    account_id = str(account.get("id") or "").strip()
+    if account_type == "root":
+        return "This is the server's own root account. It cannot be changed here."
+    if own_id and account_id and account_id == own_id:
+        return "This account is used by Jarvis to manage Audiobookshelf. It cannot be changed here."
+    if not own_id and account_type in {"admin", "root"}:
+        return "This account may be the one Jarvis uses to manage Audiobookshelf. It cannot be changed here."
     return None
 
 
@@ -667,15 +674,16 @@ async def _abs_user_update(creds: Any, user_id: str, *, is_active: bool | None =
     return ((body.get("detail") or {}).get("user") or {})
 
 
-async def _find_account_by_id(creds: Any, account_id: str) -> dict | None:
+async def _find_account_by_id(creds: Any, account_id: str) -> tuple[dict | None, str]:
     """Resolve one account by its id from the server (the real subject)."""
     wanted = str(account_id or "").strip()
     if not wanted:
-        return None
-    for entry in await _server_accounts(creds):
+        return None, ""
+    accounts, own_id = await _server_accounts(creds)
+    for entry in accounts:
         if str(entry.get("id") or "").strip() == wanted:
-            return entry
-    return None
+            return entry, own_id
+    return None, own_id
 
 
 @router.post("/api/media/audiobookshelf/admin/accounts/{account_id}/active")
@@ -693,12 +701,12 @@ async def admin_abs_account_active(account_id: str, request: Request):
         body = await request.json()
     except Exception:
         body = {}
-    if "is_active" not in body:
-        return JSONResponse(status_code=400, content={"status": "FAILURE", "message": "is_active is required."})
-    is_active = bool(body.get("is_active"))
+    if "is_active" not in body or not isinstance(body.get("is_active"), bool):
+        return JSONResponse(status_code=400, content={"status": "FAILURE", "message": "is_active must be true or false."})
+    is_active = body["is_active"]
 
     try:
-        account = await _find_account_by_id(creds, account_id)
+        account, own_id = await _find_account_by_id(creds, account_id)
     except gateway._MediaUpstreamError as e:
         return JSONResponse(status_code=502, content={"status": "FAILURE", "message": str(e)})
     if account is None:
@@ -706,7 +714,7 @@ async def admin_abs_account_active(account_id: str, request: Request):
 
     was_active = bool(account.get("is_active", True))
     if not is_active:
-        reason = _protected_reason(account, creds)
+        reason = _protected_reason(account, own_id)
         if reason:
             return JSONResponse(status_code=409, content={"status": "FAILURE", "message": reason})
 
@@ -747,11 +755,15 @@ async def admin_abs_account_password(account_id: str, request: Request):
     admin = await gateway._require_admin(request)
     creds = await _management_creds(request)
     try:
-        account = await _find_account_by_id(creds, account_id)
+        account, own_id = await _find_account_by_id(creds, account_id)
     except gateway._MediaUpstreamError as e:
         return JSONResponse(status_code=502, content={"status": "FAILURE", "message": str(e)})
     if account is None:
         return JSONResponse(status_code=404, content={"status": "FAILURE", "message": "No account with that id was found on the server."})
+
+    reason = _protected_reason(account, own_id)
+    if reason:
+        return JSONResponse(status_code=409, content={"status": "FAILURE", "message": reason})
 
     password = _random_password()
     try:

@@ -20,6 +20,7 @@ type AccountRow = {
   state: 'linked' | 'unowned';
   person: string | null;
   is_active: boolean;
+  is_own?: boolean;
 };
 
 type AdminAnswer = {
@@ -92,6 +93,7 @@ export default function AdminAudiobookshelf() {
   const [busyPerson, setBusyPerson] = useState<string | null>(null);
   const [busyAccountId, setBusyAccountId] = useState<string | null>(null);
   const [confirmOffAccountId, setConfirmOffAccountId] = useState<string | null>(null);
+  const [confirmPasswordAccountId, setConfirmPasswordAccountId] = useState<string | null>(null);
   const [revealedPassword, setRevealedPassword] = useState<{ accountId: string; username: string; password: string } | null>(null);
   const [copied, setCopied] = useState(false);
 
@@ -389,8 +391,17 @@ export default function AdminAudiobookshelf() {
                 const accountId = account.id || account.username;
                 const isBusy = busyAccountId === accountId;
                 const isRoot = (account.type || '').toLowerCase() === 'root';
+                const isOwn = !!account.is_own;
+                const protectedAccount = isRoot || isOwn;
+                const protectedReason = isRoot
+                  ? 'This is the server owner account. It cannot be changed here.'
+                  : isOwn
+                    ? 'This account is used by Jarvis and cannot be changed here.'
+                    : null;
                 const confirmOff = confirmOffAccountId === accountId;
+                const confirmPassword = confirmPasswordAccountId === accountId;
                 const showingPassword = revealedPassword?.accountId === accountId ? revealedPassword : null;
+                const accountName = account.person || account.username;
                 return (
                   <div key={accountId} className="rounded-xl border border-slate-700/80 bg-slate-800/40 p-3" data-testid={`account-row-${account.username}`}>
                     <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
@@ -404,21 +415,29 @@ export default function AdminAudiobookshelf() {
                           {isRoot ? (
                             <span className="inline-flex items-center rounded-full border border-slate-500/40 bg-slate-500/10 px-2 py-1 text-xs text-slate-300">Server owner</span>
                           ) : null}
+                          {isOwn ? (
+                            <span className="inline-flex items-center rounded-full border border-sky-500/40 bg-sky-500/10 px-2 py-1 text-xs text-sky-200">Used by Jarvis</span>
+                          ) : null}
                         </div>
                         <p className="mt-1 text-sm text-slate-400 break-words">
                           {account.person ? `Linked to ${account.person}.` : 'No person of the household is linked to this account.'}
                         </p>
+                        {protectedReason ? (
+                          <p className="mt-2 text-sm text-slate-300 break-words" data-testid={`abs-protected-${account.username}`}>
+                            {protectedReason}
+                          </p>
+                        ) : null}
                       </div>
                       <div className="flex flex-wrap gap-2">
                         {account.is_active ? (
                           <button
                             type="button"
-                            onClick={() => { setConfirmOffAccountId(accountId); setRevealedPassword(null); setCopied(false); }}
-                            disabled={isBusy || isRoot}
+                            onClick={() => { setConfirmOffAccountId(accountId); setConfirmPasswordAccountId(null); setRevealedPassword(null); setCopied(false); }}
+                            disabled={isBusy || protectedAccount}
                             className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-2 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-sm font-medium text-rose-100 hover:bg-rose-500/20 disabled:cursor-not-allowed disabled:opacity-50"
                             data-testid={`abs-turn-off-${account.username}`}
                             aria-label={`Turn off ${account.username}`}
-                            title={isRoot ? 'The server owner account cannot be turned off.' : 'Turn this account off'}
+                            title={protectedReason || 'Turn this account off'}
                           >
                             <Power size={16} aria-hidden="true" />
                             <span>Turn off</span>
@@ -438,11 +457,12 @@ export default function AdminAudiobookshelf() {
                         )}
                         <button
                           type="button"
-                          onClick={() => { setConfirmOffAccountId(null); passwordMutation.mutate({ accountId, username: account.username }); }}
-                          disabled={isBusy}
+                          onClick={() => { setConfirmOffAccountId(null); setConfirmPasswordAccountId(accountId); setRevealedPassword(null); setCopied(false); }}
+                          disabled={isBusy || protectedAccount}
                           className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-2 rounded-lg border border-slate-600 bg-slate-900 px-3 py-2 text-sm font-medium text-slate-100 hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-50"
                           data-testid={`abs-reset-password-${account.username}`}
                           aria-label={`Make a new password for ${account.username}`}
+                          title={protectedReason || 'Make a new password'}
                         >
                           {isBusy && passwordMutation.variables?.accountId === accountId ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <KeyRound size={16} aria-hidden="true" />}
                           <span>New password</span>
@@ -479,12 +499,41 @@ export default function AdminAudiobookshelf() {
                       </div>
                     ) : null}
 
+                    {confirmPassword ? (
+                      <div className="mt-3 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3" data-testid={`abs-confirm-password-${account.username}`}>
+                        <p className="text-sm font-medium text-amber-100">Make a new password?</p>
+                        <p className="mt-1 text-sm text-amber-100/90 break-words">
+                          {accountName} will be signed out of the Audiobookshelf app on every device and needs the new password there. Listening in Jarvis keeps working.
+                        </p>
+                        <div className="mt-3 flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            onClick={() => { setConfirmPasswordAccountId(null); passwordMutation.mutate({ accountId, username: account.username }); }}
+                            disabled={isBusy}
+                            className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-amber-600 px-4 py-2 text-sm font-medium text-white hover:bg-amber-500 disabled:cursor-not-allowed disabled:opacity-50"
+                            data-testid={`abs-confirm-password-submit-${account.username}`}
+                          >
+                            {isBusy ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <KeyRound size={16} aria-hidden="true" />}
+                            <span>Make new password</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmPasswordAccountId(null)}
+                            disabled={isBusy}
+                            className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-slate-600 px-4 py-2 text-sm font-medium text-slate-200 hover:bg-slate-800 disabled:opacity-50"
+                            data-testid={`abs-confirm-password-cancel-${account.username}`}
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </div>
+                    ) : null}
+
                     {showingPassword ? (
                       <div className="mt-3 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3" data-testid={`abs-password-reveal-${account.username}`}>
                         <p className="text-sm font-medium text-amber-100">New password (shown once)</p>
                         <p className="mt-1 text-sm text-amber-100/90 break-words">
-                          Copy this now. It will not be shown again and is not saved in plain text.
-                          {account.person ? ` ${account.person}'s saved login will keep working.` : ''}
+                          Copy this now. It will not be shown again and is not saved in plain text. {accountName} will be signed out of the Audiobookshelf app on every device and needs the new password there. Listening in Jarvis keeps working.
                         </p>
                         <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
                           <code className="min-w-0 flex-1 rounded-lg bg-slate-950/70 px-3 py-3 text-sm text-white break-all select-all" data-testid={`abs-password-value-${account.username}`}>

@@ -443,11 +443,11 @@ export async function mockSettingsPages(page: Page): Promise<void> {
           { username: 'averylongname_' + LONG_WORD.toLowerCase().slice(0, 24), state: 'linked', audiobookshelf_user: 'averylongname_' + LONG_WORD.toLowerCase().slice(0, 24), reason: null },
         ],
         accounts: [
-          { id: 'abs-1', username: 'robin', type: 'user', is_active: true, has_token: true, state: 'linked', person: 'robin' },
-          { id: 'abs-2', username: 'household-admin', type: 'admin', is_active: true, has_token: true, state: 'unowned', person: null },
-          { id: 'abs-3', username: 'server-owner', type: 'root', is_active: true, has_token: true, state: 'unowned', person: null },
-          { id: 'abs-4', username: 'old-account', type: 'user', is_active: false, has_token: false, state: 'unowned', person: null },
-          { id: 'abs-5', username: 'averylongname_' + LONG_WORD.toLowerCase().slice(0, 24), type: 'user', is_active: true, has_token: true, state: 'linked', person: 'averylongname_' + LONG_WORD.toLowerCase().slice(0, 24) },
+          { id: 'abs-1', username: 'robin', type: 'user', is_active: true, has_token: true, state: 'linked', person: 'robin', is_own: false },
+          { id: 'abs-2', username: 'household-admin', type: 'admin', is_active: true, has_token: true, state: 'unowned', person: null, is_own: true },
+          { id: 'abs-3', username: 'server-owner', type: 'root', is_active: true, has_token: true, state: 'unowned', person: null, is_own: false },
+          { id: 'abs-4', username: 'old-account', type: 'user', is_active: false, has_token: false, state: 'unowned', person: null, is_own: false },
+          { id: 'abs-5', username: 'averylongname_' + LONG_WORD.toLowerCase().slice(0, 24), type: 'user', is_active: true, has_token: true, state: 'linked', person: 'averylongname_' + LONG_WORD.toLowerCase().slice(0, 24), is_own: false },
         ],
       });
     }
