@@ -102,6 +102,7 @@ test.describe('share text from another app into the family chat', () => {
     // Picking one opens the chat with the text in the field, nothing sent.
     await rows.first().click();
     await page.waitForLoadState('networkidle');
+    await page.waitForTimeout(200);
     await expect(composer(page)).toHaveValue(LINK);
     await settle(page);
     expect(sends(run.mocks), JSON.stringify(sends(run.mocks))).toEqual([]);
