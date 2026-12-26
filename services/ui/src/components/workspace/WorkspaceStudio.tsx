@@ -1,7 +1,7 @@
-import { lazy, Suspense, useState } from 'react';
+import { Fragment, lazy, Suspense, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
-import { ExternalLink, Hammer, Image as ImageIcon, Music, Play, Square, Sparkles, Stethoscope, Wand2 } from 'lucide-react';
+import { ExternalLink, Gamepad2, Hammer, Image as ImageIcon, Music, Play, Presentation, Square, Sparkles, Stethoscope, Wand2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { errorText } from '../../lib/errorText';
 import {
@@ -18,6 +18,7 @@ import {
   type StudioVerdict,
 } from '../../lib/studio';
 import { api } from '../../services/api';
+import type { StudioPart } from '../../lib/workspaceModes';
 import type { Workspace } from '../../services/api';
 import WorkspaceCuratorPanel from './WorkspaceCuratorPanel';
 import { confirmDialog } from '../ui/confirmDialog';
@@ -37,7 +38,7 @@ function isConflict(error: unknown): boolean {
  * package, a Go module or a folder of HTML. It only shows what the workspace can
  * do and what happened when it did it.
  */
-export default function WorkspaceStudio({ workspaceId, workspace, isAdmin = false }: { workspaceId: string; workspace?: Workspace; isAdmin?: boolean }) {
+export default function WorkspaceStudio({ workspaceId, workspace, isAdmin = false, first }: { first?: StudioPart; workspaceId: string; workspace?: Workspace; isAdmin?: boolean }) {
   const queryClient = useQueryClient();
   const [output, setOutput] = useState('');
   const [preview, setPreview] = useState<Awaited<ReturnType<typeof api.studioPreview>> | null>(null);
@@ -205,8 +206,103 @@ export default function WorkspaceStudio({ workspaceId, workspace, isAdmin = fals
     'w-full rounded-lg border border-white/10 bg-black/30 min-h-11 px-3 py-2 text-base text-white placeholder:text-slate-500 md:text-sm';
 
 
+  const parts: Record<StudioPart, ReactNode> = {
+    pictures: (
+      <div className="rounded-xl border border-white/10 bg-black/20 p-3">
+        <p className="flex items-center gap-2 text-sm font-semibold text-white">
+          <ImageIcon size={16} /> Pictures
+        </p>
+        <input
+          value={artPrompt}
+          onChange={(event) => setArtPrompt(event.target.value)}
+          placeholder="A friendly blue robot"
+          aria-label="art prompt"
+          className={`mt-2 ${field}`}
+        />
+        <div className="mt-2 flex gap-2">
+          <input
+            value={artName}
+            onChange={(event) => setArtName(event.target.value)}
+            placeholder="File name"
+          aria-label="asset name"
+            className={field}
+          />
+          <button
+            onClick={() => makeArt.mutate()}
+            disabled={busy || !artPrompt.trim()}
+            className="flex shrink-0 items-center gap-2 rounded-lg bg-indigo-600 min-h-11 px-3 text-sm font-medium text-white disabled:opacity-40"
+          >
+            <Sparkles size={16} /> Make
+          </button>
+        </div>
+        {(assetsQuery.data?.assets ?? []).length ? (
+          <ul className="mt-2 space-y-0.5">
+            {(assetsQuery.data?.assets ?? []).slice(-4).map((asset) => (
+              <li key={asset.path} className="break-words text-xs text-slate-400" title={asset.prompt}>
+                {asset.path}
+              </li>
+            ))}
+          </ul>
+        ) : null}
+      </div>
+    ),
+    slides: (
+      <div className="rounded-xl border border-white/10 bg-black/20 p-3">
+        <p className="flex items-center gap-2 text-sm font-semibold text-white">
+          <Presentation size={16} /> Slides
+        </p>
+        <input
+          value={deckTitle}
+          onChange={(event) => setDeckTitle(event.target.value)}
+          placeholder="Title of the slides"
+          aria-label="deck title"
+          className={`mt-2 ${field}`}
+        />
+        <textarea
+          aria-label="deck markdown"
+          value={deckBody}
+          onChange={(event) => setDeckBody(event.target.value)}
+          rows={4}
+          className={`mt-2 ${field} font-mono`}
+        />
+        <button
+          onClick={() => buildDeck.mutate(false)}
+          disabled={busy || !deckBody.trim()}
+          className="mt-2 flex w-full items-center justify-center gap-1 rounded-lg border border-white/10 bg-white/5 min-h-11 px-3 text-sm font-medium text-slate-300 hover:bg-white/10 disabled:opacity-40"
+        >
+          <Wand2 size={16} /> Build the slides
+        </button>
+      </div>
+    ),
+    games: (
+      <div className="rounded-xl border border-white/10 bg-black/20 p-3">
+        <p className="flex items-center gap-2 text-sm font-semibold text-white">
+          <Gamepad2 size={16} /> Games
+        </p>
+        <div className="mt-2 flex gap-2">
+          <input
+            value={gameTitle}
+            onChange={(event) => setGameTitle(event.target.value)}
+            placeholder="Name of the game"
+          aria-label="game title"
+            className={field}
+          />
+          <button
+            onClick={() => scaffoldGame.mutate(false)}
+            disabled={busy || !gameTitle.trim()}
+            className="shrink-0 rounded-lg border border-purple-500/30 bg-purple-500/10 min-h-11 px-3 text-sm font-medium text-purple-300 disabled:opacity-40"
+          >
+            New game
+          </button>
+        </div>
+      </div>
+    ),
+  };
+  const rest = (Object.keys(parts) as StudioPart[]).filter((part) => part !== first);
+
   return (
     <div className="flex flex-col gap-3" data-testid="workspace-studio">
+      {first ? parts[first] : null}
       <button
         type="button"
         onClick={() => setMusic(true)}
@@ -369,86 +465,7 @@ export default function WorkspaceStudio({ workspaceId, workspace, isAdmin = fals
         </pre>
       ) : null}
 
-      <div className="rounded-xl border border-white/10 bg-black/20 p-3">
-        <p className="flex items-center gap-2 text-sm font-semibold text-white">
-          <ImageIcon size={16} /> Pictures
-        </p>
-        <input
-          value={artPrompt}
-          onChange={(event) => setArtPrompt(event.target.value)}
-          placeholder="A friendly blue robot"
-          aria-label="art prompt"
-          className={`mt-2 ${field}`}
-        />
-        <div className="mt-2 flex gap-2">
-          <input
-            value={artName}
-            onChange={(event) => setArtName(event.target.value)}
-            placeholder="File name"
-          aria-label="asset name"
-            className={field}
-          />
-          <button
-            onClick={() => makeArt.mutate()}
-            disabled={busy || !artPrompt.trim()}
-            className="flex shrink-0 items-center gap-2 rounded-lg bg-indigo-600 min-h-11 px-3 text-sm font-medium text-white disabled:opacity-40"
-          >
-            <Sparkles size={16} /> Make
-          </button>
-        </div>
-        {(assetsQuery.data?.assets ?? []).length ? (
-          <ul className="mt-2 space-y-0.5">
-            {(assetsQuery.data?.assets ?? []).slice(-4).map((asset) => (
-              <li key={asset.path} className="break-words text-xs text-slate-400" title={asset.prompt}>
-                {asset.path}
-              </li>
-            ))}
-          </ul>
-        ) : null}
-      </div>
-
-      <div className="rounded-xl border border-white/10 bg-black/20 p-3">
-        <p className="flex items-center gap-2 text-sm font-semibold text-white">
-          <Hammer size={16} /> Slides and games
-        </p>
-        <input
-          value={deckTitle}
-          onChange={(event) => setDeckTitle(event.target.value)}
-          placeholder="Title of the slides"
-          aria-label="deck title"
-          className={`mt-2 ${field}`}
-        />
-        <textarea
-          aria-label="deck markdown"
-          value={deckBody}
-          onChange={(event) => setDeckBody(event.target.value)}
-          rows={4}
-          className={`mt-2 ${field} font-mono`}
-        />
-        <button
-          onClick={() => buildDeck.mutate(false)}
-          disabled={busy || !deckBody.trim()}
-          className="mt-2 flex w-full items-center justify-center gap-1 rounded-lg border border-white/10 bg-white/5 min-h-11 px-3 text-sm font-medium text-slate-300 hover:bg-white/10 disabled:opacity-40"
-        >
-          <Wand2 size={16} /> Build the slides
-        </button>
-        <div className="mt-2 flex gap-2">
-          <input
-            value={gameTitle}
-            onChange={(event) => setGameTitle(event.target.value)}
-            placeholder="Name of the game"
-          aria-label="game title"
-            className={field}
-          />
-          <button
-            onClick={() => scaffoldGame.mutate(false)}
-            disabled={busy || !gameTitle.trim()}
-            className="shrink-0 rounded-lg border border-purple-500/30 bg-purple-500/10 min-h-11 px-3 text-sm font-medium text-purple-300 disabled:opacity-40"
-          >
-            New game
-          </button>
-        </div>
-      </div>
+      {rest.map((part) => <Fragment key={part}>{parts[part]}</Fragment>)}
 
       {workspace ? <WorkspaceCuratorPanel workspace={workspace} isAdmin={isAdmin} /> : null}
     </div>

@@ -91,6 +91,7 @@ import type {
   StudioVerdict,
 } from '../lib/studio';
 import type { MixFormat, MixTrack, SongChangeRequest, TalkRequest, SongOrder, SongRequest, WorkspaceSong, WorkspaceSongs } from '../lib/songs';
+import type { Score, SheetChanges } from '../lib/sheets';
 import { Capacitor } from '@capacitor/core';
 import { nativeBinaryAdapter, wantsNativeBinary } from '../lib/nativeBinary';
 import { nearbyState, type NearbyParts, type NearbySettingsState } from '../lib/nearbySettings';
@@ -342,6 +343,7 @@ import type {
   WorkspaceSyncDirection,
   WorkspaceSyncResponse,
   WorkspaceUploadResponse,
+  WorkspaceMode,
   WorkspaceStorageSummaryResponse,
   UserWorkspaceQuotaRow,
   BibleVersionInfo,
@@ -1154,6 +1156,10 @@ apiClient.interceptors.response.use(
   async (error) => {
     const isAxiosError = axios.isAxiosError(error);
     const config = error.config;
+    // A request for a file gets its refusal as a file too: read the server's words out of it.
+    if (error.response?.data instanceof Blob && error.response.data.size < 100_000) {
+      try { error.response.data = JSON.parse(await error.response.data.text()); } catch { /* not in words */ }
+    }
 
     // Check if error is retryable
     const status = error.response?.status;
@@ -4914,6 +4920,11 @@ export const api = {
     );
   },
 
+  /** Anyone who may write in a workspace may choose what it is for. */
+  async setWorkspaceMode(id: string, mode: WorkspaceMode): Promise<void> {
+    await apiClient.put(`/api/workspaces/${encodeURIComponent(id)}/mode`, { mode });
+  },
+
   async updateWorkspace(id: string, data: Partial<Workspace>): Promise<Workspace> {
     const resp = await apiClient.patch(`/api/workspaces/${id}`, data);
     return resp.data.workspace;
@@ -7208,6 +7219,22 @@ export const api = {
     return resp.data;
   },
 
+  /** Sheet music as it is written, to be changed by hand. */
+  async workspaceScore(workspaceId: string, path: string): Promise<Score> {
+    const file = await this.fetchWorkspaceFileRaw(workspaceId, `${path}/song.json`);
+    return JSON.parse(await file.text()) as Score;
+  },
+
+  async changeWorkspaceSheets(workspaceId: string, path: string, changes: SheetChanges): Promise<void> {
+    await apiClient.post('/api/studio/music/sheets', { workspace_id: workspaceId, path, ...changes }, { timeout: 180_000 });
+  },
+
+  /** Every step, setting and word behind a sound, as text. */
+  async workspaceSongSteps(workspaceId: string, path: string): Promise<string> {
+    const resp = await apiClient.post<{ text: string }>('/api/studio/music/steps', { workspace_id: workspaceId, path });
+    return resp.data.text;
+  },
+
   async forgetWorkspaceSong(workspaceId: string, jobId: string): Promise<void> {
     await apiClient.post('/api/studio/music/forget', { workspace_id: workspaceId, job_id: jobId });
   },
@@ -7614,6 +7641,81 @@ export const api = {
       usernames && usernames.length ? { usernames } : {},
       { timeout: 120000 },
     );
+    return resp.data;
+  },
+
+  /**
+   * The household's Audiobookshelf connection without its secret. Admin only.
+   */
+  async absAdminConnection(): Promise<{
+    configured: boolean;
+    url: string;
+    auth: 'api_key' | 'password';
+    admin_user: string;
+    has_secret: boolean;
+  }> {
+    const resp = await apiClient.get('/api/media/audiobookshelf/admin/connection', { timeout: 30000 });
+    return resp.data;
+  },
+
+  /**
+   * Can this Audiobookshelf be reached, and does the key belong to an admin?
+   * Nothing is saved. Admin only.
+   */
+  async absAdminTestConnection(payload: {
+    url: string;
+    auth: 'api_key' | 'password';
+    admin_user: string;
+    secret: string;
+  }): Promise<{
+    ok: boolean;
+    version?: string;
+    message?: string;
+    hint?: string;
+  }> {
+    const resp = await apiClient.post(
+      '/api/media/audiobookshelf/admin/connection/test',
+      payload,
+      { timeout: 40000 },
+    );
+    return resp.data;
+  },
+
+  /**
+   * Save the household's Audiobookshelf connection, only after it worked.
+   * The key is encrypted by Identity and never comes back. Admin only.
+   */
+  async absAdminSaveConnection(payload: {
+    url: string;
+    auth: 'api_key' | 'password';
+    admin_user: string;
+    secret: string;
+  }): Promise<{
+    configured: boolean;
+    url: string;
+    auth: 'api_key' | 'password';
+    admin_user: string;
+    has_secret: boolean;
+  }> {
+    const resp = await apiClient.put(
+      '/api/media/audiobookshelf/admin/connection',
+      payload,
+      { timeout: 40000 },
+    );
+    return resp.data;
+  },
+
+  /**
+   * Forget the household's Audiobookshelf connection. Admin only.
+   */
+  async absAdminRemoveConnection(): Promise<{
+    configured: boolean;
+    url: string;
+    auth: 'api_key' | 'password';
+    admin_user: string;
+    has_secret: boolean;
+  }> {
+    const resp = await apiClient.delete('/api/media/audiobookshelf/admin/connection', { timeout: 30000 });
     return resp.data;
   },
 

@@ -1,11 +1,11 @@
 import { saveObjectUrl } from './saveFile';
 
 export const AUDIO_RE = /\.(mp3|wav|ogg|oga|opus|flac|aac|m4a|wma|aiff|aif)$/i;
-export const VIDEO_RE = /\.(mp4|m4v|mov|mkv|webm|avi|wmv|mpg|mpeg|ts|m2ts)$/i;
+export const VIDEO_RE = /\.(mp4|m4v|mov|mkv|webm|avi|wmv|mpg|mpeg|mts|m2ts)$/i;
 export const IMAGE_RE = /\.(png|jpe?g|gif|webp|bmp|svg)$/i;
 export const PDF_RE = /\.pdf$/i;
 export const TEXT_RE = /\.(md|txt|markdown|log|json|py|js|ts|css|html|yaml|yml|toml|ini|sh|bash|sql)$/i;
-export const ARTIFACT_RE = /\.(mp3|wav|ogg|oga|opus|flac|aac|m4a|wma|aiff|aif|mp4|m4v|mov|mkv|webm|avi|wmv|mpg|mpeg|ts|m2ts|png|jpe?g|gif|webp|bmp|svg|pdf|docx|xlsx)$/i;
+export const ARTIFACT_RE = /\.(mp3|wav|ogg|oga|opus|flac|aac|m4a|wma|aiff|aif|mp4|m4v|mov|mkv|webm|avi|wmv|mpg|mpeg|mts|m2ts|png|jpe?g|gif|webp|bmp|svg|pdf|docx|xlsx)$/i;
 
 export type ArtifactKind = 'audio' | 'video' | 'image' | 'pdf' | 'text' | 'other';
 

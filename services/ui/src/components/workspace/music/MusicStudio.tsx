@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Download, Loader2, Mic, Music, Plus, X } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -10,81 +10,17 @@ import {
 } from '../../../lib/songs';
 import { saveBlob } from '../../../lib/saveFile';
 import { api } from '../../../services/api';
+import { box, chip, main } from './look';
+import EditTalk from './EditTalk';
 import MixDesk from './MixDesk';
+import NewSong from './NewSong';
 import NewTalk from './NewTalk';
 import SongSheets from './SongSheets';
+import SongSteps from './SongSteps';
 import SongPlayer, { type Marked } from './SongPlayer';
-
-const box = 'glass-input min-h-11 w-full min-w-0 px-3 py-2 text-base';
-const main = 'flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 font-semibold text-white hover:bg-indigo-500 disabled:opacity-50';
-const chip = (on: boolean) => `min-h-11 rounded-full border px-4 text-sm ${on ? 'border-indigo-400/60 bg-indigo-500/20 text-indigo-100' : 'border-white/10 text-slate-300 hover:bg-white/5'}`;
 
 /** Chosen instead of a path: the page for a new podcast. */
 const TALK = ':talk';
-
-const STYLES = [
-  { label: 'Folk with harmonies', prompt: 'warm acoustic folk ballad, close three-part vocal harmonies, fingerpicked acoustic guitar, violin, clear vocals' },
-  { label: 'Worship', prompt: 'uplifting acoustic worship song, piano and guitar, choir in the chorus, hopeful, clear vocals' },
-  { label: 'Hymn', prompt: 'reverent traditional hymn, four-part choir, pipe organ, slow and majestic' },
-  { label: 'Children', prompt: "cheerful children's song, ukulele, hand claps, children's choir, simple catchy melody" },
-  { label: 'Quiet piano', prompt: 'calm solo piano, soft and warm, no vocals' },
-];
-
-function NewSong({ onOrdered, workspaceId }: { workspaceId: string; onOrdered: () => void }) {
-  const [name, setName] = useState('');
-  const [prompt, setPrompt] = useState('');
-  const [sung, setSung] = useState<'own' | 'auto' | 'none'>('own');
-  const [lyrics, setLyrics] = useState('');
-  const [seconds, setSeconds] = useState(180);
-  const order = useMutation({
-    mutationFn: () => api.orderWorkspaceSong(workspaceId, {
-      prompt: prompt.trim(), name: name.trim() || 'song', seconds, lyrics: sung === 'own' ? lyrics.trim() : sung === 'auto' ? 'auto' : '',
-    }),
-    onSuccess: () => {
-      toast.success('The song is being made. You can close this page.');
-      onOrdered();
-    },
-    onError: (error) => toast.error(errorText(error, 'The song could not be ordered')),
-  });
-  const send = (event: FormEvent) => {
-    event.preventDefault();
-    order.mutate();
-  };
-  return (
-    <form onSubmit={send} className="space-y-4" data-testid="new-song">
-      <h2 className="text-xl font-semibold text-white">New song</h2>
-      <label className="block text-sm text-slate-300">Name<input value={name} onChange={(event) => setName(event.target.value)} placeholder="Coming home" className={`${box} mt-1`} /></label>
-      <div>
-        <label className="block text-sm text-slate-300">
-          How should it sound?
-          <textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} rows={3} placeholder="Style, voice, instruments, mood" className={`${box} mt-1`} />
-        </label>
-        <div className="mt-2 flex flex-wrap gap-2">
-          {STYLES.map((style) => <button key={style.label} type="button" onClick={() => setPrompt(style.prompt)} className={chip(prompt === style.prompt)}>{style.label}</button>)}
-        </div>
-      </div>
-      <div role="radiogroup" aria-label="Words" className="flex flex-wrap gap-2">
-        {([['own', 'My own words'], ['auto', 'Write words for me'], ['none', 'No singing']] as const).map(([id, label]) => (
-          <button key={id} type="button" role="radio" aria-checked={sung === id} onClick={() => setSung(id)} className={chip(sung === id)}>{label}</button>
-        ))}
-      </div>
-      {sung === 'own' && (
-        <label className="block text-sm text-slate-300">
-          Words
-          <textarea value={lyrics} onChange={(event) => setLyrics(event.target.value)} rows={12} placeholder={'[Verse 1]\n...\n\n[Chorus]\n...'} className={`${box} mt-1`} />
-          <span className="mt-1 block text-slate-400">Lines like [Verse 1], [Chorus] and [Bridge] say which part it is.</span>
-        </label>
-      )}
-      <label className="block text-sm text-slate-300">
-        <span className="flex justify-between"><span>Length</span><span className="tabular-nums">{clock(seconds)}</span></span>
-        <input type="range" min={10} max={MAX_SECONDS} step={5} value={seconds} onChange={(event) => setSeconds(Number(event.target.value))} aria-label="Length" className="min-h-11 w-full" />
-      </label>
-      <button type="submit" disabled={order.isPending || !prompt.trim() || (sung === 'own' && !lyrics.trim())} className={main}>
-        {order.isPending ? <Loader2 size={18} className="animate-spin" /> : <Music size={18} />} Make the song
-      </button>
-    </form>
-  );
-}
 
 function ChangeSong({ song, change, marked, length, busy, onMark, onChange }: {
   song: WorkspaceSong; change: SongChange; marked: Marked | null; length: number; busy: boolean;
@@ -174,7 +110,7 @@ function ChangeSong({ song, change, marked, length, busy, onMark, onChange }: {
 }
 
 function OneSong({ workspaceId, song, songs, sheets, onOrdered }: { workspaceId: string; song: WorkspaceSong; songs: WorkspaceSong[]; sheets: SongSheet[]; onOrdered: (path?: string) => void }) {
-  const [tab, setTab] = useState<'about' | 'mix' | SongChange>('about');
+  const [tab, setTab] = useState<'about' | 'talk' | 'mix' | 'steps' | SongChange>('about');
   const [marked, setMarked] = useState<Marked | null>(null);
   const [length, setLength] = useState(song.details?.duration_s ?? 0);
   const sound = useQuery({
@@ -204,6 +140,8 @@ function OneSong({ workspaceId, song, songs, sheets, onOrdered }: { workspaceId:
     saveBlob(sound.data, song.path).catch((error) => toast.error(errorText(error, 'The song could not be saved')));
   };
   const lyrics = song.details?.lyrics;
+  const talk = song.details?.voices && song.details.lines ? song.details : null;
+  const heard = song.details?.words_heard;
   return (
     <div className="space-y-4" data-testid="one-song">
       <div className="flex items-start justify-between gap-3">
@@ -221,21 +159,27 @@ function OneSong({ workspaceId, song, songs, sheets, onOrdered }: { workspaceId:
         <p className="flex h-24 items-center gap-2 text-sm text-slate-400"><Loader2 size={18} className="animate-spin" /> Opening the song</p>
       )}
       <div className="flex flex-wrap gap-2" role="tablist" aria-label="What to do with the song">
-        {[{ id: 'about' as const, label: 'Words' }, ...CHANGES, { id: 'mix' as const, label: 'Mix and export' }].map((one) => (
+        {[{ id: 'about' as const, label: 'Words' }, ...(talk ? [{ id: 'talk' as const, label: 'Edit the podcast' }] : CHANGES), { id: 'mix' as const, label: 'Mix and export' }, { id: 'steps' as const, label: 'How it was made' }].map((one) => (
           <button key={one.id} type="button" role="tab" aria-selected={tab === one.id} onClick={() => setTab(one.id)} className={chip(tab === one.id)}>{one.label}</button>
         ))}
       </div>
       {tab === 'about' ? (
         <div className="space-y-3 text-sm">
           {song.prompt && <p className="text-slate-400">{song.prompt}</p>}
+          {heard?.missing?.length ? <p className="text-amber-300">Not clear when listening: {heard.missing.join(', ')}</p> : null}
+          {song.details?.warnings?.map((warning) => <p key={warning} className="text-amber-300">{warning}</p>)}
           <p className="whitespace-pre-wrap text-base leading-relaxed text-slate-200" data-testid="song-words">{lyrics && lyrics !== '[Instrumental]' ? lyrics : 'No words were kept with this one.'}</p>
         </div>
+      ) : tab === 'talk' && talk ? (
+        <EditTalk key={song.made_at} workspaceId={workspaceId} song={song} details={talk} songs={songs} sound={sound.data} onOrdered={() => onOrdered()} />
       ) : tab === 'mix' ? (
         <MixDesk key={song.path} songs={songs} first={song.path} busy={mix.isPending} onMix={(tracks, name, format) => mix.mutate({ tracks, name, format })} />
+      ) : tab === 'steps' ? (
+        <SongSteps workspaceId={workspaceId} path={song.path} />
       ) : (
         <>
-          {tab === 'sheets' && <SongSheets workspaceId={workspaceId} sheets={sheets.filter((sheet) => sheet.details.source === song.path)} />}
-          <ChangeSong key={tab} song={song} change={tab} marked={marked} length={length} busy={change.isPending} onMark={setMarked} onChange={(request) => change.mutate(request)} />
+          {tab === 'sheets' && <SongSheets workspaceId={workspaceId} sheets={sheets.filter((sheet) => sheet.details.source === song.path)} onChanged={() => onOrdered()} />}
+          {tab !== 'talk' && <ChangeSong key={tab} song={song} change={tab} marked={marked} length={length} busy={change.isPending} onMark={setMarked} onChange={(request) => change.mutate(request)} />}
         </>
       )}
     </div>
@@ -293,7 +237,7 @@ export default function MusicStudio({ workspaceId, onClose }: { workspaceId: str
         <div className={detail ? '' : 'hidden lg:block'}>
           {detail && <button type="button" onClick={() => setChosen(null)} className="mb-2 flex min-h-11 items-center gap-2 text-sm text-slate-300 lg:hidden"><ArrowLeft size={18} /> All songs</button>}
           {chosen === '' ? <NewSong workspaceId={workspaceId} onOrdered={() => { setChosen(null); void refresh(); }} />
-            : chosen === TALK ? <NewTalk workspaceId={workspaceId} onOrdered={() => { setChosen(null); void refresh(); }} />
+            : chosen === TALK ? <NewTalk workspaceId={workspaceId} songs={songs} onOrdered={() => { setChosen(null); void refresh(); }} />
             : song ? <OneSong key={song.path} workspaceId={workspaceId} song={song} songs={songs} sheets={list.data?.sheets ?? []} onOrdered={(path) => { void refresh().then(() => path && setChosen(path)); }} />
               : <p className="hidden p-6 text-slate-400 lg:block">Choose a song to listen to it and to change it.</p>}
         </div>

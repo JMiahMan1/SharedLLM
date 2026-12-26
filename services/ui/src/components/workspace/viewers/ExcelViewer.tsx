@@ -1,8 +1,14 @@
 import { useEffect, useState } from 'react';
 import ExcelJS from 'exceljs';
+import JSZip from 'jszip';
+import { openDocumentTables } from '../../../lib/filePreview';
+
+/** So many rows of a long table at once: more makes a phone stand still. */
+const PIECE = 500;
 
 interface ExcelViewerProps {
   url: string;
+  name?: string;
 }
 
 type Sheet = { name: string; rows: string[][] };
@@ -21,7 +27,7 @@ function shown(value: unknown): string {
   return String(value);
 }
 
-function parseCsv(text: string): string[][] {
+function parseCsv(text: string, between = ','): string[][] {
   const rows: string[][] = [];
   let row: string[] = [];
   let field = '';
@@ -41,7 +47,7 @@ function parseCsv(text: string): string[][] {
       }
     } else if (c === '"') {
       inQuotes = true;
-    } else if (c === ',') {
+    } else if (c === between) {
       row.push(field);
       field = '';
     } else if (c === '\n') {
@@ -66,8 +72,9 @@ function parseCsv(text: string): string[][] {
   return rows;
 }
 
-// Renders .xlsx/.xls/.csv workbooks as HTML tables (one section per sheet).
-export function ExcelViewer({ url }: ExcelViewerProps) {
+/** The sheets of an Excel, OpenDocument, CSV or TSV file, one table under the other. */
+export function ExcelViewer({ url, name = '' }: ExcelViewerProps) {
+  const [rowsShown, setRowsShown] = useState(PIECE);
   const [sheets, setSheets] = useState<Sheet[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -81,6 +88,12 @@ export function ExcelViewer({ url }: ExcelViewerProps) {
         const bytes = new Uint8Array(buf);
         let out: Sheet[] = [];
         if (bytes.length >= 2 && bytes[0] === 0x50 && bytes[1] === 0x4b) {
+          const content = (await JSZip.loadAsync(buf)).file('content.xml');
+          if (content) {
+            out = await openDocumentTables(await content.async('string'));
+            if (!cancelled) setSheets(out);
+            return;
+          }
           const workbook = new ExcelJS.Workbook();
           await workbook.xlsx.load(buf);
           out = workbook.worksheets.map((ws) => {
@@ -91,10 +104,10 @@ export function ExcelViewer({ url }: ExcelViewerProps) {
             return { name: ws.name, rows };
           });
         } else if (bytes.length >= 4 && bytes[0] === 0xd0 && bytes[1] === 0xcf && bytes[2] === 0x11 && bytes[3] === 0xe0) {
-          throw new Error('Legacy .xls (binary) format is not supported; please convert to .xlsx');
+          throw new Error('it is an old Excel file (.xls). Saved as .xlsx it can be shown.');
         } else {
           const text = new TextDecoder().decode(buf);
-          out = [{ name: '', rows: parseCsv(text) }];
+          out = [{ name: '', rows: parseCsv(text, /\.tsv$/i.test(name) ? '\t' : ',') }];
         }
         if (!cancelled) setSheets(out);
       } catch (e: unknown) {
@@ -121,7 +134,7 @@ export function ExcelViewer({ url }: ExcelViewerProps) {
             <div className="max-w-full overflow-auto rounded-lg border border-white/10">
               <table className="border-collapse text-sm">
                 <tbody>
-                  {sheet.rows.map((row, r) => (
+                  {sheet.rows.slice(0, rowsShown).map((row, r) => (
                     <tr key={r} className={r === 0 ? 'bg-white/10 font-semibold text-white' : 'even:bg-white/5'}>
                       <th scope="row" className="border-r border-white/10 px-2 py-1.5 text-right text-xs font-normal text-slate-500">{r + 1}</th>
                       {row.map((cell, c) => (
@@ -132,6 +145,11 @@ export function ExcelViewer({ url }: ExcelViewerProps) {
                 </tbody>
               </table>
             </div>
+          )}
+          {sheet.rows.length > rowsShown && (
+            <button type="button" onClick={() => setRowsShown(rowsShown + PIECE)} className="mt-3 min-h-11 w-full rounded-lg border border-white/10 bg-white/5 px-4 text-sm text-slate-200 hover:bg-white/10">
+              Show more ({sheet.rows.length - rowsShown} rows left)
+            </button>
           )}
         </section>
       ))}
