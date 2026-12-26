@@ -1,11 +1,11 @@
 /** Writing help for Workspaces documents: the client side of the one shared
  * improve route (the same rules as the mail composer, one server function). */
 import { apiClient } from '../../services/api';
-import type { ImproveTextAnswer } from './useImproveText';
+import type { Improvement } from './useImproveText';
 
 /** Ask the household's local model to improve document text. The text is
  * never logged or stored; nothing changes in the document by itself. */
-export async function improveDocumentText(text: string): Promise<ImproveTextAnswer> {
+export async function improveDocumentText(text: string): Promise<Improvement> {
   // The model may queue behind other work: allow far more than the usual 15 s.
   return (await apiClient.post('/api/documents/improve', { text }, { timeout: 180_000 })).data;
 }

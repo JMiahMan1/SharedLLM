@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useImperativeHandle, useRef, useState, forwardRef } from 'react';
+import { useCallback, useEffect, useImperativeHandle, useRef, useState, forwardRef, type RefObject } from 'react';
 import JSZip from 'jszip';
 import { Loader2, FileType2, SpellCheck, Sparkles } from 'lucide-react';
 import { api } from '../../../services/api';
@@ -196,31 +196,45 @@ export const DocxEditor = forwardRef<DocxEditorHandle, DocxEditorProps>(function
   // parts, the same as the rich note editor and the mail composer.
   const spelling = useSpelling(editorRef, true, useCallback(() => markDirty(true), [markDirty]));
 
-  const improve = useImproveText({
-    send: (text) => improveDocumentText(text),
-    getText: () => (editorRef.current ? readEditor(editorRef.current).text : ''),
-    replace: (start, end, text) => (editorRef.current ? replaceEditorRange(editorRef.current, start, end, text) : false),
-    errorText: (err) => improveErrorText(err),
-    undo: () => {
-      editorRef.current?.focus();
-      return document.execCommand('undo');
-    },
-    notices: {
-      appliedAll: 'Improvement applied to the document.',
-      appliedOne: 'Change applied to the document.',
-      undone: 'Improvement undone.',
-    },
+  // Selection offsets for useImproveText (contentEditable has no selectionStart/End natively).
+  // Set by improveSelection before calling improve.improve().
+  const selectionRef = useRef<{ selectionStart: number; selectionEnd: number }>({
+    selectionStart: 0,
+    selectionEnd: 0,
   });
+
+  const editorText = useCallback(() => {
+    return editorRef.current ? readEditor(editorRef.current).text : '';
+  }, []);
+
+  // "Improve my text" from the shared hook: the same parts as the mail
+  // composer, over this editor's text. Changes go in through the editor's own
+  // editing commands, so formatting and ordinary undo keep working.
+  const improve = useImproveText(
+    selectionRef as unknown as RefObject<HTMLTextAreaElement | null>,
+    editorText(),
+    (next: string) => {
+      const root = editorRef.current;
+      if (!root) return;
+      const t = editorText();
+      replaceEditorRange(root, 0, t.length, next);
+    },
+    editorText().length,
+    true,
+    (text) => improveDocumentText(text),
+    (err) => improveErrorText(err),
+  );
 
   const improveSelection = useCallback(() => {
     const root = editorRef.current;
     if (!root) return;
     const target = improveTarget(root);
     if (!target) {
-      improve.setError('Nothing to improve. Put the cursor in a paragraph or mark some text first.');
+      toast.error('Nothing to improve. Put the cursor in a paragraph or mark some text first.');
       return;
     }
-    void improve.improve({ text: target.text, replaceStart: target.start, replaceEnd: target.end });
+    selectionRef.current = { selectionStart: target.start, selectionEnd: target.end };
+    void improve.improve();
   }, [improve]);
 
   const makeW = (doc: Document, local: string, attrs: Record<string, string> = {}) => {
@@ -523,27 +537,20 @@ export const DocxEditor = forwardRef<DocxEditorHandle, DocxEditorProps>(function
       </div>
       <WordProcessorToolbar dirty={dirty} saving={saving} onExec={exec} onSave={() => void save()} />
       {improve.error && <p className="px-3 py-1.5 text-sm text-rose-300" role="alert">{improve.error}</p>}
-      {improve.result && (
+      {improve.offer && (
         <div className="px-3 pb-2">
           <ImproveText
-            original={improve.result.original}
-            improved={improve.result.improved}
-            marked={improve.result.marked}
-            replaceStart={improve.result.replaceStart}
-            replaceEnd={improve.result.replaceEnd}
-            improveBusy={improve.busy}
-            improveUndo={improve.undoText}
-            onApplyChange={(bodyStart, bodyEnd, _original, changed) => improve.applyChange(bodyStart, bodyEnd, changed)}
-            onApplyAll={() => improve.applyAll()}
-            onUndo={improve.undo}
-            onClose={() => improve.setResult(null)}
+            {...improve.offer}
+            onTake={improve.take}
+            onTakeAll={improve.takeAll}
+            onKeep={improve.keepMine}
           />
         </div>
       )}
       {improve.notice && (
         <p className="mt-1 text-sm text-emerald-300">
           {improve.notice}
-          {improve.undoText && (
+          {improve.canUndo && (
             <button type="button" onClick={improve.undo} className="ml-2 hover:underline" aria-label="Undo improvement">
               Undo
             </button>
@@ -558,9 +565,6 @@ export const DocxEditor = forwardRef<DocxEditorHandle, DocxEditorProps>(function
           spellCheck={false}
           onInput={() => {
             markDirty(true);
-            // Hand typing consumes the improve undo point, the same rule as
-            // the mail composer: Undo must never revert over new words.
-            improve.forget();
           }}
           onClick={(event) => spelling.tapped(event.clientX, event.clientY)}
           className="mx-auto max-w-3xl bg-white text-slate-900 text-sm leading-relaxed outline-none min-h-full shadow-lg rounded-sm px-10 py-8"
