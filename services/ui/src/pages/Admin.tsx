@@ -840,7 +840,7 @@ const Admin = () => {
   };
 
   return (
-    <div className="space-y-6 pb-12">
+    <div className="space-y-6 pb-12" data-testid="admin-page">
       <header className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
         <div>
           <h2 className="text-3xl sm:text-4xl font-black tracking-tighter text-white uppercase">System Matrix</h2>
@@ -852,7 +852,7 @@ const Admin = () => {
           <button
             onClick={() => syncDiscoveryMutation.mutate()}
             disabled={syncDiscoveryMutation.isPending}
-            className="glass-button min-h-11 px-4 text-[10px] font-black uppercase tracking-widest"
+            className="glass-button min-h-11 px-4 text-xs font-black uppercase tracking-widest"
           >
             <RefreshCcw size={14} className={syncDiscoveryMutation.isPending ? 'animate-spin' : ''} />
             Sync Device Discovery
@@ -860,7 +860,7 @@ const Admin = () => {
           )}
           <button
             onClick={openCreateUser}
-            className="glass-button min-h-11 px-4 bg-indigo-600/30 border-indigo-500/30 text-[10px] font-black uppercase tracking-widest text-indigo-300"
+            className="glass-button min-h-11 px-4 bg-indigo-600/30 border-indigo-500/30 text-xs font-black uppercase tracking-widest text-indigo-300"
           >
             <UserPlus size={14} />
             Create User
@@ -933,14 +933,14 @@ const Admin = () => {
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-3">
                         <p className="font-semibold text-white">{user.full_name || user.username}</p>
-                        <span className={`rounded-full px-2 py-0.5 text-[10px] font-black uppercase tracking-widest ${
+                        <span className={`rounded-full px-2 py-0.5 text-xs font-black uppercase tracking-widest ${
                           user.is_admin ? 'bg-indigo-500/10 text-indigo-300' : 'bg-white/5 text-slate-400'
                         }`}>
                           {user.is_admin ? 'Admin' : roleNames(user) || 'User'}
                         </span>
                         {user.account_scope === 'external' && (
                           <span
-                            className="rounded-full bg-cyan-500/10 px-2 py-0.5 text-[10px] font-black uppercase tracking-widest text-cyan-300"
+                            className="rounded-full bg-cyan-500/10 px-2 py-0.5 text-xs font-black uppercase tracking-widest text-cyan-300"
                             title={`External account${Array.isArray(user.allowed_apps) && user.allowed_apps.length ? `: ${user.allowed_apps.join(', ')}` : ' (no apps allowed)'}`}
                           >
                             External
@@ -951,7 +951,7 @@ const Admin = () => {
                           // over the family pages, but nobody can sign in with it.
                           // Saying so beats a mystery "invalid username or password".
                           <span
-                            className="rounded-full bg-amber-500/10 px-2 py-0.5 text-[10px] font-black uppercase tracking-widest text-amber-300"
+                            className="rounded-full bg-amber-500/10 px-2 py-0.5 text-xs font-black uppercase tracking-widest text-amber-300"
                             title="This account has no password yet, so nobody can sign in with it. Use Set password."
                           >
                             No password
@@ -963,7 +963,7 @@ const Admin = () => {
                           // reachable from anywhere. The log line says so; this
                           // is where somebody will actually see it.
                           <span
-                            className="rounded-full bg-red-500/10 px-2 py-0.5 text-[10px] font-black uppercase tracking-widest text-red-300"
+                            className="rounded-full bg-red-500/10 px-2 py-0.5 text-xs font-black uppercase tracking-widest text-red-300"
                             title="This account still uses the seeded administrator password. Change it now with Set password."
                           >
                             Seeded password
@@ -973,7 +973,7 @@ const Admin = () => {
                         {user.is_household === true && <HouseholdBadge />}
                       </div>
                       <p className="mt-1 break-all text-xs text-slate-400">@{user.username}</p>
-                      <p className="mt-2 text-[11px] text-slate-500 [overflow-wrap:anywhere]">
+                      <p className="mt-2 text-xs text-slate-500 [overflow-wrap:anywhere]">
                         HA: {user.ha_url || 'Not configured'} | Nextcloud: {user.nextcloud_url || 'Not configured'}
                       </p>
                     </div>
@@ -1072,7 +1072,7 @@ const Admin = () => {
                 onChange={(event) => setDiscoveryFilter(event.target.value)}
                 aria-label="Filter discovered users"
                 placeholder="Filter discovered users"
-                className="glass-input mb-4 w-full"
+                className="glass-input text-base mb-4 w-full"
               />
 
               {discoveryWarnings.length > 0 && (
@@ -1103,8 +1103,8 @@ const Admin = () => {
                     <div className="min-w-0 flex-1">
                       <p className="font-semibold text-white truncate">{user.display_name || user.username}</p>
                       <p className="text-xs text-slate-400 truncate">@{user.username}</p>
-                      {user.email && <p className="text-[11px] text-slate-500 truncate">{user.email}</p>}
-                      <p className="mt-1 text-[11px] uppercase tracking-widest text-slate-500">{user.source}</p>
+                      {user.email && <p className="text-xs text-slate-500 truncate">{user.email}</p>}
+                      <p className="mt-1 text-xs uppercase tracking-widest text-slate-500">{user.source}</p>
                       <ServiceAccessSetup
                         username={user.username}
                         services={user.source.split(' + ')}
@@ -1113,7 +1113,7 @@ const Admin = () => {
                     <button
                       onClick={() => importUserMutation.mutate(user)}
                       disabled={importUserMutation.isPending}
-                      className="glass-button min-h-11 px-3 text-[10px] font-black uppercase tracking-widest shrink-0 disabled:opacity-50"
+                      className="glass-button min-h-11 px-3 text-xs font-black uppercase tracking-widest shrink-0 disabled:opacity-50"
                     >
                       Import
                     </button>
@@ -1151,7 +1151,7 @@ const Admin = () => {
                 value={starUser}
                 onChange={(event) => setStarUser(event.target.value)}
                 aria-label="Star recipient"
-                className="glass-input px-3 py-2 text-sm min-h-11 pointer-coarse:min-h-11"
+                className="glass-input text-base px-3 py-2 min-h-11 pointer-coarse:min-h-11"
               >
                 <option value="">Choose a person...</option>
                 {users.map((user) => (
@@ -1210,7 +1210,7 @@ const Admin = () => {
                   value={deviceUsername}
                   aria-label="Device User"
                   onChange={(event) => setDeviceUsername(event.target.value)}
-                  className="glass-input bg-black/30"
+                  className="glass-input text-base bg-black/30"
                 >
                   <option value="">Select user</option>
                   {users.map((user) => (
@@ -1228,7 +1228,7 @@ const Admin = () => {
                     assignDeviceMutation.mutate({ username: deviceUsername, device_id: deviceId.trim() });
                   }}
                   disabled={assignDeviceMutation.isPending}
-                  className="glass-button px-4 py-3 text-[10px] font-black uppercase tracking-widest disabled:opacity-50"
+                  className="glass-button px-4 py-3 text-xs font-black uppercase tracking-widest disabled:opacity-50"
                 >
                   <Save size={14} />
                   Add person
@@ -1320,7 +1320,7 @@ const Admin = () => {
                     onChange={(e) => setNewGroupName(e.target.value)}
                     aria-label="Media group name"
                     placeholder="Group name (e.g., Living Room TVs)"
-                    className="glass-input"
+                    className="glass-input text-base"
                   />
                   <EntityMultiSelect
                     values={newGroupMembers.split(',').map((s) => s.trim()).filter(Boolean)}
@@ -1340,7 +1340,7 @@ const Admin = () => {
                       });
                     }}
                     disabled={createMediaGroupMutation.isPending}
-                    className="glass-button px-4 py-3 text-[10px] font-black uppercase tracking-widest"
+                    className="glass-button px-4 py-3 text-xs font-black uppercase tracking-widest"
                   >
                     <Save size={14} />
                     Create
@@ -1414,14 +1414,14 @@ const Admin = () => {
                     onChange={(e) => setNewPatternName(e.target.value)}
                     aria-label="Light pattern name"
                     placeholder="Pattern name (e.g., Movie Night)"
-                    className="glass-input w-full"
+                    className="glass-input text-base w-full"
                   />
                   <textarea
                     value={newPatternSteps}
                     onChange={(e) => setNewPatternSteps(e.target.value)}
                     aria-label="Light pattern steps (JSON)"
                     placeholder='JSON steps: [{"brightness": 255, "color_temp": 300, "transition": 5}, {"brightness": 50, "delay": 30}]'
-                    className="glass-input w-full min-h-[100px] font-mono text-xs"
+                    className="glass-input text-base w-full min-h-[100px] font-mono"
                   />
                   <button
                     onClick={() => {
@@ -1444,7 +1444,7 @@ const Admin = () => {
                       }
                     }}
                     disabled={createLightPatternMutation.isPending}
-                    className="glass-button px-4 py-3 text-[10px] font-black uppercase tracking-widest"
+                    className="glass-button px-4 py-3 text-xs font-black uppercase tracking-widest"
                   >
                     <Save size={14} />
                     Create Pattern
@@ -1462,7 +1462,7 @@ const Admin = () => {
                     value={executePatternName}
                     onChange={(e) => setExecutePatternName(e.target.value)}
                     aria-label="Light pattern"
-                    className="glass-input bg-black/30"
+                    className="glass-input text-base bg-black/30"
                   >
                     <option value="">Select pattern</option>
                     {lightPatterns.map((p) => (
@@ -1473,7 +1473,7 @@ const Admin = () => {
                     value={executeTargetCluster}
                     onChange={(e) => setExecuteTargetCluster(e.target.value)}
                     aria-label="Target light group"
-                    className="glass-input bg-black/30"
+                    className="glass-input text-base bg-black/30"
                   >
                     <option value="">Light group (optional)</option>
                     {lightGroupNames.map((name) => (
@@ -1492,7 +1492,7 @@ const Admin = () => {
                       });
                     }}
                     disabled={executePatternMutation.isPending}
-                    className="glass-button px-4 py-3 bg-cyan-600/30 border-cyan-500/30 text-[10px] font-black uppercase tracking-widest text-cyan-300"
+                    className="glass-button px-4 py-3 bg-cyan-600/30 border-cyan-500/30 text-xs font-black uppercase tracking-widest text-cyan-300"
                   >
                     <Play size={14} />
                     Execute
@@ -1581,13 +1581,13 @@ const Admin = () => {
                     onChange={(e) => setIntercomSessionTarget(e.target.value)}
                     aria-label="Intercom target"
                     placeholder="Target user ID or room name"
-                    className="glass-input"
+                    className="glass-input text-base"
                   />
                   <select
                     value={intercomSessionType}
                     onChange={(e) => setIntercomSessionType(e.target.value as 'twoway' | 'broadcast' | 'announcement')}
                     aria-label="Intercom session type"
-                    className="glass-input bg-black/30"
+                    className="glass-input text-base bg-black/30"
                   >
                     <option value="twoway">Two-Way</option>
                     <option value="broadcast">Broadcast</option>
@@ -1606,7 +1606,7 @@ const Admin = () => {
                       });
                     }}
                     disabled={startIntercomMutation.isPending}
-                    className="glass-button px-4 py-3 text-[10px] font-black uppercase tracking-widest"
+                    className="glass-button px-4 py-3 text-xs font-black uppercase tracking-widest"
                   >
                     <Phone size={14} />
                     Start
@@ -1659,7 +1659,7 @@ const Admin = () => {
                   onChange={(e) => setBroadcastMessage(e.target.value)}
                   aria-label="Broadcast message"
                   placeholder="Message to broadcast..."
-                  className="glass-input w-full min-h-[80px]"
+                  className="glass-input text-base w-full min-h-[80px]"
                 />
                 <EntityMultiSelect
                   values={broadcastTargets.split(',').map((s) => s.trim()).filter(Boolean)}
@@ -1678,7 +1678,7 @@ const Admin = () => {
                     });
                   }}
                   disabled={broadcastMutation.isPending}
-                  className="glass-button px-4 py-3 bg-amber-600/30 border-amber-500/30 text-[10px] font-black uppercase tracking-widest text-amber-300"
+                  className="glass-button px-4 py-3 bg-amber-600/30 border-amber-500/30 text-xs font-black uppercase tracking-widest text-amber-300"
                 >
                   <Radio size={14} />
                   Broadcast
@@ -1699,7 +1699,7 @@ const Admin = () => {
                   onChange={(e) => setAnnounceMessage(e.target.value)}
                   aria-label="Announcement message"
                   placeholder="Announcement message..."
-                  className="glass-input w-full min-h-[80px]"
+                  className="glass-input text-base w-full min-h-[80px]"
                 />
                 <EntityMultiSelect
                   values={announceTargets.split(',').map((s) => s.trim()).filter(Boolean)}
@@ -1719,7 +1719,7 @@ const Admin = () => {
                     });
                   }}
                   disabled={announceMutation.isPending}
-                  className="glass-button px-4 py-3 bg-cyan-600/30 border-cyan-500/30 text-[10px] font-black uppercase tracking-widest text-cyan-300"
+                  className="glass-button px-4 py-3 bg-cyan-600/30 border-cyan-500/30 text-xs font-black uppercase tracking-widest text-cyan-300"
                 >
                   <Megaphone size={14} />
                   Announce
@@ -1854,7 +1854,7 @@ const Admin = () => {
                         key: setting.key,
                         value: settingsDrafts[setting.key] ?? setting.value,
                       })}
-                      className="min-h-11 px-2 shrink-0 text-[10px] font-black uppercase tracking-widest text-cyan-300"
+                      className="min-h-11 px-2 shrink-0 text-xs font-black uppercase tracking-widest text-cyan-300"
                     >
                       Save
                     </button>
@@ -1864,7 +1864,7 @@ const Admin = () => {
                     type="text"
                     value={settingsDrafts[setting.key] ?? setting.value}
                     onChange={(event) => setSettingsDrafts((current) => ({ ...current, [setting.key]: event.target.value }))}
-                    className="glass-input w-full"
+                    className="glass-input text-base w-full"
                   />
                   {setting.description && (
                     <p className="mt-2 break-words text-xs text-slate-500">{setting.description}</p>
@@ -1880,7 +1880,7 @@ const Admin = () => {
                 onChange={(event) => setNewSettingKey(event.target.value)}
                 aria-label="Setting key"
                 placeholder="new_setting_key"
-                className="glass-input"
+                className="glass-input text-base"
               />
               <input
                 type="text"
@@ -1888,7 +1888,7 @@ const Admin = () => {
                 onChange={(event) => setNewSettingValue(event.target.value)}
                 aria-label="Setting value"
                 placeholder="value"
-                className="glass-input"
+                className="glass-input text-base"
               />
               <button
                 onClick={() => {
@@ -1901,7 +1901,7 @@ const Admin = () => {
                   setNewSettingValue('');
                 }}
                 disabled={saveSettingMutation.isPending}
-                className="glass-button px-4 py-3 text-[10px] font-black uppercase tracking-widest disabled:opacity-50"
+                className="glass-button px-4 py-3 text-xs font-black uppercase tracking-widest disabled:opacity-50"
               >
                 <KeyRound size={14} />
                 Add
@@ -1930,15 +1930,15 @@ const Admin = () => {
                   >
                     <div className="flex items-center justify-between gap-2 mb-3">
                        <p className="min-w-0 break-all font-bold text-white uppercase tracking-tighter">{name.replace('_', ' ')}</p>
-                       <span className="shrink-0 text-[10px] font-black uppercase tracking-widest text-indigo-300">View Data &rarr;</span>
+                       <span className="shrink-0 text-xs font-black uppercase tracking-widest text-indigo-300">View Data &rarr;</span>
                     </div>
                     <div className="grid grid-cols-2 gap-4">
                        <div className="bg-white/5 rounded-xl p-3 border border-white/5">
-                          <p className="text-[10px] font-black uppercase tracking-widest text-slate-500 mb-1">Chunks</p>
+                          <p className="text-xs font-black uppercase tracking-widest text-slate-500 mb-1">Chunks</p>
                           <p className="text-xl font-bold text-white">{stats.chunks.toLocaleString()}</p>
                        </div>
                        <div className="bg-white/5 rounded-xl p-3 border border-white/5">
-                          <p className="text-[10px] font-black uppercase tracking-widest text-slate-500 mb-1">Documents</p>
+                          <p className="text-xs font-black uppercase tracking-widest text-slate-500 mb-1">Documents</p>
                           <p className="text-xl font-bold text-white">{stats.documents.toLocaleString()}</p>
                        </div>
                     </div>
@@ -2036,7 +2036,7 @@ const Admin = () => {
                   type="button"
                   onClick={() => setShowAudit(false)}
                   aria-pressed={!showAudit}
-                  className={`min-h-11 rounded-xl px-4 text-[10px] font-black uppercase tracking-widest ${!showAudit ? 'bg-orange-500/20 text-orange-200 border border-orange-400/30' : 'glass-button'}`}
+                  className={`min-h-11 rounded-xl px-4 text-xs font-black uppercase tracking-widest ${!showAudit ? 'bg-orange-500/20 text-orange-200 border border-orange-400/30' : 'glass-button'}`}
                 >
                   All logs
                 </button>
@@ -2044,7 +2044,7 @@ const Admin = () => {
                   type="button"
                   onClick={() => setShowAudit(true)}
                   aria-pressed={showAudit}
-                  className={`min-h-11 rounded-xl px-4 text-[10px] font-black uppercase tracking-widest ${showAudit ? 'bg-orange-500/20 text-orange-200 border border-orange-400/30' : 'glass-button'}`}
+                  className={`min-h-11 rounded-xl px-4 text-xs font-black uppercase tracking-widest ${showAudit ? 'bg-orange-500/20 text-orange-200 border border-orange-400/30' : 'glass-button'}`}
                 >
                   Audit
                 </button>
@@ -2057,7 +2057,7 @@ const Admin = () => {
                 <div key={`${log.timestamp}-${index}`} className="glass-card p-4 overflow-hidden">
                   <div className="flex items-center justify-between gap-4">
                     <p className="font-semibold text-white truncate text-sm">{log.service}</p>
-                    <span className={`text-[9px] font-black uppercase tracking-widest shrink-0 ${
+                    <span className={`text-xs font-black uppercase tracking-widest shrink-0 ${
                       log.level === 'ERROR' ? 'text-red-400' :
                       log.level === 'WARNING' || log.level === 'WARN' ? 'text-yellow-400' :
                       log.level === 'INFO' ? 'text-emerald-400' : 'text-slate-400'
@@ -2091,7 +2091,7 @@ const Admin = () => {
                   queryClient.invalidateQueries({ queryKey: ['service-updates'] });
                 }}
                 disabled={isFetchingHealth}
-                className="glass-button min-h-11 px-4 text-[10px] font-black uppercase tracking-widest self-start"
+                className="glass-button min-h-11 px-4 text-xs font-black uppercase tracking-widest self-start"
               >
                 <RefreshCcw size={14} className={isFetchingHealth ? 'animate-spin' : ''} />
                 Refresh
@@ -2115,7 +2115,7 @@ const Admin = () => {
                 )}
                 <button
                   onClick={() => queryClient.invalidateQueries({ queryKey: ['system-health'] })}
-                  className="mt-2 glass-button px-4 py-2 text-[10px] font-black uppercase tracking-widest"
+                  className="mt-2 glass-button px-4 py-2 text-xs font-black uppercase tracking-widest"
                 >
                   <RefreshCcw size={12} className="inline mr-1" /> Retry
                 </button>
@@ -2124,15 +2124,15 @@ const Admin = () => {
               <>
                 <div className="mb-6 grid grid-cols-2 gap-4 sm:grid-cols-3">
                   <div className="rounded-2xl border border-emerald-500/20 bg-emerald-500/5 p-4">
-                    <p className="text-[10px] font-black uppercase tracking-widest text-emerald-600">Running</p>
+                    <p className="text-xs font-black uppercase tracking-widest text-emerald-600">Running</p>
                     <p className="mt-1 text-2xl font-bold text-emerald-400">{systemHealth.running}</p>
                   </div>
                   <div className="rounded-2xl border border-slate-500/20 bg-slate-500/5 p-4">
-                    <p className="text-[10px] font-black uppercase tracking-widest text-slate-500">Stopped</p>
+                    <p className="text-xs font-black uppercase tracking-widest text-slate-500">Stopped</p>
                     <p className="mt-1 text-2xl font-bold text-slate-400">{systemHealth.stopped}</p>
                   </div>
                   <div className="rounded-2xl border border-orange-500/20 bg-orange-500/5 p-4">
-                    <p className="text-[10px] font-black uppercase tracking-widest text-orange-600">Updates</p>
+                    <p className="text-xs font-black uppercase tracking-widest text-orange-600">Updates</p>
                     <p className="mt-1 text-2xl font-bold text-orange-400">{!updatesData || updatesData.check_error ? 'No data' : updatesData.updates_available}</p>
                   </div>
                 </div>
@@ -2189,23 +2189,23 @@ const Admin = () => {
                              <div className="flex flex-wrap items-center gap-2">
                                <p className="min-w-0 break-all font-semibold text-white capitalize">{serviceKey.replace(/_/g, ' ')}</p>
                                {hasDownloadedUpdate && !isUpdating && !isRestarting && (
-                                 <span className="flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[9px] font-black uppercase tracking-widest text-emerald-400">
+                                 <span className="flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-xs font-black uppercase tracking-widest text-emerald-400">
                                    <ArrowUpCircle size={10} /> Ready to Apply
                                  </span>
                                )}
                                {hasUpdate && !hasDownloadedUpdate && !isPulling && !isUpdating && (
-                                 <span className="flex items-center gap-1 rounded-full bg-orange-500/10 px-2 py-0.5 text-[9px] font-black uppercase tracking-widest text-orange-400">
+                                 <span className="flex items-center gap-1 rounded-full bg-orange-500/10 px-2 py-0.5 text-xs font-black uppercase tracking-widest text-orange-400">
                                    <ArrowUpCircle size={10} /> Update Available
                                  </span>
                                )}
                                {(isPulling || isUpdating) && (
-                                 <span className="flex items-center gap-1 rounded-full bg-cyan-500/10 px-2 py-0.5 text-[9px] font-black uppercase tracking-widest text-cyan-400">
+                                 <span className="flex items-center gap-1 rounded-full bg-cyan-500/10 px-2 py-0.5 text-xs font-black uppercase tracking-widest text-cyan-400">
                                    <RefreshCw size={10} className="animate-spin" /> {isUpdating ? 'Updating' : 'Pulling'}
                                  </span>
                                )}
                                {!hasUpdate && !hasDownloadedUpdate && !isPulling && checkError && checkError !== 'no_image_tag' && (
                                  <span
-                                   className="flex items-center gap-1 rounded-full bg-slate-500/10 px-2 py-0.5 text-[9px] font-black uppercase tracking-widest text-slate-500"
+                                   className="flex items-center gap-1 rounded-full bg-slate-500/10 px-2 py-0.5 text-xs font-black uppercase tracking-widest text-slate-500"
                                    title={checkError === 'registry_unreachable' ? 'The image registry could not be reached.' : `Update check failed: ${checkError}`}
                                  >
                                    Check Failed
@@ -2213,23 +2213,23 @@ const Admin = () => {
                                )}
                                {!hasUpdate && !isPulling && checkError === 'no_image_tag' && (
                                  <span
-                                   className="flex items-center gap-1 rounded-full bg-amber-500/10 px-2 py-0.5 text-[9px] font-black uppercase tracking-widest text-amber-400"
+                                   className="flex items-center gap-1 rounded-full bg-amber-500/10 px-2 py-0.5 text-xs font-black uppercase tracking-widest text-amber-400"
                                    title="Container image has no tag. Pull is unavailable. Rebuild the image with a tag and recreate the container."
                                  >
                                    No Image Tag
                                  </span>
                                )}
                              </div>
-                             <p className="text-[10px] font-mono text-slate-500 break-all">{service.image}</p>
+                             <p className="text-xs font-mono text-slate-500 break-all">{service.image}</p>
                              {isPulling && pullStatus?.progress && (
-                               <p className="mt-1 max-w-full truncate text-[10px] font-mono text-slate-400">
+                               <p className="mt-1 max-w-full truncate text-xs font-mono text-slate-400">
                                  {pullStatus.progress}
                                </p>
                              )}
                            </div>
                          </div>
                          <div className="flex items-center gap-2 shrink-0">
-                           <span className={`rounded-full px-2 py-1 text-[9px] font-black uppercase tracking-widest ${
+                           <span className={`rounded-full px-2 py-1 text-xs font-black uppercase tracking-widest ${
                              service.status === 'running' ? 'bg-emerald-500/10 text-emerald-400' :
                              service.health_status === 'unhealthy' ? 'bg-red-500/10 text-red-400' :
                              'bg-slate-500/10 text-slate-400'
@@ -2258,7 +2258,7 @@ const Admin = () => {
                                  }
                                }}
                                disabled={isRestarting || isUpdating}
-                               className={`glass-button min-h-11 px-3 text-[10px] font-black uppercase tracking-widest ${hasDownloadedUpdate ? 'border-emerald-500/50 text-emerald-400' : ''}`}
+                               className={`glass-button min-h-11 px-3 text-xs font-black uppercase tracking-widest ${hasDownloadedUpdate ? 'border-emerald-500/50 text-emerald-400' : ''}`}
                              >
                                <RefreshCw size={12} className={isRestarting ? 'animate-spin' : ''} /> {isRestarting ? 'Restarting...' : hasDownloadedUpdate ? 'Apply Update' : 'Restart'}
                              </button>
@@ -2270,7 +2270,7 @@ const Admin = () => {
                                    }
                                  }}
                                  disabled={isUpdating || isRestarting || pullAndRestartMutation.isPending}
-                                 className={`glass-button min-h-11 px-3 text-[10px] font-black uppercase tracking-widest ${hasUpdate ? 'border-orange-500/50 text-orange-400' : 'border-indigo-500/50 text-indigo-400'}`}
+                                 className={`glass-button min-h-11 px-3 text-xs font-black uppercase tracking-widest ${hasUpdate ? 'border-orange-500/50 text-orange-400' : 'border-indigo-500/50 text-indigo-400'}`}
                                >
                                  <ArrowUpCircle size={12} className={isUpdating ? 'animate-spin' : ''} /> {isUpdating ? 'Updating...' : 'Update & Restart'}
                                </button>
@@ -2279,7 +2279,7 @@ const Admin = () => {
                                isPulling ? (
                                  <button
                                    disabled
-                                   className="glass-button min-h-11 px-3 text-[10px] font-black uppercase tracking-widest text-cyan-400"
+                                   className="glass-button min-h-11 px-3 text-xs font-black uppercase tracking-widest text-cyan-400"
                                  >
                                    <RefreshCw size={12} className="animate-spin" /> Pulling...
                                  </button>
@@ -2287,7 +2287,7 @@ const Admin = () => {
                                  <button
                                    onClick={() => pullImageMutation.mutate(service.name)}
                                    disabled={pullImageMutation.isPending || pullImageMutation.isPaused || isUpdating || checkError === 'no_image_tag'}
-                                   className={`glass-button min-h-11 px-3 text-[10px] font-black uppercase tracking-widest ${checkError === 'no_image_tag' ? 'opacity-50 cursor-not-allowed' : ''}`}
+                                   className={`glass-button min-h-11 px-3 text-xs font-black uppercase tracking-widest ${checkError === 'no_image_tag' ? 'opacity-50 cursor-not-allowed' : ''}`}
                                    title={checkError === 'no_image_tag' ? 'Cannot pull: container image has no tag. Rebuild with a tag and recreate.' : undefined}
                                  >
                                    <Cloud size={12} /> Pull
@@ -2330,7 +2330,7 @@ const Admin = () => {
                 aria-label="Username"
                 disabled={Boolean(editingUser)}
                 onChange={(event) => setUserForm((current) => ({ ...current, username: event.target.value }))}
-                className="glass-input w-full disabled:opacity-50"
+                className="glass-input text-base w-full disabled:opacity-50"
               />
             </label>
             <label className="space-y-2">
@@ -2340,7 +2340,7 @@ const Admin = () => {
                 value={userForm.full_name}
                 aria-label="Display Name"
                 onChange={(event) => setUserForm((current) => ({ ...current, full_name: event.target.value }))}
-                className="glass-input w-full"
+                className="glass-input text-base w-full"
               />
             </label>
           </div>
@@ -2355,10 +2355,10 @@ const Admin = () => {
                 value={userForm.password}
                 aria-label="Password"
                 onChange={(event) => setUserForm((current) => ({ ...current, password: event.target.value }))}
-                className="glass-input min-h-11 w-full"
+                className="glass-input text-base min-h-11 w-full"
                 placeholder="Required for new users"
               />
-              <p className="text-[10px] text-slate-500">New users must have a password to log in.</p>
+              <p className="text-xs text-slate-500">New users must have a password to log in.</p>
             </div>
           )}
 
@@ -2401,7 +2401,7 @@ const Admin = () => {
                     />
                     <span className="min-w-0">
                       <span className="block text-sm font-medium">{opt.label}</span>
-                      <span className="block text-[11px] text-slate-400">{opt.hint}</span>
+                      <span className="block text-xs text-slate-400">{opt.hint}</span>
                     </span>
                   </label>
                 ))}
@@ -2411,7 +2411,7 @@ const Admin = () => {
             {userForm.account_scope === 'external' && (
               <div className="space-y-2">
                 <span className="text-xs font-black uppercase tracking-widest text-slate-500">Allowed Apps</span>
-                <p className="text-[11px] text-slate-400">External accounts can only access the apps you select.</p>
+                <p className="text-xs text-slate-400">External accounts can only access the apps you select.</p>
                 <div className="flex flex-wrap gap-2">
                   {EXTERNAL_APP_OPTIONS.map((app) => {
                     const checked = userForm.allowed_apps.includes(app.id);
@@ -2453,7 +2453,7 @@ const Admin = () => {
               <span className="text-sm text-slate-300">
                 Grant admin privileges
                 {userForm.account_scope === 'external' && (
-                  <span className="ml-2 text-[11px] text-slate-500">(not available for external accounts)</span>
+                  <span className="ml-2 text-xs text-slate-500">(not available for external accounts)</span>
                 )}
               </span>
             </label>
@@ -2481,7 +2481,7 @@ const Admin = () => {
                     {configured && (
                       <button
                         type="button"
-                        className={`rounded-full px-2 py-0.5 pointer-coarse:min-h-11 text-[10px] normal-case tracking-normal ${removing ? 'bg-white/10 text-slate-200' : 'text-rose-300 hover:bg-rose-500/15'}`}
+                        className={`rounded-full px-2 py-0.5 pointer-coarse:min-h-11 text-xs normal-case tracking-normal ${removing ? 'bg-white/10 text-slate-200' : 'text-rose-300 hover:bg-rose-500/15'}`}
                         onClick={() =>
                           setClearIntegrations((current) =>
                             current.includes(integration.id) ? current.filter((id) => id !== integration.id) : [...current, integration.id],
@@ -2498,7 +2498,7 @@ const Admin = () => {
                     <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                       {integration.fields.map((field) => (
                         <label key={field.key} className="space-y-1.5">
-                          <span className="text-[10px] font-black uppercase tracking-widest text-slate-500">{field.label}</span>
+                          <span className="text-xs font-black uppercase tracking-widest text-slate-500">{field.label}</span>
                           {field.secret ? (
                             <SecretInput
                               label={field.label}
@@ -2514,7 +2514,7 @@ const Admin = () => {
                                 value={String(userForm[field.key as keyof UserFormState] ?? '')}
                                 aria-label={field.label}
                                 onChange={(event) => setUserForm((current) => ({ ...current, [field.key]: event.target.value }))}
-                                className="glass-input w-full"
+                                className="glass-input text-base w-full"
                               />
                               {serviceDefaults.urls[field.key] ? (
                                 <SystemValueHint
@@ -2526,7 +2526,7 @@ const Admin = () => {
                               ) : (
                                 prefilled[field.key] !== undefined &&
                                 userForm[field.key as keyof UserFormState] === prefilled[field.key] && (
-                                  <span className="block text-[10px] text-slate-500">Suggested from the account name</span>
+                                  <span className="block text-xs text-slate-500">Suggested from the account name</span>
                                 )
                               )}
                             </>
@@ -2536,14 +2536,14 @@ const Admin = () => {
                     </div>
                   )}
                   {integration.householdDefault && !removing && (
-                    <p className="mt-2 text-[11px] text-slate-300" data-testid={`household-default-${integration.id}`}>
+                    <p className="mt-2 text-xs text-slate-300" data-testid={`household-default-${integration.id}`}>
                       {editingUser?.is_system_default
                         ? 'This is the household key: everyone who has not set their own uses it.'
                         : 'Leave it blank to use the household key (set on the default user).'}
                     </p>
                   )}
-                  {integration.help && !removing && <p className="mt-1 text-[11px] text-slate-500">{integration.help}</p>}
-                  {missing.length > 0 && <p className="mt-2 text-[11px] text-amber-300">Still needed: {missing.join(', ')}</p>}
+                  {integration.help && !removing && <p className="mt-1 text-xs text-slate-500">{integration.help}</p>}
+                  {missing.length > 0 && <p className="mt-2 text-xs text-amber-300">Still needed: {missing.join(', ')}</p>}
                 </fieldset>
               );
             })}
@@ -2557,7 +2557,7 @@ const Admin = () => {
                 setUserForm(emptyUserForm);
                 setIsUserModalOpen(false);
               }}
-              className="glass-button px-4 py-3 text-[10px] font-black uppercase tracking-widest"
+              className="glass-button px-4 py-3 text-xs font-black uppercase tracking-widest"
             >
               Cancel
             </button>
@@ -2586,7 +2586,7 @@ const Admin = () => {
                 }
                 saveUserMutation.mutate(userForm);
               }}
-              className="glass-button flex-1 px-4 py-3 bg-indigo-600/30 border-indigo-500/30 text-[10px] font-black uppercase tracking-widest text-indigo-300"
+              className="glass-button flex-1 px-4 py-3 bg-indigo-600/30 border-indigo-500/30 text-xs font-black uppercase tracking-widest text-indigo-300"
             >
               <Save size={14} />
               Save User
@@ -2613,7 +2613,7 @@ const Admin = () => {
               id="admin-new-password"
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
-              className="glass-input min-h-11 w-full"
+              className="glass-input text-base min-h-11 w-full"
               placeholder="********"
               autoFocus
             />
@@ -2621,7 +2621,7 @@ const Admin = () => {
           <div className="flex gap-3">
              <button
               onClick={() => setPasswordModalUser(null)}
-              className="glass-button px-4 py-3 text-[10px] font-black uppercase tracking-widest"
+              className="glass-button px-4 py-3 text-xs font-black uppercase tracking-widest"
             >
               Cancel
             </button>
@@ -2634,7 +2634,7 @@ const Admin = () => {
                 setPasswordMutation.mutate({ username: passwordModalUser!, password: newPassword });
               }}
               disabled={setPasswordMutation.isPending}
-              className="glass-button flex-1 px-4 py-3 bg-indigo-600/30 border-indigo-500/30 text-[10px] font-black uppercase tracking-widest text-indigo-300"
+              className="glass-button flex-1 px-4 py-3 bg-indigo-600/30 border-indigo-500/30 text-xs font-black uppercase tracking-widest text-indigo-300"
             >
               {setPasswordMutation.isPending ? 'Updating...' : 'Set Password'}
             </button>
@@ -2673,7 +2673,7 @@ const Admin = () => {
               value={inspectLimit}
               onChange={(e) => setInspectLimit(Number(e.target.value))}
               aria-label="Rows to display"
-              className="glass-input shrink-0 text-xs"
+              className="glass-input text-base shrink-0"
             >
               <option value={20}>20 rows</option>
               <option value={50}>50 rows</option>
@@ -2688,7 +2688,7 @@ const Admin = () => {
           ) : (
             <div className="max-h-[60vh] space-y-4 overflow-y-auto pr-2 custom-scrollbar">
               {collectionDocs?.items?.map((item: { id: string; document: string; metadata?: Record<string, unknown> }) => (
-                <div key={item.id} className="rounded-2xl border border-white/5 bg-black/40 p-4 font-mono text-[11px]">
+                <div key={item.id} className="rounded-2xl border border-white/5 bg-black/40 p-4 font-mono text-xs">
                   <div className="mb-2 flex items-center justify-between border-b border-white/5 pb-2">
                     <span className="text-indigo-300">ID: {item.id}</span>
                     <span className="text-slate-500 uppercase tracking-widest">{String(item.metadata?.type || 'Record')}</span>
@@ -2696,7 +2696,7 @@ const Admin = () => {
                   <p className="mb-3 text-slate-200 whitespace-pre-wrap leading-relaxed [overflow-wrap:anywhere]">
                     {item.document}
                   </p>
-                  <div className="grid grid-cols-2 gap-2 text-[10px] text-slate-500">
+                  <div className="grid grid-cols-2 gap-2 text-xs text-slate-500">
                     {Object.entries(item.metadata || {}).map(([k, v]) => (
                       <div key={k} className="truncate">
                         <span className="text-slate-600">{k}:</span> {String(v)}
@@ -2714,7 +2714,7 @@ const Admin = () => {
           <div className="flex justify-end">
             <button
               onClick={() => setInspectingCollection(null)}
-              className="glass-button px-6 py-3 text-[10px] font-black uppercase tracking-widest"
+              className="glass-button px-6 py-3 text-xs font-black uppercase tracking-widest"
             >
               Close Insights
             </button>

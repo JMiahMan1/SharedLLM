@@ -165,11 +165,11 @@ const NetworkDevices: FC = () => {
           <h3 className="flex items-center gap-2 text-sm font-semibold text-white">
             <Cable size={15} className="text-purple-300" /> Devices
           </h3>
-          <p className="mt-0.5 text-[11px] text-slate-500">
+          <p className="mt-0.5 text-xs text-slate-500">
             Every device Jarvis has seen on the home network, with its details.
           </p>
         </div>
-        <span className="text-[11px] text-slate-400">{devices.length} known</span>
+        <span className="text-xs text-slate-400">{devices.length} known</span>
       </div>
 
       <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center">
@@ -181,7 +181,7 @@ const NetworkDevices: FC = () => {
             onChange={(e) => setSearch(e.target.value)}
             aria-label="Search devices"
             placeholder="Search devices"
-            className="glass-input min-h-11 w-full pl-9 pr-3 text-sm"
+            className="glass-input text-base min-h-11 w-full pl-9 pr-3"
           />
         </label>
         <div role="group" aria-label="Filter devices" className="flex flex-wrap gap-1">
@@ -226,20 +226,20 @@ const NetworkDevices: FC = () => {
                     <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                       <span className="truncate text-sm font-medium text-white">{deviceName(d)}</span>
                       {isNewDevice(d) && (
-                        <span className="shrink-0 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-emerald-300">
+                        <span className="shrink-0 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-1.5 py-0.5 text-xs font-bold uppercase tracking-wide text-emerald-300">
                           New
                         </span>
                       )}
                       {d.private_mac && (
-                        <span className="shrink-0 rounded-full border border-white/10 bg-white/5 px-1.5 py-0.5 text-[10px] font-semibold text-slate-300">
+                        <span className="shrink-0 rounded-full border border-white/10 bg-white/5 px-1.5 py-0.5 text-xs font-semibold text-slate-300">
                           Private address
                         </span>
                       )}
                     </span>
-                    <span className="mt-0.5 block truncate text-[11px] text-slate-400">
+                    <span className="mt-0.5 block truncate text-xs text-slate-400">
                       {[d.kind ? KIND_LABELS[d.kind] : '', d.make, d.model, d.os].filter(Boolean).join(' | ') || 'No details yet'}
                     </span>
-                    <span className="mt-0.5 block truncate text-[10px] text-slate-500">
+                    <span className="mt-0.5 block truncate text-xs text-slate-500">
                       {[
                         d.owner ? `Owner: ${d.owner}` : '',
                         d.ip || '',
@@ -254,7 +254,7 @@ const NetworkDevices: FC = () => {
                       title={d.online ? 'Online' : 'Offline'}
                       className={`h-2.5 w-2.5 rounded-full ${d.online ? 'bg-emerald-400' : 'bg-slate-600'}`}
                     />
-                    <span className="hidden font-mono text-[10px] text-slate-500 lg:inline">{d.mac}</span>
+                    <span className="hidden font-mono text-xs text-slate-500 lg:inline">{d.mac}</span>
                   </span>
                 </button>
               </li>
@@ -351,7 +351,7 @@ const DeviceEditor: FC<{ device: NetworkDevice; users: UserProfile[]; onClose: (
     );
   };
 
-  const inputClass = 'glass-input min-h-11 w-full px-3 text-sm';
+  const inputClass = 'glass-input text-base min-h-11 w-full px-3';
   const source = (key: 'kind' | 'make' | 'model' | 'os') => {
     const value = sourceLabel(device[`${key}_source`]);
     return value || undefined;
@@ -361,7 +361,7 @@ const DeviceEditor: FC<{ device: NetworkDevice; users: UserProfile[]; onClose: (
   return (
     <Modal isOpen onClose={onClose} title="Edit device" size="xl">
       <form onSubmit={submit} className="space-y-3">
-        <p className="break-all text-[11px] text-slate-500">{device.mac}</p>
+        <p className="break-all text-xs text-slate-500">{device.mac}</p>
         {field('alias', 'Alias', (
           <input
             id="network-device-alias" aria-label="Alias"

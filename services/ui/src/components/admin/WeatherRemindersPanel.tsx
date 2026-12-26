@@ -195,14 +195,14 @@ const ForecastPlaceForm: FC<{
 
   return (
     <fieldset className="mb-6 rounded-xl border border-white/5 bg-black/20 p-3">
-      <legend className="px-1 text-[11px] font-semibold text-slate-300">Forecast location and units</legend>
+      <legend className="px-1 text-xs font-semibold text-slate-300">Forecast location and units</legend>
       {anyHub ? (
-        <p className="mb-3 text-[11px] text-slate-400" data-testid="forecast-is-home">
+        <p className="mb-3 text-xs text-slate-400" data-testid="forecast-is-home">
           The forecast is for Home, the home hub&apos;s location. Move it on{' '}
           <Link to={PLACES_ADMIN_LINK} className="inline-flex min-h-11 items-center text-purple-300 underline">Devices &gt; Rooms &amp; places</Link>.
         </p>
       ) : (
-        <p className="mb-3 text-[11px] text-slate-500">
+        <p className="mb-3 text-xs text-slate-500">
           With no home hub, this is the home location (the forecast, and the time zone when it is derived from it).
         </p>
       )}
@@ -213,7 +213,7 @@ const ForecastPlaceForm: FC<{
           onChange={(e) => setLocName(e.target.value)}
           placeholder="Name (Home)"
           aria-label="Forecast location name"
-          className="glass-input bg-black/30"
+          className="glass-input text-base bg-black/30"
         />
         <input
           value={lat}
@@ -221,7 +221,7 @@ const ForecastPlaceForm: FC<{
           inputMode="decimal"
           placeholder="Latitude"
           aria-label="Forecast latitude"
-          className="glass-input bg-black/30"
+          className="glass-input text-base bg-black/30"
         />
         <input
           value={lon}
@@ -229,12 +229,12 @@ const ForecastPlaceForm: FC<{
           inputMode="decimal"
           placeholder="Longitude"
           aria-label="Forecast longitude"
-          className="glass-input bg-black/30"
+          className="glass-input text-base bg-black/30"
         />
         <button
           type="button"
           onClick={fillFromDevice}
-          className="glass-button px-3 py-2 text-[10px] font-black uppercase tracking-widest pointer-coarse:min-h-11"
+          className="glass-button px-3 py-2 text-xs font-black uppercase tracking-widest pointer-coarse:min-h-11"
         >
           Use mine
         </button>
@@ -247,7 +247,7 @@ const ForecastPlaceForm: FC<{
             value={units}
             onChange={(e) => setUnits(e.target.value as WeatherUnits)}
             aria-label="Weather units"
-            className="glass-input bg-black/30"
+            className="glass-input text-base bg-black/30"
           >
             <option value="imperial">°F, mph, inches</option>
             <option value="metric">°C, km/h, mm</option>
@@ -257,7 +257,7 @@ const ForecastPlaceForm: FC<{
           type="button"
           disabled={saving}
           onClick={saveLocation}
-          className="glass-button px-4 py-2 text-[10px] font-black uppercase tracking-widest disabled:opacity-40 pointer-coarse:min-h-11"
+          className="glass-button px-4 py-2 text-xs font-black uppercase tracking-widest disabled:opacity-40 pointer-coarse:min-h-11"
         >
           {anyHub ? 'Save units' : 'Save location'}
         </button>
@@ -500,7 +500,7 @@ export const WeatherRemindersPanel: FC<{ users: UserProfile[] }> = ({ users }) =
           value={draft.kind}
           aria-label="Weather reminder kind"
           onChange={(e) => setDraft((d) => ({ ...d, kind: e.target.value as WeatherReminderKind, threshold: '', hours: '' }))}
-          className="glass-input bg-black/30"
+          className="glass-input text-base bg-black/30"
         >
           {KINDS.map((key) => (
             <option key={key} value={key}>{WEATHER_KINDS[key].label}</option>
@@ -512,7 +512,7 @@ export const WeatherRemindersPanel: FC<{ users: UserProfile[] }> = ({ users }) =
           placeholder={`Title (${info.title}), e.g. Cover the hay`}
           aria-label="Weather reminder title"
           maxLength={80}
-          className="glass-input bg-black/30"
+          className="glass-input text-base bg-black/30"
         />
         <input
           value={draft.note}
@@ -520,11 +520,11 @@ export const WeatherRemindersPanel: FC<{ users: UserProfile[] }> = ({ users }) =
           placeholder="Message (optional), e.g. Cover the hay by {start_time}"
           aria-label="Weather reminder note"
           maxLength={200}
-          className="glass-input bg-black/30"
+          className="glass-input text-base bg-black/30"
         />
       </div>
-      <p className="mb-1 text-[11px] text-slate-500">{info.hint}</p>
-      <p className="mb-3 text-[11px] text-slate-500">
+      <p className="mb-1 text-xs text-slate-500">{info.hint}</p>
+      <p className="mb-3 text-xs text-slate-500">
         A message with {'{start_time}'}, {'{amount}'}, {'{gust}'}, {'{chance}'} or {'{temp}'} is filled in from
         the forecast; a message without them is added after the forecast sentence.
       </p>
@@ -540,7 +540,7 @@ export const WeatherRemindersPanel: FC<{ users: UserProfile[] }> = ({ users }) =
               placeholder={String(info.threshold[units])}
               onChange={(e) => setDraft((d) => ({ ...d, threshold: e.target.value }))}
               aria-label="Weather reminder threshold"
-              className="glass-input w-24 bg-black/30"
+              className="glass-input text-base w-24 bg-black/30"
             />
             {suffix}
           </label>
@@ -555,7 +555,7 @@ export const WeatherRemindersPanel: FC<{ users: UserProfile[] }> = ({ users }) =
             placeholder={String(info.hours)}
             onChange={(e) => setDraft((d) => ({ ...d, hours: e.target.value }))}
             aria-label="Weather reminder hours ahead"
-            className="glass-input w-20 bg-black/30"
+            className="glass-input text-base w-20 bg-black/30"
           />
           hours
         </label>
@@ -565,7 +565,7 @@ export const WeatherRemindersPanel: FC<{ users: UserProfile[] }> = ({ users }) =
             value={draft.place}
             onChange={(e) => setDraft((d) => ({ ...d, place: e.target.value }))}
             aria-label="Weather reminder place"
-            className="glass-input min-w-0 max-w-full bg-black/30"
+            className="glass-input text-base min-w-0 max-w-full bg-black/30"
           >
             {placeOptions.map((o) => (
               <option key={o.key} value={o.key}>{o.label}</option>
@@ -605,7 +605,7 @@ export const WeatherRemindersPanel: FC<{ users: UserProfile[] }> = ({ users }) =
             onChange={(e) => setDraft((d) => ({ ...d, leadTime: e.target.value }))}
             aria-label="Weather reminder lead time"
             placeholder="now"
-            className="glass-input w-20 bg-black/30"
+            className="glass-input text-base w-20 bg-black/30"
           />
           hours before
         </label>
@@ -625,7 +625,7 @@ export const WeatherRemindersPanel: FC<{ users: UserProfile[] }> = ({ users }) =
             value={draft.priority}
             onChange={(e) => setDraft((d) => ({ ...d, priority: e.target.value }))}
             aria-label="Weather reminder priority"
-            className="glass-input bg-black/30"
+            className="glass-input text-base bg-black/30"
           >
             <option value="">Automatic</option>
             <option value="5">5 (emergency)</option>
@@ -649,8 +649,8 @@ export const WeatherRemindersPanel: FC<{ users: UserProfile[] }> = ({ users }) =
 
       {draft.kind === 'warning' && (
         <fieldset className="mb-4 rounded-xl border border-white/5 bg-black/20 p-3">
-          <legend className="px-1 text-[11px] font-semibold text-slate-300">Official warning filter</legend>
-          <p className="mb-2 text-[11px] text-slate-500">
+          <legend className="px-1 text-xs font-semibold text-slate-300">Official warning filter</legend>
+          <p className="mb-2 text-xs text-slate-500">
             Match active National Weather Service warnings by event name or minimum severity. Leave both blank to match any Moderate-or-higher warning.
           </p>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,180px)]">
@@ -662,7 +662,7 @@ export const WeatherRemindersPanel: FC<{ users: UserProfile[] }> = ({ users }) =
                 placeholder="e.g. Tornado Warning"
                 aria-label="Warning event name"
                 maxLength={120}
-                className="glass-input bg-black/30"
+                className="glass-input text-base bg-black/30"
               />
             </label>
             <label className="flex flex-col gap-1 text-xs text-slate-400">
@@ -671,7 +671,7 @@ export const WeatherRemindersPanel: FC<{ users: UserProfile[] }> = ({ users }) =
                 value={draft.warningSeverity}
                 onChange={(e) => setDraft((d) => ({ ...d, warningSeverity: e.target.value }))}
                 aria-label="Warning minimum severity"
-                className="glass-input bg-black/30"
+                className="glass-input text-base bg-black/30"
               >
                 <option value="">Moderate or higher</option>
                 <option value="Minor">Minor or higher</option>
@@ -685,7 +685,7 @@ export const WeatherRemindersPanel: FC<{ users: UserProfile[] }> = ({ users }) =
       )}
 
       <fieldset className="mb-4 rounded-xl border border-white/5 bg-black/20 p-3">
-        <legend className="px-1 text-[11px] font-semibold text-slate-300">
+        <legend className="px-1 text-xs font-semibold text-slate-300">
           Only when <span className="text-slate-500">(optional; required for a combined reminder)</span>
         </legend>
         {draft.kind === 'combined' && (
@@ -695,7 +695,7 @@ export const WeatherRemindersPanel: FC<{ users: UserProfile[] }> = ({ users }) =
               value={draft.conditionMatch}
               onChange={(e) => setDraft((d) => ({ ...d, conditionMatch: e.target.value as 'all' | 'any' }))}
               aria-label="Weather condition match"
-              className="glass-input bg-black/30"
+              className="glass-input text-base bg-black/30"
             >
               <option value="all">All of them</option>
               <option value="any">Any of them</option>
@@ -714,7 +714,7 @@ export const WeatherRemindersPanel: FC<{ users: UserProfile[] }> = ({ users }) =
                     setCondition(index, { field, op: conditionOps(field)[0], value: WEATHER_CONDITION_FIELDS[field].flag ? true : 0 });
                   }}
                   aria-label={`Condition ${index + 1} field`}
-                  className="glass-input min-w-0 bg-black/30"
+                  className="glass-input text-base min-w-0 bg-black/30"
                 >
                   {(Object.keys(WEATHER_CONDITION_FIELDS) as WeatherConditionField[]).map((key) => (
                     <option key={key} value={key}>{WEATHER_CONDITION_FIELDS[key].label}</option>
@@ -724,7 +724,7 @@ export const WeatherRemindersPanel: FC<{ users: UserProfile[] }> = ({ users }) =
                   value={cond.op}
                   onChange={(e) => setCondition(index, { op: e.target.value as WeatherCondition['op'] })}
                   aria-label={`Condition ${index + 1} comparison`}
-                  className="glass-input bg-black/30"
+                  className="glass-input text-base bg-black/30"
                 >
                   {conditionOps(cond.field).map((op) => <option key={op} value={op}>{op}</option>)}
                 </select>
@@ -733,7 +733,7 @@ export const WeatherRemindersPanel: FC<{ users: UserProfile[] }> = ({ users }) =
                     value={cond.value === true ? 'true' : 'false'}
                     onChange={(e) => setCondition(index, { value: e.target.value === 'true' })}
                     aria-label={`Condition ${index + 1} value`}
-                    className="glass-input bg-black/30"
+                    className="glass-input text-base bg-black/30"
                   >
                     <option value="true">yes</option>
                     <option value="false">no</option>
@@ -746,7 +746,7 @@ export const WeatherRemindersPanel: FC<{ users: UserProfile[] }> = ({ users }) =
                       value={typeof cond.value === 'number' ? cond.value : ''}
                       onChange={(e) => setCondition(index, { value: Number(e.target.value) })}
                       aria-label={`Condition ${index + 1} value`}
-                      className="glass-input w-full min-w-0 bg-black/30"
+                      className="glass-input text-base w-full min-w-0 bg-black/30"
                     />
                     {meta.measure ? unitSuffix(meta.measure, units) : ''}
                   </label>
@@ -768,14 +768,14 @@ export const WeatherRemindersPanel: FC<{ users: UserProfile[] }> = ({ users }) =
           onClick={() => setDraft((d) => ({
             ...d, conditions: [...d.conditions, { field: 'gust', op: '>=', value: 30 }],
           }))}
-          className="mt-2 glass-button px-3 py-2 text-[10px] font-black uppercase tracking-widest pointer-coarse:min-h-11"
+          className="mt-2 glass-button px-3 py-2 text-xs font-black uppercase tracking-widest pointer-coarse:min-h-11"
         >
           Add condition
         </button>
       </fieldset>
 
       <fieldset className="mb-4 rounded-xl border border-white/5 bg-black/20 p-3">
-        <legend className="px-1 text-[11px] font-semibold text-slate-300">
+        <legend className="px-1 text-xs font-semibold text-slate-300">
           Also run a home hub action <span className="text-slate-500">(optional)</span>
         </legend>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,200px)_minmax(0,1fr)]">
@@ -785,7 +785,7 @@ export const WeatherRemindersPanel: FC<{ users: UserProfile[] }> = ({ users }) =
             placeholder="cover.close_cover"
             aria-label="Home hub action"
             autoCapitalize="none"
-            className="glass-input bg-black/30"
+            className="glass-input text-base bg-black/30"
           />
           <EntitySearchDropdown
             value={draft.haEntity}
@@ -806,7 +806,7 @@ export const WeatherRemindersPanel: FC<{ users: UserProfile[] }> = ({ users }) =
             onChange={(e) => setDraft((d) => ({ ...d, haIfState: e.target.value }))}
             placeholder="State, e.g. open"
             aria-label="Weather action condition state"
-            className="glass-input bg-black/30"
+            className="glass-input text-base bg-black/30"
           />
           <label className="flex items-center gap-2 text-xs text-slate-400">
             fresher than
@@ -817,19 +817,19 @@ export const WeatherRemindersPanel: FC<{ users: UserProfile[] }> = ({ users }) =
               onChange={(e) => setDraft((d) => ({ ...d, haIfFresh: e.target.value }))}
               aria-label="Weather action condition fresh minutes"
               placeholder="any"
-              className="glass-input w-20 bg-black/30"
+              className="glass-input text-base w-20 bg-black/30"
             />
             min
           </label>
         </div>
-        <p className="mt-2 text-[11px] text-slate-500">
+        <p className="mt-2 text-xs text-slate-500">
           Runs once when the weather starts, e.g. close the barn door. With a condition it only runs when the
           device reports that state; an unknown or stale reading is never acted on, and the people are told why.
         </p>
       </fieldset>
 
       <fieldset className="mb-4 rounded-xl border border-white/5 bg-black/20 p-3">
-        <legend className="px-1 text-[11px] font-semibold text-slate-300">
+        <legend className="px-1 text-xs font-semibold text-slate-300">
           Pause garden watering <span className="text-slate-500">(optional)</span>
         </legend>
         <div className="flex min-h-11 flex-wrap items-center gap-2 text-xs text-slate-400">
@@ -850,7 +850,7 @@ export const WeatherRemindersPanel: FC<{ users: UserProfile[] }> = ({ users }) =
             value={draft.pauseHours}
             onChange={(e) => setDraft((d) => ({ ...d, pauseHours: e.target.value }))}
             aria-label="Weather reminder pause hours"
-            className="glass-input w-20 bg-black/30"
+            className="glass-input text-base w-20 bg-black/30"
           />
           <span>hours, then resume by itself</span>
         </div>
@@ -861,13 +861,13 @@ export const WeatherRemindersPanel: FC<{ users: UserProfile[] }> = ({ users }) =
             placeholder="Why, e.g. Rain is coming"
             aria-label="Weather reminder pause reason"
             maxLength={200}
-            className="glass-input mt-2 w-full bg-black/30"
+            className="glass-input text-base mt-2 w-full bg-black/30"
           />
         )}
       </fieldset>
 
       <fieldset className="mb-4 rounded-xl border border-white/5 bg-black/20 p-3">
-        <legend className="px-1 text-[11px] font-semibold text-slate-300">Acknowledge and follow up</legend>
+        <legend className="px-1 text-xs font-semibold text-slate-300">Acknowledge and follow up</legend>
         <label className="flex min-h-11 items-center gap-2 text-xs text-slate-400">
           <input
             type="checkbox"
@@ -897,7 +897,7 @@ export const WeatherRemindersPanel: FC<{ users: UserProfile[] }> = ({ users }) =
             value={draft.followupHours}
             onChange={(e) => setDraft((d) => ({ ...d, followupHours: e.target.value }))}
             aria-label="Weather reminder follow-up hours"
-            className="glass-input w-20 bg-black/30"
+            className="glass-input text-base w-20 bg-black/30"
           />
           <span>hours if nobody acknowledged</span>
         </div>
@@ -909,7 +909,7 @@ export const WeatherRemindersPanel: FC<{ users: UserProfile[] }> = ({ users }) =
               placeholder="Follow-up title, e.g. Did you cover the hay?"
               aria-label="Weather reminder follow-up title"
               maxLength={80}
-              className="glass-input bg-black/30"
+              className="glass-input text-base bg-black/30"
             />
             <input
               value={draft.followupNote}
@@ -917,14 +917,14 @@ export const WeatherRemindersPanel: FC<{ users: UserProfile[] }> = ({ users }) =
               placeholder="Follow-up message (optional)"
               aria-label="Weather reminder follow-up note"
               maxLength={200}
-              className="glass-input bg-black/30"
+              className="glass-input text-base bg-black/30"
             />
           </div>
         )}
       </fieldset>
 
       <fieldset className="mb-4 rounded-xl border border-white/5 bg-black/20 p-3">
-        <legend className="px-1 text-[11px] font-semibold text-slate-300">
+        <legend className="px-1 text-xs font-semibold text-slate-300">
           Who is reminded{' '}
           {draft.people.length === 0 && draft.roles.length === 0 && <span className="text-slate-500">(nobody picked: everyone)</span>}
         </legend>
@@ -968,7 +968,7 @@ export const WeatherRemindersPanel: FC<{ users: UserProfile[] }> = ({ users }) =
           type="button"
           disabled={saveRules.isPending}
           onClick={submit}
-          className="glass-button px-4 py-3 text-[10px] font-black uppercase tracking-widest disabled:opacity-40 pointer-coarse:min-h-11"
+          className="glass-button px-4 py-3 text-xs font-black uppercase tracking-widest disabled:opacity-40 pointer-coarse:min-h-11"
         >
           {draft.id ? 'Save changes' : 'Add reminder'}
         </button>
@@ -976,7 +976,7 @@ export const WeatherRemindersPanel: FC<{ users: UserProfile[] }> = ({ users }) =
           <button
             type="button"
             onClick={() => setDraft(emptyDraft())}
-            className="rounded-xl px-4 py-3 text-[10px] font-black uppercase tracking-widest text-slate-400 hover:text-white pointer-coarse:min-h-11"
+            className="rounded-xl px-4 py-3 text-xs font-black uppercase tracking-widest text-slate-400 hover:text-white pointer-coarse:min-h-11"
           >
             Cancel
           </button>
@@ -985,7 +985,7 @@ export const WeatherRemindersPanel: FC<{ users: UserProfile[] }> = ({ users }) =
 
       {missingExamples.length > 0 && (
         <div className="mb-4 rounded-xl border border-white/5 bg-black/20 p-3" data-testid="weather-examples">
-          <p className="mb-2 text-[11px] font-semibold text-slate-300">Examples to start from</p>
+          <p className="mb-2 text-xs font-semibold text-slate-300">Examples to start from</p>
           <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             {missingExamples.map((example) => (
               <li key={example.id} className="flex items-center justify-between gap-2 rounded-lg border border-white/5 bg-black/20 p-2">
@@ -994,7 +994,7 @@ export const WeatherRemindersPanel: FC<{ users: UserProfile[] }> = ({ users }) =
                   type="button"
                   disabled={saveRules.isPending}
                   onClick={() => addExample(example)}
-                  className="glass-button shrink-0 px-3 py-2 text-[10px] font-black uppercase tracking-widest disabled:opacity-40 pointer-coarse:min-h-11"
+                  className="glass-button shrink-0 px-3 py-2 text-xs font-black uppercase tracking-widest disabled:opacity-40 pointer-coarse:min-h-11"
                   aria-label={`Add example ${example.title}`}
                 >
                   Add
@@ -1002,7 +1002,7 @@ export const WeatherRemindersPanel: FC<{ users: UserProfile[] }> = ({ users }) =
               </li>
             ))}
           </ul>
-          <p className="mt-2 text-[11px] text-slate-500">Added turned Off, so nothing is sent until you enable it.</p>
+          <p className="mt-2 text-xs text-slate-500">Added turned Off, so nothing is sent until you enable it.</p>
         </div>
       )}
 
@@ -1039,13 +1039,13 @@ export const WeatherRemindersPanel: FC<{ users: UserProfile[] }> = ({ users }) =
                   {rule.followup ? ` | follow-up ${rule.followup.hours} h` : ''}
                   {(rule.actions ?? []).map((a) => ` | ${actionLabel(a)}`).join('')}
                 </p>
-                {rule.note && <p className="mt-1 truncate text-[11px] text-slate-500">{rule.note}</p>}
+                {rule.note && <p className="mt-1 truncate text-xs text-slate-500">{rule.note}</p>}
               </div>
               <div className="flex gap-2">
                 <button
                   type="button"
                   onClick={() => edit(rule)}
-                  className="glass-button px-3 py-2 text-[10px] font-black uppercase tracking-widest pointer-coarse:min-h-11"
+                  className="glass-button px-3 py-2 text-xs font-black uppercase tracking-widest pointer-coarse:min-h-11"
                 >
                   Edit
                 </button>

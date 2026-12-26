@@ -164,7 +164,7 @@ export const WeatherIntegrationsPanel: FC = () => {
           </ul>
         )}
         {trackedMetrics.length > 0 && (
-          <p className="mt-2 text-[11px] text-slate-500">
+          <p className="mt-2 text-xs text-slate-500">
             Tracked: {trackedMetrics.map((m) => `${m.label} (${m.days} d)`).join(', ')}
           </p>
         )}
@@ -173,7 +173,7 @@ export const WeatherIntegrationsPanel: FC = () => {
       {/* Sensors: the home hub's, so only offered while a hub is connected. */}
       {anyHub ? (
       <fieldset className="mb-6 rounded-xl border border-white/5 bg-black/20 p-3">
-        <legend className="px-1 text-[11px] font-semibold text-slate-300">Track a home hub sensor with the weather</legend>
+        <legend className="px-1 text-xs font-semibold text-slate-300">Track a home hub sensor with the weather</legend>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_200px_90px_auto]">
           <input
             value={label}
@@ -181,23 +181,23 @@ export const WeatherIntegrationsPanel: FC = () => {
             placeholder="Name, e.g. Solar"
             aria-label="Tracked metric name"
             maxLength={60}
-            className="glass-input bg-black/30"
+            className="glass-input text-base bg-black/30"
           />
           <EntitySearchDropdown value={entity} onChange={setEntity} placeholder="Sensor or switch..." testId="weather-metric-entity" />
-          <select value={mode} onChange={(e) => setMode(e.target.value as WeatherMetricMode)} aria-label="How to read it" className="glass-input bg-black/30">
+          <select value={mode} onChange={(e) => setMode(e.target.value as WeatherMetricMode)} aria-label="How to read it" className="glass-input text-base bg-black/30">
             {MODES.map((m) => <option key={m} value={m}>{METRIC_MODES[m].label}</option>)}
           </select>
-          <input value={unit} onChange={(e) => setUnit(e.target.value)} placeholder="Unit" aria-label="Tracked metric unit" maxLength={12} className="glass-input bg-black/30" />
+          <input value={unit} onChange={(e) => setUnit(e.target.value)} placeholder="Unit" aria-label="Tracked metric unit" maxLength={12} className="glass-input text-base bg-black/30" />
           <button
             type="button"
             onClick={addMetric}
             disabled={saveMetrics.isPending}
-            className="glass-button px-4 py-2 text-[10px] font-black uppercase tracking-widest disabled:opacity-40 pointer-coarse:min-h-11"
+            className="glass-button px-4 py-2 text-xs font-black uppercase tracking-widest disabled:opacity-40 pointer-coarse:min-h-11"
           >
             Track
           </button>
         </div>
-        <p className="mt-2 text-[11px] text-slate-500">{METRIC_MODES[mode].hint}</p>
+        <p className="mt-2 text-xs text-slate-500">{METRIC_MODES[mode].hint}</p>
         <ul className="mt-3 space-y-2">
           {metrics.map((m) => (
             <li key={m.name} className="flex items-center justify-between gap-3 rounded-lg border border-white/5 bg-black/20 p-2">
@@ -219,20 +219,20 @@ export const WeatherIntegrationsPanel: FC = () => {
           ))}
         </ul>
         {(info.data?.metrics ?? []).some((m) => m.source === 'pushed') && (
-          <p className="mt-2 text-[11px] text-slate-500">
+          <p className="mt-2 text-xs text-slate-500">
             Sent by other services: {(info.data?.metrics ?? []).filter((m) => m.source === 'pushed').map((m) => m.label).join(', ')}
           </p>
         )}
       </fieldset>
       ) : (
-        <p className="mb-6 text-[11px] text-slate-500" data-testid="weather-sensors-no-hub">
+        <p className="mb-6 text-xs text-slate-500" data-testid="weather-sensors-no-hub">
           Tracking a sensor with the weather needs a home hub; none is connected.
         </p>
       )}
 
       {/* Hooks */}
       <fieldset className="rounded-xl border border-white/5 bg-black/20 p-3">
-        <legend className="px-1 text-[11px] font-semibold text-slate-300">Send weather events to a service</legend>
+        <legend className="px-1 text-xs font-semibold text-slate-300">Send weather events to a service</legend>
         <div className="mb-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
           {EVENTS.map((ev) => (
             <label key={ev} className="flex min-h-11 items-center gap-2 text-xs text-slate-300">
@@ -247,7 +247,7 @@ export const WeatherIntegrationsPanel: FC = () => {
             onChange={(e) => setService(e.target.value)}
             aria-label="Service to send to"
             disabled={!services.length}
-            className="glass-input bg-black/30 disabled:opacity-50"
+            className="glass-input text-base bg-black/30 disabled:opacity-50"
           >
             {!services.length && <option value="">No services listed</option>}
             {services.map((s) => <option key={s} value={s}>{s}</option>)}
@@ -258,18 +258,18 @@ export const WeatherIntegrationsPanel: FC = () => {
             placeholder="/api/hooks/weather"
             aria-label="Path on that service"
             autoCapitalize="none"
-            className="glass-input bg-black/30"
+            className="glass-input text-base bg-black/30"
           />
           <button
             type="button"
             onClick={addHook}
             disabled={saveHookList.isPending || !services.length}
-            className="glass-button px-4 py-2 text-[10px] font-black uppercase tracking-widest disabled:opacity-40 pointer-coarse:min-h-11"
+            className="glass-button px-4 py-2 text-xs font-black uppercase tracking-widest disabled:opacity-40 pointer-coarse:min-h-11"
           >
             Connect
           </button>
         </div>
-        <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-slate-400">
+        <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-400">
           <span>Only for:</span>
           {KINDS.map((k) => (
             <label key={k} className="flex min-h-8 items-center gap-1">
@@ -301,7 +301,7 @@ export const WeatherIntegrationsPanel: FC = () => {
           ))}
         </ul>
         {info.data?.stream && (
-          <p className="mt-3 text-[11px] text-slate-500">
+          <p className="mt-3 text-xs text-slate-500">
             Services can also read every event from the Redis stream <span className="font-mono">{info.data.stream}</span>.
           </p>
         )}

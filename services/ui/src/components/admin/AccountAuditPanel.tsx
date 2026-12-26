@@ -32,7 +32,7 @@ export default function AccountAuditPanel({ users }: { users: string[] }) {
             value={target}
             onChange={(event) => setTarget(event.target.value)}
             aria-label="Filter by account"
-            className="glass-input min-h-11 min-w-0 text-sm"
+            className="glass-input text-base min-h-11 min-w-0"
           >
             <option value="">All accounts</option>
             {users.map((u) => (
@@ -64,7 +64,7 @@ export default function AccountAuditPanel({ users }: { users: string[] }) {
                     {secretTouched && <KeyRound size={13} className="mr-1.5 inline text-amber-300" aria-label="touched a credential" />}
                     {describeEvent(event)}
                   </p>
-                  <time className="text-[11px] text-slate-500" dateTime={event.at}>
+                  <time className="text-xs text-slate-500" dateTime={event.at}>
                     {new Date(event.at).toLocaleString()}
                   </time>
                 </div>
@@ -73,7 +73,7 @@ export default function AccountAuditPanel({ users }: { users: string[] }) {
                 ) : (
                   event.action.startsWith('user.') && <p className="mt-1 text-xs text-slate-500">Saved with no changes</p>
                 )}
-                <p className="mt-1 font-mono text-[10px] text-slate-500">
+                <p className="mt-1 font-mono text-xs text-slate-500">
                   {[event.source, event.client, event.note].filter(Boolean).join(' | ')}
                 </p>
               </li>

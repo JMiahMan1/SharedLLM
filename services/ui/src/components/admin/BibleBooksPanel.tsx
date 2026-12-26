@@ -144,7 +144,7 @@ export default function BibleBooksPanel() {
               setPath('');
               setSelected(null);
             }}
-            className={`min-h-11 sm:min-h-9 rounded-lg border px-2.5 text-[11px] ${
+            className={`min-h-11 sm:min-h-9 rounded-lg border px-2.5 text-xs ${
               source === item
                 ? 'border-sky-400/50 bg-sky-500/15 text-sky-100'
                 : 'border-white/10 bg-white/5 text-slate-400 hover:text-slate-200'
@@ -156,7 +156,7 @@ export default function BibleBooksPanel() {
       </div>
 
       <div className="rounded-xl border border-white/5 bg-white/[0.02] p-3 space-y-2">
-        <div className="flex items-center gap-2 text-[11px] text-slate-500">
+        <div className="flex items-center gap-2 text-xs text-slate-500">
           <Folder size={12} />
           <span className="truncate">{listing.data?.root || '-'}</span>
           <span className="ml-auto">{entries.length} entries</span>
@@ -165,7 +165,7 @@ export default function BibleBooksPanel() {
           <button
             type="button"
             onClick={() => setPath(listing.data?.parent ?? '')}
-            className="min-h-11 sm:min-h-9 inline-flex items-center gap-1 text-[11px] text-slate-400 hover:text-white"
+            className="min-h-11 sm:min-h-9 inline-flex items-center gap-1 text-xs text-slate-400 hover:text-white"
           >
             <ChevronLeft size={13} /> Up one level
           </button>
@@ -199,7 +199,7 @@ export default function BibleBooksPanel() {
                   className="min-w-0 min-h-11 sm:min-h-0 flex-1 text-left"
                 >
                   <span className="block truncate text-xs text-slate-200">{entry.name}</span>
-                  <span className="block truncate text-[10px] text-slate-500">{entry.note}</span>
+                  <span className="block truncate text-xs text-slate-500">{entry.note}</span>
                 </button>
                 {entry.is_dir ? <Folder size={13} className="text-amber-300/70" /> : null}
                 {entry.installable ? (
@@ -212,7 +212,7 @@ export default function BibleBooksPanel() {
                       setNotice('');
                       setError('');
                     }}
-                    className="min-h-11 sm:min-h-9 rounded-lg bg-sky-500/20 px-2 text-[11px] text-sky-200"
+                    className="min-h-11 sm:min-h-9 rounded-lg bg-sky-500/20 px-2 text-xs text-sky-200"
                   >
                     Choose
                   </button>
@@ -225,7 +225,7 @@ export default function BibleBooksPanel() {
 
       {selected ? (
         <div className="rounded-xl border border-sky-400/20 bg-sky-500/5 p-3 space-y-2">
-          <p className="text-[11px] text-sky-200 truncate">{selected.path}</p>
+          <p className="text-xs text-sky-200 truncate">{selected.path}</p>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <input
               value={title}
@@ -273,10 +273,10 @@ export default function BibleBooksPanel() {
       ) : null}
 
       <div className="rounded-xl border border-white/5 bg-white/[0.02] p-3 space-y-2">
-        <p className="text-[11px] text-slate-400 flex items-center gap-1.5">
+        <p className="text-xs text-slate-400 flex items-center gap-1.5">
           <HardDrive size={12} /> Manual import
         </p>
-        <p className="text-[11px] text-slate-500">
+        <p className="text-xs text-slate-500">
           Choose a PDF or EPUB from this computer, for example a folder on your Desktop.
         </p>
         <div className="flex flex-wrap items-center gap-2">
@@ -316,7 +316,7 @@ export default function BibleBooksPanel() {
       {error ? <p className="text-xs text-rose-300">{error}</p> : null}
 
       <div>
-        <p className="mb-1 text-[11px] uppercase tracking-wider text-slate-500">Imported books</p>
+        <p className="mb-1 text-xs uppercase tracking-wider text-slate-500">Imported books</p>
         {books.isLoading ? (
           <p className="text-xs text-slate-500">Loading...</p>
         ) : (books.data?.books ?? []).length === 0 ? (
@@ -331,7 +331,7 @@ export default function BibleBooksPanel() {
               >
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-xs text-slate-200">{book.title}</p>
-                  <p className="truncate text-[10px] text-slate-500">
+                  <p className="truncate text-xs text-slate-500">
                     {book.author || 'Unknown author'} | {book.kind === 'devotional' ? 'Daily Devotions' : 'Bible study'} |{' '}
                     {book.chapter_count} sections | {book.source}
                     {(book.format_version ?? 0) === 0 ? ' | raw import' : ''}
