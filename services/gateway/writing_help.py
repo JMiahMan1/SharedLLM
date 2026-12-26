@@ -115,8 +115,7 @@ def _marked_changes(original: str, improved: str) -> list[dict[str, str | int]]:
     """Word-level change spans between original and improved text.
 
     Compares words and spaces so that one changed word is one change. Positions
-    refer to the original text so the UI can mark the exact span. Handles words
-    added at the start, middle and end without reading past the buffer.
+    refer to the original text so the UI can mark the exact span.
     """
 
     def tokenize(s: str) -> list[tuple[int, int, str]]:
@@ -135,7 +134,7 @@ def _marked_changes(original: str, improved: str) -> list[dict[str, str | int]]:
             start = end = before[i1][0]
             new += improved[after[j2 - 1][1]:after[j2][0]]
         else:  # words added at the end
-            start = end = before[-1][1] if before else 0
+            start = end = before[-1][1]
             new = improved[after[j1 - 1][1]:after[j1][0]] + new if j1 else new
         marked.append({"start": start, "end": end, "original": original[start:end], "improved": new})
     return marked
