@@ -41,8 +41,8 @@ async function openMail(page: Page): Promise<void> {
     return route.fulfill({ json: {} });
   });
   await page.goto('/mail');
-  await expect(page.getByRole('button', { name: /New message/i })).toBeVisible();
-  await page.getByRole('button', { name: /New message/i }).click();
+  await expect(page.getByRole('button', { name: 'Compose' })).toBeVisible();
+  await page.getByRole('button', { name: 'Compose' }).click();
   await expect(page.getByRole('button', { name: /My way of writing/i })).toBeVisible();
 }
 
