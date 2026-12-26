@@ -312,8 +312,8 @@ export default function Recipes() {
             <div className="mr-auto flex items-center gap-2">
               <BookOpen size={20} className="text-orange-300" />
               <h1 className="text-xl font-bold text-white">Family cookbook</h1>
-              <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/40 bg-amber-400/10 px-2 py-0.5 text-[10px] text-amber-200">
-                <Users size={11} /> shared
+              <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/40 bg-amber-400/10 px-2 py-0.5 text-xs text-amber-200">
+                <Users size={12} /> shared
               </span>
             </div>
             {suggestions.length > 0 && (
@@ -349,7 +349,7 @@ export default function Recipes() {
                   )}
                   {isAdmin && (
                     <div className="border-t border-white/10 px-1 pt-2">
-                      <p className="mb-1 text-[10px] text-slate-500">Week plan, list and new recipes as</p>
+                      <p className="mb-1 text-xs text-slate-500">Week plan, list and new recipes as</p>
                       <SendAsSelector value={sendAs} onChange={setSendAs} />
                     </div>
                   )}

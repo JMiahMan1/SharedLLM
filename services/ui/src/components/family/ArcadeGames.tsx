@@ -87,7 +87,7 @@ function GameCard({ game, playBase, onPlay }: { game: ArcadeGameCard; playBase: 
 
       <div className="flex flex-1 flex-col gap-2.5 p-4">
         <div className="flex items-start justify-between gap-2">
-          <span className="min-w-0 truncate text-sm font-bold leading-tight text-white">{game.title}</span>
+          <span className="min-w-0 break-words text-sm font-bold leading-tight text-white">{game.title}</span>
           {typeof game.top_score === 'number' && (
             <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-amber-400/25 bg-amber-400/10 px-2 py-0.5 font-mono text-xs font-semibold text-amber-200">
               <Trophy size={10} /> best {game.top_score}

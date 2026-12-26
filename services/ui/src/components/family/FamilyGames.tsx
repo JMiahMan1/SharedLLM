@@ -118,7 +118,7 @@ function ShelfCard({ game, playBase, onPlay, className = '' }: { game: FamilyGam
       <div className="flex flex-1 flex-col gap-2 p-4">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0 flex-1">
-            <h3 className="truncate text-base font-bold leading-tight text-white">{game.title}</h3>
+            <h3 className="break-words text-base font-bold leading-tight text-white">{game.title}</h3>
             {game.tagline && <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-slate-400">{game.tagline}</p>}
           </div>
           {tvHref && (
@@ -189,11 +189,11 @@ function AdminRow({
         />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="truncate font-semibold text-slate-100">{game.title}</span>
+            <span className="break-words font-semibold text-slate-100">{game.title}</span>
             <span className={`rounded-full border px-2 py-0.5 text-xs uppercase tracking-wider ${badge.className}`}>{badge.label}</span>
             {game.source === 'benchmark' && (
               <span
-                className="max-w-full truncate rounded-full border border-purple-400/30 bg-purple-400/10 px-2 py-0.5 text-xs uppercase tracking-wider text-purple-200"
+                className="max-w-full break-words rounded-full border border-purple-400/30 bg-purple-400/10 px-2 py-0.5 text-xs uppercase tracking-wider text-purple-200"
                 title={game.model}
               >
                 Benchmark{game.model ? ` | ${game.model}` : ''}
@@ -272,11 +272,11 @@ function PartyRoomsPanel() {
                 {room.code}
               </span>
               <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-semibold text-slate-100">
+                <p className="break-words text-sm font-semibold text-slate-100">
                   {room.host_name}
                   {room.player_count > 1 ? ` + ${room.player_count - 1}` : ''}
                 </p>
-                <p className="truncate text-xs text-slate-400">
+                <p className="break-words text-xs text-slate-400">
                   {PHASE_LABEL[room.phase] ?? room.phase}
                   {room.round ? ` | Round ${room.round}/${room.total_rounds}` : ''}
                   {room.stage_connected ? ' | On a TV' : ''}
@@ -556,7 +556,7 @@ function GameNightSheet({
                     data-testid={`family-night-invitee-${member.username}`}
                     className="h-5 w-5 accent-sky-400"
                   />
-                  <span className="truncate">{member.display_name || member.username}</span>
+                  <span className="break-words">{member.display_name || member.username}</span>
                 </label>
               ))}
             </div>
@@ -644,7 +644,7 @@ function GameNightCard({ night, me }: { night: FamilyGameNight; me: string | nul
     >
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <p className="truncate text-sm font-bold text-slate-100">{night.title}</p>
+          <p className="break-words text-sm font-bold text-slate-100">{night.title}</p>
           <p className="mt-0.5 text-xs text-slate-400" data-testid={`family-game-night-when-${night.id}`}>
             {formatNightWhen(night.next_occurrence)}
             {night.repeat_weekly_on ? ` | every ${night.repeat_weekly_on}` : ''}
@@ -688,7 +688,7 @@ function GameNightCard({ night, me }: { night: FamilyGameNight; me: string | nul
               className="flex items-center justify-between gap-2 rounded-lg border border-white/10 bg-white/5 px-2 py-1"
               data-testid={`family-game-night-team-${night.id}-${team.name}`}
             >
-              <span className="min-w-0 truncate text-xs font-semibold text-slate-200">
+              <span className="min-w-0 break-words text-xs font-semibold text-slate-200">
                 {team.name}
                 {team.members.length > 0 && <span className="font-normal text-slate-400"> ({team.members.join(', ')})</span>}
               </span>

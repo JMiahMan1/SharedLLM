@@ -21,7 +21,7 @@ function PlayerRow({ player, rank }: { player: ArcadeScoreboardPlayer; rank: num
     >
       <span className="w-6 shrink-0 text-center text-base font-bold text-slate-400" aria-hidden>{medal}</span>
       <span className="min-w-0 flex-1">
-        <span className="flex items-center gap-1.5 truncate text-sm font-semibold text-slate-100">
+        <span className="flex items-center gap-1.5 break-words text-sm font-semibold text-slate-100">
           {player.display_name}
           {player.you && <span className="rounded-full bg-purple-500/20 px-1.5 py-0.5 text-xs font-bold uppercase tracking-wide text-purple-200">You</span>}
         </span>

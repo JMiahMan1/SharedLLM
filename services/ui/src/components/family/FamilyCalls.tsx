@@ -289,8 +289,8 @@ export default function FamilyCalls() {
             >
               <ConversationAvatar conversation={conversation} people={people} size={44} around={around} />
               <div className="min-w-0 flex-1">
-                <p className="truncate font-semibold text-slate-100">{conversation.display_name}</p>
-                <p className={`truncate text-xs ${active ? 'text-emerald-300' : 'text-slate-400'}`}>
+                <p className="break-words font-semibold text-slate-100">{conversation.display_name}</p>
+                <p className={`break-words text-xs ${active ? 'text-emerald-300' : 'text-slate-400'}`}>
                   {inThisCall
                     ? 'You are in this call'
                     : active
@@ -404,8 +404,8 @@ export default function FamilyCalls() {
                     <Phone size={18} />
                   </span>
                   <div className="min-w-0 flex-1">
-                    <p className="truncate font-semibold text-slate-100">{device.name}</p>
-                    <p className="truncate text-xs text-slate-400">node: {device.node}</p>
+                    <p className="break-words font-semibold text-slate-100">{device.name}</p>
+                    <p className="break-words text-xs text-slate-400">node: {device.node}</p>
                     <div className="mt-1 flex items-center gap-2">
                       {statusBadge(status)}
                       {device.dropInWith && <span className="text-xs text-slate-500">with {device.dropInWith}</span>}
