@@ -124,27 +124,41 @@ test('a protected PDF asks for its password, a damaged one says so', async ({ pa
   await expect(window.getByRole('alert')).toContainText('damaged or is not a PDF');
 });
 
-test('every other kind of file shows what is in it or says why it can not', async ({ page }) => {
-  await start(page);
-  await artifacts(page);
-  const words: [string, string | RegExp][] = [
+const KINDS: Record<string, [string, string | RegExp][]> = {
+  'tables, slides and archives': [
     ['budget.csv', 'Fence repair'], ['budget.xlsx', 'Fence repair'], ['budget.ods', 'Fence repair'],
     ['slides.pptx', 'Three days by the lake'], ['slides.odp', 'What to bring'], ['photos.zip', 'summer/list of pictures.txt'],
+  ],
+  'texts and code': [
     ['old-notes.txt', 'Grüße aus dem Garten, café at noon.'], ['letter.docx', 'There is soup.'], ['letter.odt', 'There is soup.'],
     ['readme.md', 'Twice a week.'], ['timer.ts', 'export const minutes = 5;'],
+  ],
+  'files that can not be shown': [
     ['mystery.bin', 'no words or pictures to show'], ['empty.txt', 'This file is empty.'], ['report.doc', 'old Office file'],
     ['broken.png', 'damaged or empty'], ['broken.mp3', 'can not be played here'],
-  ];
-  for (const [name, wanted] of words) {
-    const window = await preview(page, name);
-    await expect(window.getByText(wanted).first(), name).toBeVisible({ timeout: 20_000 });
-    await expect(window.getByRole('button', { name: 'Download' })).toBeEnabled();
-    await expectNoHorizontalOverflow(page);
-    await snap(page, test.info(), `preview-${name.replace('.', '-')}`);
-    await window.getByRole('button', { name: 'Close dialog' }).click();
-    await expect(window).toHaveCount(0);
-    await expect.poll(() => page.evaluate(() => Boolean((history.state as { backCloses?: boolean } | null)?.backCloses))).toBe(false);
-  }
+  ],
+};
+
+for (const [kind, files] of Object.entries(KINDS)) {
+  test(`shows what is in it or says why it can not: ${kind}`, async ({ page }) => {
+    await start(page);
+    await artifacts(page);
+    for (const [name, wanted] of files) {
+      const window = await preview(page, name);
+      await expect(window.getByText(wanted).first(), name).toBeVisible({ timeout: 20_000 });
+      await expect(window.getByRole('button', { name: 'Download' })).toBeEnabled();
+      await expectNoHorizontalOverflow(page);
+      await snap(page, test.info(), `preview-${name.replace('.', '-')}`);
+      await window.getByRole('button', { name: 'Close dialog' }).click();
+      await expect(window).toHaveCount(0);
+      await expect.poll(() => page.evaluate(() => Boolean((history.state as { backCloses?: boolean } | null)?.backCloses))).toBe(false);
+    }
+  });
+}
+
+test('pictures and films are shown', async ({ page }) => {
+  await start(page);
+  await artifacts(page);
   let window = await preview(page, 'leaf.png');
   await expect.poll(() => window.getByRole('img', { name: 'leaf.png' }).evaluate((img) => (img as HTMLImageElement).naturalWidth)).toBe(1);
   await page.keyboard.press('Escape');

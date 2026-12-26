@@ -4143,6 +4143,8 @@ export default function WorkspaceIDE({
         <div className="py-1 text-sm">
           {[
             { label: `Mode: ${mode.label}`, hint: 'What this workspace is for', icon: mode.icon, open: () => setPickingMode(true) },
+            // A mode that is only guessed leaves Git in the bar, so what it is for stands here.
+            ...(!barAction && mode.main ? [{ label: mode.main.label, hint: 'What this mode is for', icon: mode.main.icon, open: undefined }] : []),
             ...(barAction ? [{ label: 'Git', hint: 'Changes, branches and history', icon: GitBranch, open: () => openPanel('git') }] : []),
             { label: 'Tools', hint: 'Music, pictures, 3D, games, checks', icon: Wrench, open: () => openPanel('tools') },
             { label: 'Alpaca & Hub', hint: 'Which model answers, and Curator', icon: Cpu, open: () => openPanel('integrations') },
@@ -4153,7 +4155,8 @@ export default function WorkspaceIDE({
               type="button"
               onClick={() => {
                 setPhoneSheet(null);
-                open();
+                if (open) open();
+                else openMain();
               }}
               className="flex min-h-14 w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-slate-200 hover:bg-white/10"
             >
