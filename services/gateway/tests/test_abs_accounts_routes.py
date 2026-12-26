@@ -18,8 +18,19 @@ class _Resp:
         self.status = status
         self._payload = payload if payload is not None else {}
 
-    async def json(self):
+    async def json(self, content_type=None):
         return self._payload
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+    def __await__(self):
+        async def _():
+            return self
+        return _().__await__()
 
 
 class _Answer:
@@ -35,7 +46,9 @@ class _Client:
         self.people = people
         self.posts = []
 
-    async def get(self, url, **kwargs):
+    def get(self, url, **kwargs):
+        if "/api/auth/audiobookshelf/connection/credentials" in url:
+            return _Resp(payload={"configured": True, "audiobookshelf_url": "https://abs.example.com", "audiobookshelf_user": "", "audiobookshelf_pass": "", "audiobookshelf_api_key": "admin-key"})
         return _Resp(payload=self.people)
 
     async def post(self, url, **kwargs):

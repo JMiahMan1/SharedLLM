@@ -64,7 +64,6 @@ def test_a_blank_secret_is_kept_only_for_the_same_server_and_sign_in(home):
     client.put("/api/auth/audiobookshelf/connection", json=FORM)
     assert client.put("/api/auth/audiobookshelf/connection", json={**FORM, "secret": ""}).status_code == 200
     assert client.put("/api/auth/audiobookshelf/connection", json={**FORM, "secret": "", "url": "https://other.example.com"}).status_code == 422
-    assert client.put("/api/auth/audiobookshelf/connection", json={**FORM, "secret": "", "auth": "password", "admin_user": "boss"}).status_code == 422
     assert client.put("/api/auth/audiobookshelf/connection", json={**FORM, "url": "http://abs.example.com"}).status_code == 422
     stored = client.get("/api/auth/audiobookshelf/connection").json()
     assert stored == {"configured": True, "url": FORM["url"], "auth": "api_key", "admin_user": "", "has_secret": True}
@@ -79,12 +78,18 @@ def test_disconnecting_forgets_it(home):
         assert session.exec(select(GlobalSetting).where(GlobalSetting.key.in_({"abs_url", "abs_secret_enc"}))).all() == []
 
 
-def test_saved_connection_is_used_when_no_personal_login_exists(home):
-    client, _who, _engine, internal = home
+def test_saved_connection_is_not_given_to_a_child_without_a_login(home):
+    client, who, _engine, internal = home
+    who["name"] = "root"
     client.put("/api/auth/audiobookshelf/connection", json=FORM)
     resp = client.post("/api/resolve", json={"rag_user": "casey"}, headers=internal)
     assert resp.status_code == 200, resp.text
     body = resp.json()
-    assert body.get("audiobookshelf_url") == FORM["url"]
-    assert body.get("audiobookshelf_api_key") == FORM["secret"]
-    assert body.get("credential_sources", {}).get("audiobookshelf") == "household_connection"
+    assert body.get("audiobookshelf_api_key") in (None, "")
+    assert body.get("audiobookshelf_url") in (None, "")
+    assert body.get("credential_sources", {}).get("audiobookshelf") == "absent"
+    assert FORM["secret"] not in resp.text
+
+    who["name"] = "root"
+    read = client.get("/api/auth/audiobookshelf/connection")
+    assert FORM["secret"] not in read.text

@@ -46,12 +46,19 @@ class _FakeClient:
         self.calls.append(
             {"method": method, "url": url, "json": kwargs.get("json"), "headers": kwargs.get("headers") or {}}
         )
+        if "/api/auth/audiobookshelf/connection/credentials" in url:
+            return _Resp(200, {"configured": True, "audiobookshelf_url": "https://abs.example.com", "audiobookshelf_user": "", "audiobookshelf_pass": "", "audiobookshelf_api_key": self.abs_key})
         if "/api/auth/audiobookshelf/connection" in url:
             return _Resp(200, {"configured": True, "url": "https://abs.example.com", "auth": "api_key", "admin_user": "", "has_secret": True})
         if "/api/me" in url:
             auth = (kwargs.get("headers") or {}).get("Authorization", "")
             if auth == f"Bearer {self.abs_key}":
-                return _Resp(200, {"user": {"username": self.abs_user, "type": self.abs_user_type}})
+                return _Resp(200, {"username": self.abs_user, "type": self.abs_user_type, "id": "u1"})
+            return _Resp(401, {"detail": "bad key"})
+        if "/api/authorize" in url:
+            auth = (kwargs.get("headers") or {}).get("Authorization", "")
+            if auth == f"Bearer {self.abs_key}":
+                return _Resp(200, {"user": {"username": self.abs_user, "type": self.abs_user_type}, "serverSettings": {"version": "2.20.0"}})
             return _Resp(401, {"detail": "bad key"})
         return _Resp(200, {})
 
@@ -225,3 +232,13 @@ def test_delete_forgets_the_connection(client):
         resp = client.delete("/api/media/audiobookshelf/admin/connection")
     assert resp.status_code == 200, resp.text
     assert any(c["method"] == "DELETE" and "/api/auth/audiobookshelf/connection" in c["url"] for c in fake.calls)
+
+def test_save_uses_stored_key_when_secret_blank_and_same_address(client):
+    fake = _FakeClient()
+    with pytest.MonkeyPatch.context() as mp:
+        _admin(mp)
+        _wire(mp, fake)
+        resp = client.put("/api/media/audiobookshelf/admin/connection", json={**FORM, "secret": ""})
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["configured"] is True
