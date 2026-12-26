@@ -58,6 +58,12 @@ test('frame labels stay readable at 100% and 130% text', async ({ page }, info) 
 
   const findings: string[] = [];
   const check = async (where: string, scope?: string) => {
+    const name = await page.getByTestId('header-account').evaluate((e) => {
+      const own = e.getBoundingClientRect();
+      const bar = e.closest('header')!.getBoundingClientRect();
+      return own.width === 0 || (own.top >= bar.top && own.bottom <= bar.bottom);
+    });
+    if (!name) findings.push(`${where}: the name runs out of the header`);
     await settle(page);
     const cut = await page.evaluate(findCutText, scope);
     for (const f of cut) findings.push(`${where}: ${f}`);
