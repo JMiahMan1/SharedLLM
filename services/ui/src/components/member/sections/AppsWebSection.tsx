@@ -28,13 +28,13 @@ function RecentWebCard({ username }: { username: string }) {
           const visits = typeof e.detail?.visits === 'number' ? e.detail.visits : null;
           return (
             <li key={`${e.at}-${i}`} className="flex items-center gap-2 py-1.5 text-xs">
-              <span className="min-w-0 flex-1 truncate text-slate-200">{e.item}</span>
+              <span className="min-w-0 flex-1 break-words [overflow-wrap:anywhere] text-slate-200">{e.item}</span>
               {blocked ? (
-                <span className="shrink-0 rounded-full border border-amber-400/40 px-2 text-[10px] text-amber-200">blocked</span>
+                <span className="shrink-0 rounded-full border border-amber-400/40 px-2 text-xs text-amber-200">blocked</span>
               ) : (
-                visits !== null && <span className="shrink-0 text-[10px] text-slate-400">{visits} visit{visits === 1 ? '' : 's'}</span>
+                visits !== null && <span className="shrink-0 text-xs text-slate-400">{visits} visit{visits === 1 ? '' : 's'}</span>
               )}
-              <span className="shrink-0 text-[10px] text-slate-500">{relativeTime(e.at)}</span>
+              <span className="shrink-0 text-xs text-slate-500">{relativeTime(e.at)}</span>
             </li>
           );
         })}

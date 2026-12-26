@@ -82,7 +82,7 @@ export default function LockedSectionsCard({ username, name }: { username: strin
                   data-testid={`locked-section-${c.id}`}
                 />
                 <span className="flex-1">{c.label}</span>
-                {c.core && <span className="text-[11px] text-slate-400">Always on</span>}
+                {c.core && <span className="text-xs text-slate-400">Always on</span>}
               </label>
             ))}
           </div>

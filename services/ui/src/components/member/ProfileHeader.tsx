@@ -82,7 +82,7 @@ export default function ProfileHeader({ child }: { child: FamilyRecord }) {
 
   // On a short phone (a 360x740 Android) the icon sits beside the word, so the
   // tabs still start in the top half of the screen; every button stays 44 px.
-  const action = 'glass-button flex min-h-14 flex-col items-center justify-center gap-1 px-1 text-[11px] font-semibold disabled:opacity-50 sm:min-h-11 sm:flex-row sm:gap-1.5 sm:px-3 sm:text-xs [@media(max-height:760px)]:min-h-11 [@media(max-height:760px)]:flex-row [@media(max-height:760px)]:gap-1';
+  const action = 'glass-button flex min-h-14 flex-col items-center justify-center gap-1 px-1 text-xs font-semibold disabled:opacity-50 sm:min-h-11 sm:flex-row sm:gap-1.5 sm:px-3 sm:text-xs [@media(max-height:760px)]:min-h-11 [@media(max-height:760px)]:flex-row [@media(max-height:760px)]:gap-1';
   const now = isLoading
     ? '...'
     : status?.locked
@@ -98,7 +98,7 @@ export default function ProfileHeader({ child }: { child: FamilyRecord }) {
       <div className="flex items-center gap-3">
         <UserAvatar username={username} avatar={child.avatar} name={name} size={48} />
         <div className="min-w-0 flex-1">
-          <h1 className="truncate text-xl font-bold leading-tight text-white sm:text-2xl">{name}</h1>
+          <h1 className="break-words [overflow-wrap:anywhere] text-xl font-bold leading-tight text-white sm:text-2xl">{name}</h1>
           <p className="mt-0.5 flex items-center gap-1.5 text-xs text-slate-400">
             <span>{ROLE_WORDS[child.family_role] || 'Family'}</span>
             <span aria-hidden>|</span>
@@ -196,7 +196,7 @@ export default function ProfileHeader({ child }: { child: FamilyRecord }) {
               data-testid="member-persona"
             >
               <User size={14} className="shrink-0 text-slate-400" aria-hidden />
-              <span className="truncate">
+              <span className="break-words [overflow-wrap:anywhere]">
                 Persona: {AVATAR_PRESETS.find((p) => p.id === child.persona)?.name ?? 'Household default'}
               </span>
             </button>
@@ -208,7 +208,7 @@ export default function ProfileHeader({ child }: { child: FamilyRecord }) {
               data-testid="member-reading-level"
             >
               <BookOpen size={14} className="shrink-0 text-slate-400" aria-hidden />
-              <span className="truncate">
+              <span className="break-words [overflow-wrap:anywhere]">
                 Reading level: {READING_LEVEL_OPTIONS.find((l) => l.id === child.reading_level)?.label ?? 'Household default'}
               </span>
             </button>
@@ -221,7 +221,7 @@ export default function ProfileHeader({ child }: { child: FamilyRecord }) {
               aria-label={open === 'bonus' ? 'Add time today' : `Lock the ${device} for`}
               data-testid="member-quick-options"
             >
-              <p className="text-[11px] text-slate-400">
+              <p className="text-xs text-slate-400">
                 {open === 'bonus' ? `Add to ${name}'s time today` : `Lock ${name}'s ${device} for`}
               </p>
               <div className="grid grid-cols-4 gap-1.5 sm:flex sm:flex-wrap sm:gap-2">

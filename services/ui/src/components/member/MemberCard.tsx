@@ -39,9 +39,9 @@ export default function MemberCard({ title, icon: Icon, tone = 'text-sky-300', t
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04]">
             <Icon size={16} className={`shrink-0 ${tone}`} />
           </span>
-          <span className="truncate">{title}</span>
+          <span className="break-words [overflow-wrap:anywhere]">{title}</span>
         </h3>
-        {aside && <div className="shrink-0 text-[11px] font-medium text-slate-300">{aside}</div>}
+        {aside && <div className="shrink-0 text-xs font-medium text-slate-300">{aside}</div>}
       </div>
       {isLoading ? (
         <div className="h-24 skeleton rounded-xl" aria-hidden data-testid={`${testId}-loading`} />

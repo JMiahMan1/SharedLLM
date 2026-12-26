@@ -63,7 +63,7 @@ function RequestVerdict({ id, vetting }: { id: number; vetting: RequestVetting }
         <ul className="space-y-1" aria-label="Security">
           {(vetting.security || []).map((f) => (
             <li key={`${f.check}-${f.text}`} className="flex min-w-0 flex-wrap items-center gap-1.5">
-              <span className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${LEVEL_STYLES[f.severity]}`}>{LEVEL_WORDS[f.severity]}</span>
+              <span className={`rounded-full border px-2 py-0.5 text-xs font-semibold ${LEVEL_STYLES[f.severity]}`}>{LEVEL_WORDS[f.severity]}</span>
               <span className="min-w-0 break-words text-slate-200">{f.text}</span>
             </li>
           ))}
@@ -73,7 +73,7 @@ function RequestVerdict({ id, vetting }: { id: number; vetting: RequestVetting }
         <ul className="space-y-1">
           {(vetting.concerns || []).map((c) => (
             <li key={c.label} className="flex min-w-0 flex-wrap items-center gap-1.5">
-              <span className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${LEVEL_STYLES[c.severity]}`}>{LEVEL_WORDS[c.severity]}</span>
+              <span className={`rounded-full border px-2 py-0.5 text-xs font-semibold ${LEVEL_STYLES[c.severity]}`}>{LEVEL_WORDS[c.severity]}</span>
               <span className="min-w-0 break-words text-slate-200">{c.label}</span>
             </li>
           ))}
@@ -139,7 +139,7 @@ function TimeRequestAnswer({ request, busy, onAnswer, yes, no }: {
           </button>
         ))}
       </div>
-      <p id={`${fieldId}-hint`} className={`text-[11px] ${minutes === null ? 'text-amber-300' : 'text-slate-400'}`}>
+      <p id={`${fieldId}-hint`} className={`text-xs ${minutes === null ? 'text-amber-300' : 'text-slate-400'}`}>
         {minutes === null ? `Enter ${GRANT_MIN} to ${GRANT_MAX} minutes.` : minutes === request.minutes ? 'What they asked for.' : `They asked for ${request.minutes}.`}
       </p>
       <div className="flex flex-wrap items-center gap-2">
@@ -209,7 +209,7 @@ export default function RequestsCard({ username, name, kinds = ALL_KINDS, histor
           history ? (
             <li key={`${row.kind}-${row.id}`} className="flex items-start justify-between gap-3 rounded-xl border border-white/5 bg-white/[0.03] px-3 py-2.5 text-xs">
               <span className="min-w-0 leading-relaxed text-slate-200">{historyLine(row)}</span>
-              <span className="shrink-0 rounded-full bg-white/5 px-2 py-0.5 text-[10px] text-slate-400">{relativeTime(row.at)}</span>
+              <span className="shrink-0 rounded-full bg-white/5 px-2 py-0.5 text-xs text-slate-400">{relativeTime(row.at)}</span>
             </li>
           ) : (
             <li key={`${row.kind}-${row.id}`} className="rounded-xl border border-sky-400/30 bg-gradient-to-br from-sky-500/10 to-sky-400/[0.03] p-3.5 space-y-3" data-testid={`request-${row.kind}-${row.id}`} data-focus-id={`${row.kind === 'time' ? 'time' : 'guard'}-${row.id}`}>
@@ -218,7 +218,7 @@ export default function RequestsCard({ username, name, kinds = ALL_KINDS, histor
                   {row.kind === 'time' ? `Asks for ${(row.request as ScreenTimeRequest).minutes} more minutes` : requestLine(row.request as GuardRequest)}
                   {row.request.note ? `: "${row.request.note}"` : ''}
                 </p>
-                <span className="shrink-0 rounded-full border border-sky-400/20 bg-sky-400/10 px-2 py-0.5 text-[10px] font-medium text-sky-200">
+                <span className="shrink-0 rounded-full border border-sky-400/20 bg-sky-400/10 px-2 py-0.5 text-xs font-medium text-sky-200">
                   {relativeTime(row.at)}
                 </span>
               </div>

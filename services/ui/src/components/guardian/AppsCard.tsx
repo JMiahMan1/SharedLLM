@@ -44,7 +44,7 @@ const appsQuery = (username: string) => ({
 function LevelBadge({ level }: { level: AppVerdict['level'] }) {
   if (!level) return null;
   return (
-    <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${LEVEL_STYLES[level]}`}>
+    <span className={`shrink-0 rounded-full border px-2 py-0.5 text-xs font-semibold ${LEVEL_STYLES[level]}`}>
       {LEVEL_WORDS[level]}
     </span>
   );
@@ -55,7 +55,7 @@ function Chips({ words }: { words: string[] }) {
   return (
     <div className="flex min-w-0 flex-wrap gap-1">
       {words.map((w) => (
-        <span key={w} className="max-w-full break-words rounded-full border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[10px] text-slate-300">
+        <span key={w} className="max-w-full break-words rounded-full border border-white/10 bg-white/[0.04] px-2 py-0.5 text-xs text-slate-300">
           {w}
         </span>
       ))}
@@ -73,7 +73,7 @@ function SecurityFindings({ app }: { app: AppVerdict }) {
   if (!(app.security || []).length && !malware) return null;
   return (
     <section className="min-w-0 space-y-1.5" aria-label="Security" data-testid={`app-security-${app.package}`}>
-      <h5 className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Security</h5>
+      <h5 className="text-xs font-bold uppercase tracking-wider text-slate-400">Security</h5>
       {(app.security || []).length > 0 && (
         <ul className="space-y-1">
           {(app.security || []).map((f) => (
@@ -106,12 +106,12 @@ function CommonSenseReview({ app }: { app: AppVerdict }) {
       <div className="flex min-w-0 flex-wrap items-center gap-1.5">
         <span className="font-semibold text-slate-100">Common Sense Media</span>
         {cs.age_label && (
-          <span className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${over ? 'border-amber-400/40 text-amber-100' : 'border-white/10 text-slate-300'}`}>
+          <span className={`rounded-full border px-2 py-0.5 text-xs font-semibold ${over ? 'border-amber-400/40 text-amber-100' : 'border-white/10 text-slate-300'}`}>
             {cs.age_label}{over && app.common_sense_limit != null ? ` (limit ${app.common_sense_limit})` : ''}
           </span>
         )}
         {cs.quality_stars != null && (
-          <span className="inline-flex items-center gap-0.5 text-[11px] text-slate-400" aria-label={`${cs.quality_stars} of 5 for quality`}>
+          <span className="inline-flex items-center gap-0.5 text-xs text-slate-400" aria-label={`${cs.quality_stars} of 5 for quality`}>
             <Star size={11} aria-hidden /> {cs.quality_stars}/5
           </span>
         )}
@@ -144,12 +144,12 @@ function ReviewExcerpts({ app }: { app: AppVerdict }) {
     <section className="min-w-0 space-y-1.5" aria-label="What reviewers said" data-testid={`app-reviews-${app.package}`}>
       {excerpts.length > 0 && (
         <>
-          <h5 className="text-[11px] font-bold uppercase tracking-wider text-slate-400">More from the reviews</h5>
+          <h5 className="text-xs font-bold uppercase tracking-wider text-slate-400">More from the reviews</h5>
           <ul className="space-y-1.5">
             {excerpts.map((r) => (
               <li key={`${r.source}-${r.at}-${r.text.slice(0, 40)}`} className="min-w-0 border-l-2 border-white/10 pl-2">
                 <p className="break-words italic text-slate-300">&ldquo;{r.text}&rdquo;</p>
-                <p className="text-[11px] text-slate-500">
+                <p className="text-xs text-slate-500">
                   {r.stars} star{r.stars === 1 ? '' : 's'}{r.at ? ` | ${r.at}` : ''} | {SOURCE_WORDS[r.source] || r.source}
                 </p>
               </li>
@@ -157,7 +157,7 @@ function ReviewExcerpts({ app }: { app: AppVerdict }) {
           </ul>
         </>
       )}
-      {read && <p className="text-[11px] text-slate-500">{read}</p>}
+      {read && <p className="text-xs text-slate-500">{read}</p>}
     </section>
   );
 }
@@ -255,7 +255,7 @@ function AppDetail({ app, policy, name, run, busy }: { app: AppVerdict; policy: 
           </button>
         )}
       </div>
-      <p className="text-[11px] leading-relaxed text-slate-500">
+      <p className="text-xs leading-relaxed text-slate-500">
         Always allow opens it, also when it was blocked, and it no longer comes up here. Block keeps it from opening on {name}&apos;s devices; it stays installed.{' '}
         {policy.can_uninstall
           ? 'Remove uninstalls it from devices where Jarvis is the device owner.'
@@ -287,9 +287,9 @@ function AppRow({ app, policy, name, run, busy, open, onToggle }: {
           <span className="flex min-w-0 flex-wrap items-center gap-1.5">
             <span className="min-w-0 break-words text-sm font-semibold text-white">{app.label}</span>
             {flagged && <LevelBadge level={level} />}
-            {app.dismissed && <span className="rounded-full border border-white/10 px-2 py-0.5 text-[10px] text-slate-400">Kept</span>}
-            {app.override === 'allow' && <span className="rounded-full border border-emerald-400/30 px-2 py-0.5 text-[10px] text-emerald-200">Allowed</span>}
-            {policy.blocked_apps.includes(app.package) && <span className="rounded-full border border-red-400/30 px-2 py-0.5 text-[10px] text-red-200">Blocked</span>}
+            {app.dismissed && <span className="rounded-full border border-white/10 px-2 py-0.5 text-xs text-slate-400">Kept</span>}
+            {app.override === 'allow' && <span className="rounded-full border border-emerald-400/30 px-2 py-0.5 text-xs text-emerald-200">Allowed</span>}
+            {policy.blocked_apps.includes(app.package) && <span className="rounded-full border border-red-400/30 px-2 py-0.5 text-xs text-red-200">Blocked</span>}
           </span>
           {flagged && (
             <span className="block space-y-0.5">
@@ -298,7 +298,7 @@ function AppRow({ app, policy, name, run, busy, open, onToggle }: {
               ))}
             </span>
           )}
-          {!flagged && status && <span className="block text-[11px] text-slate-400">{status}</span>}
+          {!flagged && status && <span className="block text-xs text-slate-400">{status}</span>}
           <Chips words={[...factChips(app), commonSenseChip(app.common_sense)].filter((w): w is string => !!w)} />
         </span>
         {open ? <ChevronUp size={16} className="mt-0.5 shrink-0 text-slate-400" aria-hidden /> : <ChevronDown size={16} className="mt-0.5 shrink-0 text-slate-400" aria-hidden />}
@@ -314,7 +314,7 @@ function RulesPanel({ policy, name, run, busy }: { policy: AppPolicy; name: stri
   const [rating, setRating] = useState<string>(policy.max_rating || '');
   const [days, setDays] = useState(policy.unused_days);
   const changed = birth !== (policy.birth_date || '') || rating !== (policy.max_rating || '') || days !== policy.unused_days;
-  const field = 'min-h-11 w-full min-w-0 rounded-xl border border-white/10 bg-slate-900/60 px-3 text-sm text-white';
+  const field = 'min-h-11 w-full min-w-0 rounded-xl border border-white/10 bg-slate-900/60 px-3 text-base text-white';
   return (
     <form
       className="min-w-0 space-y-2.5 rounded-xl border border-white/10 bg-white/[0.02] p-3"
@@ -329,19 +329,19 @@ function RulesPanel({ policy, name, run, busy }: { policy: AppPolicy; name: stri
       }}
     >
       <div className="grid min-w-0 grid-cols-1 gap-2.5 sm:grid-cols-3">
-        <label className="min-w-0 space-y-1 text-[11px] font-medium text-slate-400">
+        <label className="min-w-0 space-y-1 text-xs font-medium text-slate-400">
           <span>{name}&apos;s birth date</span>
           <input type="date" className={field} value={birth} max={new Date().toISOString().slice(0, 10)}
             onChange={(e) => setBirth(e.target.value)} data-testid="apps-birth-date" />
         </label>
-        <label className="min-w-0 space-y-1 text-[11px] font-medium text-slate-400">
+        <label className="min-w-0 space-y-1 text-xs font-medium text-slate-400">
           <span>Highest rating</span>
           <select className={field} value={rating} onChange={(e) => setRating(e.target.value)} data-testid="apps-max-rating">
             <option value="">{policy.default_max_rating ? `By age (${policy.default_max_rating})` : 'By age (set a birth date)'}</option>
             {policy.ratings.map((r) => <option key={r} value={r}>{r}</option>)}
           </select>
         </label>
-        <label className="min-w-0 space-y-1 text-[11px] font-medium text-slate-400">
+        <label className="min-w-0 space-y-1 text-xs font-medium text-slate-400">
           <span>Suggest removing after</span>
           <select className={field} value={days} onChange={(e) => setDays(Number(e.target.value))} data-testid="apps-unused-days">
             {[...new Set([...UNUSED_CHOICES, policy.unused_days])].sort((a, b) => a - b).map((d) => (
@@ -352,7 +352,7 @@ function RulesPanel({ policy, name, run, busy }: { policy: AppPolicy; name: stri
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <button type="submit" className={STRONG} disabled={busy || !changed}>Save rules</button>
-        <p className="min-w-0 flex-1 text-[11px] leading-relaxed text-slate-500">
+        <p className="min-w-0 flex-1 text-xs leading-relaxed text-slate-500">
           Only {name}&apos;s parents see or change this. A birth date sets the usual limit; choosing a rating overrides it.
         </p>
       </div>
@@ -364,7 +364,7 @@ function UnusedList({ unused, policy, name, run, busy }: { unused: UnusedApp[]; 
   return (
     <section className="min-w-0 space-y-2" aria-label="Not used lately" data-testid="apps-unused">
       <h4 className="text-xs font-bold uppercase tracking-wider text-slate-300">Not used lately</h4>
-      <p className="text-[11px] leading-relaxed text-slate-500">
+      <p className="text-xs leading-relaxed text-slate-500">
         No use for {policy.unused_days} days or more.{' '}
         {policy.can_uninstall
           ? 'Remove uninstalls it; Block keeps it from opening; Keep hides the suggestion until it is used again.'
@@ -377,7 +377,7 @@ function UnusedList({ unused, policy, name, run, busy }: { unused: UnusedApp[]; 
           return (
             <li key={app.package} className="min-w-0 rounded-xl border border-white/5 bg-white/[0.02] p-2.5" data-testid={`unused-${app.package}`}>
               <p className="break-words text-sm font-semibold text-white">{app.label}</p>
-              <p className="text-[11px] text-slate-400">{unusedLine(app)}</p>
+              <p className="text-xs text-slate-400">{unusedLine(app)}</p>
               <div className="mt-2 flex flex-wrap gap-2">
                 {policy.can_uninstall && !removing && (
                   <button type="button" className={WARN} disabled={busy}
@@ -385,7 +385,7 @@ function UnusedList({ unused, policy, name, run, busy }: { unused: UnusedApp[]; 
                     Remove
                   </button>
                 )}
-                {removing && <span className="self-center text-[11px] text-slate-400">Removal queued</span>}
+                {removing && <span className="self-center text-xs text-slate-400">Removal queued</span>}
                 {!blocked && (
                   <button type="button" className={WARN} disabled={busy}
                     onClick={() => run(`${app.label} is blocked on ${name}'s devices`, () => api.appAction(policy.username, app.package, 'block'))}>
@@ -460,12 +460,12 @@ export default function AppsCard({ username, name }: { username: string; name: s
           </div>
           {rules && <RulesPanel key={`${policy.birth_date}-${policy.max_rating}-${policy.unused_days}`} policy={policy} name={name} run={run} busy={busy} />}
           {data.lookups.paused_until && (
-            <p className="rounded-xl border border-amber-400/20 bg-amber-400/5 p-2.5 text-[11px] text-amber-200">
+            <p className="rounded-xl border border-amber-400/20 bg-amber-400/5 p-2.5 text-xs text-amber-200">
               Google Play lookups are paused until {new Date(data.lookups.paused_until).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} after Google did not answer. Apps already checked are shown.
             </p>
           )}
           {(data.lookups.malware?.state === 'not_set_up' || data.lookups.malware?.state === 'key_rejected') && (
-            <p className="rounded-xl border border-white/10 bg-white/[0.02] p-2.5 text-[11px] text-slate-400" data-testid="apps-malware-setup">
+            <p className="rounded-xl border border-white/10 bg-white/[0.02] p-2.5 text-xs text-slate-400" data-testid="apps-malware-setup">
               {data.lookups.malware.state === 'key_rejected'
                 ? data.lookups.malware.key_source === 'own'
                   ? `abuse.ch refused ${name}'s own abuse.ch Auth-Key. ${name} can replace or remove it in Settings > Accounts & Integrations; without it the household key is used.`
@@ -508,7 +508,7 @@ export default function AppsCard({ username, name }: { username: string; name: s
             </>
           )}
           {data.stalkerware_list && (
-            <p className="break-words text-[10px] leading-relaxed text-slate-500" data-testid="apps-attribution">
+            <p className="break-words text-xs leading-relaxed text-slate-500" data-testid="apps-attribution">
               Stalkerware matches use{' '}
               <a href={data.stalkerware_list.source} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center underline decoration-dotted">
                 {(data.stalkerware_list.attribution || 'Stalkerware Indicators').split(', http')[0]}

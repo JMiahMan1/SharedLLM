@@ -103,7 +103,7 @@ export default function NotificationLockCard({ username, name, testId = 'guardia
       testId={testId}
       isLoading={statusLoading}
       aside={
-        <span className="rounded-full border border-white/10 bg-white/5 px-2.5 py-0.5 text-[11px] font-medium text-slate-300">
+        <span className="rounded-full border border-white/10 bg-white/5 px-2.5 py-0.5 text-xs font-medium text-slate-300">
           {enabledCount}/{toggleable.length} enabled
         </span>
       }
@@ -117,7 +117,7 @@ export default function NotificationLockCard({ username, name, testId = 'guardia
           <ShieldCheck size={16} className="mt-0.5 shrink-0 text-emerald-300" />
           <div className="space-y-0.5">
             <p className="font-semibold text-white">Family safety notices</p>
-            <p className="text-[11px] leading-relaxed text-slate-300">
+            <p className="text-xs leading-relaxed text-slate-300">
               SOS, low battery, long stops and school arrivals are always on for a minor. This cannot be changed.
             </p>
           </div>
@@ -132,10 +132,10 @@ export default function NotificationLockCard({ username, name, testId = 'guardia
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0 flex-1">
                     <p className={`font-semibold ${isDisabled ? 'text-slate-400' : 'text-white'}`}>{c.label}</p>
-                    <p className="mt-0.5 text-[11px] leading-relaxed text-slate-400">{c.description}</p>
+                    <p className="mt-0.5 text-xs leading-relaxed text-slate-400">{c.description}</p>
                   </div>
                   <div className="flex shrink-0 items-center gap-2 pt-0.5">
-                    <span className={`text-[11px] font-medium ${isDisabled ? 'text-rose-300' : 'text-emerald-300'}`} aria-hidden>
+                    <span className={`text-xs font-medium ${isDisabled ? 'text-rose-300' : 'text-emerald-300'}`} aria-hidden>
                       {isDisabled ? 'Off' : 'On'}
                     </span>
                     <Toggle
@@ -149,7 +149,7 @@ export default function NotificationLockCard({ username, name, testId = 'guardia
                 </div>
                 {/* Only an enabled notice can be left to the child to switch off. */}
                 {!isDisabled && (
-                  <div className="flex min-h-11 items-center justify-between gap-3 rounded-lg bg-white/[0.03] px-2.5 text-[11px] text-slate-300">
+                  <div className="flex min-h-11 items-center justify-between gap-3 rounded-lg bg-white/[0.03] px-2.5 text-xs text-slate-300">
                     <span>Let {name} switch this off</span>
                     <Toggle
                       checked={on}
